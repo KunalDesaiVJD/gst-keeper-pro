@@ -21,7 +21,8 @@ export type FindingCode =
   | 'SPECIAL_REGISTRATION' | 'EINVOICE_MISSING_IRN' | 'EINVOICE_VERIFY' | 'NON_FILING_PERSISTENT' | 'NON_FILING'
   | 'NOT_FILED_GSTR1' | 'SUPPLIER_3B_PENDING' | 'RULE_37A_REVERSAL' | 'DELAYED_FILING' | 'MISMATCH_MATERIAL'
   | 'MISMATCH_MINOR' | 'BOOKS_NOT_IN_2B' | 'VALUE_DIFFERENCE' | 'ITC_NOT_AVAILABLE_2B' | 'NOT_IN_BOOKS'
-  | 'DUPLICATE_BOOKING' | 'NAME_MISMATCH' | 'RCM_DOCS' | 'STALE_LOOKUP' | 'NO_LOOKUP' | 'FILING_DATA_MISSING';
+  | 'DUPLICATE_BOOKING' | 'NAME_MISMATCH' | 'RCM_DOCS' | 'STALE_LOOKUP' | 'NO_LOOKUP' | 'FILING_DATA_MISSING'
+  | 'EINVOICE_NOT_ENABLED' | 'EINVOICE_APPROACHING' | 'EINVOICE_NEXT_FY' | 'EINVOICE_EXEMPT_VERIFY';
 
 export interface FindingRule {
   band: RiskBand;
@@ -111,15 +112,39 @@ export const FINDINGS: Record<FindingCode, FindingRule> = {
     lists: [],
   },
   EINVOICE_MISSING_IRN: {
-    band: 'High', nature: 'Potential risk', label: 'E-invoice applicable but B2B invoices in 2B carry no IRN',
-    provision: 'rule 48(4), 48(5) CGST Rules; Notification 13/2020-CT as amended by 10/2023-CT',
+    band: 'High', nature: 'Potential risk', label: 'E-invoice applicable by the evidence, but B2B invoices dated after the liability carry no IRN',
+    provision: 'rule 48(4), 48(5) CGST Rules; s.16(2)(a) CGST Act, rule 36(1); Notification 13/2020-CT as amended (88/2020, 5/2021, 1/2022, 17/2022, 10/2023-CT)',
     action: 'An invoice not issued through the IRP when e-invoicing applies is not an invoice (rule 48(5)): ask the vendor for the e-invoice (IRN and QR code) of each invoice listed, or a reason it is exempt, before claiming the ITC.',
     lists: ['clarify', 'hold'],
   },
   EINVOICE_VERIFY: {
     band: 'Medium', nature: 'Verification required', label: 'Some invoices carry an IRN and others do not',
     provision: 'rule 48(4), 48(5) CGST Rules; Notification 13/2020-CT as amended by 10/2023-CT',
-    action: "The vendor issues e-invoices, so verify the invoices without an IRN (an exempt supply, a date before applicability, or a missing e-invoice). E-invoice enablement can be checked on the IRP's search (CAPTCHA protected, not automated).",
+    action: "The vendor issues e-invoices, so verify the invoices without an IRN (an exempt supply, a date before applicability, or a missing e-invoice). Check the vendor's enablement with Pull → Check e-invoice on IRP.",
+    lists: ['clarify'],
+  },
+  EINVOICE_NOT_ENABLED: {
+    band: 'High', nature: 'Potential risk', label: 'Liable for e-invoicing by the evidence, but not enabled on the IRP / no IRN on any document',
+    provision: 'rule 48(4), 48(5) CGST Rules; Notification 13/2020-CT as amended by 10/2023-CT',
+    action: "Ask the vendor to confirm its aggregate turnover of the preceding years and its e-invoice enablement (or its exempt class), and to issue its B2B invoices through the IRP; until then treat its invoices as at risk under rule 48(5).",
+    lists: ['clarify'],
+  },
+  EINVOICE_APPROACHING: {
+    band: 'Low', nature: 'Potential risk', label: 'Approaching the e-invoice limit (watch)',
+    provision: 'rule 48(4) CGST Rules; Notification 13/2020-CT as amended by 10/2023-CT',
+    action: "Watch: once a year's aggregate turnover of the vendor exceeds the limit, its B2B invoices from the next 1 April need an IRN; ask the vendor at the year end.",
+    lists: [],
+  },
+  EINVOICE_NEXT_FY: {
+    band: 'Low', nature: 'Confirmed', label: "The client's purchases alone exceed the e-invoice limit: liable from the next 1 April",
+    provision: 'rule 48(4) CGST Rules; Notification 13/2020-CT as amended by 10/2023-CT',
+    action: 'Tell the vendor that its B2B invoices from the next 1 April must carry an IRN; check the first invoices of that year for the IRN and QR code before booking them.',
+    lists: ['clarify'],
+  },
+  EINVOICE_EXEMPT_VERIFY: {
+    band: 'Low', nature: 'Verification required', label: 'Possibly an exempt class (name or nature of business only)',
+    provision: 'Notification 13/2020-CT para 2, as amended (71/2020-CT, 13/2022-CT)',
+    action: "Confirm with the vendor whether it is an insurer, banking company, financial institution / NBFC, GTA, passenger transporter, multiplex cinema, SEZ unit or government department / local authority, and record the exemption in the vendor lookup sheet; a name is never a clearance.",
     lists: ['clarify'],
   },
   NON_FILING_PERSISTENT: {
@@ -247,8 +272,8 @@ export const STALE_LOOKUP_DAYS = 90;
 export const NAME_MATCH_MIN = 0.5;
 
 export const LIMITATIONS: string[] = [
-  "E-invoice enablement is searched on the IRP's public search, which is CAPTCHA protected, so it is not automated: the report reads enablement only from the portal lookup's flag where it shows one, and otherwise from the IRNs on the vendor's invoices in GSTR-2A / 2B.",
-  'E-invoice applicability follows the aggregate turnover slab the portal search shows (the latest year it shows); e-invoicing applies when ANY preceding year from 2017-18 crossed ₹5 crore, and exempt classes (GTA, banking, passenger transport, cinema, SEZ unit, government) are not always visible, so "Not applicable by slab" is never a clearance.',
+  "E-invoice enablement comes from the IRP's e-invoice status search (CAPTCHA protected; checked by Pull → Check e-invoice on IRP, extension 0.19.4) or the firm's lookup sheet; where neither holds a status the cell reads \"Not retrieved\" and the IRNs on the vendor's invoices in GSTR-2A / 2B are the only evidence.",
+  'E-invoice applicability follows the threshold in force on each invoice date (₹500 / 100 / 50 / 20 / 10 / 5 crore from Oct 2020 to Aug 2023) against the turnover evidence held: the portal slab (one year) and the client\'s own purchases from the vendor (a floor of its turnover). E-invoicing applies when ANY preceding year from 2017-18 crossed the limit, so "Not required by the evidence held" is never a clearance; an exempt class is taken only from the firm\'s record or the portal\'s taxpayer type / constitution, never from a name.',
   'The cancellation reason is shown only where the portal search gives it.',
   'A GSTIN not yet looked up on the portal is "Verification required": the report never calls a vendor non-compliant because a lookup has not been run or a return has not been pulled.',
   "Filing status comes from the portal's filing table as last pulled; quarterly (QRMP) filers are recognised by their quarter-end filings, which is an inference.",
@@ -260,6 +285,7 @@ export const PRACTICAL: string[] = [
   "Run Pull (Search Taxpayer) before each GSTR-3B for new vendors and for every vendor in the Critical and High lists; once a quarter for the rest.",
   'Keep the vendor master current (upload it here) so that the books name is compared with the GST record.',
   'Release the tax portion of a payment to a Critical or High vendor only after the point listed against it is cleared; the 180-day payment condition (s.16(2), second proviso) still runs.',
-  'For e-invoice vendors, insist on the IRN and QR code on every B2B invoice before booking it.',
+  'For e-invoice vendors, insist on the IRN and QR code on every B2B invoice before booking it; run Pull → Check e-invoice on IRP for vendors liable by the evidence and for those approaching the limit.',
+  'Record an exempt class (SEZ unit, bank / insurer / NBFC, GTA, passenger transport, multiplex cinema, government department / local authority) in the vendor lookup sheet\'s "E-invoice exemption" column once the vendor confirms it.',
   'Ask vendors who file late to file GSTR-1 / IFF by the 11th / 13th so that the ITC reaches the same month\'s 2B.',
 ];

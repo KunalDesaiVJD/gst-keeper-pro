@@ -28,6 +28,7 @@
     liabilityledger: 'Reading the liability ledger', cashledger: 'Reading the cash ledger',
     taxpayerprofile: 'Reading the taxpayer profile', challans: 'Reading challans',
     gstin_search: 'Looking up vendor GSTINs',
+    einvoice_status: 'Checking vendor e-invoice status on the IRP',
     gstr1_full_pull: 'Reading filed GSTR-1, every section',
   };
   const MODES = {
@@ -35,6 +36,7 @@
     drc03: 'DRC-03', taxpayerprofile: 'Taxpayer profile', challans: 'Challans', filing: 'Filing status',
     gstr9_8a_pull: 'GSTR-9 Table 8A documents',
     gstin_search: 'Vendor GSTIN lookups',
+    einvoice_status: 'Vendor e-invoice status (IRP)',
     gstr1_full_pull: 'GSTR-1, every section (full year)',
   };
 

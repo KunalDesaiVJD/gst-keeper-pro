@@ -4,7 +4,9 @@
 // structural classification, the filing table and turnover slab readers, the
 // risk banding (cancelled → Critical, retrospective cancellation, composition,
 // missing lookup → No Data, active filer → Low, e-invoice without IRN,
-// material 2B mismatch, invalid GSTIN) and the report layout.
+// material 2B mismatch, invalid GSTIN), the e-invoice assessment (threshold
+// eras, exempt classes, IRP enablement, approaching / next FY, documents at
+// risk) and the report layout.
 //
 //   node scripts/verify-vendor-risk.mjs
 //
@@ -33,6 +35,7 @@ const out = await build({
       export * from './src/lib/vendorRisk/gstin';
       export * from './src/lib/vendorRisk/engine';
       export * from './src/lib/vendorRisk/rules';
+      export { thresholdOn, requiredOn, liableFromDate, readExemption, judgeVendorEinvoice, EINVOICE_ERAS } from './src/lib/vendorRisk/einvoice';
       export { vendorRiskTable } from './src/utils/vendorRiskReports';
       export { parseVendorLookupSheet } from './src/lib/vendorRisk/load';
       export { lookupQueue, isMissingLookup, lookupRefusal, GSTIN_SEARCH_VERSION } from './src/lib/vendorRisk/gstinSearchPull';
@@ -372,6 +375,112 @@ const run = (over = {}) => ({
   const stPdf = await V.buildReportPdf(st);
   check(g, 'PDF builds with the coverage sheet', stPdf.getNumberOfPages() >= 2);
   check(g, 'limitations name the IRP CAPTCHA', t.extraSheets.find((x) => x.name === 'Recommendations').rows.some((r) => /CAPTCHA/.test(String(r[1]))));
+}
+
+// ── 7. E-invoice assessment ────────────────────────────────────────────────
+{
+  const g = 'E-invoice';
+  check(g, 'threshold eras: none before 1 Oct 2020, 500 / 100 / 50 / 20 / 10 / 5 crore', V.thresholdOn('2020-09-30') === null
+    && [['2020-10-01', 5e9], ['2021-01-01', 1e9], ['2021-04-01', 5e8], ['2022-04-01', 2e8], ['2022-10-01', 1e8], ['2023-07-31', 1e8], ['2023-08-01', 5e7], ['2026-11-29', 5e7]].every(([d, l]) => V.thresholdOn(d).limit === l)
+    && /10\/2023/.test(V.thresholdOn('2023-08-01').notification) && /88\/2020/.test(V.thresholdOn('2021-02-01').notification) && /1\/2022/.test(V.thresholdOn('2022-05-01').notification));
+  const ev30 = [{ fy: '2020-21', lo: 30e7, hi: 30e7, kind: 'slab', text: '₹30 crore', source: 't' }];
+  check(g, '₹30 crore vendor: invoice of Mar 2022 (limit ₹50 crore) not required, Apr 2022 (₹20 crore) required', V.requiredOn('2022-03-15', ev30).state === 'below' && V.requiredOn('2022-04-10', ev30).state === 'required'
+    && V.liableFromDate(ev30, '2026-03-31').date === '2022-04-01');
+  const ev7 = [{ fy: '2022-23', lo: 7e7, hi: 7e7, kind: 'slab', text: '₹7 crore', source: 't' }];
+  check(g, '₹7 crore vendor: invoice of Jul 2023 (limit ₹10 crore) not required, Aug 2023 (₹5 crore) required', V.requiredOn('2023-07-15', ev7).state === 'below' && V.requiredOn('2023-08-10', ev7).state === 'required'
+    && V.liableFromDate(ev7, '2026-03-31').date === '2023-08-01');
+  check(g, 'turnover of the same FY never decides that FY (preceding years only)', V.requiredOn('2023-09-01', [{ fy: '2023-24', lo: 9e8, hi: null, kind: 'purchases', text: 'x', source: 't' }]).state === 'unknown');
+
+  const E = {
+    sez: V.withCheckChar('27AAACZ1001Z1Z'), firm: V.withCheckChar('27AAACG1002G1Z'), bank: V.withCheckChar('27AAACB1003B1Z'), notEn: V.withCheckChar('27AAACN1004N1Z'),
+    vol: V.withCheckChar('27AAACV1005V1Z'), appr: V.withCheckChar('27AAACA1006A1Z'), next: V.withCheckChar('27AAACX1007X1Z'), noirp: V.withCheckChar('27AAACI1008I1Z'),
+    cn: V.withCheckChar('27AAACC1009C1Z'), psu: V.withCheckChar('27AAACP1010P1Z'),
+  };
+  const slab525 = 'Slab: Rs. 5 Cr. to 25 Cr. (FY 2024-25)';
+  const irpRow = (gstin, over = {}) => ({ gstin, status: 'ok', lookedUpAt: '2026-11-25T06:00:00Z', source: 'irp_einvoice_status', enabled: null, enabledOn: null, statusText: null, exemption: null, exemptionNote: null, ...over });
+  const ein = {
+    ...input,
+    docs2B: [
+      doc(E.sez), doc(E.firm), doc(E.bank), doc(E.notEn), doc(E.vol), doc(E.noirp), doc(E.psu),
+      doc(E.appr, { taxable: 4.2e7, cgst: 3.78e6, sgst: 3.78e6 }),
+      doc(E.next, { taxable: 6e7, cgst: 5.4e6, sgst: 5.4e6 }),
+      doc(E.cn, { irn: 'IRN1', date: '2025-05-01' }), doc(E.cn, { date: '2025-06-01' }), doc(E.cn, { section: 'CDNR', family: 'CN', date: '2025-07-01' }),
+    ],
+    lookups: [
+      lookup(E.sez, { taxpayerType: 'SEZ Unit', atoSlab: slab525 }),
+      lookup(E.firm, { atoSlab: slab525 }),
+      lookup(E.bank, { legalName: 'FICTIONAL BANK LIMITED', tradeName: 'Fictional Bank', atoSlab: slab525 }),
+      lookup(E.notEn, { atoSlab: slab525 }),
+      lookup(E.vol), lookup(E.noirp, { atoSlab: slab525 }),
+      lookup(E.appr, { atoSlab: null }), lookup(E.next, { atoSlab: null }),
+      lookup(E.cn, { atoSlab: slab525 }),
+      lookup(E.psu, { constitution: 'Public Sector Undertaking', atoSlab: slab525 }),
+    ],
+    einvLookups: [
+      irpRow(E.firm, { source: 'manual_upload', uploadFile: 'vendors_einv.xlsx', exemption: 'gta', exemptionNote: 'confirmed by the vendor' }),
+      irpRow(E.notEn, { enabled: false, statusText: 'Not Enabled' }),
+      irpRow(E.vol, { enabled: true, enabledOn: '2024-04-01' }),
+      irpRow(E.cn, { enabled: true, enabledOn: '2021-01-01' }),
+    ],
+    einvErrors: [], einvRuns: [],
+  };
+  const er = V.assessVendors(ein);
+  const R = (x) => er.rows.find((r) => r.gstin === x);
+  const H = (x, code) => R(x).findings.some((f) => f.code === code);
+  check(g, 'SEZ unit (portal taxpayer type) → exempt, no ITC risk', R(E.sez).einv.applicability === 'exempt' && R(E.sez).einvRisk === 'No' && !H(E.sez, 'EINVOICE_MISSING_IRN') && /^No — Exempt \(SEZ unit/.test(R(E.sez).cells['E-Invoice Applicable (Yes/No)']), JSON.stringify(R(E.sez).einv));
+  check(g, "the firm's record of an exempt class (GTA) is authoritative", R(E.firm).einv.applicability === 'exempt' && /Firm record \(vendors_einv\.xlsx/.test(R(E.firm).einv.exemptionText) && !H(E.firm, 'EINVOICE_MISSING_IRN'), JSON.stringify(R(E.firm).einv.exemptionText));
+  check(g, '"Bank" in the name → Verify: possibly exempt, never a clearance (still required, still at risk)', R(E.bank).einv.applicability === 'required' && H(E.bank, 'EINVOICE_EXEMPT_VERIFY') && H(E.bank, 'EINVOICE_MISSING_IRN')
+    && /^Verify: possibly exempt \(Insurer, banking/.test(R(E.bank).einv.exemptionText), JSON.stringify(R(E.bank).einv.exemptionText));
+  check(g, 'a PSU is not exempt (remark), required by slab', R(E.psu).einv.applicability === 'required' && /not an exempt class/.test(R(E.psu).cells.Remarks), R(E.psu).cells.Remarks);
+  const ne = R(E.notEn);
+  check(g, 'IRP Not enabled while slab 5–25 crore → required but not enabled (High, potential)', ne.einv.applicability === 'required' && H(E.notEn, 'EINVOICE_NOT_ENABLED') && ne.einvNotEnabled && ne.band === 'High'
+    && ne.findings.find((f) => f.code === 'EINVOICE_NOT_ENABLED').nature === undefined && /^Not enabled \("Not Enabled"\) \[IRP e-invoice status check \(25-Nov-2026\)\]/.test(ne.cells['E-Invoice Enablement Status'])
+    && /01-Apr-2025/.test(ne.einv.liableFromText), JSON.stringify([ne.findings, ne.einv.liableFromText]));
+  const vo = R(E.vol);
+  check(g, 'IRP enabled with slab 1.5–5 crore → voluntary, not required, no risk', vo.einv.applicability === 'not_required' && vo.einv.voluntary && vo.einvRisk === 'No' && /voluntary or auto-enabled/.test(vo.cells['E-Invoice Enablement Status'])
+    && !vo.findings.some((f) => /EINVOICE_(MISSING|NOT_ENABLED|VERIFY)/.test(f.code)), JSON.stringify(vo.einv));
+  check(g, 'approaching: purchases of FY at 84% of ₹5 crore → watch (Low)', H(E.appr, 'EINVOICE_APPROACHING') && R(E.appr).einv.watch === 'approaching' && /Approaching: purchases/.test(R(E.appr).einv.watchText), JSON.stringify(R(E.appr).einv.watchText));
+  check(g, 'approaching: slab 1.5–5 crore → watch', H(E.vol, 'EINVOICE_APPROACHING') || R(G.good).einv.watch === 'approaching');
+  check(g, 'next FY: purchases of FY above ₹5 crore → liable from 01-Apr-2026', H(E.next, 'EINVOICE_NEXT_FY') && R(E.next).einv.watch === 'next_fy' && /01-Apr-2026/.test(R(E.next).einv.watchText), JSON.stringify(R(E.next).findings));
+  const ni = R(E.noirp);
+  check(g, 'no IRP check → "Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.4) …"',
+    ni.cells['E-Invoice Enablement Status'].startsWith("Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.4), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns")
+    && ni.findings.find((f) => f.code === 'EINVOICE_NOT_ENABLED')?.nature === 'Verification required', JSON.stringify([ni.cells['E-Invoice Enablement Status'], ni.findings]));
+  const cn = R(E.cn);
+  check(g, 'credit note without IRN is not an ITC risk; the invoice without IRN is', cn.einv.atRisk.length === 1 && cn.einv.atRisk[0].family === 'INV' && cn.einv.creditNotesWithoutIrn === 1 && /credit note without an IRN: not an ITC risk/.test(cn.cells.Remarks), JSON.stringify(cn.einv.atRisk));
+  check(g, 'no cell is a bare "Verification required"', er.rows.every((r) => !Object.values(r.cells).some((v) => v === 'Verification required' || v === '')), JSON.stringify(er.rows.map((r) => Object.entries(r.cells).filter(([, v]) => v === 'Verification required' || v === ''))));
+
+  // The IRP check run stalled / failed: the reason names it.
+  const stalledIrp = V.assessVendors({ ...ein, now: NOW, einvRuns: [run({ id: 'e1', status: 'running', heartbeatAt: '2026-11-27T09:10:00Z', finishedAt: null, gstins: [E.noirp] })] });
+  check(g, 'IRP check run stalled → the enablement reason names the run', /^Not retrieved — the IRP check run of 27-Nov-2026 stalled/.test(stalledIrp.rows.find((r) => r.gstin === E.noirp).cells['E-Invoice Enablement Status']) && stalledIrp.coverage.einvRun.shown === 'stalled',
+    stalledIrp.rows.find((r) => r.gstin === E.noirp).cells['E-Invoice Enablement Status']);
+  const failedIrp = V.assessVendors({ ...ein, einvErrors: [{ gstin: E.noirp, at: '2026-11-26T08:00:00Z', error: 'CAPTCHA not entered' }] });
+  check(g, 'IRP check failed → "the last IRP check failed on <date>: <error>"', /^Not retrieved — the last IRP check failed on 26-Nov-2026: CAPTCHA not entered/.test(failedIrp.rows.find((r) => r.gstin === E.noirp).cells['E-Invoice Enablement Status']) && failedIrp.coverage.irpFailed === 1);
+  const noView = V.assessVendors({ ...ein, einvLookups: null });
+  check(g, 'vendor_einvoice_latest missing → "not set up yet" and a note', /not set up yet/.test(noView.rows.find((r) => r.gstin === E.notEn).cells['E-Invoice Enablement Status']) && noView.notes.some((x) => /vendor_einvoice_latest/.test(x)));
+
+  // Eras through the engine: a ₹30 crore vendor by the client's own purchases of FY 2020-21.
+  const V30 = V.withCheckChar('27AAACT3030T1Z');
+  const era = (fy, date) => V.assessVendors({ ...input, fy, today: TODAY, docs2A: [], docs2B: [doc(V30, { date, statementPeriod: `${date.slice(5, 7)}/${date.slice(0, 4)}` })], books: [], notIn2B: [], lookups: [lookup(V30, { atoSlab: null })], priorPurchases: [{ gstin: V30, fy: '2020-21', taxable: 30e7 }] }).rows.find((r) => r.gstin === V30);
+  const mar = era('2021-22', '2022-03-15');
+  const apr = era('2022-23', '2022-04-10');
+  check(g, 'engine: invoice of Mar 2022 from a ₹30 crore vendor needs no IRN; Apr 2022 is at risk (Notification 1/2022-CT)', mar.einv.applicability !== 'required' && !mar.findings.some((f) => f.code === 'EINVOICE_MISSING_IRN')
+    && apr.einv.applicability === 'required' && apr.einv.atRisk.length === 1 && apr.findings.some((f) => f.code === 'EINVOICE_MISSING_IRN' && /1\/2022-CT/.test(f.detail)), JSON.stringify([mar.einv.applicabilityText, apr.findings]));
+
+  // The sheet, the summary, the KPIs and the coverage rows.
+  const t = V.vendorRiskTable(er, { client: input.client, fy: FY, today: TODAY });
+  const es = t.extraSheets.find((x) => x.name === 'E-Invoice Assessment');
+  check(g, 'E-Invoice Assessment sheet: one row per vendor, the columns asked', es && es.rows.length === er.rows.length && ['Applicability', 'Basis', 'Liable From', 'Threshold in Force', 'IRP Enablement (checked on)', 'Exemption', 'Approaching / Next FY', 'Documents without IRN (tax)', 'Tax at Risk', 'Recommended Action'].every((h) => es.headers.includes(h))
+    && es.rowTones.length === es.rows.length && es.notes.some((x) => /10\/2023-CT/.test(x) && /88\/2020-CT/.test(x)), JSON.stringify(es?.headers));
+  check(g, 'still 26 columns on the Vendors sheet', t.headers.length === 26);
+  check(g, 'summary: exempt, not enabled, approaching, IRP not retrieved', ['E-invoice exempt class', 'E-invoice liable, not enabled on the IRP / no IRN seen', 'E-invoice: approaching the limit / liable next FY', 'E-invoice: IRP enablement not retrieved'].every((l) => er.summary.some((x) => x.label === l))
+    && er.summary.find((x) => x.label === 'E-invoice exempt class').count === 2, JSON.stringify(er.summary));
+  check(g, 'KPIs and Data coverage carry the IRP status', t.kpis.some((k) => k.label === 'IRP e-invoice status' && k.value === `${er.coverage.irpChecked} of ${er.coverage.vendors}`) && er.coverage.irpChecked === 3
+    && t.extraSheets.find((x) => x.name === 'Data coverage').rows.some((r) => r[0] === 'With IRP e-invoice status' && r[1] === 3), JSON.stringify(er.coverage));
+  const wb = await V.buildReportWorkbook(t);
+  check(g, 'Excel carries the E-Invoice Assessment sheet', wb.worksheets.some((w) => w.name === 'E-Invoice Assessment'), wb.worksheets.map((w) => w.name).join(', '));
+  const pdf = await V.buildReportPdf(t);
+  check(g, 'PDF builds with the E-Invoice Assessment', pdf.getNumberOfPages() >= 2);
 }
 
 let group = '';

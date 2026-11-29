@@ -110,7 +110,7 @@ import {
 } from '@/utils/filedReturnReports';
 import { buildVendorRiskReport } from '@/utils/vendorRiskReports';
 import { uploadVendorLookupSheet, uploadVendorMaster } from '@/lib/vendorRisk/load';
-import { planVendorGstinSearch, REPULL_MISSING } from '@/lib/vendorRisk/gstinSearchPull';
+import { EINVOICE_ACTION, planVendorGstinSearch, REPULL_MISSING } from '@/lib/vendorRisk/gstinSearchPull';
 import type { ReportDefinition } from '@/lib/reportRegistry';
 
 /** The GSTR-8A reports read the portal's Table 8A document details, which the portal gives only as a download. */
@@ -704,7 +704,10 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     viewKind: 'vendor-risk',
     pull: {
       mode: 'gstin_search', needsMonth: true, plan: planVendorGstinSearch, recordsRuns: true,
-      actions: [{ key: REPULL_MISSING, label: 'Re-pull missing', hint: 'Looks up only the vendor GSTINs with no portal answer, or whose last lookup failed (and the FY\'s GSTR-2A / 2B months not pulled).' }],
+      actions: [
+        { key: REPULL_MISSING, label: 'Re-pull missing', hint: 'Looks up only the vendor GSTINs with no portal answer, or whose last lookup failed (and the FY\'s GSTR-2A / 2B months not pulled).' },
+        { key: EINVOICE_ACTION, label: 'Check e-invoice on IRP', hint: 'Checks each supplier GSTIN\'s e-invoice enablement on the IRP\'s public search (extension v0.19.4; no portal login; each CAPTCHA is filled by your CAPTCHA extension or by hand). Unchecked or failed first, then those older than 30 days.' },
+      ],
     },
     upload: {
       label: 'Upload vendor master',
@@ -715,7 +718,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     uploads: [{
       label: 'Upload vendor lookup sheet',
       accept: '.xlsx,.xls,.csv',
-      hint: 'When the portal will not give the data: an Excel or CSV with GSTIN, Legal name, Trade name, Status, Registration date, Cancellation date, Taxpayer type, Constitution, Address, Last GSTR-1 filed, Last GSTR-3B filed, e-invoice (Yes/No). Each row is kept as an uploaded lookup; a later portal lookup replaces it.',
+      hint: 'When the portal will not give the data: an Excel or CSV with GSTIN, Legal name, Trade name, Status, Registration date, Cancellation date, Taxpayer type, Constitution, Address, Last GSTR-1 filed, Last GSTR-3B filed, e-invoice (Yes/No), E-invoice enabled from, E-invoice exemption (SEZ unit, bank / insurer / NBFC, GTA, passenger transport, multiplex, government). Each row is kept as an uploaded lookup; a later portal lookup replaces it.',
       run: (a) => uploadVendorLookupSheet(a),
     }],
     build: ({ clientId, month }) => buildVendorRiskReport(clientId!, month),
