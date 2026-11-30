@@ -11,7 +11,7 @@
 // eligible" / "verify" with the provision, never blanket ineligible.
 // Positions and thresholds: rules.ts, docs/VENDOR_GSTIN_RISK.md.
 import type { ReasonCode, RecoDoc } from '@/lib/itcReco/types';
-import { EINVOICE_THRESHOLD } from '@/lib/einvoice/threshold';
+import { judgeVendorEinvoice, readExemption, type EinvoiceAssessment, type EinvoiceDoc, type IrpRead } from './einvoice';
 import { checkGstin, GSTIN_KIND_LABEL, normGstin, type GstinCheck } from './gstin';
 import {
   BAND_LABEL, BAND_RANK, FINDINGS, MATERIAL_FLOOR, MATERIAL_SHARE, MATERIAL_TAX, NAME_MATCH_MIN, PERSISTENT_MISSING,
@@ -53,6 +53,21 @@ export interface LookupLite {
   /** An uploaded sheet's "Last GSTR-1 filed" / "Last GSTR-3B filed" (ISO dates); never read as a filing table. */
   lastGstr1Filed?: string | null;
   lastGstr3bFiled?: string | null;
+}
+
+/** One row of vendor_einvoice_latest: the latest IRP e-invoice status check, or the firm's own record (the lookup sheet). */
+export interface EinvLookupLite {
+  gstin: string;
+  status: 'ok' | 'not_found';
+  lookedUpAt: string;
+  source: 'irp_einvoice_status' | 'manual_upload';
+  enabled: boolean | null;
+  enabledOn: string | null;
+  statusText: string | null;
+  /** The firm's record of an exempt class (authoritative): sez_unit, banking, gta, passenger_transport, cinema, government, other. */
+  exemption: string | null;
+  exemptionNote: string | null;
+  uploadFile?: string | null;
 }
 
 /** The latest failed lookup of a GSTIN (a vendor_gstin_lookups row with status error). */
@@ -126,6 +141,14 @@ export interface VendorRiskInput {
   runs?: LookupRunLite[];
   /** ISO timestamp, now (a run is stalled when it has said nothing for RUN_STALL_MS); defaults to the end of `today`. */
   now?: string;
+  /** The latest IRP e-invoice status check or firm record per GSTIN (vendor_einvoice_latest); null: view not there; absent: not read. */
+  einvLookups?: EinvLookupLite[] | null;
+  /** The latest failed IRP check per GSTIN. */
+  einvErrors?: { gstin: string; at: string; error: string | null }[];
+  /** The client's IRP e-invoice status runs of the FY (vendor_lookup_runs kind einvoice_status), newest first. */
+  einvRuns?: LookupRunLite[];
+  /** The client's purchases from a vendor (taxable value, 2A / 2B) in FYs before the report's, where read; a floor of the vendor's AATO for that year. */
+  priorPurchases?: { gstin: string; fy: string; taxable: number; source?: string }[];
 }
 
 /** A run not finished whose last word (heartbeat, else its request) is older than this is stalled. */
@@ -169,6 +192,8 @@ export interface VendorRow {
   einvApplicable: YesNo;
   einvRisk: YesNo;
   einvNotEnabled: boolean;
+  /** The e-invoice eligibility and ITC risk assessment (einvoice.ts). */
+  einv: EinvoiceAssessment;
   /** ITC at stake for the year: the vendor's ITC in 2B (available), else in the books. */
   itc: number;
   lookedUp: boolean;
@@ -183,7 +208,7 @@ export interface VendorRow {
 export interface SummaryLine { label: string; count: number; itc: number | null; note: string }
 
 /** What a row's data covers (Data coverage). */
-export interface RowCover { regStatus: boolean; regDate: boolean; taxpayerType: boolean; filingPortal: boolean; filing2A: boolean; einvoice: boolean }
+export interface RowCover { regStatus: boolean; regDate: boolean; taxpayerType: boolean; filingPortal: boolean; filing2A: boolean; einvoice: boolean; irp: boolean }
 
 /** The latest lookup run, read for the report header. */
 export interface RunSummary {
@@ -204,6 +229,13 @@ export interface VendorCoverage {
   filingPortal: number;
   filing2A: number;
   einvoice: number;
+  /** IRP e-invoice status: retrieved (IRP check or firm record), last check failed, none. */
+  irpChecked: number;
+  irpFailed: number;
+  irpNotChecked: number;
+  /** The latest IRP e-invoice status run, and the FY's recent ones (at most 5). */
+  einvRun: RunSummary | null;
+  einvRecentRuns: RunSummary[];
   lookedUpPortal: number;
   lookedUpUpload: number;
   lookupFailed: number;
@@ -493,6 +525,44 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     ? `not in the uploaded sheet${lk.uploadFile ? ` (${lk.uploadFile})` : ''}`
     : `the portal page did not show this field (lookup of ${dmy(lk.lookedUpAt)})`);
 
+  // IRP e-invoice status (vendor_einvoice_latest), its failures and runs.
+  const einvMap = new Map((input.einvLookups ?? []).map((l) => [normGstin(l.gstin), l]));
+  const einvErr = new Map<string, { at: string; error: string | null }>();
+  for (const e of input.einvErrors ?? []) { const g = normGstin(e.gstin); const cur = einvErr.get(g); if (!cur || e.at > cur.at) einvErr.set(g, e); }
+  const einvRuns = (input.einvRuns ?? []).map((r) => summariseRun(r, nowMs));
+  const IRP_BAD = ['stalled', 'stopped', 'failed', 'refused'];
+  const IRP_HOWTO = "not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns";
+  const irpSrcOf = (l: EinvLookupLite) => (l.source === 'manual_upload' ? `Firm record (${l.uploadFile || 'lookup sheet'}, ${dmy(l.lookedUpAt)})` : `IRP e-invoice status check (${dmy(l.lookedUpAt)})`);
+  const irpRead = (g: string): IrpRead => {
+    const l = einvMap.get(g) ?? null;
+    const e = einvErr.get(g) ?? null;
+    const nrI = (reason: string, src: string | null = null): IrpRead => ({ state: 'not_retrieved', text: nr(reason), checkedOn: l?.lookedUpAt ?? null, enabledOn: null, source: src });
+    if (l && !(e && e.at > l.lookedUpAt)) {
+      const src = irpSrcOf(l);
+      if (l.status === 'not_found') return nrI(`the GSTIN was not found on the IRP (check of ${dmy(l.lookedUpAt)})`, src);
+      if (l.enabled === true) return { state: 'enabled', text: `Enabled${l.enabledOn ? ` from ${dmy(l.enabledOn)}` : ''}${l.statusText ? ` ("${l.statusText}")` : ''} [${src}]`, checkedOn: l.lookedUpAt, enabledOn: isoDate(l.enabledOn ?? ''), source: src };
+      if (l.enabled === false) return { state: 'not_enabled', text: `Not enabled${l.statusText ? ` ("${l.statusText}")` : ''} [${src}]`, checkedOn: l.lookedUpAt, enabledOn: null, source: src };
+      if (l.exemption && l.source === 'manual_upload') return nrI(`the firm record of ${dmy(l.lookedUpAt)} gives the exempt class only, not the IRP status`, src);
+      return nrI(`the ${l.source === 'manual_upload' ? 'firm record' : 'IRP check'} of ${dmy(l.lookedUpAt)} did not show the status${l.statusText ? ` ("${l.statusText}")` : ''}`, src);
+    }
+    if (input.einvLookups === null) return nrI('IRP e-invoice checks are not set up yet (vendor_einvoice_latest is missing)');
+    const run = einvRuns.find((r) => r.run.gstins.includes(g)) ?? (einvRuns[0] && IRP_BAD.includes(einvRuns[0].shown) ? einvRuns[0] : null);
+    const failed = e ? `the last IRP check failed on ${dmy(e.at)}: ${(e.error || 'no reason recorded').slice(0, 200)}` : null;
+    if (run && (!e || run.run.requestedAt > e.at)) {
+      const when = dmy(run.run.requestedAt);
+      if (IRP_BAD.includes(run.shown)) return nrI(`the IRP check run of ${when} ${run.shown}${run.run.stopReason ? ` (${run.run.stopReason})` : ''} before this GSTIN. Use Pull → Check e-invoice on IRP again`);
+      if (RUN_OPEN.includes(run.run.status)) return nrI(`the IRP check run of ${when} is still running (${run.run.stage || run.run.status})`);
+    }
+    if (failed) return nrI(`${failed}. Use Pull → Check e-invoice on IRP again, or the lookup sheet`);
+    return nrI(IRP_HOWTO);
+  };
+  const priorBy = new Map<string, { fy: string; taxable: number; source: string }[]>();
+  for (const p of input.priorPurchases ?? []) {
+    const g = normGstin(p.gstin);
+    if (!g || p.fy >= fy) continue;
+    priorBy.set(g, [...(priorBy.get(g) ?? []), { fy: p.fy, taxable: p.taxable, source: p.source ?? `GSTR-2A / 2B of FY ${p.fy} (taxable value)` }]);
+  }
+
   // Statement coverage, for sources and "not pulled" sentences.
   const ready = (s: '2A' | '2B') => input.statements.filter((x) => x.source === s && x.state === 'ready' && fyMonths.has(x.period));
   const pulledOn = (s: '2A' | '2B') => { const ds = ready(s).map((x) => x.pulledAt).filter((d): d is string => !!d).sort(); return ds[ds.length - 1] ?? null; };
@@ -671,33 +741,40 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     const dups = [...byNo.values()].filter((xs) => new Set(xs.map((x) => x.id)).size > 1);
     if (dups.length) add('DUPLICATE_BOOKING', `${plural(dups.length, 'invoice number')} booked more than once (e.g. ${dups[0][0].number} in ${listPeriods(dups[0].map((x) => x.period))})`, 'Books register');
 
-    // 6. E-invoice.
+    // 6. E-invoice (einvoice.ts): applicability by the threshold in force on each date, IRP enablement, documents at risk.
     const b2b = docs.filter((d) => (d.section === 'B2B' || d.section === 'CDNR') && (d.family === 'INV' || d.family === 'DN' || d.family === 'CN'));
     const b2bImp = b.imp.filter((d) => !docs.some((x) => normNo(x.number) === normNo(d.number)));
     const withIrn = b2b.filter((d) => d.irn).length + b2bImp.filter((d) => d.irn).length;
     const totalB2b = b2b.length + b2bImp.length;
-    const firstIrnDate = b2b.filter((d) => d.irn && d.date).map((d) => d.date as string).sort()[0] ?? null;
     const slab = parseSlab(lk?.atoSlab);
-    const exempt = lk && (/sez\s*unit/i.test(lk.taxpayerType ?? '') || /government|local authority/i.test(lk.constitution ?? ''));
     const portalEnabled = lk?.einvoiceStatus ? /yes|enabled|applicable|active/i.test(lk.einvoiceStatus) && !/not|no\b/i.test(lk.einvoiceStatus) : null;
-    let einvApplicable: YesNo = 'Verification required';
-    let einvBasis = '';
-    let einvConfirmed = false;
-    if (exempt) { einvApplicable = 'No'; einvBasis = `exempt class (${lk?.taxpayerType || lk?.constitution})`; }
-    else if (portalEnabled === true || (slab && slab.lo >= EINVOICE_THRESHOLD)) {
-      einvApplicable = 'Yes'; einvConfirmed = true;
-      einvBasis = portalEnabled ? `portal shows e-invoice "${lk?.einvoiceStatus}"` : `aggregate turnover slab "${lk?.atoSlab}"`;
-    } else if (withIrn > 0) { einvApplicable = 'Yes'; einvBasis = `IRN on ${withIrn} of ${totalB2b} B2B documents`; }
-    else if (slab && slab.hi !== null && slab.hi <= EINVOICE_THRESHOLD) { einvApplicable = 'No'; einvBasis = `aggregate turnover slab "${lk?.atoSlab}" (the latest year shown; an earlier year above ₹5 crore would still apply)`; }
-    const from = einvConfirmed ? `${fyStart(fy)}-04-01` : firstIrnDate;
-    const noIrn = einvApplicable === 'Yes' ? b2b.filter((d) => !d.irn && (!from || !d.date || d.date >= from)) : [];
-    const einvRisk: YesNo = einvApplicable === 'Yes' ? (noIrn.length ? 'Yes' : 'No') : einvApplicable === 'No' ? 'No' : totalB2b ? 'Verification required' : 'No';
-    if (noIrn.length) {
-      const detail = `${plural(noIrn.length, 'B2B document')} in 2A / 2B without an IRN (tax ${rupees(noIrn.reduce((s, d) => s + docTax(d), 0))}); basis: ${einvBasis}`;
-      if (einvConfirmed) add('EINVOICE_MISSING_IRN', detail, `${lkSrc}; ${src2B ?? src2A ?? 'GSTR-2A / 2B'}`);
-      else add('EINVOICE_VERIFY', detail, src2B ?? src2A ?? 'GSTR-2A / 2B');
-    }
-    const einvNotEnabled = einvApplicable === 'Yes' && einvConfirmed && withIrn === 0 && portalEnabled !== true;
+    const irp = irpRead(b.gstin);
+    const firmEinv = einvMap.get(b.gstin) ?? null;
+    const exemptionRead = readExemption({
+      taxpayerType: lk?.taxpayerType, constitution: lk?.constitution,
+      names: [lk?.legalName, lk?.tradeName, b.names.master, ...b.names.books.slice(0, 3), ...b.names.twoB.slice(0, 3)],
+      natureOfBusiness: lk?.natureOfBusiness, lookupSource: lkSrc || 'Search Taxpayer',
+      firm: firmEinv?.exemption ? { code: firmEinv.exemption, note: firmEinv.exemptionNote, source: irpSrcOf(firmEinv) } : null,
+    });
+    const curTaxable = r2(b2b.filter((d) => !d.isAmendment).reduce((s, d) => s + (d.family === 'CN' ? -1 : 1) * d.taxable, 0));
+    const docsSource = src2B ?? src2A ?? 'GSTR-2A / 2B';
+    const einv = judgeVendorEinvoice({
+      fy, today,
+      slab: slab && lk?.atoSlab ? { ...slab, text: lk.atoSlab, source: lkSrc } : null,
+      slabGap: !lk ? gap : lk.status === 'not_found' ? 'the GSTIN was not found on the portal' : fieldGap(lk).replace('this field', 'the slab'),
+      portalFlag: portalEnabled !== null && lk?.einvoiceStatus ? { enabled: portalEnabled, text: lk.einvoiceStatus, source: lkSrc } : null,
+      purchases: [...(priorBy.get(b.gstin) ?? []), ...(curTaxable > 0 ? [{ fy, taxable: curTaxable, source: `${docsSource}: taxable value of the vendor's B2B documents in FY ${fy}` }] : [])],
+      irp,
+      exemption: exemptionRead,
+      docs: b2b.map((d): EinvoiceDoc => ({ number: d.number, date: d.date, family: d.family, irn: d.irn, tax: docTax(d), taxable: d.taxable })),
+      extra: { total: b2bImp.length, withIrn: b2bImp.filter((d) => d.irn).length },
+      docsSource,
+    });
+    for (const f of einv.findings) add(f.code, f.detail, f.source, f.nature ? { nature: f.nature } : {});
+    const einvApplicable: YesNo = einv.yesNo;
+    const einvRisk: YesNo = einv.applicability === 'required' ? (einv.atRisk.length ? 'Yes' : 'No') : einv.applicability === 'verify' ? (totalB2b ? 'Verification required' : 'No') : 'No';
+    const einvNotEnabled = einv.notEnabled;
+    if (irp.source) sources.add(irp.source);
 
     // 7. Name.
     const portalName = lk?.legalName || lk?.tradeName || null;
@@ -720,7 +797,8 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     if (b.inMaster && !docs.length && !b.books.length && !b.imp.length && !b.notIn2B.length) remarks.push('No purchases seen in FY (vendor master only).');
     if (b.code) remarks.push(`Vendor code ${b.code}.`);
     if (lk?.cancelReason && regState !== 'cancelled') remarks.push(`Portal note: ${lk.cancelReason}.`);
-    if (einvApplicable === 'No' && einvBasis) remarks.push(`E-invoice: ${einvBasis}.`);
+    if (einv.applicability === 'exempt' || einv.applicability === 'not_required') remarks.push(`E-invoice: ${einv.applicabilityText}: ${einv.basis}.`);
+    remarks.push(...einv.remarks);
     if (lk?.natureOfBusiness?.length) remarks.push(`Nature of business: ${lk.natureOfBusiness.join(', ')}.`);
     if (check.panHolder) remarks.push(`PAN holder: ${check.panHolder}.`);
 
@@ -801,7 +879,8 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       if (has('CANCELLED') || has('CANCELLED_2A')) return "Conditionally eligible: documents before the cancellation, subject to the vendor's returns (s.16(2)(c))";
       if (has('COMPOSITION_TAX_CHARGED')) return 'Not eligible on tax charged after opting into composition (s.10(4)); verify each invoice';
       if (has('TDS_TCS_REGISTRATION')) return 'Verify: the GSTIN is not a supplier registration (s.51 / 52)';
-      if (has('EINVOICE_MISSING_IRN')) return 'Conditionally eligible: obtain the e-invoice for documents without an IRN (rule 48(5))';
+      if (has('EINVOICE_MISSING_IRN')) return `Conditionally eligible: obtain the e-invoice for the ${plural(einv.atRisk.length, 'document')} without an IRN (tax ${rupees(einv.atRiskTax)}); not a valid invoice until then (rule 48(5), s.16(2)(a))`;
+      if (has('EINVOICE_NOT_ENABLED')) return 'Conditionally eligible: confirm the vendor\'s e-invoice liability and enablement before claiming (rule 48(5))';
       if (has('NON_FILING_PERSISTENT') || has('RULE_37A_REVERSAL')) return "Conditionally eligible: subject to the vendor's tax payment (s.16(2)(c), rule 37A)";
       if (has('MISMATCH_MATERIAL') || has('MISMATCH_MINOR') || has('BOOKS_NOT_IN_2B')) return `Eligible only as reflected in GSTR-2B (s.16(2)(aa))${openTax ? `; ${rupees(openTax)} not yet in 2B` : ''}`;
       if (has('COMPOSITION')) return 'No ITC arises (bill of supply, s.10(4))';
@@ -832,10 +911,15 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
         : lk?.status === 'ok' ? `${nr(fieldGap(lk).replace('this field', 'the taxpayer type'))}` : lk ? NA_NF : lkGap!,
       'RCM Applicability Indicator': rcmCell,
       'GST TDS/TCS Status': tdsTcs,
-      'E-Invoice Applicable (Yes/No)': einvApplicable !== 'Verification required' ? einvApplicable
-        : `Verification required (${!lk ? `turnover slab ${lkGap!.toLowerCase()}` : lk.status === 'not_found' ? 'the GSTIN was not found on the portal' : `turnover slab ${nr(fieldGap(lk)).toLowerCase().replace('this field', 'the slab')}`}; no IRN seen on its documents)`,
-      'E-Invoice Enablement Status': enablement,
-      'E-Invoice Risk (Yes/No)': einvRisk === 'Verification required' ? `Verification required (${plural(totalB2b, 'B2B document')}; applicability not known)` : einvRisk,
+      'E-Invoice Applicable (Yes/No)': einv.applicability === 'required' ? `Yes — ${einv.applicabilityText}: ${einv.basis}; liable from ${einv.liableFromText}`
+        : einv.applicability === 'exempt' ? `No — ${einv.applicabilityText}`
+          : einv.applicability === 'not_required' ? `No — ${einv.applicabilityText} (${einv.basis})`
+            : einv.applicabilityText,
+      'E-Invoice Enablement Status': `${einv.irp.text}${einv.irp.state === 'not_retrieved'
+        ? `; ${portalEnabled !== null ? `portal Search Taxpayer shows e-invoice "${lk?.einvoiceStatus}"; ` : ''}${withIrn ? `IRN seen on ${withIrn} of ${plural(totalB2b, 'B2B document')}` : totalB2b ? `no IRN on ${plural(totalB2b, 'B2B document')}` : 'no B2B documents'}`
+        : einv.voluntary ? ' (voluntary or auto-enabled: not proof of liability)' : ''}`,
+      'E-Invoice Risk (Yes/No)': einvRisk === 'Yes' ? `Yes — ${einv.atRiskText} without an IRN dated on or after the liability (rule 48(5))`
+        : einvRisk === 'Verification required' ? `Verification required (${plural(totalB2b, 'B2B document')}; applicability not known)` : einvRisk,
       'GSTR-1 Filing Status': g1Cell,
       'GSTR-3B Filing Status': g3Cell,
       'Last Return Filing Date': lastCell,
@@ -855,10 +939,11 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       taxpayerType: lk?.status === 'ok' && !!lk.taxpayerType,
       filingPortal: lk?.status === 'ok' && (lk.filings != null || (fromUpload && !!(lk.lastGstr1Filed || lk.lastGstr3bFiled))),
       filing2A: filedPeriods.size > 0 || threeBFiled.length > 0 || threeBPending.length > 0 || notFiled.length > 0,
-      einvoice: !!lk?.einvoiceStatus || !!slab || withIrn > 0,
+      einvoice: !!lk?.einvoiceStatus || !!slab || withIrn > 0 || irp.state !== 'not_retrieved' || !!firmEinv?.exemption,
+      irp: irp.state !== 'not_retrieved',
     };
     rows.push({
-      gstin: b.gstin, name, band, nature, findings, check, regState, composition, einvApplicable, einvRisk, einvNotEnabled, itc, lookedUp: !!lk,
+      gstin: b.gstin, name, band, nature, findings, check, regState, composition, einvApplicable, einvRisk, einvNotEnabled, einv, itc, lookedUp: !!lk,
       lookupSource: lk ? (fromUpload ? 'upload' : 'portal') : null, lookupFailed, cover, cells,
     });
   }
@@ -878,9 +963,13 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     line('Suspended', rows.filter((r) => r.regState === 'suspended'), 'GST portal Search Taxpayer'),
     line('Invalid GSTIN / not found on the portal', rows.filter((r) => !r.check.valid || r.regState === 'not_found'), 'Check digit, format, or the portal search'),
     line('Not yet verified on the portal', rows.filter((r) => !r.lookedUp), 'Run Pull (Search Taxpayer)'),
-    line('E-invoice applicable', rows.filter((r) => r.einvApplicable === 'Yes'), 'Turnover slab, portal flag or IRNs seen'),
-    line('E-invoice liable, no IRN seen', rows.filter((r) => r.einvNotEnabled), 'Liable by the portal, but no IRN on any document'),
-    line('E-invoice risk (documents without IRN)', rows.filter((r) => r.einvRisk === 'Yes'), 'rule 48(4) / 48(5)'),
+    line('E-invoice applicable', rows.filter((r) => r.einvApplicable === 'Yes'), 'Threshold in force on each date against the slab, the client\'s own purchases, the portal flag or IRNs seen'),
+    line('E-invoice exempt class', rows.filter((r) => r.einv.applicability === 'exempt'), 'Firm record, or the portal taxpayer type / constitution; a name is only a hint'),
+    line('E-invoice liable, not enabled on the IRP / no IRN seen', rows.filter((r) => r.einvNotEnabled), 'Liable by the evidence; the IRP says not enabled, or no IRN on any document'),
+    line('E-invoice risk (documents without IRN)', rows.filter((r) => r.einvRisk === 'Yes'),
+      `rule 48(4) / 48(5): tax on documents without an IRN ${rupees(rows.reduce((s, r) => s + r.einv.atRiskTax, 0))}`),
+    line('E-invoice: approaching the limit / liable next FY', rows.filter((r) => r.einv.watch !== null), 'Watch: slab up to the limit, or the client\'s purchases at 80% of it or above'),
+    line('E-invoice: IRP enablement not retrieved', rows.filter((r) => r.einv.irp.state === 'not_retrieved'), 'Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet', false),
     line('Composition taxpayers', rows.filter((r) => r.composition === 'Yes'), 's.10(4)'),
     line('Potential ITC restrictions (Critical / High)', rows.filter((r) => r.band === 'Critical' || r.band === 'High'), 'ITC at stake: in 2B, else in the books'),
     line('Return filing issues', withAny(['NON_FILING_PERSISTENT', 'NON_FILING', 'NOT_FILED_GSTR1', 'SUPPLIER_3B_PENDING', 'DELAYED_FILING', 'RULE_37A_REVERSAL']), 'Non-filing, late filing, rule 37A'),
@@ -896,6 +985,11 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     filingPortal: rows.filter((r) => r.cover.filingPortal).length,
     filing2A: rows.filter((r) => r.cover.filing2A).length,
     einvoice: rows.filter((r) => r.cover.einvoice).length,
+    irpChecked: rows.filter((r) => r.cover.irp).length,
+    irpFailed: rows.filter((r) => !r.cover.irp && /last IRP check failed/.test(r.einv.irp.text)).length,
+    irpNotChecked: rows.filter((r) => !r.cover.irp).length,
+    einvRun: einvRuns[0] ?? null,
+    einvRecentRuns: einvRuns.slice(0, 5),
     lookedUpPortal: rows.filter((r) => r.lookupSource === 'portal').length,
     lookedUpUpload: rows.filter((r) => r.lookupSource === 'upload').length,
     lookupFailed: rows.filter((r) => !r.lookedUp && r.lookupFailed).length,
@@ -916,9 +1010,13 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   else if (coverage.notLookedUp) notes.push(`${plural(coverage.notLookedUp, 'vendor GSTIN')} without a lookup${coverage.lookupFailed ? ` (${coverage.lookupFailed} whose last lookup failed)` : ''}: each says why in its cells; Re-pull missing asks only those.`);
   if (twoAMissing.length) notes.push(`GSTR-2A not pulled for ${listPeriods(twoAMissing, 12)} of FY ${fy}: the supplier filing flags (cfs, cfs3b) and cancellation dates come from it. Pull fetches it.`);
   if (twoBMissing.length) notes.push(`GSTR-2B not pulled for ${listPeriods(twoBMissing, 12)}. Pull fetches it.`);
+  if (input.einvLookups === null) notes.push('IRP e-invoice checks are not set up yet (vendor_einvoice_latest is missing): e-invoice enablement reads "Not retrieved" and is judged from the IRNs on the documents only.');
+  else if (coverage.irpNotChecked && rows.length) notes.push(`${plural(coverage.irpNotChecked, 'vendor GSTIN')} without an IRP e-invoice status${coverage.einvRun ? ` (latest IRP check run: ${coverage.einvRun.words})` : ''}: use Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet.`);
   if (!input.masterFile) notes.push('No vendor master uploaded: names are compared with the books only.');
   const allSources = [src2A, src2B, srcLedger, srcReco, srcMaster, input.importDocs.length ? 'Import 2B' : null, input.books.length ? 'Books register' : null,
     (input.lookups ?? []).some((l) => l.source !== 'manual_upload') ? 'GST portal Search Taxpayer' : null,
-    (input.lookups ?? []).some((l) => l.source === 'manual_upload') ? 'Uploaded vendor lookup sheet' : null, srcCheck].filter((s): s is string => !!s);
+    (input.lookups ?? []).some((l) => l.source === 'manual_upload') ? 'Uploaded vendor lookup sheet' : null,
+    (input.einvLookups ?? []).some((l) => l.source === 'irp_einvoice_status') ? 'IRP e-invoice status check' : null,
+    (input.einvLookups ?? []).some((l) => l.source === 'manual_upload') ? 'Firm e-invoice record (lookup sheet)' : null, srcCheck].filter((s): s is string => !!s);
   return { rows, summary, bands, sources: allSources, notes, coverage };
 }

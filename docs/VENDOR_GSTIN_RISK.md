@@ -16,6 +16,7 @@ judgement, not confirmed in a firm sign-off**; change them in
 | GSTIN structure and check character (pure) | `src/lib/vendorRisk/gstin.ts` |
 | Findings: band, nature, provision, action; thresholds; limitations (pure data) | `src/lib/vendorRisk/rules.ts` |
 | Engine (pure: plain data in, rows and summary out) | `src/lib/vendorRisk/engine.ts` |
+| E-invoice eligibility and ITC risk (pure: threshold eras, exempt classes, per-vendor judgement) | `src/lib/vendorRisk/einvoice.ts` (§7) |
 | Reads, the vendor master upload and the vendor lookup sheet upload | `src/lib/vendorRisk/load.ts` |
 | ReportTable for the Big4 Excel / PDF | `src/utils/vendorRiskReports.ts` |
 | Preview (tabs: Vendors, Management summary, the lists) | `src/components/reports/views/VendorRiskView.tsx` (`viewKind: 'vendor-risk'`) |
@@ -44,8 +45,12 @@ Taxpayer (20-Nov-2026)]"), and the Data Source column lists every source the row
 - **2B matching.** The ledgers at the FY's latest month holding entries: open Not in 2B
   (`reclaim_month` empty), open Not in books (`book_entry_month` empty); 2B's
   `itcavl = N` and Rule 37A reversal entries.
-- **E-invoice.** The lookup's turnover slab and e-invoice flag; IRNs on the vendor's
-  2A / 2B / Import 2B documents. Threshold `EINVOICE_THRESHOLD` (`src/lib/einvoice/threshold.ts`).
+- **E-invoice.** The lookup's turnover slab and e-invoice flag; the IRP e-invoice status
+  check or the firm's own record per GSTIN (`vendor_einvoice_latest`, `einvLookups`; failed
+  checks `einvErrors`; runs `einvRuns`, kind `einvoice_status`); the client's own purchases
+  from the vendor (taxable value in 2A / 2B, this FY and, where read, `priorPurchases`);
+  IRNs on the vendor's 2A / 2B / Import 2B documents. Thresholds by date: `EINVOICE_ERAS`
+  (`src/lib/vendorRisk/einvoice.ts`, §7).
 - **Vendor master upload.** `.xlsx` / `.xls` / `.csv`; the header row (any of the first
   25 rows of a sheet) needs a GSTIN column and a name column, a code column is optional;
   repeated GSTINs kept once; it replaces the client's earlier upload (new rows written
@@ -91,10 +96,7 @@ GSTINs under one PAN are noted as "Multiple registrations" (never a risk by itse
 6. **Persistent non-filing:** 2 or more due periods without a filing (`PERSISTENT_MISSING`);
    due dates GSTR-3B 20th (quarterly 24th), GSTR-1 11th (quarterly 13th); a vendor whose
    filings are all quarter-end months is read as quarterly (an inference).
-7. **E-invoice:** applicable when the slab's lower bound is ≥ ₹5 crore or the portal flag
-   says so (Confirmed), or when an IRN is seen on any of its documents (Potential; checked
-   from the first IRN's date); "No" for an exempt class (SEZ unit, government) or a slab
-   wholly at or below ₹5 crore (with the remark that an earlier year may still apply).
+7. **E-invoice:** see §7 (E-invoice assessment) for the positions.
 8. **Hold list:** only findings where a provision supports withholding the ITC (invalid /
    not found GSTIN, retrospective cancellation, suspension, composition tax charged, e-invoice
    without IRN, persistent non-filing, material mismatch, booked but in no 2B), phrased
@@ -103,7 +105,8 @@ GSTINs under one PAN are noted as "Multiple registrations" (never a risk by itse
 
 ## 5. Limitations
 
-The IRP's e-invoice enablement search is CAPTCHA protected and not automated; the
+The IRP's e-invoice enablement search is CAPTCHA protected (Pull → Check e-invoice on IRP,
+extension 0.19.6, or the lookup sheet's e-invoice columns; else "Not retrieved"); the
 cancellation reason only where the portal search shows it; lookups not run are
 "Verification required"; the turnover slab is the latest year the portal shows; the
 filing table as last pulled (`LIMITATIONS` in `rules.ts`, printed on the report).
@@ -171,6 +174,90 @@ had run, failed or was never asked for. Since then:
 
 Checks: `node scripts/verify-vendor-risk.mjs` (Coverage, Lookup sheet, Lookup queue,
 Layout), `node scripts/verify-report-pull-plans.mjs` (section 6c).
+
+## 7. E-invoice assessment (29 Nov 2026)
+
+Each vendor GSTIN gets an "E-Invoice Eligibility & ITC Risk Assessment"
+(`judgeVendorEinvoice` in `src/lib/vendorRisk/einvoice.ts`, called by the engine; the row's
+`einv`). It fills the three e-invoice columns of the Vendors sheet (which keeps its 26
+columns in their order) and the **E-Invoice Assessment** sheet (one row per vendor: GSTIN,
+name, applicability, basis, liable from, threshold in force, IRP enablement with its check
+date, exemption, approaching / next FY, documents without IRN and tax at risk, action,
+source; Excel and PDF through the usual renderer). The management summary carries the
+exempt, not enabled, approaching and IRP-not-retrieved lines; the KPIs "E-invoice tax at
+risk" and "IRP e-invoice status"; Data coverage the IRP rows and the IRP check runs.
+
+**The law.** Rule 48(4): an invoice dated D must go through the IRP when the supplier's
+aggregate turnover in ANY preceding FY from 2017-18 exceeded the limit in force on D
+(`EINVOICE_ERAS`, `thresholdOn(date)`):
+
+| From | AATO above | Notification |
+| --- | --- | --- |
+| 01-Oct-2020 | ₹500 crore | 13/2020-CT as amended by 61/2020-CT and 70/2020-CT |
+| 01-Jan-2021 | ₹100 crore | 88/2020-CT |
+| 01-Apr-2021 | ₹50 crore | 5/2021-CT |
+| 01-Apr-2022 | ₹20 crore | 1/2022-CT |
+| 01-Oct-2022 | ₹10 crore | 17/2022-CT |
+| 01-Aug-2023 | ₹5 crore | 10/2023-CT (current) |
+
+From 01-Apr-2025 a supplier with AATO ≥ ₹10 crore may not report an invoice to the IRP
+more than 30 days after its date (GSTN advisory): a remark only, never a finding
+(`IRP_30_DAY_RULE`). An invoice that should have been an e-invoice and was not is not an
+invoice (rule 48(5)), so the ITC on it is at risk (s.16(2)(a), rule 36(1)).
+
+**Positions (the firm's elected defaults, engineering judgement, not a firm sign-off):**
+
+1. **Turnover evidence, one FY each.** The Search Taxpayer slab (its FY where the
+   extension appends "(FY 2024-25)", else read as the year before the report's FY, and
+   said so); the client's own purchases from the vendor in a FY (taxable value of its B2B
+   invoices and debit notes less credit notes in 2A / 2B, amendments left out): a floor of
+   the vendor's AATO, so above the limit it **proves** liability from the next FY. Evidence
+   of a FY decides only invoices of later FYs (`requiredOn`).
+2. **A slab's lower bound equal to the limit counts as above it** ("5 Cr to 25 Cr" makes a
+   vendor liable from 01-Aug-2023); purchases must be strictly above the limit.
+3. **Applicability.** Required (proven) when a preceding year's evidence exceeds the limit
+   in force, or the portal's e-invoice flag says so; liable from the first date the
+   evidence proves (`liableFromDate`), shown "or earlier" because an earlier year not held
+   may have crossed. Required (indicated) when IRNs are seen on its documents and nothing
+   says below (checked from the first IRN's date). **Not required by the evidence held**
+   when a preceding year's slab is wholly at or below the limit: never a clearance.
+   Verification required, with its reason, otherwise (no slab, a slab spanning the limit, a
+   slab of the same FY).
+4. **Exempt classes** (Notification 13/2020-CT para 2 as amended; 71/2020 cinema, 13/2022
+   government): SEZ unit (not developer), insurer / banking company / financial institution
+   incl. NBFC, GTA, passenger transportation, multiplex cinema admission, government
+   department and local authority. Taken from the firm's own record (`exemption` on
+   `vendor_einvoice_latest`, authoritative), or the portal's taxpayer type "SEZ Unit" /
+   constitution "Government Department" / "Local Authority". A PSU, statutory body or SEZ
+   developer is **not** exempt (a remark). A name or nature of business reading bank,
+   insurance, finance, transport, travels, cinema… is only **"Verify: possibly exempt"**
+   (`EINVOICE_EXEMPT_VERIFY`, Low), never a clearance: the vendor stays required and at risk.
+5. **IRP enablement.** Enabled (date) / Not enabled from the IRP check or the firm's
+   record; otherwise "Not retrieved — <reason>": not checked yet (Pull → Check e-invoice on
+   IRP, extension 0.19.6, or the lookup sheet's "E-invoice enabled from" / "E-invoice
+   exemption" columns), the last check failed (date, error), the GSTIN not found on the
+   IRP, the IRP check run stalled / stopped / refused, or the view not set up. **Enabled
+   without proven liability is "voluntary or auto-enabled"**, not proof of liability; with a
+   slab at or below the limit the vendor is Not required, voluntary.
+6. **Required but not enabled** (`EINVOICE_NOT_ENABLED`, High): liable by proven evidence
+   and the IRP says Not enabled (Potential risk), or liable with no IRN on any B2B invoice /
+   debit note and no IRP status (Verification required).
+7. **Documents at risk.** B2B invoices and debit notes without an IRN dated on or after the
+   date the evidence makes the vendor liable, judged per document date against the limit
+   then in force: `EINVOICE_MISSING_IRN` (High, Potential risk, hold list) when proven,
+   `EINVOICE_VERIFY` (Medium) when only indicated. Documents dated before the liability
+   need no IRN (a remark). **Credit notes without an IRN are never an ITC risk** for the
+   client (a remark).
+8. **Watch.** The client's purchases from the vendor in the report's FY above the limit in
+   force on the next 1 April: liable from that date (`EINVOICE_NEXT_FY`, Low, Confirmed,
+   clarify list). Purchases at `EINVOICE_APPROACH_SHARE` (80%) of the limit or more, or a slab
+   reaching up to the limit ("1.5 Cr to 5 Cr"): approaching (`EINVOICE_APPROACHING`, Low).
+   Neither for a vendor already required or exempt.
+
+Checks: §7 of `scripts/verify-vendor-risk.mjs` (each era, Mar vs Apr 2022 for a ₹30 crore
+vendor, Jul vs Aug 2023 for a ₹7 crore vendor, SEZ unit, firm record, bank hint, PSU, IRP Not
+enabled, voluntary, approaching, next FY, Not retrieved wording, a stalled / failed IRP run,
+credit notes, the sheet, summary, KPIs and coverage).
 
 ## Search Taxpayer lookup (extension 0.19.0; the page flow since 0.19.2; the run ledger and the public page fallback since 0.19.3)
 

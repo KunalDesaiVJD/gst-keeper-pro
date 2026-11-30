@@ -181,7 +181,9 @@ const ReportsPage: React.FC = () => {
       if (!job) { setPullingKey(null); toast.info(plan.note || 'Nothing to pull.'); return; }
       pendingRunRef.current = run;
       if (plan.note) toast.info(plan.note);
-      toast.info(`Pulling ${describeJob(job)} in one portal tab: type the CAPTCHA once at login.`);
+      toast.info(job.mode === 'einvoice_status'
+        ? `Checking ${describeJob(job)} in one IRP tab: no portal login; leave the tab open while each CAPTCHA is filled.`
+        : `Pulling ${describeJob(job)} in one portal tab: type the CAPTCHA once at login.`);
       if (rest.length) toast.info(`After this finishes, click Pull again to fetch ${rest.map(describeJob).join('; ')}.`);
       if (job.mode === 'gstr9_8a_pull') pollAttempts = 420;
       // A full GSTR-1 pull reads every section of up to twelve months: about 2 minutes a month.
@@ -189,6 +191,8 @@ const ReportsPage: React.FC = () => {
       // A year of e-invoice details: about a minute a month on the GSTR-1 dashboard (0.19.5).
       if (job.mode === 'einvoice_year_pull') { pollAttempts = Math.max(36, job.periods.length * 8 + 30); einvYearPullRef.current = true; }
       // A vendor GSTIN lookup: about 15 seconds a GSTIN on the portal's Search Taxpayer page (0.19.2).
+      // An IRP e-invoice check: about 30 seconds a GSTIN (each CAPTCHA filled before the search).
+      if (job.mode === 'einvoice_status') pollAttempts = Math.max(36, Math.ceil(((job.gstins?.length ?? 0) * 30 + 180) / 10));
       if (job.mode === 'gstin_search') pollAttempts = Math.max(36, Math.ceil(((job.gstins?.length ?? 0) * 15 + 180) / 10));
       if (job.clientIds) {
         // Several clients, one period: the extension's all-clients pull logs each in turn.

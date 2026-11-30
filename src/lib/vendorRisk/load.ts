@@ -13,7 +13,7 @@ import type { RecoDoc, SourceKey, StatementRow } from '@/lib/itcReco/types';
 import { fetchClient } from '@/utils/filedReturnReports';
 import {
   fyPeriods, isoDate, type BookLite, type FilingLite, type ImportDocLite, type LedgerLite, type LookupErrorLite, type LookupLite, type LookupRunLite,
-  type MasterLite, type RecoFinding, type StatementInfo, type VendorRiskInput,
+  type MasterLite, type RecoFinding, type StatementInfo, type VendorRiskInput, type EinvLookupLite,
 } from './engine';
 import { checkGstin, normGstin } from './gstin';
 
@@ -42,6 +42,36 @@ async function loadStatements(clientId: string, fy: string): Promise<StatementRo
     .in('period_month', periods);
   if (error) throw error;
   return (data || []).map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
+}
+
+/**
+ * The client's GSTR-2B taxable value from each supplier in the three FYs
+ * before `fy` (never before 2020-21): a floor of the supplier's aggregate
+ * turnover, which proves e-invoice liability from the next FY where it
+ * crosses the limit (docs/VENDOR_GSTIN_RISK.md §7). Credit notes are left
+ * out; a year not pulled simply adds nothing.
+ */
+async function loadPriorPurchases(clientId: string, fy: string): Promise<NonNullable<VendorRiskInput['priorPurchases']>> {
+  const out: NonNullable<VendorRiskInput['priorPurchases']> = [];
+  const y0 = Number(fy.slice(0, 4));
+  for (let y = y0 - 1; y >= Math.max(2020, y0 - 3); y -= 1) {
+    const pfy = `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+    const months = fyPeriods(pfy);
+    const { data, error } = await supabase.from('gst_filed_returns').select('period_month, return_type, status, summary, updated_at')
+      .eq('client_id', clientId).eq('return_type', 'GSTR2B').in('period_month', months);
+    if (error) throw error;
+    const rows: StatementRow[] = (data || []).map((r) => ({ source: '2B', period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
+    const by = new Map<string, number>();
+    for (const p of months) {
+      for (const d of statementFromRow(findRow(rows, '2B', p), '2B', p).docs) {
+        if (d.family === 'CN' || !d.ctin) continue;
+        const g = normGstin(d.ctin);
+        by.set(g, (by.get(g) ?? 0) + num(d.taxable));
+      }
+    }
+    for (const [gstin, taxable] of by) if (taxable > 0) out.push({ gstin, fy: pfy, taxable, source: `GSTR-2B FY ${pfy} (the client's purchases)` });
+  }
+  return out;
 }
 
 /** Each FY month's GSTR-2A vs 2B reconciliation, where both are pulled; a month that cannot run is skipped. */
@@ -114,6 +144,53 @@ async function loadLookups(gstins: string[]): Promise<LookupLite[] | null> {
   return out;
 }
 
+interface EinvLatestRow {
+  gstin: string | null; status: string | null; looked_up_at: string | null; source: string | null; enabled: boolean | null; enabled_on: string | null;
+  status_text: string | null; exemption_category: string | null; exemption_note: string | null; upload_file: string | null;
+}
+
+/**
+ * The latest IRP e-invoice status check or firm record of each GSTIN
+ * (vendor_einvoice_latest, migration 20261129120000); null when the view is
+ * not there yet.
+ */
+async function loadEinvLookups(gstins: string[]): Promise<EinvLookupLite[] | null> {
+  const out: EinvLookupLite[] = [];
+  for (let i = 0; i < gstins.length; i += 150) {
+    const view = supabase.from('vendor_einvoice_latest' as never) as unknown as {
+      select: (cols: string) => { in: (c: string, v: string[]) => PromiseLike<{ data: EinvLatestRow[] | null; error: { code?: string; message?: string } | null }> };
+    };
+    const { data, error } = await view
+      .select('gstin, status, looked_up_at, source, enabled, enabled_on, status_text, exemption_category, exemption_note, upload_file:payload->>file_name')
+      .in('gstin', gstins.slice(i, i + 150));
+    if (error) { if (isMissingRelation(error)) return null; throw error; }
+    for (const r of data || []) {
+      if (!r.gstin || (r.status !== 'ok' && r.status !== 'not_found')) continue;
+      out.push({
+        gstin: r.gstin, status: r.status, lookedUpAt: r.looked_up_at ?? '',
+        source: r.source === 'manual_upload' ? 'manual_upload' : 'irp_einvoice_status',
+        enabled: r.enabled, enabledOn: r.enabled_on, statusText: r.status_text,
+        exemption: r.exemption_category, exemptionNote: r.exemption_note, uploadFile: r.upload_file ?? null,
+      });
+    }
+  }
+  return out;
+}
+
+/** The latest failed IRP check of each GSTIN (the view hides error rows). */
+async function loadEinvErrors(gstins: string[]): Promise<{ gstin: string; at: string; error: string | null }[]> {
+  const latest = new Map<string, { gstin: string; at: string; error: string | null }>();
+  for (let i = 0; i < gstins.length; i += 150) {
+    const table = supabase.from('vendor_einvoice_lookups' as never) as unknown as {
+      select: (cols: string) => { in: (c: string, v: string[]) => { eq: (c: string, v: string) => { order: (c: string, o: { ascending: boolean }) => { limit: (n: number) => PromiseLike<{ data: { gstin: string; looked_up_at: string; error: string | null }[] | null; error: { code?: string; message?: string } | null }> } } } };
+    };
+    const { data, error } = await table.select('gstin, looked_up_at, error').in('gstin', gstins.slice(i, i + 150)).eq('status', 'error').order('looked_up_at', { ascending: false }).limit(2000);
+    if (error) { if (isMissingRelation(error)) return []; throw error; }
+    for (const r of data || []) if (!latest.has(r.gstin)) latest.set(r.gstin, { gstin: r.gstin, at: r.looked_up_at, error: r.error });
+  }
+  return [...latest.values()];
+}
+
 /** The latest failed lookup of each GSTIN (the view hides error rows; the report names the failure). */
 async function loadLookupErrors(gstins: string[]): Promise<LookupErrorLite[]> {
   const latest = new Map<string, LookupErrorLite>();
@@ -142,14 +219,15 @@ async function loadLookupErrors(gstins: string[]): Promise<LookupErrorLite[]> {
 }
 
 /** The client's lookup runs of the FY, newest first (vendor_lookup_runs, 20261128120000), with the requester's name. */
-async function loadRuns(clientId: string, fy: string): Promise<LookupRunLite[]> {
-  const { data, error } = await supabase
-    .from('vendor_lookup_runs')
-    .select('id, status, stage, requested_at, requested_by, planned, gstins, found, not_found, failed, stop_reason, heartbeat_at, finished_at, extension_version, page_url')
-    .eq('client_id', clientId)
-    .eq('fy', fy)
-    .order('requested_at', { ascending: false })
-    .limit(20);
+async function loadRuns(clientId: string, fy: string, kind: 'gstin_search' | 'einvoice_status' = 'gstin_search'): Promise<LookupRunLite[]> {
+  const cols = 'id, status, stage, requested_at, requested_by, planned, gstins, found, not_found, failed, stop_reason, heartbeat_at, finished_at, extension_version, page_url';
+  const base = () => supabase.from('vendor_lookup_runs').select(cols).eq('client_id', clientId).eq('fy', fy);
+  // kind is new (20261129120000): before it, every run is a Search Taxpayer run.
+  let { data, error } = await (base() as unknown as { eq: (c: string, v: string) => ReturnType<typeof base> }).eq('kind', kind).order('requested_at', { ascending: false }).limit(20);
+  if (error && /kind/.test(error.message ?? '')) {
+    if (kind !== 'gstin_search') return [];
+    ({ data, error } = await base().order('requested_at', { ascending: false }).limit(20));
+  }
   if (error) {
     if (isMissingRelation(error)) return [];
     throw error;
@@ -257,11 +335,11 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
     ...docs2A.map((d) => d.ctin), ...docs2B.map((d) => d.ctin), ...importDocs.map((d) => d.gstin), ...books.map((d) => d.gstin),
     ...notIn2B.map((d) => d.gstin), ...notInBooks.map((d) => d.gstin), ...master.master.map((m) => m.gstin),
   ].map(normGstin).filter((g) => g.length === 15))];
-  const [lookups, lookupErrors, runs] = await Promise.all([loadLookups(gstins), loadLookupErrors(gstins), loadRuns(clientId, fy)]);
+  const [lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases] = await Promise.all([loadLookups(gstins), loadLookupErrors(gstins), loadRuns(clientId, fy), loadEinvLookups(gstins), loadEinvErrors(gstins), loadRuns(clientId, fy, 'einvoice_status'), loadPriorPurchases(clientId, fy).catch((e) => { console.warn('vendor risk: prior-year 2B not read', e); return []; })]);
 
   return {
     client: clientLite, fy, today, statements, docs2A, docs2B, importDocs, books, ledgerAsOf, notIn2B, notInBooks,
-    recoPeriods, reco, master: master.master, masterFile: master.file, lookups, lookupErrors, runs, now: new Date().toISOString(),
+    recoPeriods, reco, master: master.master, masterFile: master.file, lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases, now: new Date().toISOString(),
   };
 }
 
@@ -332,15 +410,17 @@ export async function uploadVendorMaster({ clientId, file }: { clientId: string;
 /** The sheet's columns, as the report reads them. */
 export const LOOKUP_SHEET_COLUMNS = [
   'GSTIN', 'Legal name', 'Trade name', 'Status', 'Registration date', 'Cancellation date', 'Taxpayer type', 'Constitution', 'Address',
-  'Last GSTR-1 filed', 'Last GSTR-3B filed', 'e-invoice (Yes/No)',
+  'Last GSTR-1 filed', 'Last GSTR-3B filed', 'e-invoice (Yes/No)', 'E-invoice enabled from', 'E-invoice exemption',
 ] as const;
 
-type SheetField = 'gstin' | 'legal' | 'trade' | 'status' | 'regDate' | 'cancelDate' | 'taxpayerType' | 'constitution' | 'address' | 'lastG1' | 'lastG3' | 'einv';
+type SheetField = 'gstin' | 'legal' | 'trade' | 'status' | 'regDate' | 'cancelDate' | 'taxpayerType' | 'constitution' | 'address' | 'lastG1' | 'lastG3' | 'einv' | 'einvFrom' | 'einvExempt';
 
 /** Header words → field, the first rule that matches wins (so "GSTIN / UIN Status" is the status, "GSTR-3B" never GSTR-1). */
 const SHEET_RULES: [SheetField, (h: string) => boolean][] = [
   ['lastG3', (h) => /gstr\s*[-.]?\s*3\s*b/i.test(h)],
   ['lastG1', (h) => /gstr\s*[-.]?\s*1(?!\d)/i.test(h)],
+  ['einvExempt', (h) => /exempt/i.test(h)],
+  ['einvFrom', (h) => /(e\s*[-.]?\s*invoic|\beinv|\birp\b)/i.test(h) && /\b(from|since|date|w\.?e\.?f)\b/i.test(h)],
   ['einv', (h) => /e\s*[-.]?\s*invoic|\beinv|\birn\b/i.test(h)],
   ['cancelDate', (h) => /cancel/i.test(h) && /\b(date|from|on|w\.?e\.?f)\b/i.test(h)],
   ['regDate', (h) => /(registration|regn?\.?|effective)\s*date|date\s*of\s*(registration|regn?)|registered\s*(on|from)/i.test(h)],
@@ -370,6 +450,10 @@ export interface LookupSheetRow {
   constitution: string | null;
   address: string | null;
   einvoice_status: string | null;
+  /** E-invoice enabled from (ISO), and the exempt class the firm records (EINV_EXEMPTION_CATEGORIES) with its words. */
+  einvoice_from: string | null;
+  einvoice_exemption: string | null;
+  einvoice_exemption_note: string | null;
   last_gstr1_filed: string | null;
   last_gstr3b_filed: string | null;
   /** The sheet's row as it came (header → cell), and its row number. */
@@ -390,6 +474,21 @@ const yesNo = (s: string): string | null => {
   if (/^(y|yes|true|1|enabled|applicable|active)$/i.test(s)) return 'Yes';
   if (/^(n|no|false|0|not\s*enabled|not\s*applicable|na|n\/a)$/i.test(s)) return 'No';
   return s;
+};
+
+/** The exempt classes vendor_einvoice_lookups.exemption_category takes (migration 20261129120000). */
+export const EINV_EXEMPTION_CATEGORIES = ['sez_unit', 'banking', 'gta', 'passenger_transport', 'cinema', 'government', 'other'] as const;
+/** A sheet's exemption words → its class; a cell saying no / blank → null; anything else → other (kept with its words). */
+export const exemptionCategory = (s: string): string | null => {
+  const t = s.trim();
+  if (!t || /^(n|no|nil|none|not\s*exempt|na|n\/a|-)$/i.test(t)) return null;
+  if (/\bsez\b/i.test(t)) return 'sez_unit';
+  if (/bank|insur|nbfc|financ/i.test(t)) return 'banking';
+  if (/\bgta\b|goods\s*transport/i.test(t)) return 'gta';
+  if (/passenger/i.test(t)) return 'passenger_transport';
+  if (/cinema|multiplex|film/i.test(t)) return 'cinema';
+  if (/government|govt|local\s*authorit/i.test(t)) return 'government';
+  return 'other';
 };
 
 /**
@@ -434,6 +533,9 @@ export function parseVendorLookupSheet(data: ArrayBuffer | Uint8Array): ParsedLo
           constitution: get('constitution') || null,
           address: get('address') || null,
           einvoice_status: yesNo(get('einv')),
+          einvoice_from: date(get('einvFrom')),
+          einvoice_exemption: exemptionCategory(get('einvExempt')),
+          einvoice_exemption_note: get('einvExempt') || null,
           last_gstr1_filed: date(get('lastG1')),
           last_gstr3b_filed: date(get('lastG3')),
           raw,
@@ -487,7 +589,24 @@ export async function uploadVendorLookupSheet({ clientId, file }: { clientId: st
       throw error;
     }
   }
+  // The sheet's e-invoice columns also go to vendor_einvoice_lookups (the report's IRP status and the firm's exemption record).
+  const einvRows = parsed.rows.filter((r) => r.einvoice_status || r.einvoice_from || r.einvoice_exemption).map((r) => ({
+    gstin: r.gstin, status: 'ok', source: 'manual_upload', looked_up_by: by, via_client_id: clientId,
+    enabled: r.einvoice_status === 'Yes' ? true : r.einvoice_status === 'No' ? false : r.einvoice_from ? true : null,
+    enabled_on: r.einvoice_from, status_text: r.einvoice_status, legal_name: r.legal_name,
+    exemption_category: r.einvoice_exemption, exemption_note: r.einvoice_exemption_note,
+    payload: { file_name: file.name, sheet: parsed.sheet, row_number: r.rowNumber, uploaded_at: at, row: r.raw },
+  }));
+  let einvNote = '';
+  for (let i = 0; i < einvRows.length; i += 500) {
+    const { error } = await supabase.from('vendor_einvoice_lookups' as never).insert(einvRows.slice(i, i + 500) as never);
+    if (error) {
+      einvNote = isMissingRelation(error) ? 'the e-invoice columns were not saved: migration 20261129120000_vendor_einvoice_status.sql is not applied' : `the e-invoice columns were not saved: ${error.message}`;
+      break;
+    }
+  }
   const notes = [
+    einvNote,
     parsed.invalid.length ? `${parsed.invalid.length} GSTIN${parsed.invalid.length === 1 ? '' : 's'} failing the check character left out` : '',
     parsed.duplicates ? `${parsed.duplicates} repeated GSTIN${parsed.duplicates === 1 ? '' : 's'} kept once` : '',
     parsed.badDates ? `${parsed.badDates} date${parsed.badDates === 1 ? '' : 's'} not read (use dd/mm/yyyy)` : '',

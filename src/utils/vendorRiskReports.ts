@@ -6,6 +6,7 @@
 import { fyOfPeriod } from '@/lib/reply/periods';
 import { assessVendors, COLUMNS, dmy, dmyTime, rupees, type VendorCoverage, type VendorRiskResult, type VendorRow } from '@/lib/vendorRisk/engine';
 import { loadVendorRiskInput } from '@/lib/vendorRisk/load';
+import { EINVOICE_ERAS, IRP_30_DAY_RULE } from '@/lib/vendorRisk/einvoice';
 import { BAND_LABEL, BAND_ORDER, FINDINGS, LIMITATIONS, PRACTICAL, type RiskBand } from '@/lib/vendorRisk/rules';
 import type { ReportSheet, ReportTable, RowTone } from './allClientsReports';
 
@@ -71,21 +72,61 @@ export function coverageSheet(c: VendorCoverage, fy: string): ReportSheet {
     [`Statements of FY ${fy}`, '', '', ''],
     ['GSTR-2A months pulled', c.months2A.pulled.length, c.months2A.due.length, c.months2A.missing.length ? `Not pulled: ${months(c.months2A.missing)}. Pull fetches them first.` : 'Every month due is pulled'],
     ['GSTR-2B months pulled', c.months2B.pulled.length, c.months2B.due.length, c.months2B.missing.length ? `Not pulled: ${months(c.months2B.missing)}. Pull fetches them first.` : 'Every month due is pulled'],
+    ['IRP e-invoice status', '', '', ''],
+    ['With IRP e-invoice status', c.irpChecked, n, 'The IRP e-invoice status check, or the firm\'s record in the lookup sheet'],
+    ['Last IRP check failed, no answer since', c.irpFailed, n, 'Each row names the failure'],
+    ['No IRP e-invoice status', c.irpNotChecked, n, 'Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet\'s "E-invoice enabled from" / "E-invoice exemption" columns'],
     ['Lookup runs (newest first)', '', '', ''],
   ];
   if (!c.recentRuns.length) rows.push(['No lookup run recorded', '', '', 'Pull records every run (vendor_lookup_runs), even one that did not start']);
   for (const r of c.recentRuns) rows.push([`${dmyTime(r.run.requestedAt)}: ${r.shown}`, r.run.found + r.run.notFound, r.run.planned, r.words]);
+  rows.push(['IRP e-invoice check runs (newest first)', '', '', '']);
+  if (!c.einvRecentRuns.length) rows.push(['No IRP check run recorded', '', '', 'Pull → Check e-invoice on IRP records every run']);
+  for (const r of c.einvRecentRuns) rows.push([`IRP ${dmyTime(r.run.requestedAt)}: ${r.shown}`, r.run.found + r.run.notFound, r.run.planned, r.words]);
   const kinds = rows.map((r) => (r[1] === '' && r[2] === '' && r[3] === '' ? 'section' as const : 'data' as const));
   const tones: (RowTone | null)[] = rows.map((r) => {
     if (typeof r[1] !== 'number' || typeof r[2] !== 'number') return null;
     if (/: (stalled|refused|failed|stopped)$/.test(String(r[0]))) return 'bad';
-    if (/failed|No lookup/.test(String(r[0]))) return r[1] > 0 ? 'warn' : 'good';
+    if (/failed|No lookup|No IRP/.test(String(r[0]))) return r[1] > 0 ? 'warn' : 'good';
     return r[2] > 0 && r[1] < r[2] ? 'warn' : 'good';
   });
   return {
     name: 'Data coverage', title: 'Data coverage', headers: ['Item', 'Covered', 'Of', 'Notes'], rows, columnWidths: [44, 10, 8, 100],
     rowKinds: kinds, rowTones: tones,
     notes: ['A cell the report could not fill reads "Not retrieved — <reason>" (the lookup not run, failed, the portal page not showing the field, a statement not pulled); "Verification required" is kept for a legal judgement the data cannot settle.'],
+  };
+}
+
+const EINV_TONE = (r: VendorRow): RowTone => (r.einvRisk === 'Yes' || r.einvNotEnabled ? 'bad'
+  : r.einv.applicability === 'verify' || r.einv.watch ? 'warn' : r.einv.applicability === 'exempt' || r.einv.applicability === 'not_required' ? 'muted' : 'good');
+
+/** The E-Invoice Assessment sheet: one row per vendor GSTIN. */
+export function einvoiceSheet(res: VendorRiskResult): ReportSheet {
+  const headers = ['Vendor Name', 'GSTIN', 'Applicability', 'Basis', 'Liable From', 'Threshold in Force', 'IRP Enablement (checked on)', 'Exemption',
+    'Approaching / Next FY', 'Documents without IRN (tax)', 'Tax at Risk', 'Recommended Action', 'Source'];
+  const order = [...res.rows].sort((a, b) => b.einv.atRiskTax - a.einv.atRiskTax || +b.einvNotEnabled - +a.einvNotEnabled || a.name.localeCompare(b.name));
+  const rows = order.map((r) => {
+    const e = r.einv;
+    const actions = [...new Set(e.findings.map((f) => FINDINGS[f.code].action))];
+    return [
+      r.name, r.gstin, e.applicabilityText, e.basis || '—', e.liableFromText || '—', e.eraText, e.irp.text, e.exemptionText, e.watchText,
+      e.atRiskText, e.atRiskTax, actions.length ? actions.map((a, i) => (actions.length > 1 ? `${i + 1}. ${a}` : a)).join(' ') : 'None: keep the routine checks.',
+      [e.basisSource, e.irp.source].filter(Boolean).join('; ') || '—',
+    ];
+  });
+  return {
+    name: 'E-Invoice Assessment', title: 'E-Invoice Eligibility & ITC Risk Assessment', headers, rows,
+    columnWidths: [30, 17, 30, 60, 30, 40, 44, 44, 40, 24, 14, 60, 40], rowTones: order.map(EINV_TONE), toneColumn: 2, freezeColumns: 2,
+    pdfColumns: [0, 1, 2, 4, 6, 9, 11],
+    notes: [
+      'E-invoicing applies to an invoice dated D when the supplier\'s aggregate turnover in ANY preceding FY from 2017-18 exceeded the limit in force on D (rule 48(4)): '
+        + EINVOICE_ERAS.map((x) => `above ${x.limitText} from ${dmy(x.from)} (${x.notification})`).join('; ') + '.',
+      'Turnover evidence: the portal Search Taxpayer slab (one year) and the client\'s own purchases from the vendor (taxable value in 2A / 2B, a floor of its AATO). "Not required by the evidence held" is never a clearance: an earlier year may have crossed.',
+      'Exempt classes whatever the turnover (Notification 13/2020-CT para 2, as amended): SEZ unit (not developer), insurer / banking company / financial institution incl. NBFC, GTA, passenger transportation, multiplex cinema admission, government department and local authority (13/2022-CT). Taken from the firm\'s record or the portal\'s taxpayer type / constitution; a name is only "Verify: possibly exempt". A PSU is not exempt.',
+      'Enabled on the IRP without proven liability is "voluntary or auto-enabled", not proof of liability. Credit notes without an IRN are not an ITC risk for the client.',
+      'Tax at risk: B2B invoices and debit notes in 2A / 2B without an IRN dated on or after the date the evidence makes the vendor liable: not a valid invoice (rule 48(5)), so the ITC is at risk (s.16(2)(a), rule 36(1)).',
+      `${IRP_30_DAY_RULE.text}.`,
+    ],
   };
 }
 
@@ -103,6 +144,7 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
       ['Listed only where a provision supports withholding the ITC: hold pending verification, then release once the point is cleared.',
         'Withholding the tax portion of a payment is a commercial step; the 180-day payment condition (s.16(2), second proviso) still runs.'],
       'Nothing to hold.'),
+    einvoiceSheet(res),
     coverageSheet(res.coverage, info.fy),
     sheet('Recommendations', 'Practical recommendations and limitations', ['Kind', 'Point'],
       [...PRACTICAL.map((p) => ['Recommendation', p]), ...LIMITATIONS.map((l) => ['Limitation', l]), ...res.notes.map((n) => ['This report', n])],
@@ -131,6 +173,9 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
     alerts.push({ tone: 'warn', text: `${cov.notLookedUp} of ${cov.vendors} vendor GSTINs have no lookup${cov.lookupFailed ? ` (${cov.lookupFailed} whose last lookup failed)` : ''}: their cells say "Not retrieved" and why. Re-pull missing asks only those; when the portal will not answer, upload a vendor lookup sheet.` });
   }
   if (cov.months2A.missing.length) alerts.push({ tone: 'warn', text: `GSTR-2A not pulled for ${months(cov.months2A.missing)}: supplier filing flags and cancellation dates come from it. Pull fetches it first.` });
+  if (cov.einvRun && RUN_BAD.includes(cov.einvRun.shown)) alerts.push({ tone: 'bad', text: `Latest IRP e-invoice check ${cov.einvRun.shown}. ${cov.einvRun.words}` });
+  const einvBad = rows.filter((r) => r.einvRisk === 'Yes' || r.einvNotEnabled);
+  if (einvBad.length) alerts.push({ tone: 'bad', text: `${einvBad.length} vendor GSTIN${einvBad.length === 1 ? '' : 's'} liable for e-invoicing with documents at risk or not enabled: tax ${rupees(rows.reduce((s, r) => s + r.einv.atRiskTax, 0))} on documents without an IRN (rule 48(5)). See E-Invoice Assessment.` });
   if (cov.months2B.missing.length) alerts.push({ tone: 'warn', text: `GSTR-2B not pulled for ${months(cov.months2B.missing)}. Pull fetches it first.` });
   return {
     title: 'Vendor GSTIN Risk Report',
@@ -151,6 +196,9 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
       { label: 'Filing data', value: `${cov.filing} of ${cov.vendors}`, tone: cov.filing < cov.vendors ? 'warn' as RowTone : 'good' as RowTone, note: 'portal or GSTR-2A' },
       { label: 'GSTR-2A months', value: `${cov.months2A.pulled.length} of ${cov.months2A.due.length}`, tone: cov.months2A.missing.length ? 'warn' as RowTone : 'good' as RowTone },
       { label: 'GSTR-2B months', value: `${cov.months2B.pulled.length} of ${cov.months2B.due.length}`, tone: cov.months2B.missing.length ? 'warn' as RowTone : 'good' as RowTone },
+      { label: 'E-invoice tax at risk', value: rupees(rows.reduce((s, r) => s + r.einv.atRiskTax, 0)), tone: rows.some((r) => r.einv.atRiskTax > 0) ? 'bad' as RowTone : 'good' as RowTone, note: `${rows.filter((r) => r.einvRisk === 'Yes').length} vendors, rule 48(5)` },
+      { label: 'IRP e-invoice status', value: `${cov.irpChecked} of ${cov.vendors}`, tone: cov.irpChecked < cov.vendors ? 'warn' as RowTone : 'good' as RowTone,
+        note: cov.einvRun ? `last IRP run ${cov.einvRun.shown}` : 'Check e-invoice on IRP' },
       { label: 'Latest lookup run', value: run ? run.shown : 'none', tone: run && RUN_BAD.includes(run.shown) ? 'bad' as RowTone : run?.shown === 'done' ? 'good' as RowTone : 'muted' as RowTone, note: run ? dmyTime(run.run.requestedAt) : 'click Pull' },
     ],
     alerts,

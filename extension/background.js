@@ -654,6 +654,30 @@ const API = {
     return true;
   },
 
+  // 0.19.6: one IRP "e-Invoice Status of Taxpayer" lookup of a vendor GSTIN
+  // (mode einvoice_status), one new row of vendor_einvoice_lookups (history:
+  // never updated), through the same /rest/v1 path (x-gst-source / x-gst-actor).
+  // Only the table's own columns are sent; looked_up_at is the database's clock.
+  saveVendorEinvoiceLookup: async (row) => {
+    const r = row || {};
+    const gstin = String(r.gstin || '').trim().toUpperCase();
+    if (!/^[0-9A-Z]{15}$/.test(gstin)) throw new Error('not a GSTIN: ' + String(r.gstin || '').slice(0, 20));
+    if (!['ok', 'not_found', 'error'].includes(r.status)) throw new Error('unknown lookup status ' + r.status);
+    const cols = ['status', 'error', 'extension_version', 'looked_up_by', 'via_client_id', 'run_id', 'enabled', 'enabled_on',
+      'status_text', 'legal_name', 'exemption_note', 'payload'];
+    const out = { gstin, source: 'irp_einvoice_status' };
+    for (const k of cols) if (r[k] !== undefined) out[k] = r[k];
+    for (const k of ['looked_up_by', 'via_client_id']) if (out[k] != null && !UUID_RE.test(String(out[k]))) out[k] = null;
+    if (out.run_id != null && !UUID_RE.test(String(out.run_id))) delete out.run_id;
+    if (out.enabled !== undefined && typeof out.enabled !== 'boolean') out.enabled = null;
+    if (out.enabled_on != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(out.enabled_on))) out.enabled_on = null;
+    const cut = { error: 2000, status_text: 500, legal_name: 300, exemption_note: 2000 };
+    for (const [k, n] of Object.entries(cut)) if (typeof out[k] === 'string') out[k] = out[k].slice(0, n);
+    if (!out.extension_version) out.extension_version = EXT_VERSION;
+    await post('vendor_einvoice_lookups', [out]);
+    return true;
+  },
+
   upsertTaxpayerProfile: async (clientId, patchObj) => {
     const write = async (obj) => {
       const ex = await sel(`gst_taxpayer_profile?client_id=eq.${clientId}&select=id&limit=1`);
@@ -995,6 +1019,8 @@ const API = {
   // 'liabilityledger' | 'cashledger' (see reportsCatalog.ts `pull.mode` and
   // content.js's chainOrStop()). Human does the CAPTCHA.
   startSectionPull: async (info) => {
+    // 0.19.6: the IRP's e-invoice status search needs no portal login (its own start below).
+    if (info && info.mode === 'einvoice_status') return API.startEinvoiceStatus(info);
     const c = await API.getClient(info.clientId);
     if (!c || !c.gst_user_id) throw new Error('This client has no saved GST credentials.');
     // Reports Hub can select several periods at once ("This FY" etc) — queue
@@ -1031,6 +1057,34 @@ const API = {
       } catch (e) { /* the run row stays planned; the report shows it stalled */ }
     }
     return { started: true, client: c.name, mode: info.mode, periods: periods.length };
+  },
+
+  // 0.19.6: the Vendor GSTIN Risk report's e-invoice status Pull (mode
+  // einvoice_status). No GST portal login and no saved credentials needed: the
+  // tab opens the IRP (einvoice1.gst.gov.in), where content.js looks each GSTIN
+  // up on the public "e-Invoice Status of Taxpayer" search; the CAPTCHA is the
+  // firm's CAPTCHA extension's or a person's. The client only names the row's
+  // via_client_id. gstins and run_id as for gstin_search.
+  startEinvoiceStatus: async (info) => {
+    let c = null;
+    try { c = info.clientId ? await API.getClient(info.clientId) : null; } catch (e) { c = null; }
+    const gstins = Array.isArray(info.gstins) ? info.gstins.map((g) => String(g || '').trim().toUpperCase()).filter((g) => /^[0-9A-Z]{15}$/.test(g)).slice(0, 500) : [];
+    const job = {
+      mode: 'einvoice_status', step: 'einvoice_status', period: '', periods: [''], periodIdx: 0, idx: 0, startedAt: Date.now(),
+      actorId: info.actorId || null,
+      clients: [{ clientId: (c && c.id) || info.clientId || null, creds: { name: (c && c.name) || 'IRP e-invoice status', gstin: (c && c.gstin) || null } }],
+      gstins,
+      ...(UUID_RE.test(String(info.run_id || '')) ? { vendorRunId: String(info.run_id) } : {}),
+    };
+    const tab = await chrome.tabs.create({ url: 'https://einvoice1.gst.gov.in/' });
+    job.tabId = tab.id;
+    await setActiveJob(job);
+    if (job.vendorRunId) {
+      try {
+        await API.updateVendorLookupRun(job.vendorRunId, { status: 'started', stage: 'irp_search_page', extension_version: EXT_VERSION, heartbeat_at: new Date().toISOString() });
+      } catch (e) { /* the run row stays planned; the report shows it stalled */ }
+    }
+    return { started: true, client: (c && c.name) || null, mode: 'einvoice_status', gstins: gstins.length };
   },
 
   // Same as startSectionPull but queues MULTIPLE clients with saved

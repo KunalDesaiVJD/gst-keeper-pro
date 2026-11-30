@@ -46,6 +46,15 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
   not answer is tried on the public `services/searchtp` (`payload.served_by`); the run
   stops early when its first GSTIN fails on every page. The page's selectors are
   not confirmed live yet (see `docs/VENDOR_GSTIN_RISK.md`).
+- For the same report's **e-invoice status** (`einvoice_status`, v0.19.6): no portal
+  login; the tab opens the IRP (`einvoice1.gst.gov.in`), Search > e-Invoice Status of
+  Taxpayer (else `/Others/EinvEnabled`), types each GSTIN, waits up to 120 s for the
+  CAPTCHA box to be filled by the firm's own CAPTCHA extension or a person (never by
+  GST Keeper; unfilled, the run stops), presses Go and writes one
+  `vendor_einvoice_lookups` row per GSTIN (`enabled`, `enabled_on`, the page's own
+  words, legal name, any exemption note, the label / value pairs in `payload`), on the
+  same run ledger. One GSTIN a page, 3 to 4 s apart; a page it cannot read ends the
+  run with a snapshot. The IRP page is not confirmed live yet.
 - *(GSTR-2B pull is the next addition — it needs file-download handling.)*
 
 ## Install it once per browser (free, ~1 minute)

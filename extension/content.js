@@ -461,7 +461,8 @@
   // 0.8.2 that page counted as logged in, the sync steps kept opening pages the
   // portal sent back to it, and the run never moved on. Now the client is
   // recorded as having a password issue and the run goes to the next client.
-  if (job.step !== 'logout' && passwordChangePage()) {
+  // 0.19.6: never on the IRP's e-invoice status search, which logs no client in.
+  if (job.step !== 'logout' && job.step !== 'einvoice_status' && passwordChangePage()) {
     const heading = oneLine((($('h1,h2,h3,h4') || {}).textContent) || '').slice(0, 160);
     let pass = cur.creds && cur.creds.pass || null;
     if (!pass) { try { pass = await GSTKdb.getPortalPassword(cur.clientId); } catch (e) { pass = null; } }
@@ -490,6 +491,8 @@
     else if (job.step === 'gstr9_8a_pull') await handleGstr9EightAPull(job, cur, progress);
     // 0.19.0: vendor GSTINs on Search Taxpayer (the Vendor GSTIN Risk report's Pull).
     else if (job.step === 'gstin_search') await handleGstinSearch(job, cur, progress);
+    // 0.19.6: vendor e-invoice status on the IRP's public search (no portal login).
+    else if (job.step === 'einvoice_status') await handleEinvoiceStatus(job, cur, progress);
     else if (job.step === 'gstr1_pull') await handleGstr1Pull(job, cur, progress);
     else if (job.step === 'gstr2a_pull') await handleGstr2aPull(job, cur, progress);
     else if (job.step === 'creditledgertxn') await handleCreditLedgerTxnOnly(job, cur, progress);
@@ -9047,6 +9050,470 @@
       }
     }
     await finish(null);
+  }
+
+  // ── 0.19.6: e-invoice status of vendor GSTINs on the IRP (mode einvoice_status) ──
+  // For each GSTIN of job.gstins, the IRP's public "Search > e-Invoice Status of
+  // Taxpayer" (https://einvoice1.gst.gov.in, before any login) is asked whether
+  // the taxpayer is enabled for e-invoicing, the way a person asks it: the
+  // GSTIN typed into the page's box, the CAPTCHA left to the firm's own CAPTCHA
+  // extension or a person, then Go. One vendor_einvoice_lookups row per GSTIN
+  // (ok / not_found / error), source 'irp_einvoice_status'.
+  //  - No GST portal login: services.gst.gov.in is never opened by this mode,
+  //    and nothing is recorded on the client (no password issue, no sync log).
+  //  - The CAPTCHA is never filled, read or solved here. GST Keeper types only
+  //    the GSTIN and waits up to 120 s for the CAPTCHA box to hold a value
+  //    (shown in the tab's banner); nobody filling it in time stops the run:
+  //    "CAPTCHA not filled on the IRP search within 120 s".
+  //  - One GSTIN a page load (a fresh CAPTCHA each time), 3 to 4 s apart.
+  //  - A page it cannot read (no search form, or an answer it does not know)
+  //    ends the run with the page's address and a snapshot on the run row, so
+  //    the selectors can be fixed from it (as gstin_search 0.19.3 does).
+  // NOT CONFIRMED LIVE (29 Nov 2026, the IRP was not reachable from where this
+  // was written): the menu wording, the page address /Others/EinvEnabled, the
+  // form's fields and button, the result's labels and the "not found" and
+  // CAPTCHA wording are all guesses, read tolerantly by label text; each row's
+  // payload keeps the label / value pairs the page showed. An error the IRP
+  // shows in a native alert() box is not seen here (the tab waits on it).
+  // Everything here is new and used only by this mode: no other job reaches it.
+  // Functions, not consts: the dispatcher above runs before a const declared
+  // down here is initialised (see the note at the top of this file).
+  function eisConf() {
+    return {
+      home: 'https://einvoice1.gst.gov.in/',                    // not confirmed live
+      statusPage: 'https://einvoice1.gst.gov.in/Others/EinvEnabled', // not confirmed live
+      paceMs: 3000,          // between two GSTINs, plus up to paceJitterMs
+      paceJitterMs: 1000,
+      maxGstins: 500,
+      maxFailsInRow: 5,
+      captchaMs: 120000,     // the CAPTCHA box to hold a value (never filled here)
+      captchaSteadyMs: 1500, // the value unchanged this long before Go (a person typing)
+      lookupMs: 30000,       // an answer after Go, on the same page
+      resultMs: 10000,       // an answer on the page loaded after Go
+      pageMs: 20000,         // the search form on its page
+      maxLoadsPerGstin: 4,
+      maxCaptchaRefused: 3,
+      pollMs: 300,
+      gstinRe: /^[0-9]{2}[0-9A-Z]{13}$/,
+      uuidRe: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+    };
+  }
+  function eisOnIrp() { return /(^|\.)einvoice1\.gst\.gov\.in$/i.test(String(location.hostname || '')); }
+  function eisShortUrl(u) { return String(u || '').replace(/^https:\/\/einvoice1\.gst\.gov\.in/i, ''); }
+
+  // The run ledger (vendor_lookup_runs, kind 'einvoice_status'): the same columns as gstin_search's.
+  async function eisRun(job, patch) {
+    if (!job || !job.vendorRunId) return;
+    try { await GSTKdb.updateVendorLookupRun(job.vendorRunId, { ...patch, heartbeat_at: new Date().toISOString() }); } catch (e) { /* a record only */ }
+  }
+  async function eisRunEnd(job, status, reason, extra) {
+    if (!job || !job.vendorRunId || job.eisRunEnded) return;
+    job.eisRunEnded = true;
+    const s = job.eis || {};
+    await eisRun(job, {
+      status, stop_reason: reason || null, finished_at: new Date().toISOString(),
+      found: s.ok || 0, not_found: s.not_found || 0, failed: s.error || 0, ...(extra || {}),
+    });
+  }
+  function eisSnapshot() {
+    const text = gsBodyText().slice(0, 20000);
+    let html = '';
+    try {
+      const f = eisForm();
+      const areas = [f && f.input && f.input.closest ? f.input.closest('form') : null, $('form'), $('main'), $('.container'), $('#content')].filter(Boolean);
+      const uniq = areas.filter((x, i) => areas.indexOf(x) === i && !areas.slice(0, i).some((y) => y.contains && y.contains(x)));
+      html = uniq.map((e) => String(e.outerHTML || '')).filter(Boolean).join('\n').slice(0, 20000);
+      if (!html && document.body) html = String(document.body.outerHTML || '').slice(0, 20000);
+    } catch (e) { /* the text alone */ }
+    return { url: location.href, text, html };
+  }
+
+  // The search form (not confirmed live): the GSTIN box (label / placeholder /
+  // name / id naming GSTIN), the CAPTCHA box (/captcha/i) and the Go / Search /
+  // Submit button, preferably in the GSTIN box's own form.
+  function eisForm() {
+    const boxes = $$('input').filter((i) => gsVisible(i) && !/^(hidden|checkbox|radio|submit|button|password|image|file)$/i.test(String(i.type || 'text')));
+    const labelOf = (i) => {
+      let t = '';
+      try {
+        if (i.id) { const l = $$('label').find((x) => x.getAttribute('for') === i.id); if (l) t += ' ' + (l.textContent || ''); }
+        const own = i.closest ? i.closest('label') : null;
+        if (own) t += ' ' + (own.textContent || '');
+      } catch (e) { /* attributes alone */ }
+      return t;
+    };
+    const named = (i) => gsAttrs(i) + ' ' + labelOf(i);
+    const input = boxes.find((i) => /gstin/i.test(named(i)) && !/captcha/i.test(named(i)));
+    if (!input) return null;
+    const captcha = boxes.find((i) => i !== input && /captcha/i.test(named(i))) || null;
+    const form = input.closest ? input.closest('form') : null;
+    const words = (b) => oneLine(b.tagName === 'BUTTON' || b.tagName === 'A' ? (b.textContent || '') : (b.value || b.textContent || ''));
+    const isBtn = (b) => gsVisible(b) && (b.tagName === 'BUTTON' || (b.tagName === 'INPUT' && /^(submit|button)$/i.test(String(b.type || ''))));
+    const good = (b) => /\b(go|search|submit)\b/i.test(words(b)) && !/log\s*(in|out)|sign\s*(in|out)|reset|clear|refresh|cancel/i.test(words(b));
+    const all = [...$$('button'), ...$$('input')].filter(isBtn);
+    const btn = all.find((b) => good(b) && form && form.contains(b)) || all.find(good) || null;
+    return btn ? { input, captcha, btn } : null;
+  }
+  // The menu's own link to the page (not confirmed live).
+  function eisMenuLink() {
+    return $$('a').find((a) => /e-?\s*invoice\s+status\s+of\s+taxpayer|status\s+of\s+taxpayer/i.test(oneLine(a.textContent || ''))) || null;
+  }
+  function eisHref(a) {
+    const raw = String((a && a.getAttribute && a.getAttribute('href')) || '').trim();
+    if (!raw || raw === '#' || /^javascript:/i.test(raw)) return null;
+    try { const u = new URL(a.href || raw, location.href); return /(^|\.)gst\.gov\.in$/i.test(u.hostname) ? u.href : null; } catch (e) { return null; }
+  }
+
+  // ── Reading the answer (not confirmed live) ──
+  // Every label / value pair the page shows: two-cell table rows, a header row
+  // over one data row, dt / dd, and a short label (label, strong, b, th, dt,
+  // span) followed by its value. The banner and the search form's own field
+  // labels are left out.
+  function eisPairs() {
+    const pairs = [];
+    const seen = new Set();
+    const add = (l, v) => {
+      l = oneLine(l).replace(/\s*:\s*$/, '');
+      v = oneLine(v).replace(/^:\s*/, '');
+      if (!l || !v || l.length > 80 || v.length > 400 || l === v) return;
+      const k = l + '\u0001' + v;
+      if (seen.has(k)) return;
+      seen.add(k);
+      pairs.push({ label: l, value: v });
+    };
+    const skip = (e) => !!(e.closest && (e.closest('#gstk-banner') || e.closest('nav') || e.closest('.navbar') || e.closest('header') || e.closest('footer')));
+    const holdsInput = (e) => !!(e && e.querySelector && (e.querySelector('input') || e.querySelector('select') || e.querySelector('button')));
+    for (const tr of $$('tr')) {
+      if (skip(tr)) continue;
+      const cells = Array.from(tr.children).filter((c) => /^(TD|TH)$/.test(c.tagName));
+      if (cells.length === 2 && !holdsInput(tr)) add(cells[0].textContent, cells[1].textContent);
+    }
+    for (const t of $$('table')) {
+      if (skip(t)) continue;
+      const rows = Array.from(t.querySelectorAll('tr'));
+      if (rows.length < 2) continue;
+      const head = Array.from(rows[0].children).filter((c) => /^(TD|TH)$/.test(c.tagName));
+      if (head.length < 3 || !head.every((c) => c.tagName === 'TH')) continue;
+      for (const r of rows.slice(1, 3)) {
+        const cells = Array.from(r.children).filter((c) => /^(TD|TH)$/.test(c.tagName));
+        if (cells.length !== head.length || holdsInput(r)) continue;
+        head.forEach((hc, i) => add(hc.textContent, cells[i].textContent));
+      }
+    }
+    for (const dt of $$('dt')) {
+      if (skip(dt)) continue;
+      const dd = dt.nextElementSibling;
+      if (dd && dd.tagName === 'DD') add(dt.textContent, dd.textContent);
+    }
+    for (const el of $$('label, strong, b, span, th, p')) {
+      if (skip(el) || holdsInput(el)) continue;
+      const l = oneLine(el.textContent);
+      if (!l || l.length > 80) continue;
+      const nx = el.nextElementSibling;
+      if (nx && !holdsInput(nx) && !/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(nx.tagName)) { add(l, nx.textContent); continue; }
+      const par = el.parentElement;
+      if (par && !holdsInput(par) && par.children.length <= 3) {
+        const rest = oneLine(par.textContent).slice(oneLine(par.textContent).indexOf(l) + l.length);
+        if (/^\s*:/.test(rest) || (/:\s*$/.test(l) && rest)) add(l, rest);
+      }
+    }
+    return pairs.slice(0, 80);
+  }
+  // Yes / No and their kin to true / false; anything else null.
+  function eisYesNo(v) {
+    const s = oneLine(v).toLowerCase();
+    if (/^(no|n|not\s+enabled|disabled|not\s+applicable|not\s+eligible|inactive|false)\b/.test(s)) return false;
+    if (/^(yes|y|enabled|active|applicable|eligible|true)\b/.test(s)) return true;
+    return null;
+  }
+  // A date in the value (dd/mm/yyyy, dd-mm-yyyy, dd.mm.yyyy, yyyy-mm-dd, dd-Mon-yyyy, dd Mon yyyy) to ISO.
+  function eisDate(v) {
+    const s = String(v == null ? '' : v);
+    let m = s.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/);
+    if (m) return gsDate(m[1] + '/' + m[2] + '/' + m[3]);
+    if ((m = s.match(/\b(\d{4})-(\d{2})-(\d{2})\b/))) return gsDate(m[0]);
+    if ((m = s.match(/\b(\d{1,2})[\s/-]+([A-Za-z]{3})[A-Za-z]*[\s/,-]+(\d{4})\b/))) {
+      const mo = MONTH_ABBR[m[2].toUpperCase()];
+      if (mo) return gsDate(m[1] + '/' + mo + '/' + m[3]);
+    }
+    return null;
+  }
+  function eisNfRe() {
+    return /invalid\s+gstin|gstin\s*(\/\s*uin)?.{0,40}\b(is\s+)?(invalid|not\s+found|does\s+not\s+exist|not\s+registered|not\s+available)|not\s+a\s+valid\s+gstin|no\s+(such\s+)?(record|data|details?|taxpayer)s?\s+(is\s+|are\s+)?(found|available)|records?\s+not\s+found/i;
+  }
+  function eisCaptchaBadRe() {
+    return /(invalid|incorrect|wrong|mismatch(ed)?)\s+(the\s+)?captcha|captcha\s+(code\s+)?(is\s+)?(invalid|incorrect|wrong|not\s+(valid|match(ed)?)|mismatch(ed)?|expired)|enter\s+(the\s+)?(valid|correct)\s+captcha/i;
+  }
+  function eisMessages() {
+    return $$(gsMsgSel() + ', .alert, .validation-summary-errors, .field-validation-error, .text-warning')
+      .filter((e) => gsVisible(e) && !(e.closest && e.closest('#gstk-banner')))
+      .map((e) => oneLine(e.textContent).slice(0, 300)).filter(Boolean);
+  }
+  // What the page says about one GSTIN: { kind: 'ok' | 'not_found' | 'captcha' | null, ... }.
+  function eisRead(gstin) {
+    const pairs = eisPairs();
+    const msgs = eisMessages();
+    const out = { pairs, msgs, enabled: null, enabled_on: null, status_text: null, legal_name: null, exemption_note: null, sentence: null };
+    const capMsg = msgs.find((m) => eisCaptchaBadRe().test(m));
+    const nfMsg = msgs.find((m) => eisNfRe().test(m) && !eisCaptchaBadRe().test(m));
+    const enRx = /e\s*-?\s*invoic(e|ing)|enabl|applicab|eligib|^status$/i;
+    for (const p of pairs) {
+      if (out.enabled !== null) break;
+      if (!enRx.test(p.label) || /gstin\b.*status|registration|taxpayer\s+status|reg(n|d)?\.?\s*status/i.test(p.label)) continue;
+      const yn = eisYesNo(p.value);
+      if (yn !== null) { out.enabled = yn; out.status_text = (p.label + ': ' + p.value).slice(0, 500); }
+    }
+    for (const p of pairs) {
+      if (out.enabled_on) break;
+      if (/enabl|effective|from|w\.?\s*e\.?\s*f|since|date/i.test(p.label) && !/cancel|registration|filing|request|generat/i.test(p.label)) {
+        const d = eisDate(p.value);
+        if (d) out.enabled_on = d;
+      }
+    }
+    const nm = pairs.find((p) => /legal\s*name/i.test(p.label)) || pairs.find((p) => /trade\s*name|name\s+of\s+(the\s+)?(taxpayer|business)|^(taxpayer\s+)?name$/i.test(p.label));
+    if (nm) out.legal_name = nm.value.slice(0, 300);
+    const text = gsBodyText();
+    const ex = pairs.filter((p) => /exempt|declaration/i.test(p.label + ' ' + p.value)).map((p) => p.label + ': ' + p.value);
+    const sentences = eisSentences();
+    for (const s of sentences) if (/exempt/i.test(s) && s.length <= 400 && s.toUpperCase().includes(gstin) && !ex.some((x) => x.includes(s))) ex.push(s);
+    if (ex.length) out.exemption_note = ex.join(' | ').slice(0, 2000);
+    // A sentence naming this GSTIN ("GSTIN … is enabled for e-invoicing from …").
+    if (out.enabled === null) {
+      const s = sentences.find((x) => x.toUpperCase().includes(gstin) && /e\s*-?\s*invoic|enabl/i.test(x) && x.length <= 400);
+      if (s) {
+        if (/\bnot\s+(been\s+)?(enabled|eligible|applicable|required)|\bdisabled\b/i.test(s)) out.enabled = false;
+        else if (/\b(is|has\s+been|been|are|was)\s+enabled\b|\benabled\s+(for|from|w\.?e\.?f)|\beligible\s+(for|to)\b/i.test(s)) out.enabled = true;
+        if (out.enabled !== null) { out.sentence = s; out.status_text = s.slice(0, 500); if (!out.enabled_on) out.enabled_on = eisDate(s); }
+      }
+    }
+    if (out.enabled === false) out.enabled_on = null;
+    if (capMsg) return { ...out, kind: 'captcha', message: capMsg };
+    if (out.enabled !== null) return { ...out, kind: 'ok' };
+    if (nfMsg) return { ...out, kind: 'not_found', message: nfMsg };
+    const nfText = sentences.find((x) => eisNfRe().test(x) && x.length <= 300);
+    if (nfText && (pairs.length || msgs.length || text.toUpperCase().includes(gstin))) return { ...out, kind: 'not_found', message: nfText };
+    return { ...out, kind: null };
+  }
+  // The page's short texts, element by element (textContent runs block
+  // elements together), each split into sentences, shortest first.
+  function eisSentences() {
+    const out = [];
+    for (const e of $$('p, div, span, td, li, label, strong, b, h1, h2, h3, h4, h5, h6, font, small')) {
+      if (e.closest && (e.closest('#gstk-banner') || e.closest('script') || e.closest('style'))) continue;
+      const t = oneLine(e.textContent);
+      if (t.length < 3 || t.length > 600) continue;
+      for (const x of t.split(/(?<=[.!])\s+/)) { const y = oneLine(x); if (y && !out.includes(y)) out.push(y); }
+    }
+    return out.sort((a, b) => a.length - b.length);
+  }
+  function eisType(input, gstin) {
+    try { input.focus(); } catch (e) { /* noop */ }
+    input.value = gstin;
+    for (const t of ['input', 'change', 'keyup', 'blur']) input.dispatchEvent(new Event(t, { bubbles: true }));
+  }
+  // The row of vendor_einvoice_lookups (background.js keeps only its columns).
+  function eisRow(job, cur, gstin, status, error, r, extra) {
+    const C = eisConf();
+    const row = {
+      gstin, status, error: error || null, extension_version: EXT_VERSION,
+      looked_up_by: typeof job.actorId === 'string' && C.uuidRe.test(job.actorId) ? job.actorId : null,
+      via_client_id: cur && typeof cur.clientId === 'string' && C.uuidRe.test(cur.clientId) ? cur.clientId : null,
+      enabled: r && typeof r.enabled === 'boolean' ? r.enabled : null,
+      enabled_on: (r && r.enabled_on) || null,
+      status_text: (r && r.status_text) || null,
+      legal_name: (r && r.legal_name) || null,
+      exemption_note: (r && r.exemption_note) || null,
+      payload: {
+        page: location.href, read: r ? { pairs: r.pairs, messages: r.msgs, sentence: r.sentence || undefined } : undefined,
+        not_confirmed_live: true, ...(extra || {}),
+      },
+    };
+    if (job.vendorRunId) row.run_id = job.vendorRunId;
+    return row;
+  }
+
+  async function handleEinvoiceStatus(job, cur, progress) {
+    try {
+      await eisHandle(job, cur, progress);
+    } catch (e) {
+      const msg = (e && e.message) || String(e || 'unknown error');
+      if (msg === 'cancelled') { await eisRunEnd(job, 'stopped', 'cancelled in the IRP tab'); throw e; }
+      let snap = null;
+      try { snap = eisSnapshot(); } catch (_) { snap = null; }
+      await eisRunEnd(job, 'failed', 'GST Keeper error in the IRP e-invoice status lookup: ' + msg.slice(0, 300), {
+        stage: 'error', ...(snap ? gsSnapPatch(snap) : {}),
+        detail: { error: msg.slice(0, 1000), stack: String((e && e.stack) || '').slice(0, 4000), gstin_index: job.eis ? job.eis.idx : null, page: location.href },
+      });
+      banner('Vendor e-invoice status lookup failed: ' + msg.slice(0, 200) + '. The run is recorded in GST Keeper; Pull again to go on. You can close this tab.', '#dc2626');
+      await clearJob();
+    }
+  }
+
+  async function eisHandle(job, cur, progress) {
+    const C = eisConf();
+    const s = job.eis || (job.eis = { idx: 0, ok: 0, not_found: 0, error: 0, errorsInRow: 0, saveFails: 0, pagesTried: [] });
+    for (const k of ['idx', 'ok', 'not_found', 'error', 'errorsInRow', 'saveFails']) if (typeof s[k] !== 'number') s[k] = 0;
+    if (!Array.isArray(s.pagesTried)) s.pagesTried = [];
+    const list = (Array.isArray(job.gstins) ? job.gstins : []).map((g) => String(g || '').trim().toUpperCase()).filter((g) => C.gstinRe.test(g));
+    const gstins = [...new Set(list)].slice(0, C.maxGstins);
+    const counts = () => s.ok + ' found, ' + s.not_found + ' not found, ' + s.error + ' failed';
+    const runCounts = () => ({ found: s.ok, not_found: s.not_found, failed: s.error });
+    const finish = async (why, color, snap) => {
+      const left = Math.max(0, gstins.length - s.idx);
+      banner('Vendor e-invoice status ' + (why ? 'stopped: ' + why + '. ' : 'done: ') + counts()
+        + (left && why ? '; ' + left + ' not looked up (Pull again for them)' : '')
+        + '. You can close this tab.', color || (why ? '#d97706' : '#16a34a'));
+      await eisRunEnd(job, why ? 'stopped' : 'done', why || null, {
+        stage: why ? 'stopped' : 'done', ...(snap ? gsSnapPatch(snap) : {}),
+        detail: { left, page_ok: s.pageOk || null, pages_tried: s.pagesTried.map(eisShortUrl) },
+      });
+      await clearJob();
+    };
+    const go = async (href) => { await setJob(job); location.href = href; };
+    if (!gstins.length) { await finish('no valid GSTIN was given to look up', '#dc2626'); return; }
+    if (s.idx >= gstins.length) { await finish(null); return; }
+    // Only the IRP: never the GST portal's login (this mode needs none).
+    if (!eisOnIrp()) { await go(s.pageOk || C.home); return; }
+
+    // The e-Invoice Status of Taxpayer page.
+    await eisRun(job, { status: 'running', stage: 'irp_search_page', ...runCounts() });
+    const onPage = !!s.pageOk && location.href === s.pageOk || s.pagesTried.includes(location.href) || /einvenabled|status/i.test(location.pathname);
+    let form = await gsUntil(() => eisForm(), onPage ? C.pageMs : 1500);
+    if (!form) {
+      const link = await gsUntil(() => eisMenuLink(), 5000);
+      const h = link ? eisHref(link) : null;
+      if (h && !s.pagesTried.includes(h)) { s.pagesTried.push(h); banner('Opening the IRP\'s e-Invoice Status of Taxpayer page…' + progress); await go(h); return; }
+      if (link && !h && !s.menuClicked) {
+        s.menuClicked = true;
+        await setJob(job);
+        try { link.click(); } catch (e) { /* the address below */ }
+        form = await gsUntil(() => eisForm(), C.pageMs);
+      }
+      if (!form) {
+        if (!s.pagesTried.includes(C.statusPage)) { s.pagesTried.push(C.statusPage); banner('Opening the IRP\'s e-Invoice Status of Taxpayer page…' + progress); await go(C.statusPage); return; }
+        await finish('could not find the e-Invoice Status of Taxpayer search on the IRP (tried ' + (s.pagesTried.map(eisShortUrl).join(', ') || 'none')
+          + '); the page snapshot is on the run', '#dc2626', eisSnapshot());
+        return;
+      }
+    }
+    s.pageOk = location.href.split('#')[0];
+
+    const gstin = gstins[s.idx];
+    if (!s.cur || s.cur.gstin !== gstin) s.cur = { gstin, loads: 0, tries: 0, captchaRefused: 0, submitted: false, lastCaptcha: null };
+    const c = s.cur;
+    c.loads++;
+    const where = (s.idx + 1) + ' of ' + gstins.length;
+    let res = null;
+    if (c.loads > C.maxLoadsPerGstin) {
+      res = { kind: 'error', reason: 'the IRP page was loaded ' + (c.loads - 1) + ' times for this GSTIN without an answer' + (c.lastReason ? ' (last: ' + c.lastReason + ')' : '') };
+    }
+    // The page loaded after Go: its answer.
+    if (!res && c.submitted) {
+      banner('Reading the IRP\'s answer for vendor GSTIN ' + where + ' (' + gstin + ')…' + progress);
+      const r = await gsUntil(() => { const x = eisRead(gstin); return x.kind ? x : null; }, C.resultMs);
+      res = r || { kind: 'unread', read: eisRead(gstin) };
+      if (res.kind === 'captcha' || res.kind === 'unread') c.submitted = false;
+    }
+    // Type the GSTIN, wait for the CAPTCHA, Go; then the answer on this page
+    // (or on the next one, when Go sends the form).
+    while (!res || res.kind === 'captcha' || res.kind === 'unread') {
+      if (res && res.kind === 'captcha') {
+        c.captchaRefused++;
+        if (c.captchaRefused >= C.maxCaptchaRefused) { res = { kind: 'error', reason: 'the IRP refused the CAPTCHA ' + c.captchaRefused + ' times (' + res.message + ')', read: res }; break; }
+        banner('The IRP refused the CAPTCHA (' + res.message + '). Type it again on the page (vendor GSTIN ' + where + '); GST Keeper never fills it.' + progress, '#f59e0b');
+      } else if (res && res.kind === 'unread') {
+        c.lastReason = 'no answer the extension could read';
+        if (c.tries >= 1) break;
+        c.tries++;
+        await eisRun(job, { status: 'running', stage: 'looking_up', ...runCounts() });
+        await go(s.pageOk);
+        return;
+      }
+      res = null;
+      const f = eisForm() || form;
+      banner('Checking e-invoice status of vendor GSTIN ' + where + ' (' + gstin + ') on the IRP: ' + counts() + '…' + progress);
+      await eisRun(job, { status: 'running', stage: 'looking_up', ...runCounts() });
+      eisType(f.input, gstin);
+      let capVal = '';
+      if (f.captcha) {
+        let waited = 0, steady = 0, last = null, asked = false;
+        for (let n = 0; ; n++) {
+          const box = (eisForm() || f).captcha || f.captcha;
+          const v = String((box && box.value) || '').trim();
+          const fresh = v.length >= 4 && v !== c.lastCaptcha;
+          steady = fresh && v === last ? steady + C.pollMs : 0;
+          last = v;
+          if (fresh && steady >= C.captchaSteadyMs) { capVal = v; break; }
+          if (!asked) {
+            asked = true;
+            banner('Fill the CAPTCHA on the IRP page to continue (vendor GSTIN ' + where + ', ' + gstin + '; up to ' + Math.round(C.captchaMs / 1000)
+              + ' s). GST Keeper never fills it: the firm\'s CAPTCHA extension or a person does.' + progress, '#f59e0b');
+            await eisRun(job, { status: 'running', stage: 'captcha_wait', ...runCounts() });
+          }
+          if (n > 0 && n % 100 === 0) await eisRun(job, { status: 'running', stage: 'captcha_wait', ...runCounts() });
+          if ((eisForm() || f).input.value !== gstin) eisType((eisForm() || f).input, gstin);
+          waited += C.pollMs;
+          if (waited >= C.captchaMs) {
+            const snap = eisSnapshot();
+            await finish('CAPTCHA not filled on the IRP search within ' + Math.round(C.captchaMs / 1000) + ' s', '#dc2626', snap);
+            return;
+          }
+          await sleep(C.pollMs);
+        }
+      }
+      if (s.idx > 0 && !c.paced) { c.paced = true; await sleep(C.paceMs + Math.floor(Math.random() * C.paceJitterMs)); }
+      c.lastCaptcha = capVal || null;
+      c.submitted = true;
+      c.pressedAt = Date.now();
+      const pre = eisMessages();
+      await setJob(job);
+      try { f.btn.click(); } catch (e) { /* the wait below decides */ }
+      let r = null;
+      for (let waited = 0, n = 0; waited < C.lookupMs; waited += C.pollMs, n++) {
+        await sleep(C.pollMs);
+        const x = eisRead(gstin);
+        if (x.kind === 'captcha' && pre.includes(x.message)) continue;
+        if (x.kind === 'not_found' && pre.includes(x.message)) continue;
+        if (x.kind) { r = x; break; }
+        if (n > 0 && n % 100 === 0) await eisRun(job, { status: 'running', stage: 'looking_up', ...runCounts() });
+      }
+      res = r || { kind: 'unread', read: eisRead(gstin) };
+      if (res.kind === 'captcha' || res.kind === 'unread') c.submitted = false;
+    }
+
+    // One row for this GSTIN.
+    const extra = { flow: 'irp_page', served_by: 'irp_public', loads: c.loads, tries: c.tries + 1, captcha_refused: c.captchaRefused || 0 };
+    let row;
+    let unreadable = false;
+    if (res.kind === 'ok') row = eisRow(job, cur, gstin, 'ok', null, res, extra);
+    else if (res.kind === 'not_found') row = eisRow(job, cur, gstin, 'not_found', res.message || 'the IRP has no such GSTIN', res, extra);
+    else {
+      unreadable = res.kind === 'unread';
+      const reason = unreadable ? 'the IRP\'s answer could not be read (no e-invoice status, "not found" or CAPTCHA message found on the page, tried ' + (c.tries + 1) + ' times)' : (res.reason || 'the lookup failed');
+      row = eisRow(job, cur, gstin, 'error', reason, res.read || null, { ...extra, snapshot: gsBodyText().slice(0, 3000) });
+    }
+    let saved = true;
+    try { await GSTKdb.saveVendorEinvoiceLookup(row); s.saveFails = 0; }
+    catch (e) { saved = false; s.saveFails++; s.lastSaveError = (e && e.message) || 'save failed'; }
+    if (row.status === 'error') { s.error++; s.errorsInRow++; }
+    else { s[row.status]++; s.errorsInRow = 0; }
+    s.idx++;
+    s.cur = null;
+    await setJob(job);
+    const snap = row.status === 'error' ? eisSnapshot() : null;
+    await eisRun(job, { status: 'running', stage: 'looking_up', ...runCounts(), ...(snap ? gsSnapPatch(snap) : {}) });
+    if (!saved && s.saveFails >= 2) { await finish('GST Keeper did not take the lookups (' + s.lastSaveError + ')', '#dc2626'); return; }
+    if (unreadable) {
+      await finish('the IRP page\'s answer for ' + gstin + ' could not be read (' + eisShortUrl(location.href) + '); the page snapshot is on the run', '#dc2626', snap);
+      return;
+    }
+    if (s.errorsInRow >= C.maxFailsInRow) { await finish(C.maxFailsInRow + ' lookups failed in a row (last: ' + row.error + ')', '#dc2626', snap); return; }
+    if (s.idx >= gstins.length) { await finish(null); return; }
+    // The next GSTIN on a fresh page (a fresh CAPTCHA), after a polite pause.
+    banner('Vendor GSTIN ' + where + ' done: ' + counts() + '. Next in a few seconds…' + progress);
+    await sleep(C.paceMs + Math.floor(Math.random() * C.paceJitterMs));
+    if (s.cur === null) s.cur = { gstin: gstins[s.idx], loads: 0, tries: 0, captchaRefused: 0, submitted: false, lastCaptcha: null, paced: true };
+    await go(s.pageOk);
   }
 
   // --- mapping helpers (mirror the agent) ---

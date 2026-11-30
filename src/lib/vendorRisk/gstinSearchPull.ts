@@ -43,6 +43,13 @@ export const LOOKUP_FRESH_DAYS = 30;
 export const MAX_PER_PULL = 150;
 /** The Pull action that asks only the GSTINs with no usable answer ("Re-pull missing"). */
 export const REPULL_MISSING = 'missing';
+/** The extension that checks e-invoice enablement on the IRP's public search (mode einvoice_status). */
+export const EINVOICE_STATUS_VERSION = '0.19.6';
+export const EINVOICE_STATUS_MODE = 'einvoice_status';
+/** The Pull action that checks e-invoice enablement on the IRP ("Check e-invoice on IRP"). */
+export const EINVOICE_ACTION = 'einvoice';
+/** GSTINs per IRP check (each needs its CAPTCHA filled). */
+export const MAX_EINV_PER_PULL = 100;
 /** The extension that runs gstr2a2b_pull (one login, per-month want). */
 const COMBINED_2A2B_VERSION = '0.13.0';
 
@@ -99,15 +106,17 @@ export async function supplierGstins(clientId: string, months: string[]): Promis
 /** Per GSTIN: when it was last answered (ok / not_found) and when a lookup of it last failed. */
 export interface LookupState { answeredAt: string | null; erroredAt: string | null }
 
-async function lookupStates(gstins: string[]): Promise<Map<string, LookupState>> {
+async function lookupStates(gstins: string[], tables: { latest: string; rows: string } = { latest: 'vendor_gstin_latest', rows: 'vendor_gstin_lookups' }): Promise<Map<string, LookupState>> {
+  type Q = { select: (c: string) => { in: (c: string, v: string[]) => PromiseLike<{ data: { gstin: string | null; looked_up_at: string | null }[] | null; error: unknown }> & { eq: (c: string, v: string) => PromiseLike<{ data: { gstin: string | null; looked_up_at: string | null }[] | null; error: unknown }> } } };
+  const from = (t: string) => supabase.from(t as never) as unknown as Q;
   const at = new Map<string, LookupState>();
   const get = (g: string) => at.get(g) ?? (at.set(g, { answeredAt: null, erroredAt: null }), at.get(g)!);
   for (let i = 0; i < gstins.length; i += 200) {
     const chunk = gstins.slice(i, i + 200);
-    const { data, error } = await supabase.from('vendor_gstin_latest').select('gstin, looked_up_at').in('gstin', chunk);
+    const { data, error } = await from(tables.latest).select('gstin, looked_up_at').in('gstin', chunk);
     if (error) throw error;
     for (const r of data || []) if (r.gstin && r.looked_up_at) get(r.gstin).answeredAt = r.looked_up_at;
-    const errs = await supabase.from('vendor_gstin_lookups').select('gstin, looked_up_at').in('gstin', chunk).eq('status', 'error');
+    const errs = await from(tables.rows).select('gstin, looked_up_at').in('gstin', chunk).eq('status', 'error');
     if (errs.error) throw errs.error;
     for (const r of errs.data || []) {
       if (!r.gstin || !r.looked_up_at) continue;
@@ -215,6 +224,7 @@ export const planVendorGstinSearch = async (args: { clientId: string; periods: s
   const months = fyMonthsOf(args.periods);
   if (!months.length) return { jobs: [], note: 'Pick a month first: the suppliers are those of its financial year.' };
   const fy = fyOfPeriod(months[0]);
+  if (args.action === EINVOICE_ACTION) return planVendorEinvoice(args.clientId, months, fy, args.extVersion);
   const refusal = lookupRefusal(args.extVersion);
   // 2A / 2B pulls run on any extension the app accepts; only the lookups are gated.
   const st = await planVendorStatements(args.clientId, months, args.extVersion ?? null);
@@ -254,6 +264,7 @@ export const planVendorGstinSearch = async (args: { clientId: string; periods: s
     const asked = isLookup ? job!.gstins ?? [] : batch;
     const { data, error } = await supabase.from('vendor_lookup_runs').insert({
       client_id: args.clientId,
+      kind: 'gstin_search',
       fy,
       requested_by: actorId,
       planned: asked.length,
@@ -282,3 +293,72 @@ export const planVendorGstinSearch = async (args: { clientId: string; periods: s
 
   return { jobs, ...(notes.length ? { note: notes.join(' ') } : {}), ...(blocked ? { blocked } : {}), recordRun };
 };
+
+/** Why an IRP e-invoice check cannot start with this extension, or null. */
+export const einvoiceRefusal = (extVersion: string | null | undefined): string | null => {
+  if (extVersion === undefined) return null;
+  if (!extVersion) return `No GST Keeper browser extension answered this page, so the IRP e-invoice check did not start: install or enable extension v${EINVOICE_STATUS_VERSION} or later, reload this page and click Pull → Check e-invoice on IRP again.`;
+  if (compareVersions(extVersion, EINVOICE_STATUS_VERSION) < 0) {
+    return `The IRP e-invoice check did not start: it needs browser extension v${EINVOICE_STATUS_VERSION} or later and this one is v${extVersion}. Reload it from the updated extension folder (chrome://extensions → Reload), reload this page and try again.`;
+  }
+  return null;
+};
+
+/**
+ * Pull → Check e-invoice on IRP: the supplier GSTINs with no IRP answer (or a
+ * failed last check) first, then answers older than LOOKUP_FRESH_DAYS; with
+ * none of either, all of them again. One job of mode einvoice_status on the
+ * IRP's public "e-Invoice Status of Taxpayer" search (no GST portal login;
+ * each CAPTCHA filled by the firm's own CAPTCHA extension or a person),
+ * recorded as a vendor_lookup_runs row of kind einvoice_status.
+ */
+async function planVendorEinvoice(clientId: string, months: string[], fy: string, extVersion: string | null | undefined): Promise<PullPlan> {
+  const refusal = einvoiceRefusal(extVersion);
+  const gstins = await supplierGstins(clientId, months);
+  if (!gstins.length) return { jobs: [], note: 'No supplier GSTIN found for this client in the year (GSTR-2A / 2B, Import 2B, the books register or a vendor master). Pull the 2A / 2B or upload a vendor master first.' };
+  let states = new Map<string, LookupState>();
+  try { states = await lookupStates(gstins, { latest: 'vendor_einvoice_latest', rows: 'vendor_einvoice_lookups' }); }
+  catch (e) {
+    const msg = (e as { message?: string })?.message ?? '';
+    if (/vendor_einvoice|does not exist|schema cache/i.test(msg)) return { jobs: [], blocked: 'The IRP e-invoice check is not set up yet: migration 20261129120000_vendor_einvoice_status.sql is not applied on the database.' };
+    throw e;
+  }
+  const q = lookupQueue(gstins, states, Date.now());
+  const batch = q.queue.slice(0, MAX_EINV_PER_PULL);
+  const more = q.queue.length - batch.length;
+  const job: PullJob | null = !refusal && batch.length ? {
+    mode: EINVOICE_STATUS_MODE,
+    periods: months.slice(0, 1),
+    gstins: batch,
+    label: `the e-invoice enablement of ${batch.length} supplier GSTIN${batch.length === 1 ? '' : 's'} on the IRP (each CAPTCHA filled by your CAPTCHA extension or by hand)`,
+  } : null;
+  const notes: string[] = [];
+  if (job) {
+    notes.push(q.refresh ? `Every supplier GSTIN was checked on the IRP in the last ${LOOKUP_FRESH_DAYS} days; checking them again.` : `${q.missing} GSTIN${q.missing === 1 ? '' : 's'} not checked on the IRP yet (or the last check failed), ${q.stale} older than ${LOOKUP_FRESH_DAYS} days.`);
+    if (more > 0) notes.push(`${more} more GSTIN${more === 1 ? '' : 's'} left for the next check (at most ${MAX_EINV_PER_PULL} at a time).`);
+  }
+  const recordRun: PullPlan['recordRun'] = async ({ job: j, actorId, extVersion: v, refused }) => {
+    const isCheck = !!j && j.mode === EINVOICE_STATUS_MODE;
+    const why = refused || (!isCheck ? refusal ?? undefined : undefined);
+    if (!isCheck && !why) return null;
+    const asked = isCheck ? j!.gstins ?? [] : batch;
+    const { data, error } = await supabase.from('vendor_lookup_runs').insert({
+      client_id: clientId, fy, kind: 'einvoice_status', requested_by: actorId, planned: asked.length, gstins: asked, extension_version: v,
+      status: isCheck && !refused ? 'planned' : 'refused',
+      stop_reason: isCheck && !refused ? null : why ?? null,
+      finished_at: isCheck && !refused ? null : new Date().toISOString(),
+      detail: { action: EINVOICE_ACTION, missing: q.missing, stale: q.stale, refresh: q.refresh, left: more },
+    } as never).select('id').single();
+    if (error || !data) { console.warn('vendor_lookup_runs: could not record the IRP run', error); return null; }
+    if (!isCheck || refused) return null;
+    const id = (data as { id: string }).id;
+    return {
+      id,
+      failed: async (reason: string) => {
+        try { await updateLookupRun(id, { status: 'refused', stop_reason: `The extension did not start the IRP check: ${reason}`, finished_at: new Date().toISOString() }); }
+        catch (e) { console.warn('vendor_lookup_runs: could not record the refusal', e); }
+      },
+    };
+  };
+  return { jobs: job ? [job] : [], ...(notes.length ? { note: notes.join(' ') } : {}), ...(refusal ? { blocked: refusal } : {}), recordRun };
+}

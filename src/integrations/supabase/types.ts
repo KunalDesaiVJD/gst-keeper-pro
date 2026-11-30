@@ -11596,6 +11596,7 @@ export type Database = {
           id: string
           client_id: string | null
           fy: string | null
+          kind: string
           requested_by: string | null
           requested_at: string
           planned: number
@@ -11617,6 +11618,7 @@ export type Database = {
           id?: string
           client_id?: string | null
           fy?: string | null
+          kind?: string
           requested_by?: string | null
           requested_at?: string
           planned?: number
@@ -11638,6 +11640,7 @@ export type Database = {
           id?: string
           client_id?: string | null
           fy?: string | null
+          kind?: string
           requested_by?: string | null
           requested_at?: string
           planned?: number
