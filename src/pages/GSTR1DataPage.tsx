@@ -1036,9 +1036,9 @@ const GSTR1DataPage: React.FC = () => {
         return;
       }
       const message = `${n(parsed.docs.length)} e-invoice(s) from the portal's e-invoice details for ${label}, downloaded from GSTR-1 by the pull (${name}): `
-        + `${n(parsed.cancelled)} cancelled skipped, ${n(parsed.pending)} pending, ${n(parsed.failed)} failed, `
+        + `${n(parsed.cancelled)} cancelled (kept, not used), ${n(parsed.pending)} pending, ${n(parsed.failed)} failed, `
         + `${n(parsed.sheetsSkipped.length)} sheet(s) and ${n(parsed.rowsSkipped.length)} row(s) skipped.`;
-      const { inserted } = await saveEinvoiceExcelImport({ clientId, periodMonth, actorId: user?.id ?? null, docs: parsed.docs, message });
+      const { inserted } = await saveEinvoiceExcelImport({ clientId, periodMonth, actorId: user?.id ?? null, docs: parsed.docs, cancelledDocs: parsed.cancelledDocs, message });
       toast.success(`E-invoice details for ${who} downloaded from the portal's GSTR-1 and imported: ${n(inserted)} e-invoice${inserted === 1 ? '' : 's'}`
         + `${parsed.pending ? `, ${n(parsed.pending)} pending auto-population` : ''}${parsed.failed ? `, ${n(parsed.failed)} failed auto-population` : ''}.`, { duration: 12000 });
     } catch (err) {
@@ -1860,9 +1860,9 @@ const GSTR1DataPage: React.FC = () => {
         confirmText: 'Import',
       });
       if (!ok) return;
-      const message = `${n(parsed.docs.length)} e-invoice(s) from ${file.name}: ${n(parsed.cancelled)} cancelled skipped, `
+      const message = `${n(parsed.docs.length)} e-invoice(s) from ${file.name}: ${n(parsed.cancelled)} cancelled (kept, not used), `
         + `${n(parsed.pending)} pending, ${n(parsed.failed)} failed, ${n(parsed.sheetsSkipped.length)} sheet(s) and ${n(parsed.rowsSkipped.length)} row(s) skipped.`;
-      const { inserted } = await saveEinvoiceExcelImport({ clientId, periodMonth, actorId: user?.id ?? null, docs: parsed.docs, message });
+      const { inserted } = await saveEinvoiceExcelImport({ clientId, periodMonth, actorId: user?.id ?? null, docs: parsed.docs, cancelledDocs: parsed.cancelledDocs, message });
       toast.success(`E-invoice Excel imported — ${n(inserted)} document${inserted === 1 ? '' : 's'} for ${client?.name || 'the client'} · ${label}.`);
       if (parsed.failed) toast.warning(`${n(parsed.failed)} e-invoice${parsed.failed === 1 ? '' : 's'} failed auto-population: ${parsed.failed === 1 ? 'that document goes' : 'those documents go'} up from the books without the IRN.`, { duration: 15000 });
     } catch (err) {

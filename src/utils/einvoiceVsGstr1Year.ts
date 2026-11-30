@@ -134,7 +134,8 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
     const a = statusAgg.get(r.status) ?? { n: 0, et: 0, gt: 0, ex: 0, gx: 0 };
     const sign = r.doc_type === 'CRN' ? -1 : 1;
     a.n += 1;
-    if (r.einv) { a.et += sign * r.einv.taxable; a.ex += sign * (r.einv.igst + r.einv.cgst + r.einv.sgst + r.einv.cess); }
+    // A cancelled IRN's figures are shown on its row but never counted (as in the totals).
+    if (r.einv && r.status !== 'cancelled' && r.status !== 'cancelled_in_gstr1') { a.et += sign * r.einv.taxable; a.ex += sign * (r.einv.igst + r.einv.cgst + r.einv.sgst + r.einv.cess); }
     if (r.g1) { a.gt += sign * r.g1.taxable; a.gx += sign * (r.g1.igst + r.g1.cgst + r.g1.sgst + r.g1.cess); }
     statusAgg.set(r.status, a);
   }
@@ -158,7 +159,7 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
   // Month-wise: what each side holds and whether it was pulled.
   const monthHeaders = ['Month', 'E-invoice details', 'Filed GSTR-1', 'E-invoices', 'GSTR-1 Docs (e-invoiceable)', 'Matched', 'Differences', 'Not compared',
     'E-inv Taxable', 'GSTR-1 Taxable', 'E-inv Tax', 'GSTR-1 Tax', 'Diff Tax'];
-  const PROBLEM: EyStatus[] = ['value_differs', 'details_differ', 'other_month', 'number_differs', 'amended', 'not_in_gstr1', 'no_irn', 'autopop_failed'];
+  const PROBLEM: EyStatus[] = ['value_differs', 'details_differ', 'other_month', 'number_differs', 'amended', 'not_in_gstr1', 'no_irn', 'autopop_failed', 'cancelled_in_gstr1'];
   const NOT_COMPARED: EyStatus[] = ['einv_not_pulled', 'gstr1_not_pulled'];
   const monthTones: (RowTone | null)[] = [];
   const monthRows: (string | number)[][] = res.months.map((m) => {
@@ -207,6 +208,8 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
       'Reported in GSTR-1 without an IRN in the portal\'s e-invoice details: for a client liable to e-invoicing such an invoice is not a valid invoice (Rule 48(5)) and the buyer\'s ITC is at risk.'),
     listSheet('Differences', 'Documents in both, with differences', ['value_differs', 'details_differ', 'number_differs', 'other_month'],
       'Same document in the e-invoice details and the filed GSTR-1, but its figures, details, number format or month differ.'),
+    listSheet('Cancelled IRNs', 'E-invoices whose IRN was cancelled on the IRP', ['cancelled_in_gstr1', 'cancelled'],
+      'A cancelled IRN is never counted in the e-invoice totals. "IRN cancelled, still in GSTR-1" needs action: the document was reported although its IRN was cancelled. "IRN cancelled, not in GSTR-1" is correct and listed only so nothing is hidden.'),
   ].filter((s): s is ReportSheet => !!s);
 
   const problems = PROBLEM.reduce((x, s) => x + count(s), 0);
@@ -217,6 +220,7 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
     { label: 'Differences', value: problems, tone: problems ? 'bad' : 'good' },
     { label: 'Not in GSTR-1', value: count('not_in_gstr1') + count('autopop_failed'), tone: count('not_in_gstr1') + count('autopop_failed') ? 'bad' : 'good' },
     { label: 'No IRN', value: count('no_irn'), tone: count('no_irn') ? 'warn' : 'good' },
+    { label: 'Cancelled IRN in GSTR-1', value: count('cancelled_in_gstr1'), tone: count('cancelled_in_gstr1') ? 'bad' : 'good', note: `${count('cancelled')} cancelled, rightly left out` },
     { label: 'Tax difference', value: round2(t.einvTax - t.g1Tax), tone: Math.abs(t.einvTax - t.g1Tax) > 1 ? 'bad' : 'good', note: 'e-invoice less GSTR-1' },
   ];
 

@@ -93,7 +93,7 @@ const APR = {
 // May: the April e-invoice INV-6 reported here (other month); INV-7 reported here with other figures too.
 const MAY = {
   fp: '052025',
-  b2b: [{ ctin: A, inv: [inv('INV-6', '28-04-2025', 1000, 180), inv('INV-7', '29-04-2025', 1500, 270), inv('MAY-1', '02-05-2025', 500, 90)] }],
+  b2b: [{ ctin: A, inv: [inv('INV-6', '28-04-2025', 1000, 180), inv('INV-7', '29-04-2025', 1500, 270), inv('MAY-1', '02-05-2025', 500, 90), inv('CXL-1', '04-05-2025', 700, 126)] }], // CXL-1: IRN cancelled, still filed
   b2ba: [{ ctin: B, inv: [{ oinum: 'AMD-1', oidt: '03-04-2025', inum: 'AMD-1R', idt: '03-04-2025', val: 1180, pos: '29', rchrg: 'N', inv_typ: 'R', itms: [itm(1000, 180)] }] }],
   _gstk: { v: '0.19.1', source: 'sections', complete: true, sections: { B2B: { expected: 3, read: 3, ok: true } } },
 };
@@ -123,8 +123,9 @@ const einv = [
     ed({ doc_no: 'INV-RC', rawRchrg: 'Y' }),                                 // paired below with rchrg differs
     { ...ed({ doc_no: 'INV-CAN' }), irn_status: 'cancelled' },               // never used
   ] },
-  { period: '05/2025', imported: true, importedAt: null, docs: [ed({ doc_no: 'MAY-1', taxable: 500, igst: 90, doc_date: '02-05-2025' })] },
-  { period: '06/2025', imported: true, importedAt: null, docs: [ed({ doc_no: 'JUN-1', doc_date: '03-06-2025' })] },
+  { period: '05/2025', imported: true, importedAt: null, docs: [ed({ doc_no: 'MAY-1', taxable: 500, igst: 90, doc_date: '02-05-2025' }),
+    { ...ed({ doc_no: 'CXL-1', taxable: 700, igst: 126, doc_date: '04-05-2025' }), irn_status: 'cancelled' }] },
+  { period: '06/2025', imported: true, importedAt: null, docs: [ed({ doc_no: 'JUN-1', doc_date: '03-06-2025' }), { ...ed({ doc_no: 'JUN-CAN', doc_date: '04-06-2025' }), irn_status: 'cancelled' }] },
   { period: '07/2025', imported: true, importedAt: null, docs: [ed({ doc_no: 'EX-1', section: 'exp', ctin: '', inv_typ: 'EXPWP', pos: null, doc_date: '02-07-2025' })] },
   { period: '08/2025', imported: false, importedAt: null, docs: [] },
 ];
@@ -164,7 +165,11 @@ const st = (no) => row(no)?.status;
   check(g, 'AUG-1: e-invoice details not imported, einv_not_pulled', st('AUG-1') === 'einv_not_pulled', st('AUG-1'));
   check(g, 'EX-1 export (section shape, string, data wrapper): matched, EXPWP = WPAY', st('EX-1') === 'matched', JSON.stringify(row('EX-1')));
   check(g, 'MAY-1: matched', st('MAY-1') === 'matched', st('MAY-1'));
-  check(g, 'B2CL, B2CS and cancelled IRNs give no row', !row('BL-1') && !row('INV-CAN') && R.rows.length === 18, R.rows.map((r) => `${r.doc_no}:${r.status}`).join(', '));
+  check(g, 'B2CL and B2CS give no row; every cancelled IRN gets one', !row('BL-1') && R.rows.length === 21, R.rows.map((r) => `${r.doc_no}:${r.status}`).join(', '));
+  check(g, 'INV-CAN: cancelled, not in GSTR-1, no action', st('INV-CAN') === 'cancelled' && row('INV-CAN').action === 'None.' && !row('INV-CAN').g1, JSON.stringify(row('INV-CAN')));
+  check(g, 'CXL-1: cancelled IRN still in the filed GSTR-1 of May', st('CXL-1') === 'cancelled_in_gstr1' && row('CXL-1').g1?.period === '05/2025' && /cancelled/.test(row('CXL-1').reason), JSON.stringify(row('CXL-1')));
+  check(g, 'CXL-1 is never no_irn as well (the filed document is used once)', R.rows.filter((r) => r.doc_no === 'CXL-1').length === 1);
+  check(g, 'JUN-CAN: cancelled, its GSTR-1 not pulled says so', st('JUN-CAN') === 'cancelled' && /not pulled/.test(row('JUN-CAN').reason), row('JUN-CAN')?.reason);
   const every = new Set(R.rows.map((r) => r.status));
   const missing = Object.keys(V.EY_STATUS_LABEL).filter((s) => !every.has(s));
   check(g, 'every status is covered', !missing.length, missing.join(','));
@@ -175,10 +180,10 @@ const st = (no) => row(no)?.status;
 {
   const g = 'Labels and order';
   const all = Object.keys(V.EY_STATUS_LABEL);
-  check(g, 'label, tone and order for every status', all.length === 11 && all.every((s) => V.EY_STATUS_TONE[s] && V.EY_STATUS_ORDER.includes(s)) && V.EY_STATUS_ORDER.length === 11);
+  check(g, 'label, tone and order for every status', all.length === 13 && all.every((s) => V.EY_STATUS_TONE[s] && V.EY_STATUS_ORDER.includes(s)) && V.EY_STATUS_ORDER.length === 13);
   const idx = R.rows.map((r) => V.EY_STATUS_ORDER.indexOf(r.status));
   check(g, 'rows sorted by EY_STATUS_ORDER', idx.every((v, i) => i === 0 || idx[i - 1] <= v), idx.join(','));
-  check(g, 'problems first (not_in_gstr1 heads), matched last', R.rows[0].status === 'not_in_gstr1' && R.rows[R.rows.length - 1].status === 'matched');
+  check(g, 'problems first (cancelled_in_gstr1 heads), rightly cancelled last', R.rows[0].status === 'cancelled_in_gstr1' && R.rows[R.rows.length - 1].status === 'cancelled');
   const texts = R.rows.flatMap((r) => [r.reason, r.action, ...r.differences]).join(' ');
   check(g, 'no em-dash or en-dash in any text', !/[–—]/.test(texts));
   const matched = R.rows.filter((r) => r.status === 'matched').map((r) => r.einv.period);
@@ -197,6 +202,8 @@ const st = (no) => row(no)?.status;
   check(g, 'April GSTR-1 taxable: 8 × 1000 − 100 = 7900', apr.g1Taxable === 7900, apr.g1Taxable);
   const aprTax = 11 * 180 - 18;
   check(g, 'April e-invoice tax with the credit note negative', apr.einvTax === aprTax, apr.einvTax);
+  check(g, 'May: a cancelled IRN is never an e-invoice (1 doc, taxable 500), its filed copy counts (GSTR-1 taxable 3000 + 700)',
+    R.months[1].einvDocs === 1 && R.months[1].einvTaxable === 500 && R.months[1].g1Taxable === 3700, JSON.stringify(R.months[1]));
   check(g, 'June: e-invoices pulled, GSTR-1 not', R.months[2].einvPulled && !R.months[2].g1Pulled);
   check(g, 'August: GSTR-1 pulled, e-invoices not', !R.months[4].einvPulled && R.months[4].g1Pulled && R.months[4].counts.einv_not_pulled === 1);
   check(g, 'other_month counted under the e-invoice month', apr.counts.other_month === 1 && !R.months[1].counts.other_month);
