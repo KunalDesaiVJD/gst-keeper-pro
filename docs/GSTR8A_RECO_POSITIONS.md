@@ -152,6 +152,67 @@ Final ITC sheet shows "A minus GSTR-9's Table 8A". A gap no whole month
 explains is only stated. A calculation older than the file is shown, its gap
 never named.
 
+### 5b. Proof of the final ITC (30 Nov 2026)
+
+Kunal (30 Nov 2026, PBW Bearings FY 2025-26): the table was "not reconciled
+properly and even not logically proved". Rebuilt so that every figure is a sum
+of the judged documents and is walked to the final ITC (`proofOf`, the
+**Proof** sheet, the Proof tab on screen, a "Proof" KPI):
+
+- **Proof 0**: every document of 2A, 2B and 8A is in the comparison once (the
+  count read per statement against the count compared) and the verdict lines
+  add up to all documents compared.
+- **Proof 1**: GSTR-2A total, less each verdict not counted (by name), add or
+  less the figure differences (2B figure taken over the 2A), add what is
+  counted but not in 2A (2B only, imports and ISD, reversal entries) = final ITC.
+- **Proof 2**: every 2B document of the year read, less rejected, ITC not
+  available, first in a 2B after October, reversal entries = "2B (ITC
+  available)", the KPI figure (checked); less reverse charge, less C2, add C1 =
+  final ITC.
+- **Proof 3**: GSTR-8A, less what is in 8A but not eligible, figure
+  differences, add eligible not in 8A = A.
+- **Proof 4**: A + B + C1 + C2 = final ITC.
+- **Proof 5** (when GSTR-9 is pulled): GSTR-9's Table 8A less the 8A read = the
+  gap, less the documents that explain it (the 8A file's whole 2B months, §5a;
+  with a rebuilt 8A, the 2A's B2B documents whose 2B is not read), and what
+  remains is named "Not explained by the documents read", never hidden.
+
+Each of Proofs 1 to 4 ends with "Difference (must be nil)", head by head and
+in the document count, against the end figure summed independently from the
+documents. A walk that does not tie turns the KPI red.
+
+### 5c. Rule 37A on the supplier's GSTR-3B (30 Nov 2026)
+
+C is now two lines. **C1**: the 2B's ITC reversal entries (as before). **C2**:
+a document eligible in 2B whose 2A, pulled after 30 September after the year,
+shows the supplier's GSTR-3B not filed (`cfs3b = N`): verdict "Reverse (Rule
+37A): supplier's GSTR-3B not filed", kept in A and taken off as C2, so A stays
+the 8A basis. A 2A pulled before 30 September only flags it (a memo line
+under Not in the final ITC, and Also note). Final ITC = A + B − C1 − C2.
+
+### 5d. Sources and last pulls (30 Nov 2026)
+
+The report heads with the last pull date and time (IST) of 2A, 2B, 8A (or why
+it is rebuilt, with the last failed attempt) and GSTR-9, and the **Sources and
+pulls** sheet lists every month: each statement's state, when it was pulled,
+its documents and tax of the year (adding to the statement totals), and for
+2B the ITC its documents give against **the 2B's own summary**
+(`itcsumm.itcavl`, Part A less `othersup`; `portalItcOf`, `twoBSummaryChecks`).
+A month whose documents fall short of its own summary is red, and a KPI "2B
+read vs 2B summary" says how many months and how much.
+
+### 5e. A large 2B saved as its summary only (30 Nov 2026)
+
+Seen live (PBW Bearings): the 2B of Jun 2025, Dec 2025, Jan 2026 and Mar 2026
+held `fc` (a file count) and no `docdata`: the portal gives a large 2B's
+documents in parts. They were read as empty months, so about 5.2 crore of 2A
+documents looked unexplained. Now such a month is `summaryOnly` (the file
+count): not usable, so counted missing (its 2A documents are To confirm, never
+refused), shown as "Summary only: documents not read", asked again by Pull,
+and extension 0.19.8 reads each part (`fetch2bParts`; the parameter is not
+confirmed live, see the extension changelog). An older extension gets a note
+to update.
+
 ## 6. Pull
 
 With extension 0.18.0 or later, for a year that has ended (the firm, 25 Oct

@@ -2,6 +2,14 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-11-30 — A large GSTR-2B read in parts (v0.19.8)
+
+- Seen live (PBW BEARINGS, FY 2025-26): the 2B of Jun 2025, Dec 2025, Jan 2026 and Mar 2026 were saved with their summary only. For a large 2B the portal's `getdata` answers with the summary and a file count (`fc`) and no `docdata`, so about 1.3 crore of ITC a month had no documents and the GSTR-8A vs 2A vs 2B report could not place them.
+- **Each part is now read.** When `fc` comes without documents, the pull asks `getdata?rtnprd=MMYYYY&<param>=1..fc` and merges every part's `docdata` into one (arrays joined, nested sections too). GSTN's API names the parameter `file_number`; the portal's own `getdata` is not confirmed to take it, so `file_number`, then `file_num`, then `fn` are tried on part 1 and the first that brings documents is used for every part (`fetch2bParts`). Recorded on the summary as `_gstk: { parts, param }`.
+- **Not confirmed live.** If no parameter brings documents, or a part fails, nothing half-read is kept: the summary is saved as before with `_gstk.problem` saying why, the banner says SUMMARY ONLY, and the app shows the month as "Summary only: documents not read" and asks for it again.
+- Built on 0.19.6. 0.19.7 (the IRP status from the live page, PR #330) is a separate branch: whichever merges second carries the other.
+- `test/26-gstr2b-parts.test.mjs`; `test/17-actor-headers.test.mjs` now expects 0.19.8.
+
 ## 2026-11-30 — 0.19.6: vendor e-invoice status on the IRP (v0.19.6)
 
 - Built on 0.19.5 (the year e-invoice pull is unchanged). It was first packaged as 0.19.4 on 29 Nov 2026, without 0.19.5; the app asks 0.19.6 for this mode, since 0.19.5 does not know it.

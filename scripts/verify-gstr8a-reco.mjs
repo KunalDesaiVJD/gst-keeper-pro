@@ -34,6 +34,7 @@ const out = await build({
   stdin: {
     contents: `
       export * from './src/lib/itcReco/fy8a';
+      export { stampLabel } from './src/lib/itcReco/dates';
       export * from './src/lib/itcReco/reasons8A';
       export * from './src/lib/itcReco/threeWay';
       export * from './src/lib/itcReco/fyView';
@@ -260,6 +261,97 @@ check('three-way table', 'every row as wide as the headers', t3Table.rows.every(
 check('three-way table', 'a Final ITC sheet, By supplier and Notes', ['Final ITC', 'By supplier', 'Notes and evidence'].every((n) => t3Table.extraSheets.some((s) => s.name === n)));
 check('three-way table', 'summary TOTAL counts every document', t3Table.summary.rows[t3Table.summary.rows.length - 1][3] === 14);
 check('three-way table', 'KPI final ITC', t3Table.kpis.find((k) => k.label.startsWith('Final ITC')).value === 12366);
+
+// ── Proof: every statement walked to the final ITC, nil difference ──────────
+{
+  const g9 = { igst: 1400, cgst: 1073, sgst: 1073, cess: 0, pulledAt: '2026-12-02T06:30:00Z' };
+  const pf = R.proofOf(three, st, g9);
+  if (process.env.DUMP) for (const l of pf.lines) console.log(String(l.kind).padEnd(9), l.label.padEnd(70), String(l.docs).padStart(4), l.amounts ? String(l.amounts.tax).padStart(10) : '', l.note.slice(0, 60));
+  const P = (k) => pf.lines.find((l) => l.key === k);
+  check('proof', 'every walk ties (2A, 2B, 8A, A + B − C1 − C2)', pf.ties && ['p1', 'p2', 'p3', 'p4'].every((k) => pf.checks.some((c) => c.key === k && c.ties)), JSON.stringify(pf.checks.filter((c) => !c.ties)));
+  check('proof', 'Proof 0: every document once (14), verdict lines add to the total', P('p0_total').docs === 14 && near(P('p0_total').amounts.tax, pf.lines.filter((l) => l.key.startsWith('p0_') && l.amounts && l.key !== 'p0_total').reduce((t, l) => t + l.amounts.tax, 0)));
+  check('proof', 'Proof 1 starts at the 2A total (7920, 10 documents)', near(P('p1_start').amounts.tax, 7920) && P('p1_start').docs === 10, P('p1_start').amounts.tax);
+  check('proof', 'Proof 1 names the figure difference (INV-2 / INV-11: +36)', near(P('p1_fig').amounts.tax, 36), P('p1_fig')?.amounts.tax);
+  check('proof', 'Proof 1 differences are nil in amount and count', near(P('p1_diff').amounts.tax, 0) && P('p1_diff').docs === 0);
+  check('proof', 'Proof 2 passes through the 2B (ITC available) figure', near(P('p2_avail').amounts.tax, L('2b').amounts.tax) && P('p2_avail').docs === L('2b').docs, `${P('p2_avail').amounts.tax} / ${L('2b').amounts.tax}`);
+  check('proof', 'Proof 2 starts at every 2B document read (11)', P('p2_start').docs === 11 && near(P('p2_start').amounts.tax, L('2b_all').amounts.tax));
+  check('proof', 'Proof 3 ends at A (3456)', near(P('p3_walk').amounts.tax, 3456) && P('p3_walk').docs === 5);
+  check('proof', 'Proof 5: GSTR-9 against the 8A read, with its pull time', P('p5_start') && /2 Dec 2026, 12:00 IST/.test(P('p5_start').note), P('p5_start')?.note);
+  // A broken row (its final not what its verdict says) is caught.
+  const broken = { ...three, rows: three.rows.map((r) => (r.verdict === 'eligible' && r.b?.number === 'INV-1' ? { ...r, final: { ...r.final, cgst: r.final.cgst + 5, tax: r.final.tax + 5 } } : r)) };
+  check('proof', 'a row whose figure is off by 5 fails the proof', !R.proofOf(broken, st, null).ties);
+  const so = R.sourcesOf(st, { ...g9 });
+  if (process.env.DUMP) { console.log(so.last); for (const r of so.months) console.log(r.join(' | ')); }
+  check('sources', 'last pull date and time of 2A, 2B, 8A and GSTR-9', /IST/.test(so.last['2A']) && /IST/.test(so.last['2B']) && /uploaded .*IST/.test(so.last['8A']) && /2 Dec 2026, 12:00 IST/.test(so.last['GSTR-9']), JSON.stringify(so.last));
+  const tot = so.months[so.months.length - 1];
+  check('sources', 'month rows add to the statement totals (2A 10 / 7920, 2B 11 / 17046)', tot[3] === 10 && near(tot[4], 7920) && tot[7] === 11 && near(tot[8], L('2b_all').amounts.tax), tot.join('|'));
+  const tw = R.threeWayReportTable(three, st, { client, portal8A: g9 });
+  if (process.env.DUMP_TABLE) (await import('node:fs')).writeFileSync(process.env.DUMP_TABLE, JSON.stringify(tw));
+  check('sources', 'the report heads with the last pulls and shows Proof and Sources sheets', ['2A last pulled', '2B last pulled', '8A', 'GSTR-9 last pulled'].every((l) => tw.meta.some((m) => m.label === l)) && ['Proof', 'Sources and pulls'].every((n) => tw.extraSheets.some((x) => x.name === n)) && tw.kpis.find((k) => k.label === 'Proof').value === 'Ties');
+}
+
+// ── Rule 37A: the supplier's GSTR-3B not filed by 30 September ───────────────
+{
+  const with3b = (updatedAt) => {
+    const rows = rowsOf().map((r) => (r.source === '2A' && r.period === '05/2025'
+      ? { ...r, summary: { ...r.summary, b2b: r.summary.b2b.map((x) => ({ ...x, cfs3b: 'N' })) }, updatedAt } : r));
+    return R.assembleFy({ fy: FY, rows, today: TODAY });
+  };
+  const late = with3b('2026-10-15T05:00:00Z');
+  const t = R.reconcileThreeWay(late);
+  const inv1 = t.rows.find((r) => r.b?.number === 'INV-1');
+  check('Rule 37A', 'eligible, supplier GSTR-3B N, 2A pulled after 30 Sep: reversed', inv1?.verdict === 'reverse_37a_3b' && near(inv1.final.tax, 0), inv1?.verdict);
+  const jl = R.judgement(t, late, null);
+  const J = (k) => jl.find((l) => l.key === k);
+  check('Rule 37A', 'A unchanged (3456), C2 = −1800, final 10566', near(J('A').amounts.tax, 3456) && near(J('C2').amounts.tax, -1800) && J('C2').docs === 1 && near(J('D').amounts.tax, 10566), `${J('A').amounts.tax} / ${J('C2').amounts.tax} / ${J('D').amounts.tax}`);
+  check('Rule 37A', 'every walk still ties', R.proofOf(t, late, null).ties, JSON.stringify(R.proofOf(t, late, null).checks.filter((c) => !c.ties)));
+  const early = with3b('2026-08-15T05:00:00Z');
+  const te = R.reconcileThreeWay(early);
+  const je = R.judgement(te, early, null);
+  check('Rule 37A', 'a 2A pulled before 30 Sep only flags it: stays eligible, memo line', te.rows.find((r) => r.b?.number === 'INV-1').verdict === 'eligible' && je.some((l) => l.key === 'watch_37a' && l.docs === 1) && near(je.find((l) => l.key === 'D').amounts.tax, 12366));
+}
+
+// ── 8A rebuilt with a 2B not pulled: GSTR-9's 8A gap explained by the 2A ─────
+{
+  const stG = R.assembleFy({ fy: FY, rows: rowsOf({ with8A: false, drop2B: ['05/2025'] }), today: TODAY });
+  const tG = R.reconcileThreeWay(stG);
+  // GSTR-9 holds what the 2B of May held (INV-1, 1800) on top of the rebuilt 8A.
+  const e = tG.rows.filter((r) => r.e).reduce((t, r) => { const v = R.amountsOf(r.e); return { igst: t.igst + v.igst, cgst: t.cgst + v.cgst, sgst: t.sgst + v.sgst, cess: t.cess + v.cess }; }, { igst: 0, cgst: 0, sgst: 0, cess: 0 });
+  const pf = R.proofOf(tG, stG, { igst: e.igst, cgst: e.cgst + 900, sgst: e.sgst + 900, cess: 0 });
+  const P = (k) => pf.lines.find((l) => l.key === k);
+  check('GSTR-9 gap', 'gap 1800, explained by INV-1 (in 2A, its 2B not pulled), nothing unexplained', near(P('p5_gap').amounts.tax, 1800) && near(P('p5_missing').amounts.tax, -1800) && near(P('p5_rest').amounts.tax, 0), `${P('p5_gap')?.amounts.tax} / ${P('p5_missing')?.amounts.tax} / ${P('p5_rest')?.amounts.tax}`);
+  check('GSTR-9 gap', 'walks tie with a 2B not pulled', pf.ties);
+  const so = R.sourcesOf(stG, null);
+  check('GSTR-9 gap', 'the month not pulled is shown', so.months.some((r) => r[0] === 'May 2025' && r[5] === 'Not pulled') && /18 of 19/.test(so.last['2B']), JSON.stringify(so.last));
+}
+
+// ── A large 2B saved as its summary only (fc, no docdata), and the 2B's own summary check ──
+{
+  const big = (p, itcavl, more = {}) => ({ gendt: gendt(p), rtnprd: p.replace('/', ''), gstin: CLIENT.gstin, version: '1.0', itcsumm: { itcavl }, ...more });
+  const rows = rowsOf().map((r) => {
+    if (r.source !== '2B') return r;
+    // May 2025: summary only, the portal holds it in 2 files (INV-1, 1800 of ITC).
+    if (r.period === '05/2025') return { ...r, summary: big('05/2025', { nonrevsup: { igst: 0, cgst: 900, sgst: 900, cess: 0 } }, { fc: 2 }) };
+    // Jun 2025: full, its summary agrees with INV-2 (900).
+    if (r.period === '06/2025') return { ...r, summary: { ...r.summary, itcsumm: { itcavl: { nonrevsup: { igst: 0, cgst: 450, sgst: 450, cess: 0 } } } } };
+    // Oct 2025: full; a credit note of 180 is Part B (othersup).
+    if (r.period === '10/2025') return { ...r, summary: { ...r.summary, itcsumm: { itcavl: { othersup: { igst: 0, cgst: 90, sgst: 90, cess: 0 } } } } };
+    return r;
+  });
+  const stS = R.assembleFy({ fy: FY, rows, today: TODAY });
+  const m5 = stS.twoB.metas.get('05/2025');
+  check('large 2B', 'summary only is read as such (2 files), not as an empty month', m5.summaryOnly === 2 && stS.twoB.missing.includes('05/2025'), JSON.stringify({ so: m5.summaryOnly, missing: stS.twoB.missing }));
+  const tS = R.reconcileThreeWay(stS);
+  check('large 2B', 'its 2A document is To confirm, never refused', tS.rows.find((r) => r.a?.number === 'INV-1')?.verdict === 'to_confirm');
+  const ch = new Map(R.twoBSummaryChecks(stS).map((c) => [c.period, c]));
+  check('large 2B', 'the 2B summary check: May short by 1800, June and October agree', near(ch.get('05/2025').diff, -1800) && near(ch.get('06/2025').diff, 0) && near(ch.get('10/2025').diff, 0), JSON.stringify([...ch.values()]));
+  const so = R.sourcesOf(stS, null);
+  check('large 2B', 'the Sources sheet says summary only', so.months.some((r) => r[0] === 'May 2025' && /Summary only/.test(r[5])));
+  const tw = R.threeWayReportTable(tS, stS, { client, portal8A: null });
+  check('large 2B', 'a KPI says the 2B read is short', tw.kpis.find((k) => k.label === '2B read vs 2B summary')?.value === '1 short');
+  check('large 2B', 'Pull asks for the month again', JSON.stringify(R.planFyPullJobs({ fys: [FY], rows, calcPulled: new Set([FY]), eightAHave: new Set([FY]), today: TODAY, extVersion: '0.19.6' }).jobs).includes('05/2025'));
+  check('large 2B', 'the walks still tie', R.proofOf(tS, stS, null).ties);
+}
 
 // ── Pair tables ─────────────────────────────────────────────────────────────
 const p2A = R.fyPairTable(run2A, client, 'GSTR-2A vs GSTR-8A Reconciliation');
