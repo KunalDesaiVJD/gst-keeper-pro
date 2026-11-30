@@ -280,6 +280,13 @@
       try { await GSTKdb.endReturnPull(job.requestId || null, why); } catch (e) { await clearJob(); }
       return;
     }
+    // 0.19.5: a year of e-invoice details ends with every month's outcome.
+    if (job.mode === 'einvoice_year_pull') {
+      await einvYearEnd(job, idleMs > 10 * 60 * 1000
+        ? 'The pull sat idle for more than 10 minutes (CAPTCHA not typed, or the tab left alone) and was stopped.'
+        : 'The pull ran for more than 3 hours and was stopped.');
+      return;
+    }
     // 0.8.6: a push's page is waiting for a result; a dropped push says so.
     const failPush = pushFailer(job);
     if (failPush) {
@@ -346,6 +353,24 @@
     delete job.captchaWaitSince;
     await setJob(job);
     banner('The portal logged out after the JSON was uploaded (' + istTime(g.attached.at) + '). Logging in again only to read the upload\'s status; the JSON is not sent again…', '#f59e0b');
+    location.href = 'https://services.gst.gov.in/services/login';
+    return;
+  }
+  // 0.19.5: a year of e-invoice details whose session dropped logs in again
+  // and resumes at the same month (job.periodIdx is kept); after 3 drops the
+  // run ends, the months not reached marked failed.
+  if (bounced && (job.step === 'einvyr_dash' || job.step === 'einvyr_excel')) {
+    const y = einvYearState(job);
+    y.relogins = (y.relogins || 0) + 1;
+    if (y.relogins > 3) {
+      await einvYearEnd(job, 'The portal session kept dropping (sent back to the login or error page ' + (y.relogins - 1) + ' times).');
+      return;
+    }
+    job.step = 'login';
+    delete job.captchaWaitSince;
+    delete job.einvYearRetry;
+    await setJob(job);
+    banner('Session expired — signing in again, then on with ' + einvMonthLabel(job.period) + '…', '#f59e0b');
     location.href = 'https://services.gst.gov.in/services/login';
     return;
   }
@@ -436,7 +461,7 @@
   // 0.8.2 that page counted as logged in, the sync steps kept opening pages the
   // portal sent back to it, and the run never moved on. Now the client is
   // recorded as having a password issue and the run goes to the next client.
-  // 0.19.4: never on the IRP's e-invoice status search, which logs no client in.
+  // 0.19.6: never on the IRP's e-invoice status search, which logs no client in.
   if (job.step !== 'logout' && job.step !== 'einvoice_status' && passwordChangePage()) {
     const heading = oneLine((($('h1,h2,h3,h4') || {}).textContent) || '').slice(0, 160);
     let pass = cur.creds && cur.creds.pass || null;
@@ -466,7 +491,7 @@
     else if (job.step === 'gstr9_8a_pull') await handleGstr9EightAPull(job, cur, progress);
     // 0.19.0: vendor GSTINs on Search Taxpayer (the Vendor GSTIN Risk report's Pull).
     else if (job.step === 'gstin_search') await handleGstinSearch(job, cur, progress);
-    // 0.19.4: vendor e-invoice status on the IRP's public search (no portal login).
+    // 0.19.6: vendor e-invoice status on the IRP's public search (no portal login).
     else if (job.step === 'einvoice_status') await handleEinvoiceStatus(job, cur, progress);
     else if (job.step === 'gstr1_pull') await handleGstr1Pull(job, cur, progress);
     else if (job.step === 'gstr2a_pull') await handleGstr2aPull(job, cur, progress);
@@ -495,6 +520,9 @@
     else if (job.step === 'einvoice_dash') await handleEinvoiceDashboard(job, cur, progress);
     else if (job.step === 'einvoice_excel') await handleEinvoiceExcel(job, cur, progress);
     else if (job.step === 'einvoice_pull') await handleEinvoicePull(job, cur, progress);
+    // 0.19.5: e-invoice details (Excel) for a whole year (einvoice_year_pull).
+    else if (job.step === 'einvyr_dash') await handleEinvYearDashboard(job, cur, progress);
+    else if (job.step === 'einvyr_excel') await handleEinvYearExcel(job, cur, progress);
     else if (job.step === 'gstr3b_dash') await handleGstr3bDashboard(job, cur, progress);
     else if (job.step === 'gstr3b_fill31') await handleGstr3bFill31(job, cur, progress);
     else if (job.step === 'gstr3b_fill4') await handleGstr3bFill4(job, cur, progress);
@@ -507,6 +535,12 @@
       banner('Error on ' + (job.step || '?') + ': ' + reason + ' — moving on.', '#dc2626');
       try { await GSTKdb.logClientSync(cur.clientId, job.step || 'unknown', 'failed', 'Unhandled: ' + reason + ' [ext ' + EXT_VERSION + ']'); } catch (_) {}
       if (ledgerJob(job)) { try { await GSTKdb.logStep(job.runId, cur.clientId, job.step || 'unknown', 'failed', /timed out/.test(reason) ? 'timeout' : 'other', reason); } catch (_) {} }
+      // 0.19.5: a year of e-invoice details notes the month and goes on.
+      if (job.mode === 'einvoice_year_pull') {
+        if (job.step === 'einvyr_dash' || job.step === 'einvyr_excel') await einvYearAfterError(job, reason, progress);
+        else await einvYearEnd(job, 'Unexpected error on step ' + (job.step || '?') + ': ' + reason + '.');
+        return;
+      }
       // 0.8.6: a push reports the error to its page (see the bounce above).
       const failPush = pushFailer(job);
       if (failPush) {
@@ -550,6 +584,9 @@
     // 0.19.3: a vendor GSTIN lookup reaches here only when its login (or an
     // error outside its own handler) ended it: its run says so.
     if (job && job.mode === 'gstin_search' && job.vendorRunId) await gsRunEnd(job, 'stopped', 'the portal login did not complete (' + (bannerWords() || 'no answer from the portal') + ')');
+    // 0.19.5: a year of e-invoice details reaches here only when its login (or
+    // an error outside its own steps) ended it: the months not reached say so.
+    if (job && job.mode === 'einvoice_year_pull') { await einvYearEnd(job, 'The portal login did not complete (' + (bannerWords() || 'no answer from the portal') + ').'); return; }
     // 0.8.6: a push reaches here only when its login ended it (a refused
     // password, a CAPTCHA the portal kept rejecting, an unexpected page): the
     // bounce and error paths above report themselves. Its page still waits.
@@ -1024,6 +1061,14 @@
         // 0.19.1: the full-year GSTR-1 documents report's Pull (see handleGstr1FullPull).
         banner('Logged in — reading filed GSTR-1, every section…' + progress);
         job.step = 'gstr1_full_pull';
+        await setJob(job);
+        location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
+      } else if (job.mode === 'einvoice_year_pull') {
+        // 0.19.5: e-invoice details (Excel) for every month asked for; a login
+        // after a dropped session resumes at the month it was on (periodIdx).
+        banner('Logged in — opening GSTR-1 for ' + job.period + ' to download its e-invoice details…' + progress);
+        job.step = 'einvyr_dash';
+        delete job.einvYearRetry;
         await setJob(job);
         location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
       } else if (job.mode === 'gstin_search') {
@@ -4173,6 +4218,8 @@
     banner(message + progress, '#dc2626');
     delete job.identityLogouts;
     delete job.idCheckHop;
+    // 0.19.5: a year of e-invoice details ends with what it did.
+    if (job.mode === 'einvoice_year_pull') { await logLoginFailure(job, cur, message, 'session_mismatch'); await einvYearEnd(job, message); return 'stopped'; }
     await logLoginFailure(job, cur, message, 'session_mismatch');
     const failPush = pushFailer(job);
     if (failPush) { await failPush(job, message); return 'stopped'; }
@@ -7374,6 +7421,231 @@
     });
   }
 
+  // ── 0.19.5: e-invoice details (Excel) for a whole year (mode einvoice_year_pull) ──
+  // For the Reports Hub's e-invoice report: ONE client, the FY's months
+  // (job.periods), one login. For each month in turn: the returns dashboard
+  // (FY, quarter, month, Search), GSTR-1's tile (Prepare Online, else View),
+  // and the portal's own "Download details from e-invoices (Excel)", exactly as
+  // the per-month e-invoice pull does (handleEinvoiceDashboard /
+  // handleEinvoiceExcel above; the dashboard selectors and the button wording
+  // are that pull's). The file goes to GST Keeper the same way
+  // (gstk_einvoice_excel_result → appbridge → __gstkEinvoiceExcel), and the app
+  // records the import in einvoice_pulls (source einvoice_excel). Unlike
+  // einvoice_pull it never goes on to the GSTR-1 JSON (handleEinvoicePull):
+  // each month's outcome is kept on the job (job.einvYear.outcomes) and the
+  // next month is opened; the last month writes gstk_einvoice_year_result and
+  // ends the job. Separate steps (einvyr_dash, einvyr_excel) so einvoice_pull
+  // runs exactly as before.
+  // not confirmed live: a FILED month's GSTR-1 (opened by its View tile)
+  // showing the "Download details from e-invoices (Excel)" button.
+  function einvYearState(job) {
+    if (!job.einvYear || typeof job.einvYear !== 'object') job.einvYear = { outcomes: [] };
+    if (!Array.isArray(job.einvYear.outcomes)) job.einvYear.outcomes = [];
+    return job.einvYear;
+  }
+  function einvYearLeftNote() {
+    return 'Nothing more was downloaded; click Pull again on the report to fetch the remaining months.';
+  }
+  // One month's outcome: { period, status, note, docs }; status is one of
+  // imported | downloaded_not_imported | no_file | no_button | disabled |
+  // portal_said | failed. A month done twice (an error, then a retry) keeps the last.
+  function einvYearRecord(job, status, note, docs) {
+    const y = einvYearState(job);
+    y.outcomes = y.outcomes.filter((o) => o.period !== job.period);
+    y.outcomes.push({ period: job.period, status, note: note || '', docs: docs == null ? null : Number(docs) || 0 });
+  }
+  // The month is done: on to the next one (back to the dashboard), or the end.
+  async function einvYearNext(job, progress) {
+    delete job.einvYearRetry;
+    if (job.periodIdx + 1 < job.periods.length) {
+      job.periodIdx++;
+      job.period = job.periods[job.periodIdx];
+      job.step = 'einvyr_dash';
+      await setJob(job);
+      banner('E-invoice details: moving to ' + einvMonthLabel(job.period) + '…', '#2563eb');
+      location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
+      return;
+    }
+    await einvYearEnd(job, null);
+  }
+  // The end of the run. `stopped` (a reason) marks every month not reached as
+  // failed with that reason. The app's report hears it as __gstkEinvoiceYearDone.
+  async function einvYearEnd(job, stopped) {
+    const y = einvYearState(job);
+    const clientId = ((job.clients && job.clients[job.idx || 0]) || {}).clientId || job.clientId || null;
+    const periods = Array.isArray(job.periods) && job.periods.length ? job.periods : [job.period];
+    if (stopped) {
+      const from = Math.max(0, job.periodIdx || 0);
+      for (let i = from; i < periods.length; i++) {
+        if (y.outcomes.some((o) => o.period === periods[i])) continue;
+        y.outcomes.push({ period: periods[i], status: 'failed', note: stopped + ' ' + einvYearLeftNote(), docs: null });
+      }
+    }
+    const order = (p) => { const i = periods.indexOf(p); return i < 0 ? periods.length : i; };
+    const outcomes = y.outcomes.slice().sort((a, b) => order(a.period) - order(b.period));
+    try {
+      await chrome.storage.local.set({ gstk_einvoice_year_result: {
+        ok: !stopped, clientId, periods: outcomes, ...(stopped ? { stopped } : {}), at: Date.now(),
+      } });
+    } catch (e) { /* the report's Pull stays as it was; staff pull again */ }
+    const n = {};
+    for (const o of outcomes) n[o.status] = (n[o.status] || 0) + 1;
+    const clean = !stopped && outcomes.every((o) => o.status === 'imported');
+    banner('E-invoice details: ' + (n.imported || 0) + ' of ' + outcomes.length + ' month(s) imported'
+      + (stopped ? '. Stopped: ' + stopped + ' ' + einvYearLeftNote() : clean ? ' ✓' : '. See the report for each month.')
+      + ' You can close this tab.', clean ? '#16a34a' : stopped ? '#dc2626' : '#d97706');
+    await clearJob();
+  }
+  // An unexpected error on a month: that month failed, the run goes on.
+  async function einvYearAfterError(job, reason, progress) {
+    einvYearRecord(job, 'failed', 'Unexpected error on GSTR-1 for ' + einvMonthLabel(job.period) + ': ' + reason);
+    await einvYearNext(job, progress);
+  }
+  async function handleEinvYearDashboard(job, cur, progress) {
+    if (!/returns\/auth\/dashboard/.test(location.href)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
+    const label = einvMonthLabel(job.period);
+    const skip = async (note) => { einvYearRecord(job, 'failed', note); await einvYearNext(job, progress); };
+    if (!(await waitFor('select', 20000))) return skip('the returns dashboard did not load');
+    if (await headerShowsOther(job, cur, progress, true)) return; // stopForIdentity ends the run (einvYearEnd)
+    const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
+    if (!mm || !yyyy) return skip('bad period ' + job.period);
+    const fyStart = mm >= 4 ? yyyy : yyyy - 1;
+    const fyShort = fyStart + '-' + String((fyStart + 1) % 100).padStart(2, '0');
+    const monthName = label.split(' ')[0];
+    const q = mm >= 4 ? Math.ceil((mm - 3) / 3) : 4;
+    banner('Selecting ' + label + ' on the returns dashboard…' + progress);
+    if (!(await selectWhereOption(fyShort))) return skip('could not choose the financial year ' + fyShort + ' on the returns dashboard');
+    await sleep(700);
+    await selectWhereOption('Quarter ' + q, { startsWith: true, timeout: 8000 });
+    await sleep(700);
+    if (!(await selectWhereOption(monthName, { timeout: 12000 }))) return skip('could not choose ' + label + ' on the returns dashboard');
+    await sleep(300);
+    const search = $('button.srchbtn') || $$('button').find((b) => /^search$/i.test((b.textContent || '').trim()));
+    if (!search) return skip('the returns dashboard has no Search button');
+    search.click();
+    const excludeOthers = [/gstr[\s-]*1a/i, /gstr[\s-]*2/i, /gstr[\s-]*3/i, /gstr[\s-]*6/i, /gstr[\s-]*7/i];
+    let btn = null;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15000 && !btn) {
+      await sleep(400);
+      btn = findTileButton(/gstr[\s-]*1\b/i, /prepare\s*online/i, excludeOthers)
+         || findTileButton(/\bIFF\b|invoice\s+furnishing\s+facility/i, /prepare\s*online/i, excludeOthers)
+         || findTileButton(/gstr[\s-]*1\b/i, /^view$/i, excludeOthers); // a filed month (not confirmed live)
+    }
+    if (!btn) return skip('GSTR-1 for ' + label + ' has no "Prepare Online" (or View) button on the returns dashboard');
+    banner('Opening GSTR-1 for ' + label + ' to download its e-invoice details…' + progress);
+    job.step = 'einvyr_excel';
+    await setJob(job);
+    const before = location.href;
+    btn.click();
+    const navDeadline = Date.now() + 15000;
+    while (Date.now() < navDeadline && (location.href === before || /returns\/auth\/dashboard/.test(location.href))) await sleep(300);
+    await handleEinvYearExcel(job, cur, progress);
+  }
+  async function handleEinvYearExcel(job, cur, progress) {
+    const label = einvMonthLabel(job.period);
+    const done = async (status, note, docs) => { einvYearRecord(job, status, note, docs); await einvYearNext(job, progress); };
+    if (!/return\.gst\.gov\.in/i.test(location.href) || /returns\/auth\/dashboard/.test(location.href)) {
+      // A reload landed back on the dashboard (or elsewhere): once more from
+      // the period selection, then the month is noted and the run goes on.
+      if (!job.einvYearRetry) {
+        job.einvYearRetry = 1;
+        job.step = 'einvyr_dash';
+        await setJob(job);
+        location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
+        return;
+      }
+      return done('failed', 'GSTR-1 for ' + label + ' did not open');
+    }
+    banner('GSTR-1 for ' + label + ' is open on the portal: downloading its e-invoice details…' + progress);
+    // The per-month pull's button wording (local, see handleEinvoiceExcel).
+    const EINV_EXCEL_BTN = /download\s*details\s*from\s*e[\s-]*invoices?/i;
+    let btn = null;
+    const t0 = Date.now();
+    while (Date.now() - t0 < 20000 && !btn) {
+      btn = $$('button, a').find((x) => x.offsetParent !== null && EINV_EXCEL_BTN.test(oneLine(x.textContent)));
+      if (!btn) await sleep(500);
+    }
+    if (!btn) return done('no_button', 'GSTR-1 for ' + label + ' shows no "Download details from e-invoices (Excel)" button');
+    if (btn.disabled || btn.getAttribute('aria-disabled') === 'true') {
+      return done('disabled', 'the "Download details from e-invoices (Excel)" button is disabled on GSTR-1 for ' + label);
+    }
+    // The month's import as it stands before the press (database time).
+    let baseline = null;
+    let baselineKnown = true;
+    try { const b = await GSTKdb.einvoiceExcelLatest(cur.clientId, job.period); baseline = b ? b.pulled_at : null; } catch (e) { baselineKnown = false; }
+    const captureAt = Date.now();
+    // The file arrives as for the per-month pull: a Blob the page builds
+    // (inject.js posts it), or a download background.js fetches again (its
+    // chrome.downloads hook, for step einvyr_excel).
+    let settle = null;
+    const written = new Promise((resolve) => {
+      const onChg = (changes, area) => {
+        const v = area === 'local' && changes.gstk_einvoice_excel_result && changes.gstk_einvoice_excel_result.newValue;
+        if (v && v.at >= captureAt) { chrome.storage.onChanged.removeListener(onChg); resolve(v); }
+      };
+      chrome.storage.onChanged.addListener(onChg);
+      settle = () => { chrome.storage.onChanged.removeListener(onChg); resolve(null); };
+      setTimeout(settle, 60000);
+    });
+    const onBlob = (e) => {
+      const d = e.data && e.data.__gstkPdf;
+      if (!d || !/^data:[^,]*;base64,UEsDB/.test(d)) return; // an .xlsx or a ZIP ("PK")
+      window.removeEventListener('message', onBlob);
+      store.set({ gstk_einvoice_excel_result: {
+        clientId: cur.clientId, gstin: (cur.creds && cur.creds.gstin) || '', period_month: job.period, fileB64: d,
+        fileName: 'EINV_' + ((cur.creds && cur.creds.gstin) || cur.clientId) + '_' + String(job.period).replace('/', '') + '.xlsx',
+        at: Date.now(), via: 'page',
+      } }).catch(() => {});
+    };
+    window.addEventListener('message', onBlob);
+    btn.click();
+    // The portal may ask to confirm, or answer in words instead of a file: no
+    // e-invoices, or more than 500, prepared under "E-invoice download history"
+    // (then the month is portal_said, and staff upload that ZIP on the report).
+    let portalSaid = '';
+    let watching = true;
+    (async () => {
+      for (let i = 0; i < 40 && watching; i++) {
+        await sleep(1500);
+        const dialogBtn = $$('.modal button, [role=dialog] button, .modal-footer button, .swal2-confirm')
+          .find((b) => b.offsetParent !== null && /^(yes|ok|proceed|confirm|download)$/i.test((b.textContent || '').trim())
+            && !!b.closest('.modal, [role=dialog], .swal2-popup, .modal-dialog'));
+        const said = $$('.alert, .modal-body, [role=alert], .swal2-html-container, .swal2-content')
+          .filter((n) => n.offsetParent !== null).map((n) => oneLine(n.textContent)).find((t) => /e[\s-]*invoice|download|request|record/i.test(t) && t.length < 400);
+        if (said) portalSaid = said;
+        if (dialogBtn) { try { dialogBtn.click(); } catch (e) { /* ignore */ } }
+        // The file will be prepared later: no need to wait the whole minute.
+        if (portalSaid && /download\s*history|500/i.test(portalSaid) && i >= 6 && settle) settle();
+      }
+    })();
+    const got = await written;
+    watching = false;
+    window.removeEventListener('message', onBlob);
+    if (!got) {
+      if (portalSaid) {
+        return done('portal_said', 'The portal said: "' + portalSaid.slice(0, 300) + '"'
+          + (/download\s*history|500/i.test(portalSaid) ? ' Download the file from "E-invoice download history" on the portal and upload the ZIP for ' + label + ' on the report.' : ''));
+      }
+      return done('no_file', 'no file came from "Download details from e-invoices (Excel)" on GSTR-1 for ' + label + ' within a minute');
+    }
+    const kb = Math.max(1, Math.round((got.fileB64.length * 3) / 4 / 1024));
+    banner('E-invoice details downloaded from GSTR-1 for ' + label + ' (' + kb + ' KB): GST Keeper is importing them…' + progress);
+    // GST Keeper's report page imports it and records the import in
+    // einvoice_pulls (source einvoice_excel): wait up to ~45 s for that row.
+    let imported = null;
+    for (let i = 0; i < 15 && !imported && baselineKnown; i++) {
+      await sleep(3000);
+      let row = null;
+      try { row = await GSTKdb.einvoiceExcelLatest(cur.clientId, job.period); } catch (e) { row = null; }
+      if (row && row.status === 'ok' && row.pulled_at !== baseline) imported = row;
+    }
+    if (imported) return done('imported', 'Imported ' + (imported.docs_found || 0) + ' e-invoice(s)' + (imported.message ? ': ' + imported.message : ''), imported.docs_found);
+    return done('downloaded_not_imported', 'The file (' + kb + ' KB) was downloaded but GST Keeper did not record its import within 45 seconds'
+      + (baselineKnown ? '' : ' (GST Keeper\'s import record could not be read)')
+      + '. Keep the report open while the Pull runs, or upload the file on the report.');
+  }
+
   async function reportEinvoicePull(job, cur, info) {
     const target = { clientId: (cur && cur.clientId) || null, period_month: (job && job.period) || null };
     const tabId = job && job.tabId != null ? job.tabId : null;
@@ -8780,7 +9052,7 @@
     await finish(null);
   }
 
-  // ── 0.19.4: e-invoice status of vendor GSTINs on the IRP (mode einvoice_status) ──
+  // ── 0.19.6: e-invoice status of vendor GSTINs on the IRP (mode einvoice_status) ──
   // For each GSTIN of job.gstins, the IRP's public "Search > e-Invoice Status of
   // Taxpayer" (https://einvoice1.gst.gov.in, before any login) is asked whether
   // the taxpayer is enabled for e-invoicing, the way a person asks it: the

@@ -10,13 +10,14 @@ import {
   HandCoins, FileWarning, Wallet2, CreditCard, BookOpen, Landmark, PiggyBank, CalendarRange,
   SplitSquareHorizontal, UserSquare2, FileBadge, ReceiptText,
   Calculator, AlarmClock, ShieldAlert, PieChart, Undo2,
-  FileCheck2, FileStack, GitCompareArrows, GitMerge, Scale3d, ShieldCheck,
+  FileCheck2, FileStack, GitCompareArrows, GitMerge, Scale3d, ShieldCheck, FileSearch,
 } from 'lucide-react';
 import {
   buildSuspendedClosingAllClients,
   buildCreditClosingAllClients,
   buildSuspendedClosingPerClient,
   buildCreditClosingPerClient,
+  fyMonthsForKey,
 } from '@/utils/allClientsReports';
 import {
   buildGstr1RateWiseReport,
@@ -49,6 +50,8 @@ import {
 import { buildGstr2aVs2bRecoReport, planGstr2a2bPull } from '@/utils/gstr2aVs2bReports';
 import { SRC, fyMonthsUpTo, panSiblings, planAllClientsGstr3b, planGstr1JsonYear, planLedgerMonths, planOncePerFy, planReturns } from '@/lib/reportPullPlans';
 import { buildGstr1YearDocumentsReport } from '@/utils/gstr1YearDocuments';
+import { buildEinvoiceVsGstr1YearReport, planEinvoiceVsGstr1Year } from '@/utils/einvoiceVsGstr1Year';
+import { uploadEinvoiceExcelForYear } from '@/lib/einvoiceYear/importExcel';
 import { buildGstr2aVs8aReport, buildGstr2bVs8aReport, buildGstr8aThreeWayReport, planGstr8aPull, uploadGstr8a } from '@/utils/gstr8aReports';
 import {
   buildPanOutputLiabilityReport,
@@ -263,6 +266,25 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     periodScope: 'fy',
     pull: { mode: 'gstr1_full_pull', needsMonth: true, plan: ({ clientId, periods, extVersion }) => planGstr1JsonYear({ clientId, periods, extVersion }) },
     build: ({ clientId, month }) => buildGstr1YearDocumentsReport(clientId!, month),
+  },
+  {
+    key: 'einvoice-vs-gstr1-full-year',
+    title: 'E-invoice vs Filed GSTR-1 — Full Year',
+    description: 'Every e-invoice (IRN) of the financial year against the filed GSTR-1, document by document and across months: matched, figures or details that differ, e-invoices not reported in GSTR-1, GSTR-1 invoices with no IRN, reported in another month or only in an amendment, each with its reason and action. Pull (extension 0.19.5) downloads each missing month\'s e-invoice details from the portal\'s GSTR-1 in one run, and the filed GSTR-1 where missing; or upload the portal\'s e-invoice Excel / ZIP.',
+    icon: FileSearch,
+    category: 'gstr1',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    pull: { mode: 'einvoice_year_pull', needsMonth: true, plan: ({ clientId, periods, extVersion }) => planEinvoiceVsGstr1Year({ clientId, periods, extVersion }) },
+    upload: {
+      label: 'Upload e-invoice Excel / ZIP',
+      accept: '.xlsx,.zip',
+      hint: "The portal's \"Download details from e-invoices (Excel)\" of a month's GSTR-1, or the ZIP from \"E-invoice download history\" (more than 500 e-invoices). Each workbook is saved to the month its Read me sheet names.",
+      run: ({ clientId, periods, file, uploadedBy }) => uploadEinvoiceExcelForYear({ clientId, fyMonths: [...new Set(periods.flatMap((p) => fyMonthsForKey(p).months))], file, uploadedBy }),
+    },
+    build: ({ clientId, month }) => buildEinvoiceVsGstr1YearReport(clientId!, month),
   },
   {
     key: 'gstr3b-liability',
@@ -706,7 +728,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
       mode: 'gstin_search', needsMonth: true, plan: planVendorGstinSearch, recordsRuns: true,
       actions: [
         { key: REPULL_MISSING, label: 'Re-pull missing', hint: 'Looks up only the vendor GSTINs with no portal answer, or whose last lookup failed (and the FY\'s GSTR-2A / 2B months not pulled).' },
-        { key: EINVOICE_ACTION, label: 'Check e-invoice on IRP', hint: 'Checks each supplier GSTIN\'s e-invoice enablement on the IRP\'s public search (extension v0.19.4; no portal login; each CAPTCHA is filled by your CAPTCHA extension or by hand). Unchecked or failed first, then those older than 30 days.' },
+        { key: EINVOICE_ACTION, label: 'Check e-invoice on IRP', hint: 'Checks each supplier GSTIN\'s e-invoice enablement on the IRP\'s public search (extension v0.19.6; no portal login; each CAPTCHA is filled by your CAPTCHA extension or by hand). Unchecked or failed first, then those older than 30 days.' },
       ],
     },
     upload: {

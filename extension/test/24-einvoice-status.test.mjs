@@ -1,4 +1,4 @@
-// 0.19.4: vendor e-invoice status on the IRP's public "Search > e-Invoice
+// 0.19.6: vendor e-invoice status on the IRP's public "Search > e-Invoice
 // Status of Taxpayer" (https://einvoice1.gst.gov.in, mode einvoice_status), the
 // Vendor GSTIN Risk report's e-invoice Pull. No GST portal login: the tab opens
 // the IRP, follows the menu's link (else /Others/EinvEnabled), types each GSTIN,

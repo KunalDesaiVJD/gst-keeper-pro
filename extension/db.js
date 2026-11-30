@@ -49,7 +49,7 @@
     saveVendorGstinLookup: (row) => call('saveVendorGstinLookup', row),
     // 0.19.3: the vendor lookup's run ledger (vendor_lookup_runs), updated as the run goes.
     updateVendorLookupRun: (id, patchObj) => call('updateVendorLookupRun', id, patchObj),
-    // 0.19.4: one IRP e-invoice status lookup, one vendor_einvoice_lookups row.
+    // 0.19.6: one IRP e-invoice status lookup, one vendor_einvoice_lookups row.
     saveVendorEinvoiceLookup: (row) => call('saveVendorEinvoiceLookup', row),
     getTaxpayerRegistrationDate: (clientId) => call('getTaxpayerRegistrationDate', clientId),
     replaceChallans: (clientId, rows) => call('replaceChallans', clientId, rows),

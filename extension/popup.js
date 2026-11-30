@@ -30,6 +30,7 @@
     gstin_search: 'Looking up vendor GSTINs',
     einvoice_status: 'Checking vendor e-invoice status on the IRP',
     gstr1_full_pull: 'Reading filed GSTR-1, every section',
+    einvyr_dash: 'Downloading e-invoice details (full year)', einvyr_excel: 'Downloading e-invoice details (full year)',
   };
   const MODES = {
     notices_bundle: 'Notices & orders, refunds and DRC-03', notices: 'Notices & orders', refunds: 'Refunds',
@@ -38,6 +39,7 @@
     gstin_search: 'Vendor GSTIN lookups',
     einvoice_status: 'Vendor e-invoice status (IRP)',
     gstr1_full_pull: 'GSTR-1, every section (full year)',
+    einvoice_year_pull: 'E-invoice details, every month (full year)',
   };
 
   const cmpVer = (a, b) => {

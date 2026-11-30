@@ -2,7 +2,9 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
-## 2026-11-29 — 0.19.4: vendor e-invoice status on the IRP (v0.19.4)
+## 2026-11-30 — 0.19.6: vendor e-invoice status on the IRP (v0.19.6)
+
+- Built on 0.19.5 (the year e-invoice pull is unchanged). It was first packaged as 0.19.4 on 29 Nov 2026, without 0.19.5; the app asks 0.19.6 for this mode, since 0.19.5 does not know it.
 
 - **A new pull, `einvoice_status`**, for the Vendor GSTIN Risk report's e-invoice Pull. The job carries the supplier GSTINs (`job.gstins`, at most 500, the same check as `gstin_search`), the run the app recorded (`run_id`, kept as `job.vendorRunId`, run kind `einvoice_status`) and the app user (`actorId`).
 - **No GST portal login.** `startSectionPull` hands this mode to its own start (`startEinvoiceStatus`): no saved portal credentials are needed, the tab opens the IRP (`https://einvoice1.gst.gov.in/`), and services.gst.gov.in is never opened. Nothing is recorded on the client: no password issue, no sync log.
@@ -11,7 +13,18 @@ Notable changes to the browser extension (`extension/`). Newest first.
 - **One GSTIN a page load**, a fresh CAPTCHA each, 3 to 4 s apart. The run ledger (`updateVendorLookupRun`) is kept as for `gstin_search`: `started`, `running` with the stage (`irp_search_page`, `looking_up`, `captcha_wait`), the counts and a heartbeat, then `done`, `stopped` or `failed`. A page it cannot read (no search form, or an answer it does not know, after one retry) ends the run with the page's address and a snapshot (text and the form's HTML), so the selectors can be fixed from the run row. Five failures in a row, or two saves GST Keeper did not take, stop the run too.
 - **Not confirmed live:** the menu wording, the `/Others/EinvEnabled` address, the form's fields and Go button, the result labels and the "not found" / CAPTCHA wording are read tolerantly by label text; an error the IRP shows in a native alert box is not seen. Check the first run's rows and snapshot.
 - **Nothing else changes.** The new mode adds a branch at the top of `startSectionPull`, its own start, a dispatcher entry, its own handler, a database call, popup labels and one guard (the password change page check never runs on this step). einvoice1.gst.gov.in is already covered by the manifest's `https://*.gst.gov.in/*`.
-- Test `test/24-einvoice-status.test.mjs` (a plausible IRP page: enabled Yes with a date, No with an exemption declaration, not found, a sentence, the CAPTCHA never filled, a refused CAPTCHA, an unreadable page); `test/17-actor-headers.test.mjs` now expects 0.19.4. The `vendor_einvoice_lookups` table and the run kind come with the app's migration, which must be live first.
+- Test `test/24-einvoice-status.test.mjs` (a plausible IRP page: enabled Yes with a date, No with an exemption declaration, not found, a sentence, the CAPTCHA never filled, a refused CAPTCHA, an unreadable page); `test/17-actor-headers.test.mjs` now expects 0.19.6. The `vendor_einvoice_lookups` table and the run kind come with the app's migration, which must be live first.
+
+## 2026-11-30 — 0.19.5: e-invoice details (Excel) for a whole year (v0.19.5)
+
+- **A new pull, `einvoice_year_pull`**, for the Reports Hub's e-invoice report. The app sends `__gstkPullSection` with `{ clientId, mode: 'einvoice_year_pull', period_month, period_months, actorId }`; `startSectionPull` queues the months as for `gstr1_full_pull` (each must be MM/YYYY, else the Pull is refused) and keeps the outcomes on the job (`job.einvYear.outcomes`).
+- **One login, then month by month:** the returns dashboard (FY, quarter, month, Search), GSTR-1's tile (Prepare Online, else View) and the portal's own "Download details from e-invoices (Excel)", with the per-month e-invoice pull's selectors and file capture: the page's Blob or the browser's download (`chrome.downloads.onCreated`, the same checks), into `gstk_einvoice_excel_result`, which appbridge posts to the app as `__gstkEinvoiceExcel` as before. The report imports it and records an `einvoice_pulls` row (source `einvoice_excel`); the pull waits up to ~45 s for that row. **Never the GSTR-1 JSON**: after a month's Excel the next month is opened.
+- **Each month's outcome** `{ period, status, note, docs }`: `imported` (docs = the import's `docs_found`), `downloaded_not_imported`, `no_file`, `no_button`, `disabled`, `portal_said` (the portal's own words; for more than 500 e-invoices the portal prepares the file under "E-invoice download history", and staff upload that ZIP on the report) or `failed`.
+- **At the end** `gstk_einvoice_year_result` = `{ ok, clientId, periods: [outcomes], stopped?, tabClosed?, at }`, posted by appbridge as `__gstkEinvoiceYearDone` and removed; the job is cleared. `ok` is false when the run was stopped (idle 10 minutes, 3 hours, the session dropping more than 3 times, the login not completing, another taxpayer logged in, the tab closed); the months not reached are then `failed` with the reason and "Nothing more was downloaded; click Pull again on the report to fetch the remaining months."
+- **A dropped session** logs in again and resumes at the month it was on. An unexpected error notes that month `failed` and goes on.
+- **Not confirmed live:** a filed month's GSTR-1 (opened by its View tile) showing the "Download details from e-invoices (Excel)" button, and the portal's wording for the download-history case.
+- **Nothing else changes.** New steps `einvyr_dash` / `einvyr_excel` and their handlers; additive hunks in the idle check, the session-drop check, the dispatcher, the error catch, `advance()`, the post-login switch and `stopForIdentity` (each only for this mode), in background.js `startSectionPull` (validation, `einvYear`), the download hook and the closed-tab handler, appbridge's forwarder and the popup's labels. `einvoice_pull` runs exactly as in 0.19.3.
+- Test `test/25-einvoice-year-pull.test.mjs`; `test/17-actor-headers.test.mjs` now expects 0.19.5.
 
 ## 2026-11-28 — 0.19.3: vendor lookup run ledger, public page fallback, early stop (v0.19.3)
 

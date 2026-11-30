@@ -23,6 +23,13 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
   - **GSTR-9 Table 8A document details** (`gstr9_8a_pull`, v0.18.0) — presses
     "Download Table 8A document details" on the year's GSTR-9 dashboard and saves
     the portal's file as it came as `GSTR9_8A`; GST Keeper's 8A reports read it.
+- For the **Reports Hub e-invoice report** (`einvoice_year_pull`, v0.19.5): one
+  client and the months the Pull sends (`period_months`), one login; for each month the
+  returns dashboard and GSTR-1's "Download details from e-invoices (Excel)", as the
+  per-month e-invoice pull does, the file handed to the open report (`__gstkEinvoiceExcel`)
+  and its import (`einvoice_pulls`, source `einvoice_excel`) waited for ~45 s; never the
+  GSTR-1 JSON. The report hears every month's outcome at the end (`__gstkEinvoiceYearDone`).
+  A filed month's button is not confirmed live.
 - For the **Vendor GSTIN Risk** report (`gstin_search`, v0.19.0; v0.19.2 reads the
   portal's own Search Taxpayer page): after the client's login, opens Search Taxpayer >
   Search by GSTIN/UIN from the dashboard menu, types each supplier GSTIN the report's
@@ -39,7 +46,7 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
   not answer is tried on the public `services/searchtp` (`payload.served_by`); the run
   stops early when its first GSTIN fails on every page. The page's selectors are
   not confirmed live yet (see `docs/VENDOR_GSTIN_RISK.md`).
-- For the same report's **e-invoice status** (`einvoice_status`, v0.19.4): no portal
+- For the same report's **e-invoice status** (`einvoice_status`, v0.19.6): no portal
   login; the tab opens the IRP (`einvoice1.gst.gov.in`), Search > e-Invoice Status of
   Taxpayer (else `/Others/EinvEnabled`), types each GSTIN, waits up to 120 s for the
   CAPTCHA box to be filled by the firm's own CAPTCHA extension or a person (never by
