@@ -819,6 +819,18 @@ the figures as §6 items 34–37 say. **Annexure-5** (Annexures step, and paper
 C6 of the Excel / PDF working papers) is the per-asset computation schedule.
 Checks: `node --experimental-strip-types scripts/verify-capital-goods-sold.mjs`.
 
+**Excel template and import (30 Nov 2026).** The tab's *Download template*
+gives a working paper (W/P ref AR-CG-01, the house style: Instructions,
+the entry sheet *Assets sold* with drop-downs and checks, SGST worked from
+CGST) carrying this year's assets with their Ref; *Import from Excel* reads
+it back by its column heads (`src/lib/gstr9/capitalGoodsExcel.ts`). Every
+row is checked and shown (new, updated by Ref, refused, with each problem by
+row and column) before anything is written; a row with an error is left out
+whole; an updated asset keeps what the sheet does not carry (put-to-use
+date, use class and history, Rule 43 reversals). The import then saves as a
+grid edit does (a locked year is refused by the database). Checks:
+`node --experimental-strip-types scripts/verify-capital-goods-excel.mjs`.
+
 
 ## 10. Remarks read into GSTR-9 effects (25 Nov 2026)
 
