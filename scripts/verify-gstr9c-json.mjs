@@ -163,6 +163,17 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   ok('EM1: more than ten reasons', rules(build(d3)).includes('EM1'));
   d3.gstr9c.t8Reasons = 'x'.repeat(1001);
   ok('EM1: a reason over 1000 characters', rules(build(d3)).includes('EM1'));
+  // 30 Nov 2026: the portal refused (RT-SCVU101) Elenza Arista's 9C whose reason rows ran past 100 characters.
+  d3.gstr9c.t8Reasons = 'The difference of  Amount 21,95,000 arises on account of refunds made to members whose bookings were cancelled.';
+  {
+    const b = build(d3);
+    const rows = b.payload.gstr9cdata.audited_data.table8.rsn;
+    ok('a reason over 100 characters is split between words into RSN1, RSN2', rows.length === 2 && rows.every((r) => r.desc.length <= 100) && rows[1].desc === 'cancelled.', JSON.stringify(rows));
+    ok('repeated spaces in a reason are made one', !rows.some((r) => /\s{2,}/.test(r.desc)));
+    ok('the split reads back as the same text', rows.map((r) => r.desc).join(' ') === 'The difference of Amount 21,95,000 arises on account of refunds made to members whose bookings were cancelled.');
+    ok('REASON100 warning names the split, no error', b.errors === 0 && b.checks.some((c) => c.rule === 'REASON100' && c.table === '8'));
+    ok('schema check refuses a reason row over 100 characters', J.validateGstr9cPortalJson({ gstr9cdata: { audited_data: { ...b.payload.gstr9cdata.audited_data, table8: { rsn: [{ number: 'RSN1', desc: 'y'.repeat(101) }] } } } }).some((m) => m.includes('100 characters')));
+  }
   d3.gstr9c.t8Reasons = 'Difference of ₹1,200 – 18% on "advances"';
   ok('HASH: ₹ % – and " are refused', rules(build(d3)).includes('HASH'));
   const cleaned = J.cleanReasonText(d3.gstr9c.t8Reasons);

@@ -60,7 +60,7 @@ Table 14 items and Part V rows only when they hold a figure; Tables 5, 7, 11, 12
 | EM18 | Home | Name of Act at most 30 characters (`ANAME_REGEX`) |
 | AMT13 | every amount | at most 13 digits before the point; negatives allowed everywhere (`Negative_Amt`) |
 | EM12 | 5G | turnover April–June 2017 must be nil from FY 2020-21 (the cell is closed) |
-| EM1 | 6, 8, 10, 13, 15 | each reason one line, at most 1,000 characters; at most 10 reasons per table |
+| EM1 | 6, 8, 10, 13, 15 | each reason one line, at most 1,000 characters in the utility (the app writes rows of at most 100, see §4); at most 10 rows per table |
 | HASH | 6, 8, 10, 13, 15 | `HASH_REGEX` `^[a-zA-Z0-9(),'.+-_&/ ]*$` (note `+-_` is a range, so `: ; = ? @ [ ]` pass and `₹ % " –` don't). *Fix characters in reasons* rewrites them (₹ → "Rs.", % → "percent", dashes and quotes plain) |
 | SCHEMA | JSON | the built JSON is checked again, key by key, by a separately written checker (`validateGstr9cPortalJson`): exact keys, numbers with ≤2 decimals, Master codes, RSN numbering, and the formula rows |
 | SIZE | JSON | at most 5 MB and 19,000 items (Readme) |
@@ -92,7 +92,15 @@ consistent the way the utility's formulas are.
    availed by expense head only, so `itc_amt` = `itc_avail`.
 3. **Table 12** is written as one amount per row, the four heads summed, as the
    utility has a single amount column.
-4. **Reasons**: each non-blank line of a reasons box is one reason (RSN1, RSN2 …).
+4. **Reasons**: each non-blank line of a reasons box is one reason (RSN1, RSN2 …),
+   repeated spaces made one. A line longer than 100 characters is written over
+   several rows, split between words (`PORTAL_REASON_LINE`, rule REASON100, a
+   warning): on 30 Nov 2026 the portal refused Elenza Arista's 9C with RT-SCVU101
+   ("JSON is not valid") the first time a reason row ran past 100 characters (113),
+   although the utility's `char_REGEX` allows 1,000; every earlier upload, all rows
+   under 100, had passed the schema, and nothing else in the file had changed shape.
+   The limit is inferred from that refusal, not from a published schema. More than
+   ten rows after splitting stops the file (EM1).
 
 ## 5. When the utility changes
 
