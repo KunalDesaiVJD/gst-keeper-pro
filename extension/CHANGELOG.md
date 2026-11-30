@@ -2,6 +2,10 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-11-30 — 0.19.9: 0.19.7 and 0.19.8 together (v0.19.9)
+
+- Carries 0.19.7 (the IRP e-invoice status read from the live page, cancelled IRNs out of the GSTR-1 draft e-invoice count) and 0.19.8 (large GSTR-2B months read in parts). The app's Check e-invoice on IRP asks for 0.19.9.
+
 ## 2026-11-30 — 0.19.7: the IRP e-invoice status read from the live page (v0.19.7)
 
 - **Read as the IRP shows it** (Kunal's screenshot of `einvoice1.gst.gov.in/Others/EinvEnabled`, 30 Nov 2026): the answer is a "GSTIN Details" table, a title row, then `GSTIN | Trade Name | Type | Status` in plain cells, then the data row. 0.19.6 took only a header row of `<th>` cells and missed it; now a header row naming GSTIN or Status is found within the table's first three rows.
@@ -10,6 +14,13 @@ Notable changes to the browser extension (`extension/`). Newest first.
 - **The form's boxes**: the GSTIN box is also known by the words just before it ("GSTIN:* :" in its own cell), and the CAPTCHA box, which carries no words of its own, as the one other text box after it in the form. GST Keeper still never fills, reads or solves the CAPTCHA.
 - GSTR-1 draft e-invoice count (`einvoiceExcelOnDraft`) leaves out cancelled IRNs, which the app stores since 30 Nov 2026.
 - Test `test/24-einvoice-status.test.mjs` §10b builds the live layout; `test/17-actor-headers.test.mjs` expects 0.19.7. The app's Check e-invoice on IRP asks for 0.19.7.
+## 2026-11-30 — A large GSTR-2B read in parts (v0.19.8)
+
+- Seen live (PBW BEARINGS, FY 2025-26): the 2B of Jun 2025, Dec 2025, Jan 2026 and Mar 2026 were saved with their summary only. For a large 2B the portal's `getdata` answers with the summary and a file count (`fc`) and no `docdata`, so about 1.3 crore of ITC a month had no documents and the GSTR-8A vs 2A vs 2B report could not place them.
+- **Each part is now read.** When `fc` comes without documents, the pull asks `getdata?rtnprd=MMYYYY&<param>=1..fc` and merges every part's `docdata` into one (arrays joined, nested sections too). GSTN's API names the parameter `file_number`; the portal's own `getdata` is not confirmed to take it, so `file_number`, then `file_num`, then `fn` are tried on part 1 and the first that brings documents is used for every part (`fetch2bParts`). Recorded on the summary as `_gstk: { parts, param }`.
+- **Not confirmed live.** If no parameter brings documents, or a part fails, nothing half-read is kept: the summary is saved as before with `_gstk.problem` saying why, the banner says SUMMARY ONLY, and the app shows the month as "Summary only: documents not read" and asks for it again.
+- Built on 0.19.6. 0.19.7 (the IRP status from the live page, PR #330) is a separate branch: whichever merges second carries the other.
+- `test/26-gstr2b-parts.test.mjs`; `test/17-actor-headers.test.mjs` now expects 0.19.8.
 
 ## 2026-11-30 — 0.19.6: vendor e-invoice status on the IRP (v0.19.6)
 

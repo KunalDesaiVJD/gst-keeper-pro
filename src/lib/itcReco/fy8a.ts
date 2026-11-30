@@ -18,7 +18,7 @@
 import { fyStartYear, monthRange, periodIndex, fyOfDate, fyMarch } from '@/lib/reply/periods';
 import { dayOfNextMonth, due2BDate } from './dates';
 import { indexDocs, normKey, exactKey, looseKey, lookupAmendmentOf, type DocIndex } from './engine';
-import { EIGHT_A_SECTIONS, findRow, isStored8A, statementFromRow, type Stored8A } from './sources';
+import { docSign, EIGHT_A_SECTIONS, findRow, isStored8A, statementFromRow, type Stored8A } from './sources';
 import type { RecoDoc, SourceKey, StatementMeta, StatementRow } from './types';
 
 /** The FY's statements whose documents count: April of the year to October of the next. */
@@ -88,6 +88,8 @@ export interface FySide {
   missing: string[];
   /** Window months not due yet (the year is still running). */
   notDue: string[];
+  /** Per statement month, every document read (any year; for 2B only those with ITC available), signed: checked against the 2B's own summary. */
+  readAvail?: Map<string, { n: number; igst: number; cgst: number; sgst: number; cess: number }>;
 }
 
 export interface FyEightA {
@@ -114,20 +116,30 @@ const sideOf = (source: '2A' | '2B', fy: string, rows: StatementRow[], today: st
   const metas = new Map<string, StatementMeta>();
   const all: RecoDoc[] = [];
   const sections = new Set<string>();
+  const readAvail = new Map<string, { n: number; igst: number; cgst: number; sgst: number; cess: number }>();
   for (const p of months) {
     const st = statementFromRow(findRow(rows, source, p), source, p);
     metas.set(p, st.meta);
     if (st.meta.state !== 'ready') continue;
     st.meta.sectionsRead.forEach((s) => sections.add(s));
     all.push(...st.docs);
+    // What the statement's documents give as ITC available, any year: checked against the 2B's own summary.
+    const t = { n: 0, igst: 0, cgst: 0, sgst: 0, cess: 0 };
+    for (const d of st.docs) {
+      if (source === '2B' && (d.bucket !== 'available' || d.itcAvailable === false)) continue;
+      const s = docSign(d);
+      t.n += 1;
+      t.igst += s * d.igst; t.cgst += s * d.cgst; t.sgst += s * d.sgst; t.cess += s * d.cess;
+    }
+    readAvail.set(p, t);
   }
   const ofYear = all.filter((d) => inFy(d, fy) || (!d.date && window.includes(d.statementPeriod) && d.bucket === 'reversal'));
   const earlierFy = new Set(all.filter((d) => d.date && fyOfDate(d.date) < fy && d.bucket !== 'reversal').map(exactKey)).size;
   const { docs, superseded } = collapseDocs(ofYear);
-  const usable = (m: StatementMeta) => m.state === 'ready' && !m.suspectEmpty;
+  const usable = (m: StatementMeta) => m.state === 'ready' && !m.suspectEmpty && !m.summaryOnly;
   const missing = window.filter((p) => isDue(source, p, today) && !usable(metas.get(p) as StatementMeta) && metas.get(p)?.state !== 'not_generated');
   const notDue = window.filter((p) => !isDue(source, p, today));
-  return { source, metas, docs, index: indexDocs(all), sectionsRead: [...sections], earlierFy, superseded, missing, notDue };
+  return { source, metas, docs, index: indexDocs(all), sectionsRead: [...sections], earlierFy, superseded, missing, notDue, readAvail };
 };
 
 /** The 8A rebuilt from the year's 2B (or 2A): what the portal puts in it, as engineering reads the rules (§3). */

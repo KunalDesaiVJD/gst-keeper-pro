@@ -106,7 +106,7 @@ GSTINs under one PAN are noted as "Multiple registrations" (never a risk by itse
 ## 5. Limitations
 
 The IRP's e-invoice enablement search is CAPTCHA protected (Pull → Check e-invoice on IRP,
-extension 0.19.7, or the lookup sheet's e-invoice columns; else "Not retrieved"); the
+extension 0.19.9, or the lookup sheet's e-invoice columns; else "Not retrieved"); the
 cancellation reason only where the portal search shows it; lookups not run are
 "Verification required"; the turnover slab is the latest year the portal shows; the
 filing table as last pulled (`LIMITATIONS` in `rules.ts`, printed on the report).
@@ -234,7 +234,7 @@ invoice (rule 48(5)), so the ITC on it is at risk (s.16(2)(a), rule 36(1)).
    (`EINVOICE_EXEMPT_VERIFY`, Low), never a clearance: the vendor stays required and at risk.
 5. **IRP enablement.** Enabled (date) / Not enabled from the IRP check or the firm's
    record; otherwise "Not retrieved — <reason>": not checked yet (Pull → Check e-invoice on
-   IRP, extension 0.19.7, or the lookup sheet's "E-invoice enabled from" / "E-invoice
+   IRP, extension 0.19.9, or the lookup sheet's "E-invoice enabled from" / "E-invoice
    exemption" columns), the last check failed (date, error), the GSTIN not found on the
    IRP, the IRP check run stalled / stopped / refused, or the view not set up. **Enabled
    without proven liability is "voluntary or auto-enabled"**, not proof of liability; with a

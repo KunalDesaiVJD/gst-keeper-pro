@@ -89,7 +89,7 @@ const portal8AOf = (calc: unknown, fy: string, at: string | null = null, stale =
     const on = at ? new Date(at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) : null;
     const note = `From the GSTR-9 system-computed figures (GSTR-9 pull${on ? `, ${on}` : ''}).`
       + (stale ? ' Pulled before the 8A file above, so it may not hold the 8A as it is now: Pull refreshes it.' : '');
-    return p.found.t8A ? { igst: p.gstr9.t8A.i, cgst: p.gstr9.t8A.c, sgst: p.gstr9.t8A.s, cess: p.gstr9.t8A.x, note } : null;
+    return p.found.t8A ? { igst: p.gstr9.t8A.i, cgst: p.gstr9.t8A.c, sgst: p.gstr9.t8A.s, cess: p.gstr9.t8A.x, note, pulledAt: at, stale } : null;
   } catch {
     return null;
   }
@@ -166,7 +166,18 @@ export interface FyPlanInput {
  * that is due and not usable, then the system figures, then the last six
  * months again (planFy2a2bJobs), with a note to update or upload.
  */
+/** The extension that reads a large GSTR-2B (summary and file count, no documents) part by part. */
+export const LARGE_2B_VERSION = '0.19.8';
+
 export function planFyPullJobs(input: FyPlanInput): PullPlan {
+  const plan = planFyPullJobsInner(input);
+  const big = input.fys.flatMap((fy) => fyWindow(fy).filter((p) => statementFromRow(findRow(input.rows, '2B', p), '2B', p).meta.summaryOnly));
+  if (!big.length || (input.extVersion && compareVersions(input.extVersion, LARGE_2B_VERSION) >= 0)) return plan;
+  const tip = `The 2B of ${big.length} month${big.length === 1 ? '' : 's'} (${big.join(', ')}) is large and was saved as its summary only: extension ${LARGE_2B_VERSION} reads such a 2B part by part. Update the extension, then Pull.`;
+  return { ...plan, note: plan.note ? `${plan.note} ${tip}` : tip };
+}
+
+function planFyPullJobsInner(input: FyPlanInput): PullPlan {
   const { fys, today, extVersion, eightAHave } = input;
   const ended = (fy: string) => today >= `${fyStartYear(fy) + 1}-04-01`;
   const endedFys = fys.filter(ended);
@@ -205,7 +216,7 @@ function planFy2a2bJobs({ fys, rows, calcPulled, today, extVersion, missingOnly 
         if (!isDue(s, p, today)) continue;
         const m = statementFromRow(findRow(rows, s, p), s, p).meta;
         if (m.state === 'not_generated') { if (s === '2B') recheck.push(p); continue; }
-        if (m.state !== 'ready' || m.suspectEmpty) ask(p, s);
+        if (m.state !== 'ready' || m.suspectEmpty || m.summaryOnly) ask(p, s);
       }
     }
   }

@@ -74,6 +74,8 @@ export interface StatementMeta {
   status: string | null;
   /** ISO date of gst_filed_returns.updated_at (when the statement was pulled). */
   pulledAt: string | null;
+  /** gst_filed_returns.updated_at as stored (date and time of the pull); absent on a statement built without a row. */
+  pulledAtTs?: string | null;
   /** 2B gendt (ISO). */
   generatedOn: string | null;
   /** Sections the statement reads: drives whether the other side's document is compared at all. */
@@ -99,6 +101,14 @@ export interface StatementMeta {
    * failed supplier-list call this way, so it may not be a real empty month.
    */
   suspectEmpty: boolean;
+  /**
+   * A 2B too large for the portal's view: getdata gives its summary and a file
+   * count (`fc`) and no documents, and the pull saved only that. The number is
+   * the file count; the month's documents are not read (fy8a counts it missing).
+   */
+  summaryOnly?: number | null;
+  /** The 2B's own ITC-available summary (itcsumm.itcavl), head by head, credit notes taken off; null when absent. */
+  portalItc?: { igst: number; cgst: number; sgst: number; cess: number } | null;
 }
 
 export interface Statement {
