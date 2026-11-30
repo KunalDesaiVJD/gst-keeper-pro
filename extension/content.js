@@ -6567,7 +6567,11 @@
     const nameByCtin = new Map(ctinList.map((c) => [c.stin, c.cname]));
     const docs = [];
     const failedCtins = [];
-    for (const c of ctinList) {
+    // 0.20.1: a large client has hundreds of suppliers a month and the portal
+    // answers one supplier per call. Three calls at a time (each still
+    // throttled), in the list's order, and the banner counts them, so a long
+    // month reads as progress, not as a stuck tab (PBW, 30 Nov 2026).
+    const readOne = async (c) => {
       let ok = false;
       try {
         const r = await fetch('https://return.gst.gov.in/returns/auth/api/gstr2a/b2b?rtn_prd=' + rtnPrd + '&ctin=' + encodeURIComponent(c.stin), { credentials: 'include' });
@@ -6577,12 +6581,36 @@
             ok = true;
             // 0.13.0: every field the portal sends on the supplier is kept (cfs,
             // cfs3b, flprdr1, dtcancel: the 2A vs 2B report's reasons read them).
-            for (const d of j.b2b) docs.push({ ...d, ctin: d.ctin, trdnm: nameByCtin.get(d.ctin) || null, supfildt: d.fldtr1 || null, inv: d.inv });
+            return { ok, docs: j.b2b.map((d) => ({ ...d, ctin: d.ctin, trdnm: nameByCtin.get(d.ctin) || null, supfildt: d.fldtr1 || null, inv: d.inv })) };
           }
         }
       } catch (e) { ok = false; }
-      if (!ok) failedCtins.push(c.stin);
-      await sleep(150); // deliberate throttle — a real client can have dozens of suppliers
+      return { ok, docs: [] };
+    };
+    const results = new Array(ctinList.length);
+    let next = 0;
+    let doneCount = 0;
+    const startedAt = Date.now();
+    const worker = async () => {
+      while (next < ctinList.length) {
+        const i = next++;
+        results[i] = await readOne(ctinList[i]);
+        doneCount += 1;
+        if (doneCount % 10 === 0 || doneCount === ctinList.length) {
+          const perSec = doneCount / Math.max(1, (Date.now() - startedAt) / 1000);
+          const leftMin = Math.ceil((ctinList.length - doneCount) / Math.max(0.1, perSec) / 60);
+          banner('Reading GSTR-2A (B2B) for ' + job.period + ': supplier ' + doneCount + ' of ' + ctinList.length + (doneCount < ctinList.length ? ', about ' + leftMin + ' min left in this month' : '') + '…' + progress);
+        }
+        await sleep(150); // deliberate throttle per call
+      }
+    };
+    // A month can take longer than the 10-minute idle rule: keep the job fresh meanwhile.
+    const stopBeat = startHeartbeat();
+    try { await Promise.all([worker(), worker(), worker()]); } finally { stopBeat(); }
+    for (let i = 0; i < ctinList.length; i++) {
+      const res = results[i] || { ok: false, docs: [] };
+      if (res.ok) for (const d of res.docs) docs.push(d);
+      else failedCtins.push(ctinList[i].stin);
     }
     const failed = failedCtins.length;
 

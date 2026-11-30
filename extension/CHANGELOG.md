@@ -2,6 +2,10 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-11-30 — 0.20.1: GSTR-2A of a large client, faster and counted (v0.20.1)
+
+- **Three suppliers at a time.** The portal gives a month's 2A invoices one supplier per call. A client with hundreds of suppliers took many minutes a month while the banner said only "Reading GSTR-2A (B2B) for MM/YYYY", and the portal page behind it stayed on whatever year the Returns dashboard showed (the pull reads the API, not the page), so it looked stuck (PBW, 30 Nov 2026). Calls now run three at a time (each still throttled), and the banner counts "supplier n of N, about m min left in this month". The job's heartbeat runs meanwhile, so a long month is never taken for an idle tab.
+
 ## 2026-11-30 — 0.20.0: one Pull runs every job of a report (v0.20.0)
 
 - **A Pull's jobs as one queue.** A report that needs several jobs (GSTR-3B of 7 months and GSTR-1 of 3, or the selected client then another GSTIN of its PAN) used to start only the first and ask for "Pull again". `__gstkPullSection` may now carry `queue: [{ clientId?, mode, period_months, want?, label? }]` (a missing clientId is the first job's client), run after the first job, in order. `startSectionPull` checks each entry as it checks its own input (a mode it can queue, every month MM/YYYY, months for a mode that reads one, a client with saved GST credentials, `want` an object), keeps at most 24, and leaves out the rest with why. The answer `__gstkPullSectionResult` now says `queued` (the number accepted; 0 without a queue) and `queueDropped` when some were left out.
