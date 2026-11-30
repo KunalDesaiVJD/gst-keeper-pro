@@ -110,3 +110,12 @@ export const monthLabel = (period: string | null | undefined): string => {
 
 /** Today in India (the portal's clock). Only the report builder calls this. */
 export const istToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** A stored timestamp → "28 Nov 2026, 14:05 IST"; '' for none. */
+export const stampLabel = (ts: string | null | undefined): string => {
+  if (!ts) return '';
+  const ms = Date.parse(ts);
+  if (!Number.isFinite(ms)) return dayLabel(ts);
+  const d = new Date(ms + 330 * 60_000);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} IST`;
+};

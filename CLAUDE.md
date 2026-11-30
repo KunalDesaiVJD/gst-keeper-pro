@@ -213,7 +213,7 @@ plugs in as another source: the reports `gstr2a-vs-gstr8a-reco`, `gstr2b-vs-gstr
 `gstr8a-vs-gstr2a-vs-gstr2b-reco` (per FY; the 8A uploaded from the portal's Table 8A document details as
 `GSTR9_8A`, or pulled by extension 0.18.0's `gstr9_8a_pull` (the portal's file as it came, `gstk-8a-pull-v1`, read by
 `src/lib/itcReco/eightAPull.ts`), else rebuilt from the year's 2B; the three-way one judges each document and the FY's final ITC,
-`src/lib/itcReco/threeWay.ts`). **Read `docs/GSTR8A_RECO_POSITIONS.md` first**; run `node scripts/verify-gstr8a-reco.mjs`. Pull uses
+`src/lib/itcReco/threeWay.ts`; every figure is walked to the final ITC with a nil difference, `proofOf`, and each statement's last pull and each 2B month against its own summary are shown, §5b to §5e; a large 2B saved as its summary only (`fc`, no `docdata`) is read in parts by extension 0.19.8). **Read `docs/GSTR8A_RECO_POSITIONS.md` first**; run `node scripts/verify-gstr8a-reco.mjs`. Pull uses
 extension 0.13.0's `gstr2a2b_pull` (one login, per-month `want`); older extensions pull one return type per
 click; 0.14.0's 2A pull also reads the credit and debit notes (`summary.cdn`, not confirmed live; a failed read
 leaves them "Not compared" with `_meta.cdnProblem`). **Read `docs/GSTR2A_2B_RECO_POSITIONS.md` before changing a reason rule**; run

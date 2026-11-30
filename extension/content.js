@@ -6795,6 +6795,49 @@
     viewBtn.click();
   }
 
+  // ── 2B parts (0.19.8) ──
+  // A large GSTR-2B: getdata answers with the summary, a file count `fc` and no
+  // docdata (seen live 26 Nov 2026: PBW BEARINGS, 2B of Jun 2025, Dec 2025,
+  // Jan 2026 and Mar 2026, about 1.3 crore of ITC a month with no documents).
+  // GSTN's API takes each part as file_number=1..fc; the portal's own getdata
+  // is not confirmed to, so file_number, then file_num, then fn are tried on
+  // part 1 and the first that brings documents is used for every part. Each
+  // part's docdata is merged into one (arrays joined, nested sections too).
+  // Returns { docdata, parts, param } or { problem }.
+  function merge2bDocdata(into, part) {
+    for (const [k, v] of Object.entries(part || {})) {
+      if (Array.isArray(v)) into[k] = (Array.isArray(into[k]) ? into[k] : []).concat(v);
+      else if (v && typeof v === 'object') into[k] = merge2bDocdata(into[k] && typeof into[k] === 'object' && !Array.isArray(into[k]) ? into[k] : {}, v);
+    }
+    return into;
+  }
+  async function fetch2bParts(rtnPrd, fc, fetchJson) {
+    const n = Math.min(Number(fc) || 0, 50);
+    if (!n) return { problem: 'no file count' };
+    const urlOf = (param, i) => 'https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getdata?rtnprd=' + rtnPrd + '&' + param + '=' + i;
+    const docsOf = (j) => (j && j.data && j.data.docdata && typeof j.data.docdata === 'object' ? j.data.docdata : null);
+    let param = null;
+    let first = null;
+    const tried = [];
+    for (const p of ['file_number', 'file_num', 'fn']) {
+      try {
+        const d = docsOf(await fetchJson(urlOf(p, 1)));
+        if (d && Object.keys(d).length) { param = p; first = d; break; }
+        tried.push(p + ': no documents');
+      } catch (e) { tried.push(p + ': ' + ((e && e.message) || e)); }
+    }
+    if (!param) return { problem: 'the portal gave no documents for part 1 of ' + n + ' (' + tried.join('; ') + ')' };
+    const docdata = merge2bDocdata({}, first);
+    for (let i = 2; i <= n; i++) {
+      let d = null;
+      try { d = docsOf(await fetchJson(urlOf(param, i))); } catch (e) { return { problem: 'part ' + i + ' of ' + n + ' failed: ' + ((e && e.message) || e) }; }
+      if (!d) return { problem: 'part ' + i + ' of ' + n + ' came back without documents' };
+      merge2bDocdata(docdata, d);
+    }
+    return { docdata, parts: n, param };
+  }
+  // ── end 2B parts ──
+
   async function handleGstr2bPull(job, cur, progress) {
     if (!/gstr2b\.gst\.gov\.in/.test(location.hostname)) { banner('Did not reach the GSTR-2B summary page (at ' + location.hostname + location.pathname + ').', '#f59e0b'); await clearJob(); return; }
     const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
@@ -6822,6 +6865,21 @@
       return;
     }
 
+    // 0.19.8: a large 2B comes as its summary and a file count; read every part.
+    let partsNote = '';
+    if (data.fc && (!data.docdata || !Object.keys(data.docdata).length)) {
+      banner('GSTR-2B ' + job.period + ' is large (' + data.fc + ' file(s)); reading each part…' + progress);
+      const fetchJson = async (u) => { const r = await fetch(u, { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+      const got = await fetch2bParts(rtnPrd, data.fc, fetchJson);
+      if (got.docdata) {
+        data.docdata = got.docdata;
+        data._gstk = { parts: got.parts, param: got.param };
+        partsNote = ' (' + got.parts + ' part(s))';
+      } else {
+        data._gstk = { parts: 0, problem: got.problem };
+        partsNote = ' — SUMMARY ONLY: ' + got.problem;
+      }
+    }
     const patchObj = { status: 'Generated', summary: data, updated_at: new Date().toISOString() };
     try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', patchObj); } catch (e) { /* non-fatal */ }
     const docCount = (data.docdata && data.docdata.b2b && data.docdata.b2b.length) || 0;
@@ -6829,7 +6887,7 @@
       'STEP: GSTR-2B  (' + location.pathname + ')',
       'B2B counterparties: ' + docCount,
     ]);
-    banner('GSTR-2B ' + job.period + ' → saved ✓ (' + docCount + ' B2B counterparties).' + progress, '#16a34a');
+    banner('GSTR-2B ' + job.period + ' → saved ✓ (' + docCount + ' B2B counterparties)' + partsNote + '.' + progress, partsNote.indexOf('SUMMARY ONLY') >= 0 ? '#f59e0b' : '#16a34a');
     await sleep(800);
     await advance(job);
   }

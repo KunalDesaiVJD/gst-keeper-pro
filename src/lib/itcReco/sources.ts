@@ -207,6 +207,9 @@ export function docsFrom2B(summary: unknown, period: string): Statement | null {
     }
   }
   const sectionsUnknown = Object.keys(dd).filter((k) => !handled.has(k) && Array.isArray(dd[k]) && (dd[k] as unknown[]).length > 0);
+  // A large 2B: the portal answers with its summary and a file count, no documents.
+  const fc = Number(d.fc);
+  const summaryOnly = Number.isFinite(fc) && fc > 0 && !docs.length && !Object.keys(dd).length ? fc : null;
   return {
     docs,
     meta: {
@@ -215,8 +218,30 @@ export function docsFrom2B(summary: unknown, period: string): Statement | null {
       generatedOn: parsePortalDate(d.gendt),
       sectionsRead: SECTIONS_READ_2B,
       sectionsUnknown,
+      summaryOnly,
+      portalItc: portalItcOf(d.itcsumm),
     },
   };
+}
+
+/**
+ * The 2B's own "ITC available" (itcsumm.itcavl) head by head: every group's
+ * totals (all other ITC, reverse charge, ISD, imports) less "othersup" (the
+ * credit notes and other reductions, Part B of the 2B). null when absent.
+ */
+export function portalItcOf(itcsumm: unknown): { igst: number; cgst: number; sgst: number; cess: number } | null {
+  if (!isObj(itcsumm) || !isObj(itcsumm.itcavl)) return null;
+  const out = { igst: 0, cgst: 0, sgst: 0, cess: 0 };
+  let any = false;
+  for (const [group, v] of Object.entries(itcsumm.itcavl)) {
+    if (!isObj(v)) continue;
+    const sign = /^othersup/i.test(group) ? -1 : 1;
+    for (const h of ['igst', 'cgst', 'sgst', 'cess'] as const) {
+      const n = Number(v[h]);
+      if (Number.isFinite(n)) { out[h] = Math.round((out[h] + sign * n) * 100) / 100; any = true; }
+    }
+  }
+  return any ? out : null;
 }
 
 /** GSTR-2A as the extension stores it → documents; null when the summary is not a 2A. */
@@ -386,10 +411,11 @@ export function statementFromRow(row: StatementRow | undefined, source: SourceKe
   const parsed = adapter ? adapter(row.summary, period) : null;
   const status = row.status ?? null;
   const pulledAt = istDateOf(row.updatedAt);
-  if (parsed) return { docs: parsed.docs, meta: { ...parsed.meta, status, pulledAt } };
+  const pulledAtTs = row.updatedAt ?? null;
+  if (parsed) return { docs: parsed.docs, meta: { ...parsed.meta, status, pulledAt, pulledAtTs } };
   const s = (status ?? '').trim();
   const state: StatementState = NOT_GENERATED.test(s) ? 'not_generated' : FAILED.test(s) ? 'failed' : 'not_pulled';
-  return { meta: { ...emptyMeta(source, period), state, status, pulledAt }, docs: [] };
+  return { meta: { ...emptyMeta(source, period), state, status, pulledAt, pulledAtTs }, docs: [] };
 }
 
 export const findRow = (rows: StatementRow[], source: SourceKey, period: string): StatementRow | undefined =>
