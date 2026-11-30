@@ -75,7 +75,7 @@ export function coverageSheet(c: VendorCoverage, fy: string): ReportSheet {
     ['IRP e-invoice status', '', '', ''],
     ['With IRP e-invoice status', c.irpChecked, n, 'The IRP e-invoice status check, or the firm\'s record in the lookup sheet'],
     ['Last IRP check failed, no answer since', c.irpFailed, n, 'Each row names the failure'],
-    ['No IRP e-invoice status', c.irpNotChecked, n, 'Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet\'s "E-invoice enabled from" / "E-invoice exemption" columns'],
+    ['No IRP e-invoice status', c.irpNotChecked, n, 'Pull → Check e-invoice on IRP (extension 0.19.7), or the lookup sheet\'s "E-invoice enabled from" / "E-invoice exemption" columns'],
     ['Lookup runs (newest first)', '', '', ''],
   ];
   if (!c.recentRuns.length) rows.push(['No lookup run recorded', '', '', 'Pull records every run (vendor_lookup_runs), even one that did not start']);

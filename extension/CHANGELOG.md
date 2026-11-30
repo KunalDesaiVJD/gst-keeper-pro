@@ -2,6 +2,14 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-11-30 — 0.19.7: the IRP e-invoice status read from the live page (v0.19.7)
+
+- **Read as the IRP shows it** (Kunal's screenshot of `einvoice1.gst.gov.in/Others/EinvEnabled`, 30 Nov 2026): the answer is a "GSTIN Details" table, a title row, then `GSTIN | Trade Name | Type | Status` in plain cells, then the data row. 0.19.6 took only a header row of `<th>` cells and missed it; now a header row naming GSTIN or Status is found within the table's first three rows.
+- **The Status column's sentence**: "This Taxpayer is NOT ENABLED for E-Invoice" → `enabled = false`, "… is ENABLED …" → `true`; `status_text` keeps the IRP's sentence as it is.
+- **Trade Name** → `legal_name` (as before), **Type** (Regular, SEZ Unit, …) → `payload.taxpayer_type`, and the page's **"Notified AATO with dates"** table → `payload.aato_table` (`[{ aato, date }]`; it matches the report's threshold history: above ₹500 Cr 01-10-2020 down to ₹5 Cr 01-08-2023, below ₹5 Cr optional).
+- **The form's boxes**: the GSTIN box is also known by the words just before it ("GSTIN:* :" in its own cell), and the CAPTCHA box, which carries no words of its own, as the one other text box after it in the form. GST Keeper still never fills, reads or solves the CAPTCHA.
+- Test `test/24-einvoice-status.test.mjs` §10b builds the live layout; `test/17-actor-headers.test.mjs` expects 0.19.7. The app's Check e-invoice on IRP asks for 0.19.7.
+
 ## 2026-11-30 — 0.19.6: vendor e-invoice status on the IRP (v0.19.6)
 
 - Built on 0.19.5 (the year e-invoice pull is unchanged). It was first packaged as 0.19.4 on 29 Nov 2026, without 0.19.5; the app asks 0.19.6 for this mode, since 0.19.5 does not know it.
