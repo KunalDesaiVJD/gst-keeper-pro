@@ -29,6 +29,7 @@
     taxpayerprofile: 'Reading the taxpayer profile', challans: 'Reading challans',
     gstin_search: 'Looking up vendor GSTINs',
     gstr1_full_pull: 'Reading filed GSTR-1, every section',
+    einvyr_dash: 'Downloading e-invoice details (full year)', einvyr_excel: 'Downloading e-invoice details (full year)',
   };
   const MODES = {
     notices_bundle: 'Notices & orders, refunds and DRC-03', notices: 'Notices & orders', refunds: 'Refunds',
@@ -36,6 +37,7 @@
     gstr9_8a_pull: 'GSTR-9 Table 8A documents',
     gstin_search: 'Vendor GSTIN lookups',
     gstr1_full_pull: 'GSTR-1, every section (full year)',
+    einvoice_year_pull: 'E-invoice details, every month (full year)',
   };
 
   const cmpVer = (a, b) => {

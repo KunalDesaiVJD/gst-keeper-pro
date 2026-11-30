@@ -23,6 +23,13 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
   - **GSTR-9 Table 8A document details** (`gstr9_8a_pull`, v0.18.0) — presses
     "Download Table 8A document details" on the year's GSTR-9 dashboard and saves
     the portal's file as it came as `GSTR9_8A`; GST Keeper's 8A reports read it.
+- For the **Reports Hub e-invoice report** (`einvoice_year_pull`, v0.19.5): one
+  client and the months the Pull sends (`period_months`), one login; for each month the
+  returns dashboard and GSTR-1's "Download details from e-invoices (Excel)", as the
+  per-month e-invoice pull does, the file handed to the open report (`__gstkEinvoiceExcel`)
+  and its import (`einvoice_pulls`, source `einvoice_excel`) waited for ~45 s; never the
+  GSTR-1 JSON. The report hears every month's outcome at the end (`__gstkEinvoiceYearDone`).
+  A filed month's button is not confirmed live.
 - For the **Vendor GSTIN Risk** report (`gstin_search`, v0.19.0; v0.19.2 reads the
   portal's own Search Taxpayer page): after the client's login, opens Search Taxpayer >
   Search by GSTIN/UIN from the dashboard menu, types each supplier GSTIN the report's

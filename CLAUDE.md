@@ -238,6 +238,8 @@ kinds from the values, TOTAL / period / section rows) plus its optional hints (`
 
 **Read `docs/GSTR1_EINVOICE_POSITIONS.md` before changing any e-invoice code** (`src/lib/einvoice/einvoice.ts`, `excel.ts`, the GSTR-1 page's e-invoice parts, the extension's GSTR-1 upload or e-invoice pull): the elected mechanism is "keep, don't re-send" (e-invoices already on the portal with the same figures are left out of the upload; the app never writes irn / irngendate / srctyp), matching is by exact document identity only, and e-invoice clients are found by evidence, PAN-wide.
 
+The Reports Hub report `einvoice-vs-gstr1-full-year` (30 Nov 2026, `src/utils/einvoiceVsGstr1Year.ts`, engine `src/lib/einvoiceYear/reco.ts`) compares a FY's e-invoice details (`einvoice_docs` source `einvoice_excel`, pulled by extension 0.19.5's `einvoice_year_pull`, which the Reports page imports, or uploaded as the portal's Excel / ZIP) with the filed GSTR-1 (`gst_filed_returns.full_json`), by the same exact identity across the year; a month missing on either side is "not compared". Read `docs/EINVOICE_VS_GSTR1_YEAR.md`; run `node scripts/verify-einvoice-year.mjs`.
+
 ## Notices module
 
 Data from the GST portal's notices, refunds, and LUT cases, synced by a
