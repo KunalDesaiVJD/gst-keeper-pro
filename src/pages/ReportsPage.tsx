@@ -17,6 +17,7 @@ import { ReportPreviewDialog } from '@/components/reports/ReportPreviewDialog';
 import type { ReportTable } from '@/utils/allClientsReports';
 import { buildForPeriods, oneMonthPerYear } from '@/lib/reportPeriodMerge';
 import { describeJob } from '@/utils/gstr2aVs2bReports';
+import { importPortalEinvoiceExcel, type PortalEinvoiceExcel } from '@/lib/einvoiceYear/importExcel';
 
 // Piloted on Notices/Refund/DRC-03 first (the categories that were actively
 // broken); ReportPreviewDialog works off any report's build() call, which
@@ -59,6 +60,10 @@ const ReportsPage: React.FC = () => {
   // The run the app recorded for the job just sent (vendor_lookup_runs): if the
   // extension answers that it could not start, the run says why.
   const pendingRunRef = useRef<PullRun | null>(null);
+  // An e-invoice year pull (extension 0.19.5) started from this page: this page imports the month files it downloads.
+  const einvYearPullRef = useRef(false);
+  const userIdRef = useRef<string | null>(null);
+  userIdRef.current = user?.id ?? null;
   // Silent background refresh after Pull — see handlePullSection. Keyed to
   // the report it was started for, so switching to a different report's
   // preview (or closing the dialog) doesn't keep overwriting it with stale
@@ -91,6 +96,21 @@ const ReportsPage: React.FC = () => {
       if (d.__gstkExtensionReady) {
         setExtReady(true);
         if (typeof d.version === 'string') setExtVersion(d.version);
+      }
+      // 0.19.5: each month's e-invoice details downloaded by the full-year pull. The
+      // GSTR-1 page imports them for its own pull; this page for the report's.
+      if (d.__gstkEinvoiceExcel && e.source === window && e.origin === window.location.origin && einvYearPullRef.current) {
+        const v = d.__gstkEinvoiceExcel as PortalEinvoiceExcel;
+        void importPortalEinvoiceExcel(v, userIdRef.current)
+          .then((said) => toast.success(`E-invoice details imported: ${said}.`))
+          .catch((err) => toast.error(`Could not import the e-invoice details downloaded for ${v.period_month ?? 'a month'}: ${err instanceof Error ? err.message : String(err)}`, { duration: 20000 }));
+      }
+      if (d.__gstkEinvoiceYearDone && e.source === window && e.origin === window.location.origin) {
+        einvYearPullRef.current = false;
+        const v = d.__gstkEinvoiceYearDone as { ok?: boolean; periods?: { period: string; status: string; note?: string }[] };
+        const left = (v.periods ?? []).filter((p) => p.status !== 'imported');
+        if (!left.length) toast.success('E-invoice details of every month asked for are downloaded and imported.');
+        else toast.warning(`E-invoice details not imported for ${left.map((p) => `${p.period} (${p.note || p.status})`).join('; ')}. Pull again, or upload the portal's file on the report.`, { duration: 30000 });
       }
       // An all-clients report's Pull (several clients in one run) answers with its own result message.
       const result = d.__gstkPullSectionResult || d.__gstkPullSectionAllClientsResult;
@@ -166,6 +186,8 @@ const ReportsPage: React.FC = () => {
       if (job.mode === 'gstr9_8a_pull') pollAttempts = 420;
       // A full GSTR-1 pull reads every section of up to twelve months: about 2 minutes a month.
       if (job.mode === 'gstr1_full_pull') pollAttempts = Math.max(36, job.periods.length * 15 + 30);
+      // A year of e-invoice details: about a minute a month on the GSTR-1 dashboard (0.19.5).
+      if (job.mode === 'einvoice_year_pull') { pollAttempts = Math.max(36, job.periods.length * 8 + 30); einvYearPullRef.current = true; }
       // A vendor GSTIN lookup: about 15 seconds a GSTIN on the portal's Search Taxpayer page (0.19.2).
       if (job.mode === 'gstin_search') pollAttempts = Math.max(36, Math.ceil(((job.gstins?.length ?? 0) * 15 + 180) / 10));
       if (job.clientIds) {

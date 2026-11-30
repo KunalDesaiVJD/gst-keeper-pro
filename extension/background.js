@@ -1004,6 +1004,10 @@ const API = {
     const periods = Array.isArray(info.period_months) && info.period_months.length
       ? info.period_months
       : [info.period_month || ''];
+    // 0.19.5: e-invoice details (Excel) for a year: MM/YYYY months only.
+    if (info.mode === 'einvoice_year_pull' && (!periods.length || periods.some((p) => !/^(0[1-9]|1[0-2])\/\d{4}$/.test(String(p || ''))))) {
+      throw new Error('Bad period_months for the e-invoice year pull (MM/YYYY each).');
+    }
     const job = {
       mode: info.mode, period: periods[0], periods, periodIdx: 0, idx: 0, step: 'login', startedAt: Date.now(),
       actorId: info.actorId || null,
@@ -1014,6 +1018,8 @@ const API = {
       ...(info.mode === 'gstin_search' ? { gstins: Array.isArray(info.gstins) ? info.gstins.map((g) => String(g || '').trim().toUpperCase()).filter((g) => /^[0-9A-Z]{15}$/.test(g)).slice(0, 500) : [] } : {}),
       // 0.19.3: the run the app recorded for this Pull (vendor_lookup_runs); not job.runId, which is the ledger sync's.
       ...(info.mode === 'gstin_search' && UUID_RE.test(String(info.run_id || '')) ? { vendorRunId: String(info.run_id) } : {}),
+      // 0.19.5: the year of e-invoice details keeps each month's outcome here (content.js einvYearRecord).
+      ...(info.mode === 'einvoice_year_pull' ? { einvYear: { outcomes: [] } } : {}),
     };
     const tab = await chrome.tabs.create({ url: 'https://services.gst.gov.in/services/login' });
     job.tabId = tab.id;
@@ -1982,6 +1988,8 @@ chrome.downloads.onCreated.addListener(async (item) => {
   try {
     const { gstk_active_job: job } = await chrome.storage.local.get('gstk_active_job');
     if (!job || !job.clients) return;
+    // 0.19.5: the same file for the year pull (step einvyr_excel), the same checks.
+    if (job.mode === 'einvoice_year_pull') { await einvYearOnDownload(item, job); return; }
     // 0.9.0: the e-invoice details (Excel) the pull downloads from the month's GSTR-1.
     if (job.mode === 'einvoice_pull') {
       if (job.step !== 'einvoice_excel') return;
@@ -2159,6 +2167,52 @@ if (chrome.alarms && chrome.alarms.onAlarm) {
   // Inside the job slot: its read, ledger write and write-back never interleave with a new start.
   chrome.alarms.onAlarm.addListener((a) => { if (a.name === WATCHDOG) jobSlot(watchdogTick).catch(() => {}); });
 }
+// ── 0.19.5: e-invoice details (Excel) for a year (mode einvoice_year_pull) ──
+// The file the portal downloads on the month's GSTR-1, caught as the per-month
+// pull's (chrome.downloads.onCreated above, the same checks), for the job's
+// current month; content.js waits for it in gstk_einvoice_excel_result.
+async function einvYearOnDownload(item, job) {
+  if (job.step !== 'einvyr_excel') return;
+  const url0 = item.finalUrl || item.url || '';
+  let host0 = '';
+  try { host0 = new URL(url0).hostname; } catch (e) { return; }
+  if (!/^https?:/i.test(url0) || !/(^|\.)gst\.gov\.in$/i.test(host0)) return;
+  if (item.referrer && !/^https:\/\/return\.gst\.gov\.in\//i.test(item.referrer)) return;
+  if (!/\.(xlsx|xls|zip)(\?|$)|einv|e-invoice/i.test((item.filename || '') + ' ' + url0)) return;
+  const r0 = await fetch(url0, { credentials: 'include' });
+  if (!r0.ok) return;
+  const b0 = await r0.arrayBuffer();
+  if (!b0 || b0.byteLength < 100) return;
+  const head0 = new Uint8Array(b0, 0, 2);
+  if (head0[0] !== 0x50 || head0[1] !== 0x4b) return; // "PK": an .xlsx or a ZIP
+  const c0 = job.clients[job.idx || 0];
+  if (!c0) return;
+  const mime0 = r0.headers.get('content-type') || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  await chrome.storage.local.set({ gstk_einvoice_excel_result: {
+    clientId: c0.clientId, gstin: (c0.creds && c0.creds.gstin) || '', period_month: job.period,
+    fileB64: 'data:' + mime0 + ';base64,' + abToBase64(b0), fileName: (item.filename || '').split(/[\\/]/).pop() || ('EINV_' + c0.clientId + '.xlsx'),
+    at: Date.now(), via: 'download',
+  } });
+}
+// Its portal tab closed: the report hears every month's outcome, those not
+// reached marked failed, and the job ends.
+async function einvYearTabClosed(job) {
+  const y = (job.einvYear && Array.isArray(job.einvYear.outcomes)) ? job.einvYear : { outcomes: [] };
+  const periods = Array.isArray(job.periods) && job.periods.length ? job.periods : [job.period];
+  const stopped = 'The portal tab was closed before the pull finished.';
+  const outcomes = y.outcomes.slice();
+  for (const p of periods) {
+    if (outcomes.some((o) => o.period === p)) continue;
+    outcomes.push({ period: p, status: 'failed', note: stopped + ' Nothing more was downloaded; click Pull again on the report to fetch the remaining months.', docs: null });
+  }
+  const order = (p) => { const i = periods.indexOf(p); return i < 0 ? periods.length : i; };
+  outcomes.sort((a, b) => order(a.period) - order(b.period));
+  const c = (job.clients && job.clients[job.idx || 0]) || {};
+  await chrome.storage.local.set({ gstk_einvoice_year_result: {
+    ok: false, clientId: c.clientId || job.clientId || null, periods: outcomes, stopped, tabClosed: true, at: Date.now(),
+  } });
+  await chrome.storage.local.remove('gstk_active_job');
+}
 // ── A push whose portal tab was closed (0.8.6) ──────────────────────────────
 // A GSTR-1 upload, NIL, Refresh errors or GSTR-3B push reports from its own
 // portal tab; closed before that, the page waited for a result for ever. Now
@@ -2198,6 +2252,8 @@ async function pushTabClosed(tabId) {
     await chrome.storage.local.remove('gstk_active_job');
     return;
   }
+  // 0.19.5: a year of e-invoice details whose tab was closed.
+  if (job && job.mode === 'einvoice_year_pull' && job.tabId === tabId) { await einvYearTabClosed(job); return; }
   const key = job && PUSH_RESULT_KEYS[job.mode];
   if (!key || job.tabId !== tabId) return;
   const c = (job.clients && job.clients[job.idx || 0]) || {};

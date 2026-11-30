@@ -2,6 +2,17 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-11-30 — 0.19.5: e-invoice details (Excel) for a whole year (v0.19.5)
+
+- **A new pull, `einvoice_year_pull`**, for the Reports Hub's e-invoice report. The app sends `__gstkPullSection` with `{ clientId, mode: 'einvoice_year_pull', period_month, period_months, actorId }`; `startSectionPull` queues the months as for `gstr1_full_pull` (each must be MM/YYYY, else the Pull is refused) and keeps the outcomes on the job (`job.einvYear.outcomes`).
+- **One login, then month by month:** the returns dashboard (FY, quarter, month, Search), GSTR-1's tile (Prepare Online, else View) and the portal's own "Download details from e-invoices (Excel)", with the per-month e-invoice pull's selectors and file capture: the page's Blob or the browser's download (`chrome.downloads.onCreated`, the same checks), into `gstk_einvoice_excel_result`, which appbridge posts to the app as `__gstkEinvoiceExcel` as before. The report imports it and records an `einvoice_pulls` row (source `einvoice_excel`); the pull waits up to ~45 s for that row. **Never the GSTR-1 JSON**: after a month's Excel the next month is opened.
+- **Each month's outcome** `{ period, status, note, docs }`: `imported` (docs = the import's `docs_found`), `downloaded_not_imported`, `no_file`, `no_button`, `disabled`, `portal_said` (the portal's own words; for more than 500 e-invoices the portal prepares the file under "E-invoice download history", and staff upload that ZIP on the report) or `failed`.
+- **At the end** `gstk_einvoice_year_result` = `{ ok, clientId, periods: [outcomes], stopped?, tabClosed?, at }`, posted by appbridge as `__gstkEinvoiceYearDone` and removed; the job is cleared. `ok` is false when the run was stopped (idle 10 minutes, 3 hours, the session dropping more than 3 times, the login not completing, another taxpayer logged in, the tab closed); the months not reached are then `failed` with the reason and "Nothing more was downloaded; click Pull again on the report to fetch the remaining months."
+- **A dropped session** logs in again and resumes at the month it was on. An unexpected error notes that month `failed` and goes on.
+- **Not confirmed live:** a filed month's GSTR-1 (opened by its View tile) showing the "Download details from e-invoices (Excel)" button, and the portal's wording for the download-history case.
+- **Nothing else changes.** New steps `einvyr_dash` / `einvyr_excel` and their handlers; additive hunks in the idle check, the session-drop check, the dispatcher, the error catch, `advance()`, the post-login switch and `stopForIdentity` (each only for this mode), in background.js `startSectionPull` (validation, `einvYear`), the download hook and the closed-tab handler, appbridge's forwarder and the popup's labels. `einvoice_pull` runs exactly as in 0.19.3.
+- Test `test/25-einvoice-year-pull.test.mjs`; `test/17-actor-headers.test.mjs` now expects 0.19.5.
+
 ## 2026-11-28 — 0.19.3: vendor lookup run ledger, public page fallback, early stop (v0.19.3)
 
 - **Seen with 0.19.2 (PBW, 27 Nov 2026):** a Pull that found nothing left nothing to say why: no row, no run, the report's cells blank. Now every Pull is a run the app records (`vendor_lookup_runs`, migration `20261128120000`) and the extension keeps it current.

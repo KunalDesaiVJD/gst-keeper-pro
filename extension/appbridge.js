@@ -301,6 +301,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
       chrome.storage.local.remove('gstk_einvoice_pull_result');
     }
   }
+  // 0.19.5: the year of e-invoice details (einvoice_year_pull) is over:
+  // { ok, clientId, periods: [{ period, status, note, docs }], stopped?, tabClosed?, at }.
+  // Each month's file came on its own as __gstkEinvoiceExcel (below).
+  if (changes.gstk_einvoice_year_result) {
+    const v = changes.gstk_einvoice_year_result.newValue;
+    if (v) {
+      window.postMessage({ __gstkEinvoiceYearDone: v }, location.origin);
+      chrome.storage.local.remove('gstk_einvoice_year_result');
+    }
+  }
   // 0.9.0: the e-invoice details (Excel) the pull downloaded from the month's
   // GSTR-1 on the portal. The GSTR-1 page imports them for the job's client
   // and month, as if chosen by hand; the pull waits for that import.

@@ -33,7 +33,7 @@ export const Gstr1YearDocumentsView: React.FC<Props> = ({ table, report }) => {
     const out: { key: string; label: string; count: number; table: ReportTable }[] = [];
     const dataRows = (rows: (string | number)[][]) => rows.filter((r) => r[0] !== 'TOTAL' && r[1] !== 'TOTAL').length;
     if (table.summary) out.push({ key: 'summary', label: 'Section summary', count: dataRows(table.summary.rows), table: asTable(table, table.summary, 'Summary') });
-    out.push({ key: 'documents', label: 'Documents', count: dataRows(table.rows), table: { ...table, summary: undefined, extraSheets: undefined, kpis: undefined } });
+    out.push({ key: 'documents', label: table.sheetName || 'Documents', count: dataRows(table.rows), table: { ...table, summary: undefined, extraSheets: undefined, kpis: undefined } });
     for (const s of table.extraSheets ?? []) out.push({ key: s.name, label: s.name, count: dataRows(s.rows), table: asTable(table, s, s.name.replace(/[^A-Za-z0-9]+/g, '_')) });
     return out;
   }, [table]);
@@ -48,7 +48,7 @@ export const Gstr1YearDocumentsView: React.FC<Props> = ({ table, report }) => {
         </div>
       )}
       <Tabs value={current} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-        <TabsList className={TAB_LIST_CLASS} aria-label="Sheets of the full-year GSTR-1 report">
+        <TabsList className={TAB_LIST_CLASS} aria-label="Sheets of the full-year report">
           {tabs.map((t) => (
             <StepTab key={t.key} value={t.key}>
               {t.label} <span className="ml-1 tabular-nums text-muted-foreground">{t.count.toLocaleString('en-IN')}</span>
