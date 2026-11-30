@@ -272,7 +272,7 @@ export const STALE_LOOKUP_DAYS = 90;
 export const NAME_MATCH_MIN = 0.5;
 
 export const LIMITATIONS: string[] = [
-  "E-invoice enablement comes from the IRP's e-invoice status search (CAPTCHA protected; checked by Pull → Check e-invoice on IRP, extension 0.19.6) or the firm's lookup sheet; where neither holds a status the cell reads \"Not retrieved\" and the IRNs on the vendor's invoices in GSTR-2A / 2B are the only evidence.",
+  "E-invoice enablement comes from the IRP's e-invoice status search (CAPTCHA protected; checked by Pull → Check e-invoice on IRP, extension 0.19.9) or the firm's lookup sheet; where neither holds a status the cell reads \"Not retrieved\" and the IRNs on the vendor's invoices in GSTR-2A / 2B are the only evidence.",
   'E-invoice applicability follows the threshold in force on each invoice date (₹500 / 100 / 50 / 20 / 10 / 5 crore from Oct 2020 to Aug 2023) against the turnover evidence held: the portal slab (one year) and the client\'s own purchases from the vendor (a floor of its turnover). E-invoicing applies when ANY preceding year from 2017-18 crossed the limit, so "Not required by the evidence held" is never a clearance; an exempt class is taken only from the firm\'s record or the portal\'s taxpayer type / constitution, never from a name.',
   'The cancellation reason is shown only where the portal search gives it.',
   'A GSTIN not yet looked up on the portal is "Verification required": the report never calls a vendor non-compliant because a lookup has not been run or a return has not been pulled.',

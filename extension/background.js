@@ -1759,14 +1759,14 @@ function gstr1DocCounts(json) {
   for (const e of (json && json.exp) || []) n.exp += ((e && e.inv) || []).length;
   return n;
 }
-// The e-invoices the Excel imported for this month lists (cancelled ones are
-// never saved), and how many of them the portal's GSTR-1 holds with an IRN
+// The e-invoices the Excel imported for this month lists (cancelled IRNs, which
+// the app stores since 30 Nov 2026, are left out), and how many of them the portal's GSTR-1 holds with an IRN
 // (same identity as a pulled row). Null when no Excel was imported.
 async function einvoiceExcelOnDraft(clientId, period_month, rows) {
   // In pages: the server caps a read at 1,000 rows (as markEinvoicesGone does).
   const xs = [];
   for (let offset = 0; ; offset += 1000) {
-    const page = await sel(`einvoice_docs?client_id=eq.${clientId}&period_month=eq.${enc(period_month)}&source=eq.einvoice_excel&select=id,section,ctin,doc_type,doc_key&order=id&limit=1000&offset=${offset}`);
+    const page = await sel(`einvoice_docs?client_id=eq.${clientId}&period_month=eq.${enc(period_month)}&source=eq.einvoice_excel&or=(irn_status.is.null,irn_status.neq.cancelled)&select=id,section,ctin,doc_type,doc_key&order=id&limit=1000&offset=${offset}`);
     if (!page || !page.length) break;
     xs.push(...page);
     if (page.length < 1000) break;

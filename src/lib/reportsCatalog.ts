@@ -732,7 +732,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
       mode: 'gstin_search', needsMonth: true, plan: planVendorGstinSearch, recordsRuns: true,
       actions: [
         { key: REPULL_MISSING, label: 'Re-pull missing', hint: 'Looks up only the vendor GSTINs with no portal answer, or whose last lookup failed (and the FY\'s GSTR-2A / 2B months not pulled).' },
-        { key: EINVOICE_ACTION, label: 'Check e-invoice on IRP', hint: 'Checks each supplier GSTIN\'s e-invoice enablement on the IRP\'s public search (extension v0.19.6; no portal login; each CAPTCHA is filled by your CAPTCHA extension or by hand). Unchecked or failed first, then those older than 30 days.' },
+        { key: EINVOICE_ACTION, label: 'Check e-invoice on IRP', hint: 'Checks each supplier GSTIN\'s e-invoice enablement on the IRP\'s public search (extension v0.19.9; no portal login; each CAPTCHA is filled by your CAPTCHA extension or by hand). Unchecked or failed first, then those older than 30 days.' },
       ],
     },
     upload: {

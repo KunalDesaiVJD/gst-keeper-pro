@@ -136,6 +136,7 @@ class El {
   get connected() { let e = this; while (e.parentElement) e = e.parentElement; return e.tagName === 'HTML'; }
   get offsetParent() { for (let e = this; e; e = e.parentElement) if (e.hidden) return null; return this.connected ? {} : null; }
   getClientRects() { return this.offsetParent ? [{}] : []; }
+  get previousElementSibling() { const p = this.parentElement; if (!p) return null; const ch = p.children; return ch[ch.indexOf(this) - 1] || null; }
   get nextElementSibling() { const p = this.parentElement; if (!p) return null; const ch = p.children; return ch[ch.indexOf(this) + 1] || null; }
   get href() { return this.attrs.href ? new URL(this.attrs.href, ORIGIN).href : ''; }
   getAttribute(k) { if (k === 'id') return this.id || null; if (k === 'class') return this.className || null; if (k === 'name') return this.name || null; if (k === 'type') return this.type || null; return k in this.attrs ? this.attrs[k] : null; }
@@ -194,6 +195,21 @@ function resultFor(g, cap) {
       row('e-Invoice Enabled', 'No'), row('Exemption Declaration', 'Declaration of exemption filed on 05/04/2023')))];
   }
   if (k === 'nf') return [h('div', { class: 'alert alert-danger' }, 'Invalid GSTIN. The GSTIN is not found.')];
+  if (k === 'liveNo' || k === 'liveYes') {
+    // The live IRP of 30 Nov 2026 (Kunal's screenshot): a "GSTIN Details" title row, a header row of
+    // TD cells, the data row; then the "Notified AATO with dates" table.
+    const td = (t) => h('td', {}, t);
+    const status = k === 'liveNo' ? 'This Taxpayer is NOT ENABLED for E-Invoice' : 'This Taxpayer is ENABLED for E-Invoice';
+    const aato = [['Above Rs 500 Cr', '01-10-2020'], ['Rs 100 Cr to Rs 500 Cr', '01-01-2021'], ['Rs 50 Cr to Rs 100 Cr', '01-04-2021'], ['Rs 20 Cr to Rs 50 Cr', '01-04-2022'],
+      ['Rs 10 Cr to Rs 20 Cr', '01-10-2022'], ['Rs 5 Cr to Rs 10 Cr', '01-08-2023'], ['Less than 5 Cr', 'OPTIONAL']];
+    return [
+      h('table', { class: 'table' }, h('tbody', {}, h('tr', {}, h('th', { colspan: '4' }, 'GSTIN Details')),
+        h('tr', {}, td('GSTIN'), td('Trade Name'), td('Type'), td('Status')),
+        h('tr', {}, td(g), td('V J DESAI & CO. LLP'), td('Regular'), td(status)))),
+      h('table', { class: 'table' }, h('tbody', {}, h('tr', {}, h('th', { colspan: '2' }, 'NOTIFIED AATO WITH DATES')),
+        h('tr', {}, td('AATO'), td('Date of E-Invoicing')), ...aato.map(([a, dt]) => h('tr', {}, td(a), td(dt))))),
+    ];
+  }
   if (k === 'sentence') return [h('div', { class: 'result' }, h('p', {}, 'The GSTIN ' + g + ' is enabled for e-invoicing from 01-Oct-2022.'))];
   return [h('div', { class: 'result' }, h('p', {}, 'Service is temporarily busy. Please try after some time.'))];
 }
@@ -212,12 +228,18 @@ function buildPage(href, W, nav) {
     return;
   }
   if (u.pathname !== '/Others/EinvEnabled' || P.noForm) { doc.body.append(menu(), h('div', { class: 'container' }, h('p', {}, 'The page you are looking for is not available.'))); return; }
-  const input = h('input', { id: 'Gstin', name: 'Gstin', placeholder: 'Enter GSTIN' });
-  const cap = h('input', { id: 'CaptchaCode', name: 'CaptchaCode', placeholder: 'Enter Captcha' });
+  // P.live: the boxes carry no words of their own; "GSTIN:* :" sits in the cell beside the box.
+  const input = P.live ? h('input', { id: 'txt1', name: 'f1' }) : h('input', { id: 'Gstin', name: 'Gstin', placeholder: 'Enter GSTIN' });
+  const cap = P.live ? h('input', { id: 'txt2', name: 'f2' }) : h('input', { id: 'CaptchaCode', name: 'CaptchaCode', placeholder: 'Enter Captcha' });
   const btn = h('button', { type: 'submit', class: 'btn btn-primary' }, 'Go');
   const result = h('div', { id: 'resultArea' });
   W.captchaBox = cap; W.gstinBox = input;
-  doc.body.append(menu(), h('div', { class: 'container' }, h('h4', {}, 'e-Invoice Status of Taxpayer'),
+  if (P.live) {
+    doc.body.append(menu(), h('div', { class: 'container' }, h('h4', {}, 'Status of E-Invoice enablement of Taxpayer'),
+      h('form', { id: 'f' }, h('div', { class: 'row' }, h('div', { class: 'col' }, 'GSTIN:* :'), h('div', { class: 'col' }, input)),
+        h('div', { class: 'row' }, h('div', { class: 'col' }, h('img', { id: 'img1' })), h('div', { class: 'col' }, cap)),
+        btn, h('button', { type: 'button', class: 'btn btn-danger' }, 'Exit')), result));
+  } else doc.body.append(menu(), h('div', { class: 'container' }, h('h4', {}, 'e-Invoice Status of Taxpayer'),
     h('form', { id: 'einvForm' }, h('label', { for: 'Gstin' }, 'GSTIN'), input, h('label', { for: 'CaptchaCode' }, 'Captcha'), h('img', { id: 'captchaImg' }), cap, btn), result));
   if (P.pending) {
     // The page the IRP sends back after Go (a form post): the answer under the form.
@@ -481,6 +503,23 @@ filler = captchaFiller();
 d = await drive(STATUS);
 clearInterval(filler);
 ok(rows().length === 1 && rows()[0].gstin === V3 && /done: 2 found, 1 not found/.test(d.doc.banner()), 'resume: only the GSTIN not yet done', { rows: rows().map((x) => x.gstin), b: d.doc.banner() });
+
+// 10b. The live IRP's layout (30 Nov 2026): boxes found by the words beside them, the Status column's sentence,
+// Trade Name and Type, and the Notified AATO table kept.
+reset({ live: true, kind: { [V1]: 'liveNo', [V4]: 'liveYes' } });
+storage.gstk_active_job = job({ gstins: [V1, V4] });
+filler = captchaFiller();
+d = await drive(STATUS);
+clearInterval(filler);
+r = rows();
+const ln = r[0] || {};
+ok(d.end === 'done' && r.length === 2 && ln.status === 'ok' && ln.enabled === false && ln.status_text === 'This Taxpayer is NOT ENABLED for E-Invoice'
+  && ln.legal_name === 'V J DESAI & CO. LLP' && ln.enabled_on === null && ln.payload.taxpayer_type === 'Regular',
+  'live page: NOT ENABLED read as not enabled, with the trade name and type', ln);
+ok(Array.isArray(ln.payload.aato_table) && ln.payload.aato_table.length === 7 && ln.payload.aato_table[0].aato === 'Above Rs 500 Cr' && ln.payload.aato_table[5].date === '01-08-2023'
+  && ln.payload.aato_table[6].date === 'OPTIONAL', 'live page: the Notified AATO with dates table kept', ln.payload.aato_table);
+ok(r[1] && r[1].enabled === true && r[1].status_text === 'This Taxpayer is ENABLED for E-Invoice', 'live page: ENABLED read as enabled', r[1]);
+ok(P.presses.length === 2 && P.presses.every((x) => /^K\d+XYZ$/.test(x.cap)), 'live page: the CAPTCHA box found without its own words, Go pressed once it holds a value', P.presses);
 
 // 11. The manifest still reaches the IRP (host permission and the content script).
 const man = JSON.parse(read('manifest.json'));

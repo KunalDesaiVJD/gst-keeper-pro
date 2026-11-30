@@ -9200,11 +9200,24 @@
       } catch (e) { /* attributes alone */ }
       return t;
     };
-    const named = (i) => gsAttrs(i) + ' ' + labelOf(i);
+    // The words just before the box too: the live page's "GSTIN:* :" sits in its own cell beside the box.
+    const before = (i) => {
+      try {
+        for (let e = i, k = 0; e && k < 3; e = e.parentElement, k += 1) {
+          const prev = e.previousElementSibling;
+          if (prev && !(prev.querySelector && prev.querySelector('input'))) { const t = oneLine(prev.textContent || ''); if (t && t.length <= 40) return ' ' + t; }
+        }
+      } catch (e) { /* none */ }
+      return '';
+    };
+    const named = (i) => gsAttrs(i) + ' ' + labelOf(i) + before(i);
     const input = boxes.find((i) => /gstin/i.test(named(i)) && !/captcha/i.test(named(i)));
     if (!input) return null;
-    const captcha = boxes.find((i) => i !== input && /captcha/i.test(named(i))) || null;
     const form = input.closest ? input.closest('form') : null;
+    // The CAPTCHA box by its own words, else (the live box may carry none) the one text box after the GSTIN box in its form.
+    const others = boxes.filter((i) => i !== input && (!form || form.contains(i)));
+    const captcha = boxes.find((i) => i !== input && /captcha/i.test(named(i)))
+      || (form && others.length === 1 && boxes.indexOf(others[0]) > boxes.indexOf(input) ? others[0] : null);
     const words = (b) => oneLine(b.tagName === 'BUTTON' || b.tagName === 'A' ? (b.textContent || '') : (b.value || b.textContent || ''));
     const isBtn = (b) => gsVisible(b) && (b.tagName === 'BUTTON' || (b.tagName === 'INPUT' && /^(submit|button)$/i.test(String(b.type || ''))));
     const good = (b) => /\b(go|search|submit)\b/i.test(words(b)) && !/log\s*(in|out)|sign\s*(in|out)|reset|clear|refresh|cancel/i.test(words(b));
@@ -9250,9 +9263,16 @@
       if (skip(t)) continue;
       const rows = Array.from(t.querySelectorAll('tr'));
       if (rows.length < 2) continue;
-      const head = Array.from(rows[0].children).filter((c) => /^(TD|TH)$/.test(c.tagName));
-      if (head.length < 3 || !head.every((c) => c.tagName === 'TH')) continue;
-      for (const r of rows.slice(1, 3)) {
+      // The header row: all TH, or (as on the live IRP, 30 Nov 2026: a "GSTIN Details" title
+      // row, then GSTIN | Trade Name | Type | Status, then the data row) a row naming GSTIN or Status.
+      const cellsOf = (r) => Array.from(r.children).filter((c) => /^(TD|TH)$/.test(c.tagName));
+      const hi = rows.slice(0, 3).findIndex((r) => {
+        const c = cellsOf(r);
+        return c.length >= 3 && (c.every((x) => x.tagName === 'TH') || c.some((x) => /^\s*(gstin|status)\s*:?\s*$/i.test(oneLine(x.textContent))));
+      });
+      if (hi < 0) continue;
+      const head = cellsOf(rows[hi]);
+      for (const r of rows.slice(hi + 1, hi + 3)) {
         const cells = Array.from(r.children).filter((c) => /^(TD|TH)$/.test(c.tagName));
         if (cells.length !== head.length || holdsInput(r)) continue;
         head.forEach((hc, i) => add(hc.textContent, cells[i].textContent));
@@ -9311,16 +9331,30 @@
   function eisRead(gstin) {
     const pairs = eisPairs();
     const msgs = eisMessages();
-    const out = { pairs, msgs, enabled: null, enabled_on: null, status_text: null, legal_name: null, exemption_note: null, sentence: null };
+    const out = { pairs, msgs, enabled: null, enabled_on: null, status_text: null, legal_name: null, exemption_note: null, sentence: null, taxpayer_type: null, aato: [] };
     const capMsg = msgs.find((m) => eisCaptchaBadRe().test(m));
     const nfMsg = msgs.find((m) => eisNfRe().test(m) && !eisCaptchaBadRe().test(m));
     const enRx = /e\s*-?\s*invoic(e|ing)|enabl|applicab|eligib|^status$/i;
     for (const p of pairs) {
       if (out.enabled !== null) break;
       if (!enRx.test(p.label) || /gstin\b.*status|registration|taxpayer\s+status|reg(n|d)?\.?\s*status/i.test(p.label)) continue;
-      const yn = eisYesNo(p.value);
-      if (yn !== null) { out.enabled = yn; out.status_text = (p.label + ': ' + p.value).slice(0, 500); }
+      let yn = eisYesNo(p.value);
+      // The live IRP's Status column (30 Nov 2026): "This Taxpayer is NOT ENABLED for E-Invoice" / "... is ENABLED ...".
+      if (yn === null && /\benabled\b/i.test(p.value) && p.value.length <= 300) {
+        if (/\bnot\s+(been\s+)?enabled\b|\bdisabled\b/i.test(p.value)) yn = false;
+        else if (/\b(is|has\s+been|been|was)\s+enabled\b/i.test(p.value)) yn = true;
+      }
+      if (yn !== null) {
+        out.enabled = yn;
+        out.status_text = (/^status$/i.test(p.label) ? p.value : p.label + ': ' + p.value).slice(0, 500);
+        if (yn && !out.enabled_on) out.enabled_on = eisDate(p.value);
+      }
     }
+    // The taxpayer type the IRP shows beside the status (Regular, SEZ Unit, ...), kept in the payload.
+    const ty = pairs.find((p) => /^(taxpayer\s+)?type$/i.test(p.label));
+    if (ty) out.taxpayer_type = ty.value.slice(0, 100);
+    // The IRP's own "Notified AATO with dates" table, kept so a new notification shows.
+    out.aato = eisAatoTable();
     for (const p of pairs) {
       if (out.enabled_on) break;
       if (/enabl|effective|from|w\.?\s*e\.?\s*f|since|date/i.test(p.label) && !/cancel|registration|filing|request|generat/i.test(p.label)) {
@@ -9351,6 +9385,19 @@
     const nfText = sentences.find((x) => eisNfRe().test(x) && x.length <= 300);
     if (nfText && (pairs.length || msgs.length || text.toUpperCase().includes(gstin))) return { ...out, kind: 'not_found', message: nfText };
     return { ...out, kind: null };
+  }
+  // The rows of the IRP's "Notified AATO with dates" table: [{ aato, date }] (the date as shown, or OPTIONAL).
+  function eisAatoTable() {
+    for (const t of $$('table')) {
+      if (!/aato/i.test(oneLine(t.textContent).slice(0, 200))) continue;
+      const out = [];
+      for (const r of Array.from(t.querySelectorAll('tr'))) {
+        const c = Array.from(r.children).filter((x) => /^(TD|TH)$/.test(x.tagName)).map((x) => oneLine(x.textContent));
+        if (c.length === 2 && /\bcr\b|crore/i.test(c[0])) out.push({ aato: c[0].slice(0, 60), date: c[1].slice(0, 30) });
+      }
+      if (out.length) return out.slice(0, 20);
+    }
+    return [];
   }
   // The page's short texts, element by element (textContent runs block
   // elements together), each split into sentences, shortest first.
@@ -9383,6 +9430,8 @@
       exemption_note: (r && r.exemption_note) || null,
       payload: {
         page: location.href, read: r ? { pairs: r.pairs, messages: r.msgs, sentence: r.sentence || undefined } : undefined,
+        taxpayer_type: (r && r.taxpayer_type) || undefined,
+        aato_table: r && r.aato && r.aato.length ? r.aato : undefined,
         not_confirmed_live: true, ...(extra || {}),
       },
     };

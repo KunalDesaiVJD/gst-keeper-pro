@@ -44,7 +44,7 @@ export const MAX_PER_PULL = 150;
 /** The Pull action that asks only the GSTINs with no usable answer ("Re-pull missing"). */
 export const REPULL_MISSING = 'missing';
 /** The extension that checks e-invoice enablement on the IRP's public search (mode einvoice_status). */
-export const EINVOICE_STATUS_VERSION = '0.19.6';
+export const EINVOICE_STATUS_VERSION = '0.19.9';
 export const EINVOICE_STATUS_MODE = 'einvoice_status';
 /** The Pull action that checks e-invoice enablement on the IRP ("Check e-invoice on IRP"). */
 export const EINVOICE_ACTION = 'einvoice';

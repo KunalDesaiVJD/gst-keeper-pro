@@ -443,8 +443,8 @@ const run = (over = {}) => ({
   check(g, 'approaching: slab 1.5–5 crore → watch', H(E.vol, 'EINVOICE_APPROACHING') || R(G.good).einv.watch === 'approaching');
   check(g, 'next FY: purchases of FY above ₹5 crore → liable from 01-Apr-2026', H(E.next, 'EINVOICE_NEXT_FY') && R(E.next).einv.watch === 'next_fy' && /01-Apr-2026/.test(R(E.next).einv.watchText), JSON.stringify(R(E.next).findings));
   const ni = R(E.noirp);
-  check(g, 'no IRP check → "Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.6) …"',
-    ni.cells['E-Invoice Enablement Status'].startsWith("Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns")
+  check(g, 'no IRP check → "Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.9) …"',
+    ni.cells['E-Invoice Enablement Status'].startsWith("Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.9), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns")
     && ni.findings.find((f) => f.code === 'EINVOICE_NOT_ENABLED')?.nature === 'Verification required', JSON.stringify([ni.cells['E-Invoice Enablement Status'], ni.findings]));
   const cn = R(E.cn);
   check(g, 'credit note without IRN is not an ITC risk; the invoice without IRN is', cn.einv.atRisk.length === 1 && cn.einv.atRisk[0].family === 'INV' && cn.einv.creditNotesWithoutIrn === 1 && /credit note without an IRN: not an ITC risk/.test(cn.cells.Remarks), JSON.stringify(cn.einv.atRisk));

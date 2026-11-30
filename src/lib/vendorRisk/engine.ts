@@ -531,7 +531,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   for (const e of input.einvErrors ?? []) { const g = normGstin(e.gstin); const cur = einvErr.get(g); if (!cur || e.at > cur.at) einvErr.set(g, e); }
   const einvRuns = (input.einvRuns ?? []).map((r) => summariseRun(r, nowMs));
   const IRP_BAD = ['stalled', 'stopped', 'failed', 'refused'];
-  const IRP_HOWTO = "not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns";
+  const IRP_HOWTO = "not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.9), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns";
   const irpSrcOf = (l: EinvLookupLite) => (l.source === 'manual_upload' ? `Firm record (${l.uploadFile || 'lookup sheet'}, ${dmy(l.lookedUpAt)})` : `IRP e-invoice status check (${dmy(l.lookedUpAt)})`);
   const irpRead = (g: string): IrpRead => {
     const l = einvMap.get(g) ?? null;
@@ -969,7 +969,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     line('E-invoice risk (documents without IRN)', rows.filter((r) => r.einvRisk === 'Yes'),
       `rule 48(4) / 48(5): tax on documents without an IRN ${rupees(rows.reduce((s, r) => s + r.einv.atRiskTax, 0))}`),
     line('E-invoice: approaching the limit / liable next FY', rows.filter((r) => r.einv.watch !== null), 'Watch: slab up to the limit, or the client\'s purchases at 80% of it or above'),
-    line('E-invoice: IRP enablement not retrieved', rows.filter((r) => r.einv.irp.state === 'not_retrieved'), 'Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet', false),
+    line('E-invoice: IRP enablement not retrieved', rows.filter((r) => r.einv.irp.state === 'not_retrieved'), 'Pull → Check e-invoice on IRP (extension 0.19.9), or the lookup sheet', false),
     line('Composition taxpayers', rows.filter((r) => r.composition === 'Yes'), 's.10(4)'),
     line('Potential ITC restrictions (Critical / High)', rows.filter((r) => r.band === 'Critical' || r.band === 'High'), 'ITC at stake: in 2B, else in the books'),
     line('Return filing issues', withAny(['NON_FILING_PERSISTENT', 'NON_FILING', 'NOT_FILED_GSTR1', 'SUPPLIER_3B_PENDING', 'DELAYED_FILING', 'RULE_37A_REVERSAL']), 'Non-filing, late filing, rule 37A'),
@@ -1011,7 +1011,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   if (twoAMissing.length) notes.push(`GSTR-2A not pulled for ${listPeriods(twoAMissing, 12)} of FY ${fy}: the supplier filing flags (cfs, cfs3b) and cancellation dates come from it. Pull fetches it.`);
   if (twoBMissing.length) notes.push(`GSTR-2B not pulled for ${listPeriods(twoBMissing, 12)}. Pull fetches it.`);
   if (input.einvLookups === null) notes.push('IRP e-invoice checks are not set up yet (vendor_einvoice_latest is missing): e-invoice enablement reads "Not retrieved" and is judged from the IRNs on the documents only.');
-  else if (coverage.irpNotChecked && rows.length) notes.push(`${plural(coverage.irpNotChecked, 'vendor GSTIN')} without an IRP e-invoice status${coverage.einvRun ? ` (latest IRP check run: ${coverage.einvRun.words})` : ''}: use Pull → Check e-invoice on IRP (extension 0.19.6), or the lookup sheet.`);
+  else if (coverage.irpNotChecked && rows.length) notes.push(`${plural(coverage.irpNotChecked, 'vendor GSTIN')} without an IRP e-invoice status${coverage.einvRun ? ` (latest IRP check run: ${coverage.einvRun.words})` : ''}: use Pull → Check e-invoice on IRP (extension 0.19.9), or the lookup sheet.`);
   if (!input.masterFile) notes.push('No vendor master uploaded: names are compared with the books only.');
   const allSources = [src2A, src2B, srcLedger, srcReco, srcMaster, input.importDocs.length ? 'Import 2B' : null, input.books.length ? 'Books register' : null,
     (input.lookups ?? []).some((l) => l.source !== 'manual_upload') ? 'GST portal Search Taxpayer' : null,
