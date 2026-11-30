@@ -361,7 +361,7 @@ export interface JudgementLine { key: string; label: string; docs: number | ''; 
 /** The GSTR-9 system figure of Table 8A (GSTR9_CALC), and what to say beside it. */
 export interface Portal8ATotal {
   igst: number; cgst: number; sgst: number; cess: number; note?: string;
-  /** When the GSTR-9 figures were pulled (gst_filed_returns.updated_at). */
+  /** When the GSTR-9 figures were pulled (gst_filed_returns.pulled_at, else updated_at). */
   pulledAt?: string | null;
   /** Pulled before the 8A file now saved. */
   stale?: boolean;

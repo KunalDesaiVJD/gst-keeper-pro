@@ -72,9 +72,9 @@ export interface StatementMeta {
   state: StatementState;
   /** gst_filed_returns.status. */
   status: string | null;
-  /** ISO date of gst_filed_returns.updated_at (when the statement was pulled). */
+  /** The India date of the statement's last pull (gst_filed_returns.pulled_at, else updated_at). */
   pulledAt: string | null;
-  /** gst_filed_returns.updated_at as stored (date and time of the pull); absent on a statement built without a row. */
+  /** gst_filed_returns.pulled_at (else updated_at) as stored (date and time of the pull); absent on a statement built without a row. */
   pulledAtTs?: string | null;
   /** 2B gendt (ISO). */
   generatedOn: string | null;
@@ -122,6 +122,7 @@ export interface StatementRow {
   period: string;
   status: string | null;
   summary: unknown;
+  /** When the row was last pulled: gst_filed_returns.pulled_at, else updated_at (src/lib/filedReturnPulledAt.ts). */
   updatedAt: string | null;
 }
 

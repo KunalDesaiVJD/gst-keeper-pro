@@ -32,6 +32,7 @@ import { Gstr1YearDocumentsView } from './views/Gstr1YearDocumentsView';
 import { ReasonReconciliationView } from './views/ReasonReconciliationView';
 import { ItcThreeWayView } from './views/ItcThreeWayView';
 import { VendorRiskView } from './views/VendorRiskView';
+import { PullStampsStrip } from './views/PullStampsStrip';
 
 export interface ReportPreviewDialogProps {
   open: boolean;
@@ -177,6 +178,8 @@ export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
                 PDF
               </Button>
             </div>
+
+            {table.pulls?.length ? <PullStampsStrip pulls={table.pulls} /> : null}
 
             <div className="flex-1 overflow-auto p-3">
               {renderView(report, table)}

@@ -276,13 +276,13 @@ check('three-way table', 'KPI final ITC', t3Table.kpis.find((k) => k.label.start
   check('proof', 'Proof 2 passes through the 2B (ITC available) figure', near(P('p2_avail').amounts.tax, L('2b').amounts.tax) && P('p2_avail').docs === L('2b').docs, `${P('p2_avail').amounts.tax} / ${L('2b').amounts.tax}`);
   check('proof', 'Proof 2 starts at every 2B document read (11)', P('p2_start').docs === 11 && near(P('p2_start').amounts.tax, L('2b_all').amounts.tax));
   check('proof', 'Proof 3 ends at A (3456)', near(P('p3_walk').amounts.tax, 3456) && P('p3_walk').docs === 5);
-  check('proof', 'Proof 5: GSTR-9 against the 8A read, with its pull time', P('p5_start') && /2 Dec 2026, 12:00 IST/.test(P('p5_start').note), P('p5_start')?.note);
+  check('proof', 'Proof 5: GSTR-9 against the 8A read, with its pull time', P('p5_start') && /2 Dec 2026, 12:00 pm IST/.test(P('p5_start').note), P('p5_start')?.note);
   // A broken row (its final not what its verdict says) is caught.
   const broken = { ...three, rows: three.rows.map((r) => (r.verdict === 'eligible' && r.b?.number === 'INV-1' ? { ...r, final: { ...r.final, cgst: r.final.cgst + 5, tax: r.final.tax + 5 } } : r)) };
   check('proof', 'a row whose figure is off by 5 fails the proof', !R.proofOf(broken, st, null).ties);
   const so = R.sourcesOf(st, { ...g9 });
   if (process.env.DUMP) { console.log(so.last); for (const r of so.months) console.log(r.join(' | ')); }
-  check('sources', 'last pull date and time of 2A, 2B, 8A and GSTR-9', /IST/.test(so.last['2A']) && /IST/.test(so.last['2B']) && /uploaded .*IST/.test(so.last['8A']) && /2 Dec 2026, 12:00 IST/.test(so.last['GSTR-9']), JSON.stringify(so.last));
+  check('sources', 'last pull date and time of 2A, 2B, 8A and GSTR-9', /IST/.test(so.last['2A']) && /IST/.test(so.last['2B']) && /uploaded .*IST/.test(so.last['8A']) && /2 Dec 2026, 12:00 pm IST/.test(so.last['GSTR-9']), JSON.stringify(so.last));
   const tot = so.months[so.months.length - 1];
   check('sources', 'month rows add to the statement totals (2A 10 / 7920, 2B 11 / 17046)', tot[3] === 10 && near(tot[4], 7920) && tot[7] === 11 && near(tot[8], L('2b_all').amounts.tax), tot.join('|'));
   const tw = R.threeWayReportTable(three, st, { client, portal8A: g9 });

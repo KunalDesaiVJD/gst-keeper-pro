@@ -281,9 +281,11 @@ export function isoDate(v: unknown): string | null {
   if (m && MONTH_NAMES[m[2].toUpperCase()]) return `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${pad2(MONTH_NAMES[m[2].toUpperCase()])}-${pad2(+m[1])}`;
   return null;
 }
-/** ISO → "27-Nov-2026". */
+/** ISO → "27-Nov-2026"; a timestamp (a lookup's or run's time) by its date in India, not in UTC. */
 export const dmy = (iso: string | null | undefined): string => {
-  const d = isoDate(iso ?? '');
+  const s = (iso ?? '').trim();
+  const ms = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s) ? Date.parse(s) : NaN;
+  const d = Number.isFinite(ms) ? new Date(ms + 330 * 60_000).toISOString().slice(0, 10) : isoDate(s);
   return d ? `${d.slice(8, 10)}-${MON[+d.slice(5, 7) - 1]}-${d.slice(0, 4)}` : '';
 };
 const periodLabel = (p: string) => `${MON[+p.slice(0, 2) - 1] ?? '?'} ${p.slice(3)}`;

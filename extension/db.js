@@ -54,6 +54,9 @@
     getTaxpayerRegistrationDate: (clientId) => call('getTaxpayerRegistrationDate', clientId),
     replaceChallans: (clientId, rows) => call('replaceChallans', clientId, rows),
     upsertFiledReturn: (clientId, period, returnType, patchObj) => call('upsertFiledReturn', clientId, period, returnType, patchObj),
+    // 0.20.0: a Reports Hub Pull's queued jobs (background.js pullQueueNext / pullQueueStop).
+    pullQueueNext: (info) => call('pullQueueNext', info),
+    pullQueueStop: (why) => call('pullQueueStop', why),
     replaceCreditReversalReclaimEntries: (clientId, financialYear, rows) => call('replaceCreditReversalReclaimEntries', clientId, financialYear, rows),
     replaceRcmLiabilityItcEntries: (clientId, financialYear, rows) => call('replaceRcmLiabilityItcEntries', clientId, financialYear, rows),
     fetchCrossOriginAsBase64: (url) => call('fetchCrossOriginAsBase64', url),

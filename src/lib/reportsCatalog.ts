@@ -311,7 +311,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr1'], plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods }) },
     build: ({ clientId, month }) => buildGstr3bVsGstr1TaxReport(clientId!, month),
   },
   {
@@ -323,7 +323,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr1'], plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods }) },
     build: ({ clientId, month }) => buildGstr3bVsGstr1ComparisonReport(clientId!, month),
   },
   {
@@ -335,7 +335,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr2b], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr2b'], plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr2b], refresh: periods }) },
     build: ({ clientId, month }) => buildGstr3bVsGstr2bItcReport(clientId!, month),
   },
   {
@@ -347,7 +347,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr2a], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr2a'], plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr2a], refresh: periods }) },
     build: ({ clientId, month }) => buildGstr3bVsGstr2aItcReport(clientId!, month),
   },
   {
@@ -360,7 +360,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'annual-trend',
     periodScope: 'fy',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods: fyMonthsUpTo(periods, 'last-month'), sources: [SRC.gstr3b], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, monthScope: 'fy', plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods: fyMonthsUpTo(periods, 'last-month'), sources: [SRC.gstr3b], refresh: periods }) },
     build: ({ clientId, month }) => buildGstr3bAnnualSummaryReport(clientId!, month),
   },
   {
@@ -686,7 +686,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     periodScope: 'fy',
     viewKind: 'reason-reconciliation',
-    pull: { mode: 'gstr2a2b_pull', needsMonth: true, plan: (a) => planGstr8aPull(a) },
+    pull: { mode: 'gstr2a2b_pull', needsMonth: true, reads: ['gstr9_8a', 'gstr2a', 'gstr2b', 'gstr9_calc'], plan: (a) => planGstr8aPull(a) },
     upload: GSTR8A_UPLOAD,
     build: ({ clientId, month }) => buildGstr2aVs8aReport(clientId!, month),
   },
@@ -700,7 +700,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     periodScope: 'fy',
     viewKind: 'reason-reconciliation',
-    pull: { mode: 'gstr2a2b_pull', needsMonth: true, plan: (a) => planGstr8aPull(a) },
+    pull: { mode: 'gstr2a2b_pull', needsMonth: true, reads: ['gstr9_8a', 'gstr2a', 'gstr2b', 'gstr9_calc'], plan: (a) => planGstr8aPull(a) },
     upload: GSTR8A_UPLOAD,
     build: ({ clientId, month }) => buildGstr2bVs8aReport(clientId!, month),
   },
@@ -714,7 +714,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     periodScope: 'fy',
     viewKind: 'itc-three-way',
-    pull: { mode: 'gstr2a2b_pull', needsMonth: true, plan: (a) => planGstr8aPull(a) },
+    pull: { mode: 'gstr2a2b_pull', needsMonth: true, reads: ['gstr9_8a', 'gstr2a', 'gstr2b', 'gstr9_calc'], plan: (a) => planGstr8aPull(a) },
     upload: GSTR8A_UPLOAD,
     build: ({ clientId, month }) => buildGstr8aThreeWayReport(clientId!, month),
   },
@@ -758,7 +758,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr2b_pull', needsMonth: true, plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr2a, SRC.gstr2b], refresh: periods }) },
+    pull: { mode: 'gstr2b_pull', needsMonth: true, scope: 'pan', reads: ['gstr2a', 'gstr2b'], plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr2a, SRC.gstr2b], refresh: periods }) },
     build: ({ clientId, month }) => buildPanMultipleCompany2A2BReport(clientId!, month),
   },
   {
@@ -918,7 +918,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'annual-trend',
     periodScope: 'fy',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods: fyMonthsUpTo(periods, 'last-month'), sources: [SRC.gstr3b], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, monthScope: 'fy', plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods: fyMonthsUpTo(periods, 'last-month'), sources: [SRC.gstr3b], refresh: periods }) },
     build: ({ clientId, month }) => buildCreditAndLiabilityStatementReport(clientId!, month),
   },
   {
@@ -966,7 +966,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr1, SRC.gstr3b], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, scope: 'pan', reads: ['gstr1', 'gstr3b'], plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr1, SRC.gstr3b], refresh: periods }) },
     build: ({ clientId, month }) => buildPanOutputLiabilityReport(clientId!, month),
   },
   {
@@ -978,7 +978,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr1, SRC.gstr3b], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, scope: 'pan', reads: ['gstr1', 'gstr3b'], plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr1, SRC.gstr3b], refresh: periods }) },
     build: ({ clientId, month }) => buildPanLiabilityVsItcClaimedReport(clientId!, month),
   },
   {
@@ -990,7 +990,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr3b], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, scope: 'pan', plan: async ({ clientId, periods }) => planReturns({ selectedClientId: clientId, clientIds: await panSiblings(clientId), periods, sources: [SRC.gstr3b], refresh: periods }) },
     build: ({ clientId, month }) => buildPanNetOutputLiabilityReport(clientId!, month),
   },
   {

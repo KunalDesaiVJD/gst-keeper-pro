@@ -162,6 +162,10 @@ const setActiveJob = (job) => jobSlot(async () => {
   if (cur && cur.mode === 'returnpdf' && !(job && job.mode === 'returnpdf' && job.requestId === cur.requestId && job.startedAt === cur.startedAt)) {
     await endedReturnPull(cur, 'another portal job was started in this browser before this return was pulled');
   }
+  // 0.20.0: a queued Pull replaced by another start: the rest are not run.
+  if (cur && cur.pullQueue && !(job && job.pullQueue && job.pullQueue.id === cur.pullQueue.id)) {
+    await pullQueueEnd(cur, 'another portal job was started in this browser');
+  }
   await chrome.storage.local.set({ gstk_active_job: job });
 });
 
@@ -214,6 +218,193 @@ async function liveReturnPull() {
   return null;
 }
 const RETURN_PULL_BUSY = 'A pull of filed returns is already running in this browser. Wait until it ends (or close its portal tab), then pull again.';
+
+// ── A Reports Hub Pull's several jobs, run in order (0.20.0) ────────────────
+// A report that needs several jobs (GSTR-3B of 7 months and GSTR-1 of 3, or
+// the selected client then another GSTIN of its PAN) sends them in one Pull:
+// the first as before, the rest as info.queue. They are kept on the active job
+// (job.pullQueue: items[0] is the first job, items[1..] the queue, each with
+// its state: pending, started, done, failed, not_run, and a note), and when
+// one ends the content script asks pullQueueNext for the next: the same
+// client goes on in the same tab from a logged-in page (no new login or
+// CAPTCHA while the portal session lasts; a session that ended is logged in
+// again as usual), another client is logged out and logged in. A job stopped
+// by a person (its tab closed, Stop in the popup, the CAPTCHA cancelled, or
+// left idle) ends the Pull: the rest are not run, and say so. The app hears
+// each job start and end (gstk_pull_queue_progress -> __gstkPullQueueProgress)
+// and the end (gstk_pull_queue_done -> __gstkPullQueueDone), through appbridge.js.
+const PULL_QUEUE_MAX = 24;
+// Modes a queued job may have: the section pulls that log in and end through
+// content.js's advance() (or the e-invoice year's own end). Not the IRP
+// status check (no login), the vendor GSTIN lookup (its GSTINs and run), pushes,
+// uploads or the filed-return pull.
+const PULL_QUEUE_MODES = new Set([
+  'notices', 'notices_bundle', 'refunds', 'refund_docs', 'drc03', 'applications', 'taxpayerprofile', 'challans',
+  'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
+  'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
+  'einvoice_year_pull',
+]);
+// Modes that read a period: a queued job of one of these needs its months.
+const PULL_QUEUE_NEEDS_PERIODS = new Set([
+  'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
+  'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
+  'einvoice_year_pull',
+]);
+// The first job may carry a queue when it ends through the same doors.
+const PULL_QUEUE_FIRST = new Set([...PULL_QUEUE_MODES, 'gstin_search']);
+const PULL_PERIOD_RE = /^(0[1-9]|1[0-2])\/\d{4}$/;
+const PULL_CLIENT_ID_RE = /^[0-9A-Za-z_-]{1,64}$/;
+const PULL_QUEUE_LOGGED_IN_URL = 'https://services.gst.gov.in/services/auth/fowelcome';
+const PULL_QUEUE_LOGOUT_URL = 'https://services.gst.gov.in/services/logout';
+const pqClip = (s, n) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 300);
+const pqLabel = (label, mode, periods) => pqClip(label, 200)
+  || (mode + (periods && periods.filter(Boolean).length ? ' ' + periods.filter(Boolean).join(', ') : '')).slice(0, 200);
+const pqWant = (w) => (w && typeof w === 'object' && !Array.isArray(w)) ? w : null;
+// The queue as the job keeps it: every entry checked as startSectionPull
+// checks its own input; one that is not a job it can run is left out with why.
+async function pullQueueBuild(info, first, firstPeriods) {
+  const items = [{
+    index: 0, clientId: first.id, mode: info.mode, label: pqLabel(info.label, info.mode, firstPeriods), state: 'started',
+  }];
+  const dropped = [];
+  const raw = info.queue.slice(0, 200);
+  const clients = new Map([[first.id, first]]);
+  if (!PULL_QUEUE_FIRST.has(info.mode)) {
+    for (const e of raw) {
+      dropped.push({ index: null, label: pqLabel(e && e.label, (e && typeof e.mode === 'string' && e.mode) || '?', null), mode: (e && typeof e.mode === 'string') ? e.mode : null,
+        clientId: null, state: 'not_run', note: 'Not run: the extension cannot queue jobs after a ' + info.mode + ' pull. Pull again for it.' });
+    }
+    return { id: crypto.randomUUID(), cur: 0, items, dropped, refused: [] };
+  }
+  for (let i = 0; i < raw.length; i++) {
+    const e = raw[i];
+    const ok = e && typeof e === 'object' && !Array.isArray(e);
+    const mode = ok && typeof e.mode === 'string' ? e.mode : '';
+    const label = pqLabel(ok ? e.label : null, mode || ('job ' + (i + 2)), ok && Array.isArray(e.period_months) ? e.period_months.map(String) : null);
+    const cid = ok && e.clientId != null && e.clientId !== '' ? String(e.clientId) : first.id;
+    const drop = (why) => dropped.push({ index: null, label, mode: mode || null, clientId: PULL_CLIENT_ID_RE.test(cid) ? cid : null, state: 'not_run', note: 'Not run: ' + why });
+    if (!ok) { drop('not a job the extension can read.'); continue; }
+    if (items.length - 1 >= PULL_QUEUE_MAX) { drop('more than ' + PULL_QUEUE_MAX + ' jobs in one Pull; pull again for the rest.'); continue; }
+    if (!PULL_QUEUE_MODES.has(mode)) { drop('the extension cannot queue a "' + pqClip(mode, 40) + '" pull; pull it on its own.'); continue; }
+    if (e.period_months != null && !Array.isArray(e.period_months)) { drop('its months are not a list.'); continue; }
+    const periods = (e.period_months || []).map((p) => String(p == null ? '' : p).trim());
+    if (periods.length > 120) { drop('too many months (' + periods.length + ').'); continue; }
+    if (periods.some((p) => !PULL_PERIOD_RE.test(p))) { drop('a month is not MM/YYYY.'); continue; }
+    if (PULL_QUEUE_NEEDS_PERIODS.has(mode) && !periods.length) { drop('no month to pull.'); continue; }
+    if (!PULL_CLIENT_ID_RE.test(cid)) { drop('its client id is not valid.'); continue; }
+    if (e.want != null && !pqWant(e.want)) { drop('its want is not an object.'); continue; }
+    let c = clients.get(cid);
+    if (c === undefined) {
+      try { c = await API.getClient(cid); } catch (err) { c = null; }
+      clients.set(cid, c);
+    }
+    if (!c || !c.gst_user_id) { drop((c && c.name ? c.name + ' has' : 'this client has') + ' no saved GST credentials.'); continue; }
+    items.push({
+      index: items.length, clientId: c.id, mode, label, state: 'pending', periods: [...new Set(periods)],
+      want: pqWant(e.want),
+      creds: { user: c.gst_user_id, name: c.name, gstin: c.gstin, selectedReturns: c.selected_returns || [] },
+    });
+  }
+  return { id: crypto.randomUUID(), cur: 0, items, dropped, refused: [] };
+}
+const pqPublic = (it) => ({ index: it.index, label: it.label, mode: it.mode, clientId: it.clientId || null, state: it.state === 'started' ? 'failed' : it.state, ...(it.note ? { note: it.note } : {}) });
+let pqSeq = 0;
+// One job started or ended: { index, total, label, mode, state, note? } (appbridge drops at / seq).
+async function pullQueueEmit(q, it) {
+  try {
+    await chrome.storage.local.set({ gstk_pull_queue_progress: {
+      index: it.index, total: q.items.length, label: it.label, mode: it.mode, state: it.state,
+      ...(it.note ? { note: it.note } : {}), at: Date.now(), seq: ++pqSeq,
+    } });
+  } catch (e) { /* the done message still lists it */ }
+}
+async function pullQueuePublishDone(q) {
+  try {
+    await chrome.storage.local.set({ gstk_pull_queue_done: {
+      results: [...q.items.map(pqPublic), ...(q.dropped || []).map(pqPublic)], at: Date.now(), seq: ++pqSeq,
+    } });
+  } catch (e) { /* nothing more to tell */ }
+}
+// The Pull is over before its end (stopped): the running job failed with
+// why, every job not started is not run, and the app hears the whole Pull.
+// The caller removes the job.
+async function pullQueueEnd(job, why) {
+  const q = job && job.pullQueue;
+  if (!q || q.ended) return;
+  q.ended = true;
+  for (const it of q.items) {
+    if (it.state === 'started') { it.state = 'failed'; it.note = pqClip('Stopped: ' + why + '.', 300); await pullQueueEmit(q, it); }
+    else if (it.state === 'pending') { it.state = 'not_run'; it.note = pqClip('Not run: ' + why + '.', 300); await pullQueueEmit(q, it); }
+  }
+  await pullQueuePublishDone(q);
+}
+// Inside the job slot. info: { queueId, outcome: 'done' | 'failed' | 'stopped',
+// note, refusedClientIds }. Answers { next: { url, sameClient, index, label } }
+// when the next job is stored (the tab goes to url), { next: null } when the
+// Pull is over (the job is removed), or { gone: true } when the stored job is
+// no longer this Pull (nothing is touched).
+async function pullQueueNext(info) {
+  const { gstk_active_job: cur } = await chrome.storage.local.get('gstk_active_job');
+  if (!cur || !cur.pullQueue || cur.pullQueue.id !== info.queueId) return { gone: true, next: null };
+  const q = cur.pullQueue;
+  if (info.outcome === 'stopped') {
+    await pullQueueEnd(cur, pqClip(info.note || 'the pull was stopped', 240));
+    await chrome.storage.local.remove('gstk_active_job');
+    return { next: null };
+  }
+  const it = q.items[q.cur];
+  if (it && it.state === 'started') {
+    it.state = info.outcome === 'failed' ? 'failed' : 'done';
+    if (info.note) it.note = pqClip(info.note, 300);
+    await pullQueueEmit(q, it);
+  }
+  for (const id of Array.isArray(info.refusedClientIds) ? info.refusedClientIds : []) {
+    if (typeof id === 'string' && !q.refused.includes(id)) q.refused.push(id);
+  }
+  let nx = null;
+  for (let i = q.cur + 1; i < q.items.length; i++) {
+    const n = q.items[i];
+    if (n.state !== 'pending') continue;
+    if (q.refused.includes(n.clientId)) {
+      n.state = 'not_run';
+      n.note = 'Not run: the portal refused this client\'s login earlier in this Pull.';
+      await pullQueueEmit(q, n);
+      continue;
+    }
+    nx = n;
+    q.cur = i;
+    break;
+  }
+  if (!nx) {
+    q.cur = q.items.length;
+    q.ended = true;
+    await pullQueuePublishDone(q);
+    await chrome.storage.local.remove('gstk_active_job');
+    return { next: null };
+  }
+  // A queued Pull's job is one client (advance() may have moved idx past it).
+  const cl = Array.isArray(cur.clients) ? cur.clients : [];
+  const prev = cl[Math.min(cur.idx || 0, Math.max(cl.length - 1, 0))] || {};
+  const sameClient = nx.clientId === prev.clientId;
+  const periods = nx.periods && nx.periods.length ? nx.periods : [''];
+  nx.state = 'started';
+  // A fresh job, as startSectionPull builds it, in the same tab.
+  const job = {
+    mode: nx.mode, period: periods[0], periods, periodIdx: 0, idx: 0,
+    // The same client: the login step finds the session still logged in (and
+    // checks whose it is) and goes straight to the mode's page; another
+    // client: logged out first, then its own login.
+    step: sameClient ? 'login' : 'logout',
+    startedAt: Date.now(), lastActivityAt: Date.now(), actorId: cur.actorId || null, tabId: cur.tabId,
+    clients: [{ clientId: nx.clientId, creds: nx.creds }],
+    want: nx.want || null,
+    ...(nx.mode === 'einvoice_year_pull' ? { einvYear: { outcomes: [] } } : {}),
+    pullQueue: q,
+  };
+  await chrome.storage.local.set({ gstk_active_job: job });
+  await pullQueueEmit(q, nx);
+  return { next: { url: sameClient ? PULL_QUEUE_LOGGED_IN_URL : PULL_QUEUE_LOGOUT_URL, sameClient, index: nx.index, label: nx.label, total: q.items.length } };
+}
 
 // The REST path needs the bookkeeping columns the RPC sets on the server.
 const legacyRows = (rows, extra) => rows.map((r) => ({ ...r, ...extra }));
@@ -715,10 +906,21 @@ const API = {
   // handleGstr2bPull), one row per client+period+return_type. A true upsert
   // (not delete-then-insert): a failed re-pull leaves the last good summary
   // untouched instead of blanking it, same reasoning as upsertTaxpayerProfile.
+  // 0.20.0: patchObj carries pulled_at on a pull that wrote figures (passed
+  // through unchanged); a database without that column yet is written
+  // without it, so the figures are never lost to the stamp.
   upsertFiledReturn: async (clientId, period, returnType, patchObj) => {
-    const ex = await sel(`gst_filed_returns?client_id=eq.${clientId}&period_month=eq.${enc(period)}&return_type=eq.${enc(returnType)}&select=id&limit=1`);
-    if (ex[0]) return patch(`gst_filed_returns?id=eq.${ex[0].id}`, patchObj);
-    return post('gst_filed_returns', [{ client_id: clientId, period_month: period, return_type: returnType, ...patchObj }]);
+    const write = async (p) => {
+      const ex = await sel(`gst_filed_returns?client_id=eq.${clientId}&period_month=eq.${enc(period)}&return_type=eq.${enc(returnType)}&select=id&limit=1`);
+      if (ex[0]) return patch(`gst_filed_returns?id=eq.${ex[0].id}`, p);
+      return post('gst_filed_returns', [{ client_id: clientId, period_month: period, return_type: returnType, ...p }]);
+    };
+    try { return await write(patchObj); }
+    catch (e) {
+      if (!patchObj || !('pulled_at' in patchObj) || !/pulled_at| -> 400\b/.test(String(e && e.message))) throw e;
+      const { pulled_at: _drop, ...rest } = patchObj;
+      return write(rest);
+    }
   },
 
   // Electronic Credit Reversal and Re-claimed Statement, and RCM Liability/ITC
@@ -1018,7 +1220,13 @@ const API = {
   // 'notices' | 'refunds' | 'drc03' | 'taxpayerprofile' | 'challans' |
   // 'liabilityledger' | 'cashledger' (see reportsCatalog.ts `pull.mode` and
   // content.js's chainOrStop()). Human does the CAPTCHA.
+  // 0.20.0: info.queue lists further jobs ({ clientId?, mode, period_months,
+  // want?, label? }) run after this one, in order (pullQueueBuild /
+  // pullQueueNext below); the answer says how many were accepted (queued).
   startSectionPull: async (info) => {
+    // 0.20.0: a running filed-return pull refuses the whole Pull (a new job
+    // would otherwise take its slot and end it).
+    if (await jobSlot(liveReturnPull)) throw new Error(RETURN_PULL_BUSY);
     // 0.19.6: the IRP's e-invoice status search needs no portal login (its own start below).
     if (info && info.mode === 'einvoice_status') return API.startEinvoiceStatus(info);
     const c = await API.getClient(info.clientId);
@@ -1047,6 +1255,9 @@ const API = {
       // 0.19.5: the year of e-invoice details keeps each month's outcome here (content.js einvYearRecord).
       ...(info.mode === 'einvoice_year_pull' ? { einvYear: { outcomes: [] } } : {}),
     };
+    // 0.20.0: the jobs to run after this one (none from an app before 0.20.0).
+    const pq = Array.isArray(info.queue) && info.queue.length ? await pullQueueBuild(info, c, periods) : null;
+    if (pq && pq.items.length > 1) job.pullQueue = pq;
     const tab = await chrome.tabs.create({ url: 'https://services.gst.gov.in/services/login' });
     job.tabId = tab.id;
     await setActiveJob(job);
@@ -1056,8 +1267,21 @@ const API = {
         await API.updateVendorLookupRun(job.vendorRunId, { status: 'started', stage: 'login', extension_version: EXT_VERSION, heartbeat_at: new Date().toISOString() });
       } catch (e) { /* the run row stays planned; the report shows it stalled */ }
     }
-    return { started: true, client: c.name, mode: info.mode, periods: periods.length };
+    const queued = job.pullQueue ? pq.items.length - 1 : 0;
+    if (job.pullQueue) await pullQueueEmit(pq, pq.items[0]);
+    return { started: true, client: c.name, mode: info.mode, periods: periods.length, queued,
+      ...(pq && pq.dropped.length ? { queueDropped: pq.dropped.map((d) => ({ label: d.label, mode: d.mode, note: d.note })) } : {}) };
   },
+  // 0.20.0: the content script's job ended (done or failed: go on with the
+  // next queued job; stopped: the rest are not run). See pullQueueNext.
+  pullQueueNext: async (info) => jobSlot(() => pullQueueNext(info || {})),
+  // 0.20.0: the popup's Stop on a queued Pull: the rest are not run, and the app hears it.
+  pullQueueStop: async (why) => jobSlot(async () => {
+    const { gstk_active_job: cur } = await chrome.storage.local.get('gstk_active_job');
+    if (!cur || !cur.pullQueue) return false;
+    await pullQueueEnd(cur, String(why || 'the pull was stopped'));
+    return true;
+  }),
 
   // 0.19.6: the Vendor GSTIN Risk report's e-invoice status Pull (mode
   // einvoice_status). No GST portal login and no saved credentials needed: the
@@ -2299,6 +2523,13 @@ const EINVOICE_ENDED = 'The e-invoice pull ended (its portal tab was closed, or 
 const einvoiceTally = (g) => ({ einvoiceKept: Number(g && g.einvoiceKept) || 0, einvoiceKeepUnmatched: Number(g && g.einvoiceKeepUnmatched) || 0 });
 async function pushTabClosed(tabId) {
   const { gstk_active_job: job } = await chrome.storage.local.get('gstk_active_job');
+  // 0.20.0: a queued Pull whose tab was closed: the running job and the rest
+  // are reported (failed, not run), then its own mode's handling below; a
+  // plain section pull's job is removed (its tab is gone).
+  if (job && job.pullQueue && job.tabId === tabId) {
+    await pullQueueEnd(job, 'the portal tab was closed');
+    if (job.mode !== 'einvoice_year_pull') { await chrome.storage.local.remove('gstk_active_job'); return; }
+  }
   // 0.15.0: a filed-return pull whose tab was closed says which returns it
   // did and which it did not reach.
   if (job && job.mode === 'returnpdf' && job.tabId === tabId) {

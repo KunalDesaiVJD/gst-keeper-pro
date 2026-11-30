@@ -233,6 +233,38 @@ export interface ReportTable {
    * not get); exports carry the same words in their own sheets and notes.
    */
   alerts?: { tone: RowTone; text: string }[];
+  /**
+   * When each source and month this report reads was last pulled from the
+   * portal (attached by ReportsPage from pullCoverage.ts after the build). The
+   * preview prints them in its header and every export in a "Data pulls"
+   * sheet / section and a "Last pulled" line, so no report prints its own.
+   */
+  pulls?: ReportPullStamp[];
+}
+
+/**
+ * One source and month a report reads, with when it was last pulled from the
+ * portal (pullCoverage.ts, 30 Nov 2026). Every Pull's confirmation lists
+ * these, and ReportsPage attaches them to the built table (`pulls`) so the
+ * preview header and every export print the same "last pulled" stamps.
+ */
+export interface ReportPullStamp {
+  /** What was pulled, e.g. "GSTR-3B", "GSTR-2B", "Credit Ledger", "Notices". */
+  source: string;
+  /** MM/YYYY, "FY 2025-26", or null for data not kept by period (notices, profile). */
+  period: string | null;
+  /** The period in words ("Apr 2025", "FY 2025-26", "All periods"). */
+  periodLabel: string;
+  /** Another GSTIN or client than the one picked (PAN and all-clients reports); null for the client picked. */
+  who?: string | null;
+  /** 'saved' = figures held; 'partial' = held but incomplete; 'failed' = the last try failed and nothing usable is held; 'missing' = never pulled. */
+  state: 'saved' | 'partial' | 'failed' | 'missing';
+  /** ISO time of the last pull that brought figures (null when none did). */
+  pulledAt: string | null;
+  /** ISO time of the last try when it is later than pulledAt (e.g. a failed re-pull). */
+  triedAt?: string | null;
+  /** Why it is partial or failed, in the portal's or the extension's words. */
+  note?: string | null;
 }
 
 /** One period of a report's coverage: where its figures came from, or why there are none. */

@@ -15,6 +15,9 @@ import type { SourceKey, StatementRow } from '@/lib/itcReco/types';
 import type { PullJob, PullPlan } from '@/lib/reportRegistry';
 import type { ReportTable } from './allClientsReports';
 import { fetchClient } from './filedReturnReports';
+import { pulledAtOf, selectWithPulledAt } from '@/lib/filedReturnPulledAt';
+
+type FiledRow = { period_month: string; return_type: string; status: string | null; summary: unknown; updated_at: string; pulled_at?: string | null };
 
 const RETURN_TYPE: Record<'2A' | '2B', string> = { '2A': 'GSTR2A', '2B': 'GSTR2B' };
 const SOURCE_OF: Record<string, SourceKey> = { GSTR2A: '2A', GSTR2B: '2B' };
@@ -24,19 +27,20 @@ export const COMBINED_PULL_VERSION = '0.13.0';
 
 async function loadRows(clientId: string, periods: string[], sources: ('2A' | '2B')[]): Promise<StatementRow[]> {
   if (!periods.length) return [];
-  const { data, error } = await supabase
+  // The pull time is pulled_at (the last pull that brought figures), else updated_at.
+  const { data, error } = await selectWithPulledAt<FiledRow>('period_month, return_type, status, summary, updated_at', (cols) => supabase
     .from('gst_filed_returns')
-    .select('period_month, return_type, status, summary, updated_at')
+    .select(cols)
     .eq('client_id', clientId)
     .in('return_type', sources.map((s) => RETURN_TYPE[s]))
-    .in('period_month', periods);
+    .in('period_month', periods));
   if (error) throw error;
   return (data || []).map((r) => ({
     source: SOURCE_OF[r.return_type],
     period: r.period_month,
     status: r.status,
     summary: r.summary,
-    updatedAt: r.updated_at,
+    updatedAt: pulledAtOf(r),
   }));
 }
 

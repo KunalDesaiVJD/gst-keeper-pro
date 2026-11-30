@@ -483,6 +483,10 @@ const run = (over = {}) => ({
   check(g, 'PDF builds with the E-Invoice Assessment', pdf.getNumberOfPages() >= 2);
 }
 
+// A lookup's or run's time prints by its date in India (19:00 UTC on 30 Nov is 1 Dec in India).
+check('dates', 'dmy of a timestamp is its India date', V.dmy('2026-11-30T19:00:00Z') === '01-Dec-2026' && V.dmy('2026-11-30T10:00:00+00:00') === '30-Nov-2026' && V.dmy('2026-11-30') === '30-Nov-2026', `${V.dmy('2026-11-30T19:00:00Z')} ${V.dmy('2026-11-30T10:00:00+00:00')}`);
+check('dates', 'dmyTime of a timestamp in India time', V.dmyTime('2026-11-30T19:00:00Z') === '01-Dec-2026 00:30 IST', V.dmyTime('2026-11-30T19:00:00Z'));
+
 let group = '';
 for (const r of results) {
   if (r.group !== group) { group = r.group; console.log(`\n${group}`); }

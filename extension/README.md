@@ -23,6 +23,12 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
   - **GSTR-9 Table 8A document details** (`gstr9_8a_pull`, v0.18.0) — presses
     "Download Table 8A document details" on the year's GSTR-9 dashboard and saves
     the portal's file as it came as `GSTR9_8A`; GST Keeper's 8A reports read it.
+- For a **Reports Hub Pull with several jobs** (v0.20.0): the Pull's `queue` runs after
+  its first job, in order, in the same tab; the same client keeps its portal login (no new
+  CAPTCHA while the session lasts), another client is logged out and logged in. A tab
+  closed, Stop in the popup or a cancelled CAPTCHA ends the Pull (the rest "not run").
+  The app hears `__gstkPullQueueProgress` per job and `__gstkPullQueueDone` at the end;
+  every pull that writes figures stamps `gst_filed_returns.pulled_at`.
 - For the **Reports Hub e-invoice report** (`einvoice_year_pull`, v0.19.5): one
   client and the months the Pull sends (`period_months`), one login; for each month the
   returns dashboard and GSTR-1's "Download details from e-invoices (Excel)", as the

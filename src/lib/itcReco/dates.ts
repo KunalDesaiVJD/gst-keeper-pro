@@ -2,6 +2,7 @@
 // Pure: no time zone enters except istToday(), which only the report builder
 // calls (the engine is handed "today" so a test can fix it).
 import { periodFromIndex, periodIndex, toIsoDate } from '@/lib/reply/periods';
+import { formatPulledAt } from '@/lib/pullStamp';
 
 const MON: Record<string, number> = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -111,11 +112,9 @@ export const monthLabel = (period: string | null | undefined): string => {
 /** Today in India (the portal's clock). Only the report builder calls this. */
 export const istToday = (): string => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
 
-/** A stored timestamp → "28 Nov 2026, 14:05 IST"; '' for none. */
+/** A stored timestamp → "28 Nov 2026, 2:05 pm IST" (the one pull-time formatter, pullStamp.ts); '' for none. */
 export const stampLabel = (ts: string | null | undefined): string => {
   if (!ts) return '';
-  const ms = Date.parse(ts);
-  if (!Number.isFinite(ms)) return dayLabel(ts);
-  const d = new Date(ms + 330 * 60_000);
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} IST`;
+  if (!Number.isFinite(Date.parse(ts))) return dayLabel(ts);
+  return formatPulledAt(ts);
 };

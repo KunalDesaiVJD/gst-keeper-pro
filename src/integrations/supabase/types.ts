@@ -6546,6 +6546,7 @@ export type Database = {
           filed_date: string | null
           full_json: Json | null
           full_json_pulled_at: string | null
+          pulled_at: string | null
           id: string
           period_month: string
           return_type: string
@@ -6560,6 +6561,7 @@ export type Database = {
           filed_date?: string | null
           full_json?: Json | null
           full_json_pulled_at?: string | null
+          pulled_at?: string | null
           id?: string
           period_month: string
           return_type: string
@@ -6574,6 +6576,7 @@ export type Database = {
           filed_date?: string | null
           full_json?: Json | null
           full_json_pulled_at?: string | null
+          pulled_at?: string | null
           id?: string
           period_month?: string
           return_type?: string

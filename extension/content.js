@@ -14,7 +14,28 @@
     return !!(cur && cur.runner && cur.runner.jobId === j.runner.jobId);
   };
   const setJob = async (j) => { j.lastActivityAt = Date.now(); if (!(await stillMine(j))) return; return store.set({ [JOB_KEY]: j }); };
-  const clearJob = async () => { if (!(await stillMine(job))) return; return store.remove(JOB_KEY); };
+  // 0.20.0: a Pull with queued jobs (job.pullQueue, background.js) goes on
+  // with the next one instead of ending: the background stores it and says
+  // where this tab goes (a logged-in page for the same client, the logout page
+  // for another). clearJob({ stopped: why }) (or pqStopWhy) ends the whole
+  // Pull: the jobs not yet run are reported not run.
+  let pqStopWhy = null;
+  const clearJob = async (opts) => {
+    if (!(await stillMine(job))) return;
+    if (job && job.pullQueue && job.pullQueue.id) {
+      let r = null;
+      try { r = await GSTKdb.pullQueueNext(pqOutcome(job, opts || (pqStopWhy ? { stopped: pqStopWhy } : null))); } catch (e) { r = null; }
+      if (r && r.next && r.next.url) {
+        banner('Next in this Pull (' + (r.next.index + 1) + ' of ' + r.next.total + '): ' + r.next.label
+          + (r.next.sameClient ? ' (same client, no new login while the portal session lasts)…' : ' (another client: logging out, then its own login)…'), '#2563eb');
+        await sleep(1200);
+        location.href = r.next.url;
+        return;
+      }
+      if (r) return; // the Pull is over (the background removed the job), or another job holds the slot
+    }
+    return store.remove(JOB_KEY);
+  };
   const EXT_VERSION = chrome.runtime.getManifest().version;
   // While a long step works (hundreds of PDFs on a first run), keep the job's
   // lastActivityAt fresh so the background watchdog does not take it for a
@@ -223,6 +244,7 @@
       document.documentElement.appendChild(b);
     }
     b.style.background = color;
+    b.gstkColor = color; // 0.20.0: a queued Pull reads it (pqOutcome)
     b.textContent = 'GST Keeper Sync — ' + msg;
   }
   function askCaptcha() {
@@ -280,6 +302,10 @@
       try { await GSTKdb.endReturnPull(job.requestId || null, why); } catch (e) { await clearJob(); }
       return;
     }
+    // 0.20.0: a queued Pull left idle ends there (the rest are not run).
+    pqStopWhy = idleMs > 10 * 60 * 1000
+      ? 'the pull sat idle for more than 10 minutes (CAPTCHA not typed, or the tab left alone)'
+      : 'the pull ran for more than 3 hours';
     // 0.19.5: a year of e-invoice details ends with every month's outcome.
     if (job.mode === 'einvoice_year_pull') {
       await einvYearEnd(job, idleMs > 10 * 60 * 1000
@@ -399,6 +425,7 @@
       // scoped to 'filing' only, not a behavior change for the rest.
       if (job.mode === 'filing') { try { await GSTKdb.focusTab(); } catch (e) { /* non-fatal */ } }
       banner('Session kept dropping for ' + cur.creds.name + ' — moving on.', '#dc2626');
+      job.pqFail = 'The portal session kept dropping on ' + job.step + (job.period ? ' (' + job.period + ')' : '') + '.'; // 0.20.0
       // Leave a trace in the table itself (delete-then-insert, so a later
       // successful pull overwrites it) — this job's tab is usually not being
       // watched live, so a silent give-up here would look identical to "ran
@@ -416,7 +443,7 @@
       } else if (job.step === 'challans') {
         try { await GSTKdb.replaceChallans(cur.clientId, [{ client_id: cur.clientId, status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Challan Summary' }]); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr3b_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-3B' }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-3B', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr9_pull') {
         // updated_at too: the Annual Return page polls for a row newer than its click.
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_CALC', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-9', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
@@ -424,17 +451,17 @@
         // 0.18.0: the status only, so an 8A saved earlier still counts.
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_8A', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Table 8A', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr1_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-1' }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-1', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr2a_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-2A' }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-2A', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-2B' }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-2B', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'creditledgertxn') {
         try { await GSTKdb.replaceCreditLedgerTxns(cur.clientId, job.period, [{ client_id: cur.clientId, period_month: job.period, is_debit: false, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Credit Ledger' }]); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr1_json_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the filed GSTR-1 JSON' }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the filed GSTR-1 JSON', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr1_full_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-1 section by section' }); } catch (e2) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-1 section by section', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'revrclm_pull') {
         const fy = (fyRangeForPull(job.period) || {}).fy || job.period;
         try { await GSTKdb.replaceCreditReversalReclaimEntries(cur.clientId, fy, [{ client_id: cur.clientId, financial_year: fy, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the Credit Reversal and Re-claimed Statement' }]); } catch (e2) { /* diagnostic only */ }
@@ -529,10 +556,11 @@
     else if (job.step === 'logout') await handleLogout(job);
     else if (job.step === 'done') { await clearJob(); }
   } catch (e) {
-    if (e && e.message === 'cancelled') { banner('Cancelled.', '#6b7280'); await clearJob(); }
+    if (e && e.message === 'cancelled') { banner('Cancelled.', '#6b7280'); await clearJob({ stopped: 'the CAPTCHA was cancelled in the portal tab' }); }
     else {
       const reason = (e && e.message) || 'unknown error';
       banner('Error on ' + (job.step || '?') + ': ' + reason + ' — moving on.', '#dc2626');
+      job.pqFail = 'Error on ' + (job.step || '?') + ' (' + (job.period || '') + '): ' + reason; // 0.20.0
       try { await GSTKdb.logClientSync(cur.clientId, job.step || 'unknown', 'failed', 'Unhandled: ' + reason + ' [ext ' + EXT_VERSION + ']'); } catch (_) {}
       if (ledgerJob(job)) { try { await GSTKdb.logStep(job.runId, cur.clientId, job.step || 'unknown', 'failed', /timed out/.test(reason) ? 'timeout' : 'other', reason); } catch (_) {} }
       // 0.19.5: a year of e-invoice details notes the month and goes on.
@@ -555,6 +583,24 @@
   // every way it can end goes through failUpload or failGstr3b.
   // 0.8.7: an e-invoice pull's page waits too: an idle or broken pull is
   // reported failed (failEinvoicePull), never left spinning.
+  // 0.20.0: how the job of a queued Pull ended, for pullQueueNext: stopped
+  // (opts.stopped), failed (a login that did not complete, a session that
+  // kept dropping, an error, or a red banner when the job was cleared), else
+  // done. Months that failed inside a job that went on are recorded on their
+  // own rows (status), not here.
+  function pqOutcome(j, opts) {
+    const o = opts || {};
+    const refusedClientIds = (j.loginRefused || []).map((r) => r && r.clientId).filter(Boolean);
+    const base = { queueId: j.pullQueue.id, refusedClientIds };
+    if (o.stopped) return { ...base, outcome: 'stopped', note: String(o.stopped) };
+    const b = document.getElementById('gstk-banner');
+    const red = !!(b && b.gstkColor === '#dc2626');
+    if (j.pqFail || red || refusedClientIds.length) {
+      return { ...base, outcome: 'failed', note: String(j.pqFail || (refusedClientIds.length ? 'The portal refused the saved login.' : bannerWords()) || '').slice(0, 300) };
+    }
+    const amber = !!(b && /^#(f59e0b|d97706)$/.test(b.gstkColor || ''));
+    return { ...base, outcome: 'done', ...(amber ? { note: bannerWords().slice(0, 300) } : {}) };
+  }
   function pushFailer(j) {
     if (!j) return null;
     if (j.mode === 'gstr3b_push') return failGstr3b;
@@ -672,6 +718,7 @@
   // page 'portal_error', so neither reads as a password issue anywhere.
   async function logLoginFailure(job, cur, message, reason) {
     const why = reason || 'login_failed';
+    job.pqFail = 'Login did not complete: ' + (message || why); // 0.20.0: a queued Pull reports this job failed
     try { await GSTKdb.logClientSync(cur.clientId, 'login_failed', 'failed', message || null); } catch (e) { /* diagnostic only */ }
     if (ledgerJob(job)) { try { await GSTKdb.logStep(job.runId, cur.clientId, 'login', 'failed', why, message || null); } catch (e) { /* diagnostic only */ } }
   }
@@ -738,7 +785,7 @@
   }
 
   function noteRefused(job, cur, skipped) {
-    job.loginRefused = [...(job.loginRefused || []), { name: (cur.creds && cur.creds.name) || 'Client', skipped: !!skipped }];
+    job.loginRefused = [...(job.loginRefused || []), { name: (cur.creds && cur.creds.name) || 'Client', skipped: !!skipped, clientId: cur.clientId || null }];
   }
 
   // The portal refused this client's saved password: remember it, log it once,
@@ -1559,7 +1606,7 @@
     if (filedRetAlnum(ret.return_type) === 'GSTR1') {
       for (const r of rows) {
         if (efiledRowMatches(r.info, { return_type: 'GSTR-1A', period_month: ret.period_month })) {
-          try { await GSTKdb.upsertFiledReturn(cur.clientId, ret.period_month, 'GSTR1A', { arn: r.info.arn, filed_date: portalDateToIso(r.info.date), status: 'Filed', updated_at: new Date().toISOString() }); } catch (e) { /* recorded below anyway */ }
+          try { await GSTKdb.upsertFiledReturn(cur.clientId, ret.period_month, 'GSTR1A', { arn: r.info.arn, filed_date: portalDateToIso(r.info.date), status: 'Filed', updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() }); } catch (e) { /* recorded below anyway */ }
           try {
             await GSTKdb.reportFiledPull({ clientId: cur.clientId, returnType: ret.return_type, periodMonth: ret.period_month, outcome: 'gstr1a_seen',
               message: 'A GSTR-1A was also filed for ' + ret.period_month + ' (ARN ' + r.info.arn + '). It is kept as its own record, never on the GSTR-1 row.',
@@ -5593,7 +5640,7 @@
       if (fr.ok) { const fj = await fr.json(); if (fj && fj.status === 1) form = fj.data; }
     } catch (e) {
       banner('GSTR-3B: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -5601,7 +5648,7 @@
 
     if (!summary && !form) {
       banner('GSTR-3B not found on the portal for ' + job.period + ' — has it been filed?' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'NOT FILED / NOT FOUND' }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'NOT FILED / NOT FOUND', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -5613,6 +5660,8 @@
       status: form && form.status === 'FIL' ? 'Filed' : ((form && form.status) || null),
       summary: summary || {},
       updated_at: new Date().toISOString(),
+      // 0.20.0: a pull that wrote figures says when (gst_filed_returns.pulled_at); failures never set it.
+      pulled_at: new Date().toISOString(),
     };
     try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', patchObj); } catch (e) { /* non-fatal */ }
     debugPanel([
@@ -5985,7 +6034,7 @@
       await advance(job);
       return;
     }
-    const base = { arn, filed_date: filedOn ? ddmmyyyyToIso(String(filedOn).replace(/-/g, '/')) : null, status, updated_at: new Date().toISOString() };
+    const base = { arn, filed_date: filedOn ? ddmmyyyyToIso(String(filedOn).replace(/-/g, '/')) : null, status, updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() };
     try {
       if (calc) {
         await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_CALC', {
@@ -6281,7 +6330,7 @@
         // The portal says the year has no 8A documents: an empty 8A, saved as such.
         try {
           await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_8A', {
-            status, updated_at: new Date().toISOString(),
+            status, updated_at: new Date().toISOString(), pulled_at: new Date().toISOString(),
             summary: { _format: 'gstk-8a-pull-v1', fp: retPeriod, gstin: gstin || null, fy: fyLabel, pulledAt: new Date().toISOString(), files: [], json: [], empty: true, read: how },
           });
         } catch (e) { await fail8a(status); }
@@ -6293,7 +6342,7 @@
     const kb = Math.max(1, Math.round(files.reduce((n, f) => n + f.dataUrl.length, 0) * 3 / 4 / 1024));
     try {
       await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_8A', {
-        status: 'Pulled', updated_at: new Date().toISOString(),
+        status: 'Pulled', updated_at: new Date().toISOString(), pulled_at: new Date().toISOString(),
         summary: { _format: 'gstk-8a-pull-v1', fp: retPeriod, gstin: gstin || null, fy: fyLabel, pulledAt: new Date().toISOString(), files, json, read: how },
       });
     } catch (e) {
@@ -6336,7 +6385,7 @@
       if (sr.ok) { const sj = await sr.json(); if (sj && sj.status === 1) summary = sj.data; }
     } catch (e) {
       banner('GSTR-1: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -6350,7 +6399,7 @@
 
     if (!summary) {
       banner('GSTR-1 not found on the portal for ' + job.period + ' — has it been filed?' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'NOT FILED / NOT FOUND' }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'NOT FILED / NOT FOUND', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -6362,6 +6411,7 @@
       status: form && form.status === 'FIL' ? 'Filed' : ((form && form.status) || 'Filed'),
       summary: summary || {},
       updated_at: new Date().toISOString(),
+      pulled_at: new Date().toISOString(),
     };
     try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', patchObj); } catch (e) { /* non-fatal */ }
     debugPanel([
@@ -6495,7 +6545,7 @@
       else ctinList = ans.list;
     } catch (e) {
       banner('GSTR-2A: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await afterGstr2a(job);
       return;
@@ -6506,7 +6556,7 @@
     // empty 2A, which made every 2B document look "only in 2B".
     if (listProblem) {
       banner('GSTR-2A ' + job.period + ': the supplier list was not available (' + listProblem + '); skipped, the earlier 2A is kept.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', { status: 'PULL FAILED: GSTR-2A supplier list unavailable (' + listProblem + ')' }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', { status: 'PULL FAILED: GSTR-2A supplier list unavailable (' + listProblem + ')', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await afterGstr2a(job);
       return;
@@ -6556,6 +6606,7 @@
       status: ctinList.length === 0 && noteSuppliers === 0 ? 'NO DATA / NOT FOUND' : 'Pulled',
       summary,
       updated_at: new Date().toISOString(),
+      pulled_at: new Date().toISOString(),
     };
     try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', patchObj); } catch (e) { /* non-fatal */ }
     const notesWords = summary.cdn
@@ -6784,7 +6835,7 @@
       // only so an earlier 2B is kept, and the queue moves on. Before, it ended
       // the whole job.
       banner('No GSTR-2B tile with View for ' + monthName + ' ' + yyyy + ' (not generated?); moving on.' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'NOT GENERATED / NOT FOUND (no GSTR-2B tile)' }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'NOT GENERATED / NOT FOUND (no GSTR-2B tile)', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -6851,7 +6902,7 @@
       if (r.ok) { const j = await r.json(); if (j && j.data) data = j.data; }
     } catch (e) {
       banner('GSTR-2B: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -6859,7 +6910,7 @@
 
     if (!data) {
       banner('GSTR-2B not generated on the portal for ' + job.period + '.' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'NOT GENERATED / NOT FOUND' }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'NOT GENERATED / NOT FOUND', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -6880,7 +6931,7 @@
         partsNote = ' — SUMMARY ONLY: ' + got.problem;
       }
     }
-    const patchObj = { status: 'Generated', summary: data, updated_at: new Date().toISOString() };
+    const patchObj = { status: 'Generated', summary: data, updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() };
     try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', patchObj); } catch (e) { /* non-fatal */ }
     const docCount = (data.docdata && data.docdata.b2b && data.docdata.b2b.length) || 0;
     debugPanel([
@@ -6925,7 +6976,7 @@
       }
     } catch (e) {
       banner('GSTR-1 JSON: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await advance(job);
       return;
@@ -6933,7 +6984,7 @@
 
     if (!downloadUrl) {
       banner('GSTR-1 JSON is still generating on the portal (can take up to 20 min) — run Pull again shortly.' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PENDING: filed JSON still generating on the portal — retry Pull in ~20 minutes' }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PENDING: filed JSON still generating on the portal — retry Pull in ~20 minutes', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1500);
       await advance(job);
       return;
@@ -6951,7 +7002,7 @@
     }
 
     try {
-      await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { full_json: fullJson, full_json_pulled_at: new Date().toISOString() });
+      await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { full_json: fullJson, full_json_pulled_at: new Date().toISOString(), updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() });
     } catch (e) { /* non-fatal */ }
     const invCount = Array.isArray(fullJson && fullJson.b2b) ? fullJson.b2b.reduce((a, s) => a + (Array.isArray(s.inv) ? s.inv.length : 0), 0) : null;
     debugPanel([
@@ -7201,7 +7252,7 @@
       if (!summary) {
         const why = sa.problem ? 'PULL FAILED: GSTR-1 summary unavailable (' + sa.problem + ')' : 'NOT FILED / NOT FOUND';
         banner('GSTR-1 ' + job.period + ': ' + (sa.problem ? 'the summary could not be read (' + sa.problem + ')' : 'not filed / not found on the portal') + ' — next month.' + progress, '#f59e0b');
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: why }); } catch (e) { /* diagnostic only */ }
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: why, updated_at: new Date().toISOString() }); } catch (e) { /* diagnostic only */ }
         await sleep(1000);
         await g1Next(job);
         return;
@@ -7250,6 +7301,7 @@
         full_json: json,
         full_json_pulled_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
+        pulled_at: new Date().toISOString(),
       };
       if (!patch.arn) delete patch.arn;
       if (!patch.filed_date) delete patch.filed_date;
@@ -7277,7 +7329,7 @@
         return;
       }
       banner('GSTR-1 ' + job.period + ': ' + ((e && e.message) || 'unknown error') + ' — next month.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }); } catch (e2) { /* diagnostic only */ }
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       await sleep(1200);
       await g1Next(job);
     } finally {

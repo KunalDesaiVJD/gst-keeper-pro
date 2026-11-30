@@ -27,6 +27,10 @@ import type { SourceKey, StatementRow } from '@/lib/itcReco/types';
 import type { PullJob, PullPlan } from '@/lib/reportRegistry';
 import type { ReportTable } from './allClientsReports';
 import { fetchClient } from './filedReturnReports';
+import { pulledAtOf, selectWithPulledAt } from '@/lib/filedReturnPulledAt';
+import { formatPulledAt } from '@/lib/pullStamp';
+
+type FiledRow = { period_month: string; return_type: string; status: string | null; summary: unknown; updated_at: string; pulled_at?: string | null };
 import { COMBINED_PULL_VERSION } from './gstr2aVs2bReports';
 
 /** gst_filed_returns.return_type of the 8A document details (uploaded or pulled). */
@@ -48,31 +52,34 @@ interface YearRows {
 /** The year's 2A and 2B (April to December of the next year), its 8A and its GSTR-9 system figures. */
 async function loadYear(clientId: string, fy: string): Promise<YearRows> {
   const months = fyLoadMonths(fy);
+  // Pull times are pulled_at (the last pull that brought figures), else updated_at.
+  const COLS = 'period_month, return_type, status, summary, updated_at';
   const [main, extra] = await Promise.all([
-    supabase
+    selectWithPulledAt<FiledRow>(COLS, (cols) => supabase
       .from('gst_filed_returns')
-      .select('period_month, return_type, status, summary, updated_at')
+      .select(cols)
       .eq('client_id', clientId)
       .in('return_type', ['GSTR2A', 'GSTR2B'])
-      .in('period_month', months),
-    supabase
+      .in('period_month', months)),
+    selectWithPulledAt<FiledRow>(COLS, (cols) => supabase
       .from('gst_filed_returns')
-      .select('period_month, return_type, status, summary, updated_at')
+      .select(cols)
       .eq('client_id', clientId)
       .in('return_type', [GSTR9_8A, 'GSTR9_CALC'])
-      .eq('period_month', eightAPeriod(fy)),
+      .eq('period_month', eightAPeriod(fy))),
   ]);
   if (main.error) throw main.error;
   if (extra.error) throw extra.error;
   const all = [...(main.data || []), ...(extra.data || [])];
   const rows: StatementRow[] = all
     .filter((r) => SOURCE_OF[r.return_type])
-    .map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
+    .map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: pulledAtOf(r) }));
   const calcRow = all.find((r) => r.return_type === 'GSTR9_CALC');
   const eightRow = all.find((r) => r.return_type === GSTR9_8A);
-  const calcAt = calcRow?.updated_at ?? null;
-  const calcStale = !!calcAt && !!eightRow?.updated_at && has8A({ source: '8A', period: eightRow.period_month, status: eightRow.status, summary: eightRow.summary, updatedAt: eightRow.updated_at })
-    && Date.parse(eightRow.updated_at) > Date.parse(calcAt);
+  const calcAt = pulledAtOf(calcRow);
+  const eightAt = pulledAtOf(eightRow);
+  const calcStale = !!calcAt && !!eightRow && !!eightAt && has8A({ source: '8A', period: eightRow.period_month, status: eightRow.status, summary: eightRow.summary, updatedAt: eightAt })
+    && Date.parse(eightAt) > Date.parse(calcAt);
   return { rows, calc: calcRow?.summary ?? null, calcAt, calcStale };
 }
 
@@ -86,7 +93,7 @@ const portal8AOf = (calc: unknown, fy: string, at: string | null = null, stale =
   if (!calc) return null;
   try {
     const p = parseGstr9Calc(calc, fy);
-    const on = at ? new Date(at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) : null;
+    const on = at ? formatPulledAt(at) : null;
     const note = `From the GSTR-9 system-computed figures (GSTR-9 pull${on ? `, ${on}` : ''}).`
       + (stale ? ' Pulled before the 8A file above, so it may not hold the 8A as it is now: Pull refreshes it.' : '');
     return p.found.t8A ? { igst: p.gstr9.t8A.i, cgst: p.gstr9.t8A.c, sgst: p.gstr9.t8A.s, cess: p.gstr9.t8A.x, note, pulledAt: at, stale } : null;

@@ -54,6 +54,7 @@ const out = await build({
       export { buildReportWorkbook, reportToXlsx } from './src/lib/reportExport/excel';
       export { layoutOf, metaOf, sheetName, kpiText, fileBase, guessRowKind, FMT, PALETTE, TONE, FIRM } from './src/lib/reportExport/layout';
       export { mergeTables } from './src/lib/reportPeriodMerge';
+      export { pullsSheet } from './src/lib/pullStamp';
     `,
     resolveDir: root, loader: 'ts',
   },
@@ -353,6 +354,36 @@ for (const [name, table] of cases) timings[name] = (await checkReport(name, tabl
   const rule = findCell(ws, 'Prepared 15-Oct-2026 14:05 IST  ·  GST Keeper', 8);
   check('header', 'a navy rule under the block, across the table', rule && ws.getCell(rule.row, FIRST_COL + 7).border?.bottom?.color?.argb === R.PALETTE.navy);
   check('header', 'page header: firm left, title centre, client right', /&L.*V\. J\. Desai && Co\. LLP.*&C.*GSTR-2B.*&R.*Everest Textiles/.test(ws.headerFooter.oddHeader), ws.headerFooter.oddHeader);
+}
+
+// Pull stamps (table.pulls): "Last pulled" in the strip, in India time, and a
+// "Data pulls" sheet last, its status cells toned by state.
+{
+  const pulls = [
+    { source: 'GSTR-2B', period: '07/2026', periodLabel: 'Jul 2026', who: null, state: 'saved', pulledAt: '2026-11-30T19:00:00Z' },
+    { source: 'GSTR-2A', period: '07/2026', periodLabel: 'Jul 2026', who: null, state: 'partial', pulledAt: '2026-11-02T05:40:00Z', note: 'Summary only' },
+    { source: 'GSTR-1', period: '07/2026', periodLabel: 'Jul 2026', who: null, state: 'failed', pulledAt: null, triedAt: '2026-11-03T05:40:00Z', note: 'Portal timed out' },
+    { source: 'GSTR-3B', period: '07/2026', periodLabel: 'Jul 2026', who: null, state: 'missing', pulledAt: null },
+  ];
+  const base = F.perClientMonth();
+  const wb = await R.buildReportWorkbook({ ...base, pulls }, { now: NOW });
+  const names = wb.worksheets.map((w) => w.name);
+  check('pulls', 'a "Data pulls" sheet after the others', names[names.length - 1] === 'Data pulls' && names.length === (await R.buildReportWorkbook(base, { now: NOW })).worksheets.length + 1, names.join(', '));
+  const first = wb.worksheets[0];
+  const strip = [];
+  for (let r = 3; r <= 8; r++) first.getRow(r).eachCell((c) => { if (c.value?.richText) strip.push(`${c.value.richText[0].text}${c.value.richText[1].text}`); });
+  check('pulls', 'strip carries "Last pulled" in IST (the latest pull, across midnight)', strip.includes('Last pulled: 1 Dec 2026, 12:30 am IST'), JSON.stringify(strip));
+  const ws = wb.getWorksheet('Data pulls');
+  const sheet = R.pullsSheet(pulls);
+  checkSheet('pulls', ws, R.layoutOf(sheet, sheet.title), { title: base.title });
+  const head = findHeadRow(ws, sheet.headers);
+  const statusCol = FIRST_COL + sheet.headers.indexOf('Status');
+  const tones = ['good', 'warn', 'bad', 'muted'];
+  // Rows are by source as first seen: 2B, 2A, 1, 3B.
+  check('pulls', 'status cells toned saved / partial / failed / missing', head && tones.every((t, i) => fillOf(ws.getCell(head + 1 + i, statusCol)) === R.TONE[t].fill), tones.map((_, i) => fillOf(ws.getCell((head ?? 0) + 1 + i, statusCol))).join(','));
+  check('pulls', 'failed row shows its last try in IST', findCell(ws, '3 Nov 2026, 11:10 am IST'));
+  check('pulls', 'no GSTIN / Client column when every stamp is the client picked', !sheet.headers.includes('GSTIN / Client'));
+  if (outDir) fs.writeFileSync(path.join(outDir, 'pulls.xlsx'), await wb.xlsx.writeBuffer());
 }
 
 // Speed: 3,500 rows by 34 columns, built and written.
