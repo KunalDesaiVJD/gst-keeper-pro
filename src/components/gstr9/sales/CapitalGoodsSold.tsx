@@ -21,6 +21,7 @@ import { KpiTile, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { FigLink } from '../figure/FigLink';
 import { salesCgTotal } from '../figure/targetsData';
+import { CapitalGoodsExcelActions } from './CapitalGoodsExcel';
 
 /** Shown in this year's tab: sold in this FY, or a sale still without its date. */
 export const showInYear = (a: CapitalGoodsAsset, fy: string): boolean => disposedInFy(a, fy) || (!!a.disposalType && !a.disposalDate);
@@ -187,6 +188,7 @@ export const CapitalGoodsSold: React.FC = () => {
         title="Capital goods sold — s.18(6)"
         description={<>The higher of the tax on the transaction value and the ITC taken less 5 percentage points for every quarter or part of a quarter since the purchase invoice (Rule 40(2), Rule 44(6)). Each asset is computed here and lands in Table 4, 7H, the Annexures, Payables and GSTR-9C 5O; the full working is Annexure-5.</>}
         excelRef="Annexure-5"
+        actions={<CapitalGoodsExcelActions yearRows={rows} />}
       >
         {undated > 0 && (
           <Note tone="warn">
@@ -206,7 +208,7 @@ export const CapitalGoodsSold: React.FC = () => {
           footer={footer}
           rowTone={(a) => (calc[a.id]?.issues.length ? 'warn' : !a.disposalDate ? 'muted' : undefined)}
           maxHeight="max(300px, calc(100vh - 460px))"
-          emptyText={<span>No capital goods sold in {financialYear}. Use “Add asset sold”, or paste rows (Asset, HSN, invoice no., invoice date, …).</span>}
+          emptyText={<span>No capital goods sold in {financialYear}. Use “Add asset sold”, paste rows, or fill in the Excel template (“Download template”) and use “Import from Excel”.</span>}
         />
         <p className="text-[11px] text-muted-foreground">
           Dates as dd-mm-yyyy. SGST is the CGST figure and is locked. Output tax left blank is worked from the rate (IGST inter-State, CGST + SGST intra-State).
