@@ -277,7 +277,11 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'gstr1-year-documents',
     periodScope: 'fy',
-    pull: { mode: 'einvoice_year_pull', needsMonth: true, plan: ({ clientId, periods, extVersion }) => planEinvoiceVsGstr1Year({ clientId, periods, extVersion }) },
+    pull: {
+      mode: 'einvoice_year_pull', needsMonth: true,
+      plan: ({ clientId, periods, extVersion, action }) => planEinvoiceVsGstr1Year({ clientId, periods, extVersion, action }),
+      actions: [{ key: 'all', label: 'Re-pull every month', hint: 'Downloads the e-invoice details of all twelve months again, including months already imported.' }],
+    },
     upload: {
       label: 'Upload e-invoice Excel / ZIP',
       accept: '.xlsx,.zip',

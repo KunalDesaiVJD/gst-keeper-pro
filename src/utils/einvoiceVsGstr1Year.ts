@@ -277,7 +277,7 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
  * complete, the months picked are fetched again (e-invoice details first:
  * the portal adds IRNs after a month's GSTR-1 is filed).
  */
-export const planEinvoiceVsGstr1Year = async ({ clientId, periods, extVersion }: { clientId: string; periods: string[]; extVersion?: string | null }): Promise<PullPlan> => {
+export const planEinvoiceVsGstr1Year = async ({ clientId, periods, extVersion, action }: { clientId: string; periods: string[]; extVersion?: string | null; action?: string }): Promise<PullPlan> => {
   const months = fyMonthsUpTo(periods, 'last-month');
   if (!months.length) return { jobs: [], note: 'No GSTR-1 of that financial year can be filed yet.' };
   type G1Query = { eq: (c: string, v: string) => G1Query; in: (c: string, v: string[]) => PromiseLike<{ data: unknown[] | null; error: Error | null }> };
@@ -298,12 +298,19 @@ export const planEinvoiceVsGstr1Year = async ({ clientId, periods, extVersion }:
   const g1Ok = !!extVersion && compareVersions(extVersion, GSTR1_FULL_PULL_VERSION) >= 0;
   const jobs: PullPlan['jobs'] = [];
   let blocked: string | undefined;
-  const einvWant = missE.length ? missE : (missG.length ? [] : [...new Set(periods.filter((p) => months.includes(p)))]);
+  // "Re-pull every month" (action 'all'): the whole year's e-invoice details again, those already imported included.
+  const all = action === 'all';
+  const einvWant = all ? months : missE.length ? missE : (missG.length ? [] : [...new Set(periods.filter((p) => months.includes(p)))]);
   if (einvWant.length) {
     if (einvOk) jobs.push({ mode: 'einvoice_year_pull', periods: einvWant, label: `e-invoice details of ${label(einvWant)}` });
     else blocked = `Extension ${extVersion ?? '(not found)'} cannot download a year of e-invoice details: update to ${EINVOICE_YEAR_PULL_VERSION} or later, or upload the portal's e-invoice Excel / ZIP on this report.`;
   }
   if (missG.length) jobs.push({ mode: g1Ok ? 'gstr1_full_pull' : 'gstr1_json_pull', periods: missG, label: `filed GSTR-1 of ${label(missG)}` });
-  const note = !missE.length && !missG.length ? 'Both sides of every month are pulled; fetching the e-invoice details of the selected months again.' : undefined;
+  // Say which months are skipped because they are already imported, so a run of fewer than 12 is never a surprise.
+  const held = months.filter((p) => haveE.has(p));
+  const note = all ? `Downloading the e-invoice details of all ${months.length} months again, the ${held.length} already imported included.`
+    : !missE.length && !missG.length ? 'Both sides of every month are pulled; fetching the e-invoice details of the selected months again.'
+    : held.length && missE.length ? `E-invoice details of ${label(held)} are already imported, so only ${label(missE)} ${missE.length === 1 ? 'is' : 'are'} pulled. Use "Re-pull every month" to download all ${months.length} again.`
+    : undefined;
   return { jobs, ...(note ? { note } : {}), ...(blocked ? { blocked } : {}) };
 };
