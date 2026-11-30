@@ -996,6 +996,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
+   "Cancel",
    "Pull",
    "Preview",
    "Excel",

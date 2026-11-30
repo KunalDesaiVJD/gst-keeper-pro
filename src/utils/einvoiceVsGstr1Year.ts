@@ -21,6 +21,7 @@ import {
   reconcileEinvoiceYear, EY_STATUS_LABEL, EY_STATUS_TONE, EY_STATUS_ORDER,
   type EyFiledMonth, type EyEinvMonth, type EyRow, type EyStatus,
 } from '@/lib/einvoiceYear/reco';
+import { formatPulledAt } from '@/lib/pullStamp';
 
 /** The extension that downloads a year of e-invoice details in one run (einvoice_year_pull). */
 export const EINVOICE_YEAR_PULL_VERSION = '0.19.5';
@@ -29,7 +30,8 @@ interface ClientLite { id: string; name: string; gstin: string }
 
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_');
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const istDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata' }).replace(/\//g, '-') : '');
+/** The pull / import time in India time, with the hour ("30 Nov 2026, 3:35 pm IST"); '' for none. */
+const istDate = (iso: string | null) => formatPulledAt(iso, '');
 
 const SECTION_LABEL: Record<string, string> = {
   b2b: 'B2B (4A, 4B, 6B, 6C)', cdnr: 'Credit / debit notes, registered (9B)', cdnur: 'Credit / debit notes, unregistered (9B)',

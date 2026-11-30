@@ -141,7 +141,13 @@ window.addEventListener('message', (e) => {
     chrome.runtime.sendMessage({ gstk: true, fn: 'startSectionPull', args: [info] }, (resp) => {
       const ok = resp && resp.ok;
       const error = (resp && resp.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'failed';
-      window.postMessage({ __gstkPullSectionResult: ok ? { ok: true } : { ok: false, error } }, location.origin);
+      // 0.20.0: queued = how many of info.queue's jobs the extension accepted
+      // (0 from a Pull without a queue; an extension before 0.20.0 never says
+      // it); queueDropped = those it left out, with why.
+      const d0 = (resp && resp.data) || {};
+      window.postMessage({ __gstkPullSectionResult: ok
+        ? { ok: true, queued: Number(d0.queued) || 0, ...(Array.isArray(d0.queueDropped) && d0.queueDropped.length ? { queueDropped: d0.queueDropped } : {}) }
+        : { ok: false, error } }, location.origin);
     });
     return;
   }
@@ -339,6 +345,26 @@ chrome.storage.onChanged.addListener((changes, area) => {
     if (v) {
       window.postMessage({ __gstkReturnPullDone: v }, location.origin);
       chrome.storage.local.remove('gstk_return_pull_result');
+    }
+  }
+  // 0.20.0: a Reports Hub Pull's queued jobs: each job started or ended
+  // (__gstkPullQueueProgress { index, total, label, mode, state, note? },
+  // state 'started' | 'done' | 'failed' | 'not_run'), and the whole Pull
+  // (__gstkPullQueueDone { results: [{ index, label, mode, clientId, state, note? }] };
+  // a queued entry the extension could not run has index null).
+  if (changes.gstk_pull_queue_progress) {
+    const v = changes.gstk_pull_queue_progress.newValue;
+    if (v) {
+      const { index, total, label, mode, state, note } = v;
+      window.postMessage({ __gstkPullQueueProgress: { index, total, label, mode, state, ...(note ? { note } : {}) } }, location.origin);
+      chrome.storage.local.remove('gstk_pull_queue_progress');
+    }
+  }
+  if (changes.gstk_pull_queue_done) {
+    const v = changes.gstk_pull_queue_done.newValue;
+    if (v) {
+      window.postMessage({ __gstkPullQueueDone: { results: Array.isArray(v.results) ? v.results : [] } }, location.origin);
+      chrome.storage.local.remove('gstk_pull_queue_done');
     }
   }
   // GSTR-3B form-fill finished (or the whole flow errored out before it got

@@ -14,6 +14,7 @@
 import type {
   ColumnGroup, ReportKpi, ReportMetaField, ReportSheet, ReportSummary, ReportTable, RowKind, RowTone,
 } from '@/utils/allClientsReports';
+import { lastPulledField, pullsSheet } from '@/lib/pullStamp';
 
 export const FIRM = {
   name: 'V. J. Desai & Co. LLP',
@@ -252,6 +253,20 @@ export function metaOf(table: Pick<ReportTable, 'subtitle' | 'meta'>): { fields:
   }
   return { fields, rest: rest.join('  ·  ') };
 }
+
+/**
+ * The strip with the report's "Last pulled" (the latest pull over every source
+ * it reads, India time) when the table carries pull stamps; a "Last pulled" /
+ * "Pulled" field the subtitle gave is replaced by it, never printed twice.
+ */
+export function withPullField(fields: ReportMetaField[], table: Pick<ReportTable, 'pulls'>): ReportMetaField[] {
+  const f = lastPulledField(table.pulls);
+  if (!f) return fields;
+  return [...fields.filter((x) => !/^(last\s+)?pulled(\s+(at|on))?$/i.test(x.label.trim())), f];
+}
+
+/** The "Data pulls" sheet (Excel) / section (PDF) when the table carries pull stamps, else none. */
+export const pullsSheetOf = (table: Pick<ReportTable, 'pulls'>): ReportSheet | null => (table.pulls?.length ? pullsSheet(table.pulls) : null);
 
 // ── Layouts ────────────────────────────────────────────────────────────────
 

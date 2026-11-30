@@ -95,6 +95,15 @@ const tables = {
       ],
     };
   })(),
+  // Pull stamps (table.pulls): "Last pulled" in the strip and a "Data pulls" section last.
+  pulls: {
+    ...F.perClientMonth(),
+    pulls: [
+      { source: 'GSTR-2B', period: '07/2026', periodLabel: 'Jul 2026', who: null, state: 'saved', pulledAt: '2026-11-30T19:00:00Z' },
+      { source: 'GSTR-2A', period: '07/2026', periodLabel: 'Jul 2026', who: null, state: 'partial', pulledAt: '2026-11-02T05:40:00Z', note: 'Summary only' },
+      { source: 'GSTR-1', period: '07/2026', periodLabel: 'Jul 2026', who: '24AAACE1234F1Z5', state: 'failed', pulledAt: null, triedAt: '2026-11-03T05:40:00Z', note: 'Portal timed out' },
+    ],
+  },
 };
 const built = {};
 for (const [name, table] of Object.entries(tables)) {
@@ -247,6 +256,17 @@ const portrait = (name) => pagesOf(name)[0]?.w < pagesOf(name)[0]?.h;
   check(n, 'portrait; the long title printed whole (wrapped beside the logo)', portrait(n) && t.includes('carried forward month to month') && t.includes('Suspended ITC closing balance'));
   check(n, 'stat band: every tile, a crore figure, tone words (Action needed, In order) and given notes', ['Clients', 'Largest balance', '12,34,56,789.50', '(450.75)', 'Action needed', 'In order', 'Chase today', 'Deccan Pharma'].every((s) => t.includes(s)), t.slice(0, 500));
   check(n, 'subtotal row printed', t.includes('Sub-total (Gujarat)') && t.includes('7,203.00'));
+}
+
+{
+  const n = 'pulls';
+  const pages = pagesOf(n);
+  const p1 = flat(pages[0]?.text ?? '');
+  const last = flat(pages[pages.length - 1]?.text ?? '');
+  check(n, 'strip: Last pulled, the latest pull in IST (across midnight)', p1.includes('Last pulled') && p1.includes('1 Dec 2026, 12:30 am IST'), p1.slice(0, 300));
+  check(n, 'a "Data pulls" section last, with its columns', last.includes('Data pulls') && ['Source', 'GSTIN / Client', 'Period', 'Status', 'Last pulled (IST)', 'Last try (IST)', 'Note'].every((h) => last.includes(h)), last.slice(0, 400));
+  check(n, 'each state in words; the failed try in IST; the summary lines as notes', ['Pulled', 'Partial', 'Failed', '3 Nov 2026, 11:10 am IST', 'Portal timed out', 'GSTR-2A: Jul 2026'].every((w) => last.includes(w)), last.slice(0, 600));
+  check(n, 'no Data pulls section without stamps', !flat(textOf('perClientMonth')).includes('Data pulls'));
 }
 
 // ── Keeping totals and bands with their rows ───────────────────────────────

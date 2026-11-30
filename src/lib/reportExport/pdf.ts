@@ -22,7 +22,7 @@ import type { ReportKpi, ReportMetaField, ReportTable, RowKind, RowTone } from '
 import { drawFirmLogo, drawFooters, drawSectionTitle, drawStatBand, type StatTile } from '@/utils/reportTheme';
 import { pdfText } from '@/lib/gstr9/export/chrome';
 import {
-  cellText, fileBase, FIRM, kpiText, layoutOf, metaOf, PALETTE, preparedStamp, project, rgb, TONE,
+  cellText, fileBase, FIRM, kpiText, layoutOf, metaOf, PALETTE, preparedStamp, project, pullsSheetOf, rgb, TONE, withPullField,
   type ColumnSpec, type TableLayout,
 } from './layout';
 import { docHrefAbsolute } from '@/lib/docLinks';
@@ -727,7 +727,8 @@ const clientOf = (fields: ReportMetaField[]): string => {
 export async function buildReportPdf(table: ReportTable, opts: { now?: Date } = {}): Promise<jsPDF> {
   const main = project(layoutOf(table), table.pdfColumns);
   const summary = table.summary ? layoutOf(table.summary) : null;
-  const extras = (table.extraSheets ?? [])
+  const pulls = pullsSheetOf(table);
+  const extras = [...(table.extraSheets ?? []), ...(pulls ? [pulls] : [])]
     .filter((s) => s.pdf !== false)
     .map((s) => ({ sheet: s, layout: project(layoutOf(s, s.title || s.name), s.pdfColumns) }));
 
@@ -737,7 +738,8 @@ export async function buildReportPdf(table: ReportTable, opts: { now?: Date } = 
   const landscape = widest > 7;
   const doc = new jsPDF({ orientation: landscape ? 'l' : 'p', unit: 'mm', format: 'a4', compress: true });
   const st: St = { doc, W: doc.internal.pageSize.getWidth(), H: doc.internal.pageSize.getHeight(), y: 0, landscape };
-  const { fields, rest } = metaOf(table);
+  const { fields: parsed, rest } = metaOf(table);
+  const fields = withPullField(parsed, table);
   doc.setProperties({ title: pdfText(table.title), subject: pdfText(table.subtitle || ''), author: FIRM.name, creator: FIRM.name });
 
   st.y = idStrip(st, fields, letterhead(st, table.title, rest));

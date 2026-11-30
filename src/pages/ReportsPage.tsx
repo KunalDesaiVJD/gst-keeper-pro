@@ -10,7 +10,9 @@ import { toast } from 'sonner';
 import { Navigate } from 'react-router-dom';
 import { renderReportToExcel } from '@/utils/allClientsReports';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
-import type { PullPlan, PullRun, ReportDefinition, ReportUpload } from '@/lib/reportRegistry';
+import type { PullJob, PullPlan, PullRun, ReportDefinition, ReportUpload } from '@/lib/reportRegistry';
+import { PullConfirmDialog, type PullConfirmState } from '@/components/reports/PullConfirmDialog';
+import { coverageStamps, loadPullCoverage, modeWords, monthsRange, runsQueue } from '@/lib/pullCoverage';
 import { REPORTS_CATALOG } from '@/lib/reportsCatalog';
 import { ReportsBrowser } from '@/components/reports/ReportsBrowser';
 import { ReportPreviewDialog } from '@/components/reports/ReportPreviewDialog';
@@ -72,6 +74,24 @@ const ReportsPage: React.FC = () => {
   const stopPreviewPoll = useCallback(() => {
     if (pollRef.current) { clearInterval(pollRef.current.timer); pollRef.current = null; }
   }, []);
+  // The Pull confirmation (PullConfirmDialog): what is held, what will be fetched.
+  const [confirmState, setConfirmState] = useState<PullConfirmState | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const confirmActionRef = useRef<string | undefined>(undefined);
+  // A queued Pull (extension 0.20.0): how many of its jobs have ended.
+  const queueRef = useRef<{ total: number; done: number } | null>(null);
+  // Every built table carries when each source and month it reads was last
+  // pulled (ReportTable.pulls), for the preview header and every export.
+  const withPulls = useCallback(async (report: ReportDefinition, table: ReportTable): Promise<ReportTable> => {
+    if (!report.pull) return table;
+    try {
+      const cov = await loadPullCoverage(report, { clientId: selectedClientId, periods: selectedPeriods });
+      return { ...table, pulls: coverageStamps(cov) };
+    } catch (err) {
+      console.warn('Could not read the last pulls', err);
+      return table;
+    }
+  }, [selectedClientId, selectedPeriods]);
 
   useEffect(() => {
     supabase.from('clients').select('id, name, gstin').order('name').then(({ data }) => {
@@ -112,6 +132,21 @@ const ReportsPage: React.FC = () => {
         if (!left.length) toast.success('E-invoice details of every month asked for are downloaded and imported.');
         else toast.warning(`E-invoice details not imported for ${left.map((p) => `${p.period} (${p.note || p.status})`).join('; ')}. Pull again, or upload the portal's file on the report.`, { duration: 30000 });
       }
+      // 0.20.0: a queued Pull's jobs start and end one after another.
+      if (d.__gstkPullQueueProgress && e.source === window) {
+        const q = d.__gstkPullQueueProgress as { index?: number; total?: number; label?: string; state?: string; note?: string };
+        const n = `${(q.index ?? 0) + 1} of ${q.total ?? '?'}`;
+        if (q.state === 'started' && (q.index ?? 0) > 0) toast.info(`Pull ${n} started: ${q.label ?? ''}`);
+        if (q.state === 'failed') toast.error(`Pull ${n} failed: ${q.label ?? ''}${q.note ? ` (${q.note})` : ''}`, { duration: 20000 });
+        if (q.state === 'not_run') toast.warning(`Pull ${n} not run: ${q.label ?? ''}${q.note ? ` (${q.note})` : ''}`, { duration: 20000 });
+      }
+      if (d.__gstkPullQueueDone && e.source === window) {
+        const res = ((d.__gstkPullQueueDone as { results?: { state?: string }[] }).results) || [];
+        const ok = res.filter((r) => r.state === 'done').length;
+        queueRef.current = null;
+        if (ok === res.length) toast.success(`All ${res.length} pull jobs finished.`);
+        else toast.warning(`${ok} of ${res.length} pull jobs finished; the others are listed above. Open the report to see which months are held.`, { duration: 20000 });
+      }
       // An all-clients report's Pull (several clients in one run) answers with its own result message.
       const result = d.__gstkPullSectionResult || d.__gstkPullSectionAllClientsResult;
       if (result) {
@@ -138,12 +173,13 @@ const ReportsPage: React.FC = () => {
   // without logging out in between. __gstkPullSectionResult only means "the
   // portal tab opened", not "the pull completed" — CAPTCHA/login/scrape for
   // every queued period still happens asynchronously in that tab afterward.
+  // Every Pull asks first (PullConfirmDialog, 30 Nov 2026): the period range,
+  // month by month what is held and when it was pulled, what this Pull will
+  // fetch, and the choice of only what is missing, every month again, or
+  // picked months. Nothing is sent to the extension until Start pull.
   const handlePullSection = useCallback(async (report: ReportDefinition, action?: string) => {
     if (!report.pull) return;
     if (!selectedClientId && !report.pull.allClients) { toast.error('Select a client first'); return; }
-    // How long the open preview is re-checked: ~6 minutes, or 70 for the Table 8A
-    // pull, which waits for the portal to prepare its file (extension 0.18.1 on).
-    let pollAttempts = 36;
     if (report.pull.needsMonth && selectedPeriods.length === 0) { toast.error('Select a period first'); return; }
     const actorId = user?.id ?? null;
     if (!extReady) {
@@ -159,83 +195,111 @@ const ReportsPage: React.FC = () => {
       }
       return;
     }
-    if (report.pull.plan) {
-      // The report decides what to fetch from what is already stored (only what
-      // is missing). The extension runs one job at a time, so a plan with more
-      // than one job starts the first now and the next click fetches the rest.
-      setPullingKey(report.key);
+    setConfirmLoading(true);
+    setConfirmState(null);
+    try {
+      const coverage = await loadPullCoverage(report, { clientId: selectedClientId, periods: selectedPeriods });
       let plan: PullPlan;
-      try {
+      if (report.pull.plan) {
         plan = await report.pull.plan({ clientId: selectedClientId ?? '', periods: selectedPeriods, extVersion, action });
-      } catch (err) {
-        setPullingKey(null);
-        toast.error('Could not work out what to pull: ' + (err instanceof Error ? err.message : 'unknown error'));
-        return;
-      }
-      setPullNotice((cur) => (plan.blocked ? { key: report.key, title: report.title, text: plan.blocked } : cur?.key === report.key ? null : cur));
-      const [job, ...rest] = plan.jobs;
-      // The run of the job about to start (or the refusal of the part that cannot), recorded before anything is sent.
-      let run: PullRun | null = null;
-      try { run = plan.recordRun ? await plan.recordRun({ job: job ?? null, actorId, extVersion }) : null; }
-      catch (err) { console.warn('Could not record the pull run', err); }
-      if (!job) { setPullingKey(null); toast.info(plan.note || 'Nothing to pull.'); return; }
-      pendingRunRef.current = run;
-      if (plan.note) toast.info(plan.note);
-      toast.info(job.mode === 'einvoice_status'
-        ? `Checking ${describeJob(job)} in one IRP tab: no portal login; leave the tab open while each CAPTCHA is filled.`
-        : `Pulling ${describeJob(job)} in one portal tab: type the CAPTCHA once at login.`);
-      if (rest.length) toast.info(`After this finishes, click Pull again to fetch ${rest.map(describeJob).join('; ')}.`);
-      if (job.mode === 'gstr9_8a_pull') pollAttempts = 420;
-      // A full GSTR-1 pull reads every section of up to twelve months: about 2 minutes a month.
-      if (job.mode === 'gstr1_full_pull') pollAttempts = Math.max(36, job.periods.length * 15 + 30);
-      // A year of e-invoice details: about a minute a month on the GSTR-1 dashboard (0.19.5).
-      if (job.mode === 'einvoice_year_pull') { pollAttempts = Math.max(36, job.periods.length * 8 + 30); einvYearPullRef.current = true; }
-      // A vendor GSTIN lookup: about 15 seconds a GSTIN on the portal's Search Taxpayer page (0.19.2).
-      // An IRP e-invoice check: about 30 seconds a GSTIN (each CAPTCHA filled before the search).
-      if (job.mode === 'einvoice_status') pollAttempts = Math.max(36, Math.ceil(((job.gstins?.length ?? 0) * 30 + 180) / 10));
-      if (job.mode === 'gstin_search') pollAttempts = Math.max(36, Math.ceil(((job.gstins?.length ?? 0) * 15 + 180) / 10));
-      if (job.clientIds) {
-        // Several clients, one period: the extension's all-clients pull logs each in turn.
-        window.postMessage({
-          __gstkPullSectionAllClients: {
-            mode: job.mode,
-            period_month: job.periods[0],
-            clientIds: job.clientIds,
-            actorId: user?.id ?? null,
-          },
-        }, '*');
+      } else if (coverage.scope === 'none') {
+        plan = { jobs: [{ mode: report.pull.mode, periods: [], label: modeWords(report.pull.mode) }] };
       } else {
-        window.postMessage({
-          __gstkPullSection: {
-            clientId: job.clientId ?? selectedClientId,
-            mode: job.mode,
-            period_month: job.periods[0],
-            period_months: job.periods,
-            ...(job.want ? { want: job.want } : {}),
-            ...(job.gstins ? { gstins: job.gstins } : {}),
-            ...(run ? { run_id: run.id } : {}),
-            actorId: user?.id ?? null,
-          },
-        }, '*');
+        // A plain monthly report: the months not held in full, else the months picked again.
+        const missing = coverage.months.filter((m) => coverage.incomplete.includes(m));
+        const months = missing.length ? missing : coverage.months;
+        plan = { jobs: months.length ? [{ mode: report.pull.mode, periods: months, label: `${modeWords(report.pull.mode)} of ${monthsRange(months)}` }] : [] };
+        if (!missing.length && months.length) plan.note = 'Every month picked is already pulled; pulling them again.';
+        if (!months.length) plan.note = 'None of the months picked can be pulled yet.';
       }
+      const client = clients.find((c) => c.id === selectedClientId);
+      setConfirmState({
+        report, coverage, plan,
+        clientName: report.pull.allClients ? `All clients (${coverage.clients.length})` : client ? `${client.name}${client.gstin ? ` (${client.gstin})` : ''}` : null,
+        actionLabel: action ? report.pull.actions?.find((a) => a.key === action)?.label ?? null : null,
+      });
+      confirmActionRef.current = action;
+    } catch (err) {
+      toast.error('Could not work out what to pull: ' + (err instanceof Error ? err.message : 'unknown error'));
+    } finally {
+      setConfirmLoading(false);
+    }
+  }, [selectedClientId, selectedPeriods, extReady, extVersion, user, clients]);
+
+  // Start pull: sends the plan the person confirmed. An extension that runs
+  // queues (0.20.0) gets every job in one message; an older one the first, and
+  // the dialog said the next click fetches the rest.
+  const startConfirmedPull = useCallback(async (report: ReportDefinition, plan: PullPlan) => {
+    setConfirmState(null);
+    const actorId = user?.id ?? null;
+    setPullingKey(report.key);
+    setPullNotice((cur) => (plan.blocked ? { key: report.key, title: report.title, text: plan.blocked } : cur?.key === report.key ? null : cur));
+    const [job, ...rest] = plan.jobs;
+    // The run of the job about to start (or the refusal of the part that cannot), recorded before anything is sent.
+    let run: PullRun | null = null;
+    try { run = plan.recordRun ? await plan.recordRun({ job: job ?? null, actorId, extVersion }) : null; }
+    catch (err) { console.warn('Could not record the pull run', err); }
+    if (!job) { setPullingKey(null); toast.info(plan.note || 'Nothing to pull.'); return; }
+    pendingRunRef.current = run;
+    const queue = runsQueue(extVersion) && !job.clientIds ? rest.filter((j) => !j.clientIds) : [];
+    queueRef.current = queue.length ? { total: queue.length + 1, done: 0 } : null;
+    toast.info(job.mode === 'einvoice_status'
+      ? `Checking ${describeJob(job)} in one IRP tab: no portal login; leave the tab open while each CAPTCHA is filled.`
+      : queue.length
+        ? `Pulling ${queue.length + 1} jobs one after another, starting with ${describeJob(job)}. Type the CAPTCHA at login.`
+        : `Pulling ${describeJob(job)} in one portal tab: type the CAPTCHA once at login.`);
+    const left = rest.filter((j) => !queue.includes(j));
+    if (left.length) toast.info(`After this finishes, click Pull again to fetch ${left.map(describeJob).join('; ')}.`, { duration: 15000 });
+    // How long the open preview is re-checked: ~6 minutes, longer for the slow pulls, summed over a queue.
+    const attemptsFor = (j: PullJob): number => {
+      if (j.mode === 'gstr9_8a_pull') return 420;
+      // A full GSTR-1 pull reads every section of up to twelve months: about 2 minutes a month.
+      if (j.mode === 'gstr1_full_pull') return Math.max(36, j.periods.length * 15 + 30);
+      // A year of e-invoice details: about a minute a month on the GSTR-1 dashboard (0.19.5).
+      if (j.mode === 'einvoice_year_pull') return Math.max(36, j.periods.length * 8 + 30);
+      // A vendor GSTIN lookup: about 15 seconds a GSTIN; an IRP e-invoice check about 30 (each CAPTCHA filled first).
+      if (j.mode === 'einvoice_status') return Math.max(36, Math.ceil(((j.gstins?.length ?? 0) * 30 + 180) / 10));
+      if (j.mode === 'gstin_search') return Math.max(36, Math.ceil(((j.gstins?.length ?? 0) * 15 + 180) / 10));
+      return Math.max(36, j.periods.length * 4 + 18);
+    };
+    const pollAttempts = [job, ...queue].reduce((n, j) => n + attemptsFor(j), 0);
+    if ([job, ...queue].some((j) => j.mode === 'einvoice_year_pull')) einvYearPullRef.current = true;
+    if (job.clientIds) {
+      // Several clients, one period: the extension's all-clients pull logs each in turn.
+      window.postMessage({
+        __gstkPullSectionAllClients: {
+          mode: job.mode,
+          period_month: job.periods[0],
+          clientIds: job.clientIds,
+          actorId,
+        },
+      }, '*');
     } else {
-      if (report.pull.needsMonth && selectedPeriods.length > 1) {
-        toast.info(`Pulling all ${selectedPeriods.length} selected periods in one portal tab — type the CAPTCHA once at login.`);
-      }
-      setPullingKey(report.key);
       window.postMessage({
         __gstkPullSection: {
-          clientId: selectedClientId,
-          mode: report.pull.mode,
-          period_month: report.pull.needsMonth ? selectedPeriods[0] : undefined,
-          period_months: report.pull.needsMonth ? selectedPeriods : undefined,
-          actorId: user?.id ?? null,
+          clientId: job.clientId ?? selectedClientId,
+          mode: job.mode,
+          period_month: job.periods[0],
+          period_months: job.periods.length ? job.periods : undefined,
+          ...(job.want ? { want: job.want } : {}),
+          ...(job.gstins ? { gstins: job.gstins } : {}),
+          ...(run ? { run_id: run.id } : {}),
+          label: describeJob(job),
+          ...(queue.length ? {
+            queue: queue.map((j) => ({
+              ...(j.clientId ? { clientId: j.clientId } : {}),
+              mode: j.mode, period_months: j.periods,
+              ...(j.want ? { want: j.want } : {}),
+              label: describeJob(j),
+            })),
+          } : {}),
+          actorId,
         },
       }, '*');
     }
 
     // If this report's preview is already open, silently re-check for new
-    // data every 10s for up to ~6 minutes — covers login+CAPTCHA+scrape time
+    // data every 10s while the pull runs — covers login+CAPTCHA+scrape time
     // in the portal tab without the user needing to manually reopen Preview
     // afterward. Errors (still empty, not-there-yet) are swallowed — this is
     // a background retry, not a user-facing fetch.
@@ -246,7 +310,7 @@ const ReportsPage: React.FC = () => {
         attempts += 1;
         if (attempts > pollAttempts) { stopPreviewPoll(); return; }
         try {
-          const table = await buildForPeriods(report, selectedPeriods, selectedClientId);
+          const table = await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId));
           setPreviewTable(table);
           setPreviewError(null);
         } catch {
@@ -255,7 +319,7 @@ const ReportsPage: React.FC = () => {
       }, 10000);
       pollRef.current = { key: report.key, timer };
     }
-  }, [selectedClientId, selectedPeriods, extReady, extVersion, previewOpen, previewReport, stopPreviewPoll, user]);
+  }, [selectedClientId, selectedPeriods, extVersion, previewOpen, previewReport, stopPreviewPoll, user, withPulls]);
 
   const monthOptions = useMemo(() => {
     const months: { value: string; label: string }[] = [];
@@ -296,7 +360,7 @@ const ReportsPage: React.FC = () => {
     }
     setBusy({ key: report.key, format });
     try {
-      const table = await buildForPeriods(report, selectedPeriods, selectedClientId);
+      const table = await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId));
       if (format === 'xlsx') await renderReportToExcel(table);
       else await renderReportToPdf(table);
       toast.success(`${report.title} downloaded.`);
@@ -323,14 +387,14 @@ const ReportsPage: React.FC = () => {
     setPreviewError(null);
     setPreviewTable(null);
     try {
-      const table = await buildForPeriods(report, selectedPeriods, selectedClientId);
+      const table = await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId));
       setPreviewTable(table);
     } catch (err) {
       setPreviewError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
       setPreviewLoading(false);
     }
-  }, [selectedPeriods, selectedClientId]);
+  }, [selectedPeriods, selectedClientId, withPulls]);
 
   const handleExportFromPreview = async (format: 'xlsx' | 'pdf') => {
     if (!previewTable) return;
@@ -361,7 +425,7 @@ const ReportsPage: React.FC = () => {
       setPreviewLoading(true);
       setPreviewError(null);
       try {
-        setPreviewTable(await buildForPeriods(report, selectedPeriods, selectedClientId));
+        setPreviewTable(await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId)));
       } catch (err) {
         setPreviewTable(null);
         setPreviewError(err instanceof Error ? err.message : 'Unknown error');
@@ -424,6 +488,13 @@ const ReportsPage: React.FC = () => {
         onPull={(a) => { if (previewReport) void handlePullSection(previewReport, a); }}
         pullBusy={!!previewReport && pullingKey === previewReport.key}
         notice={previewReport && pullNotice?.key === previewReport.key ? pullNotice.text : null}
+      />
+      <PullConfirmDialog
+        state={confirmState}
+        loading={confirmLoading}
+        extVersion={extVersion}
+        onCancel={() => { setConfirmState(null); setConfirmLoading(false); }}
+        onConfirm={(plan) => { if (confirmState) void startConfirmedPull(confirmState.report, plan); }}
       />
     </div>
   );

@@ -226,6 +226,10 @@
       try { recorded = await withTimeout(GSTKdb.endReturnPull(active.requestId || null, 'the pull was stopped from the extension popup'), 8000) !== null; }
       catch (e) { recorded = false; }
     }
+    // 0.20.0: a Reports Hub Pull with queued jobs: the rest are not run, and the app hears it.
+    if (active.pullQueue) {
+      try { await withTimeout(GSTKdb.pullQueueStop('the pull was stopped from the extension popup'), 8000); } catch (e) { /* the job is removed below anyway */ }
+    }
     await store.remove('gstk_active_job');
     job = null;
     btn.disabled = false;

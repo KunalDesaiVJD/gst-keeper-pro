@@ -4,6 +4,7 @@
 // written. Positions: docs/VENDOR_GSTIN_RISK.md.
 import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
+import { pulledAtOf, selectWithPulledAt } from '@/lib/filedReturnPulledAt';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { currentActorId } from '@/lib/changeLogHeaders';
 import { reconcile2A2B } from '@/lib/itcReco/reasons';
@@ -34,14 +35,18 @@ const isMissingRelation = (e: { code?: string; message?: string } | null | undef
 async function loadStatements(clientId: string, fy: string): Promise<StatementRow[]> {
   const start = Number(fy.slice(0, 4)) * 12 + 3;
   const periods = Array.from({ length: 17 }, (_, i) => pFrom(start - 2 + i));
-  const { data, error } = await supabase
-    .from('gst_filed_returns')
-    .select('period_month, return_type, status, summary, updated_at')
-    .eq('client_id', clientId)
-    .in('return_type', ['GSTR2A', 'GSTR2B'])
-    .in('period_month', periods);
+  // The pull time is pulled_at (the last pull that brought figures), else updated_at.
+  const { data, error } = await selectWithPulledAt<{ period_month: string; return_type: string; status: string | null; summary: unknown; updated_at: string; pulled_at?: string | null }>(
+    'period_month, return_type, status, summary, updated_at',
+    (cols) => supabase
+      .from('gst_filed_returns')
+      .select(cols)
+      .eq('client_id', clientId)
+      .in('return_type', ['GSTR2A', 'GSTR2B'])
+      .in('period_month', periods),
+  );
   if (error) throw error;
-  return (data || []).map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
+  return (data || []).map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: pulledAtOf(r) }));
 }
 
 /**

@@ -14,7 +14,7 @@
 import type { Alignment, Borders, Fill, Font, Style, Workbook, Worksheet } from 'exceljs';
 import type { ReportKpi, ReportMetaField, ReportTable, RowKind, RowTone } from '@/utils/allClientsReports';
 import {
-  FIRM, FMT, PALETTE, SENTINEL_RE, TONE, fileBase, kpiText, layoutOf, metaOf, parseDateCell, preparedStamp, sheetName,
+  FIRM, FMT, PALETTE, SENTINEL_RE, TONE, fileBase, kpiText, layoutOf, metaOf, parseDateCell, preparedStamp, pullsSheetOf, sheetName, withPullField,
   type ColumnSpec, type TableLayout,
 } from './layout';
 import { docHrefAbsolute } from '@/lib/docLinks';
@@ -633,8 +633,9 @@ export async function buildReportWorkbook(table: ReportTable, opts: { now?: Date
   wb.created = now;
   wb.modified = now;
 
-  const { fields, rest } = metaOf(table);
-  const client = fields.find((f) => /^client\b/i.test(f.label))?.value ?? fields[0]?.value ?? '';
+  const { fields: parsed, rest } = metaOf(table);
+  const client = parsed.find((f) => /^client\b/i.test(f.label))?.value ?? parsed[0]?.value ?? '';
+  const fields = withPullField(parsed, table);
   const ctx: Ctx = { title: table.title, fields, rest, stamp: preparedStamp(now), client, styles: new Map() };
   const used = new Set<string>();
   const kpis = table.kpis?.length ? table.kpis : undefined;
@@ -647,7 +648,8 @@ export async function buildReportWorkbook(table: ReportTable, opts: { now?: Date
     freezeColumns: table.freezeColumns,
     tab: table.summary ? PALETTE.navyLight : PALETTE.navy,
   });
-  for (const x of table.extraSheets ?? []) {
+  const pulls = pullsSheetOf(table);
+  for (const x of [...(table.extraSheets ?? []), ...(pulls ? [pulls] : [])]) {
     addSheet(wb, ctx, used, x.name, layoutOf(x, x.title), { heading: x.title, freezeColumns: x.freezeColumns, tab: PALETTE.muted });
   }
   wb.views = [{ x: 0, y: 0, width: 28000, height: 16000, firstSheet: 0, activeTab: 0, visibility: 'visible' }];

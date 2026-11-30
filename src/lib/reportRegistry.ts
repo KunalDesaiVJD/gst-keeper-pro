@@ -225,6 +225,15 @@ export interface ReportDefinition {
     actions?: { key: string; label: string; hint: string }[];
     /** The plan records its runs (recordRun), even when the extension is missing. */
     recordsRuns?: boolean;
+    /**
+     * The sources the report reads, for the Pull's confirmation and the "last
+     * pulled" stamps (pullCoverage.ts PullSourceKey); default: the mode's.
+     */
+    reads?: string[];
+    /** How its months are counted (pullCoverage.ts PullMonthScope); default from needsMonth / periodScope / mode. */
+    monthScope?: 'selected' | 'fy' | 'fy-ledger' | 'once-per-fy' | 'none';
+    /** 'pan': it reads every GSTIN of the PAN, so the confirmation lists each. */
+    scope?: 'pan';
   };
   /**
    * A file the report reads that the portal gives only as a download (the
