@@ -57,6 +57,8 @@ this report uses the same identity rules and the same tolerance.
 | In GSTR-1, no e-invoice | A filed B2B, CDNR, export, or export CDNUR document with no e-invoice in the year. When the filed record itself carries an IRN, the reason says the filed record shows an IRN but the e-invoice details lack it. | Without an IRN the invoice is not valid where e-invoicing applies (rule 48(5)). | Check whether e-invoicing applied; generate the IRN or note why not. |
 | E-invoice details not imported | A filed document of a month whose e-invoice Excel was not imported. | Not compared. | Import that month's e-invoice details. |
 | GSTR-1 not pulled | An e-invoice with no counterpart, of a month whose filed GSTR-1 was not pulled. | Not compared. | Pull that month's GSTR-1. |
+| IRN cancelled, still in GSTR-1 | An IRN cancelled on the IRP whose document (same exact identity, its own month first) is in the year's filed GSTR-1. The filed document is used once, so it is never also "no e-invoice". | Outward tax paid on a cancelled document, or a supply with no valid IRN. | If the supply was cancelled, take it off by a credit note or Table 9A / 9C; if it happened, issue a fresh invoice with a new number and IRN. |
+| IRN cancelled, not in GSTR-1 | An IRN cancelled on the IRP whose document is not in the filed GSTR-1. | Left out, as it should be (or: that month's GSTR-1 is not pulled). | None. Listed so nothing is hidden. |
 
 Rows are sorted problems first (`EY_STATUS_ORDER`), then by month, then by
 document number. A row is counted under its e-invoice's month, else under
@@ -75,9 +77,14 @@ its GSTR-1 month.
 
 - **B2CS and B2CL.** B2C supplies need no IRN, so a filed B2CS or B2CL
   document never gets a row of its own. A non-export CDNUR note likewise.
-- **Cancelled IRNs.** They are not stored, so they cannot be compared. An
-  IRN cancelled after its document was filed shows as "In GSTR-1, no
-  e-invoice".
+- **Cancelled IRNs** (since 30 Nov 2026) are stored with `irn_status`
+  'cancelled' (the GSTR-1 page, the Pull and the upload alike; a valid IRN of
+  the same document wins over a cancelled one) and get the two statuses
+  above, on their own sheet "Cancelled IRNs" and a KPI. They never count in
+  the e-invoice totals, the status summary's e-invoice figures or the month's
+  e-invoice count; the GSTR-1 page's e-invoice records leave them out
+  (`loadEinvoiceRecords`). Months imported before then hold none: re-pull
+  them (Pull → Re-pull every month).
 - **The filed month's e-invoice Excel.** The "Download details from
   e-invoices (Excel)" button on a GSTR-1 that is already filed has not been
   confirmed working on the live portal. A month whose file cannot be had

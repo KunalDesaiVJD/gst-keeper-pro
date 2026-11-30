@@ -288,7 +288,10 @@ export async function loadEinvoiceRecords(clientId: string, periodMonth: string)
   // 3. The pull row again: a pull that started or ended meanwhile changed it.
   const after = await readPullRow(clientId, periodMonth, 'portal_gstr1');
   return {
-    docs,
+    // Cancelled IRNs are stored (30 Nov 2026) for the full-year e-invoice vs
+    // GSTR-1 report only; the GSTR-1 page never uses one (§3), so they are
+    // left out here, as before they were never saved.
+    docs: docs.filter((d) => d.irn_status !== 'cancelled'),
     pull: before.row,
     excel: before.legacy ? null : excelRead.row,
     pullMoved: !samePull(before.row, after.row),
@@ -324,9 +327,11 @@ export async function readEinvoiceExcelFile(file: File): Promise<EinvoiceExcelFi
 }
 
 export interface EinvoiceExcelImport {
-  /** Valid (not cancelled) documents: what is saved. */
+  /** Valid (not cancelled) documents. */
   docs: EinvExcelDoc[];
   cancelled: number;
+  /** Cancelled IRNs, saved beside the valid ones for the full-year report only (never used by the GSTR-1 page). */
+  cancelledDocs: EinvExcelDoc[];
   pending: number;
   failed: number;
   /** Sheets the parser could not read as a document table (HSN summaries included). */
@@ -338,7 +343,7 @@ export interface EinvoiceExcelImport {
 
 /** Parses every workbook; one document per identity across them (the first wins). */
 export function parseEinvoiceExcelFiles(files: EinvoiceExcelFile[], supplierGstin: string | null): EinvoiceExcelImport {
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const all: EinvExcelDoc[] = [];
   const skipped: EinvExcelSkip[] = [];
   const metas: EinvoiceExcelImport['metas'] = [];
@@ -349,8 +354,10 @@ export function parseEinvoiceExcelFiles(files: EinvoiceExcelFile[], supplierGsti
     skipped.push(...res.skipped.map((s) => ({ ...s, sheet: prefix + s.sheet })));
     res.docs.forEach((d) => {
       const k = `${d.section}|${d.ctin}|${d.doc_type}|${d.doc_key}`;
-      if (seen.has(k)) return;
-      seen.add(k);
+      const at = seen.get(k);
+      // One record per identity: the first, except that a valid IRN replaces a cancelled one.
+      if (at !== undefined) { if (all[at].irn_status === 'cancelled' && d.irn_status !== 'cancelled') all[at] = d; return; }
+      seen.set(k, all.length);
       all.push(d);
     });
   });
@@ -358,6 +365,7 @@ export function parseEinvoiceExcelFiles(files: EinvoiceExcelFile[], supplierGsti
   return {
     docs,
     cancelled: all.length - docs.length,
+    cancelledDocs: all.filter((d) => d.irn_status === 'cancelled'),
     pending: docs.filter((d) => d.autopop_status === 'pending').length,
     failed: docs.filter((d) => d.autopop_status === 'failed').length,
     sheetsSkipped: skipped.filter((s) => s.row == null),
@@ -434,9 +442,13 @@ export async function saveEinvoiceExcelImport(args: {
   periodMonth: string;
   actorId: string | null;
   docs: EinvExcelDoc[];
+  /** Cancelled IRNs of the same file: stored for the full-year report, never read by the GSTR-1 page. */
+  cancelledDocs?: EinvExcelDoc[];
   message: string;
 }): Promise<{ inserted: number }> {
-  const { clientId, periodMonth, actorId, docs, message } = args;
+  const { clientId, periodMonth, actorId, message } = args;
+  const valid = args.docs;
+  const docs = [...valid, ...(args.cancelledDocs ?? [])];
   const { data, error } = await supabase.rpc('einvoice_excel_replace', {
     p_client_id: clientId,
     p_period_month: periodMonth,
@@ -449,5 +461,5 @@ export async function saveEinvoiceExcelImport(args: {
   if (!Number.isFinite(inserted) || inserted !== docs.length) {
     throw new Error(`the database reports ${String(data)} of ${docs.length} documents saved. Import the file again.`);
   }
-  return { inserted };
+  return { inserted: valid.length };
 }

@@ -7,7 +7,8 @@
 //
 // The e-invoice side is the portal's "Download details from e-invoices
 // (Excel)" per GSTR-1 period (einvoice_docs, source 'einvoice_excel';
-// cancelled IRNs are never stored). The GSTR-1 side is the filed return as
+// cancelled IRNs are stored with irn_status 'cancelled' since 30 Nov 2026,
+// never counted, and paired only to flag one still in GSTR-1). The GSTR-1 side is the filed return as
 // the portal gave it (gst_filed_returns.full_json, return_type 'GSTR1'):
 // the offline file, or extension 0.19.1's section by section read with its
 // `_gstk` record; both hold the sections under their own keys (b2b, cdnr,
@@ -29,7 +30,8 @@ export interface EyEinvMonth { period: string; imported: boolean /* an einvoice_
 
 export type EyStatus =
   | 'matched' | 'value_differs' | 'details_differ' | 'other_month' | 'number_differs' | 'amended'
-  | 'not_in_gstr1' | 'no_irn' | 'autopop_failed' | 'einv_not_pulled' | 'gstr1_not_pulled';
+  | 'not_in_gstr1' | 'no_irn' | 'autopop_failed' | 'einv_not_pulled' | 'gstr1_not_pulled'
+  | 'cancelled_in_gstr1' | 'cancelled';
 
 export interface EySide {
   period: string; doc_no: string; doc_date: string | null;
@@ -74,6 +76,8 @@ export const EY_STATUS_LABEL: Record<EyStatus, string> = {
   autopop_failed: 'Auto-population failed',
   einv_not_pulled: 'E-invoice details not imported',
   gstr1_not_pulled: 'GSTR-1 not pulled',
+  cancelled_in_gstr1: 'IRN cancelled, still in GSTR-1',
+  cancelled: 'IRN cancelled, not in GSTR-1',
 };
 
 export const EY_STATUS_TONE: Record<EyStatus, 'good' | 'warn' | 'bad' | 'muted'> = {
@@ -88,12 +92,14 @@ export const EY_STATUS_TONE: Record<EyStatus, 'good' | 'warn' | 'bad' | 'muted'>
   autopop_failed: 'bad',
   einv_not_pulled: 'muted',
   gstr1_not_pulled: 'muted',
+  cancelled_in_gstr1: 'bad',
+  cancelled: 'good',
 };
 
 /** Problems first, then what needs a look, then what could not be compared, then matched. */
 export const EY_STATUS_ORDER: EyStatus[] = [
-  'not_in_gstr1', 'autopop_failed', 'value_differs', 'no_irn', 'number_differs',
-  'other_month', 'details_differ', 'amended', 'gstr1_not_pulled', 'einv_not_pulled', 'matched',
+  'cancelled_in_gstr1', 'not_in_gstr1', 'autopop_failed', 'value_differs', 'no_irn', 'number_differs',
+  'other_month', 'details_differ', 'amended', 'gstr1_not_pulled', 'einv_not_pulled', 'matched', 'cancelled',
 ];
 
 // ---------------------------------------------------------------------------
@@ -277,8 +283,11 @@ export function reconcileEinvoiceYear(filed: EyFiledMonth[], einv: EyEinvMonth[]
   });
   const einvPulled = new Map<string, boolean>();
   const einvDocs: { d: EinvDoc; period: string; key: string; norm: string; used: boolean }[] = [];
+  // IRNs cancelled on the IRP: never paired as e-invoices nor counted in any total (step 3b).
+  const cancelledDocs: { d: EinvDoc; period: string; key: string }[] = [];
   einv.forEach((m) => {
     const p = normPeriod(m.period);
+    (m.docs || []).forEach((d) => { if (d && d.irn_status === 'cancelled' && str(d.doc_no)) cancelledDocs.push({ d, period: p, key: exactKey(d) }); });
     const docs = (m.docs || []).filter((d) => d && d.irn_status !== 'cancelled' && str(d.doc_no));
     einvPulled.set(p, (einvPulled.get(p) ?? false) || !!m.imported || docs.length > 0);
     docs.forEach((d) => einvDocs.push({ d, period: p, key: exactKey(d), norm: normKey(d), used: false }));
@@ -414,6 +423,29 @@ export function reconcileEinvoiceYear(filed: EyFiledMonth[], einv: EyEinvMonth[]
     push('not_in_gstr1', e.d, e, null, [], zero,
       `The ${w} has an IRN but is not in the filed GSTR-1 of any month pulled for the year. The outward supply (${val}) may not have been reported, and the tax is at risk.`,
       'Confirm with the client. If the supply happened, report it in the next GSTR-1 and pay the tax with interest through GSTR-3B; if it did not, the IRN should have been cancelled within 24 hours, so issue a credit note.');
+  });
+
+  // 3b. Cancelled IRNs: one still reported in the filed GSTR-1 (any month, its own first) is a
+  // difference; one not reported is listed, as correctly left out.
+  cancelledDocs.forEach((c) => {
+    const w = docWord(c.d);
+    const cands = (filedByKey.get(c.key) || []).filter((f) => !f.used);
+    const f = cands.find((x) => x.period === c.period) ?? cands[0];
+    if (f) {
+      f.used = true;
+      pairedFiled.add(f);
+      const val = inr(signOf(f.d) * f.d.taxable);
+      push('cancelled_in_gstr1', c.d, c, f, ['IRN cancelled on the IRP'], zero,
+        `The IRN of this ${w} was cancelled on the IRP, but the ${w} is still reported in the filed GSTR-1 of ${f.period} (taxable ${val}). If the supply did not happen, outward tax has been paid on a cancelled document; if it did, the invoice has no valid IRN.`,
+        'Confirm with the client. If the supply was cancelled, take the document off through a credit note or an amendment (Table 9A / 9C) in the next GSTR-1; if the supply happened, issue a fresh invoice with a new number and IRN, as a cancelled number cannot be used again.');
+      return;
+    }
+    const g1Known = g1Pulled.get(c.period);
+    push('cancelled', c.d, c, null, [], zero,
+      g1Known
+        ? `The IRN of this ${w} was cancelled on the IRP and the ${w} is not in the year's filed GSTR-1, as it should be.`
+        : `The IRN of this ${w} was cancelled on the IRP. The GSTR-1 of ${c.period} is not pulled, so whether it was left out could not be checked.`,
+      g1Known ? 'None.' : `Pull the filed GSTR-1 of ${c.period} and run the report again.`);
   });
 
   // 4. Filed e-invoiceable documents with no e-invoice.

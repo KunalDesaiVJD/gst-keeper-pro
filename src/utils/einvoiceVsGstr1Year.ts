@@ -134,7 +134,8 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
     const a = statusAgg.get(r.status) ?? { n: 0, et: 0, gt: 0, ex: 0, gx: 0 };
     const sign = r.doc_type === 'CRN' ? -1 : 1;
     a.n += 1;
-    if (r.einv) { a.et += sign * r.einv.taxable; a.ex += sign * (r.einv.igst + r.einv.cgst + r.einv.sgst + r.einv.cess); }
+    // A cancelled IRN's figures are shown on its row but never counted (as in the totals).
+    if (r.einv && r.status !== 'cancelled' && r.status !== 'cancelled_in_gstr1') { a.et += sign * r.einv.taxable; a.ex += sign * (r.einv.igst + r.einv.cgst + r.einv.sgst + r.einv.cess); }
     if (r.g1) { a.gt += sign * r.g1.taxable; a.gx += sign * (r.g1.igst + r.g1.cgst + r.g1.sgst + r.g1.cess); }
     statusAgg.set(r.status, a);
   }
@@ -158,7 +159,7 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
   // Month-wise: what each side holds and whether it was pulled.
   const monthHeaders = ['Month', 'E-invoice details', 'Filed GSTR-1', 'E-invoices', 'GSTR-1 Docs (e-invoiceable)', 'Matched', 'Differences', 'Not compared',
     'E-inv Taxable', 'GSTR-1 Taxable', 'E-inv Tax', 'GSTR-1 Tax', 'Diff Tax'];
-  const PROBLEM: EyStatus[] = ['value_differs', 'details_differ', 'other_month', 'number_differs', 'amended', 'not_in_gstr1', 'no_irn', 'autopop_failed'];
+  const PROBLEM: EyStatus[] = ['value_differs', 'details_differ', 'other_month', 'number_differs', 'amended', 'not_in_gstr1', 'no_irn', 'autopop_failed', 'cancelled_in_gstr1'];
   const NOT_COMPARED: EyStatus[] = ['einv_not_pulled', 'gstr1_not_pulled'];
   const monthTones: (RowTone | null)[] = [];
   const monthRows: (string | number)[][] = res.months.map((m) => {
@@ -207,6 +208,8 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
       'Reported in GSTR-1 without an IRN in the portal\'s e-invoice details: for a client liable to e-invoicing such an invoice is not a valid invoice (Rule 48(5)) and the buyer\'s ITC is at risk.'),
     listSheet('Differences', 'Documents in both, with differences', ['value_differs', 'details_differ', 'number_differs', 'other_month'],
       'Same document in the e-invoice details and the filed GSTR-1, but its figures, details, number format or month differ.'),
+    listSheet('Cancelled IRNs', 'E-invoices whose IRN was cancelled on the IRP', ['cancelled_in_gstr1', 'cancelled'],
+      'A cancelled IRN is never counted in the e-invoice totals. "IRN cancelled, still in GSTR-1" needs action: the document was reported although its IRN was cancelled. "IRN cancelled, not in GSTR-1" is correct and listed only so nothing is hidden.'),
   ].filter((s): s is ReportSheet => !!s);
 
   const problems = PROBLEM.reduce((x, s) => x + count(s), 0);
@@ -217,6 +220,7 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
     { label: 'Differences', value: problems, tone: problems ? 'bad' : 'good' },
     { label: 'Not in GSTR-1', value: count('not_in_gstr1') + count('autopop_failed'), tone: count('not_in_gstr1') + count('autopop_failed') ? 'bad' : 'good' },
     { label: 'No IRN', value: count('no_irn'), tone: count('no_irn') ? 'warn' : 'good' },
+    { label: 'Cancelled IRN in GSTR-1', value: count('cancelled_in_gstr1'), tone: count('cancelled_in_gstr1') ? 'bad' : 'good', note: `${count('cancelled')} cancelled, rightly left out` },
     { label: 'Tax difference', value: round2(t.einvTax - t.g1Tax), tone: Math.abs(t.einvTax - t.g1Tax) > 1 ? 'bad' : 'good', note: 'e-invoice less GSTR-1' },
   ];
 
@@ -277,7 +281,7 @@ export const buildEinvoiceVsGstr1YearReport = async (clientId: string, anyMonthI
  * complete, the months picked are fetched again (e-invoice details first:
  * the portal adds IRNs after a month's GSTR-1 is filed).
  */
-export const planEinvoiceVsGstr1Year = async ({ clientId, periods, extVersion }: { clientId: string; periods: string[]; extVersion?: string | null }): Promise<PullPlan> => {
+export const planEinvoiceVsGstr1Year = async ({ clientId, periods, extVersion, action }: { clientId: string; periods: string[]; extVersion?: string | null; action?: string }): Promise<PullPlan> => {
   const months = fyMonthsUpTo(periods, 'last-month');
   if (!months.length) return { jobs: [], note: 'No GSTR-1 of that financial year can be filed yet.' };
   type G1Query = { eq: (c: string, v: string) => G1Query; in: (c: string, v: string[]) => PromiseLike<{ data: unknown[] | null; error: Error | null }> };
@@ -298,12 +302,19 @@ export const planEinvoiceVsGstr1Year = async ({ clientId, periods, extVersion }:
   const g1Ok = !!extVersion && compareVersions(extVersion, GSTR1_FULL_PULL_VERSION) >= 0;
   const jobs: PullPlan['jobs'] = [];
   let blocked: string | undefined;
-  const einvWant = missE.length ? missE : (missG.length ? [] : [...new Set(periods.filter((p) => months.includes(p)))]);
+  // "Re-pull every month" (action 'all'): the whole year's e-invoice details again, those already imported included.
+  const all = action === 'all';
+  const einvWant = all ? months : missE.length ? missE : (missG.length ? [] : [...new Set(periods.filter((p) => months.includes(p)))]);
   if (einvWant.length) {
     if (einvOk) jobs.push({ mode: 'einvoice_year_pull', periods: einvWant, label: `e-invoice details of ${label(einvWant)}` });
     else blocked = `Extension ${extVersion ?? '(not found)'} cannot download a year of e-invoice details: update to ${EINVOICE_YEAR_PULL_VERSION} or later, or upload the portal's e-invoice Excel / ZIP on this report.`;
   }
   if (missG.length) jobs.push({ mode: g1Ok ? 'gstr1_full_pull' : 'gstr1_json_pull', periods: missG, label: `filed GSTR-1 of ${label(missG)}` });
-  const note = !missE.length && !missG.length ? 'Both sides of every month are pulled; fetching the e-invoice details of the selected months again.' : undefined;
+  // Say which months are skipped because they are already imported, so a run of fewer than 12 is never a surprise.
+  const held = months.filter((p) => haveE.has(p));
+  const note = all ? `Downloading the e-invoice details of all ${months.length} months again, the ${held.length} already imported included.`
+    : !missE.length && !missG.length ? 'Both sides of every month are pulled; fetching the e-invoice details of the selected months again.'
+    : held.length && missE.length ? `E-invoice details of ${label(held)} are already imported, so only ${label(missE)} ${missE.length === 1 ? 'is' : 'are'} pulled. Use "Re-pull every month" to download all ${months.length} again.`
+    : undefined;
   return { jobs, ...(note ? { note } : {}), ...(blocked ? { blocked } : {}) };
 };

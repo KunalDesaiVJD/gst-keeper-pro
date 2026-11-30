@@ -38,7 +38,7 @@ const clientGstin = async (clientId: string): Promise<string> => {
   return String((data as { gstin: string | null } | null)?.gstin ?? '').trim().toUpperCase();
 };
 
-interface MonthBatch { docs: EinvExcelDoc[]; cancelled: number; pending: number; failed: number; files: string[]; skipped: number }
+interface MonthBatch { docs: EinvExcelDoc[]; cancelledDocs: EinvExcelDoc[]; cancelled: number; pending: number; failed: number; files: string[]; skipped: number }
 
 const saveBatches = async (clientId: string, batches: Map<string, MonthBatch>, actorId: string | null, how: string): Promise<string[]> => {
   const said: string[] = [];
@@ -46,8 +46,8 @@ const saveBatches = async (clientId: string, batches: Map<string, MonthBatch>, a
     const label = formatMonthLabel(period);
     if (b.docs.length === 0 && b.cancelled === 0) { said.push(`${label}: no e-invoice could be read, nothing saved (an earlier import stays)`); continue; }
     const message = `${n(b.docs.length)} e-invoice(s) from the portal's e-invoice details for ${label}, ${how} (${b.files.join(', ')}): `
-      + `${n(b.cancelled)} cancelled skipped, ${n(b.pending)} pending, ${n(b.failed)} failed, ${n(b.skipped)} row(s) or sheet(s) skipped.`;
-    const { inserted } = await saveEinvoiceExcelImport({ clientId, periodMonth: period, actorId, docs: b.docs, message });
+      + `${n(b.cancelled)} cancelled (kept, not used), ${n(b.pending)} pending, ${n(b.failed)} failed, ${n(b.skipped)} row(s) or sheet(s) skipped.`;
+    const { inserted } = await saveEinvoiceExcelImport({ clientId, periodMonth: period, actorId, docs: b.docs, cancelledDocs: b.cancelledDocs, message });
     said.push(`${label}: ${n(inserted)} e-invoice${inserted === 1 ? '' : 's'} saved`);
   }
   return said;
@@ -65,11 +65,19 @@ const batchWorkbooks = (files: EinvoiceExcelFile[], gstin: string, allowed: Set<
     const wrong = einvoiceExcelMismatch(parsed.metas, { gstin, periodMonth: period, label: formatMonthLabel(period) });
     if (wrong) { refused.push(`${f.name}: ${wrong}`); continue; }
     if (allowed && !allowed.has(period)) { refused.push(`${f.name}: it is for ${formatMonthLabel(period)}, outside the year picked`); continue; }
-    const b = batches.get(period) ?? { docs: [], cancelled: 0, pending: 0, failed: 0, files: [], skipped: 0 };
-    const seen = new Set(b.docs.map((d) => `${d.section}|${d.ctin}|${d.doc_type}|${d.doc_key}`));
+    const b = batches.get(period) ?? { docs: [], cancelledDocs: [], cancelled: 0, pending: 0, failed: 0, files: [], skipped: 0 };
+    const key = (d: EinvExcelDoc) => `${d.section}|${d.ctin}|${d.doc_type}|${d.doc_key}`;
+    const seen = new Set(b.docs.map(key));
     for (const d of parsed.docs) {
-      const k = `${d.section}|${d.ctin}|${d.doc_type}|${d.doc_key}`;
+      const k = key(d);
       if (!seen.has(k)) { seen.add(k); b.docs.push(d); }
+    }
+    // A cancelled IRN is kept only while no valid IRN of the same document is held.
+    b.cancelledDocs = b.cancelledDocs.filter((d) => !seen.has(key(d)));
+    const seenC = new Set(b.cancelledDocs.map(key));
+    for (const d of parsed.cancelledDocs) {
+      const k = key(d);
+      if (!seen.has(k) && !seenC.has(k)) { seenC.add(k); b.cancelledDocs.push(d); }
     }
     b.cancelled += parsed.cancelled; b.pending += parsed.pending; b.failed += parsed.failed;
     b.skipped += parsed.sheetsSkipped.length + parsed.rowsSkipped.length;
