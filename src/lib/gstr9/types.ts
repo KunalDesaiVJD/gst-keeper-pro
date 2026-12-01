@@ -861,6 +861,8 @@ export interface SelfCheckSubmitted {
   /** Open differences the app found, and GSTR-9C portal JSON errors (when 9C is filed). */
   open: number;
   jsonErrors: number;
+  /** Table 17 check (hsnCheck.ts): what its taxable value must tie to (5N − 5F) and the tolerance; the database sums the rows itself. Absent before 1 Dec 2026. */
+  hsn?: { expected: number; tolerance: number; ok: boolean };
 }
 
 export interface SelfCheckDoc {

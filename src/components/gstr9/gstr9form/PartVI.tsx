@@ -1,4 +1,6 @@
 import React from 'react';
+import { CheckCircle2, XCircle } from 'lucide-react';
+import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { addT, impliedRate, rateMismatch, rowTax } from '@/lib/gstr9/engine';
 import type { HsnRow, Tax, ValTax } from '@/lib/gstr9/types';
 import { newId, zVal } from '@/lib/gstr9/defaults';
@@ -282,12 +284,30 @@ const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, lab
   );
 };
 
+/** Table 17 is compulsory and its taxable value ties to 5N less 5F; Mark prepared is refused until it does (hsnCheck.ts). */
+const HsnTieLine: React.FC = () => {
+  const { workings } = useWorkspace();
+  const h = hsnCheck(workings);
+  return (
+    <p className={`mt-2 flex items-start gap-1.5 text-xs ${h.ok ? 'text-muted-foreground' : 'font-medium text-destructive-strong'}`} role={h.ok ? undefined : 'alert'}>
+      {h.ok
+        ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-success-strong" aria-label="Ties" />
+        : <XCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-label="Does not tie" />}
+      <span>
+        {h.detail}
+        {!h.ok && ' It cannot be submitted for verification until this is fixed.'}
+      </span>
+    </p>
+  );
+};
+
 export const Table17: React.FC = () => (
   <SectionCard
     title="17 · HSN wise summary of outward supplies"
-    description="Paste in this column order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
+    description="Compulsory. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F). Paste in this column order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
   >
     <HsnGrid field="t17" label="GSTR-9 Table 17 HSN outward" />
+    <HsnTieLine />
   </SectionCard>
 );
 

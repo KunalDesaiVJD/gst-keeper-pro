@@ -9,8 +9,8 @@
 // Each question is asked on the step it concerns (StepSelfCheck under the
 // step) and every one still unanswered is put to the preparer again in the
 // Mark prepared dialog. Alongside the questions are checks the app makes
-// itself: no difference is open (a 9C difference needs its form reasons too)
-// and, when GSTR-9C is filed, its portal JSON has no error.
+// itself: no difference is open (a 9C difference needs its form reasons too),
+// Table 17 (HSN) is filled and ties to 5N less 5F (hsnCheck.ts, 1 Dec 2026) and, when GSTR-9C is filed, its portal JSON has no error.
 //
 // Answers live in the doc `selfcheck` (annual_return_docs). Mark prepared
 // writes `submitted` (what was required and what the app's checks found) and
@@ -20,6 +20,7 @@
 
 import type { StepKey, Workings } from './engine';
 import { totalTax } from './engine';
+import { hsnCheck } from './hsnCheck';
 import type { Gstr9cDoc, SelfCheckAnswer, SelfCheckDoc, SelfCheckEntry } from './types';
 import { FY_MONTHS } from './types';
 
@@ -186,7 +187,7 @@ export interface SelfCheckItem {
 }
 
 export interface SelfCheckAuto {
-  key: 'differences' | 'json';
+  key: 'differences' | 'json' | 'hsn';
   label: string;
   ok: boolean;
   detail: string;
@@ -226,6 +227,12 @@ export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | 
       detail: open === 0 ? 'No difference is open.' : `${open} difference${open === 1 ? ' is' : 's are'} open.`,
     },
   ];
+  const hsn = hsnCheck(c.w);
+  auto.push({
+    key: 'hsn', step: 'gstr9', ok: hsn.ok,
+    label: 'GSTR-9 Table 17 (HSN summary of outward supplies) is filled and its taxable value ties to outward supplies (5N less 5F)',
+    detail: hsn.detail,
+  });
   if (c.file9c) {
     auto.push({
       key: 'json', step: 'gstr9c', ok: jsonErrors === 0,
