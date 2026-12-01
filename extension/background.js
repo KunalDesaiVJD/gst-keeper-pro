@@ -242,14 +242,16 @@ const PULL_QUEUE_MODES = new Set([
   'notices', 'notices_bundle', 'refunds', 'refund_docs', 'drc03', 'applications', 'taxpayerprofile', 'challans',
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
-  'einvoice_year_pull',
+  'einvoice_year_pull', 'annual_status_pull',
 ]);
 // Modes that read a period: a queued job of one of these needs its months.
 const PULL_QUEUE_NEEDS_PERIODS = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
-  'einvoice_year_pull',
+  'einvoice_year_pull', 'annual_status_pull',
 ]);
+// 0.20.2: the GSTR-9 / 9C filed status reads a FY by its closing March (03/YYYY).
+const ANNUAL_PERIOD_RE = /^03\/\d{4}$/;
 // The first job may carry a queue when it ends through the same doors.
 const PULL_QUEUE_FIRST = new Set([...PULL_QUEUE_MODES, 'gstin_search']);
 const PULL_PERIOD_RE = /^(0[1-9]|1[0-2])\/\d{4}$/;
@@ -291,6 +293,7 @@ async function pullQueueBuild(info, first, firstPeriods) {
     if (periods.length > 120) { drop('too many months (' + periods.length + ').'); continue; }
     if (periods.some((p) => !PULL_PERIOD_RE.test(p))) { drop('a month is not MM/YYYY.'); continue; }
     if (PULL_QUEUE_NEEDS_PERIODS.has(mode) && !periods.length) { drop('no month to pull.'); continue; }
+    if (mode === 'annual_status_pull' && periods.some((p) => !ANNUAL_PERIOD_RE.test(p))) { drop('a year is not 03/YYYY (the FY\'s closing March).'); continue; }
     if (!PULL_CLIENT_ID_RE.test(cid)) { drop('its client id is not valid.'); continue; }
     if (e.want != null && !pqWant(e.want)) { drop('its want is not an object.'); continue; }
     let c = clients.get(cid);
@@ -1242,6 +1245,10 @@ const API = {
     if (info.mode === 'einvoice_year_pull' && (!periods.length || periods.some((p) => !/^(0[1-9]|1[0-2])\/\d{4}$/.test(String(p || ''))))) {
       throw new Error('Bad period_months for the e-invoice year pull (MM/YYYY each).');
     }
+    // 0.20.2: the GSTR-9 / 9C filed status: each FY by its closing March.
+    if (info.mode === 'annual_status_pull' && periods.some((p) => !ANNUAL_PERIOD_RE.test(String(p || '')))) {
+      throw new Error('Bad period for the GSTR-9 / 9C status pull (03/YYYY, the FY\'s closing March).');
+    }
     const job = {
       mode: info.mode, period: periods[0], periods, periodIdx: 0, idx: 0, step: 'login', startedAt: Date.now(),
       actorId: info.actorId || null,
@@ -1325,6 +1332,10 @@ const API = {
   // in the portal tab before the next one starts, same as the extension
   // popup's own "All clients" option.
   startAllClientsSectionPull: async (info) => {
+    // 0.20.2: the GSTR-9 / 9C filed status: the FY by its closing March.
+    if (info.mode === 'annual_status_pull' && !ANNUAL_PERIOD_RE.test(String(info.period_month || ''))) {
+      throw new Error('Bad period for the GSTR-9 / 9C status pull (03/YYYY, the FY\'s closing March).');
+    }
     const all = await API.getClients();
     let withCreds = all.filter((c) => c.gst_user_id);
     // "Exclude from Notices Dashboard sync" (Edit Client) — only gates the

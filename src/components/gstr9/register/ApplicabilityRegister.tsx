@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
+import { CloudDownload, Download, Loader2, RefreshCw, Search, ShieldAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
@@ -8,9 +8,20 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
+import { supabase } from '@/integrations/supabase/client';
+import { currentActorId } from '@/lib/changeLogHeaders';
+import { cn } from '@/lib/utils';
+import { formatPulledAt } from '@/lib/pullStamp';
+import {
+  annualPeriodOf, dmy, filingVerdict, verdictFilter,
+  type FilingFilter, type FilingTone, type FilingVerdict, type PortalFiling,
+} from '@/lib/gstr9/filedStatus';
+import { loadAnnualFilings } from '@/lib/gstr9/filedStatusLoad';
+import { accentClass, FilingStatusCell, filingTitle } from './FilingStatusCell';
+import { FilingPullDialog, type FilingPullRow } from './FilingPullDialog';
 import { applicability, croreText, panOf, thresholdsFor, type Applicability, type ApplicabilityInput, type Override, type SchemeChange } from '@/lib/gstr9/applicability';
 import { dmyOf } from '@/lib/gstr9/activePeriod';
-import { renderReportToExcel, type ReportTable } from '@/utils/allClientsReports';
+import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/allClientsReports';
 import { useStaffList } from '@/hooks/useStaffList';
 import { loadRegister, saveTurnover, signoffStateOf, type RegisterClient, type TurnoverPatch } from '@/lib/gstr9/register';
 import {
@@ -55,7 +66,27 @@ interface Row extends Entry, SignoffRowInfo {
   inactive: boolean;
   /** Deactivated during this FY: the working covers the months before the date. */
   inactivePart: boolean;
+  /** What the GST portal last said about the year's GSTR-9 / 9C (filedStatus.ts), and its verdict. */
+  f9: PortalFiling | null;
+  f9c: PortalFiling | null;
+  v9: FilingVerdict;
+  v9c: FilingVerdict;
 }
+
+const TONE_RANK: Record<FilingTone, number> = { bad: 4, warn: 3, good: 2, info: 1, muted: 0 };
+/** The worse of a row's two returns, for its accent. */
+const rowFilingTone = (r: Pick<Row, 'v9' | 'v9c'>): FilingTone | null => {
+  const t = TONE_RANK[r.v9.tone] >= TONE_RANK[r.v9c.tone] ? r.v9.tone : r.v9c.tone;
+  return t === 'muted' || t === 'info' ? null : t;
+};
+/** A row's portal-status filter: the worse return that is filed at all decides. */
+const inFilingFilter = (r: Pick<Row, 'v9' | 'v9c' | 'a' | 'f9c'>, f: FilingFilter): boolean => {
+  const a = verdictFilter(r.v9.key);
+  const b = r.a.file9c || r.f9c ? verdictFilter(r.v9c.key) : null;
+  if (f === 'filed') return a === 'filed' && (b === null || b === 'filed');
+  return a === f || b === f;
+};
+const FILING_FILTER_LABEL: Record<FilingFilter, string> = { filed: 'Filed on the portal', pending: 'Pending (not yet due)', overdue: 'Overdue', not_pulled: 'Not pulled / pull failed' };
 
 type Filter = 'all' | 'file' | 'needed' | 'exempt' | 'na';
 /** Whose work: everyone's, allotted to me, or waiting on me now. */
@@ -179,6 +210,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
+  const [filings, setFilings] = useState<Map<string, { g9: PortalFiling | null; g9c: PortalFiling | null }>>(new Map());
+  const [filingFilter, setFilingFilter] = useState<FilingFilter | null>(null);
   const seq = useRef(0);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -212,6 +245,49 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
 
   useEffect(() => { void load(); }, [load]);
 
+  // What the GST portal last said about each client's GSTR-9 / 9C (read apart: a failure here never hides the register).
+  const loadFilings = useCallback(async () => {
+    try {
+      setFilings(await loadAnnualFilings(financialYear));
+    } catch (e) {
+      toast.error('Could not read the GSTR-9 / 9C filed status: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }, [financialYear]);
+  useEffect(() => { setFilings(new Map()); void loadFilings(); }, [loadFilings]);
+
+  // The browser extension (it and this page can load in either order).
+  const [ext, setExt] = useState<{ ready: boolean; version: string | null }>({ ready: false, version: null });
+  const [pullDialog, setPullDialog] = useState<{ loading: boolean; rows: FilingPullRow[] } | null>(null);
+  const [pulling, setPulling] = useState<{ ids: string[]; since: number } | null>(null);
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data as Record<string, unknown> | null;
+      if (!d || typeof d !== 'object') return;
+      if (d.__gstkExtensionReady) setExt({ ready: true, version: typeof d.version === 'string' ? d.version : null });
+      const res = d.__gstkPullSectionAllClientsResult as { ok?: boolean; error?: string; count?: number } | undefined;
+      if (res && e.source === window) {
+        if (res.ok) toast.info(`Portal tab opened: ${res.count ?? ''} client${res.count === 1 ? '' : 's'} to log in. Type each CAPTCHA; the status fills in here as each is read.`);
+        else { toast.error('The pull did not start: ' + (res.error || 'the extension gave no reason')); setPulling(null); }
+      }
+    };
+    window.addEventListener('message', onMsg);
+    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    ping();
+    const t1 = setTimeout(ping, 400);
+    const t2 = setTimeout(ping, 1200);
+    return () => { window.removeEventListener('message', onMsg); clearTimeout(t1); clearTimeout(t2); };
+  }, []);
+  // While a pull runs, read the status again every 15 s until each client picked has been tried (at most ~2 min a client).
+  useEffect(() => {
+    if (!pulling) return;
+    const until = pulling.since + Math.max(5, pulling.ids.length * 2) * 60_000;
+    const t = setInterval(() => {
+      if (Date.now() > until) { setPulling(null); return; }
+      void loadFilings();
+    }, 15_000);
+    return () => clearInterval(t);
+  }, [pulling, loadFilings]);
+
   const byPan = useMemo(() => {
     const m = new Map<string, string[]>();
     clients.forEach((c) => {
@@ -240,7 +316,14 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     };
     const a = applicability(input);
     const st = working.get(c.id) ?? NOT_STARTED;
+    const fl = filings.get(c.id);
+    const f9 = fl?.g9 ?? null;
+    const f9c = fl?.g9c ?? null;
     return {
+      f9,
+      f9c,
+      v9: filingVerdict('GSTR-9', a, f9, financialYear),
+      v9c: filingVerdict('GSTR-9C', a, f9c, financialYear),
       ...e,
       id: c.id,
       name: c.name,
@@ -259,7 +342,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       inactive: !!c.inactive_at_hand && (!c.inactive_from || a.period.months.length === 0),
       inactivePart: !!c.inactive_at_hand && !!c.inactive_from && a.period.months.length > 0 && !!a.period.endReason,
     };
-  }), [clients, entries, working, schemes, byPan, financialYear]);
+  }), [clients, entries, working, schemes, byPan, financialYear, filings]);
 
   const visible = useMemo(() => allRows.filter((r) => showInactive || !r.inactive || r.a.file9), [allRows, showInactive]);
   const counts = useMemo(() => {
@@ -270,8 +353,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const inView = useCallback((r: Row, v: View) => (v === 'all' ? true : v === 'mine' ? isMine(r.s, me) : r.inScope && isMyTurn(r.s, me)), [me]);
   // The register before the Sign-off column's own filters: what their counts are taken over.
   const base = useMemo(
-    () => visible.filter((r) => inFilter(r, filter) && inView(r, view) && (!needle || `${r.c.name} ${r.c.gstin ?? ''}`.toLowerCase().includes(needle))),
-    [visible, filter, needle, view, inView],
+    () => visible.filter((r) => inFilter(r, filter) && inView(r, view) && (!filingFilter || inFilingFilter(r, filingFilter))
+      && (!needle || `${r.c.name} ${r.c.gstin ?? ''}`.toLowerCase().includes(needle))),
+    [visible, filter, needle, view, inView, filingFilter],
   );
   const baseIds = useMemo(() => new Set(base.map((r) => r.id)), [base]);
   const rows = useMemo(
@@ -357,6 +441,61 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const sentBack = at(['sent_back']);
   const changedN = file9.filter((r) => changesSinceSignoff(r.s) > 0).length;
   const stuck = file9.filter((r) => (daysInStage(r.s) ?? 0) >= 14).length;
+  // The portal's filed status over the clients that file (or that the portal shows filed anyway).
+  const filingRows = visible.filter((r) => r.a.file9 || r.v9.key === 'filed' || r.v9.key === 'filed_late');
+  const filingN = (f: FilingFilter) => filingRows.filter((r) => inFilingFilter(r, f)).length;
+  const filedN = filingN('filed');
+  const overdueN = filingN('overdue');
+  const pendingN = filingN('pending');
+  const notPulledN = filingN('not_pulled');
+  const lastRead = filingRows.flatMap((r) => [r.f9?.pulledAt, r.f9c?.pulledAt]).filter((x): x is string => !!x).sort().pop() ?? null;
+  const pickFilingFilter = (f: FilingFilter) => { setFilingFilter(f); setFilter('all'); };
+
+  // A pull is over once every client it took has been tried since it started.
+  useEffect(() => {
+    if (!pulling) return;
+    const done = pulling.ids.filter((id) => {
+      const fl = filings.get(id);
+      const t = Math.max(Date.parse(fl?.g9?.triedAt ?? '') || 0, Date.parse(fl?.g9?.pulledAt ?? '') || 0);
+      return t >= pulling.since - 60_000;
+    }).length;
+    if (done >= pulling.ids.length) { setPulling(null); toast.success(`GSTR-9 / 9C filed status read for ${done} client${done === 1 ? '' : 's'}.`); }
+  }, [filings, pulling]);
+
+  const openPull = async () => {
+    const cands = visible.filter((r) => r.a.file9 || r.a.file9c);
+    const base0: FilingPullRow[] = cands.map((r) => ({
+      id: r.id, name: r.c.name, gstin: r.c.gstin, g9: r.f9, g9c: r.f9c, v9: r.v9, v9c: r.v9c, files9c: r.a.file9c, blocked: null,
+    }));
+    setPullDialog({ loading: true, rows: base0 });
+    try {
+      const creds = new Map<string, { gst_user_id: string | null; portal_login_issue: string | null }>();
+      const ids = cands.map((r) => r.id);
+      for (let i = 0; i < ids.length; i += 200) {
+        const { data, error } = await supabase.from('clients').select('id, gst_user_id, portal_login_issue').in('id', ids.slice(i, i + 200));
+        if (error) throw new Error(error.message);
+        (data ?? []).forEach((c) => creds.set(c.id, c));
+      }
+      setPullDialog({
+        loading: false,
+        rows: base0.map((r) => {
+          const c = creds.get(r.id);
+          return { ...r, blocked: !c?.gst_user_id ? 'No saved GST portal login' : c.portal_login_issue ? 'Portal password refused: fix it in Notices · Settings' : null };
+        }),
+      });
+    } catch (e) {
+      toast.error('Could not read the clients’ portal logins: ' + (e instanceof Error ? e.message : String(e)));
+      setPullDialog({ loading: false, rows: base0 });
+    }
+  };
+  const startPull = (ids: string[]) => {
+    setPullDialog(null);
+    const period = annualPeriodOf(financialYear);
+    if (!period || !ids.length) return;
+    setPulling({ ids, since: Date.now() });
+    window.postMessage({ __gstkPullSectionAllClients: { mode: 'annual_status_pull', period_month: period, clientIds: ids, actorId: currentActorId() } }, '*');
+    toast.info(`Pulling the GSTR-9 / 9C filed status of ${ids.length} client${ids.length === 1 ? '' : 's'} in one portal tab: type each client's CAPTCHA at login.`);
+  };
   const allotUnallotted = () => {
     setFilter('file');
     setView('all');
@@ -443,7 +582,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           onMouseDown={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}
           onClick={() => onOpen(r.id)}
-          className="block max-w-[228px] truncate rounded text-left font-medium hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={cn('block max-w-[228px] truncate rounded border-l-[3px] border-l-transparent pl-1.5 text-left font-medium hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', accentClass(rowFilingTone(r)))}
           title={`Open the working of ${r.c.name}`}
         >
           {r.c.name}
@@ -569,6 +708,26 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       },
     },
     {
+      key: 'f9',
+      header: 'GSTR-9 on portal',
+      type: 'display',
+      align: 'left',
+      width: 172,
+      value: (r) => r.v9.label,
+      title: (r) => filingTitle(r.v9, r.f9),
+      render: (r) => <FilingStatusCell v={r.v9} f={r.f9} />,
+    },
+    {
+      key: 'f9c',
+      header: 'GSTR-9C on portal',
+      type: 'display',
+      align: 'left',
+      width: 172,
+      value: (r) => r.v9c.label,
+      title: (r) => filingTitle(r.v9c, r.f9c),
+      render: (r) => <FilingStatusCell v={r.v9c} f={r.f9c} />,
+    },
+    {
       key: 'override',
       header: 'Override',
       type: 'display',
@@ -649,9 +808,18 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       'Override reason': r.ovr9 || r.ovr9c ? r.ovrReason : '',
       'Override by': r.ovr9 || r.ovr9c ? r.ovrBy ?? '' : '',
       'Override on': r.ovr9 || r.ovr9c ? dayText(r.ovrAt) : '',
+      'GSTR-9 on portal': r.v9.label,
+      'GSTR-9 ARN': r.f9?.state === 'filed' ? r.f9.arn ?? '' : '',
+      'GSTR-9 filed on': r.f9?.state === 'filed' ? dmy(r.f9.filedOn) : '',
+      'GSTR-9C on portal': r.v9c.label,
+      'GSTR-9C ARN': r.f9c?.state === 'filed' ? r.f9c.arn ?? '' : '',
+      'GSTR-9C filed on': r.f9c?.state === 'filed' ? dmy(r.f9c.filedOn) : '',
+      'Portal read (IST)': formatPulledAt([r.f9?.pulledAt, r.f9c?.pulledAt].filter(Boolean).sort().pop() ?? null, ''),
+      'Filing remark': [r.v9.key === 'not_pulled' || r.v9.key === 'exempt' || r.v9.key === 'not_applicable' ? '' : r.v9.detail, r.a.file9c && r.v9c.key !== 'not_pulled' ? `9C: ${r.v9c.detail}` : ''].filter(Boolean).join(' '),
       Note: r.note,
       ...signoffExport(r),
     }));
+    const TONE_X: Record<FilingTone, RowTone | null> = { good: 'good', warn: 'warn', bad: 'bad', info: 'info', muted: null };
     const headers = data.length ? Object.keys(data[0]) : [];
     const table: ReportTable = {
       title: 'GSTR-9 / 9C applicability',
@@ -659,8 +827,18 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       headers,
       rows: data.map((d) => Object.values(d) as (string | number)[]),
       fileNameBase: `GSTR-9 9C applicability FY ${financialYear}`,
-      columnWidths: [40, 17, 12, 22, 20, 30, 26, 22, 36, 16, 12, 30,
+      columnWidths: [40, 17, 12, 22, 20, 30, 26, 22, 36, 16, 12, 16, 18, 14, 16, 18, 14, 24, 60, 30,
         12, 18, 8, 14, 14, 12, 14, 14, 12, 14, 14, 12, 10, 36, 18],
+      // The GSTR-9 portal status cell carries the row's colour (the worse of 9 and 9C), as on the screen.
+      toneColumn: headers.indexOf('GSTR-9 on portal'),
+      rowTones: rows.map((r) => TONE_X[rowFilingTone(r) ?? 'muted']),
+      kpis: [
+        { label: 'Filed on the GST portal', value: `${filedN} / ${filingRows.length}`, tone: filingRows.length && filedN === filingRows.length ? 'good' : 'info' },
+        { label: 'Overdue', value: overdueN, tone: overdueN ? 'bad' : 'good' },
+        { label: 'Pending (not yet due)', value: pendingN, tone: pendingN ? 'warn' : 'good' },
+        { label: 'Not pulled / pull failed', value: notPulledN, tone: notPulledN ? 'warn' : 'good' },
+        { label: 'Portal last read', value: lastRead ? formatPulledAt(lastRead) : 'Never' },
+      ],
     };
     void renderReportToExcel(table).catch((e) => toast.error('Excel not written: ' + (e instanceof Error ? e.message : String(e))));
   };
@@ -689,7 +867,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <KpiTile
           label="Turnover entered"
           value={fmtCount(entered, applicable.length)}
@@ -713,6 +891,24 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           value={`${lockedN} / ${file9.length} locked`}
           hint={`${toPrepare} to prepare · ${toVerify} to verify · ${toReview} to review${sentBack ? ` · ${sentBack} sent back` : ''}${changedN ? ` · ${changedN} changed since` : ''}${stuck ? ` · ${stuck} stuck 14d+` : ''}`}
           tone={file9.length && lockedN === file9.length ? 'ok' : sentBack || changedN || stuck ? 'warn' : 'neutral'}
+        />
+        <KpiTile
+          label="Filed on the GST portal"
+          value={`${filedN} / ${filingRows.length}`}
+          hint={
+            <span className="flex flex-wrap gap-x-1.5">
+              {([['overdue', overdueN, 'overdue', 'text-destructive'], ['pending', pendingN, 'pending', 'text-foreground'], ['not_pulled', notPulledN, 'not pulled', 'text-muted-foreground']] as const)
+                .filter(([, n]) => n > 0)
+                .map(([k, n, w, c]) => (
+                  <button key={k} type="button" onClick={() => pickFilingFilter(k)} className={cn('font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', c)}>
+                    {n} {w}
+                  </button>
+                ))}
+              {!overdueN && !pendingN && !notPulledN && <span>{filingRows.length ? 'Every return filed' : 'Nothing to file yet'}</span>}
+              <span className="text-muted-foreground">· {lastRead ? `read ${formatPulledAt(lastRead)}` : 'never pulled'}</span>
+            </span>
+          }
+          tone={overdueN ? 'error' : filingRows.length && filedN === filingRows.length ? 'ok' : pendingN || notPulledN ? 'warn' : 'neutral'}
         />
       </div>
 
@@ -740,7 +936,14 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 <Switch id="ar-show-inactive" checked={showInactive} onCheckedChange={setShowInactive} />
                 <Label htmlFor="ar-show-inactive" className="text-xs font-normal">Show inactive</Label>
               </div>
-              <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void load()} disabled={loading} aria-label="Reload">
+              {!readOnly && (
+                <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void openPull()} disabled={loading || !!pulling}
+                  title="Read each client's GSTR-9 / 9C filed status, ARN and date of filing from the GST portal (browser extension)">
+                  {pulling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="mr-1 h-3.5 w-3.5" />}
+                  {pulling ? `Pulling ${pulling.ids.length}…` : 'Pull filed status'}
+                </Button>
+              )}
+              <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => { void load(); void loadFilings(); }} disabled={loading} aria-label="Reload">
                 {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               </Button>
               <Button type="button" size="sm" variant="outline" className="h-8" onClick={exportXlsx} disabled={!rows.length}>
@@ -756,6 +959,15 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           <StepTab value="na">Not applicable <CountBadge n={counts.na} label="clients" /></StepTab>
         </StepTabsList>
 
+        {filingFilter && (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-muted-foreground">GST portal:</span>
+            <button type="button" onClick={() => setFilingFilter(null)} aria-label={`Remove the filter ${FILING_FILTER_LABEL[filingFilter]}`}
+              className="inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {FILING_FILTER_LABEL[filingFilter]} <X className="h-3 w-3" aria-hidden />
+            </button>
+          </div>
+        )}
         {(stageFilter || personFilter) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">Sign-off:</span>
@@ -785,10 +997,20 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           rowTone={(r) => (r.inactive || r.a.gstr9 === 'not_applicable' ? 'muted' : undefined)}
           pasteOrder={['turnover', 'g9', 'g9c', 'note']}
           maxHeight="max(360px, calc(100vh - 330px))"
-          emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${view === 'turn' ? 'waiting on you' : 'allotted to you'} on this tab — see All.` : view === 'turn' ? 'Nothing is waiting on you.' : 'Nothing is allotted to you.') : 'No client in this view.'}
+          emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client is ${FILING_FILTER_LABEL[filingFilter].toLowerCase()} in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${view === 'turn' ? 'waiting on you' : 'allotted to you'} on this tab — see All.` : view === 'turn' ? 'Nothing is waiting on you.' : 'Nothing is allotted to you.') : 'No client in this view.'}
         />
       </Tabs>
       <BulkAllotDialog open={bulkOpen} onOpenChange={setBulkOpen} rows={allotScope} />
+      <FilingPullDialog
+        open={!!pullDialog}
+        loading={!!pullDialog?.loading}
+        financialYear={financialYear}
+        rows={pullDialog?.rows ?? []}
+        extReady={ext.ready}
+        extVersion={ext.version}
+        onCancel={() => setPullDialog(null)}
+        onConfirm={startPull}
+      />
       {isSuper && (
         <OverrideDialog target={overrideFor} financialYear={financialYear} actorId={me.id} onClose={() => setOverrideFor(null)} onSaved={onOverrideSaved} />
       )}

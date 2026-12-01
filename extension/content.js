@@ -400,7 +400,7 @@
     location.href = 'https://services.gst.gov.in/services/login';
     return;
   }
-  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
+  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
     job.retries = (job.retries || 0) + 1;
     if (job.retries > 2) {
       // 0.8.6: a GSTR-1 upload, NIL, Refresh errors or GSTR-3B push ends with a
@@ -447,6 +447,11 @@
       } else if (job.step === 'gstr9_pull') {
         // updated_at too: the Annual Return page polls for a row newer than its click.
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_CALC', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-9', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+      } else if (job.step === 'annual_status') {
+        // 0.20.2: both rows say so (updated_at: the Annual Return dashboard polls for a row newer than its click).
+        for (const rt of ['GSTR9_STATUS', 'GSTR9C_STATUS']) {
+          try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, rt, { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the annual return status', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+        }
       } else if (job.step === 'gstr9_8a_pull') {
         // 0.18.0: the status only, so an 8A saved earlier still counts.
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_8A', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Table 8A', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
@@ -516,6 +521,8 @@
     else if (job.step === 'gstr3b_pull') await handleGstr3bPull(job, cur, progress);
     else if (job.step === 'gstr9_pull') await handleGstr9Pull(job, cur, progress);
     else if (job.step === 'gstr9_8a_pull') await handleGstr9EightAPull(job, cur, progress);
+    // 0.20.2: GSTR-9 / 9C filed status for the Annual Return dashboard.
+    else if (job.step === 'annual_status') await handleAnnualStatus(job, cur, progress);
     // 0.19.0: vendor GSTINs on Search Taxpayer (the Vendor GSTIN Risk report's Pull).
     else if (job.step === 'gstin_search') await handleGstinSearch(job, cur, progress);
     // 0.19.6: vendor e-invoice status on the IRP's public search (no portal login).
@@ -650,7 +657,7 @@
       await setJob(job);
       banner('Period done — moving to ' + job.period + '…', '#2563eb');
       // GSTR-9 years go to the Annual Return page, not the current FY's return filing.
-      location.href = job.mode === 'gstr9_pull' || job.mode === 'gstr9_8a_pull' ? 'https://return.gst.gov.in/returns2/auth/annualreturn' : 'https://return.gst.gov.in/returns/auth/dashboard';
+      location.href = job.mode === 'gstr9_pull' || job.mode === 'gstr9_8a_pull' || job.mode === 'annual_status_pull' ? 'https://return.gst.gov.in/returns2/auth/annualreturn' : 'https://return.gst.gov.in/returns/auth/dashboard';
       return;
     }
     // 0.15.0: returns of this client the pull did not reach (a refused
@@ -1055,6 +1062,12 @@
       } else if (job.mode === 'gstr9_pull') {
         banner('Logged in — opening the Annual Return page for GSTR-9…' + progress);
         job.step = 'gstr9_pull';
+        await setJob(job);
+        location.href = 'https://return.gst.gov.in/returns2/auth/annualreturn';
+      } else if (job.mode === 'annual_status_pull') {
+        // 0.20.2: GSTR-9 / 9C filed status (read only, nothing pressed).
+        banner('Logged in — reading the GSTR-9 / 9C filed status…' + progress);
+        job.step = 'annual_status';
         await setJob(job);
         location.href = 'https://return.gst.gov.in/returns2/auth/annualreturn';
       } else if (job.mode === 'gstr9_8a_pull') {
@@ -6064,6 +6077,97 @@
     ]);
     banner('GSTR-9 FY ' + fyLabel + ' → saved ✓' + (filed && g9Detail7(filed.table7) ? ' (with Table 7 rows of the filed return)' : filed ? ' (filed return: table totals only)' : '') + '. Review it in GST Keeper.' + progress, '#16a34a');
     await sleep(800);
+    await advance(job);
+  }
+
+  // ── 0.20.2: GSTR-9 / GSTR-9C filed status (mode annual_status_pull) ─────────
+  // For the Annual Return dashboard: per client and FY (job.period = the FY's
+  // closing March, 03/YYYY) the portal's formdetails for GSTR9 and GSTR9C, one
+  // row each in gst_filed_returns (GSTR9_STATUS, GSTR9C_STATUS). GET only:
+  // nothing on the portal is pressed, saved or filed. GSTR9 formdetails is
+  // confirmed live (FIL with arn / fil_dt, or NF); rtn_typ=GSTR9C is not, so the
+  // portal's answer (or the error) is kept in summary.raw as it came.
+  // Pure: what to write for one answer. answer = { data } (a status:1 answer)
+  // or { err, raw } (anything else). The test reads this from the source.
+  function annualStatusPatch(rtnTyp, answer, nowIso, extVersion) {
+    const dateIso = (s) => {
+      const m = String(s || '').trim().match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+      return m ? m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0') : null;
+    };
+    const base = { source: 'formdetails', rtn_typ: rtnTyp, ext_version: extVersion || null, read_at: nowIso };
+    if (!answer || !answer.data || typeof answer.data !== 'object') {
+      const err = String((answer && answer.err) || 'no answer from the portal').replace(/\s+/g, ' ').trim().slice(0, 300);
+      // A failure carries no arn / filed_date, so an earlier read's stay as they were.
+      return { status: 'PULL FAILED: ' + err, updated_at: nowIso,
+        summary: Object.assign(base, { portal_status: null, error: err, raw: answer && answer.raw !== undefined ? answer.raw : null }) };
+    }
+    const d = answer.data;
+    const code = d.status == null || d.status === '' ? null : String(d.status).trim();
+    const arn = d.arn ? String(d.arn).trim().toUpperCase() : null;
+    let status;
+    if (code === 'FIL' || (!code && arn)) status = 'Filed';
+    else if (code === 'NF') status = 'Not filed';
+    else if (code) status = 'Portal status ' + code;
+    else status = 'Not filed';
+    return { status, arn, filed_date: dateIso(d.fil_dt), updated_at: nowIso, pulled_at: nowIso,
+      summary: Object.assign(base, { portal_status: d.status == null ? null : d.status, raw: d }) };
+  }
+
+  async function annualFormDetails(retPeriod, rtnTyp) {
+    const u = 'https://return.gst.gov.in/returns/auth/api/formdetails?rtn_prd=' + retPeriod + '&rtn_typ=' + rtnTyp;
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' }, signal: ctl.signal });
+      const text = await r.text();
+      let j = null;
+      try { j = JSON.parse(text); } catch (e) { /* HTML or empty */ }
+      if (!j || typeof j !== 'object') {
+        const snip = text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+        if (/request rejected/i.test(text)) return { err: 'the portal refused the request (Request Rejected page, HTTP ' + r.status + ')', raw: { http: r.status, text: snip } };
+        return { err: 'HTTP ' + r.status + ', not JSON' + (/<html|<!doctype/i.test(text) ? ' (an HTML page: the session may have ended)' : ''), raw: { http: r.status, text: snip } };
+      }
+      if (r.ok && j.status === 1 && j.data && typeof j.data === 'object') return { data: j.data };
+      const why = j.error ? String(j.error.message || j.error.errorCode || JSON.stringify(j.error)) : (j.status === 1 ? 'status 1 without data' : 'status ' + j.status);
+      return { err: 'HTTP ' + r.status + ': ' + why, raw: j };
+    } catch (e) {
+      return { err: e && e.name === 'AbortError' ? 'no answer in 20 s' : ((e && e.message) || 'network error'), raw: null };
+    } finally { clearTimeout(t); }
+  }
+
+  async function handleAnnualStatus(job, cur, progress) {
+    if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = G9_PAGE(); return; }
+    const period = String(job.period || '');
+    if (!/^03\/\d{4}$/.test(period)) {
+      banner('Bad annual return period "' + period + '" (expected 03/YYYY) — skipped.' + progress, '#dc2626');
+      await sleep(1500);
+      await advance(job);
+      return;
+    }
+    const yyyy = parseInt(period.slice(3), 10);
+    const retPeriod = '03' + yyyy;
+    const fyLabel = (yyyy - 1) + '-' + String(yyyy).slice(-2);
+    banner('FY ' + fyLabel + ': reading the GSTR-9 / 9C filed status…' + progress);
+    await sleep(2500); // let the page's own scripts set the session up
+    const lines = ['STEP: GSTR-9 / 9C filed status  (' + location.pathname + ')', 'rtn_prd           : ' + retPeriod];
+    const said = [];
+    let failed = 0;
+    for (const [rtnTyp, rowType, label] of [['GSTR9', 'GSTR9_STATUS', 'GSTR-9'], ['GSTR9C', 'GSTR9C_STATUS', 'GSTR-9C']]) {
+      const answer = await annualFormDetails(retPeriod, rtnTyp);
+      const now = new Date().toISOString();
+      const patch = annualStatusPatch(rtnTyp, answer, now, EXT_VERSION);
+      if (!answer.data) failed++;
+      let saved = true;
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, period, rowType, patch); }
+      catch (e) { saved = false; failed++; lines.push(rowType + ' NOT SAVED: ' + ((e && e.message) || 'unknown error')); }
+      const shown = patch.status + (patch.arn ? ' · ARN ' + patch.arn : '') + (patch.filed_date ? ' · ' + patch.filed_date : '');
+      said.push(label + ': ' + shown + (saved ? '' : ' (not saved)'));
+      lines.push((rtnTyp + '            ').slice(0, 18) + ': ' + shown);
+      lines.push('  portal answered  : ' + JSON.stringify(answer.data || { err: answer.err, raw: answer.raw }).slice(0, 400));
+    }
+    debugPanel(lines);
+    banner('FY ' + fyLabel + ' → ' + said.join(' · ') + progress, failed ? '#d97706' : '#16a34a');
+    await sleep(1200);
     await advance(job);
   }
 

@@ -922,3 +922,33 @@ is an active month.
   locked working is not rewritten; the page says the period changed.
 - **Exports:** the cover sheet's PERIOD COVERED, the Excel identification strip and
   the PDF cover carry the period; the as-filed 3B table marks months Not active.
+
+## 14. Filed status from the GST portal on the Annual Return home (1 Dec 2026)
+
+The all-clients home shows, per client, whether GSTR-9 and GSTR-9C are filed on the
+portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel columns).
+
+- **Source.** Extension 0.20.2's mode `annual_status_pull` logs each client in and reads
+  `returns/auth/api/formdetails?rtn_prd=03YYYY&rtn_typ=GSTR9` (and `GSTR9C`): status
+  (`FIL` / `NF`), ARN and `fil_dt`. It writes `gst_filed_returns` rows `GSTR9_STATUS` /
+  `GSTR9C_STATUS` at period `03/YYYY` (status Filed / Not filed / "Portal status X" /
+  "PULL FAILED: …"; `pulled_at` only when the portal answered; the answer in `summary`).
+  No new table or migration. The GSTR-9 call is confirmed live (the figures pull has read
+  it since Oct 2026: `FIL` with ARN and date for filed years, `NF` for FY 2025-26); the
+  `GSTR9C` type on the same call is **not yet confirmed live**.
+- **Reading.** `src/lib/gstr9/filedStatus.ts` (pure; `node --experimental-strip-types
+  scripts/verify-annual-filed-status.mjs`), `filedStatusLoad.ts` (the read). GSTR-9 also
+  takes the status an earlier figures pull stored (`GSTR9_CALC` / `GSTR9_FILED`); Filed is
+  final (a later "not filed" never undoes an ARN).
+- **Verdict and colour** (design system status tokens), against the due date 31 December
+  after the FY: Filed (success; "late Nd" in red when filed after it), Pending (warning),
+  Due in ≤ 30 days (warning with a clock), Overdue (destructive, days counted), Pull failed
+  (destructive outline), Not pulled (dashed, muted); Exempt / Not required / Not
+  applicable stay muted. A client the portal shows filed is Filed even when exempt. The
+  client name carries the worse of the two as a left accent, as in Filing Status.
+- **Pull.** "Pull filed status" asks first (`FilingPullDialog`): every client that files,
+  what the portal last said and when (IST), clients that cannot be logged in (no saved
+  login, refused password), and Fetch only what is not filed yet / Re-pull all / Pick
+  clients. It sends `__gstkPullSectionAllClients { mode: 'annual_status_pull',
+  period_month: '03/YYYY', clientIds }`; the page reads the status again every 15 s until
+  every client picked has been tried. GET only: nothing is saved or filed on the portal.
