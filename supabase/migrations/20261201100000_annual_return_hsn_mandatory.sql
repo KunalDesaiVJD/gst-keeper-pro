@@ -11,7 +11,7 @@
 --   * gives every row carrying a value an HSN / SAC code; and
 --   * adds up, in taxable value, to 5N less 5F (outward supplies in Tables 4
 --     and 5, less non-GST supplies), within the working's tolerance (at least
---     Rs 1). See src/lib/gstr9/hsnCheck.ts and section 14 of
+--     Rs 1). See src/lib/gstr9/hsnCheck.ts and section 15 of
 --     docs/GSTR9_9C_WORKINGS.md for why that figure.
 -- The app sends 5N less 5F with Mark prepared (selfcheck.submitted.hsn); the
 -- database sums the Table 17 rows it holds itself, so a stale or edited page

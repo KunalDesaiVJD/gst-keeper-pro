@@ -2,6 +2,14 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-01 — 0.20.2: GSTR-9 / 9C filed status for the Annual Return dashboard (v0.20.2)
+
+- **A new mode, `annual_status_pull`.** For each client and FY (the period is the FY's closing March, `03/YYYY`: FY 2025-26 is `03/2026`) the extension logs in, opens the Annual Return page and asks the portal's form details, `GET returns/auth/api/formdetails?rtn_prd=03YYYY&rtn_typ=GSTR9`, then the same with `rtn_typ=GSTR9C`. Read only: nothing on the portal is pressed, saved or filed.
+- **Two rows in `gst_filed_returns`**, `GSTR9_STATUS` and `GSTR9C_STATUS` (period `03/YYYY`): `status` `Filed` (portal `FIL`, or an ARN with no status), `Not filed` (`NF`), `Portal status X` for any other code, with `arn`, `filed_date` (the portal's `fil_dt` dd-mm-yyyy as yyyy-mm-dd), `updated_at` and `pulled_at`, and `summary` `{ source: 'formdetails', rtn_typ, portal_status, raw, ext_version, read_at }` (`raw` the portal's answer as it came). An answer that is not a `status: 1` one (an error, an HTML page, Request Rejected, no answer in 20 s) writes `PULL FAILED: <reason>` with `updated_at` and the answer or error in `summary` (`error`, `raw`), never `pulled_at`, and leaves `arn` / `filed_date` of an earlier read as they were. A session that kept dropping writes `PULL FAILED: session kept dropping …` to both rows.
+- **Confirmed live for GSTR-9**: the GSTR-9 pull already reads the same answer, and `gst_filed_returns` holds rows from it (`FIL` with `arn` and `fil_dt`, or `NF`). **`rtn_typ=GSTR9C` is not confirmed live**: whatever the portal answers is kept in `summary.raw` (or `summary.error`) so it can be checked on the first run.
+- Started by the app's Annual Return dashboard with `__gstkPullSectionAllClients { mode: 'annual_status_pull', period_month: '03/YYYY', clientIds, actorId }`, or for one client with `__gstkPullSection` (`period_months` of several FYs walk one after another in the same login). Both refuse a period that is not `03/YYYY`; it can be queued in a Pull (`queue`), each year `03/YYYY`. The banner and the diagnostic box show both answers.
+- `test/28-annual-status.test.mjs` (what one answer writes, and the mode's wiring); `test/17-actor-headers.test.mjs` expects 0.20.2.
+
 ## 2026-11-30 — 0.20.1: GSTR-2A of a large client, faster and counted (v0.20.1)
 
 - **Three suppliers at a time.** The portal gives a month's 2A invoices one supplier per call. A client with hundreds of suppliers took many minutes a month while the banner said only "Reading GSTR-2A (B2B) for MM/YYYY", and the portal page behind it stayed on whatever year the Returns dashboard showed (the pull reads the API, not the page), so it looked stuck (PBW, 30 Nov 2026). Calls now run three at a time (each still throttled), and the banner counts "supplier n of N, about m min left in this month". The job's heartbeat runs meanwhile, so a long month is never taken for an idle tab.

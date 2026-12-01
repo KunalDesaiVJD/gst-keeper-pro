@@ -4,7 +4,7 @@
 // for verification): the app refuses with the difference named, and the
 // database re-checks the rows it holds (migration 20261201100000).
 //
-// What Table 17 must add up to (§14 of docs/GSTR9_9C_WORKINGS.md):
+// What Table 17 must add up to (§15 of docs/GSTR9_9C_WORKINGS.md):
 //   5N (the year's turnover in Tables 4 and 5) less 5F (non-GST supplies)
 // that is, every outward supply the taxpayer makes and reports with an HSN /
 // SAC: Table 4 A to F (B2C, B2B, exports and SEZ with tax, deemed exports,
