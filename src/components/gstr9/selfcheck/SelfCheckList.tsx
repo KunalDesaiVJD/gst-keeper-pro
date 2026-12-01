@@ -103,7 +103,7 @@ export const SelfCheckAutoRow: React.FC<{ a: SelfCheckAuto }> = ({ a }) => {
           <button
             type="button"
             className="ml-1 inline-flex items-center gap-0.5 text-xs text-primary hover:underline"
-            onClick={() => go(a.step, a.step === 'review' ? { reviewtab: 'differences' } : a.key === 'json' ? { gstr9ctab: 'json' } : {})}
+            onClick={() => go(a.step, a.step === 'review' ? { reviewtab: 'differences' } : a.key === 'json' ? { gstr9ctab: 'json' } : a.key === 'hsn' ? { gstr9tab: '17' } : {})}
           >
             Fix <ArrowUpRight className="h-3 w-3" />
           </button>

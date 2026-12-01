@@ -7,6 +7,7 @@ import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
 import { buildGstr9cPortalJson } from '@/lib/gstr9/gstr9cJson';
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
+import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { AnnualReturnDocs, DocKey, DOC_KEYS, Justification, ValTax } from '@/lib/gstr9/types';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
@@ -584,7 +585,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         }
         update('selfcheck', (doc) => ({
           ...doc,
-          submitted: { at: new Date().toISOString(), by: me.name || null, required: sc.required, open: r.workings!.openCount, jsonErrors },
+          submitted: { at: new Date().toISOString(), by: me.name || null, required: sc.required, open: r.workings!.openCount, jsonErrors,
+            hsn: (() => { const h = hsnCheck(r.workings!); return { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, ok: h.ok }; })() },
         }), { action: 'Self-validation submitted' });
         const r2 = await flush();
         if (!r2.ok) throw new Error('the self-validation could not be saved, so it was not marked prepared. Try again.');

@@ -922,3 +922,13 @@ is an active month.
   locked working is not rewritten; the page says the period changed.
 - **Exports:** the cover sheet's PERIOD COVERED, the Excel identification strip and
   the PDF cover carry the period; the as-filed 3B table marks months Not active.
+
+## 14. Table 17 (HSN, outward) is compulsory and must tie (1 Dec 2026)
+
+Kunal asked that the HSN summary of outward supplies be compulsory and that its taxable value tie, with the error put to whoever submits the working for verification. Mark prepared is refused, by the app (`src/lib/gstr9/hsnCheck.ts`, an automatic self-validation check) and by the database (`annual_return_selfcheck_problem`, `20261201100000`), unless:
+
+- Table 17 has rows whenever there are outward supplies to summarise;
+- every row carrying a value has an HSN / SAC code; and
+- its taxable value equals **5N less 5F** within the working's tolerance (at least ₹1).
+
+Why 5N less 5F: 5N is every outward supply the year reports in Tables 4 and 5 (4A to 4F with notes and amendments, 5A to 5F with theirs), already without 4G (the client's own inward reverse charge) and 4G1 (tax the e-commerce operator pays). Each of those carries an HSN / SAC except 5F, non-GST supplies (a builder's land value, Schedule III sales), so 5F is taken out. Advances on which tax was paid (4F) stay in: a builder's construction service is reported there before the invoice. Exempt and nil rated supplies (5D, 5E) stay in: they carry an HSN too. Tax is not checked against Table 4, only the taxable value. The app sends 5N less 5F with Mark prepared (`selfcheck.submitted.hsn`) and the database sums the Table 17 rows itself. This is an elected position, reversible if the firm reads the form otherwise.
