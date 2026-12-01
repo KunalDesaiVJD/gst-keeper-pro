@@ -23,6 +23,10 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
   - **GSTR-9 Table 8A document details** (`gstr9_8a_pull`, v0.18.0) — presses
     "Download Table 8A document details" on the year's GSTR-9 dashboard and saves
     the portal's file as it came as `GSTR9_8A`; GST Keeper's 8A reports read it.
+  - **GSTR-9 / 9C filed status** (`annual_status_pull`, v0.20.2) — for the Annual
+    Return dashboard: the portal's form details for `GSTR9` and `GSTR9C` of the FY
+    (`03/YYYY`), saved as `GSTR9_STATUS` / `GSTR9C_STATUS` (Filed / Not filed, ARN,
+    date of filing). Read-only (GET); GSTR9 confirmed live, `GSTR9C` not yet.
 - For a **Reports Hub Pull with several jobs** (v0.20.0): the Pull's `queue` runs after
   its first job, in order, in the same tab; the same client keeps its portal login (no new
   CAPTCHA while the session lasts), another client is logged out and logged in. A tab

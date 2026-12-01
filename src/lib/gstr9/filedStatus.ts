@@ -1,0 +1,200 @@
+// GSTR-9 / GSTR-9C filed status on the Annual Return home (1 Dec 2026).
+//
+// What the portal says about a client's year, read by the extension (0.20.2,
+// mode `annual_status_pull`) from the portal's own form details
+// (returns/auth/api/formdetails?rtn_prd=03YYYY&rtn_typ=GSTR9 | GSTR9C) and
+// kept in gst_filed_returns as GSTR9_STATUS / GSTR9C_STATUS (period 03/YYYY).
+// An earlier GSTR-9 figures pull (GSTR9_CALC / GSTR9_FILED) read the same form
+// details, so its status counts for GSTR-9 too until a status pull is newer.
+//
+// Then each return gets one verdict against its due date (31 December after
+// the FY, s.44) and whether the client files it at all (applicability.ts):
+// Filed / Filed late / Overdue / Due soon / Pending / Not pulled / Pull failed,
+// or Exempt / Not required / Not applicable. The colours follow the design
+// system's status tokens: Filed success, Pending warning, Late / Overdue
+// destructive, not pulled muted.
+//
+// Pure (the read is filedStatusLoad.ts), checked by scripts/verify-annual-filed-status.mjs.
+import type { Applicability } from './applicability';
+
+export type AnnualReturnKind = 'GSTR-9' | 'GSTR-9C';
+
+/** The status row types, written only by the extension's annual status pull. */
+export const STATUS_ROW: Record<AnnualReturnKind, string> = { 'GSTR-9': 'GSTR9_STATUS', 'GSTR-9C': 'GSTR9C_STATUS' };
+/** Rows of the GSTR-9 figures pull that also carry the form details' status. */
+export const G9_FIGURE_ROWS = ['GSTR9_CALC', 'GSTR9_FILED'];
+
+/** What the portal said about one return of one client and year. */
+export interface PortalFiling {
+  state: 'filed' | 'not_filed' | 'other' | 'failed';
+  arn: string | null;
+  /** Date of filing as the portal gave it (yyyy-mm-dd). */
+  filedOn: string | null;
+  /** When the portal last answered (only readings that answered). */
+  pulledAt: string | null;
+  /** When it was last tried (a failed try too). */
+  triedAt: string | null;
+  /** The portal's words, or why the pull failed. */
+  note: string | null;
+  /** Which pull it came from. */
+  source: 'status pull' | 'GSTR-9 figures pull';
+}
+
+export interface FilingRow {
+  client_id: string;
+  return_type: string;
+  status: string | null;
+  arn: string | null;
+  filed_date: string | null;
+  pulled_at: string | null;
+  updated_at: string | null;
+}
+
+/** The FY's closing March as the portal names the annual period: '2025-26' → '03/2026'. */
+export const annualPeriodOf = (financialYear: string): string | null => {
+  const y = Number(/^(\d{4})/.exec(financialYear)?.[1]);
+  return Number.isFinite(y) && y > 2000 ? `03/${y + 1}` : null;
+};
+
+/** One stored row read as a portal filing. */
+export function readFilingRow(r: FilingRow, source: PortalFiling['source']): PortalFiling {
+  const s = (r.status ?? '').trim();
+  const triedAt = r.updated_at ?? r.pulled_at;
+  if (/^PULL FAILED/i.test(s) || (!s && !r.arn)) {
+    return { state: 'failed', arn: null, filedOn: null, pulledAt: null, triedAt, note: s.replace(/^PULL FAILED:\s*/i, '') || 'No answer from the portal', source };
+  }
+  // The extension writes Filed / Not filed; the figures pull also kept the portal's own code (FIL / NF).
+  const filed = /^(filed|fil)\b/i.test(s) || (!!r.arn && !/^(not filed|nf)\b/i.test(s));
+  const notFiled = /^(not filed|nf)\b/i.test(s);
+  return {
+    state: filed ? 'filed' : notFiled ? 'not_filed' : 'other',
+    arn: filed ? r.arn : null,
+    filedOn: filed ? r.filed_date : null,
+    pulledAt: r.pulled_at ?? r.updated_at,
+    triedAt,
+    note: filed || notFiled ? null : s,
+    source,
+  };
+}
+
+/** 31 December after the FY (s.44), as selfCheck.ts's annualDueDate; '2025-26' → '2026-12-31'. */
+const annualDueDate = (financialYear: string): string | null => {
+  const y = Number(/^(\d{4})/.exec(financialYear)?.[1]);
+  return Number.isFinite(y) && y > 2000 ? `${y + 1}-12-31` : null;
+};
+
+const time = (iso: string | null | undefined): number => (iso ? Date.parse(iso) || 0 : 0);
+
+/**
+ * The reading that counts for one return: the newest answer of the status
+ * pull or (GSTR-9 only) the figures pull; a failed try newer than every
+ * answer is kept on the answer as `triedAt` / `note`, so the cell still shows
+ * what the portal last said and that the latest try failed.
+ */
+export function pickFiling(rows: FilingRow[], kind: AnnualReturnKind): PortalFiling | null {
+  const mine = rows.filter((r) => r.return_type === STATUS_ROW[kind] || (kind === 'GSTR-9' && G9_FIGURE_ROWS.includes(r.return_type)));
+  const read = mine.map((r) => readFilingRow(r, r.return_type === STATUS_ROW[kind] ? 'status pull' : 'GSTR-9 figures pull'));
+  const answers = read.filter((f) => f.state !== 'failed').sort((a, b) => time(b.pulledAt) - time(a.pulledAt));
+  // A figures pull that failed says nothing about the filed status; only the status pull's failure is shown.
+  const failures = read.filter((f) => f.state === 'failed' && f.source === 'status pull');
+  // Filed is final: a later "not filed" from another pull never undoes an ARN the portal gave.
+  const best = answers.find((f) => f.state === 'filed') ?? answers[0];
+  const lastFail = failures.sort((a, b) => time(b.triedAt) - time(a.triedAt))[0];
+  if (!best) return lastFail ?? null;
+  if (lastFail && time(lastFail.triedAt) > time(best.triedAt) && best.state !== 'filed') {
+    return { ...best, triedAt: lastFail.triedAt, note: `Latest pull failed: ${lastFail.note}` };
+  }
+  return best;
+}
+
+// ───────────────────────── The verdict and its colour ─────────────────────────
+
+export type FilingVerdictKey =
+  | 'filed' | 'filed_late' | 'overdue' | 'due_soon' | 'pending' | 'not_pulled' | 'pull_failed'
+  | 'exempt' | 'not_required' | 'not_applicable' | 'turnover_needed';
+
+/** good = filed, warn = pending, bad = late / overdue / failed, muted = nothing to file or not known. */
+export type FilingTone = 'good' | 'warn' | 'bad' | 'info' | 'muted';
+
+export interface FilingVerdict {
+  key: FilingVerdictKey;
+  label: string;
+  tone: FilingTone;
+  /** One line for the cell's tooltip and the Excel. */
+  detail: string;
+  /** Days past the due date (overdue, filed late) or left (pending, due soon). */
+  days: number | null;
+}
+
+/** "Due soon" from this many days before the due date. */
+export const DUE_SOON_DAYS = 30;
+
+export const VERDICT_TONE: Record<FilingVerdictKey, FilingTone> = {
+  filed: 'good', filed_late: 'good', overdue: 'bad', due_soon: 'warn', pending: 'warn', not_pulled: 'muted', pull_failed: 'bad',
+  exempt: 'muted', not_required: 'muted', not_applicable: 'muted', turnover_needed: 'warn',
+};
+
+/** Days from a to b (yyyy-mm-dd), whole days. */
+const dayDiff = (a: string, b: string): number => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+/** Today in India (yyyy-mm-dd). */
+export const todayIST = (now: Date = new Date()): string => new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** dd-Mon-yyyy for a yyyy-mm-dd. */
+export const dmy = (d: string | null | undefined): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d ?? '');
+  if (!m) return '';
+  return `${m[3]}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1]}-${m[1]}`;
+};
+
+/**
+ * One return's verdict: what the portal says, against whether the client
+ * files it and its due date. A return the portal shows filed is Filed even
+ * when the client was exempt (it was filed all the same).
+ */
+export function filingVerdict(
+  kind: AnnualReturnKind,
+  a: Pick<Applicability, 'gstr9' | 'gstr9c' | 'file9' | 'file9c' | 'notApplicable'>,
+  f: PortalFiling | null,
+  financialYear: string,
+  today: string = todayIST(),
+): FilingVerdict {
+  const due = annualDueDate(financialYear);
+  const files = kind === 'GSTR-9' ? a.file9 : a.file9c;
+  const need = kind === 'GSTR-9' ? a.gstr9 : a.gstr9c;
+  const v = (key: FilingVerdictKey, label: string, detail: string, days: number | null = null): FilingVerdict => ({ key, label, tone: VERDICT_TONE[key], detail, days });
+
+  if (f?.state === 'filed') {
+    const late = due && f.filedOn ? dayDiff(due, f.filedOn) : null;
+    const on = f.filedOn ? ` on ${dmy(f.filedOn)}` : '';
+    const arn = f.arn ? `, ARN ${f.arn}` : '';
+    if (late !== null && late > 0) return v('filed_late', 'Filed late', `Filed${on}${arn}: ${late} day${late === 1 ? '' : 's'} after the due date ${dmy(due)} (late fee u/s 47).`, late);
+    return v('filed', 'Filed', `Filed${on}${arn}.${files ? '' : ' Filed although the client was not required to.'}`);
+  }
+  if (need === 'not_applicable') return v('not_applicable', 'Not applicable', a.notApplicable ?? 'This registration does not file an annual return.');
+  if (!files) {
+    if (need === 'unknown') return v('turnover_needed', 'Turnover needed', 'Type the aggregate turnover to know whether it is filed.');
+    return kind === 'GSTR-9'
+      ? v('exempt', 'Exempt', 'Exempt and not filing at the client’s wish.')
+      : v('not_required', 'Not required', 'GSTR-9C is not required for this client and year.');
+  }
+  if (!f) return v('not_pulled', 'Not pulled', `The filed status has not been pulled from the portal yet.${due ? ` Due ${dmy(due)}.` : ''}`);
+  if (f.state === 'failed') return v('pull_failed', 'Pull failed', `The portal did not answer: ${f.note ?? 'no reason given'}. Pull again.`);
+  const left = due ? dayDiff(today, due) : null;
+  const said = f.state === 'other' && f.note ? ` The portal says “${f.note}”.` : '';
+  if (left !== null && left < 0) return v('overdue', 'Overdue', `Not filed on the portal; due ${dmy(due)}, ${-left} day${left === -1 ? '' : 's'} ago (late fee u/s 47 runs).${said}`, -left);
+  if (left !== null && left <= DUE_SOON_DAYS) return v('due_soon', left === 0 ? 'Due today' : `Due in ${left}d`, `Not filed on the portal; due ${dmy(due)}.${said}`, left);
+  return v('pending', 'Pending', `Not filed on the portal yet${due ? `; due ${dmy(due)}` : ''}.${said}`, left);
+}
+
+/** Which of the dashboard's portal-status filters a verdict falls in. */
+export type FilingFilter = 'filed' | 'pending' | 'overdue' | 'not_pulled';
+export const verdictFilter = (k: FilingVerdictKey): FilingFilter | null =>
+  k === 'filed' || k === 'filed_late' ? 'filed'
+    : k === 'pending' || k === 'due_soon' ? 'pending'
+      : k === 'overdue' ? 'overdue'
+        : k === 'not_pulled' || k === 'pull_failed' ? 'not_pulled'
+          : null;
+
+/** The extension version that runs the annual status pull. */
+export const ANNUAL_STATUS_PULL_VERSION = '0.20.2';
