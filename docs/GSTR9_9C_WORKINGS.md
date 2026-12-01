@@ -952,7 +952,6 @@ portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel colu
   clients. It sends `__gstkPullSectionAllClients { mode: 'annual_status_pull',
   period_month: '03/YYYY', clientIds }`; the page reads the status again every 15 s until
   every client picked has been tried. GET only: nothing is saved or filed on the portal.
-<<<<<<< HEAD
 - **One client (1 Dec 2026).** Each row of the home has its own Pull button (the "Pull"
   column), and inside a client's working the step heading carries a "Portal 9 / 9C" chip
   with the same colours and a Pull button for that client alone (`FiledStatusChip`). Both
@@ -970,5 +969,3 @@ Kunal asked that the HSN summary of outward supplies be compulsory and that its 
 - its taxable value equals **5N less 5F** within the working's tolerance (at least ₹1).
 
 Why 5N less 5F: 5N is every outward supply the year reports in Tables 4 and 5 (4A to 4F with notes and amendments, 5A to 5F with theirs), already without 4G (the client's own inward reverse charge) and 4G1 (tax the e-commerce operator pays). Each of those carries an HSN / SAC except 5F, non-GST supplies (a builder's land value, Schedule III sales), so 5F is taken out. Advances on which tax was paid (4F) stay in: a builder's construction service is reported there before the invoice. Exempt and nil rated supplies (5D, 5E) stay in: they carry an HSN too. Tax is not checked against Table 4, only the taxable value. The app sends 5N less 5F with Mark prepared (`selfcheck.submitted.hsn`) and the database sums the Table 17 rows itself. This is an elected position, reversible if the firm reads the form otherwise.
-=======
->>>>>>> origin/claude/project-thread-6dpbqh

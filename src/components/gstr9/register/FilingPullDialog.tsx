@@ -41,34 +41,21 @@ export const FilingPullDialog: React.FC<{
   loading: boolean;
   financialYear: string;
   rows: FilingPullRow[];
-<<<<<<< HEAD
   /** One client (a row's or a working's button): pulled whatever the portal last said, no choice to make. */
   single?: boolean;
-=======
->>>>>>> origin/claude/project-thread-6dpbqh
   extReady: boolean;
   extVersion: string | null;
   onCancel: () => void;
   onConfirm: (clientIds: string[]) => void;
-<<<<<<< HEAD
 }> = ({ open, loading, financialYear, rows, single, extReady, extVersion, onCancel, onConfirm }) => {
-=======
-}> = ({ open, loading, financialYear, rows, extReady, extVersion, onCancel, onConfirm }) => {
->>>>>>> origin/claude/project-thread-6dpbqh
   const [kind, setKind] = React.useState<Kind>('missing');
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const can = rows.filter((r) => !r.blocked);
   React.useEffect(() => {
     if (!open) return;
-<<<<<<< HEAD
     setKind(single ? 'all' : 'missing');
     setPicked(new Set(rows.filter((r) => !r.blocked && needsPull(r)).map((r) => r.id)));
   }, [open, rows, single]);
-=======
-    setKind('missing');
-    setPicked(new Set(rows.filter((r) => !r.blocked && needsPull(r)).map((r) => r.id)));
-  }, [open, rows]);
->>>>>>> origin/claude/project-thread-6dpbqh
 
   const chosen = kind === 'all' ? can : kind === 'missing' ? can.filter(needsPull) : can.filter((r) => picked.has(r.id));
   const chosenIds = new Set(chosen.map((r) => r.id));
@@ -88,12 +75,8 @@ export const FilingPullDialog: React.FC<{
             Pull GSTR-9 / 9C filed status from the GST portal
           </DialogTitle>
           <DialogDescription className="text-xs">
-<<<<<<< HEAD
             {single && rows[0] ? <><span className="font-medium text-foreground">{rows[0].name}</span> · </> : null}
             FY <span className="font-medium text-foreground">{financialYear}</span>{single ? '' : <> · {rows.length} client{rows.length === 1 ? '' : 's'} that file</>}
-=======
-            FY <span className="font-medium text-foreground">{financialYear}</span> · {rows.length} client{rows.length === 1 ? '' : 's'} that file
->>>>>>> origin/claude/project-thread-6dpbqh
             {blockedN ? <> · {blockedN} cannot be logged in (see the list)</> : null}
           </DialogDescription>
         </DialogHeader>
@@ -153,11 +136,7 @@ export const FilingPullDialog: React.FC<{
               </table>
             </div>
 
-<<<<<<< HEAD
             {!single && <RadioGroup value={kind} onValueChange={(v) => setKind(v as Kind)} className="grid gap-1.5 sm:grid-cols-3">
-=======
-            <RadioGroup value={kind} onValueChange={(v) => setKind(v as Kind)} className="grid gap-1.5 sm:grid-cols-3">
->>>>>>> origin/claude/project-thread-6dpbqh
               <Label className={cn('flex cursor-pointer items-start gap-2 rounded-md border p-2 text-xs', kind === 'missing' && 'border-primary bg-primary/5')}>
                 <RadioGroupItem value="missing" className="mt-0.5" />
                 <span>
@@ -179,11 +158,7 @@ export const FilingPullDialog: React.FC<{
                   <span className="text-muted-foreground">{kind === 'pick' ? `${chosen.length} picked: tick them in the list.` : 'Tick the clients to pull in the list.'}</span>
                 </span>
               </Label>
-<<<<<<< HEAD
             </RadioGroup>}
-=======
-            </RadioGroup>
->>>>>>> origin/claude/project-thread-6dpbqh
 
             <div className="space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
               <div className="font-semibold">
