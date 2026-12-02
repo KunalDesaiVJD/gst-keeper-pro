@@ -108,5 +108,15 @@ t('filters', () => {
   assert.equal(F.verdictFilter('exempt'), null);
 });
 t('dmy', () => assert.equal(F.dmy('2026-12-31'), '31-Dec-2026'));
+t('filed PDF: stored only with "PDF stored" and an address', () => {
+  const pr = (o) => ({ status: null, arn: null, updated_at: '2026-12-02T08:00:00Z', pulled_at: null, summary: null, ...o });
+  const ok = F.readPdfRow(pr({ status: 'PDF stored', arn: 'AA2412250000000', summary: { pdf_url: 'https://x/return-pdfs/a.pdf' } }));
+  assert.equal(ok.url, 'https://x/return-pdfs/a.pdf'); assert.equal(ok.note, null);
+  const bad = F.readPdfRow(pr({ status: 'PDF FAILED: The PDF does not show ARN X.', summary: { pdf_url: null, note: 'The PDF does not show ARN X.' } }));
+  assert.equal(bad.url, null); assert.equal(bad.note, 'The PDF does not show ARN X.');
+  assert.equal(F.readPdfRow(pr({ status: 'NOT FILED: the portal shows it not filed' })).note, 'the portal shows it not filed');
+  assert.equal(F.readPdfRow(pr({ status: 'PDF stored', summary: {} })).url, null);
+  assert.equal(F.readPdfRow(null), null);
+});
 
 console.log(`\n${n} checks passed.`);

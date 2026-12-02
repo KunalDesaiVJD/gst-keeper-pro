@@ -2,6 +2,13 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-02 — 0.20.3: one client's filed GSTR-9 / 9C PDF (v0.20.3)
+
+- **A new mode, `annual_pdf_pull`**, started for one client by the Annual Return home's row Pull or a client's working with `__gstkPullSection { clientId, mode: 'annual_pdf_pull', period_month: '03/YYYY', period_months: ['03/YYYY'], actorId }` (a period that is not `03/YYYY` is refused). After login it reads both returns' filed status as `annual_status_pull` does (rows `GSTR9_STATUS` / `GSTR9C_STATUS`), then for each return the portal shows filed: on the Annual Return page it picks the FY, presses SEARCH and the return tile's VIEW, and on the return's page presses its "Download … (PDF)" button (never the system-computed summary, Table 8A, an Excel or a JSON). Nothing on the portal is saved, submitted or filed.
+- **The PDF is kept only when it shows the return's ARN** (`filedpdf.js`, which now also refuses a "system computed" summary), stored at `return-pdfs/<client>/03-YYYY/GSTR-9-<ARN>-<time>.pdf` without overwrite, and recorded on a row of its own, `GSTR9_PDF` / `GSTR9C_PDF` (period `03/YYYY`): `PDF stored` with `arn`, `filed_date`, `pulled_at` and `summary.pdf_url`; otherwise `PDF FAILED: <why>` or `NOT FILED: …` with `summary.note` and what the page showed (`summary.seen`). A session that kept dropping writes `PDF FAILED: …` to both rows.
+- **Not seen live when written**: the Annual Return tiles' VIEW and the return page's PDF button are found by their words, and the PDF is taken from the page's own Blob (inject.js). A miss says why on the row.
+- `test/29-annual-pdf.test.mjs`; `test/17-actor-headers.test.mjs` expects 0.20.3.
+
 ## 2026-12-01 — 0.20.2: GSTR-9 / 9C filed status for the Annual Return dashboard (v0.20.2)
 
 - **A new mode, `annual_status_pull`.** For each client and FY (the period is the FY's closing March, `03/YYYY`: FY 2025-26 is `03/2026`) the extension logs in, opens the Annual Return page and asks the portal's form details, `GET returns/auth/api/formdetails?rtn_prd=03YYYY&rtn_typ=GSTR9`, then the same with `rtn_typ=GSTR9C`. Read only: nothing on the portal is pressed, saved or filed.

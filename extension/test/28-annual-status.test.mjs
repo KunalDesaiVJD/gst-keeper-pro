@@ -53,7 +53,7 @@ ok(/job\.mode === 'annual_status_pull'\)[\s\S]{0,300}job\.step = 'annual_status'
 ok(/job\.step === 'annual_status' \|\|/.test(src), 'annual_status is in the bounced-steps list');
 ok(/job\.step === 'annual_status'\) \{[\s\S]{0,300}GSTR9_STATUS', 'GSTR9C_STATUS'/.test(src), 'a session that kept dropping writes both status rows');
 ok(/job\.step === 'annual_status'\) await handleAnnualStatus\(/.test(src), 'dispatch');
-ok(/job\.mode === 'annual_status_pull' \? 'https:\/\/return\.gst\.gov\.in\/returns2\/auth\/annualreturn'/.test(src), 'the next year goes to the Annual Return page');
+ok(/job\.mode === 'annual_status_pull' (?:\|\| job\.mode === 'annual_pdf_pull' )?\? 'https:\/\/return\.gst\.gov\.in\/returns2\/auth\/annualreturn'/.test(src), 'the next year goes to the Annual Return page');
 ok(!/handleAnnualStatus[\s\S]*?\n  \}\n/.exec(src.slice(src.indexOf('async function handleAnnualStatus')))[0].match(/\.click\(\)/), 'handleAnnualStatus presses nothing');
 const q = bg.slice(bg.indexOf('const PULL_QUEUE_MODES'), bg.indexOf('const PULL_QUEUE_FIRST'));
 ok((q.match(/'annual_status_pull'/g) || []).length === 2, 'background queues it and needs its periods');

@@ -1,8 +1,9 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, CloudOff } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, CloudOff, FileText } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { cn } from '@/lib/utils';
-import { dmy, type FilingVerdict, type PortalFiling } from '@/lib/gstr9/filedStatus';
+import { dmy, type AnnualPdf, type FilingVerdict, type PortalFiling } from '@/lib/gstr9/filedStatus';
+import { docHref } from '@/lib/docLinks';
 import { formatPulledAt } from '@/lib/pullStamp';
 
 /**
@@ -43,9 +44,31 @@ export const FilingStatusCell: React.FC<{ v: FilingVerdict; f: PortalFiling | nu
   }
 };
 
-/** The cell's tooltip: the verdict, then when the portal was last read. */
-export const filingTitle = (v: FilingVerdict, f: PortalFiling | null): string =>
-  [v.detail, f?.pulledAt ? `Portal read ${formatPulledAt(f.pulledAt)} (${f.source})` : '', f?.note && f.state !== 'failed' ? f.note : ''].filter(Boolean).join(' · ');
+/** The cell's tooltip: the verdict, then when the portal was last read, then the filed PDF's state. */
+export const filingTitle = (v: FilingVerdict, f: PortalFiling | null, pdf?: AnnualPdf | null): string =>
+  [
+    v.detail,
+    f?.pulledAt ? `Portal read ${formatPulledAt(f.pulledAt)} (${f.source})` : '',
+    f?.note && f.state !== 'failed' ? f.note : '',
+    pdf?.url ? `Filed PDF downloaded ${formatPulledAt(pdf.triedAt)}` : pdf?.note ? `Filed PDF not downloaded: ${pdf.note}` : '',
+  ].filter(Boolean).join(' · ');
+
+/** The filed return's PDF a one-client Pull stored (extension 0.20.3), opened through its short link. */
+export const FiledPdfLink: React.FC<{ pdf: AnnualPdf | null | undefined; label: string }> = ({ pdf, label }) =>
+  pdf?.url ? (
+    <a
+      href={docHref(pdf.url)}
+      target="_blank"
+      rel="noreferrer"
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className="inline-flex shrink-0 items-center gap-0.5 rounded border border-success/40 px-1 py-0.5 text-[10px] font-medium text-success hover:bg-success/10"
+      title={`Open the filed ${label} PDF${pdf.arn ? ` (ARN ${pdf.arn})` : ''}`}
+      aria-label={`Open the filed ${label} PDF`}
+    >
+      <FileText className="h-3 w-3" aria-hidden />PDF
+    </a>
+  ) : null;
 
 /** The row's left accent: the worse of the two returns (design system's filing-status accent). */
 export const accentClass = (tone: FilingVerdict['tone'] | null): string =>

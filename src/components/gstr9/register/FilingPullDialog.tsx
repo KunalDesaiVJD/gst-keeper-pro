@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { formatPulledAt } from '@/lib/pullStamp';
 import { compareVersions } from '@/lib/extensionVersion';
-import { ANNUAL_STATUS_PULL_VERSION, type FilingVerdict, type PortalFiling } from '@/lib/gstr9/filedStatus';
+import { ANNUAL_PDF_PULL_VERSION, ANNUAL_STATUS_PULL_VERSION, type FilingVerdict, type PortalFiling } from '@/lib/gstr9/filedStatus';
 import { FilingStatusCell, filingTitle } from './FilingStatusCell';
 
 export interface FilingPullRow {
@@ -41,19 +41,23 @@ export const FilingPullDialog: React.FC<{
   loading: boolean;
   financialYear: string;
   rows: FilingPullRow[];
+  /** One client (a row's or a working's button): pulled whatever the portal last said, no choice to make. */
+  single?: boolean;
+  /** The extension also downloads one client's filed PDF (0.20.3 or later). */
+  pdfCapable?: boolean;
   extReady: boolean;
   extVersion: string | null;
   onCancel: () => void;
   onConfirm: (clientIds: string[]) => void;
-}> = ({ open, loading, financialYear, rows, extReady, extVersion, onCancel, onConfirm }) => {
+}> = ({ open, loading, financialYear, rows, single, pdfCapable, extReady, extVersion, onCancel, onConfirm }) => {
   const [kind, setKind] = React.useState<Kind>('missing');
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const can = rows.filter((r) => !r.blocked);
   React.useEffect(() => {
     if (!open) return;
-    setKind('missing');
+    setKind(single ? 'all' : 'missing');
     setPicked(new Set(rows.filter((r) => !r.blocked && needsPull(r)).map((r) => r.id)));
-  }, [open, rows]);
+  }, [open, rows, single]);
 
   const chosen = kind === 'all' ? can : kind === 'missing' ? can.filter(needsPull) : can.filter((r) => picked.has(r.id));
   const chosenIds = new Set(chosen.map((r) => r.id));
@@ -73,7 +77,8 @@ export const FilingPullDialog: React.FC<{
             Pull GSTR-9 / 9C filed status from the GST portal
           </DialogTitle>
           <DialogDescription className="text-xs">
-            FY <span className="font-medium text-foreground">{financialYear}</span> · {rows.length} client{rows.length === 1 ? '' : 's'} that file
+            {single && rows[0] ? <><span className="font-medium text-foreground">{rows[0].name}</span> · </> : null}
+            FY <span className="font-medium text-foreground">{financialYear}</span>{single ? '' : <> · {rows.length} client{rows.length === 1 ? '' : 's'} that file</>}
             {blockedN ? <> · {blockedN} cannot be logged in (see the list)</> : null}
           </DialogDescription>
         </DialogHeader>
@@ -120,7 +125,7 @@ export const FilingPullDialog: React.FC<{
                         <td className="whitespace-nowrap px-2 py-1.5 tabular-nums text-muted-foreground">{last ? formatPulledAt(last) : 'Never'}</td>
                         <td className="px-2 py-1.5 text-[11px]">
                           {r.blocked ? <span className="text-destructive">{r.blocked}</span>
-                            : on ? <span className="font-medium text-primary">GSTR-9{r.files9c ? ' + 9C' : ''}</span>
+                            : on ? <span className="font-medium text-primary">GSTR-9{r.files9c ? ' + 9C' : ''}{single && pdfCapable ? ' status + PDF' : ''}</span>
                               : <span className="text-muted-foreground">Kept as is</span>}
                         </td>
                       </tr>
@@ -133,7 +138,7 @@ export const FilingPullDialog: React.FC<{
               </table>
             </div>
 
-            <RadioGroup value={kind} onValueChange={(v) => setKind(v as Kind)} className="grid gap-1.5 sm:grid-cols-3">
+            {!single && <RadioGroup value={kind} onValueChange={(v) => setKind(v as Kind)} className="grid gap-1.5 sm:grid-cols-3">
               <Label className={cn('flex cursor-pointer items-start gap-2 rounded-md border p-2 text-xs', kind === 'missing' && 'border-primary bg-primary/5')}>
                 <RadioGroupItem value="missing" className="mt-0.5" />
                 <span>
@@ -155,12 +160,18 @@ export const FilingPullDialog: React.FC<{
                   <span className="text-muted-foreground">{kind === 'pick' ? `${chosen.length} picked: tick them in the list.` : 'Tick the clients to pull in the list.'}</span>
                 </span>
               </Label>
-            </RadioGroup>
+            </RadioGroup>}
 
             <div className="space-y-1 rounded-md border bg-muted/30 p-2 text-xs">
               <div className="font-semibold">
-                {chosen.length ? `This pull logs in ${chosen.length} client${chosen.length === 1 ? '' : 's'} one after another and reads each one's GSTR-9 and GSTR-9C status, ARN and date of filing.` : 'Nothing to fetch with this choice.'}
+                {!chosen.length ? 'Nothing to fetch with this choice.'
+                  : single && pdfCapable ? 'This pull logs this client in, reads its GSTR-9 and GSTR-9C status, ARN and date of filing, and downloads each filed return\'s PDF (kept only when it shows the ARN).'
+                    : `This pull logs in ${chosen.length} client${chosen.length === 1 ? '' : 's'} one after another and reads each one's GSTR-9 and GSTR-9C status, ARN and date of filing.`}
               </div>
+              {single && !pdfCapable && extReady && !why && (
+                <p className="flex gap-1.5 text-muted-foreground"><Info className="mt-0.5 h-3 w-3 shrink-0" />The filed PDF is downloaded from extension {ANNUAL_PDF_PULL_VERSION}; this one ({extVersion ?? 'unknown'}) reads the status only.</p>
+              )}
+              {!single && <p className="flex gap-1.5 text-muted-foreground"><Info className="mt-0.5 h-3 w-3 shrink-0" />For a client&apos;s filed GSTR-9 / 9C PDF, use the Pull button on its row.</p>}
               <p className="flex gap-1.5 text-muted-foreground"><Info className="mt-0.5 h-3 w-3 shrink-0" />Type each client&apos;s CAPTCHA at its login. The portal is only read: nothing is saved, submitted or filed there. Times are Indian Standard Time.</p>
               {why && <p className="flex gap-1.5 text-destructive"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{why}</p>}
             </div>

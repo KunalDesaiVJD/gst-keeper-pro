@@ -231,18 +231,25 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
   }
 }
 
-/** The person (or "any manager") the working is waiting on is me. Unallotted rows wait on an allotment, not on work. */
-export const isMyTurn = (s: SignoffState, me: SignoffActor | null): boolean => {
+/** Named to me, and my step now (prepare, verify or review). */
+export const isWaitingOnMe = (s: SignoffState, me: SignoffActor | null): boolean => {
   if (!me?.isStaff) return false;
   const o = ownerOf(s);
-  if (o.kind === 'person') return o.person.id === me.id;
-  if (o.kind === 'managers') {
-    // Only work they may sign as it stands — a superadmin's override on their own work is not their turn.
-    const c = can(s, me, o.slot === 'verifier' ? 'verify' : 'lock');
-    return me.isManager && c.ok && !c.override;
-  }
-  return false;
+  return o.kind === 'person' && o.person.id === me.id;
 };
+
+/** A verify or review step nobody is allotted to, which I (a GST manager / the superadmin) may sign as it stands. */
+export const isManagerPool = (s: SignoffState, me: SignoffActor | null): boolean => {
+  if (!me?.isStaff || !me.isManager) return false;
+  const o = ownerOf(s);
+  if (o.kind !== 'managers') return false;
+  // Only work they may sign as it stands — a superadmin's override on their own work is not theirs to pick up.
+  const c = can(s, me, o.slot === 'verifier' ? 'verify' : 'lock');
+  return c.ok && !c.override;
+};
+
+/** I may act on it now: named to me, or an unallotted step any manager signs. Unallotted preparation waits on an allotment, not on work. */
+export const isMyTurn = (s: SignoffState, me: SignoffActor | null): boolean => isWaitingOnMe(s, me) || isManagerPool(s, me);
 
 /** Allotted to me in any slot, and not locked. */
 export const isMine = (s: SignoffState, me: SignoffActor | null): boolean =>

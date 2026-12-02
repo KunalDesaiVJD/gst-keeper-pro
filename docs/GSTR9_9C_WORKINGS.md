@@ -59,8 +59,11 @@ sign-off, `annual_return_activity` for the sheets saved, and
 click opens the row's allotment and sign-off. A GST manager or the
 superadmin allots one row there, or many at once from the column's menu:
 all to one person, or spread across chosen staff by their current load,
-keeping a PAN's GSTINs together. Filters: Everyone, Mine (allotted to me in
-any role) and My turn (waiting on me). Prepare, send back, withdraw and
+keeping a PAN's GSTINs together. Whose work (2 Dec 2026): Waiting on me
+(named to me and my step now), Any manager can sign (GST managers and the
+superadmin only: verify or review steps nobody is allotted to), Allotted to
+me (named in any role, not locked, whatever the step) and Everyone; counts
+follow the tab shown. Prepare, send back, withdraw and
 unlock can be done from the register; verify and review & lock happen
 only inside the working, which saves everything and checks the open
 differences first — the register links straight to the sign-off dialog
@@ -952,6 +955,20 @@ portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel colu
   clients. It sends `__gstkPullSectionAllClients { mode: 'annual_status_pull',
   period_month: '03/YYYY', clientIds }`; the page reads the status again every 15 s until
   every client picked has been tried. GET only: nothing is saved or filed on the portal.
+- **One client (1 Dec 2026).** Each row of the home has its own Pull button, inside its
+  "GSTR-9 on portal" cell so it is in view without scrolling (2 Dec 2026), and inside a client's working the step heading carries a "Portal 9 / 9C" chip
+  with the same colours and a Pull button for that client alone (`FiledStatusChip`). Both
+  open the same dialog with that one client (`single`: no Fetch missing / Re-pull all
+  choice; it pulls whatever the portal last said) and run the same extension job with
+  `clientIds: [id]`. The pull logic is one hook, `useAnnualStatusPull`, shared by the home
+  and the working; `loadAnnualFilings(fy, clientId)` reads one client's rows.
+- **The filed PDF (2 Dec 2026).** With extension 0.20.3 or later, the one-client Pull (a row's
+  button or the working's chip) runs mode `annual_pdf_pull`: it reads the status as above and
+  downloads each filed return's PDF from the Annual Return page (VIEW, then the return's
+  "Download … (PDF)"), kept only when the PDF shows the ARN, on rows `GSTR9_PDF` / `GSTR9C_PDF`
+  (`summary.pdf_url`; why not, in `summary.note`). A green **PDF** link next to the status opens it
+  through its short link (`FiledPdfLink`, `readPdfRow`). The all-clients Pull reads the status only.
+  An extension before 0.20.3 reads the status only and the dialog says so. Not seen live when written.
 
 ## 15. Table 17 (HSN, outward) is compulsory and must tie (1 Dec 2026)
 
