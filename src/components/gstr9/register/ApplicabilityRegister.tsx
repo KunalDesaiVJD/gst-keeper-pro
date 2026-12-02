@@ -24,7 +24,7 @@ import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/all
 import { useStaffList } from '@/hooks/useStaffList';
 import { loadRegister, saveTurnover, signoffStateOf, type RegisterClient, type TurnoverPatch } from '@/lib/gstr9/register';
 import {
-  changesSinceSignoff, daysInStage, displayName, isMine, isMyTurn, loadsOf, nextSentence, ownerOf, STAGE_META, toSignoffState,
+  changesSinceSignoff, daysInStage, displayName, isManagerPool, isMine, isWaitingOnMe, loadsOf, nextSentence, ownerOf, STAGE_META, toSignoffState,
   type SignoffState,
 } from '@/lib/gstr9/signoffFlow';
 import { loadSignoffRow } from '@/lib/gstr9/store';
@@ -89,7 +89,8 @@ const FILING_FILTER_LABEL: Record<FilingFilter, string> = { filed: 'Filed on the
 
 type Filter = 'all' | 'file' | 'needed' | 'exempt' | 'na';
 /** Whose work: everyone's, allotted to me, or waiting on me now. */
-type View = 'all' | 'mine' | 'turn';
+/** Whose work: named to me and my step now; unallotted steps any manager signs; everything I am named on; everyone. */
+type View = 'turn' | 'pool' | 'mine' | 'all';
 
 const NOT_STARTED = toSignoffState(null);
 
@@ -161,6 +162,11 @@ const OverrideBadge: React.FC<{ o: Override }> = ({ o }) => (
   </Badge>
 );
 
+const VIEW_EMPTY: Record<Exclude<View, 'all'>, string> = {
+  turn: 'waiting on you',
+  pool: 'left for any manager to sign',
+  mine: 'allotted to you',
+};
 const VIEW_KEY = (userId: string) => `ar-register-view:${userId}`;
 
 /**
@@ -185,7 +191,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [view, setViewState] = useState<View>(() => {
     try {
       const v = me.id ? localStorage.getItem(VIEW_KEY(me.id)) : null;
-      return v === 'mine' || v === 'turn' || v === 'all' ? v : 'all';
+      return v === 'mine' || v === 'turn' || v === 'all' || (v === 'pool' && me.isManager) ? v : 'all';
     } catch { return 'all'; }
   });
   const viewChosen = useRef(false);
@@ -319,7 +325,12 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     return { all: visible.length, file: n('file'), needed: n('needed'), exempt: n('exempt'), na: n('na') };
   }, [visible]);
   const needle = q.trim().toLowerCase();
-  const inView = useCallback((r: Row, v: View) => (v === 'all' ? true : v === 'mine' ? isMine(r.s, me) : r.inScope && isMyTurn(r.s, me)), [me]);
+  const inView = useCallback((r: Row, v: View) => (
+    v === 'all' ? true
+      : v === 'mine' ? isMine(r.s, me)
+        : v === 'pool' ? r.inScope && isManagerPool(r.s, me)
+          : r.inScope && isWaitingOnMe(r.s, me)
+  ), [me]);
   // The register before the Sign-off column's own filters: what their counts are taken over.
   const base = useMemo(
     () => visible.filter((r) => inFilter(r, filter) && inView(r, view) && (!filingFilter || inFilingFilter(r, filingFilter))
@@ -330,7 +341,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const rows = useMemo(
     () => visible.filter((r) => r.id === openFor || (baseIds.has(r.id) && (!stageFilter || (r.inScope && inStageFilter(r, stageFilter)))
       && (!personFilter || (personFilter === 'unallotted' ? r.inScope && inStageFilter(r, 'unallotted') : holds(r, personFilter === 'me' ? me.id : personFilter))))),
-    // The row whose popover is open stays while it is open: acting on it (in "My turn") must not pull it away mid-action.
+    // The row whose popover is open stays while it is open: acting on it (in "Waiting on me") must not pull it away mid-action.
     [visible, baseIds, stageFilter, personFilter, me.id, openFor],
   );
   // Counted on the tab shown, like the rows the switch then shows.
@@ -338,11 +349,13 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     const onTab = visible.filter((r) => inFilter(r, filter));
     return {
       mine: onTab.filter((r) => isMine(r.s, me)).length,
-      turn: onTab.filter((r) => r.inScope && isMyTurn(r.s, me)).length,
+      mineWaiting: onTab.filter((r) => isMine(r.s, me) && r.inScope && isWaitingOnMe(r.s, me)).length,
+      turn: onTab.filter((r) => r.inScope && isWaitingOnMe(r.s, me)).length,
+      pool: onTab.filter((r) => r.inScope && isManagerPool(r.s, me)).length,
     };
   }, [visible, filter, me]);
-  const turnAnywhere = useMemo(() => visible.filter((r) => r.inScope && isMyTurn(r.s, me)).length, [visible, me]);
-  // An employee with work waiting starts on "My turn" — decided once, on the first load; later changes never switch the view.
+  const turnAnywhere = useMemo(() => visible.filter((r) => r.inScope && isWaitingOnMe(r.s, me)).length, [visible, me]);
+  // An employee with work waiting starts on "Waiting on me" — decided once, on the first load; later changes never switch the view.
   const firstLoadDone = useRef(false);
   useEffect(() => {
     if (loading || firstLoadDone.current || !me.id) return;
@@ -875,9 +888,12 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 value={view}
                 onChange={setView}
                 options={[
+                  { value: 'turn', label: `Waiting on me${viewCounts.turn ? ` (${viewCounts.turn})` : ''}`, title: 'Named to me, and my step now: prepare, verify or review' },
+                  ...(me.isManager
+                    ? [{ value: 'pool' as const, label: `Any manager can sign${viewCounts.pool ? ` (${viewCounts.pool})` : ''}`, title: 'Verify or review steps nobody is allotted to: any GST manager or the superadmin can sign them' }]
+                    : []),
+                  { value: 'mine', label: `Allotted to me${viewCounts.mine ? ` (${viewCounts.mine})` : ''}`, title: `Every working I am named on, not yet locked: ${viewCounts.mineWaiting} waiting on me · ${viewCounts.mine - viewCounts.mineWaiting} with others` },
                   { value: 'all', label: 'Everyone' },
-                  { value: 'mine', label: `Mine${viewCounts.mine ? ` (${viewCounts.mine})` : ''}`, title: 'Allotted to me — to prepare, verify or review — and not yet locked' },
-                  { value: 'turn', label: `My turn${viewCounts.turn ? ` (${viewCounts.turn})` : ''}`, title: 'Waiting on me now' },
                 ]}
               />
               <div className="relative w-56">
@@ -949,7 +965,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           rowTone={(r) => (r.inactive || r.a.gstr9 === 'not_applicable' ? 'muted' : undefined)}
           pasteOrder={['turnover', 'g9', 'g9c', 'note']}
           maxHeight="max(360px, calc(100vh - 330px))"
-          emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client is ${FILING_FILTER_LABEL[filingFilter].toLowerCase()} in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${view === 'turn' ? 'waiting on you' : 'allotted to you'} on this tab — see All.` : view === 'turn' ? 'Nothing is waiting on you.' : 'Nothing is allotted to you.') : 'No client in this view.'}
+          emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client is ${FILING_FILTER_LABEL[filingFilter].toLowerCase()} in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${VIEW_EMPTY[view]} on this tab — see All.` : `Nothing is ${VIEW_EMPTY[view]}.`) : 'No client in this view.'}
         />
       </Tabs>
       <BulkAllotDialog open={bulkOpen} onOpenChange={setBulkOpen} rows={allotScope} />
