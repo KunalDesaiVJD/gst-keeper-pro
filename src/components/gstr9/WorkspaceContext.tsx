@@ -532,6 +532,23 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, [refreshSignoff]);
 
   /**
+   * GSTR-9 Table 17 (HSN, outward) must be filled and tie to 5N less 5F at every
+   * step: Mark prepared, Verify and Lock (Kunal, 1 and 2 Dec 2026). Checked on
+   * the saved figures, then stamped in `selfcheck.hsnCheck`, which the database
+   * reads when the step lands (20261202120000).
+   */
+  const stampHsn = useCallback(async (w: Workings, what: string) => {
+    const h = hsnCheck(w);
+    if (!h.ok) throw new Error(`${h.detail} So it was not ${what}.`);
+    update('selfcheck', (doc) => ({
+      ...doc,
+      hsnCheck: { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, at: new Date().toISOString(), by: me.name || null },
+    }), { action: `Table 17 (HSN) checked before it was ${what}` });
+    const r2 = await flush();
+    if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
+  }, [update, flush, me.name]);
+
+  /**
    * Review & lock, or unlock. Locking first saves everything and re-checks,
    * on the saved figures, that no difference is open — a failed or overtaken
    * save never locks the year.
@@ -548,6 +565,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         throw new Error(`${r.workings.openCount} difference${r.workings.openCount === 1 ? ' still needs' : 's still need'} a reason, so the year was not locked.`);
       }
       payables = r.workings.payables;
+      await stampHsn(r.workings, 'locked');
     }
     let row: SignoffRow;
     try {
@@ -560,7 +578,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       throw e;
     }
     await afterSignoff(row);
-  }, [client.id, financialYear, flush, canVerify, me.id, afterRefusal, afterSignoff]);
+  }, [client.id, financialYear, flush, canVerify, me.id, afterRefusal, afterSignoff, stampHsn]);
 
   const signoff = useCallback<WorkspaceValue['signoff']>(async (action, opts) => {
     if (action === 'prepare' || action === 'verify') {
@@ -591,6 +609,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         const r2 = await flush();
         if (!r2.ok) throw new Error('the self-validation could not be saved, so it was not marked prepared. Try again.');
       }
+      if (!r.workings) throw new Error(`the working could not be read back, so it was not ${what}. Try again.`);
+      await stampHsn(r.workings, what);
     }
     let row: SignoffRow;
     try {
@@ -602,7 +622,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       throw e;
     }
     await afterSignoff(row);
-  }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff]);
+  }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn]);
 
   const workings = useMemo(() => (docs ? compute(docs) : null), [docs, compute]);
   // Sheets saved so far (a version above 0) — "Preparing" as soon as one is.

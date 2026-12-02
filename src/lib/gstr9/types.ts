@@ -869,6 +869,8 @@ export interface SelfCheckDoc {
   answers: Record<string, SelfCheckEntry>;
   /** Written by Mark prepared; read by the database. */
   submitted: SelfCheckSubmitted | null;
+  /** Table 17 check stamped just before Verify and Lock (and Mark prepared): 5N − 5F and the tolerance; the database re-sums Table 17 against it (20261202120000). */
+  hsnCheck?: { expected: number; tolerance: number; at: string; by: string | null };
 }
 
 // ---------------------------------------------------------------------------
