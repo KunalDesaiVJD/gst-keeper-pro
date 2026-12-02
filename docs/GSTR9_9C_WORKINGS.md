@@ -952,8 +952,8 @@ portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel colu
   clients. It sends `__gstkPullSectionAllClients { mode: 'annual_status_pull',
   period_month: '03/YYYY', clientIds }`; the page reads the status again every 15 s until
   every client picked has been tried. GET only: nothing is saved or filed on the portal.
-- **One client (1 Dec 2026).** Each row of the home has its own Pull button (the "Pull"
-  column), and inside a client's working the step heading carries a "Portal 9 / 9C" chip
+- **One client (1 Dec 2026).** Each row of the home has its own Pull button, inside its
+  "GSTR-9 on portal" cell so it is in view without scrolling (2 Dec 2026), and inside a client's working the step heading carries a "Portal 9 / 9C" chip
   with the same colours and a Pull button for that client alone (`FiledStatusChip`). Both
   open the same dialog with that one client (`single`: no Fetch missing / Re-pull all
   choice; it pulls whatever the portal last said) and run the same extension job with

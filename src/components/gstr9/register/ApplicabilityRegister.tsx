@@ -641,10 +641,30 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       header: 'GSTR-9 on portal',
       type: 'display',
       align: 'left',
-      width: 172,
+      width: 220,
       value: (r) => r.v9.label,
       title: (r) => filingTitle(r.v9, r.f9),
-      render: (r) => <FilingStatusCell v={r.v9} f={r.f9} />,
+      // The row's own Pull sits in this cell, in view without scrolling (Kunal, 2 Dec 2026).
+      render: (r) => (
+        <span className="flex items-center justify-between gap-1">
+          <FilingStatusCell v={r.v9} f={r.f9} />
+          {!readOnly && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={() => void pull.open([pullRowOf(r)])}
+              disabled={!!pulling}
+              className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-primary/30 px-1.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              title={`Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`}
+              aria-label={`Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`}
+            >
+              {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
+              Pull
+            </button>
+          )}
+        </span>
+      ),
     },
     {
       key: 'f9c',
@@ -655,29 +675,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       value: (r) => r.v9c.label,
       title: (r) => filingTitle(r.v9c, r.f9c),
       render: (r) => <FilingStatusCell v={r.v9c} f={r.f9c} />,
-    },
-    {
-      key: 'pull',
-      header: 'Pull',
-      type: 'display',
-      align: 'center',
-      width: 56,
-      value: () => '',
-      title: (r) => (readOnly ? undefined : `Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`),
-      activate: (r) => { if (!readOnly && !pulling) void pull.open([pullRowOf(r)]); },
-      render: (r) => (readOnly ? null : (
-        <button
-          type="button"
-          onMouseDown={(e) => e.stopPropagation()}
-          onKeyDown={(e) => e.stopPropagation()}
-          onClick={() => void pull.open([pullRowOf(r)])}
-          disabled={!!pulling}
-          className="inline-flex h-6 w-6 items-center justify-center rounded text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`}
-        >
-          {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
-        </button>
-      )),
     },
     {
       key: 'override',
