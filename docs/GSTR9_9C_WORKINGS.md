@@ -691,10 +691,17 @@ screen where it applies.
     (opening advance), and 5J / 5O from its listed adjustments; the typed values of
     those six rows are not used. Positions taken (the plan's recommended options):
     an advance refunded to a cancelled member is **5O (+)** with its reason (5J only
-    where a credit note was raised in the books); the **tie-out with collections** is a
+    where a credit note was raised in the books, and then **5J (+)**: Table 5 adds 5J, the
+    government utility's sign, which the card and paper D2A had shown as "Less" until 2 Dec 2026); the **tie-out with collections** is a
     check only, never a source of Table 5 (keeps §5): total collected from customers
     less GST included, cheques returned and refunds paid, against the advance
-    received. Because the firm's builders' GSTR-1 and GSTR-3B were mostly not prepared
+    received. The card's Table 5 and paper D2A list **every** row that makes up 5P with the utility's
+    signs (`src/lib/gstr9/table5Lines.ts`: 5P = A + B + C + D − E + F − G − H − I + J − K − L + M + N + O),
+    5O split into its roll-forward lines and its capital goods part, so the list always adds up to 5P;
+    before 2 Dec 2026 it showed only the roll-forward's rows, and a capital goods sale in 5O made it
+    look ₹ off. Table 5 equals the advance received only while **5A is the revenue recognised** in the
+    roll-forward: the diff line `gstr9c.builder.5A` (5A − revenue) stays open until they agree or a
+    reason is given, and the card warns when the advance received or 5P comes out negative. Because the firm's builders' GSTR-1 and GSTR-3B were mostly not prepared
     in this app, the Builder module usually holds no receipts, so the tie-out is
     **typed from the collection register / bank book** by default; "Fill from Builder
     module" reads its receipts (excl. GST, bounced cheques left out) and refunds only

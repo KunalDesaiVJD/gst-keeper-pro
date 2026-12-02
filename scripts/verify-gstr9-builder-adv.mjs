@@ -72,6 +72,29 @@ const off = D.emptyDocs();
 off.gstr9c.t5.I = 5;
 is('off: typed 5I kept', E.computeWorkings(off, { clientName: 'T', gstin: 'x', financialYear: '2024-25', noItcBuilder: false }).gstr9c.t5.rows.I, 5);
 
+// Table 5 walk (table5Lines.ts): every row that feeds 5P, the utility's signs, so it adds up to 5P
+// even with 5O's capital goods part and a typed row the roll-forward does not fill (2 Dec 2026).
+const L = await load('src/lib/gstr9/table5Lines.ts');
+const cgDocs = D.emptyDocs();
+cgDocs.gstr9c.t5A = 86689361;
+cgDocs.gstr9c.t5OCg = 200000;
+cgDocs.gstr9c.t5.D = 1000;
+cgDocs.gstr9c.builderAdv = { ...B.emptyBuilderAdv(), openingAdvance: 101399500, closingAdvance: 3802000, revenue: 229780000,
+  adjustments: [{ id: 'j', row: 'J', label: 'Credit note in the books', amount: 5000, reason: 'x' }] };
+const wc = E.computeWorkings(cgDocs, { clientName: 'T', gstin: '27AAAAA0000A1Z5', financialYear: '2025-26', noItcBuilder: false });
+eq('5P = A + C − I + D + J + O(capital goods)', wc.gstr9c.t5.P, 86689361 + 3802000 - 101399500 + 1000 + 5000 + 200000);
+const walk = L.table5Walk(wc.gstr9c.t5.rows, wc.gstr9c.t5.OCg, ['B', 'C', 'H', 'I']);
+eq('walk adds up to 5P', walk.reduce((s, l) => s + l.effect, 0), wc.gstr9c.t5.P);
+is('walk lists 5O capital goods', walk.some((l) => l.key === 'Ocg' && l.value === 200000), true);
+is('walk lists a typed 5D', walk.some((l) => l.key === 'D'), true);
+is('5J adds (utility sign)', walk.find((l) => l.key === 'J').sign, 1);
+is('5I takes off', walk.find((l) => l.key === 'I').sign, -1);
+const revLine = wc.diffs.find((d) => d.key === 'gstr9c.builder.5A');
+is('5A vs revenue line raised', !!revLine, true);
+eq('5A vs revenue gap', revLine.diff.t, 86689361 - 229780000);
+const tied5A = E.computeWorkings({ ...cgDocs, gstr9c: { ...cgDocs.gstr9c, t5A: 229780000 } }, { clientName: 'T', gstin: '27AAAAA0000A1Z5', financialYear: '2025-26', noItcBuilder: false });
+eq('5A = revenue: 5P = advance received + other rows', tied5A.gstr9c.t5.P, B.rollForward(cgDocs.gstr9c.builderAdv).received + 1000 + 5000 + 200000);
+
 // The one-open-year rule.
 const chain = [
   { fy: '2022-23', doc: y1, closed: true, closedHow: 'closed' },
