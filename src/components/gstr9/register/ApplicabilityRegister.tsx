@@ -432,6 +432,10 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const filingRows = visible.filter((r) => r.a.file9 || r.v9.key === 'filed' || r.v9.key === 'filed_late');
   const filingN = (f: FilingFilter) => filingRows.filter((r) => inFilingFilter(r, f)).length;
   const filedN = filingN('filed');
+  // Each return counted on its own (2 Dec 2026): a GSTR-9 filed while its 9C is still open was not counted at all.
+  const filed9N = filingRows.filter((r) => verdictFilter(r.v9.key) === 'filed').length;
+  const rows9c = visible.filter((r) => r.a.file9c || verdictFilter(r.v9c.key) === 'filed');
+  const filed9cN = rows9c.filter((r) => verdictFilter(r.v9c.key) === 'filed').length;
   const overdueN = filingN('overdue');
   const pendingN = filingN('pending');
   const notPulledN = filingN('not_pulled');
@@ -800,7 +804,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       toneColumn: headers.indexOf('GSTR-9 on portal'),
       rowTones: rows.map((r) => TONE_X[rowFilingTone(r) ?? 'muted']),
       kpis: [
-        { label: 'Filed on the GST portal', value: `${filedN} / ${filingRows.length}`, tone: filingRows.length && filedN === filingRows.length ? 'good' : 'info' },
+        { label: 'GSTR-9 filed on the GST portal', value: `${filed9N} / ${filingRows.length}`, tone: filingRows.length && filed9N === filingRows.length ? 'good' : 'info' },
+        { label: 'GSTR-9C filed on the GST portal', value: `${filed9cN} / ${rows9c.length}`, tone: rows9c.length && filed9cN === rows9c.length ? 'good' : 'info' },
+        { label: 'Both filed', value: `${filedN} / ${filingRows.length}`, tone: filingRows.length && filedN === filingRows.length ? 'good' : 'info' },
         { label: 'Overdue', value: overdueN, tone: overdueN ? 'bad' : 'good' },
         { label: 'Pending (not yet due)', value: pendingN, tone: pendingN ? 'warn' : 'good' },
         { label: 'Not pulled / pull failed', value: notPulledN, tone: notPulledN ? 'warn' : 'good' },
@@ -861,9 +867,12 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         />
         <KpiTile
           label="Filed on the GST portal"
-          value={`${filedN} / ${filingRows.length}`}
+          value={`GSTR-9 ${filed9N} / ${filingRows.length}`}
           hint={
             <span className="flex flex-wrap gap-x-1.5">
+              <button type="button" onClick={() => pickFilingFilter('filed')} className="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Clients whose GSTR-9 and (where it is filed) GSTR-9C are both filed">
+                9C {filed9cN} / {rows9c.length} · both {filedN}
+              </button>
               {([['overdue', overdueN, 'overdue', 'text-destructive'], ['pending', pendingN, 'pending', 'text-foreground'], ['not_pulled', notPulledN, 'not pulled', 'text-muted-foreground']] as const)
                 .filter(([, n]) => n > 0)
                 .map(([k, n, w, c]) => (
