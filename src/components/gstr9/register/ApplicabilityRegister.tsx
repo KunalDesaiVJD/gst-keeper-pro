@@ -8,17 +8,16 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Tabs } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
-import { currentActorId } from '@/lib/changeLogHeaders';
 import { cn } from '@/lib/utils';
 import { formatPulledAt } from '@/lib/pullStamp';
 import {
-  annualPeriodOf, dmy, filingVerdict, verdictFilter,
+  dmy, filingVerdict, verdictFilter,
   type FilingFilter, type FilingTone, type FilingVerdict, type PortalFiling,
 } from '@/lib/gstr9/filedStatus';
 import { loadAnnualFilings } from '@/lib/gstr9/filedStatusLoad';
 import { accentClass, FilingStatusCell, filingTitle } from './FilingStatusCell';
 import { FilingPullDialog, type FilingPullRow } from './FilingPullDialog';
+import { useAnnualStatusPull } from './useAnnualStatusPull';
 import { applicability, croreText, panOf, thresholdsFor, type Applicability, type ApplicabilityInput, type Override, type SchemeChange } from '@/lib/gstr9/applicability';
 import { dmyOf } from '@/lib/gstr9/activePeriod';
 import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/allClientsReports';
@@ -254,39 +253,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     }
   }, [financialYear]);
   useEffect(() => { setFilings(new Map()); void loadFilings(); }, [loadFilings]);
+  const pull = useAnnualStatusPull(financialYear, filings, loadFilings);
+  const { pulling } = pull;
 
-  // The browser extension (it and this page can load in either order).
-  const [ext, setExt] = useState<{ ready: boolean; version: string | null }>({ ready: false, version: null });
-  const [pullDialog, setPullDialog] = useState<{ loading: boolean; rows: FilingPullRow[] } | null>(null);
-  const [pulling, setPulling] = useState<{ ids: string[]; since: number } | null>(null);
-  useEffect(() => {
-    const onMsg = (e: MessageEvent) => {
-      const d = e.data as Record<string, unknown> | null;
-      if (!d || typeof d !== 'object') return;
-      if (d.__gstkExtensionReady) setExt({ ready: true, version: typeof d.version === 'string' ? d.version : null });
-      const res = d.__gstkPullSectionAllClientsResult as { ok?: boolean; error?: string; count?: number } | undefined;
-      if (res && e.source === window) {
-        if (res.ok) toast.info(`Portal tab opened: ${res.count ?? ''} client${res.count === 1 ? '' : 's'} to log in. Type each CAPTCHA; the status fills in here as each is read.`);
-        else { toast.error('The pull did not start: ' + (res.error || 'the extension gave no reason')); setPulling(null); }
-      }
-    };
-    window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
-    ping();
-    const t1 = setTimeout(ping, 400);
-    const t2 = setTimeout(ping, 1200);
-    return () => { window.removeEventListener('message', onMsg); clearTimeout(t1); clearTimeout(t2); };
-  }, []);
-  // While a pull runs, read the status again every 15 s until each client picked has been tried (at most ~2 min a client).
-  useEffect(() => {
-    if (!pulling) return;
-    const until = pulling.since + Math.max(5, pulling.ids.length * 2) * 60_000;
-    const t = setInterval(() => {
-      if (Date.now() > until) { setPulling(null); return; }
-      void loadFilings();
-    }, 15_000);
-    return () => clearInterval(t);
-  }, [pulling, loadFilings]);
 
   const byPan = useMemo(() => {
     const m = new Map<string, string[]>();
@@ -450,52 +419,12 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const notPulledN = filingN('not_pulled');
   const lastRead = filingRows.flatMap((r) => [r.f9?.pulledAt, r.f9c?.pulledAt]).filter((x): x is string => !!x).sort().pop() ?? null;
   const pickFilingFilter = (f: FilingFilter) => { setFilingFilter(f); setFilter('all'); };
+  const pullRowOf = (r: Row): FilingPullRow => ({
+    id: r.id, name: r.c.name, gstin: r.c.gstin, g9: r.f9, g9c: r.f9c, v9: r.v9, v9c: r.v9c, files9c: r.a.file9c, blocked: null,
+  });
+  /** Every client that files, in this view. */
+  const openPull = () => void pull.open(visible.filter((r) => r.a.file9 || r.a.file9c).map(pullRowOf));
 
-  // A pull is over once every client it took has been tried since it started.
-  useEffect(() => {
-    if (!pulling) return;
-    const done = pulling.ids.filter((id) => {
-      const fl = filings.get(id);
-      const t = Math.max(Date.parse(fl?.g9?.triedAt ?? '') || 0, Date.parse(fl?.g9?.pulledAt ?? '') || 0);
-      return t >= pulling.since - 60_000;
-    }).length;
-    if (done >= pulling.ids.length) { setPulling(null); toast.success(`GSTR-9 / 9C filed status read for ${done} client${done === 1 ? '' : 's'}.`); }
-  }, [filings, pulling]);
-
-  const openPull = async () => {
-    const cands = visible.filter((r) => r.a.file9 || r.a.file9c);
-    const base0: FilingPullRow[] = cands.map((r) => ({
-      id: r.id, name: r.c.name, gstin: r.c.gstin, g9: r.f9, g9c: r.f9c, v9: r.v9, v9c: r.v9c, files9c: r.a.file9c, blocked: null,
-    }));
-    setPullDialog({ loading: true, rows: base0 });
-    try {
-      const creds = new Map<string, { gst_user_id: string | null; portal_login_issue: string | null }>();
-      const ids = cands.map((r) => r.id);
-      for (let i = 0; i < ids.length; i += 200) {
-        const { data, error } = await supabase.from('clients').select('id, gst_user_id, portal_login_issue').in('id', ids.slice(i, i + 200));
-        if (error) throw new Error(error.message);
-        (data ?? []).forEach((c) => creds.set(c.id, c));
-      }
-      setPullDialog({
-        loading: false,
-        rows: base0.map((r) => {
-          const c = creds.get(r.id);
-          return { ...r, blocked: !c?.gst_user_id ? 'No saved GST portal login' : c.portal_login_issue ? 'Portal password refused: fix it in Notices · Settings' : null };
-        }),
-      });
-    } catch (e) {
-      toast.error('Could not read the clients’ portal logins: ' + (e instanceof Error ? e.message : String(e)));
-      setPullDialog({ loading: false, rows: base0 });
-    }
-  };
-  const startPull = (ids: string[]) => {
-    setPullDialog(null);
-    const period = annualPeriodOf(financialYear);
-    if (!period || !ids.length) return;
-    setPulling({ ids, since: Date.now() });
-    window.postMessage({ __gstkPullSectionAllClients: { mode: 'annual_status_pull', period_month: period, clientIds: ids, actorId: currentActorId() } }, '*');
-    toast.info(`Pulling the GSTR-9 / 9C filed status of ${ids.length} client${ids.length === 1 ? '' : 's'} in one portal tab: type each client's CAPTCHA at login.`);
-  };
   const allotUnallotted = () => {
     setFilter('file');
     setView('all');
@@ -728,6 +657,29 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       render: (r) => <FilingStatusCell v={r.v9c} f={r.f9c} />,
     },
     {
+      key: 'pull',
+      header: 'Pull',
+      type: 'display',
+      align: 'center',
+      width: 56,
+      value: () => '',
+      title: (r) => (readOnly ? undefined : `Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`),
+      activate: (r) => { if (!readOnly && !pulling) void pull.open([pullRowOf(r)]); },
+      render: (r) => (readOnly ? null : (
+        <button
+          type="button"
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}
+          onClick={() => void pull.open([pullRowOf(r)])}
+          disabled={!!pulling}
+          className="inline-flex h-6 w-6 items-center justify-center rounded text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`}
+        >
+          {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
+        </button>
+      )),
+    },
+    {
       key: 'override',
       header: 'Override',
       type: 'display',
@@ -767,7 +719,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       title: (r) => r.note || 'e.g. why the client wishes the return filed',
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [th, onOpen, entries, clients, openSignoff, isSuper, openOverride]);
+  ], [th, onOpen, entries, clients, openSignoff, isSuper, openOverride, pulling, readOnly, pull.open]);
 
   /** The sign-off as spreadsheet columns (no notes — they stay in the working). */
   const signoffExport = (r: Row): Record<string, string | number> => {
@@ -937,7 +889,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 <Label htmlFor="ar-show-inactive" className="text-xs font-normal">Show inactive</Label>
               </div>
               {!readOnly && (
-                <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => void openPull()} disabled={loading || !!pulling}
+                <Button type="button" size="sm" variant="outline" className="h-8" onClick={openPull} disabled={loading || !!pulling}
                   title="Read each client's GSTR-9 / 9C filed status, ARN and date of filing from the GST portal (browser extension)">
                   {pulling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="mr-1 h-3.5 w-3.5" />}
                   {pulling ? `Pulling ${pulling.ids.length}…` : 'Pull filed status'}
@@ -1001,16 +953,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         />
       </Tabs>
       <BulkAllotDialog open={bulkOpen} onOpenChange={setBulkOpen} rows={allotScope} />
-      <FilingPullDialog
-        open={!!pullDialog}
-        loading={!!pullDialog?.loading}
-        financialYear={financialYear}
-        rows={pullDialog?.rows ?? []}
-        extReady={ext.ready}
-        extVersion={ext.version}
-        onCancel={() => setPullDialog(null)}
-        onConfirm={startPull}
-      />
+      <FilingPullDialog {...pull.dialogProps} />
       {isSuper && (
         <OverrideDialog target={overrideFor} financialYear={financialYear} actorId={me.id} onClose={() => setOverrideFor(null)} onSaved={onOverrideSaved} />
       )}

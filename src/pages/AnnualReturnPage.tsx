@@ -22,6 +22,7 @@ import RevisionHistory from '@/components/gstr9/overview/RevisionHistory';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import ApplicabilityRegister from '@/components/gstr9/register/ApplicabilityRegister';
 import ApplicabilityChip from '@/components/gstr9/register/ApplicabilityChip';
+import FiledStatusChip from '@/components/gstr9/register/FiledStatusChip';
 import { PAGE_ROOT_ATTR, STEPBAR_H_VAR } from '@/components/gstr9/reco/StepTabs';
 
 const FY_STORAGE_KEY = 'gstk_annual_return_fy';
@@ -283,8 +284,9 @@ const Workspace: React.FC = () => {
         <p className="min-w-[14rem] flex-1 text-xs leading-snug text-muted-foreground">
           {step.intro} <span className="inline-block max-w-full break-words rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <ApplicabilityChip />
+          <FiledStatusChip />
           <SaveIndicator />
           <HistoryButton />
           <ExportMenu />

@@ -952,6 +952,13 @@ portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel colu
   clients. It sends `__gstkPullSectionAllClients { mode: 'annual_status_pull',
   period_month: '03/YYYY', clientIds }`; the page reads the status again every 15 s until
   every client picked has been tried. GET only: nothing is saved or filed on the portal.
+- **One client (1 Dec 2026).** Each row of the home has its own Pull button (the "Pull"
+  column), and inside a client's working the step heading carries a "Portal 9 / 9C" chip
+  with the same colours and a Pull button for that client alone (`FiledStatusChip`). Both
+  open the same dialog with that one client (`single`: no Fetch missing / Re-pull all
+  choice; it pulls whatever the portal last said) and run the same extension job with
+  `clientIds: [id]`. The pull logic is one hook, `useAnnualStatusPull`, shared by the home
+  and the working; `loadAnnualFilings(fy, clientId)` reads one client's rows.
 
 ## 15. Table 17 (HSN, outward) is compulsory and must tie (1 Dec 2026)
 
