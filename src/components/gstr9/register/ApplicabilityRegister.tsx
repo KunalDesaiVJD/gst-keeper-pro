@@ -12,10 +12,10 @@ import { cn } from '@/lib/utils';
 import { formatPulledAt } from '@/lib/pullStamp';
 import {
   dmy, filingVerdict, verdictFilter,
-  type FilingFilter, type FilingTone, type FilingVerdict, type PortalFiling,
+  type AnnualPdf, type FilingFilter, type FilingTone, type FilingVerdict, type PortalFiling,
 } from '@/lib/gstr9/filedStatus';
-import { loadAnnualFilings } from '@/lib/gstr9/filedStatusLoad';
-import { accentClass, FilingStatusCell, filingTitle } from './FilingStatusCell';
+import { loadAnnualFilings, type AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
+import { accentClass, FiledPdfLink, FilingStatusCell, filingTitle } from './FilingStatusCell';
 import { FilingPullDialog, type FilingPullRow } from './FilingPullDialog';
 import { useAnnualStatusPull } from './useAnnualStatusPull';
 import { applicability, croreText, panOf, thresholdsFor, type Applicability, type ApplicabilityInput, type Override, type SchemeChange } from '@/lib/gstr9/applicability';
@@ -68,6 +68,9 @@ interface Row extends Entry, SignoffRowInfo {
   /** What the GST portal last said about the year's GSTR-9 / 9C (filedStatus.ts), and its verdict. */
   f9: PortalFiling | null;
   f9c: PortalFiling | null;
+  /** The filed PDFs a one-client Pull stored (extension 0.20.3). */
+  p9: AnnualPdf | null;
+  p9c: AnnualPdf | null;
   v9: FilingVerdict;
   v9c: FilingVerdict;
 }
@@ -209,7 +212,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
-  const [filings, setFilings] = useState<Map<string, { g9: PortalFiling | null; g9c: PortalFiling | null }>>(new Map());
+  const [filings, setFilings] = useState<Map<string, AnnualFilings>>(new Map());
   const [filingFilter, setFilingFilter] = useState<FilingFilter | null>(null);
   const seq = useRef(0);
   const entriesRef = useRef(entries);
@@ -291,6 +294,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     return {
       f9,
       f9c,
+      p9: fl?.p9 ?? null,
+      p9c: fl?.p9c ?? null,
       v9: filingVerdict('GSTR-9', a, f9, financialYear),
       v9c: filingVerdict('GSTR-9C', a, f9c, financialYear),
       ...e,
@@ -641,13 +646,13 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       header: 'GSTR-9 on portal',
       type: 'display',
       align: 'left',
-      width: 220,
+      width: 250,
       value: (r) => r.v9.label,
-      title: (r) => filingTitle(r.v9, r.f9),
+      title: (r) => filingTitle(r.v9, r.f9, r.p9),
       // The row's own Pull sits in this cell, in view without scrolling (Kunal, 2 Dec 2026).
       render: (r) => (
         <span className="flex items-center justify-between gap-1">
-          <FilingStatusCell v={r.v9} f={r.f9} />
+          <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9} f={r.f9} /><FiledPdfLink pdf={r.p9} label="GSTR-9" /></span>
           {!readOnly && (
             <button
               type="button"
@@ -671,10 +676,10 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       header: 'GSTR-9C on portal',
       type: 'display',
       align: 'left',
-      width: 172,
+      width: 200,
       value: (r) => r.v9c.label,
-      title: (r) => filingTitle(r.v9c, r.f9c),
-      render: (r) => <FilingStatusCell v={r.v9c} f={r.f9c} />,
+      title: (r) => filingTitle(r.v9c, r.f9c, r.p9c),
+      render: (r) => <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9c} f={r.f9c} /><FiledPdfLink pdf={r.p9c} label="GSTR-9C" /></span>,
     },
     {
       key: 'override',

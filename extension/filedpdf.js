@@ -326,6 +326,10 @@
     const arnDate = arnDateIn(flat);
     const fail = (reason) => ({ ok: false, reason, form: head.slice(0, 60), arnDate });
     if (!flat) return fail('The PDF has no text that could be read, so it could not be checked.');
+    // 0.20.3: a GSTR-9's system-computed summary is never the filed return either.
+    if (/system\s+computed/i.test(head)) {
+      return fail('The portal gave the system-computed summary, not the filed return.');
+    }
     if (/system\s+generated\s+summary/i.test(head)) {
       return fail('The portal gave the System generated summary, not the filed return.');
     }

@@ -400,7 +400,7 @@
     location.href = 'https://services.gst.gov.in/services/login';
     return;
   }
-  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
+  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'annual_pdf' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
     job.retries = (job.retries || 0) + 1;
     if (job.retries > 2) {
       // 0.8.6: a GSTR-1 upload, NIL, Refresh errors or GSTR-3B push ends with a
@@ -451,6 +451,11 @@
         // 0.20.2: both rows say so (updated_at: the Annual Return dashboard polls for a row newer than its click).
         for (const rt of ['GSTR9_STATUS', 'GSTR9C_STATUS']) {
           try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, rt, { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the annual return status', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+        }
+      } else if (job.step === 'annual_pdf') {
+        // 0.20.3: both PDF rows say so.
+        for (const rt of ['GSTR9_PDF', 'GSTR9C_PDF']) {
+          try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, rt, { status: 'PDF FAILED: session kept dropping (bounced to login/error page 3x) while downloading the annual return PDF', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
         }
       } else if (job.step === 'gstr9_8a_pull') {
         // 0.18.0: the status only, so an 8A saved earlier still counts.
@@ -523,6 +528,8 @@
     else if (job.step === 'gstr9_8a_pull') await handleGstr9EightAPull(job, cur, progress);
     // 0.20.2: GSTR-9 / 9C filed status for the Annual Return dashboard.
     else if (job.step === 'annual_status') await handleAnnualStatus(job, cur, progress);
+    // 0.20.3: one client's filed GSTR-9 / 9C PDF (with its status).
+    else if (job.step === 'annual_pdf') await handleAnnualPdf(job, cur, progress);
     // 0.19.0: vendor GSTINs on Search Taxpayer (the Vendor GSTIN Risk report's Pull).
     else if (job.step === 'gstin_search') await handleGstinSearch(job, cur, progress);
     // 0.19.6: vendor e-invoice status on the IRP's public search (no portal login).
@@ -657,7 +664,7 @@
       await setJob(job);
       banner('Period done — moving to ' + job.period + '…', '#2563eb');
       // GSTR-9 years go to the Annual Return page, not the current FY's return filing.
-      location.href = job.mode === 'gstr9_pull' || job.mode === 'gstr9_8a_pull' || job.mode === 'annual_status_pull' ? 'https://return.gst.gov.in/returns2/auth/annualreturn' : 'https://return.gst.gov.in/returns/auth/dashboard';
+      location.href = job.mode === 'gstr9_pull' || job.mode === 'gstr9_8a_pull' || job.mode === 'annual_status_pull' || job.mode === 'annual_pdf_pull' ? 'https://return.gst.gov.in/returns2/auth/annualreturn' : 'https://return.gst.gov.in/returns/auth/dashboard';
       return;
     }
     // 0.15.0: returns of this client the pull did not reach (a refused
@@ -1068,6 +1075,12 @@
         // 0.20.2: GSTR-9 / 9C filed status (read only, nothing pressed).
         banner('Logged in — reading the GSTR-9 / 9C filed status…' + progress);
         job.step = 'annual_status';
+        await setJob(job);
+        location.href = 'https://return.gst.gov.in/returns2/auth/annualreturn';
+      } else if (job.mode === 'annual_pdf_pull') {
+        // 0.20.3: one client's filed GSTR-9 / 9C PDF (read and download only).
+        banner('Logged in — downloading the filed GSTR-9 / 9C PDF…' + progress);
+        job.step = 'annual_pdf';
         await setJob(job);
         location.href = 'https://return.gst.gov.in/returns2/auth/annualreturn';
       } else if (job.mode === 'gstr9_8a_pull') {
@@ -6169,6 +6182,186 @@
     banner('FY ' + fyLabel + ' → ' + said.join(' · ') + progress, failed ? '#d97706' : '#16a34a');
     await sleep(1200);
     await advance(job);
+  }
+
+  // ── 0.20.3: one client's filed GSTR-9 / GSTR-9C PDF (mode annual_pdf_pull) ─
+  // The Annual Return home's per-client Pull (a row's button, or a client's
+  // working). For the year ending job.period (03/YYYY) it first reads the
+  // filed status as annual_status_pull does (formdetails, rows GSTR9_STATUS /
+  // GSTR9C_STATUS), then for each return the portal shows filed: on the Annual
+  // Return page it picks the FY, presses SEARCH, then the return's VIEW, and
+  // on the return's page presses its "Download … (PDF)" button. The PDF the
+  // page builds (inject.js's Blob hook) is kept only when it shows the
+  // return's ARN (filedpdf.js) and is stored at return-pdfs/<client>/03-YYYY/
+  // with a new name each pull (never over an earlier file), on the rows
+  // GSTR9_PDF / GSTR9C_PDF (summary.pdf_url). Nothing on the portal is saved,
+  // submitted or filed. Not seen live when written: what the page showed
+  // (its buttons, the PDF's first words) goes on the row, so a miss says why.
+  function apdfForms() { return [
+    { rtnTyp: 'GSTR9', returnType: 'GSTR-9', pdfRow: 'GSTR9_PDF', head: /^\s*GSTR[\s-]*9\s*$/i },
+    { rtnTyp: 'GSTR9C', returnType: 'GSTR-9C', pdfRow: 'GSTR9C_PDF', head: /^\s*GSTR[\s-]*9C\s*$/i },
+  ]; }
+  // The buttons of one return's tile on the Annual Return page: the smallest
+  // box whose heading names that return (GSTR-9 is never the 9A / 9C tile).
+  function apdfTileButtons(head) {
+    const heads = $$('h1,h2,h3,h4,h5,p,span,div,strong,b,label').filter((e) => e.offsetParent !== null && head.test(e.textContent || ''));
+    for (const h of heads) {
+      let box = h.parentElement;
+      for (let i = 0; box && i < 6; i++, box = box.parentElement) {
+        const btns = [...box.querySelectorAll('button, a.btn, input[type=button]')].filter((b) => b.offsetParent !== null && !b.disabled);
+        if (btns.length) return btns;
+      }
+    }
+    return [];
+  }
+  // The return page's own PDF download: "DOWNLOAD FILED GSTR-9 (PDF)" and the
+  // like; never the system-computed summary, Table 8A, an Excel or a JSON.
+  function apdfPdfButton(form) {
+    const other = form.rtnTyp === 'GSTR9' ? /9C|9A/ : /\b9A\b/;
+    const c = visibleButtons().filter((b) => {
+      const t = btnText(b);
+      return t.length < 90 && /PDF/.test(t) && /DOWNLOAD|PREVIEW|VIEW|PRINT/.test(t)
+        && !/SYSTEM|COMPUTED|8A|EXCEL|JSON|DRAFT/.test(t) && !other.test(t.replace(/GSTR[\s-]*9(?![A-Z0-9])/g, ''));
+    });
+    c.sort((a, b) => (/FILED/.test(btnText(b)) ? 1 : 0) - (/FILED/.test(btnText(a)) ? 1 : 0));
+    return c[0] || null;
+  }
+  // Pure: the PDF row for one return. outcome = { url, arn, filedDate, note, form, seen }.
+  function annualPdfPatch(form, outcome, nowIso, extVersion) {
+    const base = { source: 'annual_pdf_pull', rtn_typ: form.rtnTyp, ext_version: extVersion || null, read_at: nowIso,
+      pdf_url: outcome.url || null, pdf_form: outcome.form || null, seen: outcome.seen || null };
+    if (outcome.url) {
+      return { status: 'PDF stored', arn: outcome.arn || null, filed_date: outcome.filedDate || null, updated_at: nowIso, pulled_at: nowIso,
+        summary: Object.assign(base, { note: null }) };
+    }
+    const why = String(outcome.note || 'no PDF came from the portal').replace(/\s+/g, ' ').trim().slice(0, 300);
+    return { status: (outcome.notFiled ? 'NOT FILED: ' : 'PDF FAILED: ') + why, arn: outcome.arn || null, filed_date: outcome.filedDate || null,
+      updated_at: nowIso, summary: Object.assign(base, { note: why }) };
+  }
+
+  async function handleAnnualPdf(job, cur, progress) {
+    const APDF_FORMS = apdfForms();
+    if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = G9_PAGE(); return; }
+    const period = String(job.period || '');
+    if (!/^03\/\d{4}$/.test(period)) {
+      banner('Bad annual return period "' + period + '" (expected 03/YYYY) — skipped.' + progress, '#dc2626');
+      await sleep(1500);
+      await advance(job);
+      return;
+    }
+    const yyyy = parseInt(period.slice(3), 10);
+    const retPeriod = '03' + yyyy;
+    const fyLabel = (yyyy - 1) + '-' + String(yyyy).slice(-2);
+    if (!job.apdf || job.apdf.period !== period || job.apdf.clientId !== cur.clientId) {
+      job.apdf = { period, clientId: cur.clientId, idx: 0, phase: 'status', forms: {} };
+      await setJob(job);
+    }
+    const st = job.apdf;
+    const record = async (form, outcome) => {
+      const patch = annualPdfPatch(form, outcome, new Date().toISOString(), EXT_VERSION);
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, period, form.pdfRow, patch); }
+      catch (e) { banner(form.returnType + ' PDF row not saved: ' + ((e && e.message) || e) + progress, '#dc2626'); await sleep(1500); }
+      st.forms[form.rtnTyp] = Object.assign({}, st.forms[form.rtnTyp], { done: true, said: patch.status });
+    };
+    const next = async () => {
+      st.idx++;
+      st.phase = 'open';
+      st.viewAt = null;
+      await setJob(job);
+      if (st.idx < APDF_FORMS.length) { location.href = G9_PAGE(); return; }
+      const said = APDF_FORMS.map((f) => f.returnType + ': ' + ((st.forms[f.rtnTyp] && st.forms[f.rtnTyp].said) || '—')).join(' · ');
+      banner('FY ' + fyLabel + ' → ' + said + progress, /FAILED/.test(said) ? '#d97706' : '#16a34a');
+      delete job.apdf;
+      await setJob(job);
+      await sleep(1500);
+      await advance(job);
+    };
+
+    // 1. The filed status of both returns (as annual_status_pull), once.
+    if (st.phase === 'status') {
+      banner('FY ' + fyLabel + ': reading the GSTR-9 / 9C filed status…' + progress);
+      await sleep(2500);
+      for (const form of APDF_FORMS) {
+        const answer = await annualFormDetails(retPeriod, form.rtnTyp);
+        const patch = annualStatusPatch(form.rtnTyp, answer, new Date().toISOString(), EXT_VERSION);
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, period, form.rtnTyp === 'GSTR9' ? 'GSTR9_STATUS' : 'GSTR9C_STATUS', patch); } catch (e) { /* the PDF row still says what happened */ }
+        st.forms[form.rtnTyp] = { status: patch.status, arn: patch.arn || null, filedDate: patch.filed_date || null };
+      }
+      st.phase = 'open';
+      await setJob(job);
+    }
+
+    const form = APDF_FORMS[st.idx];
+    if (!form) { await next(); return; }
+    const info = st.forms[form.rtnTyp] || {};
+    if (info.status !== 'Filed' || !info.arn) {
+      await record(form, { notFiled: info.status === 'Not filed', note: info.status === 'Not filed' ? 'the portal shows it not filed' : 'its filed status could not be read (' + (info.status || 'no answer') + ')' });
+      await next();
+      return;
+    }
+
+    // 2. On the Annual Return page: FY, SEARCH, the return's VIEW.
+    if (st.phase === 'open') {
+      if (!/returns2\/auth\/annualreturn/.test(location.pathname)) { location.href = G9_PAGE(); return; }
+      banner(form.returnType + ' FY ' + fyLabel + ': opening the filed return…' + progress);
+      await sleep(2500);
+      const sel = await selectWhereOption(fyLabel, { timeout: 15000 }) || await selectWhereOption((yyyy - 1) + '-' + yyyy, { timeout: 3000 });
+      if (!sel) { await record(form, { arn: info.arn, filedDate: info.filedDate, note: 'could not choose FY ' + fyLabel + ' on the Annual Return page' }); await next(); return; }
+      await sleep(500);
+      const search = visibleButtons().find((b) => /^SEARCH$/.test(btnText(b)));
+      if (search) search.click();
+      let view = null;
+      let btns = [];
+      for (let i = 0; i < 20 && !view; i++) {
+        await sleep(750);
+        btns = apdfTileButtons(form.head);
+        view = btns.find((b) => /^VIEW( GSTR[\s-]*9C?)?$/.test(btnText(b))) || btns.find((b) => /VIEW/.test(btnText(b)) && !/PDF|EXCEL|JSON/.test(btnText(b)));
+      }
+      if (!view) {
+        await record(form, { arn: info.arn, filedDate: info.filedDate, note: 'no VIEW button on the ' + form.returnType + ' tile',
+          seen: btns.map(btnText).slice(0, 12).join(' | ') || visibleButtons().map(btnText).filter((t) => t.length < 60).slice(0, 20).join(' | ') });
+        await next();
+        return;
+      }
+      st.phase = 'view';
+      st.viewAt = Date.now();
+      await setJob(job);
+      view.click();
+    }
+
+    // 3. On the return's page: its PDF download, kept only when it shows the ARN.
+    if (st.phase === 'view') {
+      if (st.pdfClicked) {
+        await record(form, { arn: info.arn, filedDate: info.filedDate, note: 'the download opened a page instead of a file, so no PDF was stored' });
+        st.pdfClicked = false;
+        await next();
+        return;
+      }
+      banner(form.returnType + ' FY ' + fyLabel + ': downloading the filed PDF…' + progress);
+      let btn = null;
+      for (let i = 0; i < 40 && !btn; i++) { await sleep(750); btn = apdfPdfButton(form); }
+      if (!btn) {
+        await record(form, { arn: info.arn, filedDate: info.filedDate, note: 'no PDF download button on ' + location.pathname,
+          seen: visibleButtons().map(btnText).filter((t) => t.length < 70).slice(0, 25).join(' | ') });
+        await next();
+        return;
+      }
+      st.pdfClicked = true;
+      await setJob(job);
+      const captured = await captureFiledPdf(btn, { arn: info.arn, returnType: form.returnType }, 30000);
+      st.pdfClicked = false;
+      await setJob(job);
+      let url = null;
+      let note = captured.reason || null;
+      if (captured.dataUrl) {
+        const path = cur.clientId + '/' + period.replace('/', '-') + '/' + form.returnType + '-' + info.arn + '-' + Date.now() + '.pdf';
+        try { url = await GSTKdb.uploadPdf(path, captured.dataUrl, { upsert: false }); note = null; }
+        catch (e) { note = 'the checked PDF could not be uploaded (' + ((e && e.message) || e) + ')'; }
+      }
+      await record(form, { url, arn: info.arn, filedDate: info.filedDate || (captured.check && captured.check.arnDate) || null, note,
+        form: captured.check && captured.check.form, seen: btnText(btn) });
+      await next();
+    }
   }
 
   // ── 0.18.0: GSTR-9 Table 8A document details (mode gstr9_8a_pull) ──────────

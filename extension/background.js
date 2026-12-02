@@ -1246,7 +1246,7 @@ const API = {
       throw new Error('Bad period_months for the e-invoice year pull (MM/YYYY each).');
     }
     // 0.20.2: the GSTR-9 / 9C filed status: each FY by its closing March.
-    if (info.mode === 'annual_status_pull' && periods.some((p) => !ANNUAL_PERIOD_RE.test(String(p || '')))) {
+    if ((info.mode === 'annual_status_pull' || info.mode === 'annual_pdf_pull') && periods.some((p) => !ANNUAL_PERIOD_RE.test(String(p || '')))) {
       throw new Error('Bad period for the GSTR-9 / 9C status pull (03/YYYY, the FY\'s closing March).');
     }
     const job = {
