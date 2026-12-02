@@ -27,11 +27,11 @@ The JSON is the same for FY 2024-25 and FY 2025-26.
 {"gstr9cdata":{"audited_data":{
   gstin, fp ("0320" + last two digits of the FY, e.g. 032026), act_name,
   table5 {turnovr … unrec_turnovr}, table6? {rsn:[{number:"RSN1",desc}]},
-  table7 {annul_turn_adj, othr_turnovr, zero_sup, rev_sup, rev_sup_ecom, tax_turn_adj, tax_turn_annul, unrec_tax_turn}, table8?,
+  table7 {annul_turn_adj, othr_turnovr, zero_sup, rev_sup, rev_sup_ecom? (only when 7D1 is not nil), tax_turn_adj, tax_turn_annul, unrec_tax_turn}, table8?,
   table9 {rate?[{tax_val,cgst,sgst,igst,cess,desc}], oth_ecom?, inter?, late_fee?, pen?, oth?, tot_amt_payable (9P), tot_amt_paid (9Q), unrec_amt (9R)}, table10?,
   table11 {rate[10 rows], oth_ecom, inter, late_fee, pen, oth}  (always, zero-filled),
   table12 {itc_avail, itc_book_earl, itc_book_curr, itc_avail_audited, itc_claim, unrec_itc}  (one amount per row: the heads summed),
-  table13?, table14? {items?[{val,itc_amt,itc_avail,desc}], tot_elig_itc, itc_claim, unrec_itc}, table15?,
+  table13?, table14 {items?[{val,itc_amt,itc_avail,desc}], tot_elig_itc, itc_claim, unrec_itc}  (always, nil included), table15?,
   table16 {cgst, sgst, igst, cess, inter, pen},
   add_liab {tax_pay?[{val,igst,cgst,sgst,cess,desc}]}
 }}}
@@ -48,8 +48,8 @@ cell is closed). Table 14: our A2 (purchases net of suspended ITC) is 14A
 the utility's "Any other expense 1 / 2" (`ANEXP1`, `ANEXP2`).
 
 A row is written as the utility writes it: Table 9 rate rows, its L–O lines,
-Table 14 items and Part V rows only when they hold a figure; Tables 5, 7, 11, 12,
-16 always; a reasons table only with a reason.
+Table 14 items, Part V rows and 7D1 (`rev_sup_ecom`) only when they hold a figure;
+Tables 5, 7, 11, 12, 14 (its three totals), 16 always; a reasons table only with a reason.
 
 ## 3. Checks (errors stop the file, as in the utility)
 
@@ -118,3 +118,27 @@ head, from GSTR-9 Table 9 paid (cash + ITC) plus Table 14 differential tax paid.
 always Q − P, so they follow. Since 28 Nov 2026 the GSTR-9 here is the one **as filed**, confirmed in
 the 5Q / 9Q cells (or "Same as filed"); until both are confirmed the file is refused (`G9FILED`).
 See item 8 of §6 in `GSTR9_9C_WORKINGS.md`.
+
+## 6. Uploaded straight to the portal (2 Dec 2026)
+
+On 30 Nov 2026 the portal refused our file for Elenza Arista (FY 2025-26) with RT-SCVU101
+("JSON is not valid"). Kunal imported the same file into the offline utility v2.9, generated it
+again and uploaded that: the portal took it, and its PDF matched ours. The two files carry the same
+figures to the paisa, the same reasons (rows split at 100 characters) and the same codes; they
+differ in two places only:
+
+1. **`table7.rev_sup_ecom`**: ours wrote `0`; the utility leaves the key out at nil. It is now
+   written only when 7D1 holds a figure, and that build warns (rule `D1`) that no file with 7D1 has
+   been seen on the portal yet: if the portal refuses it, take the file through the utility.
+2. **`table14`**: ours left it out when Table 14 had no figure; the utility writes
+   `tot_elig_itc`, `itc_claim` and `unrec_itc` at 0 even with no expense row. It is now always
+   written, and the schema check requires it.
+
+Whitespace does not matter (the utility writes indented JSON with CRLF, ours is compact; neither has
+a byte-order mark). There is no hash, checksum or wrapper: the portal's "Prepare offline → Upload"
+takes the same `{"gstr9cdata":{"audited_data":…}}` file the utility writes. The utility's accepted
+file is kept in `scripts/verify-gstr9c-json.mjs` (section 9, GSTIN replaced) and must keep passing
+`validateGstr9cPortalJson`, with the builder writing its keys in its order.
+
+So the cause of RT-SCVU101 was one or both of these two keys; the 100-character reason split (§4)
+was not shown to be needed, but the utility kept those rows and the portal took them, so it stays.

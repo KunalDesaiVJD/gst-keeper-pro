@@ -126,7 +126,10 @@ export interface Gstr9cAuditedData {
     number
   >;
   table6?: Reasons;
-  table7: Record<'annul_turn_adj' | 'othr_turnovr' | 'zero_sup' | 'rev_sup' | 'rev_sup_ecom' | 'tax_turn_adj' | 'tax_turn_annul' | 'unrec_tax_turn', number>;
+  table7: Record<'annul_turn_adj' | 'othr_turnovr' | 'zero_sup' | 'rev_sup' | 'tax_turn_adj' | 'tax_turn_annul' | 'unrec_tax_turn', number> & {
+    /** 7D1, written only when it holds a figure (the utility leaves it out at nil; see §6 of the doc). */
+    rev_sup_ecom?: number;
+  };
   table8?: Reasons;
   table9?: {
     rate?: RateItem[];
@@ -143,7 +146,7 @@ export interface Gstr9cAuditedData {
   table11: { rate: RateItem[]; oth_ecom?: Heads; inter?: Heads; late_fee?: Heads; pen?: Heads; oth?: Heads };
   table12: Record<'itc_avail' | 'itc_book_earl' | 'itc_book_curr' | 'itc_avail_audited' | 'itc_claim' | 'unrec_itc', number>;
   table13?: Reasons;
-  table14?: {
+  table14: {
     items?: Array<{ val: number; itc_amt: number; itc_avail: number; desc: string }>;
     tot_elig_itc: { itc_avail: number };
     itc_claim: { itc_avail: number };
@@ -401,8 +404,15 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   tie('7', '7E', E7, W.t7.E);
   tie('7', '7G', G7, W.t7.G);
   needsReason('8', '7G (un-reconciled taxable turnover)', G7, doc.t8Reasons);
+  // The file the utility writes (2 Dec 2026, Elenza Arista, uploaded straight to the portal) has no
+  // rev_sup_ecom when 7D1 is nil; our file with "rev_sup_ecom": 0 was refused (RT-SCVU101). So it is
+  // written only when 7D1 holds a figure, in its place after rev_sup.
+  if (D17 !== 0) {
+    warn('7', 'D1', `7D1 (supplies on which tax is paid by the e-commerce operator, ${D17.toFixed(2)}) is written as rev_sup_ecom. No file with 7D1 has been uploaded to the portal yet; if the portal refuses it, import the JSON into the offline utility and upload the file the utility writes.`, '7D1');
+  }
   const table7: Gstr9cAuditedData['table7'] = {
-    annul_turn_adj: P5, othr_turnovr: B7, zero_sup: C7, rev_sup: D7, rev_sup_ecom: D17, tax_turn_adj: E7, tax_turn_annul: F7, unrec_tax_turn: G7,
+    annul_turn_adj: P5, othr_turnovr: B7, zero_sup: C7, rev_sup: D7, ...(D17 !== 0 ? { rev_sup_ecom: D17 } : {}),
+    tax_turn_adj: E7, tax_turn_annul: F7, unrec_tax_turn: G7,
   };
 
   // ------------------------------------------------------------ Table 9 (ValidateFunc_Table9)
@@ -498,10 +508,11 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   tie('14', '14R', R14, totalOf(W.t14.R));
   tie('14', '14T', T14, totalOf(W.t14.T));
   needsReason('15', '14T (un-reconciled ITC by expense head)', T14, doc.t15Reasons);
-  const table14: Gstr9cAuditedData['table14'] | undefined =
-    items14.length || S14 !== 0
-      ? { ...(items14.length ? { items: items14 } : {}), tot_elig_itc: { itc_avail: R14 }, itc_claim: { itc_avail: S14 }, unrec_itc: { itc_avail: T14 } }
-      : undefined;
+  // Always written, nil included: the utility writes tot_elig_itc / itc_claim / unrec_itc even with no
+  // expense row, and the portal refused our file without table14 (RT-SCVU101, 2 Dec 2026).
+  const table14: Gstr9cAuditedData['table14'] = {
+    ...(items14.length ? { items: items14 } : {}), tot_elig_itc: { itc_avail: R14 }, itc_claim: { itc_avail: S14 }, unrec_itc: { itc_avail: T14 },
+  };
 
   // ------------------------------------------------------------ Table 16 (ValidateFunc_Table16)
   const t16 = doc.t16 ?? ({} as Gstr9cDoc['t16']);
@@ -537,7 +548,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     table11,
     table12,
     ...optional('table13', reasons('13', doc.t13Reasons)),
-    ...optional('table14', table14),
+    table14,
     ...optional('table15', reasons('15', doc.t15Reasons)),
     table16,
     add_liab: taxPay.length ? { tax_pay: taxPay } : {},
@@ -573,7 +584,7 @@ function optional<K extends string, V>(key: K, v: V | undefined): Partial<Record
 
 const KEYS = {
   audited: ['gstin', 'fp', 'act_name', 'table5', 'table6', 'table7', 'table8', 'table9', 'table10', 'table11', 'table12', 'table13', 'table14', 'table15', 'table16', 'add_liab'],
-  required: ['gstin', 'fp', 'act_name', 'table5', 'table7', 'table11', 'table12', 'table16', 'add_liab'],
+  required: ['gstin', 'fp', 'act_name', 'table5', 'table7', 'table11', 'table12', 'table14', 'table16', 'add_liab'],
   table5: ['turnovr', 'unbil_rev_beg', 'unadj_adv_end', 'dmd_sup', 'crd_nts_issued', 'trd_dis', 'turnovr_apr_jun', 'unbil_rev_end', 'unadj_adv_beg', 'crd_note_acc', 'adj_dta', 'turnovr_comp', 'adj_turn_sec', 'adj_turn_fef', 'adj_turn_othrsn', 'annul_turn_adj', 'annul_turn_decl', 'unrec_turnovr'],
   table7: ['annul_turn_adj', 'othr_turnovr', 'zero_sup', 'rev_sup', 'rev_sup_ecom', 'tax_turn_adj', 'tax_turn_annul', 'unrec_tax_turn'],
   table12: ['itc_avail', 'itc_book_earl', 'itc_book_curr', 'itc_avail_audited', 'itc_claim', 'unrec_itc'],
@@ -661,8 +672,10 @@ export function validateGstr9cPortalJson(json: unknown): string[] {
       - t.unadj_adv_beg + t.crd_note_acc - t.adj_dta - t.turnovr_comp + t.adj_turn_sec + t.adj_turn_fef + t.adj_turn_othrsn;
     eq('table5.annul_turn_adj (5P)', t.annul_turn_adj, P);
     eq('table5.unrec_turnovr (5R)', t.unrec_turnovr, t.annul_turn_decl - t.annul_turn_adj);
-    if (exact('table7', a.table7, KEYS.table7)) {
-      const s = Object.fromEntries(KEYS.table7.map((k) => [k, num(`table7.${k}`, (a.table7 as Record<string, unknown>)[k])])) as Record<string, number>;
+    if (exact('table7', a.table7, KEYS.table7, KEYS.table7.filter((k) => k !== 'rev_sup_ecom'))) {
+      const t7 = a.table7 as Record<string, unknown>;
+      const s = Object.fromEntries(KEYS.table7.map((k) => [k, k in t7 ? num(`table7.${k}`, t7[k]) : 0])) as Record<string, number>;
+      if ('rev_sup_ecom' in t7 && s.rev_sup_ecom === 0) out.push('table7.rev_sup_ecom: written at nil; the utility leaves it out, and the portal refused a file with it');
       eq('table7.annul_turn_adj (7A = 5P)', s.annul_turn_adj, t.annul_turn_adj);
       eq('table7.tax_turn_adj (7E)', s.tax_turn_adj, s.annul_turn_adj - s.othr_turnovr - s.zero_sup - s.rev_sup - s.rev_sup_ecom);
       eq('table7.unrec_tax_turn (7G)', s.unrec_tax_turn, s.tax_turn_annul - s.tax_turn_adj);
@@ -695,7 +708,7 @@ export function validateGstr9cPortalJson(json: unknown): string[] {
     eq('table12.unrec_itc (12F)', t.unrec_itc, t.itc_claim - t.itc_avail_audited);
   }
 
-  if ('table14' in a && exact('table14', a.table14, KEYS.t14, ['tot_elig_itc', 'itc_claim', 'unrec_itc'])) {
+  if (exact('table14', a.table14, KEYS.t14, ['tot_elig_itc', 'itc_claim', 'unrec_itc'])) {
     const t = a.table14;
     let R = 0;
     if ('items' in t) {
@@ -749,7 +762,7 @@ export const portalTotals = (p: Gstr9cPortalJson) => {
     g7: a.table7.unrec_tax_turn,
     r9: t9 ? r2(t9.cgst + t9.sgst + t9.igst + t9.cess) : 0,
     f12: a.table12.unrec_itc,
-    t14: a.table14?.unrec_itc.itc_avail ?? 0,
+    t14: a.table14.unrec_itc.itc_avail,
   };
 };
 
