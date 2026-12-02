@@ -198,8 +198,8 @@ const PortalJsonPart: React.FC<{ onOpenTable?: (tab: string) => void }> = ({ onO
       })()}
 
       <Note>
-        Built from the utility's macros: the same keys and codes, the same checks (amounts of at most 13 digits and 2 decimals, negatives allowed; reason rows of at most 100
-        characters (a longer line is split between words, as the portal refuses longer rows), ten per table, in the characters the utility accepts; Name of Act of at most 30), and its formula rows (5P, 5R, 7A, 7E, 7G, 9P, 9R, 12D, 12F, 14R, 14T)
+        Built from the utility's macros: the same keys and codes, the same checks (amounts of at most 13 digits and 2 decimals, negatives allowed; each reason line one row of at most 1,000
+        characters, as typed (a longer line is split only between sentences), ten per table, in the characters the utility accepts; Name of Act of at most 30), and its formula rows (5P, 5R, 7A, 7E, 7G, 9P, 9R, 12D, 12F, 14R, 14T)
         worked out again from the rounded rows. Each line of a reasons box is one reason. Table 14 carries eligible ITC as both “Total ITC” and “eligible ITC availed”. Rules
         EM13 / EM14 are warnings here because a figure in this app is never blank (the utility accepts 0).
       </Note>

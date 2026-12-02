@@ -165,16 +165,28 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   ok('EM1: more than ten reasons', rules(build(d3)).includes('EM1'));
   d3.gstr9c.t8Reasons = 'x'.repeat(1001);
   ok('EM1: a reason over 1000 characters', rules(build(d3)).includes('EM1'));
-  // 30 Nov 2026: the portal refused (RT-SCVU101) Elenza Arista's 9C whose reason rows ran past 100 characters.
+  // 2 Dec 2026: one reason, typed as one line, is one row on the portal (the 100-character split of 30 Nov is undone).
   d3.gstr9c.t8Reasons = 'The difference of  Amount 21,95,000 arises on account of refunds made to members whose bookings were cancelled.';
   {
     const b = build(d3);
     const rows = b.payload.gstr9cdata.audited_data.table8.rsn;
-    ok('a reason over 100 characters is split between words into RSN1, RSN2', rows.length === 2 && rows.every((r) => r.desc.length <= 100) && rows[1].desc === 'cancelled.', JSON.stringify(rows));
+    ok('a reason of 113 characters stays one row (RSN1)', rows.length === 1 && rows[0].desc === 'The difference of Amount 21,95,000 arises on account of refunds made to members whose bookings were cancelled.', JSON.stringify(rows));
     ok('repeated spaces in a reason are made one', !rows.some((r) => /\s{2,}/.test(r.desc)));
-    ok('the split reads back as the same text', rows.map((r) => r.desc).join(' ') === 'The difference of Amount 21,95,000 arises on account of refunds made to members whose bookings were cancelled.');
-    ok('REASON100 warning names the split, no error', b.errors === 0 && b.checks.some((c) => c.rule === 'REASON100' && c.table === '8'));
-    ok('schema check refuses a reason row over 100 characters', J.validateGstr9cPortalJson({ gstr9cdata: { audited_data: { ...b.payload.gstr9cdata.audited_data, table8: { rsn: [{ number: 'RSN1', desc: 'y'.repeat(101) }] } } } }).some((m) => m.includes('100 characters')));
+    ok('no split warning, no error', b.errors === 0 && !b.checks.some((c) => c.rule === 'REASONSPLIT'));
+    ok('schema check takes a reason row of 1000 characters', !J.validateGstr9cPortalJson({ gstr9cdata: { audited_data: { ...b.payload.gstr9cdata.audited_data, table8: { rsn: [{ number: 'RSN1', desc: 'y'.repeat(1000) }] } } } }).some((m) => m.includes('table8')));
+  }
+  // A line over 1000 characters is split only between sentences, never mid-phrase.
+  {
+    const s1 = 'A'.repeat(600) + ' first sentence.';
+    const s2 = 'B'.repeat(500) + ' second sentence; ';
+    const s3 = 'third sentence ends here.';
+    d3.gstr9c.t8Reasons = `${s1} ${s2}${s3}`;
+    const b = build(d3);
+    const rows = b.payload.gstr9cdata.audited_data.table8.rsn.map((r) => r.desc);
+    ok('a long line splits after a sentence', rows.length === 2 && rows[0] === s1 && rows[1] === `${s2.trim()} ${s3}`, JSON.stringify(rows.map((r) => r.slice(-30))));
+    ok('REASONSPLIT warning, no error', b.errors === 0 && b.checks.some((c) => c.rule === 'REASONSPLIT'));
+    d3.gstr9c.t8Reasons = 'word '.repeat(220).trim();
+    ok('one sentence over 1000 characters is refused, not cut', rules(build(d3)).includes('EM1'));
   }
   d3.gstr9c.t8Reasons = 'Difference of ₹1,200 – 18% on "advances"';
   ok('HASH: ₹ % – and " are refused', rules(build(d3)).includes('HASH'));
