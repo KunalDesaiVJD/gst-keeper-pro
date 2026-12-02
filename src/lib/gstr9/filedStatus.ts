@@ -198,3 +198,38 @@ export const verdictFilter = (k: FilingVerdictKey): FilingFilter | null =>
 
 /** The extension version that runs the annual status pull. */
 export const ANNUAL_STATUS_PULL_VERSION = '0.20.2';
+/** The extension that also downloads one client's filed GSTR-9 / 9C PDF (mode annual_pdf_pull). */
+export const ANNUAL_PDF_PULL_VERSION = '0.20.3';
+
+// ───────────────────────── The filed PDF (2 Dec 2026) ─────────────────────────
+
+/** The rows extension 0.20.3's annual_pdf_pull writes, one per return, with the stored PDF's address in summary.pdf_url. */
+export const PDF_ROW: Record<AnnualReturnKind, string> = { 'GSTR-9': 'GSTR9_PDF', 'GSTR-9C': 'GSTR9C_PDF' };
+
+/** One return's filed PDF as the last PDF pull left it. */
+export interface AnnualPdf {
+  /** The stored PDF (return-pdfs), checked to show the ARN; null when none was stored. */
+  url: string | null;
+  arn: string | null;
+  /** Why no PDF was stored (not filed, no button, the PDF did not show the ARN…). */
+  note: string | null;
+  /** When the PDF pull last tried. */
+  triedAt: string | null;
+}
+
+export interface PdfRow {
+  status: string | null;
+  arn: string | null;
+  updated_at: string | null;
+  pulled_at: string | null;
+  summary: { pdf_url?: string | null; note?: string | null } | null;
+}
+
+/** A PDF row read: a stored PDF only with "PDF stored" and an address; any other status is the reason. */
+export function readPdfRow(r: PdfRow | null | undefined): AnnualPdf | null {
+  if (!r) return null;
+  const s = (r.status ?? '').trim();
+  const url = /^PDF stored$/i.test(s) && r.summary?.pdf_url ? String(r.summary.pdf_url) : null;
+  const note = url ? null : (r.summary?.note || s.replace(/^(PDF FAILED|NOT FILED):\s*/i, '') || 'No PDF stored');
+  return { url, arn: r.arn, note, triedAt: r.updated_at ?? r.pulled_at };
+}

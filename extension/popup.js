@@ -31,6 +31,7 @@
     einvoice_status: 'Checking vendor e-invoice status on the IRP',
     gstr1_full_pull: 'Reading filed GSTR-1, every section',
     annual_status: 'Reading the GSTR-9 / 9C filed status',
+    annual_pdf: 'Downloading the filed GSTR-9 / 9C PDF',
     einvyr_dash: 'Downloading e-invoice details (full year)', einvyr_excel: 'Downloading e-invoice details (full year)',
   };
   const MODES = {
@@ -38,6 +39,7 @@
     drc03: 'DRC-03', taxpayerprofile: 'Taxpayer profile', challans: 'Challans', filing: 'Filing status',
     gstr9_8a_pull: 'GSTR-9 Table 8A documents',
     annual_status_pull: 'GSTR-9 / 9C filed status',
+    annual_pdf_pull: 'GSTR-9 / 9C filed PDF',
     gstin_search: 'Vendor GSTIN lookups',
     einvoice_status: 'Vendor e-invoice status (IRP)',
     gstr1_full_pull: 'GSTR-1, every section (full year)',
