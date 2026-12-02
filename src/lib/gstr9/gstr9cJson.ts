@@ -49,14 +49,12 @@ const REASON_MAX = 1000;
 /** Each reasons sheet has ten rows (Delete_reasons reads start_row … start_row + 9). */
 const REASON_ROWS = 10;
 /**
- * POSITION (30 Nov 2026): the portal's own limit on one reason row. The utility lets a row run to
- * 1000 characters (char_REGEX), but Elenza Arista's 9C was refused with RT-SCVU101 ("JSON is not
- * valid") the first time a reason row ran past 100 characters (113), every earlier upload whose
- * rows were all under 100 having passed the schema. Nothing else in the file had changed shape.
- * So a longer reason is written as several rows (RSN1, RSN2 …), split between words: the text
- * is the same, only spread over rows, which the portal has always taken.
+ * The longest reason row written: the utility's own limit (char_REGEX, 1,000). From 30 Nov to
+ * 2 Dec 2026 this was 100, on the guess that the portal had refused a longer row (RT-SCVU101); the
+ * real cause was rev_sup_ecom / table14 (§6 of the doc), so a reason up to 1,000 characters is again
+ * one row, as typed. A longer line is split only between sentences (`splitReasonLine`).
  */
-export const PORTAL_REASON_LINE = 100;
+export const PORTAL_REASON_LINE = REASON_MAX;
 /** ANAME_REGEX: the name of the Act, 1–30 characters. */
 const ACT_NAME_MAX = 30;
 /** Readme: the JSON may be at most 5 MB and 19,000 items. */
@@ -227,17 +225,25 @@ export const gstr9cFileName = (gstin: string, today = new Date()): string => {
 export const reasonLines = (text: string | null | undefined): string[] =>
   (text ?? '').split(/\r?\n/).map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
 
-/** One reason line cut into rows of at most `max` characters, between words where it can be. */
+/**
+ * One reason line as rows of at most `max` characters. A line that fits is one row, as typed. A
+ * longer one is cut only between sentences (after . ? or ; and a space), sentences packed into as
+ * few rows as fit; a single sentence longer than `max` is left whole (the build then refuses it,
+ * EM1), never cut mid-phrase.
+ */
 export function splitReasonLine(line: string, max = PORTAL_REASON_LINE): string[] {
+  const text = line.trim();
+  if (!text) return [];
+  if (text.length <= max) return [text];
+  const sentences = text.match(/[^.?;]+(?:[.?;]+(?=\s|$)|$)|[.?;]+/g)?.map((x) => x.trim()).filter(Boolean) ?? [text];
   const out: string[] = [];
-  let rest = line.trim();
-  while (rest.length > max) {
-    let cut = rest.lastIndexOf(' ', max);
-    if (cut <= 0) cut = max; // one word longer than a row: cut it
-    out.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trim();
-  }
-  if (rest) out.push(rest);
+  let cur = '';
+  sentences.forEach((sn) => {
+    if (!cur) cur = sn;
+    else if (cur.length + 1 + sn.length <= max) cur = `${cur} ${sn}`;
+    else { out.push(cur); cur = sn; }
+  });
+  if (cur) out.push(cur);
   return out;
 }
 
@@ -353,9 +359,12 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     });
     const rows = reasonRows(text);
     if (rows.length > lines.length) {
-      warn(table, 'REASON100', `Table ${table}: a reason longer than ${PORTAL_REASON_LINE} characters is written over ${rows.length} rows (RSN1 to RSN${rows.length}), split between words. The portal refuses a longer row; the text is unchanged.`);
+      warn(table, 'REASONSPLIT', `Table ${table}: a reason longer than ${PORTAL_REASON_LINE.toLocaleString('en-IN')} characters is written over ${rows.length} rows (RSN1 to RSN${rows.length}), split between sentences. The text is unchanged.`);
     }
-    if (rows.length > REASON_ROWS) err(table, 'EM1', `Table ${table}: the form takes at most ${REASON_ROWS} reason rows of up to ${PORTAL_REASON_LINE} characters; these reasons need ${rows.length}. Shorten them.`);
+    rows.forEach((r) => {
+      if (r.length > PORTAL_REASON_LINE) err(table, 'EM1', `Table ${table}: one sentence runs to ${r.length} characters; the form takes at most ${PORTAL_REASON_LINE.toLocaleString('en-IN')} in a reason. Break it into shorter sentences.`);
+    });
+    if (rows.length > REASON_ROWS) err(table, 'EM1', `Table ${table}: the form takes at most ${REASON_ROWS} reasons; these need ${rows.length}. Shorten them.`);
     return { rsn: rows.slice(0, REASON_ROWS).map((l, i) => ({ number: `RSN${i + 1}`, desc: l })) };
   };
   const needsReason = (table: string, line: string, diff: number, text: string | null | undefined) => {
@@ -651,7 +660,6 @@ export function validateGstr9cPortalJson(json: unknown): string[] {
       if (r.number !== `RSN${i + 1}`) out.push(`${p}.number: should be RSN${i + 1}`);
       if (typeof r.desc !== 'string' || !r.desc || r.desc.length > REASON_MAX || /[\r\n]/.test(r.desc)) out.push(`${p}.desc: ${EM.EM1}`);
       else if (!REASON_CHARS_REGEX.test(r.desc)) out.push(`${p}.desc: ${EM.HASH}`);
-      else if (r.desc.length > PORTAL_REASON_LINE) out.push(`${p}.desc: longer than ${PORTAL_REASON_LINE} characters, which the portal refuses`);
       else if (/\s{2,}/.test(r.desc) || r.desc !== r.desc.trim()) out.push(`${p}.desc: repeated or edge spaces`);
     });
   };

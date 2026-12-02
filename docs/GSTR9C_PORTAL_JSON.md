@@ -93,14 +93,13 @@ consistent the way the utility's formulas are.
 3. **Table 12** is written as one amount per row, the four heads summed, as the
    utility has a single amount column.
 4. **Reasons**: each non-blank line of a reasons box is one reason (RSN1, RSN2 …),
-   repeated spaces made one. A line longer than 100 characters is written over
-   several rows, split between words (`PORTAL_REASON_LINE`, rule REASON100, a
-   warning): on 30 Nov 2026 the portal refused Elenza Arista's 9C with RT-SCVU101
-   ("JSON is not valid") the first time a reason row ran past 100 characters (113),
-   although the utility's `char_REGEX` allows 1,000; every earlier upload, all rows
-   under 100, had passed the schema, and nothing else in the file had changed shape.
-   The limit is inferred from that refusal, not from a published schema. More than
-   ten rows after splitting stops the file (EM1).
+   repeated spaces made one, of up to 1,000 characters (the utility's `char_REGEX`), as typed.
+   A longer line is written over several rows split only between sentences (after `.`, `?` or
+   `;`; rule REASONSPLIT, a warning); one sentence over 1,000 characters stops the file (EM1),
+   never cut mid-phrase. From 30 Nov to 2 Dec 2026 rows were cut at 100 characters between
+   words, on the guess that the portal had refused a longer row; §6 shows the refusal had another
+   cause, and the cut showed one reason as two on the portal (8A / 8B), so it is undone. More than
+   ten rows stops the file (EM1).
 
 ## 5. When the utility changes
 
@@ -146,5 +145,5 @@ cell is blank. `Import_JSON_Module` fills 7D1 only `If rev_sup_ecom Then`, so a 
 and its key is not written; a 7D1 with a figure is written. The accepted file also carries paise in
 5Q, 7B, 7E and 7G (`.34` / `.66`), so paise were not the cause either.
 
-So the cause of RT-SCVU101 was one or both of these two keys; the 100-character reason split (§4)
-was not shown to be needed, but the utility kept those rows and the portal took them, so it stays.
+So the cause of RT-SCVU101 was one or both of these two keys. The 100-character reason split was
+not needed, and as it showed one reason as two rows on the portal it was undone on 2 Dec 2026 (§4).
