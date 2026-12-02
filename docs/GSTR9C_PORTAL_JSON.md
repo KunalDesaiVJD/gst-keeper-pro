@@ -140,5 +140,11 @@ takes the same `{"gstr9cdata":{"audited_data":…}}` file the utility writes. Th
 file is kept in `scripts/verify-gstr9c-json.mjs` (section 9, GSTIN replaced) and must keep passing
 `validateGstr9cPortalJson`, with the builder writing its keys in its order.
 
+Read again in the utility's macros (2 Dec 2026): `Write_Table14` always writes the three totals
+(they are formula cells), and the JSON library (`JsonConverter`, VBA-JSON) leaves out any key whose
+cell is blank. `Import_JSON_Module` fills 7D1 only `If rev_sup_ecom Then`, so a nil 7D1 stays blank
+and its key is not written; a 7D1 with a figure is written. The accepted file also carries paise in
+5Q, 7B, 7E and 7G (`.34` / `.66`), so paise were not the cause either.
+
 So the cause of RT-SCVU101 was one or both of these two keys; the 100-character reason split (§4)
 was not shown to be needed, but the utility kept those rows and the portal took them, so it stays.
