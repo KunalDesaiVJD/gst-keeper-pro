@@ -969,6 +969,10 @@ portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel colu
   choice; it pulls whatever the portal last said) and run the same extension job with
   `clientIds: [id]`. The pull logic is one hook, `useAnnualStatusPull`, shared by the home
   and the working; `loadAnnualFilings(fy, clientId)` reads one client's rows.
+- **The tile counts each return (2 Dec 2026).** "Filed on the GST portal" shows GSTR-9 filed over
+  the clients that file it, then GSTR-9C filed over the clients that file 9C, then how many have
+  both (the Filed filter). Before, only clients with both filed were counted, so a filed GSTR-9
+  whose 9C was still open did not count at all.
 - **The filed PDF (2 Dec 2026).** With extension 0.20.3 or later, the one-client Pull (a row's
   button or the working's chip) runs mode `annual_pdf_pull`: it reads the status as above and
   downloads each filed return's PDF from the Annual Return page (VIEW, then the return's
