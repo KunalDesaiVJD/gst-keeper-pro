@@ -18,6 +18,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { FigLink } from '../figure/FigLink';
 import { builderAdvFigure, c9T5 } from '../figure/targetsData';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
+import { table5Walk, t5Verb } from '@/lib/gstr9/table5Lines';
 
 // Sales › Advances (Builder clients only): the customer-advance roll-forward of
 // the firm's TURNOVER IN 9C sheet. Earlier years are read-only; only the one
@@ -341,7 +342,7 @@ const BuilderAdvanceCard: React.FC = () => {
 
       <SectionCard
         title="Other adjustments (5J and 5O)"
-        description="An advance refunded to a cancelled member is 5O (+). Use 5J (−) only where a credit note was raised in the books."
+        description="An advance refunded to a cancelled member is 5O (+). Use 5J (+) only where a credit note was raised in the books that GST does not allow: the books took it off, the GST turnover did not, so it is added back."
         actions={(
           <>
             <Button size="sm" variant="outline" disabled={!editable || busy} onClick={() => void readMoney(true)}>Suggest from cancellations</Button>
@@ -362,7 +363,7 @@ const BuilderAdvanceCard: React.FC = () => {
               onChange={(e) => setAdj(a.id, { row: e.target.value === 'J' ? 'J' : 'O' })}
             >
               <option value="O">5O (+)</option>
-              <option value="J">5J (−)</option>
+              <option value="J">5J (+)</option>
             </select>
             <div className="space-y-1">
               <Input aria-label="Description" className="h-8 text-sm" placeholder="Description" disabled={!editable} defaultValue={a.label} onBlur={(e) => { if (e.target.value !== a.label) setAdj(a.id, { label: e.target.value }); }} />
@@ -376,24 +377,43 @@ const BuilderAdvanceCard: React.FC = () => {
         ))}
       </SectionCard>
 
-      <SectionCard title="Justification of difference in GSTR-9C (Table 5)" description="What the roll-forward puts in Table 5.">
-        {[
-          ['5A', 'Turnover as per audit report', W.t5.A],
-          ['5B', 'Add: unbilled revenue at the beginning', rf.t5.B],
-          ['5C', 'Add: unadjusted advances at the end', rf.t5.C],
-          ['5H', 'Less: unbilled revenue at the end', rf.t5.H],
-          ['5I', 'Less: unadjusted advances at the beginning', rf.t5.I],
-          ['5J', 'Less: credit notes not permissible under GST', rf.t5.J],
-          ['5O', 'Add: other adjustments', rf.t5.O],
-          ['5P', 'Annual turnover after adjustments', W.t5.P],
-          ['5Q', 'Turnover as per GSTR-9', W.t5.Q],
-          ['5R', 'Difference (Q − P)', W.t5.R],
-        ].map(([code, label, v]) => (
-          <div key={code as string} data-fig={figAnchor('Builder advance Table 5', code as string)} className={`flex items-center justify-between border-b py-1 text-sm last:border-0 ${code === '5R' || code === '5P' ? 'font-semibold' : ''}`}>
-            <span><span className="mr-2 font-mono text-xs text-muted-foreground">{code}</span>{label}</span>
-            <FigLink to={T5_SOURCE[code as string]}><span className="tabular-nums">{fmt(v as number)}</span></FigLink>
-          </div>
-        ))}
+      <SectionCard title="Justification of difference in GSTR-9C (Table 5)" description="Every row that makes up 5P, with the sign the GSTR-9C utility and the portal use.">
+        {(() => {
+          const walk = table5Walk(W.t5.rows, W.t5.OCg, ['B', 'C', 'H', 'I']);
+          const sum = walk.reduce((s, l) => s + l.effect, 0);
+          const revGap = W.t5.A - doc.revenue;
+          const row = (code: string, label: string, v: number, key: string, opts: { bold?: boolean; to?: FigTarget } = {}) => (
+            <div key={key} data-fig={figAnchor('Builder advance Table 5', code)} className={`flex items-center justify-between border-b py-1 text-sm last:border-0 ${opts.bold ? 'font-semibold' : ''}`}>
+              <span><span className="mr-2 font-mono text-xs text-muted-foreground">{code}</span>{label}</span>
+              <FigLink to={opts.to}><span className="tabular-nums">{fmt(v)}</span></FigLink>
+            </div>
+          );
+          return (
+            <>
+              {walk.map((l) => row(l.code, l.key === 'A' ? l.label : `${t5Verb(l.sign)}: ${l.label}`, l.value, l.key, { to: l.key === 'Ocg' ? undefined : T5_SOURCE[l.code] }))}
+              {row('5P', 'Annual turnover after adjustments', W.t5.P, 'P', { bold: true, to: T5_SOURCE['5P'] })}
+              {row('5Q', 'Turnover as declared in GSTR-9', W.t5.Q, 'Q', { to: T5_SOURCE['5Q'] })}
+              {row('5R', 'Un-reconciled turnover (Q − P)', W.t5.R, 'R', { bold: true, to: T5_SOURCE['5R'] })}
+              {Math.abs(sum - W.t5.P) >= 0.01 && (
+                <Note tone="warn">The rows above add up to {fmt(sum)}, not 5P {fmt(W.t5.P)}.</Note>
+              )}
+              {Math.abs(revGap) > 0.5 && (
+                <Note tone="warn">
+                  5A ({fmt(W.t5.A)}) is not the revenue recognised in this roll-forward ({fmt(doc.revenue)}). Table 5 turns the books into the
+                  advance received only when they are equal, so 5P is {revGap < 0 ? 'short' : 'over'} by {fmt(Math.abs(revGap))}.
+                  Correct the revenue or the audit report total on the Sales step, or explain the gap in 5O.
+                  {editable && <Button size="sm" variant="link" className="h-auto px-1 py-0 text-xs" onClick={() => setDoc((d) => ({ ...d, revenue: W.t5.A }))}>Use 5A as revenue</Button>}
+                </Note>
+              )}
+              {rf.received < -0.5 && (
+                <Note tone="warn">The advance received in FY {financialYear} works out negative ({fmt(rf.received)}): closing advance less opening advance plus revenue. Check the opening and closing advances and the revenue.</Note>
+              )}
+              {W.t5.P < -0.5 && rf.received >= -0.5 && (
+                <Note tone="warn">5P is negative. A turnover after adjustments below nil cannot be filed; check 5A and the rows above.</Note>
+              )}
+            </>
+          );
+        })()}
         {editable && <Button size="sm" variant="ghost" className="text-xs text-muted-foreground" onClick={stop}>Switch off the roll-forward for FY {financialYear}</Button>}
       </SectionCard>
 

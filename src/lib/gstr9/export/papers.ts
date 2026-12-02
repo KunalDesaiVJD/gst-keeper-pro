@@ -90,6 +90,7 @@ import {
   type WpTable,
 } from './model';
 import { normalizeBuilderAdv } from '../builderAdvances';
+import { table5Walk, t5Verb } from '../table5Lines';
 
 // ---------------------------------------------------------------------------
 // Builders
@@ -1005,12 +1006,23 @@ function builderAdvPaper(c: Ctx): WorkingPaper {
   k.total(`UNADJUSTED ADVANCES AT THE END OF FY ${fy}`, B.unadjustedEnd, Math.abs(B.unadjustedEnd - B.closingAdvance) > 0.5 ? 'Does not equal the closing advance' : 'Equals the closing advance');
   p.h2('JUSTIFICATION OF DIFFERENCE IN GSTR-9C (TABLE 5)');
   const j = p.table([['NO.', 'PARTICULARS', 'AMOUNT', 'NOTE']], { keyCols: 2, cols: { t: 2 } });
-  j.data('5A', 'Turnover as per audit report', w.gstr9c.t5.A, Math.abs(w.gstr9c.t5.A - B.revenue) > 0.5 ? `Revenue recognised is ${B.revenue.toLocaleString('en-IN')}` : '');
-  j.data('5B', 'Add: unbilled revenue at the beginning', B.t5.B, '').at('D2A.5B');
-  j.data('5C', 'Add: unadjusted advances at the end (closing advance)', B.t5.C, '').at('D2A.5C');
-  j.data('5H', 'Less: unbilled revenue at the end', B.t5.H, '').at('D2A.5H');
-  j.data('5I', 'Less: unadjusted advances at the beginning (opening advance)', B.t5.I, '').at('D2A.5I');
-  (doc?.adjustments ?? []).forEach((a) => j.data(`5${a.row}`, `${a.row === 'J' ? 'Less' : 'Add'}: ${a.label}`, { v: a.amount, src: 'typed' }, a.reason).at(`D2A.5${a.row}`));
+  // Every row that makes up 5P (the utility's signs), so the table adds up to 5P.
+  const adjOf = (row: 'J' | 'O') => (doc?.adjustments ?? []).filter((a) => a.row === row);
+  table5Walk(w.gstr9c.t5.rows, w.gstr9c.t5.OCg, ['B', 'C', 'H', 'I']).forEach((l) => {
+    if (l.key === 'A') {
+      j.data('5A', l.label, w.gstr9c.t5.A, Math.abs(w.gstr9c.t5.A - B.revenue) > 0.5 ? `Revenue recognised is ${B.revenue.toLocaleString('en-IN')}; 5P is off by the gap` : '');
+      return;
+    }
+    if (l.key === 'Ocg') {
+      j.data('5O', `Add: ${l.label}`, l.value, 'Capital goods register').at('D2A.5Ocg');
+      return;
+    }
+    if ((l.key === 'J' || l.key === 'O') && adjOf(l.key).length) {
+      adjOf(l.key).forEach((a) => j.data(`5${a.row}`, `${t5Verb(l.sign)}: ${a.label}`, { v: a.amount, src: 'typed' }, a.reason).at(`D2A.5${a.row}`));
+      return;
+    }
+    j.data(l.code, `${t5Verb(l.sign)}: ${l.label}`, l.value, '').at(`D2A.${l.code}`);
+  });
   j.total('5P', 'Annual turnover after adjustments', w.gstr9c.t5.P, '');
   j.data('5Q', 'Turnover as per GSTR-9', w.gstr9c.t5.Q, '');
   j.total('5R', 'Difference (Q − P)', w.gstr9c.t5.R, just('gstr9c.5R'));

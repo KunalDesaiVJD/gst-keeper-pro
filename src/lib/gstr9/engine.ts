@@ -1594,6 +1594,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   push('gstr9c.5R', 'gstr9c', 'GSTR-9C 5R: un-reconciled turnover (Q − P)', val(t5Q), val(t5P), {
     direction: 'Q − P', aLabel: 'As per GSTR-9 (Q)', bLabel: 'After adjustments (P)', hasTaxable: true, hasTax: false, remark: { table: '6', text: C.t6Reasons },
   });
+  if (builderAdv) {
+    // A builder's Table 5 turns the books into the advance received (closing − opening + revenue) only
+    // when 5A is the revenue the roll-forward recognises; any gap lands in 5P unexplained (2 Dec 2026).
+    push('gstr9c.builder.5A', 'gstr9c', 'Builder: 5A (audit report) vs revenue recognised in the advance roll-forward', val(t5A), val(builderAdv.revenue), {
+      direction: '5A − revenue', aLabel: '5A turnover as per audit report', bLabel: 'Revenue recognised (Sales › Advances)', hasTaxable: true, hasTax: false,
+    });
+  }
   if (!ctx.no9c) {
     // The portal refuses the 9C upload when 5Q or 9Q differs from the GSTR-9 (annul_turn_decl,
     // tot_amt_paid), and then 5R / 9R with them (unrec_turnovr, unrec_tax_turn). No reason closes these.
