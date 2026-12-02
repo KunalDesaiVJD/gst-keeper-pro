@@ -97,6 +97,8 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   eq('5R = Q − P', a.table5.unrec_turnovr, a.table5.annul_turn_decl - a.table5.annul_turn_adj);
   eq('7A = 5P', a.table7.annul_turn_adj, a.table5.annul_turn_adj);
   eq('7D1 carried', a.table7.rev_sup_ecom, 1000);
+  ok('7D1 with a figure: rev_sup_ecom in its place after rev_sup', Object.keys(a.table7).join().includes('rev_sup,rev_sup_ecom,tax_turn_adj'));
+  ok('7D1 with a figure: warned as not yet seen on the portal', b.checks.some((c) => c.rule === 'D1' && c.severity === 'warning'));
   eq('7G = the working 7G', a.table7.unrec_tax_turn, w.gstr9c.t7.G);
   ok('9 rate codes: 18 and Others ("0.10" style codes kept)', a.table9.rate.map((r) => r.desc).join() === '18,Others');
   ok('9K2 goes to oth_ecom (tax only)', a.table9.oth_ecom && a.table9.oth_ecom.cgst === 45 && !('tax_val' in a.table9.oth_ecom));
@@ -211,9 +213,10 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
     gstr9cdata: { audited_data: {
       gstin: '19DBTAX0005B1ZH', fp: '032019', act_name: '',
       table5: { turnovr: 0, unbil_rev_beg: 511, unadj_adv_end: 5222, dmd_sup: 5333, crd_nts_issued: 54444, trd_dis: 55555, turnovr_apr_jun: 0, unbil_rev_end: 5666, unadj_adv_beg: 57777, crd_note_acc: 58888, adj_dta: 599999, turnovr_comp: 510000, adj_turn_sec: 5110000, adj_turn_fef: 512000, adj_turn_othrsn: 51300000, annul_turn_adj: 55819623, annul_turn_decl: 2500, unrec_turnovr: -55817123 },
-      table7: { annul_turn_adj: 0, othr_turnovr: 71, zero_sup: 72, rev_sup: 0, rev_sup_ecom: 0, tax_turn_adj: -143, tax_turn_annul: 2500, unrec_tax_turn: 2643 },
+      table7: { annul_turn_adj: 0, othr_turnovr: 71, zero_sup: 72, rev_sup: 0, tax_turn_adj: -143, tax_turn_annul: 2500, unrec_tax_turn: 2643 },
       table11: { rate: [] },
       table12: { itc_avail: 0, itc_book_earl: 0, itc_book_curr: 0, itc_avail_audited: 0, itc_claim: 0, unrec_itc: 0 },
+      table14: { tot_elig_itc: { itc_avail: 0 }, itc_claim: { itc_avail: 0 }, unrec_itc: { itc_avail: 0 } },
       table16: { cgst: 0, sgst: 0, igst: 0, cess: 0, inter: 0, pen: 0 },
       add_liab: {},
     } },
@@ -300,6 +303,35 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   }
   // A client with no 9C has no such lines.
   ok('no 9C: no tie lines', !E.computeWorkings(D.emptyDocs(), { ...ctx, no9c: true }).diffs.some((x) => x.key.startsWith('gstr9c.5Q') || x.key.startsWith('gstr9c.9Q') || x.key.startsWith('gstr9c.g9filed')));
+}
+
+// 9. The file the utility wrote on 2 Dec 2026 (Elenza Arista, FY 2025-26; our JSON imported into
+// v2.9 and generated again), which the portal took straight. Our file of the same figures was
+// refused (RT-SCVU101); it differed only by "rev_sup_ecom": 0 in table7 and no table14.
+{
+  const UTILITY = {"gstr9cdata":{"audited_data":{"gstin":"27AAAAA0000A1Z5","fp":"032026","act_name":"Income Tax Act, 1961","table5":{"turnovr":0,"unbil_rev_beg":0,"unadj_adv_end":105332951,"dmd_sup":0,"crd_nts_issued":0,"trd_dis":0,"turnovr_apr_jun":0,"unbil_rev_end":0,"unadj_adv_beg":29744500,"crd_note_acc":0,"adj_dta":0,"turnovr_comp":0,"adj_turn_sec":0,"adj_turn_fef":0,"adj_turn_othrsn":0,"annul_turn_adj":75588451,"annul_turn_decl":77783451.34,"unrec_turnovr":2195000.34},"table6":{"rsn":[{"number":"RSN1","desc":"The difference of Amount 21,95,000 arises on account of refunds made to members whose bookings were"},{"number":"RSN2","desc":"cancelled."}]},"table7":{"annul_turn_adj":75588451,"othr_turnovr":25927817.34,"zero_sup":0,"rev_sup":0,"tax_turn_adj":49660633.66,"tax_turn_annul":51855634,"unrec_tax_turn":2195000.34},"table8":{"rsn":[{"number":"RSN1","desc":"The difference of Amount 21,95,000 arises on account of refunds made to members whose bookings were"},{"number":"RSN2","desc":"cancelled."}]},"table9":{"rate":[{"tax_val":1940288,"cgst":174625.92,"sgst":174625.92,"igst":0,"cess":0,"desc":"18RC"},{"tax_val":51855634,"cgst":512517.26,"sgst":512517.26,"igst":0,"cess":0,"desc":"Others"}],"tot_amt_payable":{"cgst":687143.18,"sgst":687143.18,"igst":0,"cess":0},"tot_amt_paid":{"cgst":525116.93,"sgst":525116.93,"igst":0,"cess":0},"unrec_amt":{"cgst":-162026.25,"sgst":-162026.25,"igst":0,"cess":0}},"table10":{"rsn":[{"number":"RSN1","desc":"RCM regards to 80-20 working paid through DRC in the FY 2026-27"}]},"table11":{"rate":[{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"5"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"6"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"12"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"18"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"28"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"40"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"3"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"0.25"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"0.1"},{"tax_val":0,"cgst":0,"sgst":0,"igst":0,"cess":0,"desc":"Others"}],"oth_ecom":{"cgst":0,"sgst":0,"igst":0,"cess":0},"inter":{"cgst":0,"sgst":0,"igst":0,"cess":0},"late_fee":{"cgst":0,"sgst":0,"igst":0,"cess":0},"pen":{"cgst":0,"sgst":0,"igst":0,"cess":0},"oth":{"cgst":0,"sgst":0,"igst":0,"cess":0}},"table12":{"itc_avail":0,"itc_book_earl":0,"itc_book_curr":0,"itc_avail_audited":0,"itc_claim":0,"unrec_itc":0},"table14":{"tot_elig_itc":{"itc_avail":0},"itc_claim":{"itc_avail":0},"unrec_itc":{"itc_avail":0}},"table16":{"cgst":0,"sgst":0,"igst":0,"cess":0,"inter":0,"pen":0},"add_liab":{}}}};
+  const probs = J.validateGstr9cPortalJson(UTILITY);
+  ok('the utility\'s accepted file passes the schema check', probs.length === 0, probs.join('; '));
+  const ours = structuredClone(UTILITY);
+  delete ours.gstr9cdata.audited_data.table14;
+  ours.gstr9cdata.audited_data.table7 = { ...ours.gstr9cdata.audited_data.table7 };
+  const t7 = ours.gstr9cdata.audited_data.table7;
+  ours.gstr9cdata.audited_data.table7 = { annul_turn_adj: t7.annul_turn_adj, othr_turnovr: t7.othr_turnovr, zero_sup: t7.zero_sup, rev_sup: t7.rev_sup, rev_sup_ecom: 0, tax_turn_adj: t7.tax_turn_adj, tax_turn_annul: t7.tax_turn_annul, unrec_tax_turn: t7.unrec_tax_turn };
+  const p2 = J.validateGstr9cPortalJson(ours);
+  ok('the refused shape is caught: no table14', p2.some((m) => m.includes('table14: missing')), p2.join('; '));
+  ok('the refused shape is caught: rev_sup_ecom at nil', p2.some((m) => m.includes('rev_sup_ecom')), p2.join('; '));
+
+  // The builder writes the utility's shape: same keys, same order, at every level.
+  const b = build(D.emptyDocs());
+  const a = b.payload.gstr9cdata.audited_data;
+  ok('table7 has no rev_sup_ecom at nil, keys in the utility\'s order', Object.keys(a.table7).join() === Object.keys(UTILITY.gstr9cdata.audited_data.table7).join(), Object.keys(a.table7).join());
+  ok('table14 written at nil, as the utility', JSON.stringify(a.table14) === JSON.stringify(UTILITY.gstr9cdata.audited_data.table14), JSON.stringify(a.table14));
+  const shape = (o) => (Array.isArray(o) ? o.map(shape) : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, shape(v)])) : typeof o);
+  const strip = (x) => { const y = structuredClone(x.gstr9cdata.audited_data); ['table6', 'table8', 'table10', 'table9'].forEach((k) => delete y[k]); return y; };
+  const order = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.keys(o).map((k) => k + ':' + order(o[k])).join(',') : '');
+  ok('every other table: the utility\'s keys in its order', order(shape(strip(b.payload))) === order(shape(strip(UTILITY))), order(shape(strip(b.payload))));
+  ok('top-level keys in the utility\'s order (reasons tables aside)', Object.keys(a).join() === Object.keys(UTILITY.gstr9cdata.audited_data).filter((k) => !['table6', 'table8', 'table10'].includes(k)).join(), Object.keys(a).join());
+
 }
 
 if (failed) {
