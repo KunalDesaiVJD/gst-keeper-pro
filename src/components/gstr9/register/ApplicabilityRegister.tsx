@@ -11,8 +11,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { formatPulledAt } from '@/lib/pullStamp';
 import {
-  dmy, filingVerdict, verdictFilter,
-  type AnnualPdf, type FilingFilter, type FilingTone, type FilingVerdict, type PortalFiling,
+  dmy, filingVerdict, PORTAL_FILTER_LABEL, portalFilterCounts, portalFiltersOf,
+  type AnnualPdf, type FilingTone, type FilingVerdict, type PortalFilter, type PortalFilterRow, type PortalFiling,
 } from '@/lib/gstr9/filedStatus';
 import { loadAnnualFilings, type AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
 import { accentClass, FiledPdfLink, FilingStatusCell, filingTitle } from './FilingStatusCell';
@@ -81,14 +81,10 @@ const rowFilingTone = (r: Pick<Row, 'v9' | 'v9c'>): FilingTone | null => {
   const t = TONE_RANK[r.v9.tone] >= TONE_RANK[r.v9c.tone] ? r.v9.tone : r.v9c.tone;
   return t === 'muted' || t === 'info' ? null : t;
 };
-/** A row's portal-status filter: the worse return that is filed at all decides. */
-const inFilingFilter = (r: Pick<Row, 'v9' | 'v9c' | 'a' | 'f9c'>, f: FilingFilter): boolean => {
-  const a = verdictFilter(r.v9.key);
-  const b = r.a.file9c || r.f9c ? verdictFilter(r.v9c.key) : null;
-  if (f === 'filed') return a === 'filed' && (b === null || b === 'filed');
-  return a === f || b === f;
-};
-const FILING_FILTER_LABEL: Record<FilingFilter, string> = { filed: 'Filed on the portal', pending: 'Pending (not yet due)', overdue: 'Overdue', not_pulled: 'Not pulled / pull failed' };
+/** A row as the portal filters read it: each return on its own (3 Dec 2026). */
+const portalRowOf = (r: Pick<Row, 'v9' | 'v9c' | 'a'>): PortalFilterRow => ({ v9: r.v9.key, v9c: r.v9c.key, files9: r.a.file9, files9c: r.a.file9c });
+const TONE_DOT: Record<FilingTone, string> = { good: 'bg-success', warn: 'bg-warning', bad: 'bg-destructive', info: 'bg-primary', muted: 'bg-muted-foreground/50' };
+const inPortalFilter = (r: Pick<Row, 'v9' | 'v9c' | 'a'>, f: PortalFilter): boolean => portalFiltersOf(portalRowOf(r)).has(f);
 
 type Filter = 'all' | 'file' | 'needed' | 'exempt' | 'na';
 /** Whose work: everyone's, allotted to me, or waiting on me now. */
@@ -219,7 +215,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [q, setQ] = useState('');
   const [showInactive, setShowInactive] = useState(false);
   const [filings, setFilings] = useState<Map<string, AnnualFilings>>(new Map());
-  const [filingFilter, setFilingFilter] = useState<FilingFilter | null>(null);
+  const [filingFilter, setFilingFilter] = useState<PortalFilter | null>(null);
   const seq = useRef(0);
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
@@ -338,7 +334,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   ), [me]);
   // The register before the Sign-off column's own filters: what their counts are taken over.
   const base = useMemo(
-    () => visible.filter((r) => inFilter(r, filter) && inView(r, view) && (!filingFilter || inFilingFilter(r, filingFilter))
+    () => visible.filter((r) => inFilter(r, filter) && inView(r, view) && (!filingFilter || inPortalFilter(r, filingFilter))
       && (!needle || `${r.c.name} ${r.c.gstin ?? ''}`.toLowerCase().includes(needle))),
     [visible, filter, needle, view, inView, filingFilter],
   );
@@ -429,18 +425,17 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const changedN = file9.filter((r) => changesSinceSignoff(r.s) > 0).length;
   const stuck = file9.filter((r) => (daysInStage(r.s) ?? 0) >= 14).length;
   // The portal's filed status over the clients that file (or that the portal shows filed anyway).
-  const filingRows = visible.filter((r) => r.a.file9 || r.v9.key === 'filed' || r.v9.key === 'filed_late');
-  const filingN = (f: FilingFilter) => filingRows.filter((r) => inFilingFilter(r, f)).length;
-  const filedN = filingN('filed');
-  // Each return counted on its own (2 Dec 2026): a GSTR-9 filed while its 9C is still open was not counted at all.
-  const filed9N = filingRows.filter((r) => verdictFilter(r.v9.key) === 'filed').length;
-  const rows9c = visible.filter((r) => r.a.file9c || verdictFilter(r.v9c.key) === 'filed');
-  const filed9cN = rows9c.filter((r) => verdictFilter(r.v9c.key) === 'filed').length;
-  const overdueN = filingN('overdue');
-  const pendingN = filingN('pending');
-  const notPulledN = filingN('not_pulled');
+  // Each return on its own (3 Dec 2026): Filed + Pending + Not pulled of GSTR-9 add up to the clients
+  // that file it, and the same for GSTR-9C; a client is no longer counted in two buckets at once.
+  const filingRows = visible.filter((r) => r.a.file9 || r.a.file9c || r.v9.key === 'filed' || r.v9.key === 'filed_late');
+  const pc = portalFilterCounts(visible.map(portalRowOf));
+  const filed9N = pc.g9_filed;
+  const filed9cN = pc.g9c_filed;
+  const overdueN = pc.g9_overdue + pc.g9c_overdue;
+  const pendingN = pc.g9_pending + pc.g9c_pending;
+  const notPulledN = pc.g9_not_pulled + pc.g9c_not_pulled;
   const lastRead = filingRows.flatMap((r) => [r.f9?.pulledAt, r.f9c?.pulledAt]).filter((x): x is string => !!x).sort().pop() ?? null;
-  const pickFilingFilter = (f: FilingFilter) => { setFilingFilter(f); setFilter('all'); };
+  const pickFilingFilter = (f: PortalFilter | null) => { setFilingFilter((cur) => (cur === f ? null : f)); setFilter('all'); };
   const pullRowOf = (r: Row): FilingPullRow => ({
     id: r.id, name: r.c.name, gstin: r.c.gstin, g9: r.f9, g9c: r.f9c, v9: r.v9, v9c: r.v9c, files9c: r.a.file9c, blocked: null,
   });
@@ -794,7 +789,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     const headers = data.length ? Object.keys(data[0]) : [];
     const table: ReportTable = {
       title: 'GSTR-9 / 9C applicability',
-      subtitle: `Financial year: ${financialYear} | Clients: ${rows.length} | GSTR-9 above: ${croreText(th.gstr9)} | GSTR-9C above: ${croreText(th.gstr9c)}`,
+      subtitle: `Financial year: ${financialYear} | Clients: ${rows.length} |${filingFilter ? ` GST portal: ${PORTAL_FILTER_LABEL[filingFilter]} |` : ''} GSTR-9 above: ${croreText(th.gstr9)} | GSTR-9C above: ${croreText(th.gstr9c)}`,
       headers,
       rows: data.map((d) => Object.values(d) as (string | number)[]),
       fileNameBase: `GSTR-9 9C applicability FY ${financialYear}`,
@@ -804,12 +799,14 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       toneColumn: headers.indexOf('GSTR-9 on portal'),
       rowTones: rows.map((r) => TONE_X[rowFilingTone(r) ?? 'muted']),
       kpis: [
-        { label: 'GSTR-9 filed on the GST portal', value: `${filed9N} / ${filingRows.length}`, tone: filingRows.length && filed9N === filingRows.length ? 'good' : 'info' },
-        { label: 'GSTR-9C filed on the GST portal', value: `${filed9cN} / ${rows9c.length}`, tone: rows9c.length && filed9cN === rows9c.length ? 'good' : 'info' },
-        { label: 'Both filed', value: `${filedN} / ${filingRows.length}`, tone: filingRows.length && filedN === filingRows.length ? 'good' : 'info' },
-        { label: 'Overdue', value: overdueN, tone: overdueN ? 'bad' : 'good' },
-        { label: 'Pending (not yet due)', value: pendingN, tone: pendingN ? 'warn' : 'good' },
-        { label: 'Not pulled / pull failed', value: notPulledN, tone: notPulledN ? 'warn' : 'good' },
+        { label: 'GSTR-9 filed on the GST portal', value: `${filed9N} / ${pc.base9}`, tone: pc.base9 && filed9N === pc.base9 ? 'good' : 'info' },
+        { label: 'GSTR-9 pending', value: pc.g9_pending, tone: pc.g9_overdue ? 'bad' : pc.g9_pending ? 'warn' : 'good' },
+        { label: 'GSTR-9 not pulled', value: pc.g9_not_pulled, tone: pc.g9_not_pulled ? 'warn' : 'good' },
+        { label: 'GSTR-9C filed on the GST portal', value: `${filed9cN} / ${pc.base9c}`, tone: pc.base9c && filed9cN === pc.base9c ? 'good' : 'info' },
+        { label: 'GSTR-9C pending', value: pc.g9c_pending, tone: pc.g9c_overdue ? 'bad' : pc.g9c_pending ? 'warn' : 'good' },
+        { label: 'GSTR-9C not pulled', value: pc.g9c_not_pulled, tone: pc.g9c_not_pulled ? 'warn' : 'good' },
+        { label: 'Every return filed', value: `${pc.all_filed} / ${filingRows.length}`, tone: filingRows.length && pc.all_filed === filingRows.length ? 'good' : 'info' },
+        { label: 'Overdue (9 + 9C)', value: overdueN, tone: overdueN ? 'bad' : 'good' },
         { label: 'Portal last read', value: lastRead ? formatPulledAt(lastRead) : 'Never' },
       ],
     };
@@ -867,24 +864,24 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         />
         <KpiTile
           label="Filed on the GST portal"
-          value={`GSTR-9 ${filed9N} / ${filingRows.length}`}
+          value={`GSTR-9 ${filed9N} / ${pc.base9}`}
           hint={
             <span className="flex flex-wrap gap-x-1.5">
-              <button type="button" onClick={() => pickFilingFilter('filed')} className="font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Clients whose GSTR-9 and (where it is filed) GSTR-9C are both filed">
-                9C {filed9cN} / {rows9c.length} · both {filedN}
-              </button>
-              {([['overdue', overdueN, 'overdue', 'text-destructive'], ['pending', pendingN, 'pending', 'text-foreground'], ['not_pulled', notPulledN, 'not pulled', 'text-muted-foreground']] as const)
-                .filter(([, n]) => n > 0)
-                .map(([k, n, w, c]) => (
-                  <button key={k} type="button" onClick={() => pickFilingFilter(k)} className={cn('font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', c)}>
-                    {n} {w}
-                  </button>
-                ))}
-              {!overdueN && !pendingN && !notPulledN && <span>{filingRows.length ? 'Every return filed' : 'Nothing to file yet'}</span>}
+              {([
+                ['g9c_filed', `9C ${filed9cN} / ${pc.base9c}`, 'text-foreground'],
+                ['g9_pending', `9 pending ${pc.g9_pending}`, pc.g9_overdue ? 'text-destructive' : 'text-foreground'],
+                ['g9c_pending', `9C pending ${pc.g9c_pending}`, pc.g9c_overdue ? 'text-destructive' : 'text-foreground'],
+                ['g9_not_pulled', `not pulled ${pc.g9_not_pulled}`, 'text-muted-foreground'],
+              ] as const).map(([k, t, c]) => (
+                <button key={k} type="button" onClick={() => pickFilingFilter(k)} title={`Show ${PORTAL_FILTER_LABEL[k].toLowerCase()}`}
+                  className={cn('font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', c)}>
+                  {t}
+                </button>
+              ))}
               <span className="text-muted-foreground">· {lastRead ? `read ${formatPulledAt(lastRead)}` : 'never pulled'}</span>
             </span>
           }
-          tone={overdueN ? 'error' : filingRows.length && filedN === filingRows.length ? 'ok' : pendingN || notPulledN ? 'warn' : 'neutral'}
+          tone={overdueN ? 'error' : filingRows.length && pc.all_filed === filingRows.length ? 'ok' : pendingN || notPulledN ? 'warn' : 'neutral'}
         />
       </div>
 
@@ -938,15 +935,36 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           <StepTab value="na">Not applicable <CountBadge n={counts.na} label="clients" /></StepTab>
         </StepTabsList>
 
-        {filingFilter && (
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-muted-foreground">GST portal:</span>
-            <button type="button" onClick={() => setFilingFilter(null)} aria-label={`Remove the filter ${FILING_FILTER_LABEL[filingFilter]}`}
-              className="inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {FILING_FILTER_LABEL[filingFilter]} <X className="h-3 w-3" aria-hidden />
+        <div role="group" aria-label="Filter by GST portal filed status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
+          <span className="font-medium text-muted-foreground">GST portal</span>
+          {([
+            ['GSTR-9', [['g9_filed', 'Filed', pc.g9_filed, 'good'], ['g9_pending', 'Pending', pc.g9_pending, 'warn'], ['g9_overdue', 'Overdue', pc.g9_overdue, 'bad'], ['g9_not_pulled', 'Not pulled', pc.g9_not_pulled, 'muted']]],
+            ['GSTR-9C', [['g9c_filed', 'Filed', pc.g9c_filed, 'good'], ['g9c_pending', 'Pending', pc.g9c_pending, 'warn'], ['g9c_overdue', 'Overdue', pc.g9c_overdue, 'bad'], ['g9c_not_pulled', 'Not pulled', pc.g9c_not_pulled, 'muted']]],
+            ['Together', [['all_filed', 'Every return filed', pc.all_filed, 'good'], ['g9_filed_9c_open', '9 filed · 9C pending', pc.g9_filed_9c_open, 'warn']]],
+          ] as Array<[string, Array<[PortalFilter, string, number, FilingTone]>]>).map(([group, chips]) => (
+            <div key={group} className="flex flex-wrap items-center gap-1">
+              <span className="mr-0.5 text-muted-foreground">{group}</span>
+              {chips.filter(([k, , n]) => n > 0 || !k.endsWith('_overdue') || filingFilter === k).map(([k, label, n, tone]) => (
+                <button key={k} type="button" aria-pressed={filingFilter === k} onClick={() => pickFilingFilter(k)}
+                  title={`${PORTAL_FILTER_LABEL[k]}: ${n} client${n === 1 ? '' : 's'}`}
+                  className={cn(
+                    'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    filingFilter === k ? 'border-primary bg-primary font-semibold text-primary-foreground' : 'bg-card hover:bg-muted',
+                  )}>
+                  {filingFilter !== k && <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', TONE_DOT[tone])} />}
+                  {label}
+                  <span className={cn('tabular-nums', filingFilter === k ? '' : 'text-muted-foreground')}>{n}</span>
+                </button>
+              ))}
+            </div>
+          ))}
+          {filingFilter && (
+            <button type="button" onClick={() => setFilingFilter(null)} aria-label={`Remove the filter ${PORTAL_FILTER_LABEL[filingFilter]}`}
+              className="inline-flex h-7 items-center gap-1 rounded-full px-2 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Clear <X className="h-3 w-3" aria-hidden />
             </button>
-          </div>
-        )}
+          )}
+        </div>
         {(stageFilter || personFilter) && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="text-muted-foreground">Sign-off:</span>
@@ -976,7 +994,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           rowTone={(r) => (r.inactive || r.a.gstr9 === 'not_applicable' ? 'muted' : undefined)}
           pasteOrder={['turnover', 'g9', 'g9c', 'note']}
           maxHeight="max(360px, calc(100vh - 330px))"
-          emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client is ${FILING_FILTER_LABEL[filingFilter].toLowerCase()} in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${VIEW_EMPTY[view]} on this tab — see All.` : `Nothing is ${VIEW_EMPTY[view]}.`) : 'No client in this view.'}
+          emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client matches “${PORTAL_FILTER_LABEL[filingFilter]}” in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${VIEW_EMPTY[view]} on this tab — see All.` : `Nothing is ${VIEW_EMPTY[view]}.`) : 'No client in this view.'}
         />
       </Tabs>
       <BulkAllotDialog open={bulkOpen} onOpenChange={setBulkOpen} rows={allotScope} />

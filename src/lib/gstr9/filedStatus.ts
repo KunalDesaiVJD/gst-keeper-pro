@@ -196,6 +196,70 @@ export const verdictFilter = (k: FilingVerdictKey): FilingFilter | null =>
         : k === 'not_pulled' || k === 'pull_failed' ? 'not_pulled'
           : null;
 
+// ───────────────────────── The home's portal filters (3 Dec 2026) ─────────────────────────
+//
+// One return at a time: GSTR-9 Filed / Pending / Overdue / Not pulled, the same for GSTR-9C,
+// and the two together (All filed, 9 filed but 9C pending). Filed + Pending + Not pulled of a
+// return add up to the clients that file it, so the counts can be read against the tile.
+// Pending is every return pulled and not yet on the portal (Overdue is the part past the due date).
+
+export type PortalReturnBucket = 'filed' | 'pending' | 'not_pulled';
+export type PortalFilter =
+  | 'g9_filed' | 'g9_pending' | 'g9_overdue' | 'g9_not_pulled'
+  | 'g9c_filed' | 'g9c_pending' | 'g9c_overdue' | 'g9c_not_pulled'
+  | 'all_filed' | 'g9_filed_9c_open';
+
+export const PORTAL_FILTER_LABEL: Record<PortalFilter, string> = {
+  g9_filed: 'GSTR-9 filed', g9_pending: 'GSTR-9 pending', g9_overdue: 'GSTR-9 overdue', g9_not_pulled: 'GSTR-9 not pulled',
+  g9c_filed: 'GSTR-9C filed', g9c_pending: 'GSTR-9C pending', g9c_overdue: 'GSTR-9C overdue', g9c_not_pulled: 'GSTR-9C not pulled',
+  all_filed: 'Every return filed', g9_filed_9c_open: 'GSTR-9 filed, 9C pending',
+};
+
+/** filed / pending (incl. due soon and overdue) / not pulled (incl. pull failed); null when the return is not filed by this client. */
+export const returnBucket = (k: FilingVerdictKey): PortalReturnBucket | null => {
+  const f = verdictFilter(k);
+  return f === 'overdue' ? 'pending' : f;
+};
+
+export interface PortalFilterRow {
+  v9: FilingVerdictKey;
+  v9c: FilingVerdictKey;
+  /** The client files the return this year (or the portal shows it filed anyway). */
+  files9: boolean;
+  files9c: boolean;
+}
+
+/** Whether a return counts for a client: it files it, or the portal shows it filed anyway. */
+const counts9 = (r: PortalFilterRow) => r.files9 || returnBucket(r.v9) === 'filed';
+const counts9c = (r: PortalFilterRow) => r.files9c || returnBucket(r.v9c) === 'filed';
+
+/** Every portal filter a client falls in. */
+export function portalFiltersOf(r: PortalFilterRow): Set<PortalFilter> {
+  const out = new Set<PortalFilter>();
+  const b9 = counts9(r) ? returnBucket(r.v9) : null;
+  const b9c = counts9c(r) ? returnBucket(r.v9c) : null;
+  if (b9) out.add(`g9_${b9}` as PortalFilter);
+  if (b9 && r.v9 === 'overdue') out.add('g9_overdue');
+  if (b9c) out.add(`g9c_${b9c}` as PortalFilter);
+  if (b9c && r.v9c === 'overdue') out.add('g9c_overdue');
+  if (b9 === 'filed' && (b9c === null || b9c === 'filed')) out.add('all_filed');
+  if (b9 === 'filed' && b9c !== null && b9c !== 'filed') out.add('g9_filed_9c_open');
+  return out;
+}
+
+/** Each filter's count over a list of clients. */
+export function portalFilterCounts(rows: PortalFilterRow[]): Record<PortalFilter, number> & { base9: number; base9c: number } {
+  const c = Object.fromEntries(Object.keys(PORTAL_FILTER_LABEL).map((k) => [k, 0])) as Record<PortalFilter, number>;
+  let base9 = 0;
+  let base9c = 0;
+  rows.forEach((r) => {
+    if (counts9(r) && returnBucket(r.v9)) base9++;
+    if (counts9c(r) && returnBucket(r.v9c)) base9c++;
+    portalFiltersOf(r).forEach((k) => { c[k]++; });
+  });
+  return { ...c, base9, base9c };
+}
+
 /** The extension version that runs the annual status pull. */
 export const ANNUAL_STATUS_PULL_VERSION = '0.20.2';
 /** The extension that also downloads one client's filed GSTR-9 / 9C PDF (mode annual_pdf_pull). */

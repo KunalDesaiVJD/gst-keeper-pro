@@ -973,6 +973,14 @@ portal (columns "GSTR-9 on portal" / "GSTR-9C on portal", a KPI tile, Excel colu
   the clients that file it, then GSTR-9C filed over the clients that file 9C, then how many have
   both (the Filed filter). Before, only clients with both filed were counted, so a filed GSTR-9
   whose 9C was still open did not count at all.
+- **Portal filters, one return at a time (3 Dec 2026).** A "GST portal" row under the tabs filters
+  GSTR-9 Filed / Pending / Overdue / Not pulled, the same for GSTR-9C, and together "Every return
+  filed" and "9 filed · 9C pending", each with its count (`portalFiltersOf` / `portalFilterCounts`
+  in `filedStatus.ts`). Pending is every pulled return not yet on the portal (Overdue its part past
+  31 December); Not pulled includes a failed pull. Filed + Pending + Not pulled of one return add up
+  to the clients that file it. Before, a client fell in Pending or Not pulled if either return did,
+  so the tile read "60 pending, 38 not pulled" over 74 clients. The tile's figures open the same
+  filters, and the Excel subtitle names the filter applied.
 - **The filed PDF (2 Dec 2026).** With extension 0.20.3 or later, the one-client Pull (a row's
   button or the working's chip) runs mode `annual_pdf_pull`: it reads the status as above and
   downloads each filed return's PDF from the Annual Return page (VIEW, then the return's
