@@ -107,6 +107,27 @@ t('filters', () => {
   assert.equal(F.verdictFilter('pull_failed'), 'not_pulled');
   assert.equal(F.verdictFilter('exempt'), null);
 });
+t('portal filters: each return on its own, buckets add up', () => {
+  const rows = [
+    { v9: 'filed', v9c: 'pending', files9: true, files9c: true },
+    { v9: 'filed', v9c: 'not_required', files9: true, files9c: false },
+    { v9: 'filed_late', v9c: 'filed', files9: true, files9c: true },
+    { v9: 'due_soon', v9c: 'not_pulled', files9: true, files9c: true },
+    { v9: 'overdue', v9c: 'overdue', files9: true, files9c: true },
+    { v9: 'not_pulled', v9c: 'not_required', files9: true, files9c: false },
+    { v9: 'pull_failed', v9c: 'not_pulled', files9: true, files9c: true },
+    { v9: 'exempt', v9c: 'not_required', files9: false, files9c: false },
+  ];
+  const c = F.portalFilterCounts(rows);
+  assert.equal(c.base9, 7); assert.equal(c.base9c, 5);
+  assert.equal(c.g9_filed + c.g9_pending + c.g9_not_pulled, c.base9);
+  assert.equal(c.g9c_filed + c.g9c_pending + c.g9c_not_pulled, c.base9c);
+  assert.deepEqual([c.g9_filed, c.g9_pending, c.g9_overdue, c.g9_not_pulled], [3, 2, 1, 2]);
+  assert.deepEqual([c.g9c_filed, c.g9c_pending, c.g9c_overdue, c.g9c_not_pulled], [1, 2, 1, 2]);
+  assert.equal(c.all_filed, 2); assert.equal(c.g9_filed_9c_open, 1);
+  assert.ok(F.portalFiltersOf(rows[0]).has('g9_filed_9c_open'));
+  assert.equal(F.portalFiltersOf(rows[7]).size, 0);
+});
 t('dmy', () => assert.equal(F.dmy('2026-12-31'), '31-Dec-2026'));
 t('filed PDF: stored only with "PDF stored" and an address', () => {
   const pr = (o) => ({ status: null, arn: null, updated_at: '2026-12-02T08:00:00Z', pulled_at: null, summary: null, ...o });
