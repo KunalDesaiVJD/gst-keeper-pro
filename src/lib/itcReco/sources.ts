@@ -113,6 +113,18 @@ const taxableOf = (doc: AnyObj): number => {
     + arr(doc.items).reduce((a, i) => a + pnum(i.txval), 0);
 };
 
+const ratesOf = (doc: AnyObj): number[] => {
+  const lines = [...arr(doc.items), ...arr(doc.itms).map((i) => (isObj(i.itm_det) ? i.itm_det : i))];
+  const out = new Set<number>();
+  for (const l of lines) {
+    if (l.rt === undefined || l.rt === null || l.rt === '') continue;
+    const n = pnum(l.rt);
+    if (Number.isFinite(n)) out.add(n);
+  }
+  if (!out.size && doc.rt !== undefined && doc.rt !== null && doc.rt !== '') out.add(pnum(doc.rt));
+  return [...out].sort((a, b) => a - b);
+};
+
 interface ReadCtx { source: SourceKey; period: string; counter: { n: number } }
 
 function makeDoc(c: ReadCtx, spec: SectionSpec, wrapper: AnyObj | null, doc: AnyObj, bucket: Bucket | null): RecoDoc {
@@ -158,6 +170,8 @@ function makeDoc(c: ReadCtx, spec: SectionSpec, wrapper: AnyObj | null, doc: Any
     imsStatus: ims,
     bucket: b,
     irn: str(doc.irn),
+    rates: ratesOf(doc),
+    supplyType: str(doc.suptyp) ?? (familyOf(spec.section, doc) === 'INV' ? str(doc.typ) : null),
   };
 }
 

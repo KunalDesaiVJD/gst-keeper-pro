@@ -15,6 +15,9 @@ import { supabase } from '@/integrations/supabase/client';
 import type { ReportTable } from './allClientsReports';
 import { formatMonthLabel } from './allClientsReports';
 import { fetchFiledReturn, notPulledMsg, flattenGstr2bDocs, type Gstr2bSummary } from './filedReturnReports';
+import { docsFrom2B } from '@/lib/itcReco/sources';
+import { mergeTables } from '@/lib/reportPeriodMerge';
+import { buildInvoiceSheets, mergeInvoiceSheets } from './gstr2bInvoiceSheets';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -85,9 +88,21 @@ export const buildGstr2bRateWiseReport = async (clientId: string, month: string)
 
 // ─────────────────── REPORT 2: GSTR 2B Supplier Wise ──────────────────────
 
+// The supplier-wise summary (B2B invoices) on the first sheet, and every
+// section of the 2B document by document on a sheet of its own (B2B, CDNR,
+// B2BA, CDNRA, ISD, ISDA, imports, e-commerce: gstr2bInvoiceSheets.ts).
 export const buildGstr2bSupplierWiseReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const docs = await fetchFiledGstr2bDocs(clientId, client, month);
+  const row = await fetchFiledReturn(clientId, month, 'GSTR2B');
+  if (!row || !row.summary || Object.keys(row.summary).length === 0) throw new Error(notPulledMsg(client, month, 'GSTR-2B'));
+  const docs = flattenGstr2bDocs(row.summary as Gstr2bSummary);
+  const statement = docsFrom2B(row.summary, month);
+  const allDocs = statement?.docs ?? [];
+  if (allDocs.length === 0) {
+    throw new Error(statement?.meta.summaryOnly
+      ? `GSTR-2B for ${client.name} in ${formatMonthLabel(month)} was saved as its summary only (a large 2B the portal gives as files): pull it again to read its documents.`
+      : `GSTR-2B was pulled for ${client.name} in ${formatMonthLabel(month)} but had no documents to show.`);
+  }
 
   interface Agg { name: string; count: number; txval: number; igst: number; cgst: number; sgst: number; }
   const byGstin = new Map<string, Agg>();
@@ -110,11 +125,19 @@ export const buildGstr2bSupplierWiseReport = async (clientId: string, month: str
 
   return {
     title: 'GSTR 2B Supplier Wise Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Pulled directly from the portal (B2B documents only) — not the Excel-imported 2B. Sorted by taxable value, highest first.`,
+    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Pulled directly from the portal — not the Excel-imported 2B. Supplier summary of B2B invoices, sorted by taxable value, highest first; every section invoice-wise on its own sheet.`,
     headers: ['Sr No.', 'Supplier Name', 'Supplier GSTIN', 'Document Count', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Total Tax'],
     rows,
+    sheetName: 'Supplier Wise',
+    extraSheets: buildInvoiceSheets(allDocs),
     fileNameBase: `GSTR2B_Supplier_Wise_${fileSafe(client.name)}_${month.replace('/', '-')}`,
     columnWidths: [6, 30, 20, 12, 16, 14, 14, 14, 14],
+    // Several months: the summary keeps its month bands; each invoice sheet is
+    // one continuous list across the months (Month and FY columns), one TOTAL.
+    merge: (tables, periods) => ({
+      ...mergeTables(tables.map((t) => ({ ...t, merge: undefined, extraSheets: undefined })), periods),
+      extraSheets: mergeInvoiceSheets(tables.map((t) => t.extraSheets ?? [])),
+    }),
   };
 };
 
