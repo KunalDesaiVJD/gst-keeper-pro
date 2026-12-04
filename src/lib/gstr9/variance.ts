@@ -124,8 +124,9 @@ const T9_ROWS: Array<{ head: Table9Head; code: string; label: string }> = [
   { head: 'cess', code: 'D', label: 'Cess' },
 ];
 
-const VAL_COLS: Array<keyof ValTax> = ['t', 'c', 's', 'i', 'x'];
-const TAX_COLS: Array<keyof Tax> = ['c', 's', 'i', 'x'];
+// The GST portal's column order (taxable, integrated, central, state, cess), as the form tables show it.
+const VAL_COLS: Array<keyof ValTax> = ['t', 'i', 'c', 's', 'x'];
+const TAX_COLS: Array<keyof Tax> = ['i', 'c', 's', 'x'];
 
 const addV = (...xs: ValTax[]): ValTax => xs.reduce((a, b) => ({ t: a.t + num(b.t), i: a.i + num(b.i), c: a.c + num(b.c), s: a.s + num(b.s), x: a.x + num(b.x) }), { t: 0, i: 0, c: 0, s: 0, x: 0 });
 const negV = (v: ValTax): ValTax => ({ t: -num(v.t), i: -num(v.i), c: -num(v.c), s: -num(v.s), x: -num(v.x) });

@@ -191,7 +191,7 @@ export const Table5: React.FC = () => {
         </FigLink>
       ),
     },
-    ...(['c', 's', 'i', 'x'] as const).map<FormTableCol<T5View>>((h) => ({
+    ...(['i', 'c', 's', 'x'] as const).map<FormTableCol<T5View>>((h) => ({
       key: h,
       header: FORM_HEAD_LABELS[h],
       group: 'Form GSTR-9',

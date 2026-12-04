@@ -12,7 +12,7 @@ import { FigLink } from '../figure/FigLink';
 import { fmtMoney } from '../grid/money';
 import { gstr9T10or11, gstr9T5N, itcNextYear } from './sourceTargets2';
 
-const VT_ORDER: Array<keyof ValTax & string> = ['t', 'c', 's', 'i', 'x'];
+const VT_ORDER: Array<keyof ValTax & string> = ['t', 'i', 'c', 's', 'x'];
 
 // ---------------------------------------------------------------------------
 // Tables 10 & 11 (typed) · 12 & 13 (ITC reco) · total turnover

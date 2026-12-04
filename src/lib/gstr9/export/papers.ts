@@ -1407,8 +1407,9 @@ function gstr9CellSrc(c: Ctx): (t: FormTable, rowIdx: number, col: number) => Sr
   const { docs, w } = c;
   const G = docs.gstr9;
   const T4_KEY: Record<string, string> = { A: 'b2c', B: 'b2b', C: 'exp', D: 'sez', E: 'deemed', F: 'at', G1: 'ecom', I: 'cr_nt', J: 'dr_nt', K: 'amd_pos', L: 'amd_neg' };
-  const VAL_KEYS = ['t', 'c', 's', 'i', 'x'];
-  const TAX_KEYS = ['c', 's', 'i', 'x'];
+  // Column order of formTables.ts (the GST portal's: taxable, integrated, central, state, cess).
+  const VAL_KEYS = ['t', 'i', 'c', 's', 'x'];
+  const TAX_KEYS = ['i', 'c', 's', 'x'];
   const HEAD9: Record<string, string> = { A: 'igst', B: 'cgst', C: 'sgst', D: 'cess' };
   const OTHER9: Record<string, string> = { E: 'interest', F: 'lateFee', G: 'penalty', H: 'other' };
   return (t, ri, col) => {
@@ -1444,7 +1445,7 @@ function gstr9CellSrc(c: Ctx): (t: FormTable, rowIdx: number, col: number) => Sr
             const s = w.g9.t9[HEAD9[code] as 'igst'].payableSource;
             return s === 'override' ? 'typed' : s === 'portal' ? c.portalSrc(`gstr9.table9.${HEAD9[code]}.payable`) : undefined;
           }
-          const f = ['payable', 'cash', 'itcC', 'itcS', 'itcI', 'itcX'][col];
+          const f = ['payable', 'cash', 'itcI', 'itcC', 'itcS', 'itcX'][col];
           return col >= 1 && col <= 5 ? c.portalSrc(`gstr9.table9.${HEAD9[code]}.${f}`) : undefined;
         }
         if (OTHER9[code]) return col === 0 ? c.portalSrc(`gstr9.table9.${OTHER9[code]}.payable`) : col === 1 ? c.portalSrc(`gstr9.table9.${OTHER9[code]}.cash`) : undefined;
