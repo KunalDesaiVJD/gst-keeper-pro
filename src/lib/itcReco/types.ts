@@ -62,6 +62,10 @@ export interface RecoDoc {
   /** 2B only; null for 2A. */
   bucket: Bucket | null;
   irn: string | null;
+  /** The tax rates its lines carry (2B items[].rt, 2A itms[].itm_det.rt), distinct, ascending; [] when none is stated. */
+  rates?: number[];
+  /** The supply type as sent: 2B invoice typ / note suptyp (R, SEZWP, SEZWOP, DE, CBW); null when absent. */
+  supplyType?: string | null;
 }
 
 export type StatementState = 'ready' | 'not_pulled' | 'not_generated' | 'failed';

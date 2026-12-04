@@ -1,3 +1,5 @@
+// Also the GSTR 2B Supplier Wise report's view (its summary, then one tab per
+// invoice-wise section sheet).
 // The full-year GSTR-1 documents report (src/utils/gstr1YearDocuments.ts): the
 // year's figures across the top, then one tab per sheet of the export, in the
 // export's order (Summary, Documents, Month-wise, HSN, Documents issued, Nil).
@@ -48,7 +50,7 @@ export const Gstr1YearDocumentsView: React.FC<Props> = ({ table, report }) => {
         </div>
       )}
       <Tabs value={current} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
-        <TabsList className={TAB_LIST_CLASS} aria-label="Sheets of the full-year report">
+        <TabsList className={TAB_LIST_CLASS} aria-label="Sheets of the report">
           {tabs.map((t) => (
             <StepTab key={t.key} value={t.key}>
               {t.label} <span className="ml-1 tabular-nums text-muted-foreground">{t.count.toLocaleString('en-IN')}</span>
