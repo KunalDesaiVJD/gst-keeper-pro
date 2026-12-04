@@ -197,7 +197,7 @@ const Gstr9FormStep: React.FC = () => {
       </Tabs>
 
       <p className="text-[11px] text-muted-foreground">
-        Columns follow the form: Taxable value, Central, State/UT, Integrated, Cess. Each row shows where its figure comes from; shaded cells are computed, white cells are typed; peach cells differ from the system-computed GSTR-9 (hover for both figures).
+        Columns follow the GST portal: Taxable value, Integrated, Central, State/UT, Cess. Each row shows where its figure comes from; shaded cells are computed, white cells are typed; peach cells differ from the system-computed GSTR-9 (hover for both figures).
       </p>
     </div>
   );

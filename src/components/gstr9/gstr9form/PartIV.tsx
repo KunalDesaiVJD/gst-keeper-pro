@@ -168,9 +168,9 @@ export const Table9: React.FC = () => {
       render: (r) => (r.head ? linked(n4[taxKey[r.head]], gstr9T4N(taxKey[r.head])) : null),
     },
     portalCol(displayCol<T9Row>('cash', 'Paid through cash', (r) => (calc(r) ? calc(r)!.cash : other(r)!.cash), { width: 108 }), 'cash'),
+    itcCol('itcI', 'Integrated tax'),
     itcCol('itcC', 'Central tax'),
     itcCol('itcS', 'State/UT tax'),
-    itcCol('itcI', 'Integrated tax'),
     itcCol('itcX', 'Cess'),
     {
       ...displayCol<T9Row>('paid', 'Total tax paid', (r) => (calc(r) ? calc(r)!.paid : other(r)!.cash), { width: 108 }),

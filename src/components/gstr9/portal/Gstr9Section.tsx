@@ -59,14 +59,14 @@ const HEADS_VT: PortalFieldCol[] = [
   { key: 'x', header: 'Cess', width: 100 },
 ];
 /**
- * The portal's GSTR-9 screen (and the sheet's G:J / F:I blocks) run Central,
- * State/UT, Integrated, Cess for Tables 6, 8 and 9 — so a pasted row or
- * figures typed across in the screen's order land in the right head.
+ * The GST portal's GSTR-9 screen runs Integrated, Central, State/UT, Cess for
+ * Tables 6, 8 and 9 — so a pasted row or figures typed across in the screen's
+ * order land in the right head.
  */
 const HEADS_T: PortalFieldCol[] = [
+  { key: 'i', header: 'Integrated' },
   { key: 'c', header: 'Central' },
   { key: 's', header: 'State/UT' },
-  { key: 'i', header: 'Integrated' },
   { key: 'x', header: 'Cess', width: 100 },
 ];
 
@@ -309,9 +309,9 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   const t9Cols: PortalFieldCol[] = useMemo(() => [
     { key: 'payable', header: 'Tax payable', width: 132 },
     { key: 'cash', header: 'Paid in cash', width: 124 },
+    { key: 'itcI', header: 'Integrated', group: 'Paid through ITC' },
     { key: 'itcC', header: 'Central', group: 'Paid through ITC' },
     { key: 'itcS', header: 'State/UT', group: 'Paid through ITC' },
-    { key: 'itcI', header: 'Integrated', group: 'Paid through ITC' },
     { key: 'itcX', header: 'Cess', group: 'Paid through ITC', width: 100 },
   ], []);
   const t9Rows = useMemo<PortalFieldRow[]>(

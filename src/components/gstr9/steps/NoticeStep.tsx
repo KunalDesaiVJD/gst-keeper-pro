@@ -19,9 +19,9 @@ import { fmtDmy, itcCutoffDate } from '../notice/cutoff';
 import { StepTab, StepTabsList, TabSub } from '../reco/StepTabs';
 import { ann4Clause, g9Row, g9T14Paid, g9T15G, g9T16, g9T9, gstr9T10or11, gstr9T4N, portal3bOther } from '../figure/targetsFinish';
 
-/** Columns are labelled by the head they hold, in the order of the firm's sheet (§6 item 14). */
-const HEADS: Head[] = ['c', 's', 'i', 'x'];
-const HEAD_LABELS: Record<Head, string> = { c: 'CGST', s: 'SGST / UTGST', i: 'IGST', x: 'Cess' };
+/** Columns are labelled by the head they hold, in the GST portal's order (IGST, CGST, SGST, Cess). */
+const HEADS: Head[] = ['i', 'c', 's', 'x'];
+const HEAD_LABELS: Record<Head, string> = { i: 'IGST', c: 'CGST', s: 'SGST / UTGST', x: 'Cess' };
 
 const TABLE_HEADER = (
   <>

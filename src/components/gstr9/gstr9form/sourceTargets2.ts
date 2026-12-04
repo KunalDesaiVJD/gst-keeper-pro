@@ -4,7 +4,7 @@
 
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
 
-/** Portal data › GSTR-9 system computed › Table 9 (portal/Gstr9Section.tsx). Columns: payable, cash, itcC, itcS, itcI, itcX. */
+/** Portal data › GSTR-9 system computed › Table 9 (portal/Gstr9Section.tsx). Columns: payable, cash, itcI, itcC, itcS, itcX. */
 export const portalT9 = (row: string, col?: string): FigTarget => ({
   step: 'portal',
   tab: { portaltab: 'gstr9', g9portaltab: 't9' },

@@ -72,15 +72,15 @@ export const taxToIn = (t: Tax): TaxIn => ({ i: t.i, c: t.c, s: Math.abs(t.s - t
 
 export const HEAD_NAME: Record<keyof Tax, string> = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' };
 /** Head names as the GSTR-9 form prints them (used with FORM_ORDER, like the GSTR-9 step). */
-export const FORM_HEAD_NAME: Record<keyof Tax, string> = { c: 'Central tax', s: 'State/UT tax', i: 'Integrated tax', x: 'Cess' };
+export const FORM_HEAD_NAME: Record<keyof Tax, string> = { i: 'Integrated tax', c: 'Central tax', s: 'State/UT tax', x: 'Cess' };
 /** The Excel working sheets (GSTR 9-OUTPUT / 9-INPUT / 9C): IGST, CGST, SGST, Cess. */
 export const SHEET_ORDER: Array<keyof Tax> = ['i', 'c', 's', 'x'];
 /**
- * The GSTR-9 form (and the firm's GSTR-9 sheet, G:J): Central, State/UT,
- * Integrated, Cess — so a block copied from the form or that sheet pastes
- * into the right columns.
+ * The GSTR-9 form as the GST portal shows it: Integrated, Central, State/UT,
+ * Cess — so the screen reads against the portal and a block copied from the
+ * portal pastes into the right columns.
  */
-export const FORM_ORDER: Array<keyof Tax> = ['c', 's', 'i', 'x'];
+export const FORM_ORDER: Array<keyof Tax> = ['i', 'c', 's', 'x'];
 
 /**
  * Re-order (and optionally re-label) tax columns — keys ending ".i/.c/.s/.x"

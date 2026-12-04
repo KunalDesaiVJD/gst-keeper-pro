@@ -38,13 +38,13 @@ const T15_DEFS: FixedRowDef<T15Val>[] = T15_ROWS.map((r) => ({
   write: (g, v) => ({ ...g, t15: { ...g.t15, [r.k]: v } }),
   fKey: (c) => `t15.${r.k}.${c}`,
 }));
-const T15_COLS = ['c', 's', 'i', 'x', 'interest', 'penalty', 'lateFee', 'others'];
+const T15_COLS = ['i', 'c', 's', 'x', 'interest', 'penalty', 'lateFee', 'others'];
 
 type T15Row = FixedRow<T15Val>;
 
 export const Table15: React.FC = () => {
   const { rows, onRowsChange, readOnly } = useFixedRows<T15Val>(T15_DEFS, { cols: T15_COLS });
-  const taxHeads: Array<keyof Tax> = ['c', 's', 'i', 'x'];
+  const taxHeads: Array<keyof Tax> = ['i', 'c', 's', 'x'];
   const ext: Array<[ExtKey, string]> = [
     ['interest', 'Interest'],
     ['penalty', 'Penalty'],
@@ -110,7 +110,7 @@ const T16_DEFS: FixedRowDef<ValTax>[] = [
 type T16Row = FixedRow<ValTax>;
 
 export const Table16: React.FC = () => {
-  const heads: Array<keyof ValTax & string> = ['t', 'c', 's', 'i', 'x'];
+  const heads: Array<keyof ValTax & string> = ['t', 'i', 'c', 's', 'x'];
   const { rows, onRowsChange, readOnly } = useFixedRows<ValTax>(T16_DEFS, { cols: heads });
   const valueOnly = (r: T16Row) => r.id === '16A';
   const columns: GridColumn<T16Row>[] = [

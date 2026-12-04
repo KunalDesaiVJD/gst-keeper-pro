@@ -42,12 +42,13 @@ export interface FormTable {
   note?: string;
 }
 
-export const VAL_HEAD = ['Taxable Value', 'Central Tax', 'State Tax / UT Tax', 'Integrated Tax', 'Cess'];
-export const TAX_HEAD = ['Central Tax', 'State Tax / UT Tax', 'Integrated Tax', 'Cess'];
+// Columns in the GST portal's order (taxable, integrated, central, state, cess), so a printout reads against the portal screen.
+export const VAL_HEAD = ['Taxable Value', 'Integrated Tax', 'Central Tax', 'State Tax / UT Tax', 'Cess'];
+export const TAX_HEAD = ['Integrated Tax', 'Central Tax', 'State Tax / UT Tax', 'Cess'];
 
-/** Value + tax in the form's column order: taxable, central, state, integrated, cess. */
-const vc = (v: ValTax): FormCell[] => [v.t, v.c, v.s, v.i, v.x];
-const tc = (t: Tax): FormCell[] => [t.c, t.s, t.i, t.x];
+/** Value + tax in the portal's column order: taxable, integrated, central, state, cess. */
+const vc = (v: ValTax): FormCell[] => [v.t, v.i, v.c, v.s, v.x];
+const tc = (t: Tax): FormCell[] => [t.i, t.c, t.s, t.x];
 const onlyValue = (v: ValTax | number): FormCell[] => [typeof v === 'number' ? v : v.t, null, null, null, null];
 
 const fyStart = (fy: string): number => Number(String(fy).slice(0, 4)) || 0;
@@ -190,7 +191,7 @@ export function gstr9FormTables(w: Workings): FormTable[] {
   });
 
   const t9Row = (code: string, label: string, r: Workings['g9']['t9']['igst']): FormRow => ({
-    code, label, cells: [r.payable, r.cash, r.itcC, r.itcS, r.itcI, r.itcX, r.paid, r.diff],
+    code, label, cells: [r.payable, r.cash, r.itcI, r.itcC, r.itcS, r.itcX, r.paid, r.diff],
   });
   const t9Other = (code: string, label: string, r: Workings['g9']['t9Other']['interest']): FormRow => ({
     code, label, cells: [r.payable, r.cash, null, null, null, null, r.cash, r.diff],
@@ -200,7 +201,7 @@ export function gstr9FormTables(w: Workings): FormTable[] {
     no: '9',
     title: 'Details of tax paid as declared in returns filed during the financial year',
     labelHead: 'Description',
-    head: ['Tax Payable', 'Paid through cash', 'ITC: Central Tax', 'ITC: State Tax / UT Tax', 'ITC: Integrated Tax', 'ITC: Cess', 'Total tax paid', 'Difference'],
+    head: ['Tax Payable', 'Paid through cash', 'ITC: Integrated Tax', 'ITC: Central Tax', 'ITC: State Tax / UT Tax', 'ITC: Cess', 'Total tax paid', 'Difference'],
     rows: [
       t9Row('A', 'Integrated Tax', g.t9.igst),
       t9Row('B', 'Central Tax', g.t9.cgst),
@@ -283,7 +284,7 @@ export function gstr9FormTables(w: Workings): FormTable[] {
       return {
         code: r.hsn || '',
         label: r.description || '',
-        cells: [r.uqc || '', r.qty, r.taxable, r.rate === null || r.rate === undefined ? '' : `${r.rate}%`, r.concessional ? 'Yes' : 'No', t.c, t.s, t.i, t.x],
+        cells: [r.uqc || '', r.qty, r.taxable, r.rate === null || r.rate === undefined ? '' : `${r.rate}%`, r.concessional ? 'Yes' : 'No', t.i, t.c, t.s, t.x],
       };
     });
     if (body.length) {
@@ -297,14 +298,14 @@ export function gstr9FormTables(w: Workings): FormTable[] {
       // Quantities only add up when every row is in the same unit.
       const units = new Set(rows.map((r) => (r.uqc || '').trim().toUpperCase()));
       const qtyTotal = units.size === 1 ? sum.q : null;
-      body.push({ code: '', label: 'Total', cells: [units.size === 1 ? rows[0].uqc || '' : '', qtyTotal, sum.v, '', '', sum.c, sum.s, sum.i, sum.x], bold: true });
+      body.push({ code: '', label: 'Total', cells: [units.size === 1 ? rows[0].uqc || '' : '', qtyTotal, sum.v, '', '', sum.i, sum.c, sum.s, sum.x], bold: true });
     }
     return {
       no,
       title,
       labelHead: 'Description',
       codeWidth: 17,
-      head: ['UQC', 'Total Quantity', 'Taxable Value', 'Rate of Tax', 'Concessional rate?', 'Central Tax', 'State Tax / UT Tax', 'Integrated Tax', 'Cess'],
+      head: ['UQC', 'Total Quantity', 'Taxable Value', 'Rate of Tax', 'Concessional rate?', 'Integrated Tax', 'Central Tax', 'State Tax / UT Tax', 'Cess'],
       rows: body.length ? body : [{ code: '', label: 'Nil', cells: ['', null, null, '', '', null, null, null, null] }],
     };
   };
@@ -325,14 +326,14 @@ export function gstr9FormTables(w: Workings): FormTable[] {
   return tables;
 }
 
-/** Notice format — columns in the firm's order (SGST, CGST, IGST, Cess, Total), each holding its own head. */
+/** Notice format — columns in the GST portal's order (IGST, CGST, SGST, Cess, Total), each holding its own head. */
 export function noticeTables(w: Workings): { outward: FormTable; inward: FormTable } {
   const row = (code: string, label: string, table: string, t: Tax, bold = false): FormRow => ({
-    code, label, bold, cells: [table, t.s, t.c, t.i, t.x, t.i + t.c + t.s + t.x],
+    code, label, bold, cells: [table, t.i, t.c, t.s, t.x, t.i + t.c + t.s + t.x],
   });
   const o = w.notice.outward;
   const n = w.notice.inward;
-  const head = ['Table No. in GSTR-09', 'SGST', 'CGST', 'IGST', 'CESS', 'TOTAL'];
+  const head = ['Table No. in GSTR-09', 'IGST', 'CGST', 'SGST', 'CESS', 'TOTAL'];
   return {
     outward: {
       no: '',

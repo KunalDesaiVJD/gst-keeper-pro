@@ -115,7 +115,7 @@ export function lockFollowerRows<V>(col: GridColumn<FixedRow<V>>): GridColumn<Fi
 export type TaxInRow = FixedRow<TaxIn | null>;
 
 /**
- * Central / State-UT (mirrors Central, locked — lockSgst) / Integrated / Cess columns, in the
+ * Integrated / Central / State-UT (mirrors Central, locked — lockSgst) / Cess columns, in the
  * form's order, for TaxIn rows. Column keys are the heads, so the formula
  * memory lands in TaxIn.f keyed by head. A null row value means "use the
  * computed figure" (shown muted); typing into any head seeds the override.

@@ -8,9 +8,9 @@ import type { CellTone, GridColumn } from '../grid/SheetGrid';
 import { VARIANCE_CELL_CLASS } from '@/lib/gstr9/varianceStyle';
 import type { MatrixHead } from '../ui';
 
-/** The form's own column order: Taxable value, Central, State/UT, Integrated, Cess. */
-export const FORM_HEADS: MatrixHead[] = ['t', 'c', 's', 'i', 'x'];
-export const FORM_TAX_HEADS: MatrixHead[] = ['c', 's', 'i', 'x'];
+/** The GST portal's column order: Taxable value, Integrated, Central, State/UT, Cess. */
+export const FORM_HEADS: MatrixHead[] = ['t', 'i', 'c', 's', 'x'];
+export const FORM_TAX_HEADS: MatrixHead[] = ['i', 'c', 's', 'x'];
 export const FORM_HEAD_LABELS: Record<MatrixHead, string> = {
   t: 'Taxable value',
   c: 'Central tax',
@@ -18,7 +18,7 @@ export const FORM_HEAD_LABELS: Record<MatrixHead, string> = {
   i: 'Integrated tax',
   x: 'Cess',
 };
-export const TAX_ORDER: Array<keyof Tax> = ['c', 's', 'i', 'x'];
+export const TAX_ORDER: Array<keyof Tax> = ['i', 'c', 's', 'x'];
 
 /**
  * Height a long table of the form may take before it scrolls inside itself:
