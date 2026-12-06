@@ -246,7 +246,8 @@ const isItemActive = (pathname: string, item: NavItem) => (item.path === '/notic
 
 const getRoleLabel = (role: string) => {
   switch (role) {
-    case 'firm_admin': return 'Super Admin';
+    case 'firm_admin': return 'Firm Admin';
+    case 'superadmin': return 'Superadmin (seller)';
     case 'gst_manager': return 'GST Manager';
     case 'employee': return 'Employee';
     case 'client': return 'Client';
