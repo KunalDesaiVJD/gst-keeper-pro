@@ -30,6 +30,7 @@ import { cleanPortalPassword, portalPasswordProblem } from '@/lib/portalPassword
 import { staffSetClientPassword } from '@/lib/clientPasswordReset';
 import ClientAppLoginCard from '@/components/clients/ClientAppLoginCard';
 import { clientEmailList } from '@/lib/clientResetLink';
+import { CLIENT_COLUMNS } from '@/lib/clientColumns';
 
 /** Consistent required-field marker used across the Add / Edit client forms. */
 const Req: React.FC = () => (
@@ -136,7 +137,7 @@ const EditClientPage: React.FC = () => {
 
       const { data, error } = await supabase
         .from('clients')
-        .select('*')
+        .select(CLIENT_COLUMNS as '*')
         .eq('id', clientId)
         .single();
 

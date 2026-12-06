@@ -49,6 +49,9 @@ psql_q -f "$mig/20261206120000_client_portal_secrets.sql" >/dev/null || { echo "
 psql_q -f "$mig/20261206120000_client_portal_secrets.sql" >/dev/null || { echo "FAILED re-applying portal secrets"; exit 1; }
 psql_q -f "$mig/20261206130000_trusted_devices.sql" >/dev/null || { echo "FAILED applying trusted devices"; exit 1; }
 psql_q -f "$mig/20261206130000_trusted_devices.sql" >/dev/null || { echo "FAILED re-applying trusted devices"; exit 1; }
-for t in test_portal_secrets.sql test_trusted_devices.sql; do
+psql_q -c "INSERT INTO public.clients (name, client_password) VALUES ('Plain', 'plain-pass')" >/dev/null
+psql_q -f "$mig/20261206140000_login_password_hashes.sql" >/dev/null || { echo "FAILED applying password hashes"; exit 1; }
+psql_q -f "$mig/20261206140000_login_password_hashes.sql" >/dev/null || { echo "FAILED re-applying password hashes"; exit 1; }
+for t in test_portal_secrets.sql test_trusted_devices.sql test_password_hashes.sql; do
   psql_q -f "$here/$t" >/dev/null && echo "ok   $t"
 done

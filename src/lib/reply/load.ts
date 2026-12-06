@@ -13,6 +13,7 @@ import type {
 import { computeEvidence, contextsOf, type EvidenceCard, type EvidenceInputs } from './evidence';
 import { loadNeeds, type Plan } from './registry';
 import { fyLong, normalizeFy } from './periods';
+import { CLIENT_COLUMNS } from '@/lib/clientColumns';
 
 export interface SavedAnnexure {
   id: string;
@@ -93,7 +94,7 @@ export async function loadNoticeSide(noticeId: string) {
   const nrow = noticeRes.data as Obj | null;
   if (!nrow || nrow.deleted_at) throw new Error('This notice is not on record.');
   const notice = toNotice(nrow);
-  const clientRes = await supabase.from('clients').select('*').eq('id', notice.clientId).maybeSingle();
+  const clientRes = await supabase.from('clients').select(CLIENT_COLUMNS as '*').eq('id', notice.clientId).maybeSingle();
   if (clientRes.error) throw new Error(clientRes.error.message);
   const types: IssueTypeLite[] = ((typesRes.data ?? []) as Obj[]).filter((t) => t.is_active !== false).map((t) => ({
     code: String(t.code), title: String(t.title), recipeKey: s(t.recipe_key),

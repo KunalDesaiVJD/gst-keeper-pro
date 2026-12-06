@@ -102,3 +102,27 @@ always asks.
   person's authenticator is reset (trigger on `auth_totp`); when the browser's
   storage is cleared (the device is then new).
 - Clients are trusted the same way, only when clients are asked a code at all.
+
+## 9. Login password hashes hidden from the public key (6 Dec 2026, `20261206140000`)
+
+Before: the anon key could read `profiles.password` and `clients.client_password`
+(bcrypt hashes, and 50 clients' passwords as plain text), and write them, so
+anyone holding the key could set a known hash on an account.
+
+- Plain text left in either column was hashed in place (bcrypt): the same
+  password keeps working.
+- Reads: `anon` / `authenticated` hold SELECT on every column of `clients` and
+  `profiles` except those two (column grants, `login_hash_columns_regrant()`).
+  The sign-in and password functions are SECURITY DEFINER and read them as their
+  owner. So **`select('*')` on clients or profiles is refused by the database**:
+  name the columns (`CLIENT_COLUMNS` in `src/lib/clientColumns.ts` for a whole
+  client row). `scripts/verify-hidden-columns.mjs`, run by `npm run typecheck`,
+  fails on `select('*')`, a bare `select()` or a `clients(*)` / `profiles(*)`
+  embed in the app, the extension or the agent.
+- A new column on clients or profiles: end its migration with
+  `SELECT public.login_hash_columns_regrant();` (the event trigger
+  `login_hash_columns_on_ddl` does it by itself where the database allows event
+  triggers), and add it to `CLIENT_COLUMNS` if a whole client row should carry it.
+- Writes: the trigger `a_login_password_guard` refuses any change of a password
+  column made directly with the public key (only the password functions may),
+  and hashes plain text a new row brings (Add client, bulk add).
