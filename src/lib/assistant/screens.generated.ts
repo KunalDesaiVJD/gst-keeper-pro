@@ -2045,7 +2045,14 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Delete",
      "Save",
      "Cancel",
-     "Untick"
+     "Untick",
+     "Refresh",
+     "Reset authenticator",
+     "End sign-in",
+     "Excel",
+     "PDF",
+     "Clear filters",
+     "Load more"
     ]
    },
    {

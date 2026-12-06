@@ -1,0 +1,212 @@
+// Login security (6 Dec 2026, migration 20261206100000_login_security.sql,
+// Edge Function auth-session; read docs/LOGIN_SECURITY.md).
+//
+// Every sign-in goes through the Edge Function, which sees the caller's IP
+// address, checks the password and the authenticator code, and opens the one
+// live session the person may hold. The browser keeps only the random token;
+// the database keeps its SHA-256. A sign-in saved without a token (before this
+// existed) is not a sign-in any more: everyone signs in again once.
+import { supabase } from '@/integrations/supabase/client';
+
+const ENV = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+const SUPABASE_URL = ENV.VITE_SUPABASE_URL ?? '';
+const ANON = ENV.VITE_SUPABASE_PUBLISHABLE_KEY ?? '';
+const FN_URL = `${SUPABASE_URL}/functions/v1/auth-session`;
+
+/** localStorage: the session token (shared by the browser's tabs, like the saved user). */
+export const SESSION_TOKEN_KEY = 'gstk_session_token';
+/** localStorage: last time the person used any tab (ms). */
+export const LAST_ACTIVITY_KEY = 'gstk_last_activity';
+/** localStorage: '1' while the screen is locked for inactivity (every tab, and after a reload). */
+export const IDLE_LOCKED_KEY = 'gstk_idle_locked';
+/** The idle lock, unless auth_security_settings says otherwise. */
+export const DEFAULT_IDLE_MINUTES = 15;
+
+export function getSessionToken(): string | null {
+  try { return localStorage.getItem(SESSION_TOKEN_KEY); } catch { return null; }
+}
+export function setSessionToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(SESSION_TOKEN_KEY, token);
+    else localStorage.removeItem(SESSION_TOKEN_KEY);
+  } catch { /* storage unavailable */ }
+}
+
+export type SessionUser = {
+  kind: 'staff' | 'client';
+  id: string;
+  firstName: string;
+  email: string;
+  role: 'superadmin' | 'firm_admin' | 'gst_manager' | 'employee' | 'client';
+  /** Staff: their name; a client: the GSTIN. */
+  userId: string;
+};
+
+export type LoginStep =
+  | { step: 'first_login'; kind: 'staff' | 'client'; userId: string; firstName: string }
+  | { step: 'totp'; challenge: string; firstName: string }
+  | { step: 'enroll'; challenge: string; firstName: string; secret: string; otpauthUri: string }
+  | { step: 'done'; sessionToken: string; user: SessionUser; replaced: boolean; ipWarning?: { count: number; ips: string[] } | null };
+
+export class AuthFnError extends Error {
+  constructor(message: string, readonly status: number, readonly body: Record<string, unknown> = {}) { super(message); }
+  /** The server says: start again from User ID and password. */
+  get restart(): boolean { return this.body.restart === true; }
+  /** The server says: this sign-in is over. */
+  get ended(): boolean { return this.body.ended === true; }
+}
+
+async function call<T>(action: string, body: Record<string, unknown>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(FN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
+      body: JSON.stringify({ action, ...body }),
+    });
+  } catch {
+    throw new AuthFnError('The sign-in service could not be reached. Check the internet connection and try again.', 0);
+  }
+  let json: Record<string, unknown> = {};
+  try { json = await res.json(); } catch { /* empty */ }
+  if (!res.ok) throw new AuthFnError(typeof json.error === 'string' ? json.error : 'Sign-in failed. Try again.', res.status, json);
+  return json as T;
+}
+
+/** Step 1: User ID and password. */
+export const startLogin = (identifier: string, password: string) =>
+  call<LoginStep>('login', { identifier, password });
+
+/** Step 2: the 6-digit code from the authenticator app (also finishes enrolment). */
+export const verifyCode = (challenge: string, code: string) =>
+  call<LoginStep>('verify', { challenge, code });
+
+/** The idle lock: the person's own password again. */
+export const unlockSession = (password: string) =>
+  call<{ ok: true }>('unlock', { sessionToken: getSessionToken(), password });
+
+/** Records that the screen locked (the log shows it). Never throws. */
+export const noteIdleLock = () =>
+  call('lock', { sessionToken: getSessionToken() }).catch(() => undefined);
+
+/** Ends this sign-in on the server. Never throws. */
+export const endSession = () =>
+  call('logout', { sessionToken: getSessionToken() }).catch(() => undefined);
+
+export type SessionStatus = { status: 'active' | 'ended' | 'unknown'; reason: string | null } | null;
+
+/** Whether this browser's session is still the person's live one; null when it could not be read. */
+export async function sessionStatus(token: string | null = getSessionToken()): Promise<SessionStatus> {
+  if (!token) return { status: 'unknown', reason: null };
+  const { data, error } = await supabase.rpc('auth_session_status' as never, { p_token: token } as never);
+  if (error) return null;
+  const rows = data as unknown;
+  const row = (Array.isArray(rows) ? rows[0] : rows) as { status?: string; reason?: string | null } | null | undefined;
+  if (!row?.status) return null;
+  return { status: row.status as 'active' | 'ended' | 'unknown', reason: row.reason ?? null };
+}
+
+/** What to tell the person when their sign-in ended elsewhere. */
+export function endedMessage(reason: string | null): string {
+  switch (reason) {
+    case 'replaced': return 'Your account was signed in on another device or browser. Only one sign-in is allowed at a time.';
+    case 'ended_by_admin': return 'You were logged out by an administrator.';
+    case 'authenticator_reset': return 'Your authenticator was reset by an administrator. Sign in again to set it up.';
+    case 'unlock_failed': return 'Too many wrong passwords on the lock screen.';
+    case 'logout': return 'You signed out.';
+    default: return 'Your sign-in has ended.';
+  }
+}
+
+/** The idle-lock minutes from settings (falls back to 15). */
+export async function idleLockMinutes(): Promise<number> {
+  const { data, error } = await supabase
+    .from('auth_security_settings' as never).select('idle_lock_minutes').eq('id', 1).maybeSingle();
+  const m = !error && data ? Number((data as { idle_lock_minutes?: number }).idle_lock_minutes) : NaN;
+  return Number.isFinite(m) && m > 0 ? m : DEFAULT_IDLE_MINUTES;
+}
+
+// ── Managers' view (Settings → User Control → Sign-in security) ────────────
+export type SecurityOverviewRow = {
+  user_id: string; first_name: string; email: string; role: string;
+  totp_enabled_at: string | null; totp_pending: boolean;
+  session_started_at: string | null; session_last_seen_at: string | null; session_ip: string | null; session_user_agent: string | null;
+  last_login_at: string | null; last_login_ip: string | null; failed_24h: number;
+};
+export type ActivityRow = {
+  id: number; at: string; user_kind: 'staff' | 'client' | null; user_id: string | null; identifier: string | null;
+  display_name: string | null; event: string; ip: string | null; user_agent: string | null; session_id: string | null; detail: string | null;
+};
+export type ActivityFilter = { userId?: string | null; event?: string | null; ip?: string | null; from?: string | null; to?: string | null };
+
+const rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await supabase.rpc(fn as never, args as never);
+  if (error) throw new Error(error.message || 'The request failed.');
+  return data as T;
+};
+
+export const loadSecurityOverview = () =>
+  rpc<SecurityOverviewRow[]>('auth_security_overview', { p_token: getSessionToken() });
+
+export const loadActivity = (f: ActivityFilter, before?: { at: string; id: number } | null, limit = 200) =>
+  rpc<ActivityRow[]>('auth_activity_list', {
+    p_token: getSessionToken(), p_user_id: f.userId || null, p_event: f.event || null, p_ip: f.ip || null,
+    p_from: f.from || null, p_to: f.to || null, p_before_at: before?.at ?? null, p_before_id: before?.id ?? null, p_limit: limit,
+  });
+
+export const resetAuthenticator = (targetUserId: string) =>
+  rpc<void>('auth_admin_reset_totp', { p_token: getSessionToken(), p_target_user_id: targetUserId });
+
+export const endUserSession = (targetUserId: string) =>
+  rpc<void>('auth_admin_end_session', { p_token: getSessionToken(), p_target_user_id: targetUserId });
+
+export const setClientTotpRequired = (required: boolean) =>
+  rpc<void>('auth_set_client_totp_required', { p_token: getSessionToken(), p_required: required });
+
+/** Every event the log holds, in words. */
+export const ACTIVITY_EVENT_LABEL: Record<string, string> = {
+  login: 'Signed in',
+  login_failed: 'Wrong User ID or password',
+  login_blocked: 'Sign-in blocked (too many attempts)',
+  password_ok: 'Password accepted, code asked',
+  totp_failed: 'Wrong authenticator code',
+  totp_enrolled: 'Authenticator set up',
+  first_login: 'First sign-in (password change)',
+  session_replaced: 'Signed out by a newer sign-in',
+  session_ended_by_admin: 'Logged out by an administrator',
+  logout: 'Signed out',
+  idle_lock: 'Screen locked (15 minutes idle)',
+  unlock: 'Unlocked with password',
+  unlock_failed: 'Wrong password on lock screen',
+  authenticator_reset: 'Authenticator reset',
+  setting_changed: 'Setting changed',
+  rollout_logout: 'Everyone signed out (security upgrade)',
+};
+
+/** "Chrome 131 on Windows" from a user agent. */
+export function browserLabel(ua: string | null | undefined): string {
+  if (!ua) return '';
+  const os = /Windows/.test(ua) ? 'Windows' : /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iOS'
+    : /Mac OS X/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Other';
+  const m = ua.match(/Edg\/(\d+)/) ? ['Edge', ua.match(/Edg\/(\d+)/)![1]]
+    : ua.match(/OPR\/(\d+)/) ? ['Opera', ua.match(/OPR\/(\d+)/)![1]]
+    : ua.match(/Firefox\/(\d+)/) ? ['Firefox', ua.match(/Firefox\/(\d+)/)![1]]
+    : ua.match(/Chrome\/(\d+)/) ? ['Chrome', ua.match(/Chrome\/(\d+)/)![1]]
+    : ua.match(/Version\/(\d+).*Safari/) ? ['Safari', ua.match(/Version\/(\d+).*Safari/)![1]]
+    : null;
+  return m ? `${m[0]} ${m[1]} on ${os}` : os;
+}
+
+// ── Administrator alerts (Dashboard): new clients, users on many IP addresses ──
+export type AdminAlert = {
+  id: number; at: string; kind: 'new_client' | 'many_ips'; user_id: string | null; user_name: string | null;
+  client_id: string | null; title: string; detail: string | null; acknowledged_at: string | null;
+};
+
+/** Open alerts, newest first; empty for anyone who is not the administrator. */
+export const loadAdminAlerts = (includeDone = false) =>
+  rpc<AdminAlert[]>('admin_alerts_list', { p_token: getSessionToken(), p_include_done: includeDone, p_limit: 100 });
+
+/** Marks alerts seen (none given: every open one). */
+export const acknowledgeAdminAlerts = (ids?: number[]) =>
+  rpc<number>('admin_alerts_ack', { p_token: getSessionToken(), p_ids: ids ?? null });

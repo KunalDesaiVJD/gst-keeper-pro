@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, type LoginResult } from '@/contexts/AuthContext';
+import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { AlertTriangle, Lock, User } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Lock, ShieldAlert, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { toast } from 'sonner';
 import { AFTER_LOGIN_KEY } from '@/lib/docLinks';
 import logo from '@/assets/logo.png';
@@ -21,8 +23,62 @@ const LoginPage: React.FC = () => {
   const [showFirstLoginDialog, setShowFirstLoginDialog] = useState(false);
   const [pendingUserName, setPendingUserName] = useState('');
   
-  const { login, completeFirstLogin } = useAuth();
+  // After the password: the authenticator code ('totp'), or its first set-up ('enroll').
+  const [codeStep, setCodeStep] = useState<{ kind: 'totp' | 'enroll'; challenge: string; secret?: string; otpauthUri?: string } | null>(null);
+  const [code, setCode] = useState('');
+  const [qr, setQr] = useState<string | null>(null);
+  // Signed in from more than 3 IP addresses this financial year: said before going on.
+  const [ipWarning, setIpWarning] = useState<{ count: number; ips: string[] } | null>(null);
+
+  const { login, verifyLoginCode, completeFirstLogin } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let live = true;
+    setQr(null);
+    if (codeStep?.kind === 'enroll' && codeStep.otpauthUri) {
+      QRCode.toDataURL(codeStep.otpauthUri, { margin: 1, width: 200, errorCorrectionLevel: 'M' })
+        .then((url) => { if (live) setQr(url); })
+        .catch(() => { if (live) setQr(null); });
+    }
+    return () => { live = false; };
+  }, [codeStep]);
+
+  // One step's answer: the code step, the IP notice, or in.
+  const afterStep = (result: LoginResult) => {
+    if (!result.success) {
+      if (result.restart) { setCodeStep(null); setCode(''); setPassword(''); }
+      return;
+    }
+    if (result.isFirstLogin) {
+      setPendingUserName(userId);
+      setShowFirstLoginDialog(true);
+      return;
+    }
+    if (result.step && result.challenge) {
+      setCodeStep({ kind: result.step, challenge: result.challenge, secret: result.secret, otpauthUri: result.otpauthUri });
+      setCode('');
+      return;
+    }
+    if (result.ipWarning) {
+      setCodeStep(null);
+      setIpWarning(result.ipWarning);
+      return;
+    }
+    navigate(afterLogin());
+  };
+
+  const submitCode = async (value: string) => {
+    if (!codeStep || value.length !== 6 || isLoading) return;
+    setIsLoading(true);
+    try {
+      const result = await verifyLoginCode(codeStep.challenge, value);
+      if (!result.success) setCode('');
+      afterStep(result);
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,26 +91,17 @@ const LoginPage: React.FC = () => {
     setIsLoading(true);
     
     try {
-      const result = await login(userId, password);
-      if (result.success) {
-        if (result.isFirstLogin) {
-          // Show password change dialog
-          setPendingUserName(userId);
-          setShowFirstLoginDialog(true);
-        } else {
-          navigate(afterLogin());
-        }
-      }
+      afterStep(await login(userId, password));
     } finally {
       setIsLoading(false);
     }
   };
 
   const handleFirstLoginPasswordChange = async (newPassword: string) => {
-    const success = await completeFirstLogin(newPassword);
-    if (success) {
+    const result = await completeFirstLogin(newPassword);
+    if (result.success) {
       setShowFirstLoginDialog(false);
-      navigate(afterLogin());
+      afterStep(result);
     }
   };
 
@@ -96,6 +143,88 @@ const LoginPage: React.FC = () => {
           </CardHeader>
           
           <CardContent className="pt-4">
+            {ipWarning ? (
+              <div className="space-y-4">
+                <div className="flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 p-4">
+                  <ShieldAlert className="h-5 w-5 text-warning shrink-0 mt-0.5" />
+                  <div className="text-sm space-y-1.5">
+                    <p className="font-medium text-foreground">Security notice</p>
+                    <p className="text-muted-foreground">
+                      This financial year your account has been signed in from {ipWarning.count} different IP addresses
+                      (more than 3). The administrator has been told. If any of these was not you, change your password
+                      and tell the administrator.
+                    </p>
+                    <p className="font-mono text-xs text-foreground break-all">{ipWarning.ips.join(', ')}</p>
+                  </div>
+                </div>
+                <Button className="w-full h-11 font-medium" onClick={() => { setIpWarning(null); navigate(afterLogin()); }}>
+                  I understand, continue
+                </Button>
+              </div>
+            ) : codeStep ? (
+              <div className="space-y-5">
+                {codeStep.kind === 'enroll' ? (
+                  <div className="space-y-3">
+                    <div className="flex items-start gap-2 text-sm">
+                      <Smartphone className="h-4 w-4 mt-0.5 text-primary shrink-0" />
+                      <p className="text-muted-foreground">
+                        <span className="font-medium text-foreground">Set up your authenticator app.</span>{' '}
+                        Open Google Authenticator, Microsoft Authenticator or any authenticator app on your phone,
+                        add an account and scan this code. Then type the 6-digit code it shows.
+                      </p>
+                    </div>
+                    <div className="flex justify-center">
+                      {qr
+                        ? <img src={qr} alt="Authenticator QR code" className="h-44 w-44 rounded-md border bg-white p-1" />
+                        : <div className="h-44 w-44 rounded-md border bg-muted animate-pulse" />}
+                    </div>
+                    {codeStep.secret && (
+                      <p className="text-center text-xs text-muted-foreground">
+                        Cannot scan? Enter this key by hand:<br />
+                        <span className="font-mono text-sm text-foreground tracking-wider select-all break-all">
+                          {codeStep.secret.replace(/(.{4})/g, '$1 ').trim()}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2 text-sm">
+                    <ShieldCheck className="h-4 w-4 mt-0.5 text-primary shrink-0" />
+                    <p className="text-muted-foreground">
+                      Enter the 6-digit code from your authenticator app.
+                    </p>
+                  </div>
+                )}
+                <div className="flex justify-center">
+                  <InputOTP
+                    maxLength={6}
+                    value={code}
+                    onChange={(v) => { setCode(v); if (v.length === 6) void submitCode(v); }}
+                    autoFocus
+                    inputMode="numeric"
+                    pattern="^[0-9]*$"
+                    disabled={isLoading}
+                  >
+                    <InputOTPGroup>
+                      {[0, 1, 2, 3, 4, 5].map((i) => <InputOTPSlot key={i} index={i} className="h-11 w-11 text-lg" />)}
+                    </InputOTPGroup>
+                  </InputOTP>
+                </div>
+                <Button className="w-full h-11 font-medium" disabled={isLoading || code.length !== 6} onClick={() => void submitCode(code)}>
+                  {isLoading ? 'Checking...' : codeStep.kind === 'enroll' ? 'Finish set-up and sign in' : 'Verify and sign in'}
+                </Button>
+                <button
+                  type="button"
+                  className="w-full text-xs text-muted-foreground hover:text-foreground flex items-center justify-center gap-1"
+                  onClick={() => { setCodeStep(null); setCode(''); setPassword(''); }}
+                >
+                  <ArrowLeft className="h-3 w-3" /> Back to User ID and password
+                </button>
+                <p className="text-center text-[11px] text-muted-foreground">
+                  Lost your phone? Ask the administrator to reset your authenticator (Settings, User Control, Sign-in security).
+                </p>
+              </div>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
               <div className="space-y-2">
                 <Label htmlFor="userId" className="text-sm font-medium">
@@ -147,9 +276,10 @@ const LoginPage: React.FC = () => {
                 )}
               </Button>
             </form>
-            
+            )}
+
             {/* Forgot Password Links */}
-            <div className="mt-6 text-center space-y-2">
+            <div className={codeStep || ipWarning ? 'hidden' : 'mt-6 text-center space-y-2'}>
               <div>
                 <ForgotPasswordDialog />
               </div>
