@@ -23,6 +23,7 @@ import { TableEmptyState } from '@/components/ui/table-empty-state';
 import ClientPasswordResetRequest from '@/components/clients/ClientPasswordResetRequest';
 import { loadEinvoiceData, einvoiceAttention, type EinvoiceAttention } from '@/lib/einvoice/thresholdAlerts';
 import type { EinvoiceAssessment } from '@/lib/einvoice/threshold';
+import { CLIENT_COLUMNS } from '@/lib/clientColumns';
 
 /** What an e-invoice position means for the client, in plain words. */
 const EINV_MEANING: Record<EinvoiceAttention, string> = {
@@ -66,7 +67,7 @@ const ClientDashboard: React.FC = () => {
       // Find client by matching PAN (userId) in GSTIN
       const { data: clients, error } = await supabase
         .from('clients')
-        .select('*')
+        .select(CLIENT_COLUMNS as '*')
         .ilike('gstin', `%${user.userId.toUpperCase()}%`);
 
       if (error) {
