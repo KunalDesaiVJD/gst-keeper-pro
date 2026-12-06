@@ -47,6 +47,8 @@ CREATE OR REPLACE FUNCTION public.staff_level_of(p_user_id uuid) RETURNS text LA
 SQL
 psql_q -f "$mig/20261206120000_client_portal_secrets.sql" >/dev/null || { echo "FAILED applying portal secrets"; exit 1; }
 psql_q -f "$mig/20261206120000_client_portal_secrets.sql" >/dev/null || { echo "FAILED re-applying portal secrets"; exit 1; }
-for t in test_portal_secrets.sql; do
+psql_q -f "$mig/20261206130000_trusted_devices.sql" >/dev/null || { echo "FAILED applying trusted devices"; exit 1; }
+psql_q -f "$mig/20261206130000_trusted_devices.sql" >/dev/null || { echo "FAILED re-applying trusted devices"; exit 1; }
+for t in test_portal_secrets.sql test_trusted_devices.sql; do
   psql_q -f "$here/$t" >/dev/null && echo "ok   $t"
 done

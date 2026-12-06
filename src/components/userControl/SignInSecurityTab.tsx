@@ -21,6 +21,7 @@ import {
 import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/allClientsReports';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 import ExtensionDevicesCard from './ExtensionDevicesCard';
+import TrustedDevicesCard from './TrustedDevicesCard';
 
 /**
  * Settings → User Control → Sign-in security (GST Manager / Firm Admin).
@@ -515,6 +516,7 @@ const SignInSecurityTab: React.FC = () => {
         </div>
       </SectionCard>
 
+      <TrustedDevicesCard />
       <ExtensionDevicesCard />
 
       <SectionCard title="Clients and screen lock" description="Clients sign in to their portal with their GSTIN or User ID and password.">

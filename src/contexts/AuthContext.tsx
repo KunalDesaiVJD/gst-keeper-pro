@@ -143,6 +143,8 @@ export type LoginResult = {
   challenge?: string;
   secret?: string;
   otpauthUri?: string;
+  /** "Trust this device for 30 days" may be offered (never for the seller's login). */
+  canTrust?: boolean;
   /** Signed in, from more than 3 IP addresses this financial year: shown before going on. */
   ipWarning?: { count: number; ips: string[] } | null;
   /** The code step ran out: back to User ID and password. */
@@ -156,7 +158,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (identifier: string, password: string) => Promise<LoginResult>;
   /** The authenticator code of a login that answered step 'totp' or 'enroll'. */
-  verifyLoginCode: (challenge: string, code: string) => Promise<LoginResult>;
+  verifyLoginCode: (challenge: string, code: string, trustDevice?: boolean) => Promise<LoginResult>;
   logout: (message?: string) => Promise<void>;
   /** Sets the new password, then signs in with it (the authenticator step follows). */
   completeFirstLogin: (newPassword: string) => Promise<LoginResult>;
@@ -446,7 +448,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     toast.success('Login Successful', {
       description: done.replaced
         ? `Welcome, ${appUser.firstName}. Your earlier sign-in on another device or browser was ended.`
-        : `Welcome back, ${appUser.firstName}!`,
+        : done.trustedUntil
+          ? `Welcome back, ${appUser.firstName}! This device will not ask for the code until ${new Date(done.trustedUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.`
+          : `Welcome back, ${appUser.firstName}!`,
     });
     return { success: true, ipWarning: done.ipWarning ?? null };
   }, [setUser]);
@@ -459,9 +463,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         toast.info('Password Change Required', { description: 'Please set a new password to continue.' });
         return { success: true, isFirstLogin: true };
       case 'totp':
-        return { success: true, step: 'totp', challenge: r.challenge };
+        return { success: true, step: 'totp', challenge: r.challenge, canTrust: r.canTrust === true };
       case 'enroll':
-        return { success: true, step: 'enroll', challenge: r.challenge, secret: r.secret, otpauthUri: r.otpauthUri };
+        return { success: true, step: 'enroll', challenge: r.challenge, secret: r.secret, otpauthUri: r.otpauthUri, canTrust: r.canTrust === true };
       case 'done':
         return finishSignIn(r);
     }
@@ -478,9 +482,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [handleStep]);
 
-  const verifyLoginCode = useCallback(async (challenge: string, code: string): Promise<LoginResult> => {
+  const verifyLoginCode = useCallback(async (challenge: string, code: string, trustDevice = false): Promise<LoginResult> => {
     try {
-      return await handleStep(await verifyCode(challenge, code), '');
+      return await handleStep(await verifyCode(challenge, code, trustDevice), '');
     } catch (error) {
       const restart = error instanceof AuthFnError && error.restart;
       toast.error('Code not accepted', { description: error instanceof Error ? error.message : 'Try again.' });

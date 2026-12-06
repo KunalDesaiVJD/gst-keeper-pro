@@ -74,3 +74,31 @@ for every client. Now:
 - `gst-push` reads `client_portal_secrets` with the service role.
 - Release: install extension 0.21.0 and the app first, then run the SQL.
   Extension 0.20.x and older read the column, which is empty after the SQL.
+
+## 8. Trusted devices: no code for 30 days (6 Dec 2026, `20261206130000`)
+
+The firm asked that the authenticator code not be asked every time on a
+device the person uses, except for the seller's login, and that a new device
+always asks.
+
+- The browser keeps a random device id in `localStorage` (`gstk_device_id`,
+  `deviceId()` in `src/lib/authSession.ts`); sign-out never clears it. It is
+  sent with `login` and `verify`; only its SHA-256 is stored.
+- On the code step the login page shows "Trust this device for 30 days"
+  (ticked by default) when `auth-session` answers `canTrust` (from
+  `auth_trust_allowed`). A correct code with it ticked stores a row in the
+  private `auth_trusted_devices` (RLS on, no policies) valid 30 days, through
+  `auth_trusted_device_add` (service role only).
+- At the next sign-in, after the password, `auth_trusted_device_use` finds a
+  live, unexpired row for the same person and device and the session opens
+  without a code (log event `trusted_device_used`). The password is always
+  asked; one sign-in per person, the idle lock and the IP log are unchanged.
+- Never trusted: the seller's login (role `superadmin`, which holds no
+  operational level), and staff left with no level. Checked at every use, so
+  a person who loses their level loses their trusted devices with it.
+- A trust ends: after 30 days; when a manager revokes it (Settings, User
+  Control, Sign-in security, Trusted devices: one device, or all of a person's;
+  `auth_trusted_device_revoke`, the same who-may rules as a reset); when the
+  person's authenticator is reset (trigger on `auth_totp`); when the browser's
+  storage is cleared (the device is then new).
+- Clients are trusted the same way, only when clients are asked a code at all.
