@@ -46,3 +46,31 @@ app `src/lib/authSession.ts`, `src/contexts/AuthContext.tsx`, `src/pages/LoginPa
 - Run the migration before the app that calls `auth-session` goes live, or no one can sign in.
 - Limitation: data tables stay open to the anon key (CLAUDE.md, RLS open to
   `public`). This hardens who can use the app's screens, not what the public key can read.
+
+## 7. Clients' GST portal passwords (6 Dec 2026, `20261206120000`)
+
+Found live on 6 Dec 2026: the public key could read `clients.gst_password`
+for every client. Now:
+
+- The passwords live in `client_portal_secrets` (RLS on, no policies, no
+  grants to anon / authenticated). `clients.gst_password` is always NULL:
+  the BEFORE trigger `a_client_portal_secret_move` moves any written value
+  there (Add client, the notices popover, an old build) and stamps
+  `gst_password_changed_at` only when the password really changed. A NULL
+  write never clears; clearing is `client_portal_password_set`.
+- Staff read them with their session token: `client_portal_password`,
+  `client_portal_passwords` (allotted clients only), set or clear with
+  `client_portal_password_set`; every read and change is a row in the private
+  `client_portal_secret_log`. The seller's login (superadmin) never reads them.
+  App: `src/lib/portalSecrets.ts` (falls back to the column on a database
+  without the functions).
+- The extension (0.21.0) reads them with its device key,
+  `extension_portal_password(p_device_key, p_client_id)`. The key is made by
+  `extension_device_pair` when a staff member's app sees an unpaired extension
+  (`ExtensionPairing`, the `__gstkPairDevice` page message); only its SHA-256
+  is stored (`extension_devices`). Managers see and revoke paired Chromes in
+  Sign-in security (`extension_devices_list`, `extension_device_revoke`); a
+  refused key is forgotten by the extension and paired again at the next sign-in.
+- `gst-push` reads `client_portal_secrets` with the service role.
+- Release: install extension 0.21.0 and the app first, then run the SQL.
+  Extension 0.20.x and older read the column, which is empty after the SQL.

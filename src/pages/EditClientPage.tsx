@@ -17,6 +17,7 @@ import { ArrowLeft, Save, AlertTriangle, History, Loader2, UserCog } from 'lucid
 import { toast } from 'sonner';
 import { RegistrationType, ReturnType, RETURN_TYPES_BY_REGISTRATION } from '@/types';
 import { supabase } from '@/integrations/supabase/client';
+import { readPortalPassword, setPortalPassword } from '@/lib/portalSecrets';
 import { useAuth } from '@/contexts/AuthContext';
 import { fetchSchemeHistory, SchemeHistoryEntry } from '@/utils/schemeResolver';
 import { format } from 'date-fns';
@@ -145,6 +146,10 @@ const EditClientPage: React.FC = () => {
         return;
       }
 
+      // The portal password from the private table (portalSecrets.ts); null when it could not be read.
+      let portalPassword: string | null = null;
+      try { portalPassword = await readPortalPassword(data.id); } catch { portalPassword = null; }
+
       const defaultTarget = (data as any).target_date_group1?.toString() || '';
       const otherTarget = (data as any).target_date_group2?.toString() || '';
 
@@ -175,7 +180,7 @@ const EditClientPage: React.FC = () => {
         defaultTargetDate: defaultTarget,
         otherTargetDate: otherTarget,
         gstUserId: (data as any).gst_user_id || '',
-        gstPassword: (originalGstPassword.current = cleanPortalPassword((data as any).gst_password)),
+        gstPassword: (originalGstPassword.current = cleanPortalPassword(portalPassword ?? (data as any).gst_password)),
         regularSubType: (data as any).regular_sub_type || '',
         builderItcType: (data as any).builder_itc_type || '',
         commercialArea: (data as any).commercial_area?.toString() || '',
@@ -416,6 +421,16 @@ const EditClientPage: React.FC = () => {
       // keepResets: this is a portal-password change, not an answer to the
       // client, so a request waiting on the Dashboard stays there and a reset
       // link the client holds keeps working.
+      // A cleared GST password: written to clients it would be ignored (a NULL
+      // never clears the private table), so it is cleared there directly.
+      if (!gstPassword && originalGstPassword.current && clientId) {
+        try {
+          await setPortalPassword(clientId, null);
+          originalGstPassword.current = '';
+        } catch (e) {
+          toast.warning(`The GST password was not cleared: ${(e as Error).message}`);
+        }
+      }
       if (gstPassword && gstPassword !== originalGstPassword.current && user?.id && clientId) {
         try {
           await staffSetClientPassword(user.id, clientId, gstPassword, {

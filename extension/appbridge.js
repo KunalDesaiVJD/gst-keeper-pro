@@ -15,8 +15,17 @@ const ALLOWED_ORIGINS = ['https://gst.vjdesai.com', 'https://gst-keeper-pro.verc
 // 0.8.6: the return a push result belongs to, as the page asked for it.
 const pushTarget = (info) => ({ clientId: info.clientId || null, period_month: info.period_month || null });
 
+// 0.21.0: `paired` says whether this Chrome holds its device key for the
+// clients' portal passwords; a signed-in app answers an unpaired one with
+// __gstkPairDevice { key }.
 function announce() {
-  window.postMessage({ __gstkExtensionReady: true, version: EXT_VERSION }, location.origin);
+  const say = (paired) => window.postMessage({ __gstkExtensionReady: true, version: EXT_VERSION, paired }, location.origin);
+  let read;
+  try { read = Promise.resolve(chrome.storage.local.get('gstk_device_key')); } catch (e) { read = Promise.reject(e); }
+  read.then(
+    (r) => say(!!(r && typeof r.gstk_device_key === 'string' && r.gstk_device_key.length >= 32)),
+    () => say(undefined), // storage unreadable: the app leaves pairing alone
+  );
 }
 
 window.addEventListener('message', (e) => {
@@ -29,6 +38,19 @@ window.addEventListener('message', (e) => {
 
   // The app (re)mounted and is asking whether the extension is loaded.
   if (d.__gstkAppReady) { announce(); return; }
+
+  // 0.21.0: the app gives this Chrome its device key (64 hex characters, made by
+  // extension_device_pair for the signed-in staff member). Kept in this
+  // Chrome's own storage; only its SHA-256 is in the database.
+  if (d.__gstkPairDevice) {
+    const key = d.__gstkPairDevice.key;
+    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return;
+    Promise.resolve(chrome.storage.local.set({ gstk_device_key: key })).then(
+      () => window.postMessage({ __gstkPairResult: { ok: true } }, location.origin),
+      (err) => window.postMessage({ __gstkPairResult: { ok: false, error: String((err && err.message) || err) } }, location.origin),
+    );
+    return;
+  }
 
   // The Filing Status "Pull from portal" asked to pull filed returns. 0.15.0:
   // __gstkPullReturns { items: [{ clientId, return_type, period_month }],

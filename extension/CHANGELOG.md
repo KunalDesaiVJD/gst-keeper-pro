@@ -2,6 +2,12 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-06 — 0.21.0: clients' portal passwords read with this Chrome's device key (v0.21.0)
+
+- **The public key no longer reads the portal passwords.** They moved from `clients.gst_password` to the private table `client_portal_secrets` (migration `20261206120000_client_portal_secrets.sql`). `getPortalPassword` now asks `extension_portal_password(p_device_key, p_client_id)` with this Chrome's device key (`chrome.storage.local.gstk_device_key`); a database without the function (before the migration) is read from the column as before.
+- **Pairing.** `appbridge.js` announces `paired` with `__gstkExtensionReady`; the app, once a staff member is signed in, answers an unpaired Chrome with `__gstkPairDevice { key }` (64 hex characters from `extension_device_pair`), stored at once and answered with `__gstkPairResult`. A key the database refuses (revoked in Settings → User Control → Sign-in security) is forgotten, so the next sign-in pairs again; meanwhile a login says "This Chrome is not paired with GST Keeper".
+- `test/17-actor-headers.test.mjs` expects 0.21.0.
+
 ## 2026-12-02 — 0.20.3: one client's filed GSTR-9 / 9C PDF (v0.20.3)
 
 - **A new mode, `annual_pdf_pull`**, started for one client by the Annual Return home's row Pull or a client's working with `__gstkPullSection { clientId, mode: 'annual_pdf_pull', period_month: '03/YYYY', period_months: ['03/YYYY'], actorId }` (a period that is not `03/YYYY` is refused). After login it reads both returns' filed status as `annual_status_pull` does (rows `GSTR9_STATUS` / `GSTR9C_STATUS`), then for each return the portal shows filed: on the Annual Return page it picks the FY, presses SEARCH and the return tile's VIEW, and on the return's page presses its "Download … (PDF)" button (never the system-computed summary, Table 8A, an Excel or a JSON). Nothing on the portal is saved, submitted or filed.
