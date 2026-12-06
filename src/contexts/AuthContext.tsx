@@ -5,6 +5,10 @@ import { sessionsEndedAt } from '@/lib/staffLevels';
 import { setChangeLogActor } from '@/lib/changeLogHeaders';
 import { toast } from 'sonner';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
+import {
+  AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionStatus,
+  setSessionToken, startLogin, verifyCode, type LoginStep, type SessionUser,
+} from '@/lib/authSession';
 
 type UserRole = 'superadmin' | 'gst_manager' | 'employee' | 'client';
 
@@ -125,16 +129,37 @@ interface AppUser {
    * the sign-in is over. Undefined on a sign-in saved before this existed.
    */
   sessionsEndedAt?: string | null;
+  /** This sign-in's session token (auth_sessions, Edge Function auth-session); none = not signed in. */
+  sessionToken?: string;
 }
+
+/** What a sign-in step asks for next (LoginPage). */
+export type LoginResult = {
+  success: boolean;
+  /** The password must be changed first (first sign-in). */
+  isFirstLogin?: boolean;
+  /** The authenticator code is asked next ('totp'), or set up first ('enroll'). */
+  step?: 'totp' | 'enroll';
+  challenge?: string;
+  secret?: string;
+  otpauthUri?: string;
+  /** Signed in, from more than 3 IP addresses this financial year: shown before going on. */
+  ipWarning?: { count: number; ips: string[] } | null;
+  /** The code step ran out: back to User ID and password. */
+  restart?: boolean;
+};
 
 interface AuthContextType {
   user: AppUser | null;
   session: Session | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (identifier: string, password: string) => Promise<{ success: boolean; isFirstLogin?: boolean }>;
-  logout: () => Promise<void>;
-  completeFirstLogin: (newPassword: string) => Promise<boolean>;
+  login: (identifier: string, password: string) => Promise<LoginResult>;
+  /** The authenticator code of a login that answered step 'totp' or 'enroll'. */
+  verifyLoginCode: (challenge: string, code: string) => Promise<LoginResult>;
+  logout: (message?: string) => Promise<void>;
+  /** Sets the new password, then signs in with it (the authenticator step follows). */
+  completeFirstLogin: (newPassword: string) => Promise<LoginResult>;
   isStaffRole: () => boolean;
   canManageEmployees: () => boolean;
   canUnlockSheets: () => boolean;
@@ -218,11 +243,14 @@ const FALLBACK_AUTH_KEY = 'vjdesai_user';
  * times only, so a computer's wrong clock cannot keep a sign-in alive. A
  * failed read ends nothing.
  */
-const sessionWasEnded = async (u: Pick<AppUser, 'id' | 'sessionsEndedAt'>): Promise<boolean> => {
-  const ended = await sessionsEndedAt(u.id);
-  if (!ended) return false;
-  if (u.sessionsEndedAt === undefined || u.sessionsEndedAt === null) return true;
-  return new Date(ended).getTime() > new Date(u.sessionsEndedAt).getTime();
+/** Clears this browser's sign-in (the saved user, its token, the idle lock). */
+const clearStoredSignIn = () => {
+  try {
+    localStorage.removeItem(FALLBACK_AUTH_KEY);
+    localStorage.removeItem(IDLE_LOCKED_KEY);
+    localStorage.removeItem(LAST_ACTIVITY_KEY);
+  } catch { /* storage unavailable */ }
+  setSessionToken(null);
 };
 
 // Fetch permissions from database
@@ -257,7 +285,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUserState(next);
   }, []);
   const [isLoading, setIsLoading] = useState(true);
-  const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string } | null>(null);
+  const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string; identifier: string } | null>(null);
 
   const fetchUserData = useCallback(async (authUserId: string, email: string): Promise<AppUser | null> => {
     try {
@@ -318,31 +346,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (storedUser) {
         try {
           const parsedUser = JSON.parse(storedUser) as AppUser;
-          const { data: roleData } = await supabase
-            .from('user_roles')
-            .select('role')
-            .eq('user_id', parsedUser.id)
-            .maybeSingle();
-          
-          if (roleData && roleData.role !== 'client' && await sessionWasEnded(parsedUser)) {
-            localStorage.removeItem(FALLBACK_AUTH_KEY);
-            toast.info('Please log in again', { description: 'You were logged out by an administrator.' });
-          } else if (roleData) {
-            const dbRole = roleData.role as AppUser['role'];
-            const permissions = dbRole !== 'client'
-              ? await fetchUserPermissions(parsedUser.id)
-              : { ...DEFAULT_PERMISSIONS };
-
-            const updatedUser = { ...parsedUser, role: dbRole, permissions };
-            setUser(updatedUser);
-            localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(updatedUser));
-            setIsLoading(false);
-            return;
+          const token = getSessionToken();
+          // A sign-in from before login security (no session token) is over:
+          // everyone signs in again once, with the authenticator.
+          const status = token && parsedUser.sessionToken === token ? await sessionStatus(token) : { status: 'unknown' as const, reason: null };
+          if (status && status.status !== 'active') {
+            clearStoredSignIn();
+            toast.info('Please log in again', {
+              description: status.status === 'ended' ? endedMessage(status.reason)
+                : 'Sign-in is now protected by an authenticator app. Please sign in again.',
+            });
           } else if (parsedUser.role === 'client') {
-            // A client has no user_roles row (authenticate_client signs it in
-            // by its clients row), so the check above never finds one and a
-            // reload or a new tab used to drop the session and sign the client
-            // out (20 Nov 2026). Its clients row is what stands for it.
             const { data: clientRow } = await supabase
               .from('clients').select('id').eq('id', parsedUser.id).maybeSingle();
             if (clientRow) {
@@ -352,12 +366,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setIsLoading(false);
               return;
             }
-            localStorage.removeItem(FALLBACK_AUTH_KEY);
+            clearStoredSignIn();
           } else {
-            localStorage.removeItem(FALLBACK_AUTH_KEY);
+            const { data: roleData } = await supabase
+              .from('user_roles')
+              .select('role')
+              .eq('user_id', parsedUser.id)
+              .maybeSingle();
+            if (roleData) {
+              const dbRole = roleData.role as AppUser['role'];
+              const permissions = await fetchUserPermissions(parsedUser.id);
+              const updatedUser = { ...parsedUser, role: dbRole, permissions };
+              setUser(updatedUser);
+              localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(updatedUser));
+              setIsLoading(false);
+              return;
+            }
+            clearStoredSignIn();
           }
         } catch {
-          localStorage.removeItem(FALLBACK_AUTH_KEY);
+          clearStoredSignIn();
         }
       }
 
@@ -393,206 +421,101 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initAuth();
   }, [fetchUserData, setUser]);
 
-  const login = useCallback(async (identifier: string, password: string): Promise<{ success: boolean; isFirstLogin?: boolean }> => {
+  // A finished sign-in (step 'done'): the session token, the user, their permissions.
+  const finishSignIn = useCallback(async (done: Extract<LoginStep, { step: 'done' }> & { ipWarning?: LoginResult['ipWarning'] }): Promise<LoginResult> => {
+    const u: SessionUser = done.user;
+    const isClient = u.kind === 'client';
+    const appUser: AppUser = {
+      id: u.id,
+      email: u.email,
+      firstName: u.firstName,
+      role: (isClient ? 'client' : u.role) as UserRole,
+      userId: u.userId,
+      permissions: isClient ? { ...DEFAULT_PERMISSIONS } : await fetchUserPermissions(u.id),
+      sessionsEndedAt: isClient ? undefined : ((await sessionsEndedAt(u.id)) ?? null),
+      sessionToken: done.sessionToken,
+    };
     try {
-      const { data: staffData, error: staffError } = await supabase.rpc('authenticate_staff', {
-        identifier: identifier,
-        pass: password
-      });
-
-      if (staffError) {
-        console.error('Staff auth error:', staffError);
-      }
-
-      if (staffData && staffData.length > 0) {
-        const staff = staffData[0];
-        
-        if (staff.is_first_login && password === '2026') {
-          setPendingFirstLogin({ userId: staff.user_id, firstName: staff.first_name });
-          toast.info('Password Change Required', {
-            description: 'Please set a new password to continue.',
-          });
-          return { success: true, isFirstLogin: true };
-        }
-
-        // Fetch permissions for staff user
-        const permissions = await fetchUserPermissions(staff.user_id);
-
-        const userData: AppUser = {
-          id: staff.user_id,
-          email: staff.email || '',
-          firstName: staff.first_name,
-          role: staff.role as UserRole,
-          userId: staff.first_name,
-          permissions,
-          sessionsEndedAt: (await sessionsEndedAt(staff.user_id)) ?? null,
-        };
-
-        localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(userData));
-        setUser(userData);
-        
-        toast.success('Login Successful', {
-          description: `Welcome back, ${userData.firstName}!`,
-        });
-        
-        return { success: true, isFirstLogin: false };
-      }
-
-      // Try client authentication using GSTIN or client_user_id
-      if (!identifier.includes('@')) {
-        const { data: clientData, error: clientError } = await supabase.rpc('authenticate_client', {
-          identifier: identifier,
-          pass: password
-        });
-
-        if (clientError) {
-          console.error('Client auth error:', clientError);
-        }
-
-        if (clientData && clientData.length > 0) {
-          const client = clientData[0];
-          
-          // Check if first login - need to change password
-          if (client.is_first_login && password === client.gstin) {
-            setPendingFirstLogin({ userId: client.client_id, firstName: client.client_name });
-            toast.info('Password Change Required', {
-              description: 'Please set a new password to continue.',
-            });
-            return { success: true, isFirstLogin: true };
-          }
-
-          const clientUser: AppUser = {
-            id: client.client_id,
-            email: client.client_email || '',
-            firstName: client.client_name,
-            role: 'client',
-            userId: client.gstin,
-            permissions: { ...DEFAULT_PERMISSIONS },
-          };
-
-          localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(clientUser));
-          setUser(clientUser);
-          
-          toast.success('Login Successful', {
-            description: `Welcome, ${clientUser.firstName}!`,
-          });
-          
-          return { success: true, isFirstLogin: false };
-        }
-      }
-
-      toast.error('Login Failed', {
-        description: 'Invalid credentials. Please check your User ID and password.',
-      });
-      return { success: false };
-    } catch (error) {
-      console.error('Login error:', error);
-      toast.error('Login Failed', {
-        description: 'An unexpected error occurred.',
-      });
-      return { success: false };
-    }
+      localStorage.removeItem(IDLE_LOCKED_KEY);
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+    } catch { /* storage unavailable */ }
+    setSessionToken(done.sessionToken);
+    localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(appUser));
+    setPendingFirstLogin(null);
+    setUser(appUser);
+    toast.success('Login Successful', {
+      description: done.replaced
+        ? `Welcome, ${appUser.firstName}. Your earlier sign-in on another device or browser was ended.`
+        : `Welcome back, ${appUser.firstName}!`,
+    });
+    return { success: true, ipWarning: done.ipWarning ?? null };
   }, [setUser]);
 
-  const completeFirstLogin = useCallback(async (newPassword: string): Promise<boolean> => {
-    if (!pendingFirstLogin) {
-      return false;
+  // One step's answer, as LoginPage needs it.
+  const handleStep = useCallback(async (r: LoginStep & { ipWarning?: LoginResult['ipWarning'] }, identifier: string): Promise<LoginResult> => {
+    switch (r.step) {
+      case 'first_login':
+        setPendingFirstLogin({ userId: r.userId, firstName: r.firstName, identifier });
+        toast.info('Password Change Required', { description: 'Please set a new password to continue.' });
+        return { success: true, isFirstLogin: true };
+      case 'totp':
+        return { success: true, step: 'totp', challenge: r.challenge };
+      case 'enroll':
+        return { success: true, step: 'enroll', challenge: r.challenge, secret: r.secret, otpauthUri: r.otpauthUri };
+      case 'done':
+        return finishSignIn(r);
     }
+  }, [finishSignIn]);
 
+  const login = useCallback(async (identifier: string, password: string): Promise<LoginResult> => {
     try {
-      // Check if this is a client by looking up the client first
+      return await handleStep(await startLogin(identifier.trim(), password), identifier.trim());
+    } catch (error) {
+      toast.error('Login Failed', {
+        description: error instanceof AuthFnError ? error.message : 'An unexpected error occurred.',
+      });
+      return { success: false };
+    }
+  }, [handleStep]);
+
+  const verifyLoginCode = useCallback(async (challenge: string, code: string): Promise<LoginResult> => {
+    try {
+      return await handleStep(await verifyCode(challenge, code), '');
+    } catch (error) {
+      const restart = error instanceof AuthFnError && error.restart;
+      toast.error('Code not accepted', { description: error instanceof Error ? error.message : 'Try again.' });
+      return { success: false, restart };
+    }
+  }, [handleStep]);
+
+  const completeFirstLogin = useCallback(async (newPassword: string): Promise<LoginResult> => {
+    if (!pendingFirstLogin) return { success: false };
+    try {
       const { data: clientCheck } = await supabase
-        .from('clients')
-        .select('id, name, email, gstin')
-        .eq('id', pendingFirstLogin.userId)
-        .maybeSingle();
-
-      if (clientCheck) {
-        // This is a client - use client completion function
-        const { error: clientError } = await supabase.rpc('complete_client_first_login', {
-          target_client_id: pendingFirstLogin.userId,
-          new_password: newPassword
-        });
-
-        if (clientError) {
-          console.error('Client first login error:', clientError);
-          toast.error('Failed to update password.');
-          return false;
-        }
-
-        const clientUser: AppUser = {
-          id: clientCheck.id,
-          email: clientCheck.email || '',
-          firstName: clientCheck.name,
-          role: 'client',
-          userId: clientCheck.gstin,
-          permissions: { ...DEFAULT_PERMISSIONS },
-        };
-
-        localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(clientUser));
-        setUser(clientUser);
-        setPendingFirstLogin(null);
-
-        toast.success('Password Set Successfully', {
-          description: `Welcome, ${clientUser.firstName}!`,
-        });
-
-        return true;
-      }
-
-      // This is a staff user - use staff completion function
-      const { error: staffError } = await supabase.rpc('complete_first_login', {
-        target_user_id: pendingFirstLogin.userId,
-        new_password: newPassword
-      });
-
-      if (staffError) {
-        console.error('Staff first login error:', staffError);
+        .from('clients').select('id').eq('id', pendingFirstLogin.userId).maybeSingle();
+      const { error } = clientCheck
+        ? await supabase.rpc('complete_client_first_login', { target_client_id: pendingFirstLogin.userId, new_password: newPassword })
+        : await supabase.rpc('complete_first_login', { target_user_id: pendingFirstLogin.userId, new_password: newPassword });
+      if (error) {
+        console.error('First login error:', error);
         toast.error('Failed to update password.');
-        return false;
+        return { success: false };
       }
-
-      // Staff login completion - fetch user data
-      const { data: userData, error: snapshotError } = await supabase.rpc('get_user_snapshot', {
-        target_user_id: pendingFirstLogin.userId
-      });
-
-      if (snapshotError || !userData || userData.length === 0) {
-        toast.error('Failed to complete login.');
-        return false;
-      }
-
-      const userInfo = userData[0];
-      const permissions = await fetchUserPermissions(userInfo.user_id);
-      
-      const appUser: AppUser = {
-        id: userInfo.user_id,
-        email: userInfo.email || '',
-        firstName: userInfo.first_name,
-        role: userInfo.role as UserRole,
-        userId: userInfo.first_name,
-        permissions,
-        sessionsEndedAt: (await sessionsEndedAt(userInfo.user_id)) ?? null,
-      };
-
-      localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(appUser));
-      setUser(appUser);
+      toast.success('Password Set Successfully');
+      // Now the usual sign-in with the new password: the authenticator comes next.
+      const identifier = pendingFirstLogin.identifier;
       setPendingFirstLogin(null);
-
-      toast.success('Password Set Successfully', {
-        description: `Welcome, ${appUser.firstName}!`,
-      });
-
-      return true;
+      return await login(identifier, newPassword);
     } catch (error) {
       console.error('Error completing first login:', error);
       toast.error('Failed to set password. Please try again.');
-      return false;
+      return { success: false };
     }
-  }, [pendingFirstLogin, setUser]);
+  }, [pendingFirstLogin, login]);
 
-  const logout = useCallback(async () => {
-    localStorage.removeItem(FALLBACK_AUTH_KEY);
+  const logout = useCallback(async (message?: string) => {
+    await endSession();
+    clearStoredSignIn();
     // The tab's chosen client and period (ClientContext, MonthContext) go with the session.
     try { sessionStorage.removeItem('gstk_selected_client'); sessionStorage.removeItem('gstk_selected_month'); } catch { /* storage unavailable */ }
     await supabase.auth.signOut();
@@ -600,9 +523,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     setPendingFirstLogin(null);
     
-    toast.success('Logged Out', {
-      description: 'You have been successfully logged out.',
-    });
+    if (message) toast.info('Please log in again', { description: message });
+    else toast.success('Logged Out', { description: 'You have been successfully logged out.' });
   }, [setUser]);
 
   // Role-based permission checks - Superadmin has all permissions by default
@@ -776,31 +698,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const canChangeStaffLevel = useCallback((): boolean => user?.role === 'superadmin', [user]);
 
-  // A staff sign-in ends when someone ends the person's sessions: checked
-  // every minute and whenever the tab comes back into view.
+  // A sign-in ends when a newer sign-in of the same person opens (one at a
+  // time), when an administrator ends it, or when it signs out elsewhere:
+  // checked every minute and whenever the tab comes back into view.
   useEffect(() => {
-    if (!user || user.role === 'client') return;
+    if (!user) return;
     let stopped = false;
     const check = async () => {
       if (stopped || document.visibilityState === 'hidden') return;
-      if (await sessionWasEnded(user)) {
+      // Another tab of this browser signed in again (or signed out): follow it.
+      const stored = getSessionToken();
+      if (stored !== (user.sessionToken ?? null)) {
         stopped = true;
-        // Another tab may have signed in again since this tab's sign-in began
-        // (or someone else on this computer): that newer sign-in stays, and
-        // this tab picks it up instead of wiping it.
-        let saved: Pick<AppUser, 'id' | 'sessionsEndedAt'> | null = null;
-        try { saved = JSON.parse(localStorage.getItem(FALLBACK_AUTH_KEY) || 'null'); } catch { saved = null; }
-        const sameSignIn = !!saved && saved.id === user.id && (saved.sessionsEndedAt ?? null) === (user.sessionsEndedAt ?? null);
-        if (saved && !sameSignIn) {
-          window.location.reload();
-          return;
-        }
-        localStorage.removeItem(FALLBACK_AUTH_KEY);
-        setSession(null);
-        setUser(null);
-        setPendingFirstLogin(null);
-        toast.info('Please log in again', { description: 'You were logged out by an administrator.' });
+        window.location.reload();
+        return;
       }
+      const st = await sessionStatus(stored);
+      if (stopped || !st || st.status === 'active') return;
+      stopped = true;
+      clearStoredSignIn();
+      setSession(null);
+      setUser(null);
+      setPendingFirstLogin(null);
+      toast.info('Please log in again', { description: endedMessage(st.reason), duration: 15_000 });
     };
     const timer = window.setInterval(check, 60_000);
     const onVisible = () => { void check(); };
@@ -910,6 +830,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         login,
+        verifyLoginCode,
         logout,
         completeFirstLogin,
         isStaffRole,
