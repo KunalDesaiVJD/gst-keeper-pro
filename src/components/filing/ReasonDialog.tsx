@@ -19,7 +19,7 @@ export interface ReasonDialogSpec {
   run: (reason: string) => Promise<void>;
 }
 
-/** A superadmin action that needs a reason (allow a manual upload, take a return off Filed). */
+/** A Firm Admin action that needs a reason (allow a manual upload, take a return off Filed). */
 const ReasonDialog: React.FC<{ spec: ReasonDialogSpec | null; onClose: () => void }> = ({ spec, onClose }) => {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);

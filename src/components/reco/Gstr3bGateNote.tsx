@@ -65,8 +65,8 @@ const Gstr3bGateNote: React.FC<Props> = ({ gate, loading, onRecheck, compact, st
         {!loading && !ok && !staleOk && !compact && (
           <p className="text-muted-foreground">
             Pull both recos from the portal (Suspended Reco or GST Receivable Reco, Pull). A difference is cleared by
-            correcting the books, or by an opening override by the superadmin or a GST Manager. If the pull cannot be done,
-            the superadmin may allow a manual entry on the reco page.
+            correcting the books, or by an opening override by the Firm Admin or a GST Manager. If the pull cannot be done,
+            the Firm Admin may allow a manual entry on the reco page.
           </p>
         )}
       </div>

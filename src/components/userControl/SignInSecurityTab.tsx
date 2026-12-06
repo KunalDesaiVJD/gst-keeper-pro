@@ -22,21 +22,21 @@ import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/all
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 
 /**
- * Settings → User Control → Sign-in security (GST Manager / superadmin).
+ * Settings → User Control → Sign-in security (GST Manager / Firm Admin).
  *
  * Who has an authenticator, who is signed in now and from where, and every
  * sign-in event (migration 20261206100000_login_security.sql, read through
  * src/lib/authSession.ts). Resetting an authenticator or ending a sign-in is
  * checked by the database: a GST Manager cannot do it for another GST Manager
- * or the superadmin, and the refusal is shown as it comes.
+ * or the Firm Admin, and the refusal is shown as it comes.
  */
 
 const PAGE = 200;
 const ALL = '__all__';
 const TZ = 'Asia/Kolkata';
 
-const LEVEL_LABEL: Record<string, string> = { superadmin: 'Superadmin', gst_manager: 'GST Manager', employee: 'Employee' };
-const LEVEL_RANK: Record<string, number> = { superadmin: 3, gst_manager: 2, employee: 1 };
+const LEVEL_LABEL: Record<string, string> = { firm_admin: 'Firm Admin', gst_manager: 'GST Manager', employee: 'Employee' };
+const LEVEL_RANK: Record<string, number> = { firm_admin: 3, gst_manager: 2, employee: 1 };
 const BAD_EVENTS = new Set(['login_failed', 'login_blocked', 'totp_failed', 'unlock_failed']);
 
 const dtFmt = new Intl.DateTimeFormat('en-IN', {
@@ -77,7 +77,7 @@ const authenticatorText = (r: SecurityOverviewRow): string =>
 const SignInSecurityTab: React.FC = () => {
   const { user, canExportData } = useAuth();
   const confirm = useConfirm();
-  const isSuperadmin = user?.role === 'superadmin';
+  const isFirmAdmin = user?.role === 'firm_admin';
 
   const [loading, setLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -313,7 +313,7 @@ const SignInSecurityTab: React.FC = () => {
 
       <SectionCard
         title="Staff"
-        description="Each person signs in with their password and a code from the authenticator app, and holds one sign-in at a time. Reset the authenticator when a phone is lost or changed. Only the superadmin does either for a GST Manager."
+        description="Each person signs in with their password and a code from the authenticator app, and holds one sign-in at a time. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
         actions={(
           <Button variant="outline" size="sm" className={WS_BTN} onClick={() => void refresh()} disabled={actLoading}>
             <RefreshCw className={cn('h-3.5 w-3.5', actLoading && 'animate-spin')} /> Refresh
@@ -518,14 +518,14 @@ const SignInSecurityTab: React.FC = () => {
         <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={!!clientTotp}
-            disabled={!isSuperadmin || clientTotp == null}
+            disabled={!isFirmAdmin || clientTotp == null}
             onCheckedChange={(v) => void onClientTotp(v)}
             aria-label="Clients must use an authenticator too"
           />
           <span className="font-medium">Clients must use an authenticator too</span>
           <span className="text-xs text-muted-foreground">
             {clientTotp == null ? 'setting not readable' : clientTotp ? 'on: each client sets one up at their next sign-in' : 'off: password only'}
-            {!isSuperadmin && ' (only the superadmin changes this)'}
+            {!isFirmAdmin && ' (only the Firm Admin changes this)'}
           </span>
         </label>
         <p className="text-xs text-muted-foreground">

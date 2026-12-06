@@ -14,7 +14,7 @@ interface MessageBubbleProps {
 
 const roleLabel = (role: string) => {
   switch (role) {
-    case 'superadmin': return 'Superadmin';
+    case 'firm_admin': return 'Firm Admin';
     case 'gst_manager': return 'Manager';
     case 'employee': return 'Employee';
     case 'client': return 'Client';
@@ -24,7 +24,7 @@ const roleLabel = (role: string) => {
 
 const roleBadgeClass = (role: string) => {
   switch (role) {
-    case 'superadmin': return 'bg-primary/15 text-primary';
+    case 'firm_admin': return 'bg-primary/15 text-primary';
     case 'gst_manager': return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
     case 'employee': return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400';
     default: return 'bg-muted text-muted-foreground';

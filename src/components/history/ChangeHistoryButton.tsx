@@ -9,7 +9,7 @@ import { historyLink, type HistoryPageKey } from '@/lib/changeHistory';
 /**
  * "History" on a GST working page: opens Change history filtered to this
  * page's client and month. Shown to whoever may see the change history
- * (superadmin, GST Manager, or the Change history key).
+ * (Firm Admin, GST Manager, or the Change history key).
  */
 export const ChangeHistoryButton: React.FC<{
   page: HistoryPageKey;

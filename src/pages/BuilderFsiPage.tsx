@@ -540,7 +540,7 @@ const BuilderFsiPage: React.FC = () => {
                             </Button>
                           ) : (
                             <p className="self-center text-xs text-muted-foreground">
-                              Only a GST Manager or Superadmin can approve this.
+                              Only a GST Manager or Firm Admin can approve this.
                             </p>
                           )
                         )}

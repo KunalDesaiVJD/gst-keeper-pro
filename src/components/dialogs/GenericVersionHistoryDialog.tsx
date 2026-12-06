@@ -162,9 +162,9 @@ const GenericVersionHistoryDialog: React.FC<GenericVersionHistoryDialogProps> = 
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewingVersion, setViewingVersion] = useState<GenericVersion | null>(null);
 
-  // Only superadmin can restore and delete versions
-  const canRestore = user?.role === 'superadmin';
-  const canDelete = user?.role === 'superadmin';
+  // Only Firm Admin can restore and delete versions
+  const canRestore = user?.role === 'firm_admin';
+  const canDelete = user?.role === 'firm_admin';
 
   const handleRestoreClick = (version: GenericVersion) => {
     setConfirmRestore(version);
@@ -317,7 +317,7 @@ const GenericVersionHistoryDialog: React.FC<GenericVersionHistoryDialogProps> = 
 
           {!canRestore && versions.length > 0 && (
             <p className="text-xs text-muted-foreground text-center mt-4">
-              Only Superadmin can restore or delete previous versions.
+              Only Firm Admin can restore or delete previous versions.
             </p>
           )}
         </DialogContent>

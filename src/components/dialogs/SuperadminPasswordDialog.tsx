@@ -19,7 +19,7 @@ interface SuperadminPasswordDialogProps {
 }
 
 /**
- * Asks the superadmin for their own password before a change only they may
+ * Asks the Firm Admin for their own password before a change only they may
  * make (giving or taking away the GST Manager level). The database checks
  * the password; this only collects it.
  */
@@ -52,7 +52,7 @@ const SuperadminPasswordDialog: React.FC<SuperadminPasswordDialogProps> = ({
               {title}
             </DialogTitle>
             <DialogDescription>
-              {description || 'Only the superadmin can give or take away the GST Manager level. Enter your password to confirm.'}
+              {description || 'Only the Firm Admin can give or take away the GST Manager level. Enter your password to confirm.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 py-4">

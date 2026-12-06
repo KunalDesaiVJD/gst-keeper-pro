@@ -91,7 +91,7 @@ export const Table9: React.FC = () => {
     if (c.payableSource === '4N') return gstr9T4N(taxKey[r.head!]);
     return undefined; // typed over here
   };
-  // A superadmin types over the payable in its cell, so the cell stays a plain cell for them (the chip still links).
+  // A Firm Admin types over the payable in its cell, so the cell stays a plain cell for them (the chip still links).
   const payableEditable = canEditSource && !readOnly;
 
   const withPayableLink = (col: GridColumn<T9Row>): GridColumn<T9Row> =>
@@ -147,14 +147,14 @@ export const Table9: React.FC = () => {
     withPayableLink(moneyCol<T9Row>('payable', 'Tax payable', (r) => (r.head ? r.override : payableNow(r)), (r, v) => ({ ...r, override: v }), {
       nullable: true,
       width: 120,
-      // The payable comes from the portal (else 4N): the superadmin's to type over (sourceLock.ts).
+      // The payable comes from the portal (else 4N): the Firm Admin's to type over (sourceLock.ts).
       editable: (r) => !!r.head && canEditSource,
       placeholder: (r) => (r.head ? g.t9[r.head].payable : null),
       title: (r) => {
         const vr = payableVariance(r);
         const t = r.head
           ? !canEditSource
-            ? `${r.override === null ? `From ${sourceLabel(r)}` : 'Typed over by a superadmin'}. ${LOCKED_TITLE.filled}`
+            ? `${r.override === null ? `From ${sourceLabel(r)}` : 'Typed over by a Firm Admin'}. ${LOCKED_TITLE.filled}`
             : r.override === null
               ? `From ${sourceLabel(r)} — type to override`
               : 'Typed override — press Delete to go back to the portal / 4N figure'

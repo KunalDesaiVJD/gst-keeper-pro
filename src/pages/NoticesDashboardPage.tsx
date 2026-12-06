@@ -7,7 +7,7 @@
 // next 14 days, overdue by age and what came in this week. Other (LUT,
 // approvals), which needs no action, is a line under the work and a kind on
 // Cases. Every figure is read with the master filters under the tabs. A
-// superadmin or GST manager chooses the notice types the figures count under
+// Firm Admin or GST manager chooses the notice types the figures count under
 // Reply Factory → Notice types (?types=1 still opens it from an old link).
 import React from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';

@@ -27,7 +27,7 @@ export type Tone = 'info' | 'warning' | 'success' | 'destructive' | 'secondary' 
 
 export const PRIORITIES = ['High', 'Medium', 'Low'] as const;
 
-export const ROLE_LABEL: Record<string, string> = { superadmin: 'Admin', gst_manager: 'GST manager', employee: 'Staff' };
+export const ROLE_LABEL: Record<string, string> = { firm_admin: 'Admin', gst_manager: 'GST manager', employee: 'Staff' };
 
 /**
  * Where a dispute sits (U-102-2): the matter's forum (lib/litigationData

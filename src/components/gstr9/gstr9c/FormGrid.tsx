@@ -48,7 +48,7 @@ const StatusCell: React.FC<{ line: FormLine; readOnly: boolean; locked: boolean;
     return (
       <CellIsland>
         {line.tieKey && <TieStatus tieKey={line.tieKey} />}
-        <Badge variant="secondary" title={[line.sourceTitle ? `Typed over: ${line.sourceTitle}` : '', locked ? 'Typed by a superadmin — locked.' : ''].filter(Boolean).join(' ') || undefined} className="gap-1 text-[10px] font-normal">
+        <Badge variant="secondary" title={[line.sourceTitle ? `Typed over: ${line.sourceTitle}` : '', locked ? 'Typed by a Firm Admin — locked.' : ''].filter(Boolean).join(' ') || undefined} className="gap-1 text-[10px] font-normal">
           {locked && <Lock className="h-2.5 w-2.5" aria-label="Locked" />}
           Typed
         </Badge>
@@ -79,7 +79,7 @@ const StatusCell: React.FC<{ line: FormLine; readOnly: boolean; locked: boolean;
  * A fixed-row GSTR-9C table on the shared SheetGrid: row letter, particulars,
  * the figure columns in the offline utility's order, and a status column
  * (computed source / typed + reset / difference status). Italic figures are
- * computed; only a superadmin can type over one (sourceLock.ts), and Delete
+ * computed; only a Firm Admin can type over one (sourceLock.ts), and Delete
  * restores it. Typed "=a+b" expressions are remembered in the 9C doc's `f`
  * and shown again on edit.
  */
@@ -164,7 +164,7 @@ export const FormGrid: React.FC<{
         type: 'money',
         width: 118,
         value: (l) => lineValue(l, h),
-        // A typed-over (override) figure is filled in from GSTR-9, the audit report or the books: the superadmin's (sourceLock.ts).
+        // A typed-over (override) figure is filled in from GSTR-9, the audit report or the books: the Firm Admin's (sourceLock.ts).
         // SGST (a column, or a State/UT row that follows the Central row) is locked: CGST carries it.
         editable: (l) => h !== 's' && !l.follows && l.mode !== 'computed' && !(l.mode === 'override' && !canEditSource) && l.heads.includes(h) && !!l.write,
         onEdit: (l, e) => {
@@ -187,8 +187,8 @@ export const FormGrid: React.FC<{
           const w = v === null ? null : l.warn?.(h, v);
           if (w) return w;
           if (h === 's' || l.follows) return SGST_LOCKED_TITLE;
-          if (l.mode === 'override' && !canEditSource) return `${l.stored ? 'Typed over by a superadmin' : `Computed${l.sourceTitle ? ` — ${l.sourceTitle}` : ''}`}. ${LOCKED_TITLE.filled}`;
-          if (l.mode === 'override' && !l.stored) return `Computed${l.sourceTitle ? ` — ${l.sourceTitle}` : ''}. Type to override (superadmin); Delete restores it.`;
+          if (l.mode === 'override' && !canEditSource) return `${l.stored ? 'Typed over by a Firm Admin' : `Computed${l.sourceTitle ? ` — ${l.sourceTitle}` : ''}`}. ${LOCKED_TITLE.filled}`;
+          if (l.mode === 'override' && !l.stored) return `Computed${l.sourceTitle ? ` — ${l.sourceTitle}` : ''}. Type to override (Firm Admin); Delete restores it.`;
           if (l.mode === 'override') return 'Typed over the computed figure. Delete restores the computed figure for this cell.';
           return undefined;
         },

@@ -1,7 +1,7 @@
 // Engagement letters e-signed by the client (the firm's request of 28 October
 // 2026; migration 20261028110000, Edge Function engagement-letter,
 // docs/ENGAGEMENT_LETTERS.md). The template in versions (a GST Manager or the
-// superadmin edits and publishes it), letters sent from Reply Factory → Client
+// Firm Admin edits and publishes it), letters sent from Reply Factory → Client
 // consent, the client's page /engagement/<token> (the one page summary, the
 // full letter, the e-signature with an e-mailed code), the record of every
 // step, and the signed letter as a PDF with its certificate. Every write is a

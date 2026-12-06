@@ -87,7 +87,7 @@ export const SignoffRail: React.FC<{
       return <span className="text-destructive-strong">Sent back by <span className="font-medium">{displayName(s.returned?.by)}</span> · {fmtWhen(s.returned?.at)}</span>;
     }
     if (step === 'verify' && stage === 'locked') {
-      return legacy ? 'Verified and locked in one step, before the three-stage sign-off' : 'Not verified — locked with a superadmin override';
+      return legacy ? 'Verified and locked in one step, before the three-stage sign-off' : 'Not verified — locked with a Firm Admin override';
     }
     if (step === 'prepare' && stage === 'locked') return 'Not recorded — locked before the three-stage sign-off';
     if (step === 'prepare' && at === 'prepare') {

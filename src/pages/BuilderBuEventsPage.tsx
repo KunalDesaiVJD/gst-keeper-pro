@@ -435,25 +435,25 @@ const BuilderBuEventsPage: React.FC = () => {
   };
 
   /**
-   * Accept agreement values without the client's confirmation (superadmin,
-   * GST Manager, or the override_bu_agreement permission). The superadmin may
+   * Accept agreement values without the client's confirmation (Firm Admin,
+   * GST Manager, or the override_bu_agreement permission). The Firm Admin may
    * leave the reason blank; everyone else gives one, which is kept on the row.
    */
   const handleAcceptAgreement = async (ev: EventRow, unitIds: string[]) => {
     if (!user?.id || !unitIds.length) return;
-    const isSuperadmin = user.role === 'superadmin';
+    const isFirmAdmin = user.role === 'firm_admin';
     const what = unitIds.length === 1
       ? `unit ${units.find((u) => u.id === unitIds[0])?.unit_no || ''}`
       : `${unitIds.length} units`;
     const reason = window.prompt(
       `Accept the agreement value for ${what} without the client's confirmation?\n\n`
-      + (isSuperadmin
-        ? 'Reason (optional for the superadmin):'
+      + (isFirmAdmin
+        ? 'Reason (optional for the Firm Admin):'
         : 'Reason (required, at least 10 characters) — e.g. "Client confirmed on call 13/10, mail to follow":'),
       '',
     );
     if (reason === null) return;
-    if (!isSuperadmin && reason.trim().length < 10) {
+    if (!isFirmAdmin && reason.trim().length < 10) {
       toast.error('Give a reason of at least 10 characters.');
       return;
     }

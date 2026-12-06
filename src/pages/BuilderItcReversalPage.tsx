@@ -73,7 +73,7 @@ const BuilderItcReversalPage: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const { user, canPostBuEvent } = useAuth();
-  const isSuperadmin = user?.role === 'superadmin';
+  const isFirmAdmin = user?.role === 'firm_admin';
   const canEdit = canPostBuEvent();
 
   const [project, setProject] = useState<{ id: string; name: string; client_id: string } | null>(null);
@@ -262,7 +262,7 @@ const BuilderItcReversalPage: React.FC = () => {
     if (dirty.size) throw new Error('Save your changes first.');
     if (result.problems.length) throw new Error(result.problems[0]);
     await submitWorking(working.id, result, user?.id ?? null);
-  }, 'Submitted for the superadmin\'s approval');
+  }, 'Submitted for the Firm Admin\'s approval');
 
   const approve = () => run(async () => {
     if (!working || !user?.id) return;
@@ -398,7 +398,7 @@ const BuilderItcReversalPage: React.FC = () => {
 
           <SectionCard
             title="Credit by financial year"
-            description="Figures fetched from a filed GSTR-9 are locked (a superadmin can correct them); a year whose GSTR-9 is not filed, and the BU year (April to the BU month), are entered here"
+            description="Figures fetched from a filed GSTR-9 are locked (a Firm Admin can correct them); a year whose GSTR-9 is not filed, and the BU year (April to the BU month), are entered here"
             actions={editable ? (
               <>
                 <Button variant="outline" size="sm" className={WS_BTN} onClick={fetchFromPortal} disabled={busy || polling !== null || !pastYears.length}>
@@ -415,9 +415,9 @@ const BuilderItcReversalPage: React.FC = () => {
               {years.map((y) => {
                 const yr = result.years.find((r) => r.financialYear === y.financial_year);
                 const portal = !y.is_bu_year ? filed[y.financial_year] : undefined;
-                // What a filed GSTR-9 gave is the superadmin's to change (the DB
+                // What a filed GSTR-9 gave is the Firm Admin's to change (the DB
                 // refuses anyone else); a year whose GSTR-9 is not filed stays editable.
-                const canType = (f: LockField) => editable && (!isLocked(y, f) || isSuperadmin);
+                const canType = (f: LockField) => editable && (!isLocked(y, f) || isFirmAdmin);
                 const lockedAll = !y.is_bu_year && !!y.portal && (['inputs_services', 'capital_goods', 'reversed_r42', 'reversed_r43', 't7_other'] as LockField[]).every((f) => isLocked(y, f));
                 const cell = (value: number, typable: boolean, onChange: (v: string) => void, key: string) => (
                   <td key={key} className={cn(WS_TD, 'p-0')}>
@@ -489,7 +489,7 @@ const BuilderItcReversalPage: React.FC = () => {
                               const typable = canType('t7_other');
                               return (
                                 <tr key={l.key} className={WS_TR}>
-                                  <td className={WS_TD}>{l.label}{isLocked(y, 't7_other') && <span className="block text-[11px] text-muted-foreground">{isSuperadmin ? 'fetched (filed GSTR-9); superadmin may correct' : 'locked (filed GSTR-9); only a superadmin can change it'}</span>}</td>
+                                  <td className={WS_TD}>{l.label}{isLocked(y, 't7_other') && <span className="block text-[11px] text-muted-foreground">{isFirmAdmin ? 'fetched (filed GSTR-9); Firm Admin may correct' : 'locked (filed GSTR-9); only a Firm Admin can change it'}</span>}</td>
                                   {HEADS.map((h) => cell(v[h], typable, (val) => setT7(y.id, l.key, h, val), h))}
                                 </tr>
                               );
@@ -500,7 +500,7 @@ const BuilderItcReversalPage: React.FC = () => {
                               <tr key={l.field} className={WS_TR}>
                                 <td className={WS_TD}>
                                   {l.label}
-                                  <span className="block text-[11px] text-muted-foreground">{l.hint}{isLocked(y, l.field) ? (isSuperadmin ? ' · fetched (filed GSTR-9); superadmin may correct' : ' · locked (filed GSTR-9); only a superadmin can change it') : ''}</span>
+                                  <span className="block text-[11px] text-muted-foreground">{l.hint}{isLocked(y, l.field) ? (isFirmAdmin ? ' · fetched (filed GSTR-9); Firm Admin may correct' : ' · locked (filed GSTR-9); only a Firm Admin can change it') : ''}</span>
                                 </td>
                                 {HEADS.map((h) => cell(v[h], typable, (val) => setYearField(y.id, l.field, h, val), h))}
                               </tr>
@@ -642,15 +642,15 @@ const BuilderItcReversalPage: React.FC = () => {
                   <Send className="h-3.5 w-3.5" /> Submit for approval
                 </Button>
               )}
-              {working.status === 'SUBMITTED' && isSuperadmin && (
+              {working.status === 'SUBMITTED' && isFirmAdmin && (
                 <Button size="sm" className={WS_BTN} disabled={busy} onClick={() => void approve()}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Approve and post to GSTR-3B
                 </Button>
               )}
-              {working.status === 'SUBMITTED' && !isSuperadmin && (
-                <span className="text-sm text-muted-foreground">Waiting for the superadmin's approval.</span>
+              {working.status === 'SUBMITTED' && !isFirmAdmin && (
+                <span className="text-sm text-muted-foreground">Waiting for the Firm Admin's approval.</span>
               )}
-              {((working.status === 'SUBMITTED' && canEdit) || (working.status === 'APPROVED' && isSuperadmin)) && (
+              {((working.status === 'SUBMITTED' && canEdit) || (working.status === 'APPROVED' && isFirmAdmin)) && (
                 <Button variant="outline" size="sm" className={WS_BTN} disabled={busy} onClick={() => void withdraw()}>
                   <Undo2 className="h-3.5 w-3.5" /> {working.status === 'APPROVED' ? 'Withdraw approval' : 'Back to draft'}
                 </Button>

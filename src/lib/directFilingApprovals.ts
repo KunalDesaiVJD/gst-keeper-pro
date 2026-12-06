@@ -6,7 +6,7 @@ import { supabase } from '@/integrations/supabase/client';
  * From the Sep-2026 return period a GSTR-1 / GSTR-1 (IFF) that was never
  * pushed to the portal through GST Keeper (filing_status.pushed_at IS NULL)
  * cannot become Filed — by the Filing Status dropdown or by the extension's
- * "Pull from portal" — until a superadmin approves a request explaining why it
+ * "Pull from portal" — until a Firm Admin approves a request explaining why it
  * was filed directly on the portal. The database trigger
  * `filing_status_guard_direct_filing` enforces this; everything here exists so
  * staff meet a request dialog instead of the raw trigger error.
@@ -60,13 +60,13 @@ export const isDirectFilingBlocked = (state: DirectFilingState): boolean =>
  * What a held-back row offers, for every staff level that may change filing
  * status: needs_request "Request approval" (the words the database's refusal
  * points to), rejected "Request again", pending "View request" (the
- * superadmin: "Review request"). null when nothing is held back.
+ * Firm Admin: "Review request"). null when nothing is held back.
  */
-export function directFilingActionLabel(state: DirectFilingState, isSuperadmin: boolean): string | null {
+export function directFilingActionLabel(state: DirectFilingState, isFirmAdmin: boolean): string | null {
   switch (state) {
     case 'needs_request': return 'Request approval';
     case 'rejected': return 'Request again';
-    case 'pending': return isSuperadmin ? 'Review request' : 'View request';
+    case 'pending': return isFirmAdmin ? 'Review request' : 'View request';
     default: return null;
   }
 }
@@ -148,7 +148,7 @@ export interface DecideResult {
 }
 
 /**
- * Raise a request. `approveNow` (superadmin only — the caller checks) records
+ * Raise a request. `approveNow` (Firm Admin only — the caller checks) records
  * it as already approved with the requester as decider and the reason as the
  * decision note.
  */
@@ -180,7 +180,7 @@ export async function requestDirectFilingApproval(args: {
   const existing = await findPending();
   if (existing) {
     if (!args.approveNow) return { ok: false, alreadyPending: true, approval: existing };
-    // A superadmin approving straight away settles the open request instead of
+    // A Firm Admin approving straight away settles the open request instead of
     // leaving a stale pending row beside the approval.
     return decideDirectFilingApproval({ id: existing.id, approve: true, note: reason, decidedBy: args.requestedBy });
   }

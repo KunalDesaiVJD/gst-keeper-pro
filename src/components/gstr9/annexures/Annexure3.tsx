@@ -40,7 +40,7 @@ const Annexure3: React.FC = () => {
       label: 'Excess ITC claimed as per reco',
       hint: 'Suggested: GSTR-9 Table 12 (ITC of the year reversed in the next year)',
       defaultChip: 'Suggested (Table 12)', resetLabel: 'Use suggested', defaultValue: w.excessItcSuggested,
-      // Filled in from GSTR-9 Table 12: the superadmin's to type over (sourceLock.ts).
+      // Filled in from GSTR-9 Table 12: the Firm Admin's to type over (sourceLock.ts).
       locked: !canEditSource,
       link: (h) => itcNextYear('t12', h),
       onChange: (v) => update('annexures', (d) => ({ ...d, a3ExcessItc: v })),

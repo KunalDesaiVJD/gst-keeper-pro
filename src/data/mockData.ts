@@ -2,7 +2,7 @@ import { User, Client, FilingStatusRecord, DashboardMetrics, BillNotIn2B, isPend
 
 // Note: Staff users are now managed in Supabase database (profiles + user_roles tables)
 // This mock data is kept only for backward compatibility with client login
-// Staff login credentials: superadmin/123, employees use first_name/2026
+// Staff login credentials: Firm Admin/123, employees use first_name/2026
 
 // Mock password store for client PAN-based login only
 export const mockPasswords: Record<string, string> = {
@@ -24,7 +24,7 @@ export const mockClients: Client[] = [
     email: 'info.crownglobe@gmail.com',
     selectedReturns: ['GSTR-1', 'GSTR-3B', 'ITC-04'],
     assignedAccountant: 'Priya',
-    createdBy: 'superadmin',
+    createdBy: 'firm_admin',
     createdAt: new Date('2024-01-01'),
     updatedAt: new Date('2024-01-01'),
   },
@@ -38,7 +38,7 @@ export const mockClients: Client[] = [
     email: 'account@accuratepms.in',
     selectedReturns: ['GSTR-1', 'GSTR-3B'],
     assignedAccountant: 'Amit',
-    createdBy: 'superadmin',
+    createdBy: 'firm_admin',
     createdAt: new Date('2024-01-01'),
     updatedAt: new Date('2024-01-01'),
   },
@@ -80,7 +80,7 @@ export const mockClients: Client[] = [
     email: 'ahmedabad.ddo.pcit.audit@incometax.gov.in',
     selectedReturns: ['GSTR-7'],
     assignedAccountant: 'Hetal',
-    createdBy: 'superadmin',
+    createdBy: 'firm_admin',
     createdAt: new Date('2024-01-01'),
     updatedAt: new Date('2024-01-01'),
   },

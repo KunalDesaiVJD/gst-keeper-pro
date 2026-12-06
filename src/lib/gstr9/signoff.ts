@@ -1,11 +1,11 @@
 // Sign-off of an Annual Return working, in three stages by three different
 // people (signoffFlow.ts has the rules; the database enforces them):
-//   allotted   — a GST manager or the superadmin allots a preparer, and
+//   allotted   — a GST manager or the Firm Admin allots a preparer, and
 //                optionally a verifier and a reviewer (annual_return_allot);
 //   Prepared   — the preparer marks it prepared (annual_return_signoff);
 //   Verified   — a second person, the allotted verifier or a GST manager /
-//                superadmin, verifies it in the working;
-//   Reviewed & locked — a GST manager or the superadmin who neither prepared
+//                Firm Admin, verifies it in the working;
+//   Reviewed & locked — a GST manager or the Firm Admin who neither prepared
 //                nor verified it reviews it against this checklist and locks
 //                the year (set_annual_return_status).
 // The checklist and the reviewer's note are stored on the period at the lock
@@ -30,7 +30,7 @@ export const REVIEW_CHECKLIST: ChecklistItem[] = [
 ];
 
 export const ROLE_LABEL: Record<string, string> = {
-  superadmin: 'Superadmin',
+  firm_admin: 'Firm Admin',
   gst_manager: 'GST manager',
   employee: 'Staff',
   unlock_sheets: 'Staff (unlock permission)',

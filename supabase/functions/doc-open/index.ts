@@ -27,7 +27,7 @@ import { DOC_LINK_RE } from '../_shared/docLink.ts';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STAFF = new Set(['superadmin', 'gst_manager', 'employee']);
+const STAFF = new Set(['firm_admin', 'gst_manager', 'employee']);
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',

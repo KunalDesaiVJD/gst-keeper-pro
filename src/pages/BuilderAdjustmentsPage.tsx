@@ -194,8 +194,8 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
   const [refundPreview, setRefundPreview] = useState<{ available: number } | null>(null);
 
   const canEdit = canPostBuilderAdjustments();
-  const isSuperAdmin = user?.role === 'superadmin';
-  const isGstManagerOrAbove = user?.role === 'superadmin' || user?.role === 'gst_manager';
+  const isFirmAdmin = user?.role === 'firm_admin';
+  const isGstManagerOrAbove = user?.role === 'firm_admin' || user?.role === 'gst_manager';
   const unitNo = useCallback((id: string) => units.find((u) => u.id === id)?.unit_no || '—', [units]);
 
   const load = useCallback(async () => {
@@ -426,7 +426,7 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
     await load();
   };
 
-  /** Superadmin/GST Manager records that the DRC-03 was actually filed on the portal. */
+  /** Firm Admin/GST Manager records that the DRC-03 was actually filed on the portal. */
   const handleMarkFiled = async () => {
     if (!filedDialog) return;
     setIsSaving(true);
@@ -579,7 +579,7 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
 
   /**
    * Void a POSTED reclassification — e.g. it was triggered by a charge that
-   * turned out to be a mistake and was removed shortly after. Superadmin-only:
+   * turned out to be a mistake and was removed shortly after. Firm Admin-only:
    * this reverses real posted tax and interest, not a routine edit.
    */
   const handleReverseReclass = async () => {
@@ -1143,7 +1143,7 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
                                 Mark filed
                               </Button>
                             )}
-                            {isSuperAdmin && r.status === 'POSTED' && (
+                            {isFirmAdmin && r.status === 'POSTED' && (
                               <Button
                                 size="sm" variant="outline"
                                 className="ml-1 h-7 gap-1 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"

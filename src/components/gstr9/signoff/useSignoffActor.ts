@@ -14,8 +14,8 @@ export function useSignoffActor(): SignoffActor {
       name: user?.firstName || user?.email || 'staff',
       role,
       isStaff,
-      isManager: isStaff && (role === 'superadmin' || role === 'gst_manager'),
-      isSuperadmin: role === 'superadmin',
+      isManager: isStaff && (role === 'firm_admin' || role === 'gst_manager'),
+      isFirmAdmin: role === 'firm_admin',
       canUnlock: isStaff && canUnlock,
     };
   }, [user?.id, user?.firstName, user?.email, user?.role, isStaff, canUnlock]);

@@ -30,7 +30,7 @@ const AdminAlertsSection: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (user?.role !== 'superadmin') return;
+    if (user?.role !== 'firm_admin') return;
     void load();
     const t = window.setInterval(() => void load(), 120_000);
     return () => window.clearInterval(t);
@@ -48,7 +48,7 @@ const AdminAlertsSection: React.FC = () => {
     }
   };
 
-  if (user?.role !== 'superadmin' || alerts.length === 0) return null;
+  if (user?.role !== 'firm_admin' || alerts.length === 0) return null;
   const clients = alerts.filter((a) => a.kind === 'new_client').length;
   const ips = alerts.length - clients;
 

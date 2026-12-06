@@ -145,7 +145,7 @@ const GstReceivableRecoPage: React.FC = () => {
   const [openingOverriderName, setOpeningOverriderName] = useState<string | null>(null);
   const [showOverrideDialog, setShowOverrideDialog] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // Pulled from the portal (who, when), the manual entry the superadmin
+  // Pulled from the portal (who, when), the manual entry the Firm Admin
   // allowed, and the change log (migration 20261021120000).
   const [openingPulledAt, setOpeningPulledAt] = useState<string | null>(null);
   const [openingPullerName, setOpeningPullerName] = useState<string | null>(null);
@@ -348,7 +348,7 @@ const GstReceivableRecoPage: React.FC = () => {
         setLastSavedBy(null);
       }
 
-      // The superadmin's manual-entry allowances for this client and month,
+      // The Firm Admin's manual-entry allowances for this client and month,
       // and the change log of the opening.
       const [allowRows, logRows] = await Promise.all([
         fetchManualSourceAllowances(selectedClientId, selectedMonth, SCOPE).catch(() => [] as ManualSourceAllowance[]),
@@ -717,7 +717,7 @@ const GstReceivableRecoPage: React.FC = () => {
           { cgst: 0, sgst: 0, igst: 0 },
         );
 
-      // Only with the manual entry the superadmin allowed for this client and
+      // Only with the manual entry the Firm Admin allowed for this client and
       // month (used once); the database refuses it otherwise.
       if (!user?.id) { toast.error('Sign in again to upload.'); return; }
       await recordManualOpening({
@@ -1219,7 +1219,7 @@ const GstReceivableRecoPage: React.FC = () => {
                         {isStaff && (
                           <div className="flex flex-wrap items-center gap-1">
                             {/* Upload and Not Applicable only with the manual entry the
-                                superadmin allowed for this client and month (used once). */}
+                                Firm Admin allowed for this client and month (used once). */}
                             {canEnterManually && (
                               <>
                                 <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={handleNotApplicable} disabled={!selectedClientId || isSaving}>
@@ -1257,7 +1257,7 @@ const GstReceivableRecoPage: React.FC = () => {
                         )}
                         {!isPulled && !manualLabel && (
                           <p className="text-[11px] font-normal text-muted-foreground">
-                            Pull this from the portal. Upload and Not Applicable need the superadmin to allow a manual entry.
+                            Pull this from the portal. Upload and Not Applicable need the Firm Admin to allow a manual entry.
                           </p>
                         )}
                       </div>
@@ -1379,7 +1379,7 @@ const GstReceivableRecoPage: React.FC = () => {
             <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} stale={booksDirty} />
             <Note>
               Differences of ₹10 or less per head are treated as nil. The opening, ITC utilised and DRC-03 come only from
-              the portal pull; the superadmin may allow a manual entry when a pull cannot be done.
+              the portal pull; the Firm Admin may allow a manual entry when a pull cannot be done.
             </Note>
           </SectionCard>
         </>

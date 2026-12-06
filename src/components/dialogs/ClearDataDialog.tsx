@@ -108,7 +108,7 @@ const ClearDataDialog: React.FC<ClearDataDialogProps> = ({
         // large client's year in one call can run past the time limit anon
         // calls run under. A prior month (filed, or a later month filed; docs
         // §13) is never cleared, its entries change only one by one, by a GST
-        // Manager or the superadmin. An open month is cleared (a carried
+        // Manager or the Firm Admin. An open month is cleared (a carried
         // entry's own decision undone first: clearing the year is meant), and
         // the entries Import 2B posts are written again at once, as every
         // Import 2B save writes through (docs §15; the dialog says so).
@@ -129,7 +129,7 @@ const ClearDataDialog: React.FC<ClearDataDialogProps> = ({
         }
         if (kept.length) {
           const keptLabel = kept.length === 1 ? monthName(kept[0]) : `${monthName(kept[0])} to ${monthName(kept[kept.length - 1])}`;
-          toast.info(`${keptLabel} ${kept.length === 1 ? 'is' : 'are'} filed and ${kept.length === 1 ? 'was' : 'were'} not cleared: a filed month's entries change only one by one, by a GST Manager or the superadmin.`, { duration: 15000 });
+          toast.info(`${keptLabel} ${kept.length === 1 ? 'is' : 'are'} filed and ${kept.length === 1 ? 'was' : 'were'} not cleared: a filed month's entries change only one by one, by a GST Manager or the Firm Admin.`, { duration: 15000 });
         }
       } else if (module === 'ITC Summary') {
         const { data } = await supabase

@@ -77,7 +77,7 @@ const SuspendedRecoPage: React.FC = () => {
   const [openingOverriderName, setOpeningOverriderName] = useState<string | null>(null);
   const [showOverrideDialog, setShowOverrideDialog] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // Pulled from the portal (who, when), the manual entry the superadmin
+  // Pulled from the portal (who, when), the manual entry the Firm Admin
   // allowed, and the change log (Jun-26+; migration 20261021120000).
   const [openingPulledAt, setOpeningPulledAt] = useState<string | null>(null);
   const [openingPullerName, setOpeningPullerName] = useState<string | null>(null);
@@ -245,7 +245,7 @@ const SuspendedRecoPage: React.FC = () => {
         setLastSavedBy(null);
       }
 
-      // The superadmin's manual-entry allowances for this client and month,
+      // The Firm Admin's manual-entry allowances for this client and month,
       // and the change log of the opening.
       const [allowRows, logRows] = await Promise.all([
         fetchManualSourceAllowances(selectedClientId, selectedMonth, SCOPE).catch(() => [] as ManualSourceAllowance[]),
@@ -533,7 +533,7 @@ const SuspendedRecoPage: React.FC = () => {
         return;
       }
 
-      // Only with the manual entry the superadmin allowed for this client and
+      // Only with the manual entry the Firm Admin allowed for this client and
       // month (used once); the database refuses it otherwise.
       if (!user?.id) { toast.error('Sign in again to upload.'); return; }
       await recordManualOpening({
@@ -581,7 +581,7 @@ const SuspendedRecoPage: React.FC = () => {
   };
 
   // Override: layer new values + justification on top of existing source.
-  // Gated by canManualOverride() (the superadmin and GST Managers, 21 Oct
+  // Gated by canManualOverride() (the Firm Admin and GST Managers, 21 Oct
   // 2026) — same check as the button visibility, applied here as
   // defense-in-depth; the database checks it too, and wants a reason.
   const handleOverrideSave = async (values: { cgst: number; sgst: number; igst: number; justification: string }) => {
@@ -999,7 +999,7 @@ const SuspendedRecoPage: React.FC = () => {
                       {useNewFlow && isStaff && (
                         <div className="flex flex-wrap items-center gap-1">
                           {/* Upload and Not Applicable only with the manual entry the
-                              superadmin allowed for this client and month (used once). */}
+                              Firm Admin allowed for this client and month (used once). */}
                           {canEnterManually && (
                             <>
                               <Button
@@ -1055,7 +1055,7 @@ const SuspendedRecoPage: React.FC = () => {
                       )}
                       {useNewFlow && !isPulled && !manualLabel && (
                         <p className="text-[11px] font-normal text-muted-foreground">
-                          Pull this from the portal. Upload and Not Applicable need the superadmin to allow a manual entry.
+                          Pull this from the portal. Upload and Not Applicable need the Firm Admin to allow a manual entry.
                         </p>
                       )}
                     </div>
@@ -1146,7 +1146,7 @@ const SuspendedRecoPage: React.FC = () => {
           <Note>
             Difference = opening balance as per portal + current total − closing balance as per books.
             {useNewFlow && ' From the Jun-26 return period, a difference of ₹10 or less in a tax head reads as 0.'}
-            {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; the superadmin may allow a manual entry when a pull cannot be done.'}
+            {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; the Firm Admin may allow a manual entry when a pull cannot be done.'}
             {noItc && ' No-ITC builder: the current total is read from ITC Summary, the books closing may be typed, and a difference does not block the GSTR-3B push (the pull is still needed).'}
           </Note>
         </>

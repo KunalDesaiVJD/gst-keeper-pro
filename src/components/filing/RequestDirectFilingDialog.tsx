@@ -33,13 +33,13 @@ const fmtWhen = (iso: string | null | undefined) =>
 const RequestDirectFilingDialog: React.FC<{
   target: DirectFilingTarget | null;
   onClose: () => void;
-  isSuperadmin: boolean;
+  isFirmAdmin: boolean;
   userId: string | null;
   /** Names for requested_by / decided_by ids. */
   userNames?: Record<string, string>;
   /** Called after a successful write. `approved` = the return may now be filed. */
   onDone: (approval: DirectFilingApproval, approved: boolean) => void;
-}> = ({ target, onClose, isSuperadmin, userId, userNames = {}, onDone }) => {
+}> = ({ target, onClose, isFirmAdmin, userId, userNames = {}, onDone }) => {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<'request' | 'approve' | null>(null);
 
@@ -58,7 +58,7 @@ const RequestDirectFilingDialog: React.FC<{
     setBusy(approveNow ? 'approve' : 'request');
     try {
       if (pending && approveNow) {
-        // Superadmin settling an open request from the row.
+        // Firm Admin settling an open request from the row.
         const r = await decideDirectFilingApproval({ id: pending.id, approve: true, note: trimmed || null, decidedBy: userId });
         if (!r.ok) { toast.error(r.error); return; }
         toast.success(`Direct filing of ${target.returnType} ${target.periodMonth} approved for ${target.clientName}.`);
@@ -75,10 +75,10 @@ const RequestDirectFilingDialog: React.FC<{
       });
       if (r.ok) {
         if (approveNow) toast.success(`Recorded and approved — ${target.returnType} ${target.periodMonth} can now be pulled from the portal.`);
-        else toast.success('Request sent to the superadmin. The return can be pulled from the portal once it is approved.');
+        else toast.success('Request sent to the Firm Admin. The return can be pulled from the portal once it is approved.');
         onDone(r.approval, approveNow);
       } else if (r.alreadyPending) {
-        toast.info('A request for this return is already waiting for the superadmin.');
+        toast.info('A request for this return is already waiting for the Firm Admin.');
         if (r.approval) onDone(r.approval, false);
       } else {
         toast.error('Could not send the request: ' + r.error);
@@ -101,14 +101,14 @@ const RequestDirectFilingDialog: React.FC<{
         <div className="space-y-3 text-sm">
           <Note tone="warn">
             This {target.returnType} was not pushed to the portal through GST Keeper. It cannot be marked Filed or
-            pulled from the portal until a superadmin approves a direct-filing request — the request is how the
-            superadmin learns what went wrong.
+            pulled from the portal until a Firm Admin approves a direct-filing request — the request is how the
+            Firm Admin learns what went wrong.
           </Note>
 
           {pending && (
             <div className="space-y-1 rounded-md border bg-muted/30 p-2.5 text-xs">
               <div className="flex items-center gap-2">
-                <Badge variant="info" className="px-1.5 text-[10px]">Awaiting superadmin</Badge>
+                <Badge variant="info" className="px-1.5 text-[10px]">Awaiting Firm Admin</Badge>
                 <span className="text-muted-foreground">
                   {pending.requested_by ? `${userNames[pending.requested_by] || 'Unknown'}, ` : ''}{fmtWhen(pending.requested_at)}
                 </span>
@@ -125,12 +125,12 @@ const RequestDirectFilingDialog: React.FC<{
                   {rejected.decided_by ? `${userNames[rejected.decided_by] || 'Unknown'}, ` : ''}{fmtWhen(rejected.decided_at)}
                 </span>
               </div>
-              {rejected.decision_note && <p className="whitespace-pre-wrap text-foreground">Superadmin: {rejected.decision_note}</p>}
+              {rejected.decision_note && <p className="whitespace-pre-wrap text-foreground">Firm Admin: {rejected.decision_note}</p>}
               <p className="text-muted-foreground">Earlier reason: {rejected.reason}</p>
             </div>
           )}
 
-          {(!pending || isSuperadmin) && (
+          {(!pending || isFirmAdmin) && (
             <label className="block space-y-1">
               <span className="text-xs font-medium">
                 {pending ? 'Approval note (optional)' : REASON_PROMPT}
@@ -154,15 +154,15 @@ const RequestDirectFilingDialog: React.FC<{
 
         <DialogFooter className="gap-2 sm:gap-1">
           <Button variant="outline" size="sm" className={WS_BTN} onClick={onClose} disabled={!!busy}>
-            {pending && !isSuperadmin ? 'Close' : 'Cancel'}
+            {pending && !isFirmAdmin ? 'Close' : 'Cancel'}
           </Button>
           {!pending && (
-            <Button size="sm" variant={isSuperadmin ? 'outline' : 'default'} className={WS_BTN} disabled={!reasonOk || !!busy} onClick={() => submit(false)}>
+            <Button size="sm" variant={isFirmAdmin ? 'outline' : 'default'} className={WS_BTN} disabled={!reasonOk || !!busy} onClick={() => submit(false)}>
               {busy === 'request' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Send to superadmin
+              Send to Firm Admin
             </Button>
           )}
-          {isSuperadmin && (
+          {isFirmAdmin && (
             <Button size="sm" className={WS_BTN} disabled={(!pending && !reasonOk) || !!busy} onClick={() => submit(true)}>
               {busy === 'approve' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {target.fromFiled ? 'Approve now & pull' : 'Approve now'}

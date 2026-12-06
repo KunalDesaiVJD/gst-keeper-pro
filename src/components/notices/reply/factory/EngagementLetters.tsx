@@ -1,6 +1,6 @@
 // Engagement letters on Reply Factory → Client consent (the firm's request of
 // 28 October 2026; src/lib/engagementLetters.ts, docs/ENGAGEMENT_LETTERS.md):
-// the letter's template (a GST Manager or the superadmin reads it, fills the
+// the letter's template (a GST Manager or the Firm Admin reads it, fills the
 // firm's details and publishes it; a published version is never changed, a
 // save starts the next version), the dialog that sends it to the clients
 // picked (one letter each, to the e-mail on file or a typed address for one
@@ -79,7 +79,7 @@ export const EngagementLetterCard: React.FC<{ clients: ConsentClient[]; canEdit:
         <div className="space-y-2">
           {!published && draft && (
             <Note tone="warn">
-              Version {draft.version} is a draft{draft.note ? `: ${draft.note.trim().replace(/\.+$/, '')}` : ''}. {canEdit ? 'Read it, fill the firm\'s details and publish it to start sending.' : 'A GST Manager or the superadmin publishes it.'}
+              Version {draft.version} is a draft{draft.note ? `: ${draft.note.trim().replace(/\.+$/, '')}` : ''}. {canEdit ? 'Read it, fill the firm\'s details and publish it to start sending.' : 'A GST Manager or the Firm Admin publishes it.'}
             </Note>
           )}
           {published && draft && <Note tone="info">Version {draft.version} is being drafted; letters go out as version {published.version} until it is published.</Note>}

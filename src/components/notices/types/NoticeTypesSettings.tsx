@@ -2,7 +2,7 @@
 // of notice need no reply", and 7 Oct 2026, GSTR-3A "not shown anywhere"): per
 // form, whether it needs a reply (Reply required / Reply optional / No reply
 // needed) and where its notices show (Dashboard and lists / Lists only / Hidden
-// everywhere; a hidden type needs no reply). A superadmin or GST manager changes
+// everywhere; a hidden type needs no reply). A Firm Admin or GST manager changes
 // a row in place: saved at once, rolled back with a toast if the save fails,
 // stamped with their name. Everyone else reads. Self-contained: the command
 // centre opens it in a dialog and the Reply Factory shows it as a tab; with
@@ -233,7 +233,7 @@ export const NoticeTypesSettings: React.FC<{
           <React.Fragment key={d.key}>{i > 0 && ' · '}<span className="font-medium text-foreground">{d.label}</span>: {d.short}</React.Fragment>
         ))}. A hidden type's notices stay on record and come back as they were when it is shown again.
       </p>
-      {!canEdit && <Note tone="info">Only a superadmin or a GST manager can change these settings. You can read them.</Note>}
+      {!canEdit && <Note tone="info">Only a Firm Admin or a GST manager can change these settings. You can read them.</Note>}
 
       <div className="flex flex-wrap items-center gap-1.5">
         <div className="relative w-full sm:w-60">

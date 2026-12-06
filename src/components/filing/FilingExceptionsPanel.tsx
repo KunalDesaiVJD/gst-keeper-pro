@@ -13,26 +13,26 @@ const fmtWhen = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
 /**
- * The exceptions to "pulled only", in one place: the superadmin's manual
+ * The exceptions to "pulled only", in one place: the Firm Admin's manual
  * allowances for the month (given, used, taken back, each with its reason)
- * and the pull conflicts waiting for the superadmin (any month). Everyone
- * sees them; only the superadmin acts.
+ * and the pull conflicts waiting for the Firm Admin (any month). Everyone
+ * sees them; only the Firm Admin acts.
  */
 const FilingExceptionsPanel: React.FC<{
   periodMonth: string;
-  isSuperadmin: boolean;
+  isFirmAdmin: boolean;
   userId: string | null;
   clientNames: Record<string, string>;
   userNames: Record<string, string>;
   allowances: ManualSourceAllowance[];
   conflicts: FilingLogRow[];
   onChanged: () => void;
-}> = ({ periodMonth, isSuperadmin, userId, clientNames, userNames, allowances, conflicts, onChanged }) => {
+}> = ({ periodMonth, isFirmAdmin, userId, clientNames, userNames, allowances, conflicts, onChanged }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const name = (id: string | null | undefined) => (id ? userNames[id] || 'Unknown' : '—');
   const client = (id: string) => clientNames[id] || 'Unknown client';
   const filingAllowances = allowances.filter((a) => a.scope.startsWith('filing:'));
-  if (!filingAllowances.length && !conflicts.length && !isSuperadmin) return null;
+  if (!filingAllowances.length && !conflicts.length && !isFirmAdmin) return null;
 
   const revoke = async (a: ManualSourceAllowance) => {
     if (!userId) return;
@@ -73,7 +73,7 @@ const FilingExceptionsPanel: React.FC<{
           <Badge variant="info" className="px-1.5 text-[10px] tabular-nums">{filingAllowances.length} manual allowance{filingAllowances.length === 1 ? '' : 's'} in {periodMonth}</Badge>
         </span>
       }
-      description="GSTR-1 and GSTR-3B are marked Filed only by the portal pull. A manual upload of one needs the superadmin's allowance for that client, period and return, with a reason. A pull that brings a different ARN changes nothing until the superadmin decides."
+      description="GSTR-1 and GSTR-3B are marked Filed only by the portal pull. A manual upload of one needs the Firm Admin's allowance for that client, period and return, with a reason. A pull that brings a different ARN changes nothing until the Firm Admin decides."
     >
       {conflicts.length > 0 && (
         <div className={WS_TABLE_WRAP}>
@@ -86,7 +86,7 @@ const FilingExceptionsPanel: React.FC<{
                 <th className={WS_TH}>Holds</th>
                 <th className={WS_TH}>Portal gave</th>
                 <th className={cn(WS_TH, 'min-w-[16rem]')}>What the pull found</th>
-                <th className={cn(WS_TH, 'border-r-0')}>{isSuperadmin ? 'Decision' : 'When'}</th>
+                <th className={cn(WS_TH, 'border-r-0')}>{isFirmAdmin ? 'Decision' : 'When'}</th>
               </tr>
             </thead>
             <tbody>
@@ -102,7 +102,7 @@ const FilingExceptionsPanel: React.FC<{
                     <div className="mt-1 text-muted-foreground">{conflictAcceptWords(c)}</div>
                   </td>
                   <td className={cn(WS_TD, 'border-r-0 text-xs')}>
-                    {isSuperadmin ? (
+                    {isFirmAdmin ? (
                       <div className="flex gap-1.5">
                         <Button size="sm" className={WS_BTN} disabled={busy === c.id} onClick={() => decide(c, true)} title={conflictAcceptWords(c)}>
                           {busy === c.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Accept
@@ -130,7 +130,7 @@ const FilingExceptionsPanel: React.FC<{
                 <th className={cn(WS_TH, 'min-w-[14rem]')}>Reason</th>
                 <th className={WS_TH}>Allowed</th>
                 <th className={WS_TH}>State</th>
-                {isSuperadmin && <th className={cn(WS_TH, 'border-r-0')}>Take back</th>}
+                {isFirmAdmin && <th className={cn(WS_TH, 'border-r-0')}>Take back</th>}
               </tr>
             </thead>
             <tbody>
@@ -148,7 +148,7 @@ const FilingExceptionsPanel: React.FC<{
                       : a.used_at ? <Badge variant="info" className="px-1.5 text-[10px]">Used {fmtWhen(a.used_at)} by {name(a.used_by)}</Badge>
                         : <Badge variant="warning" className="px-1.5 text-[10px]">Not used yet</Badge>}
                   </td>
-                  {isSuperadmin && (
+                  {isFirmAdmin && (
                     <td className={cn(WS_TD, 'border-r-0')}>
                       {!a.revoked_at && (
                         <Button size="sm" variant="outline" className={WS_BTN} disabled={busy === a.id} onClick={() => revoke(a)}
@@ -164,7 +164,7 @@ const FilingExceptionsPanel: React.FC<{
           </table>
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">No manual upload was allowed for {periodMonth}.{isSuperadmin ? ' Allow one from the return\'s row, with a reason, when a pull cannot be done.' : ''}</p>
+        <p className="text-xs text-muted-foreground">No manual upload was allowed for {periodMonth}.{isFirmAdmin ? ' Allow one from the return\'s row, with a reason, when a pull cannot be done.' : ''}</p>
       )}
     </SectionCard>
   );

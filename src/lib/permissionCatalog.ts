@@ -2,7 +2,7 @@
 // them. Employees get keys through their role plus any extras given to them
 // one by one (staff_positions + staff_user_extra_permissions → user_permissions,
 // migrations 20261014120000 and 20261025100000);
-// superadmin and gst_manager hold every key by role.
+// Firm Admin and gst_manager hold every key by role.
 //
 // Two kinds of key (26 Nov 2026):
 //   - screens (`module_*`): which parts of the software an employee can open.
@@ -198,7 +198,7 @@ export function moduleForPath(pathname: string): ModuleKey | null {
 }
 
 // ---------------------------------------------------------------------------
-// Ready-made roles. A superadmin starts a role from one of these (or copies
+// Ready-made roles. A Firm Admin starts a role from one of these (or copies
 // another role) and adjusts, instead of ticking every box.
 
 export interface RolePreset {

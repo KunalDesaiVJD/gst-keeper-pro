@@ -37,7 +37,7 @@ export type SessionUser = {
   id: string;
   firstName: string;
   email: string;
-  role: 'superadmin' | 'gst_manager' | 'employee' | 'client';
+  role: 'superadmin' | 'firm_admin' | 'gst_manager' | 'employee' | 'client';
   /** Staff: their name; a client: the GSTIN. */
   userId: string;
 };

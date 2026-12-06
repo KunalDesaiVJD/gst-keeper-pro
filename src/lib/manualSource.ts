@@ -2,10 +2,10 @@ import { supabase } from '@/integrations/supabase/client';
 
 // Manual source allowances (the firm's decision of 21 Oct 2026): portal data
 // is pulled by the browser extension; when a pull cannot be done (wrong portal
-// password, portal down, no access) the superadmin may allow a manual entry
+// password, portal down, no access) the Firm Admin may allow a manual entry
 // for one client, month and scope, with a reason. The table is
 // manual_source_allowances; it changes only through manual_source_allow /
-// manual_source_revoke (superadmin, checked in the database) and is used once
+// manual_source_revoke (Firm Admin, checked in the database) and is used once
 // by the write it allows (migration 20261021120000). Whatever it allowed is
 // shown as "manual (allowed by X: reason)" everywhere.
 
@@ -66,11 +66,11 @@ export async function staffNames(ids: (string | null | undefined)[]): Promise<Ma
 
 /** "manual (allowed by Asha: portal password changed by the client)" */
 export function manualSourceLabel(allowedByName: string | null | undefined, reason: string | null | undefined): string {
-  return `manual (allowed by ${allowedByName || 'the superadmin'}: ${(reason || '').trim() || 'no reason given'})`;
+  return `manual (allowed by ${allowedByName || 'the Firm Admin'}: ${(reason || '').trim() || 'no reason given'})`;
 }
 
 /**
- * What the superadmin sees beside Allow / Revoke for a live allowance (round
+ * What the Firm Admin sees beside Allow / Revoke for a live allowance (round
  * 2 of the review): the "manual (allowed by X: reason)" label only for the
  * allowance the opening shown was entered under (openingAllowanceId). An
  * unused one says so; a used one that the opening is not from (its data was
@@ -81,7 +81,7 @@ export function allowanceControlLabel(
   openingAllowanceId: string | null | undefined,
   allowedByName: string | null | undefined,
 ): string {
-  const who = allowedByName || 'the superadmin';
+  const who = allowedByName || 'the Firm Admin';
   const why = (a.reason || '').trim() || 'no reason given';
   if (!a.used_at) return `Manual entry allowed by ${who}: ${why} · not used yet`;
   if (openingAllowanceId && a.id === openingAllowanceId) return manualSourceLabel(allowedByName, a.reason);

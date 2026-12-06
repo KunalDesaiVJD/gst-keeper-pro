@@ -561,7 +561,7 @@ export function describeLink(m: ChainMember, parent: ChainMember | undefined, fm
   }
 }
 
-// ── Closing, reopening, handled elsewhere (superadmin and GST manager) ────
+// ── Closing, reopening, handled elsewhere (Firm Admin and GST manager) ────
 interface Actor { id: string; firstName?: string | null }
 const rpcResult = (data: unknown) => (data && typeof data === 'object' ? data : {}) as { error?: string };
 

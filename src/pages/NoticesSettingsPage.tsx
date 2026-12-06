@@ -258,7 +258,7 @@ const NoticesSettingsPage: React.FC = () => {
         <HolidaysPanel />
 
         <Panel title={`Hidden cases and notices · ${excluded.data?.length ?? 0}`}
-          info="Cases a superadmin or GST manager marked as handled elsewhere (case page), and single notices marked Not required (notice page, More). They are in no list, count or e-mail; a hidden case also hides notices that arrive in it later.">
+          info="Cases a Firm Admin or GST manager marked as handled elsewhere (case page), and single notices marked Not required (notice page, More). They are in no list, count or e-mail; a hidden case also hides notices that arrive in it later.">
           {excluded.isLoading ? <Skeleton className="h-12 w-full" />
             : !excluded.data?.length ? <p className="text-sm text-muted-foreground">Nothing hidden.</p>
             : (

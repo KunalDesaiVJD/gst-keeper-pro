@@ -1,4 +1,4 @@
-// The Claude API key (4 November 2026): a GST Manager or the superadmin saves,
+// The Claude API key (4 November 2026): a GST Manager or the Firm Admin saves,
 // tests and removes it here; nobody else sees this card, and the Edge Function
 // ai-key and the database check the same again. The key is typed once, sent once
 // and never shown again: only its masked form, who saved it and when, and which

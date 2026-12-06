@@ -5,17 +5,17 @@
 // enforces them — here they decide what the screens offer and why not.
 //
 //   Prepare  — the allotted preparer (anyone on staff when none is allotted,
-//              who then becomes the preparer); a GST manager / superadmin may
+//              who then becomes the preparer); a GST manager / Firm Admin may
 //              mark it for them. Never the allotted verifier or reviewer.
-//   Verify   — the allotted verifier, or a GST manager / superadmin; never
+//   Verify   — the allotted verifier, or a GST manager / Firm Admin; never
 //              the allotted reviewer, nor whoever prepared it (or is allotted
-//              to) — except a GST manager / the superadmin, who may verify
+//              to) — except a GST manager / the Firm Admin, who may verify
 //              their own preparation with a reason (the firm, 24 Nov 2026,
 //              20261124120000); a third person still reviews & locks.
-//   Review & lock — a GST manager or the superadmin who neither prepared nor
-//              verified it. Only the superadmin may override that (no
+//   Review & lock — a GST manager or the Firm Admin who neither prepared nor
+//              verified it. Only the Firm Admin may override that (no
 //              verification, or one they signed), and only with a reason.
-//   Unlock   — back to Verified; the superadmin, a GST manager or the
+//   Unlock   — back to Verified; the Firm Admin, a GST manager or the
 //              unlock-sheets permission, with a reason.
 
 import type { AllotSkip, AnnualReturnPeriod, PeriodStatus } from './store';
@@ -64,9 +64,9 @@ export interface SignoffActor {
   name: string;
   role: string;
   isStaff: boolean;
-  /** Superadmin or GST manager: allots, verifies, reviews & locks, acts for others. */
+  /** Firm Admin or GST manager: allots, verifies, reviews & locks, acts for others. */
   isManager: boolean;
-  isSuperadmin: boolean;
+  isFirmAdmin: boolean;
   canUnlock: boolean;
 }
 
@@ -164,7 +164,7 @@ export const ownerOf = (s: SignoffState): Owner => {
   return slot === 'preparer' ? { kind: 'unallotted' } : { kind: 'managers', slot };
 };
 
-export interface Can { ok: boolean; reason?: string; /** Lock only: the superadmin may go ahead with a reason. */ override?: string }
+export interface Can { ok: boolean; reason?: string; /** Lock only: the Firm Admin may go ahead with a reason. */ override?: string }
 
 const yes: Can = { ok: true };
 const no = (reason: string): Can => ({ ok: false, reason });
@@ -175,14 +175,14 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
   const locked = s.stage === 'locked';
   if (action === 'unlock') {
     if (!locked) return no('It is not locked.');
-    return me.canUnlock ? yes : no('Only the superadmin, a GST manager or a user with the unlock-sheets permission can unlock.');
+    return me.canUnlock ? yes : no('Only the Firm Admin, a GST manager or a user with the unlock-sheets permission can unlock.');
   }
   if (locked) return no('It is reviewed and locked — unlock it first.');
   const isMe = (x: { id: string | null } | null | undefined) => !!x?.id && x.id === me.id;
 
   switch (action) {
     case 'allot':
-      return me.isManager ? yes : no('Only a GST manager or the superadmin can allot.');
+      return me.isManager ? yes : no('Only a GST manager or the Firm Admin can allot.');
     case 'prepare':
       if (s.verified) return no('It is verified — withdraw the verification first.');
       if (!s.sheets) return no('Nothing has been saved in the working yet.');
@@ -200,7 +200,7 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
       if (isMe(s.reviewer)) return no('You are allotted to review it — someone else must verify it.');
       if (isMe(s.prepared) || isMe(s.preparer)) {
         const self = isMe(s.prepared) ? 'You prepared it' : 'You are allotted to prepare it';
-        // A GST manager / the superadmin may verify their own preparation, with a reason (DB: 20261124120000).
+        // A GST manager / the Firm Admin may verify their own preparation, with a reason (DB: 20261124120000).
         return me.isManager
           ? { ok: true, override: `${self}, so verifying it yourself needs a reason. A third person still reviews & locks.` }
           : no(`${self} — someone else must verify it.`);
@@ -208,23 +208,23 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
       if (isMe(s.verifier) || me.isManager) return yes;
       return no(s.verifier
         ? `Allotted to ${displayName(s.verifier.name)} to verify.`
-        : 'No verifier is allotted — a GST manager or the superadmin verifies it, or allots a verifier.');
+        : 'No verifier is allotted — a GST manager or the Firm Admin verifies it, or allots a verifier.');
     case 'withdraw_verified':
       if (!s.verified) return no('It is not verified.');
       return isMe(s.verified) || me.isManager ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) or a GST manager can withdraw the verification.`);
     case 'send_back':
       if (!s.prepared) return no('It is not prepared yet, so there is nothing to send back.');
       if (!s.verified) return isMe(s.verifier) || me.isManager ? yes : no('Only the verifier or a GST manager can send it back.');
-      return me.isManager ? yes : no('Only a GST manager or the superadmin can send back a verified working.');
+      return me.isManager ? yes : no('Only a GST manager or the Firm Admin can send back a verified working.');
     case 'lock': {
-      if (!me.isManager) return no('Only a GST manager or the superadmin can review and lock the year.');
+      if (!me.isManager) return no('Only a GST manager or the Firm Admin can review and lock the year.');
       if (!s.prepared) return no('It has to be prepared and verified first.');
       const problem = !s.verified ? 'It has not been verified.'
         : isMe(s.verified) || isMe(s.verifier) ? 'You verified it — a third person must review it.'
           : isMe(s.prepared) || isMe(s.preparer) ? 'You prepared it — a third person must review it.'
             : null;
       if (!problem) return yes;
-      return me.isSuperadmin ? { ok: true, override: problem } : no(problem);
+      return me.isFirmAdmin ? { ok: true, override: problem } : no(problem);
     }
     default:
       return no('Not available.');
@@ -238,12 +238,12 @@ export const isWaitingOnMe = (s: SignoffState, me: SignoffActor | null): boolean
   return o.kind === 'person' && o.person.id === me.id;
 };
 
-/** A verify or review step nobody is allotted to, which I (a GST manager / the superadmin) may sign as it stands. */
+/** A verify or review step nobody is allotted to, which I (a GST manager / the Firm Admin) may sign as it stands. */
 export const isManagerPool = (s: SignoffState, me: SignoffActor | null): boolean => {
   if (!me?.isStaff || !me.isManager) return false;
   const o = ownerOf(s);
   if (o.kind !== 'managers') return false;
-  // Only work they may sign as it stands — a superadmin's override on their own work is not theirs to pick up.
+  // Only work they may sign as it stands — a Firm Admin's override on their own work is not theirs to pick up.
   const c = can(s, me, o.slot === 'verifier' ? 'verify' : 'lock');
   return c.ok && !c.override;
 };
@@ -281,7 +281,7 @@ export const changesSinceSignoff = (s: SignoffState): number => {
   return 0;
 };
 
-/** "superadmin" (the account's first name) reads as "Superadmin". */
+/** "superadmin" (an account's first name) reads as "Superadmin". */
 export const displayName = (name: string | null | undefined): string => {
   const n = (name ?? '').trim();
   if (!n) return '—';
@@ -314,7 +314,7 @@ export const clientStage = (s: SignoffState): Stage =>
 /** The whole state as a client login sees it: no send-back (stage, ring colour and note alike). */
 export const clientView = (s: SignoffState): SignoffState => ({ ...s, stage: clientStage(s), returned: null });
 
-/** Verified by the person who prepared it (a GST manager / superadmin, with a reason). */
+/** Verified by the person who prepared it (a GST manager / Firm Admin, with a reason). */
 export const selfVerified = (s: SignoffState): boolean =>
   !!s.verified?.id && (s.verified.id === s.prepared?.id || s.verified.id === s.preparer?.id);
 
@@ -331,7 +331,7 @@ const fmtDay = (iso: string | null | undefined): string => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const ROLE_WORD: Record<string, string> = { superadmin: 'superadmin', gst_manager: 'GST manager', employee: 'staff' };
+const ROLE_WORD: Record<string, string> = { firm_admin: 'firm_admin', gst_manager: 'GST manager', employee: 'staff' };
 
 /** "Prepared by Riya · 12 Oct 2026", "Sent back to the preparer by Mehul · 13 Oct 2026: “…”". */
 export const stageSentence = (s: SignoffState, opts: { notes?: boolean } = {}): string => {
@@ -366,7 +366,7 @@ export const nextSentence = (s: SignoffState): string | null => {
 /** A locked working that skipped (or bent) the three-person sign-off, in words. */
 export const overrideText = (o: Override): string =>
   o.kind === 'legacy' ? o.reason
-    : `${o.kind === 'skip_verify' ? 'Locked without a verification' : 'Locked by someone who also signed it'} — superadmin override${o.by ? ` by ${displayName(o.by)}` : ''}: “${o.reason}”`;
+    : `${o.kind === 'skip_verify' ? 'Locked without a verification' : 'Locked by someone who also signed it'} — Firm Admin override${o.by ? ` by ${displayName(o.by)}` : ''}: “${o.reason}”`;
 
 // ---------------------------------------------------------------------------
 // Allotment
@@ -400,7 +400,7 @@ export const SKIP_TEXT: Record<AllotSkip, string> = {
   changed: 'someone changed the allotment meanwhile',
   signed: 'that step is already signed',
   not_staff: 'that person is not on staff',
-  not_manager: 'the reviewer must be a GST manager or the superadmin',
+  not_manager: 'the reviewer must be a GST manager or the Firm Admin',
   same_person: 'three different people must prepare, verify and review',
   unchanged: 'nothing changed',
 };
@@ -408,13 +408,13 @@ export const SKIP_TEXT: Record<AllotSkip, string> = {
 /**
  * Why a person cannot take this slot (null = they can). Mirrors the database's
  * per-working skip reasons: a signed step keeps its slot, the reviewer is a
- * GST manager / superadmin, and three different people sign.
+ * GST manager / Firm Admin, and three different people sign.
  */
 export const allotBlock = (s: SignoffState, slot: Slot, who: { id: string; role: string }): string | null => {
   if (s.stage === 'locked') return 'locked';
   if (slot === 'preparer' && s.prepared) return 'already prepared';
   if (slot === 'verifier' && s.verified) return 'already verified';
-  if (slot === 'reviewer' && who.role !== 'superadmin' && who.role !== 'gst_manager') return 'not a GST manager';
+  if (slot === 'reviewer' && who.role !== 'firm_admin' && who.role !== 'gst_manager') return 'not a GST manager';
   const is = (p: { id: string | null } | null) => !!p?.id && p.id === who.id;
   if (slot !== 'preparer' && (is(s.preparer) || is(s.prepared))) return 'prepares this';
   if (slot !== 'verifier' && (is(s.verifier) || is(s.verified))) return 'verifies this';

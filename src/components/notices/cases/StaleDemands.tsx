@@ -1,7 +1,7 @@
 // Demands with no work recorded (P3 of the law audit, 26 Oct 2026;
 // notice_stale_demands, 20261027100000): an open demand still at New after
 // its date has passed, of at least the amount set in Law rules
-// (escalate_demand_rs). Shown to GST Managers and the superadmin on Home every
+// (escalate_demand_rs). Shown to GST Managers and the Firm Admin on Home every
 // day; nothing is e-mailed.
 import React from 'react';
 import { Link } from 'react-router-dom';

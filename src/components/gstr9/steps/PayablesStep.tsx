@@ -66,7 +66,7 @@ const PayablesStep: React.FC = () => {
         </>
       ) : (
         <Note tone="warn">
-          Provisional — these figures become final when a GST manager or superadmin verifies and locks the year (Review &amp; lock). A set-off paid before filing can be recorded now.
+          Provisional — these figures become final when a GST manager or Firm Admin verifies and locks the year (Review &amp; lock). A set-off paid before filing can be recorded now.
         </Note>
       )}
 

@@ -207,8 +207,8 @@ export const describeChange = (e: ChangeLogEntry, opts: { forClient?: boolean } 
   let to = formatLoggedValue(e.newValue);
   let what = (e.docKey === 'period' && e.action ? LEGACY_ACTION[e.action] : undefined) ?? (e.action || 'Edited');
   if (opts.forClient && e.docKey === 'period') {
-    // A superadmin override's reason is the firm's internal note, like the other sign-off notes (it may span lines).
-    what = what.replace(/\(superadmin override: [\s\S]*\)$/, '(superadmin override)');
+    // A Firm Admin override's reason is the firm's internal note, like the other sign-off notes (it may span lines).
+    what = what.replace(/\(Firm Admin override: [\s\S]*\)$/, '(Firm Admin override)');
     // Who was allotted is internal too: "Verified for Riya" reads "Verified".
     what = what.replace(/^(Marked prepared|Verified|Reviewed and locked) for .+?(?=( after checking \d+ changes? since prepared)?$)/, '$1');
   }

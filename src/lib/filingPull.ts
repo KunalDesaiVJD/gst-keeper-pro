@@ -2,7 +2,7 @@
 // 20261021110000, docs/FILING_STATUS_PULL_ONLY.md). Filed, the ARN, the filing
 // date and the return PDF come from the extension's portal pull
 // (filing_record_pull). The only other way in is filing_attach_manual: under
-// the superadmin's allowance for a return that is pulled only (GSTR-1 and
+// the Firm Admin's allowance for a return that is pulled only (GSTR-1 and
 // GSTR-3B, the firm's "1 & 3B"), or as the manual route kept for the others:
 // GSTR-1 (IFF), GSTR-3B (Q), GSTR-6 and GSTR-7 until their pull is proven to
 // work, CMP-08 and ITC-04 which have no pull yet. A database trigger refuses
@@ -12,7 +12,7 @@ import { allowanceBadgeText, type ManualSourceAllowance } from '@/lib/manualSour
 
 /**
  * Returns that are pulled only (filing_pull_only in the database): a manual
- * upload of one needs the superadmin's allowance. Round 3: GSTR-1 and GSTR-3B
+ * upload of one needs the Firm Admin's allowance. Round 3: GSTR-1 and GSTR-3B
  * (monthly) only. Add a return here and in filing_pull_only once its pull has
  * landed Filed with its checked PDF.
  */
@@ -191,7 +191,7 @@ export const wantedInBulkPull = (r: {
 
 /**
  * What the toast says when "Pull filed returns" finds nothing to pull:
- * heldBack returns wait for the superadmin's direct-filing approval; byHand
+ * heldBack returns wait for the Firm Admin's direct-filing approval; byHand
  * returns in view were attached by hand (their own Pull still tries).
  */
 export function bulkPullNothingText(heldBack: number, byHand = 0): string {
@@ -201,7 +201,7 @@ export function bulkPullNothingText(heldBack: number, byHand = 0): string {
       ? `Nothing to pull. Every return in view is Filed from the portal with its checked PDF and date${hand}.`
       : 'Every return in view is Filed from the portal with its checked PDF and date.';
   }
-  return `Nothing pulled. ${heldBack} return${heldBack === 1 ? ' was' : 's were'} not pushed through GST Keeper: the superadmin approves the direct filing first (Request approval on the row). Every other return in view is Filed from the portal${hand}.`;
+  return `Nothing pulled. ${heldBack} return${heldBack === 1 ? ' was' : 's were'} not pushed through GST Keeper: the Firm Admin approves the direct filing first (Request approval on the row). Every other return in view is Filed from the portal${hand}.`;
 }
 
 /** What "Pull filed returns" says on a tab whose return has no portal pull (CMP-08, ITC-04). */
@@ -224,7 +224,7 @@ export function manualRuleType(returnType: string, effectiveType?: string | null
 }
 
 /**
- * The manual exception on one row. canAllow: the superadmin may allow one
+ * The manual exception on one row. canAllow: the Firm Admin may allow one
  * manual upload (a pull-only return with no live allowance, unless the row
  * holds a checked PDF from the portal). canAttach: a staff member with the
  * Filing status permission may attach now (a return with a manual route
@@ -238,7 +238,7 @@ export function manualRuleType(returnType: string, effectiveType?: string | null
 export function manualActions(
   r: { status: string | null; return_type: string; return_pdf_url: string | null; filed_source?: string | null; pdf_note?: string | null; arn?: string | null },
   o: {
-    canEdit: boolean; isSuperadmin: boolean; notApplicable: boolean; lockedOut: boolean; allowance: { used_at: string | null } | null;
+    canEdit: boolean; isFirmAdmin: boolean; notApplicable: boolean; lockedOut: boolean; allowance: { used_at: string | null } | null;
     effectiveType?: string | null;
   },
 ): { canAttach: boolean; canAllow: boolean; showAllowance: boolean; ruleType: string } {
@@ -250,7 +250,7 @@ export function manualActions(
   return {
     canAttach: o.canEdit && !o.notApplicable && !o.lockedOut && !wrongTwin
       && (pullOnly ? open && !pulled : !(r.status === 'Filed' && r.return_pdf_url) || holdsUncheckedHandPdf(r)),
-    canAllow: o.isSuperadmin && pullOnly && !wrongTwin && !o.notApplicable && !o.allowance && !pulled,
+    canAllow: o.isFirmAdmin && pullOnly && !wrongTwin && !o.notApplicable && !o.allowance && !pulled,
     showAllowance: open && !pulled && !wrongTwin,
     ruleType,
   };
@@ -312,7 +312,7 @@ export function unfiledHolderWords(
   if (!holder?.return_type || !filingFamily('GSTR-3B').includes(holder.return_type)) return '';
   const where = holder.period_month ? `${holder.return_type} ${holder.period_month}` : `that ${holder.return_type}`;
   const rerun = accepted ? `${accepted.return_type}${accepted.period_month ? ` ${accepted.period_month}` : ''}` : 'the accepted return';
-  return `Import 2B and 2B Reconciliation still treat ${where} as filed. If it is not filed on the portal, a GST Manager or the superadmin reopens it with "Filed by mistake" on its Filing Status row, then uses Re-run carry forward on ${rerun} (its carry into the next month was skipped while ${holder.period_month || 'that month'} counted as filed). If it is filed, pull it again.`;
+  return `Import 2B and 2B Reconciliation still treat ${where} as filed. If it is not filed on the portal, a GST Manager or the Firm Admin reopens it with "Filed by mistake" on its Filing Status row, then uses Re-run carry forward on ${rerun} (its carry into the next month was skipped while ${holder.period_month || 'that month'} counted as filed). If it is filed, pull it again.`;
 }
 
 /** What a client's "all" asks for: every return but one unlocked for correction. */
@@ -424,7 +424,7 @@ export async function fetchFilingLog(periodMonth: string): Promise<FilingLogRow[
   return (data as unknown as FilingLogRow[]) || [];
 }
 
-/** Pull conflicts waiting for the superadmin, any month. */
+/** Pull conflicts waiting for the Firm Admin, any month. */
 export async function fetchOpenConflicts(): Promise<FilingLogRow[]> {
   const { data, error } = await supabase
     .from('filing_status_log' as never)
@@ -484,16 +484,16 @@ export const attachManual = (p: {
   p_arn: p.arn, p_filed_date: p.filedDate, p_pdf_url: p.pdfUrl,
 });
 
-/** Unlock a filed GSTR-3B / GSTR-3B (Q) (GST Manager or superadmin): ARN, date and PDF are kept. */
+/** Unlock a filed GSTR-3B / GSTR-3B (Q) (GST Manager or Firm Admin): ARN, date and PDF are kept. */
 export const unlockFiled = (actorId: string, clientId: string, periodMonth: string) =>
   rpc<number>('filing_status_unlock', { p_actor_id: actorId, p_client_id: clientId, p_period_month: periodMonth });
 
-/** Take a return off Filed (superadmin, with a reason). */
+/** Take a return off Filed (Firm Admin, with a reason). */
 export const unfileReturn = (actorId: string, id: string, reason: string) =>
   rpc<unknown>('filing_status_unfile', { p_actor_id: actorId, p_id: id, p_reason: reason });
 
 /**
- * The superadmin decides a pull conflict: accept the pulled ARN, or keep what
+ * The Firm Admin decides a pull conflict: accept the pulled ARN, or keep what
  * is there. unfiled: the other return Accept took off Filed, null when none.
  */
 export const decideConflict = (actorId: string, logId: string, accept: boolean, note?: string) =>

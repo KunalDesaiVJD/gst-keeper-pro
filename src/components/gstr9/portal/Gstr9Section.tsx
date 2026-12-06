@@ -86,8 +86,8 @@ const TypedBadge: React.FC<{ n: number }> = ({ n }) =>
 
 export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   const { client, financialYear, docs, workings, update, readOnly, canEditSource } = useWorkspace();
-  // Typing over a portal figure is the superadmin's alone (sourceLock.ts).
-  const typeIt = canEditSource ? 'type the figures' : 'ask a superadmin to type the figures';
+  // Typing over a portal figure is the Firm Admin's alone (sourceLock.ts).
+  const typeIt = canEditSource ? 'type the figures' : 'ask a Firm Admin to type the figures';
   const portal = docs.portal;
   const meta = portal.gstr9Meta;
   const period = gstr9Period(financialYear);
@@ -406,7 +406,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
           value={tab}
           actions={
             <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-              {canEditSource ? 'Tables 4 – 9: a superadmin can correct a figure by hand' : <><Lock className="h-3 w-3" aria-hidden /> Locked — figures come from the portal; only a superadmin can correct one</>}
+              {canEditSource ? 'Tables 4 – 9: a Firm Admin can correct a figure by hand' : <><Lock className="h-3 w-3" aria-hidden /> Locked — figures come from the portal; only a Firm Admin can correct one</>}
             </span>
           }
         >
@@ -537,7 +537,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
       </Tabs>
       {tab !== 'used' && canEditSource && (
         <div className="text-[11px] text-muted-foreground">
-          As superadmin you can type the figures from the portal&apos;s GSTR-9 screen; staff see them locked. A typed figure shows as <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">typed</Badge> and a later pull or upload never replaces it unless you tick it in the preview.
+          As Firm Admin you can type the figures from the portal&apos;s GSTR-9 screen; staff see them locked. A typed figure shows as <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">typed</Badge> and a later pull or upload never replaces it unless you tick it in the preview.
         </div>
       )}
 

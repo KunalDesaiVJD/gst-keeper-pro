@@ -201,15 +201,15 @@ const TwoBReconciliationPage: React.FC = () => {
 
   // Strict (default) — this client's 2B Reconciliation is read-only, entries
   // only go through Import 2B (see docs/2B_RECONCILIATION_FLOW.md). Liberal —
-  // an explicit per-client opt-out (superadmin/gst_manager only, set on the
+  // an explicit per-client opt-out (Firm Admin/gst_manager only, set on the
   // client's edit page) that restores the full directly-editable page. Either
   // way a filed period (isLocked) is always read-only on top of this.
   const isLiberalClient = !!selectedClientData?.liberal_2b_reconciliation;
-  // The superadmin may add, edit and delete on every working sheet (firm's
+  // The Firm Admin may add, edit and delete on every working sheet (firm's
   // decision, 13 Oct 2026): neither Strict mode nor a filed period stops them.
-  const isSuperadmin = user?.role === 'superadmin';
+  const isFirmAdmin = user?.role === 'firm_admin';
   // A prior month (filed, or a later month filed; firm's rule of 21 Oct
-  // 2026, docs §13): only a GST Manager or the superadmin changes it, and
+  // 2026, docs §13): only a GST Manager or the Firm Admin changes it, and
   // only its books entries (the two lists), through twob_prior_books_apply,
   // which also changes every later month's carried copy, with a preview
   // first. Cells and added rows for a Liberal client; the delete buttons for
@@ -218,7 +218,7 @@ const TwoBReconciliationPage: React.FC = () => {
   // touch it. Employees see it read-only.
   const isPrior = monthState.isPrior;
   const canPriorBooks = canChangePriorBooks(user?.role);
-  const readOnly = isPrior ? !(canPriorBooks && isLiberalClient) : !isSuperadmin && (isLocked || !isLiberalClient);
+  const readOnly = isPrior ? !(canPriorBooks && isLiberalClient) : !isFirmAdmin && (isLocked || !isLiberalClient);
   const canDeleteHere = isPrior ? canPriorBooks : !readOnly;
   const canSaveHere = !readOnly || canDeleteHere;
 
@@ -290,11 +290,11 @@ const TwoBReconciliationPage: React.FC = () => {
   }, [selectedMonth]);
 
   const isRestrictedPeriod = useMemo(() => {
-    if (!selectedMonth || isSuperadmin) return false;
+    if (!selectedMonth || isFirmAdmin) return false;
     const [mm, yy] = selectedMonth.split('/').map(Number);
     if (!mm || !yy) return false;
     return yy * 100 + mm >= RESTRICT_MONTHS_FROM;
-  }, [selectedMonth, isSuperadmin]);
+  }, [selectedMonth, isFirmAdmin]);
 
   // Generate month dropdown options for reversal/reclaim - from April 2024, future limited to +2 months
   // Shows all historical months so existing saved data is preserved (prospective restriction only)
@@ -1298,7 +1298,7 @@ const TwoBReconciliationPage: React.FC = () => {
 
     // The Restore's own writes, heard live, are the page's own, as a Save's
     // are (verification round 8: before, they read as someone else's change
-    // and the superadmin was told the ledger "was changed elsewhere"): kept
+    // and the Firm Admin was told the ledger "was changed elsewhere"): kept
     // while it runs and looked at again against the month as it reloads it.
     savingRef.current = true;
     try {
@@ -1411,11 +1411,11 @@ const TwoBReconciliationPage: React.FC = () => {
     followsTwoB: boolean = false
   ) => {
     // Carried forward rows are non-editable (display only) - except columns marked as editable for CF.
-    // In a prior month a GST Manager / the superadmin corrects a carried entry's date, supplier,
+    // In a prior month a GST Manager / the Firm Admin corrects a carried entry's date, supplier,
     // number, GSTIN and amounts here too (each Save goes through the previewed door, docs §13),
     // except a Not in Books entry posted from a 2B document, which follows the filed 2B, and a carried
     // Not in Books copy of such an entry (followsTwoB; priorNibLockReason, twob_nib_2b_copies).
-    const shouldBeReadOnly = followsTwoB || ledgerCellReadOnly({ readOnly, isCarriedForward, editableForCF: isEditableForCF, isSuperadmin, isPrior, canPriorBooks });
+    const shouldBeReadOnly = followsTwoB || ledgerCellReadOnly({ readOnly, isCarriedForward, editableForCF: isEditableForCF, isFirmAdmin, isPrior, canPriorBooks });
     
     if (shouldBeReadOnly) {
       if (type === 'date' && value) {
@@ -1469,7 +1469,7 @@ const TwoBReconciliationPage: React.FC = () => {
   ) => {
     // Carried forward rows are non-editable - except columns marked as editable for CF (Reclaim, Book Entry, In 2B).
     // A prior month's months never change; only a row being added takes its reversal / in-2B month.
-    const shouldBeReadOnly = readOnly || (isPrior && !priorEditable) || (isCarriedForward && !isEditableForCF && !isSuperadmin);
+    const shouldBeReadOnly = readOnly || (isPrior && !priorEditable) || (isCarriedForward && !isEditableForCF && !isFirmAdmin);
     
     if (shouldBeReadOnly) {
       const displayVal = value || '-';
@@ -1745,7 +1745,7 @@ const TwoBReconciliationPage: React.FC = () => {
             <Note>
               This sheet is read-only for {selectedClientData?.name}. Add invoices, classify 2B documents, and
               record reversals / reclaims / book entries on the <span className="font-medium">Import 2B</span> tab
-              — changes post through here automatically. A superadmin or GST manager can switch this client to
+              — changes post through here automatically. A Firm Admin or GST manager can switch this client to
               Liberal mode (directly editable) from Edit Client.
             </Note>
           )}
@@ -1767,8 +1767,8 @@ const TwoBReconciliationPage: React.FC = () => {
           {!isPrior && isLocked && (
             <Note tone="warn">
               <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" />
-                {isSuperadmin
-                  ? 'The return for this period has been filed. You can still edit as superadmin — changes do not reach the filed return.'
+                {isFirmAdmin
+                  ? 'The return for this period has been filed. You can still edit as Firm Admin — changes do not reach the filed return.'
                   : 'This sheet is locked because the return has been filed.'}
               </span>
             </Note>
@@ -1958,7 +1958,7 @@ const TwoBReconciliationPage: React.FC = () => {
                             (subtype) => handleUpdate2BField(row.id, 'reclaim_subtype', subtype)
                           )}
                         </td>
-                        {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || user?.role === 'superadmin' || user?.role === 'gst_manager') && (
+                        {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || user?.role === 'firm_admin' || user?.role === 'gst_manager') && (
                           <td className={tdCls}>
                             <Button
                               variant="ghost"
@@ -1972,7 +1972,7 @@ const TwoBReconciliationPage: React.FC = () => {
                             </Button>
                           </td>
                         )}
-                        {canDeleteHere && (!canDelete2BRows() || (row.is_carried_forward && user?.role !== 'superadmin' && user?.role !== 'gst_manager')) && <td className={WS_TD}></td>}
+                        {canDeleteHere && (!canDelete2BRows() || (row.is_carried_forward && user?.role !== 'firm_admin' && user?.role !== 'gst_manager')) && <td className={WS_TD}></td>}
                       </tr>
                     ))}
                     {filteredBills2B.length === 0 && (
@@ -2203,7 +2203,7 @@ const TwoBReconciliationPage: React.FC = () => {
                             row.id.startsWith('temp-')
                           )}
                         </td>
-                        {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || user?.role === 'superadmin' || user?.role === 'gst_manager') && !priorNibLockReason(isPrior, row, nibFollows2B) && (
+                        {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || user?.role === 'firm_admin' || user?.role === 'gst_manager') && !priorNibLockReason(isPrior, row, nibFollows2B) && (
                           <td className={tdCls}>
                             <Button
                               variant="ghost"
@@ -2217,8 +2217,8 @@ const TwoBReconciliationPage: React.FC = () => {
                             </Button>
                           </td>
                         )}
-                        {canDeleteHere && (!canDelete2BRows() || (row.is_carried_forward && user?.role !== 'superadmin' && user?.role !== 'gst_manager')) && <td className={WS_TD}></td>}
-                        {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || user?.role === 'superadmin' || user?.role === 'gst_manager') && !!priorNibLockReason(isPrior, row, nibFollows2B) && (
+                        {canDeleteHere && (!canDelete2BRows() || (row.is_carried_forward && user?.role !== 'firm_admin' && user?.role !== 'gst_manager')) && <td className={WS_TD}></td>}
+                        {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || user?.role === 'firm_admin' || user?.role === 'gst_manager') && !!priorNibLockReason(isPrior, row, nibFollows2B) && (
                           <td className={WS_TD} title={priorNibLockReason(isPrior, row, nibFollows2B) || undefined}></td>
                         )}
                       </tr>

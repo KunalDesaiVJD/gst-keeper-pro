@@ -400,7 +400,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Export PDF",
    "Same as filed",
    "History",
-   "Send to superadmin",
+   "Send to Firm Admin",
    "Approve",
    "Reject",
    "Cancel",
@@ -1978,6 +1978,29 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Save",
    "Cancel",
    "Same as filed"
+  ],
+  "sections": []
+ },
+ {
+  "route": "/subscriptions",
+  "menu": null,
+  "component": "SubscriptionsPage",
+  "staffOnly": false,
+  "redirectsTo": null,
+  "title": "Subscriptions",
+  "subtitle": null,
+  "tabs": [],
+  "buttons": [
+   "Cancel",
+   "Save",
+   "Copy SQL",
+   "Done",
+   "Create Firm Admin",
+   "Refresh",
+   "My password",
+   "New subscription",
+   "Edit",
+   "Firm Admin"
   ],
   "sections": []
  },

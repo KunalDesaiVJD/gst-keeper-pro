@@ -7,7 +7,7 @@ import { displayName, type Load, type Person, type Slot } from '@/lib/gstr9/sign
 import { cn } from '@/lib/utils';
 import { Monogram } from './Monogram';
 
-const ROLE_PILL: Record<string, string> = { superadmin: 'Superadmin', gst_manager: 'GST manager' };
+const ROLE_PILL: Record<string, string> = { firm_admin: 'Firm Admin', gst_manager: 'GST manager' };
 const LOAD_KEY: Record<Slot, keyof Load> = { preparer: 'prepare', verifier: 'verify', reviewer: 'review' };
 const LOAD_WORD: Record<Slot, string> = { preparer: 'to prepare', verifier: 'to verify', reviewer: 'to review' };
 

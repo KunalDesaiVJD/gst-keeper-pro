@@ -46,7 +46,7 @@ export interface AnnualReturnPeriod {
   verified_at: string | null;
   verified_note: string | null;
   changes_at_verify: number | null;
-  /** Reviewed & locked — a GST manager / superadmin, a third person. Cleared on unlock. */
+  /** Reviewed & locked — a GST manager / Firm Admin, a third person. Cleared on unlock. */
   reviewed_by: string | null;
   reviewed_by_name: string | null;
   reviewed_role: string | null;
@@ -59,7 +59,7 @@ export interface AnnualReturnPeriod {
   returned_by_name: string | null;
   returned_at: string | null;
   returned_note: string | null;
-  /** Superadmin overrides recorded at the lock ([{kind, by, at, reason}]). */
+  /** Firm Admin overrides recorded at the lock ([{kind, by, at, reason}]). */
   signoff_overrides: unknown;
   /** Workings.payables as they stood at the lock. */
   payables_at_lock: unknown;
@@ -102,7 +102,7 @@ export class ChangedSinceError extends Error {
   }
 }
 
-/** The superadmin is locking without the three-person sign-off and has to give a reason. */
+/** The Firm Admin is locking without the three-person sign-off and has to give a reason. */
 export class OverrideRequiredError extends Error {
   constructor(message: string) {
     super(message);
@@ -166,7 +166,7 @@ export async function loadDoc<K extends DocKey>(clientId: string, financialYear:
  * `action` labels the change in the revision log ("Imported as-filed GSTR-3B",
  * "Restored version 12" …); the database logs every changed figure itself.
  * `role` is the user's role: the database refuses a change to a figure that
- * comes from a source (sourceLock.ts) unless it is the superadmin's.
+ * comes from a source (sourceLock.ts) unless it is the Firm Admin's.
  */
 export async function saveDoc<K extends DocKey>(
   clientId: string,
@@ -212,10 +212,10 @@ export async function loadPeriod(clientId: string, financialYear: string): Promi
   return (data as unknown as AnnualReturnPeriod) || null;
 }
 
-/** The save changed a figure that comes from a source, and the user is not the superadmin (sourceLock.ts). */
+/** The save changed a figure that comes from a source, and the user is not the Firm Admin (sourceLock.ts). */
 export class SourceLockedError extends Error {
   constructor(public key: DocKey) {
-    super(`${key}: only a superadmin can change figures that come from a source`);
+    super(`${key}: only a Firm Admin can change figures that come from a source`);
     this.name = 'SourceLockedError';
   }
 }
@@ -270,15 +270,15 @@ export interface StatusChange {
   payables?: unknown;
   /** How many changes since the verification the reviewer was shown and checked. */
   changesAck?: number;
-  /** Superadmin only: why the year is locked without the three-person sign-off. */
+  /** Firm Admin only: why the year is locked without the three-person sign-off. */
   overrideReason?: string;
 }
 
 /**
  * Review & lock, or unlock, through set_annual_return_status. The database
  * looks the user up by id, refuses a stale click (SignoffStaleError), a lock
- * by anyone but a GST manager / superadmin who neither prepared nor verified
- * it (NotAllowedError; OverrideRequiredError for the superadmin), and
+ * by anyone but a GST manager / Firm Admin who neither prepared nor verified
+ * it (NotAllowedError; OverrideRequiredError for the Firm Admin), and
  * unchecked changes since the verification (ChangedSinceError). It snapshots
  * every sheet at the lock and logs the change.
  */
@@ -333,7 +333,7 @@ export interface AllotResult {
 /**
  * Allot (or, with userId null, un-allot) one slot on many workings at once.
  * `expectUserId` is who the user saw in the slot: a working that changed
- * meanwhile is skipped, never overwritten. Only a GST manager / superadmin.
+ * meanwhile is skipped, never overwritten. Only a GST manager / Firm Admin.
  */
 export async function allotAnnualReturn(
   financialYear: string,

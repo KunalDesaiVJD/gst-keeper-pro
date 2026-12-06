@@ -23,7 +23,7 @@ export const exportFilingStatusToPDF = (
   const showArn = /^(GSTR-1|GSTR-3B)/.test(returnType);
 
   // Table. Source says where each filed return came from (the portal pull,
-  // a manual upload the superadmin allowed, or by hand before 21 Oct 2026).
+  // a manual upload the Firm Admin allowed, or by hand before 21 Oct 2026).
   const head = showArn
     ? [['Sr.', 'Client Name', 'Accountant', 'Frequency', 'Status', 'Target', 'Filed Date', 'ARN', 'Source', 'Remarks']]
     : [['Sr.', 'Client Name', 'Accountant', 'Frequency', 'Status', 'Target', 'Filed Date', 'Source', 'Remarks']];

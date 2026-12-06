@@ -97,7 +97,7 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
 }) => {
   const { user } = useAuth();
   const confirm = useConfirm();
-  const canDelete = user?.role === 'superadmin' || user?.role === 'gst_manager';
+  const canDelete = user?.role === 'firm_admin' || user?.role === 'gst_manager';
   const [form, setForm] = useState(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);

@@ -492,14 +492,14 @@ export interface Rule42Doc {
   d2Reason: string;
   /** MM/YYYY of the GSTR-3B that carries the annual true-up — null = September after the FY. */
   postingPeriod: string | null;
-  /** 7C override (superadmin) — null = the working's final figure. */
+  /** 7C override (Firm Admin) — null = the working's final figure. */
   final7C: TaxIn | null;
   /**
    * The turnover method (E ÷ F) of Rules 42 and 43 — absent/true = on. A builder whose credit is all
    * project credit (apportioned by carpet area in the approved Builder ITC Reversal working) turns it off.
    */
   turnover?: boolean;
-  /** 7D override (superadmin) — null/absent = the Rule 43 working's Σ Te. */
+  /** 7D override (Firm Admin) — null/absent = the Rule 43 working's Σ Te. */
   final7D?: TaxIn | null;
   months: Record<MonthKey, Rule42Month>;
   note: string;

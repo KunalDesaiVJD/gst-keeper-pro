@@ -16,7 +16,7 @@ import {
 /**
  * Settings → User Control → Client access.
  *
- * A GST Manager or the superadmin limits an employee to the clients allotted
+ * A GST Manager or the Firm Admin limits an employee to the clients allotted
  * to them. Off (the default) = every client, as before. On = only the ticked
  * clients, everywhere in the app: the database itself holds it (policy
  * staff_client_scope_guard on every client table, 20261125140000), so a
@@ -147,7 +147,7 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
     <div className="grid gap-3 lg:grid-cols-3">
       <SectionCard
         title="Employees"
-        description="Off: sees every client (the default). On: sees and works on only the clients allotted. GST Managers and the Superadmin always see every client."
+        description="Off: sees every client (the default). On: sees and works on only the clients allotted. GST Managers and the Firm Admin always see every client."
       >
         <div className={WS_TABLE_WRAP}>
           <table className={WS_TABLE} aria-label="Client access by employee">

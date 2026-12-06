@@ -23,7 +23,7 @@ interface Plan {
 }
 
 const LOAD_KEY: Record<Slot, keyof Load> = { preparer: 'prepare', verifier: 'verify', reviewer: 'review' };
-const isManagerRole = (role: string) => role === 'superadmin' || role === 'gst_manager';
+const isManagerRole = (role: string) => role === 'firm_admin' || role === 'gst_manager';
 
 const skip = (m: Map<string, SignoffRowInfo[]>, why: string, r: SignoffRowInfo) => m.set(why, [...(m.get(why) ?? []), r]);
 
@@ -99,7 +99,7 @@ export const BulkAllotDialog: React.FC<{ open: boolean; onOpenChange: (o: boolea
     if (open) { setSlot('preparer'); setMethod('one'); setOne(null); setTeam(new Set()); setOnlyEmpty(true); setBusy(false); }
   }, [open]);
   useEffect(() => {
-    // The reviewer is a GST manager / superadmin: drop anyone else picked for another slot.
+    // The reviewer is a GST manager / Firm Admin: drop anyone else picked for another slot.
     if (slot === 'reviewer') {
       setOne((o) => (o && !isManagerRole(o.role) ? null : o));
       setTeam((t) => new Set([...t].filter((id) => isManagerRole(staff.find((s) => s.userId === id)?.role ?? ''))));

@@ -1,9 +1,9 @@
-// Figures that come from a source are the superadmin's to change.
+// Figures that come from a source are the Firm Admin's to change.
 //
 // Two kinds of figure in the workings are not typed by staff:
 //  - portal data: the GSTR-9 system-computed figures and the as-filed GSTR-3B.
 //    Anyone on staff can bring them in (pull or upload); typing over one —
-//    which marks its path in PortalDoc.manual — is the superadmin's alone;
+//    which marks its path in PortalDoc.manual — is the Firm Admin's alone;
 //  - figures the working fills in from another table or return, stored as an
 //    override field that stays null while the filled-in figure is used.
 //
@@ -14,7 +14,7 @@
 import type { AnnualReturnDocs, DocKey } from './types';
 
 /** The role that may change a locked figure. */
-export const SOURCE_EDITOR_ROLE = 'superadmin';
+export const SOURCE_EDITOR_ROLE = 'firm_admin';
 
 /** The locked fields of each sheet, as dot paths into the doc. */
 export const LOCKED_FIELDS: Partial<Record<DocKey, readonly string[]>> = {
@@ -63,10 +63,10 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
 
 /** The message for a refused change. */
 export const lockedMessage = (key: DocKey): string =>
-  `Only a superadmin can change ${LOCKED_WHAT[key] ?? 'figures that come from a source'}.`;
+  `Only a Firm Admin can change ${LOCKED_WHAT[key] ?? 'figures that come from a source'}.`;
 
 /** Tooltips for a locked cell. */
 export const LOCKED_TITLE = {
-  portal: 'From the portal — locked. Pull or upload to bring in the portal figure; only a superadmin can type over it.',
-  filled: 'Filled in by the working — locked. Only a superadmin can type over it.',
+  portal: 'From the portal — locked. Pull or upload to bring in the portal figure; only a Firm Admin can type over it.',
+  filled: 'Filled in by the working — locked. Only a Firm Admin can type over it.',
 } as const;

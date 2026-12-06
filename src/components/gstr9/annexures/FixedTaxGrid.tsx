@@ -22,7 +22,7 @@ import { FigLink, type FigTarget } from '../figure/FigLink';
  *                shown muted in italics; typing over any head stores a copy of
  *                that figure with the head replaced, and "Use …" goes back to null.
  *                A `locked` override line (a figure from a source — sourceLock.ts)
- *                is read-only for everyone but the superadmin.
+ *                is read-only for everyone but the Firm Admin.
  *
  * "=a+b" expressions are kept on the stored TaxIn (`f`, keyed by head) and
  * shown again on edit, like Excel.
@@ -46,7 +46,7 @@ export interface FixedTaxRow {
   /** Override rows: the engine's default for the line (typed or not) — shown while untyped, in the chip's tooltip once typed over, and the starting point when typing. */
   defaultValue?: Tax;
   onChange?: (next: TaxIn | null) => void;
-  /** An override line whose figure comes from a source and the user is not the superadmin: shown, not editable. */
+  /** An override line whose figure comes from a source and the user is not the Firm Admin: shown, not editable. */
   locked?: boolean;
   /** Bold (sub)total line. */
   emphasis?: boolean;
@@ -146,7 +146,7 @@ const SourceTag: React.FC<{ row: FixedTaxRow; readOnly?: boolean }> = ({ row: r,
         <Badge
           variant="outline"
           className="whitespace-nowrap text-[10px] font-normal"
-          title={[r.defaultValue ? `${chip}: ${brief(r.defaultValue)}` : '', r.locked ? 'Typed by a superadmin — locked.' : ''].filter(Boolean).join(' ') || undefined}
+          title={[r.defaultValue ? `${chip}: ${brief(r.defaultValue)}` : '', r.locked ? 'Typed by a Firm Admin — locked.' : ''].filter(Boolean).join(' ') || undefined}
         >
           {lock}Typed
         </Badge>

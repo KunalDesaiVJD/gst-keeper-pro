@@ -15,7 +15,7 @@ import { useWorkspace } from '../WorkspaceContext';
  * is marked as typed (docs.portal.manual) and the section's source becomes
  * "Typed" if nothing had been fetched yet — so a later pull/upload never
  * overwrites it silently. Keyboard, paste from Excel and =a+b behave exactly
- * as in every other grid (SheetGrid). Only a superadmin can type here
+ * as in every other grid (SheetGrid). Only a Firm Admin can type here
  * (sourceLock.ts); for everyone else the figures are read-only and come in
  * by pull or upload.
  */
@@ -101,7 +101,7 @@ export const PortalFieldGrid: React.FC<{
               const path = r.paths[c.key];
               if (!path) return undefined;
               if (c.key === mirror?.s) return SGST_LOCKED_TITLE;
-              const typed = portal.manual[path] ? 'Typed by hand by a superadmin — a later pull or upload asks before replacing it.' : '';
+              const typed = portal.manual[path] ? 'Typed by hand by a Firm Admin — a later pull or upload asks before replacing it.' : '';
               return canEditSource ? typed || undefined : [typed, LOCKED_TITLE.portal].filter(Boolean).join(' ');
             },
           },

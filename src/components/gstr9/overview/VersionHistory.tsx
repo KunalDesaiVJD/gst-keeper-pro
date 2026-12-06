@@ -76,7 +76,7 @@ function describe(key: DocKey, raw: unknown): string {
 /** Every overwritten version of one sheet, with a restore. */
 export const VersionHistory: React.FC = () => {
   const { client, financialYear, docs, update, readOnly, flush, canEditSource } = useWorkspace();
-  // A version whose portal or filled-in figures differ from the current ones is the superadmin's to restore (sourceLock.ts).
+  // A version whose portal or filled-in figures differ from the current ones is the Firm Admin's to restore (sourceLock.ts).
   const lockedFor = (e: DocHistoryEntry) => !canEditSource && lockedChanges(e.docKey, docs[e.docKey], normalizeDoc(e.docKey, e.data)).length > 0;
   const confirm = useConfirm();
   const [key, setKey] = useState<DocKey | ''>('');
@@ -179,8 +179,8 @@ export const VersionHistory: React.FC = () => {
                   {!readOnly && (
                     <td className="border-b px-2 py-1 text-right">
                       {lockedFor(e) ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="This version has different figures from the portal, or filled in by the working — only a superadmin can restore it.">
-                          <Lock className="h-3 w-3" aria-hidden /> Superadmin
+                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="This version has different figures from the portal, or filled in by the working — only a Firm Admin can restore it.">
+                          <Lock className="h-3 w-3" aria-hidden /> Firm Admin
                         </span>
                       ) : (
                         <Button size="sm" variant="outline" className="h-7" onClick={() => restore(e)}>

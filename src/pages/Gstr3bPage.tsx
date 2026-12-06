@@ -535,7 +535,7 @@ const Gstr3bPage: React.FC = () => {
   // function, gstr3b_push_gate, decides for this page's push, its JSON
   // download and the browser extension, so the three agree. It passes only
   // when Suspended Reco and GST Receivable Reco (from 06/2026) are pulled from
-  // the portal (or allowed manual by the superadmin) and show no difference
+  // the portal (or allowed manual by the Firm Admin) and show no difference
   // after the ₹10 tolerance; Nil returns included; the Builder + NO_ITC
   // waiver of the Suspended Reco difference as before (docs/2B_RECONCILIATION_FLOW.md
   // §8, §14). It fails closed: while it loads, on any error and for a missing

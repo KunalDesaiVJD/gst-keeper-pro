@@ -6,7 +6,7 @@
 // stance, version, the notices holding an option from it and whether it is
 // offered. Reading, the wording view and the preview are open to all staff;
 // editing, New template, Duplicate and the switch are for a GST manager or the
-// superadmin. Filters and the open template live in the URL (rq, rform,
+// Firm Admin. Filters and the open template live in the URL (rq, rform,
 // ractive, rt, rview; the Notice types tab uses tq, tneed, tdash). No text on
 // this tab holds a hyphen or dash: it is the firm's reply area.
 import React, { useCallback, useMemo, useState } from 'react';
@@ -161,7 +161,7 @@ export const TemplatesTab: React.FC = () => {
         a partner should review before its first use.
       </Note>
       {!canEdit && (
-        <Note tone="info">Only a GST manager or the superadmin changes the templates and the signature block. You can read them and preview them on a notice.</Note>
+        <Note tone="info">Only a GST manager or the Firm Admin changes the templates and the signature block. You can read them and preview them on a notice.</Note>
       )}
 
       <SignatureCard canEdit={canEdit} actor={actor} />

@@ -257,7 +257,7 @@ const listText = (c: ListCounts) => countsText(c);
 /**
  * The plain line a month out of step shows on Import 2B (null: in step), from
  * the month's step. In a filed month only the Not in 2B side can be
- * brought up to date (through the door, by a GST Manager or the superadmin);
+ * brought up to date (through the door, by a GST Manager or the Firm Admin);
  * its Not in Books side follows the filed 2B, which nothing on this page can
  * change, so it is left out of the line (a line no one can clear would stay
  * for good; the migration's header lists those months for the lead).

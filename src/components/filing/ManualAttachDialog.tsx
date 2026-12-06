@@ -21,7 +21,7 @@ export interface ManualAttachTarget {
   periodMonth: string;
   /** The ARN the row already holds (a pull without a PDF): the PDF must show it. */
   arn: string | null;
-  /** The superadmin's allowance, for a return that is pulled only. */
+  /** The Firm Admin's allowance, for a return that is pulled only. */
   allowance: ManualSourceAllowance | null;
   allowedByName?: string;
 }
@@ -30,7 +30,7 @@ export interface ManualAttachTarget {
  * Attach a filed return by hand: the PDF is read in the browser (the same
  * checker the extension uses), its ARN and ARN date fill the form, and it is
  * attached only when it is that return showing that ARN. For a return that is
- * pulled only this needs the superadmin's allowance, which it uses up.
+ * pulled only this needs the Firm Admin's allowance, which it uses up.
  */
 const ManualAttachDialog: React.FC<{
   target: ManualAttachTarget | null;
@@ -115,7 +115,7 @@ const ManualAttachDialog: React.FC<{
         <div className="space-y-3 text-sm">
           {isPullOnly(ruleType) ? (
             <Note tone="warn">
-              {ruleType} is normally pulled from the portal. The superadmin allowed one manual upload
+              {ruleType} is normally pulled from the portal. The Firm Admin allowed one manual upload
               {target.allowedByName ? ` (${target.allowedByName})` : ''}: {target.allowance?.reason || 'no reason'}. It is used up when you attach,
               and the return shows as manual.
             </Note>

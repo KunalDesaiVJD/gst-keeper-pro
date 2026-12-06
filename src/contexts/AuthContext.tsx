@@ -10,7 +10,7 @@ import {
   setSessionToken, startLogin, verifyCode, type LoginStep, type SessionUser,
 } from '@/lib/authSession';
 
-type UserRole = 'superadmin' | 'gst_manager' | 'employee' | 'client';
+type UserRole = 'superadmin' | 'firm_admin' | 'gst_manager' | 'employee' | 'client';
 
 interface UserPermissions {
   manage_employees: boolean;
@@ -29,7 +29,7 @@ interface UserPermissions {
   manual_override: boolean;
   /**
    * Lets an EMPLOYEE raise an advance set-off override request. It never
-   * grants the power to approve one — approval is gst_manager/superadmin only,
+   * grants the power to approve one — approval is gst_manager/Firm Admin only,
    * with no row-level grant (see canApproveAdvanceOverride).
    */
   override_advance_setoff: boolean;
@@ -164,14 +164,14 @@ interface AuthContextType {
   canManageEmployees: () => boolean;
   canUnlockSheets: () => boolean;
   canViewVersionHistory: () => boolean;
-  /** Change history page and the History buttons (superadmin, GST Manager, or the key). */
+  /** Change history page and the History buttons (Firm Admin, GST Manager, or the key). */
   canViewChangeHistory: () => boolean;
   canResetPasswords: () => boolean;
   /** Set a client's app-login password or e-mail them a reset link: every staff member. */
   canResetClientPasswords: () => boolean;
   /** Switch notice alerts between off / preview / live (outward-facing e-mail). */
   canManageNoticeAlerts: () => boolean;
-  /** Approve a reply draft in partner review (superadmin / GST manager). */
+  /** Approve a reply draft in partner review (Firm Admin / GST manager). */
   canApproveNoticeReplies: () => boolean;
   canAddEditClients: () => boolean;
   canDeleteClients: () => boolean;
@@ -205,9 +205,9 @@ interface AuthContextType {
   canSendClientEmails: () => boolean;
   /** Edit e-mail templates and switch reminder rules. */
   canManageEmailTemplates: () => boolean;
-  /** Positions and who holds them. Role only (GST Manager, superadmin). */
+  /** Positions and who holds them. Role only (GST Manager, Firm Admin). */
   canManagePositions: () => boolean;
-  /** Give or take away the GST Manager level: the superadmin only (and the database asks for their password). */
+  /** Give or take away the GST Manager level: the Firm Admin only (and the database asks for their password). */
   canChangeStaffLevel: () => boolean;
   /** Accept a BU agreement value without the client's confirmation. */
   canOverrideBuAgreement: () => boolean;
@@ -223,7 +223,7 @@ interface AuthContextType {
   canAddClients: () => boolean;
   /**
    * Whether this sign-in may open a screen (Settings → User Control → Roles).
-   * GST Managers, the superadmin and clients: always (clients have their own
+   * GST Managers, the Firm Admin and clients: always (clients have their own
    * menu). An employee: while their role and extras name the screen, or name
    * no screen at all (a role from before screens).
    */
@@ -527,16 +527,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else toast.success('Logged Out', { description: 'You have been successfully logged out.' });
   }, [setUser]);
 
-  // Role-based permission checks - Superadmin has all permissions by default
+  // Role-based permission checks - Firm Admin has all permissions by default
   const isStaffRole = useCallback((): boolean => {
-    const staffRoles: UserRole[] = ['superadmin', 'gst_manager', 'employee'];
+    const staffRoles: UserRole[] = ['firm_admin', 'gst_manager', 'employee'];
     return user ? staffRoles.includes(user.role) : false;
   }, [user]);
 
   const hasPermission = useCallback((permission: keyof UserPermissions): boolean => {
     if (!user) return false;
-    // Superadmin has all permissions
-    if (user.role === 'superadmin') return true;
+    // Firm Admin has all permissions
+    if (user.role === 'firm_admin') return true;
     // GST Manager has all permissions
     if (user.role === 'gst_manager') return true;
     // Check specific permission for employees
@@ -545,30 +545,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const canManageEmployees = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin') return true;
+    if (user.role === 'firm_admin') return true;
     return hasPermission('manage_employees');
   }, [user, hasPermission]);
 
   const canUnlockSheets = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('unlock_sheets');
   }, [user, hasPermission]);
 
   const canViewVersionHistory = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('view_version_history');
   }, [user, hasPermission]);
 
   const canViewChangeHistory = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return user.role === 'employee' && hasPermission('view_change_history');
   }, [user, hasPermission]);
 
   const canResetPasswords = useCallback((): boolean => {
-    return user?.role === 'superadmin' || user?.role === 'gst_manager';
+    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
   }, [user]);
 
   // The firm's decision (17 Oct 2026): any staff level, no permission key;
@@ -576,16 +576,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canResetClientPasswords = useCallback((): boolean => isStaffRole(), [isStaffRole]);
 
   const canManageNoticeAlerts = useCallback((): boolean => {
-    return user?.role === 'superadmin' || user?.role === 'gst_manager';
+    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
   }, [user]);
 
   const canApproveNoticeReplies = useCallback((): boolean => {
-    return user?.role === 'superadmin' || user?.role === 'gst_manager';
+    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
   }, [user]);
 
   const canAddEditClients = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('add_edit_clients');
   }, [user, hasPermission]);
 
@@ -623,64 +623,64 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const canDeleteClients = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('delete_clients');
   }, [user, hasPermission]);
 
   const canEditFilingStatus = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('edit_filing_status');
   }, [user, hasPermission]);
 
   const canEditNoticeStatus = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('edit_notice_status');
   }, [user, hasPermission]);
 
   const canExportData = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('export_data');
   }, [user, hasPermission]);
 
   const canDelete2BRows = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('delete_2b_rows');
   }, [user, hasPermission]);
 
   const canManageRCMMasters = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('manage_rcm_masters');
   }, [user, hasPermission]);
 
   const canEditUpdateSheet = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('edit_update_sheet');
   }, [user, hasPermission]);
 
   const canImportExcel = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('import_excel');
   }, [user, hasPermission]);
 
   // Overriding an opening balance (Suspended Reco, GST Receivable Reco) is for
-  // the superadmin and GST Managers (the firm's decision, 21 Oct 2026; it was
-  // the superadmin's alone from 20 Oct). The database refuses an override
+  // the Firm Admin and GST Managers (the firm's decision, 21 Oct 2026; it was
+  // the Firm Admin's alone from 20 Oct). The database refuses an override
   // stamped by anyone else, or without a reason (20261021120000).
   const canManualOverride = useCallback((): boolean => {
     if (!user) return false;
-    return user.role === 'superadmin' || user.role === 'gst_manager';
+    return user.role === 'firm_admin' || user.role === 'gst_manager';
   }, [user]);
 
   const keyOrManager = useCallback((key: keyof UserPermissions): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission(key);
   }, [user, hasPermission]);
   const canDeleteReturnData = useCallback(() => keyOrManager('delete_return_data'), [keyOrManager]);
@@ -693,10 +693,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // that already hold everything: an employee with manage_employees must not
   // be able to give themselves a stronger position.
   const canManagePositions = useCallback((): boolean => {
-    return user?.role === 'superadmin' || user?.role === 'gst_manager';
+    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
   }, [user]);
 
-  const canChangeStaffLevel = useCallback((): boolean => user?.role === 'superadmin', [user]);
+  const canChangeStaffLevel = useCallback((): boolean => user?.role === 'firm_admin', [user]);
 
   // A sign-in ends when a newer sign-in of the same person opens (one at a
   // time), when an administrator ends it, or when it signs out elsewhere:
@@ -740,7 +740,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // a reason; only a manager may let the return out.
   const canRequestAdvanceOverride = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('override_advance_setoff');
   }, [user, hasPermission]);
 
@@ -749,7 +749,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // than the stricter rule the override itself needs.
   const canManageAdvanceRegister = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('manage_advance_register');
   }, [user, hasPermission]);
 
@@ -758,58 +758,58 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // what the hard block exists to prevent.
   const canApproveAdvanceOverride = useCallback((): boolean => {
     if (!user) return false;
-    return user.role === 'superadmin' || user.role === 'gst_manager';
+    return user.role === 'firm_admin' || user.role === 'gst_manager';
   }, [user]);
 
   // Switching a client between Strict (Import 2B only) and Liberal (directly
   // editable) 2B Reconciliation changes what the whole team trusts that
-  // client's sheet to mean — superadmin/gst_manager only, no employee grant.
+  // client's sheet to mean — Firm Admin/gst_manager only, no employee grant.
   const canManage2BLiberalMode = useCallback((): boolean => {
     if (!user) return false;
-    return user.role === 'superadmin' || user.role === 'gst_manager';
+    return user.role === 'firm_admin' || user.role === 'gst_manager';
   }, [user]);
 
   // ── Builder module ────────────────────────────────────────────────────────
   const canManageBuilderProjects = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('manage_builder_projects');
   }, [user, hasPermission]);
 
   const canManageBuilderUnits = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('manage_builder_units');
   }, [user, hasPermission]);
 
   const canEnterBuilderReceipts = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('enter_builder_receipts');
   }, [user, hasPermission]);
 
   const canPostBuEvent = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('post_bu_event');
   }, [user, hasPermission]);
 
   const canPostBuilderAdjustments = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('post_builder_adjustments');
   }, [user, hasPermission]);
 
   // Deliberately NOT grantable to employees. A client's written instruction to
-  // skip RCM on TDR/FSI is signed off by the GST Manager (or superadmin) alone.
+  // skip RCM on TDR/FSI is signed off by the GST Manager (or Firm Admin) alone.
   const canApproveFsiConsent = useCallback((): boolean => {
     if (!user) return false;
-    return user.role === 'superadmin' || user.role === 'gst_manager';
+    return user.role === 'firm_admin' || user.role === 'gst_manager';
   }, [user]);
 
   const canViewBuilderReports = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('view_builder_reports');
   }, [user, hasPermission]);
 
@@ -818,7 +818,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // fully-manual-edit path, since it changes what "the return" is trusted to be.
   const canEditGstr1ImportMode = useCallback((): boolean => {
     if (!user) return false;
-    if (user.role === 'superadmin' || user.role === 'gst_manager') return true;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
     return hasPermission('edit_gstr1_import_mode');
   }, [user, hasPermission]);
 

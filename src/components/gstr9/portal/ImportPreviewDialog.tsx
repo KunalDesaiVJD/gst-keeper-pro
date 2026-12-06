@@ -26,7 +26,7 @@ export const ImportPreviewDialog: React.FC<{
   /** What the portal file / pull contained. */
   coverage?: Array<{ label: string; found: boolean }>;
   readOnly?: boolean;
-  /** Not the superadmin: a figure typed by hand stays as it is and cannot be ticked (sourceLock.ts). */
+  /** Not the Firm Admin: a figure typed by hand stays as it is and cannot be ticked (sourceLock.ts). */
   lockTyped?: boolean;
   /** Called with the ticked changes (possibly none — the source is still recorded). */
   onApply: (selected: ImportChange[]) => void;
@@ -95,7 +95,7 @@ export const ImportPreviewDialog: React.FC<{
             <div className="text-xs text-muted-foreground">
               {changes.length} figure{changes.length === 1 ? '' : 's'} differ{changes.length === 1 ? 's' : ''} from the working.
               {typed > 0 && (lockTyped
-                ? <> {typed} of them {typed === 1 ? 'was' : 'were'} typed by hand by a superadmin and {typed === 1 ? 'stays' : 'stay'} as {typed === 1 ? 'it is' : 'they are'} — only a superadmin can replace a typed figure.</>
+                ? <> {typed} of them {typed === 1 ? 'was' : 'were'} typed by hand by a Firm Admin and {typed === 1 ? 'stays' : 'stay'} as {typed === 1 ? 'it is' : 'they are'} — only a Firm Admin can replace a typed figure.</>
                 : <> {typed} of them {typed === 1 ? 'was' : 'were'} typed by hand and {typed === 1 ? 'is' : 'are'} left unticked — tick {typed === 1 ? 'it' : 'them'} only to replace the typed figure.</>)}
             </div>
             <div className="min-h-0 flex-1 overflow-auto rounded-md border">
@@ -139,7 +139,7 @@ export const ImportPreviewDialog: React.FC<{
                                   onCheckedChange={(v) => toggle([r.path], v === true)}
                                   aria-label={`Apply ${g.label} — ${r.info.label}`}
                                   disabled={readOnly || lockedPath.has(r.path)}
-                                  title={lockedPath.has(r.path) ? 'Typed by a superadmin — only a superadmin can replace it' : undefined}
+                                  title={lockedPath.has(r.path) ? 'Typed by a Firm Admin — only a Firm Admin can replace it' : undefined}
                                 />
                               </td>
                               <td className="border-b px-2 py-1">

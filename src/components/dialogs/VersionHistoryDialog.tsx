@@ -54,9 +54,9 @@ const VersionHistoryDialog: React.FC<VersionHistoryDialogProps> = ({
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewingVersion, setViewingVersion] = useState<TwoBVersion | null>(null);
 
-  // Only superadmin can restore versions and delete versions; a prior month is never restored.
-  const canRestore = user?.role === 'superadmin' && !restoreBlockedReason;
-  const canDelete = user?.role === 'superadmin';
+  // Only Firm Admin can restore versions and delete versions; a prior month is never restored.
+  const canRestore = user?.role === 'firm_admin' && !restoreBlockedReason;
+  const canDelete = user?.role === 'firm_admin';
 
   const handleDownloadVersion = (version: TwoBVersion) => {
     try {
@@ -305,7 +305,7 @@ const VersionHistoryDialog: React.FC<VersionHistoryDialogProps> = ({
 
           {!canRestore && versions.length > 0 && (
             <p className="text-xs text-muted-foreground text-center mt-4">
-              {restoreBlockedReason || 'Only Superadmin can restore previous versions.'}
+              {restoreBlockedReason || 'Only Firm Admin can restore previous versions.'}
             </p>
           )}
         </DialogContent>

@@ -46,7 +46,7 @@ interface Entry {
   opt9: boolean;
   opt9c: boolean;
   note: string;
-  /** The superadmin's override over the turnover rule (null = auto), and who set it when. */
+  /** The Firm Admin's override over the turnover rule (null = auto), and who set it when. */
   ovr9: Override | null;
   ovr9c: Override | null;
   ovrReason: string;
@@ -103,7 +103,7 @@ const typeLabel = (c: RegisterClient): string => {
 
 const crore = (n: number | null): string => (n === null ? '' : `₹${(n / 1_00_00_000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} crore`);
 
-const OVR_TEXT: Record<Override, string> = { required: 'Required (superadmin)', not_required: 'Not required (superadmin)' };
+const OVR_TEXT: Record<Override, string> = { required: 'Required (Firm Admin)', not_required: 'Not required (Firm Admin)' };
 
 const overrideText = (r: Row): string =>
   !r.ovr9 && !r.ovr9c ? 'Auto'
@@ -111,7 +111,7 @@ const overrideText = (r: Row): string =>
 
 const overrideTitle = (r: Row): string | undefined =>
   !r.ovr9 && !r.ovr9c ? undefined
-    : [`Overridden by ${r.ovrBy ?? 'the superadmin'}${r.ovrAt ? ` on ${dayText(r.ovrAt)}` : ''}`, r.ovrReason ? `Reason: ${r.ovrReason}` : '',
+    : [`Overridden by ${r.ovrBy ?? 'the Firm Admin'}${r.ovrAt ? ` on ${dayText(r.ovrAt)}` : ''}`, r.ovrReason ? `Reason: ${r.ovrReason}` : '',
       r.a.gstr9 === 'not_applicable' ? `Not applied: ${r.a.notApplicable}` : ''].filter(Boolean).join(' · ');
 
 const g9Label = (r: Row): string => {
@@ -154,7 +154,7 @@ const holds = (r: SignoffRowInfo, id: string) => [r.s.preparer, r.s.verifier, r.
 
 const dayText = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '');
 
-/** A return decided by the superadmin's override, not the turnover. */
+/** A return decided by the Firm Admin's override, not the turnover. */
 const OverrideBadge: React.FC<{ o: Override }> = ({ o }) => (
   <Badge variant={o === 'required' ? 'default' : 'secondary'} className="gap-1 text-[10px]">
     <ShieldAlert className="h-3 w-3" aria-hidden />{o === 'required' ? 'Required' : 'Not required'} · override
@@ -204,7 +204,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [openFor, setOpenFor] = useState<string | null>(null);
   const restoreFocusRef = useRef<(() => void) | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const isSuper = !readOnly && me.isSuperadmin;
+  const isSuper = !readOnly && me.isFirmAdmin;
   const [overrideFor, setOverrideFor] = useState<OverrideTarget | null>(null);
   const openOverride = useCallback((r: Row) => setOverrideFor({
     clientId: r.id, name: r.c.name, gstin: r.c.gstin, input: r.input,
@@ -700,7 +700,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       align: 'left',
       width: 168,
       value: (r) => overrideText(r),
-      title: (r) => overrideTitle(r) ?? (isSuper ? 'Decided by the turnover. Open to set Required / Not required (superadmin)' : 'Decided by the turnover; only the superadmin can override'),
+      title: (r) => overrideTitle(r) ?? (isSuper ? 'Decided by the turnover. Open to set Required / Not required (Firm Admin)' : 'Decided by the turnover; only the Firm Admin can override'),
       activate: (r) => { if (isSuper) openOverride(r); },
       render: (r) => {
         const on = !!(r.ovr9 || r.ovr9c);
@@ -898,7 +898,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 options={[
                   { value: 'turn', label: `Waiting on me${viewCounts.turn ? ` (${viewCounts.turn})` : ''}`, title: 'Named to me, and my step now: prepare, verify or review' },
                   ...(me.isManager
-                    ? [{ value: 'pool' as const, label: `Any manager can sign${viewCounts.pool ? ` (${viewCounts.pool})` : ''}`, title: 'Verify or review steps nobody is allotted to: any GST manager or the superadmin can sign them' }]
+                    ? [{ value: 'pool' as const, label: `Any manager can sign${viewCounts.pool ? ` (${viewCounts.pool})` : ''}`, title: 'Verify or review steps nobody is allotted to: any GST manager or the Firm Admin can sign them' }]
                     : []),
                   { value: 'mine', label: `Allotted to me${viewCounts.mine ? ` (${viewCounts.mine})` : ''}`, title: `Every working I am named on, not yet locked: ${viewCounts.mineWaiting} waiting on me · ${viewCounts.mine - viewCounts.mineWaiting} with others` },
                   { value: 'all', label: 'Everyone' },
@@ -1007,7 +1007,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         FY {financialYear}: GSTR-9 is required above {croreText(th.gstr9)} of aggregate turnover — up to that the year is exempt ({th.gstr9Basis}).
         GSTR-9C is required above {croreText(th.gstr9c)} ({th.gstr9cBasis}). Aggregate turnover is the PAN&apos;s (all its GSTINs together: taxable,
         exempt, exports and inter-state supplies, without the taxes and reverse-charge inward supplies), so GSTINs of one PAN carry the same figure.
-        Composition taxpayers (GSTR-4), tax deductors (GSTR-7) and ISDs do not file GSTR-9. The superadmin may override a client&apos;s year to
+        Composition taxpayers (GSTR-4), tax deductors (GSTR-7) and ISDs do not file GSTR-9. The Firm Admin may override a client&apos;s year to
         Required or Not required whatever the turnover (Override column, with a reason; Auto goes back to the rule). The turnover is the same figure as on the client&apos;s page
         (late-fee slab), typed once.
       </Note>

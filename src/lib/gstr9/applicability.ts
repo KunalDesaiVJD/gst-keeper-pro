@@ -78,12 +78,12 @@ export interface ApplicabilityInput {
   turnover: number | null;
   gstr9OptIn: boolean;
   gstr9cOptIn: boolean;
-  /** The superadmin's decision over the turnover rule (client_annual_turnover.gstr9_override); null = auto. */
+  /** The Firm Admin's decision over the turnover rule (client_annual_turnover.gstr9_override); null = auto. */
   gstr9Override?: Override | null;
   gstr9cOverride?: Override | null;
 }
 
-/** The superadmin's override of the turnover rule for a return. */
+/** The Firm Admin's override of the turnover rule for a return. */
 export type Override = 'required' | 'not_required';
 
 export interface Applicability {
@@ -98,7 +98,7 @@ export interface Applicability {
   partYear?: string;
   /** The part of the year the client was active (registration, cancellation, inactive-from). */
   period: ActivePeriod;
-  /** Set where the superadmin's override, not the turnover, decided the return. */
+  /** Set where the Firm Admin's override, not the turnover, decided the return. */
   overridden9?: Override;
   overridden9c?: Override;
   thresholds: Thresholds;
@@ -167,7 +167,7 @@ export function applicability(i: ApplicabilityInput): Applicability {
   if (!known && !o9 && !o9c) {
     return { gstr9: 'unknown', gstr9c: 'unknown', file9: false, file9c: false, thresholds, partYear, period };
   }
-  // POSITION: the superadmin's override decides over the turnover rule; "Not required" is shown as exempt and not filed.
+  // POSITION: the Firm Admin's override decides over the turnover rule; "Not required" is shown as exempt and not filed.
   const byTurnover = (limit: number): Need => (!known ? 'unknown' : (i.turnover as number) > limit ? 'required' : 'exempt');
   const gstr9: Need = o9 === 'required' ? 'required' : o9 === 'not_required' ? 'exempt' : byTurnover(thresholds.gstr9);
   const gstr9c: Need = o9c === 'required' ? 'required' : o9c === 'not_required' || o9 === 'not_required' ? 'exempt' : byTurnover(thresholds.gstr9c);

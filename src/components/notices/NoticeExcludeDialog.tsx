@@ -1,4 +1,4 @@
-// "Not required": a superadmin or GST manager hides one notice from every list,
+// "Not required": a Firm Admin or GST manager hides one notice from every list,
 // count and e-mail (notice_exclude, 20261014110000); the rest of its case stays.
 // Brought back from Notices · Settings, Hidden.
 import React, { useState } from 'react';
