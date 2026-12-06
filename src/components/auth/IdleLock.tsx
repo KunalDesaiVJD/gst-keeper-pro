@@ -1,0 +1,160 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Lock, LogOut } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { Button } from '@/components/ui/button';
+import { PasswordInput } from '@/components/ui/password-input';
+import {
+  AuthFnError, DEFAULT_IDLE_MINUTES, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, idleLockMinutes, noteIdleLock, unlockSession,
+} from '@/lib/authSession';
+import logo from '@/assets/logo.png';
+
+/**
+ * The idle lock (login security, 6 Dec 2026): after 15 minutes with no key,
+ * mouse, touch or scroll in any tab of this browser, every tab covers the
+ * screen and asks for the person's password again (checked by the Edge
+ * Function auth-session, which logs it with the IP address). The lock is
+ * kept in localStorage, so a reload or a new tab is locked too; five wrong
+ * passwords end the sign-in. The page underneath keeps its state.
+ */
+const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'] as const;
+const WRITE_EVERY_MS = 10_000;
+const CHECK_EVERY_MS = 15_000;
+
+const readNum = (k: string): number => {
+  try { return Number(localStorage.getItem(k) || 0); } catch { return 0; }
+};
+const isLockedStored = (): boolean => {
+  try { return localStorage.getItem(IDLE_LOCKED_KEY) === '1'; } catch { return false; }
+};
+
+const IdleLock: React.FC = () => {
+  const { user, logout } = useAuth();
+  const [locked, setLocked] = useState<boolean>(() => isLockedStored());
+  const [minutes, setMinutes] = useState(DEFAULT_IDLE_MINUTES);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const lastWrite = useRef(0);
+
+  useEffect(() => {
+    if (!user) return;
+    let live = true;
+    void idleLockMinutes().then((m) => { if (live) setMinutes(m); });
+    return () => { live = false; };
+  }, [user]);
+
+  const lock = useCallback(() => {
+    if (isLockedStored()) { setLocked(true); return; }
+    try { localStorage.setItem(IDLE_LOCKED_KEY, '1'); } catch { /* storage unavailable */ }
+    setLocked(true);
+    void noteIdleLock();
+  }, []);
+
+  // Activity in this tab, shared with the others through localStorage.
+  useEffect(() => {
+    if (!user) return;
+    const touch = () => {
+      if (isLockedStored()) return;
+      const now = Date.now();
+      if (now - lastWrite.current < WRITE_EVERY_MS) return;
+      lastWrite.current = now;
+      try { localStorage.setItem(LAST_ACTIVITY_KEY, String(now)); } catch { /* storage unavailable */ }
+    };
+    if (!readNum(LAST_ACTIVITY_KEY)) touch();
+    ACTIVITY_EVENTS.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    const check = () => {
+      if (isLockedStored()) { setLocked(true); return; }
+      const last = readNum(LAST_ACTIVITY_KEY) || Date.now();
+      if (Date.now() - last >= minutes * 60_000) lock();
+    };
+    check();
+    const timer = window.setInterval(check, CHECK_EVERY_MS);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === IDLE_LOCKED_KEY) setLocked(e.newValue === '1');
+    };
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, touch));
+      window.clearInterval(timer);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [user, minutes, lock]);
+
+  useEffect(() => { if (!user) { setLocked(false); setPassword(''); setError(null); } }, [user]);
+
+  const unlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unlockSession(password);
+      try {
+        localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+        localStorage.removeItem(IDLE_LOCKED_KEY);
+      } catch { /* storage unavailable */ }
+      setPassword('');
+      setLocked(false);
+    } catch (err) {
+      if (err instanceof AuthFnError && err.ended) {
+        await logout(err.message);
+        return;
+      }
+      setError(err instanceof Error ? err.message : 'The password could not be checked.');
+      setPassword('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!user || !locked) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-gradient-to-br from-primary/10 via-background to-primary/20 backdrop-blur-xl p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="idle-lock-title"
+    >
+      <div className="w-full max-w-sm rounded-xl border bg-card shadow-2xl p-6 space-y-5 animate-fade-in">
+        <div className="text-center space-y-3">
+          <img src={logo} alt="" className="h-12 mx-auto object-contain" />
+          <div className="mx-auto h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
+            <Lock className="h-5 w-5 text-primary" />
+          </div>
+          <div>
+            <h2 id="idle-lock-title" className="text-lg font-heading font-semibold text-primary">Screen locked</h2>
+            <p className="text-sm text-muted-foreground mt-1">
+              No activity for {minutes} minutes. Enter your password to carry on, {user.firstName}.
+            </p>
+          </div>
+        </div>
+        <form onSubmit={unlock} className="space-y-3">
+          <PasswordInput
+            autoFocus
+            placeholder="Your password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            className="h-11"
+          />
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <Button type="submit" className="w-full h-11" disabled={busy || !password}>
+            {busy ? 'Checking...' : 'Unlock'}
+          </Button>
+        </form>
+        <button
+          type="button"
+          onClick={() => void logout()}
+          className="w-full text-xs text-muted-foreground hover:text-foreground flex items-center justify-center gap-1"
+        >
+          <LogOut className="h-3 w-3" /> Not {user.firstName}? Sign out
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default IdleLock;

@@ -21,6 +21,7 @@ import { supabase } from '@/integrations/supabase/client';
 import ClientManagementSection from './ClientManagementSection';
 import UserManagementSection from './UserManagementSection';
 import PasswordResetRequestsSection from './PasswordResetRequestsSection';
+import AdminAlertsSection from './AdminAlertsSection';
 import TargetDueAlertDialog from './TargetDueAlertDialog';
 import TaskReminderDialog from './TaskReminderDialog';
 import { ReturnType } from '@/types';
@@ -398,6 +399,8 @@ const StaffDashboard: React.FC = () => {
       {user && (
         <TaskReminderDialog open={showTaskReminder} onOpenChange={setShowTaskReminder} userId={user.id} />
       )}
+
+      <AdminAlertsSection />
 
       <PasswordResetRequestsSection />
 

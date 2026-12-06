@@ -14,3 +14,7 @@ verify_jwt = false
 # checks the signed-in person, and their password for a save or a removal.
 [functions.ai-key]
 verify_jwt = false
+# Every sign-in (password, authenticator code, idle unlock, IP log): custom
+# sign-in, no Supabase JWT; auth-session checks everything itself.
+[functions.auth-session]
+verify_jwt = false

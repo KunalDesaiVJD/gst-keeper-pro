@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  BriefcaseBusiness, Building2, Copy, History, ListChecks, Loader2, Plus, PlusCircle, Save, Search, Shield, Sparkles,
+  BriefcaseBusiness, Building2, Copy, History, ListChecks, Loader2, LockKeyhole, Plus, PlusCircle, Save, Search, Shield, Sparkles,
   Trash2, Users,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -31,6 +31,7 @@ import {
 } from '@/lib/permissionCatalog';
 import { setStaffLevel, STAFF_LEVEL_LABEL, type StaffLevel } from '@/lib/staffLevels';
 import ClientAccessTab from '@/components/userControl/ClientAccessTab';
+import SignInSecurityTab from '@/components/userControl/SignInSecurityTab';
 
 /**
  * User Control — roles plus extra permissions.
@@ -72,7 +73,7 @@ interface LogRow {
   actor_id: string | null;
 }
 
-type Tab = 'people' | 'positions' | 'clients' | 'catalog' | 'log';
+type Tab = 'people' | 'positions' | 'clients' | 'security' | 'catalog' | 'log';
 
 const ROLE_LABEL: Record<Staff['role'], string> = { gst_manager: 'GST Manager', employee: 'Employee' };
 const NONE = '__none__';
@@ -123,7 +124,11 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
   // the list does not take focus back from the password box.
   const passwordNext = useRef(false);
 
-  const [tab, setTab] = useState<Tab>('people');
+  // ?tab=security opens Sign-in security (the Dashboard's alerts link there).
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return t === 'security' || t === 'clients' || t === 'positions' ? t : 'people';
+  });
   const [positions, setPositions] = useState<Position[]>([]);
   const [grants, setGrants] = useState<Record<string, Set<string>>>({});
   const [extras, setExtras] = useState<Record<string, Set<string>>>({});
@@ -402,6 +407,8 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
   // Kept after every hook so hook order stays stable.
   if (!canManagePositions()) return <Navigate to="/dashboard" replace />;
 
+  // Sign-in security: GST Manager / superadmin (the database checks it again).
+  const isManagerLevel = user?.role === 'superadmin' || user?.role === 'gst_manager';
   const employees = staff.filter((s) => s.role === 'employee');
   const unassigned = employees.filter((s) => !s.position_id).length;
   const withExtras = employees.filter((s) => (extras[s.user_id]?.size || 0) > 0).length;
@@ -437,6 +444,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
           ['people', 'People', <Users key="i" className="h-4 w-4" />],
           ['positions', 'Roles', <BriefcaseBusiness key="i" className="h-4 w-4" />],
           ['clients', 'Client access', <Building2 key="i" className="h-4 w-4" />],
+          ...(isManagerLevel ? [['security', 'Sign-in security', <LockKeyhole key="i" className="h-4 w-4" />] as const] : []),
           ['catalog', 'Permission list', <ListChecks key="i" className="h-4 w-4" />],
           ['log', 'Change log', <History key="i" className="h-4 w-4" />],
         ] as const).map(([k, label, icon]) => (
@@ -756,6 +764,8 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
           actorId={user?.id || ''}
           nameOf={(id) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Superadmin') : '—')}
         />
+      ) : tab === 'security' && isManagerLevel ? (
+        <SignInSecurityTab />
       ) : tab === 'catalog' ? (
         <SectionCard
           title="Permission list"

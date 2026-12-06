@@ -1,0 +1,102 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
+import { BellRing, Building2, Check, CheckCheck, Globe2 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { Button } from '@/components/ui/button';
+import { SectionCard } from '@/components/gstr9/ui';
+import { Badge } from '@/components/gstr9/badge';
+import { WS_BTN } from '@/components/workspace/theme';
+import { acknowledgeAdminAlerts, loadAdminAlerts, type AdminAlert } from '@/lib/authSession';
+
+const fmtIst = (iso: string) => new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
+}).format(new Date(iso));
+
+/**
+ * The administrator's alerts (login security, 6 Dec 2026): every new client
+ * any user adds, and every user whose sign-ins this financial year have come
+ * from more than 3 IP addresses. Who sees them is decided in the database
+ * (admin_alert_viewer); for anyone else the list is empty and the card hides.
+ */
+const AdminAlertsSection: React.FC = () => {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [alerts, setAlerts] = useState<AdminAlert[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try { setAlerts(await loadAdminAlerts()); } catch { setAlerts([]); }
+  }, []);
+
+  useEffect(() => {
+    if (user?.role !== 'superadmin') return;
+    void load();
+    const t = window.setInterval(() => void load(), 120_000);
+    return () => window.clearInterval(t);
+  }, [user, load]);
+
+  const ack = async (ids?: number[]) => {
+    setBusy(true);
+    try {
+      await acknowledgeAdminAlerts(ids);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Not cleared.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (user?.role !== 'superadmin' || alerts.length === 0) return null;
+  const clients = alerts.filter((a) => a.kind === 'new_client').length;
+  const ips = alerts.length - clients;
+
+  return (
+    <SectionCard
+      title={
+        <span className="flex items-center gap-2">
+          <BellRing className="h-4 w-4 text-primary" />
+          Alerts for the administrator
+          <Badge variant="warning">{alerts.length}</Badge>
+        </span>
+      }
+      description={[
+        clients ? `${clients} new client${clients === 1 ? '' : 's'} added` : '',
+        ips ? `${ips} sign-in alert${ips === 1 ? '' : 's'} (more than 3 IP addresses this financial year)` : '',
+      ].filter(Boolean).join(' · ')}
+      actions={
+        <Button variant="outline" size="sm" className={WS_BTN} disabled={busy} onClick={() => void ack()}>
+          <CheckCheck className="h-3.5 w-3.5" /> Mark all seen
+        </Button>
+      }
+    >
+      <ul className="divide-y rounded-md border">
+        {alerts.slice(0, 20).map((a) => (
+          <li key={a.id} className="flex items-start gap-3 px-3 py-2 text-sm">
+            {a.kind === 'new_client'
+              ? <Building2 className="h-4 w-4 mt-0.5 text-primary shrink-0" />
+              : <Globe2 className="h-4 w-4 mt-0.5 text-warning shrink-0" />}
+            <div className="min-w-0 flex-1">
+              <button
+                type="button"
+                className="font-medium text-left hover:underline"
+                onClick={() => navigate(a.kind === 'new_client' && a.client_id ? `/edit-client/${a.client_id}` : '/user-control?tab=security')}
+              >
+                {a.title}
+              </button>
+              {a.detail && <p className="text-xs text-muted-foreground break-words">{a.detail}</p>}
+            </div>
+            <span className="text-xs text-muted-foreground whitespace-nowrap">{fmtIst(a.at)}</span>
+            <Button variant="ghost" size="sm" className="h-7 px-2" disabled={busy} title="Mark seen" onClick={() => void ack([a.id])}>
+              <Check className="h-3.5 w-3.5" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {alerts.length > 20 && <p className="mt-2 text-xs text-muted-foreground">And {alerts.length - 20} more.</p>}
+    </SectionCard>
+  );
+};
+
+export default AdminAlertsSection;
