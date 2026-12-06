@@ -11,7 +11,11 @@
 // refuses an older copy's direct write), with the GSTR-3B push asking
 // gstr3b_push_gate before it opens the portal (20261021120000): an older copy
 // could push a GSTR-3B the gate would stop.
-export const MIN_EXTENSION_VERSION = '0.16.0';
+// 0.21.0 (6 Dec 2026) is the minimum: clients' portal passwords left
+// clients.gst_password for a private table (20261206120000) and only 0.21.0
+// reads them, with its paired device key; an older copy would log in with no
+// password and record every client as a failed login.
+export const MIN_EXTENSION_VERSION = '0.21.0';
 // Phase 1: 0.5.0 writes through the database's single ingest door (sync_ingest),
 // fills the run ledger, skips documents already stored and has the CAPTCHA
 // watchdog. Phase 3: 0.6.0 also reads applications on the portal, the

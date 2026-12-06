@@ -752,9 +752,25 @@ const API = {
 
   // The portal password is fetched only at the moment the login form is
   // filled, never stored with the job in chrome.storage.
+  // 0.21.0: the passwords left clients.gst_password (the public key could read
+  // them) for a private table; this Chrome reads them with its own device key,
+  // given by GST Keeper when a staff member signs in to the app in this Chrome
+  // (appbridge.js, __gstkPairDevice). A database from before that change still
+  // has the column, which is read as before.
   getPortalPassword: async (clientId) => {
-    const rows = await sel(`clients?id=eq.${clientId}&select=gst_password&limit=1`);
-    return (rows[0] && rows[0].gst_password) || null;
+    const { gstk_device_key: key } = await chrome.storage.local.get('gstk_device_key');
+    try {
+      const v = await rpc('extension_portal_password', { p_device_key: key || '', p_client_id: clientId });
+      return v || null;
+    } catch (e) {
+      if (e && e.status === 404) {
+        const rows = await sel(`clients?id=eq.${clientId}&select=gst_password&limit=1`);
+        return (rows[0] && rows[0].gst_password) || null;
+      }
+      // A revoked or unknown key: forget it, so the app pairs this Chrome again at its next sign-in.
+      if (e && (e.status === 401 || e.status === 403)) await chrome.storage.local.remove('gstk_device_key');
+      throw new Error('This Chrome is not paired with GST Keeper: open GST Keeper in this Chrome and sign in, then try again.');
+    }
   },
 
   // 0.8.1 — a password the portal refused is never offered again. A bulk or

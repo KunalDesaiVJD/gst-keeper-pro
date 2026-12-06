@@ -2,13 +2,18 @@
 // 20261206100000_login_security.sql; read docs/LOGIN_SECURITY.md).
 //
 // Request (POST, JSON) { action, ... }:
-//   login   { identifier, password }  the password (authenticate_staff /
+//   login   { identifier, password, deviceId? }  the password (authenticate_staff /
 //           authenticate_client, unchanged); then the authenticator code is
 //           asked ({ step: 'totp' }), or set up the first time ({ step:
 //           'enroll', secret, otpauthUri }); a first sign-in still changes
 //           its password first ({ step: 'first_login' }); a client without
 //           the authenticator setting is signed in at once ({ step: 'done' })
-//   verify  { challenge, code }        the 6-digit code: opens the session
+//   verify  { challenge, code, deviceId?, trustDevice? }  the 6-digit code:
+//           opens the session; with trustDevice the device is trusted 30 days
+// Trusted devices (20261206130000): a device whose id passed the code in the
+// last 30 days skips it (step 'done' straight after the password); the
+// seller's login never does (auth_trust_allowed). The answers 'totp' and
+// 'enroll' carry canTrust, so the page offers "Trust this device" only then.
 //   unlock  { sessionToken, password } the idle lock (5 wrong = signed out)
 //   lock    { sessionToken }           records that the screen locked
 //   logout  { sessionToken }           ends the session
@@ -19,7 +24,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { matchStep, newSecret, otpauthUri } from './totp.ts';
 
-export const VERSION = 'auth-session 1.0.0';
+export const VERSION = 'auth-session 1.1.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -43,6 +48,11 @@ type Who = { kind: Kind; id: string; firstName: string; email: string; role: str
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 const sha256 = async (s: string) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)));
 const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)).buffer);
+
+/** The browser's device id (64 hex), as stored: its SHA-256. Anything else: no device. */
+async function deviceHash(id: string): Promise<string | null> {
+  return /^[0-9a-f]{64}$/.test(id) ? await sha256(id) : null;
+}
 
 function callerIp(req: Request): string | null {
   const xff = req.headers.get('x-forwarded-for');
@@ -79,8 +89,9 @@ Deno.serve(async (req) => {
 
   try {
     switch (str('action')) {
-      case 'login': return await login(sb, str('identifier').trim(), str('password'), ip, ua, log, answer);
-      case 'verify': return await verify(sb, str('challenge'), str('code').replace(/\s/g, ''), ip, ua, log, answer);
+      case 'login': return await login(sb, str('identifier').trim(), str('password'), await deviceHash(str('deviceId')), ip, ua, log, answer);
+      case 'verify': return await verify(sb, str('challenge'), str('code').replace(/\s/g, ''), await deviceHash(str('deviceId')),
+        body.trustDevice === true, ip, ua, log, answer);
       case 'unlock': return await unlock(sb, str('sessionToken'), str('password'), log, answer);
       case 'lock': {
         const s = await liveSession(sb, str('sessionToken'));
@@ -146,7 +157,7 @@ async function passwordWho(sb: SupabaseClient, identifier: string, password: str
   return null;
 }
 
-async function login(sb: SupabaseClient, identifier: string, password: string, ip: string | null, ua: string | null, log: Log, answer: Answer) {
+async function login(sb: SupabaseClient, identifier: string, password: string, device: string | null, ip: string | null, ua: string | null, log: Log, answer: Answer) {
   if (!identifier || !password) return answer(400, { error: 'Enter your User ID and password.' });
   const idKey = identifier.slice(0, 120);
   if (await recentFails(sb, 'ip', ip) >= MAX_FAILS_PER_IP || await recentFails(sb, 'identifier', idKey) >= MAX_FAILS_PER_ID) {
@@ -174,13 +185,25 @@ async function login(sb: SupabaseClient, identifier: string, password: string, i
   const { data: totp } = await sb.from('auth_totp').select('secret, enabled_at, pending_secret, pending_at')
     .eq('user_kind', who.kind).eq('user_id', who.id).maybeSingle();
   const enrolled = !!(totp?.secret && totp?.enabled_at);
+
+  // A device trusted in the last 30 days (never the seller's login): no code.
+  if (enrolled && device) {
+    const { data: trusted, error: tErr } = await sb.rpc('auth_trusted_device_use',
+      { p_user_kind: who.kind, p_user_id: who.id, p_device_hash: device, p_ip: ip });
+    if (tErr) console.error('trusted device', tErr.message);
+    if (trusted) {
+      await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'trusted_device_used' });
+      return await openSession(sb, who, ip, ua, log, answer);
+    }
+  }
+  const { data: canTrust } = await sb.rpc('auth_trust_allowed', { p_user_kind: who.kind, p_user_id: who.id });
   const token = randomToken();
   await sb.from('auth_login_challenges').insert({
     token_hash: await sha256(token), user_kind: who.kind, user_id: who.id, enrol: !enrolled,
     expires_at: new Date(Date.now() + CHALLENGE_MINUTES * 60_000).toISOString(), ip, user_agent: ua,
   });
   await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'password_ok' });
-  if (enrolled) return answer(200, { step: 'totp', challenge: token, firstName: who.firstName });
+  if (enrolled) return answer(200, { step: 'totp', challenge: token, firstName: who.firstName, canTrust: canTrust === true });
 
   // First time: one secret, kept until its first code is checked (a second try shows the same QR).
   let secret = totp?.pending_secret as string | undefined;
@@ -192,12 +215,12 @@ async function login(sb: SupabaseClient, identifier: string, password: string, i
     }, { onConflict: 'user_kind,user_id' });
   }
   return answer(200, {
-    step: 'enroll', challenge: token, firstName: who.firstName, secret,
+    step: 'enroll', challenge: token, firstName: who.firstName, secret, canTrust: canTrust === true,
     otpauthUri: otpauthUri(ISSUER, who.kind === 'client' ? who.userId : (who.email || who.firstName), secret),
   });
 }
 
-async function verify(sb: SupabaseClient, challenge: string, code: string, ip: string | null, ua: string | null, log: Log, answer: Answer) {
+async function verify(sb: SupabaseClient, challenge: string, code: string, device: string | null, trustDevice: boolean, ip: string | null, ua: string | null, log: Log, answer: Answer) {
   if (!challenge || challenge.length < 32) return answer(400, { error: 'Sign in again.' });
   const { data: ch } = await sb.from('auth_login_challenges').select('*').eq('token_hash', await sha256(challenge)).maybeSingle();
   if (!ch || ch.used_at || new Date(ch.expires_at).getTime() < Date.now() || ch.attempts >= MAX_CODE_TRIES) {
@@ -231,7 +254,18 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, ip: s
   } else {
     await sb.from('auth_totp').update({ last_step: step }).eq('user_kind', ch.user_kind).eq('user_id', ch.user_id);
   }
-  return await openSession(sb, who, ip, ua, log, answer);
+  let trustedUntil: string | null = null;
+  if (trustDevice && device) {
+    const { data: until, error: tErr } = await sb.rpc('auth_trusted_device_add', {
+      p_user_kind: who.kind, p_user_id: who.id, p_name: who.firstName, p_device_hash: device, p_ip: ip, p_user_agent: ua,
+    });
+    if (tErr) console.error('trust device', tErr.message);
+    if (typeof until === 'string') {
+      trustedUntil = until;
+      await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'trusted_device_added', detail: `Until ${until.slice(0, 10)}` });
+    }
+  }
+  return await openSession(sb, who, ip, ua, log, answer, { trustedUntil });
 }
 
 async function whoOf(sb: SupabaseClient, kind: Kind, id: string): Promise<Who | null> {
@@ -244,7 +278,8 @@ async function whoOf(sb: SupabaseClient, kind: Kind, id: string): Promise<Who | 
   return c ? { kind, id, firstName: c.name, email: c.email || '', role: 'client', userId: c.gstin } : null;
 }
 
-async function openSession(sb: SupabaseClient, who: Who, ip: string | null, ua: string | null, log: Log, answer: Answer) {
+async function openSession(sb: SupabaseClient, who: Who, ip: string | null, ua: string | null, log: Log, answer: Answer,
+  extra: Record<string, unknown> = {}) {
   // The person's distinct IP addresses this financial year, this one counted.
   const { data: before } = await sb.rpc('auth_ips_this_year', { p_user_kind: who.kind, p_user_id: who.id, p_extra_ip: null });
   const prior: string[] = Array.isArray(before) ? before : [];
@@ -281,7 +316,7 @@ async function openSession(sb: SupabaseClient, who: Who, ip: string | null, ua: 
   }
 
   return answer(200, {
-    step: 'done', sessionToken: token, replaced: (old ?? []).length > 0, ipWarning,
+    ...extra, step: 'done', sessionToken: token, replaced: (old ?? []).length > 0, ipWarning,
     user: { kind: who.kind, id: who.id, firstName: who.firstName, email: who.email, role: who.role, userId: who.userId },
   });
 }

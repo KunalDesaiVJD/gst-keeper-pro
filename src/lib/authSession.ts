@@ -21,6 +21,22 @@ export const LAST_ACTIVITY_KEY = 'gstk_last_activity';
 export const IDLE_LOCKED_KEY = 'gstk_idle_locked';
 /** The idle lock, unless auth_security_settings says otherwise. */
 export const DEFAULT_IDLE_MINUTES = 15;
+/** localStorage: this browser's random device id (kept through sign-out; trusted devices, 20261206130000). */
+export const DEVICE_ID_KEY = 'gstk_device_id';
+
+/** This browser's device id (64 hex), made the first time. Null when storage is unavailable. */
+export function deviceId(): string | null {
+  try {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id || !/^[0-9a-f]{64}$/.test(id)) {
+      id = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return null;
+  }
+}
 
 export function getSessionToken(): string | null {
   try { return localStorage.getItem(SESSION_TOKEN_KEY); } catch { return null; }
@@ -44,9 +60,9 @@ export type SessionUser = {
 
 export type LoginStep =
   | { step: 'first_login'; kind: 'staff' | 'client'; userId: string; firstName: string }
-  | { step: 'totp'; challenge: string; firstName: string }
-  | { step: 'enroll'; challenge: string; firstName: string; secret: string; otpauthUri: string }
-  | { step: 'done'; sessionToken: string; user: SessionUser; replaced: boolean; ipWarning?: { count: number; ips: string[] } | null };
+  | { step: 'totp'; challenge: string; firstName: string; canTrust?: boolean }
+  | { step: 'enroll'; challenge: string; firstName: string; secret: string; otpauthUri: string; canTrust?: boolean }
+  | { step: 'done'; sessionToken: string; user: SessionUser; replaced: boolean; ipWarning?: { count: number; ips: string[] } | null; trustedUntil?: string | null };
 
 export class AuthFnError extends Error {
   constructor(message: string, readonly status: number, readonly body: Record<string, unknown> = {}) { super(message); }
@@ -75,11 +91,11 @@ async function call<T>(action: string, body: Record<string, unknown>): Promise<T
 
 /** Step 1: User ID and password. */
 export const startLogin = (identifier: string, password: string) =>
-  call<LoginStep>('login', { identifier, password });
+  call<LoginStep>('login', { identifier, password, deviceId: deviceId() });
 
 /** Step 2: the 6-digit code from the authenticator app (also finishes enrolment). */
-export const verifyCode = (challenge: string, code: string) =>
-  call<LoginStep>('verify', { challenge, code });
+export const verifyCode = (challenge: string, code: string, trustDevice = false) =>
+  call<LoginStep>('verify', { challenge, code, deviceId: deviceId(), trustDevice });
 
 /** The idle lock: the person's own password again. */
 export const unlockSession = (password: string) =>
@@ -181,7 +197,22 @@ export const ACTIVITY_EVENT_LABEL: Record<string, string> = {
   authenticator_reset: 'Authenticator reset',
   setting_changed: 'Setting changed',
   rollout_logout: 'Everyone signed out (security upgrade)',
+  trusted_device_added: 'Device trusted for 30 days',
+  trusted_device_used: 'Signed in on a trusted device (no code)',
+  trusted_device_revoked: 'Trusted device revoked',
 };
+
+// ── Trusted devices (no code for 30 days on a device that passed it) ──
+export type TrustedDevice = {
+  id: string; user_kind: 'staff' | 'client'; user_id: string; display_name: string | null;
+  ip: string | null; user_agent: string | null; created_at: string; expires_at: string;
+  last_used_at: string | null; last_ip: string | null;
+};
+export const loadTrustedDevices = () =>
+  rpc<TrustedDevice[]>('auth_trusted_devices_list', { p_token: getSessionToken() });
+/** One device (id), or every device of one person (userId). Returns how many were revoked. */
+export const revokeTrustedDevice = (target: { id?: string; userId?: string }) =>
+  rpc<number>('auth_trusted_device_revoke', { p_token: getSessionToken(), p_id: target.id ?? null, p_user_id: target.userId ?? null });
 
 /** "Chrome 131 on Windows" from a user agent. */
 export function browserLabel(ua: string | null | undefined): string {

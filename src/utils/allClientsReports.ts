@@ -12,6 +12,7 @@
 // if you change them on SuspendedRecoPage or GstReceivableRecoPage.
 
 import { supabase } from '@/integrations/supabase/client';
+import { readPortalPasswords } from '@/lib/portalSecrets';
 import { computeGstr1OutputTax } from './computeGstr1OutputTax';
 import { computeTotal4A } from './builderPartialItc';
 import type { RecoViewData } from '@/lib/itcReco/viewTypes';
@@ -515,10 +516,12 @@ export interface ClientCredentialRow {
 export const fetchClientCredentials = async (): Promise<ClientCredentialRow[]> => {
   const { data, error } = await supabase
     .from('clients')
-    .select('id, name, gstin, gst_user_id, gst_password')
+    .select('id, name, gstin, gst_user_id')
     .order('name');
   if (error) throw error;
-  return (data || []) as ClientCredentialRow[];
+  // The passwords from the private table (portalSecrets.ts), the read logged.
+  const passwords = await readPortalPasswords();
+  return (data || []).map((c) => ({ ...c, gst_password: passwords.get(c.id) ?? null })) as ClientCredentialRow[];
 };
 
 export const buildClientCredentials = async (): Promise<ReportTable> => {

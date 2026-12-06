@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, type LoginResult } from '@/contexts/AuthContext';
+import { Checkbox } from '@/components/ui/checkbox';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,7 +25,9 @@ const LoginPage: React.FC = () => {
   const [pendingUserName, setPendingUserName] = useState('');
   
   // After the password: the authenticator code ('totp'), or its first set-up ('enroll').
-  const [codeStep, setCodeStep] = useState<{ kind: 'totp' | 'enroll'; challenge: string; secret?: string; otpauthUri?: string } | null>(null);
+  const [codeStep, setCodeStep] = useState<{ kind: 'totp' | 'enroll'; challenge: string; secret?: string; otpauthUri?: string; canTrust?: boolean } | null>(null);
+  // "Trust this device for 30 days": no code on this device until then (never offered to the seller's login).
+  const [trustDevice, setTrustDevice] = useState(true);
   const [code, setCode] = useState('');
   const [qr, setQr] = useState<string | null>(null);
   // Signed in from more than 3 IP addresses this financial year: said before going on.
@@ -56,7 +59,7 @@ const LoginPage: React.FC = () => {
       return;
     }
     if (result.step && result.challenge) {
-      setCodeStep({ kind: result.step, challenge: result.challenge, secret: result.secret, otpauthUri: result.otpauthUri });
+      setCodeStep({ kind: result.step, challenge: result.challenge, secret: result.secret, otpauthUri: result.otpauthUri, canTrust: result.canTrust });
       setCode('');
       return;
     }
@@ -72,7 +75,7 @@ const LoginPage: React.FC = () => {
     if (!codeStep || value.length !== 6 || isLoading) return;
     setIsLoading(true);
     try {
-      const result = await verifyLoginCode(codeStep.challenge, value);
+      const result = await verifyLoginCode(codeStep.challenge, value, !!codeStep.canTrust && trustDevice);
       if (!result.success) setCode('');
       afterStep(result);
     } finally {
@@ -194,6 +197,22 @@ const LoginPage: React.FC = () => {
                       Enter the 6-digit code from your authenticator app.
                     </p>
                   </div>
+                )}
+                {codeStep.canTrust && (
+                  <label className="flex items-start gap-2 text-sm cursor-pointer select-none">
+                    <Checkbox
+                      checked={trustDevice}
+                      onCheckedChange={(v) => setTrustDevice(v === true)}
+                      disabled={isLoading}
+                      className="mt-0.5"
+                    />
+                    <span>
+                      Trust this device for 30 days
+                      <span className="block text-xs text-muted-foreground">
+                        No code on this computer and browser until then. Leave unticked on a shared or public computer.
+                      </span>
+                    </span>
+                  </label>
                 )}
                 <div className="flex justify-center">
                   <InputOTP

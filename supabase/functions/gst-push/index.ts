@@ -142,14 +142,20 @@ Deno.serve(async (req: Request) => {
     }
 
     // 1) Client + GST-portal credentials (stored on the client record).
-    const { data: client, error: clientErr } = await supabase
+    const { data: clientRow, error: clientErr } = await supabase
       .from('clients')
       .select('id, name, gstin, gst_user_id, gst_password')
       .eq('id', clientId)
       .maybeSingle();
 
     if (clientErr) return json({ ok: false, error: `Failed to load client: ${clientErr.message}` });
-    if (!client) return json({ ok: false, error: 'Client not found.' });
+    if (!clientRow) return json({ ok: false, error: 'Client not found.' });
+    // 6 Dec 2026 (20261206120000): the password lives in the private
+    // client_portal_secrets (clients.gst_password is kept empty); a database
+    // from before that still has it on the client.
+    const { data: secret } = await supabase
+      .from('client_portal_secrets').select('gst_password').eq('client_id', clientId).maybeSingle();
+    const client = { ...clientRow, gst_password: (secret?.gst_password as string | undefined) || clientRow.gst_password };
     if (!client.gst_user_id || !client.gst_password) {
       return json({
         ok: false,

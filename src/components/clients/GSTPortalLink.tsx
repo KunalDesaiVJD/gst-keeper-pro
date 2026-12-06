@@ -7,6 +7,7 @@ import { PasswordInput } from '@/components/ui/password-input';
 import { ExternalLink, Copy, Check, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
+import { readPortalPassword } from '@/lib/portalSecrets';
 import { WS_BTN } from '@/components/workspace/theme';
 
 interface GSTPortalLinkProps {
@@ -25,16 +26,18 @@ const GSTPortalLink: React.FC<GSTPortalLinkProps> = ({ clientId, clientName }) =
     try {
       const { data, error } = await supabase
         .from('clients')
-        .select('gst_user_id, gst_password')
+        .select('gst_user_id')
         .eq('id', clientId)
         .single();
 
       if (error) throw error;
+      // The password from the private table (portalSecrets.ts), the read logged.
+      const password = await readPortalPassword(clientId);
 
-      if (data?.gst_user_id || data?.gst_password) {
+      if (data?.gst_user_id || password) {
         setCredentials({
           userId: data.gst_user_id || '',
-          password: data.gst_password || '',
+          password: password || '',
         });
       } else {
         setCredentials(null);
