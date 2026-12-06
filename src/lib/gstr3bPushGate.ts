@@ -5,10 +5,10 @@ import { manualSourceLabel } from '@/lib/manualSource';
 // function, gstr3b_push_gate(client, period), decides for the GSTR-3B page's
 // push, its JSON download and the browser extension (0.16.0), so all three
 // agree. It passes only when Suspended Reco and GST Receivable Reco (from
-// 06/2026) are pulled from the portal, or allowed manual by the superadmin,
+// 06/2026) are pulled from the portal, or allowed manual by the Firm Admin,
 // and show no difference after the ₹10 tolerance, under every head as well
 // as in total (Builder + NO_ITC: the Suspended Reco difference is waived). Nil returns are included. An
-// override of the opening balance by the superadmin or a GST Manager is how
+// override of the opening balance by the Firm Admin or a GST Manager is how
 // a difference is cleared. Migration 20261021120000;
 // docs/2B_RECONCILIATION_FLOW.md §14.
 //

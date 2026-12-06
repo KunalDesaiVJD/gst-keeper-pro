@@ -7,7 +7,7 @@ import Sidebar, { SidebarContents } from './Sidebar';
 import NotificationBell from '@/components/notices/NotificationBell';
 import SearchPalette from '@/components/notices/SearchPalette';
 import AutopilotBadge from '@/components/notices/autopilot/AutopilotBadge';
-import { Loader2, Lock, Menu } from 'lucide-react';
+import { Loader2, Lock, LogOut, Menu } from 'lucide-react';
 import { PERMISSION_LABEL, moduleForPath, type ModuleKey } from '@/lib/permissionCatalog';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -41,7 +41,7 @@ const NoScreenAccess: React.FC<{ module: ModuleKey | null }> = ({ module }) => (
 );
 
 const MainLayout: React.FC = () => {
-  const { isAuthenticated, isLoading, isStaffRole, canOpenPath, canOpenModule } = useAuth();
+  const { isAuthenticated, isLoading, isStaffRole, canOpenPath, canOpenModule, user, logout } = useAuth();
   const location = useLocation();
   const [isSidebarMinimized, setIsSidebarMinimized] = useState(true);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
@@ -69,6 +69,28 @@ const MainLayout: React.FC = () => {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+
+  // The superadmin is the seller's login (6 Dec 2026): subscriptions and
+  // Firm Admins only, none of the firm's screens.
+  if (user?.role === 'superadmin') {
+    if (location.pathname !== '/subscriptions') return <Navigate to="/subscriptions" replace />;
+    return (
+      <div className="min-h-screen bg-background">
+        <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-border bg-card px-4 py-2 shadow-sm">
+          <img src={logo} alt="GST Keeper" className="h-7 w-auto object-contain" />
+          <span className="text-sm font-medium text-muted-foreground">Superadmin · Subscriptions</span>
+          <Button variant="ghost" size="sm" className="ml-auto gap-1" onClick={() => void logout()}>
+            <LogOut className="h-4 w-4" />Log out
+          </Button>
+        </header>
+        <main className="mx-auto max-w-7xl px-4 pb-16 pt-4 md:px-6 md:pt-6">
+          <ErrorBoundary resetKey={location.pathname}>
+            <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
+          </ErrorBoundary>
+        </main>
+      </div>
+    );
   }
 
   return (

@@ -68,6 +68,7 @@ const BuilderFsiPage = lazy(() => import("@/pages/BuilderFsiPage"));
 const BuilderReportsPage = lazy(() => import("@/pages/BuilderReportsPage"));
 const ManageEmployeesPage = lazy(() => import("@/pages/ManageEmployeesPage"));
 const UserControlPage = lazy(() => import("@/pages/UserControlPage"));
+const SubscriptionsPage = lazy(() => import("@/pages/SubscriptionsPage"));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
 const RemindersPage = lazy(() => import("@/pages/RemindersPage"));
 const LitigationMattersPage = lazy(() => import("@/pages/LitigationMattersPage"));
@@ -164,6 +165,7 @@ const App = () => (
                   <Route path="/drc03-all" element={<AllClientsDrc03Page />} />
                   <Route path="/manage-employees" element={<ManageEmployeesPage />} />
                   <Route path="/user-control" element={<UserControlPage />} />
+                  <Route path="/subscriptions" element={<SubscriptionsPage />} />
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/change-history" element={<StaffGuard><ChangeHistoryPage /></StaffGuard>} />
                 </Route>

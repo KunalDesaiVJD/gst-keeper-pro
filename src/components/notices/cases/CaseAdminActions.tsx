@@ -1,5 +1,5 @@
 // Closing a case for good, reopening it, or marking it handled elsewhere (by
-// another CA): superadmin and GST manager only, checked again in the database
+// another CA): Firm Admin and GST manager only, checked again in the database
 // (notice_case_close / notice_case_reopen / notice_case_exclude, migration
 // 20261013110000). A case handled elsewhere leaves every tile, list and count.
 import React, { useState } from 'react';

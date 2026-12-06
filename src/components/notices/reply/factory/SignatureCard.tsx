@@ -1,5 +1,5 @@
 // The signature block every reply ends with (notice_settings.reply_place and
-// reply_signatory; contract §B). A GST manager or the superadmin sets it;
+// reply_signatory; contract §B). A GST manager or the Firm Admin sets it;
 // everyone else reads it. Saving it prepares the replies of every open notice
 // again (trg_notice_settings_reply_options), so the toast says so. The no dash
 // rule holds here too: the database refuses a dash in either field.
@@ -55,7 +55,7 @@ export const SignatureCard: React.FC<{ canEdit: boolean; actor: Actor | null }> 
     <SectionCard title="Signature block"
       description={canEdit
         ? 'Every reply ends with this place and signatory. Saving writes the replies prepared for every open notice again.'
-        : 'Every reply ends with this place and signatory. Only a GST manager or the superadmin changes them.'}>
+        : 'Every reply ends with this place and signatory. Only a GST manager or the Firm Admin changes them.'}>
       {q.error ? <LoadError what="the signature block" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <Skeleton className="h-16 w-full" />
         : !canEdit ? (

@@ -531,7 +531,7 @@ const Import2BTab: React.FC = () => {
   // Prior month (docs §13): the month's GSTR-3B is Filed, or a later one is,
   // as the database reads it (twob_month_state). 2B documents and their
   // decisions are then read-only for everyone; books entries change only by
-  // a GST Manager or the superadmin, through twob_prior_books_apply.
+  // a GST Manager or the Firm Admin, through twob_prior_books_apply.
   const [monthState, setMonthState] = useState<TwobMonthState>(OPEN_MONTH);
   const monthStateRef = useRef(monthState);
   monthStateRef.current = monthState;
@@ -619,8 +619,8 @@ const Import2BTab: React.FC = () => {
   const isStaff = isStaffRole();
   // A prior month (filed, or a later month filed) is read-only for its 2B
   // documents, reclaims, Expense outs and book entries, for everyone (the
-  // superadmin's filed-month edits of §9 end there, 21 Oct 2026). Its books
-  // register and Post stay with a GST Manager or the superadmin, through
+  // Firm Admin's filed-month edits of §9 end there, 21 Oct 2026). Its books
+  // register and Post stay with a GST Manager or the Firm Admin, through
   // the one door (twob_prior_books_apply), with a preview first.
   const isPrior = monthState.isPrior;
   const canPriorBooks = canChangePriorBooks(user?.role);
@@ -632,7 +632,7 @@ const Import2BTab: React.FC = () => {
   const readOnly = isPrior || !(isStaff || isOwnClient);
   // A save on Import 2B changes the 2B Reconciliation ledger (docs §15), as
   // Post did: the Import 2B & post permission's, as Post was (a GST Manager
-  // and the superadmin hold every permission). Without it the month is
+  // and the Firm Admin hold every permission). Without it the month is
   // shown, and the Pending items decisions and deletes stay as before; the
   // database refuses a save that would change the ledger anyway.
   // Without it (an employee whose position lacks it), the saves that change
@@ -2199,7 +2199,7 @@ const Import2BTab: React.FC = () => {
   // An open month: each save writes through to the 2B Reconciliation ledger
   // in the database, in the same statement (docs §15). A prior month: every
   // books change goes through the one door with its Not in 2B write-through
-  // (twob_import2b_prior_save), a GST Manager or the superadmin only. A cell
+  // (twob_import2b_prior_save), a GST Manager or the Firm Admin only. A cell
   // whose row posts nothing is saved without a confirm; when the ledger or a
   // later month changes with it, the preview is shown and the save and the
   // ledger change are confirmed together.
@@ -2219,7 +2219,7 @@ const Import2BTab: React.FC = () => {
   };
 
   // A new row has no date or supplier, so it posts nothing: any staff in an
-  // open month adds one (a GST Manager or the superadmin in a filed month).
+  // open month adds one (a GST Manager or the Firm Admin in a filed month).
   // It joins the list only while its (client, month) is still selected.
   const addBookRow = async () => {
     if (booksReadOnly || !selectedClient || !selectedMonth) return;
@@ -2583,7 +2583,7 @@ const Import2BTab: React.FC = () => {
   // 2B Reconciliation since) says so, and staff who may post bring it up to
   // date with the same rules, previewed: an open month by
   // twob_import2b_catch_up; a filed month's Not in 2B side by a GST Manager
-  // or the superadmin, through the door (its Not in Books side follows the
+  // or the Firm Admin, through the door (its Not in Books side follows the
   // filed 2B and is named).
   const currentLabel = useMemo(() => periodMonthLabel(selectedMonth), [selectedMonth]);
   const stepLine = useMemo(() => outOfStepLine(outOfStep, isPrior), [outOfStep, isPrior]);

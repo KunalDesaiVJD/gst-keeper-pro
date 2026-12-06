@@ -170,7 +170,7 @@ const EmailBillsNotInBooksDialog: React.FC<{
           {duplicates.length > 0 && (
             <p className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
               {duplicates.length} ledger row{duplicates.length === 1 ? ' repeats' : 's repeat'} a document already listed (same supplier, number and
-              figures, a day apart): each is sent once. Have the repeats removed from the ledger on 2B Reconciliation (the superadmin can edit a Strict client's)
+              figures, a day apart): each is sent once. Have the repeats removed from the ledger on 2B Reconciliation (the Firm Admin can edit a Strict client's)
               ({duplicates.slice(0, 3).map((d) => d.docNo).join(', ')}{duplicates.length > 3 ? ', …' : ''}).
             </p>
           )}

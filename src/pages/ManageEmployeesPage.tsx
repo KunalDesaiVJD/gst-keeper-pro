@@ -55,7 +55,7 @@ const RequiredMark: React.FC = () => (
 
 const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = false }) => {
   const { user, canManageEmployees, canManagePositions, canChangeStaffLevel } = useAuth();
-  // A change waiting for the superadmin's password (the GST Manager level is theirs alone).
+  // A change waiting for the Firm Admin's password (the GST Manager level is theirs alone).
   const [passwordAsk, setPasswordAsk] = useState<{ title: string; confirmText: string; run: (password: string) => Promise<void> } | null>(null);
   // Set while the Add dialog closes to make way for the password prompt, so
   // the closing dialog does not hand focus back to its trigger behind it.
@@ -153,7 +153,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
     if (!user) return;
     const level = newEmployee.role;
     if (level === 'gst_manager' && !canChangeStaffLevel()) {
-      toast.error('Only the superadmin can add a GST Manager.');
+      toast.error('Only the Firm Admin can add a GST Manager.');
       return;
     }
     const positionId = newEmployee.positionId;
@@ -211,7 +211,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
   const handleDeleteEmployee = async (emp: Employee) => {
     if (!user) return;
     if (emp.role === 'gst_manager' && !canChangeStaffLevel()) {
-      toast.error('Only the superadmin can remove a GST Manager.');
+      toast.error('Only the Firm Admin can remove a GST Manager.');
       return;
     }
     if (!(await confirm({
@@ -416,7 +416,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
                     className="text-destructive hover:text-destructive hover:bg-destructive/10"
                     onClick={() => handleDeleteEmployee(emp)}
                     disabled={emp.role === 'gst_manager' && !canChangeStaffLevel()}
-                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the superadmin can remove a GST Manager' : undefined}
+                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : undefined}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

@@ -163,7 +163,7 @@ export function overrideTaxCols<R extends OverrideRow>(
     order?: Array<keyof Tax>;
     names?: Record<keyof Tax, string>;
     group?: string;
-    /** Rows whose figure comes from a source while the user is not the superadmin — read-only (sourceLock.ts). */
+    /** Rows whose figure comes from a source while the user is not the Firm Admin — read-only (sourceLock.ts). */
     locked?: (r: R) => boolean;
   } = {},
 ): GridColumn<R>[] {
@@ -193,7 +193,7 @@ export function overrideTaxCols<R extends OverrideRow>(
           h === 's'
             ? SGST_LOCKED_TITLE
             : locked(r)
-              ? `${r.v == null ? 'Computed' : 'Typed over by a superadmin'}. ${LOCKED_TITLE.filled}`
+              ? `${r.v == null ? 'Computed' : 'Typed over by a Firm Admin'}. ${LOCKED_TITLE.filled}`
               : r.v == null && r.computed
                 ? (typeof opts.computedHint === 'function' ? opts.computedHint(r) : opts.computedHint) ?? 'Computed — type to override'
                 : undefined,

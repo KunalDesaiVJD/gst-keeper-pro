@@ -99,7 +99,7 @@ export const RowSrc: React.FC<{ src: React.ReactNode; step?: StepKey; link?: Rea
 
 /**
  * "Use computed" reset for a nullable override (hidden when nothing is typed,
- * and for anyone but the superadmin — every such figure comes from a source, sourceLock.ts).
+ * and for anyone but the Firm Admin — every such figure comes from a source, sourceLock.ts).
  */
 export const ResetButton: React.FC<{ show: boolean; onClick: () => void; children: React.ReactNode }> = ({ show, onClick, children }) => {
   const { canEditSource } = useWorkspace();

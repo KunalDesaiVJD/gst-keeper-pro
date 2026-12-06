@@ -52,7 +52,7 @@ const ReviewStep: React.FC = () => {
           </p>
         ) : (
           <p className="text-[11px] leading-snug text-muted-foreground">
-            Give every open difference a reason (or fix the figure), answer the self-validation and mark it prepared; a second person verifies it, and a GST manager or the superadmin who neither prepared nor verified it reviews and locks it.
+            Give every open difference a reason (or fix the figure), answer the self-validation and mark it prepared; a second person verifies it, and a GST manager or the Firm Admin who neither prepared nor verified it reviews and locks it.
           </p>
         )}
       >

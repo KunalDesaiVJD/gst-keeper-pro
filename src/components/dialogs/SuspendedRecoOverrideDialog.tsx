@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 
-// The superadmin and GST Managers override (canManualOverride, 21 Oct 2026).
+// The Firm Admin and GST Managers override (canManualOverride, 21 Oct 2026).
 // A reason of at least 5 characters is required; the database refuses an
 // override without one, and keeps who, when and why (reco_opening_log).
 const MIN_REASON = 5;
@@ -56,7 +56,7 @@ const SuspendedRecoOverrideDialog: React.FC<Props> = ({
         <DialogHeader>
           <DialogTitle>Manual Override</DialogTitle>
           <DialogDescription>
-            Override the opening balance values. Only the superadmin or a GST Manager can do this. Give the reason; it is kept with the override.
+            Override the opening balance values. Only the Firm Admin or a GST Manager can do this. Give the reason; it is kept with the override.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-4">

@@ -13424,7 +13424,7 @@ export type Database = {
       }
     }
     Enums: {
-      app_role: "superadmin" | "gst_manager" | "employee" | "client"
+      app_role: "superadmin" | "firm_admin" | "gst_manager" | "employee" | "client"
       filing_status_type:
         | "Prepared"
         | "Data Pending"
@@ -13583,7 +13583,7 @@ export const Constants = {
   },
   public: {
     Enums: {
-      app_role: ["superadmin", "gst_manager", "employee", "client"],
+      app_role: ["superadmin", "firm_admin", "gst_manager", "employee", "client"],
       filing_status_type: [
         "Prepared",
         "Data Pending",

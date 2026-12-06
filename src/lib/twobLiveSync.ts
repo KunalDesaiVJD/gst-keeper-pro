@@ -98,7 +98,7 @@ export function changeShown(change: LedgerChange, view: { clientId: string; peri
  * them back with their ids (round 8 then linked some by an update; since
  * round 9 the insert carries the link), so its delete of a row the reloaded
  * page holds, or its insert before the link, read as someone else's change,
- * and the superadmin was told after their own Restore that the ledger "was
+ * and the Firm Admin was told after their own Restore that the ledger "was
  * changed elsewhere".
  */
 export function changesShown(changes: readonly LedgerChange[], view: { clientId: string; period: string },

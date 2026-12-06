@@ -41,7 +41,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
  * Sign-off & lock: the working is allotted, then prepared, verified by a
- * second person, and reviewed & locked by a GST manager or the superadmin who
+ * second person, and reviewed & locked by a GST manager or the Firm Admin who
  * neither prepared nor verified it. The database enforces who may sign and
  * records each stamp, the checklist and the payables, and snapshots every
  * sheet at the lock. A client login sees who signed and when — no notes.
@@ -98,7 +98,7 @@ export const LockPanel: React.FC = () => {
 
   const nextAfter = (fn: (n: SignoffState) => string) => fn; // readability in the calls below
 
-  // ---- Allotment (GST manager / superadmin), from the step's chip
+  // ---- Allotment (GST manager / Firm Admin), from the step's chip
   const { staff, loading: staffLoading, error: staffError, reload: reloadStaff } = useStaffList();
   const [picking, setPicking] = useState<Slot | null>(null);
   const allot = async (slot: Slot, userId: string | null, name: string | null) => {
@@ -197,7 +197,7 @@ export const LockPanel: React.FC = () => {
       if (cur === 'verify') {
         const c = can(s, me, 'verify');
         const back = can(s, me, 'send_back');
-        // The superadmin may lock without a verification, with a recorded reason.
+        // The Firm Admin may lock without a verification, with a recorded reason.
         const skip = can(s, me, 'lock');
         const override = skip.ok && !!skip.override;
         if (!c.ok && !back.ok && !override) return why(c.reason);
@@ -250,7 +250,7 @@ export const LockPanel: React.FC = () => {
           )}
           {can(s, me, 'unlock').ok
             ? row(<Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => setDialog('unlock')}><LockOpen className="mr-1 h-3.5 w-3.5" /> Unlock FY {financialYear}…</Button>)
-            : why('Only the superadmin, a GST manager or a user with the unlock-sheets permission can unlock it.')}
+            : why('Only the Firm Admin, a GST manager or a user with the unlock-sheets permission can unlock it.')}
         </>
       );
     }
@@ -270,7 +270,7 @@ export const LockPanel: React.FC = () => {
             {back.ok && <Button size="sm" variant="ghost" className="h-7" disabled={!!busy} onClick={() => setDialog('send_back')}><CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Send back…</Button>}
           </>,
         )}
-        {c.ok && c.override && why(`${c.override} As the superadmin you can still lock it, with a reason that is recorded.`)}
+        {c.ok && c.override && why(`${c.override} As the Firm Admin you can still lock it, with a reason that is recorded.`)}
         {!c.ok && why(c.reason)}
       </>
     );
@@ -417,7 +417,7 @@ const PrepareDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => voi
  * Verify, or review & lock. Both show the figure changes made by others since
  * the previous stamp, which have to be ticked as checked — the database
  * refuses if more changed meanwhile. The lock also takes the review checklist
- * and, for a superadmin override, the reason.
+ * and, for a Firm Admin override, the reason.
  */
 const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChange: (o: boolean) => void; busy: boolean }> = ({ kind, open, onOpenChange, busy: _busy }) => {
   const { client, financialYear, signoffState: s, me, signoff, setStatus, workings: w, userName } = useWorkspace();
@@ -523,7 +523,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
 
         {override && (
           <div className="space-y-1.5 rounded-md border border-warning/50 bg-warning/10 p-2.5">
-            <p className="flex items-start gap-1.5 text-xs"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden /> {override} {kind === 'verify' ? 'The reason is logged and printed on the sign-off page.' : 'Locking now is a superadmin override; the reason is printed on the sign-off page.'}</p>
+            <p className="flex items-start gap-1.5 text-xs"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden /> {override} {kind === 'verify' ? 'The reason is logged and printed on the sign-off page.' : 'Locking now is a Firm Admin override; the reason is printed on the sign-off page.'}</p>
             <Label htmlFor="override-reason" className="text-xs">{kind === 'verify' ? 'Reason for verifying your own preparation (required)' : 'Override reason (required)'}</Label>
             <Textarea id="override-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
           </div>

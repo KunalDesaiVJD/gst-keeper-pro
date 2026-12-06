@@ -117,7 +117,7 @@ interface UserControlPageProps {
 const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) => {
   const { user, canManagePositions, canChangeStaffLevel } = useAuth();
   const confirm = useConfirm();
-  // A level change waiting for the superadmin's password (staff_set_level).
+  // A level change waiting for the Firm Admin's password (staff_set_level).
   const [levelAsk, setLevelAsk] = useState<{ person: Staff; level: StaffLevel } | null>(null);
   // Set while the level list closes to make way for the password prompt, so
   // the list does not take focus back from the password box.
@@ -455,7 +455,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
       ) : tab === 'people' ? (
         <SectionCard
           title="People"
-          description={`Pick a role for each employee; use "Give extra" for anything one person needs beyond their role. GST Managers and the Superadmin have every permission by level. ${canChangeStaffLevel() ? 'Changing a level asks for your password.' : 'Only the superadmin changes a level.'}`}
+          description={`Pick a role for each employee; use "Give extra" for anything one person needs beyond their role. GST Managers and the Firm Admin have every permission by level. ${canChangeStaffLevel() ? 'Changing a level asks for your password.' : 'Only the Firm Admin changes a level.'}`}
         >
           {!extrasReady && (
             <Note tone="warn">Extra permissions are not switched on in the database yet. Roles work as before.</Note>
@@ -499,7 +499,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                             </SelectContent>
                           </Select>
                         ) : (
-                          <span title="Only the superadmin changes a level">
+                          <span title="Only the Firm Admin changes a level">
                             <Badge variant={s.role === 'gst_manager' ? 'default' : 'secondary'} className="text-[10px]">{ROLE_LABEL[s.role]}</Badge>
                           </span>
                         )}
@@ -754,7 +754,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
         <ClientAccessTab
           people={employees}
           actorId={user?.id || ''}
-          nameOf={(id) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Superadmin') : '—')}
+          nameOf={(id) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : '—')}
         />
       ) : tab === 'catalog' ? (
         <SectionCard
@@ -806,7 +806,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
             </table>
           </div>
           <Note tone="position">
-            Never given to an employee, by role or as an extra; GST Managers and the Superadmin only:{' '}
+            Never given to an employee, by role or as an extra; GST Managers and the Firm Admin only:{' '}
             {ROLE_ONLY_CONTROLS.join('; ')}.
           </Note>
         </SectionCard>
@@ -836,7 +836,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                       {[l.user_id ? nameOf.get(l.user_id) || l.user_id.slice(0, 8) : '', l.permission_key ? labelOf(l.permission_key) : '']
                         .filter(Boolean).join(': ')}
                     </td>
-                    <td className={cn(WS_TD, 'border-r-0')}>{l.actor_id ? nameOf.get(l.actor_id) || (l.actor_id === user?.id ? 'You' : 'Superadmin') : '—'}</td>
+                    <td className={cn(WS_TD, 'border-r-0')}>{l.actor_id ? nameOf.get(l.actor_id) || (l.actor_id === user?.id ? 'You' : 'Firm Admin') : '—'}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,5 +1,5 @@
 // User Roles
-export type UserRole = 'superadmin' | 'gst_manager' | 'employee' | 'client';
+export type UserRole = 'superadmin' | 'firm_admin' | 'gst_manager' | 'employee' | 'client';
 
 // Registration Types - ISD added for GSTR-6, IFF for quarterly filing
 export type RegistrationType = 'Regular' | 'Composition' | 'Tax Deductor' | 'ISD' | 'IFF';
@@ -31,7 +31,7 @@ export const filingStatusDisplayLabel = (status: FilingStatusType | string): str
 // it disabled and the `mark_filing_pushed` RPC is the only way in. 'Filed'
 // (21 Oct 2026) is evidence that the portal holds the filed return: it comes
 // from the extension's portal pull (filing_record_pull), or an attach by hand
-// (filing_attach_manual: under the superadmin's allowance for GSTR-1 /
+// (filing_attach_manual: under the Firm Admin's allowance for GSTR-1 /
 // GSTR-3B, or the manual route the other returns keep). Database triggers reject every
 // other write that moves a row into either; the UI rules here are the
 // courtesy layer, not the enforcement.

@@ -200,7 +200,7 @@ check('needs_request offers "Request approval" (the words the database names) to
   && D.directFilingActionLabel('pending', true) === 'Review request' && D.directFilingActionLabel('approved', false) === null && D.directFilingActionLabel('pushed', true) === null);
 const table = fs.readFileSync(path.join(root, 'src/components/filing/FilingTable.tsx'), 'utf8');
 check('the row\'s Pull is not disabled for a held-back return (it opens the request)', /const pullDisabled = ctx\.pulling \|\| p\.pullRunning;/.test(table)
-  && /disabled=\{pullDisabled\}/.test(table) && !/ctx\.pullBlocked && !p\.isSuperadmin/.test(table));
+  && /disabled=\{pullDisabled\}/.test(table) && !/ctx\.pullBlocked && !p\.isFirmAdmin/.test(table));
 check('the held-back badge shows on every return type, not only the GSTR-1 tab', /\{p\.directFilingBadge\(record\)\}/.test(table) && !/returnType === 'GSTR-1' && p\.directFilingBadge/.test(table));
 check('a held-back row\'s Pull opens the request for every staff level', /const pullOne = \(record: FilingRecord\) => \{\s*if \(isDirectFilingBlocked\(directFilingStateFor\(record\)\)\) \{\s*openDirectFilingDialog/.test(page)
   && /Request approval: direct filing/.test(fs.readFileSync(path.join(root, 'src/components/filing/RequestDirectFilingDialog.tsx'), 'utf8')));
@@ -266,12 +266,12 @@ check('bulk pull: a pulled row without a checked PDF is asked for again; a check
   L.wantedInBulkPull(pulledNoPdf) && !L.wantedInBulkPull(pulledPdf) && !L.wantedInBulkPull(manualRow));
 check('only a portal row with a PDF holds a checked portal PDF', !!L.holdsCheckedPortalPdf && holds(pulledPdf) && !holds(pulledNoPdf)
   && !holds(legacy) && !holds(manualRow));
-const base = { canEdit: true, isSuperadmin: true, notApplicable: false, lockedOut: false, allowance: null };
+const base = { canEdit: true, isFirmAdmin: true, notApplicable: false, lockedOut: false, allowance: null };
 check('the superadmin can allow a manual upload on a row whose PDF no pull checked', acts(legacy, base).canAllow && acts(pulledNoPdf, base).canAllow);
 check('but not on a row holding the checked PDF from the portal', !acts(pulledPdf, base).canAllow);
 check('the row says "No checked PDF" with the reason visible, not a plain eye', /record\.pdf_note \? 'No checked PDF' : 'No PDF'/.test(table));
 // Defect 2: no manual upload over a pulled return, and no "Manual allowed" line on it.
-const open = { ...base, isSuperadmin: false, allowance: { used_at: null } };
+const open = { ...base, isFirmAdmin: false, allowance: { used_at: null } };
 check('paperclip and "Manual allowed" line hidden on a row Filed from the portal with its checked PDF',
   !acts(pulledPdf, open).canAttach && !acts(pulledPdf, open).showAllowance);
 check('under an open allowance a row with no checked PDF can be attached', acts(pulledNoPdf, open).canAttach && acts(legacy, open).canAttach
@@ -279,9 +279,9 @@ check('under an open allowance a row with no checked PDF can be attached', acts(
 check('the table uses these rules', /manualActions\(record, \{/.test(table) && /\{showAllowance && allowanceOpen && \(/.test(table));
 // Defect 8, as the lead decided in round 3: GSTR-3B by hand needs an open
 // allowance; GSTR-7 (manual route until its pull is proven) and CMP-08 do not.
-check('GSTR-3B by hand needs an open allowance; GSTR-7 and CMP-08 do not (round 3)', !acts({ status: 'Prepared', return_type: 'GSTR-3B', return_pdf_url: null }, { ...base, isSuperadmin: false }).canAttach
-  && acts({ status: 'Prepared', return_type: 'GSTR-7', return_pdf_url: null }, { ...base, isSuperadmin: false }).canAttach
-  && acts({ status: 'Prepared', return_type: 'CMP-08', return_pdf_url: null }, { ...base, isSuperadmin: false }).canAttach
+check('GSTR-3B by hand needs an open allowance; GSTR-7 and CMP-08 do not (round 3)', !acts({ status: 'Prepared', return_type: 'GSTR-3B', return_pdf_url: null }, { ...base, isFirmAdmin: false }).canAttach
+  && acts({ status: 'Prepared', return_type: 'GSTR-7', return_pdf_url: null }, { ...base, isFirmAdmin: false }).canAttach
+  && acts({ status: 'Prepared', return_type: 'CMP-08', return_pdf_url: null }, { ...base, isFirmAdmin: false }).canAttach
   && L.hasPortalPull('GSTR-6') && L.hasPortalPull('GSTR-7'));
 // Defect 9: the spinner is keyed by client, return and period.
 check('pullKey carries the period', pullKeyOf('c1', 'GSTR-3B', '09/2026') !== pullKeyOf('c1', 'GSTR-3B', '08/2026'));
@@ -290,7 +290,7 @@ check('an August outcome does not answer a September pull', o2.has(pullKeyOf('c1
 check('the page keys pending pulls and outcomes by period', !/const pullKey = /.test(page) && /pullKey\(record\.client_id, record\.return_type, period\)/.test(page)
   && /pullKey\(p\.clientId, p\.return_type, p\.period_month\)/.test(page) && /pullKey\(i\.clientId, i\.return_type, i\.period_month\)/.test(page));
 // Defect 10: held-back rows are named, not called Filed.
-check('"Pull filed returns" names returns held back by the direct-filing rule', /7 returns were not pushed through GST Keeper: the superadmin approves the direct filing first/.test(nothingText(7))
+check('"Pull filed returns" names returns held back by the direct-filing rule', /7 returns were not pushed through GST Keeper: the Firm Admin approves the direct filing first/.test(nothingText(7))
   && nothingText(0) === 'Every return in view is Filed from the portal with its checked PDF and date.'
   && /toast\.info\(bulkPullNothingText\(heldBack, byHand\)/.test(page));
 // Defect 11: Pull and "all" only for whoever may change Filing Status.
@@ -323,7 +323,7 @@ check('round 3: a kept hand PDF is not a checked one', !holds(kept) && unchecked
 check('round 3: it is said wherever the source shows', L.filingSourceText(kept, null, N) === 'Portal (PDF attached by hand, not checked by a pull)');
 check('round 3: Pull filed returns asks for it again', L.wantedInBulkPull(kept));
 check('round 3: the superadmin can allow, and staff attach over it under the allowance', acts(kept, base).canAllow && acts(kept, open).canAttach
-  && acts({ ...kept, return_type: 'GSTR-6' }, { ...base, isSuperadmin: false }).canAttach);
+  && acts({ ...kept, return_type: 'GSTR-6' }, { ...base, isFirmAdmin: false }).canAttach);
 check('round 3: the grid shows it, in words, with the reason on hover', /holdsUncheckedHandPdf\(record\)/.test(table) && /\{UNCHECKED_HAND_PDF\}/.test(table)
   && L.UNCHECKED_HAND_PDF === 'Attached by hand, not checked by a pull');
 globalThis.__tables = { filing_status: [{ id: 'fs2', client_id: 'c1', period_month: '08/2026', return_type: 'GSTR-3B', status: 'Filed', arn: 'AB240826123456X',
@@ -413,7 +413,7 @@ check('round 3: reply evidence says a pulled row was read from the portal', rs.p
 check('round 3: and when its date was typed by hand', rs.typed === 'Filed (Filing Status, read from the portal by the extension\'s pull; the filing date was typed by hand)', JSON.stringify(rs));
 check('round 3: a manual row says whether an exception allowed it; an old row keeps its words',
   rs.manualFree === 'Filed (Filing Status tracker, attached by hand; not fetched from the portal)'
-  && rs.manualAllowed === 'Filed (Filing Status tracker, attached by hand under a superadmin exception; not fetched from the portal)'
+  && rs.manualAllowed === 'Filed (Filing Status tracker, attached by hand under a Firm Admin exception; not fetched from the portal)'
   && rs.legacy === 'Filed (Filing Status tracker; not fetched from the portal)', JSON.stringify(rs));
 
 // ── 2e. Round 4 ───────────────────────────────────────────────────────────
@@ -434,7 +434,7 @@ check('round 4: the period\'s return, as filing_effective_return_type', effSeen
   === 'GSTR-1,GSTR-3B,GSTR-1 (IFF),GSTR-3B (Q),GSTR-3B,GSTR-1,GSTR-6,GSTR-1,GSTR-1 (IFF),GSTR-3B (Q)', effSeen);
 const iffRow = { status: 'Prepared', return_type: 'GSTR-1 (IFF)', return_pdf_url: null, filed_source: null, arn: null };
 const q3bRow = { status: 'Prepared', return_type: 'GSTR-3B (Q)', return_pdf_url: null, filed_source: null, arn: null };
-const staff = { ...base, isSuperadmin: false };
+const staff = { ...base, isFirmAdmin: false };
 const a1 = acts(iffRow, { ...staff, effectiveType: 'GSTR-1' });
 const a2 = acts(q3bRow, { ...staff, effectiveType: 'GSTR-3B' });
 const a3 = acts(iffRow, { ...base, effectiveType: 'GSTR-1' });
@@ -531,7 +531,7 @@ const drawn = draw({
   contextFor: (r) => ({ outcome: null, allowance: null, usedAllowance: null, filedTwin: null, pulling: false, pullBlocked: false, effectiveType: r.return_type }),
   userNames: {}, allStatuses: [], selectedStatuses: [], toggleStatus: noop, clearStatuses: noop, selectedFrequencies: [], toggleFrequency: noop,
   clearFrequencies: noop, selectedTargetDates: [], toggleTargetDate: noop, clearTargetDates: noop, selectedRemarks: [], toggleRemark: noop, clearRemarks: noop,
-  canUnlockSheets: true, canEditFilingStatus: true, isSuperadmin: false, extReady: true, extOutdated: false, pullRunning: false,
+  canUnlockSheets: true, canEditFilingStatus: true, isFirmAdmin: false, extReady: true, extOutdated: false, pullRunning: false,
   gstr1DataClientIds: new Set(), gstr1IsNilByClient: new Map(), retryingCarryForwardId: null, everFiled: ever, carryGaps: gaps, canChangePriorBooks: true,
   directFilingBadge: () => null, onStatusChange: noop, onRemarksChange: noop, onRetryCarryForward: noop, onReopenFiled: noop, onUnlock: noop, onPull: noop,
   onPullClient: noop, onAttach: noop, onAllowManual: noop, onUnfile: noop, onOpenFiling: noop,

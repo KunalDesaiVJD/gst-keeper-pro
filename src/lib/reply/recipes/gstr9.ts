@@ -1,6 +1,6 @@
 // GSTR-9 v GSTR-3B (issue GSTR9_V_3B): when the year's Annual Return working
 // is in the app (annual_return_docs), its Table 9 tax payable — the portal's
-// figure, the books (4N) or a superadmin's override, as the working shows it —
+// figure, the books (4N) or a Firm Admin's override, as the working shows it —
 // against the tax the GSTR-3Bs of the year declared, 3.1(a)+(b)+(d), per
 // head. Without the working the recipe needs data: open the Annual Return.
 import type { AnnexureRow, Head, PortalData, RecipeContext, RecipeResult } from '../types';
@@ -16,7 +16,7 @@ import {
 } from './common';
 import { needsPeriod } from './documentsOnly';
 
-const SOURCE_WORDS: Record<string, string> = { portal: 'GSTR-9 as computed on the portal', '4N': 'the books (Table 4N)', override: 'typed over by the superadmin' };
+const SOURCE_WORDS: Record<string, string> = { portal: 'GSTR-9 as computed on the portal', '4N': 'the books (Table 4N)', override: 'typed over by the Firm Admin' };
 
 export function gstr9Vs3b(ctx: RecipeContext, data: PortalData): RecipeResult {
   const title = 'GSTR-9 v GSTR-3B: tax payable v declared';

@@ -2,7 +2,7 @@
 // audit of 26 Oct 2026: L15 holidays in the working-day clocks, L16 nothing had
 // ever been confirmed by a partner). Every period, percentage, form rule and
 // limitation year is shown with whether a partner has confirmed it; a GST
-// Manager or the superadmin confirms one, correcting it in the same step
+// Manager or the Firm Admin confirms one, correcting it in the same step
 // (litigation_rule_confirm, notice_form_rule_confirm, gst_limitation_year_confirm,
 // 20261026130000). Holidays: gst_holiday_set (20261026100000).
 import React, { useState } from 'react';
@@ -129,7 +129,7 @@ export const LawRulesPanel: React.FC = () => {
     + (d?.years.filter((r) => !r.confirmed_at).length ?? 0);
   return (
     <Panel title={`Law rules · ${open} not confirmed`}
-      info="The periods, percentages, reply days and limitation dates every clock and key date counts with. Each was set by engineering judgement; a partner confirms it here, correcting the figure where the law or a notification says otherwise. Only a GST Manager or the superadmin can confirm.">
+      info="The periods, percentages, reply days and limitation dates every clock and key date counts with. Each was set by engineering judgement; a partner confirms it here, correcting the figure where the law or a notification says otherwise. Only a GST Manager or the Firm Admin can confirm.">
       <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="Kind of rule">
         {([['periods', 'Periods and percentages'], ['forms', 'Forms'], ['years', 'Limitation by year']] as [Tab, string][]).map(([k, label]) => (
           <button key={k} type="button" aria-pressed={tab === k} onClick={() => setTab(k)}

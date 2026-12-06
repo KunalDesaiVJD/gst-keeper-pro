@@ -6,10 +6,10 @@ import { manualSourceLabel, staffNames, type ManualSourceAllowance } from '@/lib
 // decisions of 21 Oct 2026, migration 20261021120000):
 //  - from the Jun-2026 period it comes only from the browser extension's
 //    pull (reco_record_pull), for every client, Nil returns included;
-//  - the CSV upload and Not Applicable need a manual entry the superadmin
+//  - the CSV upload and Not Applicable need a manual entry the Firm Admin
 //    allowed for that client and month (manual_source_allowances, scope
 //    'reco:suspended' / 'reco:receivable'); reco_manual_opening uses it once;
-//  - an override of the opening is the superadmin's or a GST Manager's,
+//  - an override of the opening is the Firm Admin's or a GST Manager's,
 //    through reco_override_opening (who acts is checked there);
 //  - Save writes only what staff type (books closing, the portal_* snapshot);
 //  - Clear Data deletes through reco_clear, so the log names who cleared.
@@ -140,7 +140,7 @@ export async function recordManualOpening(args: {
   if (error) throw error;
 }
 
-/** The opening balance override (superadmin or GST Manager, a reason of at least 5 characters). */
+/** The opening balance override (Firm Admin or GST Manager, a reason of at least 5 characters). */
 export async function recordOverride(args: {
   actorId: string;
   kind: RecoKind;

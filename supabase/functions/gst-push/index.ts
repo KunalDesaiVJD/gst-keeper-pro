@@ -123,11 +123,11 @@ Deno.serve(async (req: Request) => {
       .eq('user_id', actorId)
       .maybeSingle();
     const resolvedRole = roleRow?.role as string | undefined;
-    const STAFF_ROLES = ['superadmin', 'gst_manager', 'employee'];
+    const STAFF_ROLES = ['firm_admin', 'gst_manager', 'employee'];
     if (!resolvedRole || !STAFF_ROLES.includes(resolvedRole)) {
       return json({ ok: false, error: 'Not authorized to push returns to the GST portal.' });
     }
-    let authorized = resolvedRole === 'superadmin' || resolvedRole === 'gst_manager';
+    let authorized = resolvedRole === 'firm_admin' || resolvedRole === 'gst_manager';
     if (!authorized) {
       const { data: permRow } = await supabase
         .from('user_permissions')

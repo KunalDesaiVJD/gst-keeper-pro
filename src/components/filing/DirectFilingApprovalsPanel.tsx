@@ -21,7 +21,7 @@ const fmtWhen = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
 /**
- * Superadmin-only: every open direct-filing request (any client, any period)
+ * Firm Admin-only: every open direct-filing request (any client, any period)
  * with Approve / Reject, plus the last 20 decisions folded away.
  */
 const DirectFilingApprovalsPanel: React.FC<{

@@ -1,5 +1,5 @@
 // The warning before a person links two cases (the firm, 27 October 2026:
-// "Though superadmin or any user try to override anything but should warn
+// "Though Firm Admin or any user try to override anything but should warn
 // atleast for anything which is unusual for linking"). Every link a person
 // makes goes through the law check (migration 20261027140000); when it finds
 // anything, this dialog says what, in red for what GST law does not allow (two

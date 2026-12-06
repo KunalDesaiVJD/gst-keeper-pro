@@ -29,14 +29,14 @@ interface Props {
   onChanged: () => void;
 }
 
-// The superadmin allows a manual entry for one client, month and reco when
+// The Firm Admin allows a manual entry for one client, month and reco when
 // the portal pull cannot be done, or revokes it. Everyone else sees whether
 // one is open. The database checks who acts (manual_source_allow /
 // manual_source_revoke, migration 20261021120000).
 const ManualSourceAllowanceControl: React.FC<Props> = ({ clientId, clientName, periodMonth, scope, what, allowance, openingAllowanceId, names, onChanged }) => {
   const { user } = useAuth();
   const confirm = useConfirm();
-  const isSuperadmin = user?.role === 'superadmin';
+  const isFirmAdmin = user?.role === 'firm_admin';
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,11 +83,11 @@ const ManualSourceAllowanceControl: React.FC<Props> = ({ clientId, clientName, p
     }
   };
 
-  if (!isSuperadmin) {
+  if (!isFirmAdmin) {
     if (!allowance || allowance.used_at) return null;
     return (
       <p className="text-[11px] text-muted-foreground">
-        Manual entry allowed by {names.get(allowance.allowed_by) || 'the superadmin'}: {allowance.reason}. It can be used once.
+        Manual entry allowed by {names.get(allowance.allowed_by) || 'the Firm Admin'}: {allowance.reason}. It can be used once.
       </p>
     );
   }
@@ -105,7 +105,7 @@ const ManualSourceAllowanceControl: React.FC<Props> = ({ clientId, clientName, p
         </>
       ) : (
         <Button size="sm" variant="ghost" className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground" onClick={() => setOpen(true)} disabled={busy}
-          title="Superadmin only: allow one manual entry for this client and month when the portal pull cannot be done">
+          title="Firm Admin only: allow one manual entry for this client and month when the portal pull cannot be done">
           <ShieldCheck className="h-3 w-3" /> Allow manual entry
         </Button>
       )}

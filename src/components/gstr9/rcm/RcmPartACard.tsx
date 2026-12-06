@@ -29,7 +29,7 @@ const fieldPath = (m: MonthKey, h: Head) => `months.${m}.rcm.${h}`;
 /**
  * PART A — AS PER GST PORTAL: 3.1(d) of the as-filed GSTR-3B, month by month
  * (RCM rows 5–22). Read-only here: Portal data › As-filed GSTR-3B is the one
- * place the as-filed figures are typed or corrected (a superadmin only,
+ * place the as-filed figures are typed or corrected (a Firm Admin only,
  * sourceLock.ts); every figure opens its month there.
  */
 const RcmPartACard: React.FC = () => {
@@ -58,7 +58,7 @@ const RcmPartACard: React.FC = () => {
       align: 'left',
       width: 96,
       value: () => null,
-      // The month's row on Portal data › As-filed GSTR-3B (the link a superadmin, who types the cells, still has).
+      // The month's row on Portal data › As-filed GSTR-3B (the link a Firm Admin, who types the cells, still has).
       render: (r) => (
         <FigLink to={portal3b('rcm', r.id)} className="text-left no-underline">
           <SourceChip meta={P.monthMeta[r.id]} manual={monthTyped(r.id)} />
@@ -71,7 +71,7 @@ const RcmPartACard: React.FC = () => {
         width: h === 't' ? 130 : h === 'x' ? 96 : 118,
         editable: () => false,
         title: (r) => {
-          const typed = P.manual?.[fieldPath(r.id, h)] ? 'Typed by hand by a superadmin — a re-import from the portal will ask before replacing it.' : '';
+          const typed = P.manual?.[fieldPath(r.id, h)] ? 'Typed by hand by a Firm Admin — a re-import from the portal will ask before replacing it.' : '';
           return [typed, 'Read-only here — edit on Portal data › As-filed GSTR-3B.'].filter(Boolean).join(' ');
         },
       }),
@@ -88,7 +88,7 @@ const RcmPartACard: React.FC = () => {
       title="Part A — as per GST portal"
       description={canEditSource
         ? '3.1(d) of the as-filed GSTR-3B for each month, fetched from the portal in Portal data. Read-only here: correct a month on Portal data › As-filed 3B.'
-        : '3.1(d) of the as-filed GSTR-3B for each month, fetched from the portal in Portal data. Read-only — only a superadmin can correct a month, on Portal data › As-filed 3B.'}
+        : '3.1(d) of the as-filed GSTR-3B for each month, fetched from the portal in Portal data. Read-only — only a Firm Admin can correct a month, on Portal data › As-filed 3B.'}
       excelRef="RCM rows 5–22 (D9:G22)"
       actions={
         <Button type="button" size="sm" variant="outline" onClick={() => goTo('portal', { portaltab: 'gstr3b', g3btab: 'reco' })}>

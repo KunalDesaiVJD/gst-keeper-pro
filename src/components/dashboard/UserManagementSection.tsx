@@ -40,7 +40,7 @@ interface UserMetrics {
   employees: number;
 }
 
-/** A change waiting for the superadmin's password (the GST Manager level is theirs alone). */
+/** A change waiting for the Firm Admin's password (the GST Manager level is theirs alone). */
 interface PasswordAsk {
   title: string;
   confirmText: string;
@@ -85,7 +85,7 @@ const UserManagementSection: React.FC = () => {
 
       console.log('UserManagement - All profiles fetched:', allProfiles?.length);
 
-      // Fetch all staff roles (not superadmin, not client)
+      // Fetch all staff roles (not Firm Admin, not client)
       const { data: roles, error: rolesError } = await supabase
         .from('user_roles')
         .select('user_id, role')
@@ -199,7 +199,7 @@ const UserManagementSection: React.FC = () => {
     if (!user) return;
     const level = newEmployee.role;
     if (level === 'gst_manager' && !canChangeStaffLevel()) {
-      toast.error('Only the superadmin can add a GST Manager.');
+      toast.error('Only the Firm Admin can add a GST Manager.');
       return;
     }
 
@@ -236,7 +236,7 @@ const UserManagementSection: React.FC = () => {
   const handleDeleteEmployee = async (emp: Employee) => {
     if (!user) return;
     if (emp.role === 'gst_manager' && !canChangeStaffLevel()) {
-      toast.error('Only the superadmin can remove a GST Manager.');
+      toast.error('Only the Firm Admin can remove a GST Manager.');
       return;
     }
     const ok = await confirm({
@@ -262,7 +262,7 @@ const UserManagementSection: React.FC = () => {
   const handleEndSessions = async (emp: Employee) => {
     if (!user) return;
     if (emp.role === 'gst_manager' && !canChangeStaffLevel()) {
-      toast.error('Only the superadmin can log out a GST Manager.');
+      toast.error('Only the Firm Admin can log out a GST Manager.');
       return;
     }
     const ok = await confirm({
@@ -289,7 +289,7 @@ const UserManagementSection: React.FC = () => {
 
   const handleUpdateRole = async () => {
     if (!canChangeStaffLevel()) {
-      toast.error('Only the superadmin can change a staff level.');
+      toast.error('Only the Firm Admin can change a staff level.');
       return;
     }
     if (!editingEmployee || !user) return;
@@ -498,7 +498,7 @@ const UserManagementSection: React.FC = () => {
                     className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
                     onClick={() => handleEndSessions(emp)}
                     disabled={emp.role === 'gst_manager' && !canChangeStaffLevel()}
-                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the superadmin can log out a GST Manager' : 'Log out (must log in again)'}
+                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the Firm Admin can log out a GST Manager' : 'Log out (must log in again)'}
                     aria-label={`Log out ${emp.first_name}`}
                   >
                     <LogOut className="h-3.5 w-3.5" />
@@ -509,7 +509,7 @@ const UserManagementSection: React.FC = () => {
                     className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
                     onClick={() => handleEditEmployee(emp)}
                     disabled={!canChangeStaffLevel()}
-                    title={canChangeStaffLevel() ? 'Change level' : 'Only the superadmin can change a level'}
+                    title={canChangeStaffLevel() ? 'Change level' : 'Only the Firm Admin can change a level'}
                     aria-label={`Change level for ${emp.first_name}`}
                   >
                     <Pencil className="h-3.5 w-3.5" />
@@ -520,7 +520,7 @@ const UserManagementSection: React.FC = () => {
                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                     onClick={() => handleDeleteEmployee(emp)}
                     disabled={emp.role === 'gst_manager' && !canChangeStaffLevel()}
-                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the superadmin can remove a GST Manager' : 'Remove staff member'}
+                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : 'Remove staff member'}
                     aria-label={`Remove staff member ${emp.first_name}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

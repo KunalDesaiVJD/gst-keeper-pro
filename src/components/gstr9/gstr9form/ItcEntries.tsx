@@ -23,7 +23,7 @@ export const Table6Entries: React.FC = () => {
       id: '6G',
       code: '6G',
       label: 'ITC received from ISD',
-      title: canEditSource ? 'Leave blank to use the portal 6G; type to override it' : 'The portal 6G — locked; only a superadmin can type over it',
+      title: canEditSource ? 'Leave blank to use the portal 6G; type to override it' : 'The portal 6G — locked; only a Firm Admin can type over it',
       read: (d) => d.t6G,
       write: (d, v) => ({ ...d, t6G: v }),
       computed: docs.portal.gstr9.t6G,
@@ -37,7 +37,7 @@ export const Table6Entries: React.FC = () => {
   return (
     <SectionCard
       title="Table 6 entries — 6G, 6K, 6L, 6M"
-      description="The only typed rows of GSTR-9 Table 6: 6G overrides the portal's ISD credit (superadmin), 6K to 6M are the TRAN and ITC-01/02/02A credits."
+      description="The only typed rows of GSTR-9 Table 6: 6G overrides the portal's ISD credit (Firm Admin), 6K to 6M are the TRAN and ITC-01/02/02A credits."
       excelRef="GSTR-9 rows 52, 60–62"
     >
       <EntryHeading

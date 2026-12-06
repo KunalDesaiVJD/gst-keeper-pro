@@ -350,7 +350,7 @@ export interface ChangeView {
   lines: ChangeLine[];
   /** A note under the lines (an error, a cut list). */
   note: string | null;
-  /** "manual (allowed by X: reason)" when the change is a manual entry the superadmin allowed. */
+  /** "manual (allowed by X: reason)" when the change is a manual entry the Firm Admin allowed. */
   badge: string | null;
 }
 
@@ -370,7 +370,7 @@ const SOURCE_COLUMNS = ['filed_source', 'opening_source'];
 
 function badgeText(a: AllowanceInfo | undefined, names: Record<string, string>, fallbackBy?: string | null): string {
   if (!a) return 'manual';
-  const by = a.allowed_by ? (names[a.allowed_by] ?? fallbackBy ?? a.allowed_by.slice(0, 8)) : (fallbackBy ?? 'the superadmin');
+  const by = a.allowed_by ? (names[a.allowed_by] ?? fallbackBy ?? a.allowed_by.slice(0, 8)) : (fallbackBy ?? 'the Firm Admin');
   return a.reason ? `manual (allowed by ${by}: ${a.reason})` : `manual (allowed by ${by})`;
 }
 

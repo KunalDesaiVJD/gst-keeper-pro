@@ -36,7 +36,7 @@ export const ApplicabilityChip: React.FC = () => {
     result.notApplicable,
     result.partYear ? `Part year: ${result.partYear}; GSTR-9 covers only that part.` : '',
     result.overridden9 || result.overridden9c
-      ? `Set by the superadmin over the turnover rule${entry?.override_by_name ? ` (${entry.override_by_name})` : ''}${entry?.override_reason ? `: ${entry.override_reason}` : ''}.`
+      ? `Set by the Firm Admin over the turnover rule${entry?.override_by_name ? ` (${entry.override_by_name})` : ''}${entry?.override_reason ? `: ${entry.override_reason}` : ''}.`
       : '',
     t !== null ? `Aggregate turnover FY ${financialYear}: ${crore(t)}.` : `No aggregate turnover typed for FY ${financialYear}.`,
     `GSTR-9 above ${croreText(th.gstr9)}, GSTR-9C above ${croreText(th.gstr9c)}; below, only if the client wishes.`,

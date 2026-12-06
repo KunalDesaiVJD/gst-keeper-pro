@@ -82,7 +82,7 @@ const SettingsPage: React.FC = () => {
               role: userRole?.role || 'employee',
             };
           })
-          .filter(e => e.role !== 'superadmin' && e.role !== 'client');
+          .filter(e => e.role !== 'firm_admin' && e.role !== 'client');
 
         setEmployees(employeeList);
       }

@@ -27,7 +27,7 @@ export interface TurnoverEntry {
   applicability_note: string | null;
   updated_by_name: string | null;
   updated_at: string | null;
-  /** The superadmin's override over the turnover rule; null = auto. */
+  /** The Firm Admin's override over the turnover rule; null = auto. */
   gstr9_override: Override | null;
   gstr9c_override: Override | null;
   override_reason: string | null;
@@ -174,9 +174,9 @@ export async function loadTurnoverEntry(clientId: string, financialYear: string)
 export type OverridePatch = Pick<TurnoverEntry, 'gstr9_override' | 'gstr9c_override' | 'override_reason' | 'override_by_name' | 'override_at'>;
 
 /**
- * The superadmin sets (or, with both null, clears) a client's GSTR-9 / 9C
+ * The Firm Admin sets (or, with both null, clears) a client's GSTR-9 / 9C
  * applicability for the year over the turnover rule. The database checks the
- * actor is the superadmin and refuses any other write of these columns
+ * actor is the Firm Admin and refuses any other write of these columns
  * (20261127120000).
  */
 export async function setApplicabilityOverride(

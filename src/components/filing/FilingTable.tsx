@@ -59,7 +59,7 @@ export interface FilingRecord {
 export interface FilingRowContext {
   /** The latest pull outcome for this return this month. */
   outcome: FilingLogRow | null;
-  /** The superadmin's live allowance for this return (used or not). */
+  /** The Firm Admin's live allowance for this return (used or not). */
   allowance: ManualSourceAllowance | null;
   /** The allowance this row was attached under. */
   usedAllowance: ManualSourceAllowance | null;
@@ -126,7 +126,7 @@ export interface FilingTableProps {
   // Who may do what.
   canUnlockSheets: boolean;
   canEditFilingStatus: boolean;
-  isSuperadmin: boolean;
+  isFirmAdmin: boolean;
   extReady: boolean;
   extOutdated: boolean;
   /** A pull is running in the extension: one at a time, so every Pull waits. */
@@ -139,7 +139,7 @@ export interface FilingTableProps {
   everFiled: Set<string>;
   /** Per client, the month's lists filing never carried into the next month (docs §13). */
   carryGaps: Map<string, CarryOutcome[]>;
-  /** A GST Manager or the superadmin: Re-run carry forward and Filed by mistake. */
+  /** A GST Manager or the Firm Admin: Re-run carry forward and Filed by mistake. */
   canChangePriorBooks: boolean;
   directFilingBadge: (r: FilingRecord) => React.ReactNode;
   // Actions.
@@ -200,7 +200,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
     const tone = o.event === 'conflict' || o.event === 'not_found' ? 'text-amber-700 dark:text-amber-400' : 'text-destructive';
     return (
       <span className={cn('line-clamp-2 text-[10px] leading-tight', tone)} title={o.message || ''}>
-        {outcomeWords(o.event)}{open ? ' (superadmin decides)' : ''}: {o.message}
+        {outcomeWords(o.event)}{open ? ' (Firm Admin decides)' : ''}: {o.message}
       </span>
     );
   };
@@ -352,7 +352,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
             const lockedOut = !!record.is_locked && !p.canUnlockSheets;
             const allowanceOpen = ctx.allowance && !ctx.allowance.used_at ? ctx.allowance : null;
             const { canAttach, canAllow, showAllowance, ruleType } = manualActions(record, {
-              canEdit: p.canEditFilingStatus, isSuperadmin: p.isSuperadmin, notApplicable, lockedOut, allowance: ctx.allowance,
+              canEdit: p.canEditFilingStatus, isFirmAdmin: p.isFirmAdmin, notApplicable, lockedOut, allowance: ctx.allowance,
               effectiveType: ctx.effectiveType,
             });
             // Pulling files a return: the Filing status permission, as the bulk button.
@@ -362,8 +362,8 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
               ? 'GST Keeper extension not detected yet: install or enable it and reload this page'
               : p.extOutdated ? `Update the GST Keeper extension to ${MIN_EXTENSION_VERSION} or later to pull filed returns`
                 : p.pullRunning && !ctx.pulling ? 'A pull is running. The extension pulls one set at a time: wait for it to end, then pull again.'
-                : ctx.pullBlocked ? `Pull is held back: this ${record.return_type} was not pushed through GST Keeper. Click to Request approval of the direct filing from the superadmin first.`
-                  : isFiled ? 'Pull again from the GST portal: the same ARN refreshes the date and PDF; a different ARN goes to the superadmin'
+                : ctx.pullBlocked ? `Pull is held back: this ${record.return_type} was not pushed through GST Keeper. Click to Request approval of the direct filing from the Firm Admin first.`
+                  : isFiled ? 'Pull again from the GST portal: the same ARN refreshes the date and PDF; a different ARN goes to the Firm Admin'
                     : 'Pull the filed return from the GST portal: its ARN, filing date and PDF';
             return (
               <tr key={record.id} className={cn(WS_TR, record.is_locked && 'bg-muted/30')}>
@@ -396,7 +396,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                       >
                         <SelectTrigger
                           className={cn('h-7 w-full px-2 text-xs [appearance:none]', filingStatusAccent(record.status))}
-                          title={isFiled ? 'Filed comes from the portal pull. A GST Manager unlocks a filed GSTR-3B; only the superadmin takes a return off Filed.'
+                          title={isFiled ? 'Filed comes from the portal pull. A GST Manager unlocks a filed GSTR-3B; only the Firm Admin takes a return off Filed.'
                             : p.canEditFilingStatus ? undefined : 'Needs the Filing status & portal push permission — ask a GST Manager to add it to your position'}
                         >
                           <SelectValue />
@@ -411,7 +411,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                               from a push the portal accepted, Filed from the portal pull. They
                               are listed (disabled) so a row holding one still shows its label. */}
                           <SelectItem value="Pushed" disabled title="Set automatically when a push to the GST portal succeeds.">Pushed</SelectItem>
-                          <SelectItem value="Filed" disabled title="Set by the portal pull (Pull), or an attach the superadmin allowed.">Filed</SelectItem>
+                          <SelectItem value="Filed" disabled title="Set by the portal pull (Pull), or an attach the Firm Admin allowed.">Filed</SelectItem>
                         </SelectContent>
                       </Select>
                       {returnType === 'GSTR-1' && isFiled && !record.is_nil && !p.gstr1DataClientIds.has(record.client_id) && (
@@ -453,7 +453,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                         <button
                           type="button"
                           className="shrink-0 disabled:opacity-50"
-                          title="Re-run carry forward to next month (GST Manager / superadmin): shows what it adds and removes first, and keeps the next month's own reclaims and book entries"
+                          title="Re-run carry forward to next month (GST Manager / Firm Admin): shows what it adds and removes first, and keeps the next month's own reclaims and book entries"
                           disabled={p.retryingCarryForwardId === record.id}
                           onClick={() => p.onRetryCarryForward(record)}
                         >
@@ -466,7 +466,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                         <button
                           type="button"
                           className="shrink-0"
-                          title="Filed by mistake: reopen this month for Import 2B and 2B Reconciliation (GST Manager / superadmin)"
+                          title="Filed by mistake: reopen this month for Import 2B and 2B Reconciliation (GST Manager / Firm Admin)"
                           onClick={() => p.onReopenFiled(record)}
                         >
                           <Undo2 className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" />
@@ -493,7 +493,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                     </p>
                   )}
                   {unlockedFiled && (
-                    <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground" title="Unlocked by a GST Manager or the superadmin. Pull it again to file the row again.">
+                    <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground" title="Unlocked by a GST Manager or the Firm Admin. Pull it again to file the row again.">
                       Unlocked: filed, ARN kept
                     </p>
                   )}
@@ -503,9 +503,9 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex items-center gap-1">
                       <span className={cn('truncate font-mono text-xs', !record.arn && 'text-muted-foreground')}>{record.arn || '—'}</span>
-                      {p.isSuperadmin && (isFiled || record.arn) && (
+                      {p.isFirmAdmin && (isFiled || record.arn) && (
                         <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => p.onUnfile(record)}
-                          title="Take this return off Filed (superadmin, with a reason). Its ARN, date and PDF are kept in the log.">
+                          title="Take this return off Filed (Firm Admin, with a reason). Its ARN, date and PDF are kept in the log.">
                           <Undo2 className="h-3 w-3" />
                         </button>
                       )}
@@ -560,21 +560,21 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                       {canAttach && (
                         <button type="button" onClick={() => p.onAttach(record)} className="inline-flex items-center text-amber-700 dark:text-amber-400 hover:text-foreground"
                           title={isPullOnly(ruleType)
-                            ? `Attach the filed return by hand: allowed by the superadmin (${allowanceOpen?.reason || ''})`
+                            ? `Attach the filed return by hand: allowed by the Firm Admin (${allowanceOpen?.reason || ''})`
                             : `Attach the filed return by hand (${manualRouteReason(ruleType)})`}>
                           <Paperclip className="h-3.5 w-3.5" />
                         </button>
                       )}
                       {canAllow && (
                         <button type="button" onClick={() => p.onAllowManual(record)} className="inline-flex items-center text-muted-foreground hover:text-foreground"
-                          title="Allow one manual upload for this return (superadmin, with a reason), when a pull cannot be done">
+                          title="Allow one manual upload for this return (Firm Admin, with a reason), when a pull cannot be done">
                           <ShieldCheck className="h-3.5 w-3.5" />
                         </button>
                       )}
                     </div>
                     {showAllowance && allowanceOpen && (
                       <span className="line-clamp-2 text-[10px] leading-tight text-amber-700 dark:text-amber-400" title={allowanceOpen.reason}>
-                        Manual allowed by {p.userNames[allowanceOpen.allowed_by] || 'the superadmin'}: {allowanceOpen.reason}
+                        Manual allowed by {p.userNames[allowanceOpen.allowed_by] || 'the Firm Admin'}: {allowanceOpen.reason}
                       </span>
                     )}
                   </div>

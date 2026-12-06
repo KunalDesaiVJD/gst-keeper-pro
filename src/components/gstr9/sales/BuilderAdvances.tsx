@@ -95,7 +95,7 @@ const BuilderAdvanceCard: React.FC = () => {
   }, [chain, doc, self, financialYear]);
   const why = chain ? editableReason(financialYear, liveChain) : null;
   const editable = !readOnly && !!chain && why === null;
-  const isSuper = me.role === 'superadmin';
+  const isSuper = me.role === 'firm_admin';
 
   const setDoc = (fn: (d: BuilderAdvanceDoc) => BuilderAdvanceDoc, action?: string) =>
     update('gstr9c', (d) => ({ ...d, builderAdv: fn(normalizeBuilderAdv(d.builderAdv) ?? emptyBuilderAdv(carry)) }), action ? { action } : undefined);
@@ -423,7 +423,7 @@ const BuilderAdvanceCard: React.FC = () => {
             <DialogTitle>{ask?.kind === 'close' ? `Close FY ${ask?.fy}` : `Reopen FY ${ask?.fy}`}</DialogTitle>
             <DialogDescription>
               {ask?.kind === 'close'
-                ? 'A closed year is read-only, and the next year opens with its closing figures. Only the superadmin can reopen it.'
+                ? 'A closed year is read-only, and the next year opens with its closing figures. Only the Firm Admin can reopen it.'
                 : 'The year becomes editable again, and the next year cannot change until it is closed again.'}
             </DialogDescription>
           </DialogHeader>

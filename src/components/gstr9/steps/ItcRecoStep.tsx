@@ -305,7 +305,7 @@ const T6A1Card: React.FC = () => {
   return (
     <SectionCard
       title="ITC of a preceding FY availed in this FY (6A1)"
-      description={`Defaults to the last-year effect entered on the Duties & Taxes step.${canEditSource ? ' Type over it only if the GSTR-9 figure differs.' : ' Locked — only a superadmin can type over it.'}`}
+      description={`Defaults to the last-year effect entered on the Duties & Taxes step.${canEditSource ? ' Type over it only if the GSTR-9 figure differs.' : ' Locked — only a Firm Admin can type over it.'}`}
       excelRef="GSTR-9 6A1 · DUTIES & TAXES-INPUT row 9"
       actions={
         typed && canEditSource ? (
@@ -453,8 +453,8 @@ const Table7Card: React.FC = () => {
     ...overrideTaxCols<T7Row>({ editable: (r) => r.kind === 'fixed', locked: (r) => (r.id === 's17_5' || ((r.id === 'r42' || r.id === 'r43') && r42On)) && !canEditSource, computedHint: (r) =>
         r.kind === 'h1' ? 'Suspended ITC reversed, from Duties & Taxes (I + L) — change it there'
           : r.kind === 'cg186' ? 'Reversal u/s 18(6), from Sales › Capital goods sold — change it there'
-          : r.id === 'r42' ? 'Final for the year from the Rule 42 working — a superadmin may type over it'
-            : r.id === 'r43' ? 'Σ Te from the Rule 43 working — a superadmin may type over it'
+          : r.id === 'r42' ? 'Final for the year from the Rule 42 working — a Firm Admin may type over it'
+            : r.id === 'r43' ? 'Σ Te from the Rule 43 working — a Firm Admin may type over it'
             : 'As-filed GSTR-3B 4B(1) less 7A2, 7C and 7D — type to override', order: FORM_ORDER, names: FORM_HEAD_NAME, group: FORM_GROUP }),
   ];
 
@@ -516,7 +516,7 @@ const Table7Card: React.FC = () => {
   return (
     <SectionCard
       title="Table 7 — ITC reversed and ineligible"
-      description={`Type the reversals rule by rule. 7E follows the as-filed GSTR-3B 4B(1), less what you type in 7A2, 7C and 7D (4B(1) holds those rules too),${canEditSource ? ' until you type over it' : ' (locked — only a superadmin can type over it)'}; 7H1 comes from the suspended-ITC columns of Duties & Taxes.`}
+      description={`Type the reversals rule by rule. 7E follows the as-filed GSTR-3B 4B(1), less what you type in 7A2, 7C and 7D (4B(1) holds those rules too),${canEditSource ? ' until you type over it' : ' (locked — only a Firm Admin can type over it)'}; 7H1 comes from the suspended-ITC columns of Duties & Taxes.`}
       excelRef="GSTR-9 rows 66–78 · GSTR 9-INPUT rows 20–23"
       actions={
         G.t7.s17_5 != null && canEditSource ? (
@@ -626,7 +626,7 @@ const NextYearCard: React.FC = () => {
   return (
     <SectionCard
       title="Tables 12 & 13 — ITC of this year reversed / availed next year"
-      description={`Table 12 is computed from the gap between 7J and the books${canEditSource ? ' unless you type over it' : ' (locked — only a superadmin can type over it)'}. Table 13 is typed.`}
+      description={`Table 12 is computed from the gap between 7J and the books${canEditSource ? ' unless you type over it' : ' (locked — only a Firm Admin can type over it)'}. Table 13 is typed.`}
       excelRef="GSTR 9-INPUT rows 27–28 · GSTR-9 rows 110–111, 83"
       actions={
         !readOnly ? (

@@ -69,7 +69,7 @@ const NoteForm: React.FC<{
 
 /**
  * The Sign-off popover: the three steps with who is allotted to each (a
- * GST manager / superadmin re-allots from the chip), who signed and when, and
+ * GST manager / Firm Admin re-allots from the chip), who signed and when, and
  * the one or two things the viewer may do now. Prepare, send back, withdraw
  * and unlock happen here; verify and review & lock open the working, which
  * saves everything and checks the open differences first.
@@ -282,7 +282,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
       if (cur === 'verify') {
         const c = can(s, me, 'verify');
         const back = can(s, me, 'send_back');
-        // The superadmin may lock without a verification, with a recorded reason (in the working).
+        // The Firm Admin may lock without a verification, with a recorded reason (in the working).
         const skip = can(s, me, 'lock');
         const override = skip.ok && !!skip.override;
         if (form === 'send_back') {
@@ -385,7 +385,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
             )}
           </>,
         )}
-        {c.ok && c.override && <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{c.override} As the superadmin you can still lock it, with a reason that is recorded.</p>}
+        {c.ok && c.override && <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{c.override} As the Firm Admin you can still lock it, with a reason that is recorded.</p>}
         {!c.ok && why(c.reason)}
       </>
     );

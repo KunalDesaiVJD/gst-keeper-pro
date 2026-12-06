@@ -175,7 +175,7 @@ const ChangeHistoryPage: React.FC = () => {
       <div className={WS_PAGE}>
         <PageHeader compact title="Change history" icon={<History />} />
         <Card><CardContent className="p-4 text-sm text-muted-foreground">
-          Change history is open to the GST Manager and the superadmin, and to staff whose position includes Change history.
+          Change history is open to the GST Manager and the Firm Admin, and to staff whose position includes Change history.
         </CardContent></Card>
       </div>
     );

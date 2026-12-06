@@ -80,9 +80,9 @@ export function responseNeedDef(key: string | null | undefined): ResponseNeedDef
   return BY_KEY.get((key || 'critical') as ResponseNeed) ?? RESPONSE_NEEDS[0];
 }
 
-/** Only a superadmin or a GST manager changes the settings; everyone else reads them. */
+/** Only a Firm Admin or a GST manager changes the settings; everyone else reads them. */
 export const canManageNoticeTypes = (role: string | null | undefined): boolean =>
-  role === 'superadmin' || role === 'gst_manager';
+  role === 'firm_admin' || role === 'gst_manager';
 
 export const NOTICE_TYPES_KEY = ['notice-types'] as const;
 

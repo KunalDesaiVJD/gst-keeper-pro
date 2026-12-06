@@ -193,10 +193,10 @@ const ITCSummaryPage: React.FC = () => {
   const selectedClient = selectedClientId;
   const setSelectedClient = setSelectedClientId;
   const [isLocked, setIsLocked] = useState(false);
-  // The superadmin may edit every working sheet (firm's decision, 13 Oct
+  // The Firm Admin may edit every working sheet (firm's decision, 13 Oct
   // 2026), a filed period included; the lock still shows.
-  const isSuperadmin = user?.role === 'superadmin';
-  const editLocked = isLocked && !isSuperadmin;
+  const isFirmAdmin = user?.role === 'firm_admin';
+  const editLocked = isLocked && !isFirmAdmin;
   const [clients, setClients] = useState<Client[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [itcSummaryId, setItcSummaryId] = useState<string | null>(null);
@@ -1714,8 +1714,8 @@ const ITCSummaryPage: React.FC = () => {
           {isLocked && (
             <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-foreground">
               <Lock className="h-3.5 w-3.5 shrink-0 text-warning" />
-              {isSuperadmin
-                ? 'The return for this period has been filed. You can still edit as superadmin — changes do not reach the filed return.'
+              {isFirmAdmin
+                ? 'The return for this period has been filed. You can still edit as Firm Admin — changes do not reach the filed return.'
                 : 'This sheet is locked because the return has been filed.'}
             </div>
           )}

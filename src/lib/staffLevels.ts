@@ -1,10 +1,10 @@
 // Staff levels (Employee / GST Manager) change only through the database
 // functions of supabase/migrations/20261017100000_staff_levels_guard.sql: a
-// trigger refuses every direct write to user_roles. Only the superadmin
+// trigger refuses every direct write to user_roles. Only the Firm Admin
 // gives or takes away the GST Manager level, with their password; an
 // Employee is added or removed by whoever manages employees. Sessions end
 // through staff_end_sessions (20261017110000, hardened in 20261017140000:
-// a GST Manager's or the superadmin's only by the superadmin, with their password).
+// a GST Manager's or the Firm Admin's only by the Firm Admin, with their password).
 import { supabase } from '@/integrations/supabase/client';
 
 export type StaffLevel = 'employee' | 'gst_manager';
@@ -16,7 +16,7 @@ const fail = (error: { message?: string } | null): never => {
   throw new Error(error?.message || 'The change was not saved.');
 };
 
-/** Employee ↔ GST Manager: the superadmin, with their own password. */
+/** Employee ↔ GST Manager: the Firm Admin, with their own password. */
 export async function setStaffLevel(actorId: string, password: string, targetUserId: string, level: StaffLevel): Promise<boolean> {
   const { data, error } = await supabase.rpc('staff_set_level', {
     p_actor_id: actorId, p_actor_password: password, p_target_user_id: targetUserId, p_level: level,
@@ -25,7 +25,7 @@ export async function setStaffLevel(actorId: string, password: string, targetUse
   return data === true;
 }
 
-/** The level of a new staff member whose profile is already added (a GST Manager needs the superadmin's password). */
+/** The level of a new staff member whose profile is already added (a GST Manager needs the Firm Admin's password). */
 export async function addStaffLevel(actorId: string, targetUserId: string, level: StaffLevel, password?: string): Promise<void> {
   const { error } = await supabase.rpc('staff_add_level', {
     p_actor_id: actorId, p_target_user_id: targetUserId, p_level: level, p_actor_password: password ?? null,
@@ -33,7 +33,7 @@ export async function addStaffLevel(actorId: string, targetUserId: string, level
   if (error) fail(error);
 }
 
-/** Removes a staff member: level, permissions and profile together (a GST Manager needs the superadmin's password). */
+/** Removes a staff member: level, permissions and profile together (a GST Manager needs the Firm Admin's password). */
 export async function removeStaff(actorId: string, targetUserId: string, password?: string): Promise<void> {
   const { error } = await supabase.rpc('staff_remove', {
     p_actor_id: actorId, p_target_user_id: targetUserId, p_actor_password: password ?? null,
@@ -41,7 +41,7 @@ export async function removeStaff(actorId: string, targetUserId: string, passwor
   if (error) fail(error);
 }
 
-/** Signs the person out of every browser: they must log in again (a GST Manager: the superadmin, with their password). */
+/** Signs the person out of every browser: they must log in again (a GST Manager: the Firm Admin, with their password). */
 export async function endStaffSessions(actorId: string, targetUserId: string, password?: string): Promise<void> {
   const { error } = await supabase.rpc('staff_end_sessions', {
     p_actor_id: actorId, p_target_user_id: targetUserId, p_actor_password: password ?? null,

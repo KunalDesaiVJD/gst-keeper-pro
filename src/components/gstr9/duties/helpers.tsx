@@ -188,7 +188,7 @@ export function computedCols<R>(get: (r: R) => Tax, opts: { group: string; prefi
  * The "AS PER 3B" group: a source chip, then IGST / CGST / SGST (/ Cess) as
  * plain money columns (no SGST mirror — they are the portal's own figures).
  * Read-only on this step for every login: Portal data › As-filed GSTR-3B is
- * the single editor (a superadmin types over a fetched figure there,
+ * the single editor (a Firm Admin types over a fetched figure there,
  * sourceLock.ts), and each figure opens its month there.
  */
 export function portal3bCols<R extends { id: MonthKey }>(opts: {
@@ -209,7 +209,7 @@ export function portal3bCols<R extends { id: MonthKey }>(opts: {
         tip={
           <>
             <span className="font-medium">As per 3B</span> = {what} of the as-filed GSTR-3B, pulled from the GST portal on the
-            Portal data step — never the app’s own GSTR-3B. Read-only here: edit on Portal › As-filed 3B (only a superadmin can type
+            Portal data step — never the app’s own GSTR-3B. Read-only here: edit on Portal › As-filed 3B (only a Firm Admin can type
             over a fetched figure, and a re-import asks before replacing a typed one).
           </>
         }
@@ -229,7 +229,7 @@ export function portal3bCols<R extends { id: MonthKey }>(opts: {
   };
   const lockNote = ' Read-only here — edit on Portal › As-filed 3B.';
   const cellTitle = (r: R, h: keyof Tax): string => {
-    if (portal.manual[portalPath(r.id, field, h)]) return `${what} — typed by hand by a superadmin. A portal re-import will ask before replacing it.${lockNote}`;
+    if (portal.manual[portalPath(r.id, field, h)]) return `${what} — typed by hand by a Firm Admin. A portal re-import will ask before replacing it.${lockNote}`;
     if (!portal.monthMeta[r.id]?.source) return `${what} — not fetched yet. Fetch it on the Portal data step.${lockNote}`;
     return `${what} of the as-filed GSTR-3B.${lockNote}`;
   };

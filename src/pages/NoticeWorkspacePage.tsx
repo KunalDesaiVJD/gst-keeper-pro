@@ -319,7 +319,7 @@ const NoticeWorkspacePage: React.FC = () => {
     return (
       <NoticesShell section="Notice" record crumbs={[{ label: 'Cases', to: '/notices-cases' }, { label: 'Notice' }]}>
         <Note tone={hidden ? 'info' : 'warn'}>
-          {hidden ? `${hidden} notices are hidden everywhere, so this one is not shown. It stays on record; a superadmin or GST manager can show the type again under Notice types.`
+          {hidden ? `${hidden} notices are hidden everywhere, so this one is not shown. It stays on record; a Firm Admin or GST manager can show the type again under Notice types.`
             : notFound ? 'This notice is not on record — it may have been removed by a portal sync, or the link is wrong.'
             : <>Couldn't load the notice: {q.error instanceof Error ? q.error.message : String(q.error)}</>}
         </Note>

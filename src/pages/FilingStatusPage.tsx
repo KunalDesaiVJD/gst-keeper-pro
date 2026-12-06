@@ -212,7 +212,7 @@ const FilingStatusPage: React.FC = () => {
   // The selected month's lists that filing never carried into the next month
   // (twob_carry_log, carried_at NULL: the next month was filed, or counted as
   // filed, when this one was recorded Filed, by the extension's pull or an
-  // attach the superadmin allowed), per client. The row keeps a warning until
+  // attach the Firm Admin allowed), per client. The row keeps a warning until
   // a Re-run from the month (docs §13).
   const [carryGaps, setCarryGaps] = useState<Map<string, CarryOutcome[]>>(new Map());
 
@@ -242,18 +242,18 @@ const FilingStatusPage: React.FC = () => {
   // A GSTR-3B / GSTR-3B (Q) unlocked or taken off Filed: its month stays
   // filed for Import 2B and 2B Reconciliation (docs §13). Unlock keeps the
   // ARN (the return is still filed on the portal), so it is never "Filed by
-  // mistake" (twob_reopen_filed refuses it): only after the superadmin's
+  // mistake" (twob_reopen_filed refuses it): only after the Firm Admin's
   // Take off Filed, which clears the ARN, can a GST Manager reopen the month.
   const warnStillFiled = (record: FilingRecord, how: 'unlock' | 'unfile') => {
     if (!filingFamily('GSTR-3B').includes(record.return_type)) return;
     const month = monthName(record.period_month || selectedMonth);
     toast.warning(how === 'unlock'
-      ? `Import 2B and 2B Reconciliation still treat ${month} as filed: the return keeps its ARN and is still filed on the portal, so only a GST Manager or the superadmin changes its books entries there. Pull it again to mark it Filed again. If the ARN belongs to another return, the superadmin takes it off Filed first.`
-      : `Import 2B and 2B Reconciliation still treat ${month} as filed. If it is not filed on the portal, a GST Manager or the superadmin reopens it there with the "Filed by mistake" button on this row.`,
+      ? `Import 2B and 2B Reconciliation still treat ${month} as filed: the return keeps its ARN and is still filed on the portal, so only a GST Manager or the Firm Admin changes its books entries there. Pull it again to mark it Filed again. If the ARN belongs to another return, the Firm Admin takes it off Filed first.`
+      : `Import 2B and 2B Reconciliation still treat ${month} as filed. If it is not filed on the portal, a GST Manager or the Firm Admin reopens it there with the "Filed by mistake" button on this row.`,
     { duration: 15000 });
   };
 
-  // Re-run carry forward (docs §13): a GST Manager or the superadmin, with a
+  // Re-run carry forward (docs §13): a GST Manager or the Firm Admin, with a
   // preview first. It compares the month's two lists with the next month's
   // carried copies, document by document: entries the next month lacks are
   // added, copies the month no longer holds are removed, and such a copy that
@@ -262,7 +262,7 @@ const FilingStatusPage: React.FC = () => {
   // reclaims).
   const handleRetryCarryForward = async (record: FilingRecord) => {
     if (!canChangePriorBooks(user?.role) || !user?.id) {
-      toast.error('Only a GST Manager or the superadmin can re-run the carry forward.');
+      toast.error('Only a GST Manager or the Firm Admin can re-run the carry forward.');
       return;
     }
     setRetryingCarryForwardId(record.id);
@@ -302,7 +302,7 @@ const FilingStatusPage: React.FC = () => {
   };
 
   // A GSTR-3B marked Filed by mistake, its status since changed: a GST
-  // Manager or the superadmin reopens its month for Import 2B and 2B
+  // Manager or the Firm Admin reopens its month for Import 2B and 2B
   // Reconciliation, writing why (twob_reopen_filed; docs §13). Unlock sheets
   // does not do this: a month really filed stays prior.
   const handleReopenFiled = async (record: FilingRecord) => {
@@ -487,9 +487,9 @@ const FilingStatusPage: React.FC = () => {
 
   // GSTR-1 direct-filing approvals (from the Sep-2026 period). A GSTR-1 /
   // IFF that was not pushed through GST Keeper cannot become Filed until a
-  // superadmin approves a request — a DB trigger enforces it; this keeps
+  // Firm Admin approves a request — a DB trigger enforces it; this keeps
   // staff on a request dialog instead of the raw trigger error.
-  const isSuperadmin = user?.role === 'superadmin';
+  const isFirmAdmin = user?.role === 'firm_admin';
   const [directApprovals, setDirectApprovals] = useState<DirectFilingApproval[]>([]);
   const [approvalUserNames, setApprovalUserNames] = useState<Record<string, string>>({});
   const [directFilingTarget, setDirectFilingTarget] = useState<(DirectFilingTarget & { record: FilingRecord; localArn?: string }) | null>(null);
@@ -701,14 +701,14 @@ const FilingStatusPage: React.FC = () => {
   // Status by hand: only the working statuses. Pushed and Filed are evidence
   // (a push the portal accepted, a filed return read from the portal) and a
   // database trigger refuses them by hand; a Filed row is moved only by
-  // Unlock (GST Manager / superadmin, GSTR-3B) or Take off Filed (superadmin).
+  // Unlock (GST Manager / Firm Admin, GSTR-3B) or Take off Filed (Firm Admin).
   const handleStatusChange = async (record: FilingRecord, newStatus: FilingStatusType) => {
     if (!canEditFilingStatus()) {
       toast.error('Needs the Filing status & portal push permission — ask a GST Manager to add it to your position');
       return;
     }
     if (newStatus === 'Filed') {
-      toast.error('Filed comes from the GST portal: use Pull. When a pull cannot be done, the superadmin can allow a manual upload for this return.');
+      toast.error('Filed comes from the GST portal: use Pull. When a pull cannot be done, the Firm Admin can allow a manual upload for this return.');
       return;
     }
     if (newStatus === 'Pushed') {
@@ -716,7 +716,7 @@ const FilingStatusPage: React.FC = () => {
       return;
     }
     if (record.status === 'Filed') {
-      toast.error('A filed return keeps its status. A GST Manager can unlock a filed GSTR-3B; only the superadmin takes a return off Filed.');
+      toast.error('A filed return keeps its status. A GST Manager can unlock a filed GSTR-3B; only the Firm Admin takes a return off Filed.');
       return;
     }
     const isNewRecord = record.id.startsWith('temp-');
@@ -795,7 +795,7 @@ const FilingStatusPage: React.FC = () => {
   };
 
   // Unlock a filed GSTR-3B / GSTR-3B (Q) for corrections: the database
-  // (filing_status_unlock, GST Manager or superadmin) moves it to Not to File
+  // (filing_status_unlock, GST Manager or Firm Admin) moves it to Not to File
   // and unlocks it, keeping its ARN, filing date and PDF; pulling it again
   // files it again (same ARN) and locks the month again. The sheets are
   // unlocked here, as before.
@@ -1173,7 +1173,7 @@ const FilingStatusPage: React.FC = () => {
     // A GSTR-1 / IFF held back by the direct-filing rule needs the approval
     // first, whatever the route (the database refuses the attach too).
     if (isDirectFilingBlocked(directFilingStateFor(record))) {
-      toast.info(`This ${record.return_type} was not pushed through GST Keeper. Request the superadmin's approval for the direct filing first; then attach it.`);
+      toast.info(`This ${record.return_type} was not pushed through GST Keeper. Request the Firm Admin's approval for the direct filing first; then attach it.`);
       openDirectFilingDialog(record, { fromFiled: true });
       return;
     }
@@ -1181,12 +1181,12 @@ const FilingStatusPage: React.FC = () => {
     const period = record.period_month || selectedMonth;
     const ruleType = manualRuleType(record.return_type, effectiveTypeOf(record));
     if (ruleType !== record.return_type && !record.arn) {
-      toast.error(`For ${period} this client files ${ruleType}: attach it on its ${ruleType} row (a manual upload of ${ruleType} needs the superadmin's allowance).`);
+      toast.error(`For ${period} this client files ${ruleType}: attach it on its ${ruleType} row (a manual upload of ${ruleType} needs the Firm Admin's allowance).`);
       return;
     }
     const allowance = liveAllowance(allowances, record.client_id, period, filingScope(ruleType));
     if (isPullOnly(ruleType) && (!allowance || allowance.used_at)) {
-      toast.error(`${ruleType} is pulled from the portal. A manual upload needs the superadmin's allowance for this return.`);
+      toast.error(`${ruleType} is pulled from the portal. A manual upload needs the Firm Admin's allowance for this return.`);
       return;
     }
     setAttachTarget({
@@ -1203,7 +1203,7 @@ const FilingStatusPage: React.FC = () => {
   };
 
   const allowManual = (record: FilingRecord) => {
-    if (!isSuperadmin || !user?.id) return;
+    if (!isFirmAdmin || !user?.id) return;
     const period = record.period_month || selectedMonth;
     const ruleType = manualRuleType(record.return_type, effectiveTypeOf(record));
     setReasonSpec({
@@ -1228,12 +1228,12 @@ const FilingStatusPage: React.FC = () => {
   };
 
   const unfile = (record: FilingRecord) => {
-    if (!isSuperadmin || !user?.id || record.id.startsWith('temp-')) return;
+    if (!isFirmAdmin || !user?.id || record.id.startsWith('temp-')) return;
     setReasonSpec({
       title: 'Take this return off Filed',
       subtitle: `${record.clientName} · ${record.return_type} · ${record.period_month}${record.arn ? ` · ARN ${record.arn}` : ''}`,
       explain: `The row goes back to Prepared and loses its ARN, filing date and PDF. The log keeps what it held. Use this only when the row holds the wrong return; a pull then records the right one.${
-        filingFamily('GSTR-3B').includes(record.return_type) ? ' The return and its month\'s sheets (2B, books, ITC summary, RCM) are unlocked; for Import 2B and 2B Reconciliation the month stays filed until a GST Manager or the superadmin reopens it (Filed by mistake).' : ''}`,
+        filingFamily('GSTR-3B').includes(record.return_type) ? ' The return and its month\'s sheets (2B, books, ITC summary, RCM) are unlocked; for Import 2B and 2B Reconciliation the month stays filed until a GST Manager or the Firm Admin reopens it (Filed by mistake).' : ''}`,
       prompt: 'Why is it taken off Filed?',
       confirmText: 'Take off Filed',
       destructive: true,
@@ -1253,7 +1253,7 @@ const FilingStatusPage: React.FC = () => {
   };
 
   // Row badge for a GSTR-1 / IFF held back by the direct-filing rule. The
-  // popover shows the request, and the superadmin's note on a rejection.
+  // popover shows the request, and the Firm Admin's note on a rejection.
   // Shown only once a request exists. A render function, not a component made
   // inside the page (that remounted on every redraw and closed the popover).
   const renderDirectFilingBadge = (record: FilingRecord) => {
@@ -1261,9 +1261,9 @@ const FilingStatusPage: React.FC = () => {
     // Shown once a request exists (a return not pushed yet shows no badge: it
     // is usually still being prepared; its Pull opens the request instead).
     if (state !== 'pending' && state !== 'rejected') return null;
-    const action = directFilingActionLabel(state, isSuperadmin);
+    const action = directFilingActionLabel(state, isFirmAdmin);
     const current = pickApproval(approvalsFor(record));
-    const label = state === 'pending' ? 'Awaiting superadmin' : 'Rejected';
+    const label = state === 'pending' ? 'Awaiting Firm Admin' : 'Rejected';
     const variant = state === 'pending' ? 'info' : 'destructive';
     const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
     return (
@@ -1277,7 +1277,7 @@ const FilingStatusPage: React.FC = () => {
           <PopoverContent side="left" className="w-[300px] space-y-1.5 p-3 text-xs">
             <p className="font-medium text-foreground">Not pushed through GST Keeper</p>
             <p className="text-muted-foreground">
-              This {record.return_type} cannot be pulled from the portal (and so marked Filed) until a superadmin approves a direct-filing request.
+              This {record.return_type} cannot be pulled from the portal (and so marked Filed) until a Firm Admin approves a direct-filing request.
             </p>
             {current && current.status !== 'approved' && (
               <div className="space-y-1 border-t pt-1.5">
@@ -1289,7 +1289,7 @@ const FilingStatusPage: React.FC = () => {
                 </p>
                 <p className="whitespace-pre-wrap text-muted-foreground">Reason: {current.reason}</p>
                 {current.status === 'rejected' && current.decision_note && (
-                  <p className="whitespace-pre-wrap text-foreground">Superadmin's note: {current.decision_note}</p>
+                  <p className="whitespace-pre-wrap text-foreground">Firm Admin's note: {current.decision_note}</p>
                 )}
               </div>
             )}
@@ -1303,7 +1303,7 @@ const FilingStatusPage: React.FC = () => {
             type="button"
             className="shrink-0 text-[10px] text-primary underline-offset-2 hover:underline"
             onClick={() => openDirectFilingDialog(record, { fromFiled: true })}
-            title="Explain what happened and send it to the superadmin"
+            title="Explain what happened and send it to the Firm Admin"
           >
             {action}
           </button>
@@ -1412,7 +1412,7 @@ const FilingStatusPage: React.FC = () => {
     if (!rows.length) { toast.info(bulkPullNothingText(heldBack, byHand), { duration: heldBack || byHand ? 10000 : 4000 }); return; }
     const clientsN = new Set(rows.map((r) => r.client_id)).size;
     if (!window.confirm(`Pull ${rows.length} return${rows.length === 1 ? '' : 's'} of ${clientsN} client${clientsN === 1 ? '' : 's'} from the GST portal? A portal tab opens; type each client's CAPTCHA there.`
-      + (heldBack ? ` ${heldBack} return${heldBack === 1 ? ' is' : 's are'} left out: not pushed through GST Keeper, so the superadmin approves the direct filing first.` : ''))) return;
+      + (heldBack ? ` ${heldBack} return${heldBack === 1 ? ' is' : 's are'} left out: not pushed through GST Keeper, so the Firm Admin approves the direct filing first.` : ''))) return;
     startPull(rows, 'the returns in view');
   };
 
@@ -1568,13 +1568,13 @@ const FilingStatusPage: React.FC = () => {
       </Card>
 
       <Note>
-        GSTR-1 and GSTR-3B are marked Filed only from the GST portal: Pull reads the ARN, the filing date and the return PDF through the extension (one return, all of a client's, or every return in view with Pull filed returns). The PDF is kept only when it is the filed return showing its ARN. When a pull cannot be done, the superadmin can allow one manual upload for that return, with a reason; it shows as manual. GSTR-1 (IFF), GSTR-3B (Q), GSTR-6 and GSTR-7 can be pulled, and can still be attached by hand until their pull is proven; CMP-08 and ITC-04 have no pull yet. A PDF or date no pull checked says so. Remarks save when you leave the box.
+        GSTR-1 and GSTR-3B are marked Filed only from the GST portal: Pull reads the ARN, the filing date and the return PDF through the extension (one return, all of a client's, or every return in view with Pull filed returns). The PDF is kept only when it is the filed return showing its ARN. When a pull cannot be done, the Firm Admin can allow one manual upload for that return, with a reason; it shows as manual. GSTR-1 (IFF), GSTR-3B (Q), GSTR-6 and GSTR-7 can be pulled, and can still be attached by hand until their pull is proven; CMP-08 and ITC-04 have no pull yet. A PDF or date no pull checked says so. Remarks save when you leave the box.
       </Note>
 
-      {(isSuperadmin || conflicts.length > 0 || allowances.length > 0) && (
+      {(isFirmAdmin || conflicts.length > 0 || allowances.length > 0) && (
         <FilingExceptionsPanel
           periodMonth={selectedMonth}
-          isSuperadmin={isSuperadmin}
+          isFirmAdmin={isFirmAdmin}
           userId={user?.id ?? null}
           clientNames={clientNameMap}
           userNames={userNames}
@@ -1584,7 +1584,7 @@ const FilingStatusPage: React.FC = () => {
         />
       )}
 
-      {isSuperadmin && (
+      {isFirmAdmin && (
         <DirectFilingApprovalsPanel
           userId={user?.id ?? null}
           clientNames={clientNameMap}
@@ -1627,7 +1627,7 @@ const FilingStatusPage: React.FC = () => {
               clearRemarks={() => setSelectedRemarks([])}
               canUnlockSheets={canUnlockSheets()}
               canEditFilingStatus={canEditFilingStatus()}
-              isSuperadmin={isSuperadmin}
+              isFirmAdmin={isFirmAdmin}
               extReady={extReady}
               extOutdated={extOutdated}
               pullRunning={pendingCount > 0}
@@ -1657,7 +1657,7 @@ const FilingStatusPage: React.FC = () => {
       <RequestDirectFilingDialog
         target={directFilingTarget}
         onClose={() => setDirectFilingTarget(null)}
-        isSuperadmin={isSuperadmin}
+        isFirmAdmin={isFirmAdmin}
         userId={user?.id ?? null}
         userNames={approvalUserNames}
         onDone={(approval, approved) => {

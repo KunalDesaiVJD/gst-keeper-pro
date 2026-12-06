@@ -154,7 +154,7 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
   const [unitForm, setUnitForm] = useState(emptyUnitForm);
   const [unitCharges, setUnitCharges] = useState<UnitCharge[]>([]);
   /** Null while checking; true once the unit has a booking, receipt or
-   *  invoice against it — the point past which its type is superadmin-only. */
+   *  invoice against it — the point past which its type is Firm Admin-only. */
   const [unitHasActivity, setUnitHasActivity] = useState<boolean | null>(null);
 
   const [historyDialog, setHistoryDialog] = useState(false);
@@ -307,10 +307,10 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
     [unitForm.unit_no, unitForm.unit_type],
   );
 
-  /** Locked to everyone but superadmin once the unit has activity; also
+  /** Locked to everyone but Firm Admin once the unit has activity; also
    *  locked (conservatively) while the activity check is still in flight. */
-  const isSuperAdmin = user?.role === 'superadmin';
-  const unitTypeLocked = !!editingUnit && unitHasActivity !== false && !isSuperAdmin;
+  const isFirmAdmin = user?.role === 'firm_admin';
+  const unitTypeLocked = !!editingUnit && unitHasActivity !== false && !isFirmAdmin;
 
   // ── Units ────────────────────────────────────────────────────────────────
   const openCreateUnit = () => {
@@ -920,10 +920,10 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
                   {unitHasActivity === null
                     ? 'Checking for existing activity…'
                     : 'This unit already has a booking, receipt or invoice against it. '
-                      + 'Its type drove their rate — only a superadmin can change it now.'}
+                      + 'Its type drove their rate — only a Firm Admin can change it now.'}
                 </p>
               )}
-              {!unitTypeLocked && editingUnit && unitHasActivity && isSuperAdmin && (
+              {!unitTypeLocked && editingUnit && unitHasActivity && isFirmAdmin && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-500">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   This unit already has postings at the current type. Changing it won't rewrite them —

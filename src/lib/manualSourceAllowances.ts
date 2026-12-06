@@ -1,4 +1,4 @@
-// The superadmin's manual-source allowances (20261021110000, shared by Filing
+// The Firm Admin's manual-source allowances (20261021110000, shared by Filing
 // Status and the reco pages): one manual upload for one client, period and
 // scope, with a reason. Given and taken back only through the RPCs below (a
 // database trigger refuses every other write); the page that uses one marks
@@ -76,5 +76,5 @@ export async function revokeManualSource(actorId: string, id: string): Promise<M
 /** "manual (allowed by Asha: portal password changed)". */
 export function allowanceBadgeText(a: Pick<ManualSourceAllowance, 'allowed_by' | 'reason'> | null | undefined, names: Record<string, string>): string {
   if (!a) return 'manual';
-  return `manual (allowed by ${names[a.allowed_by] || 'the superadmin'}: ${a.reason})`;
+  return `manual (allowed by ${names[a.allowed_by] || 'the Firm Admin'}: ${a.reason})`;
 }

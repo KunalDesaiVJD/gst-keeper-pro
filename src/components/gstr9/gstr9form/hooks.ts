@@ -39,7 +39,7 @@ export interface FixedRowDef<V> {
   write: (g: Gstr9ManualDoc, v: V) => Gstr9ManualDoc;
   /** Nullable rows: the figure used while nothing is typed (shown muted). */
   computed?: Tax | null;
-  /** The figure comes from a source and the user is not the superadmin: shown, not editable (sourceLock.ts). */
+  /** The figure comes from a source and the user is not the Firm Admin: shown, not editable (sourceLock.ts). */
   locked?: boolean;
   /** Heads that can be typed (default: all). */
   heads?: string[];
@@ -140,7 +140,7 @@ export function taxInFormCols(group?: string): GridColumn<TaxInRow>[] {
         placeholder: (r) => (r.v == null ? (r.def.computed ? r.def.computed[h] : 0) : h === 's' ? r.v.c : null),
         title: (r) => {
           if (h === 's') return SGST_LOCKED_TITLE;
-          if (r.def.locked) return `${r.v == null ? 'Computed' : 'Typed over by a superadmin'}. ${LOCKED_TITLE.filled}`;
+          if (r.def.locked) return `${r.v == null ? 'Computed' : 'Typed over by a Firm Admin'}. ${LOCKED_TITLE.filled}`;
           if (r.v == null) return 'Not typed — the computed figure is used. Type to override.';
           return undefined;
         },

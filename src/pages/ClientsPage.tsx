@@ -93,8 +93,8 @@ const ClientsPage: React.FC = () => {
   const showActions = canResetClientPasswords() || canAddEditClients() || canDeleteClients();
   const [resetTarget, setResetTarget] = useState<ResetClientTarget | null>(null);
   // Exporting the full credentials list (plain-text passwords) is limited to
-  // Superadmin and GST Manager; other staff can still view the table on screen.
-  const canExportCreds = user?.role === 'superadmin' || user?.role === 'gst_manager';
+  // Firm Admin and GST Manager; other staff can still view the table on screen.
+  const canExportCreds = user?.role === 'firm_admin' || user?.role === 'gst_manager';
   const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<TabId>('clients');
   const [searchTerm, setSearchTerm] = useState('');
@@ -217,7 +217,7 @@ const ClientsPage: React.FC = () => {
 
   const handleExportCreds = async (format: 'xlsx' | 'pdf') => {
     if (!canExportCreds) {
-      toast.error('Only Superadmin or GST Manager can export credentials.');
+      toast.error('Only Firm Admin or GST Manager can export credentials.');
       return;
     }
     setExporting(format);

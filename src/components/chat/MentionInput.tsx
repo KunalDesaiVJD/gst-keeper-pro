@@ -17,7 +17,7 @@ interface MentionInputProps {
 
 const roleLabel = (role: string) => {
   switch (role) {
-    case 'superadmin': return 'Superadmin';
+    case 'firm_admin': return 'Firm Admin';
     case 'gst_manager': return 'Manager';
     case 'employee': return 'Employee';
     default: return role;

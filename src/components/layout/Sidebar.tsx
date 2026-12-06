@@ -35,7 +35,7 @@ interface NavItem {
   label: string;
   path: string;
   icon: React.ReactNode;
-  roles?: ('superadmin' | 'gst_manager' | 'employee' | 'client')[];
+  roles?: ('superadmin' | 'firm_admin' | 'gst_manager' | 'employee' | 'client')[];
   /** Shown only when this check passes (a permission key, on top of the role). */
   can?: 'viewChangeHistory';
 }
@@ -84,55 +84,55 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Clients',
     path: '/clients',
     icon: <Users className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: '2B Reconciliation',
     path: '/2b-and-rcm',
     icon: <FileText className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'RCM Summary',
     path: '/rcm-summary',
     icon: <Repeat className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'ITC Summary',
     path: '/itc-summary',
     icon: <Calculator className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GSTR-1',
     path: '/gstr1-data',
     icon: <FileJson className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GSTR-3B',
     path: '/gstr3b',
     icon: <FileCheck2 className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'Filing Status',
     path: '/filing-status',
     icon: <ClipboardList className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GSTR-3B Adjustments',
     path: '/gstr3b-adjustments',
     icon: <FileSignature className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager'],
+    roles: ['firm_admin', 'gst_manager'],
   },
   {
     label: 'Advances',
     path: '/advances',
     icon: <HandCoins className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // Deliberately its own top-level item, not folded into the "GST Working"
   // group or any other tab — the annual return draws on all of them (2B
@@ -141,13 +141,13 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Annual Return (9/9C)',
     path: '/annual-return',
     icon: <ScrollText className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GST Update Sheet',
     path: '/gst-running-update',
     icon: <FileSpreadsheet className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // "GST Reminders" now lives inside Settings -> GST Reminders tab (not a top-level nav item).
   // The whole promoter module is one destination: /builder is a sequential
@@ -158,28 +158,28 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Builder',
     path: '/builder',
     icon: <Building className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'Builder Reports',
     path: '/builder-reports',
     icon: <FolderDown className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // "Manage Masters" now lives inside Settings -> Masters tab (not a top-level nav item).
   {
     label: 'Reports',
     path: '/reports',
     icon: <FolderDown className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
-  // Who changed what on the GST working pages (gst_change_log). Superadmin,
+  // Who changed what on the GST working pages (gst_change_log). Firm Admin,
   // GST Manager, and employees whose position has the Change history key.
   {
     label: 'Change History',
     path: '/change-history',
     icon: <History className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
     can: 'viewChangeHistory',
   },
   // Notices & Litigation is one entry, the last in the list: the module's own
@@ -189,7 +189,7 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Notices & Litigation',
     path: '/notices-dashboard',
     icon: <Scale className="h-5 w-5" />,
-    roles: ['superadmin', 'gst_manager', 'employee'],
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
 ];
 
@@ -246,7 +246,7 @@ const isItemActive = (pathname: string, item: NavItem) => (item.path === '/notic
 
 const getRoleLabel = (role: string) => {
   switch (role) {
-    case 'superadmin': return 'Super Admin';
+    case 'firm_admin': return 'Super Admin';
     case 'gst_manager': return 'GST Manager';
     case 'employee': return 'Employee';
     case 'client': return 'Client';

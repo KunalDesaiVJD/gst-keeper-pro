@@ -8,7 +8,7 @@
 //   save    { password, key }: the key, checked to start with sk-ant-, into Vault
 //   test    one tiny call to Claude with the key in use, answered OK or the error
 //   remove  { password }: the saved key overwritten in Vault and forgotten
-// Only a superadmin or a GST Manager: the app has no server-checked session
+// Only a Firm Admin or a GST Manager: the app has no server-checked session
 // (custom sign-in, CLAUDE.md), so like doc-open this checks the actor id the
 // page sends against the database, and a save or a removal also needs their
 // own password, checked by the database function itself. The key goes to the
@@ -31,7 +31,7 @@ const TEST_TIMEOUT_MS = 30_000;
 
 // What the database functions raise, said to the person as it is (they name nothing secret).
 const PLAIN = [
-  'Only a GST Manager or the superadmin can manage the Claude API key.',
+  'Only a GST Manager or the Firm Admin can manage the Claude API key.',
   'Your password is not correct.',
   'That is not a Claude API key: it must start with sk-ant-.',
 ];
@@ -63,11 +63,11 @@ Deno.serve(async (req) => {
   const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     { auth: { persistSession: false, autoRefreshToken: false } });
 
-  // Who is acting: a superadmin or a GST Manager, still signed in.
+  // Who is acting: a Firm Admin or a GST Manager, still signed in.
   const { data: roles, error: roleErr } = await sb.from('user_roles').select('role').eq('user_id', actorId);
   if (roleErr) return answer(500, { error: 'Who is signed in could not be checked. Try again.' });
-  if (!(roles ?? []).some((r: { role: string }) => r.role === 'superadmin' || r.role === 'gst_manager')) {
-    return answer(403, { error: 'Only a GST Manager or the superadmin can manage the Claude API key.' });
+  if (!(roles ?? []).some((r: { role: string }) => r.role === 'firm_admin' || r.role === 'gst_manager')) {
+    return answer(403, { error: 'Only a GST Manager or the Firm Admin can manage the Claude API key.' });
   }
   const { data: prof } = await sb.from('profiles').select('sessions_ended_at').eq('user_id', actorId).maybeSingle();
   const ended = prof?.sessions_ended_at as string | null | undefined;

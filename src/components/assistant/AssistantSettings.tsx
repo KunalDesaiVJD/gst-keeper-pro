@@ -1,5 +1,5 @@
 // Settings → AI Assistant (23 Nov 2026): the switch, and every user's tokens.
-// Superadmin and GST Manager switch the assistant and its filling of figures
+// Firm Admin and GST Manager switch the assistant and its filling of figures
 // on or off and see every user's tokens; an employee sees their own. The
 // tokens are what the Edge Function gst-assistant recorded for each request
 // (assistant_usage, which the app can only read). Downloads are the Reports
@@ -27,7 +27,7 @@ interface UsageRow {
 // The model every request uses (src/lib/aiModel.ts: AI_MODEL at AI_EFFORT).
 const AI_MODEL_LABEL = 'Claude Sonnet 5.5 at medium effort';
 const fmt = (n: number) => Number(n || 0).toLocaleString('en-IN');
-const ROLE: Record<string, string> = { superadmin: 'Superadmin', gst_manager: 'GST Manager', employee: 'Employee' };
+const ROLE: Record<string, string> = { firm_admin: 'Firm Admin', gst_manager: 'GST Manager', employee: 'Employee' };
 const monthLabel = (m: string) => {
   const [y, mm] = m.split('-').map(Number);
   return new Date(y, mm - 1, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
@@ -35,7 +35,7 @@ const monthLabel = (m: string) => {
 
 const AssistantSettings: React.FC = () => {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'superadmin' || user?.role === 'gst_manager';
+  const isAdmin = user?.role === 'firm_admin' || user?.role === 'gst_manager';
   const [settings, setSettings] = useState<{ enabled: boolean; allow_fill: boolean } | null>(null);
   const [rows, setRows] = useState<UsageRow[]>([]);
   const [knowledge, setKnowledge] = useState<{ commit?: string; loaded_at?: string; docs?: number } | null>(null);
@@ -124,7 +124,7 @@ const AssistantSettings: React.FC = () => {
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           The firm's notes: {knowledge?.docs ? `${knowledge.docs} sections from main (commit ${knowledge.commit ?? 'unknown'}, loaded ${knowledge.loaded_at ? new Date(knowledge.loaded_at).toLocaleString('en-IN') : 'unknown'}).` : 'not loaded yet. They load on the next push to main once the repository secret SUPABASE_ACCESS_TOKEN is set.'} Screens are read from each deploy and from the live page.
-          {!isAdmin && ' Only a GST Manager or the superadmin changes these switches.'}
+          {!isAdmin && ' Only a GST Manager or the Firm Admin changes these switches.'}
         </p>
       </SectionCard>
 

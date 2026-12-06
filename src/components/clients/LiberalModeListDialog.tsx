@@ -16,7 +16,7 @@ import { ArrowLeftRight, ListChecks, Loader2, Search } from 'lucide-react';
  * button on the Clients page; the lists only ever show in this pop-up.
  * Who switched a client, and when, comes from the stamp the database keeps
  * (migration 20261017100000); a client switched before that shows as such.
- * The Superadmin and a GST Manager switch a client right here (Make Strict /
+ * The Firm Admin and a GST Manager switch a client right here (Make Strict /
  * Make Liberal, with Undo), stamped exactly as Edit Client stamps it.
  */
 type Row = {
@@ -166,7 +166,7 @@ const LiberalModeListDialog: React.FC<{ triggerClassName?: string }> = ({ trigge
             Strict: entries go through Import 2B and row 5.1 comes from it.
             {canSwitch
               ? ' Switch a client with Make Strict / Make Liberal on its row; every switch is logged with your name.'
-              : ' Only the Superadmin or a GST Manager can switch a client.'}
+              : ' Only the Firm Admin or a GST Manager can switch a client.'}
           </DialogDescription>
         </DialogHeader>
         <div className="relative">

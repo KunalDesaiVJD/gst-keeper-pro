@@ -275,9 +275,9 @@ export const isAgreementCleared = (status: AgreementConfirmStatus['status'] | un
 
 /**
  * Accept a unit's agreement value without the client's confirmation. The DB
- * checks who is acting (superadmin / GST Manager, or the
+ * checks who is acting (Firm Admin / GST Manager, or the
  * override_bu_agreement permission) and requires a reason of everyone but the
- * superadmin. A client's own confirmation is never replaced.
+ * Firm Admin. A client's own confirmation is never replaced.
  */
 export async function overrideAgreementValue(params: {
   buEventId: string; unitId: string; actorId: string; reason: string;

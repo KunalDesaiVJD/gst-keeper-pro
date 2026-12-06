@@ -34,7 +34,7 @@ const ruleText = (need: string, file: boolean): string =>
   need === 'required' ? 'Required' : need === 'unknown' ? 'Turnover not typed' : file ? 'Exempt, filing (client wishes)' : 'Not required';
 
 /**
- * The superadmin's override of one client's GSTR-9 / 9C applicability for the
+ * The Firm Admin's override of one client's GSTR-9 / 9C applicability for the
  * year, over the turnover rule, with a reason; Auto puts it back on the rule.
  * The database checks the actor again (annual_return_set_applicability_override).
  */

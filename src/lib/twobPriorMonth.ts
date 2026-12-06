@@ -5,7 +5,7 @@
 // A month is prior when the client's GSTR-3B for it is Filed, a GSTR-3B (Q)
 // is Filed for its quarter, or a later month's GSTR-3B is Filed (once Filed
 // it stays prior when the sheets are unlocked). In a prior month only a GST
-// Manager or the superadmin changes anything, and only books entries: the
+// Manager or the Firm Admin changes anything, and only books entries: the
 // Not in 2B and Not in Books lists and the Import 2B books register. Every
 // such change goes through one database function, twob_prior_books_apply,
 // which applies it in the month and on every later month's carried copy of
@@ -17,9 +17,9 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 
 /** The line a prior month shows, and the database's refusal of a direct write. */
-export const PRIOR_MONTH_MSG = 'This month is filed. Only a GST Manager or the superadmin can change its books entries, from Import 2B or 2B Reconciliation.';
+export const PRIOR_MONTH_MSG = 'This month is filed. Only a GST Manager or the Firm Admin can change its books entries, from Import 2B or 2B Reconciliation.';
 
-/** For the GST Manager / superadmin on a prior month. */
+/** For the GST Manager / Firm Admin on a prior month. */
 export const PRIOR_MONTH_MANAGER_MSG = 'This month is filed. You can change its books entries; each change also reaches the later months that hold the entry, and you see what it changes before it is saved. Its 2B documents and the reversal, reclaim and book entry months stay as filed.';
 
 /** Why a 2B document control is off in a prior month. */
@@ -110,21 +110,21 @@ export const periodKey = (period: string): number => {
 export const isPriorPeriod = (period: string, priorThrough: string | null): boolean =>
   !!priorThrough && periodKey(period) <= periodKey(priorThrough);
 
-/** A GST Manager or the superadmin: the only ones who change a prior month's books entries. */
-export const canChangePriorBooks = (role: string | null | undefined): boolean => role === 'superadmin' || role === 'gst_manager';
+/** A GST Manager or the Firm Admin: the only ones who change a prior month's books entries. */
+export const canChangePriorBooks = (role: string | null | undefined): boolean => role === 'firm_admin' || role === 'gst_manager';
 
 /**
  * Whether a 2B Reconciliation cell (date, supplier, number, GSTIN, amount) is
  * shown read-only. A carried entry's cells are read-only, except for the
- * superadmin and, in a prior month, for a GST Manager or the superadmin, who
+ * Firm Admin and, in a prior month, for a GST Manager or the Firm Admin, who
  * correct carried entries there too (each Save goes through the door, which
  * reaches every later copy). editableForCF: a column carried entries may
  * always edit.
  */
 export const ledgerCellReadOnly = (o: {
   readOnly: boolean; isCarriedForward: boolean; editableForCF: boolean;
-  isSuperadmin: boolean; isPrior: boolean; canPriorBooks: boolean;
-}): boolean => o.readOnly || (o.isCarriedForward && !o.editableForCF && !o.isSuperadmin && !(o.isPrior && o.canPriorBooks));
+  isFirmAdmin: boolean; isPrior: boolean; canPriorBooks: boolean;
+}): boolean => o.readOnly || (o.isCarriedForward && !o.editableForCF && !o.isFirmAdmin && !(o.isPrior && o.canPriorBooks));
 
 type Raw = Record<string, unknown>;
 
@@ -266,7 +266,7 @@ export async function applyPriorBooks(
 /**
  * A prior month's Import 2B books rows saved with their Not in 2B
  * write-through, through the door (twob_import2b_prior_save, a GST Manager or
- * the superadmin; docs §15): changes are books register changes only, the
+ * the Firm Admin; docs §15): changes are books register changes only, the
  * 2B Reconciliation entries they post, change or take back (and those
  * entries' later copies) are worked out in the database and come back as
  * derived changes. wholeMonth: every books row of the month (a month out of
@@ -493,7 +493,7 @@ export async function previewAndApplyPriorBooks(opts: {
  * What filing a month did to each of its lists (twob_carry_log, written by
  * the filing trigger; docs §13). The carry is made once, into the next month
  * only, when that month is not filed and holds no carried entries on the
- * list; otherwise nothing is carried, and a GST Manager or the superadmin
+ * list; otherwise nothing is carried, and a GST Manager or the Firm Admin
  * repairs it with Re-run carry forward, previewed.
  */
 export interface CarryOutcome {
@@ -560,7 +560,7 @@ export function describeFilingCarry(returnType: string, period: string, outcomes
 }
 
 const listName = (l: CarryOutcome['list']) => (l === 'bills_not_in_2b' ? 'Not in 2B' : 'Not in Books');
-const RERUN_HINT = ' If the next month lacks entries of this month, a GST Manager or the superadmin uses Re-run carry forward on this record: it shows what it adds first.';
+const RERUN_HINT = ' If the next month lacks entries of this month, a GST Manager or the Firm Admin uses Re-run carry forward on this record: it shows what it adds first.';
 
 /** The carry record's outcomes as sentences, list by list. */
 function carryLines(period: string, outcomes: CarryOutcome[]): { lines: string[]; notCarried: boolean; fix: string } {
@@ -603,7 +603,7 @@ export function describeCarryGap(period: string, gaps: CarryOutcome[]): string {
 
 /**
  * A GSTR-3B / GSTR-3B (Q) marked Filed by mistake, its status since changed:
- * a GST Manager or the superadmin reopens its month for Import 2B and 2B
+ * a GST Manager or the Firm Admin reopens its month for Import 2B and 2B
  * Reconciliation, writing why (twob_reopen_filed). Returns the month's state.
  */
 export async function reopenFiled(actorId: string, clientId: string, returnType: string, period: string, reason: string): Promise<TwobMonthState> {
@@ -619,11 +619,11 @@ export async function reopenFiled(actorId: string, clientId: string, returnType:
  * §13), keyed on the row's own return type: the GSTR-3B tab also shows a
  * quarterly client's GSTR-3B (Q) row, recorded as such in twob_ever_filed.
  *  - carryGap: the "Entries not carried into the next month" warning;
- *  - rerun: Re-run carry forward (a GST Manager or the superadmin);
+ *  - rerun: Re-run carry forward (a GST Manager or the Firm Admin);
  *  - reopen: "Filed by mistake", only on a row that holds no filed return:
  *    not Filed, no ARN and no filing source. Unlock keeps both (the return is
  *    still filed on the portal), and twob_reopen_filed refuses such a row;
- *    the superadmin's Take off Filed clears them first.
+ *    the Firm Admin's Take off Filed clears them first.
  */
 export function filingRowTwobActions(
   r: { client_id: string; return_type: string; status: string | null; arn: string | null; filed_source?: string | null },
@@ -669,7 +669,7 @@ const parseRerunList = (v: unknown): RerunList => {
   return { add: list(d.add), remove: list(d.remove), keep: list(d.keep), conflict: list(d.conflict), left: list(d.left) };
 };
 
-/** Re-run carry forward (a GST Manager or the superadmin): the preview (dryRun) or the change. */
+/** Re-run carry forward (a GST Manager or the Firm Admin): the preview (dryRun) or the change. */
 export async function rerunCarry(actorId: string, clientId: string, period: string, dryRun: boolean): Promise<RerunResult> {
   const { data, error } = await supabase.rpc('twob_carry_rerun', {
     p_actor_id: actorId, p_client_id: clientId, p_period: period, p_dry_run: dryRun,
@@ -829,7 +829,7 @@ export interface RestoreResult {
 
 /**
  * Replaces an open month's own entries on its two lists with a saved
- * version's, in one call (twob_restore_version_linked, the superadmin: each
+ * version's, in one call (twob_restore_version_linked, the Firm Admin: each
  * entry Import 2B posted comes back linked to the row that posts it, so the
  * next save there changes it instead of adding a second one). Its carried
  * entries stay as they stand (a filed month's correction reaches them, and no

@@ -117,12 +117,12 @@ export interface WorkspaceValue {
   signoffState: SignoffState;
   /** Re-read the period and the changes since sign-off. */
   refreshSignoff: () => Promise<void>;
-  /** GST manager or superadmin — they review & lock, act for others, and remove set-offs after the lock. */
+  /** GST manager or Firm Admin — they review & lock, act for others, and remove set-offs after the lock. */
   canVerify: boolean;
-  /** The user's role as sent to the database (superadmin | gst_manager | employee | client). */
+  /** The user's role as sent to the database (Firm Admin | gst_manager | employee | client). */
   role: string;
   /**
-   * The superadmin, while the year is open: the only user who can change a
+   * The Firm Admin, while the year is open: the only user who can change a
    * figure that comes from a source — typed over portal data, or a figure the
    * working fills in (sourceLock.ts). Anyone on staff can still pull or upload.
    */
@@ -181,7 +181,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const cgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cgSaving = useRef<Promise<boolean> | null>(null);
   const role: string = user?.role ?? 'employee';
-  const canVerify = role === 'superadmin' || role === 'gst_manager';
+  const canVerify = role === 'firm_admin' || role === 'gst_manager';
   const me = useSignoffActor();
   const [changes, setChanges] = useState<SignoffChanges | null>(null);
   /** When a sheet was last saved, as loaded (lastSavedAt only covers this session's saves). */
@@ -556,7 +556,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const setStatus = useCallback<WorkspaceValue['setStatus']>(async (to, opts) => {
     let payables: unknown;
     if (to === 'locked') {
-      if (!canVerify) throw new Error('only a GST manager or the superadmin can review and lock the year.');
+      if (!canVerify) throw new Error('only a GST manager or the Firm Admin can review and lock the year.');
       const r = await flush();
       if (!r.ok || !r.workings) {
         throw new Error('your latest changes could not be saved (or were replaced by someone else\'s), so the year was not locked. Check them and try again.');

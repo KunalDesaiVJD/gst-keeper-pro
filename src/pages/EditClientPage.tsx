@@ -944,7 +944,7 @@ const EditClientPage: React.FC = () => {
                     Default (unticked) is Strict: 2B Reconciliation is read-only, entries only go through Import 2B.
                     Tick to let staff edit this client's 2B Reconciliation directly, the way it worked before Import
                     2B — Import 2B stays available either way.
-                    {!canManage2BLiberalMode() && ' Superadmin / GST Manager only.'}
+                    {!canManage2BLiberalMode() && ' Firm Admin / GST Manager only.'}
                   </p>
                 </div>
               </label>

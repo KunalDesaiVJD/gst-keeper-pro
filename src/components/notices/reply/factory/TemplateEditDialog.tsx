@@ -4,7 +4,7 @@
 // no hyphen or dash anywhere (each shown where it sits, with Replace dashes),
 // and no {{placeholder}} the renderer would not fill. Saving raises the
 // version and the database prepares the options of every open notice again.
-// A GST manager or the superadmin only.
+// A GST manager or the Firm Admin only.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
