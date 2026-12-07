@@ -141,6 +141,9 @@ const rpc = async (fn, body) => {
   }
   return text ? JSON.parse(text) : null;
 };
+// 0.21.1: one wording for a Chrome without its device key (see getPortalPassword).
+const NOT_PAIRED = 'This Chrome is not paired with GST Keeper, so it cannot read the saved GST portal passwords. '
+  + 'Open GST Keeper (gst.vjdesai.com) in this Chrome, reload the page and sign in; it pairs by itself. Then try again.';
 const isMissingRpc = (e) => e && (e.status === 404 || /PGRST202|Could not find the function/.test(String(e.message)));
 
 // ── The job slot (0.7.0) ────────────────────────────────────────────────────
@@ -768,9 +771,32 @@ const API = {
         return (rows[0] && rows[0].gst_password) || null;
       }
       // A revoked or unknown key: forget it, so the app pairs this Chrome again at its next sign-in.
-      if (e && (e.status === 401 || e.status === 403)) await chrome.storage.local.remove('gstk_device_key');
-      throw new Error('This Chrome is not paired with GST Keeper: open GST Keeper in this Chrome and sign in, then try again.');
+      if (e && (e.status === 401 || e.status === 403)) {
+        await chrome.storage.local.remove('gstk_device_key');
+        throw new Error(NOT_PAIRED);
+      }
+      // 0.21.1: anything else (no network, the database down) is not a pairing problem.
+      throw new Error('GST Keeper did not answer when asked for the saved password (' + String((e && e.message) || e).slice(0, 120) + '). Try again.');
     }
+  },
+
+  // 0.21.1: asked before a job that logs a client in opens the portal, so a
+  // Chrome that cannot read the saved passwords is told at the button, in
+  // GST Keeper, and not on the portal's login page as "No saved password".
+  // A Chrome holding a key passes (a revoked one is found at the login);
+  // without one, a database from before 0.21.0 (no extension_portal_password)
+  // passes too, since the old column is read there.
+  checkPaired: async () => {
+    const { gstk_device_key: key } = await chrome.storage.local.get('gstk_device_key');
+    if (typeof key === 'string' && key.length >= 32) return true;
+    try {
+      await rpc('extension_portal_password', { p_device_key: '', p_client_id: '00000000-0000-0000-0000-000000000000' });
+    } catch (e) {
+      if (e && e.status === 404) return true;
+      if (e && (e.status === 401 || e.status === 403)) throw new Error(NOT_PAIRED);
+      return true; // the network: the login itself will say what is wrong
+    }
+    return true;
   },
 
   // 0.8.1 — a password the portal refused is never offered again. A bulk or
@@ -2616,6 +2642,7 @@ if (chrome.notifications && chrome.notifications.onClicked) {
   });
 }
 
+const NO_LOGIN_STARTS = new Set(['startEinvoiceStatus']);
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.gstk) return;
   if (msg.fn === 'whoami') {
@@ -2641,7 +2668,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   const fn = API[msg.fn];
   if (!fn) { sendResponse({ error: 'unknown fn: ' + msg.fn }); return; }
-  Promise.resolve(fn(...(msg.args || [])))
+  // 0.21.1: every start that logs a client in first checks that this Chrome can
+  // read the saved passwords (startEinvoiceStatus only searches the IRP).
+  // Any other call starts at once, as before (a finish racing a closed tab counts on that).
+  const run = (/^start/.test(msg.fn) && !NO_LOGIN_STARTS.has(msg.fn))
+    ? API.checkPaired().then(() => fn(...(msg.args || [])))
+    : Promise.resolve(fn(...(msg.args || [])));
+  run
     .then((data) => sendResponse({ ok: true, data }))
     .catch((e) => sendResponse({ error: String(e && e.message ? e.message : e) }));
   return true; // keep the channel open for the async response

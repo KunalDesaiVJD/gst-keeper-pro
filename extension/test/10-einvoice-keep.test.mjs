@@ -415,7 +415,8 @@ storedUpdatedAt = '2026-10-10T07:00:03.000001+00:00';
     'basis changed: the push is refused with words that say to reload and upload again');
   ok(!!storage.gstk_gstr1_pretop_r1, 'basis changed: refused before the Upload History snapshot is cleared');
   ok(tabsCreated === 0 && !storage.gstk_active_job, 'basis changed: no portal tab is opened and no job is set');
-  ok(calls.every((c) => c.method === 'GET'), 'basis changed: nothing is written');
+  // 0.21.1: the pairing check (rpc/extension_portal_password, read only) runs before any start.
+  ok(calls.every((c) => c.method === 'GET' || /rpc\/extension_portal_password/.test(String(c.url))), 'basis changed: nothing is written');
 }
 // The same instant written another way (PostgREST's +00:00 vs the page's
 // +05:30): the push goes ahead.
