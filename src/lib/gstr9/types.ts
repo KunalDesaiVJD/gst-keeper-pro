@@ -540,7 +540,10 @@ export interface Gstr9ManualDoc {
   t9Payable: Record<Table9Head, number | null>;
   t10: ValTax;
   t11: ValTax;
-  /** Table 12 — null = computed MAX(7J − books ITC, 0) (GSTR 9-INPUT row 27). */
+  /**
+   * Table 12 — the ITC of this FY reversed in the next FY's GSTR-3B, typed. null = not typed (nil);
+   * a working locked under the old rule (ctx.t12Legacy) reads null as MAX(7J − books ITC, 0).
+   */
   t12: TaxIn | null;
   /** Table 13 — typed; the ITC reco suggests MAX(books ITC − 7J, 0) (GSTR 9-INPUT row 28). */
   t13: TaxIn;
@@ -938,4 +941,9 @@ export interface WorkspaceContext {
    * All twelve when omitted.
    */
   activeMonths?: MonthKey[];
+  /**
+   * The working is locked (reviewed) — keep its Table 12 on the rule it was reviewed under: an untyped
+   * Table 12 is MAX(7J − books, 0), and Annexure-3 row 3 suggests Table 12. Unlocked workings type Table 12.
+   */
+  t12Legacy?: boolean;
 }

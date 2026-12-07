@@ -430,8 +430,11 @@ screen where it applies.
 6. **Annexure-1 SGST payable uses SGST** (the sheet copies CGST, `D21=D20`).
 7. **Annexure-3 keeps the sheet's signed total**, then shows the DRC-03
    payable per head (only positive), excess paid separately, and the DRC-03
-   already paid. Row 3 is prefilled with Table 12, which staff can
-   overwrite. Row 2 (RCM to be paid) **defaults to nil**: row 1 already
+   already paid. Row 3 is prefilled with the ITC claimed above the books
+   (7J − books, where positive) less Table 12, i.e. the gap the next FY's
+   GSTR-3B did not reverse, which the Firm Admin can overwrite (until 7 Dec
+   2026 it was prefilled with Table 12, which counted the same ITC as both
+   reversed next year and paid by DRC-03; see position 9). Row 2 (RCM to be paid) **defaults to nil**: row 1 already
    compares the books payable *including* RCM Part B with Table 9 paid
    *including* 3.1(d), so books RCM not paid on the portal is already in
    it — prefilling row 2 with it would count it twice. That gap is shown
@@ -469,8 +472,19 @@ screen where it applies.
 9. **Table 13 is typed**, with the ITC reco's suggestion (MAX(books − 7J, 0),
    the negated row 28) shown next to it, because the residual is often an
    unexplained monthly difference rather than ITC actually availed in the
-   next FY. Table 12 follows the sheet (computed MAX(7J − books, 0)) and can
-   be overridden. **8C = Table 13** (the firm, 24 Oct 2026), typed over when
+   next FY. **Table 12 is typed too (7 Dec 2026)**: it is the ITC of this FY
+   actually reversed in the next FY's GSTR-3B (Table 4B, April to the s.16(4)
+   cut-off of 30 November), a fact read from those returns, as the GSTR-9
+   instructions describe it, and staff type it (no longer a Firm Admin
+   source figure). The gap 7J − books (where positive) is ITC claimed above
+   the books: it is shown as a gap to explain, split into Table 12 and the
+   rest, which is paid by DRC-03 with interest u/s 50(3) where utilised
+   (Annexure-3 row 3; reported in Table 7H once paid) or is a books error to
+   correct. The sheet put the whole gap in Table 12 (MAX(7J − books, 0));
+   that over-reports Table 12 whenever the gap was not reversed in the next
+   FY's 3B. A working reviewed and locked before 7 Dec 2026
+   (`src/lib/gstr9/t12Rule.ts`, `T12_TYPED_FROM`) keeps the old rule while it
+   stays locked, so its figures and payables at lock never move. **8C = Table 13** (the firm, 24 Oct 2026), typed over when
    Table 13 holds imports or RCM, which 8C leaves out; the sheet took Table
    13 − Table 12, netting a reversal, which made 8D too large and could go
    below nil.

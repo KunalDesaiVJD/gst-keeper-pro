@@ -398,8 +398,12 @@ export interface Workings {
     total7J: Tax; // row 23
     asPerBook: Tax; // row 25 (POSITION: D&T-INPUT U26, net of Last Year Effect)
     residual: Tax; // 7J − book
-    t12Suggested: Tax; // row 27 MAX(…,0)
+    t12Suggested: Tax; // row 27 MAX(…,0): ITC claimed above the books, to explain
     t13Suggested: Tax; // −row 28
+    /** Working locked under the old rule: Table 12 still computed MAX(7J − books, 0). */
+    t12Legacy: boolean;
+    /** The gap above the books less Table 12 (never below nil): to pay by DRC-03 unless a books error. */
+    gapNotReversed: Tax;
   };
 
   /** The firm's "GSTR 9C" sheet — ITC by expense head (GSTR-9C Table 14). */
@@ -449,7 +453,8 @@ export interface Workings {
     t10: ValTax;
     t11: ValTax;
     t12: Tax;
-    t12Source: 'computed' | 'override';
+    /** override = typed; computed = MAX(7J − books, 0) (legacy, locked workings only); not_typed = nil. */
+    t12Source: 'computed' | 'override' | 'not_typed';
     t13: Tax;
     totalTurnover: ValTax; // 5N + 10 − 11
     /** Tables 14–19 are typed on the GSTR-9 step; passed through so exports read everything from workings. */
@@ -1057,9 +1062,20 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // books' ITC ledger does not carry yet (Annexure-5), so it is not taken for ITC to be claimed next year.
   const asPerBook = subT(dtiNet, cg.notInBooks);
   const residual = subT(t7J, asPerBook);
+  // ITC claimed above the books (7J > books): a gap to explain, not of itself a next-year reversal.
   const t12Suggested = maxT0(residual); // D27 = IF(D23 − D25 > 0, …, 0)
   const t13Suggested = negT(minT0(residual)); // −D28
-  const t12 = G.t12 === null || G.t12 === undefined ? t12Suggested : tin(G.t12);
+  // POSITION (7 Dec 2026): Table 12 is the ITC of this FY actually reversed in the next FY's GSTR-3B
+  // (Table 4B, April to the s.16(4) cut-off) — a fact read from those returns, so it is typed, like Table 13.
+  // The gap above is what to explain: reversed next year (Table 12), paid by DRC-03 (Table 7H, Annexure-3
+  // row 3) or a books error. Only a working locked under the old rule (ctx.t12Legacy) still takes
+  // MAX(7J − books, 0) as Table 12, so a reviewed working is never changed by this.
+  const t12Legacy = !!ctx.t12Legacy;
+  const t12Typed = G.t12 !== null && G.t12 !== undefined;
+  const t12 = t12Typed ? tin(G.t12) : t12Legacy ? t12Suggested : tax();
+  const t12Source: Workings['g9']['t12Source'] = t12Typed ? 'override' : t12Legacy ? 'computed' : 'not_typed';
+  // The gap not reversed in the next FY's GSTR-3B: ITC to pay back by DRC-03 (Annexure-3 row 3).
+  const gapNotReversed = t12Legacy ? tax() : maxT0(subT(t12Suggested, t12));
   const t13 = tin(G.t13);
 
   // ------------------------------------------------------------ Table 8
@@ -1180,7 +1196,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const rcmGap = maxT0(taxOf(rcmDiff));
   const rcmToPaySuggested = tax();
   const rcmToPay = A.a3RcmToPay === null || A.a3RcmToPay === undefined ? rcmToPaySuggested : tin(A.a3RcmToPay);
-  const excessItcSuggested = t12;
+  // Legacy (locked before 7 Dec 2026): row 3 was prefilled with Table 12. Now: the gap above the books
+  // that Table 12 does not show reversed in the next FY's GSTR-3B — the same ITC is never counted in both.
+  const excessItcSuggested = t12Legacy ? t12 : gapNotReversed;
   const excessItc = A.a3ExcessItc === null || A.a3ExcessItc === undefined ? excessItcSuggested : tin(A.a3ExcessItc);
   const a3Other = addT(...A.a3Other.map((o) => tin(o)));
   // Payables, output-wise and input-wise (Annexure-3 rows by nature), and their set-offs.
@@ -1697,14 +1715,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
       reversal7H1: reversals, cgNotInBooks: cg.notInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, reversals, t7.E), total7J: t7J,
-      asPerBook, residual, t12Suggested, t13Suggested,
+      asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
       t5: g5, t5Portal: { ...P.gstr9.table5 }, t5PortalTotals, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
-      t10, t11, t12, t12Source: G.t12 === null || G.t12 === undefined ? 'computed' : 'override', t13, totalTurnover,
+      t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t16: G.t16,
       t17: (G.t17 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t18: (G.t18 || []).map((r) => ({ ...r, tax: rowTax(r) })),

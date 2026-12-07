@@ -196,7 +196,7 @@ RCM_BLOCKS.forEach((b) => {
 // DUMP_DOCS=/path/docs.json writes the typed-in docs (e.g. to seed a UI smoke test).
 if (process.env.DUMP_DOCS) writeFileSync(process.env.DUMP_DOCS, JSON.stringify(docs, null, 1));
 
-const w = engine.computeWorkings(docs, { clientName: 'fixture', gstin: '', financialYear: '2024-25', noItcBuilder: false });
+const w = engine.computeWorkings(docs, { clientName: 'fixture', gstin: '', financialYear: '2024-25', noItcBuilder: false, t12Legacy: true }); // the workbook computes Table 12 (the app's rule before 7 Dec 2026)
 
 // ---------------------------------------------------------------- Expected values
 const X = (sheetName, addr) => v(sheetName, addr);
