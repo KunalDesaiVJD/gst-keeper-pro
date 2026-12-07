@@ -2,6 +2,13 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-07 — 0.21.1: a Chrome that cannot read the passwords is told so (v0.21.1)
+
+- **No more "No saved GST portal password" for a saved password.** 0.21.0 turned every failure to read the password (this Chrome not paired, a revoked key, no network) into that banner, though the password was saved (M J SURGICAL, 7 Dec 2026). The login page now says why: "This Chrome is not paired with GST Keeper… open GST Keeper in this Chrome, reload and sign in", or that GST Keeper did not answer. A scheduled sync logs the same reason.
+- **Checked before the portal opens.** Every `start*` call that logs a client in (all but `startEinvoiceStatus`) first asks `checkPaired`: a Chrome with no device key is refused at the button in GST Keeper, with the same words, and no portal tab opens. A database from before 0.21.0 (no `extension_portal_password`) passes, as its column is read.
+- The app warns once a tab when the extension in this Chrome is older than 0.21.0 (it reads the now empty column).
+- `test/17-actor-headers.test.mjs` expects 0.21.1; `test/10-einvoice-keep.test.mjs` allows the pairing check's read-only call.
+
 ## 2026-12-06 — 0.21.0: clients' portal passwords read with this Chrome's device key (v0.21.0)
 
 - **The public key no longer reads the portal passwords.** They moved from `clients.gst_password` to the private table `client_portal_secrets` (migration `20261206120000_client_portal_secrets.sql`). `getPortalPassword` now asks `extension_portal_password(p_device_key, p_client_id)` with this Chrome's device key (`chrome.storage.local.gstk_device_key`); a database without the function (before the migration) is read from the column as before.

@@ -1194,7 +1194,14 @@
       return;
     }
     let portalPass = cur.creds.pass || null; // jobs saved by extension < 0.4.0 still carry it
-    if (!portalPass) { try { portalPass = await GSTKdb.getPortalPassword(cur.clientId); } catch (e) { portalPass = null; } }
+    // 0.21.1: a Chrome that cannot read the password (not paired with GST
+    // Keeper, or the database not answering) is told so; 0.21.0 said "No saved
+    // GST portal password" for it, though the password was saved.
+    let passProblem = null;
+    if (!portalPass) {
+      try { portalPass = await GSTKdb.getPortalPassword(cur.clientId); }
+      catch (e) { portalPass = null; passProblem = String((e && e.message) || e || '').replace(/^Error:\s*/, '') || 'The saved password could not be read.'; }
+    }
     // 0.8.1: this page may itself be the portal's answer to this client's Login
     // press (a refusal sent back as a fresh page): read it before filling again.
     if (takePress(cur)) {
@@ -1204,9 +1211,10 @@
     }
     setVal($('#username'), cur.creds.user);
     if (!portalPass) {
-      banner('No saved GST portal password for ' + cur.creds.name + ' — update it in Edit Client.', '#dc2626');
+      if (passProblem) banner('Could not read the GST portal password for ' + cur.creds.name + ': ' + passProblem, '#dc2626');
+      else banner('No saved GST portal password for ' + cur.creds.name + ' — update it in Edit Client.', '#dc2626');
       // Nobody is at a scheduled sync to read the banner: it goes in the run ledger, and the client fails with it.
-      if (job.runner) { await logLoginFailure(job, cur, 'No saved GST portal password for this client.'); await advance(job); }
+      if (job.runner) { await logLoginFailure(job, cur, passProblem ? 'Could not read the saved portal password: ' + passProblem : 'No saved GST portal password for this client.'); await advance(job); }
       // 0.8.6: nor at a push, whose page waits for a result.
       else if (pushFailer(job)) await advance(job);
       return;
