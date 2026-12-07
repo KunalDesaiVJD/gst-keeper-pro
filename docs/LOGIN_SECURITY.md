@@ -15,6 +15,10 @@ app `src/lib/authSession.ts`, `src/contexts/AuthContext.tsx`, `src/pages/LoginPa
    password alone unless the superadmin turns on `auth_security_settings.client_totp_required`.
    Lost phone: a GST Manager / the superadmin resets it (Sign-in security tab);
    the person sets it up again at their next sign-in.
+   A wrong code is never accepted, but it is told apart (`driftOf`, ±10 minutes):
+   right for a nearby time = the phone's clock is off by N minutes; right for no
+   time near now = another entry in the app (set-up: delete old entries, scan
+   again). The reason is shown to the person and kept in the `totp_failed` detail.
 2. **One sign-in per person.** A new sign-in ends the older one (`auth_sessions`,
    unique live row per person); the old browser hears it within a minute
    (`auth_session_status`, every minute and on focus) and says why.

@@ -22,7 +22,7 @@
 // browser in auth_login_activity. No Supabase JWT (custom sign-in): the
 // function holds the service role and checks everything itself.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { matchStep, newSecret, otpauthUri } from './totp.ts';
+import { driftOf, matchStep, newSecret, otpauthUri } from './totp.ts';
 
 export const VERSION = 'auth-session 1.1.0';
 
@@ -236,11 +236,24 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, devic
   if (step === null) {
     const tries = ch.attempts + 1;
     await sb.from('auth_login_challenges').update({ attempts: tries }).eq('id', ch.id);
-    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'totp_failed', detail: `Try ${tries} of ${MAX_CODE_TRIES}` });
+    // Why it failed, so the person is told what to fix: a phone clock that is
+    // off (the code is right for a nearby time), or an entry in the app that is
+    // not this account's (it matches no time near now).
+    const drift = secret ? await driftOf(secret, code, Date.now()) : null;
+    const minutes = drift === null ? 0 : Math.max(1, Math.round(Math.abs(drift) / 2));
+    const why = !/^\d{6}$/.test(code) ? 'not six digits'
+      : drift !== null ? `phone clock ${drift > 0 ? 'ahead' : 'behind'} about ${minutes} min`
+      : 'matches no time near now';
+    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'totp_failed', detail: `Try ${tries} of ${MAX_CODE_TRIES}: ${why}` });
     const left = MAX_CODE_TRIES - tries;
+    const hint = drift !== null
+      ? `The phone's clock is about ${minutes} minute${minutes === 1 ? '' : 's'} ${drift > 0 ? 'ahead' : 'behind'}. Turn on automatic date and time on the phone, then type the new code.`
+      : ch.enrol
+        ? 'The code is from a different entry in the app. Delete the old GST Keeper entries in the authenticator app, scan this QR code again (or type the key exactly, as Time based), and type the code of the new entry.'
+        : 'Use the GST Keeper entry for this User ID in the authenticator app, and check that the phone\'s time is set automatically.';
     return answer(401, left > 0
-      ? { error: `That code is not correct. ${left} ${left === 1 ? 'try' : 'tries'} left. Check that the phone's time is set automatically.` }
-      : { error: 'Too many wrong codes. Enter your User ID and password again.', restart: true });
+      ? { error: `That code is not correct. ${left} ${left === 1 ? 'try' : 'tries'} left. ${hint}` }
+      : { error: `Too many wrong codes. Enter your User ID and password again. ${hint}`, restart: true });
   }
   // The challenge is spent before the session opens: a code works once.
   const { data: spent } = await sb.from('auth_login_challenges').update({ used_at: new Date().toISOString() })

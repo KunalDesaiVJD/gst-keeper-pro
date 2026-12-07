@@ -64,6 +64,23 @@ export async function matchStep(secret: string, code: string, nowMs: number, las
   return null;
 }
 
+/**
+ * Never accepts anything: for a code that did not match, the number of
+ * 30-second steps the phone is off by (within +/- range), so the message can
+ * say the phone's clock is wrong rather than leave the person guessing.
+ * null = the code is from no step near now (another account in the app, or a
+ * key typed wrongly).
+ */
+export async function driftOf(secret: string, code: string, nowMs: number, range = 20): Promise<number | null> {
+  if (!/^\d{6}$/.test(code)) return null;
+  const now = stepOf(nowMs);
+  for (let d = 2; d <= range; d++) {
+    if (await codeAt(secret, now + d) === code) return d;
+    if (await codeAt(secret, now - d) === code) return -d;
+  }
+  return null;
+}
+
 export function otpauthUri(issuer: string, account: string, secret: string): string {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
