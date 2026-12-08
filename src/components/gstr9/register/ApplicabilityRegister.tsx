@@ -439,6 +439,22 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const pullRowOf = (r: Row): FilingPullRow => ({
     id: r.id, name: r.c.name, gstin: r.c.gstin, g9: r.f9, g9c: r.f9c, v9: r.v9, v9c: r.v9c, files9c: r.a.file9c, blocked: null,
   });
+  /** A row's own Pull, in both the GSTR-9 and the GSTR-9C cell: one pull reads both returns (status, and the filed PDFs with extension 0.20.3+). */
+  const rowPull = (r: Row) => readOnly ? null : (
+    <button
+      type="button"
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      onClick={() => void pull.open([pullRowOf(r)])}
+      disabled={!!pulling}
+      className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-primary/30 px-1.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      title={`Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status (and filed PDFs) from the GST portal`}
+      aria-label={`Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status from the GST portal`}
+    >
+      {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
+      Pull
+    </button>
+  );
   /** Every client that files, in this view. */
   const openPull = () => void pull.open(visible.filter((r) => r.a.file9 || r.a.file9c).map(pullRowOf));
 
@@ -665,21 +681,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       render: (r) => (
         <span className="flex items-center justify-between gap-1">
           <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9} f={r.f9} /><FiledPdfLink pdf={r.p9} label="GSTR-9" /></span>
-          {!readOnly && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.stopPropagation()}
-              onKeyDown={(e) => e.stopPropagation()}
-              onClick={() => void pull.open([pullRowOf(r)])}
-              disabled={!!pulling}
-              className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-primary/30 px-1.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title={`Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`}
-              aria-label={`Pull ${r.c.name}'s GSTR-9 / 9C filed status from the GST portal`}
-            >
-              {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
-              Pull
-            </button>
-          )}
+          {rowPull(r)}
         </span>
       ),
     },
@@ -688,10 +690,16 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       header: 'GSTR-9C on portal',
       type: 'display',
       align: 'left',
-      width: 200,
+      width: 250,
       value: (r) => r.v9c.label,
       title: (r) => filingTitle(r.v9c, r.f9c, r.p9c),
-      render: (r) => <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9c} f={r.f9c} /><FiledPdfLink pdf={r.p9c} label="GSTR-9C" /></span>,
+      // The same Pull as the GSTR-9 cell: one pull reads both returns' status and filed PDFs (Kunal, 7 Dec 2026).
+      render: (r) => (
+        <span className="flex items-center justify-between gap-1">
+          <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9c} f={r.f9c} /><FiledPdfLink pdf={r.p9c} label="GSTR-9C" /></span>
+          {rowPull(r)}
+        </span>
+      ),
     },
     {
       key: 'override',
