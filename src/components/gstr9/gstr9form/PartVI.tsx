@@ -9,6 +9,7 @@ import { diffTone, displayCol, lockSgst, moneyCol, taxFooter, taxInCols } from '
 import { fmtRate } from '../grid/money';
 import { SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
+import { HsnExcelActions } from './HsnExcel';
 import { FORM_GRID_MAX_H, FORM_HEAD_LABELS, particularsCol } from './helpers';
 import { FixedRow, FixedRowDef, lockFollowerRows, useFixedRows } from './hooks';
 
@@ -304,7 +305,8 @@ const HsnTieLine: React.FC = () => {
 export const Table17: React.FC = () => (
   <SectionCard
     title="17 · HSN wise summary of outward supplies"
-    description="Compulsory. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F). Paste in this column order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
+    description="Compulsory. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F). Export template gives an Excel in this table's column order with the rows already in it; Import template reads it back and checks every row. Pasting a block still works, in this order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
+    actions={<HsnExcelActions table="t17" />}
   >
     <HsnGrid field="t17" label="GSTR-9 Table 17 HSN outward" />
     <HsnTieLine />
@@ -312,7 +314,7 @@ export const Table17: React.FC = () => (
 );
 
 export const Table18: React.FC = () => (
-  <SectionCard title="18 · HSN wise summary of inward supplies" description="Same column order as Table 17.">
+  <SectionCard title="18 · HSN wise summary of inward supplies" description="Same column order as Table 17." actions={<HsnExcelActions table="t18" />}>
     <HsnGrid field="t18" label="GSTR-9 Table 18 HSN inward" />
   </SectionCard>
 );
