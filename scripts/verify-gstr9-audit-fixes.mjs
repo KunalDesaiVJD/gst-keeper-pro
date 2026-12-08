@@ -230,6 +230,34 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   eq('no 8C line when nil', E.computeWorkings(D.emptyDocs(), ctx).diffs.some((x) => x.key === 'g9.8C') ? 1 : 0, 0);
 }
 
+// Table 12 is typed (7 Dec 2026): a gap of 7J over the books is not a next-year reversal by itself.
+// Untyped Table 12 is nil and the gap goes to Annexure-3 row 3 (DRC-03); a typed Table 12 takes its
+// part off that row, so the same ITC is never in both. A working locked before the change keeps the
+// old rule (Table 12 = MAX(7J − books, 0), row 3 = Table 12).
+{
+  const d = D.emptyDocs();
+  d.portal.gstr9.t6A = { i: 0, c: 1089.38, s: 1089.38, x: 0 };
+  const w = E.computeWorkings(d, ctx);
+  eq('gap 7J − books', w.itc.t12Suggested.c, 1089.38);
+  eq('Table 12 untyped = nil', w.g9.t12.c, 0);
+  eq('Table 12 source not_typed', w.g9.t12Source === 'not_typed' ? 1 : 0, 1);
+  eq('gap not reversed → DRC-03 row 3', w.ann3.excessItcSuggested.c, 1089.38);
+  d.gstr9.t12 = { i: 0, c: 400, s: 400, x: 0 };
+  const w2 = E.computeWorkings(d, ctx);
+  eq('Table 12 typed', w2.g9.t12.c, 400);
+  eq('row 3 = gap − Table 12', w2.ann3.excessItcSuggested.c, 689.38);
+  d.gstr9.t12 = { i: 0, c: 2000, s: 2000, x: 0 };
+  eq('row 3 never below nil', E.computeWorkings(d, ctx).ann3.excessItcSuggested.c, 0);
+  d.gstr9.t12 = null;
+  const wl = E.computeWorkings(d, { ...ctx, t12Legacy: true });
+  eq('legacy: Table 12 computed', wl.g9.t12.c, 1089.38);
+  eq('legacy: row 3 = Table 12', wl.ann3.excessItcSuggested.c, 1089.38);
+  const T = await load('src/lib/gstr9/t12Rule.ts');
+  eq('locked before the change: legacy', T.t12LegacyFor({ status: 'locked', locked_at: '2026-12-01T10:00:00Z' }) ? 1 : 0, 1);
+  eq('locked after the change: typed rule', T.t12LegacyFor({ status: 'locked', locked_at: '2026-12-08T10:00:00Z' }) ? 1 : 0, 0);
+  eq('in progress: typed rule', T.t12LegacyFor({ status: 'in_progress', locked_at: null }) ? 1 : 0, 0);
+}
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

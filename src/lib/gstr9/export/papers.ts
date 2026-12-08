@@ -1077,8 +1077,14 @@ function gstr9Input(c: Ctx): WorkingPaper {
   }
   vrow('data', nz(I.cgNotInBooks) ? 'AS PER BOOK (AFTER THE s.18(6) REVERSAL)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
   vrow('subtotal', 'DIFFERENCE (7J - BOOK)', null, I.residual, just('itc.books'));
-  vrow('data', 'ITC TO BE REVERSED IN NEXT YEAR (TABLE 12) — SUGGESTED', null, I.t12Suggested);
-  vrow('data', `   Table 12 used (${w.g9.t12Source === 'override' ? 'typed' : 'computed'})`, null, w.g9.t12, '', w.g9.t12Source === 'override' ? 'typed' : undefined).at('C2.t12');
+  if (I.t12Legacy) {
+    vrow('data', 'ITC TO BE REVERSED IN NEXT YEAR (TABLE 12) — SUGGESTED (OLD RULE, LOCKED BEFORE 7 DEC 2026)', null, I.t12Suggested);
+    vrow('data', `   Table 12 used (${w.g9.t12Source === 'override' ? 'typed' : 'computed'})`, null, w.g9.t12, '', w.g9.t12Source === 'override' ? 'typed' : undefined).at('C2.t12');
+  } else {
+    vrow('data', 'ITC CLAIMED ABOVE THE BOOKS (7J - BOOK, WHERE POSITIVE) — TO EXPLAIN', null, I.t12Suggested);
+    vrow('data', '   of which: reversed in next FY GSTR-3B 4B (TABLE 12, typed)', null, w.g9.t12, '', 'typed').at('C2.t12');
+    vrow('data', '   of which: not reversed — DRC-03 (Annexure-3 row 3) unless a books error', null, I.gapNotReversed);
+  }
   vrow('data', 'ITC TO BE CLAIMED IN NEXT YEAR (TABLE 13; 8C FOLLOWS IT UNLESS TYPED) — SUGGESTED', null, I.t13Suggested);
   vrow('data', '   Table 13 typed', null, w.g9.t13, '', 'typed').at('C2.t13');
   return paper(c, {

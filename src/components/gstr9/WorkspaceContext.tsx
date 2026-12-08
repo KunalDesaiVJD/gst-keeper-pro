@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeWorkings, Workings } from '@/lib/gstr9/engine';
+import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
 import { buildGstr9cPortalJson } from '@/lib/gstr9/gstr9cJson';
@@ -211,9 +212,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     inactiveFrom: client.inactive_from,
   }), [financialYear, client.registration_date, client.registration_cancellation_date, client.inactive_from]);
   const activeMonths = activeSpan.months;
+  // A locked (reviewed) working keeps Table 12 on the rule it was reviewed under (engine: t12Legacy).
+  const t12Legacy = t12LegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy],
   );
   const isBuilder = client.regular_sub_type === 'Builder';
   /** Builder clients: the approved carpet-area reversals (Builder › ITC Reversal). A failure never blocks the working. */

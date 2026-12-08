@@ -58,8 +58,10 @@ export const Tables10to13: React.FC = () => {
   const t12Src =
     g.t12Source === 'override' ? (
       <RowSrc step="itc" src={<Src kind="typed" title="Typed in ITC reco" />} />
+    ) : g.t12Source === 'computed' ? (
+      <RowSrc step="itc" src={<Src kind="computed" title="MAX(7J − ITC as per books, 0) per head (old rule: working locked before 7 Dec 2026)" />} />
     ) : (
-      <RowSrc step="itc" src={<Src kind="computed" title="MAX(7J − ITC as per books, 0) per head (GSTR 9-INPUT row 27)" />} />
+      <RowSrc step="itc" src={<Src kind="typed" title="Typed in ITC reco from the next FY’s GSTR-3B Table 4B (nil until typed)" />} />
     );
   const matrix: MatrixRow[] = [
     { key: '12', code: '12', label: 'ITC of the financial year reversed in the next financial year', value: g.t12, note: t12Src, link: (h) => (h === 't' ? undefined : itcNextYear('t12', h)) },
@@ -93,8 +95,8 @@ export const Tables10to13: React.FC = () => {
       <SheetGrid<VRow> rows={rows} columns={columns} getRowId={(r) => r.id} onRowsChange={onRowsChange} readOnly={readOnly} label="GSTR-9 Tables 10 and 11" />
       <MatrixTable rows={matrix} heads={FORM_HEADS} headLabels={FORM_HEAD_LABELS} label="GSTR-9 Tables 12, 13 and total turnover" />
       <Note tone="position">
-        Table 13 is typed (the ITC reco suggests MAX(books − 7J, 0) next to it) because the residual is often an unexplained monthly difference; Table 12 follows the sheet
-        (MAX(7J − books, 0)) and can be overridden there.
+        Tables 12 and 13 are typed in ITC reco from the next FY’s GSTR-3Bs: 12 what Table 4B reversed, 13 what Table 4A availed, of this FY’s ITC. ITC claimed above
+        the books that was not reversed there is paid by DRC-03 (Annexure-3 row 3), not shown in Table 12.
       </Note>
     </SectionCard>
   );

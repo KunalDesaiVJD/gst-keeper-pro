@@ -11,6 +11,7 @@ import { FixedTaxGrid, type FixedTaxRow } from './FixedTaxGrid';
 import { StepLink } from './StepLink';
 import { ANNEX_TAB_PARAM, rupees } from './taxRows';
 import { ann1PaidDiff, itcNextYear, payablesRegister, salesCg } from '../figure/targetsFinish';
+import { itcWorkingRow } from '../figure/targetsReco';
 
 const Annexure3: React.FC = () => {
   const { docs, workings, update, readOnly, canEditSource } = useWorkspace();
@@ -38,11 +39,13 @@ const Annexure3: React.FC = () => {
     {
       id: 'r3', no: '3', kind: 'override', value: w.excessItc, stored: A.a3ExcessItc,
       label: 'Excess ITC claimed as per reco',
-      hint: 'Suggested: GSTR-9 Table 12 (ITC of the year reversed in the next year)',
-      defaultChip: 'Suggested (Table 12)', resetLabel: 'Use suggested', defaultValue: w.excessItcSuggested,
-      // Filled in from GSTR-9 Table 12: the Firm Admin's to type over (sourceLock.ts).
+      hint: workings.itc.t12Legacy
+        ? 'Suggested: GSTR-9 Table 12 (old rule: this working was locked before 7 Dec 2026)'
+        : 'Suggested: ITC claimed above the books (7J − books) less what the next FY’s GSTR-3B reversed (Table 12). Pay it by DRC-03 with interest u/s 50(3) if utilised; nil if the gap is a books error.',
+      defaultChip: workings.itc.t12Legacy ? 'Suggested (Table 12)' : 'Suggested (gap − Table 12)', resetLabel: 'Use suggested', defaultValue: w.excessItcSuggested,
+      // Filled in from the ITC reco: the Firm Admin's to type over (sourceLock.ts).
       locked: !canEditSource,
-      link: (h) => itcNextYear('t12', h),
+      link: (h) => (workings.itc.t12Legacy ? itcNextYear('t12', h) : itcWorkingRow('t12d', h)),
       onChange: (v) => update('annexures', (d) => ({ ...d, a3ExcessItc: v })),
     },
   ];

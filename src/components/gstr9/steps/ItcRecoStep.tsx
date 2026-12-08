@@ -20,6 +20,7 @@ import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
 import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
 import { FigLink, type FigTarget } from '../figure/FigLink';
+import { ann3Top, itcNextYear } from '../figure/targetsFinish';
 import {
   dutiesLye,
   dutiesNetItc,
@@ -208,8 +209,14 @@ const WorkingCard: React.FC = () => {
       : []),
     { key: 'book', label: totalTax(I.cgNotInBooks) > 0.005 ? 'AS PER BOOK — after the s.18(6) reversal' : 'AS PER BOOK — Duties & Taxes net ITC, after last-year effect', value: I.asPerBook, link: totalTax(I.cgNotInBooks) > 0.005 ? undefined : (h) => dutiesNetItc(h) },
     { key: 'res', label: 'Difference: 7J − books', value: I.residual, diffKey: hasLine('itc.books') ? 'itc.books' : undefined, signed: true },
-    { key: 't12s', code: '12', label: 'ITC to be reversed in the next year → Table 12', value: I.t12Suggested },
-    { key: 't13s', code: '13', label: 'ITC to be claimed in the next year → Table 13 (suggestion)', value: I.t13Suggested },
+    ...(I.t12Legacy
+      ? [{ key: 't12s', code: '12', label: 'ITC to be reversed in the next year → Table 12 (old rule: this working was locked before 7 Dec 2026)', value: I.t12Suggested }]
+      : [
+        { key: 't12s', label: 'ITC claimed above the books (7J − books, where positive) — to explain', value: I.t12Suggested },
+        { key: 't12u', code: '12', indent: true, label: <span className="text-muted-foreground">of which: reversed in the next FY’s GSTR-3B → Table 12 (typed below)</span>, value: g9.t12, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t12', h)) },
+        { key: 't12d', indent: true, label: <span className="text-muted-foreground">of which: not reversed — pay by DRC-03 with interest (Annexure-3 row 3), unless a books error</span>, value: I.gapNotReversed, link: (h: MatrixHead) => (h === 't' ? undefined : ann3Top('r3', h)) },
+      ]),
+    { key: 't13s', code: '13', label: 'ITC claimed in the books above 7J (books − 7J, where positive) → Table 13 if availed in the next FY (suggestion)', value: I.t13Suggested },
   ];
 
   return (
@@ -568,8 +575,10 @@ const NextYearCard: React.FC = () => {
   const t12Typed = G.t12 != null;
   const sugg = I.t13Suggested;
 
+  const legacy = I.t12Legacy;
   const rows: NextYearRow[] = [
-    { id: 't12', kind: 't12', code: '12', label: 'ITC of the FY reversed in the next FY', v: G.t12, f: G.t12?.f, computed: t12Typed ? null : I.t12Suggested },
+    { id: 't12', kind: 't12', code: '12', label: 'ITC of the FY reversed in the next FY’s GSTR-3B (Table 4B)', v: G.t12, f: G.t12?.f, computed: t12Typed ? null : legacy ? I.t12Suggested : null },
+    ...(legacy ? [] : [{ id: 'ref12', kind: 'ref' as const, code: '', label: 'Gap to explain — 7J − books, where positive (not a Table 12 figure by itself)', v: null, computed: I.t12Suggested }]),
     { id: 't13', kind: 't13', code: '13', label: 'ITC of the FY availed in the next FY', v: G.t13, f: G.t13?.f, computed: null },
     { id: 'ref13', kind: 'ref', code: '', label: 'Suggestion for 13 — books − 7J, where positive', v: null, computed: sugg },
   ];
@@ -585,9 +594,9 @@ const NextYearCard: React.FC = () => {
       value: (r) => r.label,
       render: (r) => (
         <span className={r.kind === 'ref' ? 'inline-flex items-center gap-1.5 italic text-muted-foreground' : 'inline-flex items-center gap-1.5'}>
-          {r.kind === 'ref' ? <FigLink to={itcWorkingRow('t13s')} className="text-left">{r.label}</FigLink> : r.label}
+          {r.kind === 'ref' ? <FigLink to={itcWorkingRow(r.id === 'ref12' ? 't12s' : 't13s')} className="text-left">{r.label}</FigLink> : r.label}
           {r.kind === 't12' &&
-            (t12Typed ? (
+            (t12Typed || !legacy ? (
               <SmallBadge variant="outline">Typed</SmallBadge>
             ) : (
               <FigLink to={itcWorkingRow('t12s')}>
@@ -598,8 +607,9 @@ const NextYearCard: React.FC = () => {
         </span>
       ),
     },
-    ...overrideTaxCols<NextYearRow>({ editable: (r) => r.kind !== 'ref', locked: (r) => r.kind === 't12' && !canEditSource, computedHint: (r) =>
-        r.kind === 'ref' ? 'Suggestion — “Table 13: use suggested” copies it into Table 13' : 'Computed MAX(7J − books, 0) — type to override', order: FORM_ORDER, names: FORM_HEAD_NAME, group: FORM_GROUP }),
+    ...overrideTaxCols<NextYearRow>({ editable: (r) => r.kind !== 'ref', computedHint: (r) =>
+        r.id === 'ref12' ? 'Gap to explain: only what the next FY’s GSTR-3B reversed goes to Table 12; the rest is paid by DRC-03 (Annexure-3 row 3) or is a books error'
+          : r.kind === 'ref' ? 'Suggestion — “Table 13: use suggested” copies it into Table 13' : 'Computed MAX(7J − books, 0) (old rule, locked working) — type to override', order: FORM_ORDER, names: FORM_HEAD_NAME, group: FORM_GROUP }),
   ];
 
   const onRowsChange = (next: NextYearRow[]) =>
@@ -615,7 +625,7 @@ const NextYearCard: React.FC = () => {
   const reset12 = () => {
     const prev = G.t12;
     update('gstr9', (d) => ({ ...d, t12: null }));
-    toast('Table 12 is computed again', { action: { label: 'Undo', onClick: () => update('gstr9', (d) => ({ ...d, t12: prev })) } });
+    toast(legacy ? 'Table 12 is computed again' : 'Table 12 cleared (nil)', { action: { label: 'Undo', onClick: () => update('gstr9', (d) => ({ ...d, t12: prev })) } });
   };
   const useSuggested13 = () => {
     const prev = G.t13;
@@ -626,14 +636,16 @@ const NextYearCard: React.FC = () => {
   return (
     <SectionCard
       title="Tables 12 & 13 — ITC of this year reversed / availed next year"
-      description={`Table 12 is computed from the gap between 7J and the books${canEditSource ? ' unless you type over it' : ' (locked — only a Firm Admin can type over it)'}. Table 13 is typed.`}
+      description={legacy
+        ? `Table 12 is computed from the gap between 7J and the books (old rule: this working was locked before 7 Dec 2026)${canEditSource ? ' unless you type over it' : ''}. Table 13 is typed.`
+        : 'Both are typed from the next FY’s GSTR-3Bs (April to the 30 November cut-off): Table 12 what Table 4B reversed, Table 13 what Table 4A availed, for this FY’s ITC.'}
       excelRef="GSTR 9-INPUT rows 27–28 · GSTR-9 rows 110–111, 83"
       actions={
         !readOnly ? (
           <>
-            {t12Typed && canEditSource && (
+            {t12Typed && (legacy ? canEditSource : true) && (
               <Button size="sm" variant="outline" onClick={reset12}>
-                <RotateCcw className="mr-1 h-3.5 w-3.5" /> Table 12: use computed
+                <RotateCcw className="mr-1 h-3.5 w-3.5" /> {legacy ? 'Table 12: use computed' : 'Table 12: clear'}
               </Button>
             )}
             <Button size="sm" variant="outline" onClick={useSuggested13} title={fmtHeads(sugg)}>
@@ -644,7 +656,7 @@ const NextYearCard: React.FC = () => {
       }
     >
       <Note tone="position">
-        Table 13 is typed, with the ITC reco’s suggestion (books − 7J, where positive) shown beside it, because that residual is often an unexplained monthly difference rather than ITC actually availed next year. Table 12 follows the sheet — computed MAX(7J − books, 0) — and can be overridden. 8C is Table 13 unless typed on the GSTR-9 step (to leave out imports and RCM); the sheet took Table 13 − Table 12.
+        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, with the books − 7J suggestion beside it. 8C is Table 13 unless typed on the GSTR-9 step (to leave out imports and RCM); the sheet took Table 13 − Table 12.
       </Note>
       <SheetGrid<NextYearRow>
         label="GSTR-9 Tables 12 and 13"

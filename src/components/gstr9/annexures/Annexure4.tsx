@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { computeWorkings, taxOf, tin } from '@/lib/gstr9/engine';
-import { loadPreviousYear } from '@/lib/gstr9/store';
+import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
+import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import type { AnnexuresDoc } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { CarriedEffectsCard } from '../remarks/CarriedEffectsCard';
@@ -51,7 +52,8 @@ const Annexure4: React.FC = () => {
         toast.info(`FY ${pfy} hasn't been worked in the app — type the clauses from last year's filed GSTR-9.`);
         return;
       }
-      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy }).g9;
+      const prevPeriod = await loadPeriod(client.id, pfy).catch(() => null);
+      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod) }).g9;
       const next: AnnexuresDoc['a4'] = {
         c8: explicitTaxIn(g.t8.C),
         c10: explicitTaxIn(taxOf(g.t10)),
