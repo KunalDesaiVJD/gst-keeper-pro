@@ -18,6 +18,7 @@ import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { fmtMoney } from './grid/money';
 import { useWorkspace } from './WorkspaceContext';
+import { useGoStep } from './gstr9form/hooks';
 import { G9TieGuideView } from './gstr9c/G9TieGuide';
 import { isG9TieKey } from '@/lib/gstr9/g9TieGuide';
 
@@ -189,8 +190,9 @@ const diffSummary = (d: DiffLine): string => {
  * after it was justified), and opens a small editor for the reason.
  */
 export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; className?: string }> = ({ lineKey, compact, className }) => {
-  const { justify, readOnly, workings, update } = useWorkspace();
+  const { justify, readOnly, locked, canUnlock, workings, update } = useWorkspace();
   const { read: readRemark } = useRemarkEffects();
+  const goStep = useGoStep();
   const d = useDiffLine(lineKey);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -283,12 +285,30 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
           </Note>
         )}
+        {locked && (
+          <Note tone="info">
+            This year is locked (reviewed), so its reasons cannot be changed.{' '}
+            {canUnlock ? (
+              <>
+                To re-check this one,{' '}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('review'); }}>
+                  unlock the year on Review
+                </button>
+                , save the new reason, then verify and lock it again.
+              </>
+            ) : (
+              'Ask a GST Manager or the Firm Admin to unlock it on Review; then save the new reason and have it verified and locked again.'
+            )}
+          </Note>
+        )}
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Reason for the difference, as it should read in the working / reply to the officer"
           rows={4}
-          disabled={readOnly}
+          readOnly={readOnly}
+          className={readOnly ? 'bg-muted/40 text-foreground' : undefined}
+          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : 'Read only') : undefined}
           aria-label="Justification"
         />
         {!readOnly && (
