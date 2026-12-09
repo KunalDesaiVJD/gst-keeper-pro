@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { downloadBlob } from '@/lib/gstr9/export/download';
-import { HSN_MIN_TOLERANCE, hsnExpectedTaxable } from '@/lib/gstr9/hsnCheck';
+import { HSN_MIN_TOLERANCE, hsnExpectedTaxable, hsnGapLedgers } from '@/lib/gstr9/hsnCheck';
 import type { HsnImportResult, HsnTable } from '@/lib/gstr9/hsnExcel';
 import { fmtMoney, fmtRate } from '../grid/money';
 import { useWorkspace } from '../WorkspaceContext';
@@ -71,6 +71,7 @@ export const HsnExcelActions: React.FC<{ table: HsnTable }> = ({ table }) => {
   const tolerance = Math.max(HSN_MIN_TOLERANCE, Number(workings.tolerance) || 0);
   const diff = expected === null ? 0 : importTaxable - expected;
   const ties = expected === null || Math.abs(diff) <= tolerance;
+  const gap = result && !ties ? hsnGapLedgers(-diff, tolerance, docs.sales.partB, result.rows.map((r) => r.value)) : [];
 
   return (
     <>
@@ -109,7 +110,7 @@ export const HsnExcelActions: React.FC<{ table: HsnTable }> = ({ table }) => {
                   <span>
                     {ties
                       ? `Taxable value ₹${fmtMoney(importTaxable)} matches outward supplies (5N less 5F) ₹${fmtMoney(expected)}.`
-                      : `Taxable value ₹${fmtMoney(importTaxable)} differs from outward supplies (5N less 5F) ₹${fmtMoney(expected)} by ₹${fmtMoney(diff)}. You may import it, but the working cannot be submitted for verification until it ties.`}
+                      : `Taxable value ₹${fmtMoney(importTaxable)} differs from outward supplies (5N less 5F) ₹${fmtMoney(expected)} by ₹${fmtMoney(diff)}.${gap.length ? ` The shortfall is ${gap.map((l) => `${l.ledger} ₹${fmtMoney(l.amount)} (${l.nature === 'nil' ? 'nil rated 5E' : 'exempt 5D'})`).join(', ')}: add a row for it (Table 17 offers one after the import).` : ''} You may import it, but the working cannot be submitted for verification until it ties.`}
                   </span>
                 </p>
               )}

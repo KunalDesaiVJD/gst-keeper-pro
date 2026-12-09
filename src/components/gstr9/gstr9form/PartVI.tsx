@@ -1,12 +1,13 @@
 import React from 'react';
-import { CheckCircle2, XCircle } from 'lucide-react';
-import { hsnCheck } from '@/lib/gstr9/hsnCheck';
+import { CheckCircle2, Plus, XCircle } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { hsnCheck, hsnRowForLedger } from '@/lib/gstr9/hsnCheck';
 import { addT, impliedRate, rateMismatch, rowTax } from '@/lib/gstr9/engine';
 import type { HsnRow, Tax, ValTax } from '@/lib/gstr9/types';
 import { newId, zVal } from '@/lib/gstr9/defaults';
 import { GridColumn, SheetGrid } from '../grid/SheetGrid';
 import { diffTone, displayCol, lockSgst, moneyCol, taxFooter, taxInCols } from '../grid/columns';
-import { fmtRate } from '../grid/money';
+import { fmtMoney, fmtRate } from '../grid/money';
 import { SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { HsnExcelActions } from './HsnExcel';
@@ -285,27 +286,50 @@ const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, lab
   );
 };
 
-/** Table 17 is compulsory and its taxable value ties to 5N less 5F; Mark prepared is refused until it does (hsnCheck.ts). */
+/**
+ * Table 17 is compulsory and its taxable value ties to 5N less 5F; Mark prepared is refused until it does (hsnCheck.ts).
+ * Exempt and nil rated supplies (5D, 5E) count on both sides; a shortfall made of Part B ledgers with no row
+ * (exempt interest income, typically) is named, with a button that adds their rows.
+ */
 const HsnTieLine: React.FC = () => {
-  const { workings } = useWorkspace();
-  const h = hsnCheck(workings);
+  const { workings, docs, update, readOnly } = useWorkspace();
+  const h = hsnCheck(workings, docs.sales.partB);
+  const addRows = () =>
+    update('gstr9', (d) => ({ ...d, t17: [...d.t17, ...h.gapLedgers.map((l) => hsnRowForLedger(l, newId()))] }));
+  const { noTaxRows, exempt5D, nil5E } = h.split;
   return (
-    <p className={`mt-2 flex items-start gap-1.5 text-xs ${h.ok ? 'text-muted-foreground' : 'font-medium text-destructive-strong'}`} role={h.ok ? undefined : 'alert'}>
-      {h.ok
-        ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-success-strong" aria-label="Ties" />
-        : <XCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-label="Does not tie" />}
-      <span>
-        {h.detail}
-        {!h.ok && ' It cannot be submitted for verification until this is fixed.'}
-      </span>
-    </p>
+    <div className="mt-2 space-y-1.5">
+      <p className={`flex items-start gap-1.5 text-xs ${h.ok ? 'text-muted-foreground' : 'font-medium text-destructive-strong'}`} role={h.ok ? undefined : 'alert'}>
+        {h.ok
+          ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-success-strong" aria-label="Ties" />
+          : <XCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-label="Does not tie" />}
+        <span>
+          {h.detail}
+          {!h.ok && ' It cannot be submitted for verification until this is fixed.'}
+        </span>
+      </p>
+      {(h.rows > 0 || exempt5D || nil5E) ? (
+        <p className="text-xs text-muted-foreground">
+          Exempt and nil rated supplies are counted on both sides: 5N includes 5D exempt ₹{fmtMoney(exempt5D)} and 5E nil rated ₹{fmtMoney(nil5E)};
+          Table 17 rows with no tax hold ₹{fmtMoney(noTaxRows)}.
+        </p>
+      ) : null}
+      {!readOnly && h.gapLedgers.length > 0 && (
+        <Button size="sm" variant="outline" onClick={addRows}>
+          <Plus className="mr-1 h-3.5 w-3.5" />
+          {h.gapLedgers.length === 1
+            ? `Add a row for ${h.gapLedgers[0].ledger}${h.gapLedgers[0].sac ? ` (SAC ${h.gapLedgers[0].sac})` : ' (type its HSN / SAC)'}`
+            : `Add rows for ${h.gapLedgers.map((l) => l.ledger).join(', ')}`}
+        </Button>
+      )}
+    </div>
   );
 };
 
 export const Table17: React.FC = () => (
   <SectionCard
     title="17 · HSN wise summary of outward supplies"
-    description="Compulsory. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F). Export template gives an Excel in this table's column order with the rows already in it; Import template reads it back and checks every row. Pasting a block still works, in this order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
+    description="Compulsory. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F), so exempt and nil rated supplies (5D, 5E, exempt interest included) need rows too, as in GSTR-1 Table 12. Export template gives an Excel in this table's column order with the rows already in it; Import template reads it back and checks every row. Pasting a block still works, in this order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
     actions={<HsnExcelActions table="t17" />}
   >
     <HsnGrid field="t17" label="GSTR-9 Table 17 HSN outward" />

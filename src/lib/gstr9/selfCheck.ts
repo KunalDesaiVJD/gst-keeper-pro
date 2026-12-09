@@ -21,7 +21,7 @@
 import type { StepKey, Workings } from './engine';
 import { totalTax } from './engine';
 import { hsnCheck } from './hsnCheck';
-import type { Gstr9cDoc, SelfCheckAnswer, SelfCheckDoc, SelfCheckEntry } from './types';
+import type { Gstr9cDoc, NonTaxRow, SelfCheckAnswer, SelfCheckDoc, SelfCheckEntry } from './types';
 import { FY_MONTHS } from './types';
 
 export type { SelfCheckAnswer, SelfCheckEntry, SelfCheckSubmitted, SelfCheckDoc } from './types';
@@ -34,6 +34,8 @@ export interface SelfCheckContext {
   gstr9c: Gstr9cDoc;
   /** GSTR-9C is filed (or that is not yet known). */
   file9c: boolean;
+  /** Sales › Part B, so the HSN check can name the exempt / nil rated ledgers Table 17 is short of. */
+  partB?: NonTaxRow[];
 }
 
 export interface SelfCheckQuestion {
@@ -227,7 +229,7 @@ export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | 
       detail: open === 0 ? 'No difference is open.' : `${open} difference${open === 1 ? ' is' : 's are'} open.`,
     },
   ];
-  const hsn = hsnCheck(c.w);
+  const hsn = hsnCheck(c.w, c.partB);
   auto.push({
     key: 'hsn', step: 'gstr9', ok: hsn.ok,
     label: 'GSTR-9 Table 17 (HSN summary of outward supplies) is filled and its taxable value ties to outward supplies (5N less 5F)',
