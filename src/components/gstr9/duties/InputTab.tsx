@@ -390,7 +390,8 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       />
       <Note tone="position">
         Suspended-ITC reversals (including 180-day reversals) are reported in GSTR-9 7H “other reversal” rather than 7A (Rule 37), and reclaims
-        in 6H — as the workbook does.
+        in 6H — as the workbook does. From FY 2024-25 6H is not part of 8B (the portal sums 6(B) alone), and a reclaim of an earlier
+        FY&apos;s reversal for a reason other than Rule 37 / 37A belongs in 6A1: put it in Last Year Effect, not here (GSTN FAQs 8 and 9).
       </Note>
     </SectionCard>
   );

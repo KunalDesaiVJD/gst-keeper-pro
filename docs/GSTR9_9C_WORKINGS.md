@@ -420,9 +420,21 @@ screen where it applies.
    Year Effect (U26)**, not U24, and **6A1 defaults to the Last Year
    Effect**. The sheet compares 7J (current-year ITC) with a book figure
    that still contains prior-year ITC; the two only agree while LYE is 0.
-4. **Table 8B = 6(B) + 6(H)**, as the form reads and the portal computes.
-   The sheet (older label "6(B) above") sums 6(B) only. On the sample this
-   moves 8D by the reclaimed ITC.
+4. **Table 8B = 6(B) alone from FY 2024-25** (9 Dec 2026), as the portal fills
+   it and keeps it uneditable: "ITC as per sum total of 6(B) above"
+   (Notification 13/2025-CT of 17 Sep 2025; GSTN FAQs on GSTR-9 for FY 2024-25,
+   16 and 18: "Amount reported in the Table 6H will not be part of Table 8B").
+   ITC reclaimed (6H, the Duties & Taxes O + R) therefore no longer lowers 8D.
+   FYs before 2024-25 keep the old form, 6(B) + 6(H). The app never lets 8B be
+   typed, and there is no GSTR-9 JSON that could send another figure
+   (`src/lib/gstr9/t8bRule.ts`). Unlike Table 12, locked workings follow it
+   too: the portal fixes 8B, and 8D feeds no payable, so only the 8D shown
+   moves. The sheet (label "6(B) above") already
+   summed 6(B) only, so on the FY 2024-25 sample 8B and 8D now equal the sheet.
+   Where a reclaim belongs (FAQs 7 to 9, 25): a reclaim of ITC reversed in the
+   same FY goes to 6H; a Rule 37 / 37A reclaim goes to 6H of the year of reclaim;
+   any other reclaim of an earlier FY's reversal goes to 6A1, which the app
+   takes from the Last Year Effect on Duties & Taxes (INPUT), not from O + R.
 5. **Annexure-2 deducts all of Table 7**, not only 7H1: row G is split into
    G1 (7H1) and G2 (rest of Table 7). The sheet's J then always equals
    −(7A…7G) (−157 on the sample, the s.17(5) figure) and was being
