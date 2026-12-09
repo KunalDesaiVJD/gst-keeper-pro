@@ -46,6 +46,7 @@ import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './bui
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
+import { t8bSixBOnlyForm } from './t8bRule';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -448,6 +449,8 @@ export interface Workings {
     t7EAsFiled: Tax;
     t7J: Tax;
     t8: Record<'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'H1' | 'I' | 'J' | 'K', Tax>;
+    /** 8B sums 6(B) alone (FY 2024-25 onward, Notification 13/2025-CT); false = 6(B) + 6(H) (earlier FYs). */
+    t8BSixBOnly: boolean;
     t9: Record<Table9Head, Table9Calc>;
     t9Other: Record<'interest' | 'lateFee' | 'penalty' | 'other', { payable: number; cash: number; diff: number }>;
     t10: ValTax;
@@ -1081,7 +1084,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // ------------------------------------------------------------ Table 8
   const t8 = {} as Workings['g9']['t8'];
   t8.A = P.gstr9.t8A;
-  t8.B = addT(t6.B_ip, t6.B_cg, t6.B_is, t6.H); // POSITION: 6(B) + 6(H) per the form; the sheet sums 6(B) only
+  // 8B is what the portal fills and locks: from FY 2024-25 "ITC as per sum total of 6(B) above" (Notification
+  // 13/2025-CT; GSTN FAQ 18: 6(H) is not part of 8B), before it 6(B) + 6(H) (t8bRule.ts). Locked workings
+  // too: the portal fixes 8B and 8D feeds no payable.
+  const t8BSixBOnly = t8bSixBOnlyForm(ctx.financialYear);
+  const t6B = addT(t6.B_ip, t6.B_cg, t6.B_is);
+  t8.B = t8BSixBOnly ? t6B : addT(t6B, t6.H);
   // POSITION: 8C is the ITC of this year's purchases availed next year, i.e. Table 13 (less imports and
   // RCM, which 8C leaves out: type 8C for that). The sheet nets Table 12 (G83 = G111 − G110), a reversal.
   const t8CDefault = t13;
@@ -1722,7 +1730,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
       t5: g5, t5Portal: { ...P.gstr9.table5 }, t5PortalTotals, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
-      t10, t11, t12, t12Source, t13, totalTurnover,
+      t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t16: G.t16,
       t17: (G.t17 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t18: (G.t18 || []).map((r) => ({ ...r, tax: rowTax(r) })),

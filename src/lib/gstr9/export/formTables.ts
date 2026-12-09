@@ -9,6 +9,7 @@
 
 import type { Workings } from '../engine';
 import type { HsnRow, Tax, ValTax } from '../types';
+import { t8bLabel } from '../t8bRule';
 
 // ---------------------------------------------------------------------------
 // Shared form-table structure
@@ -176,7 +177,7 @@ export function gstr9FormTables(w: Workings): FormTable[] {
     head: TAX_HEAD,
     rows: [
       { code: 'A', label: twoA ? 'ITC as per GSTR-2A (Table 3 & 5 thereof)' : 'ITC as per GSTR-2B [Table 3(I) thereof]', cells: tc(t8.A) },
-      { code: 'B', label: 'ITC as per sum total of 6(B) and 6(H) above', cells: tc(t8.B) },
+      { code: 'B', label: t8bLabel(g.t8BSixBOnly), cells: tc(t8.B) },
       { code: 'C', label: 'ITC on inward supplies (other than imports and inward supplies liable to reverse charge but includes services received from SEZs) received during the financial year but availed in the next financial year upto specified period', cells: tc(t8.C) },
       { code: 'D', label: 'Difference [A - (B + C)]', cells: tc(t8.D), bold: true },
       { code: 'E', label: 'ITC available but not availed', cells: tc(t8.E) },

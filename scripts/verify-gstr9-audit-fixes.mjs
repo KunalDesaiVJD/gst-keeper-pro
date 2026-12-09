@@ -258,6 +258,33 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   eq('in progress: typed rule', T.t12LegacyFor({ status: 'in_progress', locked_at: null }) ? 1 : 0, 0);
 }
 
+// Table 8B (9 Dec 2026): FY 2024-25 on, 6(B) alone (Notification 13/2025-CT; 6(H) reclaims stay out).
+// Figures of the case Kunal raised (FY 2025-26): 4A 58,340.06 / 96,982.11, reclaims 1,567.51 / 36,945;
+// the portal's 8B is 56,772.55 / 60,037.11 and 8D 6,385.96 / 229.91.
+{
+  const d = D.emptyDocs();
+  d.portal.months.apr.itc4aTotal = { i: 58340.06, c: 96982.11, s: null, x: 0 };
+  d.portal.gstr9.t8A = { i: 63158.51, c: 60267.02, s: null, x: 0 };
+  d.duties_input.months.apr.suspReclaim = { i: 0, c: 35100, s: null, x: 0 };
+  d.duties_input.months.feb.suspReclaim = { i: 0, c: 1845, s: null, x: 0 };
+  d.duties_input.months.jul.suspReclaim = { i: 858.51, c: 0, s: null, x: 0 };
+  d.duties_input.months.dec.suspReclaim = { i: 306, c: 0, s: null, x: 0 };
+  d.duties_input.months.jan.suspReclaim = { i: 403, c: 0, s: null, x: 0 };
+  const g = E.computeWorkings(d, { ...ctx, financialYear: '2025-26' }).g9;
+  eq('6H IGST = reclaims', g.t6.H.i, 1567.51);
+  eq('6H CGST = reclaims', g.t6.H.c, 36945);
+  eq('8B IGST = 6(B) alone, as the portal', g.t8.B.i, 56772.55);
+  eq('8B CGST = 6(B) alone, as the portal', g.t8.B.c, 60037.11);
+  eq('8D IGST as the portal', g.t8.D.i, 6385.96);
+  eq('8D CGST as the portal', g.t8.D.c, 229.91);
+  eq('8B six-B-only flag', g.t8BSixBOnly ? 1 : 0, 1);
+  const g23 = E.computeWorkings(d, { ...ctx, financialYear: '2023-24' }).g9;
+  eq('FY 2023-24: 8B = 6(B) + 6(H)', g23.t8.B.c, 96982.11);
+  const FT = await load('src/lib/gstr9/export/formTables.ts');
+  const t8 = FT.gstr9FormTables(E.computeWorkings(d, { ...ctx, financialYear: '2025-26' })).find((t) => t.no === '8');
+  eq('export label: 6(B) above', t8.rows.find((r) => r.code === 'B').label === 'ITC as per sum total of 6(B) above' ? 1 : 0, 1);
+}
+
 if (failed) {
   console.error(`\n${failed} check(s) failed`);
   process.exit(1);

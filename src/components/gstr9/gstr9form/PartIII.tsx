@@ -25,6 +25,7 @@ import {
 } from './sourceTargets';
 import { rule42Final7C, rule43Year7D } from '../figure/targetsReco';
 import { useVariance } from './useVariance';
+import { t8bLabel } from '@/lib/gstr9/t8bRule';
 
 const hasTax = (t: Tax, eps = 0.005) => Math.abs(t.i) > eps || Math.abs(t.c) > eps || Math.abs(t.s) > eps || Math.abs(t.x) > eps;
 
@@ -299,7 +300,20 @@ export const Table8: React.FC = () => {
       link: (h) => portalItc('t8A', h),
       note: <RowSrc step="portal" src={<Src kind="portal" meta={meta} manual={isManualPath(manual, 'gstr9.t8A')} />} />,
     },
-    { key: '8B', code: '8B', label: 'ITC as per sum total of 6(B) and 6(H) above', value: t8.B, note: computed },
+    {
+      key: '8B',
+      code: '8B',
+      label: t8bLabel(g.t8BSixBOnly),
+      value: t8.B,
+      note: (
+        <Src
+          kind="computed"
+          title={g.t8BSixBOnly
+            ? 'Not editable, as on the portal: 6(B) alone (FY 2024-25 onward, Notification 13/2025-CT). 6(H) is not part of 8B.'
+            : 'Not editable, as on the portal: 6(B) + 6(H), the form of years before FY 2024-25.'}
+        />
+      ),
+    },
     {
       key: '8C',
       code: '8C',
@@ -352,7 +366,10 @@ export const Table8: React.FC = () => {
       <NoItcBuilderNote />
       <MatrixTable rows={rows} heads={FORM_TAX_HEADS} headLabels={FORM_HEAD_LABELS} label="GSTR-9 Table 8" className={FORM_MATRIX_SCROLL} variance={variance} />
       <Note tone="position">
-        8B = 6(B) + 6(H), as the form reads and the portal computes; the firm&apos;s sheet sums 6(B) only. 8C is Table 13 unless typed (type it to leave out imports and RCM); the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
+        {g.t8BSixBOnly
+          ? '8B = 6(B) alone, as the portal fills it from FY 2024-25 (Notification 13/2025-CT); ITC reclaimed in 6(H) is not part of 8B, so it no longer lowers 8D.'
+          : '8B = 6(B) + 6(H), the form of years before FY 2024-25.'}{' '}
+        8C is Table 13 unless typed (type it to leave out imports and RCM); the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
       </Note>
       <p className="text-[11px] text-muted-foreground">
         8C (when not Table 13), 8E, 8F, 8G and 8H1 are typed on <StepLink step="itc" tab={{ itctab: 'next' }}>ITC reco › Tables 8, 12 &amp; 13</StepLink>; this table only shows them.

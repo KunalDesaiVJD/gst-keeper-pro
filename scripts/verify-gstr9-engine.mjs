@@ -431,11 +431,16 @@ eq('7I IGST', g.t7I.i, G9, 'I77');
 eq('7J CGST', g.t7J.c, G9, 'G78');
 eq('7J IGST', g.t7J.i, G9, 'I78');
 eq('8A CGST', g.t8.A.c, G9, 'G81');
-dev('8B CGST', g.t8.B.c, X(G9, 'G82') + X(G9, 'G57'), `${G9}!G82`, '8B = 6(B) + 6(H) per the form (sheet: 6(B) only)');
-dev('8B IGST', g.t8.B.i, X(G9, 'I82') + X(G9, 'I57'), `${G9}!I82`, '8B = 6(B) + 6(H) per the form (sheet: 6(B) only)');
+eq('8B CGST', g.t8.B.c, G9, 'G82'); // FY 2024-25 on: 8B = 6(B) alone (Notification 13/2025-CT), as the sheet sums
+eq('8B IGST', g.t8.B.i, G9, 'I82');
 dev('8C CGST', g.t8.C.c, X(G9, 'G111'), `${G9}!G83`, '8C = Table 13 (sheet: 13 − 12)');
-dev('8D CGST', g.t8.D.c, X(G9, 'G84') - X(G9, 'G57'), `${G9}!G84`, 'follows 8B');
-dev('8D IGST', g.t8.D.i, X(G9, 'I84') - X(G9, 'I57'), `${G9}!I84`, 'follows 8B');
+eq('8D CGST', g.t8.D.c, G9, 'G84');
+eq('8D IGST', g.t8.D.i, G9, 'I84');
+{
+  // Before FY 2024-25, 8B is 6(B) + 6(H).
+  const old = engine.computeWorkings(docs, { clientName: 'fixture', gstin: '', financialYear: '2023-24', noItcBuilder: false, t12Legacy: true }).g9;
+  dev('8B CGST (FY 2023-24 form)', old.t8.B.c, X(G9, 'G82') + X(G9, 'G57'), `${G9}!G82`, 'FY before 2024-25: 6(B) + 6(H)');
+}
 eq('9 IGST paid', g.t9.igst.paid, G9, 'J97');
 eq('9 CGST paid', g.t9.cgst.paid, G9, 'J98');
 eq('9 IGST diff', g.t9.igst.diff, G9, 'K97');
