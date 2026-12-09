@@ -15,9 +15,16 @@
 // reverse charge) and 4G1 (tax the e-commerce operator pays), which 5N
 // already leaves out, and 5F (non-GST supplies, e.g. a builder's land value
 // or a Schedule III sale), which carry no HSN. Pure; no I/O.
+//
+// Exempt and nil rated supplies are in both sides: the figure counts 5D and
+// 5E, and the HSN summary must carry rows for them, as GSTR-1 Table 12 does
+// (Kunal, 9 Dec 2026). The usual gap is an exempt or nil rated ledger with
+// no goods HSN, such as exempt interest income: the check names the Part B
+// ledgers (Sales › Part B) whose amounts make up the shortfall and offers a
+// row for each (`hsnRowForLedger`; interest gets SAC 997113).
 
 import type { Workings } from './engine';
-import type { HsnRow } from './types';
+import type { HsnRow, NonTaxRow } from './types';
 
 /** Smallest tolerance on the taxable value (rupee rounding of the HSN rows). */
 export const HSN_MIN_TOLERANCE = 1;
@@ -38,6 +45,20 @@ export interface HsnCheck {
   tolerance: number;
   /** One line for the preparer: what is wrong, or that it ties. */
   detail: string;
+  /** Exempt and nil rated supplies on each side (shown under the table). */
+  split: { noTaxRows: number; exempt5D: number; nil5E: number };
+  /** Part B exempt / nil rated ledgers whose amounts make up a shortfall, with no Table 17 row of that value. */
+  gapLedgers: HsnGapLedger[];
+}
+
+/** A Sales › Part B ledger (5D exempt / 5E nil rated) that Table 17 is short of. */
+export interface HsnGapLedger {
+  id: string;
+  ledger: string;
+  nature: 'exempt' | 'nil';
+  amount: number;
+  /** The SAC a row for it starts with; null = the preparer types the code. */
+  sac: string | null;
 }
 
 const inr = (n: number): string => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -46,10 +67,78 @@ const n = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ?
 const hasValue = (r: HsnRow): boolean =>
   [r.taxable, r.igst, r.cgst, r.sgst ?? 0, r.cess, r.qty].some((v) => Math.abs(n(v)) > 0.004);
 
+const rowTaxTotal = (r: HsnRow): number => n(r.igst) + n(r.cgst) + (r.sgst === null || r.sgst === undefined ? n(r.cgst) : n(r.sgst)) + n(r.cess);
+
+/**
+ * SAC a row for an exempt / nil rated ledger starts with. Interest on loans,
+ * advances and deposits (exempt, Notification 12/2017 entry 27) is reported in
+ * the HSN summary under 997113, "credit-granting services"; anything else is
+ * left for the preparer to code.
+ */
+export const suggestedSac = (ledger: string): string | null => (/interest/i.test(ledger) ? '997113' : null);
+
+const MAX_GAP_LEDGERS = 3;
+
+/**
+ * Part B exempt / nil rated ledgers whose amounts make up `short` (what Table
+ * 17 lacks) within `tolerance`: the fewest ledgers that do, at most three,
+ * leaving out a ledger whose amount a Table 17 row already holds. Empty when
+ * nothing fits exactly, so a guess is never offered.
+ */
+export function hsnGapLedgers(short: number, tolerance: number, partB: NonTaxRow[], rows: HsnRow[]): HsnGapLedger[] {
+  if (!(short > tolerance)) return [];
+  const held = rows.map((r) => n(r.taxable));
+  const pool = partB
+    .filter((r) => (r.nature === 'exempt' || r.nature === 'nil') && n(r.amount) > 0.004)
+    .filter((r) => !held.some((v) => Math.abs(v - n(r.amount)) <= 0.01))
+    .slice(0, 30);
+  const pick = (k: number, from: number, acc: NonTaxRow[], sum: number): NonTaxRow[] | null => {
+    if (acc.length === k) return Math.abs(sum - short) <= tolerance ? acc : null;
+    for (let i = from; i < pool.length; i++) {
+      const got = pick(k, i + 1, [...acc, pool[i]], sum + n(pool[i].amount));
+      if (got) return got;
+    }
+    return null;
+  };
+  for (let k = 1; k <= Math.min(MAX_GAP_LEDGERS, pool.length); k++) {
+    const got = pick(k, 0, [], 0);
+    if (got) {
+      return got.map((r) => ({
+        id: r.id, ledger: r.ledger.trim() || (r.nature === 'nil' ? 'Nil rated supply' : 'Exempt supply'),
+        nature: r.nature as 'exempt' | 'nil', amount: Math.round(n(r.amount) * 100) / 100, sac: suggestedSac(r.ledger),
+      }));
+    }
+  }
+  return [];
+}
+
+/** A Table 17 row for an exempt / nil rated ledger: no tax, a service's UQC (NA). */
+export const hsnRowForLedger = (l: HsnGapLedger, id: string): HsnRow => ({
+  id,
+  hsn: l.sac ?? '',
+  description: `${l.ledger} (${l.nature === 'nil' ? 'nil rated' : 'exempt'})`,
+  uqc: l.sac ? 'NA' : '',
+  qty: 0,
+  concessional: false,
+  rate: 0,
+  taxable: l.amount,
+  igst: 0,
+  cgst: 0,
+  sgst: null,
+  cess: 0,
+});
+
+const ledgerList = (ls: HsnGapLedger[]): string =>
+  ls.map((l) => `${l.ledger} (${inr(l.amount)}, ${l.nature === 'nil' ? 'nil rated 5E' : 'exempt 5D'})`).join(', ');
+
 /** The figure Table 17's taxable value must tie to: 5N − 5F. */
 export const hsnExpectedTaxable = (w: Workings): number => n(w.g9.t5.N.t) - n(w.g9.t5.F.t);
 
-export function hsnCheck(w: Workings): HsnCheck {
+/**
+ * `partB` (Sales › Part B) lets the check name the exempt / nil rated ledgers
+ * a shortfall is made of; without it the check is the same, only less helpful.
+ */
+export function hsnCheck(w: Workings, partB: NonTaxRow[] = []): HsnCheck {
   const rows = (w.g9.t17 ?? []).filter(hasValue);
   const hsnTotal = rows.reduce((s, r) => s + n(r.taxable), 0);
   const expected = hsnExpectedTaxable(w);
@@ -57,7 +146,13 @@ export function hsnCheck(w: Workings): HsnCheck {
   const diff = hsnTotal - expected;
   const required = Math.abs(expected) > tolerance;
   const blankCodes = rows.filter((r) => !String(r.hsn ?? '').trim()).length;
-  const base = { required, rows: rows.length, blankCodes, hsnTotal, expected, diff, tolerance };
+  const split = {
+    noTaxRows: rows.filter((r) => Math.abs(rowTaxTotal(r)) <= 0.004 && !(n(r.rate) > 0)).reduce((s, r) => s + n(r.taxable), 0),
+    exempt5D: n(w.g9.t5.D.t),
+    nil5E: n(w.g9.t5.E.t),
+  };
+  const gapLedgers = hsnGapLedgers(-diff, tolerance, partB, rows);
+  const base = { required, rows: rows.length, blankCodes, hsnTotal, expected, diff, tolerance, split, gapLedgers };
 
   if (required && rows.length === 0) {
     return { ...base, ok: false, detail: `Table 17 (HSN summary of outward supplies) is empty; it must be filled for ${inr(expected)} of outward supplies (5N less 5F).` };
@@ -66,9 +161,12 @@ export function hsnCheck(w: Workings): HsnCheck {
     return { ...base, ok: false, detail: `${blankCodes} Table 17 row${blankCodes === 1 ? ' has' : 's have'} a value but no HSN / SAC code.` };
   }
   if (Math.abs(diff) > tolerance) {
+    const why = gapLedgers.length
+      ? ` The shortfall is ${ledgerList(gapLedgers)}, which ${gapLedgers.length === 1 ? 'has' : 'have'} no row in Table 17: exempt and nil rated supplies belong in the HSN summary too, as in GSTR-1 Table 12.`
+      : '';
     return {
       ...base, ok: false,
-      detail: `Table 17 taxable value ${inr(hsnTotal)} does not match outward supplies ${inr(expected)} (5N less 5F): ${diff > 0 ? 'excess' : 'short'} by ${inr(Math.abs(diff))}.`,
+      detail: `Table 17 taxable value ${inr(hsnTotal)} does not match outward supplies ${inr(expected)} (5N less 5F): ${diff > 0 ? 'excess' : 'short'} by ${inr(Math.abs(diff))}.${why}`,
     };
   }
   return {

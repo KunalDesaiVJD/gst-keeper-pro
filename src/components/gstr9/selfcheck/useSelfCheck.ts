@@ -28,7 +28,7 @@ export function useSelfCheck(): {
     [file9c, client.gstin, financialYear, workings, docs.gstr9c, docs.settings?.tolerance],
   );
   const status = useMemo(
-    () => selfCheckStatus({ w: workings, gstr9c: docs.gstr9c, file9c }, docs.selfcheck, { jsonErrors }),
+    () => selfCheckStatus({ w: workings, gstr9c: docs.gstr9c, file9c, partB: docs.sales.partB }, docs.selfcheck, { jsonErrors }),
     [workings, docs.gstr9c, docs.selfcheck, file9c, jsonErrors],
   );
   const write = (key: string, patch: { answer?: SelfCheckAnswer; note?: string }) =>

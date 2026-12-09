@@ -9,7 +9,7 @@ import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
 import { buildGstr9cPortalJson } from '@/lib/gstr9/gstr9cJson';
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
-import { AnnualReturnDocs, DocKey, DOC_KEYS, Justification, ValTax } from '@/lib/gstr9/types';
+import { AnnualReturnDocs, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
@@ -540,8 +540,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    * the saved figures, then stamped in `selfcheck.hsnCheck`, which the database
    * reads when the step lands (20261202120000).
    */
-  const stampHsn = useCallback(async (w: Workings, what: string) => {
-    const h = hsnCheck(w);
+  const stampHsn = useCallback(async (w: Workings, what: string, partB?: NonTaxRow[]) => {
+    const h = hsnCheck(w, partB);
     if (!h.ok) throw new Error(`${h.detail} So it was not ${what}.`);
     update('selfcheck', (doc) => ({
       ...doc,
@@ -568,7 +568,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         throw new Error(`${r.workings.openCount} difference${r.workings.openCount === 1 ? ' still needs' : 's still need'} a reason, so the year was not locked.`);
       }
       payables = r.workings.payables;
-      await stampHsn(r.workings, 'locked');
+      await stampHsn(r.workings, 'locked', r.docs?.sales.partB);
     }
     let row: SignoffRow;
     try {
@@ -598,7 +598,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         const jsonErrors = file9c
           ? buildGstr9cPortalJson({ gstin: client.gstin, financialYear, workings: r.workings, doc: r.docs.gstr9c, tolerance: r.docs.settings?.tolerance ?? 0 }).errors
           : 0;
-        const sc = selfCheckStatus({ w: r.workings, gstr9c: r.docs.gstr9c, file9c }, r.docs.selfcheck, { jsonErrors });
+        const sc = selfCheckStatus({ w: r.workings, gstr9c: r.docs.gstr9c, file9c, partB: r.docs.sales.partB }, r.docs.selfcheck, { jsonErrors });
         if (!sc.ok) {
           const failed = sc.auto.filter((a) => !a.ok).map((a) => a.detail);
           const parts = [sc.pending ? `${sc.pending} self-validation question${sc.pending === 1 ? ' is' : 's are'} not answered` : '', ...failed].filter(Boolean);
@@ -613,7 +613,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         if (!r2.ok) throw new Error('the self-validation could not be saved, so it was not marked prepared. Try again.');
       }
       if (!r.workings) throw new Error(`the working could not be read back, so it was not ${what}. Try again.`);
-      await stampHsn(r.workings, what);
+      await stampHsn(r.workings, what, r.docs?.sales.partB);
     }
     let row: SignoffRow;
     try {

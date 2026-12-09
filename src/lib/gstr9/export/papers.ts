@@ -427,7 +427,7 @@ function signOff(c: Ctx): WorkingPaper {
     const jsonErrors = file9c
       ? buildGstr9cPortalJson({ gstin: w.ctx.gstin, financialYear: w.ctx.financialYear, workings: w, doc: c.docs.gstr9c, tolerance: c.docs.settings?.tolerance ?? 0 }).errors
       : 0;
-    const sc = selfCheckStatus({ w, gstr9c: c.docs.gstr9c, file9c }, c.docs.selfcheck, { jsonErrors });
+    const sc = selfCheckStatus({ w, gstr9c: c.docs.gstr9c, file9c, partB: c.docs.sales.partB }, c.docs.selfcheck, { jsonErrors });
     const v = p.table([['#', wide('QUESTION', 2), 'ANSWER', 'REMARK / BASIS']]);
     sc.items.forEach((it, i) => {
       const e = it.entry;

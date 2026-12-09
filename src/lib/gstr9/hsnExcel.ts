@@ -363,7 +363,7 @@ export async function buildHsnTemplate(o: HsnTemplateOptions): Promise<Workbook>
     `4. In GST Keeper, Annual Return › GSTR-9 › Table ${o.table === 't17' ? '17' : '18'} › Import template, choose this file. Every row is checked first; you see the rows, the problems row by row${o.table === 't17' ? ' and whether the total ties to 5N less 5F' : ''} before anything is saved.`,
     '5. The rows imported replace the rows of the table. A row with an error is left out: fix it in the file and import again.',
   ];
-  if (o.table === 't17') steps.push('6. Table 17’s taxable value must equal outward supplies, 5N less non-GST supplies (5F). The working cannot be marked prepared, verified or locked until it does.');
+  if (o.table === 't17') steps.push('6. Table 17’s taxable value must equal outward supplies, 5N less non-GST supplies (5F). Exempt and nil rated supplies (5D, 5E) are in that figure, so they need rows too, as in GSTR-1 Table 12: exempt interest income under SAC 997113, UQC NA, rate 0. The working cannot be marked prepared, verified or locked until it ties.');
   let r = HEAD_ROWS + 1;
   help.getCell(r, 2).value = 'How to use this template';
   help.getCell(r, 2).font = font({ bold: true, size: 10, color: { argb: NAVY } });
