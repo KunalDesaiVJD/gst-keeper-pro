@@ -12,6 +12,7 @@ import { fetchAllRows } from '@/lib/fetchAllRows';
 import { istToday, type Drc03Fact, type RefundFact } from '@/lib/noticeFacts';
 import { fmtFy } from '@/lib/noticeFormat';
 import { loadChainLinks, type ChainLink } from '@/lib/noticeCases';
+import { appealStanding, matchRefundAppeals, parseAppeal, type AppealStanding, type FollowOn, type RefundAppeal } from '@/lib/refundAppeal';
 import {
   drc03State, folderSignals, refundState,
   type Drc03State, type FolderItemLite, type FolderSignals, type LinkedCase, type RefundState,
@@ -33,7 +34,7 @@ async function folderItems(arns: string[]): Promise<FolderItemLite[]> {
   const out: FolderItemLite[] = [];
   for (const part of chunks(arns)) {
     const { data, error } = await supabase.from('gst_case_folder_items')
-      .select('client_id, case_id, folder_section, raw_json').in('case_id', part).is('deleted_at', null);
+      .select('client_id, case_id, folder_section, reference_number, raw_json').in('case_id', part).is('deleted_at', null);
     if (error) throw error;
     out.push(...(data ?? []));
   }
@@ -104,6 +105,13 @@ export interface RefundRow {
   rejected: number | null;
   /** The tax period claimed, as YYYY-MM: the application's own (case folder), else what the AI read. */
   period: { from: string; to: string; source: 'portal' | 'ai' } | null;
+  /**
+   * An appeal against this refund's order and what came of it (10 Dec 2026):
+   * the APL-01 that names the order, its APL-04, and the refund filed on it.
+   */
+  appeal?: { list: RefundAppeal[]; standing: AppealStanding; followOn: { arn: string; filed: string | null; paid: string | null } | null } | null;
+  /** This refund was filed on an appeal order against another refund's order (RFD-01 naming the APL-04). */
+  onAppeal?: { appealArn: string; originalArn: string | null; orderNo: string } | null;
 }
 
 /** The portal's return period (YYYYMM or MMYYYY) as YYYY-MM. */
@@ -205,6 +213,7 @@ export async function loadRefundLedger(clientId?: string): Promise<RefundRow[]> 
     // Linked cases need 20261024100000; without it the page still loads, unlinked.
     loadChainLinks(clientIds).catch(() => [] as ChainLink[]),
   ]);
+  const appealFolders = await refundAppealFolders(clientId, links, new Set(arns.map((a) => a.toUpperCase())));
   const mine = links.filter((l) => facts.some((f) => f.client_id === l.client_id && f.arn && (f.arn === l.child_key || f.arn === l.parent_key)));
   // The linked cases, and the refunds' own (whether each has a case page).
   const otherKeys = uniq([...mine.flatMap((l) => [l.child_key, l.parent_key]), ...arns]);
@@ -220,7 +229,7 @@ export async function loadRefundLedger(clientId?: string): Promise<RefundRow[]> 
   items.forEach((it) => { const k = `${it.client_id}|${it.case_id}`; folder.set(k, [...(folder.get(k) ?? []), it]); });
   const caseById = new Map(cases.map((c) => [c.id, c]));
   const caseByArn = new Map(cases.filter((c) => c.case_id).map((c) => [`${c.client_id}|${c.case_id}`, c]));
-  return markRefiled(facts.map((f, i) => {
+  return markAppeals(markRefiled(facts.map((f, i) => {
     const k = `${f.client_id}|${f.arn}`;
     const signals: FolderSignals | undefined = f.arn && folder.has(k) ? folderSignals(folder.get(k) as FolderItemLite[]) : undefined;
     const caseLink = (f.origin === 'case' && f.notice_id ? caseById.get(f.notice_id) : caseByArn.get(k)) ?? null;
@@ -268,7 +277,85 @@ export async function loadRefundLedger(clientId?: string): Promise<RefundRow[]> 
         return a ? { from: a, to: read?.periodTo?.slice(0, 7) ?? a, source: 'ai' as const } : null;
       })(),
     };
-  }));
+  })), folder, appealFolders, links);
+}
+
+/**
+ * The case folders of the appeals against refund orders (10 Dec 2026): every
+ * APL-01 whose order is a refund order (ordtyp RFDOR), and every appeal linked
+ * to a refund, with the rest of each appeal's folder (its APL-02 / APL-04).
+ */
+async function refundAppealFolders(clientId: string | undefined, links: ChainLink[], refundArns: Set<string>): Promise<Map<string, FolderItemLite[]>> {
+  const query: Q = supabase.from('gst_case_folder_items').select('client_id, case_id')
+    .eq('folder_section', 'APLCN').eq('raw_json->orddtl->>ordtyp', 'RFDOR').is('deleted_at', null);
+  const { data, error } = await byClient(clientId)(query);
+  // Without the folder the ledger still loads, as before.
+  if (error) return new Map();
+  const ids = uniq([
+    ...((data ?? []) as { case_id: string }[]).map((x) => x.case_id),
+    ...links.filter((l) => l.kind === 'appeal' && refundArns.has(l.parent_key.toUpperCase())).map((l) => l.child_key),
+  ]);
+  const items = ids.length ? await folderItems(ids).catch(() => [] as FolderItemLite[]) : [];
+  const out = new Map<string, FolderItemLite[]>();
+  items.forEach((it) => { const k = `${it.client_id}|${it.case_id}`; out.set(k, [...(out.get(k) ?? []), it]); });
+  return out;
+}
+
+/**
+ * Each refund with the appeal against its order, and what came of it: the
+ * appeal still with the appellate authority, decided with a refund to file,
+ * the refund filed on it with the officer, or refunded (10 Dec 2026, M J
+ * Surgical AA240725124515C: rejected in part, won on appeal, refunded under
+ * AA241126085983Y, and the page still said "rejected, the rest sanctioned").
+ * Read from the portal's records only (src/lib/refundAppeal.ts).
+ */
+export function markAppeals(rows: RefundRow[], folder: Map<string, FolderItemLite[]>, appealFolders: Map<string, FolderItemLite[]>, links: ChainLink[]): RefundRow[] {
+  if (!appealFolders.size) return rows;
+  const perClient = new Map<string, RefundRow[]>();
+  rows.forEach((r) => { if (r.fact.arn && r.fact.client_id) perClient.set(r.fact.client_id, [...(perClient.get(r.fact.client_id) ?? []), r]); });
+  const appealsOf = new Map<string, RefundAppeal[]>();
+  appealFolders.forEach((items, k) => {
+    const [client, arn] = [k.slice(0, k.indexOf('|')), k.slice(k.indexOf('|') + 1)];
+    const a = parseAppeal(arn, items);
+    if (a) appealsOf.set(client, [...(appealsOf.get(client) ?? []), a]);
+  });
+  const attach = new Map<RefundRow, Pick<RefundRow, 'appeal' | 'onAppeal'>>();
+  perClient.forEach((list, client) => {
+    const appeals = appealsOf.get(client);
+    if (!appeals?.length) return;
+    const parentOf = new Map(links.filter((l) => l.client_id === client && l.kind === 'appeal').map((l) => [l.child_key.toUpperCase(), l.parent_key]));
+    const m = matchRefundAppeals(list.map((r) => ({ arn: r.fact.arn as string, items: folder.get(`${client}|${r.fact.arn}`) ?? [] })), appeals,
+      (a) => parentOf.get(a.toUpperCase()) ?? null);
+    const rowOf = new Map(list.map((r) => [(r.fact.arn as string).toUpperCase(), r]));
+    m.byRefund.forEach((as, arn) => {
+      const r = rowOf.get(arn);
+      if (!r) return;
+      const foArn = m.followOn.get(as[0].arn) ?? null;
+      const fo = foArn ? rowOf.get(foArn) : undefined;
+      const followOn: FollowOn | null = fo ? {
+        arn: foArn as string, filed: fo.fact.filed_date, status: fo.fact.status, open: fo.state.open && fo.state.group !== 'paid',
+        sanctioned: fo.sanctioned, paid: !!fo.signals?.paid || !!fo.read?.paid || fo.state.group === 'paid',
+      } : null;
+      attach.set(r, { ...attach.get(r), appeal: {
+        list: as, standing: appealStanding(as[0], r.rejected, followOn),
+        followOn: fo && foArn ? { arn: foArn, filed: fo.fact.filed_date, paid: fo.signals?.paid ?? null } : null,
+      } });
+    });
+    m.onAppeal.forEach((v, arn) => { const r = rowOf.get(arn); if (r) attach.set(r, { ...attach.get(r), onAppeal: v }); });
+  });
+  return rows.map((r) => {
+    const x = attach.get(r);
+    if (!x) return r;
+    const out: RefundRow = { ...r, ...x };
+    const st = x.appeal?.standing;
+    if (st) {
+      const action = st.stage === 'refund_due' || st.stage === 'rejected';
+      out.state = st.open
+        ? { ...r.state, group: action ? 'action' : 'process', open: true, tone: action ? 'warning' : 'info', label: st.text, next: st.next, due: st.due, basis: st.basis }
+        : { ...r.state, group: (st.recovered ?? 0) > 0 ? 'paid' : r.state.group, open: false, tone: (st.recovered ?? 0) > 0 ? 'success' : r.state.tone, label: st.text, next: null, due: null, basis: null };
+    }
+    return out;
+  });
 }
 
 /**

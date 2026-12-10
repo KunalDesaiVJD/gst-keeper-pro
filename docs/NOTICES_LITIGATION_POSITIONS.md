@@ -862,3 +862,17 @@ These positions were set by engineering judgement on the firm's request, not con
   Without the flag, or through the firm's other gateway, a whole scan still fails at once with nothing sent (`needs_vision`), or goes to the Claude API when `ANTHROPIC_API_KEY` is set (`cliWithApiForScans`).
 
 These positions were set by engineering judgement on the firm's request, not confirmed in a firm sign-off: in particular which pages of a long document are read (the first ones and the last five; of a long scan the first nine and the last three), that a copy's reading is the original's, and that a scan's reading stands unchecked, marked as read from a scan.
+
+## 39. A refund's appeal and the refund filed on its order (10 December 2026)
+
+Asked by the firm on 10 Dec 2026 ("the appeal has been filed, the appeal order was in our favour, a fresh refund was filed and approved", the third such miss). M J Surgical's export refund AA240725124515C (Apr to Jun 2025) showed "Rs 9,20,307 rejected, the rest sanctioned" long after appeal AD241225010791I was allowed in part (APL-04 ZD241026109467K, Rs 6,78,596) and refund AA241126085983Y was filed on it and paid.
+
+What went wrong, and what holds now:
+
+1. **The appeal was linked to the wrong refund.** Its Annexure 1 is the RFD-06 of the client's other refund of the quarter (cited as the department's contrary stand), so that refund's ID was on the appeal's papers too; both candidates ranked equal and the smaller ARN won. `notice_case_links_refresh` now ranks first a number that is an **order of the parent** (its Orders tab, or a notice of an order form): an appeal belongs to the order its APL-01 names (`20261210100000`).
+2. **Refund to refund links** are made by themselves only for the same claim filed again (same type and period, `notice_refund_ident`) or a refund on an order (type ASSORD). A refund naming an earlier refund of another period, or the other refund of the quarter, is no longer its "fresh application".
+3. **The refund page and register read the outcome from the portal's records** (`src/lib/refundAppeal.ts`, never from a text match): the APL-01's `orddtl.ordnum` pairs the appeal with the refund whose Orders tab holds that order (a link only when none does); the APL-04's `ordsts` / `displayStatus` gives the result and `dtramt` the amount determined, which for an appeal against a refund order is the refund allowed (the firm's own RFD-01 letter claimed exactly that figure); the refund filed on it is the RFD-01 whose `statutoryOrderDetails.orderNo` is that APL-04. The standing: with the appellate authority; decided with a refund still to file (RFD-01 within 2 years of the appeal order, s.54(1) with Explanation 2(d)); the refund on it with the officer; refunded (what was allowed, under which ARN, and what stays rejected); or rejected (a further appeal in 3 months, s.112(1)). The money bar and the Refunds totals show "Allowed on appeal" out of the rejection, and the refund filed on the appeal order is counted once, on the original. The Refunds export is a Big4 working paper with the appeal columns.
+4. **"Appeal order passed"** (the portal's words for an APL-04) is read as APL-04.
+5. **The AI's "What to do now"** is told that an APL-04 on a refund order is money due to the client, never a DRC 03, and that the refund filed on it closes the matter. The AI had read every paper correctly; it was given the wrong chain (point 1).
+
+Run `node --experimental-strip-types scripts/verify-refund-appeals.mjs` after any change here.

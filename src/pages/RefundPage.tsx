@@ -40,6 +40,7 @@ import { AppealFacts } from '@/components/notices/autopilot/PortalAppeal';
 import { CaseChainPanel } from '@/components/notices/cases/CaseChainPanel';
 import { AppealWorkspace } from '@/components/notices/cases/AppealWorkspace';
 import { usePortalApps } from '@/lib/portalAppeal';
+import { APPEAL_RESULT_LABEL } from '@/lib/refundAppeal';
 import { caseHref, loadCaseItems, loadKeyDates } from '@/lib/noticeCases';
 import { loadCaseReadings, readingNote, scanReading, type DocReading } from '@/lib/noticeAi';
 import { appealsShown, useCaseAppeals } from '@/lib/noticeAppeals';
@@ -87,14 +88,14 @@ const FIGURE_TONE = {
   info: 'border-l-info',
 } as const;
 
-const Figure: React.FC<{ label: string; value: number | null | undefined; read?: ReadAmount | null; portal?: boolean; derived?: boolean; tone?: keyof typeof FIGURE_TONE }> = ({ label, value, read, portal, derived, tone = 'plain' }) => (
+const Figure: React.FC<{ label: string; value: number | null | undefined; read?: ReadAmount | null; portal?: boolean; derived?: boolean; appeal?: string; tone?: keyof typeof FIGURE_TONE }> = ({ label, value, read, portal, derived, appeal, tone = 'plain' }) => (
   <div className={cn('min-w-0 rounded-lg border border-l-4 bg-background px-3.5 py-3', value ? FIGURE_TONE[tone] : 'border-l-border')}>
     <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
     <div className={cn('mt-1 text-2xl font-bold tabular-nums leading-tight', !value && 'font-normal text-muted-foreground', tone === 'good' && value && 'text-success-strong', tone === 'bad' && value && 'text-destructive-strong')}>
       {value ? fmtInr(value) : '—'}
     </div>
     <div className="mt-1 break-words text-xs leading-snug text-muted-foreground">
-      {!value ? 'not on record' : portal ? 'from the portal' : read ? `AI, from ${read.from}` : derived ? 'claimed less sanctioned' : ''}
+      {!value ? 'not on record' : appeal ? `from the portal: ${appeal}` : portal ? 'from the portal' : read ? `AI, from ${read.from}` : derived ? 'claimed less sanctioned' : ''}
     </div>
   </div>
 );
@@ -217,6 +218,45 @@ function Toggle<T extends string>({ label, value, onChange, options }: { label: 
   );
 }
 
+const Row: React.FC<{ k: string; children: React.ReactNode }> = ({ k, children }) => (
+  <div className="grid grid-cols-[10rem_minmax(0,1fr)] gap-x-3 py-1.5 text-sm"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-words">{children}</dd></div>
+);
+
+/**
+ * The appeal against the refund's order and what came of it (10 Dec 2026): the
+ * order appealed, the amount in dispute, the appeal order and its result, and
+ * the refund filed on it, each from the portal's own record.
+ */
+const AppealOutcome: React.FC<{ r: RefundRow; clientId: string }> = ({ r, clientId }) => {
+  const ap = r.appeal;
+  if (!ap) return null;
+  const a = ap.list[0];
+  const d = a.decision;
+  const st = ap.standing;
+  return (
+    <Part id="appeal-outcome" className={st.stage === 'refunded' || st.stage === 'refund_filed' ? 'border-success/50' : 'border-warning/50'}
+      title={<span className="inline-flex items-center gap-1.5"><Scale className="h-4 w-4" aria-hidden /> Appeal and what came of it</span>}
+      aside="From the appeal's APL-01 and APL-04 and the refund filed on its order"
+      info="Read from the portal's records: the APL-01 names the order it is against, the APL-04 gives the result and the amount determined, and a refund filed on the appeal order names that APL-04.">
+      <dl className="divide-y">
+        <Row k="Appeal"><span className="font-mono">{a.arn}</span>{a.filed && <> · filed {fmtDate(a.filed)}</>}{a.admitted && <> · admitted {fmtDate(a.admitted)}</>}</Row>
+        <Row k="Against">{a.orderRef ? <>order <span className="font-mono">{a.orderRef}</span>{a.orderDate && <> of {fmtDate(a.orderDate)}</>}</> : 'order not read'}{a.disputed ? <> · {fmtInr(a.disputed)} in dispute</> : null}</Row>
+        <Row k="Appeal order">{d ? <>
+          <span className="font-medium">{APPEAL_RESULT_LABEL[d.result]}</span>{d.resultText && d.resultText.toLowerCase() !== APPEAL_RESULT_LABEL[d.result] && <span className="text-muted-foreground"> ({d.resultText})</span>}
+          {d.ref && <> · <span className="font-mono">{d.ref}</span></>}{d.date && <> of {fmtDate(d.date)}</>}
+          {d.allowed !== null && d.allowed > 0 && <> · <span className="font-semibold text-success-strong">{fmtInr(d.allowed)}</span> allowed</>}
+        </> : 'awaited'}</Row>
+        <Row k="Refund on the order">{ap.followOn ? <>
+          <Link className="font-mono text-primary underline-offset-2 hover:underline" to={refundHref(clientId, ap.followOn.arn)}>{ap.followOn.arn}</Link>
+          {ap.followOn.filed && <> · filed {fmtDate(ap.followOn.filed)}</>}
+          {st.stage === 'refunded' ? <> · {ap.followOn.paid ? `paid ${fmtDate(ap.followOn.paid)}` : 'sanctioned'}</> : <> · with the officer</>}
+        </> : d && (d.allowed ?? 0) > 0 ? <span className="text-warning">not filed yet</span> : '—'}</Row>
+        {st.stillRejected !== null && <Row k="Stays rejected"><span className={cn('font-semibold tabular-nums', st.stillRejected > 0 && 'text-destructive-strong')}>{fmtInr(st.stillRejected)}</span></Row>}
+      </dl>
+    </Part>
+  );
+};
+
 const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> = ({ r, today, canExport }) => {
   const [allDocs, setAllDocs] = useState(false);
   const [zipping, setZipping] = useState(false);
@@ -296,7 +336,8 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
     } finally { setZipping(false); toast.dismiss(t); }
   };
 
-  const nextText = s.next ?? (tone === 'withdrawn' ? 'Withdrawn: nothing to do'
+  const standing = r.appeal?.standing ?? null;
+  const nextText = s.next ?? (standing ? standing.text : tone === 'withdrawn' ? 'Withdrawn: nothing to do'
     : tone === 'part' ? `${fmtInr(r.rejected)} rejected, the rest sanctioned`
     : tone === 'full' ? 'Sanctioned in full: nothing to do' : s.open ? 'With the officer' : 'Closed: nothing to do');
 
@@ -365,7 +406,14 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
           <div className={cn('text-xs font-bold uppercase tracking-wider', tone === 'action' ? 'text-destructive-strong' : 'text-muted-foreground')}>{s.open ? 'Next step' : 'Where it stands'}</div>
           <div className={cn('text-xl font-bold leading-snug sm:text-2xl', tone === 'action' && 'text-destructive-strong')}>{nextText}</div>
           {s.basis && <div className="text-sm text-muted-foreground">{s.basis}</div>}
-          {appeals.length > 0
+          {standing && s.open && <div className="text-sm">{standing.text}</div>}
+          {r.onAppeal && (
+            <div className="text-sm">
+              Filed on appeal order <span className="font-mono">{r.onAppeal.orderNo}</span> (appeal <span className="font-mono">{r.onAppeal.appealArn}</span>)
+              {r.onAppeal.originalArn && <>, which allowed part of the rejection in refund <Link className="font-mono text-primary underline-offset-2 hover:underline" to={refundHref(clientId, r.onAppeal.originalArn)}>{r.onAppeal.originalArn}</Link></>}.
+            </div>
+          )}
+          {r.appeal ? null : appeals.length > 0
             ? <div className="text-sm">Appeal {appeals.map((x) => x.row.arn).join(', ')} filed on {fmtDate(appeals[0].row.filed_date)}: {appeals[0].row.status ?? 'status not read'}. Its details are below.</div>
             : tone === 'part' && r.links.some((l) => l.kind === 'appeal') && <div className="text-sm">An appeal against it is linked below.</div>}
           {appealList.length > 0 && (
@@ -393,6 +441,8 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
         ))}
       </nav>
 
+      {r.appeal && <AppealOutcome r={r} clientId={clientId} />}
+
       {appeals.map(({ row, appeal, files }) => appeal && (
         <Part key={row.id} id={`appeal-${row.arn}`} className="border-warning/50"
           title={<span className="inline-flex items-center gap-1.5"><GitBranch className="h-4 w-4" aria-hidden /> Appeal {row.arn}</span>}
@@ -402,11 +452,12 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
       ))}
 
       <Part id="amounts" no={noOf('amounts')} title="Amounts" aside={r.read ? `read from ${plural(r.read.documents, 'document')} of the refund where the portal has none` : undefined}>
-        <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5">
+        <div className={cn('grid grid-cols-1 gap-3 min-[420px]:grid-cols-2', standing?.recovered ? 'lg:grid-cols-6' : 'lg:grid-cols-5')}>
           <Figure label="Claimed" value={r.claimed} read={r.fact.claimed_amount === null ? r.read?.claimed : null} portal={r.fact.claimed_amount !== null} tone="info" />
           <Figure label="Provisional (RFD-04)" value={r.read?.provisional?.value} read={r.read?.provisional} />
           <Figure label="Sanctioned" value={r.sanctioned} read={portalSanctioned ? null : r.read?.sanctioned} portal={portalSanctioned} tone="good" />
           <Figure label="Rejected" value={r.rejected} read={r.read?.rejected} derived={!r.read?.rejected} tone="bad" />
+          {standing?.recovered ? <Figure label="Allowed on appeal" value={standing.recovered} appeal={r.appeal?.followOn ? `refund ${r.appeal.followOn.arn}` : 'the appeal order (APL-04)'} tone="good" /> : null}
           <Figure label="Paid" value={r.read?.paid?.value} read={r.read?.paid} tone="good" />
         </div>
         <div className="space-y-2 pt-1">
