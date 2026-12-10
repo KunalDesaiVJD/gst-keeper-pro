@@ -331,6 +331,20 @@ export interface RcmDoc {
 export type T4Key = 'b2c' | 'b2b' | 'exp' | 'sez' | 'deemed' | 'at' | 'rchrg' | 'ecom' | 'cr_nt' | 'dr_nt' | 'amd_pos' | 'amd_neg';
 export const T4_KEYS: T4Key[] = ['b2c', 'b2b', 'exp', 'sez', 'deemed', 'at', 'rchrg', 'ecom', 'cr_nt', 'dr_nt', 'amd_pos', 'amd_neg'];
 
+/** Table 4 rows a GSTR-1A can change. */
+export type G1AT4Key = 'b2c' | 'b2b' | 'exp' | 'sez' | 'deemed' | 'at' | 'cr_nt' | 'dr_nt';
+export const G1A_T4_KEYS: G1AT4Key[] = ['b2c', 'b2b', 'exp', 'sez', 'deemed', 'at', 'cr_nt', 'dr_nt'];
+/** Table 5 rows a GSTR-1A can change (value only). */
+export type G1AT5Key = 'zero_rtd' | 'sez' | 'exmt' | 'nil' | 'non_gst' | 'cr_nt';
+export const G1A_T5_KEYS: G1AT5Key[] = ['zero_rtd', 'sez', 'exmt', 'nil', 'non_gst', 'cr_nt'];
+/** The GSTR-1A effect on the system-computed Tables 4 and 5 (Gstr9ManualDoc.g1a). */
+export interface Gstr1AEffect {
+  t4?: Partial<Record<G1AT4Key, ValTax>>;
+  t5?: Partial<Record<G1AT5Key, number>>;
+  /** Which GSTR-1A (months, ARN) and what it changed. */
+  note?: string;
+}
+
 export type T5Key = 'zero_rtd' | 'sez' | 'rchrg' | 'ecom_14' | 'exmt' | 'nil' | 'non_gst' | 'cr_nt' | 'dr_nt' | 'amd_pos' | 'amd_neg';
 export const T5_KEYS: T5Key[] = ['zero_rtd', 'sez', 'rchrg', 'ecom_14', 'exmt', 'nil', 'non_gst', 'cr_nt', 'dr_nt', 'amd_pos', 'amd_neg'];
 
@@ -573,6 +587,14 @@ export interface Gstr9ManualDoc {
   t5Extra: { dr_nt: number; amd_pos: number; amd_neg: number };
   /** 4F advances / 4J–4L on the books side not in a Sales ledger (rare; default 0) — added to the Part A buckets in GSTR 9-OUTPUT. */
   t4BooksExtra: { at: ValTax; dr_nt: ValTax; amd_pos: ValTax; amd_neg: ValTax };
+  /**
+   * The GSTR-1A effect (10 Dec 2026, §6 position 48 of docs/GSTR9_9C_WORKINGS.md): what the
+   * GSTR-1A returns of the year added to or took off each Table 4 / Table 5 row of the GSTR-1,
+   * where the portal's system-computed GSTR-9 does not carry it. Added to the portal's figures
+   * (Table 4 = portal + this; Table 5's portal cross-check likewise), signed. Optional: stored only
+   * once typed, and only by the Firm Admin (a locked field, sourceLock.ts).
+   */
+  g1a?: Gstr1AEffect;
   /**
    * The last summary of why the final GSTR-9 differs from the portal's system-computed one
    * (GSTR-9 step, src/lib/gstr9/variance.ts; §12 of docs/GSTR9_9C_WORKINGS.md). Optional:

@@ -32,6 +32,11 @@ import {
   RcmItcType,
   SalesRow,
   T4Key,
+  T5Key,
+  G1AT4Key,
+  G1AT5Key,
+  G1A_T4_KEYS,
+  G1A_T5_KEYS,
   TABLE9_HEADS,
   Table9Head,
   Tax,
@@ -424,6 +429,8 @@ export interface Workings {
     t5Portal: Record<string, number>;
     /** Portal Table 5 sub-totals (5G, 5L, 5M) built from the auto-populated rows. */
     t5PortalTotals: { G: number; L: number; M: number };
+    /** The GSTR-1A effect added to the portal's Tables 4 and 5 (t4 / t5Portal / t5PortalTotals include it). */
+    g1a: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; t5: Record<G1AT5Key, number> };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
     /** 8G when not typed: 8H + 8H1. */
@@ -889,7 +896,19 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const dtiAdj = addT(...DI.adjustments.map((a) => tin(a)));
 
   // ------------------------------------------------------------ GSTR-9 Table 4 (portal) and 9-OUTPUT
-  const T4 = P.gstr9.table4;
+  // POSITION (§6 position 48): Table 4 is the portal's system-computed figure plus the GSTR-1A
+  // effect the Firm Admin types (Outward reco › GSTR-1A effect), where the portal's figure leaves
+  // out a GSTR-1A that moved or changed a supply (e.g. exports moved from 4C to 5A). Table 5 is the
+  // books' already; its portal cross-check takes the same effect (t5Portal below).
+  const G1A = docs.gstr9.g1a;
+  const g1aV = (v: Partial<ValTax> | undefined): ValTax => val(num(v?.t), num(v?.i), num(v?.c), num(v?.s), num(v?.x));
+  const g1a4 = Object.fromEntries(G1A_T4_KEYS.map((k) => [k, g1aV(G1A?.t4?.[k])])) as Record<G1AT4Key, ValTax>;
+  const g1a5 = Object.fromEntries(G1A_T5_KEYS.map((k) => [k, num(G1A?.t5?.[k])])) as Record<G1AT5Key, number>;
+  const g1aInUse = G1A_T4_KEYS.some((k) => isNonZeroV(g1a4[k])) || G1A_T5_KEYS.some((k) => Math.abs(g1a5[k]) > 0.004);
+  const T4: Record<T4Key, ValTax> = { ...P.gstr9.table4 };
+  G1A_T4_KEYS.forEach((k) => { T4[k] = addV(P.gstr9.table4[k], g1a4[k]); });
+  const T5P: Record<T5Key, number> = { ...P.gstr9.table5 };
+  G1A_T5_KEYS.forEach((k) => { T5P[k] = num(P.gstr9.table5[k]) + g1a5[k]; });
   const g4 = {
     A: T4.b2c, B: T4.b2b, C: T4.exp, D: T4.sez, E: T4.deemed, F: T4.at,
     G: rcmPartA, // 4G = RCM!D22 (Part A)
@@ -1115,7 +1134,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   t8.J = t8.I;
   t8.K = addT(t8.E, t8.F, t8.J);
   const t8Unsplit = subT(t8.D, t8.E, t8.F);
-  const T5P = P.gstr9.table5;
   const t5PG = num(T5P.zero_rtd) + num(T5P.sez) + num(T5P.rchrg) + num(T5P.ecom_14) + num(T5P.exmt) + num(T5P.nil) + num(T5P.non_gst);
   const t5PL = num(T5P.dr_nt) + num(T5P.amd_pos) - num(T5P.cr_nt) - num(T5P.amd_neg);
   const t5PortalTotals = { G: t5PG, L: t5PL, M: t5PG + t5PL };
@@ -1759,7 +1777,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
-      t5: g5, t5Portal: { ...P.gstr9.table5 }, t5PortalTotals, t8Unsplit, t8GDefault, t8CDefault,
+      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t16: G.t16,

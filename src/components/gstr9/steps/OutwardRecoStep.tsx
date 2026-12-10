@@ -16,7 +16,8 @@ import { CountBadge, OpenBadge, StepTab, StepTabsList, ViewSwitch } from '../rec
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { fmtMoney } from '../grid/money';
 import { outwardBuckets, outwardExtra, portalT4, portalT4Total, salesPartARow, salesPartATotal } from '../figure/targetsReco';
-import type { T4Key } from '@/lib/gstr9/types';
+import { G1A_T4_KEYS, G1A_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type T4Key } from '@/lib/gstr9/types';
+import { Input } from '@/components/ui/input';
 
 // Step 6 — GSTR 9-OUTPUT: (A) data as per books vs (B) data auto-populated in
 // GSTR-9 (portal system-computed Table 4), and the difference A − B with a
@@ -51,7 +52,7 @@ const initialView = (): CmpView => {
   }
 };
 
-const TABS = ['compare', 'ledgers', 'extras'] as const;
+const TABS = ['compare', 'ledgers', 'extras', 'gstr1a'] as const;
 /** The comparison and ledger grids fill the screen below the step's header area and scroll inside themselves. */
 const MAX_HEIGHT = 'max(360px, calc(100vh - 300px))';
 
@@ -217,6 +218,7 @@ const ComparisonCard: React.FC = () => {
       <p className="text-[11px] text-muted-foreground">
         {hasPortal && `Difference is always Books − GSTR-9. Red: beyond the ₹${tol} tolerance on some head — give a reason in Status. `}
         Credit notes (4I) are shown as positive figures and deducted in the total.
+        {workings.g9.g1a.inUse && ' The GSTR-9 column includes the GSTR-1A effect (tab GSTR-1A effect).'}
         {!showCess && ' Cess columns are hidden (nil throughout).'}
         {compact && ' Books and GSTR-9 tax heads: switch to All heads.'}
       </p>
@@ -410,6 +412,140 @@ const ExtrasCard: React.FC = () => {
 };
 
 // ---------------------------------------------------------------------------
+// GSTR-1A effect (§6 position 48) — what the year's GSTR-1A changed in Tables 4 and 5
+// ---------------------------------------------------------------------------
+
+interface G1aRow {
+  id: string;
+  table: string;
+  label: string;
+  /** Table 5 rows carry a value only. */
+  t5: boolean;
+  v: ValTax;
+}
+
+const G1A_T4_LABEL: Record<G1AT4Key, [string, string]> = {
+  b2c: ['4A', 'B2C supplies'],
+  b2b: ['4B', 'B2B supplies'],
+  exp: ['4C', 'Exports on payment of tax'],
+  sez: ['4D', 'SEZ on payment of tax'],
+  deemed: ['4E', 'Deemed exports'],
+  at: ['4F', 'Advances on which tax is paid'],
+  cr_nt: ['4I', 'Credit notes (enter as a positive figure)'],
+  dr_nt: ['4J', 'Debit notes'],
+};
+const G1A_T5_LABEL: Record<G1AT5Key, [string, string]> = {
+  zero_rtd: ['5A', 'Exports without payment of tax'],
+  sez: ['5B', 'SEZ without payment of tax'],
+  exmt: ['5D', 'Exempted'],
+  nil: ['5E', 'Nil rated'],
+  non_gst: ['5F', 'Non-GST supply'],
+  cr_nt: ['5H', 'Credit notes (enter as a positive figure)'],
+};
+
+const n0 = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const zv = (): ValTax => ({ t: 0, i: 0, c: 0, s: 0, x: 0 });
+const nv = (v: Partial<ValTax> | undefined): ValTax => ({ t: n0(v?.t), i: n0(v?.i), c: n0(v?.c), s: n0(v?.s), x: n0(v?.x) });
+
+const Gstr1aCard: React.FC = () => {
+  const { docs, workings, update, readOnly, canEditSource } = useWorkspace();
+  const G = docs.gstr9.g1a;
+  const locked = readOnly || !canEditSource;
+  const [note, setNote] = useState(G?.note ?? '');
+
+  const rows: G1aRow[] = [
+    ...G1A_T4_KEYS.map((k) => ({ id: `t4.${k}`, table: G1A_T4_LABEL[k][0], label: G1A_T4_LABEL[k][1], t5: false, v: nv(G?.t4?.[k]) })),
+    ...G1A_T5_KEYS.map((k) => ({ id: `t5.${k}`, table: G1A_T5_LABEL[k][0], label: G1A_T5_LABEL[k][1], t5: true, v: { ...zv(), t: n0(G?.t5?.[k]) } })),
+  ];
+  const heads: Array<[keyof ValTax, string]> = [
+    ['t', 'Value'],
+    ['i', 'IGST'],
+    ['c', 'CGST'],
+    ['s', 'SGST'],
+    ['x', 'Cess'],
+  ];
+  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Only a Firm Admin can type the GSTR-1A effect (it changes the portal figures).') : undefined;
+  const columns: GridColumn<G1aRow>[] = [
+    { key: 'table', header: 'Table', type: 'display', align: 'left', width: 60, value: (r) => r.table },
+    { key: 'label', header: 'Particulars', type: 'display', align: 'left', width: 300, value: (r) => r.label },
+    ...heads.map(([h, hl]) =>
+      moneyCol<G1aRow>(h, hl, (r) => (r.t5 && h !== 't' ? null : r.v[h]), (r, n) => ({ ...r, v: { ...r.v, [h]: n ?? 0 } }), {
+        width: h === 'x' ? 100 : 124,
+        editable: (r) => !locked && !(r.t5 && h !== 't'),
+        title: lockTitle,
+      }),
+    ),
+  ];
+
+  const save = (next: G1aRow[], nextNote: string) =>
+    update('gstr9', (d) => {
+      const t4: Gstr1AEffect['t4'] = {};
+      const t5: Gstr1AEffect['t5'] = {};
+      next.forEach((r) => {
+        const [side, k] = r.id.split('.') as ['t4' | 't5', string];
+        if (side === 't4') t4[k as G1AT4Key] = { t: r.v.t, i: r.v.i, c: r.v.c, s: r.v.s, x: r.v.x };
+        else t5[k as G1AT5Key] = r.v.t;
+      });
+      return { ...d, g1a: { t4, t5, note: nextNote.trim() } };
+    });
+
+  // The 4 total less the 5 total: a supply moved between the tables (e.g. 4C → 5A) nets to nil.
+  const g = workings.g9.g1a;
+  const net4 = G1A_T4_KEYS.reduce((a, k) => a + (k === 'cr_nt' ? -1 : 1) * n0(g.t4[k].t), 0);
+  const net5 = G1A_T5_KEYS.reduce((a, k) => a + (k === 'cr_nt' ? -1 : 1) * n0(g.t5[k]), 0);
+  const tax4 = G1A_T4_KEYS.reduce((a, k) => a + (k === 'cr_nt' ? -1 : 1) * (n0(g.t4[k].i) + n0(g.t4[k].c) + n0(g.t4[k].s) + n0(g.t4[k].x)), 0);
+
+  return (
+    <SectionCard
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          GSTR-1A effect on the system-computed GSTR-9
+          {g.inUse && (
+            <Badge variant="info" className="ml-1 text-[10px] font-normal">
+              in use
+            </Badge>
+          )}
+        </span>
+      }
+      description="From FY 2024-25 GSTR-9 Tables 4 and 5 are auto-populated from GSTR-1, IFF and GSTR-1A. Where the portal's figure still leaves a GSTR-1A out, type here what it added (+) or took off (−) each row. Table 4 becomes the portal figure plus this; Table 5 stays the books', and its portal cross-check takes the same effect."
+      excelRef="GSTR-9 Tables 4 and 5 (portal column)"
+    >
+      <Note tone="position">
+        Signed: a GSTR-1A that turned exports on payment of tax into exports under LUT is entered as 4C −value and −IGST, and 5A +value. The effect changes 4N, 5N and so the Table 17 (HSN) tie. Only a Firm Admin can type it; keep the GSTR-1A returns (months, ARN) on file and name them below.
+      </Note>
+      <SheetGrid<G1aRow>
+        label="GSTR-1A effect on Tables 4 and 5"
+        rows={rows}
+        columns={columns}
+        getRowId={(r) => r.id}
+        readOnly={locked}
+        onRowsChange={(next) => save(next, note)}
+      />
+      <div className="flex flex-col gap-1">
+        <label htmlFor="g1a-note" className="text-xs font-medium">
+          Which GSTR-1A (months, ARN) and what it changed
+        </label>
+        <Input
+          id="g1a-note"
+          value={note}
+          disabled={locked}
+          placeholder="e.g. GSTR-1A Nov and Dec 2025: exports moved from with payment of tax to LUT"
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => { if (note.trim() !== (G?.note ?? '')) save(rows, note); }}
+          className="h-8 text-xs"
+        />
+      </div>
+      {g.inUse && (
+        <p className="text-[11px] text-muted-foreground">
+          Net effect: Table 4 value {fmtMoney(net4)} (tax {fmtMoney(tax4)}), Table 5 value {fmtMoney(net5)}; 5N moves by {fmtMoney(net4 + net5)}.
+          {Math.abs(net4 + net5) > 0.5 && ' Not nil: the GSTR-1A changed the year\'s turnover, not only where a supply sits.'}
+        </p>
+      )}
+    </SectionCard>
+  );
+};
+
+// ---------------------------------------------------------------------------
 
 /**
  * Step 6 — the comparison first, the ledger buckets and the rarely used
@@ -441,6 +577,14 @@ const OutwardRecoStep: React.FC = () => {
               </Badge>
             )}
           </StepTab>
+          <StepTab value="gstr1a">
+            GSTR-1A effect
+            {workings.g9.g1a.inUse && (
+              <Badge variant="info" className="h-4 px-1.5 text-[10px] font-normal leading-none">
+                in use
+              </Badge>
+            )}
+          </StepTab>
         </StepTabsList>
         <TabsContent value="compare" className="mt-0">
           <ComparisonCard />
@@ -450,6 +594,9 @@ const OutwardRecoStep: React.FC = () => {
         </TabsContent>
         <TabsContent value="extras" className="mt-0">
           <ExtrasCard />
+        </TabsContent>
+        <TabsContent value="gstr1a" className="mt-0">
+          <Gstr1aCard />
         </TabsContent>
       </Tabs>
     </div>
