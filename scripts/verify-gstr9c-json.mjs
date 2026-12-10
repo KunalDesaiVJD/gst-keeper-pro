@@ -355,6 +355,16 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   const tNo14 = F.filedG9Ties({ ...row, summary: { ...row.summary, g9cSections: { ...row.summary.g9cSections, _read: {} } } }, FY);
   ok('parser: Table 14 not read → 9Q not taken, Table 14 named', tNo14.paid === null && tNo14.unread.includes('Table 14'));
   ok('parser: a failed pull carries no figures', F.filedG9Ties({ ...row, status: 'PULL FAILED: x' }, FY).turnover === null);
+  // Om Realty (10 Dec 2026, builder on no ITC): the portal's Table 7 had every row at 0 and no
+  // net_itc_aval / tot_itc_revd; it is filed nil, not "did not come back".
+  const z = { iamt: 0, camt: 0, samt: 0, csamt: 0 };
+  const nilT7 = { sec17: z, tab6o: z, rule37: z, rule37A: z, rule38: z, rule39: z, rule42: z, rule43: z, status: 'P', editable: 'Y', revsl_tran1: { camt: 0, samt: 0 }, revsl_tran2: { camt: 0, samt: 0 } };
+  const tNil = F.filedG9Ties({ ...row, summary: { ...row.summary, table7: nilT7 } }, FY);
+  ok('parser: a filed nil Table 7 with no totals gives 7J = 0, not unread', !!tNil.itc && tNil.itc.i === 0 && tNil.itc.c === 0 && !tNil.unread.includes('Table 7'), JSON.stringify(tNil.itc) + ' ' + tNil.unread.join());
+  // Rows without totals: 7J = 6O − (7A to 7H, "other" included).
+  const tRows = F.filedG9Ties({ ...row, summary: { ...row.summary, table7: { ...nilT7, tab6o: { iamt: 3110.48, camt: 142640.28, samt: 142640.28, csamt: 0 }, rule42: { iamt: 0, camt: 40.28, samt: 40.28, csamt: 0 }, other: [{ desc: 'OTHER REVERSAL', iamt: 1555.48, camt: 0, samt: 0, csamt: 0 }] } } }, FY);
+  ok('parser: 7J = 6O less the sum of Table 7 rows', tRows.itc.i === 1555 && tRows.itc.c === 142600 && tRows.itc.s === 142600, JSON.stringify(tRows.itc));
+  ok('parser: no Table 7 at all is unread', F.filedG9Ties({ ...row, summary: { ...row.summary, table7: undefined } }, FY).unread.includes('Table 7'));
   ok('parser: an old pull (no sections) gives 12E only', (() => { const o = F.filedG9Ties({ ...row, summary: { table7: row.summary.table7 } }, FY); return o.turnover === null && o.taxable === null && o.paid === null && !!o.itc; })());
 
   const d = D.emptyDocs();

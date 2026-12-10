@@ -490,6 +490,9 @@ screen where it applies.
    `GSTR9_FILED`; extension 0.21.2 adds the filed return's Tables 4, 5, 9,
    10 and 14 under `summary.g9cSections`, Table 7 as before;
    `src/lib/gstr9/filedG9Ties.ts`, passed to the engine as `ctx.filedG9`).
+   7J is Table 7's `net_itc_aval`; where the portal returns Table 7 without
+   its totals (seen 10 Dec 2026 on a nil Table 7), 7J = 6O less the sum of
+   its rows 7A to 7H, so a filed nil Table 7 reads 0, never "not pulled".
    The cells are read-only ("Filed GSTR-9" / "Not pulled", a lock on the
    badge); `t5Q`, `t7F`, `t9Q` and `filedG9` are no longer read, and "Same
    as filed" is gone. A strip above the 9C tables says when the return was
