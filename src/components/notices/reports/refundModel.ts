@@ -75,26 +75,34 @@ export function refundWhenText(r: RefundRow): string | null {
   return w ? `${w.fy} · ${w.period ?? 'period not captured'}` : null;
 }
 
-export type Tone = 'action' | 'open' | 'full' | 'part' | 'rejected' | 'withdrawn' | 'refiled' | 'nil' | 'closed';
+export type Tone = 'action' | 'open' | 'appeal' | 'won' | 'full' | 'part' | 'rejected' | 'withdrawn' | 'refiled' | 'nil' | 'closed';
 export const TONE_LABEL: Record<Tone, string> = {
-  action: 'Needs action', open: 'With the officer', full: 'Sanctioned', part: 'Part rejected',
+  action: 'Needs action', open: 'With the officer', appeal: 'Under appeal', won: 'Allowed on appeal', full: 'Sanctioned', part: 'Part rejected',
   rejected: 'Rejected', withdrawn: 'Withdrawn', refiled: 'Re-filed', nil: 'Nil application', closed: 'Closed',
 };
 /** Fill of a grid cell, by where the refund stands. */
 export const TONE_CELL: Record<Tone, string> = {
-  action: 'border-destructive bg-destructive/10', open: 'border-info/40 bg-info/10', full: 'border-success/40 bg-success/10',
+  action: 'border-destructive bg-destructive/10', open: 'border-info/40 bg-info/10', appeal: 'border-primary/40 bg-primary/10',
+  won: 'border-success/60 bg-success/15', full: 'border-success/40 bg-success/10',
   part: 'border-warning/60 bg-warning/15', rejected: 'border-destructive/40 bg-destructive/[0.06]', withdrawn: 'border-border bg-muted/60',
   refiled: 'border-border bg-muted/60', nil: 'border-border bg-muted/40', closed: 'border-border bg-muted/40',
 };
 /** Text colour of a tone's word. */
 export const TONE_TEXT: Record<Tone, string> = {
-  action: 'text-destructive-strong', open: 'text-info', full: 'text-success-strong', part: 'text-amber-700 dark:text-amber-400',
+  action: 'text-destructive-strong', open: 'text-info', appeal: 'text-primary', won: 'text-success-strong', full: 'text-success-strong', part: 'text-amber-700 dark:text-amber-400',
   rejected: 'text-destructive-strong', withdrawn: 'text-muted-foreground', refiled: 'text-muted-foreground', nil: 'text-muted-foreground', closed: 'text-muted-foreground',
 };
 
 export function toneOf(r: RefundRow): Tone {
   if (/withdraw/i.test(r.fact.status ?? '')) return 'withdrawn';
   if (r.state.refiledAs) return 'refiled';
+  // An appeal against the refund's order (src/lib/refundAppeal.ts): what came of it.
+  const ap = r.appeal?.standing;
+  if (ap) {
+    if (ap.stage === 'pending' || ap.stage === 'remanded') return 'appeal';
+    if (ap.stage === 'refund_filed' || ap.stage === 'refunded') return 'won';
+    if (ap.stage === 'refund_due' || ap.stage === 'rejected') return 'action';
+  }
   if (r.state.group === 'nil') return 'nil';
   if (r.state.group === 'action') return 'action';
   if (r.state.open) return 'open';
@@ -113,13 +121,14 @@ export function toneOf(r: RefundRow): Tone {
 export function outcomeOf(r: RefundRow): Tone {
   const tone = toneOf(r);
   if (tone !== 'action') return tone;
+  if (r.appeal?.standing.stage === 'refund_due') return 'won';
   if ((r.sanctioned ?? 0) > 0) return (r.rejected ?? 0) > 0 ? 'part' : 'full';
   return tone;
 }
 
 // ── Steps ───────────────────────────────────────────────────────────────────
 export interface RefundStep {
-  key: 'filed' | 'ack' | 'query' | 'reply' | 'provisional' | 'order' | 'paid';
+  key: 'filed' | 'ack' | 'query' | 'reply' | 'provisional' | 'order' | 'paid' | 'appeal' | 'appealOrder' | 'refiledOnAppeal' | 'paidOnAppeal';
   label: string;
   short: string;
   done: boolean;
@@ -167,6 +176,21 @@ export function refundSteps(r: RefundRow): RefundStep[] {
   if (memo && !scn && !ordered) return steps;
   steps.push({ key: 'order', label: rejected ? 'Rejected (RFD-06)' : 'Order (RFD-06)', short: rejected ? 'Rejected' : 'Order', done: ordered, date: dateOf(f?.order?.date), bad: rejected });
   if (!rejected) steps.push({ key: 'paid', label: 'Paid (RFD-05)', short: 'Paid', done: paid, date: dateOf(f?.paid) });
+  // The appeal against the order, its order, and the refund filed on it (10 Dec 2026).
+  const ap = r.appeal;
+  if (ap) {
+    const a = ap.list[0];
+    const d = a.decision;
+    steps.push({ key: 'appeal', label: 'Appealed (APL-01)', short: 'Appealed', done: true, date: a.filed });
+    steps.push({ key: 'appealOrder', label: d ? `Appeal ${d.result === 'rejected' ? 'rejected' : d.result === 'part' ? 'allowed in part' : d.result === 'allowed' ? 'allowed' : 'order'} (APL-04)` : 'Appeal order (APL-04)',
+      short: 'Appeal order', done: !!d, date: d?.date ?? null, bad: d?.result === 'rejected' });
+    if (!d || !['rejected', 'withdrawn', 'remanded'].includes(d.result)) {
+      const st = ap.standing.stage;
+      steps.push({ key: 'refiledOnAppeal', label: ap.followOn ? `Refund on appeal (${ap.followOn.arn})` : 'Refund on appeal (RFD-01)', short: 'Refund on appeal',
+        done: !!ap.followOn, date: ap.followOn?.filed ?? null });
+      steps.push({ key: 'paidOnAppeal', label: 'Paid on appeal (RFD-05)', short: 'Paid', done: st === 'refunded', date: dateOf(ap.followOn?.paid) });
+    }
+  }
   return steps;
 }
 
@@ -174,6 +198,8 @@ export function refundSteps(r: RefundRow): RefundStep[] {
 export interface Money {
   claimed: number;
   sanctioned: number;
+  /** Rejected by the order, then allowed on appeal (the refund filed on the appeal order, else the APL-04). */
+  appealed: number;
   rejected: number;
   /** Claimed on refunds still open with no order yet. */
   awaiting: number;
@@ -182,7 +208,7 @@ export interface Money {
   unread: number;
 }
 
-export const NO_MONEY: Money = { claimed: 0, sanctioned: 0, rejected: 0, awaiting: 0, withdrawn: 0, unread: 0 };
+export const NO_MONEY: Money = { claimed: 0, sanctioned: 0, appealed: 0, rejected: 0, awaiting: 0, withdrawn: 0, unread: 0 };
 
 /** Where one refund's claim stands; the parts add up to the claim. */
 export function moneyOf(r: RefundRow): Money {
@@ -197,21 +223,28 @@ export function moneyOf(r: RefundRow): Money {
   let rest = c - s - rj;
   // Rejected in full on the portal, nothing read: the whole claim is rejected.
   if (rest > 0 && s === 0 && /reject/.test(st) && !/partial/.test(st)) { rj += rest; rest = 0; }
-  return { ...NO_MONEY, claimed: c, sanctioned: s, rejected: rj, unread: Math.max(0, rest) };
+  // Allowed on appeal comes out of the rejection.
+  const won = Math.max(0, Math.min(r.appeal?.standing.recovered ?? 0, rj));
+  return { ...NO_MONEY, claimed: c, sanctioned: s, appealed: won, rejected: rj - won, unread: Math.max(0, rest) };
 }
 
 export function addMoney(a: Money, b: Money): Money {
   return {
-    claimed: a.claimed + b.claimed, sanctioned: a.sanctioned + b.sanctioned, rejected: a.rejected + b.rejected,
+    claimed: a.claimed + b.claimed, sanctioned: a.sanctioned + b.sanctioned, appealed: a.appealed + b.appealed, rejected: a.rejected + b.rejected,
     awaiting: a.awaiting + b.awaiting, withdrawn: a.withdrawn + b.withdrawn, unread: a.unread + b.unread,
   };
 }
 
-export const sumMoney = (rows: RefundRow[]) => rows.reduce((t, r) => addMoney(t, moneyOf(r)), NO_MONEY);
+/**
+ * A refund filed on an appeal order is counted once, on the refund whose order
+ * was appealed ("Allowed on appeal"), so a total never holds the money twice.
+ */
+export const sumMoney = (rows: RefundRow[]) => rows.filter((r) => !r.onAppeal?.originalArn).reduce((t, r) => addMoney(t, moneyOf(r)), NO_MONEY);
 
 /** The parts of a claim in the order the bars show them, with their colour. */
 export const MONEY_PARTS: { key: Exclude<keyof Money, 'claimed'>; label: string; bar: string; dot: string }[] = [
   { key: 'sanctioned', label: 'Sanctioned', bar: 'bg-success', dot: 'bg-success' },
+  { key: 'appealed', label: 'Allowed on appeal', bar: 'bg-success/60', dot: 'bg-success/60' },
   { key: 'rejected', label: 'Rejected', bar: 'bg-destructive', dot: 'bg-destructive' },
   { key: 'awaiting', label: 'Awaiting a decision', bar: 'bg-info', dot: 'bg-info' },
   { key: 'unread', label: 'Decided, amounts not read yet', bar: 'bg-muted-foreground/30', dot: 'bg-muted-foreground/40' },

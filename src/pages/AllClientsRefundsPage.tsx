@@ -23,6 +23,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Note } from '@/components/gstr9/ui';
 import { SectionCard } from '@/components/notices/ui/Panel';
 import { WS_BTN } from '@/components/workspace/theme';
+import { renderReportToExcel, type ReportTable } from '@/utils/allClientsReports';
+import { APPEAL_RESULT_LABEL } from '@/lib/refundAppeal';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { FilterPill } from '@/components/notices/FilterPill';
 import { useExtensionBridge } from '@/hooks/useExtensionBridge';
@@ -41,7 +43,7 @@ import { fmtDate, plural } from '@/lib/noticeFormat';
 import { stageLabel } from '@/lib/noticeStages';
 import { cn } from '@/lib/utils';
 
-const LEGEND: Tone[] = ['full', 'part', 'rejected', 'action', 'open', 'withdrawn'];
+const LEGEND: Tone[] = ['full', 'part', 'won', 'appeal', 'rejected', 'action', 'open', 'withdrawn'];
 
 const AllClientsRefundsPage: React.FC = () => {
   const { isStaffRole, canExportData, canEditNoticeStatus } = useAuth();
@@ -124,26 +126,41 @@ const AllClientsRefundsPage: React.FC = () => {
       else toast.success(`Saved ${plural(res.ok, 'PDF')} in one .zip${res.failed ? `; ${res.failed} could not be fetched` : ''}.`);
     } finally { setZipping(false); toast.dismiss(t); }
   };
+  // A Big4 working paper like every other download (renderReportToExcel), with the appeal against each order and what came of it (10 Dec 2026).
   const exportXlsx = async () => {
-    // The spreadsheet library loads only when someone exports (it is ~420 KB).
-    const XLSX = await import('xlsx');
+    const headers = ['Client', 'GSTIN', 'Financial year', 'Quarter', 'Period', 'Refund type', 'Reason', 'ARN', 'Filed', 'Claimed (₹)', 'Sanctioned (₹)',
+      'Rejected by the order (₹)', 'Allowed on appeal (₹)', 'Stays rejected (₹)', 'Paid (₹)', 'Standing', 'Portal status', 'Appeal', 'Appeal order',
+      'Refund on the appeal order', 'Filed on appeal order of', 'Next step', 'By', 'Basis', 'Our stage', 'Amounts from', 'Linked', 'Documents'];
     const data = rows.map((r) => {
       const p = placeOf(r);
-      return {
-        Client: r.fact.client_name, GSTIN: r.fact.client_gstin, 'Financial year': p ? fyLabel(p.fy) : '', Quarter: p ? `Q${p.q}` : '',
-        Period: refundPeriod(r) ?? '', 'Refund type': r.fact.refund_type ?? '', Reason: typeLong(typeCode(r)), ARN: r.fact.arn ?? '',
-        Filed: fmtDate(r.fact.filed_date), 'Claimed (₹)': r.claimed ?? '', 'Sanctioned (₹)': r.sanctioned ?? '', 'Rejected (₹)': r.rejected ?? '',
-        'Paid (₹)': r.read?.paid?.value ?? '', Standing: TONE_LABEL[toneOf(r)], 'Portal status': r.fact.status ?? '',
-        'Next step': r.state.next ?? '', By: fmtDate(r.state.due), Basis: r.state.basis ?? '', 'Our stage': r.caseLink ? stageLabel(r.caseLink.stage) : '',
-        'Amounts from': r.fact.sanctioned_amount !== null ? 'portal' : r.read?.sanctioned ? `AI, ${r.read.sanctioned.from}` : '',
-        Linked: r.links.map((l) => `${l.kind} ${l.key}`).join('; '), Documents: r.docs.length,
-      };
+      const ap = r.appeal;
+      const d = ap?.list[0].decision ?? null;
+      return [
+        r.fact.client_name ?? '', r.fact.client_gstin ?? '', p ? fyLabel(p.fy) : '', p ? `Q${p.q}` : '', refundPeriod(r) ?? '', r.fact.refund_type ?? '',
+        typeLong(typeCode(r)), r.fact.arn ?? '', fmtDate(r.fact.filed_date), r.claimed ?? '', r.sanctioned ?? '', r.rejected ?? '',
+        ap?.standing.recovered ?? '', ap?.standing.stillRejected ?? '', r.read?.paid?.value ?? '', TONE_LABEL[toneOf(r)], r.fact.status ?? '',
+        ap ? `${ap.list[0].arn}${ap.list[0].filed ? `, filed ${fmtDate(ap.list[0].filed)}` : ''}` : '',
+        d ? `${d.ref ?? 'APL-04'}${d.date ? ` of ${fmtDate(d.date)}` : ''}: ${APPEAL_RESULT_LABEL[d.result]}` : ap ? 'awaited' : '',
+        ap?.followOn ? `${ap.followOn.arn}${ap.standing.stage === 'refunded' ? ' (sanctioned)' : ' (with the officer)'}` : '',
+        r.onAppeal ? `${r.onAppeal.originalArn ?? ''} (appeal ${r.onAppeal.appealArn}, order ${r.onAppeal.orderNo})` : '',
+        r.state.next ?? (ap && !r.state.open ? ap.standing.text : ''), fmtDate(r.state.due), r.state.basis ?? '', r.caseLink ? stageLabel(r.caseLink.stage) : '',
+        r.fact.sanctioned_amount !== null ? 'portal' : r.read?.sanctioned ? `AI, ${r.read.sanctioned.from}` : '',
+        r.links.map((l) => `${l.kind} ${l.key}`).join('; '), r.docs.length,
+      ];
     });
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Refunds');
-    XLSX.writeFile(wb, `Refunds${clientName ? ` — ${clientName}` : ''} ${today}.xlsx`);
-    toast.success(`Exported ${plural(rows.length, 'refund')}`);
+    const table: ReportTable = {
+      title: 'Refund register',
+      subtitle: `Client: ${clientName ?? 'All clients'} | Refunds: ${rows.length} | As on: ${fmtDate(today)}`,
+      headers, rows: data,
+      fileNameBase: `Refunds${clientName ? `_${clientName.replace(/[^A-Za-z0-9]+/g, '_')}` : ''}_${today}`,
+      columnWidths: [28, 17, 11, 8, 16, 10, 30, 17, 12, 14, 14, 14, 14, 14, 13, 16, 24, 26, 30, 28, 34, 40, 12, 28, 14, 24, 30, 10],
+    };
+    try {
+      await renderReportToExcel(table);
+      toast.success(`Exported ${plural(rows.length, 'refund')}`);
+    } catch (e) {
+      toast.error('Excel not written: ' + (e instanceof Error ? e.message : String(e)));
+    }
   };
 
   return (

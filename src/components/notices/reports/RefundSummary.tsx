@@ -23,7 +23,7 @@ const Num: React.FC<{ label: string; value: string; sub: React.ReactNode; tone?:
 
 export const RefundNumbers: React.FC<{ rows: RefundRow[] }> = ({ rows }) => {
   const m = sumMoney(rows);
-  const decided = m.sanctioned + m.rejected;
+  const decided = m.sanctioned + m.appealed + m.rejected;
   const open = rows.filter((r) => r.state.open);
   const action = rows.filter((r) => r.state.group === 'action').length;
   return (
@@ -31,12 +31,12 @@ export const RefundNumbers: React.FC<{ rows: RefundRow[] }> = ({ rows }) => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
         <Num label="Claimed" value={fmtInrShort(m.claimed - m.withdrawn)}
           sub={`${plural(rows.length, 'application')}${m.withdrawn ? ` · ${fmtInrShort(m.withdrawn)} withdrawn left out` : ''}`} />
-        <Num label="Sanctioned" value={fmtInrShort(m.sanctioned)} tone="text-success-strong"
-          sub={decided ? `${Math.round((m.sanctioned / decided) * 100)}% of what was decided` : 'nothing decided yet'}
+        <Num label="Sanctioned" value={fmtInrShort(m.sanctioned + m.appealed)} tone="text-success-strong"
+          sub={decided ? `${Math.round(((m.sanctioned + m.appealed) / decided) * 100)}% of what was decided${m.appealed ? ` · ${fmtInrShort(m.appealed)} on appeal` : ''}` : 'nothing decided yet'}
           info="From the portal, else read by the AI from the refund's own orders (RFD-04, RFD-06, RFD-05); each refund's page says which order." />
         <Num label="Rejected" value={fmtInrShort(m.rejected)} tone={m.rejected ? 'text-destructive-strong' : undefined}
           sub={decided ? `${Math.round((m.rejected / decided) * 100)}% of what was decided` : '—'}
-          info="Read from the orders, never from a notice (a notice only proposes a rejection); else the claim less the sanction." />
+          info="Read from the orders, never from a notice (a notice only proposes a rejection); else the claim less the sanction. What an appeal won back is left out (it is under Sanctioned, on appeal)." />
         <Num label="Still open" value={fmtInrShort(m.awaiting)} tone={open.length ? 'text-info' : undefined}
           sub={open.length ? `${plural(open.length, 'refund')}${action ? ` · ${action} need${action === 1 ? 's' : ''} action` : ' with the officer'}` : 'none open'} />
       </div>

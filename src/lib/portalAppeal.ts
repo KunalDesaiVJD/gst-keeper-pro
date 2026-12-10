@@ -150,12 +150,14 @@ async function loadPortalApps(clientId: string): Promise<PortalApp[]> {
     const parent = row.arn ? parentOf.get(row.arn) : undefined;
     const ref = appeal?.order.ref ?? null;
     let target: AppealTarget | null = null;
-    if (parent && refundArns.has(parent)) target = { kind: 'refund', key: parent, href: `/refunds/${clientId}/${encodeURIComponent(parent)}` };
-    else if (parent && caseKeys.has(parent)) target = { kind: 'case', key: parent, href: caseHref(clientId, parent) };
-    else if (ref && refundByOrder(ref)) {
+    // The order the APL-01 names decides before any link (10 Dec 2026: an appeal
+    // citing another refund's order as evidence was linked to that refund).
+    if (ref && refundByOrder(ref)) {
       const arn = refundByOrder(ref) as string;
       target = { kind: 'refund', key: arn, href: `/refunds/${clientId}/${encodeURIComponent(arn)}` };
-    } else if (ref && noticeByRef.has(ref)) {
+    } else if (parent && refundArns.has(parent)) target = { kind: 'refund', key: parent, href: `/refunds/${clientId}/${encodeURIComponent(parent)}` };
+    else if (parent && caseKeys.has(parent)) target = { kind: 'case', key: parent, href: caseHref(clientId, parent) };
+    else if (ref && noticeByRef.has(ref)) {
       const n = noticeByRef.get(ref)!;
       target = { kind: 'case', key: n.case_id ?? ref, href: noticeCaseHref(n) };
     }

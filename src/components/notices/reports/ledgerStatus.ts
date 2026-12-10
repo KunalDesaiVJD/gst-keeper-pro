@@ -26,6 +26,8 @@ export interface FolderItemLite {
   client_id: string;
   case_id: string;
   folder_section: string | null;
+  /** The paper's reference (an order's ZD… number), when selected. */
+  reference_number?: string | null;
   raw_json: Json | null;
 }
 
