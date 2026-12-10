@@ -175,19 +175,26 @@ function table14Paid(secs: Obj | null): Tax | null {
   return out;
 }
 
-/** 7J as filed: Table 7's net_itc_aval, else 6O − 7I from its own rows. */
+/** 7J as filed: Table 7's net_itc_aval, else 6O − 7I (its total, else the sum of its rows). */
 function table7J(summary: unknown): Tax | null {
   if (!isObj(summary)) return null;
   const t7 = summary.table7;
   if (!isObj(t7)) return null;
   if (isObj(t7.net_itc_aval)) return ptax(t7.net_itc_aval);
-  if (isObj(t7.tab6o) && isObj(t7.tot_itc_revd)) {
-    const a = ptax(t7.tab6o);
-    const b = ptax(t7.tot_itc_revd);
-    return { i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x };
-  }
-  return null;
+  // A filed Table 7 the portal returns without its totals (10 Dec 2026, a builder on no ITC: every
+  // row 0, no net_itc_aval / tot_itc_revd): 7I is the sum of its rows 7A to 7H, 7J = 6O − 7I.
+  const rows = T7_ROWS.filter((k) => isObj(t7[k])).map((k) => ptax(t7[k]));
+  const other = Array.isArray(t7.other) ? t7.other.filter(isObj).map((r) => ptax(r)) : [];
+  if (!isObj(t7.tab6o) && !rows.length && !other.length && !isObj(t7.tot_itc_revd)) return null;
+  const a = isObj(t7.tab6o) ? ptax(t7.tab6o) : zTax();
+  const b = isObj(t7.tot_itc_revd)
+    ? ptax(t7.tot_itc_revd)
+    : [...rows, ...other].reduce((t, r) => ({ i: t.i + r.i, c: t.c + r.c, s: t.s + r.s, x: t.x + r.x }), zTax());
+  return { i: r2(a.i - b.i), c: r2(a.c - b.c), s: r2(a.s - b.s), x: r2(a.x - b.x) };
 }
+
+/** Table 7's reversal rows 7A to 7H as the portal names them (7H "other" is a list). */
+const T7_ROWS = ['rule37', 'rule37A', 'rule38', 'rule39', 'rule42', 'rule43', 'sec17', 'revsl_tran1', 'revsl_tran2'];
 
 /** A pull that failed (the extension writes "PULL FAILED: …" in status) carries no figures. */
 export const filedG9PullFailed = (row: Pick<FiledG9Row, 'status'> | null | undefined): boolean => /^PULL FAILED/i.test(row?.status ?? '');
