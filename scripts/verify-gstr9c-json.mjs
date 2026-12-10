@@ -21,6 +21,7 @@ const load = async (rel) => {
 const E = await load('src/lib/gstr9/engine.ts');
 const D = await load('src/lib/gstr9/defaults.ts');
 const J = await load('src/lib/gstr9/gstr9cJson.ts');
+const F = await load('src/lib/gstr9/filedG9Ties.ts');
 
 const GSTIN = '27AAAAA0000A1Z5';
 const FY = '2025-26';
@@ -43,7 +44,17 @@ const fileAsWorking = (d, c = ctx) => {
   };
   return d;
 };
-const build = (d, opts = {}) => (fileAsWorking(d), J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: E.computeWorkings(d, ctx), doc: d.gstr9c, today: new Date(2026, 10, 23), ...opts }));
+// From 10 Dec 2026 the 9C reads 5Q, 7F, 9Q, 12E and 14S from the filed GSTR-9 pulled from the portal
+// (ctx.filedG9); a pulled return with the working's own figures (nothing changed after filing).
+const pulledAsWorking = (d, c = ctx) => {
+  const t = E.computeWorkings(d, c).gstr9c.g9Tie.working;
+  return { financialYear: c.financialYear, turnover: t.turnover, taxable: t.taxable, paid: t.paid, itc: t.itc, parts: {}, unread: [], pulledAt: null, arn: null, filedDate: null };
+};
+const withPulled = (d, c = ctx) => ({ ...c, filedG9: pulledAsWorking(d, c) });
+const build = (d, opts = {}) => J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: E.computeWorkings(d, withPulled(d)), doc: d.gstr9c, today: new Date(2026, 10, 23), ...opts });
+// A working locked before 10 Dec 2026 (g9TieLegacy) keeps 5Q / 9Q typed from the filed return (filedG9).
+const ctxL = { ...ctx, g9TieLegacy: true };
+const buildL = (d, opts = {}) => (fileAsWorking(d, ctxL), J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: E.computeWorkings(d, ctxL), doc: d.gstr9c, today: new Date(2026, 10, 23), ...opts }));
 const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c.rule);
 
 // 1. An empty working gives the utility's skeleton, with no errors.
@@ -85,8 +96,7 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   C.partV.I = { t: 0, i: 0, c: 3, s: 3, x: 0 }; // interest with no value: EM13 warning, not an error
   C.t6Reasons = 'Unbilled revenue at year end\n\nCredit notes after March';
   C.actName = 'Companies Act, 2013';
-  fileAsWorking(d);
-  const w = E.computeWorkings(d, ctx);
+  const w = E.computeWorkings(d, withPulled(d));
   const b = J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: w, doc: C, today: new Date(2026, 10, 23) });
   ok('filled working: no errors', b.errors === 0, JSON.stringify(b.checks.filter((c) => c.severity === 'error')));
   ok('no TIE warning (the JSON ties to the 9C forms)', !b.checks.some((c) => c.rule === 'TIE'), JSON.stringify(b.checks.filter((c) => c.rule === 'TIE')));
@@ -117,8 +127,7 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
 {
   const d = D.emptyDocs();
   d.purchases.rows.push({ id: 'g', section: 'purchase', ledger: 'Import', supplyType: 'inter', rate: 18, taxable: 1000, igst: 180, cgst: 0, sgst: null, cess: 0, head: 'imported_goods' });
-  fileAsWorking(d);
-  const w = E.computeWorkings(d, ctx);
+  const w = E.computeWorkings(d, withPulled(d));
   const S = w.gstr9c.t14.S;
   const R = w.gstr9c.t14.R;
   ok('14R carries the purchase ITC', R.i === 180, `R.i ${R.i}`);
@@ -240,61 +249,62 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
 }
 
 // 8. The portal's GSTR-9 checks (27 Nov 2026): 5Q = GSTR-9 5N + 10 − 11, 9Q = GSTR-9 Table 9 + 14 paid, per head.
+// As a working locked before 10 Dec 2026 keeps them (typed from the filed return): ctxL / buildL.
 {
   // Table 10 tax paid through Table 14 (the case the portal refused): 9Q's default carries it.
   const d = D.emptyDocs();
   d.gstr9.t10 = { t: 0, i: 0, c: 17598.93, s: 17598.93, x: 0 };
   Object.assign(d.gstr9.t14, { cgst: { payable: 17598.93, paid: 17598.93 }, sgst: { payable: 17598.93, paid: 17598.93 } });
-  const w = E.computeWorkings(d, ctx);
+  const w = E.computeWorkings(d, ctxL);
   eq('9Q default carries Table 14 CGST paid', w.gstr9c.t9.Q.c, 17598.93);
   eq('9Q default carries Table 14 SGST paid', w.gstr9c.t9.Q.s, 17598.93);
   const line9 = w.diffs.find((x) => x.key === 'gstr9c.9Q');
   ok('9Q tie line present and matched', !!line9 && !line9.open);
-  const b = build(d);
+  const b = buildL(d);
   ok('defaults tie: no G9TIE error', !rules(b).includes('G9TIE'), JSON.stringify(b.checks));
 
   // 9Q typed as Table 9 alone (the refused upload): blocked, and no reason closes it.
   d.gstr9c.t9Q = { i: 0, c: 0, s: 0, x: 0 };
   d.justifications = { ...(d.justifications ?? {}), 'gstr9c.9Q': { text: 'explained', by: 'x', at: '2026-11-27' } };
-  const w2 = E.computeWorkings(d, ctx);
+  const w2 = E.computeWorkings(d, ctxL);
   const l2 = w2.diffs.find((x) => x.key === 'gstr9c.9Q');
   ok('9Q typed off the GSTR-9: open, whatever the reason', !!l2 && l2.open && !!l2.mustTie);
-  ok('9Q typed off the GSTR-9: JSON refused (G9TIE)', rules(build(d)).filter((r) => r === 'G9TIE').length === 2);
+  ok('9Q typed off the GSTR-9: JSON refused (G9TIE)', rules(buildL(d)).filter((r) => r === 'G9TIE').length === 2);
 
   // 5Q typed off the GSTR-9 turnover: blocked.
   const d3 = D.emptyDocs();
   d3.gstr9c.t5Q = 1000;
-  const w3 = E.computeWorkings(d3, ctx);
+  const w3 = E.computeWorkings(d3, ctxL);
   ok('5Q typed off the GSTR-9: open', !!w3.diffs.find((x) => x.key === 'gstr9c.5Q' && x.open));
-  ok('5Q typed off the GSTR-9: JSON refused (G9TIE)', rules(build(d3)).includes('G9TIE'));
+  ok('5Q typed off the GSTR-9: JSON refused (G9TIE)', rules(buildL(d3)).includes('G9TIE'));
   // 28 Nov 2026 (Elenza Arista again): the working's 5N is whole rupees, the filed GSTR-9's 5N is 7,77,83,451.34.
   const d4 = D.emptyDocs();
   d4.gstr9c.filedG9 = null;
-  const w4 = E.computeWorkings(d4, ctx);
+  const w4 = E.computeWorkings(d4, ctxL);
   ok('5Q not confirmed: an open line that no reason closes', !!w4.diffs.find((x) => x.key === 'gstr9c.g9filed.5Q' && x.open && x.mustTie));
   ok('9Q not confirmed: an open line that no reason closes', !!w4.diffs.find((x) => x.key === 'gstr9c.g9filed.9Q' && x.open && x.mustTie));
   // "Same as filed" stores the working's figure in the cell: the lines close.
   {
     const ds = D.emptyDocs();
-    const ws = E.computeWorkings(ds, ctx);
+    const ws = E.computeWorkings(ds, ctxL);
     ds.gstr9c.filedG9 = { turnover: ws.gstr9c.g9Tie.working.turnover, paid: ws.gstr9c.g9Tie.working.paid };
-    const wt = E.computeWorkings(ds, ctx);
+    const wt = E.computeWorkings(ds, ctxL);
     ok('Same as filed: no confirm lines left', !wt.diffs.some((x) => x.key.startsWith('gstr9c.g9filed.') && x.open));
     ok('Same as filed: 5Q and 9Q tie', !wt.diffs.some((x) => (x.key === 'gstr9c.5Q' || x.key === 'gstr9c.9Q') && x.open));
     ds.gstr9c.filedG9 = { turnover: ws.gstr9c.g9Tie.working.turnover };
-    ok('only 5Q confirmed: 9Q still open', !!E.computeWorkings(ds, ctx).diffs.find((x) => x.key === 'gstr9c.g9filed.9Q' && x.open)
-      && !E.computeWorkings(ds, ctx).diffs.some((x) => x.key === 'gstr9c.g9filed.5Q'));
+    ok('only 5Q confirmed: 9Q still open', !!E.computeWorkings(ds, ctxL).diffs.find((x) => x.key === 'gstr9c.g9filed.9Q' && x.open)
+      && !E.computeWorkings(ds, ctxL).diffs.some((x) => x.key === 'gstr9c.g9filed.5Q'));
   }
   ok('filed GSTR-9 not entered: JSON refused (G9FILED)', rules(J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: w4, doc: d4.gstr9c })).includes('G9FILED'));
   // The first layout (5N, 10, 11, Table 9 / 14 paid) is still read.
   {
     const dl = D.emptyDocs();
     dl.gstr9c.filedG9 = { t5N: 100.5, t10: 10, t11: 0.25, paid9: { i: 0, c: 1, s: 1, x: 0 }, paid14: { i: 0, c: 0.5, s: 0.5, x: 0 } };
-    const wl = E.computeWorkings(dl, ctx);
+    const wl = E.computeWorkings(dl, ctxL);
     ok('first layout still read', Math.abs(wl.gstr9c.t5.Q - 110.25) < 0.001 && Math.abs(wl.gstr9c.t9.Q.c - 1.5) < 0.001);
   }
   d4.gstr9c.filedG9 = { turnover: 7_77_83_451.34, paid: { i: 0, c: 4_94_918.33, s: 4_94_918.33, x: 0 } };
-  const w5 = E.computeWorkings(d4, ctx);
+  const w5 = E.computeWorkings(d4, ctxL);
   eq('5Q follows the filed GSTR-9, paise included', w5.gstr9c.t5.Q, 7_77_83_451.34);
   eq('9Q follows the filed GSTR-9 (CGST)', w5.gstr9c.t9.Q.c, 4_94_918.33);
   ok('filed entered: no g9filed line, 5Q and 9Q tie', !w5.diffs.some((x) => (x.key.startsWith('gstr9c.g9filed.') || x.key === 'gstr9c.5Q' || x.key === 'gstr9c.9Q') && x.open));
@@ -303,8 +313,8 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   ok('filed entered: JSON written with 5Q as filed', b5.errors === 0 && b5.payload.gstr9cdata.audited_data.table5.annul_turn_decl === 77783451.34, JSON.stringify(b5.checks.filter((c) => c.severity === 'error')));
   // 5Q typed back to the working's whole-rupee figure: refused, as the portal would.
   d4.gstr9c.t5Q = 7_77_83_451;
-  ok('5Q a paisa off the filed GSTR-9: open and refused', !!E.computeWorkings(d4, ctx).diffs.find((x) => x.key === 'gstr9c.5Q' && x.open)
-    && rules(J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: E.computeWorkings(d4, ctx), doc: d4.gstr9c })).includes('G9TIE'));
+  ok('5Q a paisa off the filed GSTR-9: open and refused', !!E.computeWorkings(d4, ctxL).diffs.find((x) => x.key === 'gstr9c.5Q' && x.open)
+    && rules(J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: E.computeWorkings(d4, ctxL), doc: d4.gstr9c })).includes('G9TIE'));
   // Large amounts with paise pass the two-decimal check (the float product × 100 is off by > 1e-6).
   ok('large amounts with paise pass the schema check', !J.validateGstr9cPortalJson(b5.payload).some((m) => m.includes('decimals')), J.validateGstr9cPortalJson(b5.payload).join('; '));
   {
@@ -314,7 +324,74 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
     ok('270168546.6 is two decimals (the case that stopped a client\'s JSON)', !J.validateGstr9cPortalJson(big).some((m) => m.includes('decimals')), J.validateGstr9cPortalJson(big).join('; '));
   }
   // A client with no 9C has no such lines.
-  ok('no 9C: no tie lines', !E.computeWorkings(D.emptyDocs(), { ...ctx, no9c: true }).diffs.some((x) => x.key.startsWith('gstr9c.5Q') || x.key.startsWith('gstr9c.9Q') || x.key.startsWith('gstr9c.g9filed')));
+  ok('no 9C: no tie lines', !E.computeWorkings(D.emptyDocs(), { ...ctxL, no9c: true }).diffs.some((x) => x.key.startsWith('gstr9c.5Q') || x.key.startsWith('gstr9c.9Q') || x.key.startsWith('gstr9c.g9filed')));
+}
+
+// 8b. 10 Dec 2026: 5Q, 7F, 9Q, 12E and 14S come only from the filed GSTR-9 pulled from the portal (the 9C
+// utility's help names these five as "derived from GSTR-9"); nothing typed moves them.
+{
+  // The pulled return, as the extension 0.21.2 keeps it (gst_filed_returns GSTR9_FILED).
+  const row = {
+    arn: 'AA2712250000001', filed_date: '2026-11-20', status: 'Filed', pulled_at: '2026-12-10T08:00:00Z',
+    summary: {
+      fp: '032026',
+      table7: { net_itc_aval: { iamt: 100.5, camt: 2000.25, samt: 2000.25, csamt: 0 }, tab6o: { iamt: 0, camt: 0, samt: 0, csamt: 0 } },
+      g9cSections: {
+        table4: { b2b: { txval: 1000000.34, camt: 90000, samt: 90000 }, b2c: { txval: 50000 }, rchrg: { txval: 20000 }, ecom: { txval: 0 }, cr_nt: { txval: 10000 }, dr_nt: { txval: 0 }, amd_pos: { txval: 0 }, amd_neg: { txval: 0 } },
+        table5: { zero_rtd: { txval: 0 }, exmt: { txval: 5000 }, nil: { txval: 0 }, non_gst: { txval: 1000 }, cr_nt: { txval: 0 } },
+        table9: { camt: { txpyble: 90000, txpaid_cash: 40000, tax_paid_itc_camt: 50000 }, samt: { txpyble: 90000, txpaid_cash: 40000, tax_paid_itc_samt: 50000 }, iamt: { txpyble: 0 }, csamt: { txpyble: 0 } },
+        table10: { dbn_amd: { txval: 300, camt: 27, samt: 27 }, cdn_amd: { txval: 100.1, camt: 9, samt: 9 } },
+        _read: { table14: { sec: 'TABLE14', state: 'none' } },
+      },
+    },
+  };
+  const t = F.filedG9Ties(row, FY);
+  // 4N = 1,000,000.34 + 50,000 + 20,000 − 10,000 = 1,060,000.34; 5M = 6,000; 5N = 4N + 5M − 4G = 1,046,000.34.
+  eq('parser: 5Q = 5N + 10 − 11', t.turnover, 1046000.34 + 300 - 100.1);
+  eq('parser: 7F = 4N − 4G − 4G1 + 10 − 11', t.taxable, 1060000.34 - 20000 + 300 - 100.1);
+  eq('parser: 9Q CGST = Table 9 paid (cash + ITC) + Table 14 (nil: "No Records found")', t.paid.c, 90000);
+  eq('parser: 12E / 14S = 7J (IGST)', t.itc.i, 100.5);
+  ok('parser: nothing unread', t.unread.length === 0, t.unread.join(', '));
+  const tNo14 = F.filedG9Ties({ ...row, summary: { ...row.summary, g9cSections: { ...row.summary.g9cSections, _read: {} } } }, FY);
+  ok('parser: Table 14 not read → 9Q not taken, Table 14 named', tNo14.paid === null && tNo14.unread.includes('Table 14'));
+  ok('parser: a failed pull carries no figures', F.filedG9Ties({ ...row, status: 'PULL FAILED: x' }, FY).turnover === null);
+  ok('parser: an old pull (no sections) gives 12E only', (() => { const o = F.filedG9Ties({ ...row, summary: { table7: row.summary.table7 } }, FY); return o.turnover === null && o.taxable === null && o.paid === null && !!o.itc; })());
+
+  const d = D.emptyDocs();
+  // Typed over in every old way: none of it is read any more.
+  d.gstr9c.t5Q = 1; d.gstr9c.t7F = 2; d.gstr9c.t9Q = { i: 3, c: 3, s: 3, x: 3 };
+  d.gstr9c.filedG9 = { turnover: 4, paid: { i: 5, c: 5, s: 5, x: 5 } };
+  const w = E.computeWorkings(d, { ...ctx, filedG9: t });
+  eq('5Q is the pulled figure, whatever was typed', w.gstr9c.t5.Q, t.turnover);
+  eq('7F is the pulled figure, whatever was typed', w.gstr9c.t7.F, t.taxable);
+  eq('9Q CGST is the pulled figure, whatever was typed', w.gstr9c.t9.Q.c, t.paid.c);
+  eq('12E IGST is the pulled 7J', w.gstr9c.t12.E.i, 100.5);
+  eq('14S CGST is the pulled 7J', w.gstr9c.t14.S.c, 2000.25);
+  ok('pulled: no pull line open', !w.diffs.some((x) => x.key.startsWith('gstr9c.g9filed.') && x.open));
+  ok('pulled: 5Q / 9Q tie lines closed', !w.diffs.some((x) => (x.key === 'gstr9c.5Q' || x.key === 'gstr9c.9Q') && x.open));
+  ok('pulled: working vs filed shown for 7F and 7J', !!w.diffs.find((x) => x.key === 'gstr9c.g9vsfiled.taxable') && !!w.diffs.find((x) => x.key === 'gstr9c.g9vsfiled.itc'));
+  const b = J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: w, doc: d.gstr9c, today: new Date(2026, 11, 10) });
+  ok('pulled: JSON has no G9FILED / G9TIE', !rules(b).some((r) => r === 'G9FILED' || r === 'G9TIE'), JSON.stringify(b.checks.filter((c) => c.severity === 'error')));
+  if (b.payload) {
+    const a = b.payload.gstr9cdata.audited_data;
+    eq('JSON annul_turn_decl = pulled 5Q', a.table5.annul_turn_decl, t.turnover);
+    eq('JSON tax_turn_annul = pulled 7F', a.table7.tax_turn_annul, t.taxable);
+    eq('JSON tot_amt_paid CGST = pulled 9Q', a.table9.tot_amt_paid.cgst, t.paid.c);
+    eq('JSON itc_claim = pulled 7J total', a.table12.itc_claim, 100.5 + 2000.25 + 2000.25);
+  }
+
+  // Not pulled: the working's figures show, every cell's pull line is open, the JSON is refused.
+  const wn = E.computeWorkings(d, ctx);
+  ['5Q', '7F', '9Q', '12E'].forEach((c) => ok(`not pulled: ${c} open, no reason closes it`, !!wn.diffs.find((x) => x.key === `gstr9c.g9filed.${c}` && x.open && x.mustTie)));
+  eq('not pulled: 5Q shows the working, not what was typed', wn.gstr9c.t5.Q, wn.gstr9c.g9Tie.working.turnover);
+  eq('not pulled: 7F shows the working, not what was typed', wn.gstr9c.t7.F, wn.gstr9c.g9Tie.working.taxable);
+  ok('not pulled: JSON refused (G9FILED)', rules(J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: wn, doc: d.gstr9c })).includes('G9FILED'));
+  ok('not pulled: the status says Pull', E.diffStatus(wn.diffs.find((x) => x.key === 'gstr9c.g9filed.7F'), 0).label === 'Pull filed GSTR-9');
+  // Another year's pull is never read.
+  ok('another FY\'s pull is ignored', !!E.computeWorkings(d, { ...ctx, filedG9: { ...t, financialYear: '2024-25' } }).diffs.find((x) => x.key === 'gstr9c.g9filed.5Q' && x.open));
+  // Locked before 10 Dec 2026: keeps the typed figures.
+  ok('legacy cut-off: locked before keeps typed', F.g9TieLegacyFor({ status: 'locked', locked_at: '2026-12-01T00:00:00Z' }) && !F.g9TieLegacyFor({ status: 'locked', locked_at: '2026-12-11T00:00:00Z' }) && !F.g9TieLegacyFor({ status: 'in_progress', locked_at: null }));
+  eq('legacy: typed 5Q still read', E.computeWorkings(d, { ...ctx, filedG9: t, g9TieLegacy: true }).gstr9c.t5.Q, 1);
 }
 
 // 9. The file the utility wrote on 2 Dec 2026 (Elenza Arista, FY 2025-26; our JSON imported into

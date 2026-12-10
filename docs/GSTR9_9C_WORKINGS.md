@@ -481,6 +481,31 @@ screen where it applies.
    JSON is refused (`G9FILED`). The working vs filed difference is shown for
    information (`gstr9c.g9vsfiled.turnover` / `.paid`). The first layout
    (`t5N`, `t10`, `t11`, `paid9`, `paid14`) is still read.
+   **From 10 Dec 2026 none of these is typed (the firm, Kunal).** The 9C
+   utility's help (v2.9, "Read Me FY 25-26 onwards") names five cells to be
+   filled from "GSTR-9C tables derived from GSTR-9": **5Q** (5N + 10 − 11),
+   **7F** (4N − 4G − 4G1 + 10 − 11), **9Q** (Table 9 + Table 14 paid, per
+   head, the position above), **12E** and **14S** (7J). They are read only
+   from the filed GSTR-9 pulled from the portal (`gst_filed_returns`
+   `GSTR9_FILED`; extension 0.21.2 adds the filed return's Tables 4, 5, 9,
+   10 and 14 under `summary.g9cSections`, Table 7 as before;
+   `src/lib/gstr9/filedG9Ties.ts`, passed to the engine as `ctx.filedG9`).
+   The cells are read-only ("Filed GSTR-9" / "Not pulled", a lock on the
+   badge); `t5Q`, `t7F`, `t9Q` and `filedG9` are no longer read, and "Same
+   as filed" is gone. A strip above the 9C tables says when the return was
+   pulled and offers **Pull filed GSTR-9** (mode `gstr9_pull`). Until a
+   figure is pulled the cell shows the working's GSTR-9 and its line
+   (`gstr9c.g9filed.5Q` / `.7F` / `.9Q` / `.12E`) stays open, labelled
+   "Pull filed GSTR-9", blocking every sign-off; the JSON is refused
+   (`G9FILED`, naming the cells and the tables the last pull did not
+   bring). A table the portal answers "No Records found" for is nil. The
+   working vs filed difference is shown for information for each
+   (`gstr9c.g9vsfiled.*`). A working locked before 10 Dec 2026
+   (`G9_PULLED_FROM`, `g9TieLegacyFor`) keeps its typed 5Q / 9Q while it
+   stays locked; unlocked, it follows the pulled return. The section names
+   the extension asks for Tables 10 and 14 (`TABLE10`, else `TABLE10TO13` /
+   `TABLE10_13`; `TABLE14`) are not confirmed live: each table's outcome is
+   kept in `g9cSections._read`.
 9. **Table 13 is typed**, with the ITC reco's suggestion (MAX(books − 7J, 0),
    the negated row 28) shown next to it, because the residual is often an
    unexplained monthly difference rather than ITC actually availed in the

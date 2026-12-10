@@ -387,7 +387,15 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   // difference, and unrec_turnovr with it.
   // The working's GSTR-9 is computed from the books; only the GSTR-9 as filed is what the portal holds.
   if (W.g9Tie.missing) {
-    err('5', 'G9FILED', '5Q / 9Q are not confirmed from the filed GSTR-9. The portal checks them to the paisa. Type them in their cells from the filed GSTR-9, or click "Same as filed".', '5Q');
+    if (W.g9Tie.legacy) {
+      err('5', 'G9FILED', '5Q / 9Q are not confirmed from the filed GSTR-9. The portal checks them to the paisa. Type them in their cells from the filed GSTR-9, or click "Same as filed".', '5Q');
+    } else {
+      // 5Q, 7F, 9Q, 12E and 14S come only from the filed GSTR-9 pulled from the portal (10 Dec 2026).
+      const F = W.g9Tie.filed;
+      const cells = [F.turnover === null && '5Q', F.taxable === null && '7F', !F.paid && '9Q', !F.itc && '12E / 14S'].filter(Boolean).join(', ');
+      const unread = W.g9Tie.pull?.unread.length ? ` (the last pull did not bring ${W.g9Tie.pull.unread.join(', ')})` : '';
+      err('5', 'G9FILED', `${cells} are not from the filed GSTR-9 on the portal${unread}. The portal checks them against it to the paisa, and they cannot be typed: press "Pull filed GSTR-9" above the GSTR-9C tables.`, cells.split(', ')[0]);
+    }
   }
   const g9Turnover = r2(W.g9Tie.turnover);
   if (Math.abs(Q5 - g9Turnover) >= 0.005) {

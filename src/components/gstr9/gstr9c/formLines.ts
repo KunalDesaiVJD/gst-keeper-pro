@@ -86,6 +86,31 @@ export interface FormLine {
    * the computation (a typed figure has no source).
    */
   link?: FigTarget | ((h: FormHead) => FigTarget | undefined);
+  /** A cell the portal checks against the filed GSTR-9 (g9Line): from the pulled return, or not pulled yet. */
+  g9?: 'filed' | 'missing';
+}
+
+/**
+ * A cell the GST portal checks against the filed GSTR-9 (5Q, 7F, 9Q, 12E): read-only, from the pulled
+ * filed return. Until it is pulled it shows the working's GSTR-9 and its tie line stays open ("Not pulled").
+ * The 9C utility's help: "Taxpayer can use the 'system generated summary based on GSTR 9' PDF to fill this field".
+ */
+export function g9Line(o: { id: string; code: string; label: string; heads: FormHead[]; shown: Figures; filed: boolean; tieKey: string; link?: FormLine['link']; formula: string }): FormLine {
+  return {
+    id: o.id,
+    code: o.code,
+    label: o.label,
+    mode: 'computed',
+    heads: o.heads,
+    shown: o.shown,
+    link: o.filed ? undefined : o.link,
+    source: o.filed ? 'Filed GSTR-9' : 'Not pulled',
+    sourceTitle: o.filed
+      ? `From the filed GSTR-9 pulled from the portal (${o.formula}); it cannot be typed.`
+      : `The working's GSTR-9 (${o.formula}) until the filed GSTR-9 is pulled from the portal; it cannot be typed.`,
+    tieKey: o.filed ? undefined : o.tieKey,
+    g9: o.filed ? 'filed' : 'missing',
+  };
 }
 
 /** The source a cell's figure opens, if any. */

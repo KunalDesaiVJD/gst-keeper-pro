@@ -550,8 +550,15 @@ export interface Workings {
      * the portal JSON wait for them.
      */
     g9Tie: {
-      turnover: number; paid: Tax; working: { turnover: number; paid: Tax };
-      filed: { turnover: number | null; paid: Tax | null }; missing: boolean;
+      /** What 5Q / 9Q / 7F / 12E (and 14S) hold: the filed GSTR-9 when pulled, else the working's. */
+      turnover: number; paid: Tax; taxable: number; itc: Tax;
+      working: { turnover: number; paid: Tax; taxable: number; itc: Tax };
+      filed: { turnover: number | null; paid: Tax | null; taxable: number | null; itc: Tax | null };
+      missing: boolean;
+      /** Locked before 10 Dec 2026: 5Q / 9Q were typed from the filed return (filedG9), 7F / 12E from the working. */
+      legacy: boolean;
+      /** The pulled filed GSTR-9 these came from (ctx.filedG9), or null when none is pulled. */
+      pull: { pulledAt: string | null; arn: string | null; filedDate: string | null; unread: string[] } | null;
     };
   };
 
@@ -1159,7 +1166,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const qBalancing = subV(c14.Q, qTagged);
   c14.R = addV(beforeQ, c14.Q); // D28
   const c14Check = subV(netItc, c14.R); // D30
-  const c14S = t7J;
+  // The filed GSTR-9 as pulled from the portal (filedG9Ties.ts): 5Q, 7F, 9Q, 12E and 14S follow it
+  // and cannot be typed (10 Dec 2026). A working locked before that keeps its typed figures (g9TieLegacy).
+  const g9Legacy = !!ctx.g9TieLegacy;
+  const PF = !g9Legacy && ctx.filedG9 && ctx.filedG9.financialYear === ctx.financialYear ? ctx.filedG9 : null;
+  const pulledItc = PF?.itc ? tin(PF.itc) : null;
+  const c14S = pulledItc ?? t7J;
   const c14T = subT(taxOf(c14.R), c14S); // the firm's sheet: R − S
   // The form (and the 9C offline utility, H25 = H24 − H23): 14T = S − R.
   const t14FormT = subT(c14S, taxOf(c14.R));
@@ -1272,12 +1284,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   t5Rows.O += t5OCg;
   const t5P = GSTR9C_T5_KEYS.reduce((s, k) => s + (GSTR9C_T5_SUB.includes(k) ? -t5Rows[k] : t5Rows[k]), t5A);
   // The GSTR-9 as filed (typed from its summary): the portal checks 5Q and 9Q against it, not the working.
-  const FG = C.filedG9 ?? null;
-  // Typed in the 5Q / 9Q cells (the first layout's separate box is still read).
-  const filedTurnover = FG && FG.turnover !== null && FG.turnover !== undefined ? num(FG.turnover)
+  // Legacy (locked before 10 Dec 2026): typed in the 5Q / 9Q cells (the first layout's separate box is still read).
+  const FG = g9Legacy ? C.filedG9 ?? null : null;
+  const filedTurnover = !g9Legacy ? PF?.turnover ?? null
+    : FG && FG.turnover !== null && FG.turnover !== undefined ? num(FG.turnover)
     : FG && FG.t5N !== null && FG.t5N !== undefined ? num(FG.t5N) + num(FG.t10) - num(FG.t11) : null;
   const t5QDefault = filedTurnover ?? totalTurnover.t;
-  const t5Q = C.t5Q === null || C.t5Q === undefined ? t5QDefault : num(C.t5Q);
+  // Only a legacy working reads a typed-over 5Q; otherwise it is the filed GSTR-9's (or, until pulled, the working's).
+  const t5Q = !g9Legacy || C.t5Q === null || C.t5Q === undefined ? t5QDefault : num(C.t5Q);
+  const filedTaxable = PF?.taxable ?? null;
   const pick = (v: number | null | undefined, d: number) => (v === null || v === undefined ? d : num(v));
   // Net of Part B credit notes: 7A (= 5P) starts from turnover that is already net of them.
   const netNature = (k: NonTaxNature) => partBByNature[k].pos + partBByNature[k].neg;
@@ -1286,8 +1301,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     C: netNature('export_wo') + netNature('sez_wo'),
     D: netNature('rcm_outward'),
     D1: netNature('ecom_95'),
-    F: g4.N.t - g4.G.t - g4.G1.t + t10.t - t11.t,
+    F: filedTaxable ?? g4.N.t - g4.G.t - g4.G1.t + t10.t - t11.t,
   };
+  const workingTaxable = g4.N.t - g4.G.t - g4.G1.t + t10.t - t11.t;
   const c7 = {
     A: t5P,
     B: pick(C.t7.B, t7Default.B),
@@ -1295,7 +1311,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     D: pick(C.t7.D, t7Default.D),
     D1: pick(C.t7.D1, t7Default.D1),
     E: 0,
-    F: pick(C.t7F, t7Default.F),
+    F: g9Legacy ? pick(C.t7F, t7Default.F) : t7Default.F,
     G: 0,
   };
   c7.E = c7.A - c7.B - c7.C - c7.D - c7.D1;
@@ -1336,9 +1352,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // 27 Nov 2026, after the portal refused a 9C that carried Table 9 alone); the sheet took the payable.
   const t14Paid = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
   const g9TaxPaid = addT(tax(t9.igst.paid, t9.cgst.paid, t9.sgst.paid, t9.cess.paid), t14Paid);
-  const filedPaid = FG && FG.paid ? tin(FG.paid) : FG && FG.paid9 ? addT(tin(FG.paid9), tin(FG.paid14 ?? tax())) : null;
+  const filedPaid = !g9Legacy ? (PF?.paid ? tin(PF.paid) : null)
+    : FG && FG.paid ? tin(FG.paid) : FG && FG.paid9 ? addT(tin(FG.paid9), tin(FG.paid14 ?? tax())) : null;
   const c9QDefault = filedPaid ?? g9TaxPaid;
-  const c9Q = C.t9Q === null || C.t9Q === undefined ? c9QDefault : tin(C.t9Q);
+  const c9Q = !g9Legacy || C.t9Q === null || C.t9Q === undefined ? c9QDefault : tin(C.t9Q);
   const c9R = subT(c9Q, taxOf(c9P));
 
   // POSITION: 12E is 7J, which excludes 6A1 (prior-year ITC). 12B therefore defaults to the
@@ -1348,7 +1365,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const c12B = C.t12B === null || C.t12B === undefined ? c12Default.B : tin(C.t12B);
   const c12C = C.t12C === null || C.t12C === undefined ? c12Default.C : tin(C.t12C);
   const c12D = subT(addT(c12A, c12B), c12C);
-  const c12E = t7J;
+  const c12E = pulledItc ?? t7J;
   const c12F = subT(c12E, c12D);
 
   // ------------------------------------------------------------ Notice format
@@ -1641,14 +1658,28 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   }
   if (!ctx.no9c) {
-    // 5Q / 9Q not yet confirmed from the filed GSTR-9: open until typed in their cell. No reason closes them.
+    // A cell the portal checks against the filed GSTR-9 that has not come from it yet: open until the
+    // filed GSTR-9 is pulled (legacy: until typed in its cell). No reason closes them.
     const missing = (key: string, label: string, a: ValTax, hasTax: boolean) => diffs.push({
       key, step: 'gstr9c', label, a, b: val(), diff: val(), direction: 'Filed GSTR-9', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed',
       hasTaxable: !hasTax, hasTax, informational: false, requiresReason: true, justification: null, stale: false,
-      mustTie: 'Type it from the filed GSTR-9, paise included.', open: true,
+      mustTie: g9Legacy ? 'Type it from the filed GSTR-9, paise included.' : 'Pull the filed GSTR-9 from the portal; this figure cannot be typed.', open: true,
     });
-    if (filedTurnover === null) missing('gstr9c.g9filed.5Q', 'GSTR-9C 5Q: confirm the turnover from the filed GSTR-9', val(totalTurnover.t), false);
-    if (!filedPaid) missing('gstr9c.g9filed.9Q', 'GSTR-9C 9Q: confirm the amount paid from the filed GSTR-9', withT(0, g9TaxPaid), true);
+    const verb = g9Legacy ? 'confirm' : 'pull';
+    if (filedTurnover === null) missing('gstr9c.g9filed.5Q', `GSTR-9C 5Q: ${verb} the turnover from the filed GSTR-9`, val(totalTurnover.t), false);
+    if (!filedPaid) missing('gstr9c.g9filed.9Q', `GSTR-9C 9Q: ${verb} the amount paid from the filed GSTR-9`, withT(0, g9TaxPaid), true);
+    if (!g9Legacy && filedTaxable === null) missing('gstr9c.g9filed.7F', 'GSTR-9C 7F: pull the taxable turnover from the filed GSTR-9', val(workingTaxable), false);
+    if (!g9Legacy && !pulledItc) missing('gstr9c.g9filed.12E', 'GSTR-9C 12E / 14S: pull the ITC claimed (7J) from the filed GSTR-9', withT(0, t7J), true);
+  }
+  if (!ctx.no9c && filedTaxable !== null) {
+    push('gstr9c.g9vsfiled.taxable', 'gstr9c', 'GSTR-9 working vs GSTR-9 as filed: taxable turnover (4N − 4G − 4G1 + 10 − 11)', val(workingTaxable), val(filedTaxable), {
+      direction: 'Working − filed', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed', hasTaxable: true, hasTax: false, informational: true,
+    });
+  }
+  if (!ctx.no9c && pulledItc) {
+    push('gstr9c.g9vsfiled.itc', 'gstr9c', 'GSTR-9 working vs GSTR-9 as filed: ITC claimed (7J)', withT(0, t7J), withT(0, pulledItc), {
+      direction: 'Working − filed', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed', informational: true,
+    });
   }
   if (!ctx.no9c && filedTurnover !== null) {
     push('gstr9c.g9vsfiled.turnover', 'gstr9c', 'GSTR-9 working vs GSTR-9 as filed: total turnover (5N + 10 − 11)', val(totalTurnover.t), val(filedTurnover), {
@@ -1761,10 +1792,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       t12: { A: c12A, B: c12B, C: c12C, D: c12D, E: c12E, F: c12F },
       t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },
       g9Tie: {
-        turnover: t5QDefault, paid: c9QDefault,
-        working: { turnover: totalTurnover.t, paid: g9TaxPaid },
-        filed: { turnover: filedTurnover, paid: filedPaid },
-        missing: !ctx.no9c && (filedTurnover === null || !filedPaid),
+        turnover: t5QDefault, paid: c9QDefault, taxable: t7Default.F, itc: c12E,
+        working: { turnover: totalTurnover.t, paid: g9TaxPaid, taxable: workingTaxable, itc: t7J },
+        filed: { turnover: filedTurnover, paid: filedPaid, taxable: g9Legacy ? null : filedTaxable, itc: g9Legacy ? null : pulledItc },
+        missing: !ctx.no9c && (filedTurnover === null || !filedPaid || (!g9Legacy && (filedTaxable === null || !pulledItc))),
+        legacy: g9Legacy,
+        pull: PF ? { pulledAt: PF.pulledAt, arn: PF.arn, filedDate: PF.filedDate, unread: PF.unread } : null,
       },
       defaults: { t5A: t5ADefault, t5OCg: t5OCgDefault, t5Q: t5QDefault, t7: t7Default, t9: c9defaults, t9Q: c9QDefault, t12: c12Default },
     },
@@ -1805,7 +1838,11 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   const text = d.justification?.text?.trim() ?? '';
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
   if (d.stale) return { kind: 'recheck', label: 'Re-check' };
-  if (d.open && d.mustTie) return { kind: 'open', label: d.key.startsWith('gstr9c.g9filed.') ? 'Confirm from filed GSTR-9' : 'Must match GSTR-9' };
+  if (d.open && d.mustTie) {
+    // A not-yet-pulled cell says "Pull filed GSTR-9"; a legacy (locked before 10 Dec 2026) one still asks to confirm it.
+    const g9 = d.key.startsWith('gstr9c.g9filed.');
+    return { kind: 'open', label: !g9 ? 'Must match GSTR-9' : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
+  }
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
   if (text) return { kind: 'justified', label: 'Justified' };
   if (mag < 0.005) return { kind: 'matched', label: 'Matched' };

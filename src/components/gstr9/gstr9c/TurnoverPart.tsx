@@ -7,7 +7,7 @@ import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ReasonsBox } from './bits';
 import { FormGrid } from './FormGrid';
-import { amount, C9_GRID_MAX_H, FormLine, n0, useGoToStep } from './formLines';
+import { amount, C9_GRID_MAX_H, FormLine, g9Line, n0, useGoToStep } from './formLines';
 import { builderAdvance, c9Row, g9T4N, g9T5, g9TotalTurnover, salesAudit, salesCapitalGoods } from './sourceTargets';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
 
@@ -148,22 +148,24 @@ export const Table5Card: React.FC = () => {
         shown: { t: W.t5.P },
         emphasis: 'total',
       },
-      {
-        id: 'Q',
-        code: '5Q',
-        label: T5_LABEL.Q,
-        mode: 'override',
-        heads: ['t'],
-        // Typed from the filed GSTR-9: the portal checks 5Q against it to the paisa (filedG9, 28 Nov 2026).
-        stored: amount(C.filedG9?.turnover ?? null),
-        def: { t: W.g9Tie.working.turnover },
-        fKey: 'filedG9.turnover',
-        write: (d, v) => ({ ...d, t5Q: null, filedG9: { ...(d.filedG9 ?? {}), turnover: v ? n0(v.t) : null } }),
-        link: g9TotalTurnover,
-        source: 'GSTR-9 working',
-        sourceTitle: 'Type 5Q from the filed GSTR-9 (5N + 10 − 11), paise included',
-        tieKey: 'gstr9c.g9filed.5Q',
-      },
+      W.g9Tie.legacy
+        ? {
+          id: 'Q',
+          code: '5Q',
+          label: T5_LABEL.Q,
+          mode: 'override',
+          heads: ['t'],
+          // A working locked before 10 Dec 2026: typed from the filed GSTR-9 (filedG9, 28 Nov 2026).
+          stored: amount(C.filedG9?.turnover ?? null),
+          def: { t: W.g9Tie.working.turnover },
+          fKey: 'filedG9.turnover',
+          write: (d, v) => ({ ...d, t5Q: null, filedG9: { ...(d.filedG9 ?? {}), turnover: v ? n0(v.t) : null } }),
+          link: g9TotalTurnover,
+          source: 'GSTR-9 working',
+          sourceTitle: 'Type 5Q from the filed GSTR-9 (5N + 10 − 11), paise included',
+          tieKey: 'gstr9c.g9filed.5Q',
+        }
+        : g9Line({ id: 'Q', code: '5Q', label: T5_LABEL.Q, heads: ['t'], shown: { t: W.t5.Q }, filed: W.g9Tie.filed.turnover !== null, tieKey: 'gstr9c.g9filed.5Q', link: g9TotalTurnover, formula: '5N + 10 − 11' }),
       {
         id: 'R',
         code: '5R',
@@ -211,7 +213,9 @@ export const Table5Card: React.FC = () => {
       )}
       <FormGrid label="GSTR-9C Table 5" lines={t5Lines} heads={['t']} headLabels={{ t: 'Amount (₹)' }} maxHeight={C9_GRID_MAX_H} pinLast />
       <Note tone="position">
-        5Q is typed from the filed GSTR-9 (5N + 10 − 11); until then it shows the working's GSTR-9, where 5N is 4N + 5M − 4G − 4G1.
+        {W.g9Tie.legacy
+          ? <>5Q is typed from the filed GSTR-9 (5N + 10 − 11); until then it shows the working's GSTR-9, where 5N is 4N + 5M − 4G − 4G1.</>
+          : <>5Q is the filed GSTR-9's 5N + 10 − 11, read from the portal and never typed; until it is pulled it shows the working's GSTR-9, where 5N is 4N + 5M − 4G − 4G1.</>}
       </Note>
       <ReasonsBox field="t6Reasons" code="6" title="Reasons for un-reconciled difference in annual gross turnover" diffKey="gstr9c.5R" />
     </SectionCard>
@@ -247,28 +251,32 @@ export const Table7Card: React.FC = () => {
       over('D'),
       over('D1'),
       { id: 'E', code: '7E', label: T7_LABEL.E, hint: '(A − B − C − D − D1)', mode: 'computed', heads: ['t'], shown: { t: W.t7.E }, emphasis: 'total' },
-      {
-        id: 'F',
-        code: '7F',
-        label: T7_LABEL.F,
-        mode: 'override',
-        heads: ['t'],
-        stored: amount(C.t7F),
-        def: { t: def.t7.F },
-        fKey: 't7F',
-        write: (d, v) => ({ ...d, t7F: v ? n0(v.t) : null }),
-        link: g9T4N,
-        source: 'GSTR-9 4N−4G−4G1+10−11',
-        sourceTitle: 'GSTR-9 taxable turnover: 4N − 4G − 4G1 + Table 10 − Table 11',
-      },
+      W.g9Tie.legacy
+        ? {
+          id: 'F',
+          code: '7F',
+          label: T7_LABEL.F,
+          mode: 'override',
+          heads: ['t'],
+          stored: amount(C.t7F),
+          def: { t: def.t7.F },
+          fKey: 't7F',
+          write: (d, v) => ({ ...d, t7F: v ? n0(v.t) : null }),
+          link: g9T4N,
+          source: 'GSTR-9 4N−4G−4G1+10−11',
+          sourceTitle: 'GSTR-9 taxable turnover: 4N − 4G − 4G1 + Table 10 − Table 11',
+        }
+        : g9Line({ id: 'F', code: '7F', label: T7_LABEL.F, heads: ['t'], shown: { t: W.t7.F }, filed: W.g9Tie.filed.taxable !== null, tieKey: 'gstr9c.g9filed.7F', link: g9T4N, formula: '4N − 4G − 4G1 + 10 − 11' }),
       { id: 'G', code: '7G', label: T7_LABEL.G, hint: '(F − E)', mode: 'computed', heads: ['t'], shown: { t: W.t7.G }, emphasis: 'diff', diffKey: 'gstr9c.7G' },
     ];
-  }, [C.t7, C.t7F, def.t7, W.t7]);
+  }, [C.t7, C.t7F, def.t7, W.t7, W.g9Tie]);
 
   return (
     <SectionCard
       title="Table 7 · Reconciliation of taxable turnover"
-      description="From adjusted turnover to taxable turnover. B–D1 and F are computed from the GSTR-9 working; type over any of them if the return says otherwise."
+      description={W.g9Tie.legacy
+        ? 'From adjusted turnover to taxable turnover. B–D1 and F are computed from the GSTR-9 working; type over any of them if the return says otherwise.'
+        : 'From adjusted turnover to taxable turnover. B–D1 are computed from the GSTR-9 working (type over one if the return says otherwise); F is the filed GSTR-9, read from the portal.'}
       excelRef="9C utility PT II (7)"
     >
       <FormGrid label="GSTR-9C Table 7" lines={t7Lines} heads={['t']} headLabels={{ t: 'Amount (₹)' }} />

@@ -12,6 +12,7 @@ import { NoItcNote, Table12Card, Table14Card, Table16Card } from '../gstr9c/ItcP
 import AdditionalLiabilityPart from '../gstr9c/AdditionalLiabilityPart';
 import CertificationPart from '../gstr9c/CertificationPart';
 import PortalJsonPart from '../gstr9c/PortalJsonPart';
+import { FiledG9Strip } from '../gstr9c/FiledG9Strip';
 import { buildGstr9cPortalJson } from '@/lib/gstr9/gstr9cJson';
 import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
 
@@ -139,6 +140,7 @@ const Gstr9cStep: React.FC = () => {
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {KPI_LINES.map((k) => <DiffKpi key={k.key} lineKey={k.key} label={k.label} />)}
       </div>
+      {!workings.ctx.no9c && <FiledG9Strip />}
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="Tables of Form GSTR-9C" value={tab}>

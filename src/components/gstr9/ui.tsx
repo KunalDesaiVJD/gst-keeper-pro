@@ -216,7 +216,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
 
   // A line the portal checks for equality: no reason closes it, so it shows what to fix instead.
   if (d.mustTie) {
-    const confirmable = d.open && d.key.startsWith('gstr9c.g9filed.');
+    // Only a working locked before 10 Dec 2026 types 5Q / 9Q; every other one reads them from the pulled return.
+    const confirmable = d.open && d.key.startsWith('gstr9c.g9filed.') && workings.gstr9c.g9Tie.legacy;
     const is5Q = d.key.endsWith('5Q');
     const sameAs = () => {
       const t = workings.gstr9c.g9Tie.working;

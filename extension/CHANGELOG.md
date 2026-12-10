@@ -2,6 +2,13 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-10 — 0.21.2: the filed GSTR-9's tables for GSTR-9C (v0.21.2)
+
+- **`gstr9_pull` of a filed GSTR-9 now also reads Tables 4, 5, 9, 10 and 14** of the filed return (`returns2/auth/api/gstr9/getDetails?sec_name=TABLE4` …, the same call that already read Tables 6 and 7), kept as they came (`procRecordN` peeled) under `summary.g9cSections` of the `GSTR9_FILED` row, with each table's outcome in `g9cSections._read` (`ok`, `none` for the portal's "No Records found" (RT-9AS-1002), i.e. a nil table, or the error). GST Keeper reads GSTR-9C's 5Q, 7F, 9Q, 12E and 14S from them; they can no longer be typed.
+- Tables 10 and 14's section names are not confirmed live: `TABLE10` is asked first, then `TABLE10TO13` and `TABLE10_13`; `TABLE14` once.
+- A filed return whose Table 7 tile did not load is still saved when these sections came back.
+- `test/17-actor-headers.test.mjs` expects 0.21.2.
+
 ## 2026-12-07 — 0.21.1: a Chrome that cannot read the passwords is told so (v0.21.1)
 
 - **No more "No saved GST portal password" for a saved password.** 0.21.0 turned every failure to read the password (this Chrome not paired, a revoked key, no network) into that banner, though the password was saved (M J SURGICAL, 7 Dec 2026). The login page now says why: "This Chrome is not paired with GST Keeper… open GST Keeper in this Chrome, reload and sign in", or that GST Keeper did not answer. A scheduled sync logs the same reason.

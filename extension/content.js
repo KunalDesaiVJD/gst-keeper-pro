@@ -5956,6 +5956,48 @@
       return g9HasCalc(c) ? Object.assign({ fp: retPeriod, gstin }, calc || {}, c, { _from: 'getDetails' }) : null;
     };
     if (isFiled) await g9Sections(['TABLE6', 'TABLE7']);
+    // 0.21.2: the tables GSTR-9C checks against the filed GSTR-9 (5Q = 5N + 10 − 11,
+    // 7F = 4N − 4G − 4G1 + 10 − 11, 9Q = Table 9 + Table 14 paid, 12E / 14S = 7J), read
+    // from the filed return's own sections. Each answer is kept as it came (procRecordN
+    // peeled), with how it went: 'ok', 'none' (the portal's "No Records found", a nil
+    // table) or the error. The section names of Tables 10 and 14 are not confirmed live,
+    // so the likely spellings are each asked once until one answers.
+    let g9cSecs = null;
+    if (isFiled) {
+      g9cSecs = { _ext: EXT_VERSION, _read: {} };
+      const askSec = async (sec) => {
+        const u = 'https://return.gst.gov.in/returns2/auth/api/gstr9/getDetails?gstin=' + encodeURIComponent(gstin) + '&ret_period=' + retPeriod + '&sec_name=' + sec;
+        try {
+          const r = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' } });
+          const t = await r.text();
+          let j = null;
+          try { j = JSON.parse(t); } catch (e) { /* HTML */ }
+          if (!j || typeof j !== 'object') return { state: 'error: HTTP ' + r.status + ', not JSON' };
+          if (j.status === 1 && j.data && typeof j.data === 'object') {
+            let d = j.data;
+            const keys = Object.keys(d);
+            if (keys.length === 1 && /^procRecord/i.test(keys[0]) && d[keys[0]] && typeof d[keys[0]] === 'object') d = d[keys[0]];
+            return { state: 'ok', data: d };
+          }
+          const code = j.error && (j.error.errorCode || '');
+          const msg = j.error && (j.error.message || '');
+          if (/RT-9AS-1002/.test(code) || /no records found/i.test(msg)) return { state: 'none' };
+          return { state: 'error: ' + String(code || msg || 'status ' + j.status).slice(0, 120) };
+        } catch (e) { return { state: 'error: ' + ((e && e.message) || 'network error') }; }
+      };
+      const plan = [['table4', ['TABLE4']], ['table5', ['TABLE5']], ['table9', ['TABLE9']], ['table10', ['TABLE10', 'TABLE10TO13', 'TABLE10_13']], ['table14', ['TABLE14']]];
+      for (const [key, names] of plan) {
+        let last = null;
+        for (const sec of names) {
+          const a = await askSec(sec);
+          last = { sec, state: a.state };
+          if (a.state === 'ok') { g9cSecs[key] = a.data; break; }
+          if (a.state === 'none') break;
+        }
+        g9cSecs._read[key] = last;
+      }
+      g9cSecs._at = new Date().toISOString();
+    }
     if (!g9HasCalc(calc)) { const c = await fromSections(); if (c) calc = c; }
     let seen = merged();
     const needFiled = () => isFiled && !g9Detail7(seen.filed.table7);
@@ -6054,7 +6096,9 @@
       + ' · page loaded: ' + (seen.urls.join(', ') || 'nothing');
     const hasFiled = ['table6', 'table7', 'table6Total', 'table7Total'].some((k) => seen.filed[k]);
     const rawKept = JSON.stringify(seen.raw).length < 400000 ? seen.raw : seen.raw.map((r) => ({ url: r.url, body: '(too large)' }));
-    const filed = isFiled && hasFiled ? Object.assign({ fp: retPeriod, gstin }, seen.filed, { _read: how, _captures: rawKept }) : null;
+    // 0.21.2: the GSTR-9C sections alone are worth keeping too (Table 7's tile may not have loaded).
+    const g9cHas = !!(g9cSecs && ['table4', 'table5', 'table9'].some((k) => g9cSecs[k]));
+    const filed = isFiled && (hasFiled || g9cHas) ? Object.assign({ fp: retPeriod, gstin }, seen.filed, { _read: how, _captures: rawKept }, g9cSecs ? { g9cSections: g9cSecs } : {}) : null;
 
     const arn = (form && form.arn) || null;
     const filedOn = (form && form.fil_dt) || null;
@@ -6079,7 +6123,7 @@
       if (filed) {
         await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_FILED', {
           ...base, summary: filed,
-          status: g9Detail7(filed.table7) ? status : status + ' · Table 7 total only (its rows did not load) · ' + how,
+          status: g9Detail7(filed.table7) ? status : status + ' · Table 7 ' + (hasFiled ? 'total only (its rows did not load)' : 'not loaded') + ' · ' + how,
         });
       }
       else if (isFiled) await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_FILED', { status: 'PULL FAILED: Table 7 not loaded · ' + how, updated_at: new Date().toISOString() });

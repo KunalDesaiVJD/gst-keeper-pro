@@ -57,13 +57,14 @@ eq('24-25 5I', r3.t5.I, 68778986);
 eq('24-25 5C', r3.t5.C, 183985.84);
 eq('24-25 5O', r3.t5.O, 751000);
 
-// Wired into the engine: 5A from the audit report, 5Q typed as GSTR-9.
+// Wired into the engine: 5A from the audit report, 5Q from the filed GSTR-9 pulled from the portal
+// (ctx.filedG9, since 10 Dec 2026; 5Q is no longer typed).
 const docs = D.emptyDocs();
 docs.gstr9c.t5A = 170440000;
-docs.gstr9c.t5Q = 102596000.01;
+const filedG9 = { financialYear: '2024-25', turnover: 102596000.01, taxable: null, paid: null, itc: null, parts: {}, unread: [], pulledAt: null, arn: null, filedDate: null };
 docs.gstr9c.t5.I = 999; // typed values of the rows the roll-forward fills are not used
 docs.gstr9c.builderAdv = y3;
-const w = E.computeWorkings(docs, { clientName: 'T', gstin: '27AAAAA0000A1Z5', financialYear: '2024-25', noItcBuilder: false });
+const w = E.computeWorkings(docs, { clientName: 'T', gstin: '27AAAAA0000A1Z5', financialYear: '2024-25', noItcBuilder: false, filedG9 });
 eq('engine 5I from the roll-forward', w.gstr9c.t5.rows.I, 68778986);
 eq('engine 5P', w.gstr9c.t5.P, 102595999.84);
 eq('engine 5R (rounding only)', w.gstr9c.t5.R, 0.17);
