@@ -946,4 +946,14 @@ export interface WorkspaceContext {
    * Table 12 is MAX(7J − books, 0), and Annexure-3 row 3 suggests Table 12. Unlocked workings type Table 12.
    */
   t12Legacy?: boolean;
+  /**
+   * The filed GSTR-9 as pulled from the portal (filedG9Ties.ts): 5Q, 7F, 9Q, 12E and 14S come from it and
+   * cannot be typed (10 Dec 2026). Null / absent = not pulled; ignored when its financialYear differs.
+   */
+  filedG9?: import('./filedG9Ties').FiledG9Ties | null;
+  /**
+   * The working was locked before 5Q / 7F / 9Q / 12E / 14S were read from the pulled filed GSTR-9: it keeps
+   * the figures it was reviewed with (typed filedG9 and overrides). Unlocked workings follow the portal.
+   */
+  g9TieLegacy?: boolean;
 }

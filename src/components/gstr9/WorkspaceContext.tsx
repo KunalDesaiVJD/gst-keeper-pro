@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeWorkings, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
+import { filedG9Ties, g9TieLegacyFor, type FiledG9Ties } from '@/lib/gstr9/filedG9Ties';
 import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
 import { buildGstr9cPortalJson } from '@/lib/gstr9/gstr9cJson';
@@ -20,6 +21,7 @@ import {
   DocConflictError,
   loadDoc,
   loadDrc03s,
+  loadFiledGstr9,
   loadPeriod,
   loadSetOffs,
   loadSignoffRow,
@@ -137,6 +139,14 @@ export interface WorkspaceValue {
   /** Replace the register as edited; the changed rows autosave. */
   updateCapitalGoods: (next: CapitalGoodsAsset[]) => void;
   capitalGoodsLoaded: boolean;
+  /**
+   * The filed GSTR-9 as pulled from the portal (null until it is): GSTR-9C's 5Q, 7F, 9Q, 12E and 14S
+   * come from it. `filedG9Loaded` is false until the first read answers.
+   */
+  filedG9: FiledG9Ties | null;
+  filedG9Loaded: boolean;
+  /** Read the pulled filed GSTR-9 again (after a Pull); resolves to what was read. */
+  reloadFiledG9: () => Promise<FiledG9Ties | null>;
   reload: () => Promise<void>;
   /**
    * Save everything pending now (before an export, a lock, leaving the page).
@@ -175,6 +185,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [drc03s, setDrc03s] = useState<Drc03Filing[]>([]);
   const [capitalGoods, setCapitalGoods] = useState<CapitalGoodsAsset[]>([]);
   const [capitalGoodsLoaded, setCapitalGoodsLoaded] = useState(false);
+  const [filedG9, setFiledG9] = useState<FiledG9Ties | null>(null);
+  const [filedG9Loaded, setFiledG9Loaded] = useState(false);
   const [builderReversals, setBuilderReversals] = useState<BuilderReversalWorking[]>([]);
   const cgRef = useRef<CapitalGoodsAsset[]>([]);
   /** The register as last saved (id → JSON), to save only what changed. */
@@ -214,10 +226,27 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const activeMonths = activeSpan.months;
   // A locked (reviewed) working keeps Table 12 on the rule it was reviewed under (engine: t12Legacy).
   const t12Legacy = t12LegacyFor(period);
+  // GSTR-9C 5Q / 7F / 9Q / 12E / 14S come from the pulled filed GSTR-9; a working locked before keeps its typed ones.
+  const g9TieLegacy = g9TieLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy],
   );
+  /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
+  const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
+    const want = `${client.id}|${financialYear}`;
+    try {
+      const row = await loadFiledGstr9(client.id, financialYear);
+      const ties = row ? filedG9Ties(row, financialYear) : null;
+      if (scope.current === want) setFiledG9(ties);
+      return ties;
+    } catch (e) {
+      toast.error('Could not read the filed GSTR-9 pulled from the portal: ' + (e instanceof Error ? e.message : String(e)));
+      return null;
+    } finally {
+      if (scope.current === want) setFiledG9Loaded(true);
+    }
+  }, [client.id, financialYear]);
   const isBuilder = client.regular_sub_type === 'Builder';
   /** Builder clients: the approved carpet-area reversals (Builder › ITC Reversal). A failure never blocks the working. */
   useEffect(() => {
@@ -293,6 +322,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     setLoading(true);
     void reloadPayables();
     void reloadCapitalGoods();
+    void reloadFiledG9();
     try {
       const [ws, p] = await Promise.all([loadWorkspace(client.id, financialYear), loadPeriod(client.id, financialYear)]);
       versions.current = ws.versions;
@@ -309,10 +339,12 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     } finally {
       setLoading(false);
     }
-  }, [client.id, financialYear, applyPeriod, reloadPayables, reloadCapitalGoods]);
+  }, [client.id, financialYear, applyPeriod, reloadPayables, reloadCapitalGoods, reloadFiledG9]);
 
   useEffect(() => {
     scope.current = `${client.id}|${financialYear}`;
+    setFiledG9(null);
+    setFiledG9Loaded(false);
     reload();
   }, [reload, client.id, financialYear]);
 
@@ -696,6 +728,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     capitalGoods,
     updateCapitalGoods,
     capitalGoodsLoaded,
+    filedG9,
+    filedG9Loaded,
+    reloadFiledG9,
     reload,
     flush,
     userName,

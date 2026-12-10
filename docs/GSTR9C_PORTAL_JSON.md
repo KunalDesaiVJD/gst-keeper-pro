@@ -116,7 +116,10 @@ refuses the file (rule `G9TIE`) when 5Q differs from the GSTR-9's 5N + 10 − 11
 head, from GSTR-9 Table 9 paid (cash + ITC) plus Table 14 differential tax paid. 5R / 9R are
 always Q − P, so they follow. Since 28 Nov 2026 the GSTR-9 here is the one **as filed**, confirmed in
 the 5Q / 9Q cells (or "Same as filed"); until both are confirmed the file is refused (`G9FILED`).
-See item 8 of §6 in `GSTR9_9C_WORKINGS.md`.
+Since 10 Dec 2026 5Q, 7F, 9Q, 12E and 14S are read only from the filed GSTR-9 pulled from the
+portal (never typed; extension 0.21.2): `annul_turn_decl`, `tax_turn_annul`, `tot_amt_paid`,
+`itc_claim` (Table 12) and Table 14's `itc_claim` carry the pulled figures, and the file is refused
+(`G9FILED`) until they are pulled. See item 8 of §6 in `GSTR9_9C_WORKINGS.md`.
 
 ## 6. Uploaded straight to the portal (2 Dec 2026)
 

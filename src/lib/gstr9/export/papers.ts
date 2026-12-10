@@ -1751,7 +1751,12 @@ function gstr9c(c: Ctx): WorkingPaper {
     t5.data(`5${k}`, `${T5_LABEL[k]} ${sign}`, amt(n0(W.t5.rows[k]), 'typed', link));
   });
   t5.total('5P', `${T5_LABEL.P} (A + B + C + D − E + F − G − H − I + J − K − L + M + N + O)`, W.t5.P).at('D2.5P');
-  t5.data('5Q', T5_LABEL.Q, unset(C.t5Q) ? amt(W.t5.Q, undefined, linkTo(c, 't', 'D1.10–13.total')) : amt(W.t5.Q, 'typed'));
+  // 5Q, 7F, 9Q: the filed GSTR-9 pulled from the portal (10 Dec 2026, never typed); until pulled, the working's.
+  // A working locked before keeps its typed figures (g9Tie.legacy).
+  const G9T = W.g9Tie;
+  t5.data('5Q', T5_LABEL.Q, !G9T.legacy
+    ? (G9T.filed.turnover !== null ? amt(W.t5.Q, 'portal') : amt(W.t5.Q, undefined, linkTo(c, 't', 'D1.10–13.total')))
+    : unset(C.t5Q) ? amt(W.t5.Q, undefined, linkTo(c, 't', 'D1.10–13.total')) : amt(W.t5.Q, 'typed'));
   t5.total('5R', `${T5_LABEL.R} (Q − P)`, W.t5.R, wide(just('gstr9c.5R'), 5));
   reasons('6', 'Reasons for un-reconciled difference in annual gross turnover', C.t6Reasons, 'gstr9c.5R');
 
@@ -1762,7 +1767,9 @@ function gstr9c(c: Ctx): WorkingPaper {
   (['B', 'C', 'D', 'D1'] as const).forEach((k) => t7.data(`7${k}`, T7_LABEL[k], unset(C.t7?.[k]) ? amt(W.t7[k], undefined, partB(...natures7[k])) : amt(W.t7[k], 'typed')));
   t7.sub('7E', `${T7_LABEL.E} (A − B − C − D − D1)`, W.t7.E);
   // 7F defaults to 4N − 4G − 4G1 + 10 − 11 of GSTR-9: linked to 4N, where it starts.
-  t7.data('7F', T7_LABEL.F, unset(C.t7F) ? amt(W.t7.F, undefined, linkTo(c, 't', 'D1.4.N')) : amt(W.t7.F, 'typed'));
+  t7.data('7F', T7_LABEL.F, !W.g9Tie.legacy
+    ? (W.g9Tie.filed.taxable !== null ? amt(W.t7.F, 'portal') : amt(W.t7.F, undefined, linkTo(c, 't', 'D1.4.N')))
+    : unset(C.t7F) ? amt(W.t7.F, undefined, linkTo(c, 't', 'D1.4.N')) : amt(W.t7.F, 'typed'));
   t7.total('7G', `${T7_LABEL.G} (F − E)`, W.t7.G, wide(just('gstr9c.7G'), 5));
   reasons('8', 'Reasons for un-reconciled difference in taxable turnover', C.t8Reasons, 'gstr9c.7G');
 
@@ -1775,7 +1782,10 @@ function gstr9c(c: Ctx): WorkingPaper {
   t9.total('9P', T9_LABEL.P, ...vt(W.t9.P));
   // 9Q defaults to the tax paid of GSTR-9 Table 9, head by head.
   const paid9: Record<string, string> = { i: 'D1.9.A', c: 'D1.9.B', s: 'D1.9.C', x: 'D1.9.D' };
-  t9.data('9Q', T9_LABEL.Q, ...(unset(C.t9Q) ? vt(W.t9.Q, undefined, false, (h) => (h === 't' ? undefined : linkTo(c, 'paid', paid9[h]))) : vt(W.t9.Q, 'typed', false)));
+  const q9Working = () => vt(W.t9.Q, undefined, false, (h) => (h === 't' ? undefined : linkTo(c, 'paid', paid9[h])));
+  t9.data('9Q', T9_LABEL.Q, ...(!W.g9Tie.legacy
+    ? (W.g9Tie.filed.paid ? vt(W.t9.Q, 'portal', false) : q9Working())
+    : unset(C.t9Q) ? q9Working() : vt(W.t9.Q, 'typed', false)));
   t9.total('9R', `${T9_LABEL.R} (Q − P)`, ...vt(W.t9.R, undefined, false), just('gstr9c.9R'));
   reasons('10', 'Reasons for un-reconciled payment of amount', C.t10Reasons, 'gstr9c.9R');
 
@@ -1800,7 +1810,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   t12.data('12B', `${T12_LABEL.B} (+)`, ...vt(W.t12.B, over12('B'), false));
   t12.data('12C', `${T12_LABEL.C} (−)`, ...vt(W.t12.C, over12('C'), false, over12('C') ? undefined : from('D1.10–13.13')));
   t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vt(W.t12.D, undefined, false));
-  t12.data('12E', T12_LABEL.E, ...vt(W.t12.E, undefined, false, from('D1.7.J')));
+  t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vt(W.t12.E, 'portal', false) : vt(W.t12.E, undefined, false, from('D1.7.J'))));
   t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vt(W.t12.F, undefined, false), just('gstr9c.12F'));
   reasons('13', 'Reasons for un-reconciled difference in ITC', C.t13Reasons, 'gstr9c.12F');
 
@@ -1809,7 +1819,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   // Table 14 is the ITC by expense head of the GSTR 9C working (C3), row for row.
   T14_ROWS.forEach((r) => t14.row(r.k === 'A2' ? 'subtotal' : 'data', [`14${r.k}`, r.label, ...vt(W.t14.rows[r.k], undefined, true, from(`C3.${r.k}`))]));
   t14.total('14R', 'Total amount of eligible ITC availed', ...vt(W.t14.R, undefined, true, from('C3.R')));
-  t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...vt(W.t14.S, undefined, false, from('D1.7.J')));
+  t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vt(W.t14.S, 'portal', false) : vt(W.t14.S, undefined, false, from('D1.7.J'))));
   // 14T is S − R, the sign C3's T (R − S) reverses: computed here, not linked.
   t14.total('14T', 'Un-reconciled ITC (S − R)', ...vt(W.t14.T, undefined, false), just('gstr9c.14T'));
   reasons('15', 'Reasons for un-reconciled difference in ITC', C.t15Reasons, 'gstr9c.14T');

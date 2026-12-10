@@ -604,6 +604,23 @@ export async function loadAsFiledGstr3b(clientId: string, financialYear: string)
   }));
 }
 
+/**
+ * The filed GSTR-9 the extension's gstr9_pull saved (return_type GSTR9_FILED): what GSTR-9C's 5Q, 7F,
+ * 9Q, 12E and 14S are read from (filedG9Ties.ts). Null when it has never been pulled.
+ */
+export async function loadFiledGstr9(clientId: string, financialYear: string): Promise<import('./filedG9Ties').FiledG9Row | null> {
+  const fp = gstr9Fp(financialYear);
+  const { data, error } = await supabase
+    .from('gst_filed_returns')
+    .select('summary, arn, filed_date, status, pulled_at, updated_at')
+    .eq('client_id', clientId)
+    .eq('return_type', 'GSTR9_FILED')
+    .eq('period_month', `${fp.slice(0, 2)}/${fp.slice(2)}`)
+    .maybeSingle();
+  if (error) throw error;
+  return data ?? null;
+}
+
 /** GSTR-9 system-computed JSON the extension's gstr9_pull saved (return_type GSTR9_CALC). */
 export async function loadGstr9Calc(clientId: string, financialYear: string): Promise<AsFiledReturn | null> {
   const fp = gstr9Fp(financialYear);

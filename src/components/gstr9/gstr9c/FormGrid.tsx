@@ -20,6 +20,26 @@ const TieStatus: React.FC<{ tieKey: string; full?: boolean }> = ({ tieKey, full 
   return d?.open ? <JustifyControl lineKey={tieKey} compact={!full} /> : null;
 };
 
+/**
+ * 5Q / 7F / 9Q / 12E / 14S: from the filed GSTR-9 on the portal, never typed (FiledG9Strip pulls it).
+ * "Filed GSTR-9" once pulled; "Not pulled" with the open tie line's badge until then.
+ */
+export const G9SourceBadge: React.FC<{ filed: boolean; tieKey: string; formula?: string; title?: string }> = ({ filed, tieKey, formula, title }) => (
+  <span className="inline-flex items-center gap-1">
+    {!filed && tieKey && <TieStatus tieKey={tieKey} />}
+    <Badge
+      variant={filed ? 'success' : 'outline'}
+      title={title ?? (filed
+        ? `From the filed GSTR-9 pulled from the portal${formula ? ` (${formula})` : ''}; it cannot be typed.`
+        : `The working's GSTR-9${formula ? ` (${formula})` : ''} until the filed GSTR-9 is pulled from the portal; it cannot be typed.`)}
+      className={cn('gap-1 whitespace-nowrap text-[10px] font-normal', !filed && 'text-muted-foreground')}
+    >
+      <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+      {filed ? 'Filed GSTR-9' : 'Not pulled'}
+    </Badge>
+  </span>
+);
+
 const StatusCell: React.FC<{ line: FormLine; readOnly: boolean; locked: boolean; onReset: () => void }> = ({ line, readOnly, locked, onReset }) => {
   if (line.diffKey) {
     return (
@@ -62,6 +82,13 @@ const StatusCell: React.FC<{ line: FormLine; readOnly: boolean; locked: boolean;
             <RotateCcw className="h-3 w-3" /> Use computed
           </button>
         )}
+      </CellIsland>
+    );
+  }
+  if (line.g9) {
+    return (
+      <CellIsland>
+        <G9SourceBadge filed={line.g9 === 'filed'} tieKey={line.tieKey ?? ''} title={line.sourceTitle} />
       </CellIsland>
     );
   }

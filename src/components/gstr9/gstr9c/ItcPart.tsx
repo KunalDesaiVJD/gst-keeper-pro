@@ -6,11 +6,11 @@ import { fmtMoney } from '../grid/money';
 import { MatrixRow, MatrixTable, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ReasonsBox, RefStrip } from './bits';
-import { FormGrid } from './FormGrid';
+import { FormGrid, G9SourceBadge } from './FormGrid';
 import { rule4243Reason } from '@/lib/gstr9/rule4243Reasons';
 import type { Gstr9cDoc } from '@/lib/gstr9/types';
 import type { Workings } from '@/lib/gstr9/engine';
-import { C9_MATRIX_SCROLL, figs, FormHead, FormLine, headsText, n0, TAX_HEADS, toTax, useGoToStep } from './formLines';
+import { C9_MATRIX_SCROLL, figs, FormHead, FormLine, g9Line, headsText, n0, TAX_HEADS, toTax, useGoToStep } from './formLines';
 import { FigLink } from '../figure/FigLink';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
 import { c9Row, dutiesLye, expenseHead, g9T7J, itcTable13, purchasesNetItc, rule42Final } from './sourceTargets';
@@ -106,10 +106,12 @@ export const Table12Card: React.FC = () => {
       over('B'),
       over('C'),
       { id: 'D', code: '12D', label: T12_LABEL.D, hint: '(A + B − C)', mode: 'computed', heads: TAX_HEADS, shown: figs(W.t12.D, false) ?? {}, emphasis: 'total' },
-      { id: 'E', code: '12E', label: T12_LABEL.E, mode: 'computed', heads: TAX_HEADS, shown: figs(W.t12.E, false) ?? {}, source: '= GSTR-9 7J', link: g9T7J },
+      W.g9Tie.legacy
+        ? { id: 'E', code: '12E', label: T12_LABEL.E, mode: 'computed', heads: TAX_HEADS, shown: figs(W.t12.E, false) ?? {}, source: '= GSTR-9 7J', link: g9T7J }
+        : g9Line({ id: 'E', code: '12E', label: T12_LABEL.E, heads: TAX_HEADS, shown: figs(W.t12.E, false) ?? {}, filed: !!W.g9Tie.filed.itc, tieKey: 'gstr9c.g9filed.12E', link: g9T7J, formula: '7J' }),
       { id: 'F', code: '12F', label: T12_LABEL.F, hint: '(E − D)', mode: 'computed', heads: TAX_HEADS, shown: figs(W.t12.F, false) ?? {}, emphasis: 'diff', diffKey: 'gstr9c.12F' },
     ];
-  }, [C, def.t12, W.t12]);
+  }, [C, def.t12, W.t12, W.g9Tie]);
 
   return (
     <SectionCard
@@ -175,11 +177,17 @@ export const Table14Card: React.FC = () => {
     }));
     rows.push(
       { key: 'R', code: '14R', label: 'Total amount of eligible ITC availed', value: W.t14.R, total: true, link: (h) => expenseHead('R', h) },
-      { key: 'S', code: '14S', label: 'ITC claimed in annual return (GSTR-9)', value: W.t14.S, note: <span className="text-[10px] text-muted-foreground">= GSTR-9 7J</span>, link: g9T7J },
+      {
+        key: 'S', code: '14S', label: 'ITC claimed in annual return (GSTR-9)', value: W.t14.S,
+        note: W.g9Tie.legacy
+          ? <span className="text-[10px] text-muted-foreground">= GSTR-9 7J</span>
+          : <G9SourceBadge filed={!!W.g9Tie.filed.itc} tieKey="gstr9c.g9filed.12E" formula="7J" />,
+        link: W.g9Tie.legacy || !W.g9Tie.filed.itc ? g9T7J : undefined,
+      },
       { key: 'T', code: '14T', label: 'Un-reconciled ITC (S − R)', value: W.t14.T, total: true, signed: true, diffKey: 'gstr9c.14T' },
     );
     return rows;
-  }, [W.t14]);
+  }, [W.t14, W.g9Tie]);
 
   const qBal = workings.c14.qBalancing;
   const qBalNonZero = [qBal.t, qBal.i, qBal.c, qBal.s, qBal.x].some((v) => Math.abs(v) >= 0.005);
