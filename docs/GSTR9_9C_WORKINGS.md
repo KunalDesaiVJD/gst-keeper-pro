@@ -816,6 +816,26 @@ screen where it applies.
     client is refused (an unsynced copy stores no amount, so it has no amount
     cap); a GSTR-3B effect is capped per head at that table's as-filed figure
     of the period across workings (uncapped while no 3B is pulled for it).
+48. **The GSTR-1A effect on Tables 4 and 5** (Kunal, 10 Dec 2026). From FY
+    2024-25 the portal auto-populates GSTR-9 Tables 4 and 5 from GSTR-1, IFF
+    and GSTR-1A (GSTN's consolidated GSTR-9/9C FAQs for FY 2024-25, Q5). Table
+    4 here is the portal's system-computed figure while Table 5 is the books',
+    so where the pulled figure leaves a GSTR-1A out, a supply the GSTR-1A moved
+    between the tables (exports with tax in 4C turned into exports under LUT
+    in 5A) is counted in both and 5N overstates the turnover. Outward reco ›
+    **GSTR-1A effect** takes, signed, what the GSTR-1A added to or took off each
+    of 4A to 4F, 4I, 4J (value and tax) and 5A, 5B, 5D, 5E, 5F, 5H (value), with
+    a note of which GSTR-1A (`gstr9.g1a`). Table 4 = portal + effect (4N, 5N,
+    the Outward reco comparison and the Table 17 tie follow); Table 5 stays the
+    books', and its portal cross-check (`t5Portal`, `t5PortalTotals`) takes the
+    effect. The final GSTR-9 still shows 4C / 5A differing from the
+    system-computed GSTR-9 (§12), explained by a "GSTR-1A" remark naming the
+    rows. Typed, not pulled (the extension does not read GSTR-1A figures), and
+    a locked field: only the Firm Admin changes it (`sourceLock.ts` and
+    `annual_return_locked_fields`, `20261210120000`). Case: CROWNGLOBE FY
+    2025-26, GSTR-1 Nov 4,88,428.12 and Dec 4,54,094.99 exports with IGST,
+    books and GSTR-3B without; 5N 45,61,289.46 → 36,18,766.35, Table 17 ties.
+    `node scripts/verify-gstr9-gstr1a.mjs`.
 
 Carried over from the workbook as-is (firm positions, flagged in the UI):
 suspended-ITC reversals (incl. 180-day) are reported as 7H "other reversal"
@@ -1059,3 +1079,5 @@ Why 5N less 5F: 5N is every outward supply the year reports in Tables 4 and 5 (4
 **HSN Excel template (8 Dec 2026).** Tables 17 and 18 each have **Export template** and **Import template** (`src/lib/gstr9/hsnExcel.ts`, `HsnExcel.tsx`). The export is a working paper in the house style (W/P ref AR-9-17 / AR-9-18; Instructions sheet; entry sheet "HSN summary" in the on-screen column order, prefilled with the table's rows, a worked Total row and, for Table 17, the 5N less 5F figure and the difference). The import reads the sheet by its column heads, refuses a row with no or a bad HSN (4, 6 or 8 digits), a bad amount, rate or Yes/No, and warns (keeps the row) on a leading 0 Excel dropped, a unit GSTN does not know (UQC read through `src/lib/gstr1/uqc.ts`, a service is NA), a service with a quantity, a repeated HSN + UQC + rate and SGST differing from CGST. The rows imported replace the table's rows; before importing, the dialog shows Table 17's new total against 5N less 5F. The tie itself is unchanged: still checked at Mark prepared, Verify and Lock. Run `node --experimental-strip-types scripts/verify-gstr9-hsn-excel.mjs` after a change.
 
 **Exempt and nil rated supplies, interest included (9 Dec 2026).** Kunal reported that Table 17 seemed not to count nil rated and exempt supplies. It does: 5N less 5F includes 5D (exempt) and 5E (nil rated), and the HSN summary must carry rows for them, as GSTR-1 Table 12 does. The gap in his case (FY 2025-26, short by ₹24,013.75) was an exempt ledger with no goods HSN, Interest Income ₹24,013.65 (the ₹0.10 left is rounding, within the ₹1 tolerance); the nil rated and exempt goods were already in at 0%. The tie is unchanged (no SQL). The check now names the Sales › Part B exempt / nil rated ledgers a shortfall is made of (the fewest, up to three, that make it exactly, leaving out a ledger whose amount a row already holds; never a guess), and Table 17 offers **Add a row for …**: the ledger's amount, rate 0, no tax; interest gets SAC 997113 (credit-granting services, the code used for exempt interest on loans, advances and deposits) and UQC NA, any other ledger leaves the code for the preparer. Under the table a line shows 5D and 5E against the Table 17 rows with no tax. The Mark prepared / Verify / Lock refusals and the import dialog name the same ledgers; the template's instructions say exempt interest needs a row. SAC 997113 is an elected default the preparer may change. Run `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs` after a change.
+
+**GSTR-1A (10 Dec 2026).** A Table 17 shortfall equal to a supply the GSTR-1 put in Table 4 and the books in Table 5 (or the reverse) is not a missing HSN row: the portal's system-computed Table 4 left out a GSTR-1A that moved it, and 5N counted it twice. Type the GSTR-1A on Outward reco › GSTR-1A effect (§6 position 48); 5N and the tie follow. The database check is unchanged: it reads the 5N less 5F the app stamps at each step.

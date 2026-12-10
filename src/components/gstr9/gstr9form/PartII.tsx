@@ -95,6 +95,12 @@ export const Table4: React.FC = () => {
       }
     >
       <MatrixTable rows={rows} heads={FORM_HEADS} headLabels={FORM_HEAD_LABELS} label="GSTR-9 Table 4" className={FORM_MATRIX_SCROLL} variance={variance} />
+      {g.g1a.inUse && (
+        <p className="text-[11px] text-muted-foreground">
+          Includes the GSTR-1A effect typed on <StepLink step="outward" tab={{ outwardtab: 'gstr1a' }}>Outward reco › GSTR-1A effect</StepLink>
+          {docs.gstr9.g1a?.note ? `: ${docs.gstr9.g1a.note}` : ''} (the portal's system-computed figure leaves the GSTR-1A out).
+        </p>
+      )}
     </SectionCard>
   );
 };

@@ -19,7 +19,7 @@ export const SOURCE_EDITOR_ROLE = 'firm_admin';
 /** The locked fields of each sheet, as dot paths into the doc. */
 export const LOCKED_FIELDS: Partial<Record<DocKey, readonly string[]>> = {
   portal: ['manual', 'f'],
-  gstr9: ['t6A1', 't6G', 't7.s17_5', 't9Payable', 'r42.final7C', 'r42.final7D'],
+  gstr9: ['t6A1', 't6G', 't7.s17_5', 't9Payable', 'r42.final7C', 'r42.final7D', 'g1a'],
   annexures: ['a3ExcessItc'],
   gstr9c: ['t5A', 't5OCg', 't5Q', 't7', 't7F', 't9', 't9Q', 't12A', 't12B', 't12C'],
   notice: ['deemedSupplies', 'unreturnedGoods', 'pendingDemands', 'prevYear8C', 'ineligible4D', 'itcUsed4A5', 'reversed4B2'],

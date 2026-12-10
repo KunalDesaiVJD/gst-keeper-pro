@@ -24,7 +24,7 @@ import { useVariance } from './useVariance';
  * on D1. §12 of docs/GSTR9_9C_WORKINGS.md.
  */
 
-const KIND_LABEL: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check' };
+const KIND_LABEL: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A' };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
