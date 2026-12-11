@@ -10,7 +10,7 @@
 // step) and every one still unanswered is put to the preparer again in the
 // Mark prepared dialog. Alongside the questions are checks the app makes
 // itself: no difference is open (a 9C difference needs its form reasons too),
-// Table 17 (HSN) is filled and ties to 5N less 5F (hsnCheck.ts, 1 Dec 2026) and, when GSTR-9C is filed, its portal JSON has no error.
+// Table 17 (HSN) is filled and ties to 5N − 5F + 10 − 11 (hsnCheck.ts, 1 Dec 2026) and, when GSTR-9C is filed, its portal JSON has no error.
 //
 // Answers live in the doc `selfcheck` (annual_return_docs). Mark prepared
 // writes `submitted` (what was required and what the app's checks found) and
@@ -234,7 +234,7 @@ export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | 
   const hsn = hsnCheck(c.w, c.partB);
   auto.push({
     key: 'hsn', step: 'gstr9', ok: hsn.ok,
-    label: 'GSTR-9 Table 17 (HSN summary of outward supplies) is filled and its taxable value ties to outward supplies (5N less 5F)',
+    label: 'GSTR-9 Table 17 (HSN summary of outward supplies) is filled and its taxable value ties to outward supplies (5N − 5F + 10 − 11)',
     detail: hsn.detail,
   });
   if (c.file9c) {

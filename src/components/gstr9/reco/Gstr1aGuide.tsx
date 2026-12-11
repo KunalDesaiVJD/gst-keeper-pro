@@ -151,7 +151,7 @@ export const Gstr1aGuide: React.FC = () => {
               </button>
               , column (B) now reads portal + effect and the row's difference is nil, so its books-vs-portal line closes by figure
               {outwardOpen > 0 ? ` (${outwardOpen} line${outwardOpen === 1 ? '' : 's'} on Outward reco still open)` : ' (no line open on Outward reco)'}.
-              Then check that Table 17 (HSN) still equals 5N less 5F: {hsn.ok ? 'it ties.' : hsn.detail}
+              Then check that Table 17 (HSN) still equals 5N − 5F + 10 − 11: {hsn.ok ? 'it ties.' : hsn.detail}
             </Step>
             <Step n={6} title="Before filing: edit the same row on the portal GSTR-9" done={null}>
               The portal's system-computed GSTR-9 does not carry the GSTR-1A, so on the GST portal edit the same Table 4 / 5 row by

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks GSTR-9 Table 17's tie (src/lib/gstr9/hsnCheck.ts): 5N less 5F, exempt and nil rated
+// Checks GSTR-9 Table 17's tie (src/lib/gstr9/hsnCheck.ts): 5N − 5F + 10 − 11, exempt and nil rated
 // supplies on both sides, and the Part B ledgers a shortfall is made of named and offered as rows.
 //
 //   node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs
@@ -23,7 +23,7 @@ const partB = [
   { id: 'e', ledger: 'Exempt Supply', nature: 'exempt', amount: 269441.4 },
 ];
 
-t('5N less 5F counts exempt and nil rated supplies; the shortfall is the interest ledger', () => {
+t('5N − 5F counts exempt and nil rated supplies; the shortfall is the interest ledger', () => {
   const h = H.hsnCheck(work(rows), partB);
   assert.equal(h.ok, false);
   assert.equal(Math.round(h.expected * 100) / 100, 58536947.83);
@@ -55,6 +55,16 @@ t('a ledger a row already holds is not offered again; nothing that does not fit 
 t('two ledgers that together make the shortfall are both named; a non-interest ledger has no SAC', () => {
   const g = H.hsnGapLedgers(24013.65 + 269441.4, 1, partB, []);
   assert.deepEqual(g.map((l) => [l.ledger, l.sac]), [['Interest Income', '997113'], ['Exempt Supply', null]]);
+});
+
+t('Tables 10 and 11 count: SBL-UK FY 2025-26, books HSN = 5N + Table 10 (11 Dec 2026)', () => {
+  const w = { tolerance: 0, g9: { t5: { N: v(212168482), F: v(0), D: v(0), E: v(0) }, t10: v(78187467), t11: v(0), t17: [row('995424', 290355949, 18, 26132035.41)] } };
+  const h = H.hsnCheck(w);
+  assert.equal(h.expected, 290355949);
+  assert.equal(h.ok, true);
+  const w11 = { ...w, g9: { ...w.g9, t11: v(1000) } };
+  assert.equal(H.hsnCheck(w11).ok, false);
+  assert.equal(Math.round(H.hsnCheck(w11).diff), 1000);
 });
 
 t('an excess is never explained by ledgers', () => {
