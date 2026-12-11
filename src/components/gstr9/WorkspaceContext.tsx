@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
-import { computeWorkings, Workings } from '@/lib/gstr9/engine';
+import { computeWorkings, signoffBlockers, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { filedG9Ties, g9TieLegacyFor, type FiledG9Ties } from '@/lib/gstr9/filedG9Ties';
 import { useApplicability } from './register/useApplicability';
@@ -10,7 +10,8 @@ import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson';
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
-import { AnnualReturnDocs, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
+import { AnnualReturnDocs, BvpDisposition, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
+import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
@@ -90,7 +91,8 @@ export interface WorkspaceValue {
    */
   update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
-  justify: (lineKey: string, text: string, diffAt: ValTax) => void;
+  /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
+  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null) => void;
   saveState: SaveState;
   lastSavedAt: Date | null;
   period: AnnualReturnPeriod | null;
@@ -228,9 +230,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const t12Legacy = t12LegacyFor(period);
   // GSTR-9C 5Q / 7F / 9Q / 12E / 14S come from the pulled filed GSTR-9; a working locked before keeps its typed ones.
   const g9TieLegacy = g9TieLegacyFor(period);
+  const bvpLegacy = bvpLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy, bvpLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy, bvpLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -526,13 +529,14 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }, SAVE_DELAY_MS);
   }, [readOnly, saveCapitalGoodsNow]);
 
-  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt) => {
+  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition) => {
     update('justifications', (j) => {
       const lines = { ...j.lines };
       // The effect read from the remark stays with it (an applied one can only be undone from there); a changed remark is read again.
       const effect = lines[lineKey]?.effect;
+      const disp = disposition === undefined ? lines[lineKey]?.disposition : disposition ?? undefined;
       if (!text.trim()) delete lines[lineKey];
-      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}) } satisfies Justification;
+      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}) } satisfies Justification;
       return { ...j, lines };
     }, { action: text.trim() ? 'Reason written' : 'Reason cleared' });
   }, [update, userName]);
@@ -578,14 +582,25 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    */
   const stampHsn = useCallback(async (w: Workings, what: string, partB?: NonTaxRow[]) => {
     const h = hsnCheck(w, partB);
-    if (!h.ok) throw new Error(`${h.detail} So it was not ${what}.`);
+    // 11 Dec 2026: Verify and Review & lock of a client filing GSTR-9C too are never stopped (its JSON is the
+    // block); a GSTR-9-only client is stopped until everything ties, Table 17 included.
+    const gate = what === 'marked prepared' || !!no9c;
+    if (!h.ok && gate) throw new Error(`${h.detail} So it was not ${what}.`);
+    if (no9c && what !== 'marked prepared') {
+      const blockers = signoffBlockers(w);
+      if (blockers.length) {
+        const drc = blockers.filter((d) => !d.open && d.untied).length;
+        throw new Error(`${blockers.length} books-vs-portal difference${blockers.length === 1 ? ' is' : 's are'} not tied${drc ? ` (${drc} paid through DRC-03 without the DRC-03 set off in Payables)` : ''}. This client files GSTR-9 alone, so it was not ${what}.`);
+      }
+    }
     update('selfcheck', (doc) => ({
       ...doc,
       hsnCheck: { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, at: new Date().toISOString(), by: me.name || null },
-    }), { action: `Table 17 (HSN) checked before it was ${what}` });
+      tieCheck: { file9c: !no9c, open: w.openCount, untied: w.untiedCount, hsnOk: h.ok, at: new Date().toISOString(), by: me.name || null },
+    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}` });
     const r2 = await flush();
     if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
-  }, [update, flush, me.name]);
+  }, [update, flush, me.name, no9c]);
 
   /**
    * Review & lock, or unlock. Locking first saves everything and re-checks,
@@ -600,7 +615,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       if (!r.ok || !r.workings) {
         throw new Error('your latest changes could not be saved (or were replaced by someone else\'s), so the year was not locked. Check them and try again.');
       }
-      if (r.workings.openCount > 0) {
+      if (no9c && r.workings.openCount > 0) {
         throw new Error(`${r.workings.openCount} difference${r.workings.openCount === 1 ? ' still needs' : 's still need'} a reason, so the year was not locked.`);
       }
       // GSTR-9 and 9C are prepared and verified on the working's GSTR-9; the lock is the last review before the
@@ -623,14 +638,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       throw e;
     }
     await afterSignoff(row);
-  }, [client.id, financialYear, flush, canVerify, me.id, afterRefusal, afterSignoff, stampHsn]);
+  }, [client.id, financialYear, flush, canVerify, me.id, afterRefusal, afterSignoff, stampHsn, no9c]);
 
   const signoff = useCallback<WorkspaceValue['signoff']>(async (action, opts) => {
     if (action === 'prepare' || action === 'verify') {
       const r = await flush();
       const what = action === 'prepare' ? 'marked prepared' : 'verified';
       if (!r.ok) throw new Error(`your latest changes could not be saved, so it was not ${what}. Check them and try again.`);
-      if (r.workings && r.workings.openCount > 0) {
+      // Verify of a client filing GSTR-9C too is never stopped by a difference (11 Dec 2026); its JSON is.
+      if (r.workings && r.workings.openCount > 0 && (action === 'prepare' || no9c)) {
         throw new Error(`${r.workings.openCount} difference${r.workings.openCount === 1 ? ' still needs' : 's still need'} a reason, so it was not ${what}.`);
       }
       if (action === 'prepare') {

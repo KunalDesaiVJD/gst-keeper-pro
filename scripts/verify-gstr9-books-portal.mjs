@@ -1,0 +1,112 @@
+#!/usr/bin/env node
+// GSTR-9 / 9C books vs portal (§16 of docs/GSTR9_9C_WORKINGS.md, Kunal 11 Dec 2026): a books-vs-portal
+// difference closes only by tie or by a disposition (bvpRule.ts), a DRC-03 payment stays out of GSTR-9
+// but must be named in the remark and set off in Payables, and 4N tax is compared with Table 9.
+// (The fixture has no Duties & Taxes, so its P&L vs D&T line is open throughout; only books-vs-portal lines are counted.)
+// The pattern of V J Desai & Co. LLP, FY 2025-26: 8,000 B2C (CGST / SGST 720) in the books and the
+// GSTR-3B, missing from the portal's system-computed Table 4.
+//
+//   node scripts/verify-gstr9-books-portal.mjs
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const load = async (rel) => {
+  const out = buildSync({ entryPoints: [path.join(root, rel)], bundle: true, format: 'esm', platform: 'node', write: false });
+  return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+};
+const E = await load('src/lib/gstr9/engine.ts');
+const D = await load('src/lib/gstr9/defaults.ts');
+const B = await load('src/lib/gstr9/bvpRule.ts');
+const J = await load('src/lib/gstr9/gstr9cJson.ts');
+
+let failed = 0;
+const is = (label, got, want) => {
+  const ok = got === want;
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`);
+};
+const v = (t, i = 0, c = 0, s = 0) => ({ t, i, c, s, x: 0 });
+const line = (w, k) => w.diffs.find((d) => d.key === k);
+
+const docs = D.emptyDocs();
+const T4 = docs.portal.gstr9.table4;
+T4.b2c = v(100000, 0, 9000, 9000);
+docs.portal.gstr9.table9.cgst.payable = 9720; docs.portal.gstr9.table9.cgst.cash = 9720;
+docs.portal.gstr9.table9.sgst.payable = 9720; docs.portal.gstr9.table9.sgst.cash = 9720;
+docs.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T14:23:00Z', arn: null, filedDate: null };
+docs.sales.partA = [{ id: 'a', ledger: 'Fees 18%', taxable: 108000, rate: 18, igst: 0, cgst: 9720, sgst: null, cess: 0, category: 'b2c', supplyType: 'intra' }];
+const ctx = { clientName: 'V J DESAI', gstin: '24AAAAA0000A1Z5', financialYear: '2025-26', noItcBuilder: false, no9c: true };
+
+const w0 = E.computeWorkings(docs, ctx);
+is('4A books vs portal is a books-vs-portal line', !!line(w0, 'out.b2c')?.bvp, true);
+is('4A open with no disposition', line(w0, 'out.b2c').open, true);
+is('4N tax vs Table 9 is compared', !!line(w0, 'g9.4n9'), true);
+is('4N vs Table 9 open (720 per head)', line(w0, 'g9.4n9').open, true);
+
+// A free-text "Justified" alone no longer closes it.
+const J1 = (k, text, disposition) => { docs.justifications.lines[k] = { text, diffAt: line(w0, k).diff, by: 'x', at: '2026-12-11T00:00:00Z', ...(disposition ? { disposition } : {}) }; };
+J1('out.b2c', 'GSTR-1A B2C amendment');
+let w = E.computeWorkings(docs, ctx);
+is('a remark alone keeps 4A open', line(w, 'out.b2c').open, true);
+is('the Table 4 total is open too (the row under it is open)', line(w, 'out.total').open, true);
+is('Annexure-1 G is open too', line(w, 'ann1.income').open, true);
+
+// Value only is refused while tax differs.
+J1('out.b2c', 'GSTR-1A B2C amendment', 'value_only');
+w = E.computeWorkings(docs, ctx);
+is('value only with tax differing stays open', line(w, 'out.b2c').open, true);
+
+// Table 10 needs Table 10 filled.
+J1('out.b2c', 'Declared in Table 10', 't10');
+w = E.computeWorkings(docs, ctx);
+is('Table 10 disposition with Table 10 nil stays open', line(w, 'out.b2c').open, true);
+
+// DRC-03: the remark must name it; then it closes, the total and Annexure-1 G close with it, but it is untied
+// until Payables holds the DRC-03 set-off.
+J1('out.b2c', 'Short reported, tax paid', 'drc03');
+w = E.computeWorkings(docs, ctx);
+is('DRC-03 disposition without naming it stays open', line(w, 'out.b2c').open, true);
+J1('out.b2c', 'Short reported in GSTR-1; tax paid by DRC-03 ARN AD2412250001234 dt 10.12.2026, Rs 1,440', 'drc03');
+J1('g9.4n9', 'Same 8,000: tax paid in GSTR-3B and by DRC-03 ARN AD2412250001234', 'drc03');
+w = E.computeWorkings(docs, ctx);
+is('DRC-03 named: 4A closes', line(w, 'out.b2c').open, false);
+is('the Table 4 total is covered by the row', line(w, 'out.total').open, false);
+is('Annexure-1 G is covered by the rows', line(w, 'ann1.income').open, false);
+is('but 4A is untied until the DRC-03 is set off', line(w, 'out.b2c').untied, true);
+is('Verify of a GSTR-9-only client is held', E.signoffBlockers(w).length > 0, true);
+is('Verify of a GSTR-9C client is not held', E.signoffBlockers({ ...w, ctx: { ...w.ctx, no9c: false } }).length, 0);
+is('Mark prepared is not held by the set-off', w.diffs.filter((d) => d.bvp && d.open).length, 0);
+
+const wSet = E.computeWorkings(docs, { ...ctx, setOffs: [{ side: 'output', method: 'drc03', tax: { i: 0, c: 720, s: 720, x: 0 } }] });
+is('with the DRC-03 set off, 4A is tied', line(wSet, 'out.b2c').untied, false);
+is('no books-vs-portal line holds Verify', E.signoffBlockers(wSet).filter((d) => d.bvp).length, 0);
+
+// The GSTR-1A effect ties the row by figure instead.
+delete docs.justifications.lines['out.b2c'];
+delete docs.justifications.lines['g9.4n9'];
+docs.gstr9.g1a = { t4: { b2c: v(8000, 0, 720, 720) }, t5: {}, note: 'GSTR-1A B2C' };
+w = E.computeWorkings(docs, ctx);
+is('GSTR-1A effect: 4A ties', line(w, 'out.b2c').requiresReason, false);
+is('GSTR-1A effect: 4N vs Table 9 ties', line(w, 'g9.4n9').requiresReason, false);
+is('GSTR-1A effect: no books-vs-portal line open', w.diffs.filter((d) => d.bvp && d.open).length, 0);
+
+// Rule helpers.
+is('DRC-03 named as "DRC 03"', B.namesDrc03('paid vide drc 03'), true);
+is('DRC-03 not named', B.namesDrc03('paid in cash'), false);
+is('a working locked before the rule keeps it', B.bvpLegacyFor({ status: 'locked', locked_at: '2026-12-01T00:00:00Z' }), true);
+is('an unlocked working follows it', B.bvpLegacyFor({ status: 'prepared', locked_at: null }), false);
+const wL = E.computeWorkings({ ...docs, gstr9: { ...docs.gstr9, g1a: undefined }, justifications: { lines: { 'out.b2c': { text: 'GSTR-1A', diffAt: v(8000, 0, 720, 720), by: 'x', at: 'x' } } } }, { ...ctx, bvpLegacy: true });
+is('legacy: a remark alone closes 4A', line(wL, 'out.b2c').open, false);
+
+// The 9C JSON waits while anything is untied.
+docs.gstr9.g1a = undefined;
+J1('out.b2c', 'Short reported; DRC-03 ARN AD2412250001234', 'drc03');
+w = E.computeWorkings(docs, { ...ctx, no9c: false });
+const b = J.buildGstr9cPortalJson({ gstin: ctx.gstin, financialYear: ctx.financialYear, workings: w, doc: docs.gstr9c });
+is('9C JSON: held (BOOKSTIE)', b.checks.some((c) => c.rule === 'BOOKSTIE'), true);
+is('9C JSON: BOOKSTIE leaves Mark prepared alone', J.prepareJsonErrors(b), b.errors - b.awaitingFiledG9 - b.awaitingTie);
+
+if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
+console.log('\nall books-vs-portal checks passed');

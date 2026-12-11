@@ -7,6 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
+import { BVP_LABEL, bvpProblem } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -221,6 +222,23 @@ export interface DiffLine {
   mustTie?: string;
   /** requiresReason && (no justification || stale || remarkMissing); a mustTie line: any difference. */
   open: boolean;
+  /**
+   * A books-vs-portal line (bvpRule.ts, 11 Dec 2026): it closes by tie or by a disposition, never by a remark alone.
+   * Absent on other lines and on workings locked before the rule (ctx.bvpLegacy).
+   */
+  bvp?: {
+    /** Why the disposition (or its absence) does not close it; null = it closes. */
+    problem: string | null;
+    /** The difference left after the lines under it that are closed (Table 4 total, Annexure-1 G); else `diff`. */
+    residual: ValTax;
+    /** The lines under it close the whole difference (Table 4 total, Annexure-1 G). */
+    covered: boolean;
+  };
+  /**
+   * Not tied yet, though it may be closed: open, or paid through DRC-03 with the payment not set off in
+   * Payables. Stops Verify and Lock of a GSTR-9-only client and the GSTR-9C JSON (bvpRule.ts).
+   */
+  untied?: boolean;
 }
 
 export interface SalesRowCalc {
@@ -588,6 +606,8 @@ export interface Workings {
   cg: CgYearSummary;
   diffs: DiffLine[];
   openCount: number;
+  /** Lines not tied yet (open, or DRC-03 not set off): stop the GSTR-9C JSON, and Verify / Lock of a GSTR-9-only client (bvpRule.ts). */
+  untiedCount: number;
   stepOpen: Record<StepKey, number>;
 }
 
@@ -1432,6 +1452,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // ------------------------------------------------------------ Difference lines (the review list)
   const J = docs.justifications.lines || {};
   const diffs: DiffLine[] = [];
+  const bvpLegacy = !!ctx.bvpLegacy;
+  // Tables 4 and 5 rows together, books − portal (a supply in the wrong row nets off here).
+  const t5RowsDiff = (['A', 'B', 'C', 'C1', 'D', 'E', 'F'] as const).reduce((acc, k) => acc + g5[k].t, 0)
+    - num(T5P.zero_rtd) - num(T5P.sez) - num(T5P.rchrg) - num(T5P.ecom_14) - num(T5P.exmt) - num(T5P.nil) - num(T5P.non_gst)
+    - (g5.H.t - num(T5P.cr_nt));
+  const rowsTogether = outwardDiffTotal.t + (gstr9Present ? t5RowsDiff : 0);
+  // A DRC-03 disposition is tied only once Payables holds a DRC-03 set-off and nothing is left to set off.
+  const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
+  const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
+  const drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
   const push = (
     key: string,
@@ -1445,6 +1475,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       remark?: { table: string; text: string | null | undefined };
       /** The portal checks this line for equality: open on any difference, whatever reason is given. */
       mustTie?: string;
+      /** A books-vs-portal line: closes by tie or by a disposition (bvpRule.ts). */
+      bvp?: boolean;
+      /** The lines already pushed whose closed differences this line's difference is the sum of (Table 4 total, Annexure-1 G). */
+      children?: (key: string) => boolean;
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1460,6 +1494,34 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
         hasTaxable, hasTax, informational: false, requiresReason: off,
         justification: null, stale: false, mustTie: opts.mustTie, open: off,
+      });
+      return;
+    }
+    if (opts.bvp && !bvpLegacy) {
+      // Books vs portal (11 Dec 2026): closes by tie or by a disposition, never by a remark alone.
+      const kids = opts.children ? diffs.filter((d) => opts.children!(d.key) && !d.open) : [];
+      const residual = kids.length ? subV(diff, ...kids.map((d) => d.diff)) : diff;
+      const resMag = Math.max(hasTax ? maxAbs(residual) : 0, hasTaxable ? Math.abs(residual.t) : 0);
+      const needs = resMag > tol + 1e-9;
+      const jb = J[key] || null;
+      const textB = (jb?.text ?? '').trim();
+      let staleB = false;
+      if (jb && jb.diffAt && textB) {
+        const at = { ...val(), ...jb.diffAt };
+        staleB = Math.max(hasTax ? maxAbs(subV(diff, at)) : 0, hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9;
+      }
+      const problem = needs
+        ? bvpProblem({ disposition: jb?.disposition, text: textB, diff: residual, hasTax, hasTaxable, tol, t10: t10.t, t11: t11.t, rowsTogether })
+        : null;
+      const open = needs && (!!problem || staleB);
+      diffs.push({
+        key, step, label, a, b, diff,
+        direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
+        hasTaxable, hasTax, informational: false, requiresReason: needs,
+        justification: jb, stale: staleB,
+        open,
+        bvp: { problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs },
+        untied: open || (needs && jb?.disposition === 'drc03' && drc03Unpaid),
       });
       return;
     }
@@ -1573,12 +1635,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (partASource === 'gstr9') return; // only the annual 4G figure exists — compared once, by rcm.annual
     if (!isNonZeroV(partBMonths[m]) && !isNonZeroV(partAMonths[m])) return;
     push(`rcm.${m}`, 'rcm', `RCM ${MONTH_LABEL[m]}: books vs portal`, partBMonths[m], partAMonths[m], {
-      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true,
+      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true,
     });
   });
   if (partASource === 'gstr9') {
     push('rcm.annual', 'rcm', 'RCM (annual): books vs GSTR-9 4G', rcmPartB, rcmPartA, {
-      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'GSTR-9 4G', hasTaxable: true,
+      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'GSTR-9 4G', hasTaxable: true, bvp: true,
     });
   }
   if (!gstr9Present) {
@@ -1590,12 +1652,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   } else outwardRows.forEach((r) => {
     if (!isNonZeroV(r.books) && !isNonZeroV(r.portal)) return;
     push(`out.${r.key}`, 'outward', `${r.label} (${r.table}): books vs GSTR-9`, r.books, r.portal, {
-      direction: 'Books − GSTR-9', aLabel: 'As per books', bLabel: 'Auto-populated GSTR-9', hasTaxable: true,
+      direction: 'Books − GSTR-9', aLabel: 'As per books', bLabel: 'Auto-populated GSTR-9', hasTaxable: true, bvp: true,
     });
   });
   if (gstr9Present) {
     push('out.total', 'outward', 'Total outward supplies: books vs GSTR-9', outwardBooksTotal, outwardPortalTotal, {
       direction: 'Books − GSTR-9', aLabel: 'As per books', bLabel: 'Auto-populated GSTR-9', hasTaxable: true,
+      bvp: true, children: isOutRow,
     });
   }
   push('itc.6J', 'itc', 'Table 6J: ITC availed (6I) vs 6A2', withT(0, t6.I), withT(0, t6.A2), {
@@ -1606,9 +1669,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   });
   push('ann1.income', 'annexures', 'Annexure-1: income as per books vs GSTR-9', ann1E, ann1F, {
     direction: 'Books − GSTR-9', aLabel: 'Total as per books (E)', bLabel: 'Auto-calculated GSTR-9 (F)', hasTaxable: true,
+    bvp: true, children: (k) => isOutRow(k) || /^rcm\./.test(k),
   });
   push('ann1.paid', 'annexures', 'Annexure-1: tax payable (books) vs paid (Table 9)', withT(0, ann1Payable), withT(0, ann1Paid), {
-    direction: 'Payable − Paid', aLabel: 'Payable (books)', bLabel: 'Paid (GSTR-9 Table 9)',
+    direction: 'Payable − Paid', aLabel: 'Payable (books)', bLabel: 'Paid (GSTR-9 Table 9)', bvp: true,
   });
   push('ann2.J', 'annexures', 'Annexure-2: excess ITC claimed / to be claimed (J)', withT(0, ann2.E), withT(0, ann2.I), {
     direction: 'E − I', aLabel: 'Total (E)', bLabel: 'Net ITC as per portal (I)',
@@ -1628,9 +1692,18 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     t5Pairs.forEach(([code, label, books, portal]) => {
       if (Math.abs(books) < 0.005 && Math.abs(portal) < 0.005) return;
       push(`g9.t5.${code}`, 'gstr9', `Table ${code} ${label}: books vs portal`, val(books), val(portal), {
-        direction: 'Books − Portal', aLabel: 'As per books (Part B)', bLabel: 'Auto-populated Table 5', hasTaxable: true, hasTax: false, informational: true,
+        direction: 'Books − Portal', aLabel: 'As per books (Part B)', bLabel: 'Auto-populated Table 5', hasTaxable: true, hasTax: false, informational: true, bvp: true,
       });
     });
+    if (t9Portal && !bvpLegacy) {
+      // The tax Table 4 (with 10 and 11) declares against the tax payable in Table 9 (the GSTR-3Bs), per head
+      // (11 Dec 2026): a supply left out of Table 4 whose tax was paid in a 3B shows here.
+      const declared = subT(addT(taxOf(g4.N), taxOf(t10)), taxOf(t11));
+      const payable9 = tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable);
+      push('g9.4n9', 'gstr9', 'Tax in Table 4N (+ 10 − 11) vs tax payable in Table 9', withT(0, declared), withT(0, payable9), {
+        direction: '4N + 10 − 11 − Table 9', aLabel: '4N + 10 − 11 (tax)', bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
+      });
+    }
   }
   if (isNonZeroT(tin(A.a4.c13)) || isNonZeroT(t6A1)) {
     push('ann4.c13', 'annexures', 'Previous FY Table 13 vs this FY 6A1', withT(0, tin(A.a4.c13)), withT(0, t6A1), {
@@ -1726,6 +1799,18 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 
+  if (!bvpLegacy && maxAbs(withT(0, ann3Balance)) > tol + 1e-9) {
+    // Payables not yet set off (DRC-03 or a GSTR-3B effect): it does not stop Mark prepared, but it is not tied, so it
+    // stops the GSTR-9C JSON, and Verify / Lock of a GSTR-9-only client (11 Dec 2026). DRC-03 stays out of GSTR-9.
+    const due = withT(0, ann3Payable);
+    const set = withT(0, alreadyPaid);
+    diffs.push({
+      key: 'pay.balance', step: 'payables', label: 'Payables: additional tax not yet set off (DRC-03 or a GSTR-3B effect)', a: due, b: set, diff: subV(due, set),
+      direction: 'Payable − set off', aLabel: 'Payable', bLabel: 'Set off', hasTaxable: false, hasTax: true,
+      informational: false, requiresReason: true, justification: null, stale: false, open: false,
+      bvp: { problem: null, residual: withT(0, ann3Balance), covered: false }, untied: true,
+    });
+  }
   // Capital goods sold that cannot be computed as typed (Annexure-5).
   cg.assets.forEach((a) => {
     const c = cg.calc[a.id];
@@ -1740,6 +1825,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     annexures: 0, gstr9: 0, gstr9c: 0, notice: 0, review: 0, payables: 0,
   } as Record<StepKey, number>;
   diffs.forEach((d) => { if (d.open) { stepOpen[d.step] += 1; stepOpen.review += 1; } });
+  const untiedCount = diffs.filter((d) => d.open || d.untied).length;
 
   return {
     ctx,
@@ -1829,6 +1915,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     cg,
     diffs,
     openCount: stepOpen.review,
+    untiedCount,
     stepOpen,
   };
 }
@@ -1857,6 +1944,16 @@ function snapRate(implied: number | null): string {
  */
 export const G9_PROVISIONAL_NOTE = 'Provisional: shows the working’s GSTR-9 until the GSTR-9 is filed and pulled. Mark prepared and Verify go ahead on it; Review & lock and the portal JSON wait for “Pull filed GSTR-9”.';
 
+/**
+ * The lines that stop Verify and Review & lock (11 Dec 2026): for a client filing GSTR-9 alone, every line
+ * not tied yet (open, or a DRC-03 not set off); for a client filing GSTR-9C too, none, since the GSTR-9C
+ * portal JSON is where everything must tie. Mark prepared still stops on any open line.
+ */
+export function signoffBlockers(w: Pick<Workings, 'diffs' | 'ctx'>): DiffLine[] {
+  if (!w.ctx.no9c) return [];
+  return w.diffs.filter((d) => d.open || d.untied);
+}
+
 export type DiffStatusKind = 'recheck' | 'open' | 'justified' | 'matched' | 'info' | 'within';
 
 /** The one definition of a difference line's status, shared by the screen and the exports. */
@@ -1869,6 +1966,13 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     // A not-yet-pulled cell says "Pull filed GSTR-9"; a legacy (locked before 10 Dec 2026) one still asks to confirm it.
     const g9 = d.key.startsWith('gstr9c.g9filed.');
     return { kind: 'open', label: !g9 ? 'Must match GSTR-9' : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
+  }
+  if (d.bvp) {
+    // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".
+    if (d.open) return { kind: 'open', label: d.justification?.disposition ? 'Disposition incomplete' : 'Disposition needed' };
+    if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'DRC-03 not set off' };
+    if (d.requiresReason && d.justification?.disposition) return { kind: 'justified', label: BVP_LABEL[d.justification.disposition] };
+    if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
   if (text) return { kind: 'justified', label: 'Justified' };

@@ -840,8 +840,13 @@ export interface RemarkEffect {
   decidedAt?: string;
 }
 
+/** What happened to a books-vs-portal difference (bvpRule.ts, 11 Dec 2026). */
+export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more';
+
 export interface Justification {
   text: string;
+  /** Books-vs-portal lines only: what happened to the difference. Without it such a line stays open (bvpRule.ts). */
+  disposition?: BvpDisposition;
   /** The difference (per head) the justification was written against — reopens when it moves. */
   diffAt: ValTax;
   by: string | null;
@@ -896,6 +901,12 @@ export interface SelfCheckDoc {
   submitted: SelfCheckSubmitted | null;
   /** Table 17 check stamped just before Verify and Lock (and Mark prepared): 5N − 5F and the tolerance; the database re-sums Table 17 against it (20261202120000). */
   hsnCheck?: { expected: number; tolerance: number; at: string; by: string | null };
+  /**
+   * Books-vs-portal ties stamped just before Verify and Lock (bvpRule.ts, 11 Dec 2026): the database refuses
+   * Verify / Lock of a GSTR-9-only client (file9c false) while open or untied is above nil, and checks
+   * Table 17 only for such a client (20261211170000).
+   */
+  tieCheck?: { file9c: boolean; open: number; untied: number; hsnOk: boolean; at: string; by: string | null };
 }
 
 // ---------------------------------------------------------------------------
@@ -978,4 +989,9 @@ export interface WorkspaceContext {
    * the figures it was reviewed with (typed filedG9 and overrides). Unlocked workings follow the portal.
    */
   g9TieLegacy?: boolean;
+  /**
+   * The working was locked before books-vs-portal differences needed a disposition (bvpRule.ts, 11 Dec 2026):
+   * a remark alone closes them, as when it was reviewed. Unlocked workings follow the rule.
+   */
+  bvpLegacy?: boolean;
 }

@@ -19,7 +19,7 @@ import {
   type SignoffState, type Slot, type Step,
 } from '@/lib/gstr9/signoffFlow';
 import { allotAnnualReturn, ChangedSinceError, loadUnackedChanges } from '@/lib/gstr9/store';
-import { G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
+import { G9_PROVISIONAL_NOTE, signoffBlockers } from '@/lib/gstr9/engine';
 import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ChangesList } from '../signoff/ChangesList';
@@ -59,7 +59,9 @@ export const LockPanel: React.FC = () => {
   const cur = currentStep(s);
   // Prepare and Verify go ahead on the working's GSTR-9 (provisional); the lock waits for the filed one (11 Dec 2026).
   const g9Wait = cur === 'review' && w.gstr9c.g9Tie.missing && !w.gstr9c.g9Tie.legacy;
-  const blockers = w.diffs.filter((d) => d.open || (g9Wait && d.mustTie === G9_PROVISIONAL_NOTE));
+  // 11 Dec 2026: Verify and Review & lock wait only for a client filing GSTR-9 alone, until everything ties
+  // (signoffBlockers); a client filing GSTR-9C too is held at its portal JSON instead.
+  const blockers = [...signoffBlockers(w), ...w.diffs.filter((d) => g9Wait && d.mustTie === G9_PROVISIONAL_NOTE)];
   const changed = changesSinceSignoff(s);
 
   const showDifferences = () => {
@@ -305,7 +307,7 @@ export const LockPanel: React.FC = () => {
         blockers.length > 0 ? (
           <Note tone="warn">
             <span className="font-medium">
-              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 line' : `${blockers.length} lines`} without a reason, not matching the GSTR-9 as the portal checks, or waiting for the GSTR-9 to be filed and pulled:
+              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 line' : `${blockers.length} lines`} not tied yet (a books-vs-portal difference with no disposition, or tax paid through DRC-03 not set off in Payables), or waiting for the GSTR-9 to be filed and pulled:
             </span>
             <ul className="mt-1 space-y-0.5">
               {blockers.slice(0, SHOW_BLOCKERS).map((d) => (

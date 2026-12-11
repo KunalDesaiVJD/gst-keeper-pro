@@ -1095,3 +1095,53 @@ Why 5N less 5F: 5N is every outward supply the year reports in Tables 4 and 5 (4
 **Exempt and nil rated supplies, interest included (9 Dec 2026).** Kunal reported that Table 17 seemed not to count nil rated and exempt supplies. It does: 5N less 5F includes 5D (exempt) and 5E (nil rated), and the HSN summary must carry rows for them, as GSTR-1 Table 12 does. The gap in his case (FY 2025-26, short by ₹24,013.75) was an exempt ledger with no goods HSN, Interest Income ₹24,013.65 (the ₹0.10 left is rounding, within the ₹1 tolerance); the nil rated and exempt goods were already in at 0%. The tie is unchanged (no SQL). The check now names the Sales › Part B exempt / nil rated ledgers a shortfall is made of (the fewest, up to three, that make it exactly, leaving out a ledger whose amount a row already holds; never a guess), and Table 17 offers **Add a row for …**: the ledger's amount, rate 0, no tax; interest gets SAC 997113 (credit-granting services, the code used for exempt interest on loans, advances and deposits) and UQC NA, any other ledger leaves the code for the preparer. Under the table a line shows 5D and 5E against the Table 17 rows with no tax. The Mark prepared / Verify / Lock refusals and the import dialog name the same ledgers; the template's instructions say exempt interest needs a row. SAC 997113 is an elected default the preparer may change. Run `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs` after a change.
 
 **GSTR-1A (10 Dec 2026).** A Table 17 shortfall equal to a supply the GSTR-1 put in Table 4 and the books in Table 5 (or the reverse) is not a missing HSN row: the portal's system-computed Table 4 left out a GSTR-1A that moved it, and 5N counted it twice. Type the GSTR-1A on Outward reco › GSTR-1A effect (§6 position 48); 5N and the tie follow. The database check is unchanged: it reads the 5N less 5F the app stamps at each step.
+
+## 16. Books vs portal must tie: dispositions, DRC-03 and the gate (11 Dec 2026)
+
+Kunal, 11 Dec 2026: whether a client files GSTR-9 alone or GSTR-9 and 9C, every difference between the books and
+the portal must be tied, and must stop the filing until it is. Before this, any typed reason closed a line
+("Justified"), the same difference was reasoned three times (the Table 4 row, the Table 4 total, Annexure-1 G),
+Table 5 differences never blocked, and an unpaid Annexure-3 balance only asked one self-validation question.
+
+**Books-vs-portal lines** (`DiffLine.bvp`, `src/lib/gstr9/bvpRule.ts`): Outward reco's Table 4 rows (`out.*`), the
+Table 4 total (`out.total`), RCM 4G (`rcm.*`), Annexure-1 income (`ann1.income`) and tax payable vs paid
+(`ann1.paid`), the Table 5 rows (`g9.t5.*`, no longer "for information"), and a new line `g9.4n9`: the tax in 4N
+(+ 10 − 11) against Table 9's tax payable (the GSTR-3Bs), per head, which shows a supply left out of Table 4 whose
+tax was paid in a 3B.
+
+Such a line closes only when its figures tie (within the working's tolerance) or when its remark comes with a
+**disposition**:
+
+| Disposition | Closes when |
+| --- | --- |
+| Paid through DRC-03 | the remark names the DRC-03 (`DRC-03` / `DRC 03`); **DRC-03 stays out of GSTR-9** (the firm, 11 Dec 2026). The line is "untied" until Payables holds a DRC-03 set-off and nothing is left to set off |
+| Declared in Table 10 / Reduced in Table 11 | books higher (10) / lower (11) and that table holds a figure |
+| Reported in another row | Tables 4 and 5 together tie (a supply in the wrong row) |
+| Value only, no tax | every tax head within tolerance |
+| Portal tax higher, nothing due | no head shows more tax in the books |
+
+A GSTR-1A, or a portal figure that leaves out a supply whose tax was paid in a 3B, is entered on Outward reco ›
+GSTR-1A effect (§6 position 48); the row then ties by figure. The Table 4 total and Annexure-1 G take the closed
+rows under them off their difference first (`bvp.residual`) and need a disposition only for what is left, so one
+difference is disposed once. A Payables balance not yet set off is its own untied line (`pay.balance`), and the
+self-validation question "Additional tax paid" is asked only of workings locked before the rule.
+
+**The gate** (Kunal, 11 Dec 2026):
+
+| | Mark prepared | Verify, Review & lock | GSTR-9C JSON |
+| --- | --- | --- | --- |
+| Line open (no disposition, remark missing, disposition that does not fit) | stops | GSTR-9 alone: stops; with 9C: shown | stops (`BOOKSTIE`) |
+| Untied (DRC-03 or Payables not set off) | shown | GSTR-9 alone: stops; with 9C: shown | stops |
+| Table 17 (HSN) | stops | GSTR-9 alone: stops; with 9C: shown | stops |
+
+The app has no GSTR-9 JSON, so a client filing GSTR-9 alone is held at Verify and Lock (`signoffBlockers`); a
+client filing GSTR-9C too is held only at the 9C JSON (`BOOKSTIE` errors, which `prepareJsonErrors` leaves to Mark
+prepared's own checks). The app stamps `selfcheck.tieCheck` ({file9c, open, untied, hsnOk}) just before Verify and
+Lock; the trigger `annual_return_periods_hsn_guard` (migration `20261211170000`) refuses Verify / Lock of a
+GSTR-9-only client while open or untied is above nil or Table 17 does not tie, and lets a 9C client through.
+This relaxes the Table 17 check at Verify and Lock of 9C clients (§15, 2 Dec 2026) and the open-difference check at
+their Verify and Lock.
+
+Workings locked before `BVP_FROM` (11 Dec 2026) keep the earlier rule while locked (`ctx.bvpLegacy`). Unlocked
+workings follow it, so reasons given before on books-vs-portal lines are open again until a disposition is picked.
+Run `node scripts/verify-gstr9-books-portal.mjs`.
