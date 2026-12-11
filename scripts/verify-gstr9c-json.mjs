@@ -390,15 +390,21 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
     eq('JSON itc_claim = pulled 7J total', a.table12.itc_claim, 100.5 + 2000.25 + 2000.25);
   }
 
-  // Not pulled: the working's figures show, every cell's pull line is open, the JSON is refused.
+  // Not pulled (GSTR-9 not filed yet): the working's figures show as provisional; the lines do not stop
+  // Mark prepared / Verify (not open), the lock waits (g9Tie.missing), and the JSON is refused (11 Dec 2026).
   const wn = E.computeWorkings(d, ctx);
-  ['5Q', '7F', '9Q', '12E'].forEach((c) => ok(`not pulled: ${c} open, no reason closes it`, !!wn.diffs.find((x) => x.key === `gstr9c.g9filed.${c}` && x.open && x.mustTie)));
+  ['5Q', '7F', '9Q', '12E'].forEach((c) => ok(`not pulled: ${c} provisional, not open`, !!wn.diffs.find((x) => x.key === `gstr9c.g9filed.${c}` && !x.open && x.mustTie === E.G9_PROVISIONAL_NOTE)));
+  ok('not pulled: the lock waits for the pull', wn.gstr9c.g9Tie.missing === true && !wn.gstr9c.g9Tie.legacy);
+  {
+    const b = J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: wn, doc: d.gstr9c });
+    ok('not pulled: G9FILED does not count against Mark prepared', b.awaitingFiledG9 > 0 && J.prepareJsonErrors(b) === b.errors - b.awaitingFiledG9);
+  }
   eq('not pulled: 5Q shows the working, not what was typed', wn.gstr9c.t5.Q, wn.gstr9c.g9Tie.working.turnover);
   eq('not pulled: 7F shows the working, not what was typed', wn.gstr9c.t7.F, wn.gstr9c.g9Tie.working.taxable);
   ok('not pulled: JSON refused (G9FILED)', rules(J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: wn, doc: d.gstr9c })).includes('G9FILED'));
-  ok('not pulled: the status says Pull', E.diffStatus(wn.diffs.find((x) => x.key === 'gstr9c.g9filed.7F'), 0).label === 'Pull filed GSTR-9');
+  ok('not pulled: the status says Pull', E.diffStatus(wn.diffs.find((x) => x.key === 'gstr9c.g9filed.7F'), 0).label === 'Provisional · GSTR-9 not filed');
   // Another year's pull is never read.
-  ok('another FY\'s pull is ignored', !!E.computeWorkings(d, { ...ctx, filedG9: { ...t, financialYear: '2024-25' } }).diffs.find((x) => x.key === 'gstr9c.g9filed.5Q' && x.open));
+  ok('another FY\'s pull is ignored', !!E.computeWorkings(d, { ...ctx, filedG9: { ...t, financialYear: '2024-25' } }).diffs.find((x) => x.key === 'gstr9c.g9filed.5Q'));
   // Locked before 10 Dec 2026: keeps the typed figures.
   ok('legacy cut-off: locked before keeps typed', F.g9TieLegacyFor({ status: 'locked', locked_at: '2026-12-01T00:00:00Z' }) && !F.g9TieLegacyFor({ status: 'locked', locked_at: '2026-12-11T00:00:00Z' }) && !F.g9TieLegacyFor({ status: 'in_progress', locked_at: null }));
   eq('legacy: typed 5Q still read', E.computeWorkings(d, { ...ctx, filedG9: t, g9TieLegacy: true }).gstr9c.t5.Q, 1);

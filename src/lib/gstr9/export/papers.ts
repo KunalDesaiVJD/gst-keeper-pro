@@ -38,7 +38,7 @@ import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalI
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
-import { buildGstr9cPortalJson } from '../gstr9cJson';
+import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
   gatherRemarks, remarksForCell, rulesSummary, systemVariances, varianceByCode, varianceDigest, varianceTitle,
   VARIANCE_COL_LABEL, type VarianceCell, type VarianceRemark,
@@ -425,7 +425,7 @@ function signOff(c: Ctx): WorkingPaper {
   {
     const file9c = !w.ctx.no9c;
     const jsonErrors = file9c
-      ? buildGstr9cPortalJson({ gstin: w.ctx.gstin, financialYear: w.ctx.financialYear, workings: w, doc: c.docs.gstr9c, tolerance: c.docs.settings?.tolerance ?? 0 }).errors
+      ? prepareJsonErrors(buildGstr9cPortalJson({ gstin: w.ctx.gstin, financialYear: w.ctx.financialYear, workings: w, doc: c.docs.gstr9c, tolerance: c.docs.settings?.tolerance ?? 0 }))
       : 0;
     const sc = selfCheckStatus({ w, gstr9c: c.docs.gstr9c, file9c, partB: c.docs.sales.partB }, c.docs.selfcheck, { jsonErrors });
     const v = p.table([['#', wide('QUESTION', 2), 'ANSWER', 'REMARK / BASIS']]);

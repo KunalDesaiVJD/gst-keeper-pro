@@ -184,8 +184,16 @@ export interface Gstr9cJsonBuild {
   fileName: string;
   checks: Gstr9cCheck[];
   errors: number;
+  /**
+   * Errors only because the GSTR-9 is not filed and pulled yet (rule G9FILED). They stop the download,
+   * but not Mark prepared: GSTR-9 and 9C are prepared together (11 Dec 2026). See `prepareJsonErrors`.
+   */
+  awaitingFiledG9: number;
   warnings: number;
 }
+
+/** The JSON errors that stop Mark prepared: every error but the wait for the filed GSTR-9 (11 Dec 2026). */
+export const prepareJsonErrors = (b: Pick<Gstr9cJsonBuild, 'errors' | 'awaitingFiledG9'>): number => b.errors - b.awaitingFiledG9;
 
 export interface Gstr9cJsonInput {
   gstin: string;
@@ -394,7 +402,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
       const F = W.g9Tie.filed;
       const cells = [F.turnover === null && '5Q', F.taxable === null && '7F', !F.paid && '9Q', !F.itc && '12E / 14S'].filter(Boolean).join(', ');
       const unread = W.g9Tie.pull?.unread.length ? ` (the last pull did not bring ${W.g9Tie.pull.unread.join(', ')})` : '';
-      err('5', 'G9FILED', `${cells} are not from the filed GSTR-9 on the portal${unread}. The portal checks them against it to the paisa, and they cannot be typed: press "Pull filed GSTR-9" above the GSTR-9C tables.`, cells.split(', ')[0]);
+      err('5', 'G9FILED', `${cells} are not from the filed GSTR-9 on the portal${unread}. The portal takes the 9C only after the GSTR-9 is filed and checks these against it to the paisa, so they cannot be typed: file the GSTR-9, then press "Pull filed GSTR-9" above the GSTR-9C tables. Until then they show the working's GSTR-9 (provisional), which does not stop Mark prepared or Verify.`, cells.split(', ')[0]);
     }
   }
   const g9Turnover = r2(W.g9Tie.turnover);
@@ -587,6 +595,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     fileName: gstr9cFileName(gstin, input.today),
     checks,
     errors,
+    awaitingFiledG9: checks.filter((c) => c.severity === 'error' && c.rule === 'G9FILED' && !input.workings.gstr9c.g9Tie.legacy).length,
     warnings: checks.length - errors,
   };
 }
