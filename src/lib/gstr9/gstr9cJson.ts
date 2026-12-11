@@ -20,6 +20,7 @@
 
 import type { Workings } from './engine';
 import type { Gstr9cDoc, RateWiseRow, Tax, ValTax } from './types';
+import { hsnCheck } from './hsnCheck';
 
 export const GSTR9C_UTILITY_VERSION = '2.9';
 
@@ -189,11 +190,17 @@ export interface Gstr9cJsonBuild {
    * but not Mark prepared: GSTR-9 and 9C are prepared together (11 Dec 2026). See `prepareJsonErrors`.
    */
   awaitingFiledG9: number;
+  /**
+   * Errors only because the working does not tie yet (rule BOOKSTIE: a books-vs-portal difference with no disposition,
+   * tax paid through DRC-03 not set off in Payables, or Table 17): they stop the download, the hard block of a
+   * client filing GSTR-9C (11 Dec 2026), and leave Mark prepared to its own checks. See `prepareJsonErrors`.
+   */
+  awaitingTie: number;
   warnings: number;
 }
 
 /** The JSON errors that stop Mark prepared: every error but the wait for the filed GSTR-9 (11 Dec 2026). */
-export const prepareJsonErrors = (b: Pick<Gstr9cJsonBuild, 'errors' | 'awaitingFiledG9'>): number => b.errors - b.awaitingFiledG9;
+export const prepareJsonErrors = (b: Pick<Gstr9cJsonBuild, 'errors' | 'awaitingFiledG9' | 'awaitingTie'>): number => b.errors - b.awaitingFiledG9 - b.awaitingTie;
 
 export interface Gstr9cJsonInput {
   gstin: string;
@@ -203,6 +210,8 @@ export interface Gstr9cJsonInput {
   /** The working's tolerance (₹): a difference above it with no reason is a warning. */
   tolerance?: number;
   today?: Date;
+  /** Hold the JSON until the working ties (books vs portal, DRC-03 set off, Table 17); default true. The formula tests turn it off. */
+  tieGate?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -588,6 +597,17 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   if (new TextEncoder().encode(text).length > MAX_BYTES) err('JSON', 'SIZE', 'The JSON is larger than 5 MB, the most the portal takes.');
   if (items > MAX_ITEMS) err('JSON', 'SIZE', `The JSON has ${items} items; the portal takes at most ${MAX_ITEMS}.`);
 
+  // 11 Dec 2026: the JSON is generated only once everything ties (Kunal). Verify and Review & lock are not held.
+  const W9 = input.workings;
+  const gate = input.tieGate !== false;
+  const notTied = gate ? W9.diffs.filter((d) => d.open || d.untied) : [];
+  if (notTied.length) {
+    const drc = notTied.filter((d) => !d.open && d.untied).length;
+    const names = notTied.slice(0, 4).map((d) => d.label).join('; ');
+    err('JSON', 'BOOKSTIE', `${notTied.length} difference${notTied.length === 1 ? ' is' : 's are'} not tied yet${drc ? ` (${drc} waiting for the DRC-03 to be set off in Payables)` : ''}: ${names}${notTied.length > 4 ? '; …' : ''}. Close each on its step (Review › Differences lists them) before the JSON is generated.`);
+  }
+  const hsn = hsnCheck(W9);
+  if (gate && !hsn.ok) err('JSON', 'BOOKSTIE', `GSTR-9 Table 17 (HSN): ${hsn.detail}`);
   const errors = checks.filter((c) => c.severity === 'error').length;
   return {
     payload: errors ? null : payload,
@@ -596,6 +616,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     checks,
     errors,
     awaitingFiledG9: checks.filter((c) => c.severity === 'error' && c.rule === 'G9FILED' && !input.workings.gstr9c.g9Tie.legacy).length,
+    awaitingTie: checks.filter((c) => c.severity === 'error' && c.rule === 'BOOKSTIE').length,
     warnings: checks.length - errors,
   };
 }

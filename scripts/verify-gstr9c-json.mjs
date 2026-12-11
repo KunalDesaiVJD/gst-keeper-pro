@@ -20,7 +20,9 @@ const load = async (rel) => {
 };
 const E = await load('src/lib/gstr9/engine.ts');
 const D = await load('src/lib/gstr9/defaults.ts');
-const J = await load('src/lib/gstr9/gstr9cJson.ts');
+const J0 = await load('src/lib/gstr9/gstr9cJson.ts');
+// The formula checks below build from workings that do not tie; the tie gate (BOOKSTIE) is checked on its own at the end.
+const J = { ...J0, buildGstr9cPortalJson: (input) => J0.buildGstr9cPortalJson({ tieGate: false, ...input }) };
 const F = await load('src/lib/gstr9/filedG9Ties.ts');
 
 const GSTIN = '27AAAAA0000A1Z5';
@@ -437,6 +439,17 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   ok('every other table: the utility\'s keys in its order', order(shape(strip(b.payload))) === order(shape(strip(UTILITY))), order(shape(strip(b.payload))));
   ok('top-level keys in the utility\'s order (reasons tables aside)', Object.keys(a).join() === Object.keys(UTILITY.gstr9cdata.audited_data).filter((k) => !['table6', 'table8', 'table10'].includes(k)).join(), Object.keys(a).join());
 
+}
+
+// The tie gate (11 Dec 2026): the JSON waits while a line is open or untied, without stopping Mark prepared.
+{
+  const d = D.emptyDocs();
+  d.sales.partA = [{ id: 'a1', ledger: 'Sales 18%', taxable: 100000, igst: 0, cgst: 9000, sgst: 9000, cess: 0, category: 'b2c' }];
+  const w = E.computeWorkings(d, withPulled(d));
+  const notTied = w.diffs.filter((x) => x.open || x.untied).length;
+  const b = J0.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: w, doc: d.gstr9c, today: new Date(2026, 10, 23) });
+  ok('tie gate: a working that does not tie writes no JSON', notTied === 0 || (b.errors > 0 && b.awaitingTie > 0 && b.payload === null), `${notTied} not tied, ${b.errors} errors`);
+  ok('tie gate: BOOKSTIE errors do not count against Mark prepared', J0.prepareJsonErrors(b) === b.errors - b.awaitingFiledG9 - b.awaitingTie);
 }
 
 if (failed) {

@@ -44,7 +44,7 @@ export const DifferenceList: React.FC = () => {
 
   const counts = useMemo(
     () => ({
-      open: w.diffs.filter((d) => d.open).length,
+      open: w.diffs.filter((d) => d.open || d.untied).length,
       justified: w.diffs.filter(hasText).length,
       quiet: w.diffs.filter((d) => !d.open && !hasText(d)).length,
       all: w.diffs.length,
@@ -52,7 +52,7 @@ export const DifferenceList: React.FC = () => {
     [w.diffs],
   );
   const groups = useMemo(() => {
-    const pick = (d: DiffLine) => (filter === 'open' ? d.open : filter === 'justified' ? hasText(d) : true);
+    const pick = (d: DiffLine) => (filter === 'open' ? d.open || !!d.untied : filter === 'justified' ? hasText(d) : true);
     return STEP_META.map((s) => ({ step: s, lines: w.diffs.filter((d) => d.step === s.key && pick(d)) })).filter((g) => g.lines.length > 0);
   }, [w.diffs, filter]);
 

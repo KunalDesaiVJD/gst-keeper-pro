@@ -19,6 +19,7 @@ import {
   type SignoffState, type Slot, type Step,
 } from '@/lib/gstr9/signoffFlow';
 import { allotAnnualReturn, ChangedSinceError, loadUnackedChanges } from '@/lib/gstr9/store';
+import { signoffBlockers } from '@/lib/gstr9/engine';
 import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ChangesList } from '../signoff/ChangesList';
@@ -56,8 +57,9 @@ export const LockPanel: React.FC = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
   const cur = currentStep(s);
-  // The working's GSTR-9 (provisional) never stops Verify or Review & lock; only the 9C JSON waits for the filed one (11 Dec 2026).
-  const blockers = w.diffs.filter((d) => d.open);
+  // 11 Dec 2026: Verify and Review & lock wait only for a client filing GSTR-9 alone, until everything ties
+  // (signoffBlockers); a client filing GSTR-9C too is held at its portal JSON instead, the filed GSTR-9 pull included.
+  const blockers = signoffBlockers(w);
   const changed = changesSinceSignoff(s);
 
   const showDifferences = () => {
@@ -303,7 +305,7 @@ export const LockPanel: React.FC = () => {
         blockers.length > 0 ? (
           <Note tone="warn">
             <span className="font-medium">
-              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 difference' : `${blockers.length} differences`} without a reason, or not matching the GSTR-9 as the portal checks:
+              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 line' : `${blockers.length} lines`} not tied yet (a difference with no reason or disposition, or tax paid through DRC-03 not set off in Payables); this client files GSTR-9 alone:
             </span>
             <ul className="mt-1 space-y-0.5">
               {blockers.slice(0, SHOW_BLOCKERS).map((d) => (

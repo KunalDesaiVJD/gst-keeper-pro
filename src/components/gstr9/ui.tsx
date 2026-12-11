@@ -15,7 +15,8 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
-import type { PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
+import type { BvpDisposition, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
+import { BVP_DISPOSITIONS } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
@@ -196,6 +197,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const d = useDiffLine(lineKey);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
+  const [disp, setDisp] = useState<BvpDisposition | null>(null);
   if (!d) return null;
   const text = d.justification?.text?.trim() ?? '';
   const mag = Math.max(d.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(d.diff[h]))) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
@@ -213,6 +215,18 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const status = { label: st.label, ...STATUS_LOOK[st.kind] };
 
   const canWrite = !readOnly && (mag >= 0.005 || !!text);
+
+  // Payables not yet set off: nothing to write here, the DRC-03 is recorded on Payables.
+  if (d.key === 'pay.balance') {
+    return (
+      <button type="button" className={cn('inline-flex items-center', className)} onClick={() => goStep('payables')} title="Record the DRC-03 (or GSTR-3B effect) on Payables">
+        <Badge variant={status.variant} className={cn('gap-1 whitespace-nowrap text-[10px] font-medium', compact && 'px-1.5')}>
+          {status.icon}
+          {!compact && status.label}
+        </Badge>
+      </button>
+    );
+  }
 
   // A line the portal checks for equality: no reason closes it, so it shows what to fix instead.
   if (d.mustTie) {
@@ -263,7 +277,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   }
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) setDraft(d.justification?.text ?? ''); }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? ''); setDisp(d.justification?.disposition ?? null); } }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -304,6 +318,50 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             )}
           </Note>
         )}
+        {d.bvp && (
+          <div className="space-y-1.5">
+            {d.bvp.covered && !d.requiresReason ? (
+              <Note tone="info">The rows under this line close it: their differences are tied or disposed, and what is left is within tolerance.</Note>
+            ) : (
+              <>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">What happened to this difference</div>
+                <div className="grid grid-cols-2 gap-1">
+                  {BVP_DISPOSITIONS.map((o) => (
+                    <button
+                      key={o.key}
+                      type="button"
+                      disabled={readOnly}
+                      title={o.hint}
+                      onClick={() => setDisp(o.key)}
+                      className={cn(
+                        'rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors',
+                        disp === o.key ? 'border-primary bg-primary/10 font-medium text-foreground' : 'border-border text-muted-foreground hover:bg-muted/60',
+                      )}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                {disp && <div className="text-[11px] text-muted-foreground">{BVP_DISPOSITIONS.find((o) => o.key === disp)?.hint}</div>}
+                {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
+                {!d.open && d.untied && (
+                  <Note tone="warn">
+                    Paid through DRC-03, but Payables does not show it set off yet. Import the DRC-03 on{' '}
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('payables'); }}>Payables</button>
+                    . Until then {workings.ctx.no9c ? 'Verify and Review & lock wait' : 'the GSTR-9C JSON waits'}.
+                  </Note>
+                )}
+                {(d.key.startsWith('out.') || d.key === 'ann1.income' || d.key === 'g9.4n9') && (
+                  <div className="text-[11px] text-muted-foreground">
+                    A GSTR-1A, or a portal figure that leaves out a supply whose tax was paid in GSTR-3B, is entered on{' '}
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('outward'); }}>Outward reco › GSTR-1A effect</button>
+                    ; the line then ties by figure.
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -330,11 +388,12 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             <Button
               size="sm"
               onClick={() => {
-                justify(d.key, draft, d.diff);
+                justify(d.key, draft, d.diff, d.bvp ? disp : undefined);
                 // The remark is read at once (rules, then the GST Assistant); the pop-over stays open to show the effect.
                 if (draft.trim() && draft.trim() !== text) void readRemark(d, draft);
               }}
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || (!!d.bvp && d.requiresReason && !disp)}
+              title={d.bvp && d.requiresReason && !disp ? 'Pick what happened to the difference first' : undefined}
             >
               Save reason
             </Button>

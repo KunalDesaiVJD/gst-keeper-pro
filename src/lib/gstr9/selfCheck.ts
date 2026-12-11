@@ -150,7 +150,9 @@ export const SELF_CHECK_QUESTIONS: SelfCheckQuestion[] = [
     short: 'Additional tax paid',
     question: 'Part of the additional tax found in this working is not yet set off in the system. Has it been paid (DRC-03 or a later GSTR-3B), with interest u/s 50, or is it to be paid before filing?',
     allowNa: false,
-    applies: ({ w }) => totalTax(w.payables.totals.balance) > 0.004,
+    // From 11 Dec 2026 the balance itself is a line not tied (engine 'pay.balance'), which stops the 9C JSON
+    // and Verify / Lock of a GSTR-9-only client; the question stays only for workings locked before then.
+    applies: ({ w }) => !!w.ctx.bvpLegacy && totalTax(w.payables.totals.balance) > 0.004,
     hint: ({ w }) => {
       const t = w.payables.totals;
       return `Payable ${inr(totalTax(t.payable))}; set off ${inr(totalTax(t.setOff))}; ${inr(totalTax(t.balance))} still not set off.`;
