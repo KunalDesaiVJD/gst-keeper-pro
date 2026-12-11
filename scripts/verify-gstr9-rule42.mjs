@@ -339,6 +339,20 @@ const asset = (o) => ({
   eq('20 parser 4D(2) ineligible', pm.itc4d.c, 5);
 }
 
+// 21. Non-GST supplies carry no reversal (the firm, 11 Dec 2026): 3.1(e) and 5F ledgers in neither E nor F.
+{
+  const d = year({ partBExempt: 120000 });
+  M.forEach((m) => { d.portal.months[m].turnover.nonGst = 50000; });
+  d.sales.partB.push({ id: 'n', ledger: 'Petrol sales', nature: 'non_gst', amount: 600000 });
+  let w = E.computeWorkings(d, ctx);
+  eq('21 month ratio ignores 3.1(e)', w.r42.periods[0].ratio, 0.1);
+  eq('21 year E ignores 5F', w.r42.annual.e, 120000);
+  eq('21 year F ignores 5F', w.r42.annual.f, 1200000);
+  w = E.computeWorkings(d, { ...ctx, r42BaseLegacy: true });
+  eq('21 legacy month ratio keeps 3.1(e)', w.r42.periods[0].ratio, 60000 / 150000);
+  eq('21 legacy year E keeps 5F', w.r42.annual.e, 720000);
+}
+
 // 19. GSTR-9C Table 13 / 16 from the working: plain characters only, payable to 16.
 {
   const d = year();

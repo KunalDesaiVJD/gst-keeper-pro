@@ -114,7 +114,7 @@ export type R42Class =
   | 'zero_rated' // F only: exports and SEZ supplies stay out of E
   | 'exempt' // E and F
   | 'nil' // E and F
-  | 'non_taxable' // E and F (alcoholic liquor for human consumption, petroleum products, …)
+  | 'non_taxable' // neither (firm position 11 Dec 2026: no reversal on non-GST supplies; E and F before)
   | 'rcm_outward' // E and F: tax paid by the recipient on reverse charge
   | 'sch3_para5' // E and F: sale of land, or of a building after completion (Schedule III para 5)
   | 'securities' // E and F, at 1% of the value
@@ -480,9 +480,9 @@ export interface OtherReversalRow {
 
 /** One tax period of the Rule 42 working: what staff type over the defaults. Every null = the default. */
 export interface Rule42Month {
-  /** E, exempt supplies — null = as-filed GSTR-3B 3.1(c) + 3.1(e). */
+  /** E, exempt supplies — null = as-filed GSTR-3B 3.1(c) (3.1(e) non-GST left out, firm position 11 Dec 2026). */
   e: number | null;
-  /** F, total turnover in the State — null = 3.1(a) + (b) + (c) + (e). */
+  /** F, total turnover in the State — null = 3.1(a) + (b) + (c) (3.1(e) left out). */
   f: number | null;
   /** T1 to T4 — null = the year's tagged credit spread over the months by their share of T. */
   t1: TaxIn | null;

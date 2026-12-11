@@ -235,12 +235,14 @@ const chain = (t: Tax, t1: Tax, t2: Tax, t3: Tax, t4: Tax, ratio: number, d2On: 
   return { c1: round(c1), c2: round(c2), d1, d2 };
 };
 
-const monthE = (mm: Rule42Month, inp: Rule42MonthInput): number | null =>
-  mm.e !== null && mm.e !== undefined ? n0(mm.e) : inp.turnover ? n0(inp.turnover.nilExempt) + n0(inp.turnover.nonGst) : null;
-const monthF = (mm: Rule42Month, inp: Rule42MonthInput): number | null =>
+// POSITION (the firm, Kunal 11 Dec 2026): no ITC is reversed on non-GST supplies, so 3.1(e) is in neither
+// E nor F (a working locked before 11 Dec 2026 keeps it in both, as reviewed).
+const monthE = (mm: Rule42Month, inp: Rule42MonthInput, legacy: boolean): number | null =>
+  mm.e !== null && mm.e !== undefined ? n0(mm.e) : inp.turnover ? n0(inp.turnover.nilExempt) + (legacy ? n0(inp.turnover.nonGst) : 0) : null;
+const monthF = (mm: Rule42Month, inp: Rule42MonthInput, legacy: boolean): number | null =>
   mm.f !== null && mm.f !== undefined
     ? n0(mm.f)
-    : inp.turnover ? n0(inp.turnover.taxable) + n0(inp.turnover.zero) + n0(inp.turnover.nilExempt) + n0(inp.turnover.nonGst) : null;
+    : inp.turnover ? n0(inp.turnover.taxable) + n0(inp.turnover.zero) + n0(inp.turnover.nilExempt) + (legacy ? n0(inp.turnover.nonGst) : 0) : null;
 
 export function computeRule42(input: Rule42Input): Rule42Result {
   const { doc, financialYear: fy, quarterly } = input;
@@ -273,8 +275,8 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   }
 
   // E ÷ F of the year, the fallback for a period with no data.
-  const periodsE0 = groups.map((g) => g.map((m) => monthE(mm(m), input.months[m])));
-  const periodsF0 = groups.map((g) => g.map((m) => monthF(mm(m), input.months[m])));
+  const periodsE0 = groups.map((g) => g.map((m) => monthE(mm(m), input.months[m], legacy)));
+  const periodsF0 = groups.map((g) => g.map((m) => monthF(mm(m), input.months[m], legacy)));
   const sumKnown = (xs: (number | null)[]) => (xs.some((x) => x !== null) ? xs.reduce<number>((s, x) => s + (x ?? 0), 0) : null);
   const pE = periodsE0.map(sumKnown);
   const pF = periodsF0.map(sumKnown);
@@ -424,12 +426,15 @@ export function computeRule42(input: Rule42Input): Rule42Result {
 }
 
 /** Where a non-taxable ledger counts: in E and F, F only, or neither. */
+/** Before 11 Dec 2026 non-GST (non-taxable) supplies were in E and F; locked workings keep that. */
+export const R42_NON_TAXABLE_LEGACY = { e: true, f: true, factor: 1 };
 export const R42_CLASS_COUNTS: Record<import('./types').R42Class, { e: boolean; f: boolean; factor: number }> = {
   taxable: { e: false, f: true, factor: 1 },
   zero_rated: { e: false, f: true, factor: 1 },
   exempt: { e: true, f: true, factor: 1 },
   nil: { e: true, f: true, factor: 1 },
-  non_taxable: { e: true, f: true, factor: 1 },
+  // POSITION (the firm, 11 Dec 2026): non-GST supplies carry no reversal, in neither E nor F.
+  non_taxable: { e: false, f: false, factor: 1 },
   rcm_outward: { e: true, f: true, factor: 1 },
   sch3_para5: { e: true, f: true, factor: 1 },
   securities: { e: true, f: true, factor: 0.01 },
@@ -442,7 +447,7 @@ export const R42_CLASS_LABEL: Record<import('./types').R42Class, string> = {
   zero_rated: 'Zero rated (F only)',
   exempt: 'Exempt (E)',
   nil: 'Nil rated (E)',
-  non_taxable: 'Non-taxable supply (E)',
+  non_taxable: 'Non-GST supply (neither, firm position)',
   rcm_outward: 'Reverse charge outward (E)',
   sch3_para5: 'Land / building after completion (E)',
   securities: 'Securities, at 1% (E)',

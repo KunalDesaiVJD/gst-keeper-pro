@@ -47,7 +47,7 @@ import {
   R42_CLASS_DEFAULT,
 } from './types';
 import { emptyRule42 } from './defaults';
-import { computeRule42, R42_CLASS_COUNTS, type R42Tag, type Rule42Result } from './rule42';
+import { computeRule42, R42_CLASS_COUNTS, R42_NON_TAXABLE_LEGACY, type R42Tag, type Rule42Result } from './rule42';
 import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './builderAdvances';
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule43, type Rule43Result } from './rule43';
@@ -1045,7 +1045,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const r42Books = { e: 0, f: partA.t };
   docs.sales.partB.forEach((r) => {
     const cls = r.r42 ?? R42_CLASS_DEFAULT[r.nature] ?? 'non_taxable';
-    const k = R42_CLASS_COUNTS[cls] ?? R42_CLASS_COUNTS.non_taxable;
+    const k = cls === 'non_taxable' && ctx.r42BaseLegacy ? R42_NON_TAXABLE_LEGACY : (R42_CLASS_COUNTS[cls] ?? R42_CLASS_COUNTS.non_taxable);
     const v = (r.r42Value === null || r.r42Value === undefined ? num(r.amount) : num(r.r42Value)) * k.factor;
     if (k.f) r42Books.f += v;
     if (k.e) r42Books.e += v;
