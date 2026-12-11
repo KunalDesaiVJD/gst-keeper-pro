@@ -113,7 +113,7 @@ order). Every entry grid behaves like the Excel sheet:
 | 0 | Overview | MASTER | progress, status, lock |
 | 1 | Portal data | "AS PER 3B", "AS PER GST PORTAL", "AUTO POPULATE FROM 9" cells | fetch / upload / type |
 | 2 | Sales | PL-OUTPUT | Part A, Part B, audit-report total |
-| 3 | Purchases & ITC | PL-INPUT | sections A/B/C, row 75; the 9C expense head of every ledger (tab "9C heads", the one place heads are tagged besides each section grid) |
+| 3 | Purchases & ITC | PL-INPUT | sections A/B/C, row 75; the 9C expense head of every ledger (column "9C expense head" of each section grid; "Suggest 9C heads" on (B)) |
 | 4 | Duties & Taxes | DUTIES & TAXES-OUTPUT / -INPUT | monthly ledgers (typed directly, or rate-wise per month: Sales / Credit note / Purchase / Debit note become the sum of their rate lines, `rateWise` on the month, `src/lib/gstr9/rateWise.ts`, quick-add rates 0.25, 1.5, 3, 5, 7.5, 12, 18, 28 and 40%, any other typed; the engine reads only the summed group; a Sales ledger at 1.5% or 7.5% has no own GSTR-9C Table 9 row and goes to 9K1 Others); a Builder client's Output rate lines can be entered from receipts (GST inclusive) by project and type: consideration = receipt ÷ (1 + effective 1 / 5 / 12%), a third deemed land, the rest the taxable value at the notified 1.5 / 7.5 / 18%, as `backCalculateFromInclusive` in the Builder module (`src/lib/gstr9/builderReceipts.ts`; the project's type from its units' classification, `builderProjectRates.ts`; a rate or value typed by hand drops the receipt), LYE, other adjustments; the as-filed 3B columns are read-only here (typed only on Portal › As-filed 3B) |
 | 5 | RCM | RCM | Part B expense categories × month; Part A (as-filed 3B 3.1(d)) read-only |
 | 6 | Outward reco | GSTR 9-OUTPUT | category tags (from step 2), justifications |
@@ -131,10 +131,12 @@ expense heads" (`reco/Table14Card.tsx`) and the steps after it moved up one
 (old links `?step=expense` land there, `?expensetab=ledgers` on Purchases ›
 9C heads; `STEP_ALIASES` in `overview/steps.ts`). Its "Ledgers by head" grid
 moved to Purchases › 9C heads (`purchases/LedgersByHead.tsx`, filter
-`?head=`), so a head is tagged in one place. Since 11 Dec 2026 it is no longer
-a card of its own: it sits under the head table of "Where each ledger lands"
-(`purchases/HeadLanding.tsx`), whose rows pick the head (the separate filter
-chips, which repeated the head counts, are gone). ITC reco's tabs run in working
+`?head=`), so a head is tagged in one place. Since 11 Dec 2026 (Kunal) the "9C heads" tab is gone: it only
+repeated the ledgers of (A)–(C), whose own "9C expense head" column sets the
+head; the per-head totals are ITC reco › 9C Table 14, whose "n ledgers" open
+the section grid, and figure links that pointed at the tab now land on Table
+14's rows (`purchasesHead` in `figure/targetsReco.ts`); `?purchasestab=heads`
+opens (B) Expense. ITC reco's tabs run in working
 order: the working (with 6A1 and the Table 6 entries), 7C/7D · Rule 42/43,
 Table 7 entries, Tables 8, 12 & 13, 9C Table 14. Also folded: Review's
 revision history and snapshots are one tab (`?reviewtab=snapshots` opens it);

@@ -10,13 +10,14 @@ import { FigureTable, type FigColumn, type FigRow } from './FigureTable';
 import { anyValTax } from './helpers';
 import { useGoToStep } from '../overview/steps';
 import { FigLink, type FigTarget } from '../figure/FigLink';
-import { gstr9Row, purchasesHead, purchasesSummaryRow, rcmEligible } from '../figure/targetsReco';
-import { HEAD_FILTER_PARAM } from '../purchases/LedgersByHead';
+import { gstr9Row, headSection, purchasesHeadLedgers, purchasesSummaryRow, rcmEligible, TABLE14_LABEL } from '../figure/targetsReco';
+import { SECTION_META } from '../purchases/purchaseRows';
 
 // ITC reco › 9C Table 14 — the firm's "GSTR 9C" sheet: ITC by expense head,
 // feeding GSTR-9C Table 14. Every figure is workings.c14; nothing is typed
 // here. The only input, the 9C head of each P&L ledger
-// (docs.purchases.rows[].head), is set on Purchases › 9C heads.
+// (docs.purchases.rows[].head), is set in its Purchases section grid
+// ((A)–(C), column "9C expense head").
 
 /** Rows in the sheet's order, with the sheet's own labels. `head` links a row to its ledgers. */
 const C14_ROWS: Array<{ k: string; label: string; head?: ExpenseHead }> = [
@@ -84,8 +85,8 @@ const Table14Card: React.FC = () => {
     return c;
   }, [ledgers]);
 
-  /** "n ledgers" on a Table 14 row: open Purchases › 9C heads, filtered to that head (the one place heads are tagged). */
-  const showLedgers = (h: ExpenseHead) => goTo('purchases', { purchasestab: 'heads', [HEAD_FILTER_PARAM]: h });
+  /** "n ledgers" on a Table 14 row: open the Purchases section grid those ledgers usually sit in, where their head is set. */
+  const showLedgers = (h: ExpenseHead) => goTo('purchases', { purchasestab: headSection(h) });
 
   const balancingFlag = maxAbs(C.qBalancing, true) > tol;
   const checkFlag = maxAbs(C.check, true) > 0.005;
@@ -102,10 +103,10 @@ const Table14Card: React.FC = () => {
       code: k,
       label,
       values: figs(v),
-      // Figure links: a head's row opens Purchases › Where each ledger lands; A1 its PL-INPUT row 73, P RCM's flows.
+      // Figure links: a head's row opens the Purchases section grid of its ledgers; A1 its PL-INPUT row 73, P RCM's flows.
       links:
         head && head !== 'other2' && n > 0
-          ? linkAll((col) => purchasesHead(head, col))
+          ? linkAll(() => purchasesHeadLedgers(head))
           : k === 'A1'
             ? linkAll((col) => purchasesSummaryRow('73', col), true)
             : k === 'P'
@@ -115,7 +116,7 @@ const Table14Card: React.FC = () => {
       muted: k !== 'R' && !anyValTax(v),
       note:
         head && n > 0 ? (
-          <button type="button" className="text-[10px] text-primary hover:underline" onClick={() => showLedgers(head)} title="Show these ledgers on Purchases › 9C heads">
+          <button type="button" className="text-[10px] text-primary hover:underline" onClick={() => showLedgers(head)} title={`Show these ledgers on Purchases › ${SECTION_META[headSection(head)].title}`}>
             {n} ledger{n === 1 ? '' : 's'}
           </button>
         ) : k === 'A1' ? (
@@ -130,7 +131,7 @@ const Table14Card: React.FC = () => {
         kind: 'sub',
         label: 'Tagged ledgers',
         values: figs(C.qTagged),
-        links: (counts.other2 ?? 0) > 0 ? linkAll((col) => purchasesHead('other2', col)) : undefined,
+        links: (counts.other2 ?? 0) > 0 ? linkAll(() => purchasesHeadLedgers('other2')) : undefined,
       });
       rows.push({
         key: 'Q.bal',
@@ -188,10 +189,10 @@ const Table14Card: React.FC = () => {
       {workings.ctx.noItcBuilder && (
         <Note>This client is a builder on the no-ITC scheme — nil ITC is expected, and 14T is for information only.</Note>
       )}
-      <FigureTable label="GSTR 9C sheet: ITC by expense head" firstHeader="Particulars" columns={COLUMNS} rows={rows} footer={footRows} maxHeight={MAX_HEIGHT} labelWidth={230} />
+      <FigureTable label={TABLE14_LABEL} firstHeader="Particulars" columns={COLUMNS} rows={rows} footer={footRows} maxHeight={MAX_HEIGHT} labelWidth={230} />
       <div className="grid gap-2 lg:grid-cols-2">
         <Note>
-          The sheet picked ledgers by fixed cell references (e.g. E = PL-INPUT D34 + D42 + …), which broke whenever a ledger moved. Here each ledger carries its head — set on Purchases › 9C heads. Untagged expense ledgers go to Q.
+          The sheet picked ledgers by fixed cell references (e.g. E = PL-INPUT D34 + D42 + …), which broke whenever a ledger moved. Here each ledger carries its head — set in the 9C expense head column of Purchases (A)–(C). Untagged expense ledgers go to Q.
         </Note>
         <Note tone="position">
           Row P is the books’ RCM Part B with all expense blocks added; the sheet’s RCM D28:D39 adds only two, which understated P’s value.

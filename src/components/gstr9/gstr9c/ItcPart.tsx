@@ -195,7 +195,7 @@ export const Table14Card: React.FC = () => {
   return (
     <SectionCard
       title="Table 14 · Reconciliation of ITC declared in GSTR-9 with ITC availed on expenses"
-      description="ITC by expense head, computed from the Purchases & ITC ledgers and their 9C expense heads (tagged on Purchases › 9C heads). The working is on ITC reco › 9C Table 14."
+      description="ITC by expense head, computed from the Purchases & ITC ledgers and their 9C expense heads (tagged in the 9C expense head column of Purchases (A)–(C)). The working is on ITC reco › 9C Table 14."
       excelRef="GSTR 9C rows 8–30"
       actions={
         <Button type="button" size="sm" variant="outline" onClick={() => go('itc', { itctab: 'table14' })}>
