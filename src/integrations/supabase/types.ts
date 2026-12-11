@@ -5461,6 +5461,13 @@ export type Database = {
           id: string
           inactive_at_hand: boolean
           inactive_from: string | null
+          approval_decided_at: string | null
+          approval_decided_by: string | null
+          approval_decided_by_name: string | null
+          approval_note: string | null
+          approval_requested_by: string | null
+          approval_requested_by_name: string | null
+          approval_status: string
           is_first_login: boolean | null
           liberal_2b_reconciliation: boolean
           liberal_changed_at: string | null
@@ -5512,6 +5519,13 @@ export type Database = {
           id?: string
           inactive_at_hand?: boolean
           inactive_from?: string | null
+          approval_decided_at?: string | null
+          approval_decided_by?: string | null
+          approval_decided_by_name?: string | null
+          approval_note?: string | null
+          approval_requested_by?: string | null
+          approval_requested_by_name?: string | null
+          approval_status?: string
           is_first_login?: boolean | null
           liberal_2b_reconciliation?: boolean
           liberal_changed_at?: string | null
@@ -5562,6 +5576,13 @@ export type Database = {
           id?: string
           inactive_at_hand?: boolean
           inactive_from?: string | null
+          approval_decided_at?: string | null
+          approval_decided_by?: string | null
+          approval_decided_by_name?: string | null
+          approval_note?: string | null
+          approval_requested_by?: string | null
+          approval_requested_by_name?: string | null
+          approval_status?: string
           is_first_login?: boolean | null
           liberal_2b_reconciliation?: boolean
           liberal_changed_at?: string | null

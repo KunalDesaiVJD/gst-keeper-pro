@@ -267,7 +267,8 @@ const AddClientPage: React.FC = () => {
           target_date_group1: formData.defaultTargetDate ? parseInt(formData.defaultTargetDate) : null,
           target_date_group2: formData.otherTargetDate ? parseInt(formData.otherTargetDate) : null,
         }])
-        .select()
+        // Named columns: the login hash is not readable (20261206140000).
+        .select('id, approval_status')
         .single();
 
       if (error) throw error;
@@ -321,7 +322,14 @@ const AddClientPage: React.FC = () => {
         mockPasswords[clientCredentials.userId] = clientCredentials.password;
       }
 
-      toast.success(`${formData.name} has been successfully added.`);
+      if (clientData?.approval_status === 'pending') {
+        // Anyone but the Firm Admin adds a client for approval (20261211100000).
+        toast.success(`${formData.name} has been added and sent to the Firm Admin for approval.`, {
+          description: 'Until it is approved, only you and the Firm Admin can see it or work on it.',
+        });
+      } else {
+        toast.success(`${formData.name} has been successfully added.`);
+      }
       navigate('/clients');
     } catch (error: any) {
       console.error('Error adding client:', error);

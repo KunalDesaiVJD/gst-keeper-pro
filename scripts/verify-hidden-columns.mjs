@@ -27,7 +27,7 @@ for (const f of files) {
   const from = /from\(\s*['"`](clients|profiles)['"`][^)]*\)/g;
   let m;
   while ((m = from.exec(s))) {
-    const rest = s.slice(m.index, m.index + 600);
+    const rest = s.slice(m.index, m.index + 4000);
     const end = rest.search(/;|\n\s*\n/);
     const chain = end > 0 ? rest.slice(0, end) : rest;
     const sel = chain.match(/\.select\(([^)]*)\)/);

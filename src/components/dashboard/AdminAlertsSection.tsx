@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BellRing, Building2, Check, CheckCheck, Globe2 } from 'lucide-react';
+import { BellRing, Building2, Check, CheckCheck, Globe2, UserPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { SectionCard } from '@/components/gstr9/ui';
@@ -15,7 +15,8 @@ const fmtIst = (iso: string) => new Intl.DateTimeFormat('en-IN', {
 
 /**
  * The administrator's alerts (login security, 6 Dec 2026): every new client
- * any user adds, and every user whose sign-ins this financial year have come
+ * any user adds (one added by someone else waits for approval, 11 Dec 2026),
+ * every new staff user, and every user whose sign-ins this financial year have come
  * from more than 3 IP addresses. Who sees them is decided in the database
  * (admin_alert_viewer); for anyone else the list is empty and the card hides.
  */
@@ -50,7 +51,8 @@ const AdminAlertsSection: React.FC = () => {
 
   if (user?.role !== 'firm_admin' || alerts.length === 0) return null;
   const clients = alerts.filter((a) => a.kind === 'new_client').length;
-  const ips = alerts.length - clients;
+  const users = alerts.filter((a) => a.kind === 'new_user').length;
+  const ips = alerts.length - clients - users;
 
   return (
     <SectionCard
@@ -63,6 +65,7 @@ const AdminAlertsSection: React.FC = () => {
       }
       description={[
         clients ? `${clients} new client${clients === 1 ? '' : 's'} added` : '',
+        users ? `${users} new user${users === 1 ? '' : 's'} added` : '',
         ips ? `${ips} sign-in alert${ips === 1 ? '' : 's'} (more than 3 IP addresses this financial year)` : '',
       ].filter(Boolean).join(' · ')}
       actions={
@@ -76,12 +79,15 @@ const AdminAlertsSection: React.FC = () => {
           <li key={a.id} className="flex items-start gap-3 px-3 py-2 text-sm">
             {a.kind === 'new_client'
               ? <Building2 className="h-4 w-4 mt-0.5 text-primary shrink-0" />
-              : <Globe2 className="h-4 w-4 mt-0.5 text-warning shrink-0" />}
+              : a.kind === 'new_user'
+                ? <UserPlus className="h-4 w-4 mt-0.5 text-primary shrink-0" />
+                : <Globe2 className="h-4 w-4 mt-0.5 text-warning shrink-0" />}
             <div className="min-w-0 flex-1">
               <button
                 type="button"
                 className="font-medium text-left hover:underline"
-                onClick={() => navigate(a.kind === 'new_client' && a.client_id ? `/edit-client/${a.client_id}` : '/user-control?tab=security')}
+                onClick={() => navigate(a.kind === 'new_client' && a.client_id ? `/edit-client/${a.client_id}`
+                  : a.kind === 'new_user' ? '/user-control' : '/user-control?tab=security')}
               >
                 {a.title}
               </button>

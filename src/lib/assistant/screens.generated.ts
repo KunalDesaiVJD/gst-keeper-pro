@@ -158,7 +158,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Add Client",
    "Excel",
    "PDF",
-   "Same as filed",
    "Download Template",
    "Liberal / Strict",
    "Undo",
@@ -166,7 +165,21 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "E-mail reset link",
    "Set password"
   ],
-  "sections": []
+  "sections": [
+   {
+    "tab": "Clients",
+    "component": "ClientApprovalsSection",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Approve",
+     "Reject",
+     "Cancel",
+     "Reject client",
+     "Same as filed"
+    ]
+   }
+  ]
  },
  {
   "route": "/2b-reconciliation",

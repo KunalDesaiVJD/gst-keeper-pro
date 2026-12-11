@@ -243,6 +243,7 @@ const BulkAddClientsDialog: React.FC<BulkAddClientsDialogProps> = ({ onSuccess, 
 
     setIsImporting(true);
     let successCount = 0;
+    let pendingCount = 0;
     let failCount = 0;
     const failedClients: string[] = [];
 
@@ -271,7 +272,8 @@ const BulkAddClientsDialog: React.FC<BulkAddClientsDialogProps> = ({ onSuccess, 
             client_password: data.gstin, // Set initial password to GSTIN
             is_first_login: true, // Force password change on first login
           }])
-          .select()
+          // Named columns: the login hash is not readable (20261206140000).
+          .select('id, approval_status')
           .single();
 
         if (error) throw error;
@@ -316,6 +318,7 @@ const BulkAddClientsDialog: React.FC<BulkAddClientsDialogProps> = ({ onSuccess, 
         mockPasswords[userId] = password;
 
         successCount++;
+        if (clientData?.approval_status === 'pending') pendingCount++;
       } catch (error: any) {
         failCount++;
         failedClients.push(result.data.name);
@@ -326,12 +329,16 @@ const BulkAddClientsDialog: React.FC<BulkAddClientsDialogProps> = ({ onSuccess, 
     setIsImporting(false);
 
     if (successCount > 0 && failCount === 0) {
-      toast.success(`Successfully imported ${successCount} clients`);
+      toast.success(`Successfully imported ${successCount} clients`, pendingCount ? {
+        description: `${pendingCount} sent to the Firm Admin for approval; until approved only you and the Firm Admin can see them.`,
+      } : undefined);
       setOpen(false);
       setValidationResults([]);
       onSuccess?.();
     } else if (successCount > 0) {
-      toast.warning(`Imported ${successCount} clients. ${failCount} failed: ${failedClients.join(', ')}`);
+      toast.warning(`Imported ${successCount} clients. ${failCount} failed: ${failedClients.join(', ')}`, pendingCount ? {
+        description: `${pendingCount} sent to the Firm Admin for approval.`,
+      } : undefined);
     } else {
       toast.error('Failed to import any clients');
     }
