@@ -18,6 +18,7 @@ import { fmtMoney } from '../grid/money';
 import { outwardBuckets, outwardExtra, portalT4, portalT4Total, salesPartARow, salesPartATotal } from '../figure/targetsReco';
 import { G1A_T4_KEYS, G1A_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type T4Key } from '@/lib/gstr9/types';
 import { Input } from '@/components/ui/input';
+import { roleMayEdit } from '@/lib/gstr9/sourceLock';
 
 // Step 6 — GSTR 9-OUTPUT: (A) data as per books vs (B) data auto-populated in
 // GSTR-9 (portal system-computed Table 4), and the difference A − B with a
@@ -448,9 +449,9 @@ const zv = (): ValTax => ({ t: 0, i: 0, c: 0, s: 0, x: 0 });
 const nv = (v: Partial<ValTax> | undefined): ValTax => ({ t: n0(v?.t), i: n0(v?.i), c: n0(v?.c), s: n0(v?.s), x: n0(v?.x) });
 
 const Gstr1aCard: React.FC = () => {
-  const { docs, workings, update, readOnly, canEditSource } = useWorkspace();
+  const { docs, workings, update, readOnly, role } = useWorkspace();
   const G = docs.gstr9.g1a;
-  const locked = readOnly || !canEditSource;
+  const locked = readOnly || !roleMayEdit('gstr9', 'g1a', role);
   const [note, setNote] = useState(G?.note ?? '');
 
   const rows: G1aRow[] = [
@@ -464,7 +465,7 @@ const Gstr1aCard: React.FC = () => {
     ['s', 'SGST'],
     ['x', 'Cess'],
   ];
-  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Only a Firm Admin can type the GSTR-1A effect (it changes the portal figures).') : undefined;
+  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Only a Firm Admin or a GST Manager can type the GSTR-1A effect (it changes the portal figures).') : undefined;
   const columns: GridColumn<G1aRow>[] = [
     { key: 'table', header: 'Table', type: 'display', align: 'left', width: 60, value: (r) => r.table },
     { key: 'label', header: 'Particulars', type: 'display', align: 'left', width: 300, value: (r) => r.label },
@@ -511,7 +512,7 @@ const Gstr1aCard: React.FC = () => {
       excelRef="GSTR-9 Tables 4 and 5 (portal column)"
     >
       <Note tone="position">
-        Signed: a GSTR-1A that turned exports on payment of tax into exports under LUT is entered as 4C −value and −IGST, and 5A +value. The effect changes 4N, 5N and so the Table 17 (HSN) tie. Only a Firm Admin can type it; keep the GSTR-1A returns (months, ARN) on file and name them below.
+        Signed: a GSTR-1A that turned exports on payment of tax into exports under LUT is entered as 4C −value and −IGST, and 5A +value. The effect changes 4N, 5N and so the Table 17 (HSN) tie. Only a Firm Admin or a GST Manager can type it; keep the GSTR-1A returns (months, ARN) on file and name them below.
       </Note>
       <SheetGrid<G1aRow>
         label="GSTR-1A effect on Tables 4 and 5"

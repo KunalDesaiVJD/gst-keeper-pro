@@ -19,7 +19,7 @@ export const SOURCE_EDITOR_ROLE = 'firm_admin';
 /** The locked fields of each sheet, as dot paths into the doc. */
 export const LOCKED_FIELDS: Partial<Record<DocKey, readonly string[]>> = {
   portal: ['manual', 'f'],
-  gstr9: ['t6A1', 't6G', 't7.s17_5', 't9Payable', 'r42.final7C', 'r42.final7D', 'g1a'],
+  gstr9: ['t6A1', 't6G', 't7.s17_5', 't9Payable', 'r42.final7C', 'r42.final7D'],
   annexures: ['a3ExcessItc'],
   gstr9c: ['t5A', 't5OCg', 't5Q', 't7', 't7F', 't9', 't9Q', 't12A', 't12B', 't12C'],
   notice: ['deemedSupplies', 'unreturnedGoods', 'pendingDemands', 'prevYear8C', 'ineligible4D', 'itcUsed4A5', 'reversed4B2'],
@@ -60,6 +60,27 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
   }
   return paths.filter((p) => !same(at(before, p), at(after, p)));
 }
+
+/**
+ * Fields a named set of roles may change (not only the Firm Admin). The GSTR-1A effect
+ * (gstr9.g1a) changes the portal's Tables 4 and 5, so the Firm Admin or a GST Manager types it
+ * (Kunal, 11 Dec 2026). The database holds the same list (annual_return_docs_role_lock,
+ * 20261211150000).
+ */
+export const ROLE_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, readonly string[]>>> = {
+  gstr9: { g1a: ['firm_admin', 'gst_manager'] },
+};
+
+/** The role-locked fields (dot paths) a change touches that this role may not make; empty when none. */
+export function roleLockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs[K] | undefined, after: AnnualReturnDocs[K] | undefined, role: string): string[] {
+  return Object.entries(ROLE_LOCKED_FIELDS[key] ?? {})
+    .filter(([p, roles]) => !roles.includes(role) && !same(at(before, p), at(after, p)))
+    .map(([p]) => p);
+}
+
+/** May this role change the field? */
+export const roleMayEdit = (key: DocKey, path: string, role: string): boolean =>
+  (ROLE_LOCKED_FIELDS[key]?.[path] ?? [SOURCE_EDITOR_ROLE]).includes(role);
 
 /** The message for a refused change. */
 export const lockedMessage = (key: DocKey): string =>

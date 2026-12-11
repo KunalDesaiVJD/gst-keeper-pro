@@ -840,8 +840,11 @@ screen where it applies.
     effect. The final GSTR-9 still shows 4C / 5A differing from the
     system-computed GSTR-9 (§12), explained by a "GSTR-1A" remark naming the
     rows. Typed, not pulled (the extension does not read GSTR-1A figures), and
-    a locked field: only the Firm Admin changes it (`sourceLock.ts` and
-    `annual_return_locked_fields`, `20261210120000`). Case: CROWNGLOBE FY
+    a locked field: only the Firm Admin or a GST Manager changes it
+    (Kunal, 11 Dec 2026; `ROLE_LOCKED_FIELDS` in `sourceLock.ts` and the
+    trigger `annual_return_docs_role_lock`, `20261211150000`, which also
+    takes it off the Firm-Admin-only `annual_return_locked_fields` of
+    `20261210120000`). Case: CROWNGLOBE FY
     2025-26, GSTR-1 Nov 4,88,428.12 and Dec 4,54,094.99 exports with IGST,
     books and GSTR-3B without; 5N 45,61,289.46 → 36,18,766.35, Table 17 ties.
     `node scripts/verify-gstr9-gstr1a.mjs`.

@@ -592,7 +592,7 @@ export interface Gstr9ManualDoc {
    * GSTR-1A returns of the year added to or took off each Table 4 / Table 5 row of the GSTR-1,
    * where the portal's system-computed GSTR-9 does not carry it. Added to the portal's figures
    * (Table 4 = portal + this; Table 5's portal cross-check likewise), signed. Optional: stored only
-   * once typed, and only by the Firm Admin (a locked field, sourceLock.ts).
+   * once typed, and only by the Firm Admin or a GST Manager (ROLE_LOCKED_FIELDS, sourceLock.ts).
    */
   g1a?: Gstr1AEffect;
   /**
