@@ -7,14 +7,14 @@
 // sheet "HSN summary", prefilled with the rows the table holds now, its columns
 // in the on-screen order (HSN, Description, UQC, Total quantity, Taxable value,
 // Rate %, Concessional, IGST, CGST, SGST, Cess), a Total row by formula and,
-// for Table 17, the figure the taxable value must tie to (5N less 5F,
+// for Table 17, the figure the taxable value must tie to (5N − 5F + 10 − 11,
 // hsnCheck.ts).
 //
 // An import reads the entry sheet by its column heads (columns may be moved),
 // checks every row and returns the rows with the problems by row and column;
 // a row with an error is left out. The rows imported replace the table (the
 // template carries every row the table held). SGST left blank mirrors CGST, as
-// on the grid. The tie to 5N less 5F is not changed here: it is shown before
+// on the grid. The tie to 5N − 5F + 10 − 11 is not changed here: it is shown before
 // the import and checked at Mark prepared, Verify and Lock as before.
 //
 // Pure apart from ExcelJS, which is loaded on demand; runs in Node too
@@ -65,7 +65,7 @@ export const HSN_COLUMNS: HsnColumn[] = [
   { key: 'description', header: 'Description', kind: 'text', width: 34, help: 'Description of the goods or services (optional).' },
   { key: 'uqc', header: 'UQC', kind: 'uqc', width: 9, aliases: ['Unit', 'Unit of measure'], help: 'GSTN unit code, e.g. PCS, KGS, NOS, OTH. A service (SAC starting 99) is NA with quantity 0.' },
   { key: 'qty', header: 'Total quantity', kind: 'money', width: 14, aliases: ['Quantity', 'Qty'], help: 'Total quantity in the UQC.' },
-  { key: 'taxable', header: 'Taxable value', kind: 'money', width: 16, aliases: ['Taxable', 'Value'], help: 'Taxable value. For Table 17 the total must equal 5N less 5F.' },
+  { key: 'taxable', header: 'Taxable value', kind: 'money', width: 16, aliases: ['Taxable', 'Value'], help: 'Taxable value. For Table 17 the total must equal 5N − 5F + 10 − 11.' },
   { key: 'rate', header: 'Rate %', kind: 'rate', width: 8, aliases: ['Rate', 'Rate (%)', 'Tax rate'], help: 'GST rate, e.g. 18 for 18%.' },
   { key: 'concessional', header: 'Concessional', kind: 'yesno', width: 13, aliases: ['Concessional (Y/N)', 'Concessional rate', 'Is concessional'], help: 'Yes when supplied at a concessional rate notified by the Government. Blank = No.' },
   { key: 'igst', header: 'IGST', kind: 'money', width: 14, aliases: ['Integrated tax', 'Integrated'], help: 'Integrated tax.' },
@@ -305,7 +305,7 @@ export interface HsnTemplateOptions {
   preparedBy: string;
   /** The rows the table holds now, written in so they can be corrected and imported back. */
   rows: HsnRow[];
-  /** Table 17 only: 5N less 5F, the figure its taxable value must equal. */
+  /** Table 17 only: 5N − 5F + 10 − 11, the figure its taxable value must equal. */
   expectedTaxable?: number | null;
   /** Blank rows offered for new HSNs (default 50). */
   blankRows?: number;
@@ -360,7 +360,7 @@ export async function buildHsnTemplate(o: HsnTemplateOptions): Promise<Workbook>
     `1. Fill in the sheet “${HSN_SHEET}”, one HSN a row, in the order the GSTR-9 tab shows. White cells are for you; the Total row is worked.`,
     '2. The rows the table holds now are already written in: correct them, delete those that do not belong, and add new HSNs in the blank rows.',
     '3. Keep the HSN column as text (a code starting 0 keeps its 0). SGST left blank takes the CGST figure.',
-    `4. In GST Keeper, Annual Return › GSTR-9 › Table ${o.table === 't17' ? '17' : '18'} › Import template, choose this file. Every row is checked first; you see the rows, the problems row by row${o.table === 't17' ? ' and whether the total ties to 5N less 5F' : ''} before anything is saved.`,
+    `4. In GST Keeper, Annual Return › GSTR-9 › Table ${o.table === 't17' ? '17' : '18'} › Import template, choose this file. Every row is checked first; you see the rows, the problems row by row${o.table === 't17' ? ' and whether the total ties to 5N − 5F + 10 − 11' : ''} before anything is saved.`,
     '5. The rows imported replace the rows of the table. A row with an error is left out: fix it in the file and import again.',
   ];
   if (o.table === 't17') steps.push('6. Table 17’s taxable value must equal outward supplies, 5N less non-GST supplies (5F). Exempt and nil rated supplies (5D, 5E) are in that figure, so they need rows too, as in GSTR-1 Table 12: exempt interest income under SAC 997113, UQC NA, rate 0. The working cannot be marked prepared, verified or locked until it ties.');
@@ -476,8 +476,8 @@ export async function buildHsnTemplate(o: HsnTemplateOptions): Promise<Workbook>
     const T = letter('taxable');
     const labelCol = FIRST_COL + colIndex('taxable') - 1;
     const lines: Array<[string, unknown, boolean]> = [
-      ['Outward supplies, 5N less 5F', r2(o.expectedTaxable), false],
-      ['Difference (Total less 5N less 5F)', { formula: `${T}${tr}-${T}${tr + 2}` }, true],
+      ['Outward supplies, 5N − 5F + 10 − 11', r2(o.expectedTaxable), false],
+      ['Difference (Total less 5N − 5F + 10 − 11)', { formula: `${T}${tr}-${T}${tr + 2}` }, true],
     ];
     lines.forEach(([label, value, bold], i) => {
       const rr = tr + 2 + i;
@@ -493,7 +493,7 @@ export async function buildHsnTemplate(o: HsnTemplateOptions): Promise<Workbook>
       v.border = BORDER;
     });
     const note = ws.getCell(tr + 5, FIRST_COL);
-    note.value = `Table 17’s taxable value must equal ${fmtInr(o.expectedTaxable)} (5N less 5F, as the working stands when this template was issued). GST Keeper checks it again after the import.`;
+    note.value = `Table 17’s taxable value must equal ${fmtInr(o.expectedTaxable)} (5N − 5F + 10 − 11, as the working stands when this template was issued). GST Keeper checks it again after the import.`;
     note.font = font({ italic: true, color: { argb: GREY } });
   }
 

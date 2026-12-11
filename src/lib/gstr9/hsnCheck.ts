@@ -131,8 +131,15 @@ export const hsnRowForLedger = (l: HsnGapLedger, id: string): HsnRow => ({
 const ledgerList = (ls: HsnGapLedger[]): string =>
   ls.map((l) => `${l.ledger} (${inr(l.amount)}, ${l.nature === 'nil' ? 'nil rated 5E' : 'exempt 5D'})`).join(', ');
 
-/** The figure Table 17's taxable value must tie to: 5N − 5F. */
-export const hsnExpectedTaxable = (w: Workings): number => n(w.g9.t5.N.t) - n(w.g9.t5.F.t);
+/**
+ * The figure Table 17's taxable value must tie to: 5N − 5F + 10 − 11, the year's turnover
+ * (5N + 10 − 11) less non-GST supplies. Tables 10 and 11 are this FY's supplies declared or
+ * reduced through amendments in the next FY's returns: the books (and so an HSN summary filled
+ * from them) carry them, 5N does not (Kunal, 11 Dec 2026, SBL-UK FY 2025-26: Table 10
+ * ₹7,81,87,467, the whole gap). Before 11 Dec 2026 the tie was 5N − 5F alone.
+ */
+export const hsnExpectedTaxable = (w: Workings): number =>
+  n(w.g9.t5.N.t) - n(w.g9.t5.F.t) + n(w.g9.t10?.t) - n(w.g9.t11?.t);
 
 /**
  * `partB` (Sales › Part B) lets the check name the exempt / nil rated ledgers
@@ -155,7 +162,7 @@ export function hsnCheck(w: Workings, partB: NonTaxRow[] = []): HsnCheck {
   const base = { required, rows: rows.length, blankCodes, hsnTotal, expected, diff, tolerance, split, gapLedgers };
 
   if (required && rows.length === 0) {
-    return { ...base, ok: false, detail: `Table 17 (HSN summary of outward supplies) is empty; it must be filled for ${inr(expected)} of outward supplies (5N less 5F).` };
+    return { ...base, ok: false, detail: `Table 17 (HSN summary of outward supplies) is empty; it must be filled for ${inr(expected)} of outward supplies (5N − 5F + 10 − 11).` };
   }
   if (blankCodes > 0) {
     return { ...base, ok: false, detail: `${blankCodes} Table 17 row${blankCodes === 1 ? ' has' : 's have'} a value but no HSN / SAC code.` };
@@ -166,13 +173,13 @@ export function hsnCheck(w: Workings, partB: NonTaxRow[] = []): HsnCheck {
       : '';
     return {
       ...base, ok: false,
-      detail: `Table 17 taxable value ${inr(hsnTotal)} does not match outward supplies ${inr(expected)} (5N less 5F): ${diff > 0 ? 'excess' : 'short'} by ${inr(Math.abs(diff))}.${why}`,
+      detail: `Table 17 taxable value ${inr(hsnTotal)} does not match outward supplies ${inr(expected)} (5N − 5F + 10 − 11): ${diff > 0 ? 'excess' : 'short'} by ${inr(Math.abs(diff))}.${why}`,
     };
   }
   return {
     ...base, ok: true,
     detail: required || rows.length
-      ? `Table 17 taxable value ${inr(hsnTotal)} matches outward supplies (5N less 5F) ${inr(expected)}.`
+      ? `Table 17 taxable value ${inr(hsnTotal)} matches outward supplies (5N − 5F + 10 − 11) ${inr(expected)}.`
       : 'No outward supplies to summarise, so Table 17 may stay empty.',
   };
 }

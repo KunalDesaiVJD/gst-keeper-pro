@@ -577,7 +577,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, [refreshSignoff]);
 
   /**
-   * GSTR-9 Table 17 (HSN, outward) must be filled and tie to 5N less 5F at every
+   * GSTR-9 Table 17 (HSN, outward) must be filled and tie to 5N − 5F + 10 − 11 at every
    * step: Mark prepared, Verify and Lock (Kunal, 1 and 2 Dec 2026). Checked on
    * the saved figures, then stamped in `selfcheck.hsnCheck`, which the database
    * reads when the step lands (20261202120000).

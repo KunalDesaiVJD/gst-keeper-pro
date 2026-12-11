@@ -287,7 +287,7 @@ const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, lab
 };
 
 /**
- * Table 17 is compulsory and its taxable value ties to 5N less 5F; Mark prepared is refused until it does (hsnCheck.ts).
+ * Table 17 is compulsory and its taxable value ties to 5N − 5F + 10 − 11; Mark prepared is refused until it does (hsnCheck.ts).
  * Exempt and nil rated supplies (5D, 5E) count on both sides; a shortfall made of Part B ledgers with no row
  * (exempt interest income, typically) is named, with a button that adds their rows.
  */

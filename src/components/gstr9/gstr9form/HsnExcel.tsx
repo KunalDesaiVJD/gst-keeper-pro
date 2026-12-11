@@ -15,7 +15,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
  * "Export template" and "Import template" for GSTR-9 Tables 17 / 18
  * (src/lib/gstr9/hsnExcel.ts). The template carries the table's rows in the
  * on-screen column order; an import is checked and shown row by row, with
- * Table 17's tie to 5N less 5F, before it replaces the table's rows, which
+ * Table 17's tie to 5N − 5F + 10 − 11, before it replaces the table's rows, which
  * then save as a grid edit does.
  */
 export const HsnExcelActions: React.FC<{ table: HsnTable }> = ({ table }) => {
@@ -109,8 +109,8 @@ export const HsnExcelActions: React.FC<{ table: HsnTable }> = ({ table }) => {
                     : <XCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                   <span>
                     {ties
-                      ? `Taxable value ₹${fmtMoney(importTaxable)} matches outward supplies (5N less 5F) ₹${fmtMoney(expected)}.`
-                      : `Taxable value ₹${fmtMoney(importTaxable)} differs from outward supplies (5N less 5F) ₹${fmtMoney(expected)} by ₹${fmtMoney(diff)}.${gap.length ? ` The shortfall is ${gap.map((l) => `${l.ledger} ₹${fmtMoney(l.amount)} (${l.nature === 'nil' ? 'nil rated 5E' : 'exempt 5D'})`).join(', ')}: add a row for it (Table 17 offers one after the import).` : ''} You may import it, but the working cannot be submitted for verification until it ties.`}
+                      ? `Taxable value ₹${fmtMoney(importTaxable)} matches outward supplies (5N − 5F + 10 − 11) ₹${fmtMoney(expected)}.`
+                      : `Taxable value ₹${fmtMoney(importTaxable)} differs from outward supplies (5N − 5F + 10 − 11) ₹${fmtMoney(expected)} by ₹${fmtMoney(diff)}.${gap.length ? ` The shortfall is ${gap.map((l) => `${l.ledger} ₹${fmtMoney(l.amount)} (${l.nature === 'nil' ? 'nil rated 5E' : 'exempt 5D'})`).join(', ')}: add a row for it (Table 17 offers one after the import).` : ''} You may import it, but the working cannot be submitted for verification until it ties.`}
                   </span>
                 </p>
               )}
