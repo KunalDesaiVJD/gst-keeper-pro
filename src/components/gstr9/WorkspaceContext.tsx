@@ -37,7 +37,7 @@ import {
 } from '@/lib/gstr9/store';
 import { toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
-import { lockedChanges, lockedMessage, SOURCE_EDITOR_ROLE } from '@/lib/gstr9/sourceLock';
+import { lockedChanges, lockedMessage, roleLockedChanges, SOURCE_EDITOR_ROLE } from '@/lib/gstr9/sourceLock';
 
 const DOC_LABEL: Record<DocKey, string> = {
   sales: 'Sales', purchases: 'Purchases & ITC', duties_output: 'Duties & Taxes (output)', duties_input: 'Duties & Taxes (input)',
@@ -497,6 +497,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       toast.error(`${lockedMessage(key)} Your change was not made.`);
       return;
     }
+    if (roleLockedChanges(key, docsRef.current[key], changed, role).length) {
+      toast.error('Only a Firm Admin or a GST Manager can change the GSTR-1A effect. Your change was not made.');
+      return;
+    }
     const next = { ...docsRef.current, [key]: changed } as AnnualReturnDocs;
     docsRef.current = next;
     setDocs(next);
@@ -508,7 +512,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, canEditSource, schedule]);
+  }, [readOnly, canEditSource, role, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
