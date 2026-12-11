@@ -706,16 +706,25 @@ screen where it applies.
       Purchases / RCM credit-use tags for the year, spread over the periods by
       their share of 4A unless typed for a period;
     - **E and F per period** are the as-filed GSTR-3B 3.1 values
-      ((c) + (e), and (a) + (b) + (c) + (e)), kept by the parser from 23 Nov
+      ((c), and (a) + (b) + (c); 3.1(e) non-GST in neither, see below), kept by the parser from 23 Nov
       2026 (re-import older months), typed over where the books differ. A
       period with F nil takes the last period's E ÷ F; a period with no data
       takes the year's;
     - **E and F for the year** come from Sales: Part A is F; each Part B ledger
       has a Rule 42 class (defaulted from its Table 5 nature): exempt, nil,
-      non-taxable, reverse charge outward, Schedule III para 5 and securities
+      reverse charge outward, Schedule III para 5 and securities
       (at 1%) are in E and F; zero rated and interest on loans / Entry 84 and
       92A in F only; other non-supplies in neither. A typed "Rule 42 value"
       replaces the amount (land at stamp duty value);
+    - **Non-GST supplies carry no reversal** (the firm, Kunal 11 Dec 2026,
+      "no matter what"): GSTR-3B 3.1(e) and Sales 5F ledgers (class
+      `non_taxable`) are in neither E nor F. This departs from s.2(47), under
+      which a non-taxable supply (s.2(78): petrol, diesel, ATF, natural gas,
+      crude, liquor for human consumption) is an exempt supply and Rule 42 would
+      reverse on it; a client making such supplies carries that risk, which the
+      tab's position note states. Schedule III items stay out as before. A
+      working locked before 11 Dec 2026 keeps 3.1(e) and `non_taxable` in E and
+      F, as reviewed;
     - **D2 is off** unless switched on with a reason;
     - **7C = the final for the year** (superadmin override `r42.final7C`,
       locked in the DB too, `20261123120000`); 7E keeps out of 4B(1) only the

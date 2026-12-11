@@ -118,11 +118,11 @@ const Rule42Card: React.FC = () => {
     displayCol<PRow>('c2', 'C2 common', (r) => r.p.c2[head], { group: 'Credit', width: 112 }),
     moneyCol<PRow>('e', 'E exempt', (r) => r.doc.e, (r, n) => ({ ...r, doc: { ...r.doc, e: n } }), {
       nullable: true, group: 'Turnover', width: 124, placeholder: (r) => r.p.e,
-      title: () => 'Exempt supplies: as-filed 3B 3.1(c) + 3.1(e) — type to override (e.g. other Schedule III items out, reverse charge outward in)',
+      title: () => 'Exempt supplies: as-filed 3B 3.1(c); non-GST 3.1(e) is left out (firm position) — type to override (e.g. reverse charge outward in)',
     }),
     moneyCol<PRow>('f', 'F total', (r) => r.doc.f, (r, n) => ({ ...r, doc: { ...r.doc, f: n } }), {
       nullable: true, group: 'Turnover', width: 124, placeholder: (r) => r.p.f,
-      title: () => 'Total turnover in the State: as-filed 3B 3.1(a) + (b) + (c) + (e) — type to override',
+      title: () => 'Total turnover in the State: as-filed 3B 3.1(a) + (b) + (c); non-GST 3.1(e) left out (firm position) — type to override',
     }),
     {
       key: 'ratio', header: 'E ÷ F', type: 'display', group: 'Turnover', width: 96,
@@ -216,7 +216,7 @@ const Rule42Card: React.FC = () => {
         <Note tone="info">No exempt supplies in the year (Sales Part B classes) or no credit: Rule 42 does not bite. Classify Part B ledgers on Sales and tag credit use on Purchases and RCM first.</Note>
       )}
       <Note tone="position">
-        T is the credit on the ledger: GSTR-3B 4A total (RCM and reclaims included) less 4B(2) reversals, less capital goods; untyped T3 is the 4B(1) left after the Rule 42/43 reversals (s.17(5), Circular 170/02/2022). 7C is the final figure for the year; the part not yet reversed by a GSTR-3B goes to Payables with interest at 18% (true-up from 1 April after the year, short months from their due dates, unless the ledger never fell below). A re-credit is shown, never netted. Builder project credit keeps the carpet-area working of Builder › ITC Reversal.
+        T is the credit on the ledger: GSTR-3B 4A total (RCM and reclaims included) less 4B(2) reversals, less capital goods; untyped T3 is the 4B(1) left after the Rule 42/43 reversals (s.17(5), Circular 170/02/2022). Non-GST supplies (3.1(e), Sales 5F) are in neither E nor F: the firm reverses no ITC on them (a departure from s.2(47), which counts non-taxable supplies such as petrol, diesel, ATF and liquor as exempt; a client with such supplies carries that risk). 7C is the final figure for the year; the part not yet reversed by a GSTR-3B goes to Payables with interest at 18% (true-up from 1 April after the year, short months from their due dates, unless the ledger never fell below). A re-credit is shown, never netted. Builder project credit keeps the carpet-area working of Builder › ITC Reversal.
       </Note>
       {W.legacyBase && (
         <Note tone="info">Locked before 11 Dec 2026: T stays the 4A total less capital goods, with T3 from the tags only, as reviewed. Unlock to move it to the net-credit base.</Note>
