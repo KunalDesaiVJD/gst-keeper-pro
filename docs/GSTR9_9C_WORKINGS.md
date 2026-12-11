@@ -1149,8 +1149,9 @@ Such a line closes only when its figures tie (within the working's tolerance) or
 | Reported in another row | Tables 4 and 5 together tie (a supply in the wrong row) |
 | Value only, no tax | every tax head within tolerance |
 | Portal tax higher, nothing due | no head shows more tax in the books |
+| Timing, evens out in the year | a month line (RCM by month) whose year total ties on every head; interest u/s 50 on tax paid in a later month is for the remark (added 11 Dec 2026) |
 
-A GSTR-1A, or a portal figure that leaves out a supply whose tax was paid in a 3B, is entered on Outward reco ›
+A remark effect the preparer recorded (Timing, Paid / to pay by DRC-03, Table 10, Table 11) stands for the disposition when none is picked (`dispositionOf`). A GSTR-1A, or a portal figure that leaves out a supply whose tax was paid in a 3B, is entered on Outward reco ›
 GSTR-1A effect (§6 position 48); the row then ties by figure. The Table 4 total and Annexure-1 G take the closed
 rows under them off their difference first (`bvp.residual`) and need a disposition only for what is left, so one
 difference is disposed once. A Payables balance not yet set off is its own untied line (`pay.balance`), and the

@@ -92,6 +92,14 @@ is('GSTR-1A effect: 4A ties', line(w, 'out.b2c').requiresReason, false);
 is('GSTR-1A effect: 4N vs Table 9 ties', line(w, 'g9.4n9').requiresReason, false);
 is('GSTR-1A effect: no books-vs-portal line open', w.diffs.filter((d) => d.bvp && d.open).length, 0);
 
+// Timing within the year (Kunal, 11 Dec 2026): a month line evens out only while the year's total ties.
+is('timing: refused without the year total', B.bvpProblem({ disposition: 'timing', text: 'x', diff: v(81000, 0, 2025, 2025), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, yearDiff: null }) !== null, true);
+is('timing: allowed when the year ties', B.bvpProblem({ disposition: 'timing', text: 'April RCM paid in January', diff: v(81000, 0, 2025, 2025), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, yearDiff: v(0) }), null);
+is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'timing', text: 'x', diff: v(81000, 0, 2025, 2025), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, yearDiff: v(5000, 0, 125, 125) }) !== null, true);
+is('a recorded timing effect stands for the disposition', B.dispositionOf({ effect: { kind: 'timing', status: 'applied' } }), 'timing');
+is('a suggested effect does not', B.dispositionOf({ effect: { kind: 'timing', status: 'suggested' } }), undefined);
+is('a picked disposition wins over the effect', B.dispositionOf({ disposition: 'drc03', effect: { kind: 'timing', status: 'applied' } }), 'drc03');
+
 // Rule helpers.
 is('DRC-03 named as "DRC 03"', B.namesDrc03('paid vide drc 03'), true);
 is('DRC-03 not named', B.namesDrc03('paid in cash'), false);

@@ -17,7 +17,7 @@
 // GSTR-9C JSON for a client filing both; Verify and Review & lock of a 9C client are never
 // stopped (the JSON is the block). Workings locked before BVP_FROM keep the earlier rule.
 
-import type { BvpDisposition } from './types';
+import type { BvpDisposition, Justification } from './types';
 
 /** When the rule took effect: workings locked before it keep the earlier (free-text) rule while locked. */
 export const BVP_FROM = '2026-12-11T13:00:00Z';
@@ -35,7 +35,17 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C); allowed while the rows together tie.' },
   { key: 'value_only', label: 'Value only, no tax', hint: 'A value difference with no tax effect (e.g. non-GST income not in GSTR-1). Not allowed while any tax head differs.' },
   { key: 'paid_more', label: 'Portal tax higher, nothing due', hint: 'The return shows more tax than the books; no tax is due. Not allowed while the books show more tax on any head.' },
+  { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head. Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
 ];
+
+/** A remark effect the preparer recorded stands for the disposition it names, when none was picked (11 Dec 2026). */
+const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11' };
+
+export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect'> | null | undefined): BvpDisposition | undefined {
+  if (!j) return undefined;
+  if (j.disposition) return j.disposition;
+  return j.effect && j.effect.status === 'applied' ? EFFECT_DISPOSITION[j.effect.kind] : undefined;
+}
 
 export const BVP_LABEL: Record<BvpDisposition, string> = Object.fromEntries(BVP_DISPOSITIONS.map((d) => [d.key, d.label])) as Record<BvpDisposition, string>;
 
@@ -55,6 +65,8 @@ export interface BvpCheckInput {
   t11: number;
   /** Tables 4 and 5 rows together, books − portal, taxable value. */
   rowsTogether: number;
+  /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
+  yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
 }
 
 export function bvpProblem(x: BvpCheckInput): string | null {
@@ -76,6 +88,12 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${x.rowsTogether.toFixed(2)}; another row only explains a move between rows.`;
     case 'value_only':
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';
+    case 'timing': {
+      if (!x.yearDiff) return 'Only a month line can be a timing difference within the year.';
+      const y = x.yearDiff;
+      const off = Math.max(x.hasTaxable ? Math.abs(y.t) : 0, ...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(y[h])));
+      return off <= tol ? null : `The year's total still differs by ${off.toFixed(2)}, so this does not even out within the year.`;
+    }
     case 'paid_more':
       return taxUp <= tol ? null : 'The books show more tax than the return on this line, so tax may be due.';
     default:
