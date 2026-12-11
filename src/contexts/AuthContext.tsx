@@ -610,8 +610,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { live = false; };
   }, [user]);
 
-  // A limited employee's new client would sit outside their list, so the database refuses it.
-  const canAddClients = useCallback((): boolean => canAddEditClients() && !clientScope, [canAddEditClients, clientScope]);
+  // Every staff member may add a client (Kunal, 11 Dec 2026): one added by
+  // anyone but the Firm Admin waits for the Firm Admin's approval, held by
+  // the database (20261211100000). A limited employee's new client would sit
+  // outside their list, so the database refuses it.
+  const canAddClients = useCallback((): boolean =>
+    !!user && ['firm_admin', 'gst_manager', 'employee'].includes(user.role) && !clientScope, [user, clientScope]);
 
   const canOpenModule = useCallback((module: ModuleKey): boolean => {
     if (!user) return false;

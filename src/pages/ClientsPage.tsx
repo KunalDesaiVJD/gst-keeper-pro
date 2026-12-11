@@ -42,6 +42,7 @@ import type { EinvoiceAssessment } from '@/lib/einvoice/threshold';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
+import ClientApprovalsSection from '@/components/clients/ClientApprovalsSection';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
 import {
   buildClientCredentials,
@@ -66,6 +67,8 @@ interface Client {
   returns_filing: boolean;
   annual_return_assigned: boolean;
   notices_handled: boolean;
+  approval_status: string;
+  approval_note: string | null;
 }
 
 /** Service categories as short badges (Edit Client → Services). */
@@ -120,7 +123,7 @@ const ClientsPage: React.FC = () => {
   const fetchClients = useCallback(async () => {
     const { data, error } = await supabase
       .from('clients')
-      .select('id, name, gstin, mobile, email, registration_type, selected_returns, returns_filing, annual_return_assigned, notices_handled')
+      .select('id, name, gstin, mobile, email, registration_type, selected_returns, returns_filing, annual_return_assigned, notices_handled, approval_status, approval_note')
       .order('name');
 
     if (error) {
@@ -343,6 +346,8 @@ const ClientsPage: React.FC = () => {
         }
       />
 
+      {activeTab === 'clients' && <ClientApprovalsSection onDecided={() => void fetchClients()} />}
+
       {/* Summary tiles — each opens the tab it describes. */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <TileButton active={activeTab === 'clients'} onClick={() => setActiveTab('clients')} title="Show the client list">
@@ -461,6 +466,18 @@ const ClientsPage: React.FC = () => {
                         <span className="flex items-center gap-1.5">
                           <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
                           {client.name}
+                          {client.approval_status === 'pending' && (
+                            <Badge variant="outline" className="whitespace-nowrap text-[10px] font-medium border-warning text-warning"
+                              title="Only you and the Firm Admin can see this client until the Firm Admin approves it">
+                              Waiting for approval
+                            </Badge>
+                          )}
+                          {client.approval_status === 'rejected' && (
+                            <Badge variant="outline" className="whitespace-nowrap text-[10px] font-medium border-destructive text-destructive"
+                              title={client.approval_note ? `Rejected by the Firm Admin: ${client.approval_note}` : 'Rejected by the Firm Admin'}>
+                              Rejected
+                            </Badge>
+                          )}
                         </span>
                       </td>
                       <td className={cn(WS_TD, 'whitespace-nowrap font-mono')}>{client.gstin}</td>

@@ -228,9 +228,9 @@ export function browserLabel(ua: string | null | undefined): string {
   return m ? `${m[0]} ${m[1]} on ${os}` : os;
 }
 
-// ── Administrator alerts (Dashboard): new clients, users on many IP addresses ──
+// ── Administrator alerts (Dashboard): new clients, new users, users on many IP addresses ──
 export type AdminAlert = {
-  id: number; at: string; kind: 'new_client' | 'many_ips'; user_id: string | null; user_name: string | null;
+  id: number; at: string; kind: 'new_client' | 'many_ips' | 'new_user'; user_id: string | null; user_name: string | null;
   client_id: string | null; title: string; detail: string | null; acknowledged_at: string | null;
 };
 
@@ -241,3 +241,10 @@ export const loadAdminAlerts = (includeDone = false) =>
 /** Marks alerts seen (none given: every open one). */
 export const acknowledgeAdminAlerts = (ids?: number[]) =>
   rpc<number>('admin_alerts_ack', { p_token: getSessionToken(), p_ids: ids ?? null });
+
+// ── New clients wait for the Firm Admin's approval (20261211100000) ──
+/** Approve or reject a pending client (Firm Admin only; a rejection needs a reason). */
+export const decideClientApproval = (clientId: string, decision: 'approved' | 'rejected', note?: string) =>
+  rpc<{ client_id: string; approval_status: string; unchanged?: boolean }>('client_approval_decide', {
+    p_token: getSessionToken(), p_client_id: clientId, p_decision: decision, p_note: note ?? null,
+  });

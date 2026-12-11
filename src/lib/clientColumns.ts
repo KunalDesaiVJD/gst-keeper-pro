@@ -15,4 +15,6 @@ export const CLIENT_COLUMNS = [
   'portal_login_issue_at', 'gst_password_changed_at', 'einvoice_applicable', 'einvoice_exemption', 'ai_learning',
   'ai_learning_by_name', 'ai_learning_at', 'notices_tracks_off', 'liberal_changed_at', 'liberal_changed_by',
   'liberal_changed_by_name', 'returns_filing', 'annual_return_assigned', 'inactive_from',
+  'approval_status', 'approval_requested_by', 'approval_requested_by_name', 'approval_decided_by',
+  'approval_decided_by_name', 'approval_decided_at', 'approval_note',
 ].join(',');

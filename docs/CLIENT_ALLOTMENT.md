@@ -45,7 +45,7 @@ sign-in, for a GST Manager / superadmin, and for an employee whose switch is off
 
 ## Keeping it whole
 
-- A new table with `client_id`: re-run section 4 of the migration (idempotent) in its migration.
+- A new table with `client_id`: re-run section 5 of `20261211100000_client_approval.sql` (idempotent) in its migration. It supersedes section 4 here: the same guard also hides clients waiting for the Firm Admin's approval (`docs/CLIENT_APPROVAL.md`). Re-running the older section 4 would drop that part.
 - A new view over client data: `WITH (security_invoker = true)`.
 - A new SECURITY DEFINER function that lists several clients' rows: filter by
   `public.gst_client_in_scope(client_id)`.
