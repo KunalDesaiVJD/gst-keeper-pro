@@ -1,27 +1,26 @@
-// Counsel brief (the firm, 11 December 2026): one notice case laid out for the
-// counsel who will take it to the High Court or the Supreme Court. One plain
-// model, assembled here from what the case page already loads (load.ts reads
-// it from the database); the PDF, the Excel and the Word file all render this
-// model and nothing else, so the three never disagree.
+// Case file (the firm, 11 December 2026): one notice case laid out as the
+// firm's own working paper, downloaded as a PDF and always built fresh from the
+// live data (load.ts reads it from the database at the click). One plain model,
+// assembled here; the PDF (pdf.ts, through the Reports Hub's Big4 renderer)
+// prints this model and nothing else.
 //
 // Pure: no Supabase, no DOM, no '@/' imports at run time (type imports are
-// erased), so scripts/verify-counsel-brief.mjs runs it under node.
+// erased), so scripts/verify-case-file.mjs runs it under node.
 //
 // Two rules hold throughout:
-//   - A stored file is never named by its storage address. Every annexure link
+//   - A stored file is never named by its storage address. Every paper's link
 //     goes through the caller's `linkOf` (docHrefAbsolute: the /d/<id> short
 //     link), and anything that still looks like a storage address is dropped
 //     and the paper marked "Not on file".
 //   - Nothing is guessed. A date not on the paper is listed under "Undated
-//     papers", a paper not downloaded or not read is listed under the gaps,
-//     and a point for counsel is shown only when the record supports it.
+//     papers", and a paper not downloaded or not read is listed under the gaps.
 import { demandHeads, HEADS, HEAD_LABEL, type Head } from '../noticePayToClose.ts';
 import type { CaseItemFacts, KeyDate, OverviewKey, OverviewValue } from '@/lib/noticeCases';
 
 // ── Input: what the loader gathers ─────────────────────────────────────────
 
 /** A paper of the case (notice_case_items). `kind` is open: new kinds (reply, payment, hearing) are listed as they come. */
-export interface BriefItem {
+export interface CaseFileItem {
   kind: string;
   id: string;
   from: string | null;
@@ -38,7 +37,7 @@ export interface BriefItem {
 }
 
 /** A notice of the case as gst_notices holds it (the demand per head lives there). */
-export interface BriefNotice {
+export interface CaseFileNotice {
   id: string;
   form_code: string | null;
   reference_number: string | null;
@@ -55,9 +54,9 @@ export interface BriefNotice {
   order_number: string | null;
 }
 
-export interface BriefPayment { kind: string; drc03_arn: string | null; amount: number; paid_on: string | null; note?: string | null }
+export interface CaseFilePayment { kind: string; drc03_arn: string | null; amount: number; paid_on: string | null; note?: string | null }
 
-export interface BriefChainMember {
+export interface CaseFileChainMember {
   case_key: string;
   case_id: string | null;
   /** "Appeal · APL-01", from caseLabel. */
@@ -73,7 +72,7 @@ export interface BriefChainMember {
   this_case: boolean;
 }
 
-export interface BriefAppeal {
+export interface CaseFileAppeal {
   appeal_key: string;
   status: string;
   arn?: string;
@@ -88,14 +87,14 @@ export interface BriefAppeal {
   predeposit_pct?: number;
 }
 
-export interface BriefOrderCheck { status: string; title: string; detail: string; law: string; ground: string | null }
-export interface BriefAppealDraft { appeal_key: string; doc_type: string; label: string; version: number; status: string; body: string }
-export interface BriefUnread { title: string; reason: string }
+export interface CaseFileOrderCheck { status: string; title: string; detail: string; law: string; ground: string | null }
+export interface CaseFileAppealDraft { appeal_key: string; doc_type: string; label: string; version: number; status: string; body: string }
+export interface CaseFileUnread { title: string; reason: string }
 
-export interface BriefInput {
+export interface CaseFileInput {
   /** Today in IST (YYYY-MM-DD): statuses are judged against it. */
   today: string;
-  /** When the brief was made (shown as is). */
+  /** When the case file was downloaded, IST (shown as is). */
   preparedOn: string;
   preparedBy: string | null;
   client: { name: string; gstin: string | null };
@@ -104,23 +103,23 @@ export interface BriefInput {
     stage_label: string | null; financial_years: string | null; waiting_on: string | null; is_open: boolean;
     next_due: string | null; next_hearing: string | null; exposure: number | null; amount_of_demand: number | null;
   };
-  items: BriefItem[];
+  items: CaseFileItem[];
   keyDates: KeyDate[];
   overview: { fields: Partial<Record<OverviewKey, OverviewValue>>; forms: string[]; summaries: { title: string | null; summary: string; date: string | null; from: string }[] };
-  notices: BriefNotice[];
-  payments: BriefPayment[];
-  chain: BriefChainMember[];
-  appeals: BriefAppeal[];
-  /** The appeal the Appeal side shows (its drafts are included), else null. */
+  notices: CaseFileNotice[];
+  payments: CaseFilePayment[];
+  chain: CaseFileChainMember[];
+  appeals: CaseFileAppeal[];
+  /** The appeal the Appeal side shows (its grounds of appeal are listed), else null. */
   selectedAppeal: string | null;
-  orderChecks: BriefOrderCheck[];
-  appealDrafts: BriefAppealDraft[];
-  unread: BriefUnread[];
+  orderChecks: CaseFileOrderCheck[];
+  appealDrafts: CaseFileAppealDraft[];
+  unread: CaseFileUnread[];
   /** A stored file's address → its absolute /d/<id> short link (docHrefAbsolute). */
   linkOf: (url: string) => string;
 }
 
-// ── Output: the brief ──────────────────────────────────────────────────────
+// ── Output: the case file ──────────────────────────────────────────────────────
 
 export interface DateRow {
   date: string | null;
@@ -139,9 +138,8 @@ export interface MoneyRow { date: string | null; kind: string; reference: string
 export interface GroundRow { source: string; ground: string; law: string }
 export interface GapRow { paper: string; date: string | null; problem: string }
 export interface AnnexureRow { no: string; date: string | null; description: string; link: string | null }
-export interface CounselPoint { key: 'limitation_extension' | 's75_4_hearing' | 's128a_waiver'; title: string; text: string }
 
-export interface CounselBrief {
+export interface CaseFile {
   title: string;
   fileBase: string;
   preparedOn: string;
@@ -157,12 +155,10 @@ export interface CounselBrief {
   limits: LimitRow[];
   demand: DemandRow[];
   money: MoneyRow[];
-  chain: BriefChainMember[];
+  chain: CaseFileChainMember[];
   grounds: GroundRow[];
   gaps: GapRow[];
   annexures: AnnexureRow[];
-  points: CounselPoint[];
-  appealDrafts: BriefAppealDraft[];
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -270,75 +266,13 @@ export function gatherProvisions(sources: { text: string | null | undefined; whe
   });
 }
 
-// ── Points for counsel ─────────────────────────────────────────────────────
-
-/**
- * s.73(10) as it stood before Notifications 9/2023 and 56/2023 extended it:
- * the last day for an order (13/2022 for FY 2017-18; three years from the
- * annual return's due date for 2018-19 and 2019-20). A show cause notice was
- * due three months earlier (s.73(2)).
- */
-export const ORIGINAL_S73_10: Record<string, string> = {
-  '2017-18': '2023-09-30',
-  '2018-19': '2023-12-31',
-  '2019-20': '2024-03-31',
-};
-const minusMonths = (d: string, n: number) => {
-  const [y, m, day] = d.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m - 1 - n + 1, 0)).getUTCDate();
-  return new Date(Date.UTC(y, m - 1 - n, Math.min(day, last))).toISOString().slice(0, 10);
-};
-
-export function counselPoints(x: {
-  fys: string[]; scnDate: string | null; orderDate: string | null; hasOrder: boolean; hearingBeforeOrder: boolean;
-  s73: boolean; spl: string[];
-}): CounselPoint[] {
-  const out: CounselPoint[] = [];
-  const early = x.fys.filter((f) => ORIGINAL_S73_10[f]);
-  const late = early.filter((f) => {
-    const orderBy = ORIGINAL_S73_10[f];
-    return (x.orderDate && x.orderDate > orderBy) || (x.scnDate && x.scnDate > minusMonths(orderBy, 3));
-  });
-  if (late.length) {
-    const f = late[0];
-    out.push({
-      key: 'limitation_extension',
-      title: 'Limitation extended by Notifications 9/2023 and 56/2023',
-      text: `For FY ${f} the order was due by ${fmtD(ORIGINAL_S73_10[f])} under s.73(10) as it stood before Notifications 9/2023-CT and 56/2023-CT `
-        + `(the show cause notice three months earlier). ${x.scnDate ? `The show cause notice is dated ${fmtD(x.scnDate)}` : 'No show cause notice date is on record'}`
-        + `${x.orderDate ? ` and the order ${fmtD(x.orderDate)}` : ''}, so the proceeding rests on the extension. The validity of those notifications is pending before `
-        + 'the Supreme Court (HCC-SEW-MEIL-AAG JV, SLP(C) 4240/2025), after the High Courts differed. Consider taking the ground and seeking that the matter be tagged or kept pending.',
-    });
-  }
-  if (x.hasOrder && !x.hearingBeforeOrder) {
-    out.push({
-      key: 's75_4_hearing',
-      title: 'No personal hearing on record before the order (s.75(4))',
-      text: 'No hearing or adjournment before the order is on record. s.75(4) requires an opportunity of hearing where a request is made in writing or an adverse decision is '
-        + 'contemplated; the Gujarat High Court (Komal Jayeshbhai Hemavat v STO) set aside an order passed without one. Confirm from the client and the portal that no hearing '
-        + 'notice was issued before relying on it.',
-    });
-  }
-  const waiverYears = x.fys.filter((f) => ORIGINAL_S73_10[f]);
-  if (x.s73 && waiverYears.length) {
-    out.push({
-      key: 's128a_waiver',
-      title: 'Waiver of interest and penalty under s.128A',
-      text: `A demand under s.73 for FY ${waiverYears.join(', ')} could have its interest and penalty waived on payment of the tax under s.128A; the window to pay closed on `
-        + `30 Jun 2025 (Notification 21/2024-CT, Rule 164). Check the SPL-01 / SPL-02 status before advising.`
-        + (x.spl.length ? ` On record: ${x.spl.join(', ')}.` : ' No SPL-01 or SPL-02 is on record in this case.'),
-    });
-  }
-  return out;
-}
-
 // ── Assembly ───────────────────────────────────────────────────────────────
 
 const WAITING_LABEL: Record<string, string> = { us: 'With us', department: 'With the department', closed: 'Closed' };
 const FROM_LABEL = (f: string | null | undefined) => (f === 'department' ? 'Department' : f === 'taxpayer' ? 'Taxpayer' : f ? f.charAt(0).toUpperCase() + f.slice(1) : '');
 
 /** The first link a paper has, as a short link; null when it has none or only a storage address would print. */
-function paperLink(it: BriefItem, linkOf: (u: string) => string): string | null {
+function paperLink(it: CaseFileItem, linkOf: (u: string) => string): string | null {
   const urls = [it.pdf_url, ...(it.attachments ?? []).map((a) => a.url ?? null)].filter((u): u is string => !!u && /^https?:\/\//i.test(u));
   for (const u of urls) {
     const l = linkOf(u);
@@ -348,16 +282,16 @@ function paperLink(it: BriefItem, linkOf: (u: string) => string): string | null 
 }
 
 /** "DRC-01 Show cause notice · Ref. ZD…": the form once, then the label, then the reference. */
-function describePaper(it: BriefItem): string {
+function describePaper(it: CaseFileItem): string {
   const form = itemForm(it);
   const label = paperLabel(it);
   const head = form && !label.toUpperCase().startsWith(form) ? `${form} ${label}` : label;
   return [head, it.reference ? `Ref. ${it.reference}` : ''].filter(Boolean).join(' · ');
 }
-const itemForm = (it: BriefItem): string => it.facts?.form || formsIn(it.label)[0] || formsIn(it.reference)[0] || '';
-const paperLabel = (it: BriefItem): string => clean(it.label) || clean(it.ai?.title) || (it.kind ? it.kind.charAt(0).toUpperCase() + it.kind.slice(1) : 'Paper');
+const itemForm = (it: CaseFileItem): string => it.facts?.form || formsIn(it.label)[0] || formsIn(it.reference)[0] || '';
+const paperLabel = (it: CaseFileItem): string => clean(it.label) || clean(it.ai?.title) || (it.kind ? it.kind.charAt(0).toUpperCase() + it.kind.slice(1) : 'Paper');
 
-function particulars(it: BriefItem): string {
+function particulars(it: CaseFileItem): string {
   const parts: string[] = [paperLabel(it)];
   const sec = clean(it.section ?? it.facts?.section_of_law);
   if (sec) parts.push(`Section ${sec.replace(/^(section|sec\.?|s\.)\s*/i, '')}`);
@@ -377,8 +311,8 @@ function limitStatus(k: KeyDate, today: string): LimitStatus {
   return 'Passed';
 }
 
-/** The brief, from the case's data. Pure. */
-export function assembleCounselBrief(x: BriefInput): CounselBrief {
+/** The case file, from the case's data. Pure. */
+export function assembleCaseFile(x: CaseFileInput): CaseFile {
   const today = x.today;
   const c = x.case;
   const caseIds = [...new Set([c.case_id, ...x.chain.map((m) => m.case_id)].filter((v): v is string => !!v))];
@@ -405,7 +339,7 @@ export function assembleCounselBrief(x: BriefInput): CounselBrief {
       link,
     });
   });
-  const rowOf = (it: BriefItem): DateRow => ({
+  const rowOf = (it: CaseFileItem): DateRow => ({
     date: iso(it.date), form: itemForm(it), reference: clean(it.reference), from: FROM_LABEL(it.from), particulars: particulars(it),
     annexure: annexOf.get(`${it.kind}:${it.id}`) ?? '',
   });
@@ -434,12 +368,11 @@ export function assembleCounselBrief(x: BriefInput): CounselBrief {
   const provisions = gatherProvisions(provSources, forms);
 
   // The show cause notice and the order (latest of each).
-  const byDate = (a: BriefNotice, b: BriefNotice) => (a.issue_date ?? '').localeCompare(b.issue_date ?? '');
+  const byDate = (a: CaseFileNotice, b: CaseFileNotice) => (a.issue_date ?? '').localeCompare(b.issue_date ?? '');
   const scn = x.notices.filter((n) => n.form_code === 'DRC-01').sort(byDate).pop() ?? x.notices.filter((n) => SCN_FORMS.has(n.form_code ?? '')).sort(byDate).pop() ?? null;
   const order = x.notices.filter((n) => n.form_code === 'DRC-07').sort(byDate).pop() ?? x.notices.filter((n) => ORDER_FORMS.has(n.form_code ?? '')).sort(byDate).pop() ?? null;
   const orderItem = [...dates].reverse().find((d) => ORDER_FORMS.has(d.form));
   const orderDate = iso(order?.order_date ?? order?.issue_date) ?? orderItem?.date ?? null;
-  const scnDate = iso(scn?.issue_date) ?? dates.find((d) => SCN_FORMS.has(d.form))?.date ?? null;
 
   const compareRows: DemandCompareRow[] = [];
   const sh = demandHeads(scn?.demand); const oh = demandHeads(order?.demand);
@@ -526,18 +459,7 @@ export function assembleCounselBrief(x: BriefInput): CounselBrief {
     gaps.push({ paper: clean(u.title), date: null, problem: `Not read by the AI (${u.reason})` });
   }
 
-  // Hearings on record before the order.
-  const hearingDates = [
-    ...x.notices.map((n) => n.hearing_date),
-    ...x.items.map((it) => it.facts?.hearing?.date ?? null),
-    ...x.items.filter((it) => it.kind === 'hearing' || /hearing|adjourn/i.test(it.label) || formsIn(it.label).includes('ADJOURNMENT')).map((it) => it.date),
-    ...x.keyDates.filter((k) => k.kind === 'hearing' || k.kind === 'adjournment').map((k) => k.date),
-  ].map(iso).filter((d): d is string => !!d);
   const hasOrder = !!orderDate || !!order;
-  const hearingBeforeOrder = hearingDates.some((d) => !orderDate || d <= orderDate);
-  const s73 = provisions.some((p) => /^Section 73\b/.test(p.provision)) || x.notices.some((n) => /^\s*(s\.?|sec\.?|section)?\s*73(?!\d|A)/i.test(n.section_of_law ?? ''));
-  const spl = forms.filter((f) => f === 'SPL-01' || f === 'SPL-02');
-  const points = counselPoints({ fys: fyList, scnDate, orderDate, hasOrder, hearingBeforeOrder, s73, spl });
 
   // Stage and forum.
   const appeal = x.appeals.find((a) => a.appeal_key === x.selectedAppeal) ?? x.appeals.find((a) => a.status === 'filed') ?? null;
@@ -557,13 +479,13 @@ export function assembleCounselBrief(x: BriefInput): CounselBrief {
     { label: 'Financial year', value: fyText },
     { label: 'Period', value: pf || pt ? `${fmtD(pf) || '?'} to ${fmtD(pt) || '?'}` : '' },
     { label: 'Waiting on', value: WAITING_LABEL[c.waiting_on ?? ''] ?? (c.is_open ? 'With us' : 'Closed') },
-    { label: 'Prepared by', value: x.preparedBy ?? '' },
-    { label: 'Prepared on', value: x.preparedOn },
+    { label: 'Downloaded by', value: x.preparedBy ?? '' },
+    { label: 'Downloaded on', value: x.preparedOn },
   ].filter((f) => f.value);
 
   const demandTotal = order?.amount_of_demand ?? scn?.amount_of_demand ?? c.amount_of_demand ?? null;
   const predeposit = money.filter((m) => m.kind === 'Pre-deposit').reduce((s, m) => s + m.amount, 0);
-  const kpis: CounselBrief['kpis'] = [
+  const kpis: CaseFile['kpis'] = [
     { label: order ? 'Demand as ordered' : 'Demand proposed', value: demandTotal ? Math.round(num(demandTotal)) : 'Not on record', tone: demandTotal ? 'info' : 'muted' },
     { label: 'Pre-deposit paid', value: predeposit ? Math.round(predeposit) : 'None on record', tone: predeposit ? 'good' : 'muted' },
     { label: 'Next clock', value: nextClock ? fmtD(nextClock.date) : 'None open', note: nextClock ? cut(nextClock.title, 40) : undefined, tone: nextClock ? 'warn' : 'muted' },
@@ -581,10 +503,10 @@ export function assembleCounselBrief(x: BriefInput): CounselBrief {
     .sort((a, b) => (iso(a.date) ?? '9999').localeCompare(iso(b.date) ?? '9999'))
     .map((s) => ({ date: iso(s.date), title: clean(s.title) || 'Document', text: clean(s.summary) }));
 
-  const title = `Counsel brief: ${x.client.name}`;
+  const title = `Case file: ${x.client.name}`;
   return {
     title,
-    fileBase: `Counsel_brief_${x.client.name}_${caseIds[0] ?? c.case_key}`,
+    fileBase: `Case file ${x.client.name} ${caseIds[0] ?? c.case_key} ${today}`,
     preparedOn: x.preparedOn,
     preparedBy: x.preparedBy ?? '',
     identification, kpis,
@@ -593,20 +515,19 @@ export function assembleCounselBrief(x: BriefInput): CounselBrief {
     demandCompare: { scnRef: scn ? [scn.form_code, scn.reference_number].filter(Boolean).join(' ') : null, orderRef: order ? [order.form_code, order.order_number ?? order.reference_number].filter(Boolean).join(' ') : null, rows: compareRows },
     dates, undated, limits, demand, money,
     chain: x.chain,
-    grounds, gaps, annexures, points,
-    appealDrafts: drafts,
+    grounds, gaps, annexures,
   };
 }
 
-/** The section headings, in order, as every format prints them. */
-export const BRIEF_SECTIONS = [
+/** The section headings, in order, as the PDF prints them. */
+export const CASE_FILE_SECTIONS = [
   'Cover and identification',
-  'Brief and synopsis',
+  'Summary',
   'List of dates',
   'Statutory time limits',
   'Demand, payments and pre-deposit',
   'Linked proceedings',
   'Grounds and issues',
   'Papers not read or not downloaded',
-  'Annexure index',
+  'Document index',
 ] as const;

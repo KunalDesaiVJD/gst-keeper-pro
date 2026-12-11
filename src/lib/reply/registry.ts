@@ -7,8 +7,9 @@ import type {
   ClientLite, IssueLite, IssueTypeLite, NoticeLite, PlannedRecipe, PortalData, RecipeContext, RecipeKey, RecipeResult, FiledType,
 } from './types';
 import { fyContextMonths, RECIPE_VERSION, emptySummary } from './recipes/common';
-import { fyMonths, fysOf, periodIndex, resolvePeriod, sortPeriods, PERIOD_SOURCE_WORDS } from './periods';
+import { fyMonths, fysOf, periodFromIndex, periodIndex, resolvePeriod, sortPeriods, PERIOD_SOURCE_WORDS } from './periods';
 import { hashOf } from './hash';
+import { returnMonthOf } from './qrmp';
 import { gstr1Vs3b } from './recipes/liability';
 import { gstr3bVs2a, gstr3bVs2b } from './recipes/itc';
 import { fySummary } from './recipes/fySummary';
@@ -142,8 +143,9 @@ const JAN_2022 = periodIndex('01/2022');
 
 export function loadNeeds(ctxs: RecipeContext[]): LoadNeeds {
   const n: LoadNeeds = { filed: {}, reclaimFys: [], rcmStatementFys: [], annualFys: [], gstr9: false, filingStatus: false, drc03: false, turnover: false };
-  const add = (t: FiledType, ms: string[]) => { n.filed[t] = sortPeriods([...(n.filed[t] ?? []), ...ms]); };
   for (const c of ctxs) {
+    // A QRMP quarter's GSTR-3B / GSTR-2B is keyed on its last month: load that month, not months 1 – 2.
+    const add = (t: FiledType, ms: string[]) => { n.filed[t] = sortPeriods([...(n.filed[t] ?? []), ...ms.map((p) => returnMonthOf(c.client, t, p))]); };
     const ps = c.period.periods;
     if (!ps.length) continue;
     const fyAll = fyContextMonths(ps, c.today);
@@ -159,8 +161,10 @@ export function loadNeeds(ctxs: RecipeContext[]): LoadNeeds {
         add('GSTR1', fyAll); add('GSTR3B', fyAll); add('GSTR2B', ge(fyAll)); add('GSTR2A', lt(fyAll));
         n.reclaimFys.push(...fys); n.rcmStatementFys.push(...fys); n.drc03 = true; break;
       case 'rcm': add('GSTR3B', fyAll); n.rcmStatementFys.push(...fys); break;
-      case 'interest': add('GSTR3B', ps); n.filingStatus = true; break;
-      case 'late_fee': add('GSTR3B', ps); add('GSTR1', ps); n.filingStatus = true; n.turnover = true; break;
+      // The preceding year's turnover decides the notified relief (law/gstr3bRelief.ts).
+      case 'interest': add('GSTR3B', ps); n.filingStatus = true; n.turnover = true; break;
+      // A late return's fee is paid in the next GSTR-3B: load the month after each.
+      case 'late_fee': add('GSTR3B', [...ps, ...ps.map((p) => periodFromIndex(periodIndex(p) + 1))]); add('GSTR1', ps); n.filingStatus = true; n.turnover = true; break;
       case 'itc_16_4': add('GSTR3B', ps); add('GSTR2B', ge(ps)); add('GSTR2A', lt(ps)); n.filingStatus = true; n.gstr9 = true; break;
       case 'filing_status': add('GSTR3B', ps); add('GSTR1', ps); n.filingStatus = true; n.gstr9 = true; break;
       case 'rule_42': add('GSTR3B', fyOnly); n.turnover = true; break;

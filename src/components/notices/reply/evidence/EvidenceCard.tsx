@@ -4,7 +4,7 @@
 // PDF, the saved versions, and Rebuild (saved with the person's name).
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Loader2, RefreshCw } from 'lucide-react';
+import { FileSpreadsheet, FileText, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { KpiTile, Note } from '@/components/gstr9/ui';
@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { WS_BTN } from '@/components/workspace/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { fmtDateTime, fmtInr, plural } from '@/lib/noticeFormat';
-import { currentOf, PERIOD_SOURCE_WORDS, saveCard, type EvidenceCard as Card, type SavedAnnexure } from '@/lib/reply';
+import { currentOf, loadAnnexureVersion, PERIOD_SOURCE_WORDS, saveCard, type AnnexureSummary, type AnnexureTable, type EvidenceCard as Card, type Readiness, type SavedAnnexure } from '@/lib/reply';
+import type { ExportModel } from '@/lib/reply/export';
 import { cn } from '@/lib/utils';
 import { readinessCounts, statusLook } from './look';
 import { HeadSummary } from './HeadSummary';
@@ -22,7 +23,7 @@ import { ReadinessGrid } from './ReadinessGrid';
 import { FetchPanel } from './FetchPanel';
 import { PeriodEditor } from './PeriodEditor';
 import { VersionHistory } from './VersionHistory';
-import { ExportButtons, type ExportBase } from './ExportButtons';
+import type { ExportBase } from './ExportButtons';
 
 const DETAILS = 'group rounded-md border bg-card';
 const SUMMARY = 'flex cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden';
@@ -65,11 +66,54 @@ export const EvidenceCard: React.FC<{
     } finally { setBusy(false); }
   };
 
+  // The file is always a saved version, and says which: the working as shown
+  // when it is the current version; else saved first (who can edit), else the
+  // current saved version as it was saved; never fresh figures under an older
+  // version's number. Nothing saved and no right to save: "Not saved".
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
+  const exportAs = async (kind: 'xlsx' | 'pdf') => {
+    setExporting(kind);
+    try {
+      const m = await import('@/lib/reply/export');
+      let model: ExportModel = {
+        ...base, title: r.title, status: look.label, periods: r.periods, summary: s, tables: r.tables, readiness: r.readiness,
+        version: { number: current?.version ?? null, by: current?.generatedBy ?? null, at: current?.generatedAt ?? null }, annexureNo: current?.annexureNo ?? null,
+      };
+      if (!upToDate && canEdit) {
+        const out = await saveCard(card, user?.firstName ?? 'Staff');
+        if (out.error) { toast.error(`Could not save before exporting: ${out.error}`); return; }
+        model = { ...model, version: { number: out.version ?? current?.version ?? null, by: out.unchanged ? current?.generatedBy ?? null : user?.firstName ?? 'Staff', at: out.unchanged ? current?.generatedAt ?? null : new Date().toISOString() } };
+        if (!out.unchanged) toast.success(`Saved as version ${out.version} and exported.`);
+        onSaved();
+      } else if (!upToDate && current) {
+        const v = await loadAnnexureVersion(current.id);
+        if (!v?.summary) { toast.error('Could not load the saved version to export.'); return; }
+        model = {
+          ...model, title: v.title ?? r.title, status: statusLook(v.status).label, periods: v.periods ?? [],
+          summary: v.summary as unknown as AnnexureSummary, tables: (v.tables as unknown as AnnexureTable[] | null) ?? [], readiness: (v.readiness as unknown as Readiness | null) ?? null,
+        };
+        toast.info(`Exported the saved version ${current.version}; the figures shown have changed since and are not saved yet.`);
+      } else if (!current) {
+        model = { ...model, version: { number: null, by: null, at: null } };
+      }
+      await (kind === 'xlsx' ? m.exportAnnexureXlsx(model) : m.exportAnnexurePdf(model));
+    } catch (e) {
+      toast.error(`Could not export: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setExporting(null); }
+  };
+
   const exportable = canExport && r.status !== 'needs_data' && r.status !== 'failed';
   const toolbar = exportable || canEdit ? (
     <>
       {exportable && (
-        <ExportButtons model={{ ...base, title: r.title, status: look.label, periods: r.periods, summary: s, tables: r.tables, readiness: r.readiness, version: { number: current?.version ?? null, by: current?.generatedBy ?? null, at: current?.generatedAt ?? null } }} />
+        <span className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" className={WS_BTN} onClick={() => exportAs('xlsx')} disabled={!!exporting || busy}>
+            {exporting === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />} Excel
+          </Button>
+          <Button size="sm" variant="outline" className={WS_BTN} onClick={() => exportAs('pdf')} disabled={!!exporting || busy}>
+            {exporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />} PDF
+          </Button>
+        </span>
       )}
       {canEdit && (
         <Button size="sm" variant="outline" className={WS_BTN} onClick={rebuild} disabled={busy}>

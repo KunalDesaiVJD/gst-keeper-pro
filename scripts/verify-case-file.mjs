@@ -1,15 +1,18 @@
 #!/usr/bin/env node
-// Checks the counsel brief's model (src/lib/counselBrief/model.ts), built from
-// fixture data with no database: the list of dates ascending and the undated
-// papers apart, the annexures numbered A-1, A-2… with short links only (never
-// a storage address), the legal provisions each listed once, and the points
-// for counsel shown only when the record supports them. Optionally renders the
-// fixture as a PDF, Excel and Word file (--out DIR) to look at.
+// Checks the case file's model (src/lib/caseFile/model.ts), built from fixture
+// data with no database: the list of dates ascending and the undated papers
+// apart, the documents numbered A-1, A-2… with short links only (never a
+// storage address), the legal provisions each listed once, the file named
+// "Case file <client> <case id> <yyyy-mm-dd>", and nothing of the counsel
+// brief it replaced (no points for counsel, no appeal drafts, no sign-off).
 //
-//   node --experimental-strip-types scripts/verify-counsel-brief.mjs
+//   node --experimental-strip-types scripts/verify-case-file.mjs [--out DIR]
+//
+// With --out the fixture is also printed as the PDF (src/lib/caseFile/pdf.ts,
+// bundled with esbuild as scripts/verify-report-pdf.mjs does) into DIR.
 import assert from 'node:assert/strict';
 
-const M = await import('../src/lib/counselBrief/model.ts');
+const M = await import('../src/lib/caseFile/model.ts');
 const L = await import('../supabase/functions/_shared/docLink.ts');
 
 const SB = 'https://gcquafqxbykxkbexcdpy.supabase.co';
@@ -22,7 +25,7 @@ const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };
 const item = (o) => ({ kind: 'notice', id: o.id, from: 'department', date: null, label: '', reference: null, section: null, pdf_url: null, attachments: null, ai: null, notice_read: null, facts: null, ...o });
 const notice = (o) => ({ id: o.id, form_code: null, reference_number: null, issue_date: null, section_of_law: null, financial_year: null, period_from: null, period_to: null, demand: null, amount_of_demand: null, hearing_date: null, reply_date: null, order_date: null, order_number: null, ...o });
 
-export function fixture(over = {}) {
+function fixture(over = {}) {
   const items = [
     item({ id: 'n3', date: '2024-04-25', label: 'DRC-07 Order of demand', reference: 'ZD2404250001', section: '73(9)', pdf_url: store('c1/drc07.pdf'), ai: { summary: 'Confirms the demand of tax, interest and penalty.', status: 'done' } }),
     item({ id: 'n1', date: '2023-09-29', label: 'DRC-01 Show cause notice', reference: 'ZD2309290001', section: 'Section 73(1) of CGST Act r/w Rule 142(1)(a)', pdf_url: store('c1/drc01.pdf') }),
@@ -60,7 +63,7 @@ export function fixture(over = {}) {
   };
 }
 
-const b = M.assembleCounselBrief(fixture());
+const b = M.assembleCaseFile(fixture());
 
 t('list of dates ascending, every dated paper', () => {
   const d = b.dates.map((r) => r.date);
@@ -89,7 +92,7 @@ t('no storage address anywhere; links are /d/ short links; missing marked', () =
   assert.ok(b.annexures.some((a) => a.link === null));
 });
 t('a linkOf that returns a storage address is refused', () => {
-  const x = M.assembleCounselBrief(fixture({ linkOf: (u) => u }));
+  const x = M.assembleCaseFile(fixture({ linkOf: (u) => u }));
   assert.ok(x.annexures.every((a) => a.link === null));
   assert.ok(!/supabase\.co\/storage/.test(JSON.stringify(x)));
 });
@@ -122,57 +125,61 @@ t('grounds: key dates, order check; drafts only on the Appeal side', () => {
   assert.ok(b.grounds.some((g) => g.source === 'Time limits'));
   assert.ok(b.grounds.some((g) => g.source === 'Order check'));
   assert.ok(!b.grounds.some((g) => /Grounds of appeal/.test(g.source)));
-  assert.equal(b.appealDrafts.length, 0);
-  const a = M.assembleCounselBrief(fixture({ selectedAppeal: 'ZD2404250001' }));
+  const a = M.assembleCaseFile(fixture({ selectedAppeal: 'ZD2404250001' }));
   assert.equal(a.grounds.filter((g) => /Grounds of appeal, version 2/.test(g.source)).length, 2);
-  assert.equal(a.appealDrafts.length, 1);
 });
 t('gaps: not downloaded, partly downloaded, not read', () => {
   assert.ok(b.gaps.some((g) => /Ledger/.test(g.paper) && /Not read/.test(g.problem)));
   assert.ok(b.gaps.some((g) => /APL-01/.test(g.paper) && /2 of 2 documents/.test(g.problem)));
   assert.ok(b.gaps.some((g) => /Not downloaded/.test(g.problem)));
 });
-t('points for counsel: all three on this record', () => {
-  assert.deepEqual(b.points.map((p) => p.key), ['limitation_extension', 's75_4_hearing', 's128a_waiver']);
-  assert.match(b.points[0].text, /SLP\(C\) 4240\/2025/);
-  assert.match(b.points[1].text, /Komal Jayeshbhai Hemavat/);
-  assert.match(b.points[2].text, /30 Jun 2025/);
-  assert.match(b.points[2].text, /SPL-01 \/ SPL-02/);
+t('no counsel brief left: no points, no drafts, no sign-off', () => {
+  assert.equal(b.points, undefined);
+  assert.equal(b.appealDrafts, undefined);
+  assert.equal(M.counselPoints, undefined);
+  const all = JSON.stringify(M.assembleCaseFile(fixture({ selectedAppeal: 'ZD2404250001' })));
+  assert.ok(!/counsel|privileged|sign-off/i.test(all), 'counsel wording left in the model');
+  assert.deepEqual([...M.CASE_FILE_SECTIONS], ['Cover and identification', 'Summary', 'List of dates', 'Statutory time limits',
+    'Demand, payments and pre-deposit', 'Linked proceedings', 'Grounds and issues', 'Papers not read or not downloaded', 'Document index']);
 });
-t('limitation point: only for FY 2017-18 to 2019-20 and only after the original date', () => {
-  const k = (o) => M.counselPoints({ fys: ['2018-19'], scnDate: '2023-09-01', orderDate: '2023-12-01', hasOrder: true, hearingBeforeOrder: true, s73: false, spl: [], ...o }).map((p) => p.key);
-  assert.deepEqual(k({}), [], 'within the original dates');
-  assert.deepEqual(k({ orderDate: '2024-01-15' }), ['limitation_extension']);
-  assert.deepEqual(k({ scnDate: '2023-10-15' }), ['limitation_extension'], 'SCN after the original date less three months');
-  assert.deepEqual(k({ fys: ['2020-21'], orderDate: '2025-01-15' }), []);
-  assert.deepEqual(k({ fys: ['2017-18'], orderDate: '2023-10-01' }), ['limitation_extension']);
-});
-t('s.75(4) point: only with an order and no hearing before it', () => {
-  const k = (o) => M.counselPoints({ fys: [], scnDate: null, orderDate: '2024-04-25', hasOrder: true, hearingBeforeOrder: false, s73: false, spl: [], ...o }).map((p) => p.key);
-  assert.deepEqual(k({}), ['s75_4_hearing']);
-  assert.deepEqual(k({ hearingBeforeOrder: true }), []);
-  assert.deepEqual(k({ hasOrder: false, orderDate: null }), []);
-  const withHearing = M.assembleCounselBrief(fixture({ notices: fixture().notices.map((x) => (x.id === 'n1' ? { ...x, hearing_date: '2023-11-10' } : x)) }));
-  assert.ok(!withHearing.points.some((p) => p.key === 's75_4_hearing'));
-});
-t('s.128A point: s.73 and FY 2017-18 to 2019-20 only', () => {
-  const k = (o) => M.counselPoints({ fys: ['2019-20'], scnDate: null, orderDate: null, hasOrder: false, hearingBeforeOrder: false, s73: true, spl: [], ...o }).map((p) => p.key);
-  assert.deepEqual(k({}), ['s128a_waiver']);
-  assert.deepEqual(k({ s73: false }), []);
-  assert.deepEqual(k({ fys: ['2021-22'] }), []);
-  const s74 = M.assembleCounselBrief(fixture({
-    notices: fixture().notices.map((x) => ({ ...x, section_of_law: '74' })),
-    items: fixture().items.map((i) => ({ ...i, section: i.section ? '74(1)' : null })),
-    overview: { ...fixture().overview, fields: {} },
-  }));
-  assert.ok(!s74.points.some((p) => p.key === 's128a_waiver'));
+t('file name: Case file <client> <case id> <date>', () => {
+  assert.equal(b.fileBase, 'Case file Acme Traders AD2404250001 2026-12-11');
+  assert.equal(b.title, 'Case file: Acme Traders');
 });
 t('identification and KPIs', () => {
   const f = Object.fromEntries(b.identification.map((x) => [x.label, x.value]));
   assert.equal(f.Client, 'Acme Traders'); assert.equal(f.GSTIN, '24AAAAA0000A1Z5');
   assert.equal(f['Financial year'], '2018-19'); assert.equal(f['Waiting on'], 'With us');
+  assert.equal(f['Downloaded by'], 'Asha'); assert.match(f['Downloaded on'], /IST$/);
   assert.equal(b.kpis[0].value, 184000);
   assert.equal(b.kpis[1].value, 10000);
 });
 
-console.log(`\nverify-counsel-brief: ${n} checks passed`);
+console.log(`\nverify-case-file: ${n} checks passed`);
+
+const outAt = process.argv.indexOf('--out');
+if (outAt > 0 && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href) {
+  const path = await import('node:path');
+  const fs = await import('node:fs');
+  const { build } = await import('esbuild');
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const dir = path.resolve(process.argv[outAt + 1] ?? '.');
+  fs.mkdirSync(dir, { recursive: true });
+  const out = await build({
+    stdin: { contents: "export { caseFilePdf, caseFileName } from './src/lib/caseFile/pdf';", resolveDir: root, loader: 'ts' },
+    bundle: true, format: 'esm', platform: 'node', write: false, logLevel: 'error', loader: { '.png': 'dataurl' },
+    plugins: [{
+      name: 'stub',
+      setup(b) {
+        b.onResolve({ filter: /^@\// }, (a) => b.resolve(`./${a.path.slice(2)}`, { resolveDir: path.join(root, 'src'), kind: a.kind }));
+        b.onResolve({ filter: /^jspdf$/ }, () => ({ path: path.join(root, 'node_modules', 'jspdf', 'dist', 'jspdf.es.min.js') }));
+      },
+    }],
+    banner: { js: `import { createRequire as __cr } from 'node:module'; const require = __cr(${JSON.stringify(path.join(root, 'package.json'))});` },
+  });
+  const P = await import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+  const doc = await P.caseFilePdf(b, new Date('2026-12-11T04:30:00Z'));
+  const file = path.join(dir, P.caseFileName(b));
+  fs.writeFileSync(file, Buffer.from(doc.output('arraybuffer')));
+  console.log(`wrote ${file}`);
+}

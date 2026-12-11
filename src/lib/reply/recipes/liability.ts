@@ -6,12 +6,12 @@
 // pay. Differences are GSTR-1 − GSTR-3B, per head, never netted across heads.
 import type { PortalData, RecipeContext, RecipeResult } from '../types';
 import { addHeads, mapHeads, subHeads } from '../portal';
-import { PERIOD_SOURCE_WORDS } from '../periods';
+import { periodLabel, PERIOD_SOURCE_WORDS } from '../periods';
 import {
   buildHeads, cellState, fetchPlan, fmtHeadsWords, fyContextMonths, inputsOf, line, lookup, missingWords, monthSource,
   noticeFigures, RECIPE_VERSION, refOf, rupees, statusOf, toPayOf, type Lookup,
 } from './common';
-import { compareMonthly, drc03For, drc03Table, missingSentences, type CompareCore, type MonthGet } from './compare';
+import { compareMonthly, drc03For, drc03Table, missingSentences, unitMonths, type CompareCore, type MonthGet } from './compare';
 import { needsPeriod } from './documentsOnly';
 
 export const LIABILITY_WORDING = {
@@ -21,22 +21,29 @@ export const LIABILITY_WORDING = {
 
 export function liabilityCore(ctx: RecipeContext, l: Lookup): CompareCore {
   const months = fyContextMonths(ctx.period.periods, ctx.today);
-  const get = (p: string): MonthGet => {
-    const s1 = cellState(l, 'GSTR1', p, ctx);
+  // A QRMP quarter (key = its last month): GSTR-1 / IFF of its three months against the quarter's GSTR-3B.
+  const get = (p: string, members: string[]): MonthGet => {
+    const s1s = members.map((m) => ({ m, s: cellState(l, 'GSTR1', m, ctx) }));
     const s3 = cellState(l, 'GSTR3B', p, ctx);
-    const refs = [...refOf(l.filed('GSTR1', p)), ...refOf(l.filed('GSTR3B', p))];
-    if (s1.state === 'ready' && s3.state === 'ready') {
-      const g1 = l.g1(p)!;
+    const refs = [...members.flatMap((m) => refOf(l.filed('GSTR1', m), members.length > 1 && m !== p ? 'GSTR-1 (IFF)' : undefined)), ...refOf(l.filed('GSTR3B', p))];
+    // An IFF not filed (not_due under QRMP) counts as nothing declared that month.
+    const g1Ok = s1s.every(({ m, s }) => s.state === 'ready' || (s.state === 'not_due' && m !== p && members.length > 1));
+    if (g1Ok && s3.state === 'ready') {
+      const a = addHeads(...s1s.filter(({ s }) => s.state === 'ready').map(({ m }) => l.g1(m)!.liability));
       const g3 = l.g3b(p)!;
-      return { a: g1.liability, b: addHeads(g3.t31a, g3.t31b), refs };
+      return { a, b: addHeads(g3.t31a, g3.t31b), refs };
     }
-    const words = [s1, s3].map((s, i) => (s.state === 'ready' ? null : missingWords(i ? 'GSTR3B' : 'GSTR1', s.state, s.why))).filter(Boolean).join('; ');
-    return { missing: words, refs, notDue: s1.state === 'not_due' || s3.state === 'not_due' };
+    const bad1 = s1s.filter(({ m, s }) => s.state !== 'ready' && !(s.state === 'not_due' && m !== p && members.length > 1));
+    const words = [
+      ...bad1.map(({ m, s }) => `${missingWords('GSTR1', s.state, s.why)}${members.length > 1 ? ` (${periodLabel(m)})` : ''}`),
+      s3.state === 'ready' ? null : missingWords('GSTR3B', s3.state, s3.why),
+    ].filter(Boolean).join('; ');
+    return { missing: words, refs, notDue: bad1.some(({ s }) => s.state === 'not_due') || s3.state === 'not_due' };
   };
   return compareMonthly(ctx, months, get, {
     key: 'liability_monthly',
     title: 'Month-wise liability: GSTR-1 v GSTR-3B',
-    note: 'GSTR-1 = its Total Liability section; GSTR-3B = Table 3.1(a) + 3.1(b). Difference = GSTR-1 − GSTR-3B (positive: less paid in GSTR-3B).',
+    note: 'GSTR-1 = its Total Liability section; GSTR-3B = Table 3.1(a) + 3.1(b). Difference = GSTR-1 − GSTR-3B (positive: less paid in GSTR-3B). A quarterly (QRMP) client is compared by quarter: the IFF of months 1 – 2 and the GSTR-1 of month 3 against the quarter’s GSTR-3B.',
     groupA: 'GSTR-1 total liability',
     groupB: 'GSTR-3B 3.1(a)+(b)',
     groupD: 'Difference (GSTR-1 − GSTR-3B)',
@@ -57,9 +64,9 @@ export function gstr1Vs3b(ctx: RecipeContext, data: PortalData): RecipeResult {
   const heads = core.heads;
   const hl = buildHeads(heads, fig, computed, toPay);
 
-  const sources = [monthSource(l, ctx, { key: 'GSTR1', months: core.months }), monthSource(l, ctx, { key: 'GSTR3B', months: core.months })];
+  const sources = [monthSource(l, ctx, { key: 'GSTR1', months: unitMonths(core) }), monthSource(l, ctx, { key: 'GSTR3B', months: core.months })];
   const anyMissing = core.missing.some((m) => !/not due/.test(m.words));
-  const status = statusOf(core.periodCompared.length, ctx.period.periods.length, anyMissing);
+  const status = statusOf(core.periodCompared.length, core.periodUnits.length, anyMissing);
   const notes = [
     'Both sides are the returns as filed on the portal, pulled by the extension — never the app’s own GSTR-1 / GSTR-3B drafts.',
     'A head counts as matched within ₹10. Heads are never netted against each other.',
@@ -97,7 +104,7 @@ export function gstr1Vs3b(ctx: RecipeContext, data: PortalData): RecipeResult {
     explained: hl.explainedTotal, toPay: hl.toPayTotal,
     inputs: {
       v: RECIPE_VERSION, periods: ctx.period.periods, notice: [fig.perHead, fig.total, fig.basis],
-      filed: inputsOf(l, ['GSTR1', 'GSTR3B'], core.months),
+      filed: [...inputsOf(l, ['GSTR1'], unitMonths(core)), ...inputsOf(l, ['GSTR3B'], core.months)],
       drc03: picks.map((p) => [p.row.id, p.row.updatedAt, p.counted]),
     },
   };

@@ -207,7 +207,8 @@ partner should confirm the current position before approving.
   GSTR-3B v GSTR-2B credit (from January 2022) and v GSTR-2A (before); the
   financial year together for ASMT-10 and DRC-01A; RCM liability v credit;
   interest u/s 50 on late returns (cash portion estimated from the set-off rule,
-  as in `docs/INTEREST_LATE_FEE_POSITIONS.md`) and late fee u/s 47; ITC beyond
+  as in `docs/INTEREST_LATE_FEE_POSITIONS.md`, with the notified due dates,
+  reduced rates and waivers of §10) and late fee u/s 47; ITC beyond
   s.16(4); the filing status for a return-defaulter notice. Recipes for blocked
   credit (s.17(5)), cancelled suppliers and rules 42/43 need data the app does
   not hold: they say `needs data` and list the documents instead of inventing
@@ -299,13 +300,91 @@ another rule matches.
   point), received in 90 days, uploaded through the portal, median days to
   receive.
 
-## 10. Not built yet
+## 10. Not built yet, and what was closed on 11 December 2026
 
-AI drafting of replies (the templates of §12 are filled from facts, not
-written by a model), the e-way bill recipe (the app has no e-way bill data),
-supplier registration status (needed for the cancelled suppliers recipe), the
-clause-wise s.17(5) mapping, rule 43, per-issue interest on wrongly utilised
-credit from daily ledger balances, and quarterly (QRMP) filers in the recipes.
+**Closed (11 Dec 2026, recipe version 2; `node scripts/verify-reply-relief.mjs`,
+65 worked examples):**
+
+- **Quarterly (QRMP) filers** (`src/lib/reply/qrmp.ts`). From January 2021
+  (N/N 84/2020-CT) a client whose scheme for the period is `IFF` (the app's
+  own rule: `client_scheme_history`, else `clients.registration_type`, as
+  `effectiveFilingReturnType`) files one GSTR-3B for the quarter, keyed on the
+  quarter's last month, and gets one GSTR-2B there (GSTN: "the default view
+  of Form GSTR-2B is quarterly", it holds the IFFs of months 1 – 2 and the
+  GSTR-1 of month 3). Months 1 – 2 have no GSTR-3B / GSTR-2B of their own:
+  they read "not due" with the words "in the return for <quarter end>", show
+  no readiness cell and queue no pull. The comparisons (GSTR-1 v 3B, 3B v
+  2B / 2A, reverse charge, the year at a glance, s.16(4)) compare a QRMP
+  quarter as one row: IFF of months 1 – 2 plus GSTR-1 of month 3 (GSTR-2A
+  summed likewise) against the quarter's GSTR-3B / GSTR-2B. An IFF not filed
+  is no default (its invoices go in the quarter's GSTR-1) and carries no late
+  fee. Interest on the monthly PMT-06 payments is outside a GSTR-3B working.
+  Composition (CMP-08) is still outside the recipes.
+- **Notified relief for FY 2017-18 to 2021-22** (`src/lib/reply/law/gstr3bRelief.ts`,
+  one typed table, every row citing its notification; read from the GST
+  Council's copies of the CBIC notifications and the West Bengal Commercial
+  Taxes Directorate's compilation of the GSTR-3B due-date notifications):
+  - GSTR-3B due dates Jul 2017 – Mar 2021 as extended, state-wise where they
+    were (Kerala Jul – Aug 2018, J&K Jan 2019 and Jul 2019 – Feb 2020, Ladakh
+    Jan – Mar 2020, Assam / Manipur / Meghalaya / Tripura Nov 2019) and by the
+    ≤ ₹5 crore state groups of 2020 – 21 (GSTIN state code; 22nd / 24th);
+  - interest: N/N 51/2020-CT (replacing 31/2020's proviso): above ₹5 crore,
+    Feb – Apr 2020, nil for 15 days then 9% till 24 Jun 2020; up to ₹5 crore,
+    Feb – Jul 2020, nil till the group's date then 9% till 30 Sep 2020; 18%
+    after. N/N 18/2021-CT (replacing 08/2021): Mar – May 2021, above ₹5 crore
+    9% for 15 days; up to ₹5 crore nil 15 days then 9% for 45 / 30 / 15 days
+    (QRMP: the quarter ending Mar 2021, 45 days). Worked example: Feb 2020,
+    above ₹5 crore, due 20 Mar 2020, filed 30 Apr 2020 → 15 days nil + 26 days
+    at 9% (₹641.10 on ₹1 lakh of cash tax); filed 30 Jun 2020 → 15 / 81 / 6
+    days at 0 / 9 / 18%;
+  - late fee: ₹25 a day under each Act, ₹10 for a nil return (4/2018-CT for
+    GSTR-1, 76/2018-CT for GSTR-3B), up to ₹5,000 (s.47) until May 2021 and
+    the 19/2021 / 20/2021 caps by the preceding year's turnover from June
+    2021; waivers 28/2017 (Jul 2017), 50/2017 (Aug – Sep 2017), 75/2018 and
+    76/2018 (Jul 2017 – Sep 2018 filed 22 Dec 2018 – 31 Mar 2019), 52/2020
+    (₹250 for Jul 2017 – Jan 2020 filed 1 Jul – 30 Sep 2020; nil for Feb –
+    Jul 2020 filed by the dates), 57/2020 (₹250 for Feb – Jul 2020 filed by 30
+    Sep 2020), 19/2021 (amnesty ₹500 / ₹250 nil for Jul 2017 – Apr 2021 filed
+    1 Jun – 30 Nov 2021 with 33/2021; Mar – May 2021 first 15 / 60 / 45 / 30
+    days waived). The lowest figure counts (each waives the fee "in excess
+    of" its amount).
+  The class tests use the **preceding** year's aggregate turnover typed in
+  the app (`client_annual_turnover`), as the notifications say. When it is
+  not typed: the general (earliest) due date, 18% and no turnover-conditional
+  waiver (the stricter reading), each said in the notes; the late fee tier
+  falls back to the ₹2,500 cap as before.
+  **To confirm, never applied** (`TO_CONFIRM`, printed in the notes):
+  district-wise extensions (the app has no district), the N/N 31/2018
+  migration extension, GSTR-1 COVID waivers of 2020 – 21, and whether
+  08/2021 rather than 18/2021 governs returns filed 20 Apr – 17 May 2021.
+- **Late fee paid**: the portal levies a late return's fee (GSTR-1 as GSTR-3B)
+  in the **next** GSTR-3B's Table 5.1, so the recipe reads Table 5.1 of the
+  GSTR-3B after each late return (a new table, "Where the late fee was paid"),
+  not the late return's own; that month is loaded and asked for.
+- **GSTR-2A credit / debit notes**: `parseGstr2a` reads extension 0.14.0's
+  `cdn` (and the older `cdnr`) with the note's own number and date, a credit
+  note negative and a debit note positive; a pull without the notes
+  (`_meta.cdnProblem`, or one made before 0.14.0) is named month by month
+  in the ITC working's notes, as the 2A v 2B reco reports it.
+- **Exports**: Excel and PDF are the Reports Hub's Big4 working papers
+  (`src/lib/reportExport`: letterhead, identification strip with client,
+  GSTIN, notice, period, status and version, stat band, a sheet / section per
+  table with its source column, "page x of y"), headed "Annexure N" when the
+  saved row has `annexure_no` (read when the column exists). The file is
+  always a saved version: the working as shown when it is current; else saved
+  first (who can edit), else the current saved version as saved; an unsaved
+  working says "Not saved" rather than an older version's number.
+
+**Still not built:** AI drafting of replies (the templates of §12 are filled
+from facts, not written by a model), the e-way bill recipe (the app has no
+e-way bill data), the clause-wise s.17(5) mapping, rule 43, per-issue
+interest on wrongly utilised credit from daily ledger balances, composition
+(CMP-08) clients, GSTR-1 due dates as extended in 2017 – 21 (the tracker's
+or the client's due day is still used for GSTR-1), and two recipes worth
+adding next: ITC claimed on documents GSTR-2B marks not available (the
+`itcavl = N` documents with their reason), and credit from suppliers whose
+registration was cancelled, from the portal's Search Taxpayer lookups
+(`vendor_gstin_latest`, extension 0.19.0) instead of documents only.
 
 ## 11. Notice types: which need a reply, and which the dashboard shows (asked by the firm, 6 October 2026)
 
@@ -505,3 +584,55 @@ app: Reply Factory → AI and Learning, the notice page's AI assistant tab)
   `clients.ai_learning`. Choosing a client chooses all its responses read so far and
   every one read later (`trg_ai_documents_learning_default`). Leaving it out leaves them
   all out. A single response or pair can still be left out under its client.
+
+## 15. The reply's own road: versions, approval, the version filed and the reply pack (audit of 11 December 2026)
+
+Migration `20261211140000_notice_reply_flow.sql` (runs after `20261211130000`, whose
+`notice_reply_context` it redefines with only the annexure list changed; a later change to
+that function in `130000` must be carried here); test `supabase/tests/notices/test_121_reply_flow.sql`.
+
+1. **A new version never silently sets aside one with the partner or approved.** Every new
+   version goes through one door: `notice_draft_new_version` (Edit as vN+1, Save as vN+1, the
+   assistant's Use in draft) or `notice_reply_option_use(…, p_ack)` (a reply option). While the
+   latest version is with the partner, the door answers `{"needs": "withdraw_review"}`; while one
+   is approved, `{"needs": "supersede_approved"}`; the app asks the person (`versionAsk`, the same
+   words everywhere) and tries again with their word. A plain insert is refused by the trigger
+   `notice_drafts_version_guard`. Taken back from review, the version is superseded and the notice
+   moves back from Partner review to Draft (`draft_review_withdrawn`); an approval set aside is
+   superseded too (approved → superseded, `draft_approval_set_aside`) and the new version needs
+   approval again. A version started from an older view of the page is refused (`stale`).
+2. **The version filed is recorded.** `notice_drafts.status` gains `filed` (`filed_at`,
+   `filed_by_name`); `gst_notices.filed_draft_id` names it (ON DELETE SET NULL). Log reply
+   (`notice_reply_log`, the dialog `LogReplyDialog`, also offered on the Approved note of the Draft
+   tab) picks the approved version; any other version, or none while the notice has drafts, is
+   logged only with a reason, kept on the `reply_filed_version` event. A version filed is never
+   superseded by a later one (a written submission for a hearing starts a new version beside it);
+   logging the reply again with another version sets the earlier filed one aside. The AI reads a
+   filed version as it reads an approved one.
+3. **Use in draft puts the text where it belongs** (`src/lib/replyPack/merge.ts`): a part for an
+   issue goes at the end of that issue's section ("Issue 1:" / "Issue (a):", or the issue's
+   title), anything else before the closing ("In view of the above", "Thanking you", the
+   signature), never after the signature; text already in the draft is not added twice. In Improve
+   mode the improved text replaces the text it improves when the draft holds it.
+4. **Annexure numbers are stable.** `reply_annexures.annexure_no` is given once per notice, in
+   the order each recipe and issue first built a ready or partial version, and kept by every later
+   version (rebuilds, a deleted issue). A number left by an annexure that drops out is not reused:
+   a reply already sent may cite it. `{{annexure_list}}` lists the current annexures by that number.
+   The annexure exports (`src/lib/reply/export.ts`) can read the number from the row.
+5. **Facts changed since vN.** `gst_notices.reply_facts_changed_at` is stamped when a fact a reply
+   uses changes (form, section, period, year, DIN, demand, dates, reference, officer). The Draft tab
+   compares it, the issues (added, changed, removed) and the annexures built again with the
+   version's `created_at`, and says what changed (`src/lib/replyPack/stale.ts`).
+6. **The assistant cites the figures.** `ai_assist_begin` hands over each annexure's number,
+   headline, heads and lines (15 at most, notes 5), its title led by "Annexure N", and every usable
+   annexure as a document of the case (role evidence) whose summary is the heads and whose
+   paragraphs are the reconciliation lines, so the runner as it is now prints them in full.
+7. **An issue's amount lowered under its explained amount** brings the explained amount down to it
+   (trigger `notice_issues_clamp_explained`, and the Issues dialog says so); an explained amount
+   typed over the amount is still refused (the CHECK stays) with a message in words.
+8. **The reply pack** (Draft tab → Reply pack, Word or PDF; `src/lib/replyPack/`): the house
+   letterhead, the identification, the reply (the version filed, else the approved one, else the
+   latest marked DRAFT: a watermark on every PDF page, "DRAFT" in the Word title and running head),
+   the annexure index and each current annexure's working headed "Annexure N", with every row's
+   source; "Page x of y". The notice is named by its short link (`docHrefAbsolute`), never a
+   storage address. "Download reply (Word)" gives the reply alone on the letterhead.

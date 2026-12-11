@@ -31,7 +31,7 @@ import { CaseTimeline } from '@/components/notices/cases/CaseTimeline';
 import { KindFacts } from '@/components/notices/cases/KindFacts';
 import { NextStepCard } from '@/components/notices/cases/NextStepCard';
 import { CaseAdminActions } from '@/components/notices/cases/CaseAdminActions';
-import { CounselBriefButton } from '@/components/notices/cases/CounselBriefButton';
+import { CaseFilePdfButton } from '@/components/notices/cases/CaseFilePdfButton';
 import { CaseChainPanel } from '@/components/notices/cases/CaseChainPanel';
 import { WaitingChip } from '@/components/notices/cases/WaitingChip';
 import { StatusStrip } from '@/components/notices/cases/StatusStrip';
@@ -254,7 +254,7 @@ const NoticeCasePage: React.FC = () => {
           )}
           <CaseAdminActions clientId={clientId} caseKey={r.case_key as string} open={!!r.is_open} />
           {track !== 'refund' && (
-            <CounselBriefButton clientId={clientId} caseKey={r.case_key as string}
+            <CaseFilePdfButton clientId={clientId} caseKey={r.case_key as string}
               appealKey={side === 'appeal' ? (sp.get('appeal') ?? appeals[0]?.appeal_key ?? null) : null} />
           )}
           {track === 'refund' && r.case_id && (

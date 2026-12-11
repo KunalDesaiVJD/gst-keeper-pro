@@ -181,3 +181,34 @@ test('tokens: iterations when there are any, else the top-level usage; keys scru
   assert.deepEqual(billedTokens(null), { input: 0, output: 0 });
   assert.equal(scrub('bad key sk-ant-api03-abcDEF_123-xyz given'), 'bad key sk-ant-… given');
 });
+
+test('a schema the API will not compile ("The compiled grammar is too large") is asked again with the schema in the instructions, read from the text', async () => {
+  const flat = {
+    fields: [{ key: 'gstin', value: SPEC.gstin, page: 1, quote: `GSTIN: ${SPEC.gstin}` }],
+    demand: { stated: true, lines: [{ head: 'cgst', component: 'tax', amount: 25000 }, { head: 'sgst', component: 'tax', amount: 25000 }], page: 1, quote: 'Total' },
+    issues: [], documents_asked: [], summary: 'A notice.',
+  };
+  script = [
+    { status: 400, errorType: 'invalid_request_error', message: 'The compiled grammar is too large' },
+    { blocks: [{ type: 'text', text: '```json\n' + JSON.stringify(flat) + '\n```' }], stop_reason: 'end_turn' },
+  ];
+  const out = await readNotice(client(), req());
+  assert.equal(fake.seen.length, 2);
+  assert.ok(fake.seen[0].body.output_config.format, 'first asked with the schema');
+  assert.equal(fake.seen[1].body.output_config.format, undefined, 'then without');
+  assert.match(String(fake.seen[1].body.system), /It must match this JSON Schema/);
+  assert.equal(out.ok, true);
+  if (out.ok) {
+    assert.equal(out.reading.gstin.value, SPEC.gstin);
+    assert.equal(out.reading.demand.cgst.tax, 25000);
+    assert.equal(out.usage.json_mode, 'text');
+    assert.equal(out.usage.calls, 2);
+  }
+});
+
+test('JSON that is no reading (no fields, issues or summary) fails as bad output', async () => {
+  script = [{ blocks: [{ type: 'text', text: '{"answer": 42}' }], stop_reason: 'end_turn' }];
+  const out = await readNotice(client(), req());
+  assert.equal(out.ok, false);
+  if (!out.ok) assert.deepEqual([out.status, out.reason], ['failed', 'bad_output']);
+});

@@ -21,6 +21,9 @@ import { Note } from '@/components/gstr9/ui';
 import { WS_BTN, WS_CONTROL } from '@/components/workspace/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { saveDraft, type Workspace } from '@/lib/noticeWorkspace';
+import { mergeIntoDraft, replaceInDraft } from '@/lib/replyPack/merge';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { versionAsk } from './versionAck';
 import { fmtAgo } from '@/lib/noticeFormat';
 import {
   askAssistant, assistExamples, assistFeedback, assistOutput, assistRunsKey, caseDocsKey, loadAssistRuns, loadCaseDocuments,
@@ -63,6 +66,7 @@ const ExampleChip: React.FC<{ n: number; ex: AssistExample | undefined }> = ({ n
 export const AssistantTab: React.FC<{ ws: Workspace; canEdit: boolean; onChanged: () => void; onOpenDraft: () => void }> = ({ ws, canEdit, onChanged, onOpenDraft }) => {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const n = ws.notice;
   const [mode, setMode] = useState<AssistMode>('draft');
   const [issueId, setIssueId] = useState<string>('all');
@@ -105,20 +109,49 @@ export const AssistantTab: React.FC<{ ws: Workspace; canEdit: boolean; onChanged
     }
   };
 
+  const runMode = (run?.mode ?? 'draft') as AssistMode;
   const chosen = parts.filter((p) => p.keep && p.text.trim());
   const block = chosen.map((p) => [p.heading.trim(), p.text.trim()].filter(Boolean).join('\n')).join('\n\n');
 
+  // "Use in draft" (audit of 11 December 2026): a part goes into its issue's
+  // section of the draft, else before the closing, never after the signature;
+  // an improved text takes the place of the text it improves. Into the open
+  // draft, or as the next version through the one door (versionAsk).
   const useInDraft = async () => {
     if (!run || !user || !chosen.length) return;
     setSaving(true);
     try {
       const latest = ws.drafts[0] ?? null;
-      const body = latest?.body?.trim() ? `${latest.body.trim()}\n\n${block}` : block;
-      await saveDraft(n.id, body, latest, { id: user.id, firstName: user.firstName });
+      const base = latest?.body ?? '';
+      let body: string;
+      let where: string;
+      const target = runMode === 'improve' ? (run.input_text ?? '').trim() : '';
+      const replaced = target && base.trim() ? replaceInDraft(base, target, block) : null;
+      if (replaced !== null) {
+        body = replaced;
+        where = 'in place of the text it improves';
+      } else if (!base.trim()) {
+        body = block;
+        where = 'as the draft';
+      } else {
+        const m = mergeIntoDraft(base, chosen.map((p) => ({ issueSeq: runMode === 'improve' ? 0 : p.issue_seq, heading: p.heading, text: p.text })),
+          ws.issues.map((i) => ({ seq: i.seq, title: i.title })));
+        body = m.body;
+        const inSection = m.placed.filter((x) => x === 'section').length;
+        const before = m.placed.filter((x) => x === 'before_closing' || x === 'end').length;
+        where = [inSection ? `${inSection} into ${inSection === 1 ? 'its issue' : 'their issues'}` : null,
+          before ? `${before} before the closing` : null].filter(Boolean).join(', ')
+          + (runMode === 'improve' && target ? ' (the text it improves is not in the draft as it was given)' : '');
+      }
+      if (body.trim() === base.trim()) { toast.info('That text is already in the draft.'); return; }
+      const r = await saveDraft(n.id, body, latest, { id: user.id, firstName: user.firstName }, false, versionAsk(confirm));
+      if (!r) return;
+      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. Reload the page, then use it again.`); onChanged(); return; }
       const kept = await assistFeedback(run.id, 'used', chosen.map((p) => ({
         issue_id: ws.issues.find((i) => i.seq === p.issue_seq)?.id ?? null, text: [p.heading.trim(), p.text.trim()].filter(Boolean).join('\n'),
       })), user.firstName ?? null);
-      toast.success(`Added to the draft${kept ? `; ${kept} part${kept === 1 ? '' : 's'} kept as the firm's example` : ''}.`);
+      const into = latest && r.version !== latest.version ? `draft v${r.version}` : 'the draft';
+      toast.success(`Added to ${into}${where ? `: ${where}` : ''}${kept ? `; ${kept} part${kept === 1 ? '' : 's'} kept as the firm's example` : ''}.`);
       await qc.invalidateQueries({ queryKey: assistRunsKey(n.id) });
       onChanged();
       onOpenDraft();
@@ -148,7 +181,6 @@ export const AssistantTab: React.FC<{ ws: Workspace; canEdit: boolean; onChanged
   };
 
   const disabled = busy || (mode === 'ask' && !question.trim()) || (mode === 'improve' && !text.trim());
-  const runMode = (run?.mode ?? 'draft') as AssistMode;
 
   return (
     <div className="space-y-3">

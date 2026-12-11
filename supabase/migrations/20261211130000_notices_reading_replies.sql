@@ -24,10 +24,14 @@
 --      the DRC-03 linked to the notice, the officer to the one the reader found
 --      where the portal gives only a State.
 --   5. The reader: a reading of another paper (a form code or a portal
---      reference that is not the notice's) applies nothing (needs_review); a
+--      reference that is not the notice's, or one notice-ai 1.9.0 itself
+--      reports as another document, checks.document.ok false) applies nothing
+--      (needs_review); a
 --      financial year is compared by its key; a State against an officer is no
 --      conflict (the officer is kept in read_fields.officer); a period before
---      1 July 2017 starts on 1 July 2017.
+--      1 July 2017 starts on 1 July 2017. A claim carries last_reason (why
+--      the earlier try ended), and ai_jobs_reap marks a job it re-queues
+--      'worker_limit', so that try reads fewer pages.
 --   6. Documents failed as whole scans are queued again (the Claude API key
 --      path reads scans natively), and notice readings that failed with
 --      "compiled grammar is too large" are queued again for the redeployed
@@ -705,7 +709,9 @@ $function$;
 REVOKE ALL ON FUNCTION public.notice_apply_reading(uuid, uuid, text, jsonb, boolean) FROM PUBLIC, anon, authenticated;
 
 -- notice_read_finish as on live (20261009100000), with: a reading of another
--- paper applies nothing (needs_review, the reading kept for display); a period
+-- paper applies nothing (needs_review, the reading kept for display), whether
+-- the reader said so (checks.document.ok false, notice-ai 1.9.0) or the form or
+-- reference it found says so; a period
 -- before 1 July 2017 starts on 1 July 2017, and one that ended before it is
 -- not taken.
 CREATE OR REPLACE FUNCTION public.notice_read_finish(p_extraction_id uuid, p_agent text, p_status text, p_result jsonb DEFAULT NULL::jsonb, p_usage jsonb DEFAULT NULL::jsonb, p_error text DEFAULT NULL::text, p_reason_class text DEFAULT NULL::text)
@@ -728,6 +734,7 @@ DECLARE
   v_touched boolean;
   v_added   int := 0;
   v_other   text;
+  v_why     text;
   k         text;
   f         jsonb;
   e         jsonb;
@@ -795,16 +802,25 @@ BEGIN
     RETURN jsonb_build_object('status', 'done', 'outcome', 'gstin_mismatch');
   END IF;
 
-  -- 20261211130000: nor is a reading of another paper (another form, or another
-  -- portal reference): a person looks at it; the reading stays for display.
+  -- 20261211130000: nor is a reading of another paper: one the reader itself
+  -- found to be another document (checks.document, notice-ai 1.9.0: another
+  -- reference or form printed on it), or one whose form code or portal
+  -- reference printed on it is not the notice's (notice_read_other_paper). A
+  -- person looks at it; the reading stays for display. One event either way.
+  v_why := CASE WHEN (p_result #>> '{checks,document,ok}') = 'false'
+                THEN coalesce(nullif(p_result #>> '{checks,document,why}', ''), 'other_document') END;
   v_other := public.notice_read_other_paper(v_x.notice_id, p_result -> 'checks');
-  IF v_other IS NOT NULL THEN
+  IF v_why IS NOT NULL OR v_other IS NOT NULL THEN
     UPDATE public.notice_extractions
-       SET outcome = 'needs_review', checks = coalesce(checks, '{}'::jsonb) || jsonb_build_object('other_paper', v_other)
+       SET outcome = 'needs_review',
+           checks = coalesce(checks, '{}'::jsonb)
+                    || jsonb_build_object('other_paper', coalesce(v_other, replace(v_why, '_', ' ')))
      WHERE id = v_x.id;
     PERFORM public.notice_log_event(v_x.notice_id, 'read_by_ai', NULL,
-      jsonb_build_object('outcome', 'needs_review', 'other_paper', v_other, 'extraction_id', v_x.id), NULL, 'Notice reader');
-    RETURN jsonb_build_object('status', 'done', 'outcome', 'needs_review', 'other_paper', v_other);
+      jsonb_strip_nulls(jsonb_build_object('outcome', 'needs_review', 'why', v_why, 'other_paper', v_other, 'extraction_id', v_x.id)),
+      NULL, 'Notice reader');
+    RETURN jsonb_strip_nulls(jsonb_build_object('status', 'done', 'outcome', 'needs_review', 'why', coalesce(v_why, 'other_paper'),
+                                                'other_paper', v_other));
   END IF;
 
   -- Only fields whose quote was found on the page (demand: amounts that add up).
@@ -881,6 +897,154 @@ BEGIN
 END;
 $function$;
 GRANT EXECUTE ON FUNCTION public.notice_read_finish(uuid, text, text, jsonb, jsonb, text, text) TO anon, authenticated, service_role;
+
+-- ai_jobs_reap as on live (20261009100000), with: a job re-queued after the
+-- Edge Function's limit stopped it is marked reason_class 'worker_limit' (not
+-- only one failed for good), so the next try (ai_claim_next's last_reason)
+-- reads fewer pages (notice-ai runner.ts textPlan).
+CREATE OR REPLACE FUNCTION public.ai_jobs_reap()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_n int := 0;
+  v_m int := 0;
+BEGIN
+  WITH r AS (
+    UPDATE public.notice_extractions
+       SET status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+           reason_class = 'worker_limit',
+           error = CASE WHEN attempts >= 3 THEN 'The reading was stopped three times before it finished (the Edge Function''s time limit). Raise "Seconds per run" in Settings if the plan allows, or read it again.' ELSE error END,
+           finished_at = CASE WHEN attempts >= 3 THEN now() END,
+           agent_id = NULL, claimed_at = NULL
+     WHERE source = 'ai' AND status = 'running' AND agent_id LIKE 'edge%' AND claimed_at < now() - interval '12 minutes'
+    RETURNING 1)
+  SELECT count(*)::int INTO v_n FROM r;
+  WITH r AS (
+    UPDATE public.ai_documents
+       SET status = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END,
+           reason_class = 'worker_limit',
+           error = CASE WHEN attempts >= 3 THEN 'The reading was stopped three times before it finished (the Edge Function''s time limit).' ELSE error END,
+           finished_at = CASE WHEN attempts >= 3 THEN now() END,
+           agent_id = NULL, claimed_at = NULL
+     WHERE status = 'running' AND claimed_at < now() - interval '12 minutes'
+    RETURNING 1)
+  SELECT count(*)::int INTO v_m FROM r;
+  RETURN v_n + v_m;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.ai_jobs_reap() FROM PUBLIC, anon, authenticated;
+
+-- ai_claim_next as on live (20261013110000), with: the claim says why the
+-- earlier try ended ('last_reason', the job's reason_class), so a try after one
+-- the Edge Function's limit stopped reads fewer pages (notice-ai 1.9.0).
+CREATE OR REPLACE FUNCTION public.ai_claim_next(p_agent text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_s    public.ai_settings;
+  v_x    public.notice_extractions;
+  v_d    public.ai_documents;
+  v_why  text;
+  v_g    record;
+  v_np   int;
+  v_dp   int;
+  v_kind text;
+  i      int := 0;
+BEGIN
+  SELECT * INTO v_s FROM public.ai_settings WHERE id;
+  IF NOT coalesce(v_s.read_enabled, false) THEN RETURN jsonb_build_object('idle', 'off'); END IF;
+  IF coalesce(v_s.runner, 'edge') <> 'edge' THEN RETURN jsonb_build_object('idle', 'runner'); END IF;
+  PERFORM public.ai_jobs_reap();
+  IF public.ai_spend_today_usd() >= v_s.daily_cap_usd THEN RETURN jsonb_build_object('capped', true); END IF;
+  LOOP
+    i := i + 1;
+    EXIT WHEN i > 25;
+    v_x := NULL;
+    v_d := NULL;
+    SELECT x.priority INTO v_np FROM public.notice_extractions x
+     WHERE x.source = 'ai' AND x.status = 'queued' AND (x.not_before IS NULL OR x.not_before <= now())
+     ORDER BY x.priority DESC LIMIT 1;
+    SELECT d.priority INTO v_dp FROM public.ai_documents d
+     WHERE v_s.read_documents AND d.status = 'queued' AND (d.not_before IS NULL OR d.not_before <= now())
+       AND NOT (d.role = 'reply' AND d.case_id IS NOT NULL AND EXISTS (
+             SELECT 1 FROM public.notice_extractions x2 JOIN public.gst_notices g2 ON g2.id = x2.notice_id
+              WHERE g2.client_id = d.client_id AND g2.case_id = d.case_id AND x2.source = 'ai' AND x2.status IN ('queued', 'running')))
+     ORDER BY d.priority DESC LIMIT 1;
+    IF v_np IS NULL AND v_dp IS NULL THEN RETURN NULL; END IF;
+    v_kind := CASE WHEN v_np IS NOT NULL AND (v_dp IS NULL OR v_np >= v_dp) THEN 'notice' ELSE 'document' END;
+
+    IF v_kind = 'notice' THEN
+      SELECT x.* INTO v_x FROM public.notice_extractions x JOIN public.gst_notices g ON g.id = x.notice_id
+       WHERE x.source = 'ai' AND x.status = 'queued' AND (x.not_before IS NULL OR x.not_before <= now())
+       ORDER BY x.priority DESC, g.issue_date DESC NULLS LAST, x.created_at
+       LIMIT 1
+       FOR UPDATE OF x SKIP LOCKED;
+      IF v_x.id IS NULL THEN RETURN NULL; END IF;
+      v_why := public.ai_read_allowed(v_x.client_id);
+      IF v_why IS NOT NULL THEN
+        UPDATE public.notice_extractions SET status = 'cancelled', reason_class = v_why, finished_at = now() WHERE id = v_x.id;
+        CONTINUE;
+      END IF;
+      UPDATE public.notice_extractions
+         SET status = 'running', agent_id = p_agent, claimed_at = now(), attempts = attempts + 1
+       WHERE id = v_x.id;
+      SELECT g.form_code, g.reference_number, g.issue_date, c.gstin
+        INTO v_g FROM public.gst_notices g JOIN public.clients c ON c.id = g.client_id WHERE g.id = v_x.notice_id;
+      RETURN jsonb_build_object(
+        'kind', 'notice',
+        'extraction_id', v_x.id, 'notice_id', v_x.notice_id, 'client_id', v_x.client_id,
+        'document_url', v_x.document_url, 'document_label', v_x.document_label,
+        'form_code', v_g.form_code, 'reference_number', v_g.reference_number, 'issue_date', v_g.issue_date,
+        'client_gstin', v_g.gstin, 'attempt', v_x.attempts + 1, 'last_reason', v_x.reason_class,
+        'model', v_s.model, 'effort', v_s.effort, 'max_pages', v_s.max_pages,
+        'price_in_per_mtok', v_s.price_in_per_mtok, 'price_out_per_mtok', v_s.price_out_per_mtok,
+        'issue_codes', (SELECT jsonb_agg(jsonb_build_object('code', t.code, 'title', t.title) ORDER BY t.sort)
+                          FROM public.reply_issue_types t WHERE t.is_active));
+    END IF;
+
+    SELECT d.* INTO v_d FROM public.ai_documents d
+     WHERE d.status = 'queued' AND (d.not_before IS NULL OR d.not_before <= now())
+       AND NOT (d.role = 'reply' AND d.case_id IS NOT NULL AND EXISTS (
+             SELECT 1 FROM public.notice_extractions x2 JOIN public.gst_notices g2 ON g2.id = x2.notice_id
+              WHERE g2.client_id = d.client_id AND g2.case_id = d.case_id AND x2.source = 'ai' AND x2.status IN ('queued', 'running')))
+     ORDER BY d.priority DESC, d.sort_date DESC NULLS LAST, d.created_at
+     LIMIT 1
+     FOR UPDATE SKIP LOCKED;
+    IF v_d.id IS NULL THEN RETURN NULL; END IF;
+    v_why := public.ai_read_allowed(v_d.client_id);
+    IF v_why IS NOT NULL THEN
+      UPDATE public.ai_documents SET status = 'cancelled', reason_class = v_why, finished_at = now() WHERE id = v_d.id;
+      CONTINUE;
+    END IF;
+    UPDATE public.ai_documents
+       SET status = 'running', agent_id = p_agent, claimed_at = now(), attempts = attempts + 1
+     WHERE id = v_d.id;
+    SELECT g.form_code, g.reference_number, g.issue_date, g.financial_year, c.gstin
+      INTO v_g FROM public.clients c LEFT JOIN public.gst_notices g ON g.id = v_d.notice_id WHERE c.id = v_d.client_id;
+    RETURN jsonb_build_object(
+      'kind', 'document',
+      'document_id', v_d.id, 'client_id', v_d.client_id, 'notice_id', v_d.notice_id, 'case_id', v_d.case_id,
+      'source', v_d.source, 'role', v_d.role, 'folder_section', v_d.folder_section,
+      'document_url', v_d.url, 'document_label', v_d.label, 'body', v_d.body, 'context', coalesce(v_d.context, '{}'::jsonb),
+      'form_code', v_g.form_code, 'reference_number', v_g.reference_number, 'issue_date', v_g.issue_date,
+      'financial_year', v_g.financial_year, 'client_gstin', v_g.gstin, 'attempt', v_d.attempts + 1,
+      'last_reason', v_d.reason_class,
+      'model', coalesce(nullif(v_s.doc_model, ''), v_s.model), 'effort', v_s.doc_effort, 'max_pages', v_s.doc_max_pages,
+      'price_in_per_mtok', v_s.price_in_per_mtok, 'price_out_per_mtok', v_s.price_out_per_mtok,
+      'issue_codes', (SELECT jsonb_agg(jsonb_build_object('code', t.code, 'title', t.title) ORDER BY t.sort)
+                        FROM public.reply_issue_types t WHERE t.is_active),
+      'case_paragraphs', CASE WHEN v_d.role = 'reply' THEN public.ai_case_paragraphs(v_d.client_id, v_d.case_id, v_d.notice_id) END);
+  END LOOP;
+  RETURN NULL;
+END;
+$function$;
+GRANT EXECUTE ON FUNCTION public.ai_claim_next(text) TO anon, authenticated, service_role;
 
 -- Readings on file, by the same rules (each step a no-op once done).
 -- (a) A reading of another paper: needs review, and what it applied that a

@@ -144,12 +144,45 @@ export const assignOwner = (id: string, owner: { userId: string; name: string } 
 export const setPriority = (id: string, priority: 'High' | 'Medium' | 'Low' | null, actor: NoticeActor) =>
   update(id, { priority }, actor);
 
-export async function logReply(id: string, v: { date: string; ref: string | null; arn: string | null }, actor: NoticeActor) {
-  await update(id, {
-    reply_date: v.date, reply_ref_number: v.ref,
-    submission_arn: v.arn || undefined, submission_date: v.arn ? v.date : undefined,
-    stage: 'filed',
-  }, actor);
+/** Whether the database lacks a function (a migration not yet applied): the old path is used then. */
+const missingFn = (e: { code?: string; message?: string } | null) =>
+  !!e && (e.code === 'PGRST202' || e.code === '42883' || /Could not find the function/i.test(e.message ?? ''));
+
+export type LogReplyResult =
+  | { kind: 'logged'; version: number | null }
+  /** A version not approved, or none while the notice has drafts: the person gives a reason. */
+  | { kind: 'needs_reason'; version: number | null; approvedVersion: number | null };
+
+/**
+ * Logs the reply filed on the portal with the version filed
+ * (notice_reply_log, 20261211140000): the approved version needs no word,
+ * another one (or none) a reason. The version becomes Filed, the notice
+ * names it (filed_draft_id) and moves to Filed.
+ */
+export async function logReply(
+  id: string,
+  v: { date: string; ref: string | null; arn: string | null; draftId?: string | null; reason?: string | null },
+  actor: NoticeActor,
+): Promise<LogReplyResult> {
+  const { data, error } = await supabase.rpc('notice_reply_log', {
+    p_notice_id: id, p_date: v.date, p_ref: v.ref, p_arn: v.arn, p_draft_id: v.draftId ?? null,
+    p_reason: v.reason ?? null, p_actor_id: actor.id ?? null, p_actor_name: actor.firstName ?? null,
+  });
+  if (missingFn(error)) {
+    await update(id, {
+      reply_date: v.date, reply_ref_number: v.ref,
+      submission_arn: v.arn || undefined, submission_date: v.arn ? v.date : undefined,
+      stage: 'filed',
+    }, actor);
+    return { kind: 'logged', version: null };
+  }
+  if (error) throw new Error(error.message);
+  const o = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
+  if (o.error === 'gone') throw new Error('This notice is no longer on record.');
+  if (o.error === 'no_such_draft') throw new Error('That draft version is no longer on record; reload the page.');
+  const num = (x: unknown) => (typeof x === 'number' ? x : null);
+  if (o.needs === 'reason') return { kind: 'needs_reason', version: num(o.version), approvedVersion: num(o.approved_version) };
+  return { kind: 'logged', version: num(o.version) };
 }
 
 export async function logOrder(id: string, v: { date: string; number: string | null; demand: number | null }, actor: NoticeActor) {
@@ -199,18 +232,26 @@ const ISSUE_FIELDS = ['title', 'detail', 'amount', 'explained_amount', 'position
  * explained_by: null when staff typed the explained amount, so an evidence
  * recipe leaves it alone from then on.
  */
+/** The explained amount over the amount (CHECK notice_issues_explained_le_amount), in words. */
+function issueError(error: { message: string; code?: string }): Error {
+  if (/explained_le_amount/.test(error.message)) {
+    return new Error('The explained amount cannot be more than the amount in the notice. Lower the explained amount, or raise the amount.');
+  }
+  return new Error(error.message);
+}
+
 export async function saveIssue(noticeId: string, issue: IssueInput & { id?: string; seq?: number }, actor: NoticeActor) {
   const payload: TablesUpdate<'notice_issues'> = {};
   for (const k of ISSUE_FIELDS) if (issue[k] !== undefined) (payload as Record<string, unknown>)[k] = issue[k];
   if (issue.id) {
     const { error } = await supabase.from('notice_issues').update({ ...payload, updated_by_name: actor.firstName ?? null }).eq('id', issue.id);
-    if (error) throw error;
+    if (error) throw issueError(error);
     return;
   }
   const { error } = await supabase.from('notice_issues').insert({
     ...payload, title: issue.title, seq: issue.seq, notice_id: noticeId, created_by: actor.id ?? null, created_by_name: actor.firstName ?? null,
   });
-  if (error) throw error;
+  if (error) throw issueError(error);
 }
 
 export async function deleteIssue(id: string, actor: NoticeActor) {
@@ -221,18 +262,76 @@ export async function deleteIssue(id: string, actor: NoticeActor) {
 }
 
 // ── Drafts ─────────────────────────────────────────────────────────────────
-/** Saves the text: into the open draft, or as the next version when the latest is with / past review. */
-export async function saveDraft(noticeId: string, body: string, latest: NoticeDraft | null, actor: NoticeActor, asNewVersion = false) {
-  if (latest && !asNewVersion && (latest.status === 'draft' || latest.status === 'changes_requested')) {
-    const { error } = await supabase.from('notice_drafts').update({ body, author_id: actor.id ?? null, author_name: actor.firstName ?? null }).eq('id', latest.id);
-    if (error) throw error;
-    return;
-  }
-  const { error } = await supabase.from('notice_drafts').insert({
-    notice_id: noticeId, version: (latest?.version ?? 0) + 1, body,
-    author_id: actor.id ?? null, author_name: actor.firstName ?? null,
+export type VersionNeed = 'withdraw_review' | 'supersede_approved';
+
+/** What starting a new version came to (notice_draft_new_version / notice_reply_option_use). */
+export type VersionResult =
+  | { kind: 'created'; draftId: string | null; version: number | null }
+  /** A version is with the partner or approved: the person confirms first. */
+  | { kind: 'needs'; needs: VersionNeed; version: number }
+  /** Someone else saved a newer version meanwhile. */
+  | { kind: 'stale'; version: number | null };
+
+function versionResult(data: unknown): VersionResult {
+  const o = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
+  if (o.error === 'gone') throw new Error('This notice is no longer on record.');
+  if (o.error === 'stale') return { kind: 'stale', version: typeof o.version === 'number' ? o.version : null };
+  if (o.needs === 'withdraw_review' || o.needs === 'supersede_approved') return { kind: 'needs', needs: o.needs, version: Number(o.version) };
+  return { kind: 'created', draftId: typeof o.draft_id === 'string' ? o.draft_id : null, version: typeof o.version === 'number' ? o.version : null };
+}
+
+/** The draft open for editing: the latest, while it is a draft or sent back. */
+export const isOpenDraft = (d: NoticeDraft | null | undefined) => !!d && (d.status === 'draft' || d.status === 'changes_requested');
+
+/**
+ * The one door for a new version (Edit as vN+1, Save as vN+1, Use in draft,
+ * a reply option): asks the database, and when a version is with the partner
+ * or approved asks the person (`ask`) and tries again with their word. Null
+ * when the person said no.
+ */
+export async function withVersionAck(call: (ack: VersionNeed | null) => Promise<VersionResult>,
+                                     ask: (need: VersionNeed, version: number) => Promise<boolean>): Promise<VersionResult | null> {
+  const first = await call(null);
+  if (first.kind !== 'needs') return first;
+  if (!(await ask(first.needs, first.version))) return null;
+  return call(first.needs);
+}
+
+/** A new version with this text (notice_draft_new_version), as the person. */
+export async function newDraftVersion(noticeId: string, body: string, latest: NoticeDraft | null, actor: NoticeActor, ack: VersionNeed | null = null): Promise<VersionResult> {
+  const { data, error } = await supabase.rpc('notice_draft_new_version', {
+    p_notice_id: noticeId, p_body: body, p_expect_latest: latest?.id ?? null, p_ack: ack,
+    p_author_id: actor.id ?? null, p_author_name: actor.firstName ?? null,
   });
+  if (missingFn(error)) {
+    const ins = await supabase.from('notice_drafts').insert({
+      notice_id: noticeId, version: (latest?.version ?? 0) + 1, body, author_id: actor.id ?? null, author_name: actor.firstName ?? null,
+    }).select('id, version').single();
+    if (ins.error) throw ins.error;
+    return { kind: 'created', draftId: ins.data.id, version: ins.data.version };
+  }
+  if (error) throw new Error(error.message);
+  return versionResult(data);
+}
+
+/** Saves the text into the open draft (the latest, while a draft or sent back). */
+export async function updateOpenDraft(draft: NoticeDraft, body: string, actor: NoticeActor) {
+  const { error } = await supabase.from('notice_drafts').update({ body, author_id: actor.id ?? null, author_name: actor.firstName ?? null }).eq('id', draft.id);
   if (error) throw error;
+}
+
+/**
+ * Saves the text: into the open draft, or as the next version (through
+ * withVersionAck: a version with the partner or approved is set aside only
+ * with the person's word). Null when the person said no.
+ */
+export async function saveDraft(noticeId: string, body: string, latest: NoticeDraft | null, actor: NoticeActor,
+                                asNewVersion: boolean, ask: (need: VersionNeed, version: number) => Promise<boolean>): Promise<VersionResult | null> {
+  if (latest && !asNewVersion && isOpenDraft(latest)) {
+    await updateOpenDraft(latest, body, actor);
+    return { kind: 'created', draftId: latest.id, version: latest.version };
+  }
+  return withVersionAck((ack) => newDraftVersion(noticeId, body, latest, actor, ack), ask);
 }
 
 // ── Reply options (Phase 4b): prepared by the database from the notice's facts,
@@ -248,13 +347,13 @@ export async function loadReplyOptions(noticeId: string): Promise<ReplyOption[]>
 }
 
 /** Starts the next draft version from an option (notice_reply_option_use); an existing draft is never overwritten. */
-export async function startDraftFromOption(optionId: string, actor: NoticeActor): Promise<{ draftId: string | null; version: number | null }> {
-  const { data, error } = await supabase.rpc('notice_reply_option_use', {
-    p_option_id: optionId, p_author_id: actor.id ?? null, p_author_name: actor.firstName ?? null,
-  });
+export async function startDraftFromOption(optionId: string, actor: NoticeActor, ack: VersionNeed | null = null): Promise<VersionResult> {
+  const args = { p_option_id: optionId, p_author_id: actor.id ?? null, p_author_name: actor.firstName ?? null };
+  let { data, error } = await supabase.rpc('notice_reply_option_use', { ...args, p_ack: ack ?? undefined });
+  // Before 20261211140000 the function takes no p_ack.
+  if (missingFn(error)) ({ data, error } = await supabase.rpc('notice_reply_option_use', args));
   if (error) throw error;
-  const o = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
-  return { draftId: typeof o.draft_id === 'string' ? o.draft_id : null, version: typeof o.version === 'number' ? o.version : null };
+  return versionResult(data);
 }
 
 /** Prepares the notice's options again from its current facts (forced), returning how many there are. */

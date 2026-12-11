@@ -8,9 +8,12 @@
 // in Table 5.1 of the same returns is set against it.
 import type { AnnexureRow, AnnexureTable, FilingStatusRow, HeadAmounts, PortalData, RecipeContext, RecipeResult } from '../types';
 import { computeItcOffset } from '@/utils/gstr3bReports';
-import { computeInterest, dueDayForReturn } from '@/utils/interestLateFee';
+import { computeInterest } from '@/utils/interestLateFee';
 import { addHeads, mapHeads, r2, subHeads, zeroHeads } from '../portal';
-import { daysBetween, dateLabel, dueDateIso, periodLabel, PERIOD_SOURCE_WORDS } from '../periods';
+import { daysBetween, dateLabel, periodLabel, periodsLabel, sortPeriods, PERIOD_SOURCE_WORDS } from '../periods';
+import { isQuarterly, quarterMonthsOf, returnMonthOf } from '../qrmp';
+import { interestSegments, rateDays, TO_CONFIRM, type Citation } from '../law/gstr3bRelief';
+import { dueOf, taxpayerFor } from './dueDates';
 import {
   activeHeads, buildHeads, cellState, fetchPlan, fmtHeadsWords, headCells, headColumns, inputsOf, line, lookup, missingWords,
   monthSource, noticeFigures, RECIPE_VERSION, refOf, rupees, statusOf, toPayOf,
@@ -38,19 +41,33 @@ export function cashPortion(g3: NonNullable<ReturnType<ReturnType<typeof lookup>
   return { cash: mapHeads(addHeads(fwdCash, g3.t31d), r2), asPaid: false };
 }
 
+/** Interest on cash for a sum of rate × days (rate in % a year, 365-day year). */
+export function interestAt(cash: HeadAmounts, rateDaysSum: number): HeadAmounts {
+  const f = rateDaysSum / 100 / 365;
+  return mapHeads(cash, (v) => r2(v * f));
+}
+
 export function interest(ctx: RecipeContext, data: PortalData): RecipeResult {
   const title = 'Interest on late GSTR-3B (s.50)';
   if (!ctx.period.periods.length) return needsPeriod(ctx, title);
   const l = lookup(data);
-  const months = ctx.period.periods;
+  // A QRMP quarter has one GSTR-3B, keyed on its last month.
+  const months = sortPeriods(ctx.period.periods.map((p) => returnMonthOf(ctx.client, 'GSTR3B', p)));
+  const quarterly = ctx.period.periods.some((p) => isQuarterly(ctx.client, p));
+  const monthLabel = (p: string) => (isQuarterly(ctx.client, p) ? `${periodsLabel(quarterMonthsOf(p))} (quarter)` : periodLabel(p));
   let computed = zeroHeads(), paid = zeroHeads(), cashAll = zeroHeads();
   let estimates = 0, accruing = 0;
   const used: string[] = [];
   const missing: string[] = [];
-  const rows: { p: string; cash?: HeadAmounts; int?: HeadAmounts; paid?: HeadAmounts; due: string; filed: string | null; days: number; basis: string; refs: AnnexureRow['_source']; words?: string }[] = [];
+  const reliefNotes = new Set<string>();
+  const cites = new Map<string, Citation>();
+  const rows: { p: string; cash?: HeadAmounts; int?: HeadAmounts; paid?: HeadAmounts; due: string; filed: string | null; days: number; basis: string; rates?: string; refs: AnnexureRow['_source']; words?: string }[] = [];
   for (const p of months) {
     const fs = filingRow(data, ['GSTR-3B', 'GSTR-3B (Q)'], p);
-    const due = dueDateIso(p, fs?.targetDate ?? dueDayForReturn('GSTR-3B', ctx.client.dueDay1, ctx.client.dueDay2));
+    const d = dueOf(ctx, data, 'GSTR3B', p, fs);
+    const due = d.date;
+    d.cite.forEach((c) => cites.set(c.id, c));
+    if (d.assumed) reliefNotes.add(`${periodLabel(p)}: ${d.assumed}.`);
     const s = cellState(l, 'GSTR3B', p, ctx);
     const row = l.filed('GSTR3B', p);
     const refs = [...refOf(row), ...(fs ? [{ table: 'filing_status', period: p, label: 'Filing Status (tracker)', arn: fs.arn, pulled_at: fs.updatedAt, row_id: fs.id }] : [])];
@@ -61,10 +78,16 @@ export function interest(ctx: RecipeContext, data: PortalData): RecipeResult {
       const days = Math.max(0, daysBetween(due, filed));
       const { cash, asPaid } = cashPortion(g3);
       if (!asPaid) estimates += 1;
-      const int = interestOn(cash, days);
+      const seg = interestSegments(p, due, filed, taxpayerFor(ctx, data, p));
+      if (seg.note) reliefNotes.add(seg.note);
+      if (seg.relief) cites.set(seg.relief.cite.id, seg.relief.cite);
+      const int = interestAt(cash, rateDays(seg.segments));
       computed = addHeads(computed, int); paid = addHeads(paid, g3.interest); cashAll = addHeads(cashAll, cash);
       used.push(p);
-      rows.push({ p, cash, int, paid: g3.interest, due, filed, days, basis: asPaid ? 'As paid' : 'Estimate', refs });
+      const rates = seg.segments.length && seg.relief
+        ? seg.segments.map((x) => `${x.days} d at ${x.rate}%`).join(', ')
+        : days ? `${days} d at 18%` : '—';
+      rows.push({ p, cash, int, paid: g3.interest, due, filed, days, basis: asPaid ? 'As paid' : 'Estimate', rates, refs });
     } else if (s.state === 'not_filed') {
       accruing += 1;
       const days = Math.max(0, daysBetween(due, ctx.today));
@@ -84,24 +107,25 @@ export function interest(ctx: RecipeContext, data: PortalData): RecipeResult {
   const table: AnnexureTable = {
     key: 'interest_monthly',
     title: 'Interest month by month',
-    note: 'Days late = filing date − due date. Interest = cash part × 18% ÷ 365 × days late, per head.',
+    note: 'Days late = filing date − due date (the notified due date for Jul 2017 – Mar 2021). Interest = cash part × rate ÷ 365 × days, per head: 18% a year, except the reduced rates notified for Feb – Jul 2020 and Mar – May 2021.',
     columns: [
       { key: 'month', label: 'Month', kind: 'text' as const },
       { key: 'due', label: 'Due on', kind: 'text' as const },
       { key: 'filed', label: 'Filed on', kind: 'text' as const },
       { key: 'days', label: 'Days late', kind: 'int' as const },
       { key: 'basis', label: 'Cash part', kind: 'text' as const },
+      { key: 'rates', label: 'Rate (days × % a year)', kind: 'text' as const },
       ...headColumns('c', 'Paid in cash', heads),
       ...headColumns('i', 'Interest', heads),
       ...headColumns('p', 'Paid in 5.1', heads),
     ],
     rows: [
       ...rows.map((r): AnnexureRow => (r.words
-        ? { kind: 'missing', cells: { month: periodLabel(r.p), due: dateLabel(r.due), filed: '—', days: null, basis: r.words }, _source: r.refs }
+        ? { kind: 'missing', cells: { month: monthLabel(r.p), due: dateLabel(r.due), filed: '—', days: null, basis: r.words }, _source: r.refs }
         : {
           kind: 'data',
           cells: {
-            month: periodLabel(r.p), due: dateLabel(r.due), filed: dateLabel(r.filed), days: r.days, basis: r.basis,
+            month: monthLabel(r.p), due: dateLabel(r.due), filed: dateLabel(r.filed), days: r.days, basis: r.basis, rates: r.rates ?? '—',
             ...headCells('c', heads, r.cash!), ...headCells('i', heads, r.int!), ...headCells('p', heads, r.paid!),
           },
           _source: r.refs,
@@ -119,7 +143,7 @@ export function interest(ctx: RecipeContext, data: PortalData): RecipeResult {
     recipe: 'interest', status, title, periods: months, financialYear: ctx.period.financialYear,
     summary: {
       headline,
-      computed_label: 'Interest at 18% on the cash part for the days late',
+      computed_label: 'Interest on the cash part for the days late (18%, or the notified reduced rate)',
       heads: hl.lines,
       lines: [
         line('Tax paid in cash (as paid or estimated)', cashAll),
@@ -131,17 +155,23 @@ export function interest(ctx: RecipeContext, data: PortalData): RecipeResult {
       computed_total: hl.computedTotal, to_pay_total: hl.toPayTotal, explained_total: hl.explainedTotal,
       notes: [
         'Firm position: interest only on the tax paid in cash (Rule 88B(1)), 18% a year on a 365-day year, from the day after the due date to the filing date.',
+        'Notified relief applied: the GSTR-3B due dates as extended (state-wise where they were) for Jul 2017 – Mar 2021, and the nil / 9% rates of N/N 51/2020-CT (Feb – Jul 2020) and 18/2021-CT (Mar – May 2021), by the preceding year’s turnover typed in the app and the state of the GSTIN.',
+        ...[...reliefNotes],
+        ...(quarterly ? ['Quarterly (QRMP): interest is worked on the quarter’s GSTR-3B; interest on the monthly PMT-06 payments of months 1 – 2 is outside this working.'] : []),
+        ...(cites.size ? [`Notifications: ${[...cites.values()].map((c) => c.title).join('; ')}.`] : []),
+        ...TO_CONFIRM.filter((t) => /District|31\/2018|08\/2021/.test(t)),
         ...(estimates ? [`Estimate for ${estimates} month(s): the pulled return does not show the cash paid per head, so reverse-charge tax plus the forward tax left after the ITC set-off (Rule 88A order) is taken as paid in cash.`] : []),
         ...(accruing ? [`${accruing} month(s) not filed: interest is still running and is not computed here.`] : []),
         'Interest paid in Table 5.1 of the same returns is set against it; the portal may post a month’s interest in the next return instead.',
       ],
-      missing: missing.map((p) => `${periodLabel(p)}: ${rows.find((r) => r.p === p)?.words}.`),
+      missing: missing.map((p) => `${monthLabel(p)}: ${rows.find((r) => r.p === p)?.words}.`),
     },
     tables: [table],
     readiness: { period: ctx.period, sources, plan: fetchPlan(sources), notes: [`Period ${PERIOD_SOURCE_WORDS[ctx.period.source]}.`] },
     explained: hl.explainedTotal, toPay: hl.toPayTotal,
     inputs: {
       v: RECIPE_VERSION, periods: months, notice: [fig.perHead, fig.total, fig.basis], due: [ctx.client.dueDay1, ctx.client.dueDay2],
+      taxpayer: months.map((p) => taxpayerFor(ctx, data, p)),
       filed: inputsOf(l, ['GSTR3B'], months),
       tracker: months.map((p) => filingRow(data, ['GSTR-3B', 'GSTR-3B (Q)'], p)).filter(Boolean).map((r) => [r!.id, r!.updatedAt, r!.filedDate, r!.targetDate]),
     },

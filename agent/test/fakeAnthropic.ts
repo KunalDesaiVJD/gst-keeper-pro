@@ -15,6 +15,8 @@ export interface FakeReply {
   // An error reply: HTTP status, error type and headers (e.g. retry-after-ms).
   status?: number;
   errorType?: string;
+  // The error's message (default "fake <status>").
+  message?: string;
   headers?: Record<string, string>;
   // A streamed message.
   blocks?: FakeBlock[];
@@ -77,7 +79,7 @@ export class FakeAnthropic {
     const requestId = `req_fake_${n}`;
     if (r.status && r.status >= 400) {
       res.writeHead(r.status, { 'content-type': 'application/json', 'request-id': requestId, ...(r.headers ?? {}) });
-      res.end(JSON.stringify({ type: 'error', error: { type: r.errorType ?? 'api_error', message: `fake ${r.status}` }, request_id: requestId }));
+      res.end(JSON.stringify({ type: 'error', error: { type: r.errorType ?? 'api_error', message: r.message ?? `fake ${r.status}` }, request_id: requestId }));
       return;
     }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'request-id': requestId, ...(r.headers ?? {}) });

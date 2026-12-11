@@ -74,7 +74,7 @@ export function rcm(ctx: RecipeContext, data: PortalData): RecipeResult {
   const heads = core.heads;
   const hl = buildHeads(heads, fig, computed, toPay);
   const sources = [monthSource(l, ctx, { key: 'GSTR3B', months: core.months })];
-  const status = statusOf(core.periodCompared.length, ctx.period.periods.length, core.missing.some((m) => !/not due/.test(m.words)));
+  const status = statusOf(core.periodCompared.length, core.periodUnits.length, core.missing.some((m) => !/not due/.test(m.words)));
   const statement = rcmStatementTable(ctx, data, heads);
   const headline = core.periodCompared.length
     ? hl.toPayTotal > 0

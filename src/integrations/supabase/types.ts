@@ -6652,6 +6652,8 @@ export type Database = {
       }
       gst_notices: {
         Row: {
+          filed_draft_id: string | null
+          reply_facts_changed_at: string | null
           amount_of_demand: number | null
           assign_to: string | null
           assign_to_user_id: string | null
@@ -6712,6 +6714,8 @@ export type Database = {
           read_fields: Json
         }
         Insert: {
+          filed_draft_id?: string | null
+          reply_facts_changed_at?: string | null
           amount_of_demand?: number | null
           assign_to?: string | null
           assign_to_user_id?: string | null
@@ -6769,6 +6773,8 @@ export type Database = {
           read_fields?: Json
         }
         Update: {
+          filed_draft_id?: string | null
+          reply_facts_changed_at?: string | null
           amount_of_demand?: number | null
           assign_to?: string | null
           assign_to_user_id?: string | null
@@ -10046,6 +10052,7 @@ export type Database = {
       }
       reply_annexures: {
         Row: {
+          annexure_no: number | null
           client_id: string
           explained_amount: number | null
           financial_year: string | null
@@ -10068,6 +10075,7 @@ export type Database = {
           version: number
         }
         Insert: {
+          annexure_no?: number | null
           client_id: string
           explained_amount?: number | null
           financial_year?: string | null
@@ -10090,6 +10098,7 @@ export type Database = {
           version: number
         }
         Update: {
+          annexure_no?: number | null
           client_id?: string
           explained_amount?: number | null
           financial_year?: string | null
@@ -11350,6 +11359,8 @@ export type Database = {
       }
       notice_drafts: {
         Row: {
+          filed_at: string | null
+          filed_by_name: string | null
           author_id: string | null
           author_name: string | null
           body: string
@@ -11367,6 +11378,8 @@ export type Database = {
           version: number
         }
         Insert: {
+          filed_at?: string | null
+          filed_by_name?: string | null
           author_id?: string | null
           author_name?: string | null
           body?: string
@@ -11384,6 +11397,8 @@ export type Database = {
           version: number
         }
         Update: {
+          filed_at?: string | null
+          filed_by_name?: string | null
           author_id?: string | null
           author_name?: string | null
           body?: string
@@ -12686,7 +12701,15 @@ export type Database = {
         Returns: Json
       }
       notice_reply_option_use: {
-        Args: { p_option_id: string; p_author_id?: string; p_author_name?: string }
+        Args: { p_option_id: string; p_author_id?: string; p_author_name?: string; p_ack?: string }
+        Returns: Json
+      }
+      notice_draft_new_version: {
+        Args: { p_notice_id: string; p_body: string; p_expect_latest?: string | null; p_ack?: string | null; p_author_id?: string | null; p_author_name?: string | null }
+        Returns: Json
+      }
+      notice_reply_log: {
+        Args: { p_notice_id: string; p_date: string; p_ref?: string | null; p_arn?: string | null; p_draft_id?: string | null; p_reason?: string | null; p_actor_id?: string | null; p_actor_name?: string | null }
         Returns: Json
       }
       notice_reply_options_refresh: {

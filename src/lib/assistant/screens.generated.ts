@@ -1226,7 +1226,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Close",
    "Clear hearing",
    "Save",
-   "Remove extension"
+   "Remove extension",
+   "Add all",
+   "Request"
   ],
   "sections": [
    {
@@ -1253,6 +1255,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "buttons": [
      "Retry",
      "Rebuild all",
+     "Excel",
+     "PDF",
      "Rebuild",
      "Save period",
      "Cancel",
@@ -1280,6 +1284,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "buttons": [
      "Start a blank draft",
      "Copy",
+     "Reply pack",
      "Fill Part B from the annexure",
      "Edit as v",
      "Save as v",
@@ -1287,6 +1292,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Approve v",
      "Ask for changes",
      "Send back",
+     "Cancel",
+     "Log reply",
      "Prepare again",
      "Preview :",
      "Use this reply :",

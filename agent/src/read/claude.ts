@@ -9,7 +9,8 @@
 import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import { AI_EFFORT, AI_MODEL } from './aiModel.js';
 import { SYSTEM_PROMPT, userText, type IssueCode } from './prompt.js';
-import { coerceReading, OUTPUT_SCHEMA, type ReadingOut } from './schema.js';
+import { jsonFromText, jsonOnlySystem } from './json.js';
+import { coerceReading, looksLikeReading, OUTPUT_SCHEMA, type ReadingOut } from './schema.js';
 
 type BetaMessage = Anthropic.Beta.Messages.BetaMessage;
 type StreamParams = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -44,6 +45,8 @@ export interface CallUsage {
   model: string;
   calls: number;
   fallback?: { from: string; to: string };
+  // 'text': the API refused the schema and the answer was read from its text.
+  json_mode?: 'text';
 }
 
 export type ClaudeOutcome =
@@ -56,15 +59,20 @@ export interface ReadRequest {
   effort: string;
   issueCodes: IssueCode[];
   signal?: AbortSignal;
+  // How the answer is held to the schema: by the API (structured outputs, the
+  // default), or by the instructions only and read from the text (when the API
+  // refuses to compile the schema: "The compiled grammar is too large").
+  jsonMode?: 'schema' | 'text';
 }
 
 export function buildParams(req: ReadRequest, maxTokens: number): StreamParams {
+  const text = req.jsonMode === 'text';
   return {
     model: AI_MODEL,
     max_tokens: maxTokens,
     thinking: { type: 'adaptive' },
-    output_config: { effort: AI_EFFORT, format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
-    system: SYSTEM_PROMPT,
+    output_config: text ? { effort: AI_EFFORT } : { effort: AI_EFFORT, format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
+    system: text ? jsonOnlySystem(SYSTEM_PROMPT, OUTPUT_SCHEMA) : SYSTEM_PROMPT,
     messages: [{
       role: 'user',
       content: [
@@ -140,6 +148,11 @@ export function classifyError(e: unknown, stopped: boolean): ErrorClass {
   return { status: 'retry', reason: 'api_error', error: `The reading failed: ${brief(e)}` };
 }
 
+/** The API refused the request's schema itself (structured outputs could not compile it). */
+export function schemaRefused(e: unknown): boolean {
+  return e instanceof Anthropic.BadRequestError && /compiled grammar|grammar is too large|json[_ ]schema|output_config\.format|schema is too/i.test(brief(e));
+}
+
 export async function readNotice(client: Anthropic, asked: ReadRequest): Promise<ClaudeOutcome> {
   const req: ReadRequest = { ...asked, model: AI_MODEL, effort: AI_EFFORT };
   if (req.pdfBase64.length + REQUEST_HEADROOM > MAX_REQUEST_BYTES) {
@@ -169,6 +182,19 @@ export async function readNotice(client: Anthropic, asked: ReadRequest): Promise
       // What the API had counted before the failure (input tokens arrive with
       // the stream's first event) is still billed.
       count(stream?.currentMessage?.usage, (e instanceof APIError ? e.requestID : null) ?? stream?.request_id ?? null);
+      // A schema the API will not compile: asked once more with the schema in
+      // the instructions, the answer read from its text.
+      if (req.jsonMode !== 'text' && schemaRefused(e) && !req.signal?.aborted) {
+        const again = await readNotice(client, { ...asked, jsonMode: 'text' });
+        if (again.usage) {
+          again.usage.input_tokens += usage.input_tokens;
+          again.usage.output_tokens += usage.output_tokens;
+          again.usage.calls += usage.calls;
+          again.usage.request_id = [usage.request_id, again.usage.request_id].filter(Boolean).join(' ') || null;
+          again.usage.json_mode = 'text';
+        }
+        return again;
+      }
       usage.status = 'error';
       const c = classifyError(e, !!req.signal?.aborted);
       return { ok: false, ...c, usage };
@@ -194,10 +220,15 @@ export async function readNotice(client: Anthropic, asked: ReadRequest): Promise
       case 'stop_sequence': {
         let json: unknown;
         try {
-          json = JSON.parse(answerText(msg));
+          const text = answerText(msg);
+          json = req.jsonMode === 'text' ? jsonFromText(text) : JSON.parse(text);
         } catch {
           usage.status = 'error';
           return { ok: false, status: 'failed', reason: 'bad_output', error: 'The model\'s answer was not the expected JSON.', usage };
+        }
+        if (!looksLikeReading(json)) {
+          usage.status = 'error';
+          return { ok: false, status: 'failed', reason: 'bad_output', error: 'The model\'s answer was not a reading of the notice (no fields, issues or summary).', usage };
         }
         return { ok: true, reading: coerceReading(json), model: msg.model, usage };
       }

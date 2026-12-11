@@ -116,6 +116,46 @@ SELECT t_eq((SELECT issued_by || '/' || financial_year || '/' || period_from || 
 SELECT t_eq((SELECT x ->> 'officer' FROM notice_reply_context('12000000-0000-0000-0000-0000000000e2') x),
             'Mukesh Vasava, State Tax Officer', 'the reply is addressed to the officer, not to "Gujarat"');
 
+-- The reader's own check (notice-ai 1.9.0, checks.document): another document,
+-- needs a person, one event; with a form found that is not the notice's too,
+-- still one event.
+UPDATE gst_notices SET issued_by = NULL, read_fields = '{}' WHERE id = '12000000-0000-0000-0000-0000000000e1';
+INSERT INTO notice_extractions (id, notice_id, client_id, source, status, agent_id) VALUES
+ ('12000000-0000-0000-0000-0000000000f3', '12000000-0000-0000-0000-0000000000e1', '12000000-0000-0000-0000-000000000001', 'ai', 'running', 'a1');
+SELECT t_eq((SELECT r ->> 'outcome' || '/' || (r ->> 'why') FROM (SELECT notice_read_finish('12000000-0000-0000-0000-0000000000f3', 'a1', 'done',
+  '{"fields": {"officer": {"value": "A Officer", "quote_ok": true}},
+    "checks": {"document": {"ok": false, "why": "reference_mismatch"}}}') AS r) x),
+  'needs_review/reference_mismatch', 'the reader itself says it read another document: a person looks');
+SELECT t_eq((SELECT coalesce(issued_by, '-') FROM gst_notices WHERE id = '12000000-0000-0000-0000-0000000000e1'), '-', 'and nothing is applied');
+SELECT t_eq((SELECT count(*)::int FROM notice_events WHERE event_type = 'read_by_ai' AND new_value ->> 'extraction_id' = '12000000-0000-0000-0000-0000000000f3'
+               AND new_value ->> 'why' = 'reference_mismatch'), 1, 'one event, saying why');
+INSERT INTO notice_extractions (id, notice_id, client_id, source, status, agent_id) VALUES
+ ('12000000-0000-0000-0000-0000000000f4', '12000000-0000-0000-0000-0000000000e1', '12000000-0000-0000-0000-000000000001', 'ai', 'running', 'a1');
+SELECT t_eq(notice_read_finish('12000000-0000-0000-0000-0000000000f4', 'a1', 'done',
+  '{"checks": {"document": {"ok": false, "why": "form_mismatch"}, "form": {"expected": "RFD-08", "found": "RFD-06", "ok": false}}}') ->> 'other_paper',
+  'form RFD-06, not RFD-08', 'both checks: one answer');
+SELECT t_eq((SELECT count(*)::int FROM notice_events WHERE event_type = 'read_by_ai' AND new_value ->> 'extraction_id' = '12000000-0000-0000-0000-0000000000f4'),
+  1, 'and one event');
+
+-- A job the Edge Function's limit stopped goes back marked worker_limit, and its claim says so.
+UPDATE notice_extractions SET status = 'running', agent_id = 'edge:dead', claimed_at = now() - interval '20 minutes', attempts = 1, reason_class = NULL,
+       outcome = NULL, finished_at = NULL
+ WHERE id = '12000000-0000-0000-0000-0000000000f4';
+SELECT ai_jobs_reap();
+SELECT t_eq((SELECT status || '/' || reason_class FROM notice_extractions WHERE id = '12000000-0000-0000-0000-0000000000f4'),
+            'queued/worker_limit', 'stopped by the limit: queued again, marked worker_limit');
+DO $$
+DECLARE j jsonb;
+BEGIN
+  UPDATE ai_settings SET read_enabled = true, runner = 'edge', daily_cap_usd = 1000;
+  UPDATE notice_extractions SET status = 'cancelled' WHERE status = 'queued' AND id <> '12000000-0000-0000-0000-0000000000f4';
+  UPDATE ai_documents SET status = 'cancelled' WHERE status = 'queued';
+  UPDATE notice_extractions SET priority = 1000 WHERE id = '12000000-0000-0000-0000-0000000000f4';
+  j := ai_claim_next('edge:1');
+  PERFORM t_eq(j ->> 'extraction_id' || '/' || (j ->> 'last_reason') || '/' || (j ->> 'attempt'),
+               '12000000-0000-0000-0000-0000000000f4/worker_limit/2', 'the claim carries last_reason');
+END $$;
+
 -- 7. An issue deleted under its annexures.
 SELECT reply_annexure_save('12000000-0000-0000-0000-0000000000c1', NULL, 'gstr3b_vs_2b', 'ready', 'Whole notice', ARRAY['04/2023'], '2023-24', '{}', '[]', '{}', 'h1');
 SELECT reply_annexure_save('12000000-0000-0000-0000-0000000000c1', (SELECT id FROM notice_issues WHERE notice_id = '12000000-0000-0000-0000-0000000000c1' AND seq = 1),

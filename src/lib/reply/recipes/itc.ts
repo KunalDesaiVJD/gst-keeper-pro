@@ -11,12 +11,12 @@ import { HEADS } from '../types';
 import {
   addHeads, allOtherItc2a, allOtherItc2b, impgItc, isdItc, mapHeads, r2, rcmItcDocs, reclaimsByPeriod, subHeads, zeroHeads, classifyStatement,
 } from '../portal';
-import { fyLong, fyOfPeriod, periodIndex, periodLabel, PERIOD_SOURCE_WORDS, fysOf } from '../periods';
+import { fyLong, fyOfPeriod, periodIndex, periodLabel, periodsLabel, PERIOD_SOURCE_WORDS, fysOf } from '../periods';
 import {
   buildHeads, cellState, fetchPlan, fmtHeadsWords, fyContextMonths, headCells, headColumns, inputsOf, line, lookup, missingWords,
   monthSource, noticeFigures, RECIPE_VERSION, rangeRef, reclaimSource, refOf, rupees, statusOf, toPayOf, type Lookup,
 } from './common';
-import { compareMonthly, drc03For, drc03Table, missingSentences, type CompareCore, type MonthGet } from './compare';
+import { compareMonthly, drc03For, drc03Table, missingSentences, unitMonths, type CompareCore, type MonthGet } from './compare';
 import { needsPeriod } from './documentsOnly';
 
 export type ItcBasis = '2B' | '2A' | 'auto';
@@ -65,27 +65,29 @@ export function itcCore(ctxIn: RecipeContext, l: Lookup, data: PortalData, mode:
   const reclaims = reclaimsByPeriod(reclaimRows);
   const reclaimMissing = fys.filter((fy) => classifyStatement(data.reclaims === null ? null : reclaimRows.filter((r) => r.financialYear === fyLong(fy))).state !== 'ready');
   const basisUsed = new Set<'GSTR2B' | 'GSTR2A'>();
-  const get = (p: string): MonthGet => {
+  // A QRMP quarter (key = its last month): the quarter's GSTR-3B and GSTR-2B at the key; GSTR-2A, which stays monthly, summed over its months.
+  const get = (p: string, members: string[]): MonthGet => {
     const basis = basisOf(p, mode) as 'GSTR2B' | 'GSTR2A';
     const s3 = cellState(l, 'GSTR3B', p, ctx);
-    const sb = cellState(l, basis, p, ctx);
+    const bMonths = basis === 'GSTR2A' ? members : [p];
+    const sbs = bMonths.map((m) => ({ m, s: cellState(l, basis, m, ctx) }));
     const rc = reclaimFy(fyOfPeriod(p)) ? reclaims.get(p) : undefined;
     const refs: SourceRef[] = [
-      ...refOf(l.filed('GSTR3B', p)), ...refOf(l.filed(basis, p)),
+      ...refOf(l.filed('GSTR3B', p)), ...bMonths.flatMap((m) => refOf(l.filed(basis, m))),
       ...(rc ? rc.rows.map((r) => ({ table: 'gst_credit_reversal_reclaim_entries', period: p, label: '4D(1) re-claimed', pulled_at: r.pulledAt, row_id: r.id })) : []),
     ];
-    if (s3.state === 'ready' && sb.state === 'ready') {
+    if (s3.state === 'ready' && sbs.every(({ s }) => s.state === 'ready')) {
       basisUsed.add(basis);
       const g3 = l.g3b(p)!;
-      const b = basis === 'GSTR2B' ? allOtherItc2b(l.g2b(p)!.docs) : allOtherItc2a(l.g2a(p)!);
+      const b = basis === 'GSTR2B' ? allOtherItc2b(l.g2b(p)!.docs) : addHeads(...bMonths.map((m) => allOtherItc2a(l.g2a(m)!)));
       const a = subHeads(g3.itc.oth, rc?.tax ?? zeroHeads());
       return { a, b, refs, extra: mode === 'auto' ? { basis: basis === 'GSTR2B' ? 'GSTR-2B' : 'GSTR-2A' } : undefined };
     }
-    const words = [['GSTR3B', s3], [basis, sb]].map(([t, s]) => {
-      const st = s as { state: Parameters<typeof missingWords>[1]; why: string | null };
-      return st.state === 'ready' ? null : missingWords(t as 'GSTR3B', st.state, st.why);
-    }).filter(Boolean).join('; ');
-    return { missing: words, refs, notDue: s3.state === 'not_due' || sb.state === 'not_due' };
+    const words = [
+      s3.state === 'ready' ? null : missingWords('GSTR3B', s3.state, s3.why),
+      ...sbs.filter(({ s }) => s.state !== 'ready').map(({ m, s }) => `${missingWords(basis, s.state, s.why)}${bMonths.length > 1 ? ` (${periodLabel(m)})` : ''}`),
+    ].filter(Boolean).join('; ');
+    return { missing: words, refs, notDue: s3.state === 'not_due' || sbs.some(({ s }) => s.state === 'not_due') };
   };
   const supplier = mode === '2B' ? 'GSTR-2B' : mode === '2A' ? 'GSTR-2A' : 'GSTR-2B / 2A';
   const core = compareMonthly(ctx, months, get, {
@@ -126,8 +128,7 @@ export function itcCore(ctxIn: RecipeContext, l: Lookup, data: PortalData, mode:
       d.otherSections.forEach((s) => otherSections.add(s));
       pc2b.push(p);
     } else {
-      rcm2 = addHeads(rcm2, rcmItcDocs(l.g2a(p)!));
-      pc2a.push(p);
+      for (const m of core.members.get(p) ?? [p]) { rcm2 = addHeads(rcm2, rcmItcDocs(l.g2a(m)!)); pc2a.push(m); }
     }
   }
   const r3 = rangeRef(l, 'GSTR3B', core.periodCompared);
@@ -191,12 +192,21 @@ export function itcResult(ctxIn: RecipeContext, data: PortalData, mode: '2B' | '
     'Timing: ITC claimed in one month for documents that appear in GSTR-2B in another month of the same financial year (first in, first out).',
   ];
   if (mode === '2B' && ic.applicable.length < ctxIn.period.periods.length) notes.push('Months before January 2022 are compared with GSTR-2A (s.16(2)(aa) applies from 1 January 2022).');
-  if (mode === '2A') notes.push('The extension’s GSTR-2A pull has B2B invoices only — no credit or debit notes, ISD or imports.');
+  if (ic.basisUsed.has('GSTR2A')) {
+    notes.push('GSTR-2A side: B2B invoices and, where the pull read them (extension 0.14.0), credit and debit notes — a credit note reduces, a debit note adds; ISD and imports are not in the 2A pull.');
+    const m2a = unitMonths(core, core.compared.filter((p) => basisOf(p, mode) === 'GSTR2A'));
+    const notRead = m2a.map((p) => ({ p, s: l.g2aNotes(p) })).filter((x) => x.s && !x.s.read);
+    if (notRead.length) {
+      const byWhy = new Map<string, string[]>();
+      for (const x of notRead) byWhy.set(x.s!.problem ?? 'not read', [...(byWhy.get(x.s!.problem ?? 'not read') ?? []), x.p]);
+      for (const [why, ps] of byWhy) notes.push(`GSTR-2A credit / debit notes not read for ${periodsLabel(ps)} (${why}): the supplier side there is invoices only and may be overstated by credit notes — pull GSTR-2A again.`);
+    }
+  }
   if (ic.otherSections.length) notes.push(`GSTR-2B sections not read: ${ic.otherSections.join(', ')}.`);
   if (ic.amendments.count) notes.push(`${ic.amendments.count} amended documents in GSTR-2B are listed, not compared — check them against the originals.`);
   if (ic.reclaimMissing.length) notes.push(`The credit reversal and re-claimed statement is not fetched for FY ${ic.reclaimMissing.join(', ')}: 4D(1) re-claims are not deducted, so the excess may be overstated.`);
 
-  const sources = [monthSource(l, ctx, { key: 'GSTR3B', months: core.months }), monthSource(l, ctx, { key: mode === '2B' ? 'GSTR2B' : 'GSTR2A', months: core.months })];
+  const sources = [monthSource(l, ctx, { key: 'GSTR3B', months: core.months }), monthSource(l, ctx, { key: mode === '2B' ? 'GSTR2B' : 'GSTR2A', months: mode === '2B' ? core.months : unitMonths(core) })];
   const reclaimFys = fysOf(core.months).filter(reclaimFy);
   if (reclaimFys.length) sources.push(reclaimSource(data, reclaimFys));
   const readiness = { period: ctxIn.period, sources, plan: fetchPlan(sources), notes: [`Period ${PERIOD_SOURCE_WORDS[ctxIn.period.source]}.`] };
@@ -221,7 +231,7 @@ export function itcResult(ctxIn: RecipeContext, data: PortalData, mode: '2B' | '
   const heads = core.heads;
   const hl = buildHeads(heads, fig, computed, toPay);
   const anyMissing = core.missing.some((m) => !/not due/.test(m.words)) || ic.reclaimMissing.length > 0;
-  const status = statusOf(core.periodCompared.length, ic.applicable.length, anyMissing);
+  const status = statusOf(core.periodCompared.length, core.periodUnits.length, anyMissing);
   const reclaimed = core.periodCompared.reduce((s, p) => addHeads(s, ic.reclaims.get(p)?.tax ?? zeroHeads()), zeroHeads());
   const claimed4a5 = addHeads(core.totals.a, reclaimed);
   const headline = core.periodCompared.length
@@ -257,7 +267,7 @@ export function itcResult(ctxIn: RecipeContext, data: PortalData, mode: '2B' | '
     explained: hl.explainedTotal, toPay: hl.toPayTotal,
     inputs: {
       v: RECIPE_VERSION, recipe, periods: ctxIn.period.periods, notice: [fig.perHead, fig.total, fig.basis],
-      filed: inputsOf(l, ['GSTR3B', mode === '2B' ? 'GSTR2B' : 'GSTR2A'], core.months),
+      filed: [...inputsOf(l, ['GSTR3B'], core.months), ...inputsOf(l, [mode === '2B' ? 'GSTR2B' : 'GSTR2A'], mode === '2B' ? core.months : unitMonths(core))],
       reclaims: (data.reclaims ?? []).filter((r) => reclaimFys.map(fyLong).includes(r.financialYear)).map((r) => [r.id, r.pulledAt]),
       drc03: picks.map((p) => [p.row.id, p.row.updatedAt, p.counted]),
     },

@@ -114,7 +114,14 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
   const save = async () => {
     if (!editing || !user) return;
     if (!editing.title.trim()) { toast.error('Say what the issue is.'); return; }
-    if (Number(editing.explained_amount) > Number(editing.amount)) { toast.error('The explained amount cannot be more than the amount in the notice.'); return; }
+    // The explained amount never exceeds the amount (a CHECK in the database). A figure typed over it is refused here with
+    // a message; one left as it was (from evidence, or typed before) comes down with a lowered amount, and the person is told.
+    const explainedTyped = !editing.id || Number(editing.explained_amount || 0) !== editing.origExplained;
+    let clampNote: string | null = null;
+    if (Number(editing.explained_amount) > Number(editing.amount)) {
+      if (explainedTyped) { toast.error('The explained amount cannot be more than the amount in the notice. Lower it, or raise the amount.'); return; }
+      clampNote = `The explained amount comes down to ${fmtInr(editing.amount)}, the new amount.`;
+    }
     if (editing.period_from && editing.period_to && editing.period_from > editing.period_to) { toast.error('The period starts after it ends.'); return; }
     setSaving(true);
     try {
@@ -124,7 +131,9 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
       await saveIssue(noticeId, {
         ...rest, title: editing.title.trim(), seq: editing.seq ?? issues.length + 1,
         ...(typed ? { explained_amount: Number(explained_amount || 0), explained_by: null } : {}),
+        ...(clampNote ? { explained_amount: Number(editing.amount || 0) } : {}),
       }, user);
+      if (clampNote) toast.info(clampNote);
       setEditing(null);
       onChanged();
     } catch (e) {

@@ -15,6 +15,7 @@ import {
 } from './common';
 import { filingRow } from './interest';
 import { needsPeriod } from './documentsOnly';
+import { unitsOf } from '../qrmp';
 
 const JAN_2022 = periodIndex('01/2022');
 
@@ -44,10 +45,12 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
   let checked = 0, docsChecked = 0, withheld = 0;
   const g9Used = new Map<string, string | null>();
   const bodies: { cells: AnnexureRow['cells']; tax: HeadAmounts; refs: SourceRef[] }[] = [];
-  for (const p of months) {
+  // A QRMP quarter: its GSTR-3B (and GSTR-2B) at the last month; GSTR-2A, monthly, over its three months.
+  for (const { key: p, members } of unitsOf(ctx.client, months)) {
     const basis = periodIndex(p) >= JAN_2022 ? 'GSTR2B' : 'GSTR2A';
+    const bMonths = basis === 'GSTR2A' ? members : [p];
     const s3 = cellState(l, 'GSTR3B', p, ctx);
-    const sb = cellState(l, basis, p, ctx);
+    const sb = bMonths.map((m) => cellState(l, basis, m, ctx)).find((x) => x.state !== 'ready') ?? { state: 'ready' as const, why: null };
     if (s3.state !== 'ready' || sb.state !== 'ready') {
       if (s3.state === 'not_due' || sb.state === 'not_due') continue;
       missing.push(`${periodLabel(p)}: ${[s3.state !== 'ready' ? missingWords('GSTR3B', s3.state, s3.why) : null, sb.state !== 'ready' ? missingWords(basis, sb.state, sb.why) : null].filter(Boolean).join('; ')}`);
@@ -63,7 +66,8 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
         if (d.itcAvailable === false && /C/i.test(d.reason ?? '')) withheld += 1;
         return (d.section === 'B2B' || (d.section === 'CDNR' && d.type === 'DN')) && d.itcAvailable !== false;
       })
-      : l.g2a(p)!;
+      // GSTR-2A credit notes (extension 0.14.0) reduce credit; only invoices and debit notes are claims.
+      : bMonths.flatMap((m) => l.g2a(m)!).filter((d) => d.type !== 'CN');
     for (const d of docs) {
       if (!d.date) continue;
       docsChecked += 1;
@@ -82,7 +86,7 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
           month: periodLabel(p), filed: dateLabel(filed),
         },
         tax,
-        refs: [...refOf(l.filed(basis, p)), ...refOf(r3), ...(g9 && g9.date === last ? [g9.ref] : [])],
+        refs: [...bMonths.flatMap((m) => refOf(l.filed(basis, m))), ...refOf(r3), ...(g9 && g9.date === last ? [g9.ref] : [])],
       });
     }
   }
@@ -99,7 +103,7 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
     ...(m2b.length ? [monthSource(l, ctx, { key: 'GSTR2B', months: m2b })] : []),
     ...(m2a.length ? [monthSource(l, ctx, { key: 'GSTR2A', months: m2a })] : []),
   ];
-  const status = statusOf(checked, months.length, missing.length > 0);
+  const status = statusOf(checked, unitsOf(ctx.client, months).length, missing.length > 0);
   const headline = checked
     ? bodies.length
       ? `${bodies.length} document(s) in ${ctx.period.label} were claimed after the s.16(4) date: ${rupees(hl.toPayTotal)} (${fmtHeadsWords(toPay, heads)}).`
