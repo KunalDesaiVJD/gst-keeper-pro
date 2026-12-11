@@ -15,6 +15,9 @@
 // under its own heading, with a journey strip above that jumps to a phase; a
 // paper's title leads and its sender, kind and reference follow on one line;
 // no text is smaller than 12px.
+// 11 December 2026 (20261211100000): our own side is on the rail too (a reply
+// recorded on a notice, a payment linked to it, a personal hearing), refunds
+// have their own phase, and papers of one day come in the order they arrived.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarClock, ChevronDown, ChevronUp, FileText, Loader2, Paperclip, Scale, Sparkles } from 'lucide-react';
@@ -31,6 +34,10 @@ const SECTION_KIND: Record<string, string> = { NOTICES: 'Notice', ORDRS: 'Order'
 
 function kindOf(it: CaseItem): string {
   if (it.kind === 'notice') return 'Notice';
+  // 20261211100000: our own side of the case.
+  if (it.kind === 'reply') return 'Reply';
+  if (it.kind === 'payment') return 'Payment';
+  if (it.kind === 'hearing') return 'Hearing';
   if (it.facts?.form === 'APL-01') return 'Appeal';
   const k = it.ai?.doc_kind?.trim();
   if (k) return k.charAt(0).toUpperCase() + k.slice(1).replace(/_/g, ' ');
@@ -45,7 +52,7 @@ function formOf(it: CaseItem): string | null {
 }
 
 /** The phases of a proceeding, in the order the law runs them. */
-type Phase = 'scrutiny' | 'intimation' | 'show_cause' | 'order' | 'appeal' | 'appeal_order' | 'recovery' | 'registration' | 'correspondence';
+type Phase = 'scrutiny' | 'intimation' | 'show_cause' | 'order' | 'appeal' | 'appeal_order' | 'recovery' | 'registration' | 'refund' | 'correspondence';
 const PHASE_LABEL: Record<Phase, string> = {
   scrutiny: 'Scrutiny or audit',
   intimation: 'Intimation',
@@ -55,6 +62,7 @@ const PHASE_LABEL: Record<Phase, string> = {
   appeal_order: 'Appeal order',
   recovery: 'Recovery',
   registration: 'Registration',
+  refund: 'Refund',
   correspondence: 'Correspondence',
 };
 
@@ -63,6 +71,10 @@ const PHASE_LABEL: Record<Phase, string> = {
  * belongs to the phase already running (a reply, a hearing notice, a letter).
  */
 function phaseOpenedBy(it: CaseItem): Phase | null {
+  if (it.kind === 'reply' || it.kind === 'payment' || it.kind === 'hearing') return null;
+  // 20261211100000: a refund's application, notice and orders (RFD-01, 06, 08, 09), also when the
+  // label reads "Application GST RFD-01".
+  if (/\bRFD[- ]?0?(1|6|8|9)\b/i.test(formOf(it) ?? it.label ?? '')) return 'refund';
   const form = formOf(it);
   if (form) {
     if (form === 'APL-04' || form === 'APL-05') return 'appeal_order';
@@ -87,7 +99,13 @@ function byDate(dir: 1 | -1) {
     const c = a.date.slice(0, 10).localeCompare(b.date.slice(0, 10));
     if (c) return c * dir;
     // On one day the paper comes before what the law makes of it.
-    return (a.type === b.type ? 0 : a.type === 'item' ? -1 : 1) * dir;
+    if (a.type !== b.type) return (a.type === 'item' ? -1 : 1) * dir;
+    // 20261211100000: papers of one day in the order they arrived (one with no arrival last).
+    if (a.type === 'item' && b.type === 'item') {
+      const x = a.it.arrived_at, y = b.it.arrived_at;
+      if (x !== y) return (!x ? 1 : !y ? -1 : x.localeCompare(y)) * dir;
+    }
+    return 0;
   };
 }
 
@@ -211,6 +229,13 @@ function PortalFacts({ f, files }: { f: CaseItemFacts; files: { url?: string }[]
             </div>
           )}
         </div>
+      )}
+      {f.amount !== undefined && (
+        <p className="text-sm">
+          <span className="font-semibold">{fmtInr(f.amount)}</span>
+          {f.paid_against && <span className="text-muted-foreground"> against <span className="font-mono text-[13px]">{f.paid_against}</span></span>}
+          {f.cause && <span className="text-muted-foreground"> · {f.cause}</span>}
+        </p>
       )}
       {f.hearing && (
         <p className="flex items-center gap-1.5 rounded-md bg-warning/10 px-3 py-1.5 text-sm">

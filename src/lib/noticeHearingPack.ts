@@ -28,9 +28,10 @@ const CARRY = [
 ];
 
 export async function downloadHearingPack(ws: Workspace): Promise<void> {
-  const [{ default: jsPDF }, { default: autoTable }, { drawFirmLogo }] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), import('@/utils/reportTheme'),
+  const [{ default: jsPDF }, { default: autoTable }, { drawFirmLogo, drawFooters, nowStamp, DEFAULT_FOOTER }, { PALETTE, rgb }] = await Promise.all([
+    import('jspdf'), import('jspdf-autotable'), import('@/utils/reportTheme'), import('@/lib/reportExport/layout'),
   ]);
+  const NAVY = rgb(PALETTE.navy);
   const n = ws.notice;
   // Papers of the case the AI could not read: the reply and drafts were built without them (P4).
   const unread = n.case_id
@@ -44,22 +45,25 @@ export async function downloadHearingPack(ws: Workspace): Promise<void> {
   const W = doc.internal.pageSize.getWidth();
   const M = 14;
   drawFirmLogo(doc, { width: 70, y: 7, align: 'center' });
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(...NAVY);
   doc.text('Hearing pack', W / 2, 30, { align: 'center' });
+  doc.setTextColor(0);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
   doc.text(plain(`${ws.client?.name ?? ''}${ws.client?.gstin ? `  (${ws.client.gstin})` : ''}`), W / 2, 36, { align: 'center' });
 
   let y = 42;
   const next = () => ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6);
-  const head = { fillColor: [30, 41, 59] as [number, number, number], textColor: 255, fontStyle: 'bold' as const, fontSize: 8 };
+  // The house palette: navy heads and section titles, as every working paper.
+  const head = { fillColor: NAVY, textColor: 255, fontStyle: 'bold' as const, fontSize: 8 };
   const section = (title: string) => {
     if (y > 265) { doc.addPage(); y = 16; }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(title, M, y); y += 2;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...NAVY); doc.text(title, M, y); y += 2;
+    doc.setFont('helvetica', 'normal'); doc.setTextColor(0);
   };
-  const kv = (rows: [string, string | null | undefined][]) => {
+  // A third element true prints the value as written (the draft mark keeps its dash).
+  const kv = (rows: ([string, string | null | undefined] | [string, string | null | undefined, boolean])[]) => {
     autoTable(doc, {
-      startY: y, theme: 'grid', body: rows.filter(([, v]) => v).map(([k, v]) => [k, plain(v)]),
+      startY: y, theme: 'grid', body: rows.filter(([, v]) => v).map(([k, v, raw]) => [k, raw ? (v as string) : plain(v)]),
       bodyStyles: { fontSize: 9 }, columnStyles: { 0: { cellWidth: 48, fontStyle: 'bold' } }, margin: { left: M, right: M },
     });
     y = next();
@@ -120,13 +124,16 @@ export async function downloadHearingPack(ws: Workspace): Promise<void> {
     ]);
   }
 
-  // The reply: as filed, else the latest draft.
-  const draft = ws.drafts.find((x) => x.status === 'approved') ?? ws.drafts.find((x) => x.status !== 'superseded') ?? ws.drafts[0] ?? null;
+  // The reply: as filed, else the latest draft. A draft is never passed off as
+  // what was filed: unless it is marked filed it says so wherever it is printed.
+  const draft = ws.drafts.find((x) => x.status === 'filed') ?? ws.drafts.find((x) => x.status === 'approved') ?? ws.drafts.find((x) => x.status !== 'superseded') ?? ws.drafts[0] ?? null;
+  const draftFiled = draft?.status === 'filed';
+  const DRAFT_MARK = 'Draft — not the filed reply';
   section('The reply');
   kv([
     ['Filed on', n.reply_date ? d(n.reply_date) : 'Not filed yet'],
     ['Reference', n.reply_ref_number ?? n.submission_arn],
-    ['Text below', draft ? `Version ${draft.version}, ${draft.status}${draft.author_name ? `, by ${draft.author_name}` : ''}` : 'No draft on record'],
+    ['Text below', draft ? `${draftFiled ? 'The filed reply' : DRAFT_MARK}: version ${draft.version}, ${draft.status}${draft.author_name ? `, by ${plain(draft.author_name)}` : ''}` : 'No draft on record', true],
   ]);
 
   const papers: string[][] = [];
@@ -162,20 +169,21 @@ export async function downloadHearingPack(ws: Workspace): Promise<void> {
   if (draft?.body) {
     doc.addPage();
     y = 16;
-    section(`Reply text (version ${draft.version})`);
+    section(draftFiled ? `Reply text as filed (version ${draft.version})` : `Reply text (version ${draft.version}): ${DRAFT_MARK}`);
     y += 4;
+    if (!draftFiled) {
+      doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(...rgb(PALETTE.muted));
+      doc.text(`${DRAFT_MARK}. Check the reply as filed on the portal before relying on this text.`, M, y); y += 6;
+      doc.setFont('helvetica', 'normal'); doc.setTextColor(0);
+    }
     doc.setFontSize(9.5);
     for (const line of doc.splitTextToSize(plain(draft.body), W - 2 * M) as string[]) {
-      if (y > 282) { doc.addPage(); y = 16; }
+      if (y > 278) { doc.addPage(); y = 16; }
       doc.text(line, M, y); y += 4.6;
     }
   }
 
-  const pages = doc.getNumberOfPages();
-  for (let i = 1; i <= pages; i++) {
-    doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(120);
-    doc.text(plain(`Hearing pack · ${ws.client?.name ?? ''} · ${n.form_code ?? ''} ${n.reference_number ?? ''} · page ${i} of ${pages}`), W / 2, 292, { align: 'center' });
-    doc.setTextColor(0);
-  }
+  // The shared footer: the firm, when it was prepared, what this is, and "Page x of y".
+  drawFooters(doc, nowStamp(), plain(`Hearing pack ${n.form_code ?? ''} ${n.reference_number ?? ''} · ${DEFAULT_FOOTER}`).replace(/\s+/g, ' '));
   doc.save(`Hearing pack ${(ws.client?.name ?? '').replace(/[^\w ]+/g, '')} ${n.reference_number ?? n.id}.pdf`.replace(/\s+/g, ' '));
 }

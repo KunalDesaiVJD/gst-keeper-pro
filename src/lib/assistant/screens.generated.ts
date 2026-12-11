@@ -1681,8 +1681,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Work on it",
    "Unlink",
    "Let the system decide",
-   "Link",
-   "Save"
+   "Link"
   ],
   "sections": []
  },

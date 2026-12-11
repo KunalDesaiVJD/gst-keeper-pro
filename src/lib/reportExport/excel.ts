@@ -97,6 +97,8 @@ interface Ctx {
   rest: string;
   stamp: string;
   client: string;
+  /** The footer's confidentiality line. */
+  footer: string;
   /** Style objects reused across cells (a 3,500-row sheet has a few dozen distinct ones). */
   styles: Map<string, Partial<Style>>;
 }
@@ -592,7 +594,7 @@ function addSheet(wb: Workbook, ctx: Ctx, used: Set<string>, name: string, l: Ta
     headerFooter: {
       // A space after each size code, so text starting with a digit is not read as part of it.
       oddHeader: `&L&"${ARIAL},Regular"&8 ${hf(FIRM.name, 40)}&C&"${ARIAL},Bold"&9 ${hf(ctx.title, 70)}&R&"${ARIAL},Regular"&8 ${hf(ctx.client, 45)}`,
-      oddFooter: `&L&"${ARIAL},Italic"&7 ${hf(`${FIRM.footer}  ·  Prepared ${ctx.stamp}`, 90)}&R&"${ARIAL},Regular"&7 Page &P of &N`,
+      oddFooter: `&L&"${ARIAL},Italic"&7 ${hf(`${ctx.footer}  ·  Prepared ${ctx.stamp}`, 90)}&R&"${ARIAL},Regular"&7 Page &P of &N`,
     },
   });
   ws.getColumn(1).width = 2;
@@ -622,7 +624,7 @@ function addSheet(wb: Workbook, ctx: Ctx, used: Set<string>, name: string, l: Ta
  * (with the stat band), the main table (named table.sheetName, else
  * "Documents" beside a summary, else "Report"), then one sheet per extra table.
  */
-export async function buildReportWorkbook(table: ReportTable, opts: { now?: Date } = {}): Promise<Workbook> {
+export async function buildReportWorkbook(table: ReportTable, opts: { now?: Date; footer?: string } = {}): Promise<Workbook> {
   const ExcelJS = await loadExcelJS();
   const now = opts.now ?? new Date();
   const wb = new ExcelJS.Workbook();
@@ -636,7 +638,7 @@ export async function buildReportWorkbook(table: ReportTable, opts: { now?: Date
   const { fields: parsed, rest } = metaOf(table);
   const client = parsed.find((f) => /^client\b/i.test(f.label))?.value ?? parsed[0]?.value ?? '';
   const fields = withPullField(parsed, table);
-  const ctx: Ctx = { title: table.title, fields, rest, stamp: preparedStamp(now), client, styles: new Map() };
+  const ctx: Ctx = { title: table.title, fields, rest, stamp: preparedStamp(now), client, footer: opts.footer ?? FIRM.footer, styles: new Map() };
   const used = new Set<string>();
   const kpis = table.kpis?.length ? table.kpis : undefined;
 

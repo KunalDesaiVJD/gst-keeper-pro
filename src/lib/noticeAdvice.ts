@@ -94,6 +94,7 @@ const USUAL: Record<string, Usual> = {
   'RECT-ORDER': { headline: 'Check the rectified demand; appeal if still aggrieved', detail: 'Compare the revised figures with the original order; appeal in APL 01 within 3 months if needed.' },
   'ADT-01': { headline: 'Prepare the records for the audit and attend', detail: 'Collect the books and documents the notice asks for and attend on the date given.' },
   SUMMONS: { headline: 'Appear on the date with the documents named', detail: 'Attend in person or through an authorised person under section 70, with the documents the summons lists.' },
+  'APL-SCN': { headline: 'Reply to the appellate authority\'s show cause notice', detail: 'Answer the proposed order on the points the notice raises, by the date it gives, and ask to be heard (proviso to s.107(11)).' },
   'APL-HEARING': { headline: 'Prepare written submissions and attend the hearing', detail: 'File the written submissions and attend the appeal hearing on the date fixed.' },
   'RFD-06': { headline: 'Check the refund order: appeal any rejection, else close', detail: 'Compare sanctioned and rejected amounts; appeal in APL 01 within 3 months against a rejection, or confirm the payment (RFD 05) and close.', late: 'If the refund was paid and there is no appeal, close the case.' },
   'RFD-03': { headline: 'Fix the deficiencies and file a fresh RFD 01', detail: 'Correct what the memo lists and file a fresh refund application within the time limit.' },

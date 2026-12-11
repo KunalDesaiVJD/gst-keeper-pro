@@ -111,6 +111,8 @@ interface St {
   H: number;
   y: number;
   landscape: boolean;
+  /** Filled with the page each section title lands on (opts.sectionPages). */
+  pages?: Map<string, number>;
 }
 
 const avail = (st: St): number => st.W - 2 * M;
@@ -235,6 +237,7 @@ function kpiBand(st: St, kpis: ReportKpi[]): void {
 /** A section title kept with the head and first rows of its table. */
 function sectionTitle(st: St, text: string): void {
   ensure(st, 30);
+  st.pages?.set(text, st.doc.getNumberOfPages());
   st.y = drawSectionTitle(st.doc, pdfText(text), st.y + 3.6);
 }
 
@@ -724,7 +727,17 @@ const clientOf = (fields: ReportMetaField[]): string => {
  * its notes, the rows (table.pdfColumns), then each extra sheet the PDF
  * prints, with running headers and footers.
  */
-export async function buildReportPdf(table: ReportTable, opts: { now?: Date } = {}): Promise<jsPDF> {
+export interface ReportPdfOptions {
+  now?: Date;
+  /** The footer's confidentiality line (default: the firm's "For the client's internal use"). */
+  footer?: string;
+  /** Extra tables follow on the same page when they fit, rather than each from a new page. */
+  continuous?: boolean;
+  /** Filled with the page each section title (the main table's and every extra sheet's) lands on. */
+  sectionPages?: Map<string, number>;
+}
+
+export async function buildReportPdf(table: ReportTable, opts: ReportPdfOptions = {}): Promise<jsPDF> {
   const main = project(layoutOf(table), table.pdfColumns);
   const summary = table.summary ? layoutOf(table.summary) : null;
   const pulls = pullsSheetOf(table);
@@ -737,7 +750,7 @@ export async function buildReportPdf(table: ReportTable, opts: { now?: Date } = 
   const widest = Math.max(main.headers.length, summary?.headers.length ?? 0, ...extras.map((e) => e.layout.headers.length));
   const landscape = widest > 7;
   const doc = new jsPDF({ orientation: landscape ? 'l' : 'p', unit: 'mm', format: 'a4', compress: true });
-  const st: St = { doc, W: doc.internal.pageSize.getWidth(), H: doc.internal.pageSize.getHeight(), y: 0, landscape };
+  const st: St = { doc, W: doc.internal.pageSize.getWidth(), H: doc.internal.pageSize.getHeight(), y: 0, landscape, pages: opts.sectionPages };
   const { fields: parsed, rest } = metaOf(table);
   const fields = withPullField(parsed, table);
   doc.setProperties({ title: pdfText(table.title), subject: pdfText(table.subtitle || ''), author: FIRM.name, creator: FIRM.name });
@@ -759,14 +772,16 @@ export async function buildReportPdf(table: ReportTable, opts: { now?: Date } = 
   renderTable(st, main);
 
   extras.forEach(({ sheet, layout }) => {
-    newPage(st);
+    // Continuous: a new page only when the title, head and a few rows no longer fit.
+    if (opts.continuous && st.y + 45 <= st.H - BOTTOM) st.y += 5;
+    else newPage(st);
     sectionTitle(st, sheet.title || sheet.name);
     renderTable(st, layout);
     notes(st, layout.notes);
   });
 
   runningHeads(doc, table.title, clientOf(fields));
-  drawFooters(doc, preparedStamp(opts.now));
+  drawFooters(doc, preparedStamp(opts.now), opts.footer);
   return doc;
 }
 
