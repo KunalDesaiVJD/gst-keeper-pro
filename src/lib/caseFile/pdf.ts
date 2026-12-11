@@ -12,7 +12,7 @@ import { caseFileTables } from './tables';
 function printed(b: CaseFile): ReportSheet[] {
   const t = caseFileTables(b);
   return [
-    t.cover, t.synopsis, t.provisions, t.compare,
+    t.cover, t.synopsis, t.issues, ...(b.synopsis.summaries.length ? [t.papersSay] : []), t.provisions, t.compare,
     t.dates, ...(b.undated.length ? [t.undated] : []),
     t.limits, t.demand, t.money, t.chain, t.grounds, t.gaps, t.annexures,
   ];
