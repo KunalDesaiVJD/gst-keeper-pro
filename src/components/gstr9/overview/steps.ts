@@ -42,12 +42,12 @@ export const STEP_META: StepMeta[] = [
 /**
  * Steps that were folded into another, with where their links now land: an
  * old bookmark or a saved link to ?step=expense opens ITC reco › 9C Table 14
- * (its Ledgers tab, ?expensetab=ledgers, opens Purchases › 9C heads).
+ * (its Ledgers tab, ?expensetab=ledgers, opens Purchases › (B) Expense, where heads are set).
  */
 export const STEP_ALIASES: Record<string, (params: URLSearchParams) => { step: StepKey; extra: Record<string, string> }> = {
   expense: (p) =>
     p.get('expensetab') === 'ledgers'
-      ? { step: 'purchases', extra: { purchasestab: 'heads' } }
+      ? { step: 'purchases', extra: { purchasestab: 'expense' } }
       : { step: 'itc', extra: { itctab: 'table14' } },
 };
 

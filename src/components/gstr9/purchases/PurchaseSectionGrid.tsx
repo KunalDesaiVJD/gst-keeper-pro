@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
-import { AlertTriangle, Trash2 } from 'lucide-react';
+import { AlertTriangle, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -24,6 +24,7 @@ import {
   rateFlag,
   SECTION_META,
   spliceSection,
+  suggestHead,
   SUPPLY_OPTIONS,
 } from './purchaseRows';
 
@@ -190,6 +191,29 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
     });
   };
 
+  // Untagged ledgers whose name reads as a 9C head (purchaseRows.suggestHead); only in (B), where the default is Q.
+  const suggestions = useMemo(
+    () =>
+      section === 'expense'
+        ? rows
+            .filter((r) => r.head === null)
+            .map((r) => ({ id: r.id, head: suggestHead(r.ledger) }))
+            .filter((x): x is { id: string; head: ExpenseHead } => !!x.head)
+        : [],
+    [rows, section],
+  );
+  const applySuggestions = () => {
+    const map = new Map(suggestions.map((x) => [x.id, x.head]));
+    update('purchases', (d) => ({ ...d, rows: d.rows.map((r) => (r.head === null && map.has(r.id) ? { ...r, head: map.get(r.id)! } : r)) }));
+    toast.success(`Tagged ${map.size} expense ledger${map.size === 1 ? '' : 's'} from their names — check the 9C expense head column.`, {
+      action: {
+        label: 'Undo',
+        onClick: () =>
+          update('purchases', (d) => ({ ...d, rows: d.rows.map((r) => (map.has(r.id) && r.head === map.get(r.id) ? { ...r, head: null } : r)) })),
+      },
+    });
+  };
+
   return (
     <SectionCard
       title={meta.title}
@@ -201,9 +225,16 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
       excelRef={meta.excelRef}
       actions={
         !readOnly && rows.length > 0 ? (
-          <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive-strong" onClick={clearSection}>
-            <Trash2 className="mr-1 h-3.5 w-3.5" /> Clear section
-          </Button>
+          <>
+            {suggestions.length > 0 && (
+              <Button type="button" variant="outline" size="sm" onClick={applySuggestions} title="Tag untagged ledgers with a 9C head from their names (e.g. Freight → B, Repairs → M). Check them after.">
+                <Wand2 className="mr-1 h-3.5 w-3.5" /> Suggest 9C heads for {suggestions.length} untagged
+              </Button>
+            )}
+            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive-strong" onClick={clearSection}>
+              <Trash2 className="mr-1 h-3.5 w-3.5" /> Clear section
+            </Button>
+          </>
         ) : undefined
       }
     >

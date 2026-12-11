@@ -10,7 +10,6 @@ import type { InputSection } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { KpiTile, Note, OpenDifferences, useDiffLine } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
-import { HeadLanding } from '../purchases/HeadLanding';
 import { PurchaseSectionGrid } from '../purchases/PurchaseSectionGrid';
 import { PurchasesSummary } from '../purchases/PurchasesSummary';
 import { fillFromRate, rateFlag, SECTION_META, SECTIONS } from '../purchases/purchaseRows';
@@ -22,7 +21,7 @@ const HEAD_NAMES = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 
 /** URL parameter that remembers the open part (the page keeps ?client= and ?step= alongside). */
 const TAB_PARAM = 'purchasestab';
-const TABS = [...SECTIONS, 'summary', 'heads'] as const;
+const TABS = [...SECTIONS, 'summary'] as const;
 type TabKey = (typeof TABS)[number];
 
 /** Short tab names for the three PL-INPUT sections. */
@@ -47,7 +46,8 @@ const PurchasesStep: React.FC = () => {
   const diffLine = useDiffLine('purchases.dt');
 
   const fromUrl = params.get(TAB_PARAM);
-  const tab: TabKey = TABS.some((t) => t === fromUrl) ? (fromUrl as TabKey) : 'purchase';
+  // The old "9C heads" tab (?purchasestab=heads) is gone: the head is set in (A)–(C); its links open (B) Expense.
+  const tab: TabKey = TABS.some((t) => t === fromUrl) ? (fromUrl as TabKey) : fromUrl === 'heads' ? 'expense' : 'purchase';
   const setTab = (v: string) => {
     const next = new URLSearchParams(params);
     next.set(TAB_PARAM, v);
@@ -147,6 +147,11 @@ const PurchasesStep: React.FC = () => {
                     {plural(f, 'rate check')}
                   </span>
                 )}
+                {s === 'expense' && untagged > 0 && (
+                  <span className="text-[10px] font-normal text-muted-foreground" title="Expense ledgers with no 9C head: they fall into Q “Any other expense 2”">
+                    · {untagged} untagged
+                  </span>
+                )}
               </StepTab>
             );
           })}
@@ -159,12 +164,6 @@ const PurchasesStep: React.FC = () => {
               </Badge>
             )}
           </StepTab>
-          <StepTab value="heads" title="Where each ledger lands in GSTR-9C Table 14">
-            9C heads
-            {untagged > 0 && (
-              <span className="text-[10px] font-normal text-muted-foreground">· {untagged} untagged</span>
-            )}
-          </StepTab>
         </StepTabsList>
 
         {SECTIONS.map((s) => (
@@ -174,9 +173,6 @@ const PurchasesStep: React.FC = () => {
         ))}
         <TabsContent value="summary">
           <PurchasesSummary onGo={go} />
-        </TabsContent>
-        <TabsContent value="heads">
-          <HeadLanding />
         </TabsContent>
       </Tabs>
     </div>

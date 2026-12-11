@@ -7,7 +7,7 @@
 
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
 import type { ExpenseHead, InputSection, MonthKey } from '@/lib/gstr9/types';
-import { HEAD_LANDING_LABEL } from '../purchases/HeadLanding';
+import { EXPENSE_HEAD_ROW } from '@/lib/gstr9/engine';
 import { SECTION_META } from '../purchases/purchaseRows';
 
 export { portalT4, portalItc, portal3bTotal, dutiesLye, dutiesSuspended, salesCgSold, itcT7, itc6A1 } from '../gstr9form/sourceTargets';
@@ -72,14 +72,29 @@ export const portal3bMonth = (month: MonthKey, field: 'itc4aTotal' | 'itc4b1', h
 
 // --------------------------------------------------------------- Purchases
 
-/** Purchases › Where each ledger lands (purchases/HeadLanding.tsx; rows = expense head, columns t / tot). */
+/** Accessible label of ITC reco › 9C Table 14's FigureTable (reco/Table14Card.tsx), rows keyed by the sheet's row letter. */
+export const TABLE14_LABEL = 'GSTR 9C sheet: ITC by expense head';
+
+/** A head's row of ITC reco › 9C Table 14 (the per-head totals; the head itself is set in the Purchases section grids). */
 export const purchasesHead = (head: ExpenseHead, col: Head | 'tot'): FigTarget => ({
+  step: 'itc',
+  tab: { itctab: 'table14' },
+  table: TABLE14_LABEL,
+  row: EXPENSE_HEAD_ROW[head],
+  col,
+  label: 'ITC reco › 9C Table 14',
+});
+
+/** The Purchases section grid a head's ledgers usually sit in (A for purchases, C for capital goods, else B). */
+export const headSection = (head: ExpenseHead): InputSection =>
+  head === 'purchases' ? 'purchase' : head === 'capital_goods' ? 'capital_goods' : 'expense';
+
+/** Purchases › the section grid of a head's ledgers, where their 9C head column is edited. */
+export const purchasesHeadLedgers = (head: ExpenseHead): FigTarget => ({
   step: 'purchases',
-  tab: { purchasestab: 'heads' },
-  table: HEAD_LANDING_LABEL,
-  row: head,
-  col: col === 't' ? 't' : 'tot',
-  label: 'Purchases › Where each ledger lands',
+  tab: { purchasestab: headSection(head) },
+  table: `PL-INPUT ${SECTION_META[headSection(head)].title}`,
+  label: `Purchases › ${SECTION_META[headSection(head)].title}`,
 });
 
 /** A PL-INPUT ledger in its section grid (purchases/PurchaseSectionGrid.tsx). */
@@ -170,5 +185,5 @@ export const rule42Period = (periodKey: string, col: string): FigTarget => ({
 export const rule42Final7C: FigTarget = { step: 'itc', tab: { itctab: 'rule42' }, table: 'Rule 42 — final for the year', row: 'final', label: 'ITC reco › Rule 42 final (7C)' };
 export const rule43Year7D: FigTarget = { step: 'itc', tab: { itctab: 'rule42' }, table: 'Rule 43 by tax period', row: 'footer:total', col: 'te', label: 'ITC reco › Rule 43 Σ Te (7D)' };
 
-/** Purchases › Where each ledger lands, the whole table (a figure summed over several heads). */
-export const purchasesHeadsTab: FigTarget = { step: 'purchases', tab: { purchasestab: 'heads' }, label: 'Purchases › Where each ledger lands' };
+/** ITC reco › 9C Table 14, the whole table (a figure summed over several heads). */
+export const purchasesHeadsTab: FigTarget = { step: 'itc', tab: { itctab: 'table14' }, label: 'ITC reco › 9C Table 14' };
