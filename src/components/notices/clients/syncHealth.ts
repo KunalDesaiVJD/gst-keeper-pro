@@ -83,14 +83,21 @@ export function classify(client: ClientBase, steps: Partial<Record<Step, StepSta
   const fresh = eligible && !passwordReset && !!lastSuccessAt && Date.parse(lastSuccessAt) > now - DAY_MS;
   const never = eligible && ((!lastSuccessAt && !notices?.last_attempt_at && !login?.last_attempt_at) || passwordReset);
 
-  // CASE WHEN login failed at or after the last good pull THEN its reason
+  // A step saved after a failed login proves a later login worked (10 Dec 2026:
+  // a pull that logged in but could not save its notices kept showing the
+  // November login failure). As the command centre's any_ok_at.
+  const anyOkAt = (Object.entries(steps) as [Step, StepStatus | undefined][])
+    .filter(([k, v]) => k !== 'login' && !!v?.last_success_at)
+    .map(([, v]) => v!.last_success_at as string).sort(tsCmp).pop() ?? null;
+
+  // CASE WHEN login failed at or after the last good step THEN its reason
   //      WHEN the notices step's last attempt failed THEN its reason END
   let failReason: string | null = null;
   let failStep: 'login' | 'notices' | null = null;
   let failMessage: string | null = null;
   let failAt: string | null = null;
   if (eligible && !passwordReset) {
-    if (login?.last_status === 'failed' && login.last_attempt_at && (!lastSuccessAt || tsCmp(login.last_attempt_at, lastSuccessAt) >= 0)) {
+    if (login?.last_status === 'failed' && login.last_attempt_at && (!anyOkAt || tsCmp(login.last_attempt_at, anyOkAt) >= 0)) {
       failReason = login.last_reason_class ?? null;
       failStep = 'login';
       failMessage = login.last_message ?? null;

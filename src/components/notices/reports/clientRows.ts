@@ -4,6 +4,7 @@
 // them: demand less paid and pre-deposit, never below zero), and the last good
 // portal pull of its notices.
 import { supabase } from '@/integrations/supabase/client';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { emptyCounts, groupCounts, type Counts, type CountRow } from './noticeCounts';
 
 export interface ClientContext {
@@ -18,7 +19,10 @@ export interface ClientContext {
 export async function loadClientContext(): Promise<ClientContext> {
   const [clients, sync, matters] = await Promise.all([
     supabase.from('clients').select('id, name, gstin, inactive_at_hand, notices_sync_excluded').order('name'),
-    supabase.from('client_sync_status').select('client_id, step, last_status, last_success_at, last_attempt_at').in('step', ['notices', 'login']),
+    // Every step (not only notices and login): one saved after a failed login clears it.
+    fetchAllRows<ClientContext['sync'][number]>('client_sync_status', 'client_id, step, last_status, last_success_at, last_attempt_at',
+      (q) => q.order('client_id').order('step'))
+      .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
     supabase.from('litigation_matters').select('client_id, status, stage, demand_tax, demand_interest, demand_penalty, demand_cess, paid_total, pre_deposit_total'),
   ]);
   const error = clients.error ?? sync.error ?? matters.error;
@@ -67,6 +71,8 @@ export function clientRows(rows: CountRow[], ctx: ClientContext, now = Date.now(
     const notices = s.find((x) => x.step === 'notices');
     const login = s.find((x) => x.step === 'login');
     const lastPull = notices?.last_success_at ?? null;
+    const anyOk = s.filter((x) => x.step !== 'login' && x.last_success_at)
+      .map((x) => x.last_success_at as string).sort((a, b) => Date.parse(a) - Date.parse(b)).pop() ?? null;
     const m = matterBy.get(id);
     return {
       clientId: id,
@@ -79,7 +85,8 @@ export function clientRows(rows: CountRow[], ctx: ClientContext, now = Date.now(
       matterOutstanding: m?.amount ?? 0,
       lastPull,
       stale: !lastPull || now - new Date(lastPull).getTime() > DAY_MS,
-      loginFailed: login?.last_status === 'failed' && (!lastPull || Date.parse(login.last_attempt_at ?? '') > Date.parse(lastPull)),
+      // A step saved after the failed login proves a later login worked.
+      loginFailed: login?.last_status === 'failed' && (!anyOk || Date.parse(login.last_attempt_at ?? '') > Date.parse(anyOk)),
     };
   });
 }
