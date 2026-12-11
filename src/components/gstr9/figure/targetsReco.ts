@@ -61,7 +61,7 @@ export const portalT4Total = (head: Head): FigTarget => ({
 // --------------------------------------------------------------- Portal › As-filed GSTR-3B
 
 /** One month of the as-filed GSTR-3B "other" grid (columns `<field>.<head>`). */
-export const portal3bMonth = (month: MonthKey, field: 'itc4aTotal' | 'itc4b1', head: TaxHead): FigTarget => ({
+export const portal3bMonth = (month: MonthKey, field: 'itc4aTotal' | 'itc4b1' | 'itc4b2', head: TaxHead): FigTarget => ({
   step: 'portal',
   tab: { portaltab: 'gstr3b', g3btab: 'other' },
   table: 'As-filed GSTR-3B by month: 4A total, 4A(5), 4B(1), 4B(2), 4D',

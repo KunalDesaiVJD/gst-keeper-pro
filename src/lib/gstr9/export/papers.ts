@@ -907,7 +907,10 @@ function rule42Paper(c: Ctx): WorkingPaper {
   const p = new PaperBuilder();
   p.h1('RULE 42 — COMMON CREDIT USED FOR EXEMPT SUPPLIES');
   p.note('C1 = T − (T1 + T2 + T3); C2 = C1 − T4; D1 = E ÷ F × C2; D2 = 5% × C2 (non-business). Provisional per tax period, final for the year under rule 42(2); interest u/s 50 at 18%.');
-  const groups = ['T (4A LESS CAPITAL GOODS)', 'T1 + T2 + T3', 'T4', 'C2 COMMON CREDIT', 'D1 + D2 PROVISIONAL', 'REVERSED IN 3B 4(B)(1)', 'SHORT (EXCESS)', 'INTEREST U/S 50'];
+  p.note(R.legacyBase
+    ? 'Base as reviewed (locked before 11 Dec 2026): T = GSTR-3B 4A total less capital goods credit; T3 from the Purchases / RCM tags.'
+    : 'Base (rule 42(1)(a), (d); Circular 170/02/2022): T = GSTR-3B 4A total (imports, RCM 4A(2)/4A(3), ISD, all other ITC incl. reclaims) less 4B(2) reversals (Rules 37/37A, s.16(2)), less capital goods credit (Rule 43). Untyped T3 = 4B(1) less the Rule 42/43 and builder reversals (s.17(5)), else the tags.');
+  const groups = ['4A TOTAL', 'LESS 4B(2) REVERSED', R.legacyBase ? 'T (4A LESS CAPITAL GOODS)' : 'T (NET CREDIT LESS CAPITAL GOODS)', 'T1 + T2 + T3', 'T4', 'C2 COMMON CREDIT', 'D1 + D2 PROVISIONAL', 'REVERSED IN 3B 4(B)(1)', 'SHORT (EXCESS)', 'INTEREST U/S 50'];
   const t = p.table([
     [{ v: 'PERIOD', rowSpan: 2 }, { v: 'E (EXEMPT)', rowSpan: 2 }, { v: 'F (TOTAL)', rowSpan: 2 }, { v: 'E ÷ F', rowSpan: 2 }, ...groups.map((g) => ({ v: g, span: n, align: 'center' as const }))],
     [null, null, null, null, ...groups.flatMap(() => headRow(heads))],
@@ -915,12 +918,12 @@ function rule42Paper(c: Ctx): WorkingPaper {
   R.periods.forEach((x) => {
     t.data(
       x.label, x.e, x.f, `${(x.ratio * 100).toFixed(2)}%`,
-      ...taxCells(x.t, heads), ...taxCells(addT(x.t1, x.t2, x.t3), heads), ...taxCells(x.t4, heads), ...taxCells(x.c2, heads),
+      ...taxCells(x.itc, heads), ...taxCells(x.rev4B2, heads), ...taxCells(x.t, heads), ...taxCells(addT(x.t1, x.t2, x.t3), heads), ...taxCells(x.t4, heads), ...taxCells(x.c2, heads),
       ...taxCells(x.provisional, heads), ...taxCells(x.reversed, heads), ...taxCells(x.short, heads), ...taxCells(x.interest, heads),
     );
   });
   const A = R.annual;
-  t.total('TOTAL', R.periodsE, R.periodsF, null, ...taxCells(A.t, heads), ...taxCells(addT(A.t1, A.t2, A.t3), heads), ...taxCells(A.t4, heads), ...taxCells(A.c2, heads),
+  t.total('TOTAL', R.periodsE, R.periodsF, null, ...taxCells(A.itc, heads), ...taxCells(A.rev4B2, heads), ...taxCells(A.t, heads), ...taxCells(addT(A.t1, A.t2, A.t3), heads), ...taxCells(A.t4, heads), ...taxCells(A.c2, heads),
     ...taxCells(R.provisional, heads), ...taxCells(R.reversed, heads), ...taxCells(subT(R.provisional, R.reversed), heads), ...taxCells(R.interestShort, heads));
   p.h2('FINAL FOR THE YEAR AND TRUE-UP');
   const f = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });

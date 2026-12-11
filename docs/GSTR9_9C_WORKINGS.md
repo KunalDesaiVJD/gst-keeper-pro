@@ -687,10 +687,24 @@ screen where it applies.
     while off, 7C is as typed in Table 7. While on:
     - per tax period (month, or quarter for QRMP), per head:
       C1 = T − (T1 + T2 + T3), C2 = C1 − T4, D1 = E ÷ F × C2, D2 = 5% × C2;
-    - **T** is the as-filed GSTR-3B 4A total less the capital goods credit in
-      it (Rule 43's); **T1–T4** and the capital goods credit are the
+    - **T** is the credit credited to the ledger (rule 42(1)(a), (d); Kunal,
+      11 Dec 2026): the as-filed GSTR-3B 4A total (imports, RCM 4A(2) / 4A(3),
+      ISD and all other ITC, the reclaims of earlier 4B(2) reversals included
+      in 4A(5)) **less the period's 4B(2)** (Rules 37 / 37A, s.16(2)(b)/(c):
+      off the ledger until reclaimed, so never apportioned twice; a reclaim
+      counts in the period it comes back, a reversal of this year reclaimed
+      next year in next year's T), less the capital goods credit in it (Rule
+      43's). 4D(1) (ITC reclaimed, July 2022 on) is shown for information only
+      (`itc4dReclaim`, re-import older months). **T3 untyped** is the period's
+      4B(1) left after the typed Rule 42 / 43 reversals and the builder
+      reversal (the year's figure taken off the periods in proportion), never
+      below nil: s.17(5) credit is reported in 4A and reversed in 4B(1)
+      (Circular 170/02/2022); a period where that leaves nothing takes the
+      tags, and a typed T3 wins. A working **locked before 11 Dec 2026** keeps
+      the 4A total base and tag-only T3 while locked (`r42BaseRule.ts`,
+      `ctx.r42BaseLegacy`). **T1, T2, T4** and the capital goods credit are the
       Purchases / RCM credit-use tags for the year, spread over the periods by
-      their share of T unless typed for a period;
+      their share of 4A unless typed for a period;
     - **E and F per period** are the as-filed GSTR-3B 3.1 values
       ((c) + (e), and (a) + (b) + (c) + (e)), kept by the parser from 23 Nov
       2026 (re-import older months), typed over where the books differ. A

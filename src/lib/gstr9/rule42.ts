@@ -18,9 +18,15 @@
 // year; provisional over final is taken back as credit in the same window.
 // A period with no turnover takes E ÷ F from the last period that had one.
 //
-// T is the month's GSTR-3B 4A total as filed (never the app's own GSTR-3B,
-// docs/GSTR9_9C_WORKINGS.md §5) less the capital goods credit inside it,
-// which is Rule 43's. T1 to T4 and that capital goods credit come from the
+// T is the credit credited to the ledger in the month (rule 42(1)(a), (d)):
+// the GSTR-3B 4A total as filed (imports, RCM 4A(2)/4A(3), ISD and all other
+// ITC, reclaims of earlier 4B(2) reversals included in 4A(5); never the app's
+// own GSTR-3B, docs/GSTR9_9C_WORKINGS.md §5) less the month's 4B(2) reversals
+// (Rules 37 / 37A, s.16(2): off the ledger until reclaimed, so not apportioned
+// twice), less the capital goods credit inside it, which is Rule 43's. Untyped
+// T3 is the month's 4B(1) left after the Rule 42 / 43 and builder reversals
+// (s.17(5) credit is reversed there, Circular 170/02/2022), else the tags.
+// A working locked before 11 Dec 2026 keeps the 4A total base (r42BaseRule.ts). T1 to T4 and that capital goods credit come from the
 // Purchases and RCM tags for the year, spread over the months by their share
 // of T, unless typed for a month.
 
@@ -86,6 +92,12 @@ export interface Rule42MonthInput {
   itc: Tax;
   /** The as-filed GSTR-3B 3.1 values, when the month was imported with them. */
   turnover: PortalTurnover | null;
+  /** As-filed 4B(1) (Rules 38/42/43, s.17(5)): its part after Rule 42/43 and builder reversals is T3's default. */
+  rev4B1?: Tax;
+  /** As-filed 4B(2) (Rules 37/37A, s.16(2) and other reversals that may be reclaimed): taken off T. */
+  rev4B2?: Tax;
+  /** As-filed 4D(1) from July 2022: ITC reclaimed (already inside 4A(5)); shown for information. */
+  reclaim4D1?: Tax;
 }
 
 export interface Rule42Input {
@@ -97,6 +109,13 @@ export interface Rule42Input {
   tagged: Record<R42Tag, Tax>;
   /** E and F for the year from the Sales classification (Part A + Part B). */
   books: { e: number; f: number };
+  /**
+   * Working locked before 11 Dec 2026 (r42BaseRule.ts): T is the 4A total less capital goods only and
+   * T3 comes from the tags alone. Absent/false = the net-credit base.
+   */
+  legacyBase?: boolean;
+  /** The builder's Rule 42 + 43 reversal posted in this FY, inside 4B(1): kept out of T3's default. */
+  builder4B1?: Tax;
 }
 
 export type RatioSource = 'typed' | 'portal' | 'carried' | 'annual' | 'none';
@@ -108,10 +127,18 @@ export interface Rule42Period {
   /** MM/YYYY of the GSTR-3B the period was filed in (the quarter's last month for QRMP). */
   period: string;
   itc: Tax;
+  /** 4B(2) reversals of the period taken off T (nil on the legacy base). */
+  rev4B2: Tax;
+  /** 4D(1) reclaims of the period (inside 4A(5)); information only. */
+  reclaim: Tax;
+  /** 4A − 4B(2): the credit on the ledger before capital goods come out. */
+  net: Tax;
   t: Tax;
   t1: Tax; t2: Tax; t3: Tax; t4: Tax; cg: Tax;
   /** Which of T1 to T4 / CG were typed for this period (else spread). */
   typed: Record<R42Tag, boolean>;
+  /** Where T3 came from: typed, the 3B's 4B(1) residual, or the Purchases tags. */
+  t3Source: 'typed' | '4b1' | 'tags';
   c1: Tax;
   c2: Tax;
   e: number | null;
@@ -130,6 +157,7 @@ export interface Rule42Period {
 }
 
 export interface Rule42Annual {
+  itc: Tax; rev4B2: Tax; reclaim: Tax; net: Tax;
   t: Tax; t1: Tax; t2: Tax; t3: Tax; t4: Tax; cg: Tax;
   c1: Tax; c2: Tax;
   e: number; f: number; ratio: number; ratioSource: 'books' | 'periods' | 'none';
@@ -164,6 +192,8 @@ export interface Rule42Result {
   /** Σ E and Σ F of the periods, against the books. */
   periodsE: number;
   periodsF: number;
+  /** The working keeps the 4A total base (locked before 11 Dec 2026). */
+  legacyBase: boolean;
   warnings: string[];
 }
 
@@ -226,6 +256,21 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   })) as Record<R42Tag, { values: Record<MonthKey, Tax>; typed: Partial<Record<MonthKey, Tax>> }>;
 
   const groups: MonthKey[][] = quarterly ? QUARTERS : FY_MONTHS.map((m) => [m]);
+  const legacy = !!input.legacyBase;
+  const rev2M = Object.fromEntries(FY_MONTHS.map((m) => [m, legacy ? T() : round(input.months[m]?.rev4B2 ?? T())])) as Record<MonthKey, Tax>;
+  const reclaimM = Object.fromEntries(FY_MONTHS.map((m) => [m, round(input.months[m]?.reclaim4D1 ?? T())])) as Record<MonthKey, Tax>;
+  // T3's default: the month's 4B(1) less the Rule 42 and 43 parts typed as reversed, the builder's reversal
+  // (a year figure) taken off the months in proportion to what is left, never below nil.
+  const resid0 = Object.fromEntries(FY_MONTHS.map((m) => [m,
+    pos(sub(round(input.months[m]?.rev4B1 ?? T()), tin(mm(m).reversed), tin(mm(m).reversed43 ?? null)))])) as Record<MonthKey, Tax>;
+  const resid4B1 = {} as Record<MonthKey, Tax>;
+  {
+    const b = pos(input.builder4B1 ?? T());
+    const tot = add(...FY_MONTHS.map((m) => resid0[m]));
+    FY_MONTHS.forEach((m) => {
+      resid4B1[m] = legacy ? T() : round(map(resid0[m], (v, h) => (tot[h] > 0 ? Math.max(v - (b[h] * v) / tot[h], 0) : v)));
+    });
+  }
 
   // E ÷ F of the year, the fallback for a period with no data.
   const periodsE0 = groups.map((g) => g.map((m) => monthE(mm(m), input.months[m])));
@@ -246,11 +291,21 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   const periods: Rule42Period[] = groups.map((g, gi) => {
     const label = quarterly ? `Q${gi + 1} (${MONTH_NAME[g[0]]}–${MONTH_NAME[g[2]]})` : MONTH_NAME[g[0]];
     const itc = add(...g.map((m) => itcM[m]));
+    const rev4B2 = round(add(...g.map((m) => rev2M[m])));
+    const reclaim = round(add(...g.map((m) => reclaimM[m])));
+    const net = round(sub(itc, rev4B2));
     const tagOf = (k: R42Tag) => round(add(...g.map((m) => spread[k].values[m])));
     const typed = Object.fromEntries(R42_TAGS.map((k) => [k, g.some((m) => !!spread[k].typed[m])])) as Record<R42Tag, boolean>;
     const cg = tagOf('cg');
-    const t = round(sub(itc, cg));
-    const t1 = tagOf('t1'); const t2 = tagOf('t2'); const t3 = tagOf('t3'); const t4 = tagOf('t4');
+    const t = round(sub(net, cg));
+    const t1 = tagOf('t1'); const t2 = tagOf('t2'); const t4 = tagOf('t4');
+    // POSITION (position 39, 11 Dec 2026): untyped T3 is the 3B's 4B(1) residual (s.17(5) reversed there,
+    // Circular 170), the Purchases tags only where that residual is nil. Typed months keep their figure.
+    const resid = round(add(...g.map((m) => resid4B1[m])));
+    const tags3 = tagOf('t3');
+    let t3: Tax; let t3Source: Rule42Period['t3Source'];
+    if (typed.t3 || legacy || total(resid) <= 0.004) { t3 = tags3; t3Source = typed.t3 ? 'typed' : 'tags'; }
+    else { t3 = round(map(resid, (v, h) => (v > 0 ? v : tags3[h]))); t3Source = '4b1'; }
     const e = pE[gi];
     const f = pF[gi];
     const anyTyped = g.some((m) => (mm(m).e ?? null) !== null || (mm(m).f ?? null) !== null);
@@ -274,7 +329,7 @@ export function computeRule42(input: Rule42Input): Rule42Result {
     const periodEnd = periodOf(fy, g[g.length - 1]);
     const notUtilised = !!mm(g[g.length - 1]).notUtilised;
     return {
-      key: g.join('-'), label, months: g, period: periodEnd, itc, t, t1, t2, t3, t4, cg, typed, c1, c2,
+      key: g.join('-'), label, months: g, period: periodEnd, itc, rev4B2, reclaim, net, t, t1, t2, t3, t4, cg, typed, t3Source, c1, c2,
       e, f, ratio, ratioSource, d1, d2, provisional, reversed, short, notUtilised, interestDays: 0, interest: T(),
     };
   });
@@ -283,10 +338,11 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   }
 
   // Annual final.
-  const yr = (k: 't' | R42Tag) => round(add(...periods.map((p) => p[k])));
+  const yr = (k: 't' | 'itc' | 'rev4B2' | 'reclaim' | 'net' | R42Tag) => round(add(...periods.map((p) => p[k])));
   const aT = yr('t');
   const a = chain(aT, yr('t1'), yr('t2'), yr('t3'), yr('t4'), Math.min(Math.max(annualRatio.ratio, 0), 1), doc.d2);
   const annual: Rule42Annual = {
+    itc: yr('itc'), rev4B2: yr('rev4B2'), reclaim: yr('reclaim'), net: yr('net'),
     t: aT, t1: yr('t1'), t2: yr('t2'), t3: yr('t3'), t4: yr('t4'), cg: yr('cg'), c1: a.c1, c2: a.c2,
     e: r2(annualRatio.e), f: r2(annualRatio.f), ratio: annualRatio.ratio, ratioSource: annualRatio.src,
     d1: a.d1, d2: a.d2, final: add(a.d1, a.d2),
@@ -313,10 +369,26 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   const interestTrueUp = round(scale(pos(trueUp), (INTEREST_RATE_50 * trueUpInterestDays) / 365));
   const interestShort = round(add(...periods.map((p) => p.interest)));
 
+  if (!legacy) {
+    const tags3 = add(...FY_MONTHS.map((m) => spread.t3.values[m]));
+    const res3 = add(...FY_MONTHS.map((m) => resid4B1[m]));
+    if (total(tags3) > 0.5 && total(res3) > 0.5 && Math.abs(total(tags3) - total(res3)) > 1) {
+      warnings.push(`T3: the Purchases tags (${total(tags3).toFixed(2)}) and the GSTR-3B 4B(1) left after the Rule 42/43 reversals (${total(res3).toFixed(2)}) differ; T3 follows 4B(1) where it has a figure. Type T3 for a period to settle it.`);
+    }
+  }
+  if (!legacy && periods.some((p) => p.t3Source === '4b1') && total(reversed) <= 0.004) {
+    warnings.push('T3 is read from the GSTR-3B 4B(1), but no Rule 42 reversal is typed as Reversed: if the GSTR-3Bs reversed Rule 42 / 43 in 4B(1), type that part per period, else it is read as blocked credit (T3).');
+  }
+  if (!legacy && total(add(...periods.map((p) => p.rev4B2))) > 0.5 && total(add(...periods.map((p) => p.cg))) > 0.5) {
+    warnings.push('The GSTR-3Bs reversed credit in 4B(2) and the year has capital goods credit: if any 4B(2) reversal (Rule 37) is on a capital asset in common use, reduce that asset’s ITC in the register so Rule 43’s Tc follows.');
+  }
   if (doc.d2 && !doc.d2Reason.trim()) warnings.push('D2 (5% for non-business use) is on without a reason.');
   periods.forEach((p) => {
     const tagged = add(p.t1, p.t2, p.t3, p.t4);
     if (HEADS.some((h) => tagged[h] - p.t[h] > 0.5)) warnings.push(`${p.label}: T1 to T4 add up to more than T.`);
+    if (!legacy && HEADS.some((h) => p.rev4B2[h] - p.itc[h] > 0.5)) {
+      warnings.push(`${p.label}: 4B(2) reversals are more than the 4A credit, so T is below nil on a head; check the GSTR-3B.`);
+    }
     if (p.notUtilised && !mm(p.months[p.months.length - 1]).notUtilisedReason?.trim()) {
       warnings.push(`${p.label}: no interest on the short reversal is claimed without a reason.`);
     }
@@ -346,6 +418,7 @@ export function computeRule42(input: Rule42Input): Rule42Result {
     t7CSource: override ? 'override' : 'working',
     periodsE: r2(periodsE),
     periodsF: r2(periodsF),
+    legacyBase: legacy,
     warnings,
   };
 }

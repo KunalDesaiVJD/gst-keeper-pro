@@ -221,6 +221,7 @@ export function parseGstr3bSummary(raw: unknown, period?: string | null): Portal
   // POSITION: 4D(1) is reclaimed ITC from July 2022, not ineligible (gstr3bOld4D).
   m.itc4d = gstr3bOld4D(period) ? addTax(...inelg.map(ptax)) : byTy(inelg, 'OTH');
   m.itc4aTotal = addTax(...avl.map(ptax));
+  if (!gstr3bOld4D(period)) m.itc4dReclaim = byTy(inelg, 'RUL');
   // D&T-INPUT "AS PER 3B" excludes RCM (4A(2) IMPS, 4A(3) ISRC): 4A(1) + 4A(4) + 4A(5) − 4B(1) − 4B(2).
   m.itcExclRcm = subTax(addTax(impg, isd, oth), rul, othRev);
   return m;

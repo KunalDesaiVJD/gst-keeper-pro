@@ -287,7 +287,10 @@ const asset = (o) => ({
   const c2 = { ...ctx, builderReversals: [bw, other] };
   let w = E.computeWorkings(d, c2);
   is('17 only the year’s working', w.builderRev.workings.length, 1);
-  eq('17 7C = final + builder', w.g9.t7.C.c, 1200 + 1000);
+  // 4B(1) 3,600 less Rule 42 reversed 1,200 less builder 1,200 leaves 1,200 of s.17(5): T3, so C2 10,800 and the final 1,080.
+  eq('17 T3 = 4B(1) left after Rule 42 and builder', w.r42.annual.t3.c, 1200);
+  eq('17 7C = final + builder', w.g9.t7.C.c, 1080 + 1000);
+  eq('17 legacy base: 7C = final + builder', E.computeWorkings(d, { ...c2, r42BaseLegacy: true }).g9.t7.C.c, 1200 + 1000);
   eq('17 7D = builder (no assets)', w.g9.t7.D.c, 200);
   eq('17 7E keeps out builder and Rule 42 reversed', w.g9.t7.E.c, 3600 - 1200 - 1000 - 200);
   d.gstr9.r42.turnover = false;
@@ -298,6 +301,42 @@ const asset = (o) => ({
   is('18 no-ITC builder ignores it', w.builderRev.workings.length, 0);
   const neg = E.computeWorkings(year(), { ...ctx, builderReversals: [{ ...bw, r42: { i: 0, c: -50, s: -50, x: 0 } }] });
   eq('18 re-credit not netted into 7C', neg.builderRev.recredit.c, 50);
+}
+
+// 20. Net-credit base (11 Dec 2026): 4B(2) off T, a reclaim back through 4A(5) in its month; legacy keeps 4A.
+{
+  const d = year();
+  d.portal.months.apr.itc4b2 = { i: 0, c: 500, s: 500, x: 0 };
+  d.portal.months.jun.itc4aTotal = { i: 0, c: 1500, s: 1500, x: 0 };
+  d.portal.months.jun.itc4dReclaim = { i: 0, c: 500, s: 500, x: 0 };
+  let w = E.computeWorkings(d, ctx);
+  eq('20 April T = 4A less 4B(2)', w.r42.periods[0].t.c, 500);
+  eq('20 April D1', w.r42.periods[0].d1.c, 50);
+  eq('20 June T includes the reclaim', w.r42.periods[2].t.c, 1500);
+  eq('20 June reclaim shown', w.r42.periods[2].reclaim.c, 500);
+  eq('20 year net credit', w.r42.annual.net.c, 12000);
+  eq('20 final once on the reclaimed credit', w.r42.annual.final.c, 1200);
+  is('20 not legacy', w.r42.legacyBase, false);
+  w = E.computeWorkings(d, { ...ctx, r42BaseLegacy: true });
+  eq('20 legacy: 4B(2) not taken off', w.r42.annual.t.c, 12500);
+  eq('20 legacy final', w.r42.annual.final.c, 1250);
+  // 4B(1) holding only the Rule 42 reversal leaves no T3: the tags stay.
+  const d2 = year();
+  M.forEach((m) => { d2.portal.months[m].itc4b1 = { i: 0, c: 100, s: 100, x: 0 }; d2.gstr9.r42.months[m].reversed = { i: 0, c: 100, s: null, x: 0 }; });
+  w = E.computeWorkings(d2, ctx);
+  eq('20 4B(1) all Rule 42: T3 nil', w.r42.annual.t3.c, 0);
+  is('20 T3 from tags', w.r42.periods[0].t3Source, 'tags');
+  // A typed T3 wins over the 4B(1) residual.
+  M.forEach((m) => { d2.portal.months[m].itc4b1 = { i: 0, c: 300, s: 300, x: 0 }; });
+  d2.gstr9.r42.months.apr.t3 = { i: 0, c: 50, s: null, x: 0 };
+  w = E.computeWorkings(d2, ctx);
+  eq('20 typed T3 kept', w.r42.periods[0].t3.c, 50);
+  eq('20 untyped T3 from 4B(1)', w.r42.periods[1].t3.c, 200);
+  is('20 source 4b1', w.r42.periods[1].t3Source, '4b1');
+  // The parser keeps 4D(1) as the reclaim from July 2022.
+  const pm = PP.parseGstr3bSummary({ sup_details: {}, itc_elg: { itc_avl: [], itc_rev: [], itc_inelg: [{ ty: 'RUL', iamt: 0, camt: 70, samt: 70, csamt: 0 }, { ty: 'OTH', iamt: 0, camt: 5, samt: 5, csamt: 0 }] } }, '08/2024');
+  eq('20 parser 4D(1) reclaim', pm.itc4dReclaim.c, 70);
+  eq('20 parser 4D(2) ineligible', pm.itc4d.c, 5);
 }
 
 // 19. GSTR-9C Table 13 / 16 from the working: plain characters only, payable to 16.
