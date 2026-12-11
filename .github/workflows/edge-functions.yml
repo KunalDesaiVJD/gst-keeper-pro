@@ -1,0 +1,89 @@
+# Keeps every live Edge Function in step with main (11 Dec 2026). Before this,
+# a function was deployed by hand when its PR merged, and some never were:
+# after #349 (Firm Admin) the live doc-open still counted only 'superadmin' as
+# staff, so every /d/ link told the Firm Admin "This document is not one of
+# yours", and the live ai-key refused them too.
+#
+# On every push to main, a function is deployed when its own folder, a folder
+# it imports from (_shared/, notice-ai/), supabase/config.toml or this file
+# changed. A run started by hand deploys them all (to recover a failed deploy).
+# verify_jwt comes from supabase/config.toml: a function the app calls without
+# a Supabase JWT (custom sign-in) must be listed there with verify_jwt = false.
+#
+# gst-assistant is deployed by assistant-knowledge.yml. queue-notice-alerts is
+# left out until the notice alerts go live (notice_settings.alerts_mode).
+#
+# Needs the repository secret SUPABASE_ACCESS_TOKEN. Without it the job says so
+# and stops, green. The project is named here by hand, never from
+# SUPABASE_PROJECT_REF (CLAUDE.md).
+name: Edge Functions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - 'supabase/config.toml'
+      - '.github/workflows/edge-functions.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: edge-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: gcquafqxbykxkbexcdpy
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      FUNCTIONS: >-
+        ai-key auth-session bu-confirm-code client-password-reset doc-open
+        engagement-letter gst-push notice-ai notice-appeal-ai notice-link-ai
+        queue-gst-reminders send-gst-email
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret present?
+        id: secret
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::notice::SUPABASE_ACCESS_TOKEN is not set: no Edge Function was deployed."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Which functions changed?
+        if: steps.secret.outputs.ok == 'true'
+        id: pick
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "list=$FUNCTIONS" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if [ -z "$BEFORE" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE=HEAD~1; fi
+          changed=$(git diff --name-only "$BEFORE" HEAD)
+          if echo "$changed" | grep -qE '^(supabase/functions/(_shared|notice-ai)/|supabase/config\.toml$|\.github/workflows/edge-functions\.yml$)'; then
+            echo "list=$FUNCTIONS" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          list=""
+          for f in $FUNCTIONS; do
+            if echo "$changed" | grep -q "^supabase/functions/$f/"; then list="$list $f"; fi
+          done
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+      - uses: supabase/setup-cli@v1
+        if: steps.secret.outputs.ok == 'true' && steps.pick.outputs.list != ''
+        with:
+          version: latest
+      - name: Deploy
+        if: steps.secret.outputs.ok == 'true' && steps.pick.outputs.list != ''
+        run: |
+          failed=""
+          for f in ${{ steps.pick.outputs.list }}; do
+            echo "::group::$f"
+            supabase functions deploy "$f" --project-ref "$PROJECT" --yes || failed="$failed $f"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::Not deployed:$failed"; exit 1; fi
