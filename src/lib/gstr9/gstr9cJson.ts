@@ -411,7 +411,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
       const F = W.g9Tie.filed;
       const cells = [F.turnover === null && '5Q', F.taxable === null && '7F', !F.paid && '9Q', !F.itc && '12E / 14S'].filter(Boolean).join(', ');
       const unread = W.g9Tie.pull?.unread.length ? ` (the last pull did not bring ${W.g9Tie.pull.unread.join(', ')})` : '';
-      err('5', 'G9FILED', `${cells} are not from the filed GSTR-9 on the portal${unread}. The portal takes the 9C only after the GSTR-9 is filed and checks these against it to the paisa, so they cannot be typed: file the GSTR-9, then press "Pull filed GSTR-9" above the GSTR-9C tables. Until then they show the working's GSTR-9 (provisional), which does not stop Mark prepared or Verify.`, cells.split(', ')[0]);
+      err('5', 'G9FILED', `${cells} are not from the filed GSTR-9 on the portal${unread}. The portal takes the 9C only after the GSTR-9 is filed and checks these against it to the paisa, so they cannot be typed: file the GSTR-9, then press "Pull filed GSTR-9" above the GSTR-9C tables. Until then they show the working's GSTR-9 (provisional), which does not stop Mark prepared, Verify or Review & lock.`, cells.split(', ')[0]);
     }
   }
   const g9Turnover = r2(W.g9Tie.turnover);

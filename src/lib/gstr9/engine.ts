@@ -1751,8 +1751,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   if (!ctx.no9c) {
     // A cell the portal checks against the filed GSTR-9 that has not come from it yet. GSTR-9 and 9C are
     // prepared together, so before the GSTR-9 is filed the cell shows the working's GSTR-9, marked
-    // provisional: it does not stop Mark prepared or Verify, only Review & lock and the portal JSON,
-    // which wait for the pull (11 Dec 2026). Legacy (locked before 10 Dec 2026): open until typed.
+    // provisional: it does not stop Mark prepared, Verify or Review & lock; only the portal JSON
+    // waits for the pull (Kunal, 11 Dec 2026). Legacy (locked before 10 Dec 2026): open until typed.
     const missing = (key: string, label: string, a: ValTax, hasTax: boolean) => diffs.push({
       key, step: 'gstr9c', label, a, b: val(), diff: val(), direction: 'Filed GSTR-9', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed',
       hasTaxable: !hasTax, hasTax, informational: !g9Legacy, requiresReason: g9Legacy, justification: null, stale: false,
@@ -1942,7 +1942,7 @@ function snapRate(implied: number | null): string {
  * The note on a GSTR-9C cell that will come from the filed GSTR-9 but shows the working's GSTR-9 until the
  * return is filed and pulled (provisional; 11 Dec 2026).
  */
-export const G9_PROVISIONAL_NOTE = 'Provisional: shows the working’s GSTR-9 until the GSTR-9 is filed and pulled. Mark prepared and Verify go ahead on it; Review & lock and the portal JSON wait for “Pull filed GSTR-9”.';
+export const G9_PROVISIONAL_NOTE = 'Provisional: shows the working’s GSTR-9 until the GSTR-9 is filed and pulled. Mark prepared, Verify and Review & lock go ahead on it; only the portal JSON waits for “Pull filed GSTR-9”.';
 
 /**
  * The lines that stop Verify and Review & lock (11 Dec 2026): for a client filing GSTR-9 alone, every line
