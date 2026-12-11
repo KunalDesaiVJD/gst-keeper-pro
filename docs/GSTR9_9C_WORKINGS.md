@@ -842,6 +842,12 @@ screen where it applies.
     books', and its portal cross-check (`t5Portal`, `t5PortalTotals`) takes the
     effect. The final GSTR-9 still shows 4C / 5A differing from the
     system-computed GSTR-9 (§12), explained by a "GSTR-1A" remark naming the
+    rows. The tab opens with a step-by-step guide (`reco/Gstr1aGuide.tsx`, 11 Dec
+    2026: when to use it, who saves it, the signed entry with the example 4A
+    +8,000, CGST / SGST +720, naming the GSTR-1A month and ARN, the Table 4 /
+    Table 17 check, editing the same row on the portal before filing), and every
+    books-vs-portal line of Tables 4 / 5, Annexure-1 and 4N vs Table 9 points to
+    it from its disposition picker, as does Books vs GSTR-9 while a line is open.
     rows. Typed, not pulled (the extension does not read GSTR-1A figures), and
     a locked field: only the Firm Admin or a GST Manager changes it
     (Kunal, 11 Dec 2026; `ROLE_LOCKED_FIELDS` in `sourceLock.ts` and the
