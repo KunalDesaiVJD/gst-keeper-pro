@@ -19,7 +19,6 @@ import {
   type SignoffState, type Slot, type Step,
 } from '@/lib/gstr9/signoffFlow';
 import { allotAnnualReturn, ChangedSinceError, loadUnackedChanges } from '@/lib/gstr9/store';
-import { G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ChangesList } from '../signoff/ChangesList';
@@ -57,9 +56,8 @@ export const LockPanel: React.FC = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
   const cur = currentStep(s);
-  // Prepare and Verify go ahead on the working's GSTR-9 (provisional); the lock waits for the filed one (11 Dec 2026).
-  const g9Wait = cur === 'review' && w.gstr9c.g9Tie.missing && !w.gstr9c.g9Tie.legacy;
-  const blockers = w.diffs.filter((d) => d.open || (g9Wait && d.mustTie === G9_PROVISIONAL_NOTE));
+  // The working's GSTR-9 (provisional) never stops Verify or Review & lock; only the 9C JSON waits for the filed one (11 Dec 2026).
+  const blockers = w.diffs.filter((d) => d.open);
   const changed = changesSinceSignoff(s);
 
   const showDifferences = () => {
@@ -305,7 +303,7 @@ export const LockPanel: React.FC = () => {
         blockers.length > 0 ? (
           <Note tone="warn">
             <span className="font-medium">
-              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 line' : `${blockers.length} lines`} without a reason, not matching the GSTR-9 as the portal checks, or waiting for the GSTR-9 to be filed and pulled:
+              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 difference' : `${blockers.length} differences`} without a reason, or not matching the GSTR-9 as the portal checks:
             </span>
             <ul className="mt-1 space-y-0.5">
               {blockers.slice(0, SHOW_BLOCKERS).map((d) => (

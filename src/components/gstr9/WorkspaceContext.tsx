@@ -603,12 +603,6 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       if (r.workings.openCount > 0) {
         throw new Error(`${r.workings.openCount} difference${r.workings.openCount === 1 ? ' still needs' : 's still need'} a reason, so the year was not locked.`);
       }
-      // GSTR-9 and 9C are prepared and verified on the working's GSTR-9; the lock is the last review before the
-      // 9C is filed, which the portal takes only after the GSTR-9, so it waits for the filed GSTR-9 (11 Dec 2026).
-      const g9 = r.workings.gstr9c.g9Tie;
-      if (g9.missing && !g9.legacy) {
-        throw new Error('the GSTR-9 is not filed and pulled yet, so the year was not locked. File the GSTR-9 on the portal, press “Pull filed GSTR-9” on the GSTR-9C step, check the working-vs-filed lines, then lock.');
-      }
       payables = r.workings.payables;
       await stampHsn(r.workings, 'locked', r.docs?.sales.partB);
     }

@@ -506,11 +506,12 @@ screen where it applies.
    GSTR-9 and 9C are prepared together, so nothing is filed yet when the
    preparer submits (Kunal, 11 Dec 2026). Its line (`gstr9c.g9filed.5Q` /
    `.7F` / `.9Q` / `.12E`, note `G9_PROVISIONAL_NOTE`) is not open and
-   reads "Provisional · GSTR-9 not filed": Mark prepared and Verify go
-   ahead (the self-validation's JSON check leaves `G9FILED` out,
-   `prepareJsonErrors`). Review & lock waits for the pull (Lock panel and
-   `setStatus`), since the portal takes the 9C only after the GSTR-9; once
-   pulled, the working vs filed lines below show any variance. The JSON is refused
+   reads "Provisional · GSTR-9 not filed": Mark prepared, Verify and
+   Review & lock go ahead (the self-validation's JSON check leaves
+   `G9FILED` out, `prepareJsonErrors`); only the 9C JSON waits for the
+   pull, since the portal takes the 9C only after the GSTR-9 (Kunal, 11 Dec
+   2026: a locked working follows the pulled figures). Once pulled, the
+   working vs filed lines below show any variance. The JSON is refused
    (`G9FILED`, naming the cells and the tables the last pull did not
    bring). A table the portal answers "No Records found" for is nil. The
    working vs filed difference is shown for information for each
