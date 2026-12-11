@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { buildGstr9cPortalJson } from '@/lib/gstr9/gstr9cJson';
+import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson';
 import { selfCheckStatus, type SelfCheckStatus } from '@/lib/gstr9/selfCheck';
 import type { SelfCheckAnswer } from '@/lib/gstr9/types';
 import { useApplicability } from '../register/useApplicability';
@@ -23,7 +23,7 @@ export function useSelfCheck(): {
   const file9c = !app || app.gstr9 === 'unknown' || app.file9c;
   const jsonErrors = useMemo(
     () => (file9c
-      ? buildGstr9cPortalJson({ gstin: client.gstin, financialYear, workings, doc: docs.gstr9c, tolerance: docs.settings?.tolerance ?? 0 }).errors
+      ? prepareJsonErrors(buildGstr9cPortalJson({ gstin: client.gstin, financialYear, workings, doc: docs.gstr9c, tolerance: docs.settings?.tolerance ?? 0 }))
       : 0),
     [file9c, client.gstin, financialYear, workings, docs.gstr9c, docs.settings?.tolerance],
   );

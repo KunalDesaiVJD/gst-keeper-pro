@@ -13,7 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Textarea } from '@/components/ui/textarea';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { diffStatus } from '@/lib/gstr9/engine';
+import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { fmtMoney } from './grid/money';
@@ -239,7 +239,9 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         </PopoverTrigger>
         <PopoverContent className="w-80 space-y-2" align="end">
           <div className="text-sm font-semibold">{d.label}</div>
-          {!d.open ? (
+          {!d.open && d.mustTie === G9_PROVISIONAL_NOTE ? (
+            <div className="text-xs text-muted-foreground">{G9_PROVISIONAL_NOTE}</div>
+          ) : !d.open ? (
             <div className="text-xs text-muted-foreground">Matches the filed GSTR-9, as the portal checks.</div>
           ) : isG9TieKey(d.key) ? (
             <G9TieGuideView lineKey={d.key}>

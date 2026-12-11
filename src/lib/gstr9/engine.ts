@@ -1676,12 +1676,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   }
   if (!ctx.no9c) {
-    // A cell the portal checks against the filed GSTR-9 that has not come from it yet: open until the
-    // filed GSTR-9 is pulled (legacy: until typed in its cell). No reason closes them.
+    // A cell the portal checks against the filed GSTR-9 that has not come from it yet. GSTR-9 and 9C are
+    // prepared together, so before the GSTR-9 is filed the cell shows the working's GSTR-9, marked
+    // provisional: it does not stop Mark prepared or Verify, only Review & lock and the portal JSON,
+    // which wait for the pull (11 Dec 2026). Legacy (locked before 10 Dec 2026): open until typed.
     const missing = (key: string, label: string, a: ValTax, hasTax: boolean) => diffs.push({
       key, step: 'gstr9c', label, a, b: val(), diff: val(), direction: 'Filed GSTR-9', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed',
-      hasTaxable: !hasTax, hasTax, informational: false, requiresReason: true, justification: null, stale: false,
-      mustTie: g9Legacy ? 'Type it from the filed GSTR-9, paise included.' : 'Pull the filed GSTR-9 from the portal; this figure cannot be typed.', open: true,
+      hasTaxable: !hasTax, hasTax, informational: !g9Legacy, requiresReason: g9Legacy, justification: null, stale: false,
+      mustTie: g9Legacy ? 'Type it from the filed GSTR-9, paise included.' : G9_PROVISIONAL_NOTE, open: g9Legacy,
     });
     const verb = g9Legacy ? 'confirm' : 'pull';
     if (filedTurnover === null) missing('gstr9c.g9filed.5Q', `GSTR-9C 5Q: ${verb} the turnover from the filed GSTR-9`, val(totalTurnover.t), false);
@@ -1849,6 +1851,12 @@ function snapRate(implied: number | null): string {
   return best === null ? 'unknown' : String(best);
 }
 
+/**
+ * The note on a GSTR-9C cell that will come from the filed GSTR-9 but shows the working's GSTR-9 until the
+ * return is filed and pulled (provisional; 11 Dec 2026).
+ */
+export const G9_PROVISIONAL_NOTE = 'Provisional: shows the working’s GSTR-9 until the GSTR-9 is filed and pulled. Mark prepared and Verify go ahead on it; Review & lock and the portal JSON wait for “Pull filed GSTR-9”.';
+
 export type DiffStatusKind = 'recheck' | 'open' | 'justified' | 'matched' | 'info' | 'within';
 
 /** The one definition of a difference line's status, shared by the screen and the exports. */
@@ -1856,6 +1864,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   const text = d.justification?.text?.trim() ?? '';
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
   if (d.stale) return { kind: 'recheck', label: 'Re-check' };
+  if (!d.open && d.mustTie === G9_PROVISIONAL_NOTE) return { kind: 'info', label: 'Provisional · GSTR-9 not filed' };
   if (d.open && d.mustTie) {
     // A not-yet-pulled cell says "Pull filed GSTR-9"; a legacy (locked before 10 Dec 2026) one still asks to confirm it.
     const g9 = d.key.startsWith('gstr9c.g9filed.');
