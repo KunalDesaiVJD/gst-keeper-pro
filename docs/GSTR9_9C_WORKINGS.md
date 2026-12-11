@@ -131,7 +131,10 @@ expense heads" (`reco/Table14Card.tsx`) and the steps after it moved up one
 (old links `?step=expense` land there, `?expensetab=ledgers` on Purchases ›
 9C heads; `STEP_ALIASES` in `overview/steps.ts`). Its "Ledgers by head" grid
 moved to Purchases › 9C heads (`purchases/LedgersByHead.tsx`, filter
-`?head=`), so a head is tagged in one place. ITC reco's tabs run in working
+`?head=`), so a head is tagged in one place. Since 11 Dec 2026 it is no longer
+a card of its own: it sits under the head table of "Where each ledger lands"
+(`purchases/HeadLanding.tsx`), whose rows pick the head (the separate filter
+chips, which repeated the head counts, are gone). ITC reco's tabs run in working
 order: the working (with 6A1 and the Table 6 entries), 7C/7D · Rule 42/43,
 Table 7 entries, Tables 8, 12 & 13, 9C Table 14. Also folded: Review's
 revision history and snapshots are one tab (`?reviewtab=snapshots` opens it);
