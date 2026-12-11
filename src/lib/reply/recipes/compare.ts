@@ -8,6 +8,7 @@ import type {
 import { HEAD_LABEL, HEADS } from '../types';
 import { addHeads, r2, subHeads, zeroHeads } from '../portal';
 import { fyOfPeriod, periodEndIso, periodLabel, periodOfDate, periodStartIso, periodsLabel, dateLabel, sortPeriods } from '../periods';
+import { unitsOf } from '../qrmp';
 import { activeHeads, fifo, headCells, headColumns, rupees, TOLERANCE, treatment, type FifoOut, type Wording } from './common';
 
 export type MonthGet =
@@ -16,9 +17,13 @@ export type MonthGet =
 
 export interface CompareCore {
   heads: Head[];
-  /** Months shown (the period and the rest of its FYs that are due). */
+  /** Units shown (the period and the rest of its FYs that are due): a month, or a QRMP quarter keyed on its last month. */
   months: string[];
   periodMonths: string[];
+  /** The units that hold a month of the notice period (what "compared of" counts against). */
+  periodUnits: string[];
+  /** A QRMP quarter's months, by its key (the quarter's last month). */
+  members: Map<string, string[]>;
   compared: string[];
   periodCompared: string[];
   missing: { period: string; words: string; context: boolean }[];
@@ -50,10 +55,28 @@ export interface CompareSpec {
   extraColumns?: AnnexureColumn[];
 }
 
-export function compareMonthly(ctx: RecipeContext, monthsIn: string[], get: (p: string) => MonthGet, spec: CompareSpec): CompareCore {
-  const inPeriod = new Set(ctx.period.periods);
+/** Every month the units cover (a QRMP quarter's three months), for the monthly sources (GSTR-1 / IFF, GSTR-2A). */
+export const unitMonths = (core: Pick<CompareCore, 'months' | 'members'>, keys: string[] = core.months): string[] =>
+  sortPeriods(keys.flatMap((k) => core.members.get(k) ?? [k]));
+
+/** "Apr – Jun 2021 (quarter)" for a QRMP unit, else the month. */
+export const unitLabel = (key: string, members: string[] | undefined): string =>
+  members && members.length > 1 ? `${periodsLabel(members)} (quarter)` : periodLabel(key);
+
+/**
+ * `get(key, members)` answers one unit: a month (members = [month]) or, for a
+ * QRMP client, a quarter keyed on its last month (members = its three months):
+ * the quarterly returns (GSTR-3B, GSTR-2B) are read at the key, the monthly
+ * ones (GSTR-1 / IFF, GSTR-2A) summed over the members.
+ */
+export function compareMonthly(ctx: RecipeContext, monthsIn: string[], get: (p: string, members: string[]) => MonthGet, spec: CompareSpec): CompareCore {
+  const periodSet = new Set(ctx.period.periods);
+  const units = unitsOf(ctx.client, monthsIn);
+  const members = new Map(units.map((u) => [u.key, u.members]));
+  const inPeriod = new Set(units.filter((u) => u.members.some((m) => periodSet.has(m))).map((u) => u.key));
   const got = new Map<string, MonthGet>();
-  for (const p of monthsIn) got.set(p, get(p));
+  for (const u of units) got.set(u.key, get(u.key, u.members));
+  monthsIn = units.map((u) => u.key);
   // A context month that is not due yet is left out; a period month always shows.
   const months = sortPeriods(monthsIn.filter((p) => inPeriod.has(p) || !('missing' in (got.get(p) as MonthGet) && (got.get(p) as { notDue?: boolean }).notDue)));
   const rows = new Map<string, { a: HeadAmounts; b: HeadAmounts; diff: HeadAmounts }>();
@@ -121,7 +144,7 @@ export function compareMonthly(ctx: RecipeContext, monthsIn: string[], get: (p: 
   ];
   const tableRows: AnnexureRow[] = months.map((p) => {
     const g = got.get(p) as MonthGet;
-    const base: Record<string, CellValue> = { month: periodLabel(p), ...(allPeriod ? {} : { scope: inPeriod.has(p) ? 'Yes' : 'Same FY' }) };
+    const base: Record<string, CellValue> = { month: unitLabel(p, members.get(p)), ...(allPeriod ? {} : { scope: inPeriod.has(p) ? 'Yes' : 'Same FY' }) };
     if ('missing' in g) return { kind: 'missing' as const, cells: { ...base, treatment: g.missing }, _source: g.refs };
     const r = rows.get(p)!;
     const per: Partial<Record<Head, FifoOut>> = {};
@@ -138,12 +161,12 @@ export function compareMonthly(ctx: RecipeContext, monthsIn: string[], get: (p: 
   if (periodCompared.length) {
     tableRows.push({
       kind: 'total',
-      cells: { month: allPeriod ? 'Total' : 'Notice period', ...headCells('a', heads, t.a), ...headCells('b', heads, t.b), ...headCells('d', heads, t.diff), treatment: `${periodCompared.length} of ${ctx.period.periods.length} months compared` },
+      cells: { month: allPeriod ? 'Total' : 'Notice period', ...headCells('a', heads, t.a), ...headCells('b', heads, t.b), ...headCells('d', heads, t.diff), treatment: `${periodCompared.length} of ${inPeriod.size} ${units.some((u) => u.members.length > 1) ? 'returns' : 'months'} compared` },
       _source: [],
     });
   }
   return {
-    heads, months, periodMonths: ctx.period.periods, compared, periodCompared, missing, rows, fifo: fifoBy,
+    heads, months, periodMonths: ctx.period.periods, periodUnits: months.filter((p) => inPeriod.has(p)), members, compared, periodCompared, missing, rows, fifo: fifoBy,
     totals: t, table: { key: spec.key, title: spec.title, note: spec.note, columns, rows: tableRows },
   };
 }

@@ -16,8 +16,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  loadReplyOptions, refreshReplyOptions, replyOptionsKey, startDraftFromOption, type NoticeDraft, type ReplyOption,
+  loadReplyOptions, refreshReplyOptions, replyOptionsKey, startDraftFromOption, withVersionAck, type NoticeDraft, type ReplyOption,
 } from '@/lib/noticeWorkspace';
+import { versionAsk } from './versionAck';
 import { fmtDate } from '@/lib/noticeFormat';
 
 // Exported for the Reply templates tab (src/components/notices/reply/factory), so both say the same.
@@ -67,18 +68,21 @@ export const ReplyOptions: React.FC<{
 
   const use = async (o: ReplyOption) => {
     if (!user) return;
-    if (latest) {
+    const unsaved = dirty ? ' Changes not saved in the editor are not kept.' : '';
+    // A version with the partner or approved is asked about by the one question (versionAsk); any other is asked here.
+    if (latest && latest.status !== 'in_review' && latest.status !== 'approved') {
       const next = latest.version + 1;
       const ok = await confirm({
         title: `Start draft version ${next}?`,
-        description: `This starts draft version ${next} from this option. Version ${latest.version} stays as it is.${dirty ? ' Changes not saved in the editor are not kept.' : ''}`,
+        description: `This starts draft version ${next} from this option. Version ${latest.version} stays as it is.${unsaved}`,
         confirmText: 'Use this reply',
       });
       if (!ok) return;
     }
     setBusy(o.id);
     try {
-      const r = await startDraftFromOption(o.id, user);
+      const r = await withVersionAck((ack) => startDraftFromOption(o.id, user, ack), versionAsk(confirm, unsaved.trim() || undefined));
+      if (!r || r.kind !== 'created') return;
       toast.success(`Draft version ${r.version ?? ''} started from "${o.title}".`);
       setPreview(null);
       onStarted(r.version);

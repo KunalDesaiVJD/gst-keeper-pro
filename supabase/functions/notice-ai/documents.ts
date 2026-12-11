@@ -8,7 +8,8 @@
 // Nothing about the client is sent beyond the document itself and the notice's
 // own paragraphs.
 
-import { DocText } from './reader/checks.ts';
+import { DocText, parseIso } from './reader/checks.ts';
+import { normFy } from './reader/result.ts';
 import type { IssueCode } from './reader/prompt.ts';
 
 export const DOC_SYSTEM_PROMPT = `You read one document from a case under India's GST law (the CGST Act, 2017, the State and Union Territory GST Acts and the IGST Act) for a firm of chartered accountants, and return what it holds in the JSON format you are given. The document is in the user's message, as a PDF or as text. The firm keeps your reading to find its own past answers to similar notices, so copy text exactly as it is written; never invent, complete or correct it.
@@ -66,6 +67,8 @@ export interface DocumentClaim {
   issue_date: string | null;
   financial_year: string | null;
   attempt: number | null;
+  /** Why the earlier try ended (ai_claim_next, when it says): 'worker_limit' is a try the Edge Function's limit stopped. */
+  last_reason?: string | null;
   model: string;
   effort: string;
   max_pages: number;
@@ -120,13 +123,14 @@ export function cleanOverview(v: unknown): Record<OverviewKey, string> {
   for (const k of OVERVIEW_KEYS) {
     const raw = typeof o[k] === 'string' ? (o[k] as string).trim() : typeof o[k] === 'number' ? String(o[k]) : '';
     let val = raw.slice(0, 300);
-    if (OV_DATES.has(k)) val = /^\d{4}-\d{2}-\d{2}$/.test(val) && !Number.isNaN(Date.parse(val)) ? val : '';
+    // A real calendar date only (Date.parse took 2026-02-30 as 2 March).
+    if (OV_DATES.has(k)) val = iso(val);
     else if (OV_AMOUNTS.has(k)) {
       const n = val.replace(/(rs\.?|₹|inr|,|\s)/gi, '');
       val = /^\d+(\.\d+)?$/.test(n) ? n : '';
     } else if (k === 'financial_year') {
-      const m = /(\d{4})\s*[-–/]\s*(\d{2,4})/.exec(val);
-      val = m ? `${m[1]}-${m[2].slice(-2)}` : '';
+      // One financial year as "2021-22"; a span of several (2019-20 to 2021-22) has none.
+      val = normFy(val) ?? '';
     }
     out[k] = val;
   }
@@ -231,7 +235,11 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'n
 const int = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : 0);
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
-const iso = (s: string) => (/^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? s : '');
+// A real calendar date in YYYY-MM-DD (parseIso), else ''.
+function iso(s: string): string {
+  const t = (s || '').trim();
+  return parseIso(t) ? t : '';
+}
 
 export interface DocInfo {
   pages: string[];

@@ -11,7 +11,7 @@ import {
   activeHeads, buildHeads, fetchPlan, fmtHeadsWords, headCells, headColumns, inputsOf, line, lookup, monthSource,
   noticeFigures, rangeRef, RECIPE_VERSION, reclaimSource, rupees, statusOf, toPayOf,
 } from './common';
-import { drc03For, drc03Table, missingSentences } from './compare';
+import { drc03For, drc03Table, missingSentences, unitMonths } from './compare';
 import { liabilityCore } from './liability';
 import { itcCore, outsideTable, reclaimTable } from './itc';
 import { rcmCore, rcmStatementTable } from './rcm';
@@ -40,25 +40,24 @@ export function fySummary(ctx: RecipeContext, data: PortalData): RecipeResult {
   const fig = noticeFigures(ctx, 'tax');
   const hl = buildHeads(heads, fig, computed, toPay);
 
-  const n = ctx.period.periods.length;
   const missingAny = (c: { missing: { words: string }[] }) => c.missing.some((m) => !/not due/.test(m.words));
   const parts: AnnexureStatus[] = [
-    statusOf(liab.periodCompared.length, n, missingAny(liab)),
-    statusOf(itc.periodCompared.length, ic.applicable.length, missingAny(itc) || ic.reclaimMissing.length > 0),
-    statusOf(rc.periodCompared.length, n, missingAny(rc)),
+    statusOf(liab.periodCompared.length, liab.periodUnits.length, missingAny(liab)),
+    statusOf(itc.periodCompared.length, itc.periodUnits.length, missingAny(itc) || ic.reclaimMissing.length > 0),
+    statusOf(rc.periodCompared.length, rc.periodUnits.length, missingAny(rc)),
   ];
   const status: AnnexureStatus = parts.every((s) => s === 'needs_data') ? 'needs_data' : parts.every((s) => s === 'ready') ? 'ready' : 'partial';
 
   const ps2b = itc.periodCompared.filter((p) => periodIndex(p) >= periodIndex('01/2022'));
   const ps2a = itc.periodCompared.filter((p) => periodIndex(p) < periodIndex('01/2022'));
-  const srcLiab = [...rangeRef(l, 'GSTR1', liab.periodCompared), ...rangeRef(l, 'GSTR3B', liab.periodCompared)];
+  const srcLiab = [...rangeRef(l, 'GSTR1', unitMonths(liab, liab.periodCompared)), ...rangeRef(l, 'GSTR3B', liab.periodCompared)];
   const srcItc = [
-    ...rangeRef(l, 'GSTR3B', itc.periodCompared), ...rangeRef(l, 'GSTR2B', ps2b), ...rangeRef(l, 'GSTR2A', ps2a),
+    ...rangeRef(l, 'GSTR3B', itc.periodCompared), ...rangeRef(l, 'GSTR2B', ps2b), ...rangeRef(l, 'GSTR2A', unitMonths(itc, ps2a)),
     ...(itc.periodCompared.some((p) => ic.reclaims.has(p)) ? [{ table: 'gst_credit_reversal_reclaim_entries', period: ctx.period.label, label: '4D(1) re-claimed' }] : []),
   ];
   const srcRcm = rangeRef(l, 'GSTR3B', rc.periodCompared);
   const glanceRows: [string, HeadAmounts, SourceRef[]][] = [
-    ['Liability — GSTR-1 total liability', liab.totals.a, rangeRef(l, 'GSTR1', liab.periodCompared)],
+    ['Liability — GSTR-1 total liability', liab.totals.a, rangeRef(l, 'GSTR1', unitMonths(liab, liab.periodCompared))],
     ['Liability — GSTR-3B 3.1(a) + 3.1(b)', liab.totals.b, rangeRef(l, 'GSTR3B', liab.periodCompared)],
     ['Liability — difference (GSTR-1 − GSTR-3B)', liab.totals.diff, srcLiab],
     ['Liability — left to pay after timing and DRC-03', liabPay, srcLiab],
@@ -88,13 +87,13 @@ export function fySummary(ctx: RecipeContext, data: PortalData): RecipeResult {
   ].filter((t): t is AnnexureTable => !!t);
 
   const sources = [
-    monthSource(l, ctx, { key: 'GSTR1', months: liab.months }),
+    monthSource(l, ctx, { key: 'GSTR1', months: unitMonths(liab) }),
     monthSource(l, ctx, { key: 'GSTR3B', months: liab.months }),
   ];
   const m2b = itc.months.filter((p) => periodIndex(p) >= periodIndex('01/2022'));
   const m2a = itc.months.filter((p) => !m2b.includes(p));
   if (m2b.length) sources.push(monthSource(l, ic.ctx, { key: 'GSTR2B', months: m2b }));
-  if (m2a.length) sources.push(monthSource(l, ic.ctx, { key: 'GSTR2A', months: m2a }));
+  if (m2a.length) sources.push(monthSource(l, ic.ctx, { key: 'GSTR2A', months: unitMonths(itc, m2a) }));
   const reclaimFys = fysOf(itc.months).filter((fy) => Number(fy.slice(0, 4)) >= 2022);
   if (reclaimFys.length) sources.push(reclaimSource(data, reclaimFys));
 
@@ -139,7 +138,7 @@ export function fySummary(ctx: RecipeContext, data: PortalData): RecipeResult {
     explained: hl.explainedTotal, toPay: hl.toPayTotal,
     inputs: {
       v: RECIPE_VERSION, periods: ctx.period.periods, notice: [fig.perHead, fig.total, fig.basis],
-      filed: inputsOf(l, ['GSTR1', 'GSTR3B', 'GSTR2B', 'GSTR2A'], liab.months),
+      filed: inputsOf(l, ['GSTR1', 'GSTR3B', 'GSTR2B', 'GSTR2A'], unitMonths(liab)),
       reclaims: (data.reclaims ?? []).filter((r) => reclaimFys.map(fyLong).includes(r.financialYear)).map((r) => [r.id, r.pulledAt]),
       statement: (data.rcmStatement ?? []).map((r) => [r.id, r.pulledAt]),
       drc03: picks.map((p) => [p.row.id, p.row.updatedAt, p.counted]),

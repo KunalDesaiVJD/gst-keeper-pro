@@ -6,7 +6,7 @@
 // neither does the wording written here around the reply.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, Copy, Loader2, MessageSquareWarning, Send } from 'lucide-react';
+import { Check, Copy, FileDown, FileText, Loader2, MessageSquareWarning, Package, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Note } from '@/components/gstr9/ui';
 import { Badge } from '@/components/gstr9/badge';
@@ -15,8 +15,17 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/contexts/AuthContext';
 import { loadReplyOptions, replyOptionsKey, saveDraft, setDraftStatus, type NoticeDraft, type Workspace } from '@/lib/noticeWorkspace';
+import { annexureStampsKey, loadAnnexureStamps } from '@/lib/replyPack/load';
+import { factsChangedSince } from '@/lib/replyPack/stale';
+import type { PackKind } from '@/lib/replyPack';
+import { LogReplyDialog } from '@/components/notices/actions/LogReplyDialog';
+import type { NoticeRef } from '@/components/notices/actions/NoticeContext';
+import { portalReplyFrom } from './DocumentsTab';
+import { versionAsk } from './versionAck';
 import { fmtDateTime } from '@/lib/noticeFormat';
 import { ReplyOptions } from './ReplyOptions';
 import { supabase } from '@/integrations/supabase/client';
@@ -32,7 +41,17 @@ const STATUS: Record<string, { label: string; tone: 'secondary' | 'info' | 'warn
   changes_requested: { label: 'Changes asked', tone: 'destructive' },
   approved: { label: 'Approved', tone: 'success' },
   superseded: { label: 'Superseded', tone: 'secondary' },
+  filed: { label: 'Filed', tone: 'success' },
 };
+
+/** What the Log reply dialog needs of the notice. */
+const noticeRef = (ws: Workspace): NoticeRef => ({
+  id: ws.notice.id, client_id: ws.notice.client_id, client_name: ws.client?.name ?? ws.fact.client_name ?? null,
+  reference_number: ws.notice.reference_number, case_id: ws.notice.case_id, form_code: ws.fact.form_code, form_label: ws.fact.form_label ?? null,
+  notice_type: ws.notice.notice_type, description: ws.notice.description, financial_year: ws.notice.financial_year,
+  effective_due: ws.fact.effective_due ?? null, amount_of_demand: ws.notice.amount_of_demand, matter_id: ws.notice.matter_id,
+  hearing_date: ws.notice.hearing_date, hearing_note: ws.notice.hearing_note, extended_due_date: ws.notice.extended_due_date, due_date: ws.notice.due_date,
+});
 
 // ── Reply wording without dashes (contract: "FORM GST DRC 01", "Rs. 1,23,456",
 // "6 October 2026", "financial year 2023/24") ──────────────────────────────
@@ -97,7 +116,12 @@ function skeleton(ws: Workspace): string {
 
 export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: boolean; onChanged: () => void }> = ({ ws, canEdit, canApprove, onChanged }) => {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const drafts = ws.drafts; // newest first
+  const [logOpen, setLogOpen] = useState(false);
+  const [packing, setPacking] = useState<PackKind | null>(null);
+  const stamps = useQuery({ queryKey: annexureStampsKey(ws.notice.id), queryFn: () => loadAnnexureStamps(ws.notice.id) });
+  const portalReply = useMemo(() => portalReplyFrom(ws.folder), [ws.folder]);
   const latest = drafts[0] ?? null;
   const [version, setVersion] = useState<number | null>(latest?.version ?? null);
   const shown: NoticeDraft | null = drafts.find((d) => d.version === version) ?? latest;
@@ -143,7 +167,38 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
     finally { setSaving(false); }
   };
 
-  const save = (asNew = false) => user && run(() => saveDraft(ws.notice.id, body, latest, user, asNew), asNew || !latest ? `Saved as v${(latest?.version ?? 0) + 1}` : 'Draft saved');
+  // Into the open draft, or the next version through the one door (versionAsk asks before a version with the partner or approved is set aside).
+  const save = async (asNew = false) => {
+    if (!user) return;
+    setSaving(true);
+    try {
+      const r = await saveDraft(ws.notice.id, body, latest, user, asNew, versionAsk(confirm));
+      if (!r) return;
+      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. Copy your text, reload the page, then save again.`); return; }
+      toast.success(r.kind === 'created' && r.version !== latest?.version ? `Saved as v${r.version}` : 'Draft saved');
+      onChanged();
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+    finally { setSaving(false); }
+  };
+
+  // What changed after the shown version was started (notice facts, issues, annexures).
+  const stale = useMemo(() => (shown ? factsChangedSince({
+    draft: shown,
+    noticeFactsAt: ws.notice.reply_facts_changed_at,
+    issues: ws.issues,
+    removed: ws.events.filter((e) => e.event_type === 'issue_removed'),
+    annexures: stamps.data ?? [],
+  }) : []), [shown, ws.notice.reply_facts_changed_at, ws.issues, ws.events, stamps.data]);
+
+  const pack = async (kind: PackKind) => {
+    setPacking(kind);
+    try {
+      const { downloadReplyPack } = await import('@/lib/replyPack');
+      const m = await downloadReplyPack(ws, kind);
+      toast.success(`${kind === 'reply_docx' ? 'Reply' : 'Reply pack'} downloaded: ${m.draftLine}${kind === 'reply_docx' ? '' : `, ${m.annexures.length} annexure${m.annexures.length === 1 ? '' : 's'}`}.`);
+    } catch (e) { toast.error(`Couldn't make the file: ${e instanceof Error ? e.message : String(e)}`); }
+    finally { setPacking(null); }
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -194,6 +249,21 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
             <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => navigator.clipboard.writeText(body).then(() => toast.success('Copied'))}>
               <Copy className="h-3.5 w-3.5" /> Copy
             </Button>
+            <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" disabled={!!packing || !latest} onClick={() => pack('reply_docx')}
+              title="The reply printed: the version filed, else the approved one, else the latest marked DRAFT">
+              {packing === 'reply_docx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />} Download reply (Word)
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" disabled={!!packing}>
+                  {packing && packing !== 'reply_docx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Package className="h-3.5 w-3.5" />} Reply pack
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-72">
+                <DropdownMenuItem onSelect={() => pack('pack_docx')}><FileText className="mr-2 h-4 w-4" /> Word: the reply, the annexure index and each annexure</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => pack('pack_pdf')}><FileDown className="mr-2 h-4 w-4" /> PDF: the same, on the letterhead</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 
@@ -201,7 +271,24 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
           <Note tone="warn"><b>{shown.reviewed_by_name ?? 'Partner'}:</b> {shown.review_note}</Note>
         )}
         {shown?.status === 'approved' && (
-          <Note tone="info" open>Approved by {shown.reviewed_by_name ?? 'a partner'}{shown.reviewed_at ? ` on ${fmtDateTime(shown.reviewed_at)}` : ''}. File it on the portal, then log the reply; the notice moves to Filed.</Note>
+          <Note tone="info" open>
+            <span className="inline-flex flex-wrap items-center gap-2">
+              Approved by {shown.reviewed_by_name ?? 'a partner'}{shown.reviewed_at ? ` on ${fmtDateTime(shown.reviewed_at)}` : ''}. File it on the portal, then log the reply with this version; the notice moves to Filed.
+              {canEdit && ws.fact.is_open !== false && (
+                <Button size="sm" className="h-8 gap-1 text-xs" onClick={() => setLogOpen(true)}><Check className="h-3.5 w-3.5" /> Log reply (v{shown.version} filed)</Button>
+              )}
+            </span>
+          </Note>
+        )}
+        {shown?.status === 'filed' && (
+          <Note tone="info" open>v{shown.version} is the version filed{shown.filed_at ? `, logged ${fmtDateTime(shown.filed_at)}` : ''}{shown.filed_by_name ? ` by ${shown.filed_by_name}` : ''}{ws.notice.reply_ref_number ? ` (ARN ${ws.notice.reply_ref_number})` : ''}. It is kept as filed; a later version (for a hearing) leaves it as it is.</Note>
+        )}
+        {stale.length > 0 && (
+          <Note tone="warn">
+            <span>
+              Facts changed since v{shown?.version} was started: {stale.join('; ')}. Read the draft against them{shown && (shown.status === 'approved' || shown.status === 'in_review') ? ' before it is filed' : ''}, or start the next version from a reply option prepared again.
+            </span>
+          </Note>
         )}
 
         {editable && partBRecipe && hasPartBPlaceholders(body) && (
@@ -278,6 +365,8 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
           <span className="ml-auto text-xs text-muted-foreground">{editable ? 'Ctrl S saves.' : ''}</span>
         </div>
       </section>
+      <LogReplyDialog notice={noticeRef(ws)} open={logOpen} onOpenChange={setLogOpen} onDone={onChanged} portalReply={portalReply}
+        draftId={shown?.status === 'approved' ? shown.id : null} />
     </div>
   );
 };

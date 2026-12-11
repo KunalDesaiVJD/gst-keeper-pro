@@ -86,6 +86,14 @@ entered for the relevant financial year.** If it's missing, the report
 falls back to the middle tier (₹5,000 cap) and says so explicitly rather
 than silently guessing high or low.
 
+**Notice evidence (11 Dec 2026):** the evidence recipes of a notice
+(`src/lib/reply/recipes/interest.ts`, `lateFee.ts`) no longer use these slabs
+alone: they apply the period's notified due dates, reduced interest rates and
+late fee waivers / caps (FY 2017-18 to 2021-22, `src/lib/reply/law/gstr3bRelief.ts`,
+`docs/REPLY_FACTORY_POSITIONS.md` §10), with the tier from the **preceding**
+year's turnover as the notifications say. The slabs above still drive the
+Reports' scrutiny reports (`src/utils/interestLateFee.ts`).
+
 ## 5. Rule 42 ITC reversal — Rule 43 explicitly out of scope
 
 **Confirmed with the firm:** build Rule 42 (inputs / input services used

@@ -21,7 +21,7 @@ const PAPER = 'id, form_code, section_of_law, financial_year, period_from, perio
 
 type PaperRow = CheckPaper & { id: string; case_id: string | null; source?: string | null };
 
-async function loadOrderCheck(clientId: string, orderNoticeId: string): Promise<Omit<OrderCheckInput, 'din'> | null> {
+export async function loadOrderCheck(clientId: string, orderNoticeId: string): Promise<Omit<OrderCheckInput, 'din'> | null> {
   const o = await supabase.from('gst_notices').select(PAPER).eq('id', orderNoticeId).maybeSingle();
   if (o.error) throw o.error;
   const order = o.data as unknown as PaperRow | null;

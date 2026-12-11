@@ -205,38 +205,27 @@ export function runNotes(run: AppealRun | null | undefined): { questions: string
   };
 }
 
-/** The document as a Word file (.docx), one paragraph per line block. */
+/**
+ * The document as a Word file (.docx) on the firm's letterhead (docxKit), one
+ * paragraph per line block, with "Page x of y" in the footer. A short block
+ * with no closing stop reads as a heading; the rest are numbered paragraphs.
+ */
 export async function downloadAppealDocx(fileName: string, title: string, body: string): Promise<void> {
-  const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType } = await import('docx');
+  const { docxKit, saveBlob } = await import('@/lib/docxKit');
+  const k = await docxKit({ font: 'Times New Roman', size: 12 });
   const blocks = body.replace(/\r\n/g, '\n').split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
-  const first = blocks[0] === title ? blocks.slice(1) : blocks;
-  const doc = new Document({
-    styles: { default: { document: { run: { font: 'Times New Roman', size: 24 } } } },
-    sections: [{
-      children: [
-        new Paragraph({ heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER, children: [new TextRun({ text: title, bold: true, size: 28 })] }),
-        ...first.map((b) => {
-          // A short block with no full stop reads as a heading.
-          const heading = b.length <= 120 && !/[.:;]$/.test(b) && !b.includes('\n');
-          return new Paragraph({
-            spacing: { after: 160, line: 320 },
-            alignment: heading ? AlignmentType.LEFT : AlignmentType.JUSTIFIED,
-            children: b.split('\n').flatMap((line, i) => [
-              ...(i ? [new TextRun({ text: '', break: 1 })] : []),
-              new TextRun({ text: line, bold: heading }),
-            ]),
-          });
-        }),
-      ],
-    }],
-  });
-  const blob = await Packer.toBlob(doc);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.docx';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5_000);
+  const rest = blocks[0] === title ? blocks.slice(1) : blocks;
+  let list = 1;
+  const children = [
+    ...k.letterhead(),
+    ...k.title(title),
+    ...rest.map((b) => {
+      const heading = b.length <= 120 && !/[.:;]$/.test(b) && !b.includes('\n');
+      if (heading) { list += 1; return k.heading(b, 2); }
+      // A block the draft numbered itself keeps its own number.
+      return /^\(?\d{1,3}[.)]\s/.test(b) ? k.para(b, { justify: true }) : k.numbered(b, list);
+    }),
+  ];
+  const blob = await k.build({ title, footer: title, children });
+  saveBlob(blob, fileName.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.docx');
 }

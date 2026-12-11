@@ -53,19 +53,13 @@ export async function prepareScan(deps: ScanDeps, url: string, doc: Downloaded, 
     };
   }
   // A long scan: its first nine pages and its last three, in one PDF of their own.
-  pdf ??= await PDFDocument.load(doc.bytes, { ignoreEncryption: true, updateMetadata: false });
-  const pages = pagesToRead(total, SCAN_MAX_PAGES);
-  // The attached file's page where the original's pages jump (its last pages begin).
-  const jump = pages.findIndex((n, i) => i > 0 && n !== pages[i - 1] + 1);
-  const part = await PDFDocument.create();
-  for (const p of await part.copyPages(pdf, pages.map((n) => n - 1))) part.addPage(p);
-  const bytes = await part.save();
+  const { bytes, pages, jump } = await subsetPdf(pdf ?? doc.bytes, total, SCAN_MAX_PAGES);
   const path = `${crypto.randomUUID()}.pdf`;
   const f = deps.fetchImpl ?? fetch;
   const key = deps.storageKey ?? '';
   const auth = { Authorization: `Bearer ${key}`, apikey: key };
   const up = await f(`${deps.supabaseUrl}/storage/v1/object/${STAGING_BUCKET}/${path}`, {
-    method: 'POST', headers: { ...auth, 'Content-Type': 'application/pdf', 'x-upsert': 'false' }, body: bytes as Uint8Array<ArrayBuffer>,
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/pdf', 'x-upsert': 'false' }, body: bytes,
   });
   if (!up.ok) {
     await up.body?.cancel().catch(() => {});
@@ -105,4 +99,24 @@ export async function sweepStaging(deps: ScanDeps, now = Date.now()): Promise<nu
   } catch {
     return 0;
   }
+}
+
+/**
+ * A long PDF's first pages and its last few (pagesToRead), copied into one PDF
+ * of their own: what the Claude API is sent of a long scan, and what the
+ * gateway opens. `note` tells the model the attached file's pages are the
+ * original's pages by their own numbers.
+ */
+export async function subsetPdf(src: Uint8Array | PDFDocument, total: number, max: number): Promise<{ bytes: Uint8Array<ArrayBuffer>; pages: number[]; jump: number; note: string }> {
+  const pdf = src instanceof PDFDocument ? src : await PDFDocument.load(src, { ignoreEncryption: true, updateMetadata: false });
+  const pages = pagesToRead(total, max);
+  // The attached file's page where the original's pages jump (its last pages begin).
+  const jump = pages.findIndex((n, i) => i > 0 && n !== pages[i - 1] + 1);
+  const part = await PDFDocument.create();
+  for (const p of await part.copyPages(pdf, pages.map((n) => n - 1))) part.addPage(p);
+  const bytes = await part.save() as Uint8Array<ArrayBuffer>;
+  const note = `The document is a PDF of ${total} pages, too long to read whole: the attached PDF holds only its pages ${pageRanges(pages)}, in that order. `
+    + (jump > 0 ? `Give each page by the original's numbering (the attached file's page ${jump + 1} is the original's page ${pages[jump]}), ` : 'Give each page by the original\'s numbering, ')
+    + 'and say nothing of the pages left out.';
+  return { bytes, pages, jump, note };
 }

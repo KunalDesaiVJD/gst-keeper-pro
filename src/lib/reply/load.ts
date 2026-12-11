@@ -30,6 +30,8 @@ export interface SavedAnnexure {
   toPay: number | null;
   generatedBy: string | null;
   generatedAt: string;
+  /** reply_annexures.annexure_no (20261211140000), null until numbered or before that migration. */
+  annexureNo: number | null;
 }
 
 export interface EvidenceBundle {
@@ -66,8 +68,10 @@ export const toIssue = (r: Obj): IssueLite => ({
   demand: r.demand ?? null, status: String(r.status ?? 'open'),
 });
 
-const toClient = (r: Obj | null, id: string): ClientLite => ({
+const toClient = (r: Obj | null, id: string, schemes: Obj[] = []): ClientLite => ({
   id, name: s(r?.name) ?? 'Client', gstin: s(r?.gstin), dueDay1: n(r?.target_date_group1), dueDay2: n(r?.target_date_group2),
+  registrationType: s(r?.registration_type),
+  schemes: schemes.map((h) => ({ from: String(h.effective_from_date).slice(0, 10), old: String(h.old_scheme), next: String(h.new_scheme) })),
 });
 
 const toSaved = (r: Obj): SavedAnnexure => ({
@@ -75,9 +79,21 @@ const toSaved = (r: Obj): SavedAnnexure => ({
   status: String(r.status), title: s(r.title), periods: Array.isArray(r.periods) ? (r.periods as string[]) : [], financialYear: s(r.financial_year),
   inputsHash: s(r.inputs_hash), explained: n(r.explained_amount), toPay: n(r.to_pay_amount), generatedBy: s(r.generated_by_name),
   generatedAt: String(r.generated_at),
+  annexureNo: n(r.annexure_no),
 });
 
 export const SAVED_COLS = 'id, issue_id, recipe_key, version, is_current, status, title, periods, financial_year, inputs_hash, explained_amount, to_pay_amount, generated_by_name, generated_at';
+
+/**
+ * The saved versions of a notice, with annexure_no when the database has the
+ * column (20261211140000); before that migration the same read without it.
+ */
+async function savedRows(noticeId: string): Promise<{ data: unknown; error: { message: string } | null }> {
+  const q = (cols: string) => supabase.from('reply_annexures').select(cols).eq('notice_id', noticeId).order('generated_at', { ascending: false });
+  const withNo = await q(`${SAVED_COLS}, annexure_no`);
+  if (withNo.error && /annexure_no/.test(withNo.error.message)) return q(SAVED_COLS);
+  return withNo;
+}
 
 /** The notice side: notice, issues, issue codes, client, linked DRC-03s and saved versions. */
 export async function loadNoticeSide(noticeId: string) {
@@ -88,21 +104,26 @@ export async function loadNoticeSide(noticeId: string) {
     supabase.from('notice_issues').select('*').eq('notice_id', noticeId).order('seq').order('created_at'),
     supabase.from('reply_issue_types').select('code, title, recipe_key, documents, forms, is_active').order('sort'),
     supabase.from('notice_payments').select('drc03_arn, kind').eq('notice_id', noticeId),
-    supabase.from('reply_annexures').select(SAVED_COLS).eq('notice_id', noticeId).order('generated_at', { ascending: false }),
+    savedRows(noticeId),
   ]);
   for (const r of [noticeRes, issuesRes, typesRes, payRes, savedRes]) if (r.error) throw new Error(r.error.message);
   const nrow = noticeRes.data as Obj | null;
   if (!nrow || nrow.deleted_at) throw new Error('This notice is not on record.');
   const notice = toNotice(nrow);
-  const clientRes = await supabase.from('clients').select(CLIENT_COLUMNS as '*').eq('id', notice.clientId).maybeSingle();
+  const [clientRes, schemeRes] = await Promise.all([
+    supabase.from('clients').select(CLIENT_COLUMNS as '*').eq('id', notice.clientId).maybeSingle(),
+    // Quarterly (QRMP) months: the scheme a period was under (src/lib/reply/qrmp.ts).
+    supabase.from('client_scheme_history').select('old_scheme, new_scheme, effective_from_date').eq('client_id', notice.clientId).order('effective_from_date', { ascending: true }),
+  ]);
   if (clientRes.error) throw new Error(clientRes.error.message);
+  if (schemeRes.error) throw new Error(schemeRes.error.message);
   const types: IssueTypeLite[] = ((typesRes.data ?? []) as Obj[]).filter((t) => t.is_active !== false).map((t) => ({
     code: String(t.code), title: String(t.title), recipeKey: s(t.recipe_key),
     documents: Array.isArray(t.documents) ? (t.documents as string[]) : [], forms: Array.isArray(t.forms) ? (t.forms as string[]) : [],
   }));
   return {
     notice,
-    client: toClient(clientRes.data as Obj | null, notice.clientId),
+    client: toClient(clientRes.data as Obj | null, notice.clientId, (schemeRes.data ?? []) as Obj[]),
     issues: ((issuesRes.data ?? []) as Obj[]).map(toIssue),
     types,
     linkedDrc03: ((payRes.data ?? []) as Obj[]).filter((p) => p.kind === 'drc03' && p.drc03_arn).map((p) => String(p.drc03_arn)),
@@ -204,7 +225,7 @@ export async function loadEvidence(noticeId: string, today: string = istToday())
 
 /** The saved versions of a notice's workings (light: no tables). */
 export async function loadSavedAnnexures(noticeId: string): Promise<SavedAnnexure[]> {
-  const { data, error } = await supabase.from('reply_annexures').select(SAVED_COLS).eq('notice_id', noticeId).order('generated_at', { ascending: false });
+  const { data, error } = await savedRows(noticeId);
   if (error) throw new Error(error.message);
   return ((data ?? []) as Obj[]).map(toSaved);
 }

@@ -131,7 +131,7 @@ function toRef(ws: Workspace): NoticeRef {
 }
 
 const DRAFT_STATUS: Record<string, string> = {
-  draft: 'in draft', in_review: 'with partner', changes_requested: 'changes asked', approved: 'approved',
+  draft: 'in draft', in_review: 'with partner', changes_requested: 'changes asked', approved: 'approved', filed: 'filed', superseded: 'superseded',
 };
 
 /** The header's due chip: overdue / due soon / replied / none (U-42-4: said once, here). */

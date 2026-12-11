@@ -301,6 +301,10 @@ export interface ClientLite {
   /** Due day of GSTR-1 (target_date_group1) and GSTR-3B (target_date_group2). */
   dueDay1: number | null;
   dueDay2: number | null;
+  /** clients.registration_type ('Regular', 'IFF' = QRMP, 'Composition', …); optional for callers that predate it. */
+  registrationType?: string | null;
+  /** client_scheme_history, oldest first: from (YYYY-MM-DD) the scheme changed from `old` to `next`. */
+  schemes?: { from: string; old: string; next: string }[];
 }
 
 export interface IssueTypeLite {

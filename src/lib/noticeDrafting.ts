@@ -23,7 +23,7 @@ export const isOrderForm = (form: string | null | undefined) => !!form && ORDER_
  * 2026): the written submission is drafted there, not a reply here. An order in
  * appeal (APL-04) is an order, appealed in turn before the Tribunal.
  */
-export const APPEAL_PAPER_FORMS = ['APL-01', 'APL-02', 'APL-03', 'APL-HEARING'];
+export const APPEAL_PAPER_FORMS = ['APL-01', 'APL-02', 'APL-03', 'APL-HEARING', 'APL-SCN'];
 export const isAppealPaper = (f: { category?: string | null; form_code?: string | null }) =>
   !isOrderForm(f.form_code) && (f.category === 'Appeal' || APPEAL_PAPER_FORMS.includes((f.form_code ?? '').toUpperCase()));
 

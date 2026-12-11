@@ -8,6 +8,7 @@
 // scan has no text layer, so nothing in it can be checked. Amounts are also
 // checked against each other (the issues against the notice's demand, by tax).
 
+import { gstinValid } from '../gstin.ts';
 import { COMPONENTS, HEADS, type HeadsOut } from './schema.ts';
 
 // ── Normalising text ───────────────────────────────────────────────────────
@@ -335,17 +336,31 @@ export interface GstinCheck {
   expected: string | null;
   found: string | null;
   ok: boolean | null;
+  // Set when the GSTIN read differs from the client's only in characters a
+  // reader confuses (O and 0, I and 1, S and 5, B and 8): taken as the client's.
+  confusable?: boolean;
 }
+
+// Letters a reader (or a PDF's font) takes for digits, as the digits.
+const CONFUSABLE: Record<string, string> = { O: '0', I: '1', S: '5', B: '8' };
+export const gstinShape = (g: string) => g.replace(/[OISB]/g, (c) => CONFUSABLE[c]);
 
 // The GSTIN the notice is addressed to must be the client's. ok is null when
 // the notice shows none (or the client has none on file); any other GSTIN is
-// a mismatch, and the database then applies nothing from the reading.
+// a mismatch, and the database then applies nothing from the reading. A GSTIN
+// that differs only by confusable characters (24AAAAAOOOOA1Z5 for
+// 24AAAAA0000A1Z5) is the client's, but only when the client's own GSTIN
+// passes its check character: otherwise the comparison stays exact.
 export function gstinCheck(found: string, expected: string | null | undefined): GstinCheck {
   const clean = (s: string | null | undefined) => (s || '').toUpperCase().replace(/[^A-Z0-9]/g, '') || null;
   const f = clean(found), e = clean(expected);
   if (!f) return { expected: e, found: null, ok: null };
   if (!e) return { expected: null, found: f, ok: null };
-  return { expected: e, found: f, ok: f === e };
+  if (f === e) return { expected: e, found: f, ok: true };
+  if (f.length === 15 && e.length === 15 && gstinShape(f) === gstinShape(e) && gstinValid(e)) {
+    return { expected: e, found: f, ok: true, confusable: true };
+  }
+  return { expected: e, found: f, ok: false };
 }
 
 // ── Dates that cannot be right ─────────────────────────────────────────────

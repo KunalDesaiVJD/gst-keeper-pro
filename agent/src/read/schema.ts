@@ -1,3 +1,7 @@
+// Kept in step with supabase/functions/notice-ai/reader/schema.ts (the Edge
+// Function's copy): the same flat schema (since notice-ai 1.9.0, 11 December
+// 2026) and the same coerceReading, except that the Edge copy also asks for
+// each issue's paragraph text (issues[].text), which the assistant learns from.
 // What the notice reader asks the Claude API to return, as a JSON schema for
 // structured outputs (output_config.format), built once. The API limits union
 // types (anyOf, ["string","null"]) to 16 a request, so nothing here is
@@ -77,82 +81,89 @@ const FIELD_HINTS: Record<FieldKey, string> = {
   officer: 'Name and designation of the issuing officer as printed',
 };
 
-function field(description: string) {
+// The schema the API compiles into a grammar. Since 27 November 2026 the API
+// refused the first shape (fourteen field objects, and the demand and every
+// issue as four taxes of five numbers each: 122 properties, 57 numbers) with
+// 400 "The compiled grammar is too large", so every notice read on the API
+// failed. The shape is now flat and repetitive: the fields one list of
+// {key, value, page, quote}, the amounts one list of {head, component, amount}
+// lines (non-zero amounts only), no enums, no unions. coerceReading() turns it
+// back into the ReadingOut the checks and notice_read_finish have always had.
+// SCHEMA_BUDGET is what the test holds it to.
+export const SCHEMA_BUDGET = { properties: 40, numbers: 8, depth: 5, unions: 0 } as const;
+
+const S = { type: 'string' } as const;
+const INT = { type: 'integer' } as const;
+const NUM = { type: 'number' } as const;
+
+function strictObject(properties: Record<string, unknown>, description?: string) {
   return {
     type: 'object',
+    ...(description ? { description } : {}),
+    additionalProperties: false,
+    required: Object.keys(properties),
+    properties,
+  };
+}
+
+function amountLines(description: string) {
+  return {
+    type: 'array',
     description,
-    additionalProperties: false,
-    required: ['value', 'page', 'quote'],
-    properties: {
-      value: { type: 'string' },
-      page: { type: 'integer' },
-      quote: { type: 'string' },
-    },
+    items: strictObject({ head: S, component: S, amount: NUM }),
   };
-}
-function head() {
-  return {
-    type: 'object',
-    additionalProperties: false,
-    required: [...COMPONENTS],
-    properties: Object.fromEntries(COMPONENTS.map((c) => [c, { type: 'number' }])),
-  };
-}
-function heads() {
-  return Object.fromEntries(HEADS.map((h) => [h, head()]));
 }
 
 function buildSchema(): Record<string, unknown> {
-  return {
-    type: 'object',
-    additionalProperties: false,
-    required: [...FIELD_KEYS, 'demand', 'issues', 'documents_asked', 'summary'],
-    properties: {
-      ...Object.fromEntries(FIELD_KEYS.map((k) => [k, field(FIELD_HINTS[k])])),
-      demand: {
-        type: 'object',
-        description: 'Total demand in the notice, in rupees, by tax and component',
-        additionalProperties: false,
-        required: ['stated', ...HEADS, 'page', 'quote'],
-        properties: {
-          stated: { type: 'boolean' },
-          ...heads(),
-          page: { type: 'integer' },
-          quote: { type: 'string' },
-        },
-      },
-      issues: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['issue_code', 'title', 'detail', 'period_from', 'period_to', 'demand', 'amount', 'page', 'para', 'quote'],
-          properties: {
-            issue_code: { type: 'string' },
-            title: { type: 'string' },
-            detail: { type: 'string' },
-            period_from: { type: 'string' },
-            period_to: { type: 'string' },
-            demand: {
-              type: 'object',
-              additionalProperties: false,
-              required: [...HEADS],
-              properties: heads(),
-            },
-            amount: { type: 'number' },
-            page: { type: 'integer' },
-            para: { type: 'string' },
-            quote: { type: 'string' },
-          },
-        },
-      },
-      documents_asked: { type: 'array', items: { type: 'string' } },
-      summary: { type: 'string' },
+  return strictObject({
+    fields: {
+      type: 'array',
+      description: `One entry per field the notice states; key one of: ${FIELD_KEYS.join(', ')}`,
+      items: strictObject({ key: S, value: S, page: INT, quote: S }),
     },
-  };
+    demand: strictObject({
+      stated: { type: 'boolean' },
+      lines: amountLines('The total demand: one line per non-zero amount; head igst, cgst, sgst or cess; component tax, interest, penalty, fee or others'),
+      page: INT,
+      quote: S,
+    }, 'Total demand in the notice, in rupees'),
+    issues: {
+      type: 'array',
+      items: strictObject({
+        issue_code: S,
+        title: S,
+        detail: S,
+        period_from: S,
+        period_to: S,
+        lines: amountLines('This issue\'s non-zero amounts, as for the demand'),
+        amount: NUM,
+        page: INT,
+        para: S,
+        quote: S,
+      }),
+    },
+    documents_asked: { type: 'array', items: S },
+    summary: S,
+  });
 }
 
 export const OUTPUT_SCHEMA: Record<string, unknown> = buildSchema();
+
+/** The size of a schema as the grammar sees it: properties, numeric leaves, nesting. */
+export function schemaSize(schema: unknown): { properties: number; numbers: number; depth: number; unions: number } {
+  const out = { properties: 0, numbers: 0, depth: 0, unions: 0 };
+  const walk = (n: unknown, d: number) => {
+    if (!n || typeof n !== 'object') return;
+    const o = n as Record<string, unknown>;
+    if (o.type === 'object') out.depth = Math.max(out.depth, d);
+    if (Array.isArray(o.type) || o.anyOf || o.oneOf || o.enum || o.pattern) out.unions++;
+    if (o.type === 'number' || o.type === 'integer') out.numbers++;
+    for (const v of Object.values((o.properties ?? {}) as Record<string, unknown>)) { out.properties++; walk(v, d + 1); }
+    if (o.items) walk(o.items, d + 1);
+  };
+  walk(schema, 1);
+  return out;
+}
 
 // ── Reading the model's JSON defensively ───────────────────────────────────
 // Structured outputs guarantee the shape on a normal stop; this still turns
@@ -174,6 +185,9 @@ function coerceField(v: unknown): FieldOut {
   const o = obj(v);
   return { value: str(o.value).trim(), page: int(o.page), quote: str(o.quote) };
 }
+const EMPTY_FIELD: FieldOut = { value: '', page: 0, quote: '' };
+const zeroHeads = (): HeadsOut => coerceHeads({});
+
 export function coerceHeads(v: unknown): HeadsOut {
   const o = obj(v);
   const out = {} as HeadsOut;
@@ -184,11 +198,55 @@ export function coerceHeads(v: unknown): HeadsOut {
   return out;
 }
 
+const HEAD_ALIASES: Record<string, Head> = { igst: 'igst', cgst: 'cgst', sgst: 'sgst', utgst: 'sgst', cess: 'cess' };
+const COMPONENT_ALIASES: Record<string, Component> = {
+  tax: 'tax', interest: 'interest', penalty: 'penalty', fee: 'fee', fees: 'fee', late_fee: 'fee', others: 'others', other: 'others',
+};
+
+/** Amount lines ({head, component, amount}) added up into the heads; a line naming no known tax or component counts under others of its tax, or is dropped. */
+export function headsFromLines(v: unknown): HeadsOut {
+  const out = zeroHeads();
+  for (const l of Array.isArray(v) ? v : []) {
+    const x = obj(l);
+    const h = HEAD_ALIASES[str(x.head).trim().toLowerCase()];
+    if (!h) continue;
+    const c = COMPONENT_ALIASES[str(x.component).trim().toLowerCase().replace(/\s+/g, '_')] ?? 'others';
+    const n = num(x.amount);
+    if (n) out[h][c] = Math.round((out[h][c] + n) * 100) / 100;
+  }
+  return out;
+}
+
+// The amounts of a demand or an issue: its lines (the schema since 1.9.0), else
+// the heads by name (the first shape, still read so an older answer is not lost).
+const amountsOf = (o: Record<string, unknown>, nested?: unknown): HeadsOut =>
+  Array.isArray(o.lines) ? headsFromLines(o.lines) : coerceHeads(nested ?? o);
+
+/** Whether the model's JSON is a reading at all (an object with a list of fields, issues, or a summary). */
+export function looksLikeReading(json: unknown): boolean {
+  const o = obj(json);
+  return Array.isArray(o.fields) || Array.isArray(o.issues) || typeof o.summary === 'string'
+    || FIELD_KEYS.some((k) => o[k] && typeof o[k] === 'object');
+}
+
 export function coerceReading(json: unknown): ReadingOut {
   const o = obj(json);
-  const fields = Object.fromEntries(FIELD_KEYS.map((k) => [k, coerceField(o[k])])) as Record<FieldKey, FieldOut>;
+  let fields: Record<FieldKey, FieldOut>;
+  if (Array.isArray(o.fields)) {
+    fields = Object.fromEntries(FIELD_KEYS.map((k) => [k, { ...EMPTY_FIELD }])) as Record<FieldKey, FieldOut>;
+    for (const e of o.fields) {
+      const x = obj(e);
+      const k = str(x.key).trim().toLowerCase() as FieldKey;
+      if (!(FIELD_KEYS as readonly string[]).includes(k)) continue;
+      const f = coerceField(x);
+      // The first entry of a key that holds a value stands.
+      if (f.value && !fields[k].value) fields[k] = f;
+    }
+  } else {
+    fields = Object.fromEntries(FIELD_KEYS.map((k) => [k, coerceField(o[k])])) as Record<FieldKey, FieldOut>;
+  }
   const d = obj(o.demand);
-  const demand: DemandOut = { stated: d.stated === true, ...coerceHeads(d), page: int(d.page), quote: str(d.quote) };
+  const demand: DemandOut = { stated: d.stated === true, ...amountsOf(d), page: int(d.page), quote: str(d.quote) };
   const issues: IssueOut[] = (Array.isArray(o.issues) ? o.issues : []).map((v) => {
     const i = obj(v);
     return {
@@ -197,7 +255,7 @@ export function coerceReading(json: unknown): ReadingOut {
       detail: str(i.detail).trim(),
       period_from: str(i.period_from).trim(),
       period_to: str(i.period_to).trim(),
-      demand: coerceHeads(i.demand),
+      demand: amountsOf(i, i.demand),
       amount: num(i.amount),
       page: int(i.page),
       para: str(i.para).trim(),

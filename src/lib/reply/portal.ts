@@ -5,7 +5,7 @@
 // itc_elg, intr_ltfee, optional tx_pmt); GSTR-1 = api/gstr1/summary (sec_sum[]
 // with TTL_LIAB); GSTR-2B = gstr2b getdata (docdata.b2b[].inv[] with
 // invoice-level igst/cgst/sgst/cess, cdnr[].nt[], isd[].doclist[], impg[]);
-// GSTR-2A = { b2b: [{ ctin, trdnm, supfildt, inv: [...] }] } where each invoice
+// GSTR-2A = { b2b: [{ ctin, trdnm, supfildt, inv: [...] }], cdn (0.14.0) } where each invoice
 // is as the portal sent it — its tax sits in itms[].itm_det (iamt/camt/samt/
 // csamt), not on the invoice. The shared flatteners in src/utils/
 // filedReturnReports.ts read iamt/camt on 2B invoices and invoice-level tax on
@@ -227,30 +227,65 @@ export function parseGstr2b(summary: unknown): Gstr2bParsed | null {
   return { docs, amendments, otherSections };
 }
 
+/**
+ * GSTR-2A as the extension stores it: b2b invoices, and from extension 0.14.0
+ * the credit / debit notes (cdn: [{ ctin, trdnm, supfildt, nt: [{ ntty C|D,
+ * nt_num, nt_dt, val, pos, rchrg, itms }] }]; the older GSTN layout cdnr with
+ * typ / ntnum / dt is read too). A note's own number and date come first (the
+ * older layout also carries inum / idt, the invoice it was raised against), as
+ * src/lib/itcReco/sources.ts reads them. Signs come from the type: a credit
+ * note reduces (docSign), a debit note adds.
+ */
 export function parseGstr2a(summary: unknown): PortalDoc[] | null {
-  const d = unwrap(summary, ['b2b']);
-  if (!d || !Array.isArray(d.b2b)) return null;
+  const d = unwrap(summary, ['b2b', 'cdn', 'cdnr']);
+  if (!d || !(Array.isArray(d.b2b) || Array.isArray(d.cdn) || Array.isArray(d.cdnr))) return null;
   const docs: PortalDoc[] = [];
+  const valueOf = (x: AnyObj) => pnum(x.txval) || arr(x.itms).reduce((a, i) => a + pnum(isObj(i.itm_det) ? i.itm_det.txval : i.txval), 0);
   for (const s of arr(d.b2b)) {
     for (const inv of arr(s.inv)) {
       docs.push({
         section: 'B2B', ctin: str(s.ctin), name: str(s.trdnm), number: str(inv.inum), date: toIsoDate(inv.idt ?? inv.dt), type: 'INV',
-        rev: inv.rchrg === 'Y' || inv.rev === 'Y', itcAvailable: null, reason: null,
-        value: pnum(inv.txval) || arr(inv.itms).reduce((a, i) => a + pnum(isObj(i.itm_det) ? i.itm_det.txval : i.txval), 0),
-        tax: taxOf2b(inv),
+        rev: inv.rchrg === 'Y' || inv.rev === 'Y', itcAvailable: null, reason: null, value: valueOf(inv), tax: taxOf2b(inv),
+      });
+    }
+  }
+  for (const s of [...arr(d.cdn), ...arr(d.cdnr)]) {
+    for (const nt of arr(s.nt)) {
+      const t = String(nt.ntty ?? nt.typ ?? nt.nttyp ?? '').toUpperCase();
+      docs.push({
+        section: 'CDNR', ctin: str(s.ctin), name: str(s.trdnm),
+        number: str(nt.nt_num) ?? str(nt.ntnum) ?? str(nt.inum), date: toIsoDate(nt.nt_dt ?? nt.dt ?? nt.idt), type: t === 'D' ? 'DN' : 'CN',
+        rev: nt.rchrg === 'Y' || nt.rev === 'Y', itcAvailable: null, reason: null, value: valueOf(nt), tax: taxOf2b(nt),
       });
     }
   }
   return docs;
 }
 
+/**
+ * Whether a GSTR-2A pull read the credit / debit notes: `read` when it holds a
+ * cdn section or _meta.sections names it; `problem` the extension's own
+ * _meta.cdnProblem (0.14.0), or "pulled before extension 0.14.0" when the pull
+ * predates the notes. As src/lib/itcReco/sources.ts (docsFrom2A) reports it.
+ */
+export function gstr2aNotesState(summary: unknown): { read: boolean; problem: string | null } {
+  const d = unwrap(summary, ['b2b', 'cdn', 'cdnr']);
+  if (!d) return { read: false, problem: null };
+  const m = isObj(d._meta) ? d._meta : null;
+  const declared = m && Array.isArray(m.sections) ? m.sections.map((x) => String(x).toLowerCase()) : [];
+  const read = Array.isArray(d.cdn) || Array.isArray(d.cdnr) || declared.includes('cdn') || declared.includes('cdnr');
+  const problem = m ? str(m.cdnProblem) : null;
+  if (problem) return { read: false, problem };
+  return read ? { read: true, problem: null } : { read: false, problem: 'pulled before extension 0.14.0, which reads the notes' };
+}
+
 /** GSTR-2B "all other ITC" from registered suppliers (B2B invoices and notes, not reverse charge, ITC available). */
 export const allOtherItc2b = (docs: PortalDoc[]): HeadAmounts =>
   addHeads(...docs.filter((d) => (d.section === 'B2B' || d.section === 'CDNR') && !d.rev && d.itcAvailable !== false)
     .map((d) => mapHeads(d.tax, (v) => v * docSign(d))));
-/** GSTR-2A B2B invoices not on reverse charge (2A has no credit/debit notes in the extension's pull). */
+/** GSTR-2A invoices and notes not on reverse charge, signed (credit notes reduce; notes from extension 0.14.0). */
 export const allOtherItc2a = (docs: PortalDoc[]): HeadAmounts =>
-  addHeads(...docs.filter((d) => !d.rev).map((d) => d.tax));
+  addHeads(...docs.filter((d) => !d.rev).map((d) => mapHeads(d.tax, (v) => v * docSign(d))));
 export const rcmItcDocs = (docs: PortalDoc[]): HeadAmounts =>
   addHeads(...docs.filter((d) => d.rev && d.itcAvailable !== false).map((d) => mapHeads(d.tax, (v) => v * docSign(d))));
 export const isdItc = (docs: PortalDoc[]): HeadAmounts =>

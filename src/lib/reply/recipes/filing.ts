@@ -5,8 +5,9 @@
 // firm's own Filing Status tracker fills in a month the portal pull has not
 // reached, and says so.
 import type { AnnexureRow, FiledType, PortalData, RecipeContext, RecipeResult, SourceRef } from '../types';
-import { dueDayForReturn } from '@/utils/interestLateFee';
-import { daysBetween, dateLabel, dueDateIso, fyMarch, fyMonths, fysOf, periodLabel, PERIOD_SOURCE_WORDS } from '../periods';
+import { daysBetween, dateLabel, fyMarch, fyMonths, fysOf, periodLabel, periodsLabel, sortPeriods, PERIOD_SOURCE_WORDS } from '../periods';
+import { isIffMonth, isQuarterly, quarterMonthsOf, returnMonthOf } from '../qrmp';
+import { dueOf } from './dueDates';
 import { isNotFiledStatus } from '../portal';
 import { cellState, emptySummary, fetchPlan, FILED_LABEL, fyCellSource, inputsOf, lookup, monthSource, RECIPE_VERSION, refOf, statusOf } from './common';
 import { filingRow } from './interest';
@@ -21,11 +22,15 @@ export function filingStatus(ctx: RecipeContext, data: PortalData): RecipeResult
   const rows: AnnexureRow[] = [];
   let known = 0, total = 0, notFiled = 0, filed = 0;
   const pending: string[] = [];
-  for (const p of months) {
-    for (const type of ['GSTR3B', 'GSTR1'] as FiledType[]) {
+  // A QRMP quarter's GSTR-3B is listed once, on its last month; IFF months show only when filed.
+  const pairs = sortPeriods([...months, ...months.map((p) => returnMonthOf(ctx.client, 'GSTR3B', p))])
+    .flatMap((p) => (['GSTR3B', 'GSTR1'] as FiledType[]).map((t) => [p, t] as const))
+    .filter(([p, t]) => t === 'GSTR1' ? months.includes(p) : returnMonthOf(ctx.client, 'GSTR3B', p) === p);
+  for (const [p, type] of pairs) {
+    {
       const names = type === 'GSTR3B' ? ['GSTR-3B', 'GSTR-3B (Q)'] : ['GSTR-1', 'GSTR-1 (IFF)'];
       const fs = filingRow(data, names, p);
-      const due = dueDateIso(p, fs?.targetDate ?? dueDayForReturn(names[0], ctx.client.dueDay1, ctx.client.dueDay2));
+      const due = dueOf(ctx, data, type as 'GSTR3B' | 'GSTR1', p, fs).date;
       const s = cellState(l, type, p, ctx);
       if (s.state === 'not_due') continue;
       total += 1;
@@ -61,7 +66,7 @@ export function filingStatus(ctx: RecipeContext, data: PortalData): RecipeResult
       }
       rows.push({
         kind: s.state === 'ready' || s.state === 'not_filed' ? 'data' : 'missing',
-        cells: { ret: FILED_LABEL[type], month: periodLabel(p), status, filed: dateLabel(filedOn), arn: arn ?? '—', due: dateLabel(due), days },
+        cells: { ret: type === 'GSTR1' && isIffMonth(ctx.client, p) ? 'IFF' : FILED_LABEL[type], month: type === 'GSTR3B' && isQuarterly(ctx.client, p) ? `${periodsLabel(quarterMonthsOf(p))} (quarter)` : periodLabel(p), status, filed: dateLabel(filedOn), arn: arn ?? '—', due: dateLabel(due), days },
         _source: refs,
       });
     }

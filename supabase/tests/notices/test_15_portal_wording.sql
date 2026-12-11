@@ -17,7 +17,8 @@ INSERT INTO gst_notices (id, client_id, source, portal_key, notice_type, descrip
  ('f1000000-0000-0000-0000-00000000000d', '15151515-0000-0000-0000-000000000001', 'notices', 'w13', 'Order', 'Registration Rejection Order', ist_today() - 2000, NULL, NULL);
 
 SELECT t_eq((SELECT string_agg(portal_key || '=' || coalesce(form_code, '-'), ' ' ORDER BY portal_key) FROM gst_notices WHERE client_id = '15151515-0000-0000-0000-000000000001'),
-  'w1=DRC-07 w10=REG-03 w11=REG-15 w12=DRC-07 w13=REG-05 w2=DROPPED w3=ACCEPTED w4=LUT-APPROVED w5=REG-06 w6=REG-15 w7=REG-SCN w8=REG-17 w9=DRC-01', 'form codes from the portal wording');
+  'w1=DRC-07 w10=REG-03 w11=REG-15 w12=DRC-07 w13=REG-05 w2=DROPPED w3=ACCEPTED w4=LUT-APPROVED w5=REG-06 w6=REG-15 w7=REG-03 w8=REG-03 w9=DRC-01', 'form codes from the portal wording');
+-- 20261211130000: the portal's "Registration SCN" and "Cancellation SCN" are a REG-03 (every one read on live).
 SELECT t_eq((SELECT string_agg(portal_key || '=' || category, ' ' ORDER BY portal_key) FROM notice_facts WHERE client_id = '15151515-0000-0000-0000-000000000001'),
   'w1=DRC 01 w10=Registration w11=Registration w12=DRC 01 w13=Registration w2=DRC 01 w3=Voluntary Payment w4=LUT w5=Registration w6=Registration w7=Registration w8=Registration w9=Enforcement',
   'generic buckets refined, specific buckets kept');

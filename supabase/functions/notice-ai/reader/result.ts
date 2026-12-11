@@ -8,7 +8,7 @@
 
 import {
   amountBacked, amountInText, checkQuote, DocText, dateOrderCheck, demandForDb, gstinCheck, headsTotal,
-  isoOf, nonZeroAmounts, parseIso, squash, sumsCheck, type FieldCheck, type GstinCheck, type SumsCheck, type ValueKind,
+  isoOf, nonZeroAmounts, normText, parseIso, squash, sumsCheck, type FieldCheck, type GstinCheck, type SumsCheck, type ValueKind,
 } from './checks.ts';
 import type { IssueCode } from './prompt.ts';
 import { FIELD_KEYS, type FieldKey, type FieldOut, type HeadsOut, type ReadingOut } from './schema.ts';
@@ -24,6 +24,8 @@ export interface ReaderClaim {
   issue_date: string | null;
   client_gstin: string | null;
   attempt: number | null;
+  /** Why the earlier try ended (ai_claim_next, when it says): 'worker_limit' is a try the Edge Function's limit stopped. */
+  last_reason?: string | null;
   model: string;
   effort: string;
   max_pages: number;
@@ -63,8 +65,11 @@ export interface ReadChecks {
   sums: SumsCheck;
   gstin: GstinCheck;
   dates: { ok: boolean; failed: string[] };
+  // ok false only when the PDF is shown to be another notice (see formCheck, referenceCheck).
   form: { expected: string | null; found: string | null; ok: boolean | null };
   reference: { expected: string | null; found: string | null; ok: boolean | null };
+  // Set when the PDF is another notice's: nothing of the reading is applied.
+  document?: { ok: false; why: 'reference_mismatch' | 'form_mismatch' };
 }
 
 export interface ReadResult {
@@ -94,14 +99,40 @@ export interface DocInfo {
 export const collapse = (s: string) => (s || '').replace(/\s+/g, ' ').trim();
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
 
-// "Section 73(1) of the CGST Act, 2017" → "73(1)"; "u/s 61" → "61"; "74 A" → "74A".
+// "Section 73(1) of the CGST Act, 2017" → "73(1)"; "u/s 61" → "61"; "74 A" →
+// "74A"; "Section 73(1) read with Section 122" → "73(1) r/w 122" (every section
+// named, the first first, so a penalty section is kept; notice_section_of and
+// sectionOf still find 73, 74 or 74A anywhere in it). A rule is not a section:
+// "Rule 88C" alone → null, never "88C".
+const SECTION_NUM = '(\\d{1,3}\\s*[A-Za-z]?(?![A-Za-z])(?:\\s*\\(\\s*\\d{1,3}\\s*[A-Za-z]?\\s*\\))?)';
+const tidySection = (n: string) => n.replace(/\s+/g, '').replace(/^(\d+)([a-z])/, (_, d: string, l: string) => d + l.toUpperCase());
 export function normSection(printed: string): string | null {
   const t = (printed || '').normalize('NFKC');
-  const NUM = '(\\d{1,3}\\s*[A-Za-z]?(?![A-Za-z])(?:\\s*\\(\\s*\\d{1,3}\\s*[A-Za-z]?\\s*\\))?)';
-  const m = new RegExp(`(?:section|sec\\.?|u/s\\.?|under\\s+s\\.?)\\s*${NUM}(?!\\d)`, 'i').exec(t)
-    ?? new RegExp(`(?<![\\d.,/])${NUM}(?![\\d.,/])`).exec(t);
-  if (!m) return null;
-  return m[1].replace(/\s+/g, '').replace(/^(\d+)([a-z])/, (_, n: string, l: string) => n + l.toUpperCase());
+  const found: string[] = [];
+  const add = (n: string) => {
+    const v = tidySection(n);
+    if (!found.some((f) => f === v || f.replace(/\(.*$/, '') === v.replace(/\(.*$/, '') && !/\(/.test(v))) found.push(v);
+  };
+  // Named as a section ("Section 73", "u/s 74A", "Sec. 122"), or read with one ("r/w 122").
+  const named = new RegExp(`(?:\\bsections?|\\bsec\\.?|\\bu/s\\.?|\\bunder\\s+s\\.?|\\br/w|\\bread\\s+with)\\s*(?:sections?\\s*|sec\\.?\\s*|s\\.\\s*)?${SECTION_NUM}(?!\\d)`, 'gi');
+  for (const m of t.matchAll(named)) {
+    // "read with rule 142": a rule, not a section.
+    if (/(?:\brules?|\br\.)\s*$/i.test(t.slice(Math.max(0, (m.index ?? 0) + m[0].length - m[1].length - 8), (m.index ?? 0) + m[0].length - m[1].length))) continue;
+    add(m[1]);
+  }
+  if (!found.length) {
+    // A bare number ("73(1)"), but never a rule's ("Rule 88C", "r. 142").
+    for (const m of t.matchAll(new RegExp(`(?<![\\d.,/])${SECTION_NUM}(?![\\d.,/])`, 'g'))) {
+      const before = t.slice(Math.max(0, (m.index ?? 0) - 10), m.index ?? 0);
+      if (/(?:\brules?|\br\.|\bform|\bdrc|\basmt|\breg|\brfd|\bgstr)[\s\-]*$/i.test(before)) continue;
+      add(m[1]);
+      break;
+    }
+  }
+  if (!found.length) return null;
+  // 74A (from 2024-25) is never read as 74: a text naming both is a 74A notice.
+  const kept = found.some((f) => /^74A/.test(f)) ? found.filter((f) => !/^74(?![A-Z0-9])/.test(f)) : found;
+  return kept.slice(0, 3).join(' r/w ');
 }
 
 // "2019-2020", "F.Y. 2019-20", "2019/20", "FY 19-20" → "2019-20". A notice
@@ -141,6 +172,39 @@ export function normFormCode(printed: string): string {
     .replace(/\bFORM\b|\bGST\b/g, ' ');
   const m = /\b([A-Z]{2,5})\s*-?\s*(\d{1,3}[A-Z]?)\b/.exec(t);
   return m ? `${m[1]}-${m[2]}` : collapse(t);
+}
+
+// ── Is it this notice's PDF? ───────────────────────────────────────────────
+// A reference number or form that differs from the notice's shows the wrong
+// PDF only when it is printed (its quote found in the text) and the notice's
+// own one is nowhere in the text; anything less (a scan, a reference the PDF
+// does not print, the portal's own number printed beside the officer's) is not
+// a mismatch (ok null, or true when the notice's own one is in the text).
+const FORM_SHAPE = /^([A-Z]{2,5})-(\d{1,3})([A-Z]?)$/;
+// The GST portal's reference numbers, as squash() leaves them: two letters, the state, the date, a serial.
+const PORTAL_REF = /^[a-z]{2}\d{8,14}[a-z0-9]?$/;
+export function formInText(code: string, text: string): boolean {
+  const m = FORM_SHAPE.exec(code);
+  if (!m) return false;
+  return new RegExp(`(?<![a-z])${m[1].toLowerCase()}\\s*-?\\s*0*${Number(m[2])}${m[3].toLowerCase()}(?![0-9a-z])`).test(normText(text));
+}
+export function formCheck(dt: DocText, expected: string | null, found: string | null, printed: boolean): ReadChecks['form'] {
+  if (!expected || !found) return { expected, found, ok: null };
+  if (expected === found) return { expected, found, ok: true };
+  if (!FORM_SHAPE.test(expected) || !FORM_SHAPE.test(found)) return { expected, found, ok: null };
+  if (dt.textLayer && formInText(expected, dt.pages.join('\n'))) return { expected, found, ok: true };
+  return { expected, found, ok: printed && dt.textLayer ? false : null };
+}
+export function referenceCheck(dt: DocText, expected: string | null, found: string | null, printed: boolean): ReadChecks['reference'] {
+  if (!expected || !found) return { expected, found, ok: null };
+  const e = squash(expected);
+  if (!e) return { expected, found, ok: null };
+  if (e === squash(found)) return { expected, found, ok: true };
+  if (dt.textLayer && squash(dt.pages.join('\n')).includes(e)) return { expected, found, ok: true };
+  // Only two portal reference numbers (ZD2709230012345) are comparable: an
+  // officer's own letter number beside the portal's is not another notice.
+  const portal = (r: string) => PORTAL_REF.test(r);
+  return { expected, found, ok: printed && dt.textLayer && portal(e) && portal(squash(found)) ? false : null };
 }
 
 // ── Building the result ────────────────────────────────────────────────────
@@ -308,22 +372,37 @@ export function buildResult(reading: ReadingOut, doc: DocInfo, claim: Pick<Reade
   const formFound = (fields.form_code?.value as string | undefined) ?? null;
   const formExpected = claim.form_code ? normFormCode(claim.form_code) : null;
   const refFound = (fields.reference_number?.value as string | undefined) ?? null;
+  const form = formCheck(dt, formExpected, formFound, fields.form_code?.quote_ok === true);
+  const reference = referenceCheck(dt, claim.reference_number ?? null, refFound, fields.reference_number?.quote_ok === true);
+  const quotes = { checked: checked.length + issues.length, ok: checked.length + issues.length - failed.length, failed };
+
+  // The wrong PDF (another notice's reference number or form, printed and
+  // found in its text): nothing of it is applied. Every field is held back
+  // (quote_ok false, why wrong_document) and the issues are withheld, so
+  // notice_read_finish applies nothing and asks a person (needs_review).
+  const wrong = reference.ok === false ? 'reference' : form.ok === false ? 'form' : null;
+  let sent = allOk ? issues : [];
+  if (wrong) {
+    for (const f of Object.values(fields)) { f.quote_ok = false; f.why = 'wrong_document'; }
+    if (issues.length) detail.issues_withheld = issues;
+    sent = [];
+    detail.withheld = wrong === 'reference'
+      ? `The PDF is another notice: it carries reference ${reference.found}, the notice is ${reference.expected}. Nothing was applied.`
+      : `The PDF is another form: it is ${form.found}, the notice is ${form.expected}. Nothing was applied.`;
+  }
 
   return {
     fields,
-    issues: allOk ? issues : [],
+    issues: sent,
     checks: {
       text_layer: doc.textLayer,
-      quotes: { checked: checked.length + issues.length, ok: checked.length + issues.length - failed.length, failed },
+      quotes,
       sums: sumsCheck(demandHeads, reading.issues),
       gstin: gstinCheck(reading.gstin.value, claim.client_gstin),
       dates,
-      form: { expected: formExpected, found: formFound, ok: formExpected && formFound ? formExpected === formFound : null },
-      reference: {
-        expected: claim.reference_number ?? null,
-        found: refFound,
-        ok: claim.reference_number && refFound ? squash(claim.reference_number) === squash(refFound) : null,
-      },
+      form,
+      reference,
+      ...(wrong ? { document: { ok: false as const, why: wrong === 'reference' ? 'reference_mismatch' as const : 'form_mismatch' as const } } : {}),
     },
     detail,
     pages: doc.pageCount,

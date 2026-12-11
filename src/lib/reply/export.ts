@@ -1,12 +1,17 @@
-// Annexure exports: an Excel workbook (summary, one sheet per table with a
-// Source column, readiness) and a PDF on the firm's letterhead (reportTheme).
-// Every row carries its source in words: table · period · ARN · pulled.
-// Loaded on demand from the Evidence tab (xlsx and jsPDF stay out of the page).
-import * as XLSX from 'xlsx';
-import type { RowInput } from 'jspdf-autotable';
-import { drawFooters, drawNote, drawSectionTitle, drawStatBand, nowStamp, reportFileName, reportTable, startDoc } from '@/utils/reportTheme';
-import type { AnnexureSummary, AnnexureTable, CellValue, Readiness, SourceRef } from './types';
-import { HEAD_LABEL } from './types';
+// Annexure exports, as Big4 working papers through the Reports Hub kit
+// (src/lib/reportExport: ExcelJS workbook and jsPDF on the firm's letterhead,
+// identification strip, stat band, running heads, "page x of y" footers).
+// The working becomes one ReportTable: the per-head summary (with the
+// headline, notes and what was not compared under it), the first annexure
+// table as the main sheet, then the reconciliation, every other table and the
+// data the working needed, one sheet / PDF section each. Every row of an
+// annexure table carries its source in words: table · period · ARN · pulled.
+// "Annexure N" heads the file when the saved row has its number
+// (reply_annexures.annexure_no). Loaded on demand from the Evidence tab.
+import { toast } from 'sonner';
+import type { ColumnGroup, ReportKpi, ReportMetaField, ReportSheet, ReportSummary, ReportTable, RowKind, RowTone } from '@/utils/allClientsReports';
+import type { AnnexureRow, AnnexureSummary, AnnexureTable, CellValue, Readiness, SourceRef } from './types';
+import { HEAD_LABEL, HEADS } from './types';
 import { periodLabel, periodsLabel } from './periods';
 import { STATE_WORDS } from './recipes/common';
 
@@ -19,11 +24,12 @@ export interface ExportModel {
   readiness: Readiness | null;
   client: { name: string; gstin: string | null };
   notice: { reference: string | null; form: string | null };
+  /** The saved version the file is (number null: not saved — the file says so). */
   version: { number: number | null; by: string | null; at: string | null };
+  /** reply_annexures.annexure_no of the saved row, when it has one. */
+  annexureNo?: number | null;
 }
 
-const INR2 = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const money = (v: CellValue): string => (typeof v === 'number' ? INR2.format(Math.abs(v) < 0.005 ? 0 : v) : v ?? '');
 const when = (ts: string | null | undefined): string => {
   if (!ts) return '';
   const d = new Date(ts);
@@ -42,171 +48,170 @@ export const pdfSafe = (t: string): string =>
   t.replace(/₹/g, 'Rs ').replace(/[−‒–—]/g, '-').replace(/•/g, '-').replace(/…/g, '...').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
     .replace(/[^ -~\u00a0-\u00ff]/g, '?');
 
-const fileBase = (m: ExportModel) => ['Evidence', m.client.name, m.notice.form ?? '', m.notice.reference ?? '', m.title.split(':')[0]];
+/** "Annexure 2 — GSTR-1 v GSTR-3B: output tax", or the title alone. */
+export const annexureTitle = (m: Pick<ExportModel, 'title' | 'annexureNo'>): string =>
+  m.annexureNo ? `Annexure ${m.annexureNo} — ${m.title}` : m.title;
 
-// ── Excel ──────────────────────────────────────────────────────────────────
-function summaryAoa(m: ExportModel): CellValue[][] {
-  const s = m.summary;
-  const rows: CellValue[][] = [
-    [m.title],
-    [`${m.client.name}${m.client.gstin ? ` · GSTIN ${m.client.gstin}` : ''}`],
-    [`Notice ${m.notice.form ?? ''} ${m.notice.reference ?? ''}`.trim()],
-    [`Period: ${periodsLabel(m.periods)}`],
-    [`Status: ${m.status}${m.version.number ? ` · version ${m.version.number}` : ''}${m.version.by ? ` · by ${m.version.by}` : ''}${m.version.at ? ` · ${when(m.version.at)}` : ''}`],
-    [],
-    [s.headline],
-    [],
-  ];
-  if (s.heads.length) {
-    rows.push(['Head', 'Per the notice', `Computed (${s.computed_label})`, 'Difference', 'Explained', 'To pay']);
-    for (const h of s.heads) rows.push([HEAD_LABEL[h.head], h.notice, h.computed, h.difference, h.explained, h.to_pay]);
-    rows.push(['Total', s.notice_total, s.computed_total, null, s.explained_total, s.to_pay_total]);
-    if (s.notice_basis) rows.push([`Per the notice: ${s.notice_basis}`]);
-    rows.push([]);
+// ── The working as one ReportTable ─────────────────────────────────────────
+type Cell = string | number;
+const cell = (v: CellValue | undefined): Cell => (v === null || v === undefined ? '' : v);
+const fig = (v: number | null | undefined): Cell => (v === null || v === undefined ? '' : Math.abs(v) < 0.005 ? 0 : v);
+
+/** Headers must be unique: a grouped column is "<group> <label>", printed as its label under the group band. */
+function sheetOf(t: AnnexureTable, name: string): ReportSheet {
+  const headers = [...t.columns.map((c) => (c.group ? `${c.group} ${c.label}` : c.label)), 'Source'];
+  const headerLabels = [...t.columns.map((c) => c.label), 'Source'];
+  let groups: ColumnGroup[] | undefined;
+  if (t.columns.some((c) => c.group)) {
+    groups = [];
+    for (const c of [...t.columns, { group: '' } as { group?: string }]) {
+      const label = c.group ?? '';
+      const last = groups[groups.length - 1];
+      if (last && last.label === label) last.span += 1; else groups.push({ label, span: 1 });
+    }
   }
-  if (s.lines.length) {
-    rows.push(['Reconciliation', 'IGST', 'CGST', 'SGST', 'Cess']);
-    for (const l of s.lines) rows.push([l.label, l.values.igst ?? null, l.values.cgst ?? null, l.values.sgst ?? null, l.values.cess ?? null]);
-    rows.push([]);
-  }
-  for (const [label, list] of [['Notes', s.notes], ['Not compared', s.missing], ['Documents needed', s.documents ?? []]] as [string, string[]][]) {
-    if (!list.length) continue;
-    rows.push([label]);
-    for (const x of list) rows.push([`• ${x}`]);
-    rows.push([]);
-  }
-  return rows;
+  const kindOf = (r: AnnexureRow): RowKind => (r.kind === 'total' ? 'total' : 'data');
+  const toneOf = (r: AnnexureRow): RowTone | null => (r.kind === 'missing' ? 'warn' : r.kind === 'info' ? 'muted' : null);
+  return {
+    name, title: t.title, headers, headerLabels, columnGroups: groups,
+    rows: t.rows.map((r) => [...t.columns.map((c) => cell(r.cells[c.key])), sourcesWords(r._source, r.kind === 'total')]),
+    rowKinds: t.rows.map(kindOf), rowTones: t.rows.map(toneOf), toneColumn: t.columns.length,
+    columnWidths: [...t.columns.map((c) => (c.kind === 'money' ? 15 : c.key === 'treatment' || c.key === 'item' ? 44 : 16)), 60],
+    notes: t.note ? [t.note] : [],
+    // Excel keeps the Source column; the PDF too, narrow, unless the table is very wide.
+    pdfColumns: t.columns.length > 14 ? t.columns.map((_, i) => i) : undefined,
+  };
 }
 
-function tableAoa(t: AnnexureTable): CellValue[][] {
-  const rows: CellValue[][] = [[t.title]];
-  if (t.note) rows.push([t.note]);
-  rows.push([]);
-  if (t.columns.some((c) => c.group)) rows.push([...t.columns.map((c, i) => (c.group && t.columns[i - 1]?.group === c.group ? null : c.group ?? '')), '']);
-  rows.push([...t.columns.map((c) => c.label), 'Source']);
-  for (const r of t.rows) rows.push([...t.columns.map((c) => r.cells[c.key] ?? null), sourcesWords(r._source, r.kind === 'total')]);
-  return rows;
-}
-
-/** The grouped header row ("GSTR-1 | GSTR-3B | Difference") as merged cells. */
-function groupMerges(t: AnnexureTable): XLSX.Range[] {
-  if (!t.columns.some((c) => c.group)) return [];
-  const r = t.note ? 3 : 2;
-  const out: XLSX.Range[] = [];
-  let i = 0;
-  while (i < t.columns.length) {
-    let j = i;
-    while (j + 1 < t.columns.length && t.columns[i].group && t.columns[j + 1].group === t.columns[i].group) j += 1;
-    if (j > i) out.push({ s: { r, c: i }, e: { r, c: j } });
-    i = j + 1;
-  }
-  return out;
-}
-
-function readinessAoa(r: Readiness): CellValue[][] {
-  const rows: CellValue[][] = [['Data the working needs'], [`Period: ${r.period.label}`], [], ['Source', 'Period', 'State', 'Portal status', 'Pulled', 'ARN', 'Used for']];
+function readinessSheet(r: Readiness): ReportSheet {
+  const rows: Cell[][] = [];
   for (const s of r.sources) for (const c of s.cells) {
     rows.push([s.label, s.scope === 'fy' ? `FY ending ${periodLabel(c.period)}` : periodLabel(c.period), STATE_WORDS[c.state], c.status ?? '', when(c.pulled_at), c.arn ?? '', c.context ? 'Timing (same FY)' : 'The notice period']);
   }
-  return rows;
-}
-
-const sheetName = (s: string, used: Set<string>) => {
-  const base = s.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').slice(0, 28).trim() || 'Sheet';
-  let name = base, i = 2;
-  while (used.has(name)) name = `${base.slice(0, 26)} ${i++}`;
-  used.add(name);
-  return name;
-};
-
-export function exportAnnexureXlsx(m: ExportModel): void {
-  const wb = XLSX.utils.book_new();
-  const used = new Set<string>();
-  const add = (name: string, aoa: CellValue[][], widths: number[], merges: XLSX.Range[] = []) => {
-    const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = widths.map((wch) => ({ wch }));
-    if (merges.length) ws['!merges'] = merges;
-    XLSX.utils.book_append_sheet(wb, ws, sheetName(name, used));
+  return {
+    name: 'Data used', title: `Data the working needs (${r.period.label})`,
+    headers: ['Source', 'Period', 'State', 'Portal status', 'Pulled', 'ARN', 'Used for'],
+    rows, columnWidths: [34, 18, 14, 30, 20, 20, 18], toneColumn: 2,
+    rowTones: rows.map((x) => (x[2] === 'ready' ? 'good' : x[2] === 'not due yet' ? 'muted' : 'warn')),
+    notes: r.notes,
   };
-  add('Summary', summaryAoa(m), [46, 16, 18, 16, 16, 16]);
-  for (const t of m.tables) add(t.title, tableAoa(t), [...t.columns.map((c) => (c.kind === 'money' ? 15 : c.key === 'treatment' || c.key === 'item' ? 44 : 16)), 60], groupMerges(t));
-  if (m.readiness?.sources.length) add('Readiness', readinessAoa(m.readiness), [34, 18, 14, 30, 20, 20, 18]);
-  XLSX.writeFile(wb, reportFileName(fileBase(m), 'xlsx'));
 }
 
-// ── PDF ────────────────────────────────────────────────────────────────────
-export function exportAnnexurePdf(m: ExportModel): void {
+function summaryOf(m: ExportModel): ReportSummary {
   const s = m.summary;
-  const { doc, y: y0 } = startDoc('l', {
-    title: pdfSafe(`Evidence: ${m.title}`),
-    subtitle: pdfSafe(`${m.notice.form ?? ''} ${m.notice.reference ?? ''}`.trim()),
-    fields: [
-      { label: 'Client', value: pdfSafe(m.client.name) }, { label: 'GSTIN', value: m.client.gstin ?? '-' },
-      { label: 'Period', value: periodsLabel(m.periods) }, { label: 'Status', value: m.status },
-      { label: 'Version', value: pdfSafe(m.version.number ? `${m.version.number}${m.version.by ? `, ${m.version.by}` : ''}` : 'Not saved') },
-    ],
-  });
-  const H = doc.internal.pageSize.getHeight();
-  const lastY = () => (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y0;
-  const room = (y: number, need = 30) => { if (y > H - need) { doc.addPage(); return 18; } return y; };
-  const fmt = (v: number | null) => (v === null ? '—' : `Rs ${money(v)}`);
-  let y = drawStatBand(doc, [
-    { label: 'Per the notice', value: fmt(s.notice_total) },
-    { label: 'Computed', value: fmt(s.computed_total) },
-    { label: 'Explained', value: fmt(s.explained_total) },
-    { label: 'To pay', value: fmt(s.to_pay_total), note: s.to_pay_total > 0 ? 'Left after timing and payments' : 'Nothing left' },
-  ], y0);
-  y = drawNote(doc, pdfSafe(s.headline), y);
+  const notes = [
+    s.headline,
+    ...(s.notice_basis ? [`Per the notice: ${s.notice_basis}.`] : []),
+    ...s.notes,
+    ...s.missing.map((x) => `Not compared: ${x}`),
+    ...(s.documents ?? []).map((x) => `Document needed: ${x}`),
+  ];
   if (s.heads.length) {
-    y = drawSectionTitle(doc, 'Per head', room(y));
-    reportTable(doc, {
-      startY: y, numericFrom: 1,
-      head: [['Head', 'Per the notice', 'Computed', 'Difference', 'Explained', 'To pay']],
-      body: [...s.heads.map((h) => [HEAD_LABEL[h.head], money(h.notice), money(h.computed), money(h.difference), money(h.explained), money(h.to_pay)]),
-        ['Total', money(s.notice_total), money(s.computed_total), '', money(s.explained_total), money(s.to_pay_total)]],
-    });
-    y = lastY() + 6;
+    return {
+      title: 'Result per head',
+      headers: ['Head', 'Per the notice', `Computed`, 'Difference', 'Explained', 'To pay'],
+      rows: [
+        ...s.heads.map((h) => [HEAD_LABEL[h.head], fig(h.notice), fig(h.computed), fig(h.difference), fig(h.explained), fig(h.to_pay)]),
+        ['Total', fig(s.notice_total), fig(s.computed_total), '', fig(s.explained_total), fig(s.to_pay_total)],
+      ],
+      rowKinds: [...s.heads.map(() => 'data' as RowKind), 'total'],
+      columnWidths: [16, 18, 18, 18, 18, 18],
+      notes: [`Computed: ${s.computed_label}.`, ...notes],
+    };
   }
-  if (s.lines.length) {
-    y = drawSectionTitle(doc, 'Reconciliation', room(y));
-    reportTable(doc, {
-      startY: y, numericFrom: 1,
-      head: [['Line', 'IGST', 'CGST', 'SGST', 'Cess']],
-      body: s.lines.map((l) => [pdfSafe(l.label), money(l.values.igst ?? null), money(l.values.cgst ?? null), money(l.values.sgst ?? null), money(l.values.cess ?? null)]),
-    });
-    y = lastY() + 6;
+  return { title: 'Result', headers: ['Result'], rows: [[s.headline]], columnWidths: [100], notes: notes.slice(1) };
+}
+
+function linesSheet(s: AnnexureSummary): ReportSheet | null {
+  if (!s.lines.length) return null;
+  return {
+    name: 'Reconciliation', title: 'Reconciliation per head',
+    headers: ['Line', ...HEADS.map((h) => HEAD_LABEL[h]), 'Note'],
+    rows: s.lines.map((l) => [l.label, ...HEADS.map((h) => fig(l.values[h] ?? null)), l.note ?? '']),
+    rowKinds: s.lines.map((l) => (l.kind === 'result' ? 'total' : 'data')),
+    rowTones: s.lines.map((l) => (l.kind === 'reconciling' ? 'info' : l.kind === 'info' ? 'muted' : null)),
+    columnWidths: [52, 16, 16, 16, 16, 30],
+  };
+}
+
+/** The working as a Reports Hub table (pure: no ExcelJS, no jsPDF), for both exports and the checks. */
+export function annexureReport(m: ExportModel): ReportTable {
+  const s = m.summary;
+  const title = annexureTitle(m);
+  const meta: ReportMetaField[] = [
+    { label: 'Client', value: m.client.name },
+    ...(m.client.gstin ? [{ label: 'GSTIN', value: m.client.gstin }] : []),
+    { label: 'Notice', value: `${m.notice.form ?? ''} ${m.notice.reference ?? ''}`.trim() || '—' },
+    ...(m.annexureNo ? [{ label: 'Annexure', value: String(m.annexureNo) }] : []),
+    { label: 'Period', value: m.periods.length ? periodsLabel(m.periods) : 'Not stated' },
+    { label: 'Status', value: m.status },
+    {
+      label: 'Version',
+      value: m.version.number
+        ? `${m.version.number}${m.version.by ? `, built by ${m.version.by}` : ''}${m.version.at ? `, ${when(m.version.at)}` : ''}`
+        : 'Not saved (computed when exported)',
+    },
+  ];
+  const kpis: ReportKpi[] = s.heads.length ? [
+    { label: 'Per the notice', value: s.notice_total ?? '—' },
+    { label: 'Computed', value: s.computed_total },
+    { label: 'Explained', value: s.explained_total ?? '—' },
+    { label: 'To pay', value: s.to_pay_total, tone: s.to_pay_total > 0 ? 'bad' : 'good', note: s.to_pay_total > 0 ? 'After timing and payments' : 'Nothing left' },
+  ] : [];
+  const used = new Set<string>();
+  const nameOf = (x: string) => {
+    const base = x.replace(/[\\/?*[\]:]/g, ' ').replace(/\s+/g, ' ').slice(0, 28).trim() || 'Sheet';
+    let n = base, i = 2;
+    while (used.has(n)) n = `${base.slice(0, 26)} ${i++}`;
+    used.add(n);
+    return n;
+  };
+  ['Summary', 'Data pulls'].forEach((n) => used.add(n));
+  const sheets = m.tables.map((t) => sheetOf(t, nameOf(t.title)));
+  const [main, ...rest] = sheets;
+  const lines = linesSheet(s);
+  const extra = [...(lines ? [{ ...lines, name: nameOf(lines.name) }] : []), ...rest, ...(m.readiness?.sources.length ? [{ ...readinessSheet(m.readiness), name: nameOf('Data used') }] : [])];
+  const fileNameBase = ['Evidence', m.annexureNo ? `Annexure_${m.annexureNo}` : '', m.client.name, m.notice.form ?? '', m.notice.reference ?? '', m.title.split(':')[0], m.version.number ? `v${m.version.number}` : 'unsaved']
+    .filter(Boolean).join('_');
+  const base = main ?? extra.shift() ?? { name: 'Result', title: 'Result', headers: ['Result'], rows: [[s.headline]], columnWidths: [100] };
+  return {
+    title,
+    subtitle: meta.map((f) => `${f.label}: ${f.value}`).join(' | '),
+    meta,
+    kpis,
+    summary: summaryOf(m),
+    headers: base.headers,
+    headerLabels: base.headerLabels,
+    columnGroups: base.columnGroups,
+    rows: base.rows,
+    rowKinds: base.rowKinds,
+    rowTones: base.rowTones,
+    toneColumn: base.toneColumn,
+    columnWidths: base.columnWidths,
+    pdfColumns: base.pdfColumns,
+    sheetName: base.name,
+    fileNameBase,
+    extraSheets: extra,
+  };
+}
+
+// ── Downloads ──────────────────────────────────────────────────────────────
+/** Excel working paper. Never throws: a failure is a toast (the caller may not await it). */
+export async function exportAnnexureXlsx(m: ExportModel): Promise<void> {
+  try {
+    const { downloadReportXlsx } = await import('@/lib/reportExport/excel');
+    await downloadReportXlsx(annexureReport(m));
+  } catch (e) {
+    toast.error(`Could not export: ${e instanceof Error ? e.message : String(e)}`);
   }
-  for (const t of m.tables) {
-    y = drawSectionTitle(doc, pdfSafe(t.title), room(y, 40));
-    if (t.note) y = drawNote(doc, pdfSafe(t.note), y);
-    const grouped = t.columns.some((c) => c.group);
-    const head: RowInput[] = [];
-    if (grouped) {
-      const g: { content: string; colSpan: number }[] = [];
-      for (const c of t.columns) {
-        const last = g[g.length - 1];
-        const label = c.group ?? '';
-        if (last && last.content === pdfSafe(label) && label) last.colSpan += 1;
-        else g.push({ content: pdfSafe(label), colSpan: 1 });
-      }
-      head.push([...g, { content: '', colSpan: 1 }]);
-    }
-    head.push([...t.columns.map((c) => pdfSafe(c.label)), 'Source']);
-    const right = Object.fromEntries(t.columns.map((c, i) => [i, c.kind === 'money' || c.kind === 'int' ? { halign: 'right' as const } : {}]));
-    reportTable(doc, {
-      startY: y,
-      head,
-      body: t.rows.map((r) => [...t.columns.map((c) => (c.kind === 'money' ? money(r.cells[c.key] ?? null) : pdfSafe(String(r.cells[c.key] ?? '')))), pdfSafe(sourcesWords(r._source, r.kind === 'total'))]),
-      styles: { fontSize: t.columns.length > 10 ? 6 : 7, cellPadding: 1.2 },
-      columnStyles: { ...right, [t.columns.length]: { fontSize: 5.5, cellWidth: 52 } },
-    });
-    y = lastY() + 6;
+}
+
+/** PDF working paper on the firm's letterhead. Never throws: a failure is a toast. */
+export async function exportAnnexurePdf(m: ExportModel): Promise<void> {
+  try {
+    const { downloadReportPdf } = await import('@/lib/reportExport/pdf');
+    await downloadReportPdf(annexureReport(m));
+  } catch (e) {
+    toast.error(`Could not export: ${e instanceof Error ? e.message : String(e)}`);
   }
-  for (const [label, list] of [['Notes', s.notes], ['Not compared', s.missing], ['Documents needed', s.documents ?? []]] as [string, string[]][]) {
-    if (!list.length) continue;
-    y = drawSectionTitle(doc, label, room(y));
-    for (const x of list) y = drawNote(doc, pdfSafe(`• ${x}`), room(y, 16));
-  }
-  drawFooters(doc, nowStamp());
-  doc.save(reportFileName(fileBase(m), 'pdf'));
 }

@@ -1,7 +1,9 @@
 // The fixed instructions sent with every notice. Nothing about the client is
 // sent: only the notice PDF, these instructions and the firm's list of issue
 // codes (reply_issue_types). Changing the wording changes what is read — keep
-// it in step with the schema (schema.ts) and the checks (checks.ts).
+// it in step with the schema (schema.ts) and the checks (checks.ts), and with
+// the Edge Function's copy (supabase/functions/notice-ai/reader/prompt.ts),
+// which also asks for each issue's paragraph text.
 
 export interface IssueCode {
   code: string;
@@ -21,13 +23,12 @@ Common forms:
 - RFD-08: show cause notice proposing to reject a refund claim (rule 92(3)).
 Other forms and letters are read the same way.
 
-Every field has value, page and quote:
+fields: one entry for each field below that the notice states, with key (the field's name), value, page and quote. Leave out a field the notice does not state.
 - value: the value exactly as printed. Do not correct, complete, translate or reformat it, except: dates as YYYY-MM-DD (Indian notices put the day first: 05/10/2026 is 5 October 2026) and amounts as plain numbers of rupees (Rs. 1,23,456.50 is 123456.5; 1.5 lakh is 150000).
 - page: the page of the PDF where the value is printed, counting the first page of the file as 1 (not a page number printed on the page).
 - quote: a short exact copy, at most 200 characters, of the text on that page that contains the value, as it reads on the page: same words and figures, nothing added, dropped or joined from elsewhere.
-- When the notice does not state a field: value "", page 0, quote "".
 
-Fields:
+The fields (keys):
 - gstin: the GSTIN of the taxpayer the notice is addressed to, not a supplier's, a recipient's or an office's.
 - form_code: the form, e.g. "FORM GST DRC-01".
 - reference_number: the notice's own reference number. din: the Document Identification Number (DIN), if printed.
@@ -38,8 +39,10 @@ Fields:
 - due_date: the last date stated for replying, paying or appearing with documents. Empty when the notice only gives a number of days.
 - hearing_date, hearing_time, hearing_venue: the personal hearing, when one is fixed.
 - officer: the issuing officer's name and designation as printed.
-- demand: the total demand in the notice in rupees, by tax (igst, cgst, sgst, cess; UTGST goes under sgst) and component (tax, interest, penalty, fee, others). stated is false, and every amount 0, when the notice states no amount. Interest or penalty "as applicable" without a figure is 0. page and quote: where the total or the demand table is printed.
-- issues: each separate ground or allegation in the notice, in the order printed. issue_code: the code from the user's list that fits best, or OTHER. title: a short title (at most 12 words). detail: one or two sentences of what is alleged. period_from, period_to: the period of this issue (YYYY-MM-DD), "" if not stated. demand: this issue's amounts by tax and component, 0 where not stated. amount: the total of this issue in rupees, 0 if not stated. page, para (the paragraph or serial number as printed) and quote: where the issue or its amount is stated.
+
+The rest of the answer:
+- demand: the total demand in the notice in rupees. lines: one line for each amount that is not zero, with head (igst, cgst, sgst or cess; UTGST goes under sgst), component (tax, interest, penalty, fee or others) and amount. stated is false, and lines is empty, when the notice states no amount. Interest or penalty "as applicable" without a figure is left out. page and quote: where the total or the demand table is printed (page 0 and "" when stated is false).
+- issues: each separate ground or allegation in the notice, in the order printed. issue_code: the code from the user's list that fits best, or OTHER. title: a short title (at most 12 words). detail: one or two sentences of what is alleged. period_from, period_to: the period of this issue (YYYY-MM-DD), "" if not stated. lines: this issue's amounts that are not zero, by head and component as for the demand (empty when not stated). amount: the total of this issue in rupees, 0 if not stated. page, para (the paragraph or serial number as printed) and quote: where the issue or its amount is stated.
 - documents_asked: each document or record the notice asks the taxpayer to produce, as a short phrase.
 - summary: at most three sentences: what the notice is, what it alleges or proposes, and what it asks for by when.
 

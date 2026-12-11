@@ -8,15 +8,16 @@ import type {
 } from '../types';
 import { HEAD_LABEL, HEADS } from '../types';
 import {
-  classifyFiled, classifyStatement, isZeroHeads, parseGstr1, parseGstr2a, parseGstr2b, parseGstr3b, r2, zeroHeads,
+  classifyFiled, classifyStatement, gstr2aNotesState, isZeroHeads, parseGstr1, parseGstr2a, parseGstr2b, parseGstr3b, r2, zeroHeads,
   type Gstr1Figures, type Gstr2bParsed, type Gstr3bFigures, type PortalDoc, type RowState,
 } from '../portal';
 import { dueDateIso, fyLong, fyMarch, fyMonths, fyOfPeriod, periodLabel, periodsLabel, sortPeriods } from '../periods';
+import { isIffMonth, isQuarterly, noReturnOfItsOwn, quarterEndOf, quarterMonthsOf, returnMonthOf } from '../qrmp';
 
 /** A difference of ₹10 or less in a head is a match (docs/GSTR9_9C_WORKINGS.md §6.15). */
 export const TOLERANCE = 10;
 /** Bump when a recipe's logic changes, so saved annexures are rebuilt as a new version. */
-export const RECIPE_VERSION = 1;
+export const RECIPE_VERSION = 2;
 
 const INR = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 });
 /** "₹12,34,567" — whole rupees, for sentences. */
@@ -33,6 +34,8 @@ export interface Lookup {
   g1: (period: string) => Gstr1Figures | null;
   g2b: (period: string) => Gstr2bParsed | null;
   g2a: (period: string) => PortalDoc[] | null;
+  /** Whether the month's GSTR-2A pull read the credit / debit notes. */
+  g2aNotes: (period: string) => { read: boolean; problem: string | null } | null;
   state: (type: FiledType, period: string) => RowState;
 }
 
@@ -58,6 +61,7 @@ export function lookup(data: PortalData): Lookup {
     g1: (p) => once(`1|${p}`, () => { const r = usable('GSTR1', p); return r ? parseGstr1(r.summary) : null; }),
     g2b: (p) => once(`2b|${p}`, () => { const r = usable('GSTR2B', p); return r ? parseGstr2b(r.summary) : null; }),
     g2a: (p) => once(`2a|${p}`, () => { const r = usable('GSTR2A', p); return r ? parseGstr2a(r.summary) : null; }),
+    g2aNotes: (p) => once(`2an|${p}`, () => { const r = usable('GSTR2A', p); return r ? gstr2aNotesState(r.summary) : null; }),
     state: (type, p) => once(`st|${type}|${p}`, () => classifyFiled(byKey.get(`${type}|${p}`), type)),
   };
   cache.set(data, l);
@@ -84,8 +88,16 @@ export function availableFrom(type: FiledType, period: string, client: ClientLit
   return dueDateIso(period, 11);
 }
 
+/** Words for a QRMP month 1 or 2, which has no GSTR-3B / GSTR-2B of its own. */
+export const inQuarterWords = (type: FiledType, period: string): string =>
+  `${FILED_LABEL[type]} is quarterly (QRMP): this month is in the return for ${periodLabel(quarterEndOf(period))}`;
+
 export function cellState(l: Lookup, type: FiledType, period: string, ctx: RecipeContext): { state: ReadyState; why: string | null } {
+  // QRMP months 1 – 2: no GSTR-3B / GSTR-2B can ever exist; never "not fetched", never queued.
+  if (noReturnOfItsOwn(ctx.client, type, period)) return { state: 'not_due', why: inQuarterWords(type, period) };
   const s = l.state(type, period);
+  // An unfiled IFF (QRMP months 1 – 2) is no default: its invoices go in the quarter's GSTR-1.
+  if (type === 'GSTR1' && s.state === 'not_filed' && isIffMonth(ctx.client, period)) return { state: 'not_due', why: 'IFF not filed (optional under QRMP; the invoices go in the quarter’s GSTR-1)' };
   if (s.state === 'not_fetched' && !l.filed(type, period) && ctx.today < availableFrom(type, period, ctx.client)) return { state: 'not_due', why: null };
   return s;
 }
@@ -107,10 +119,13 @@ export interface MonthNeed { key: 'GSTR1' | 'GSTR3B' | 'GSTR2B' | 'GSTR2A'; mont
 export function monthSource(l: Lookup, ctx: RecipeContext, need: MonthNeed): ReadinessSource {
   const inPeriod = new Set(ctx.period.periods);
   const meta = SOURCE_META[need.key];
-  const cells: ReadinessCell[] = sortPeriods(need.months).map((p) => {
+  // A QRMP quarter's GSTR-3B / GSTR-2B shows once, on the quarter's last month (months 1 – 2 have none).
+  const months = sortPeriods(need.months.map((p) => returnMonthOf(ctx.client, need.key, p)));
+  const cells: ReadinessCell[] = months.map((p) => {
     const row = l.filed(need.key, p);
     const s = cellState(l, need.key, p, ctx);
-    return { period: p, state: s.state, status: s.why ?? row?.status ?? null, pulled_at: row?.updatedAt ?? null, arn: row?.arn ?? null, context: !inPeriod.has(p) };
+    const context = !inPeriod.has(p) && !(need.key !== 'GSTR1' && need.key !== 'GSTR2A' && isQuarterly(ctx.client, p) && quarterMonthsOf(p).some((m) => inPeriod.has(m)));
+    return { period: p, state: s.state, status: s.why ?? row?.status ?? null, pulled_at: row?.updatedAt ?? null, arn: row?.arn ?? null, context };
   });
   return { key: need.key, label: meta.label, mode: meta.mode, scope: meta.scope, cells };
 }

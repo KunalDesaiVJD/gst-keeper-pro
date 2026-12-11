@@ -13,6 +13,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { setNoticePeriod } from '@/lib/reply';
 
 const toInput = (p: string | undefined) => (p ? `${p.slice(3)}-${p.slice(0, 2)}` : '');
+/** GST began in July 2017 (the month inputs' own "YYYY-MM" form). */
+const GST_FIRST_MONTH = '2017-07';
 const fromInput = (v: string) => (/^\d{4}-\d{2}$/.test(v) ? `${v.slice(5, 7)}/${v.slice(0, 4)}` : '');
 
 export const PeriodEditor: React.FC<{
@@ -30,6 +32,7 @@ export const PeriodEditor: React.FC<{
     if (!user) return;
     const a = fromInput(from), b = fromInput(to || from);
     if (!a || !b) { toast.error('Pick the first and the last month of the period.'); return; }
+    if (from < GST_FIRST_MONTH || (to || from) < GST_FIRST_MONTH) { toast.error('GST began in July 2017: pick months from July 2017 on.'); return; }
     setBusy(true);
     try {
       await setNoticePeriod(noticeId, a, b, user);
@@ -43,11 +46,11 @@ export const PeriodEditor: React.FC<{
     <div className="flex flex-wrap items-end gap-2">
       <div className="space-y-1">
         <Label htmlFor={`${idPrefix}-from`} className="text-xs">First month</Label>
-        <Input id={`${idPrefix}-from`} type="month" value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-40 text-xs" />
+        <Input id={`${idPrefix}-from`} type="month" min={GST_FIRST_MONTH} value={from} onChange={(e) => setFrom(e.target.value)} className="h-8 w-40 text-xs" />
       </div>
       <div className="space-y-1">
         <Label htmlFor={`${idPrefix}-to`} className="text-xs">Last month</Label>
-        <Input id={`${idPrefix}-to`} type="month" value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-40 text-xs" />
+        <Input id={`${idPrefix}-to`} type="month" min={GST_FIRST_MONTH} value={to} onChange={(e) => setTo(e.target.value)} className="h-8 w-40 text-xs" />
       </div>
       <Button size="sm" className={WS_BTN} onClick={save} disabled={busy || !from}>{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save period</Button>
       {onCancel && <Button size="sm" variant="ghost" className={WS_BTN} onClick={onCancel}>Cancel</Button>}

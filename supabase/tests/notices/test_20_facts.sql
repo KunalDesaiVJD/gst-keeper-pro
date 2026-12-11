@@ -91,7 +91,8 @@ BEGIN
     PERFORM t_eq((notices_dashboard_summary(c) ->> 'open')::bigint,
                  (SELECT count(*) FROM notice_facts WHERE category = c AND is_open), 'category ' || c || ' open = list');
   END LOOP;
-  PERFORM t_eq((s ->> 'overdue')::int, 1, 'fixture overdue count');
+  -- 20261211130000: the case SCN g2 (60 days old, no portal date) runs on the DRC-01 period and is overdue too.
+  PERFORM t_eq((s ->> 'overdue')::int, 2, 'fixture overdue count');
   PERFORM t_eq((s ->> 'due_in_7')::int, 2, 'fixture due-in-7 count');
 END $$;
 ROLLBACK;

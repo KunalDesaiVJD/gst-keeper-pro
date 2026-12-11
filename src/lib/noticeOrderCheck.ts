@@ -71,7 +71,8 @@ const fyWords = (fy: string | null | undefined) => {
 };
 
 export function sectionOf(s: string | null | undefined): '73' | '74' | '74A' | null {
-  const m = /(74\s*A|73|74)(?![0-9])/i.exec(s ?? '');
+  // Never inside a longer number ("173", "2017-18"): as notice_section_of in the database (20261211120000).
+  const m = /(?<![0-9])(74\s*A|73|74)(?![0-9])/i.exec(s ?? '');
   return m ? (m[1].replace(/\s+/g, '').toUpperCase() as '73' | '74' | '74A') : null;
 }
 

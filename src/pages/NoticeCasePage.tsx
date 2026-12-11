@@ -31,6 +31,7 @@ import { CaseTimeline } from '@/components/notices/cases/CaseTimeline';
 import { KindFacts } from '@/components/notices/cases/KindFacts';
 import { NextStepCard } from '@/components/notices/cases/NextStepCard';
 import { CaseAdminActions } from '@/components/notices/cases/CaseAdminActions';
+import { CaseFilePdfButton } from '@/components/notices/cases/CaseFilePdfButton';
 import { CaseChainPanel } from '@/components/notices/cases/CaseChainPanel';
 import { WaitingChip } from '@/components/notices/cases/WaitingChip';
 import { StatusStrip } from '@/components/notices/cases/StatusStrip';
@@ -252,6 +253,10 @@ const NoticeCasePage: React.FC = () => {
               options={[['case', 'Case'], ['appeal', appeals.some((a) => a.status === 'filed') ? 'Appeal' : 'Prepare appeal']]} />
           )}
           <CaseAdminActions clientId={clientId} caseKey={r.case_key as string} open={!!r.is_open} />
+          {track !== 'refund' && (
+            <CaseFilePdfButton clientId={clientId} caseKey={r.case_key as string}
+              appealKey={side === 'appeal' ? (sp.get('appeal') ?? appeals[0]?.appeal_key ?? null) : null} />
+          )}
           {track === 'refund' && r.case_id && (
             <Button size="sm" variant="outline" className={WS_BTN} asChild>
               <Link to={`/refunds/${clientId}/${encodeURIComponent(r.case_id)}`}>Refund page</Link>

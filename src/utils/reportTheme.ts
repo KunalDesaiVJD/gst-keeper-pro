@@ -280,8 +280,11 @@ export const reportTable = (
   });
 };
 
-/** Page numbers, timestamp and the confidentiality line. Call last. */
-export const drawFooters = (doc: jsPDF, generatedOn: string): void => {
+/** The confidentiality line every paper prints unless it names its own. */
+export const DEFAULT_FOOTER = "For the client's internal use";
+
+/** Page numbers, timestamp and the confidentiality line (`footer`, else DEFAULT_FOOTER). Call last. */
+export const drawFooters = (doc: jsPDF, generatedOn: string, footer: string = DEFAULT_FOOTER): void => {
   const W = pageWidth(doc);
   const H = doc.internal.pageSize.getHeight();
   const total = doc.getNumberOfPages();
@@ -294,7 +297,7 @@ export const drawFooters = (doc: jsPDF, generatedOn: string): void => {
     doc.setFontSize(6.5);
     doc.setTextColor(...INK_MUTED);
     doc.text(
-      `${REPORT_FIRM.name} · Prepared ${generatedOn} · For the client's internal use`,
+      `${REPORT_FIRM.name} · Prepared ${generatedOn} · ${footer}`,
       14, H - 8,
     );
     doc.text(`Page ${p} of ${total}`, W - 14, H - 8, { align: 'right' });
