@@ -879,7 +879,7 @@ Run `node --experimental-strip-types scripts/verify-refund-appeals.mjs` after an
 
 ## 40. Ready for counsel (11 December 2026)
 
-Found while reading live cases end to end for the counsel brief. Migration `20261211100000_notices_counsel_ready.sql` (idempotent, every object replaced in place), tests `supabase/tests/notices/test_119_counsel_ready.sql`.
+Found while reading live cases end to end for the counsel brief. Migration `20261211120000_notices_counsel_ready.sql` (idempotent, every object replaced in place), tests `supabase/tests/notices/test_119_counsel_ready.sql`.
 
 1. **The section is read wherever it stands.** "Section 74(1)", "u/s 73" and "74 A" now read as s.74, s.73 and s.74A (`notice_section_of`; before, only a text that began with the number did, so "Section 73(1)" gave no pay-to-close window and no s.73 limitation). 74A comes before 74, and a number inside a longer one ("173", "2017-18") is never read. `sectionOf` in `src/lib/noticeOrderCheck.ts` follows the same rule.
 2. **An order kept only in the case folder is an order.** An Orders tab item has no form number of its own; its portal block says what it is (`notice_folder_order_form`: `dtorder` DRC-07, `rorect` DRC-08, `sancordervo` RFD-06, `payadviceordervo` / `pmtordervo` RFD-05, `proordervo` RFD-04, `drprc*` dropped, `acklgvp` accepted, `apeldt` APL-04). Such an order ends "time for an order ended, no order on record" (s.73(10), s.74(10), s.74A(7)), and, when appealable and no notice carries its number, its time to appeal is counted (s.107(1), s.112(1)). A refund order counts for an appeal only when it rejected something (`refund_order_rejects`), as on the Appeal view (§33).

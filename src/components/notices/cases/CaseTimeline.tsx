@@ -15,7 +15,7 @@
 // under its own heading, with a journey strip above that jumps to a phase; a
 // paper's title leads and its sender, kind and reference follow on one line;
 // no text is smaller than 12px.
-// 11 December 2026 (20261211100000): our own side is on the rail too (a reply
+// 11 December 2026 (20261211120000): our own side is on the rail too (a reply
 // recorded on a notice, a payment linked to it, a personal hearing), refunds
 // have their own phase, and papers of one day come in the order they arrived.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -34,7 +34,7 @@ const SECTION_KIND: Record<string, string> = { NOTICES: 'Notice', ORDRS: 'Order'
 
 function kindOf(it: CaseItem): string {
   if (it.kind === 'notice') return 'Notice';
-  // 20261211100000: our own side of the case.
+  // 20261211120000: our own side of the case.
   if (it.kind === 'reply') return 'Reply';
   if (it.kind === 'payment') return 'Payment';
   if (it.kind === 'hearing') return 'Hearing';
@@ -72,7 +72,7 @@ const PHASE_LABEL: Record<Phase, string> = {
  */
 function phaseOpenedBy(it: CaseItem): Phase | null {
   if (it.kind === 'reply' || it.kind === 'payment' || it.kind === 'hearing') return null;
-  // 20261211100000: a refund's application, notice and orders (RFD-01, 06, 08, 09), also when the
+  // 20261211120000: a refund's application, notice and orders (RFD-01, 06, 08, 09), also when the
   // label reads "Application GST RFD-01".
   if (/\bRFD[- ]?0?(1|6|8|9)\b/i.test(formOf(it) ?? it.label ?? '')) return 'refund';
   const form = formOf(it);
@@ -100,7 +100,7 @@ function byDate(dir: 1 | -1) {
     if (c) return c * dir;
     // On one day the paper comes before what the law makes of it.
     if (a.type !== b.type) return (a.type === 'item' ? -1 : 1) * dir;
-    // 20261211100000: papers of one day in the order they arrived (one with no arrival last).
+    // 20261211120000: papers of one day in the order they arrived (one with no arrival last).
     if (a.type === 'item' && b.type === 'item') {
       const x = a.it.arrived_at, y = b.it.arrived_at;
       if (x !== y) return (!x ? 1 : !y ? -1 : x.localeCompare(y)) * dir;

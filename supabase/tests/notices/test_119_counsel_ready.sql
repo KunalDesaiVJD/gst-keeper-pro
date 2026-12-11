@@ -1,4 +1,4 @@
--- Counsel ready (20261211100000, §40 of the positions): the section read
+-- Counsel ready (20261211120000, §40 of the positions): the section read
 -- wherever it stands, an order kept only in the case folder, applications
 -- dated by the portal, our own side on the timeline, the pre-deposit by the
 -- order's and the SCN's dates, the GSTAT backlog, a show cause notice in an

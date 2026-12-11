@@ -88,10 +88,10 @@
 20261026120000_notice_key_dates_law.sql
 20261026130000_notice_law_signoff.sql
 20261027100000_notice_loopholes.sql
-# Later notices migrations that 20261211100000 builds on (applied after the
+# Later notices migrations that 20261211120000 builds on (applied after the
 # above, in the order they were tested together).
 20261025150000_refund_link_candidates.sql
 20261027110000_refund_order_figures.sql
 20261028100000_notice_appeal_refunds.sql
 20261210100000_refund_appeal_links.sql
-20261211100000_notices_counsel_ready.sql
+20261211120000_notices_counsel_ready.sql

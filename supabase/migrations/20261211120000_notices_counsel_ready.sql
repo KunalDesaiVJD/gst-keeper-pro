@@ -43,7 +43,7 @@ RETURNS text LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT nullif(regexp_replace(upper(substring(coalesce(p, '') FROM '(?:^|[^0-9])(74\s*[Aa]|73|74)(?![0-9])')), '\s', '', 'g'), '')
 $$;
 COMMENT ON FUNCTION public.notice_section_of(text) IS
-  '20261211100000: the section (73, 74 or 74A) a section-of-law text names, wherever it stands; as sectionOf in src/lib/noticeOrderCheck.ts.';
+  '20261211120000: the section (73, 74 or 74A) a section-of-law text names, wherever it stands; as sectionOf in src/lib/noticeOrderCheck.ts.';
 
 -- ── 6. The Tribunal backlog ───────────────────────────────────────────────
 -- An order communicated before the GSTAT began hearing appeals: the last day
@@ -54,7 +54,7 @@ RETURNS date LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT CASE WHEN p_comm < DATE '2026-05-01' THEN DATE '2026-07-31' END
 $$;
 COMMENT ON FUNCTION public.notice_gstat_backlog_last_day(date) IS
-  '20261211100000: the last day to appeal to the GSTAT an order communicated before 1 May 2026 (31 Jul 2026, F. No. A-50/7/2025-GSTAT-DoR of 30 Jun 2026); the s.112(6) condonation runs from it. The same date holds for the department''s applications under s.112(3) against orders before 1 Feb 2026.';
+  '20261211120000: the last day to appeal to the GSTAT an order communicated before 1 May 2026 (31 Jul 2026, F. No. A-50/7/2025-GSTAT-DoR of 30 Jun 2026); the s.112(6) condonation runs from it. The same date holds for the department''s applications under s.112(3) against orders before 1 Feb 2026.';
 
 -- ── 2. The order a case folder paper is ───────────────────────────────────
 -- The form of a paper in the case folder, read from the portal record's own
@@ -81,7 +81,7 @@ RETURNS text LANGUAGE sql STABLE SET search_path = public AS $$
     FROM s
 $$;
 COMMENT ON FUNCTION public.notice_folder_order_form(text, jsonb) IS
-  '20261211100000: the form a case folder paper is (an Orders tab item by its portal block: DRC-07, DRC-08, RFD-06, RFD-05, RFD-04, DROPPED, ACCEPTED, APL-04), else by its type through the form rules.';
+  '20261211120000: the form a case folder paper is (an Orders tab item by its portal block: DRC-07, DRC-08, RFD-06, RFD-05, RFD-04, DROPPED, ACCEPTED, APL-04), else by its type through the form rules.';
 
 -- ── 5. The pre-deposit, with the order's and the show cause notice's dates ──
 -- As 20261026110000, with:
@@ -124,12 +124,12 @@ BEGIN
   v_penalty_only := v_tax_total = 0 AND v_pen_total > 0;
 
   IF p_kind = 's129' THEN
-    -- 20261211100000: by the order's date; 25% for an order before 1 Oct 2025.
+    -- 20261211120000: by the order's date; 25% for an order before 1 Oct 2025.
     v_pct := CASE WHEN p_order_date >= v_s129_from
                   THEN coalesce(public.litigation_rule_value('predeposit_pct.s129_penalty'), 10) ELSE 25 END;
     v_on := 'penalty';
   ELSIF v_penalty_only THEN
-    -- 20261211100000: by the show cause notice's date, not the appeal's.
+    -- 20261211120000: by the show cause notice's date, not the appeal's.
     v_pen_basis := coalesce(p_scn_date, p_order_date, v_filed);
     v_pen_note := CASE WHEN p_scn_date IS NULL THEN ' The show cause notice''s date is not on record: read from the '
                                                    || CASE WHEN p_order_date IS NOT NULL THEN 'order''s' ELSE 'appeal''s' END || ' date.' ELSE '' END;
@@ -152,7 +152,7 @@ BEGIN
     v_paid := coalesce((p_amounts #>> ARRAY['paid', h, 'tot'])::numeric, 0);
     -- The admitted amount: the demand less what is disputed (s.107(6)(a)).
     v_adm  := CASE WHEN p_kind = 'tribunal' THEN 0 ELSE greatest(v_dem - v_dtot, 0) END;
-    -- 20261211100000: no cap on a penalty-only order's 10%.
+    -- 20261211120000: no cap on a penalty-only order's 10%.
     v_cap  := CASE WHEN v_penalty_only AND p_kind IS DISTINCT FROM 's129' THEN NULL
                    ELSE v_cap_cr * 10000000 * CASE WHEN h = 'igst' THEN 2 ELSE 1 END END;
     v_dep  := round(CASE WHEN v_on = 'penalty' THEN v_dpen ELSE v_disp END * v_pct / 100);
@@ -175,7 +175,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION public.notice_predeposit_required(jsonb, text, date, date, date) IS
-  'L3 (26 Oct 2026), 20261211100000: the pre-deposit an appeal needs per Act (admitted amount, % of the disputed tax or penalty, caps), and whether each head was paid; s.129 by the order''s date, penalty-only by the SCN''s.';
+  'L3 (26 Oct 2026), 20261211120000: the pre-deposit an appeal needs per Act (admitted amount, % of the disputed tax or penalty, caps), and whether each head was paid; s.129 by the order''s date, penalty-only by the SCN''s.';
 GRANT EXECUTE ON FUNCTION public.notice_predeposit_required(jsonb, text, date, date, date) TO anon, authenticated, service_role;
 
 -- The three-argument form keeps its callers (the pre-deposit audit): no order
@@ -215,7 +215,7 @@ BEGIN
     d2 := replace(d, '< DATE ''2026-04-01''', '< DATE ''2026-05-01''');
     d2 := replace(d2, 'DATE ''2026-06-30'')', 'DATE ''2026-07-31'')');
     d2 := replace(d2, 'orders communicated before 1 Apr 2026 could be appealed until 30 Jun 2026.',
-                      'orders communicated before 1 May 2026 can be appealed until 31 Jul 2026 (F. No. A-50/7/2025-GSTAT-DoR, 20261211100000).');
+                      'orders communicated before 1 May 2026 can be appealed until 31 Jul 2026 (F. No. A-50/7/2025-GSTAT-DoR, 20261211120000).');
     IF position('2026-05-01' in d2) = 0 OR position('2026-07-31' in d2) = 0 THEN
       RAISE EXCEPTION 'notice_case_appeals %: the Tribunal backlog dates were not where expected; nothing changed', f;
     END IF;
@@ -274,7 +274,7 @@ BEGIN
            -- 20261026120000: the year, section, demand and hearing of a notice.
            'fy', f.financial_year, 'sec', g.section_of_law, 'demand', coalesce(g.amount_of_demand, g.demand_total), 'hearing_date', g.hearing_date,
            'facts', public.notice_case_item_facts(c.client_id, c.kind, c.item_id, c.own_key, c.reference),
-           -- 20261211100000: the form an order of the case folder is, when no notice carries it
+           -- 20261211120000: the form an order of the case folder is, when no notice carries it
            -- (an order only in the folder's Orders tab, e.g. an RFD-06 or a DRC-07), and whether
            -- a refund order rejected anything (a full sanction is not appealed).
            'doc_form', CASE WHEN c.kind = 'document' THEN public.notice_folder_order_form(fi.folder_section, fi.raw_json) END,
@@ -293,7 +293,7 @@ BEGIN
     INTO v_case_fy, v_case_sec
     FROM jsonb_array_elements(v_items) x
    WHERE ((x ->> 'kind' = 'notice' AND x ->> 'form' IN ('DRC-01', 'DRC-01A', 'DRC-07'))
-          -- 20261211100000: an order only in the case folder states them too.
+          -- 20261211120000: an order only in the case folder states them too.
           OR (x ->> 'kind' = 'document' AND x ->> 'doc_form' = 'DRC-07'))
      AND coalesce(x #>> '{facts,fy}', x ->> 'fy') IS NOT NULL
    ORDER BY (coalesce(x #>> '{facts,section_of_law}', x ->> 'sec') IS NOT NULL) DESC, (x ->> 'date') DESC NULLS LAST
@@ -410,7 +410,7 @@ BEGIN
     v_lim := public.notice_limitation(v_scn.fy, v_sec);
     CONTINUE WHEN v_lim IS NULL;
     -- An order (or a closing) of the same portal case, or of the same year in the chain.
-    -- 20261211100000: an order or a closing kept only in the case folder (its Orders tab,
+    -- 20261211120000: an order or a closing kept only in the case folder (its Orders tab,
     -- or a paper of an order form) counts: it is no longer "no order on record".
     v_has_order := EXISTS (SELECT 1 FROM jsonb_array_elements(v_items) y
                             WHERE ((y ->> 'kind' = 'notice' AND y ->> 'form' IN ('DRC-07', 'DROPPED', 'ACCEPTED'))
@@ -475,7 +475,7 @@ BEGIN
            (x ->> 'demand')::numeric AS demand
       FROM jsonb_array_elements(v_items) x
      WHERE (x ->> 'kind' = 'notice' AND x ->> 'form' = ANY (public.notice_appealable_forms()))
-        -- 20261211100000: an appealable order that is only in the case folder (no notice
+        -- 20261211120000: an appealable order that is only in the case folder (no notice
         -- carries its number); a refund order only when it rejected something.
         OR (x ->> 'kind' = 'document' AND x ->> 'doc_form' = ANY (public.notice_appealable_forms())
             AND coalesce((x ->> 'doc_rejects')::boolean, true)
@@ -500,7 +500,7 @@ BEGIN
     END IF;
     v_comm := coalesce((v_ap ->> 'order_comm_date')::date, o.d);
     v_last := (v_comm + interval '3 months')::date;
-    -- Tribunal backlog (20261211100000): an order communicated before 1 May 2026 can be
+    -- Tribunal backlog (20261211120000): an order communicated before 1 May 2026 can be
     -- appealed until 31 Jul 2026 (GSTAT, F. No. A-50/7/2025-GSTAT-DoR of 30 Jun 2026);
     -- after that the s.112(6) condonation of 3 months runs from that day.
     IF v_tribunal THEN v_last := greatest(v_last, coalesce(public.notice_gstat_backlog_last_day(v_comm), v_last)); END IF;
@@ -522,7 +522,7 @@ BEGIN
         'law', CASE WHEN v_tribunal THEN 's.112(1)' ELSE 's.107(1)' END);
 
       -- L2, L3. The pre-deposit, per Act where the record gives the heads.
-      -- 20261211100000: the order's date (s.129: 10% from 1 Oct 2025) and its show cause
+      -- 20261211120000: the order's date (s.129: 10% from 1 Oct 2025) and its show cause
       -- notice's (penalty-only: 10% only where the SCN issued on or after 1 Oct 2025).
       v_scn_d := (SELECT max(coalesce((y ->> 'issue_date')::date, (y ->> 'date')::date)) FROM jsonb_array_elements(v_items) y
                    WHERE y ->> 'kind' = 'notice' AND y ->> 'form' IN ('DRC-01', 'MOV-07', 'MOV-10') AND y ->> 'own_key' = o.own_key
@@ -789,7 +789,7 @@ WITH n AS MATERIALIZED (
   UNION ALL
   SELECT fi.client_id, fi.root, 'document', fi.id, public.notice_folder_from(fi.folder_section),
          -- 20261014120000: the date printed on the document (as the AI read it) first, then the portal's date; never the sync date.
-         -- 20261211100000: an application we filed (an APL-01, an RFD-01) is dated by the portal's own filing
+         -- 20261211120000: an application we filed (an APL-01, an RFD-01) is dated by the portal's own filing
          -- date first: the AI reads the date of the order or claim it quotes.
          coalesce(CASE WHEN upper(coalesce(fi.folder_section, '')) = 'APLCN' AND jsonb_typeof(fi.raw_json) = 'object' THEN
                     coalesce(public.notices_parse_portal_date(fi.raw_json #>> '{authdtls,dt}'),
@@ -902,7 +902,7 @@ AS $$
       LEFT JOIN public.notice_facts f ON c.kind = 'notice' AND f.id = c.item_id AND f.client_id = p_client_id
       LEFT JOIN public.gst_notices g ON c.kind = 'notice' AND g.id = c.item_id
   ), cn AS (
-    -- 20261211100000: the case's notices, for our own side of it.
+    -- 20261211120000: the case's notices, for our own side of it.
     SELECT c.item_id, c.own_key, c.reference, c.first_seen_at, g.form_code, g.reply_date, g.reply_ref_number,
            g.hearing_date, g.hearing_note, g.matter_id
       FROM c JOIN public.gst_notices g ON g.id = c.item_id AND g.client_id = p_client_id AND g.deleted_at IS NULL
@@ -982,7 +982,7 @@ AS $$
        ORDER BY hh.d, hh.pri, hh.row ->> 'id'
     ) hear
   )
-  -- 20261211100000: newest day first; on one day, the papers in the order they arrived.
+  -- 20261211120000: newest day first; on one day, the papers in the order they arrived.
   SELECT coalesce(jsonb_agg(x.row ORDER BY (x.row ->> 'date') DESC NULLS LAST, (x.row ->> 'arrived_at') ASC NULLS LAST,
                                            x.row ->> 'kind', x.row ->> 'id'), '[]'::jsonb)
     FROM (SELECT row FROM papers UNION ALL SELECT row FROM ours) x
@@ -1002,7 +1002,7 @@ GRANT EXECUTE ON FUNCTION public.notice_case_items(uuid, text) TO anon, authenti
 INSERT INTO public.notice_form_rules (form_code, match_order, pattern, label, category, default_priority, reply_days, reply_day_kind, clock_basis, appeal_section, auto_close_reason, note)
 VALUES ('APL-SCN', 13, '^\s*appeals?\M[^|]*\|.*(show cause|\mscn\M)|apl[- ]?scn\M', 'Show cause notice in an appeal (proviso to s.107(11))', 'Appeal', 'High', NULL, 'calendar',
         'Reply by the date the appellate authority gives; no statutory clock of its own', NULL, NULL,
-        'A notice the appellate authority issues in an appeal before an order more prejudicial to the appellant; never a DRC-01 (20261211100000).')
+        'A notice the appellate authority issues in an appeal before an order more prejudicial to the appellant; never a DRC-01 (20261211120000).')
 ON CONFLICT (form_code) DO NOTHING;
 
 INSERT INTO public.notice_type_settings (form_code, response_need, show_on_dashboard, hidden, updated_by_name)
@@ -1072,7 +1072,7 @@ BEGIN
          AND nullif(btrim(x.ref), '') IS NOT NULL
     ), spread AS (
       -- A number on papers of more than three cases says nothing certain,
-      -- unless it is a notice's or an order's own reference (20261211100000):
+      -- unless it is a notice's or an order's own reference (20261211120000):
       -- an order is quoted by its appeal, rectification, payment and recovery
       -- alike, and each of them belongs to the case it is against.
       SELECT i.ident FROM i GROUP BY i.ident
@@ -1204,7 +1204,7 @@ BEGIN
                           AND rp.against IS NOT NULL AND rp.against = i.reference_number)
   ),
   pick AS (
-    -- 20261211100000: never a reply date earlier than the paper's own date. A
+    -- 20261211120000: never a reply date earlier than the paper's own date. A
     -- later paper of the case (a DROPPED, an ACCEPTED, a PMT-03, a DRC-07) took
     -- the SCN's reply date from the case folder; it has no reply date of its own.
     SELECT n.id,
@@ -1229,7 +1229,7 @@ BEGIN
    WHERE n.id = p.id AND p.due IS NOT NULL AND n.due_date IS DISTINCT FROM p.due;
   GET DIAGNOSTICS v_due = ROW_COUNT;
 
-  -- 20261211100000: a case folder reply date earlier than the paper itself is
+  -- 20261211120000: a case folder reply date earlier than the paper itself is
   -- taken off (the portal's and a person's dates are left as they are).
   UPDATE public.gst_notices n
      SET due_date = NULL, due_date_source = NULL
@@ -1354,7 +1354,7 @@ BEGIN
 
   IF v_status IN ('failed', 'cancelled') AND v_job.job_type = 'PULL_NOTICES_BUNDLE' AND v_job.run_id IS NOT NULL
      AND coalesce(p_reason_class, '') IN ('captcha_timeout', 'skipped_at_wall', 'agent_error', 'agent_offline', 'not_reached')
-     -- 20261211100000: a client synced after this job started (a person's pull, the
+     -- 20261211120000: a client synced after this job started (a person's pull, the
      -- other runner) is not marked failed by the job's close: the evening close
      -- ("agent_offline", "not_reached") wrote over a good sync of the same day.
      -- For the login step any step saved since counts (it logged in).
@@ -1413,7 +1413,7 @@ WITH n AS (
          min(n.issue_date) OVER w AS a_first_issue_date,
          max(n.issue_date) OVER w AS a_last_issue_date,
          sum(n.exposure_amount) FILTER (WHERE n.is_open) OVER w AS a_exposure,
-         -- 20261211100000: the demand of the case is its latest order's where an order
+         -- 20261211120000: the demand of the case is its latest order's where an order
          -- carries one (an APL-04 that modified it, a DRC-08 that rectified it), else
          -- the largest a notice names, as before.
          CASE WHEN bool_or(n.form_code = ANY (public.notice_order_forms()) AND n.amount_of_demand IS NOT NULL) OVER w
@@ -1499,7 +1499,7 @@ WITH n AS (
          min(n.issue_date) OVER w AS a_first_issue_date,
          max(n.issue_date) OVER w AS a_last_issue_date,
          sum(n.exposure_amount) FILTER (WHERE n.is_open) OVER w AS a_exposure,
-         -- 20261211100000: the demand of the case is its latest order's where an order
+         -- 20261211120000: the demand of the case is its latest order's where an order
          -- carries one (an APL-04 that modified it, a DRC-08 that rectified it), else
          -- the largest a notice names, as before.
          CASE WHEN bool_or(n.form_code = ANY (public.notice_order_forms()) AND n.amount_of_demand IS NOT NULL) OVER w

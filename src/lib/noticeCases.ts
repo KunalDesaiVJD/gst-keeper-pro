@@ -173,7 +173,7 @@ export async function loadCase(clientId: string, caseKey: string): Promise<CaseR
 export interface CaseItem {
   /**
    * application: filed on the portal, with no case folder or notice of its own yet (20261024120000).
-   * reply, payment, hearing: our own side of the case (20261211100000): a reply recorded on a notice,
+   * reply, payment, hearing: our own side of the case (20261211120000): a reply recorded on a notice,
    * a payment linked to it, a personal hearing.
    */
   kind: 'notice' | 'document' | 'application' | 'reply' | 'payment' | 'hearing';
@@ -209,9 +209,9 @@ export interface CaseItemFacts {
   filed_on?: string; second_appeal?: boolean; issues?: string[]; portal_status?: string;
   /** Every document the record lists, downloaded or not. */
   portal_docs?: { id: string; name?: string; file?: string }[];
-  /** A payment of the case (20261211100000): its amount, the notice it was paid against, its cause. */
+  /** A payment of the case (20261211120000): its amount, the notice it was paid against, its cause. */
   amount?: number; paid_against?: string; cause?: string;
-  /** A reply of ours: the notice it answers (20261211100000). */
+  /** A reply of ours: the notice it answers (20261211120000). */
   replied_to?: string;
   /** The APL-01's amounts per Act (demand, disputed, paid), 20261026110000. */
   amounts?: Record<'demand' | 'disputed' | 'paid', Partial<Record<'cgst' | 'sgst' | 'igst' | 'cess', { tx?: number; pen?: number; tot?: number }>>>;
