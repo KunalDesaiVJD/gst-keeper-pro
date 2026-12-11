@@ -12,6 +12,8 @@ const sheet = (name: string, title: string, headers: string[], rows: Cell[][], c
 export interface CaseFileTables {
   cover: ReportSheet;
   synopsis: ReportSheet;
+  issues: ReportSheet;
+  papersSay: ReportSheet;
   provisions: ReportSheet;
   compare: ReportSheet;
   dates: ReportSheet;
@@ -33,12 +35,33 @@ export function caseFileTables(b: CaseFile): CaseFileTables {
     b.identification.map((f) => [f.label, f.value]),
     [24, 90]);
 
-  const synopsis = sheet('Summary', '2. Summary', ['Particular', 'Summary'], [
-    ['Subject matter', b.synopsis.subject || 'Not read yet'],
-    ...b.synopsis.summaries.map((s) => [`${s.date ? `${fmtD(s.date)} · ` : ''}${s.title}`, s.text]),
-  ], [34, 100], {
-    notes: b.synopsis.summaries.length ? ['Summaries are the AI\'s reading of each document of the case; the papers decide (see the document index).'] : ['No document of the case has been read by the AI yet.'],
+  const syn = b.synopsis;
+  const numbered = (xs: string[]) => xs.map((t, i) => `${i + 1}. ${t}`).join('\n');
+  const synRows: Cell[][] = [
+    ['What the case is about', syn.about.join(' ') || syn.subject || 'Not read yet'],
+    ['Where it stands now', syn.standing.join(' ')],
+    ...(syn.nextSteps.length ? [['Next steps', numbered(syn.nextSteps)] as Cell[]] : []),
+    ...(syn.cautions.length ? [['Points to watch', numbered(syn.cautions)] as Cell[]] : []),
+    ...(syn.subject ? [['Key particulars', syn.subject] as Cell[]] : []),
+  ];
+  const synopsis = sheet('Subject matter', '2. Subject matter', ['Particular', 'Detail'], synRows, [30, 104], {
+    notes: [syn.adviceAt
+      ? `Where it stands and next steps: the GST assistant's reading of the case as of ${fmtD(syn.adviceAt)}; the papers decide.`
+      : 'Built from the case\'s notices, issues and orders as on record today; the papers decide.'],
   });
+
+  const issueRows: Cell[][] = syn.issues.map((r) => [r.no, r.issue, r.notice, r.period, r.tax, r.interest, r.penalty, r.total, r.allegation]);
+  if (syn.issues.length > 1) {
+    const t = (k: 'tax' | 'interest' | 'penalty' | 'total') => syn.issues.reduce((a, r) => a + r[k], 0);
+    issueRows.push(['TOTAL', '', '', '', t('tax'), t('interest'), t('penalty'), t('total'), '']);
+  }
+  const issues = sheet('Issues', 'Issues raised by the department', ['#', 'Issue', 'Notice', 'Period', 'Tax', 'Interest', 'Penalty', 'Total', "Department's allegation"],
+    issueRows, [5, 30, 20, 18, 13, 13, 13, 14, 60],
+    { notes: [syn.issues.length ? 'Each issue as the notice states it (read from the notice and checked against its text where marked verified).' : 'No issue is recorded on the case\'s notices yet: open the notice and read it, or add the issues on its Issues tab.'] });
+
+  const papersSay = sheet('What each paper says', 'What each paper says', ['Paper', 'Summary'],
+    syn.summaries.map((s) => [`${s.date ? `${fmtD(s.date)} · ` : ''}${s.title}`, s.text]), [34, 100],
+    { notes: [syn.summaries.length ? 'The AI\'s reading of each document of the case, oldest first; the papers decide (see the document index).' : 'No document of the case has been read by the AI yet.'] });
 
   const provisions = sheet('Provisions', 'Legal provisions invoked', ['Provision', 'Kind', 'Where invoked'],
     b.provisions.map((p) => [p.provision, p.kind, p.where]), [36, 10, 60],
@@ -87,5 +110,5 @@ export function caseFileTables(b: CaseFile): CaseFileTables {
     b.annexures.map((a) => [a.no, a.date ?? '', a.description, a.link ?? 'Not on file']), [8, 13, 70, 16],
     { notes: ['Links open the paper through the firm\'s document link (sign-in required); "Not on file" means no copy is held.'] });
 
-  return { cover, synopsis, provisions, compare, dates, undated, limits, demand, money, chain, grounds, gaps, annexures };
+  return { cover, synopsis, issues, papersSay, provisions, compare, dates, undated, limits, demand, money, chain, grounds, gaps, annexures };
 }

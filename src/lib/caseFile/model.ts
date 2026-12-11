@@ -90,6 +90,13 @@ export interface CaseFileAppeal {
 export interface CaseFileOrderCheck { status: string; title: string; detail: string; law: string; ground: string | null }
 export interface CaseFileAppealDraft { appeal_key: string; doc_type: string; label: string; version: number; status: string; body: string }
 export interface CaseFileUnread { title: string; reason: string }
+/** An issue the department raised on a notice of the case (notice_issues). */
+export interface CaseFileIssue {
+  notice_id: string; seq: number | null; title: string | null; type_title: string | null; detail: string | null; quote: string | null;
+  amount: number | null; demand: unknown; period_from: string | null; period_to: string | null; status: string | null;
+}
+/** The assistant's "What to do now" on the case (notice_case_advice.advice). */
+export interface CaseFileAdvice { headline?: string; situation?: string; steps?: { action: string; detail?: string; who?: string }[]; cautions?: string[]; deadline?: string; deadline_basis?: string }
 
 export interface CaseFileInput {
   /** Today in IST (YYYY-MM-DD): statuses are judged against it. */
@@ -115,6 +122,10 @@ export interface CaseFileInput {
   orderChecks: CaseFileOrderCheck[];
   appealDrafts: CaseFileAppealDraft[];
   unread: CaseFileUnread[];
+  /** Issues raised on the case's notices; absent = not loaded. */
+  issues?: CaseFileIssue[];
+  advice?: CaseFileAdvice | null;
+  adviceAt?: string | null;
   /** A stored file's address → its absolute /d/<id> short link (docHrefAbsolute). */
   linkOf: (url: string) => string;
 }
@@ -137,6 +148,7 @@ export interface DemandRow { source: string; head: string; tax: number; interest
 export interface MoneyRow { date: string | null; kind: string; reference: string; amount: number; note: string }
 export interface GroundRow { source: string; ground: string; law: string }
 export interface GapRow { paper: string; date: string | null; problem: string }
+export interface IssueRow { no: number; notice: string; issue: string; period: string; tax: number; interest: number; penalty: number; total: number; allegation: string }
 export interface AnnexureRow { no: string; date: string | null; description: string; link: string | null }
 
 export interface CaseFile {
@@ -147,7 +159,18 @@ export interface CaseFile {
   /** The identification strip and the cover (label, value). */
   identification: { label: string; value: string }[];
   kpis: { label: string; value: string | number; note?: string; tone?: 'good' | 'warn' | 'bad' | 'info' | 'muted' }[];
-  synopsis: { subject: string; summaries: { date: string | null; title: string; text: string }[] };
+  synopsis: {
+    subject: string;
+    /** The case in plain words: who, what, when, how much, and what has happened since. */
+    about: string[];
+    issues: IssueRow[];
+    /** Where it stands now and what comes next (the assistant's advice, else the case's own facts). */
+    standing: string[];
+    nextSteps: string[];
+    cautions: string[];
+    adviceAt: string | null;
+    summaries: { date: string | null; title: string; text: string }[];
+  };
   provisions: Provision[];
   demandCompare: { scnRef: string | null; orderRef: string | null; rows: DemandCompareRow[] };
   dates: DateRow[];
@@ -503,6 +526,103 @@ export function assembleCaseFile(x: CaseFileInput): CaseFile {
     .sort((a, b) => (iso(a.date) ?? '9999').localeCompare(iso(b.date) ?? '9999'))
     .map((s) => ({ date: iso(s.date), title: clean(s.title) || 'Document', text: clean(s.summary) }));
 
+  // ── Subject matter in plain words (Kunal, 11 Dec 2026: "subject matter is not properly explained") ──
+  const noticeById = new Map(x.notices.map((n) => [n.id, n]));
+  const headsOf = (d: unknown) => {
+    const o = { tax: 0, interest: 0, penalty: 0 };
+    if (d && typeof d === 'object') for (const h of Object.values(d as Record<string, unknown>)) {
+      if (!h || typeof h !== 'object') continue;
+      const r = h as Record<string, unknown>;
+      o.tax += num(r.tax); o.interest += num(r.interest); o.penalty += num(r.penalty) + num(r.fee) + num(r.others);
+    }
+    return o;
+  };
+  const per = (a: string | null | undefined, b: string | null | undefined) => (a || b ? `${fmtD(a) || '?'} to ${fmtD(b) || '?'}` : '');
+  const issueRows: IssueRow[] = (x.issues ?? [])
+    .filter((i) => i.status !== 'dropped')
+    .sort((a, b) => {
+      const na = noticeById.get(a.notice_id), nb = noticeById.get(b.notice_id);
+      return (iso(na?.issue_date) ?? '').localeCompare(iso(nb?.issue_date) ?? '') || (a.seq ?? 0) - (b.seq ?? 0);
+    })
+    .map((i, k) => {
+      const n = noticeById.get(i.notice_id);
+      const h = headsOf(i.demand);
+      const total = h.tax + h.interest + h.penalty || num(i.amount);
+      const kind = clean(i.type_title);
+      const name = clean(i.title) || kind || 'Issue';
+      return {
+        no: k + 1,
+        notice: [n?.form_code, n?.reference_number].filter(Boolean).join(' '),
+        issue: kind && kind !== 'Other issue' && kind !== name ? `${name} (${kind})` : name,
+        period: per(i.period_from, i.period_to) || per(n?.period_from, n?.period_to) || clean(n?.financial_year),
+        tax: Math.round(h.tax), interest: Math.round(h.interest), penalty: Math.round(h.penalty), total: Math.round(total),
+        allegation: cut(clean(i.detail) || clean(i.quote), 600),
+      };
+    });
+
+  const lead = scn ?? x.notices.slice().sort(byDate)[0] ?? null;
+  const officer = clean(x.overview.fields.officer?.value);
+  const section = clean(x.overview.fields.section_of_law?.value ?? lead?.section_of_law);
+  const period = pf || pt ? `${fmtD(pf) || '?'} to ${fmtD(pt) || '?'}` : fyText ? `FY ${fyText}` : '';
+  const leadHeads = headsOf(lead?.demand);
+  const headText = (h: { tax: number; interest: number; penalty: number }) =>
+    [h.tax && `tax ${inr(h.tax)}`, h.interest && `interest ${inr(h.interest)}`, h.penalty && `penalty ${inr(h.penalty)}`].filter(Boolean).join(', ');
+  const about: string[] = [];
+  if (lead) {
+    const amt = num(lead.amount_of_demand);
+    about.push([
+      `${x.client.name}${x.client.gstin ? ` (GSTIN ${x.client.gstin})` : ''} received ${lead.form_code ?? 'a notice'}${lead.reference_number ? ` ${lead.reference_number}` : ''}`,
+      lead.issue_date ? ` dated ${fmtD(lead.issue_date)}` : '',
+      officer ? ` from ${officer}` : '',
+      section ? `, issued under Section ${section.replace(/^section\s*/i, '')}` : '',
+      period ? `, for the period ${period}` : '',
+      amt ? `, ${SCN_FORMS.has(lead.form_code ?? '') ? 'proposing' : 'raising'} a demand of ${inr(amt)}${headText(leadHeads) ? ` (${headText(leadHeads)})` : ''}` : '',
+      '.',
+    ].join(''));
+  } else if (clean(c.title)) {
+    about.push(`${x.client.name}: ${clean(c.title)}${period ? `, for the period ${period}` : ''}.`);
+  }
+  if (issueRows.length) {
+    const list = issueRows.slice(0, 6).map((r) => `${r.issue}${r.total ? ` (${inr(r.total)})` : ''}`).join('; ');
+    about.push(`The department raises ${issueRows.length === 1 ? 'one issue' : `${issueRows.length} issues`}: ${list}${issueRows.length > 6 ? '; and others listed below' : ''}.`);
+  }
+  // What has happened since, in date order, from the case's own papers.
+  const events: string[] = [];
+  const replyDays = new Set<string>();
+  for (const n of x.notices.slice().sort(byDate)) {
+    const d = iso(n.reply_date);
+    if (d && !replyDays.has(d)) { replyDays.add(d); events.push(`a reply to ${n.form_code ?? 'the notice'} was filed on ${fmtD(d)}`); }
+  }
+  for (const it of x.items) {
+    const d = iso(it.date);
+    if (!d || replyDays.has(d) || it.from !== 'taxpayer') continue;
+    if (it.kind === 'reply' || /\breply\b/i.test(it.label ?? '')) { replyDays.add(d); events.push(`a reply was filed on ${fmtD(d)}`); }
+  }
+  if (order) {
+    const oh = headsOf(order.demand);
+    const oa = num(order.amount_of_demand);
+    events.push(`${order.form_code ?? 'an order'}${order.order_number ? ` ${order.order_number}` : ''} dated ${fmtD(orderDate) || '?'} ${oa ? `confirmed a demand of ${inr(oa)}${headText(oh) ? ` (${headText(oh)})` : ''}` : 'was passed'}`);
+  }
+  for (const a of x.appeals) {
+    const ref = a.appeal_key ? ` ${a.appeal_key}` : '';
+    if (a.status === 'filed') events.push(`an appeal${ref} was filed${a.forum === 'tribunal' ? ' before the GST Appellate Tribunal' : ' before the Appellate Authority'}`);
+  }
+  const paid = money.filter((m) => m.amount > 0).reduce((s, m) => s + m.amount, 0);
+  if (paid) events.push(`${inr(paid)} has been paid against the case (see payments)`);
+  if (events.length) about.push(`Since then, ${events.join('; ')}.`);
+
+  const adv = x.advice ?? null;
+  const standing: string[] = [];
+  if (adv?.headline) standing.push(clean(adv.headline));
+  if (adv?.situation) standing.push(clean(adv.situation));
+  if (!standing.length) {
+    standing.push(`${c.stage_label ? `Stage: ${c.stage_label}. ` : ''}${WAITING_LABEL[c.waiting_on ?? ''] ?? (c.is_open ? 'With us' : 'Closed')}.`);
+  }
+  if (adv?.deadline) standing.push(`Deadline: ${clean(adv.deadline)}${adv.deadline_basis ? ` (${clean(adv.deadline_basis)})` : ''}.`);
+  else if (nextClock) standing.push(`Next time limit: ${fmtD(nextClock.date)}, ${clean(nextClock.title)}.`);
+  const nextSteps = (adv?.steps ?? []).map((st) => `${clean(st.action)}${st.detail ? `: ${clean(st.detail)}` : ''}${st.who === 'client' ? ' (client)' : ''}`).filter(Boolean);
+  const cautions = (adv?.cautions ?? []).map(clean).filter(Boolean);
+
   const title = `Case file: ${x.client.name}`;
   return {
     title,
@@ -510,7 +630,7 @@ export function assembleCaseFile(x: CaseFileInput): CaseFile {
     preparedOn: x.preparedOn,
     preparedBy: x.preparedBy ?? '',
     identification, kpis,
-    synopsis: { subject, summaries },
+    synopsis: { subject, about, issues: issueRows, standing, nextSteps, cautions, adviceAt: x.adviceAt ?? null, summaries },
     provisions,
     demandCompare: { scnRef: scn ? [scn.form_code, scn.reference_number].filter(Boolean).join(' ') : null, orderRef: order ? [order.form_code, order.order_number ?? order.reference_number].filter(Boolean).join(' ') : null, rows: compareRows },
     dates, undated, limits, demand, money,
@@ -522,7 +642,7 @@ export function assembleCaseFile(x: CaseFileInput): CaseFile {
 /** The section headings, in order, as the PDF prints them. */
 export const CASE_FILE_SECTIONS = [
   'Cover and identification',
-  'Summary',
+  'Subject matter',
   'List of dates',
   'Statutory time limits',
   'Demand, payments and pre-deposit',

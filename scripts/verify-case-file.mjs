@@ -58,6 +58,11 @@ function fixture(over = {}) {
     orderChecks: [{ status: 'issue', title: 'Penalty above the SCN', detail: '', law: 's.75(7)', ground: 'The penalty exceeds the amount in the notice.' }, { status: 'ok', title: 'DIN', detail: '', law: 'Circular 128', ground: null }],
     appealDrafts: [{ appeal_key: 'ZD2404250001', doc_type: 'grounds', label: 'Grounds of appeal', version: 2, status: 'draft', body: 'Grounds\n\n1. The order is beyond the period of limitation under s.73(10).\n\n2. No personal hearing was given before the order.' }],
     unread: [{ title: 'Ledger extracts', reason: 'a scan' }],
+    issues: [
+      { notice_id: 'n1', seq: 1, title: 'ITC claimed from a cancelled supplier', type_title: 'ITC from cancelled registration', detail: 'ITC of Rs. 1,00,000 availed on invoices of a supplier whose registration was cancelled from 1 Apr 2018.', quote: null, amount: 170000, demand: { cgst: { tax: 50000, interest: 30000, penalty: 5000 }, sgst: { tax: 50000, interest: 30000, penalty: 5000 } }, period_from: '2018-04-01', period_to: '2019-03-31', status: 'open' },
+    ],
+    advice: { headline: 'Appeal filed: await the hearing', situation: 'The appeal against the DRC-07 was filed in time with the pre-deposit.', steps: [{ action: 'Prepare written submissions', detail: 'Supplier was active when the invoices were issued.', who: 'firm' }], cautions: ['The penalty in the order exceeds the SCN.'] },
+    adviceAt: '2026-12-10T10:00:00Z',
     linkOf,
     ...over,
   };
@@ -139,8 +144,21 @@ t('no counsel brief left: no points, no drafts, no sign-off', () => {
   assert.equal(M.counselPoints, undefined);
   const all = JSON.stringify(M.assembleCaseFile(fixture({ selectedAppeal: 'ZD2404250001' })));
   assert.ok(!/counsel|privileged|sign-off/i.test(all), 'counsel wording left in the model');
-  assert.deepEqual([...M.CASE_FILE_SECTIONS], ['Cover and identification', 'Summary', 'List of dates', 'Statutory time limits',
+  assert.deepEqual([...M.CASE_FILE_SECTIONS], ['Cover and identification', 'Subject matter', 'List of dates', 'Statutory time limits',
     'Demand, payments and pre-deposit', 'Linked proceedings', 'Grounds and issues', 'Papers not read or not downloaded', 'Document index']);
+});
+t('subject matter in plain words', () => {
+  const s = b.synopsis;
+  assert.match(s.about[0], /^Acme Traders \(GSTIN 24AAAAA0000A1Z5\) received DRC-01 ZD2309290001 dated 29 Sep 2023 from STO Ward 1/);
+  assert.match(s.about[0], /proposing a demand of Rs\. 1,70,000 \(tax Rs\. 1,00,000, interest Rs\. 60,000, penalty Rs\. 10,000\)/);
+  assert.match(s.about[1], /one issue: ITC claimed from a cancelled supplier \(ITC from cancelled registration\) \(Rs\. 1,70,000\)/);
+  assert.match(s.about.join(' '), /DRC-07 dated 25 Apr 2024 confirmed a demand of Rs\. 1,84,000/);
+  assert.match(s.about.join(' '), /an appeal ZD2404250001 was filed/);
+  assert.equal(s.issues.length, 1); assert.equal(s.issues[0].total, 170000); assert.equal(s.issues[0].tax, 100000);
+  assert.equal(s.standing[0], 'Appeal filed: await the hearing');
+  assert.equal(s.nextSteps.length, 1); assert.equal(s.cautions.length, 1);
+  const none = M.assembleCaseFile(fixture({ issues: [], advice: null, adviceAt: null })).synopsis;
+  assert.ok(none.standing.length > 0 && none.nextSteps.length === 0);
 });
 t('file name: Case file <client> <case id> <date>', () => {
   assert.equal(b.fileBase, 'Case file Acme Traders AD2404250001 2026-12-11');

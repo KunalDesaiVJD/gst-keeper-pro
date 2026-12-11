@@ -14,7 +14,7 @@ import { docHrefAbsolute } from '@/lib/docLinks';
 import { loadOrderCheck } from '@/components/notices/cases/OrderCheckPanel';
 import {
   assembleCaseFile, type CaseFileAppealDraft, type CaseFileChainMember, type CaseFileInput, type CaseFileItem, type CaseFileNotice,
-  type CaseFileOrderCheck, type CaseFilePayment, type CaseFileUnread, type CaseFile,
+  type CaseFileOrderCheck, type CaseFilePayment, type CaseFileUnread, type CaseFile, type CaseFileIssue, type CaseFileAdvice,
 } from './model';
 
 const NOTICE_COLS = 'id, form_code, reference_number, issue_date, section_of_law, financial_year, period_from, period_to, demand, amount_of_demand, hearing_date, reply_date, order_date, order_number';
@@ -51,7 +51,7 @@ export async function buildCaseFile(clientId: string, caseKey: string, opts: Cas
   // The case's notices (the demand per head lives on them) and the payments linked to them.
   const noticeIds = [...new Set([...items.filter((i) => i.kind === 'notice').map((i) => i.id), ...(c.lead_notice_id ? [c.lead_notice_id] : [])])];
   const caseIds = [...new Set([c.case_id, ...chain.members.map((m) => m.case_id)].filter((v): v is string => !!v))];
-  const [notices, payments, unread] = await Promise.all([
+  const [notices, payments, unread, issuesRes, adviceRes] = await Promise.all([
     noticeIds.length
       ? supabase.from('gst_notices').select(NOTICE_COLS).in('id', noticeIds)
       : Promise.resolve({ data: [], error: null }),
@@ -61,8 +61,23 @@ export async function buildCaseFile(clientId: string, caseKey: string, opts: Cas
     caseIds.length
       ? supabase.from('ai_documents').select('title, label, source_ref, reason_class').eq('client_id', clientId).in('case_id', caseIds).in('status', ['failed', 'skipped'])
       : Promise.resolve({ data: [], error: null }),
+    noticeIds.length
+      ? supabase.from('notice_issues').select('notice_id, seq, title, issue_code, detail, quote, amount, demand, period_from, period_to, status').in('notice_id', noticeIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from('notice_case_advice').select('status, advice, finished_at').eq('client_id', clientId).eq('case_key', key).maybeSingle(),
   ]);
   if (notices.error) throw notices.error;
+  // Issue types' plain titles (ASMT-10 "ITC claimed exceeds GSTR-2A", …).
+  const issueData = (issuesRes.error ? [] : issuesRes.data ?? []) as { notice_id: string; seq: number | null; title: string | null; issue_code: string | null; detail: string | null; quote: string | null; amount: number | string | null; demand: unknown; period_from: string | null; period_to: string | null; status: string | null }[];
+  const codes = [...new Set(issueData.map((i) => i.issue_code).filter((v): v is string => !!v))];
+  const typesRes = codes.length ? await supabase.from('reply_issue_types').select('code, title').in('code', codes) : { data: [], error: null };
+  const typeTitle = new Map(((typesRes.error ? [] : typesRes.data) ?? []).map((t: { code: string; title: string }) => [t.code, t.title]));
+  const issues: CaseFileIssue[] = issueData.map((i) => ({
+    notice_id: i.notice_id, seq: i.seq, title: i.title, type_title: i.issue_code ? typeTitle.get(i.issue_code) ?? null : null,
+    detail: i.detail, quote: i.quote, amount: i.amount != null ? Number(i.amount) : null, demand: i.demand,
+    period_from: i.period_from, period_to: i.period_to, status: i.status,
+  }));
+  const adviceRow = adviceRes.error ? null : (adviceRes.data as { status: string; advice: CaseFileAdvice | null; finished_at: string | null } | null);
   if (payments.error) throw payments.error;
 
   // The appeal: the one picked, else none (its drafts belong to the Appeal side only).
@@ -128,6 +143,9 @@ export async function buildCaseFile(clientId: string, caseKey: string, opts: Cas
       .filter((u) => REASON[u.reason_class ?? ''])
       .map((u): CaseFileUnread => ({ title: u.title ?? u.label ?? u.source_ref ?? 'Document', reason: REASON[u.reason_class ?? ''] })),
     linkOf: docHrefAbsolute,
+    issues,
+    advice: adviceRow?.status === 'done' ? adviceRow.advice : null,
+    adviceAt: adviceRow?.status === 'done' ? adviceRow.finished_at : null,
   };
   return assembleCaseFile(input);
 }
