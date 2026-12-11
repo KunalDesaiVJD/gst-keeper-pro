@@ -85,14 +85,35 @@ const Rule42Card: React.FC = () => {
     { key: 'period', header: 'Period', type: 'display', align: 'left', width: 120, sticky: true, value: (r) => r.p.label },
     // The period's 4A as filed opens its month (a quarter's last month) on Portal data › As-filed GSTR-3B.
     {
-      ...displayCol<PRow>('itc', '4A credit', (r) => r.p.itc[head], { group: 'Credit', width: 112, title: () => 'GSTR-3B 4A total as filed' }),
+      ...displayCol<PRow>('itc', '4A total', (r) => r.p.itc[head], {
+        group: 'Credit', width: 112,
+        title: () => 'GSTR-3B 4A total as filed: imports, RCM 4A(2) / 4A(3), ISD and all other ITC (reclaims included in 4A(5))',
+      }),
       render: (r) => <FigLink to={portal3bMonth(r.m, 'itc4aTotal', head)}>{fmtMoney(r.p.itc[head])}</FigLink>,
     },
+    ...(W.legacyBase ? [] : [
+      {
+        ...displayCol<PRow>('rev4b2', 'Less 4B(2)', (r) => r.p.rev4B2[head], {
+          group: 'Credit', width: 104,
+          title: () => 'GSTR-3B 4B(2) as filed: Rules 37 / 37A, s.16(2) and other reversals that may be reclaimed. Not on the ledger, so not apportioned; a reclaim comes back through 4A(5) in its month',
+        }),
+        render: (r: PRow) => <FigLink to={portal3bMonth(r.m, 'itc4b2', head)}>{fmtMoney(r.p.rev4B2[head])}</FigLink>,
+      } as GridColumn<PRow>,
+      displayCol<PRow>('net', 'Net credit', (r) => r.p.net[head], { group: 'Credit', width: 112, title: () => '4A total less 4B(2): credit on the ledger (rule 42(1)(d))' }),
+      displayCol<PRow>('reclaim', '4D(1) reclaimed', (r) => r.p.reclaim[head], {
+        group: 'Credit', width: 112, title: () => 'For information: ITC reclaimed this period (already inside 4A(5) and the net credit)',
+      }),
+    ]),
     taxCell('cg', 'Capital goods (out)', (p) => p.cg),
-    displayCol<PRow>('t', 'T', (r) => r.p.t[head], { group: 'Credit', width: 112 }),
+    displayCol<PRow>('t', 'T', (r) => r.p.t[head], { group: 'Credit', width: 112, title: () => (W.legacyBase ? '4A total less capital goods (locked before 11 Dec 2026)' : 'Net credit less capital goods') }),
     taxCell('t1', 'T1 non-business', (p) => p.t1),
     taxCell('t2', 'T2 exempt only', (p) => p.t2),
-    taxCell('t3', 'T3 blocked', (p) => p.t3),
+    {
+      ...taxCell('t3', 'T3 blocked', (p) => p.t3),
+      title: (r: PRow) => (r.p.t3Source === '4b1'
+        ? 'From the GSTR-3B 4B(1) left after the Rule 42 / 43 and builder reversals (s.17(5) credit is reversed there) — type to override'
+        : r.p.t3Source === 'typed' ? 'Typed' : 'Spread from the Purchases / RCM tags (4B(1) leaves nothing here) — type to override'),
+    } as GridColumn<PRow>,
     taxCell('t4', 'T4 taxable only', (p) => p.t4),
     displayCol<PRow>('c2', 'C2 common', (r) => r.p.c2[head], { group: 'Credit', width: 112 }),
     moneyCol<PRow>('e', 'E exempt', (r) => r.doc.e, (r, n) => ({ ...r, doc: { ...r.doc, e: n } }), {
@@ -195,8 +216,11 @@ const Rule42Card: React.FC = () => {
         <Note tone="info">No exempt supplies in the year (Sales Part B classes) or no credit: Rule 42 does not bite. Classify Part B ledgers on Sales and tag credit use on Purchases and RCM first.</Note>
       )}
       <Note tone="position">
-        7C is the final figure for the year; the part not yet reversed by a GSTR-3B goes to Payables with interest at 18% (true-up from 1 April after the year, short months from their due dates, unless the ledger never fell below). A re-credit is shown, never netted. Builder project credit keeps the carpet-area working of Builder › ITC Reversal.
+        T is the credit on the ledger: GSTR-3B 4A total (RCM and reclaims included) less 4B(2) reversals, less capital goods; untyped T3 is the 4B(1) left after the Rule 42/43 reversals (s.17(5), Circular 170/02/2022). 7C is the final figure for the year; the part not yet reversed by a GSTR-3B goes to Payables with interest at 18% (true-up from 1 April after the year, short months from their due dates, unless the ledger never fell below). A re-credit is shown, never netted. Builder project credit keeps the carpet-area working of Builder › ITC Reversal.
       </Note>
+      {W.legacyBase && (
+        <Note tone="info">Locked before 11 Dec 2026: T stays the 4A total less capital goods, with T3 from the tags only, as reviewed. Unlock to move it to the net-credit base.</Note>
+      )}
       {W.warnings.map((w) => <Note key={w} tone="warn">{w}</Note>)}
       {!workings.r42Turnover && (
         <Note tone="info">The turnover method is off: 7C and 7D take only the approved Builder ITC Reversal working; the periods below are shown, not used.</Note>

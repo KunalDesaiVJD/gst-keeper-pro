@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { computeWorkings, type DiffLine } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
+import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import {
   KIND_META, amountText, carriedEffects, isNilAmount, suggestFromRules, toEffect, writeEffect,
   type CarriedEffect, type EffectDraft, type RemarkEffect,
@@ -23,7 +24,7 @@ export function useCarriedEffects(): { carried: CarriedEffect[]; prevFy: string;
       const prev = await loadPreviousYear(client.id, financialYear);
       if (!prev) return [] as CarriedEffect[];
       const prevPeriod = await loadPeriod(client.id, prevFy).catch(() => null);
-      const w = computeWorkings(prev.docs, { ...workings.ctx, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod) });
+      const w = computeWorkings(prev.docs, { ...workings.ctx, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod) });
       return carriedEffects(prev.docs.justifications, w.diffs);
     },
   });

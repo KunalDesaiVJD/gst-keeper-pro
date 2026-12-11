@@ -408,6 +408,8 @@ export interface PortalMonth {
   itc4d: Tax;
   /** Total 4A (all five rows) — fallback for 6A when the GSTR-9 JSON isn't available. */
   itc4aTotal: Tax;
+  /** 4D(1) ITC reclaimed from 4B(2) of an earlier period (July 2022 on; inside 4A(5)). Absent on older imports. */
+  itc4dReclaim?: Tax;
   /**
    * Outward values of 3.1 — Rule 42's E and F for the month. Absent on months imported before
    * 23 Nov 2026 (re-import to fill it).
@@ -979,6 +981,8 @@ export interface WorkspaceContext {
    * Table 12 is MAX(7J − books, 0), and Annexure-3 row 3 suggests Table 12. Unlocked workings type Table 12.
    */
   t12Legacy?: boolean;
+  /** The working was locked before 11 Dec 2026: Rule 42's T keeps the 4A total base (r42BaseRule.ts). */
+  r42BaseLegacy?: boolean;
   /**
    * The filed GSTR-9 as pulled from the portal (filedG9Ties.ts): 5Q, 7F, 9Q, 12E and 14S come from it and
    * cannot be typed (10 Dec 2026). Null / absent = not pulled; ignored when its financialYear differs.

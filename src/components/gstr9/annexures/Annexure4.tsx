@@ -6,6 +6,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { computeWorkings, taxOf, tin } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
+import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import type { AnnexuresDoc } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { CarriedEffectsCard } from '../remarks/CarriedEffectsCard';
@@ -53,7 +54,7 @@ const Annexure4: React.FC = () => {
         return;
       }
       const prevPeriod = await loadPeriod(client.id, pfy).catch(() => null);
-      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod) }).g9;
+      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod) }).g9;
       const next: AnnexuresDoc['a4'] = {
         c8: explicitTaxIn(g.t8.C),
         c10: explicitTaxIn(taxOf(g.t10)),

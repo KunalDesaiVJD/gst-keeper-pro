@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { computeWorkings, signoffBlockers, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
+import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import { filedG9Ties, g9TieLegacyFor, type FiledG9Ties } from '@/lib/gstr9/filedG9Ties';
 import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
@@ -228,12 +229,13 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const activeMonths = activeSpan.months;
   // A locked (reviewed) working keeps Table 12 on the rule it was reviewed under (engine: t12Legacy).
   const t12Legacy = t12LegacyFor(period);
+  const r42BaseLegacy = r42BaseLegacyFor(period);
   // GSTR-9C 5Q / 7F / 9Q / 12E / 14S come from the pulled filed GSTR-9; a working locked before keeps its typed ones.
   const g9TieLegacy = g9TieLegacyFor(period);
   const bvpLegacy = bvpLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy, bvpLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, filedG9, g9TieLegacy, bvpLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {

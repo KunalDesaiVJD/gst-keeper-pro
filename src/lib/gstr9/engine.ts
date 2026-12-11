@@ -1050,19 +1050,27 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (k.f) r42Books.f += v;
     if (k.e) r42Books.e += v;
   });
+  const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear);
   const r42 = computeRule42({
     financialYear: ctx.financialYear,
     quarterly: !!ctx.quarterly,
     doc: R42,
-    months: byMonth((m) => ({ itc: P.months[m].itc4aTotal, turnover: P.months[m].turnover ?? null })),
+    months: byMonth((m) => ({
+      itc: P.months[m].itc4aTotal,
+      turnover: P.months[m].turnover ?? null,
+      rev4B1: P.months[m].itc4b1,
+      rev4B2: P.months[m].itc4b2,
+      reclaim4D1: P.months[m].itc4dReclaim,
+    })),
     tagged: r42Tagged,
     books: r42Books,
+    legacyBase: !!ctx.r42BaseLegacy,
+    builder4B1: addT(builderRev.r42, builderRev.r43),
   });
   const r42On = !!R42.enabled && !ctx.noItcBuilder;
   // POSITION (Rule 42 working): 7C is the year's final figure; 7E keeps out only what the GSTR-3Bs reversed under Rule 42.
   // POSITION (position 42): a builder's approved carpet-area reversal posted in this FY's GSTR-3B adds to 7C / 7D
   // and is already in that 4(B)(1); the turnover method may be switched off when all credit is project credit.
-  const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear);
   const r42Turnover = R42.turnover !== false;
   // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
   // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
