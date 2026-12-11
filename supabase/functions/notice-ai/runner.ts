@@ -9,10 +9,10 @@ import { scrub, type CallRequest, type CallUsage, type Caller } from './claude.t
 import { buildDocResult, DOC_OUTPUT_SCHEMA, DOC_SYSTEM_PROMPT, docUserText, type DocumentClaim } from './documents.ts';
 import { gstinDoubts } from './gstin.ts';
 import { DocumentError, documentUrlAllowed, downloadPdf, pagesAsText, readPdfText, toBase64, type Downloaded, type PdfText } from './pdf.ts';
-import { prepareScan, sweepStaging, type PreparedScan } from './scan.ts';
+import { prepareScan, subsetPdf, sweepStaging, type PreparedScan } from './scan.ts';
 import { SYSTEM_PROMPT, userText } from './reader/prompt.ts';
 import { buildResult, type ReaderClaim } from './reader/result.ts';
-import { coerceReading, OUTPUT_SCHEMA } from './reader/schema.ts';
+import { coerceReading, looksLikeReading, OUTPUT_SCHEMA } from './reader/schema.ts';
 
 export interface Db {
   rpc<T = unknown>(fn: string, args?: Record<string, unknown>): Promise<T>;
@@ -95,16 +95,32 @@ function fromDocumentError(e: unknown, result: Record<string, unknown> | null, w
   return { status: 'retry', reason: 'document', error: `${what}: ${scrub((e as Error).message || String(e)).slice(0, 300)}`, result };
 }
 
-async function textOf(bytes: Uint8Array, attempt: number, maxPages: number, needText = false, partial = false): Promise<PdfText> {
-  // A second try reads no text (the first may have been stopped by the CPU
-  // limit); a third does not even count the pages. The Claude CLI reads the
-  // text instead of the PDF, so with it the second try still reads the text,
-  // and a document's later tries read fewer of its pages instead of none.
-  if (needText && partial) {
-    return await readPdfText(bytes, { maxPages: attempt <= 1 ? maxPages : Math.min(maxPages, attempt === 2 ? 20 : 8), withText: true, partial });
-  }
-  if (attempt >= 3) return { pageCount: null, pages: [], textLayer: false, skipped: 'retry' };
-  return await readPdfText(bytes, { maxPages, withText: attempt <= 1 || needText, partial });
+/** How a PDF's text is read on this try: how many pages, and whether a long one is read by its first and last pages. */
+export interface TextPlan {
+  maxPages: number;
+  partial: boolean;
+}
+
+/**
+ * The text layer is read on every try: the quotes are checked against it, and a
+ * reading whose PDF has a text layer is never finished as if it had none. Only
+ * a try after one the Edge Function's CPU or time limit stopped (last_reason
+ * 'worker_limit', from ai_jobs_reap) reads fewer pages, by the document's first
+ * and last pages; the Claude CLI, which reads the text instead of the PDF, reads
+ * a document's later tries by fewer pages as before. (Up to 1.8.0 every second
+ * try on the API read no text at all, and a third not even the page count, so a
+ * notice that was only rate limited came back done with nothing checked.)
+ */
+export function textPlan(attempt: number, maxPages: number, opts: { needText?: boolean; partial?: boolean; lastReason?: string | null } = {}): TextPlan {
+  const fewer = (n: number) => Math.min(maxPages, n <= 2 ? 20 : 8);
+  if (opts.needText && opts.partial) return { maxPages: attempt <= 1 ? maxPages : fewer(attempt), partial: true };
+  if (attempt > 1 && opts.lastReason === 'worker_limit') return { maxPages: fewer(attempt), partial: true };
+  return { maxPages, partial: !!opts.partial };
+}
+
+async function textOf(bytes: Uint8Array, attempt: number, maxPages: number, opts: { needText?: boolean; partial?: boolean; lastReason?: string | null }): Promise<PdfText> {
+  const plan = textPlan(attempt, maxPages, opts);
+  return await readPdfText(bytes, { maxPages: plan.maxPages, withText: true, partial: plan.partial });
 }
 const needsText = (deps: Deps) => !!deps.claude?.backend && deps.claude.backend !== 'api';
 
@@ -129,17 +145,31 @@ export async function readNoticeJob(deps: Deps, claim: NoticeClaim, signal: Abor
   const base = { document_sha256: doc.sha256 };
   let text: PdfText;
   try {
-    text = doc.mediaType === 'application/pdf' ? await textOf(doc.bytes, claim.attempt ?? 1, claim.max_pages, needsText(deps)) : imageText();
+    // Read by its first and last pages when it is long (their quotes are checked; the rest are not sent as text).
+    text = doc.mediaType === 'application/pdf'
+      ? await textOf(doc.bytes, claim.attempt ?? 1, claim.max_pages, { needText: needsText(deps), partial: !needsText(deps), lastReason: claim.last_reason })
+      : imageText();
   } catch (e) {
     return fromDocumentError(e, base, 'The notice PDF');
   }
   // A scan or a photo goes to the gateway as where it is stored (scan.ts), a long one by its first and last pages.
   const scan = files && !text.textLayer;
+  // A notice longer than the reader takes goes to the Claude API by its first
+  // and last pages, in a PDF of their own (the CLI, which reads text, still
+  // leaves it: too_long).
+  let part: Awaited<ReturnType<typeof subsetPdf>> | null = null;
   if (!scan && text.pageCount && text.pageCount > claim.max_pages) {
-    return {
-      status: 'failed', reason: 'too_long', result: { ...base, pages: text.pageCount },
-      error: `The PDF has ${text.pageCount} pages; the reader reads at most ${claim.max_pages} (Settings).`,
-    };
+    if (deps.claude?.backend === 'cli') {
+      return {
+        status: 'failed', reason: 'too_long', result: { ...base, pages: text.pageCount },
+        error: `The PDF has ${text.pageCount} pages; the reader reads at most ${claim.max_pages} (Settings).`,
+      };
+    }
+    try {
+      part = await subsetPdf(doc.bytes, text.pageCount, claim.max_pages);
+    } catch (e) {
+      return fromDocumentError(e, base, 'The notice PDF');
+    }
   }
   let prepared: PreparedScan | null = null;
   if (scan) {
@@ -156,7 +186,8 @@ export async function readNoticeJob(deps: Deps, claim: NoticeClaim, signal: Abor
       effort: AI_EFFORT,
       system: SYSTEM_PROMPT,
       content: [
-        ...(prepared ? [] : [{ type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: toBase64(doc.bytes) } }]),
+        ...(prepared ? [] : [{ type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: toBase64(part?.bytes ?? doc.bytes) } }]),
+        ...(part ? [{ type: 'text' as const, text: part.note }] : []),
         { type: 'text', text: userText(claim.issue_codes ?? []) },
       ],
       schema: OUTPUT_SCHEMA,
@@ -167,6 +198,12 @@ export async function readNoticeJob(deps: Deps, claim: NoticeClaim, signal: Abor
     });
     const meta = { ...base, pages: text.pageCount, text_layer: text.textLayer };
     if (!out.ok) return { status: out.status, reason: out.reason, error: out.error, usage: out.usage, result: { ...meta, model: out.usage?.model ?? AI_MODEL }, pause: out.pause };
+    if (!looksLikeReading(out.json)) {
+      return {
+        status: 'failed', reason: 'bad_output', usage: { ...out.usage, status: 'error' }, result: { ...meta, model: out.model },
+        error: 'The model\'s answer was not a reading of the notice (no fields, issues or summary).',
+      };
+    }
     const result = buildResult(coerceReading(out.json), {
       pages: text.pages, pageCount: text.pageCount ?? 0, textLayer: text.textLayer, sha256: doc.sha256,
     }, claim, out.model);
@@ -209,7 +246,9 @@ export async function readDocumentJob(deps: Deps, claim: DocumentClaim, signal: 
     if (seen?.duplicate || seen?.error) return { status: 'skipped', reason: 'duplicate' };
     let text: PdfText;
     try {
-      text = doc.mediaType === 'application/pdf' ? await textOf(doc.bytes, attempt, claim.max_pages, needsText(deps), true) : imageText();
+      text = doc.mediaType === 'application/pdf'
+        ? await textOf(doc.bytes, attempt, claim.max_pages, { needText: needsText(deps), partial: true, lastReason: claim.last_reason })
+        : imageText();
     } catch (e) {
       return fromDocumentError(e, { document_sha256: doc.sha256 }, 'The document');
     }
@@ -222,7 +261,17 @@ export async function readDocumentJob(deps: Deps, claim: DocumentClaim, signal: 
     if (text.textLayer) asText = text.read ? pagesAsText(text) : null;
     else if (!files && (text.read || deps.claude?.backend === 'cli')) asText = pagesAsText(text);
     const scan = files && !text.textLayer;
-    if (!scan && text.pageCount && text.pageCount > claim.max_pages && !asText) {
+    // A long scan goes to the Claude API by its first and last pages, in a PDF
+    // of their own with a note on their numbering (the CLI, which reads text, still leaves it).
+    let part: Awaited<ReturnType<typeof subsetPdf>> | null = null;
+    if (!scan && text.pageCount && text.pageCount > claim.max_pages && !asText && deps.claude?.backend !== 'cli') {
+      try {
+        part = await subsetPdf(doc.bytes, text.pageCount, claim.max_pages);
+      } catch (e) {
+        return fromDocumentError(e, { document_sha256: doc.sha256 }, 'The document');
+      }
+    }
+    if (!scan && !part && text.pageCount && text.pageCount > claim.max_pages && !asText) {
       return {
         status: 'skipped', reason: 'too_long', result: { document_sha256: doc.sha256, pages: text.pageCount },
         error: `The PDF has ${text.pageCount} pages and no text layer to read in part; a scan is read up to ${claim.max_pages} pages (Settings).`,
@@ -239,7 +288,8 @@ export async function readDocumentJob(deps: Deps, claim: DocumentClaim, signal: 
     content = [
       ...(prepared ? [] : [asText
         ? { type: 'text' as const, text: asText }
-        : { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: toBase64(doc.bytes) } }]),
+        : { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: toBase64(part?.bytes ?? doc.bytes) } }]),
+      ...(part ? [{ type: 'text' as const, text: part.note }] : []),
       { type: 'text', text: docUserText(claim) },
     ];
     info = { pages: text.pages, pageCount: text.pageCount, textLayer: text.textLayer || !!asText, sha256: doc.sha256 };

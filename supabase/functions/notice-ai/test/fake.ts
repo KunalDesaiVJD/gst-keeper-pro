@@ -17,6 +17,8 @@ export const storageUrl = (name: string) => `${SUPA}/storage/v1/object/public/re
 export interface FakeReply {
   status?: number;
   errorType?: string;
+  /** The error's message (an error reply). */
+  message?: string;
   text?: string;
   stop_reason?: string;
   stop_details?: unknown;
@@ -30,7 +32,7 @@ export const jsonReply = (json: unknown, usage = { input_tokens: 12000, output_t
 function sse(r: FakeReply, n: number): Response {
   const requestId = `req_fake_${n}`;
   if (r.status && r.status >= 400) {
-    return new Response(JSON.stringify({ type: 'error', error: { type: r.errorType ?? 'api_error', message: `fake ${r.status}` }, request_id: requestId }),
+    return new Response(JSON.stringify({ type: 'error', error: { type: r.errorType ?? 'api_error', message: r.message ?? `fake ${r.status}` }, request_id: requestId }),
       { status: r.status, headers: { 'content-type': 'application/json', 'request-id': requestId } });
   }
   const model = r.model ?? 'claude-opus-5-5';

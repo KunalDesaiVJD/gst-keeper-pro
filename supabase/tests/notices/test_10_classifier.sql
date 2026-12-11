@@ -59,7 +59,8 @@ SELECT t_eq(effective_due, add_working_days(issue_date, 7), 'REG-17 7 working da
        t_eq(extract(isodow FROM effective_due) <> 7, true, 'never lands on a Sunday')
   FROM notice_facts WHERE id = 'a0000000-0000-0000-0000-000000000004';
 SELECT t_eq(effective_due, NULL::date, 'no clock before computed_clock_from') FROM notice_facts WHERE id = 'a0000000-0000-0000-0000-00000000000a';
-SELECT t_eq(effective_due, NULL::date, 'no computed clock for case rows') FROM notice_facts WHERE id = 'a0000000-0000-0000-0000-000000000005';
+-- 20261211130000: a case row with no portal due date gets its form's period from the issue date, whenever issued.
+SELECT t_eq(effective_due, issue_date + (SELECT reply_days FROM notice_form_rules WHERE form_code = 'DRC-01'), 'a case row''s computed clock') FROM notice_facts WHERE id = 'a0000000-0000-0000-0000-000000000005';
 SELECT t_eq(add_working_days(DATE '2026-10-03', 1), DATE '2026-10-05', 'working days skip Sunday'),
        t_eq(add_working_days(DATE '2026-10-03', 7), DATE '2026-10-12', 'seven working days from a Saturday');
 UPDATE gst_notices SET due_date = issue_date + 10 WHERE id = 'a0000000-0000-0000-0000-000000000001';

@@ -8,6 +8,7 @@
 
 import { AI_EFFORT, AI_MODEL } from '../_shared/aiModel.ts';
 import { scrub } from './claude.ts';
+import { parseIso } from './reader/checks.ts';
 import type { Deps } from './runner.ts';
 
 export const ADVICE_SYSTEM_PROMPT = `You advise the staff of a firm of chartered accountants in India that handles its clients' cases on the GST portal (notices, demands, refunds, registration) under the CGST Act, 2017 and the CGST Rules, 2017.
@@ -63,7 +64,8 @@ const rs = (n: unknown) => {
   const v = Number(n);
   return Number.isFinite(v) && v !== 0 ? `Rs. ${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}` : null;
 };
-const dateOk = (s: unknown) => (typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.trim()) && !Number.isNaN(Date.parse(s)) ? s.trim() : '');
+// A real calendar date only (Date.parse took 2026-02-30 as 2 March).
+const dateOk = (s: unknown) => (typeof s === 'string' && parseIso(s.trim()) ? s.trim() : '');
 // The firm's rule: no hyphen or dash in what staff read.
 const noDash = (s: string) => s.replace(/\s*[‐-―−]\s*/g, ', ').replace(/(\w)-(\w)/g, '$1 $2').replace(/\s-\s/g, ', ');
 

@@ -45,7 +45,7 @@ SELECT r.form_code, row_number() OVER (ORDER BY r.form_code) AS n,
        CASE r.form_code
          WHEN 'DROPPED' THEN 'Proceedings dropped' WHEN 'ACCEPTED' THEN 'Acceptance of response'
          WHEN 'LUT-APPROVED' THEN 'LUT approved' WHEN 'LUT' THEN 'Letter of undertaking'
-         WHEN 'REG-SCN' THEN 'Registration SCN' WHEN 'REG-06' THEN 'Registration certificate'
+         WHEN 'REG-SCN' THEN 'Registration SCN under section 29' WHEN 'REG-06' THEN 'Registration certificate'
          WHEN 'REG-15' THEN 'Order of amendment' WHEN 'REG-22' THEN 'Order for revocation of cancellation'
          WHEN 'REG-CANCEL-REJ' THEN 'Cancellation rejection order' WHEN 'SUMMONS' THEN 'Notice to summon'
          WHEN 'APL-HEARING' THEN 'Hearing notice issued' WHEN 'RECT-ORDER' THEN 'Rectification of orders: order rectified'

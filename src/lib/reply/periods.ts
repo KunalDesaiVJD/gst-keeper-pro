@@ -58,10 +58,14 @@ export const fyOfPeriod = (p: string): string => {
   return `${start}-${String(start + 1).slice(-2)}`;
 };
 export const fyOfDate = (iso: string): string => fyOfPeriod(periodOfDate(iso));
-/** "2023-24" → ["04/2023", …, "03/2024"]. */
+/** GST began in July 2017: no return, and no month a notice can be about, before it. */
+export const GST_FIRST_PERIOD = '07/2017';
+/** Drops the months before GST began. */
+export const fromGstStart = (ps: string[]): string[] => ps.filter((p) => periodIndex(p) >= periodIndex(GST_FIRST_PERIOD));
+/** "2023-24" → ["04/2023", …, "03/2024"]; FY 2017-18 starts at 07/2017. */
 export const fyMonths = (fy: string): string[] => {
   const start = fyStartYear(fy);
-  return monthRange(`04/${start}`, `03/${start + 1}`);
+  return fromGstStart(monthRange(`04/${start}`, `03/${start + 1}`));
 };
 /** The March that ends the FY — how the agent's FY reports take their period. */
 export const fyMarch = (fy: string): string => `03/${fyStartYear(fy) + 1}`;
@@ -124,13 +128,15 @@ const monthsOfRange = (from: string | null, to: string | null): string[] => {
   return monthRange(periodOfDate(a ?? (b as string)), periodOfDate(b ?? (a as string)));
 };
 
-/** Months that have started by `today` (a later month cannot have a return yet). */
-const started = (ps: string[], today: string): string[] => ps.filter((p) => periodStartIso(p) <= today);
+/** Months that have started by `today` (a later month cannot have a return yet), from July 2017 on. */
+const started = (ps: string[], today: string): string[] => fromGstStart(ps.filter((p) => periodStartIso(p) <= today));
 
 /**
  * The months a recipe looks at: the issue's period, else the notice's period,
- * else the notice's financial year, else (ASMT-10 and DRC-01A only) the FY of
- * the issue date — that last one is an assumption the tab says so about.
+ * else the notice's financial year. Nothing else: a notice that states no
+ * period (an ASMT-10 or a DRC-01A often does not) gets 'none', and the evidence
+ * tab asks a person to set it; the period is never guessed from the issue date
+ * (20261211130000, §41 of the positions).
  */
 export function resolvePeriod(input: { issue?: IssueLite | null; notice: NoticeLite; today: string }): PeriodInfo {
   const { issue, notice, today } = input;
@@ -145,10 +151,6 @@ export function resolvePeriod(input: { issue?: IssueLite | null; notice: NoticeL
   if (fromNotice.length) return make(fromNotice, 'notice');
   const fy = normalizeFy(notice.financialYear);
   if (fy) return make(fyMonths(fy), 'notice_fy');
-  if ((notice.formCode === 'ASMT-10' || notice.formCode === 'DRC-01A') && notice.issueDate) {
-    const iso = toIsoDate(notice.issueDate);
-    if (iso) return make(fyMonths(fyOfDate(iso)), 'issue_date', true);
-  }
   return { periods: [], source: 'none', label: 'no period', financialYear: null, assumed: false };
 }
 
@@ -156,6 +158,7 @@ export const PERIOD_SOURCE_WORDS: Record<PeriodInfo['source'], string> = {
   issue: "from the issue's period",
   notice: "from the notice's tax period",
   notice_fy: "from the notice's financial year",
+  // Kept for evidence saved before 20261211130000; no longer produced.
   issue_date: 'assumed: the financial year of the issue date',
   none: 'not stated',
 };

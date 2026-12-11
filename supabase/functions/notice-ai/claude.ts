@@ -11,6 +11,7 @@
 
 import Anthropic, { APIError } from '@anthropic-ai/sdk';
 import { AI_EFFORT, AI_MODEL } from '../_shared/aiModel.ts';
+import { jsonFromText, jsonOnlySystem } from './json.ts';
 
 type BetaMessage = Anthropic.Beta.Messages.BetaMessage;
 type Params = Anthropic.Beta.Messages.MessageCreateParamsNonStreaming;
@@ -65,6 +66,8 @@ export interface CallUsage {
   read_from?: 'scan';
   // What a reading from a scan leaves for staff to confirm (a GSTIN whose check character fails).
   doubts?: string[];
+  // 'text' when the API refused the schema and the answer was read from its text.
+  json_mode?: 'text';
 }
 
 export type CallOutcome =
@@ -88,6 +91,10 @@ export interface CallRequest {
   file?: FileRef;
   // How long the call may take (a scan's read is given what is left of the run).
   timeoutMs?: number;
+  // How the answer is held to the schema: by the API (structured outputs, the
+  // default), or by the instructions only and read from the text (when the API
+  // refuses to compile the schema: "The compiled grammar is too large").
+  jsonMode?: 'schema' | 'text';
 }
 
 /** A file of this project's storage for the gateway to open, and what to tell the model about it. */
@@ -118,12 +125,13 @@ export function pinned<T extends { model: string; effort: string }>(req: T): T {
 }
 
 export function buildParams(req: CallRequest, maxTokens: number): Params {
+  const text = req.jsonMode === 'text';
   return {
     model: AI_MODEL,
     max_tokens: maxTokens,
     thinking: { type: 'adaptive' },
-    output_config: { effort: AI_EFFORT, format: { type: 'json_schema', schema: req.schema } },
-    system: req.system,
+    output_config: text ? { effort: AI_EFFORT } : { effort: AI_EFFORT, format: { type: 'json_schema', schema: req.schema } },
+    system: text ? jsonOnlySystem(req.system, req.schema) : req.system,
     messages: [{ role: 'user', content: req.content }],
     // Sonnet takes the API's own fallback on a policy decline.
     betas: [FALLBACK_BETA],
@@ -197,6 +205,11 @@ export function classifyError(e: unknown, stopped: boolean, what = 'the document
   return { status: 'retry', reason: 'api_error', error: `The request failed: ${brief(e)}` };
 }
 
+/** The API refused the request's schema itself (structured outputs could not compile it). */
+export function schemaRefused(e: unknown): boolean {
+  return e instanceof Anthropic.BadRequestError && /compiled grammar|grammar is too large|json[_ ]schema|output_config\.format|schema is too/i.test(brief(e));
+}
+
 export function requestBytes(content: ContentBlock[]): number {
   let n = 0;
   for (const b of content) {
@@ -237,6 +250,19 @@ export async function callClaude(client: Anthropic, asked: CallRequest): Promise
       // What the API had counted before the failure (input tokens arrive with
       // the stream's first event) is still billed.
       count(stream?.currentMessage?.usage, (e instanceof APIError ? e.requestID : null) ?? stream?.request_id ?? null);
+      // A schema the API will not compile: asked once more with the schema in
+      // the instructions, the answer read from its text and checked by the caller.
+      if (req.jsonMode !== 'text' && schemaRefused(e) && !req.signal?.aborted) {
+        const again = await callClaude(client, { ...asked, jsonMode: 'text' });
+        if (again.usage) {
+          again.usage.input_tokens += usage.input_tokens;
+          again.usage.output_tokens += usage.output_tokens;
+          again.usage.calls += usage.calls;
+          again.usage.request_id = [usage.request_id, again.usage.request_id].filter(Boolean).join(' ') || null;
+          again.usage.json_mode = 'text';
+        }
+        return again;
+      }
       usage.status = 'error';
       const c = classifyError(e, !!req.signal?.aborted, what);
       return { ok: false, ...c, usage };
@@ -261,9 +287,11 @@ export async function callClaude(client: Anthropic, asked: CallRequest): Promise
       case 'end_turn':
       case 'stop_sequence': {
         try {
-          return { ok: true, json: JSON.parse(answerText(msg)), model: msg.model, usage };
+          const text = answerText(msg);
+          return { ok: true, json: req.jsonMode === 'text' ? jsonFromText(text) : JSON.parse(text), model: msg.model, usage };
         } catch {
           usage.status = 'error';
+          usage.raw_sample = answerText(msg).trim().slice(0, 600);
           return { ok: false, status: 'failed', reason: 'bad_output', error: 'The model\'s answer was not the expected JSON.', usage };
         }
       }

@@ -238,9 +238,11 @@ provision or practice it comes from), the appeal section for orders, and an opti
   "Uncategorised"); a specific category from the legacy classifier is kept.
 - The default priority applies on insert only; a priority staff set is never
   overwritten (`effective_priority` = staff priority, else the rule's).
-- The computed short clock applies only to portal-list rows (no `case_id`) issued
+- The computed short clock applies to portal-list rows (no `case_id`) issued
   on or after `notice_settings.computed_clock_from` (the first day of the month the
-  rules went live), so years-old notices do not all turn overdue at once. Working
+  rules went live), so years-old notices do not all turn overdue at once. Since
+  20261211130000 (§41) a case notice the portal gives no due date gets it too,
+  whenever issued; the portal's, an extended and a case folder date still come first. Working
   days skip Sundays only (no holiday calendar yet).
 - `confirmed_at` / `confirmed_by` stay empty until the firm confirms a rule's period.
   **Every reply period in the seed is unconfirmed** and shows as such in the drawer.
@@ -893,6 +895,23 @@ Found while reading live cases end to end for the counsel brief. Migration `2026
 10. **A job's close does not undo a good sync.** A scheduled job closed as not reached, offline or unanswered no longer logs a failure for a client synced after the job started (for the login step, any step saved since). A later step clearing a failed login was already read so by the command centre (20261210160000).
 11. **A case's demand is its latest order's** where an order carries one (an APL-04 that modified it, a DRC-08 that rectified it), else the largest a notice names, as before (`notice_cases`, `notice_cases_flat`).
 
-Left to the firm: documents failed as whole scans (`needs_vision`) can be queued again once notice-ai reads page images; the statement is in the migration, commented out.
+Documents failed as whole scans (`needs_vision`) are queued again by 20261211130000 (§41).
 
 These positions were set by engineering judgement on the firm's request, not confirmed in a firm sign-off; items 5 and 6 rest on the authorities named, which a partner should confirm.
+
+## 41. Reading and replies (11 December 2026)
+
+Found on live after the counsel brief. Migration `20261211130000_notices_reading_replies.sql` (idempotent; runs after 20261211120000, whose closing sweep it extends), tests `supabase/tests/notices/test_120_reading_replies.sql`.
+
+1. **Registration queries are REG-03.** The portal's short labels "Registration SCN" (44 on live, coded REG-SCN) and "Cancellation SCN" (11, coded REG-17) are, every one the reader opened, a FORM GST REG-03: a query on a registration, amendment or cancellation application, answered in FORM GST REG-04 within seven working days (rule 9(2), rule 19(1); Sundays skipped, no holiday calendar). They are coded REG-03 and get the REG-04 replies (`reg03_clarify`, the new `reg03_amendment`, `reg03_time`; the subject line no longer names a tax period), never the replies to a cancellation notice. "Show Cause Notice for Cancellation of Registration" stays REG-17 (a REG-31 printed on it is the same proceeding). The REG-SCN rule stays for other wording.
+2. **RFD-08 notices whose file is the order.** Eight RFD-08 show cause notices (seven of M J Surgical, one of another client) carry, under the portal's own `..._RFD08.pdf`, the RFD-06 order of the case: the reader found the order's reference and form. The notice's code is right (the portal record says RFD-08, noticeType SCN, with its due date); the reading is of another paper and now applies nothing (item 5).
+3. **The portal's reply is the notice's reply.** A REPLY item of the case folder naming the notice (`reply.ntcno`, a DRC-01A's `reply.intrefno`, `ntcno`, `noticeReferenceNumber`) fills an empty `reply_date` with the reply's own date (`replydt`, the declaration date, the ARN date) and `reply_ref_number` with its ARN, marked `reply_date_source = 'case_folder'`; the first reply counts; never a date before the notice. The stage moves from new (or triaged, evidence, waiting for the client, draft, partner review) to filed by the stage trigger's own rule, as "Closing sweep". `notices_fill_portal_replies`, run by the closing sweep and once by the migration (98 notices on live, 11 of them open at new, among them Navratna Golf ZD2408260376339, Tamnna ZN2705240158765, Navratna SG ZD240721022689B and SBL ZD240625088559S, a DRC-01A answered by intimation number). A reply a person recorded is never replaced.
+4. **A case notice's reply period.** A notice of a case with no portal due date runs on its form's reply period from its issue date (`notice_computed_due`), whenever issued; before, a case notice never had one (Navratna Organisers ZD240826105031W, ₹41.79 crore, and ZD240925110334N; Shantam ZD2408261129076). The portal's date, an extension and a case folder date still come first; portal-list rows keep the go-live cut-off.
+5. **Reply options.** The amount falls back to the sum of the notice's issues when the notice states none (27 notices on live, 11 open); the place, when no reply place is set, is the client's State from the GSTIN (`gstin_state_name`), not "[place]"; the payment clause names each DRC-03 linked to the notice (ARN, date, amount); the officer is the one the reader found where "issued by" is only a State. Linking or unlinking a payment re-renders the options; drafts are never touched.
+6. **The reader.** A reading of another paper (a form code or a portal reference that is not the notice's or its case's) applies nothing: outcome `needs_review`, `checks.other_paper`, the reading kept for display; what such readings had filled (unverified and unchanged) was taken off (13 readings on live). A financial year is compared by its key ("2020-2021" is "2020-21"); a State, the Centre or "System Generated" against an officer is no conflict, the officer kept in `read_fields.officer` (141 readings; 136 lose every conflict they had); a period starting before 1 July 2017 starts then. An office file number or a heading on the paper is no evidence either way.
+7. **Read again.** Documents failed as whole scans (188 on live) are queued again (the API key path reads scans), and 46 notice readings refused as "compiled grammar is too large" are queued again for the redeployed notice-ai (only a notice's latest reading, never beside a queued one).
+8. **Deleting an issue.** Its annexures leave the current set before it goes and keep its id (the foreign key is dropped): with ON DELETE SET NULL they could collide with the notice's own annexure of the same recipe and refuse the delete. Not CASCADE: the reader replaces portal and form issues, and their evidence history would go with them.
+9. **The evidence period is never guessed.** An ASMT-10 or DRC-01A that states no period asks for one on the evidence tab, like a DRC-01B; it no longer takes the issue date's financial year. No month before July 2017 is planned or fetched (FY 2017-18 is 07/2017 to 03/2018; `src/lib/reply/periods.ts`).
+
+These positions were set by engineering judgement on the firm's request, not confirmed in a firm sign-off; item 1 rests on the papers the reader opened (every one printed REG-03), item 4 changes the overdue list (3 open case SCNs on live gain a date).
+

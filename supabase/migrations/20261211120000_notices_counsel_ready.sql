@@ -1565,16 +1565,9 @@ CROSS JOIN LATERAL (SELECT CASE
     WHEN l.stage IN ('filed', 'hearing', 'appeal') OR coalesce(l.a_all_replied, false) OR co.from_party = 'taxpayer' THEN 'department'
     ELSE 'us' END AS waiting_on) w;
 
--- ── Left for the firm to decide (Kunal) ───────────────────────────────────
--- Documents the reader failed as whole scans (reason_class needs_vision) wait
--- for a reader of page images (§38). Once notice-ai reads images, they can be
--- queued again with the block below, as 20261028140000 did for partly scanned
--- ones. It is not run here: it spends AI tokens on every such document, so it
--- is the firm's call when.
---
--- UPDATE public.ai_documents
---    SET status = 'queued', attempts = 0, not_before = NULL, error = NULL, reason_class = NULL,
---        finished_at = NULL, agent_id = NULL, claimed_at = NULL
---  WHERE status = 'failed' AND reason_class = 'needs_vision' AND source <> 'workspace';
+-- ── Documents failed as whole scans ───────────────────────────────────────
+-- Documents the reader failed as whole scans (reason_class needs_vision) are
+-- queued again by 20261211130000_notices_reading_replies.sql (§41): the Claude
+-- API key path reads a scan's pages natively.
 
 NOTIFY pgrst, 'reload schema';

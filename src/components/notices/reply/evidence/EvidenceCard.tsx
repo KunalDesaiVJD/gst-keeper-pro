@@ -106,6 +106,7 @@ export const EvidenceCard: React.FC<{
         canEdit
           ? <div className="space-y-1.5 rounded-md border border-warning/40 bg-warning/10 p-2.5">
               <p className="text-xs font-medium">Set the tax period this notice covers</p>
+              <p className="text-xs text-muted-foreground">The notice does not state it, so nothing is fetched or compared until you choose it. It is never assumed from the issue date.</p>
               <PeriodEditor noticeId={card.ctx.notice.id} idPrefix={idp} periods={[]} onSaved={onPeriodSaved} />
             </div>
           : <Note tone="warn">This notice has no tax period on record. Someone who can edit notices needs to set it.</Note>

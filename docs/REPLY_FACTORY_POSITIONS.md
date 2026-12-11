@@ -84,6 +84,17 @@ not the model — checks it:
 - **GSTIN.** A notice addressed to another GSTIN applies nothing at all
   (outcome `gstin_mismatch`), and the notice page says so in red.
 - **Dates.** Due date and hearing on or after the issue date; period from ≤ to.
+- **Same paper** (20261211130000). A reading whose printed form code is not
+  the notice's (a REG-31 read for a REG-17 excepted, the portal listing the one
+  as the other), or whose portal reference (two letters and thirteen more) is
+  neither the notice's nor its case's, is of another paper: it applies nothing
+  (outcome `needs_review`, `checks.other_paper` says why) and stays on the
+  notice for display. An office file number or a heading ("SHOW CAUSE NOTICE")
+  is no evidence either way. Fields such readings had filled, unverified and
+  still as read, were taken off again by the migration. Found on live: eight
+  RFD-08 show cause notices whose portal file is the RFD-06 order.
+- **Pre-GST periods.** A period read as starting before 1 July 2017 starts on
+  1 July 2017; one that ended before it is not taken.
 
 The database (`notice_read_finish`) then applies only checked fields, **only
 into empty columns**, marked "auto — verify" (`read_fields.<column>.source =
@@ -96,7 +107,11 @@ within ₹1; otherwise they wait on the reading for a person to add.
 ### 2.3 Never over a person's value
 A reader never replaces a value that is already there. A different value is
 recorded as a conflict on the reading ("the portal says 2019-20, the notice
-says 2018-19 — kept 2018-19"). A value staff changed after a reader filled it
+says 2018-19 — kept 2018-19"). Not conflicts (20261211130000): the same
+financial year written two ways (compared by `notice_fy_key`), and an officer
+read where the portal's "issued by" holds only a State, a Union Territory, the
+Centre or "System Generated": the officer is kept in `read_fields.officer` and
+the reply options address the letter to that officer. A value staff changed after a reader filled it
 is theirs (the chip disappears). "Confirm" marks a read value verified
 (`result: confirmed`, or `corrected` if it was changed first); "Clear" removes
 an unverified one (`result: rejected`). These results are how the reader's
@@ -183,7 +198,11 @@ partner should confirm the current position before approving.
   tolerance per head; tax heads never netted; a month not pulled is one "not
   fetched" line; a filed zero is a real zero.
 - **Scope.** The issue's period; else the notice's tax period; else its
-  financial year. DRC-01B / DRC-01C without a period ask for one.
+  financial year. A notice with none of these (DRC-01B / DRC-01C, and an
+  ASMT-10 or DRC-01A that states no period) asks for one on the evidence tab;
+  the period is never assumed from the issue date (20261211130000; before,
+  ASMT-10 and DRC-01A took the issue date's financial year). No month before
+  July 2017 is ever planned or fetched: FY 2017-18 runs from 07/2017.
 - **What they compute** (`src/lib/reply/recipes/`): GSTR-1 v GSTR-3B liability;
   GSTR-3B v GSTR-2B credit (from January 2022) and v GSTR-2A (before); the
   financial year together for ASMT-10 and DRC-01A; RCM liability v credit;
@@ -362,7 +381,7 @@ templates in `20261008161000_reply_templates_seed.sql`, catalogue in
   warning and never blocks the sync's write. Closed notices and no-reply types
   get none.
 - **Which.** Every active template for the notice's form: two to five per form
-  that needs a reply (64 templates in all; contest in full, part acceptance,
+  that needs a reply (64 templates in the seed, more added since, such as `reg03_amendment` in 20261211130000; contest in full, part acceptance,
   acceptance and payment, explanation, more time, documents relied upon,
   rectification, stay of recovery, as the form allows), and a paragraph per issue
   code for contesting it and for accepting it; the three general templates when
@@ -385,6 +404,12 @@ templates in `20261008161000_reply_templates_seed.sql`, catalogue in
   proposed in the notice") or a fill-in in square brackets ("[ARN of FORM GST
   DRC 03]", "[place]") that the person completes in the draft; nothing is
   invented.
+- **Facts filled since 20261211130000.** The amount, when the notice states none,
+  is the sum of its issues' amounts; the place, when no reply place is set, is the
+  client's State from the GSTIN; the payment clause names each DRC-03 linked to
+  the notice (its ARN, the date paid or filed, and the amount on the link or the
+  DRC-03); a payment linked or unlinked re-renders the options. Drafts already
+  started are never touched.
 - **Using one.** "Use this reply" renders the template again with today's facts
   and starts the next draft version; earlier open versions are superseded, never
   overwritten, and the notice moves to the draft stage. The draft then goes
