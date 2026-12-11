@@ -394,7 +394,7 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   // Mark prepared / Verify (not open), the lock waits (g9Tie.missing), and the JSON is refused (11 Dec 2026).
   const wn = E.computeWorkings(d, ctx);
   ['5Q', '7F', '9Q', '12E'].forEach((c) => ok(`not pulled: ${c} provisional, not open`, !!wn.diffs.find((x) => x.key === `gstr9c.g9filed.${c}` && !x.open && x.mustTie === E.G9_PROVISIONAL_NOTE)));
-  ok('not pulled: the lock waits for the pull', wn.gstr9c.g9Tie.missing === true && !wn.gstr9c.g9Tie.legacy);
+  ok('not pulled: still missing (only the JSON waits)', wn.gstr9c.g9Tie.missing === true && !wn.gstr9c.g9Tie.legacy);
   {
     const b = J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: FY, workings: wn, doc: d.gstr9c });
     ok('not pulled: G9FILED does not count against Mark prepared', b.awaitingFiledG9 > 0 && J.prepareJsonErrors(b) === b.errors - b.awaitingFiledG9);

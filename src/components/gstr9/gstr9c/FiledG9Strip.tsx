@@ -108,7 +108,7 @@ export const FiledG9Strip: React.FC = () => {
           ? <span className="text-muted-foreground">Pulled {fmtWhen(pulled.pulledAt)}{pulled.arn ? ` · ARN ${pulled.arn}` : ''}.</span>
           : pulled
             ? <span>Pulled {fmtWhen(pulled.pulledAt)}, but {pulled.unread.join(', ') || 'some tables'} did not come back: the cells marked “Not pulled” show the working’s GSTR-9.</span>
-            : <span>GSTR-9 not filed yet? The cells show the working’s GSTR-9 as <span className="font-semibold">provisional</span>: Mark prepared and Verify go ahead on it. Once the GSTR-9 is filed, pull it; Review &amp; lock and the portal JSON wait for the pull.</span>}
+            : <span>GSTR-9 not filed yet? The cells show the working’s GSTR-9 as <span className="font-semibold">provisional</span>: Mark prepared, Verify and Review &amp; lock go ahead on it. Once the GSTR-9 is filed, pull it; only the portal JSON waits for the pull.</span>}
       </span>
       {button}
     </div>
