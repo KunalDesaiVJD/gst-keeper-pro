@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_DISPOSITIONS } from '@/lib/gstr9/bvpRule';
+import { BVP_DISPOSITIONS, dispositionOf } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
@@ -278,7 +278,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   }
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? ''); setDisp(d.justification?.disposition ?? null); } }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? ''); setDisp(dispositionOf(d.justification) ?? null); } }}>
       <PopoverTrigger asChild>
         <button
           type="button"

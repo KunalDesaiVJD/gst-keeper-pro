@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -1487,6 +1487,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       bvp?: boolean;
       /** The lines already pushed whose closed differences this line's difference is the sum of (Table 4 total, Annexure-1 G). */
       children?: (key: string) => boolean;
+      /** Month lines: the year's total difference of the same comparison (a timing disposition needs it to tie). */
+      yearDiff?: ValTax;
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1519,7 +1521,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         staleB = Math.max(hasTax ? maxAbs(subV(diff, at)) : 0, hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9;
       }
       const problem = needs
-        ? bvpProblem({ disposition: jb?.disposition, text: textB, diff: residual, hasTax, hasTaxable, tol, t10: t10.t, t11: t11.t, rowsTogether })
+        ? bvpProblem({ disposition: dispositionOf(jb), text: textB, diff: residual, hasTax, hasTaxable, tol, t10: t10.t, t11: t11.t, rowsTogether, yearDiff: opts.yearDiff ?? null })
         : null;
       const open = needs && (!!problem || staleB);
       diffs.push({
@@ -1529,7 +1531,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         justification: jb, stale: staleB,
         open,
         bvp: { problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs },
-        untied: open || (needs && jb?.disposition === 'drc03' && drc03Unpaid),
+        untied: open || (needs && dispositionOf(jb) === 'drc03' && drc03Unpaid),
       });
       return;
     }
@@ -1643,7 +1645,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (partASource === 'gstr9') return; // only the annual 4G figure exists — compared once, by rcm.annual
     if (!isNonZeroV(partBMonths[m]) && !isNonZeroV(partAMonths[m])) return;
     push(`rcm.${m}`, 'rcm', `RCM ${MONTH_LABEL[m]}: books vs portal`, partBMonths[m], partAMonths[m], {
-      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true,
+      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff,
     });
   });
   if (partASource === 'gstr9') {
@@ -1977,9 +1979,10 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   }
   if (d.bvp) {
     // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".
-    if (d.open) return { kind: 'open', label: d.justification?.disposition ? 'Disposition incomplete' : 'Disposition needed' };
+    const disp = dispositionOf(d.justification);
+    if (d.open) return { kind: 'open', label: disp ? 'Disposition incomplete' : 'Disposition needed' };
     if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'DRC-03 not set off' };
-    if (d.requiresReason && d.justification?.disposition) return { kind: 'justified', label: BVP_LABEL[d.justification.disposition] };
+    if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
