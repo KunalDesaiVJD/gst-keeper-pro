@@ -9,6 +9,8 @@ import { Money, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { suggestHead } from './purchaseRows';
 import { figAnchor } from '@/lib/gstr9/figureLinks';
+import { cn } from '@/lib/utils';
+import { LedgersByHead, useHeadFilter } from './LedgersByHead';
 
 /** Accessible label of the head table; figure links (figure/targetsReco.ts) anchor on its rows (expense head, or 'Q.bal'). */
 export const HEAD_LANDING_LABEL = 'Ledgers per GSTR-9C expense head';
@@ -17,12 +19,16 @@ const HEADS = Object.keys(EXPENSE_HEAD_LABEL) as ExpenseHead[];
 
 /**
  * "Where each ledger lands": how many PL-INPUT ledgers feed each GSTR-9C
- * Table 14 row (the firm's GSTR 9C sheet), with the engine's figures.
+ * Table 14 row (the firm's GSTR 9C sheet), with the engine's figures, and
+ * below it, in the same card, the ledgers themselves with their editable head.
+ * Picking a head row narrows the ledgers to that head (?head=), so the counts
+ * and the list are one table, never two that repeat each other.
  */
 export const HeadLanding: React.FC = () => {
   const onGo = useGoToStep();
   const { docs, workings, update, readOnly } = useWorkspace();
   const rows = docs.purchases.rows;
+  const [filter, setFilter] = useHeadFilter();
   const c14 = workings.c14;
 
   const counts = useMemo(() => {
@@ -63,8 +69,8 @@ export const HeadLanding: React.FC = () => {
   return (
     <SectionCard
       title="Where each ledger lands"
-      description="The 9C expense head of every ledger in (A)–(C), as it feeds GSTR-9C Table 14."
-      excelRef="GSTR 9C rows 8–28"
+      description="The 9C expense head of every ledger in (A)–(C), as it feeds GSTR-9C Table 14. Pick a head to list its ledgers below; change a ledger's head there, or clear it to follow its section's default."
+      excelRef="GSTR 9C rows 8–28 · PL-INPUT"
       actions={
         <>
           {!readOnly && suggestions.length > 0 && (
@@ -95,10 +101,29 @@ export const HeadLanding: React.FC = () => {
             <tbody>
               {landed.map((h) => {
                 const v = figure(h);
+                const active = filter === h;
                 return (
-                  <tr key={h} data-fig={figAnchor(HEAD_LANDING_LABEL, h)}>
-                    <td className="border-b border-r px-2 py-1.5 font-mono text-muted-foreground">{EXPENSE_HEAD_ROW[h]}</td>
-                    <td className="border-b border-r px-2 py-1.5">{EXPENSE_HEAD_LABEL[h].replace(/^[A-Z] · /, '')}</td>
+                  <tr
+                    key={h}
+                    data-fig={figAnchor(HEAD_LANDING_LABEL, h)}
+                    className={cn('cursor-pointer hover:bg-muted/50', active && 'bg-primary/10 hover:bg-primary/10')}
+                    onClick={() => setFilter(active ? 'all' : h)}
+                  >
+                    <td className={cn('border-b border-r px-2 py-1.5 font-mono text-muted-foreground', active && 'border-l-2 border-l-primary')}>{EXPENSE_HEAD_ROW[h]}</td>
+                    <td className="border-b border-r px-2 py-1.5">
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        title={active ? 'Show every ledger' : 'Show only the ledgers under this head'}
+                        className={cn('text-left hover:underline', active ? 'font-semibold text-primary' : 'text-foreground')}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFilter(active ? 'all' : h);
+                        }}
+                      >
+                        {EXPENSE_HEAD_LABEL[h].replace(/^[A-Z] · /, '')}
+                      </button>
+                    </td>
                     <td className="border-b border-r px-2 py-1.5 text-right tabular-nums">{counts[h]}</td>
                     <td data-col="t" className="border-b border-r px-2 py-1.5 text-right"><Money value={v.t} /></td>
                     <td data-col="tot" className="border-b px-2 py-1.5 text-right"><Money value={totalTax(v)} /></td>
@@ -133,6 +158,20 @@ export const HeadLanding: React.FC = () => {
         rent &amp; insurance, bank charges, stationery, repair &amp; maintenance… — gives a truer GSTR-9C Table 14. The head also sets the
         GSTR-9 Table 6 split: A → inputs, O → capital goods, D → imports (6E); every other head counts as input services.
       </Note>
+
+      {rows.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <h4 className="text-[13px] font-semibold">
+            Ledgers · {filter === 'all' ? `all ${rows.length}` : `${EXPENSE_HEAD_ROW[filter]} · ${EXPENSE_HEAD_LABEL[filter].replace(/^[A-Z] · /, '')} (${counts[filter]})`}
+          </h4>
+          {filter !== 'all' && (
+            <Button type="button" variant="ghost" size="sm" className="h-7" onClick={() => setFilter('all')}>
+              Show all {rows.length}
+            </Button>
+          )}
+        </div>
+      )}
+      <LedgersByHead filter={filter} />
     </SectionCard>
   );
 };
