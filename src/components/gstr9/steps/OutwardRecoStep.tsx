@@ -19,6 +19,7 @@ import { outwardBuckets, outwardExtra, portalT4, portalT4Total, salesPartARow, s
 import { G1A_T4_KEYS, G1A_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type T4Key } from '@/lib/gstr9/types';
 import { Input } from '@/components/ui/input';
 import { roleMayEdit } from '@/lib/gstr9/sourceLock';
+import { Gstr1aGuide, Gstr1aPointer } from '../reco/Gstr1aGuide';
 
 // Step 6 — GSTR 9-OUTPUT: (A) data as per books vs (B) data auto-populated in
 // GSTR-9 (portal system-computed Table 4), and the difference A − B with a
@@ -216,6 +217,7 @@ const ComparisonCard: React.FC = () => {
         labelWidth={compact ? 200 : 220}
         narrowStatus={view === 'full'}
       />
+      {hasPortal && workings.stepOpen.outward > 0 && <Gstr1aPointer />}
       <p className="text-[11px] text-muted-foreground">
         {hasPortal && `Difference is always Books − GSTR-9. Red: beyond the ₹${tol} tolerance on some head — give a reason in Status. `}
         Credit notes (4I) are shown as positive figures and deducted in the total.
@@ -511,6 +513,7 @@ const Gstr1aCard: React.FC = () => {
       description="From FY 2024-25 GSTR-9 Tables 4 and 5 are auto-populated from GSTR-1, IFF and GSTR-1A. Where the portal's figure still leaves a GSTR-1A out, type here what it added (+) or took off (−) each row. Table 4 becomes the portal figure plus this; Table 5 stays the books', and its portal cross-check takes the same effect."
       excelRef="GSTR-9 Tables 4 and 5 (portal column)"
     >
+      <Gstr1aGuide />
       <Note tone="position">
         Signed: a GSTR-1A that turned exports on payment of tax into exports under LUT is entered as 4C −value and −IGST, and 5A +value. The effect changes 4N, 5N and so the Table 17 (HSN) tie. Only a Firm Admin or a GST Manager can type it; keep the GSTR-1A returns (months, ARN) on file and name them below.
       </Note>

@@ -22,6 +22,7 @@ import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
 import { G9TieGuideView } from './gstr9c/G9TieGuide';
 import { isG9TieKey } from '@/lib/gstr9/g9TieGuide';
+import { Gstr1aPointer, isGstr1aLine } from './reco/Gstr1aGuide';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -351,13 +352,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                     . Until then {workings.ctx.no9c ? 'Verify and Review & lock wait' : 'the GSTR-9C JSON waits'}.
                   </Note>
                 )}
-                {(d.key.startsWith('out.') || d.key === 'ann1.income' || d.key === 'g9.4n9') && (
-                  <div className="text-[11px] text-muted-foreground">
-                    A GSTR-1A, or a portal figure that leaves out a supply whose tax was paid in GSTR-3B, is entered on{' '}
-                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('outward'); }}>Outward reco › GSTR-1A effect</button>
-                    ; the line then ties by figure.
-                  </div>
-                )}
+                {isGstr1aLine(d.key) && <Gstr1aPointer onGo={() => setOpen(false)} />}
               </>
             )}
           </div>
