@@ -12,7 +12,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { PullJob, PullPlan, ReportDefinition } from '@/lib/reportRegistry';
 import type { ReportPullStamp } from '@/utils/allClientsReports';
 import { fyMonthsForKey } from '@/utils/allClientsReports';
-import { fyMonthsUpTo, oneMonthPerFy, panSiblings } from '@/lib/reportPullPlans';
+import { fyMonthsUpTo, hollowGstr1, oneMonthPerFy, panSiblings } from '@/lib/reportPullPlans';
 import { compareVersions } from '@/lib/extensionVersion';
 
 /** Every source a report can read from a portal pull. */
@@ -107,7 +107,11 @@ const FAILED_RE = /^(PULL FAILED|NOT FILED|NOT GENERATED|NOT FOUND)/i;
 const usableObj = (v: unknown) => !!v && typeof v === 'object' && Object.keys(v as object).length > 0;
 const later = (a: string | null | undefined, b: string | null | undefined) => (a && (!b || Date.parse(a) > Date.parse(b)) ? a : b ?? null);
 
-type FiledRow = { client_id: string; period_month: string; return_type: string; status: string | null; updated_at: string | null; pulled_at?: string | null; fc?: unknown; fc2?: unknown; first?: unknown; first2?: unknown; complete?: boolean | null; fj?: string | null };
+type FiledRow = { client_id: string; period_month: string; return_type: string; status: string | null; updated_at: string | null; pulled_at?: string | null; fc?: unknown; fc2?: unknown; first?: unknown; first2?: unknown; complete?: boolean | null; fj?: string | null; src?: string | null; secs?: Record<string, { problem?: string } | null> | null };
+
+
+/** A GSTR-1 row's status while the portal was still preparing its file (extension 0.21.3 writes the time asked). */
+export const PREPARING_RE = /^PENDING/i;
 type Q = { in: (c: string, v: string[]) => Q; eq: (c: string, v: string) => Q } & PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
 const raw = (table: string) => supabase.from(table as 'gst_filed_returns') as unknown as { select: (cols: string) => Q };
 
@@ -133,8 +137,11 @@ function fromFiled(r: FiledRow | undefined, opts: { json?: boolean; partial2B?: 
   // pulled_at (20261130120000) is the last pull that brought figures; before that column, the last write that did not fail.
   const good = opts.json ? (r.fj ?? null) : 'pulled_at' in r ? (r.pulled_at ?? null) : (failed ? null : r.updated_at);
   if (!good) {
-    return { state: failed ? 'failed' : 'missing', pulledAt: null, triedAt: r.updated_at, note: failed ? r.status : null };
+    // The portal was still preparing the month's file at the last Pull: missing, and said so.
+    const preparing = opts.json && PREPARING_RE.test(r.status || '');
+    return { state: failed ? 'failed' : 'missing', pulledAt: null, triedAt: r.updated_at, note: failed ? r.status : preparing ? `Last Pull: ${(r.status || '').replace(/^PENDING:\s*/i, '')}` : null };
   }
+  if (opts.json && hollowGstr1(r.src, r.secs)) return { state: 'missing', pulledAt: null, triedAt: good, note: 'The last pull saved no section of this month (the portal answered with web pages); Pull again.' };
   const tried = r.updated_at && Date.parse(r.updated_at) - Date.parse(good) > 60_000 && failed ? r.updated_at : null;
   if (opts.json && r.complete === false) return { state: 'partial', pulledAt: good, triedAt: tried, note: 'Some GSTR-1 sections came short in the last pull.' };
   if (opts.partial2B) {
@@ -157,7 +164,7 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
     return out;
   }
   if (key === 'gstr1json') {
-    const rows = await filedRows(clientIds, periods, ['GSTR1'], ', fj:full_json_pulled_at, complete:full_json->_gstk->complete');
+    const rows = await filedRows(clientIds, periods, ['GSTR1'], ', fj:full_json_pulled_at, complete:full_json->_gstk->complete, src:full_json->_gstk->>source, secs:full_json->_gstk->sections');
     for (const r of rows) {
       const g = fromFiled({ ...r, complete: r.complete === null || r.complete === undefined ? null : String(r.complete) === 'true' }, { json: true });
       out.set(k(r.client_id, r.period_month), g);

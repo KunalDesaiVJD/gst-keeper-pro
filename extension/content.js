@@ -469,7 +469,8 @@
       } else if (job.step === 'creditledgertxn') {
         try { await GSTKdb.replaceCreditLedgerTxns(cur.clientId, job.period, [{ client_id: cur.clientId, period_month: job.period, is_debit: false, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Credit Ledger' }]); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr1_json_pull') {
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the filed GSTR-1 JSON', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+        // 0.21.3: a year's Pull (job.g1j) marks every month not yet saved in advance(), never one it saved.
+        if (!job.g1j) { try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the filed GSTR-1 JSON', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ } }
       } else if (job.step === 'gstr1_full_pull') {
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-1 section by section', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr1a_pull') {
@@ -646,6 +647,12 @@
   // the dashboard for the next period). Only once every period is done does
   // this fall through to the next client (log out first), or finish.
   async function advance(job) {
+    // 0.21.3: a GSTR-1 filed JSON Pull ended by its login (the session kept dropping, a refused
+    // password) says so for every month it had not saved, then ends for this client.
+    if (job && job.mode === 'gstr1_json_pull' && job.g1j && job.clients && job.clients[job.idx || 0]) {
+      await g1jFinish(job, job.clients[job.idx || 0], job.g1j, 'session');
+      return;
+    }
     // 0.19.3: a vendor GSTIN lookup reaches here only when its login (or an
     // error outside its own handler) ended it: its run says so.
     if (job && job.mode === 'gstin_search' && job.vendorRunId) await gsRunEnd(job, 'stopped', 'the portal login did not complete (' + (bannerWords() || 'no answer from the portal') + ')');
@@ -7345,62 +7352,159 @@
   // rather than blocking indefinitely; re-running Pull later picks up the
   // now-cached file (confirmed: a previously-generated period returns
   // status:1 near-instantly on a later call).
-  async function handleGstr1JsonPull(job, cur, progress) {
-    if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
-    const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
-    if (!mm || !yyyy) { banner('Bad GSTR-1 JSON period.', '#dc2626'); await clearJob(); return; }
-    const rtnPrd = String(mm).padStart(2, '0') + yyyy;
-    banner('Requesting the filed GSTR-1 JSON for ' + job.period + '…' + progress);
-
-    let downloadUrl = null;
-    const MAX_ATTEMPTS = 6; // ~90s of polling in this page load
+  // 0.21.3: rebuilt after KV Infocom's HSN Pull (12 Dec 2026; also Tisha
+  // International, Sarkhej Motor Transport and SBL-GJ on 11 Dec). Up to 0.21.2
+  // each month asked the portal for its file and waited ~90 seconds; a file
+  // the portal had not prepared before takes up to 20 minutes, so a 12-month
+  // Pull walked through all twelve and saved 1 to 3 of them ("PENDING") and
+  // every new Pull started the clock again. Now a Pull asks for every month's
+  // file at once (the portal prepares them side by side), then goes round the
+  // months still being prepared every 30 seconds, saving each the moment it
+  // is ready, for as long as files keep arriving: it gives up only after 25
+  // minutes with no new file (or 2 hours in all). Each month's state is
+  // written as it changes (status PENDING / PULL FAILED / the JSON itself), so
+  // the app shows month by month what is saved, preparing or failed. A
+  // dropped session logs in again and carries on with the months not yet
+  // saved (job.g1j keeps them); a month already saved is never asked again.
+  // Declared as a function (hoisted): the dispatcher runs before a const this far down is initialised.
+  function g1jC() { return { POLL_MS: 30000, STALL_MS: 25 * 60 * 1000, MAX_MS: 2 * 60 * 60 * 1000, GAP_MS: 1500, MAX_RELOGINS: 3 }; }
+  function g1jRtnPrd(p) { const [mm, yyyy] = String(p || '').split('/').map((n) => parseInt(n, 10)); return mm && yyyy ? String(mm).padStart(2, '0') + yyyy : null; }
+  function g1jShort(p) { const [mm, yyyy] = String(p || '').split('/'); const n = ['', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar']; const i = ((parseInt(mm, 10) + 8) % 12) + 1; return (n[i] || mm) + ' ' + String(yyyy || '').slice(-2); }
+  // An answer that says the return is not there (not a file being prepared).
+  function g1jNotThere(j) {
+    const t = JSON.stringify(j || {}).toLowerCase();
+    return /not\s*filed|no\s*record|no\s*data|not\s*found|does not exist|not available for the selected/.test(t) && !(j && j.status === 1);
+  }
+  async function g1jStatus(cur, period, status) {
+    try { await GSTKdb.upsertFiledReturn(cur.clientId, period, 'GSTR1', { status, updated_at: new Date().toISOString() }); return true; } catch (e) { return false; }
+  }
+  // One month, one call: { saved } | { preparing } | { failed, why } | { gone, why }; a lost session throws.
+  async function g1jAsk(cur, period, m) {
+    const rtnPrd = g1jRtnPrd(period);
+    const a = await g1Get(g1Base() + 'offline/download/generate?flag=0&rtn_prd=' + rtnPrd + '&rtn_typ=GSTR1');
+    if (a.problem) return { failed: true, why: a.problem };
+    const j = a.json;
+    if (!(j && j.status === 1 && j.data && j.data.url)) {
+      // The same "not there" answer three times running is an answer, not a file in the making.
+      if (g1jNotThere(j)) { m.notThere = (m.notThere || 0) + 1; if (m.notThere >= 3) return { gone: true, why: JSON.stringify(j).slice(0, 160) }; } else m.notThere = 0;
+      m.last = JSON.stringify(j || {}).slice(0, 160);
+      return { preparing: true };
+    }
+    let json = null;
     try {
-      for (let attempt = 0; attempt < MAX_ATTEMPTS && !downloadUrl; attempt++) {
-        const r = await fetch('https://return.gst.gov.in/returns/auth/api/offline/download/generate?flag=0&rtn_prd=' + rtnPrd + '&rtn_typ=GSTR1', { credentials: 'include' });
-        if (!r.ok) throw new Error('HTTP ' + r.status + ' from offline/download/generate');
-        const j = await r.json();
-        if (j && j.status === 1 && j.data && j.data.url) { downloadUrl = j.data.url; break; }
-        if (attempt < MAX_ATTEMPTS - 1) { banner('GSTR-1 JSON still generating on the portal (attempt ' + (attempt + 1) + '/' + MAX_ATTEMPTS + ')…' + progress); await sleep(15000); }
+      const urls = Array.isArray(j.data.url) ? j.data.url : [j.data.url];
+      for (const u of urls) {
+        const { base64 } = await GSTKdb.fetchCrossOriginAsBase64(u);
+        const part = (await extractJsonFromZip(base64ToArrayBuffer(base64))).json;
+        if (!json) json = part;
+        else for (const [k, v] of Object.entries(part || {})) {
+          if (Array.isArray(v) && Array.isArray(json[k])) json[k] = json[k].concat(v);
+          else if (json[k] === undefined) json[k] = v;
+        }
       }
-    } catch (e) {
-      banner('GSTR-1 JSON: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
-      await sleep(1200);
-      await advance(job);
-      return;
-    }
-
-    if (!downloadUrl) {
-      banner('GSTR-1 JSON is still generating on the portal (can take up to 20 min) — run Pull again shortly.' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PENDING: filed JSON still generating on the portal — retry Pull in ~20 minutes', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
-      await sleep(1500);
-      await advance(job);
-      return;
-    }
-
-    let fullJson = null;
+    } catch (e) { return { failed: true, why: 'the file could not be downloaded or opened (' + ((e && e.message) || 'unknown') + ')' }; }
+    if (!json) return { failed: true, why: 'the portal gave an empty file' };
+    if (json.fp && String(json.fp) !== rtnPrd) return { failed: true, why: 'the portal gave the file of ' + json.fp + ', not ' + rtnPrd };
+    const now = new Date().toISOString();
     try {
-      const { base64 } = await GSTKdb.fetchCrossOriginAsBase64(downloadUrl);
-      fullJson = (await extractJsonFromZip(base64ToArrayBuffer(base64))).json;
-    } catch (e) {
-      banner('GSTR-1 JSON: downloaded but could not unzip/parse it (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      await sleep(1500);
-      await advance(job);
-      return;
+      await GSTKdb.upsertFiledReturn(cur.clientId, period, 'GSTR1', { full_json: json, full_json_pulled_at: now, updated_at: now, pulled_at: now, status: 'Filed' });
+    } catch (e) { return { failed: true, why: 'downloaded, but GST Keeper could not save it (' + ((e && e.message) || 'unknown') + ')' }; }
+    return { saved: true };
+  }
+  function g1jLine(g) {
+    const by = (s) => g.order.filter((p) => g.months[p].state === s);
+    const saved = by('saved'), prep = by('preparing').concat(by('todo')), bad = by('failed').concat(by('gone'));
+    return saved.length + ' of ' + g.order.length + ' saved'
+      + (prep.length ? ' · preparing on the portal: ' + prep.map(g1jShort).join(', ') : '')
+      + (bad.length ? ' · not pulled: ' + bad.map(g1jShort).join(', ') : '');
+  }
+  // The Pull is over for this client: say what each month came to, then the usual advance (next client / next job / done).
+  async function g1jFinish(job, cur, g, why) {
+    const open = g.order.filter((p) => ['todo', 'preparing'].includes(g.months[p].state));
+    const mins = Math.round((Date.now() - g.startedAt) / 60000);
+    for (const p of open) {
+      g.months[p].state = 'failed';
+      await g1jStatus(cur, p, why === 'session'
+        ? 'PULL FAILED: the portal session kept dropping before this month\'s file was ready (' + istTime(Date.now()) + '); Pull again (Fetch missing)'
+        : 'PENDING: the portal had not prepared this month\'s file after ' + mins + ' min (' + istTime(Date.now()) + '); Pull again (Fetch missing) to collect it');
     }
-
-    try {
-      await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { full_json: fullJson, full_json_pulled_at: new Date().toISOString(), updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() });
-    } catch (e) { /* non-fatal */ }
-    const invCount = Array.isArray(fullJson && fullJson.b2b) ? fullJson.b2b.reduce((a, s) => a + (Array.isArray(s.inv) ? s.inv.length : 0), 0) : null;
-    debugPanel([
-      'STEP: GSTR-1 filed JSON  (' + location.pathname + ')',
-      'B2B invoices found : ' + (invCount == null ? '(shape not recognized — saved raw for inspection)' : invCount),
-    ]);
-    banner('GSTR-1 filed JSON → saved ✓.' + progress, '#16a34a');
-    await sleep(800);
+    const saved = g.order.filter((p) => g.months[p].state === 'saved').length;
+    const all = saved === g.order.length;
+    banner('GSTR-1 filed JSON: ' + g1jLine(g) + (all ? ' ✓' : '. Pull again with Fetch missing for the rest; months saved are not asked again.'), all ? '#16a34a' : '#f59e0b');
+    if (!all && job.pullQueue) job.pqFail = 'GSTR-1 filed JSON: ' + g1jLine(g) + '.';
+    delete job.g1j;
+    job.periodIdx = Math.max(job.periods.length - 1, 0);
+    job.period = job.periods[job.periodIdx];
+    await setJob(job);
+    await sleep(2500);
     await advance(job);
   }
+  async function handleGstr1JsonPull(job, cur, progress) {
+    if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
+    const months = [...new Set(job.periods.slice(job.periodIdx || 0).filter((p) => g1jRtnPrd(p)))];
+    if (!months.length) { banner('Bad GSTR-1 JSON period.', '#dc2626'); await clearJob(); return; }
+    let g = job.g1j;
+    if (!g || g.clientId !== cur.clientId) {
+      g = job.g1j = { clientId: cur.clientId, order: months, months: {}, startedAt: Date.now(), progressAt: Date.now(), relogins: 0 };
+    }
+    for (const p of g.order) if (!g.months[p]) g.months[p] = { state: 'todo', errs: 0 };
+    // No heartbeat: every ask saves the job (setJob stamps lastActivityAt), at least every 30 seconds,
+    // and a heartbeat's write of an older copy could undo a month just marked saved.
+    await setJob(job);
+    let end = 'time';
+    try {
+      for (let round = 0; ; round++) {
+        if (!(await stillMine(job))) return; // stopped from the popup or the app: nothing more is written
+        const open = g.order.filter((p) => ['todo', 'preparing'].includes(g.months[p].state));
+        if (!open.length) break;
+        const waited = Date.now() - g.progressAt;
+        if (waited > g1jC().STALL_MS || Date.now() - g.startedAt > g1jC().MAX_MS) break;
+        const roundStart = Date.now();
+        for (const p of open) {
+          const m = g.months[p];
+          banner('GSTR-1 filed JSON: asking the portal for ' + g1jShort(p) + '… ' + g1jLine(g) + progress);
+          const r = await g1jAsk(cur, p, m);
+          if (r.saved) { m.state = 'saved'; g.progressAt = Date.now(); }
+          else if (r.gone) { m.state = 'gone'; await g1jStatus(cur, p, 'NOT FILED / NOT FOUND: the portal has no filed GSTR-1 file for this month (' + pqClipC(r.why, 120) + ')'); }
+          else if (r.failed) {
+            m.errs++;
+            m.why = r.why;
+            // A passing fault (the portal busy, the network) is tried again next round; five in a row is the month's answer.
+            if (m.errs >= 5) { m.state = 'failed'; await g1jStatus(cur, p, 'PULL FAILED: ' + pqClipC(r.why, 200)); }
+          } else {
+            m.errs = 0;
+            if (m.state === 'todo') { m.state = 'preparing'; m.askedAt = Date.now(); await g1jStatus(cur, p, 'PENDING: the portal is preparing the file (asked ' + istTime(Date.now()) + '); the Pull is waiting for it'); }
+          }
+          await setJob(job);
+          await sleep(g1jC().GAP_MS);
+        }
+        const still = g.order.filter((p) => ['todo', 'preparing'].includes(g.months[p].state));
+        if (!still.length) break;
+        const minsSince = Math.floor((Date.now() - g.startedAt) / 60000);
+        const left = Math.max(0, Math.ceil((g1jC().STALL_MS - (Date.now() - g.progressAt)) / 60000));
+        banner('GSTR-1 filed JSON: ' + g1jLine(g) + '. The portal prepares a month\'s file in up to 20 minutes; checking again every 30 seconds'
+          + (minsSince ? ' (' + minsSince + ' min so far; gives up after ' + left + ' more min without a new file)' : '') + '. Keep this tab open.' + progress, '#f59e0b');
+        const rest = g1jC().POLL_MS - (Date.now() - roundStart);
+        if (rest > 0) await sleep(rest);
+      }
+    } catch (e) {
+      if (e && e.g1Session && (g.relogins = (g.relogins || 0) + 1) <= g1jC().MAX_RELOGINS) {
+        banner('GSTR-1 filed JSON: the portal session dropped (' + e.message + '). Logging in again (' + g.relogins + ' of ' + g1jC().MAX_RELOGINS + '); the Pull carries on with the months not yet saved. ' + g1jLine(g) + progress, '#f59e0b');
+        await setJob(job);
+        await sleep(800);
+        location.href = 'https://services.gst.gov.in/services/login';
+        return;
+      }
+      if (e && e.g1Session) end = 'session';
+      else {
+        banner('GSTR-1 filed JSON: ' + ((e && e.message) || 'unknown error') + '. ' + g1jLine(g) + progress, '#dc2626');
+        for (const p of g.order) if (['todo', 'preparing'].includes(g.months[p].state)) { g.months[p].state = 'failed'; await g1jStatus(cur, p, 'PULL FAILED: ' + pqClipC((e && e.message) || 'unknown error', 200)); }
+        end = 'error';
+      }
+    }
+    await g1jFinish(job, cur, g, end);
+  }
+  function pqClipC(s, n) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim().slice(0, n || 200); }
 
   // ── 0.19.1: full GSTR-1 pull, every section of every month (mode gstr1_full_pull) ──
   // The full-year GSTR-1 documents report's Pull. 0.18.7's gstr1_json_pull
@@ -7680,6 +7784,17 @@
           sectionNotes[s.sec] = { api: job.g1Api && job.g1Api[s.sec], problem: r.problem, failedParts: r.failedParts };
           await setJob(job);
         }
+      }
+      // 0.21.3: no section answered (live since 4 Dec 2026 every one gives a web page): nothing is
+      // saved as the month's return (a hollow record read as "pulled" with no HSN, no documents);
+      // the month waits for its file, tried again at the end of the run.
+      if (source === 'sections' && !Object.values(sectionNotes).some((n) => n && !n.problem)) {
+        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PENDING: the portal is preparing the file and its section view did not answer (' + istTime(Date.now()) + '); Pull again (Fetch missing)', updated_at: new Date().toISOString() }); } catch (e) { /* diagnostic only */ }
+        if (!sweep) job.g1Later = [...new Set([...(job.g1Later || []), job.period])];
+        banner('GSTR-1 ' + job.period + ': the portal\'s file is still being prepared and its section view did not answer, so nothing was saved' + (sweep ? '.' : '; tried again at the end of the run.') + progress, '#f59e0b');
+        await sleep(900);
+        await g1Next(job);
+        return;
       }
       const check = g1Check(json, sumSecs, sectionNotes);
       json._gstk = {
