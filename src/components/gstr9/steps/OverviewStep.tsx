@@ -8,6 +8,7 @@ import { StageTrack } from '../signoff/StageTrack';
 import CarryForwardCard from '../overview/CarryForwardCard';
 import { CarriedEffectsCard } from '../remarks/CarriedEffectsCard';
 import OverviewTiles from '../overview/OverviewTiles';
+import PayableAlert from '../payables/PayableAlert';
 import PortalStatusCard from '../overview/PortalStatusCard';
 import StepChecklist from '../overview/StepChecklist';
 import { rupeesShort, useGoToStep } from '../overview/steps';
@@ -86,6 +87,7 @@ const StatusStrip: React.FC = () => {
 const OverviewStep: React.FC = () => (
   <div className="space-y-3">
     <StatusStrip />
+    <PayableAlert where="overview" />
 
     {/* Only shown for an empty working, so it leads when it matters. */}
     <CarryForwardCard />

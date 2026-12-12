@@ -539,6 +539,10 @@ export interface Workings {
    */
   payables: Record<'output' | 'input', PayableSideWorking> & {
     totals: { payable: Tax; setOff: Tax; balance: Tax };
+    /** A shortfall a working computes that Payables does not carry (Rule 42 with its switch off): shown as a warning. */
+    notCarried: Array<{ key: string; label: string; value: Tax }>;
+    /** Books-vs-portal lines closed as "Paid through DRC-03", with the tax of each (beside the payable, not added). */
+    drc03Lines: Array<{ key: string; step: StepKey; label: string; tax: Tax }>;
   };
 
   gstr9c: {
@@ -1288,12 +1292,27 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     { key: 'rcm', label: 'RCM to be paid (Annexure-3 row 2)', value: rcmToPay },
     { key: 'other', label: 'Other payments — output (Annexure-3 row 4)', value: otherOf('output') },
   ]);
+  // POSITION (12 Dec 2026): Rule 43 runs on the capital goods register's common-use assets, so its shortfall and
+  // interest reach Payables whenever the register holds one in the year, whether or not the Rule 42 switch
+  // ("Use for GSTR-9 7C / 7D") is on: the switch decides what 7C / 7D report, not whether the client owes the
+  // reversal. Rule 42 stays on its switch; with the switch off a shortfall it shows is flagged, never carried.
+  // Workings locked before PAY_R43_FROM keep the earlier rule (both on the switch) while locked.
+  const r43Carried = r42Turnover && !ctx.noItcBuilder && (r42On || (!ctx.payR43Legacy && r43.commonCount > 0));
+  const payNotCarried: Workings['payables']['notCarried'] = [];
+  if (!r42On && r42Turnover && !ctx.noItcBuilder && !ctx.payR43Legacy) {
+    const v = addT(r42.payable, r42.interest);
+    if (maxAbs(withT(0, v)) > 0.005) {
+      payNotCarried.push({ key: 'r42', label: 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
+    }
+  }
   const payInput = payableSide('input', [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
     ...(r42On && r42Turnover ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
       { key: 'r42Interest', label: 'Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates)', value: r42.interest },
+    ] : []),
+    ...(r43Carried ? [
       { key: 'r43', label: 'Rule 43 reversal still due: Σ Te less reversed in the GSTR-3Bs', value: r43.payable },
       { key: 'r43Interest', label: 'Interest u/s 50 on Rule 43 (each period from its due date)', value: r43.interest },
     ] : []),
@@ -1821,6 +1840,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       bvp: { problem: null, residual: withT(0, ann3Balance), covered: false }, untied: true,
     });
   }
+  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03, so
+  // Payables shows them beside the payable it carries (they are not added: the clause 9 difference and
+  // Annexure-3 rows already hold most of them, and adding would count the tax twice).
+  const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
+    .filter((d) => d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03')
+    .map((d) => ({ key: d.key, step: d.step, label: d.label, tax: { i: Math.abs(d.bvp!.residual.i), c: Math.abs(d.bvp!.residual.c), s: Math.abs(d.bvp!.residual.s), x: Math.abs(d.bvp!.residual.x) } }));
   // Capital goods sold that cannot be computed as typed (Annexure-5).
   cg.assets.forEach((a) => {
     const c = cg.calc[a.id];
@@ -1899,6 +1924,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         setOff: alreadyPaid,
         balance: ann3Balance,
       },
+      notCarried: payNotCarried,
+      drc03Lines,
     },
     gstr9c: {
       t5: { A: t5A, P: t5P, Q: t5Q, R: t5Q - t5P, rows: t5Rows, OCg: t5OCg },

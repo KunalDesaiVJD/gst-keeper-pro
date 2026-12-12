@@ -94,3 +94,15 @@ export const drc03Available = (d: Drc03Filing, setOffs: SetOff[]): Tax => {
     x: Math.max(d.tax.x - used.x, 0),
   };
 };
+
+/**
+ * When Rule 43's shortfall started reaching Payables on the capital goods register alone (not only with the
+ * Rule 42 switch on). Workings locked before it keep the earlier rule while locked.
+ */
+export const PAY_R43_FROM = '2026-12-12T10:00:00Z';
+
+export function payR43LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(PAY_R43_FROM).getTime();
+}

@@ -366,5 +366,27 @@ const asset = (o) => ({
   is('19 off: nothing', RS.rule4243Reason({ ...r, on: false, financialYear: FY, t7C: w.g9.t7.C, t7D: w.g9.t7.D, payable42: w.r42.payable, payable43: w.r43.payable, interest42: w.r42.interest, interest43: w.r43.interest, postingPeriod: '09/2025', builderR42: w.g9.t7.C, builderR43: w.g9.t7.D }).lines.length, 0);
 }
 
+// 22. Payables carry Rule 43 on the register alone (12 Dec 2026): the Rule 42 switch decides 7C / 7D, not
+// whether the client owes the reversal. Rule 42 off is flagged, not carried; a working locked before keeps the old rule.
+{
+  const d = year({ partBExempt: 120000 });
+  d.gstr9.r42.enabled = false;
+  const c2 = { ...ctx, capitalGoods: [asset({ invoiceDate: '2023-10-15' })] };
+  let w = E.computeWorkings(d, c2);
+  const p43 = w.payables.input.components.find((x) => x.key === 'r43');
+  is('22 off: Rule 43 in Payables', !!p43, true);
+  eq('22 off: Rule 43 still to reverse', p43 ? p43.value.c : -1, w.r43.payable.c);
+  is('22 off: Rule 43 interest in Payables', !!w.payables.input.components.find((x) => x.key === 'r43Interest'), true);
+  is('22 off: Rule 42 not carried', !!w.payables.input.components.find((x) => x.key === 'r42'), false);
+  is('22 off: Rule 42 shows a shortfall', w.r42.payable.c > 0, true);
+  is('22 off: Rule 42 flagged', w.payables.notCarried.map((n) => n.key).join(), 'r42');
+  eq('22 balance includes Rule 43', w.payables.totals.balance.c >= (p43 ? p43.value.c : 0) - 0.005 ? 1 : 0, 1);
+  w = E.computeWorkings(d, { ...c2, payR43Legacy: true });
+  is('22 locked before: Rule 43 stays on the switch', !!w.payables.input.components.find((x) => x.key === 'r43'), false);
+  is('22 locked before: nothing flagged', w.payables.notCarried.length, 0);
+  w = E.computeWorkings(d, ctx);
+  is('22 no common asset: nothing carried', !!w.payables.input.components.find((x) => x.key === 'r43'), false);
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

@@ -998,4 +998,9 @@ export interface WorkspaceContext {
    * a remark alone closes them, as when it was reviewed. Unlocked workings follow the rule.
    */
   bvpLegacy?: boolean;
+  /**
+   * The working was locked before Rule 43's shortfall reached Payables without the Rule 42 switch (payables.ts,
+   * 12 Dec 2026): both stay on the switch, as when it was reviewed. Unlocked workings follow the rule.
+   */
+  payR43Legacy?: boolean;
 }

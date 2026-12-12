@@ -13,6 +13,7 @@ import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { AnnualReturnDocs, BvpDisposition, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
+import { payR43LegacyFor } from '@/lib/gstr9/payables';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
@@ -137,6 +138,10 @@ export interface WorkspaceValue {
   setOffs: SetOff[];
   drc03s: Drc03Filing[];
   reloadPayables: () => Promise<void>;
+  /** Save pending register edits, then read set-offs, DRC-03s and the capital goods register again. */
+  refreshLive: () => Promise<void>;
+  /** When refreshLive last read them (null = only at load). */
+  liveReadAt: Date | null;
   /** The client's capital goods register (every year; client-level, shared with Rule 43). */
   capitalGoods: CapitalGoodsAsset[];
   /** Replace the register as edited; the changed rows autosave. */
@@ -233,9 +238,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   // GSTR-9C 5Q / 7F / 9Q / 12E / 14S come from the pulled filed GSTR-9; a working locked before keeps its typed ones.
   const g9TieLegacy = g9TieLegacyFor(period);
   const bvpLegacy = bvpLegacyFor(period);
+  const payR43Legacy = payR43LegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -460,6 +466,19 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     const d = docsRef.current;
     return { ok, docs: d, workings: d ? compute(d) : null, period: periodRef.current };
   }, [saveDirty, compute, saveCapitalGoodsNow]);
+
+  /**
+   * Read again what other users and screens change outside this working's own sheets: the set-off register,
+   * the DRC-03s synced from the portal and the capital goods register (Rule 43, s.18(6)). Pending register
+   * edits are saved first, so nothing typed here is lost. The workings then recompute from them at once.
+   */
+  const [liveReadAt, setLiveReadAt] = useState<Date | null>(null);
+  const refreshLive = useCallback(async () => {
+    if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
+    const cgOk = await saveCapitalGoodsNow();
+    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve()]);
+    setLiveReadAt(new Date());
+  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods]);
 
   // Save whatever is pending when switching client/FY or leaving the page.
   useEffect(() => () => { if (dirty.current.size) void saveDirty(); }, [saveDirty]);
@@ -747,6 +766,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     setOffs,
     drc03s,
     reloadPayables,
+    refreshLive,
+    liveReadAt,
     capitalGoods,
     updateCapitalGoods,
     capitalGoodsLoaded,
