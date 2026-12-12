@@ -245,13 +245,13 @@ const PULL_QUEUE_MODES = new Set([
   'notices', 'notices_bundle', 'refunds', 'refund_docs', 'drc03', 'applications', 'taxpayerprofile', 'challans',
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
-  'einvoice_year_pull', 'annual_status_pull',
+  'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
 ]);
 // Modes that read a period: a queued job of one of these needs its months.
 const PULL_QUEUE_NEEDS_PERIODS = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
-  'einvoice_year_pull', 'annual_status_pull',
+  'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
 ]);
 // 0.20.2: the GSTR-9 / 9C filed status reads a FY by its closing March (03/YYYY).
 const ANNUAL_PERIOD_RE = /^03\/\d{4}$/;
@@ -968,6 +968,13 @@ const API = {
     }
   },
 
+  // 0.21.4: a filed-return row's ARN and status, so the GSTR-1A pull never
+  // writes over a filed one ({ arn, status } or null when there is no row).
+  getFiledReturnHead: async (clientId, period, returnType) => {
+    const ex = await sel(`gst_filed_returns?client_id=eq.${enc(clientId)}&period_month=eq.${enc(period)}&return_type=eq.${enc(returnType)}&select=arn,status&limit=1`);
+    return ex[0] ? { arn: ex[0].arn || null, status: ex[0].status || null } : null;
+  },
+
   // Electronic Credit Reversal and Re-claimed Statement, and RCM Liability/ITC
   // Statement — both real Dashboard Quick Links, confirmed live 2026-08-22
   // against return.gst.gov.in's own internalapi (see the
@@ -1286,6 +1293,10 @@ const API = {
     // 0.19.5: e-invoice details (Excel) for a year: MM/YYYY months only.
     if (info.mode === 'einvoice_year_pull' && (!periods.length || periods.some((p) => !/^(0[1-9]|1[0-2])\/\d{4}$/.test(String(p || ''))))) {
       throw new Error('Bad period_months for the e-invoice year pull (MM/YYYY each).');
+    }
+    // 0.21.4: GSTR-1A figures: MM/YYYY months only.
+    if (info.mode === 'gstr1a_pull' && periods.some((p) => !/^(0[1-9]|1[0-2])\/\d{4}$/.test(String(p || '')))) {
+      throw new Error('Bad period_months for the GSTR-1A pull (MM/YYYY each).');
     }
     // 0.20.2: the GSTR-9 / 9C filed status: each FY by its closing March.
     if ((info.mode === 'annual_status_pull' || info.mode === 'annual_pdf_pull') && periods.some((p) => !ANNUAL_PERIOD_RE.test(String(p || '')))) {

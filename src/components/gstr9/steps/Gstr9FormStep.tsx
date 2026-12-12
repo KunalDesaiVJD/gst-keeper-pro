@@ -1,3 +1,4 @@
+import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { taxOf, totalTax } from '@/lib/gstr9/engine';
@@ -142,6 +143,7 @@ const Gstr9FormStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="gstr9" />
+      <BridgeHints tab="gstr9" />
 
       {!portalFetched && (
         <Note tone="warn">

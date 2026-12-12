@@ -54,6 +54,8 @@
     getTaxpayerRegistrationDate: (clientId) => call('getTaxpayerRegistrationDate', clientId),
     replaceChallans: (clientId, rows) => call('replaceChallans', clientId, rows),
     upsertFiledReturn: (clientId, period, returnType, patchObj) => call('upsertFiledReturn', clientId, period, returnType, patchObj),
+    // 0.21.4: { arn, status } of a gst_filed_returns row, or null (the GSTR-1A pull).
+    getFiledReturnHead: (clientId, period, returnType) => call('getFiledReturnHead', clientId, period, returnType),
     // 0.20.0: a Reports Hub Pull's queued jobs (background.js pullQueueNext / pullQueueStop).
     pullQueueNext: (info) => call('pullQueueNext', info),
     pullQueueStop: (why) => call('pullQueueStop', why),

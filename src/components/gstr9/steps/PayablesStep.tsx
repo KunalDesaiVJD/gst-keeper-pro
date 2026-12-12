@@ -1,3 +1,4 @@
+import { BridgeHints } from '../portal/BridgeHints';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ExternalLink, HandCoins, Lock, RefreshCw } from 'lucide-react';
@@ -68,6 +69,7 @@ const PayablesStep: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      <BridgeHints tab="payables" />
       {locked ? (
         <>
           <Note tone="info">

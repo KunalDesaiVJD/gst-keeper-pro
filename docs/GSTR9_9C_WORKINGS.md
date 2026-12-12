@@ -383,7 +383,9 @@ passed, 16 of them documented deviations (§6), 0 failed.
 `buildGstr3bJson`), because those may differ from what was actually filed.
 
 Portal figures come only from the GST portal, fetched by the browser
-extension from the client's own login, or uploaded, or typed:
+extension from the client's own login, or uploaded, or typed. The portal's own
+filed GSTR-1 and GSTR-1A, pulled by the extension, are read only by the portal
+bridge (§18), to explain differences; no figure of the working comes from them.
 
 | Figure (Excel cell) | Source | Fallback |
 |---|---|---|
@@ -1205,3 +1207,43 @@ must say whenever anything is still payable after the DRC-03 set-offs.
   twice). When their tax is more than Payables carries, a warning asks for the rest in Annexure-3 row 4.
 - Workings locked before `PAY_R43_FROM` (`payables.ts`) keep Rule 43 on the switch while locked. Check:
   `node scripts/verify-gstr9-rule42.mjs` case 22.
+
+## 18. Why the system-computed GSTR-9 differs from GSTR-1 / GSTR-1A / 3B: the portal bridge (12 Dec 2026)
+
+Kunal, 12 Dec 2026: the portal's system-computed GSTR-9 often does not match the
+monthly GSTR-1 and GSTR-3B; give hints on each tab so the difference can be traced.
+Scenario list and plan: https://claude.ai/artifact/RqVd7T1NotPSfZmSGMqLbs.
+
+**Hints only.** Nothing here changes a figure or closes a difference line: Table 4
+and 5 stay the system-computed figures (§5, plus the GSTR-1A effect of position 48),
+and books-vs-portal lines close only by tie or disposition (§16).
+
+- Engine `src/lib/gstr9/portalBridge.ts` (pure), checked by
+  `node scripts/verify-gstr9-portal-bridge.mjs`. Reads the GSTR9_CALC already parsed
+  into `docs.portal`, the as-filed 3B months, and `gst_filed_returns.full_json` of
+  this FY's GSTR-1 and GSTR-1A and next FY's GSTR-1 for April to November
+  (`loadBridgeReturns`).
+- Each GSTR-1 line is put in the Table 4 / 5 row the portal sums it into
+  (`bucketOf`): B2CS / B2CL 4A; B2B by `inv_typ` (SEWP 4D, SEWOP 5B, DE 4E, reverse
+  charge 5C, else 4B); exports WPAY 4C, WOPAY 5A; advances 11A less 11B 4F; notes with
+  tax 4I / 4J, without tax 5H / 5I; Table 8 to 5D / 5E / 5F. 4G is compared with
+  Σ 3B 3.1(d). Amendments (4K / 4L, 5J / 5K) and e-commerce 9(5) (4G1 / 5C1) are not
+  compared: GSTR-1 amendments carry only revised figures, and Table 15 is split by
+  who reports it.
+- Month by month, GSTR-1 (+ GSTR-1A) tax on Table 4 rows against 3B 3.1(a)+(b) tax:
+  a gap makes 4N tax and Table 9 differ. A gap equal to the month's export / SEZ IGST
+  is read as an LUT supply reported with payment in GSTR-1 (the Crownglobe case).
+- Findings, each for one tab: calc pulled before a GSTR-1 / GSTR-1A was filed
+  (Portal data); GSTR-1A months and whether their figures are held (Outward reco);
+  4A / 4B and 4C / 5A moving by the same amount opposite ways; exports with IGST not
+  paid in 3B; amendments of an earlier FY's documents in this year's 4K / 4L; this
+  FY's documents amended or noted in next FY's GSTR-1 (to Tables 10 / 11, GSTR-9);
+  4G from 3B (RCM); 6A counting a reversed and reclaimed credit twice, and why 8A
+  differs from 2B (ITC reco); Table 9 from 3B 6.1 (GSTR-9); GSTR-1 vs 3B tax in the
+  year (Payables). `BridgeHints` shows them under each step's open differences;
+  Portal data › GSTR-9 vs GSTR-1 / 3B shows the row and month tables.
+- Pulls from that tab ask first (held and missing months, Fetch missing / Re-pull
+  all): GSTR-1 through `gstr1_full_pull` (extension 0.19.1+), GSTR-1A figures through
+  `gstr1a_pull` (extension 0.21.4; portal addresses not confirmed live; months from
+  July 2024; never writes `arn` / `filed_date`).
+

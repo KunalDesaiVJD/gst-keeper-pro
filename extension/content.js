@@ -400,7 +400,7 @@
     location.href = 'https://services.gst.gov.in/services/login';
     return;
   }
-  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'annual_pdf' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
+  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'annual_pdf' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'gstr1a_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
     job.retries = (job.retries || 0) + 1;
     if (job.retries > 2) {
       // 0.8.6: a GSTR-1 upload, NIL, Refresh errors or GSTR-3B push ends with a
@@ -472,6 +472,9 @@
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the filed GSTR-1 JSON', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr1_full_pull') {
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-1 section by section', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+      } else if (job.step === 'gstr1a_pull') {
+        // 0.21.4: never over a filed GSTR-1A's status (g1aRecordFailure).
+        await g1aRecordFailure(job, cur, 'session kept dropping (bounced to login/error page 3x) while reading GSTR-1A');
       } else if (job.step === 'revrclm_pull') {
         const fy = (fyRangeForPull(job.period) || {}).fy || job.period;
         try { await GSTKdb.replaceCreditReversalReclaimEntries(cur.clientId, fy, [{ client_id: cur.clientId, financial_year: fy, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the Credit Reversal and Re-claimed Statement' }]); } catch (e2) { /* diagnostic only */ }
@@ -539,6 +542,8 @@
     else if (job.step === 'creditledgertxn') await handleCreditLedgerTxnOnly(job, cur, progress);
     else if (job.step === 'gstr1_json_pull') await handleGstr1JsonPull(job, cur, progress);
     else if (job.step === 'gstr1_full_pull') await handleGstr1FullPull(job, cur, progress);
+    // 0.21.4: GSTR-1A figures for the GSTR-9 Annual Return module.
+    else if (job.step === 'gstr1a_pull') await handleGstr1aPull(job, cur, progress);
     else if (job.step === 'revrclm_pull') await handleRevRclmPull(job, cur, progress);
     else if (job.step === 'rcmliab_pull') await handleRcmLiabPull(job, cur, progress);
     else if (job.step === 'gstr2b_pull_dash') await handleGstr2bPullDash(job, cur, progress);
@@ -1134,6 +1139,12 @@
         // 0.19.1: the full-year GSTR-1 documents report's Pull (see handleGstr1FullPull).
         banner('Logged in — reading filed GSTR-1, every section…' + progress);
         job.step = 'gstr1_full_pull';
+        await setJob(job);
+        location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
+      } else if (job.mode === 'gstr1a_pull') {
+        // 0.21.4: GSTR-1A figures, every section of every month (see handleGstr1aPull).
+        banner('Logged in — reading filed GSTR-1A, every section…' + progress);
+        job.step = 'gstr1a_pull';
         await setJob(job);
         location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
       } else if (job.mode === 'einvoice_year_pull') {
@@ -7519,9 +7530,14 @@
   }
 
   // Read one section of the month; job.g1Api keeps the address form that answered.
-  async function g1ReadSection(job, rtnPrd, s, info) {
-    job.g1Api = job.g1Api || {};
-    const remembered = job.g1Api[s.sec];
+  // 0.21.4: rt names the return (GSTR-1 by default; g1aRet() for GSTR-1A, its
+  // own path and its own remembered addresses).
+  async function g1ReadSection(job, rtnPrd, s, info, rt) {
+    const path = (rt && rt.path) || 'gstr1';
+    const apiField = (rt && rt.apiField) || 'g1Api';
+    job[apiField] = job[apiField] || {};
+    const api = job[apiField];
+    const remembered = api[s.sec];
     const names = remembered ? [remembered] : s.names;
     const tried = [];
     const parts = s.by === 'ctin' && info && info.cpty.length ? info.cpty.map((c) => ['ctin', c])
@@ -7533,8 +7549,8 @@
       let got = false;
       for (const name of names) {
         const qs = 'rtn_prd=' + rtnPrd + (part ? '&' + part[0] + '=' + encodeURIComponent(part[1]) : '');
-        const urls = [g1Base() + 'gstr1/' + name + '?' + qs];
-        if (part && part[0] === 'state_cd') urls.push(g1Base() + 'gstr1/' + name + '?rtn_prd=' + rtnPrd + '&pos=' + encodeURIComponent(part[1]));
+        const urls = [g1Base() + path + '/' + name + '?' + qs];
+        if (part && part[0] === 'state_cd') urls.push(g1Base() + path + '/' + name + '?rtn_prd=' + rtnPrd + '&pos=' + encodeURIComponent(part[1]));
         for (const url of urls) {
           const a = await g1Get(url);
           await sleep(150); // deliberate throttle, as for GSTR-2A's suppliers
@@ -7542,11 +7558,11 @@
           if (g1TooLarge(a.json)) { tried.push(name + ': the portal offers this section only as a file'); continue; }
           const v = g1Pick(a.json, s);
           if (v === undefined) {
-            if (g1NoData(a.json)) { got = true; answered = true; job.g1Api[s.sec] = name; break; }
+            if (g1NoData(a.json)) { got = true; answered = true; api[s.sec] = name; break; }
             tried.push(name + ': answered without ' + s.key + ' (' + JSON.stringify(a.json).slice(0, 120) + ')');
             continue;
           }
-          got = true; answered = true; job.g1Api[s.sec] = name;
+          got = true; answered = true; api[s.sec] = name;
           if (Array.isArray(v)) { merged = (merged || []).concat(v); } else if (Array.isArray(merged) && v && typeof v === 'object') { merged.push(v); } else { merged = v; }
           break;
         }
@@ -7559,10 +7575,11 @@
   }
 
   // The offline file: { json } when ready, { pending } when the portal is preparing it, { problem }.
-  async function g1OfflineFile(rtnPrd, waitMs) {
+  // 0.21.4: rtnTyp 'GSTR1A' for GSTR-1A's file (GSTR1 by default).
+  async function g1OfflineFile(rtnPrd, waitMs, rtnTyp) {
     const until = Date.now() + (waitMs || 0);
     for (;;) {
-      const a = await g1Get(g1Base() + 'offline/download/generate?flag=0&rtn_prd=' + rtnPrd + '&rtn_typ=GSTR1');
+      const a = await g1Get(g1Base() + 'offline/download/generate?flag=0&rtn_prd=' + rtnPrd + '&rtn_typ=' + (rtnTyp || 'GSTR1'));
       if (a.problem) return { problem: a.problem };
       const j = a.json;
       if (j && j.status === 1 && j.data && j.data.url) {
@@ -7715,16 +7732,232 @@
   }
 
   // After the last month: the months left incomplete once more (their file has had time), then the usual advance.
-  async function g1Next(job) {
+  async function g1Next(job, label) {
     const last = job.periodIdx + 1 >= job.periods.length;
     if (last && Array.isArray(job.g1Later) && job.g1Later.length && !job.g1Swept) {
       job.g1Swept = true;
       job.g1Sweep = [];
       for (const p of job.g1Later) { job.g1Sweep.push(job.periods.length); job.periods.push(p); }
-      banner('GSTR-1: ' + job.g1Later.length + ' month(s) incomplete — trying them once more, with the portal\'s file…', '#2563eb');
+      banner((label || 'GSTR-1') + ': ' + job.g1Later.length + ' month(s) incomplete — trying them once more, with the portal\'s file…', '#2563eb');
       await setJob(job);
     }
     await advance(job);
+  }
+
+  // ── 0.21.4: GSTR-1A figures, every section of every month (mode gstr1a_pull) ──
+  // The GSTR-9 Annual Return module needs them: from FY 2024-25 the portal's
+  // system-computed GSTR-9 Tables 4 and 5 include GSTR-1A. Before 0.21.4 the
+  // extension only recorded that a GSTR-1A was filed (its ARN, seen next to the
+  // GSTR-1 on e-Filed Returns, outcome gstr1a_seen). Per month, as the 0.19.1
+  // GSTR-1 full pull does (and with its helpers):
+  //   1. the form details (formdetails?rtn_typ=GSTR1A): filed or not, ARN, date;
+  //   2. the GSTR-1A summary (api/gstr1a/summary): which sections hold records;
+  //   3. the portal's offline file (rtn_typ=GSTR1A) once: taken if ready,
+  //      otherwise requested so the portal starts preparing it;
+  //   4. without the file, each section the summary lists, read from
+  //      api/gstr1a/<section> (B2B / CDNR and their amendments by counterparty,
+  //      B2CL by state), the address that answers kept for the rest of the job;
+  //   5. checked against the summary's counts and saved on the GSTR1A row with
+  //      that record (full_json._gstk, the GSTR-1 offline JSON's own shape, so
+  //      the app's GSTR-1 flattener reads it).
+  // NOT confirmed live: every GSTR-1A address here (formdetails with
+  // rtn_typ=GSTR1A, api/gstr1a/summary, api/gstr1a/<section>, the offline
+  // file with rtn_typ=GSTR1A) is the likely one by analogy with GSTR-1's;
+  // full_json._gstk records which answered (sections[..].api, fileProblem,
+  // formProblem, summaryProblem).
+  // The row's ARN, filing date and a Filed status are never blanked or
+  // overwritten: a month with no GSTR-1A writes 'No GSTR-1A filed' only on a
+  // row holding no ARN, and a failure writes 'PULL FAILED: …' only there too
+  // (and is logged through reportFiledPull as a GSTR-1A pull that failed).
+  // Every outcome sets summary { source: 'gstr1a_pull', outcome, … } and
+  // updated_at, so a page waiting on the row hears how it ended.
+  function g1aRet() { return { path: 'gstr1a', apiField: 'g1aApi', typ: 'GSTR1A' }; }
+  // The portal's words for "there is no GSTR-1A" (by analogy; not confirmed live).
+  function g1aNotFiled(j) {
+    if (g1NoData(j)) return true;
+    const msg = JSON.stringify((j && (j.error || j.message || j.msg)) || '').toLowerCase();
+    return /not (been )?filed|no return|not opted|not applicable|not available|does not exist/.test(msg);
+  }
+  // GSTR-1A began with the tax period July 2024.
+  function g1aBeforeStart(mm, yyyy) { return yyyy < 2024 || (yyyy === 2024 && mm < 7); }
+  // A summary that lists no section with records.
+  function g1aSummaryEmpty(sumSecs) { return !Object.values(sumSecs).some((x) => x && x.expected > 0); }
+  // The row as it stands: { arn, status }, null when there is none, undefined when it could not be read.
+  async function g1aHead(cur, period) {
+    try { return (await GSTKdb.getFiledReturnHead(cur.clientId, period, 'GSTR1A')) || null; } catch (e) { return undefined; }
+  }
+  // A row whose status and full_json must stay as they are (an ARN, Filed, or not readable).
+  function g1aProtected(head) { return head === undefined || !!(head && (head.arn || head.status === 'Filed')); }
+  // A failure: logged, and on the row only where it holds no filed GSTR-1A.
+  async function g1aRecordFailure(job, cur, message) {
+    const now = new Date().toISOString();
+    const head = await g1aHead(cur, job.period);
+    const p = { updated_at: now, summary: { source: 'gstr1a_pull', outcome: 'failed', message: String(message).slice(0, 500), ext_version: EXT_VERSION, at: now } };
+    if (!g1aProtected(head)) p.status = ('PULL FAILED: ' + message).slice(0, 500);
+    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1A', p); } catch (e) { /* diagnostic only */ }
+    try {
+      await GSTKdb.reportFiledPull({ clientId: cur.clientId, returnType: 'GSTR-1A', periodMonth: job.period, outcome: 'failed',
+        message: 'GSTR-1A figures for ' + job.period + ' not pulled: ' + message, actorId: job.actorId || null,
+        detail: { mode: 'gstr1a_pull', ext_version: EXT_VERSION } });
+    } catch (e) { /* diagnostic only */ }
+  }
+  // No GSTR-1A for the month: recorded only on a row holding no ARN (never over a filed one).
+  async function g1aRecordNone(job, cur, reason, extra) {
+    const now = new Date().toISOString();
+    const head = await g1aHead(cur, job.period);
+    if (g1aProtected(head)) {
+      // The row says a GSTR-1A was filed: nothing on it changes but the record of this read.
+      const msg = 'The portal shows no GSTR-1A for ' + job.period + ' (' + reason + '), but the row holds ' + (head && head.arn ? 'ARN ' + head.arn : head ? 'a Filed status' : 'what could not be read') + '. Nothing was changed.';
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1A', { updated_at: now, summary: { source: 'gstr1a_pull', outcome: 'conflict', message: msg, ext_version: EXT_VERSION, at: now } }); } catch (e) { /* diagnostic only */ }
+      try {
+        await GSTKdb.reportFiledPull({ clientId: cur.clientId, returnType: 'GSTR-1A', periodMonth: job.period, outcome: 'failed', message: msg,
+          actorId: job.actorId || null, detail: { mode: 'gstr1a_pull', ext_version: EXT_VERSION } });
+      } catch (e) { /* diagnostic only */ }
+      return false;
+    }
+    const gstk = { v: EXT_VERSION, mode: 'gstr1a_pull', source: 'none', complete: true, sections: {}, reason, at: now, ...(extra || {}) };
+    try {
+      await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1A', {
+        status: 'No GSTR-1A filed', full_json: { _gstk: gstk }, full_json_pulled_at: now, pulled_at: now, updated_at: now,
+        summary: { source: 'gstr1a_pull', outcome: 'none', message: reason, ext_version: EXT_VERSION, at: now },
+      });
+    } catch (e) { /* diagnostic only */ }
+    return true;
+  }
+
+  async function handleGstr1aPull(job, cur, progress) {
+    if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
+    const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
+    if (!mm || !yyyy) { banner('Bad GSTR-1A period.', '#dc2626'); await clearJob(); return; }
+    const rtnPrd = String(mm).padStart(2, '0') + yyyy;
+    const rt = g1aRet();
+    if (g1aBeforeStart(mm, yyyy)) {
+      await g1aRecordNone(job, cur, 'GSTR-1A began with the tax period July 2024', { portal: false });
+      banner('GSTR-1A ' + job.period + ': no GSTR-1A before July 2024 — next month.' + progress, '#64748b');
+      await sleep(600);
+      await g1Next(job, 'GSTR-1A');
+      return;
+    }
+    const sweep = !!(job.g1Sweep && job.g1Sweep.includes(job.periodIdx));
+    const stopBeat = startHeartbeat();
+    try {
+      // 1. Filed or not (rtn_typ=GSTR1A not confirmed live).
+      banner('GSTR-1A ' + job.period + ': reading the form details…' + progress);
+      let form = null, formProblem = '';
+      const fa = await g1Get(g1Base() + 'formdetails?rtn_prd=' + rtnPrd + '&rtn_typ=GSTR1A');
+      if (fa.json && fa.json.status === 1 && fa.json.data) form = fa.json.data;
+      else formProblem = fa.problem || JSON.stringify(fa.json || {}).slice(0, 160);
+      // An answer naming another return (the GSTR-1's, were rtn_typ ignored) is not taken.
+      const formTyp = form && String(form.rtn_typ || form.rtnTyp || form.return_type || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (formTyp && formTyp !== 'GSTR1A') { formProblem = 'the form details answered for ' + formTyp; form = null; }
+      const formFiled = !!(form && (form.status === 'FIL' || form.arn));
+      const formNotFiled = !!(form && !formFiled && form.status);
+      // 2. The summary.
+      banner('GSTR-1A ' + job.period + ': reading the summary…' + progress);
+      const sa = await g1Get(g1Base() + 'gstr1a/summary?rtn_prd=' + rtnPrd);
+      const summary = sa.json && sa.json.status === 1 && sa.json.data && typeof sa.json.data === 'object' ? sa.json.data : null;
+      const sumSecs = summary ? g1SummarySections(summary) : {};
+      const summaryProblem = summary ? '' : (sa.problem || JSON.stringify(sa.json || {}).slice(0, 160));
+      // No GSTR-1A: the form details say so, the summary is refused as "no data /
+      // not filed", or (filing not confirmed) the summary lists no records.
+      const summaryNone = !summary && !sa.problem && !!sa.json && g1aNotFiled(sa.json);
+      const summaryEmpty = !!summary && g1aSummaryEmpty(sumSecs);
+      if (formNotFiled || (!formFiled && (summaryNone || summaryEmpty))) {
+        const reason = formNotFiled ? 'the portal\'s form details say ' + form.status + ' (not filed)'
+          : summaryEmpty ? 'the GSTR-1A summary lists no records' : 'the portal has no GSTR-1A for the month';
+        const wrote = await g1aRecordNone(job, cur, reason, { portal_status: (form && form.status) || null, ...(summary ? { summary } : {}), ...(formProblem ? { formProblem } : {}), ...(summaryProblem ? { summaryProblem } : {}) });
+        banner('GSTR-1A ' + job.period + ': no GSTR-1A filed' + (wrote ? '' : ' (the row says otherwise; left as it was)') + ' — next month.' + progress, wrote ? '#64748b' : '#f59e0b');
+        await sleep(800);
+        await g1Next(job, 'GSTR-1A');
+        return;
+      }
+      if (!summary && !formFiled) {
+        const why = 'GSTR-1A summary unavailable (' + (summaryProblem || 'no answer') + ')';
+        await g1aRecordFailure(job, cur, why);
+        banner('GSTR-1A ' + job.period + ': ' + why + ' — next month.' + progress, '#f59e0b');
+        await sleep(1000);
+        await g1Next(job, 'GSTR-1A');
+        return;
+      }
+      // 3. The portal's file first: ready → the whole return in one go.
+      banner('GSTR-1A ' + job.period + ': asking the portal for its file' + (sweep ? ' (second try, waiting up to 3 minutes)' : '') + '…' + progress);
+      const file = await g1OfflineFile(rtnPrd, sweep ? 180000 : 0, rt.typ);
+      let json = null, source = '';
+      const sectionNotes = {};
+      if (file.json) { json = file.json; source = 'file'; }
+      if (!json) {
+        // 4. Section by section: those the summary lists with records (every
+        // section when it lists none or could not be read).
+        json = { gstin: cur.creds && cur.creds.gstin, fp: rtnPrd };
+        source = 'sections';
+        const listed = Object.keys(sumSecs).length > 0;
+        const wanted = g1Sections().filter((s) => !listed || (sumSecs[s.sec] && sumSecs[s.sec].expected > 0) || ['NIL', 'HSN', 'DOC_ISSUE'].includes(s.sec));
+        let i = 0;
+        for (const s of wanted) {
+          i++;
+          const info = sumSecs[s.sec];
+          const n = info && info.expected ? ' (' + info.expected + ' records' + (s.by === 'ctin' && info.cpty.length ? ', ' + info.cpty.length + ' parties' : '') + ')' : '';
+          banner('GSTR-1A ' + job.period + ': reading ' + s.sec + n + ', section ' + i + ' of ' + wanted.length + '…' + progress);
+          const r = await g1ReadSection(job, rtnPrd, s, info, rt);
+          if (r.data !== undefined) json[s.key] = r.data;
+          sectionNotes[s.sec] = { api: job.g1aApi && job.g1aApi[s.sec] ? 'gstr1a/' + job.g1aApi[s.sec] : undefined, problem: r.problem, failedParts: r.failedParts };
+          await setJob(job);
+        }
+      }
+      // 5. Checked and saved.
+      const check = g1Check(json, sumSecs, sectionNotes);
+      if (!summary) check.complete = false; // nothing to check the read against
+      const now = new Date().toISOString();
+      json._gstk = {
+        v: EXT_VERSION, mode: 'gstr1a_pull', source, complete: check.complete, at: now,
+        filed: formFiled ? true : null, portal_status: (form && form.status) || null,
+        fileRequested: source !== 'file', ...(file.problem ? { fileProblem: file.problem } : {}),
+        ...(formProblem ? { formProblem } : {}), ...(summaryProblem ? { summaryProblem } : {}),
+        summary: summary || null,
+        sections: check.sections,
+      };
+      const head = await g1aHead(cur, job.period);
+      const patch = {
+        full_json: json, full_json_pulled_at: now, updated_at: now, pulled_at: now,
+        summary: { source: 'gstr1a_pull', outcome: 'ok', complete: check.complete, data_source: source, portal_status: (form && form.status) || null, ext_version: EXT_VERSION, at: now },
+      };
+      // The ARN and date are left to the filed-return pull (e-Filed Returns,
+      // confirmed live): this mode's form details address is not confirmed, so
+      // what it said is kept in _gstk.form only, and an ARN or date on the row
+      // is never touched here.
+      if (form) json._gstk.form = { status: form.status || null, arn: form.arn || null, fil_dt: form.fil_dt || null };
+      if (formFiled) { if (!(head && head.status === 'Filed')) patch.status = 'Filed'; }
+      else if (!g1aProtected(head)) patch.status = 'Figures pulled (filing not confirmed)';
+      let saved = true;
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1A', patch); } catch (e) { saved = false; }
+      if (!saved) await g1aRecordFailure(job, cur, 'the figures were read but could not be saved');
+      const short = Object.entries(check.sections).filter(([, x]) => !x.ok).map(([k, x]) => k + (x.read !== null && x.expected ? ' ' + x.read + '/' + x.expected : ''));
+      if (!check.complete && !sweep) job.g1Later = [...new Set([...(job.g1Later || []), job.period])];
+      debugPanel([
+        'STEP: GSTR-1A pull  (' + location.pathname + ')',
+        'filed (form)      : ' + (formFiled ? 'yes' : form ? 'portal status ' + form.status : 'not read (' + formProblem + ')'),
+        'source            : ' + (source === 'file' ? "the portal's offline file" : 'read section by section'),
+        'complete          : ' + (check.complete ? 'yes' : 'no — ' + (short.join(', ') || 'no summary to check against')),
+      ]);
+      banner('GSTR-1A ' + job.period + (saved ? ' → saved ✓ ' : ' → could not be saved ') + (check.complete ? '(complete' + (source === 'file' ? ', portal file)' : ', read section by section)') : '(incomplete: ' + (short.join(', ') || 'no summary') + (sweep ? ')' : '; tried again at the end of the run)')) + progress, saved && check.complete ? '#16a34a' : '#f59e0b');
+      await sleep(900);
+      await g1Next(job, 'GSTR-1A');
+    } catch (e) {
+      if ((e && e.g1Session)) {
+        // The session dropped: the usual bounce (re-login, three at most) brings the tab back to this month.
+        banner('GSTR-1A ' + job.period + ': the portal session dropped (' + e.message + ') — logging in again to carry on…' + progress, '#f59e0b');
+        await setJob(job);
+        await sleep(800);
+        location.href = 'https://services.gst.gov.in/services/login';
+        return;
+      }
+      banner('GSTR-1A ' + job.period + ': ' + ((e && e.message) || 'unknown error') + ' — next month.' + progress, '#dc2626');
+      await g1aRecordFailure(job, cur, (e && e.message) || 'unknown error');
+      await sleep(1200);
+      await g1Next(job, 'GSTR-1A');
+    } finally {
+      stopBeat();
+    }
   }
 
   // ── 0.8.4: e-invoice pull ────────────────────────────────────────────────

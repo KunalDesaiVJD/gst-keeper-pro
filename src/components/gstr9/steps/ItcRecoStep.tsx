@@ -1,3 +1,4 @@
+import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
 import { itcBuilderReversal } from '../gstr9form/sourceTargets';
 import Table14Card from '../reco/Table14Card';
@@ -703,6 +704,7 @@ const ItcRecoStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="itc" />
+      <BridgeHints tab="itc" />
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="ITC reco" value={tab}>
           <StepTab value="working" title="Tables 6 and 7 tied to 6A2 and the books; 6A1 and the typed Table 6 rows (6G, 6K, 6L, 6M)">
