@@ -197,6 +197,14 @@ export const planAllClientsGstr3b = async ({ periods }: { periods: string[] }): 
   return { jobs, note: `Each client needs its own CAPTCHA in the portal tab.${left}` };
 };
 
+/**
+ * A GSTR-1 record read "section by section" in which no section answered
+ * (extension 0.19.1 to 0.21.2 saved those as complete: every section gave the
+ * portal's web page instead of data): it holds no document and no HSN line.
+ */
+export const hollowGstr1 = (src: string | null | undefined, secs: Record<string, { problem?: string } | null> | null | undefined): boolean =>
+  src === 'sections' && !!secs && typeof secs === 'object' && Object.values(secs).every((x) => !!x && !!x.problem);
+
 /** The extension that reads GSTR-1 section by section (gstr1_full_pull). */
 export const GSTR1_FULL_PULL_VERSION = '0.19.1';
 
@@ -217,8 +225,8 @@ export const planGstr1JsonYear = async ({ clientId, periods, extVersion }: { cli
   const { data, error } = await table.select('period_month, full_json_pulled_at, gstk:full_json->_gstk')
     .eq('client_id', clientId).eq('return_type', 'GSTR1').in('period_month', months);
   if (error) throw error;
-  const rows = (data || []) as { period_month: string; full_json_pulled_at: string | null; gstk: { complete?: boolean } | null }[];
-  const have = new Set(rows.filter((r) => r.full_json_pulled_at && (!r.gstk || r.gstk.complete !== false)).map((r) => r.period_month));
+  const rows = (data || []) as { period_month: string; full_json_pulled_at: string | null; gstk: { complete?: boolean; source?: string; sections?: Record<string, { problem?: string } | null> } | null }[];
+  const have = new Set(rows.filter((r) => r.full_json_pulled_at && (!r.gstk || (r.gstk.complete !== false && !hollowGstr1(r.gstk.source, r.gstk.sections)))).map((r) => r.period_month));
   const full = !!extVersion && compareVersions(extVersion, GSTR1_FULL_PULL_VERSION) >= 0;
   const mode = full ? 'gstr1_full_pull' : 'gstr1_json_pull';
   const what = full ? 'GSTR-1, every section,' : 'Filed GSTR-1 JSON';
