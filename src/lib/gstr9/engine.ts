@@ -15,6 +15,7 @@ import {
   Gstr9ManualDoc,
   HsnRow,
   GSTR9C_T5_KEYS,
+  GSTR9C_T11_KEYS,
   GSTR9C_T5_SUB,
   GSTR9C_T9_OTHER_KEYS,
   GSTR9C_T9_RATE_KEYS,
@@ -47,6 +48,7 @@ import {
   R42_CLASS_DEFAULT,
 } from './types';
 import { emptyRule42 } from './defaults';
+import { getPath, pnum, portalPathLabel } from './portalParser';
 import { computeRule42, R42_CLASS_COUNTS, R42_NON_TAXABLE_LEGACY, type R42Tag, type Rule42Result } from './rule42';
 import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './builderAdvances';
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
@@ -1287,8 +1289,19 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       balance: maxT0(subT(payable, setOff)), overSetOff: maxT0(subT(setOff, payable)),
     };
   };
+  // GSTR-9C Tables 11 and 16 (additional amount payable, 12 Dec 2026): what the 9C declares payable is in
+  // Payables. Table 11 is the un-reconciled payment (9R), the same tax as the clause-9 difference, and Table 16
+  // the un-reconciled ITC, the same as Annexure-3 row 3: only what the 9C declares above those rows is added,
+  // so nothing is counted twice. Workings locked before BVP_FROM keep the earlier register.
+  const c9cOn = !ctx.no9c && !ctx.bvpLegacy;
+  const c11Tax = c9cOn ? addT(...GSTR9C_T11_KEYS.map((k) => taxOf(docs.gstr9c.t11?.[k] ?? val()))) : tax();
+  const c16 = docs.gstr9c.t16;
+  const c16Tax = c9cOn && c16 ? tax(num(c16.C), num(c16.A), num(c16.B), num(c16.D)) : tax();
+  const c11Extra = maxT0(subT(c11Tax, maxT0(ann1PayDiff)));
+  const c16Extra = maxT0(subT(c16Tax, maxT0(excessItc)));
   const payOutput = payableSide('output', [
     { key: 'clause9', label: 'Clause 9 difference — tax payable as per books less paid in GSTR-9 Table 9 (Annexure-3 row 1)', value: ann1PayDiff },
+    ...(isNonZeroT(c11Extra) ? [{ key: 'c11', label: 'GSTR-9C Table 11: additional tax payable above the clause 9 difference', value: c11Extra }] : []),
     { key: 'rcm', label: 'RCM to be paid (Annexure-3 row 2)', value: rcmToPay },
     { key: 'other', label: 'Other payments — output (Annexure-3 row 4)', value: otherOf('output') },
   ]);
@@ -1307,6 +1320,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   }
   const payInput = payableSide('input', [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
+    ...(isNonZeroT(c16Extra) ? [{ key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above Annexure-3 row 3', value: c16Extra }] : []),
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
     ...(r42On && r42Turnover ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
@@ -1508,6 +1522,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       children?: (key: string) => boolean;
       /** Month lines: the year's total difference of the same comparison (a timing disposition needs it to tie). */
       yearDiff?: ValTax;
+      /** An ITC line whose a − b is books − return: the disposition reads it the other way round (return − books). */
+      itcFlip?: boolean;
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1540,7 +1556,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         staleB = Math.max(hasTax ? maxAbs(subV(diff, at)) : 0, hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9;
       }
       const problem = needs
-        ? bvpProblem({ disposition: dispositionOf(jb), text: textB, diff: residual, hasTax, hasTaxable, tol, t10: t10.t, t11: t11.t, rowsTogether, yearDiff: opts.yearDiff ?? null })
+        ? bvpProblem({
+          key, disposition: dispositionOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rowsTogether, yearDiff: opts.yearDiff ?? null,
+        })
         : null;
       const open = needs && (!!problem || staleB);
       diffs.push({
@@ -1615,13 +1634,21 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   };
   const dtoMissing = active.filter((m) => !outPresent[m] && !inQuarter(qOut, m) && isNonZeroT(dtoMonths[m].net));
   missingLine('dto.no3b', 'portal', 'Output tax', dtoMissing, addT(...dtoMissing.map((m) => dtoMonths[m].net)));
+  // Month lines against the GSTR-3B are books-vs-portal lines (12 Dec 2026): a disposition closes them,
+  // a timing one only while the year's total of the compared months ties.
+  const dtoBooksOf = (m: MonthKey) => {
+    const q = qOut.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
+    return q ? addT(...q.map((k) => dtoMonths[k].net)) : dtoMonths[m].net;
+  };
+  const dtoYear = withT(0, addT(...FY_MONTHS.filter((m) => outPresent[m]).map((m) => subT(dtoBooksOf(m), dtoMonths[m].asPer3B))));
   FY_MONTHS.forEach((m) => {
     if (!outPresent[m]) return;
     const q = qOut.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
-    const books = q ? addT(...q.map((k) => dtoMonths[k].net)) : dtoMonths[m].net;
+    const books = dtoBooksOf(m);
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dto.${m}`, 'duties', `Output tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtoMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net sales tax (books, quarter)' : 'Net sales tax (books)', bLabel: 'As per GSTR-3B',
+      bvp: true, yearDiff: dtoYear,
     });
   });
   push('dto.pl', 'duties', 'Output tax: P&L vs Duties & Taxes (annual)', withT(0, dtoAsPerPl), withT(0, dtoTotals.net), {
@@ -1642,13 +1669,19 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         direction: 'Books − 3B', aLabel: 'Books (months not active)', bLabel: 'As per GSTR-3B (excl. RCM)',
       });
   }
+  const dtiBooksOf = (m: MonthKey) => {
+    const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
+    return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
+  };
+  const dtiYear = withT(0, addT(...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => subT(dtiBooksOf(m), dtiMonths[m].asPer3B))));
   FY_MONTHS.forEach((m) => {
     if (!itcPresent[m]) return;
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
-    const books = q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
+    const books = dtiBooksOf(m);
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dti.${m}`, 'duties', `Input tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtiMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)', bLabel: 'As per GSTR-3B (excl. RCM)',
+      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, itcFlip: true,
     });
   });
   if (isNonZeroT(lye)) {
@@ -1693,9 +1726,20 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   push('itc.6J', 'itc', 'Table 6J: ITC availed (6I) vs 6A2', withT(0, t6.I), withT(0, t6.A2), {
     direction: '6I − 6A2', aLabel: '6I', bLabel: '6A2',
   });
+  // 7J against the books is the ITC side's books-vs-portal line (12 Dec 2026): 6J and Annexure-2 J are nil by
+  // construction (6B input services balances to 6A2), so this is where a difference in ITC shows. Claimed above
+  // the books: Table 12 or DRC-03 (Payables carries the gap not in Table 12); below: Table 13 or lapsed.
   push('itc.books', 'itc', 'ITC for the year: GSTR-9 7J vs books', withT(0, t7J), withT(0, asPerBook), {
-    direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: true,
+    direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: bvpLegacy, bvp: !ctx.noItcBuilder,
   });
+  // 4B(1) of the GSTR-3Bs against what GSTR-9 says it held (7A2, Rule 42 / 43 as reversed, 7E): equal unless
+  // 7E (or 7A2 / 7C / 7D above 4B(1)) was typed.
+  const t7In4B1 = addT(t7.A2, r42In4B1, r43In4B1, t7.E);
+  if (!bvpLegacy && !ctx.noItcBuilder && (anyMonthPresent || isNonZeroT(monthly4B1)) && maxAbs(withT(0, subT(t7In4B1, monthly4B1))) > tol + 1e-9) {
+    push('itc.7e4b1', 'itc', 'Table 7 (7A2 + Rule 42 / 43 + 7E) vs reversed in GSTR-3B 4B(1)', withT(0, t7In4B1), withT(0, monthly4B1), {
+      direction: 'GSTR-9 − 3B', aLabel: '7A2 + 7C/7D reversed + 7E', bLabel: 'GSTR-3B 4B(1)', bvp: true,
+    });
+  }
   push('ann1.income', 'annexures', 'Annexure-1: income as per books vs GSTR-9', ann1E, ann1F, {
     direction: 'Books − GSTR-9', aLabel: 'Total as per books (E)', bLabel: 'Auto-calculated GSTR-9 (F)', hasTaxable: true,
     bvp: true, children: (k) => isOutRow(k) || /^rcm\./.test(k),
@@ -1717,6 +1761,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ['5E', 'Nil rated', g5.E.t, num(T5P.nil)],
       ['5F', 'Non-GST supply', g5.F.t, num(T5P.non_gst)],
       ['5H', 'Credit notes', g5.H.t, num(T5P.cr_nt)],
+      ...(bvpLegacy ? [] : [
+        ['5I', 'Debit notes', g5.I.t, num(T5P.dr_nt)],
+        ['5J', 'Amendments (+)', g5.J.t, num(T5P.amd_pos)],
+        ['5K', 'Amendments (−)', g5.K.t, num(T5P.amd_neg)],
+      ] as Array<[string, string, number, number]>),
     ];
     t5Pairs.forEach(([code, label, books, portal]) => {
       if (Math.abs(books) < 0.005 && Math.abs(portal) < 0.005) return;
@@ -1744,6 +1793,51 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   if (isNonZeroT(t8CNeg)) {
     push('g9.8C', 'gstr9', 'Table 8C below nil: the portal takes no negative 8C', withT(0, t8CNeg), val(), {
       direction: '8C below nil', aLabel: '8C (negative part)', bLabel: 'Nil',
+    });
+  }
+  // Table 14 is the differential tax on Tables 10 and 11 (12 Dec 2026): its payable is the tax on 10 less 11
+  // (never below nil), all of it paid, and what is paid stands behind a DRC-03 set-off in Payables (the clause-9
+  // payable already carries the tax of a supply declared only in Table 10, as Table 9 does not hold it).
+  if (!bvpLegacy) {
+    const t14Payable = tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable);
+    const t14PaidG = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
+    const t14Due = maxT0(subT(taxOf(t10), taxOf(t11)));
+    if (isNonZeroT(t14Due) || isNonZeroT(t14Payable) || isNonZeroT(t14PaidG)) {
+      push('g9.t14.payable', 'gstr9', 'Table 14 payable vs tax on Table 10 less Table 11', withT(0, t14Payable), withT(0, t14Due), {
+        direction: '14 − (10 − 11)', aLabel: 'Table 14 payable', bLabel: 'Tax on 10 − 11',
+        mustTie: 'Table 14 is the differential tax on Tables 10 and 11. Type its payable as the tax in Table 10 less the tax in Table 11, per head.',
+      });
+      push('g9.t14.paid', 'gstr9', 'Table 14 paid vs payable', withT(0, t14PaidG), withT(0, t14Payable), {
+        direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable',
+        mustTie: 'Pay the whole of Table 14 by DRC-03 before filing, and type it as paid.',
+      });
+      const notBacked = maxT0(subT(t14PaidG, payOutput.setOffDrc03));
+      if (isNonZeroT(notBacked)) {
+        push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a DRC-03 set-off in Payables', withT(0, notBacked), val(), {
+          direction: 'Paid − DRC-03', aLabel: 'Paid without a DRC-03', bLabel: 'Nil',
+          mustTie: 'Record the DRC-03 that paid Table 14 on Payables (output side) as a set-off.',
+        });
+      }
+    }
+  }
+  // A system-computed GSTR-9 figure typed over by hand (12 Dec 2026): the books are compared with the typed
+  // figure, so the change itself needs a reason against what the portal computed. Cells typed before the
+  // system figure was kept (PortalDoc.system) carry none and show no line.
+  if (!bvpLegacy) {
+    Object.entries(P.system ?? {}).forEach(([path, sys]) => {
+      if (!P.manual?.[path]) return;
+      const now = pnum(getPath(P, path));
+      if (Math.abs(now - num(sys)) < 0.005) return;
+      push(`typed.${path}`, 'portal', `Typed over the system-computed GSTR-9: ${portalPathLabel(path)}`, val(now), val(num(sys)), {
+        direction: 'Typed − System', aLabel: 'Typed', bLabel: 'System-computed', hasTaxable: true, hasTax: false,
+      });
+    });
+    if (t9Portal) TABLE9_HEADS.forEach((h) => {
+      const o = G.t9Payable?.[h];
+      if (o === null || o === undefined || Math.abs(num(o) - num(T9[h].payable)) < 0.005) return;
+      push(`typed.t9payable.${h}`, 'gstr9', `Table 9 ${h.toUpperCase()} payable typed over the system-computed figure`, withT(0, headT(h, num(o))), withT(0, headT(h, num(T9[h].payable))), {
+        direction: 'Typed − System', aLabel: 'Typed', bLabel: 'System-computed',
+      });
     });
   }
   push('g9.8D', 'gstr9', 'Table 8D: ITC in GSTR-2B not availed [8A − (8B + 8C)]', withT(0, t8.A), withT(0, addT(t8.B, t8.C)), {
@@ -2002,7 +2096,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   if (d.open && d.mustTie) {
     // A not-yet-pulled cell says "Pull filed GSTR-9"; a legacy (locked before 10 Dec 2026) one still asks to confirm it.
     const g9 = d.key.startsWith('gstr9c.g9filed.');
-    return { kind: 'open', label: !g9 ? 'Must match GSTR-9' : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
+    return { kind: 'open', label: !g9 ? (d.key.startsWith('gstr9c.') ? 'Must match GSTR-9' : 'Must tie') : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
   }
   if (d.bvp) {
     // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".

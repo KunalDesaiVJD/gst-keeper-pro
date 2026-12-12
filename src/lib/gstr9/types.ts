@@ -447,6 +447,12 @@ export interface PortalDoc {
   manual: Record<string, true>;
   /** Expressions typed into portal cells, keyed by field path (e.g. "months.oct.outTax.i"). */
   f?: Formulas;
+  /**
+   * The system-computed GSTR-9 figure a cell held when it was first typed over (12 Dec 2026), keyed by
+   * field path ("gstr9.table4.b2b.c"). The working compares the typed figure with it (a reason is needed);
+   * a re-import takes the entry off. Cells typed before 12 Dec 2026 have none.
+   */
+  system?: Record<string, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -843,7 +849,7 @@ export interface RemarkEffect {
 }
 
 /** What happened to a books-vs-portal difference (bvpRule.ts, 11 Dec 2026). */
-export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing';
+export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing' | 't12' | 't13' | 'lapsed';
 
 export interface Justification {
   text: string;

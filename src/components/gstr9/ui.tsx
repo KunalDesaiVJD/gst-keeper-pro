@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_DISPOSITIONS, dispositionOf } from '@/lib/gstr9/bvpRule';
+import { BVP_DISPOSITIONS, bvpDispositionsFor, dispositionOf } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
@@ -257,7 +257,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           {!d.open && d.mustTie === G9_PROVISIONAL_NOTE ? (
             <div className="text-xs text-muted-foreground">{G9_PROVISIONAL_NOTE}</div>
           ) : !d.open ? (
-            <div className="text-xs text-muted-foreground">Matches the filed GSTR-9, as the portal checks.</div>
+            <div className="text-xs text-muted-foreground">{d.key.startsWith('gstr9c.') ? 'Matches the filed GSTR-9, as the portal checks.' : 'Ties.'}</div>
           ) : isG9TieKey(d.key) ? (
             <G9TieGuideView lineKey={d.key}>
               {confirmable && !readOnly && (
@@ -327,7 +327,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
               <>
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">What happened to this difference</div>
                 <div className="grid grid-cols-2 gap-1">
-                  {BVP_DISPOSITIONS.map((o) => (
+                  {bvpDispositionsFor(d.key).map((o) => (
                     <button
                       key={o.key}
                       type="button"
