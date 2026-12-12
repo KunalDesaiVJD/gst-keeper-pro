@@ -53,3 +53,31 @@ Successful writes to `gst_filed_returns` send `pulled_at`. Failed writes send `u
 - **PDF:** the same field, and a "Data pulls" section.
 
 All times are IST, through `src/lib/pullStamp.ts`.
+
+## The filed GSTR-1 file, a year at a time (extension 0.21.3, 12 Dec 2026)
+
+**What went wrong.** The GSTR-1 reports (HSN Summary, Summary, Customer Wise, and the others whose Pull is
+`gstr1_json_pull`) read the portal's offline GSTR-1 file. The portal prepares a file it has not prepared
+before in up to 20 minutes. Up to 0.21.2 the Pull asked for one month, waited about 90 seconds, wrote
+`PENDING` and moved on, so a 12-month Pull walked through every month but saved only those already
+prepared: KV Infocom 1 of 12 (9 Dec 2026), Tisha International 1 of 12, Sarkhej Motor Transport 3 of 12,
+SBL-GJ stopped at Nov 2025 when its session dropped (11 Dec 2026). It looked like the Pull stopping midway.
+
+**What happens now.**
+- Every month of the Pull is asked first (one call each, 1.5 s apart), so the portal prepares them side
+  by side. The months still being prepared are asked again every 30 seconds; each is saved the moment its
+  file is ready. The Pull waits as long as files keep arriving and gives up 25 minutes after the last new
+  file (2 hours at most).
+- Each month's row says where it stands as it changes: `PENDING: the portal is preparing the file (asked
+  HH:MM IST)`, the file itself (status `Filed`), `NOT FILED / NOT FOUND`, `PULL FAILED: <why>` (after five
+  failed asks in a row; a passing fault is tried again), or at the end `PENDING: the portal had not prepared
+  this month's file after N min …; Pull again (Fetch missing)`.
+- A dropped session logs in again (three times at most) and carries on with the months not yet saved; a
+  month saved is never asked again.
+- The Reports page shows the Pull month by month while it runs (`PullLiveStatus`: Saved, Portal preparing,
+  Not pulled, Waiting; read every 20 seconds), the Pull dialog says what the last Pull said of a month it
+  did not bring, and the HSN report's coverage notes carry it too.
+- `gstr1_full_pull` (the full-year documents report) no longer saves a month whose section-by-section read
+  got no answer at all (every section a web page, as live since 4 Dec 2026); such a record saved before is
+  counted as not held (`hollowGstr1`), so Fetch missing asks for it again.
+- Test: `extension/test/31-gstr1-json-collect.test.mjs`.

@@ -16,6 +16,7 @@ import { coverageStamps, loadPullCoverage, modeWords, monthsRange, runsQueue } f
 import { REPORTS_CATALOG } from '@/lib/reportsCatalog';
 import { ReportsBrowser } from '@/components/reports/ReportsBrowser';
 import { ReportPreviewDialog } from '@/components/reports/ReportPreviewDialog';
+import { PullLiveStatus, type PullLiveRun } from '@/components/reports/PullLiveStatus';
 import type { ReportTable } from '@/utils/allClientsReports';
 import { buildForPeriods, oneMonthPerYear } from '@/lib/reportPeriodMerge';
 import { describeJob } from '@/utils/gstr2aVs2bReports';
@@ -41,6 +42,8 @@ const ReportsPage: React.FC = () => {
   // the extension's ledger chain).
   const [extVersion, setExtVersion] = useState<string | null>(null);
   const [pullingKey, setPullingKey] = useState<string | null>(null);
+  // The Pull running now, month by month (PullLiveStatus).
+  const [liveRun, setLiveRun] = useState<PullLiveRun | null>(null);
   // Multi-select periods, local to Reports — the global Month context stays
   // a single value for every other page, so this seeds from it once but
   // doesn't write back. View/Excel/PDF combine every selected period into
@@ -155,7 +158,7 @@ const ReportsPage: React.FC = () => {
         pendingRunRef.current = null;
         if (run && !result.ok) void run.failed(String(result.error || 'no reason given'));
         if (result.ok) toast.success('Portal opening in a new tab — type the CAPTCHA there. Once it finishes, come back and reopen this report\'s Preview (it checks for new data automatically for a few minutes if the preview is already open).');
-        else toast.error('Could not start the pull: ' + result.error);
+        else { toast.error('Could not start the pull: ' + result.error); setLiveRun(null); }
       }
     };
     window.addEventListener('message', onMsg);
@@ -255,6 +258,8 @@ const ReportsPage: React.FC = () => {
       if (j.mode === 'gstr9_8a_pull') return 420;
       // A full GSTR-1 pull reads every section of up to twelve months: about 2 minutes a month.
       if (j.mode === 'gstr1_full_pull') return Math.max(36, j.periods.length * 15 + 30);
+      // 0.21.3: the filed GSTR-1 file of every month is asked for at once and collected as the portal prepares it (up to ~25 minutes).
+      if (j.mode === 'gstr1_json_pull') return Math.max(36, 180 + j.periods.length * 6);
       // A year of e-invoice details: about a minute a month on the GSTR-1 dashboard (0.19.5).
       if (j.mode === 'einvoice_year_pull') return Math.max(36, j.periods.length * 8 + 30);
       // A vendor GSTIN lookup: about 15 seconds a GSTIN; an IRP e-invoice check about 30 (each CAPTCHA filled first).
@@ -263,6 +268,12 @@ const ReportsPage: React.FC = () => {
       return Math.max(36, j.periods.length * 4 + 18);
     };
     const pollAttempts = [job, ...queue].reduce((n, j) => n + attemptsFor(j), 0);
+    // Month by month while it runs: the selected client's months of every job sent.
+    if (!job.clientIds && report.pull?.needsMonth) {
+      const months = [...new Set([job, ...queue].filter((j) => !j.clientId).flatMap((j) => j.periods))].filter((m) => /^\d{2}\/\d{4}$/.test(m));
+      const client = clients.find((c) => c.id === (job.clientId ?? selectedClientId));
+      if (months.length) setLiveRun({ report, clientId: job.clientId ?? selectedClientId ?? null, clientName: client?.name ?? null, months, startedAt: Date.now() });
+    }
     if ([job, ...queue].some((j) => j.mode === 'einvoice_year_pull')) einvYearPullRef.current = true;
     if (job.clientIds) {
       // Several clients, one period: the extension's all-clients pull logs each in turn.
@@ -319,7 +330,7 @@ const ReportsPage: React.FC = () => {
       }, 10000);
       pollRef.current = { key: report.key, timer };
     }
-  }, [selectedClientId, selectedPeriods, extVersion, previewOpen, previewReport, stopPreviewPoll, user, withPulls]);
+  }, [selectedClientId, selectedPeriods, extVersion, previewOpen, previewReport, stopPreviewPoll, user, withPulls, clients]);
 
   const monthOptions = useMemo(() => {
     const months: { value: string; label: string }[] = [];
@@ -457,6 +468,7 @@ const ReportsPage: React.FC = () => {
           </button>
         </div>
       )}
+      {liveRun && <PullLiveStatus run={liveRun} onClose={() => setLiveRun(null)} />}
       <ReportsBrowser
         reports={REPORTS_CATALOG}
         monthOptions={monthOptions}

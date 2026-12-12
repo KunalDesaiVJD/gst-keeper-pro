@@ -2,6 +2,15 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-12 — 0.21.3: a year of filed GSTR-1 files asked at once and collected (v0.21.3)
+
+- **The filed GSTR-1 JSON pull (`gstr1_json_pull`, used by the GSTR-1 HSN Summary, Summary, Customer Wise and the other GSTR-1 reports) no longer gives up on a month after ~90 seconds.** Up to 0.21.2 each month asked the portal for its offline file and waited about 90 seconds; a file the portal had not prepared before takes up to 20 minutes, so a 12-month Pull walked through all twelve and saved only the 1 to 3 already prepared (KV Infocom 9 Dec 2026: 1 of 12; Tisha International 1 of 12, Sarkhej Motor Transport 3 of 12 on 11 Dec), writing `PENDING` for the rest, and each new Pull started the clock again.
+- **Now every month of the Pull is asked first** (one `offline/download/generate` call each, 1.5 s apart, so the portal prepares them side by side), then the months still being prepared are asked again every 30 seconds and **each is saved the moment its file is ready**. The Pull waits as long as files keep coming: it gives up only 25 minutes after the last new file (2 hours at most), then writes each month left `PENDING: the portal had not prepared this month's file after N min (time); Pull again (Fetch missing)`.
+- **Each month's state is written as it changes**: `PENDING: the portal is preparing the file (asked HH:MM IST)` when first asked, the JSON itself (status `Filed`) when saved, `NOT FILED / NOT FOUND` when the portal says so three times running, `PULL FAILED: <why>` after five failed asks in a row (a passing network fault is tried again next round). GST Keeper's Reports page shows them month by month while the Pull runs.
+- **A dropped session logs in again and carries on** with the months not yet saved (`job.g1j` keeps every month's state; a month saved is never asked again), up to three times; then every month not saved is written `PULL FAILED: the portal session kept dropping…`. The same is written when the login itself gives up (`advance`).
+- **`gstr1_full_pull` no longer saves a hollow month.** When its section-by-section read gets no answer at all (live since 4 Dec 2026 every section gives a web page), nothing is saved as the month's return; the month is written `PENDING` and tried again at the end of the run, as an incomplete month is.
+- `test/31-gstr1-json-collect.test.mjs`; `test/17-actor-headers.test.mjs` expects 0.21.3.
+
 ## 2026-12-10 — 0.21.2: the filed GSTR-9's tables for GSTR-9C (v0.21.2)
 
 - **`gstr9_pull` of a filed GSTR-9 now also reads Tables 4, 5, 9, 10 and 14** of the filed return (`returns2/auth/api/gstr9/getDetails?sec_name=TABLE4` …, the same call that already read Tables 6 and 7), kept as they came (`procRecordN` peeled) under `summary.g9cSections` of the `GSTR9_FILED` row, with each table's outcome in `g9cSections._read` (`ok`, `none` for the portal's "No Records found" (RT-9AS-1002), i.e. a nil table, or the error). GST Keeper reads GSTR-9C's 5Q, 7F, 9Q, 12E and 14S from them; they can no longer be typed.

@@ -186,6 +186,8 @@ interface HsnMonth {
   lines: HsnLine[];
   /** Table 12's totals when only the portal summary is held. */
   totals?: { txval: number; iamt: number; camt: number; samt: number; csamt: number };
+  /** The last Pull's word on a month it did not bring (the portal still preparing the file, a failure). */
+  pullNote?: string;
 }
 
 interface HsnReportTable extends ReportTable { hsnMonths?: HsnMonth[]; hsnClient?: ClientLite }
@@ -228,13 +230,15 @@ const loadHsnMonth = async (clientId: string, month: string): Promise<{ client: 
   const shortMonth = mmYyyyToShort(month);
   const [clientRes, filedRes, draftRes, versionsRes] = await Promise.all([
     supabase.from('clients').select('id, name, gstin').eq('id', clientId).maybeSingle(),
-    supabase.from('gst_filed_returns').select('full_json, summary').eq('client_id', clientId).eq('period_month', month).eq('return_type', 'GSTR1').maybeSingle(),
+    supabase.from('gst_filed_returns').select('full_json, summary, status').eq('client_id', clientId).eq('period_month', month).eq('return_type', 'GSTR1').maybeSingle(),
     supabase.from('gstr1_data').select('raw_json').eq('client_id', clientId).eq('period_month', shortMonth).maybeSingle(),
     supabase.from('gstr1_upload_versions').select('payload, action_type, status, version_number')
       .eq('client_id', clientId).eq('period_month', shortMonth).order('version_number', { ascending: false }).limit(50),
   ]);
   const client: ClientLite = (clientRes.data || { id: clientId, name: 'Unknown', gstin: '' }) as any;
-  const filed = filedRes.data as { full_json?: any; summary?: any } | null;
+  const filed = filedRes.data as { full_json?: any; summary?: any; status?: string | null } | null;
+  // What the last Pull said of a month it did not bring (extension 0.21.3 writes the time).
+  const pullNote = /^(PENDING|PULL FAILED|NOT FILED)/i.test(filed?.status || '') ? String(filed!.status).replace(/^PENDING:\s*/i, '') : undefined;
   const draft = (draftRes.data as { raw_json?: any } | null)?.raw_json;
   const versions = (versionsRes.data || []) as { payload: any; action_type: string; status: string }[];
 
@@ -244,8 +248,8 @@ const loadHsnMonth = async (clientId: string, month: string): Promise<{ client: 
     ?? versions.find((v) => hasHsn(v.payload));
   if (uploaded) return { client, month: { period: month, source: 'uploaded', lines: hsnLinesOf(uploaded.payload) } };
   const totals = hsnTotalsFromSummary(filed?.summary);
-  if (totals) return { client, month: { period: month, source: 'summary', lines: [], totals } };
-  return { client, month: { period: month, source: 'none', lines: [] } };
+  if (totals) return { client, month: { period: month, source: 'summary', lines: [], totals, pullNote } };
+  return { client, month: { period: month, source: 'none', lines: [], pullNote } };
 };
 
 const monthSort = (a: string, b: string) => {
@@ -310,6 +314,8 @@ const hsnTableOf = (client: ClientLite, months: HsnMonth[]): HsnReportTable => {
 
   const notes: string[] = [];
   if (missing.length) notes.push(`No GSTR-1 data held for ${describeMonths(missing.map((m) => m.period))} (${missing.length} month${missing.length === 1 ? '' : 's'}): pull the filed GSTR-1 with the Pull button, or import a draft on GSTR-1 Data.`);
+  const lastPull = sortedMonths.filter((m) => !m.lines.length && m.pullNote);
+  if (lastPull.length) notes.push(`Last Pull: ${lastPull.map((m) => `${formatMonthLabel(m.period)}: ${m.pullNote}`).join('; ')}.`);
   if (totalsOnly.length) notes.push(`${describeMonths(totalsOnly.map((m) => m.period))}: only the portal's GSTR-1 summary is held, so Table 12's totals are shown here but not its HSN-wise lines. Pull the filed GSTR-1 to add them to the HSN-wise table.`);
   if (sortedMonths.some((m) => m.source === 'draft' || m.source === 'uploaded')) notes.push('Months marked Books draft or As uploaded by this app are this app\'s own GSTR-1, not the copy filed on the portal. Pull the filed GSTR-1 before keying GSTR-9 Table 17.');
 
