@@ -1960,6 +1960,19 @@ function payables(c: Ctx): WorkingPaper {
   line(both, 'data', 'Payable — output and input', P.totals.payable);
   line(both, 'data', 'Set off so far', P.totals.setOff);
   line(both, 'total', 'Balance outstanding', P.totals.balance);
+  const bal = totalOf(P.totals.balance);
+  if (bal >= 0.005) {
+    both.row('data', [{ v: `STILL PAYABLE BY THE CLIENT after the set-offs recorded: ${bal.toFixed(2)}. Pay it by DRC-03 (or a GSTR-3B effect) and record it in the register.`, fill: 'bad' }, ...taxCells(P.totals.balance, heads), totalOf(P.totals.balance)]);
+  }
+  (P.notCarried ?? []).forEach((n) => {
+    both.row('data', [{ v: `Not carried: ${n.label}`, fill: 'bad' }, ...taxCells(n.value, heads), totalOf(n.value)]);
+  });
+  if ((P.drc03Lines ?? []).length) {
+    p.h2('BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03');
+    p.note('Shown beside the payable, not added to it: the clause 9 difference and the Annexure-3 rows already carry this tax.');
+    const dl = p.table(hd, { keyCols: 1 });
+    P.drc03Lines.forEach((l) => line(dl, 'data', l.label, l.tax));
+  }
 
   p.h2('SET-OFF REGISTER');
   p.note('Every set-off recorded, oldest first. Removed entries stay on the register, struck through, with who removed them and why; only live entries count above.');

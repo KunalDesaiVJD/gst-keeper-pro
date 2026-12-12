@@ -193,7 +193,14 @@ const Rule43Card: React.FC = () => {
       description="The capital goods register as Rule 43 reads it: each asset in common use gives Tm = Tc ÷ 60 a month for 60 months from its invoice; Te = E ÷ F × Tr each period, reversed in that period’s GSTR-3B. GSTR-9 7D takes Σ Te while the working is on (the Rule 42 switch)."
       excelRef="Rule 43 · GSTR-9 7D"
     >
-      {!on && <Note tone="info">The working is off: 7D stays as typed in Table 7. Switch on “Use for GSTR-9 7C” above to bring 7D from here too.</Note>}
+      {!on && (
+        <Note tone="info">
+          The working is off: 7D stays as typed in Table 7. Switch on “Use for GSTR-9 7C” above to bring 7D from here too.
+          {workings.ctx.payR43Legacy
+            ? ' Locked before 12 Dec 2026: what is still to reverse reaches Payables only with the switch on, as reviewed.'
+            : ' What is still to reverse, with its interest, goes to Payables all the same: the switch decides what 7D reports, not whether the client owes the reversal.'}
+        </Note>
+      )}
       <Note tone="position">
         Tc is the credit on the asset; one that moved from exempt or non-business use into common use counts its credit less 5 points for every quarter or part from the invoice (the same helper as s.18(6)). An asset leaves Tr from the month it is sold, and its sale is s.18(6)’s on Sales › Capital goods sold. No annual re-computation: 7D is Σ Te; Te short in a return goes to Payables with interest from its due date.
       </Note>
@@ -202,7 +209,7 @@ const Rule43Card: React.FC = () => {
       <div className="grid gap-2 sm:grid-cols-4">
         <KpiTile label="Assets in common use" value={W.commonCount} hint={`Tr ${fmtMoney(tot(W.tr))}`} />
         <KpiTile label="7D (all heads)" value={fmtMoney(tot(workings.g9.t7.D))} hint={W.t7DSource === 'override' ? 'Typed over in Table 7' : tot(workings.builderRev.r43) > 0.005 ? `Σ Te + builder ${fmtMoney(tot(workings.builderRev.r43))}` : 'Σ Te'} />
-        <KpiTile label="Still to reverse" value={fmtMoney(tot(W.payable))} tone={tot(W.payable) > 0.5 ? 'warn' : 'ok'} hint={tot(W.recredit) > 0.5 ? `Reversed ${fmtMoney(tot(W.recredit))} more than Te` : 'Goes to Payables'} />
+        <KpiTile label="Still to reverse" value={fmtMoney(tot(W.payable))} tone={tot(W.payable) > 0.5 ? 'warn' : 'ok'} hint={tot(W.recredit) > 0.5 ? `Reversed ${fmtMoney(tot(W.recredit))} more than Te` : workings.payables.input.components.some((c) => c.key === 'r43') ? 'In Payables' : 'Not in Payables'} />
         <KpiTile label="Interest u/s 50" value={fmtMoney(tot(W.interest))} />
       </div>
 

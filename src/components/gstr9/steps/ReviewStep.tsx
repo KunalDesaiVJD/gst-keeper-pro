@@ -1,4 +1,5 @@
 import React from 'react';
+import PayableAlert from '../payables/PayableAlert';
 import { useSearchParams } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -72,11 +73,13 @@ const ReviewStep: React.FC = () => {
         <StepTab value="history" title="Every change to the working, then the version snapshots">History &amp; versions</StepTab>
       </StepTabsList>
 
-      <TabsContent value="differences" className="mt-0">
+      <TabsContent value="differences" className="mt-0 space-y-2">
+        <PayableAlert where="review" />
         <DifferenceList />
       </TabsContent>
 
       <TabsContent value="signoff" className="mt-0 space-y-3">
+        <PayableAlert where="review" />
         <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
           <LockPanel />
           <ToleranceSetting />

@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ExternalLink, HandCoins, Lock } from 'lucide-react';
+import { ExternalLink, HandCoins, Lock, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -10,6 +10,7 @@ import { fmtMoney } from '../grid/money';
 import { KpiTile, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { fmtWhen, rupees, sumTax, useGoToStep } from '../overview/steps';
+import PayableAlert from '../payables/PayableAlert';
 import PayableDisclosure from '../payables/PayableDisclosure';
 import SetOffDialog from '../payables/SetOffDialog';
 import SetOffRegister from '../payables/SetOffRegister';
@@ -30,7 +31,21 @@ const TABS: PayablesTab[] = ['disclosure', 'register', 'drc03'];
  * Recording set-offs stays open after the lock.
  */
 const PayablesStep: React.FC = () => {
-  const { workings: w, period, locked, isStaff, drc03s, setOffs, financialYear } = useWorkspace();
+  const { workings: w, period, locked, isStaff, drc03s, setOffs, financialYear, refreshLive, liveReadAt } = useWorkspace();
+  // The figures are the live workings: every step's edit recomputes them at once. What other users or screens
+  // change outside the working's sheets (set-offs, DRC-03s synced from the portal, the capital goods register)
+  // is read again on opening the step and whenever the browser tab comes back into view.
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = React.useCallback(async () => {
+    setRefreshing(true);
+    try { await refreshLive(); } finally { setRefreshing(false); }
+  }, [refreshLive]);
+  useEffect(() => {
+    void refresh();
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refresh]);
   const go = useGoToStep();
   const [dialog, setDialog] = useState<{ open: boolean; side?: PayableSide }>({ open: false });
   const P = w.payables;
@@ -69,6 +84,8 @@ const PayablesStep: React.FC = () => {
           Provisional — these figures become final when a GST manager or Firm Admin verifies and locks the year (Review &amp; lock). A set-off paid before filing can be recorded now.
         </Note>
       )}
+
+      <PayableAlert where="payables" />
 
       {/* The figures to act on and the one way to act on them stay in sight whichever tab is open. */}
       <div className="flex flex-wrap items-center gap-2">
@@ -111,9 +128,45 @@ const PayablesStep: React.FC = () => {
               </SectionCard>
             ))}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            The rows come from <button type="button" className="text-primary hover:underline" onClick={() => go('annexures')}>Annexure-3</button>; an “other payment” is disclosed on the side chosen for it there.
+          <p className="flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground">
+            <span>
+              Recomputed live from the current workings: <button type="button" className="text-primary hover:underline" onClick={() => go('annexures')}>Annexure-3</button> (clause 9, RCM, excess ITC, other payments),
+              ITC reco › Rule 42/43 (reversal still due and its interest u/s 50), Sales › Capital goods sold (s.18(6)) and the set-off register; an “other payment” is disclosed on the side chosen for it in Annexure-3.
+            </span>
+            <span>
+              Set-offs, DRC-03s and the capital goods register read {liveReadAt ? `at ${liveReadAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'at load'}.
+            </span>
+            <button type="button" className="inline-flex items-center gap-0.5 text-primary hover:underline disabled:opacity-50" onClick={() => void refresh()} disabled={refreshing}>
+              <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} aria-hidden /> Read again
+            </button>
           </p>
+          {w.payables.drc03Lines.length > 0 && (
+            <SectionCard
+              title="Books-vs-portal lines closed as “Paid through DRC-03”"
+              description="Their tax is what the client pays by DRC-03. It is shown beside the payable, not added to it: the clause 9 difference and the Annexure-3 rows already carry it, and adding would count it twice."
+            >
+              <div className="overflow-x-auto rounded-md border">
+                <table className="w-full min-w-[720px] border-collapse text-sm" aria-label="Books-vs-portal lines paid through DRC-03">
+                  <thead className="bg-muted text-muted-foreground">
+                    <tr>
+                      <th className="border-b px-2 py-1.5 text-left font-semibold">Line</th>
+                      {HEADS.map(([h, l]) => <th key={h} className="w-24 border-b px-2 py-1.5 text-right font-semibold">{l}</th>)}
+                      <th className="w-24 border-b px-2 py-1.5 text-right font-semibold">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {w.payables.drc03Lines.map((l) => (
+                      <tr key={l.key}>
+                        <td className="border-b px-2 py-1"><button type="button" className="text-left text-primary hover:underline" onClick={() => go(l.step)}>{l.label}</button></td>
+                        {HEADS.map(([h]) => <td key={h} className="border-b px-2 py-1 text-right tabular-nums">{fmtMoney(l.tax[h])}</td>)}
+                        <td className="border-b px-2 py-1 text-right font-medium tabular-nums">{fmtMoney(sumTax(l.tax))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </SectionCard>
+          )}
         </TabsContent>
 
         <TabsContent value="register" className="mt-0">

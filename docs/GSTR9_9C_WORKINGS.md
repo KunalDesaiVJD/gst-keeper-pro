@@ -1178,3 +1178,30 @@ workings follow it, so reasons given before on books-vs-portal lines are open ag
 Run `node scripts/verify-gstr9-books-portal.mjs`.
 
 **Tables 10 and 11 (11 Dec 2026).** The tie is now **5N − 5F + 10 − 11**: the year's turnover (5N + 10 − 11, the figure shown above Table 17 as "Turnover") less non-GST supplies. Tables 10 and 11 are this FY's supplies declared or reduced through amendments in the next FY's returns; the books, and so an HSN summary filled from them, carry them, while 5N does not. Case: SBL-UK FY 2025-26, Table 17 from books ₹29,03,55,949 against 5N ₹21,21,68,482; the whole ₹7,81,87,467 excess was Table 10. This replaces the 5N less 5F tie of 1 Dec 2026 (also an elected position, not a firm sign-off). The database still reads the figure the app stamps, so a working stamped before this change is checked against the old figure until the page is reloaded and the step re-run; migration `20261211160000` only changes the wording of the database's refusal. `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs`.
+
+## 17. Payables are live, and say what the client still owes (12 Dec 2026)
+
+Kunal (12 Dec 2026, Shyam Girdhar FY 2025-26): the Payables step must follow every change on the other steps, and
+must say whenever anything is still payable after the DRC-03 set-offs.
+
+- **Live.** Payables, Annexure-3 and the alert are the engine's `w.payables`, recomputed on every edit of any step.
+  What other users or screens change outside the working's sheets (the set-off register, the DRC-03s synced from the
+  portal, the capital goods register) is read again on opening Payables and whenever the browser tab comes back
+  into view (`refreshLive` in `WorkspaceContext.tsx`), with a "Read again" link and the time it was read.
+- **Sources** (input side unless said): clause 9 difference (output, Annexure-3 row 1), RCM to pay (output, row 2),
+  excess ITC not reversed in Table 12 (row 3), other payments on the side chosen (row 4), Rule 42 still due and
+  interest u/s 50, Rule 43 still due and interest u/s 50, s.18(6) shortfall not reversed (Annexure-5).
+- **POSITION: Rule 43 reaches Payables on the register alone.** The Rule 42 switch ("Use for GSTR-9 7C / 7D")
+  decides what 7C / 7D report, not whether the client owes the reversal: Rule 43's shortfall and its interest are
+  carried whenever the capital goods register holds a common-use asset in the year (before, only with the switch
+  on, so Shyam Girdhar's 13.40 + 1.20 was on the Rule 43 card but not in Payables). Not for a builder with no
+  ITC, nor with the turnover method off. Rule 42 stays on its switch; with it off, a shortfall the working shows
+  is flagged on Payables, Overview and Review ("not carried"), never added.
+- **Alert.** `PayableAlert` on Overview, Review (both tabs) and Payables: "The client still has to pay ₹X after the
+  set-offs recorded so far", split output / input with the rows it comes from; red above the tolerance, amber
+  within it (still unpaid). The E1 export paper carries the same line.
+- **Books-vs-portal lines closed as "Paid through DRC-03"** (§16) are listed on Payables with their tax, beside the
+  payable and not added to it (clause 9 and the Annexure-3 rows already carry most of it; adding would count it
+  twice). When their tax is more than Payables carries, a warning asks for the rest in Annexure-3 row 4.
+- Workings locked before `PAY_R43_FROM` (`payables.ts`) keep Rule 43 on the switch while locked. Check:
+  `node scripts/verify-gstr9-rule42.mjs` case 22.
