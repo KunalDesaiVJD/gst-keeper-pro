@@ -1,3 +1,4 @@
+import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
 import { Badge } from '@/components/gstr9/badge';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -70,6 +71,7 @@ const RcmStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="rcm" />
+      <BridgeHints tab="rcm" />
       <RcmSummary />
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="RCM working" value={tab}>

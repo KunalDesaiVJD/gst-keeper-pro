@@ -27,6 +27,11 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
     Return dashboard: the portal's form details for `GSTR9` and `GSTR9C` of the FY
     (`03/YYYY`), saved as `GSTR9_STATUS` / `GSTR9C_STATUS` (Filed / Not filed, ARN,
     date of filing). Read-only (GET); GSTR9 confirmed live, `GSTR9C` not yet.
+  - **GSTR-1A figures** (`gstr1a_pull`, v0.21.4) — per month, the filed GSTR-1A's
+    sections (the portal's file, else `api/gstr1a/<section>`) saved on the `GSTR1A`
+    row as `full_json` in the GSTR-1 JSON's shape with a `_gstk` record; a month
+    with none says `No GSTR-1A filed`; never writes over an ARN or a Filed status.
+    Read-only (GET); the GSTR-1A addresses are not yet confirmed live.
 - For a **Reports Hub Pull with several jobs** (v0.20.0): the Pull's `queue` runs after
   its first job, in order, in the same tab; the same client keeps its portal login (no new
   CAPTCHA while the session lasts), another client is logged out and logged in. A tab

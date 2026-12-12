@@ -12,6 +12,7 @@ import { toChangeLogEntry, type ChangeLogEntry } from './audit';
 import { normalizeDoc, normalizeDocs } from './defaults';
 import type { Drc03Filing, PayableSide, SetOff, SetOffMethod } from './payables';
 import { gstr9Fp, periodsForFY } from './portalParser';
+import { nextFyAmendPeriods, type FiledG1Month } from './portalBridge';
 import { AnnualReturnDocs, DocKey, DOC_KEYS } from './types';
 
 export type PeriodStatus = 'not_started' | 'in_progress' | 'locked';
@@ -688,4 +689,40 @@ export async function loadPreviousYear(clientId: string, financialYear: string):
   const prev = `${start}-${String(start + 1).slice(-2)}`;
   const ws = await loadWorkspace(clientId, prev);
   return Object.values(ws.versions).some((v) => v > 0) ? ws : null;
+}
+
+/**
+ * The filed GSTR-1 / GSTR-1A the extension pulled (full_json), for the portal bridge
+ * (portalBridge.ts, hints only): this FY's GSTR-1 and GSTR-1A, and next FY's GSTR-1
+ * for April to November. The portal's own filed copies, never the app's GSTR-1 data.
+ */
+export async function loadBridgeReturns(clientId: string, financialYear: string): Promise<{
+  g1: FiledG1Month[];
+  g1a: FiledG1Month[];
+  g1Next: FiledG1Month[];
+}> {
+  const fyPeriods = periodsForFY(financialYear);
+  const nextPeriods = nextFyAmendPeriods(financialYear);
+  const { data, error } = await supabase
+    .from('gst_filed_returns')
+    .select('period_month, return_type, status, arn, filed_date, full_json, full_json_pulled_at, pulled_at')
+    .eq('client_id', clientId)
+    .in('return_type', ['GSTR1', 'GSTR1A'])
+    .in('period_month', [...fyPeriods, ...nextPeriods]);
+  if (error) throw error;
+  const rows = (data || []).map((r) => ({
+    period: r.period_month,
+    type: r.return_type,
+    json: r.full_json as unknown,
+    filedDate: r.filed_date,
+    arn: r.arn,
+    status: r.status,
+    pulledAt: r.full_json_pulled_at ?? r.pulled_at,
+  }));
+  const strip = ({ type: _t, ...m }: (typeof rows)[number]) => m;
+  return {
+    g1: rows.filter((r) => r.type === 'GSTR1' && fyPeriods.includes(r.period)).map(strip),
+    g1a: rows.filter((r) => r.type === 'GSTR1A' && fyPeriods.includes(r.period)).map(strip),
+    g1Next: rows.filter((r) => r.type === 'GSTR1' && nextPeriods.includes(r.period)).map(strip),
+  };
 }

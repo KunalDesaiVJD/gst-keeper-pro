@@ -10,6 +10,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { Gstr9Section } from '../portal/Gstr9Section';
 import { useExtensionBridge } from '../portal/useExtensionBridge';
 import { Gstr3bSection } from '../portal/Gstr3bSection';
+import { PortalBridgeSection } from '../portal/PortalBridgeSection';
 import { StepTab, StepTabsList } from '../reco/StepTabs';
 
 const SOURCE_TEXT: Record<string, string> = {
@@ -21,14 +22,15 @@ const SOURCE_TEXT: Record<string, string> = {
 
 /** URL parameter that remembers the open section (the page keeps ?client= and ?step= alongside). */
 const TAB_PARAM = 'portaltab';
-const TABS = ['gstr9', 'gstr3b'] as const;
+const TABS = ['gstr9', 'gstr3b', 'bridge'] as const;
 type TabKey = (typeof TABS)[number];
 
 /**
  * Step 1 — Portal data. Where every portal figure the workings compare
  * against comes from: the GSTR-9 system-computed JSON (annual) and the
  * as-filed GSTR-3B (monthly), pulled by the extension, uploaded, or typed.
- * The app's own GSTR-1 / GSTR-3B are never read (docs/GSTR9_9C_WORKINGS.md §5).
+ * The app's own GSTR-1 / GSTR-3B are never read (docs/GSTR9_9C_WORKINGS.md §5); the bridge tab
+ * reads the portal's filed GSTR-1 / GSTR-1A for hints only (§18).
  */
 const PortalStep: React.FC = () => {
   const { client, docs } = useWorkspace();
@@ -96,6 +98,9 @@ const PortalStep: React.FC = () => {
               {fromPortal}/12 from the portal{typedMonths ? ` · ${typedMonths} typed` : ''}
             </Badge>
           </StepTab>
+          <StepTab value="bridge" title="Why the system-computed GSTR-9 differs from GSTR-1, GSTR-1A and 3B">
+            GSTR-9 vs GSTR-1 / 3B
+          </StepTab>
         </StepTabsList>
 
         <TabsContent value="gstr9" forceMount className="data-[state=inactive]:hidden">
@@ -104,11 +109,14 @@ const PortalStep: React.FC = () => {
         <TabsContent value="gstr3b" forceMount className="data-[state=inactive]:hidden">
           <Gstr3bSection bridge={bridge} />
         </TabsContent>
+        <TabsContent value="bridge">
+          <PortalBridgeSection bridge={bridge} />
+        </TabsContent>
       </Tabs>
 
       {/* The step heading already says it in short; the full rule sits under the figures. */}
       <Note tone="info">
-        <span className="font-semibold">Portal figures only.</span> Everything on this step comes from the GST portal — pulled by the browser extension from the client&apos;s own login, uploaded from the JSON saved on the portal, or typed from the portal screen. The app&apos;s own GSTR-1 and GSTR-3B are never used in the GSTR-9 / 9C workings, because they may differ from what was actually filed.
+        <span className="font-semibold">Portal figures only.</span> Everything on this step comes from the GST portal — pulled by the browser extension from the client&apos;s own login, uploaded from the JSON saved on the portal, or typed from the portal screen. The app&apos;s own GSTR-1 and GSTR-3B are never used in the GSTR-9 / 9C workings, because they may differ from what was actually filed. The GSTR-9 vs GSTR-1 / 3B tab reads the portal&apos;s own filed GSTR-1 and GSTR-1A, pulled by the extension, to explain differences only; no figure of the working comes from it.
       </Note>
     </div>
   );

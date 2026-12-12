@@ -1,3 +1,4 @@
+import { BridgeHints } from '../portal/BridgeHints';
 import React, { useMemo, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -565,6 +566,7 @@ const OutwardRecoStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="outward" />
+      <BridgeHints tab="outward" />
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="Outward reco" value={tab}>
           <StepTab value="compare">
