@@ -18,3 +18,6 @@ verify_jwt = false
 # sign-in, no Supabase JWT; auth-session checks everything itself.
 [functions.auth-session]
 verify_jwt = false
+# The daily reminder job, called by pg_cron (deployed with verify_jwt off).
+[functions.queue-gst-reminders]
+verify_jwt = false
