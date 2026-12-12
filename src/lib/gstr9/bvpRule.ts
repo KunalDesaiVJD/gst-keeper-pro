@@ -10,14 +10,21 @@
 //   wrong_row   reported in another row of Tables 4 / 5 (the rows together must tie)
 //   value_only  a value difference with no tax (each tax head within tolerance)
 //   paid_more   the portal shows more tax than the books (no tax due)
-// A free-text remark alone no longer closes such a line.
+//   timing      a month line that evens out within the year (the year's total ties)
+// ITC lines (7J against the books, the monthly input tax against the 3B; 12 Dec 2026):
+//   t12         ITC claimed above the books, reversed in the next FY's GSTR-3B (Table 12 must hold it)
+//   t13         ITC in the books not claimed this FY, claimed in the next FY (Table 13 must hold it)
+//   lapsed      ITC in the books not claimed and not to be claimed (lapses; no tax due)
+// Tables 10 / 11 must hold at least this line's own difference (12 Dec 2026), not merely a figure.
+// A free-text remark alone no longer closes such a line. A books error is corrected in the books
+// (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
 //
 // Gates: an undisposed line is open (stops Mark prepared). A DRC-03 line whose payment is not
 // set off is "untied": it stops Verify and Lock for a client filing GSTR-9 alone, and the
 // GSTR-9C JSON for a client filing both; Verify and Review & lock of a 9C client are never
 // stopped (the JSON is the block). Workings locked before BVP_FROM keep the earlier rule.
 
-import type { BvpDisposition, Justification } from './types';
+import { FY_MONTHS, type BvpDisposition, type Justification } from './types';
 
 /** When the rule took effect: workings locked before it keep the earlier (free-text) rule while locked. */
 export const BVP_FROM = '2026-12-11T13:00:00Z';
@@ -35,16 +42,40 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C); allowed while the rows together tie.' },
   { key: 'value_only', label: 'Value only, no tax', hint: 'A value difference with no tax effect (e.g. non-GST income not in GSTR-1). Not allowed while any tax head differs.' },
   { key: 'paid_more', label: 'Portal tax higher, nothing due', hint: 'The return shows more tax than the books; no tax is due. Not allowed while the books show more tax on any head.' },
+  { key: 't12', label: 'Reversed next FY (Table 12)', hint: 'ITC claimed above the books, reversed in the next FY\'s GSTR-3B (Table 4B, up to the s.16(4) cut-off). Table 12 must hold at least this difference on every head; what is not reversed is paid by DRC-03.' },
+  { key: 't13', label: 'Claimed next FY (Table 13)', hint: 'ITC in the books not claimed this year, claimed in the next FY\'s GSTR-3B. Table 13 must hold at least this difference on every head.' },
+  { key: 'lapsed', label: 'Not claimed, lapsed', hint: 'ITC in the books that was not claimed and will not be (time-barred or left out). No tax is due; not allowed while the return claims more than the books on any head.' },
   { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head. Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
 ];
 
 /** A remark effect the preparer recorded stands for the disposition it names, when none was picked (11 Dec 2026). */
-const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11' };
+const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11', next_fy_t12: 't12', next_fy_t13: 't13' };
 
 export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect'> | null | undefined): BvpDisposition | undefined {
   if (!j) return undefined;
   if (j.disposition) return j.disposition;
   return j.effect && j.effect.status === 'applied' ? EFFECT_DISPOSITION[j.effect.kind] : undefined;
+}
+
+const MONTH_LINE = new RegExp(`^(rcm|dto|dti)\\.(${FY_MONTHS.join('|')})$`);
+/** A month line (RCM, output tax, input tax against the GSTR-3B): the only kind a timing disposition fits. */
+export const isMonthLine = (key: string): boolean => MONTH_LINE.test(key);
+/** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
+export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
+
+/** The dispositions offered on a line (the rest cannot close it). */
+export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
+  // Table 7 against 4B(1): more reversed in GSTR-9 than in the 3Bs is paid by DRC-03; less is nothing due.
+  // Less reversed in GSTR-9 is a figure to correct (7E), not a disposition.
+  if (key === 'itc.7e4b1') return BVP_DISPOSITIONS.filter((d) => d.key === 'drc03');
+  const itc = isItcLine(key);
+  const month = isMonthLine(key);
+  return BVP_DISPOSITIONS.filter((d) => {
+    if (d.key === 'timing') return month;
+    if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
+    if (d.key === 't10' || d.key === 't11' || d.key === 'wrong_row' || d.key === 'value_only' || d.key === 'paid_more') return !itc;
+    return true;
+  });
 }
 
 export const BVP_LABEL: Record<BvpDisposition, string> = Object.fromEntries(BVP_DISPOSITIONS.map((d) => [d.key, d.label])) as Record<BvpDisposition, string>;
@@ -61,15 +92,39 @@ export interface BvpCheckInput {
   hasTax: boolean;
   hasTaxable: boolean;
   tol: number;
+  /** Table 10 / 11 taxable value. */
   t10: number;
   t11: number;
+  /** Tables 10 / 11 / 12 / 13 per head (value, tax): a disposition naming one must cover the difference. */
+  t10v?: { t: number; i: number; c: number; s: number; x: number };
+  t11v?: { t: number; i: number; c: number; s: number; x: number };
+  t12?: { i: number; c: number; s: number; x: number };
+  t13?: { i: number; c: number; s: number; x: number };
+  /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
+   *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
+  key?: string;
   /** Tables 4 and 5 rows together, books − portal, taxable value. */
   rowsTogether: number;
   /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
   yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
 }
 
+const HEADS = ['i', 'c', 's', 'x'] as const;
+const HEAD_NAME: Record<(typeof HEADS)[number], string> = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' };
+const f2 = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** The first head (or the value) where `have` falls short of `need` (both ≥ 0), or null. */
+function shortOf(need: { t?: number; i: number; c: number; s: number; x: number }, have: { t?: number; i: number; c: number; s: number; x: number } | undefined, withValue: boolean, withTax: boolean, tol: number): string | null {
+  const h = have ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+  if (withValue && (need.t ?? 0) - (h.t ?? 0) > tol) return `taxable value ${f2(h.t ?? 0)} against ${f2(need.t ?? 0)}`;
+  if (withTax) for (const k of HEADS) if (need[k] - h[k] > tol) return `${HEAD_NAME[k]} ${f2(h[k])} against ${f2(need[k])}`;
+  return null;
+}
+
 export function bvpProblem(x: BvpCheckInput): string | null {
+  if (x.disposition && x.key && !bvpDispositionsFor(x.key).some((d) => d.key === x.disposition)) {
+    return `"${BVP_LABEL[x.disposition]}" does not fit this line. Pick one of the choices shown.`;
+  }
   const taxMax = x.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(x.diff[h]))) : 0;
   const taxUp = x.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => x.diff[h])) : 0;
   const tol = x.tol + 1e-9;
@@ -77,13 +132,42 @@ export function bvpProblem(x: BvpCheckInput): string | null {
   if (!x.text.trim()) return 'Give the remark for this difference.';
   switch (x.disposition) {
     case 'drc03':
+      if (x.key === 'itc.7e4b1' && taxUp <= tol) return 'GSTR-9 reverses less than the GSTR-3Bs did. Correct 7E (or 7A2 / 7C / 7D) so Table 7 holds what 4B(1) reversed.';
       return namesDrc03(x.text) ? null : 'The remark must name the DRC-03 (ARN, date and amount).';
     case 't10':
       if (x.hasTaxable && x.diff.t < -tol) return 'Books are lower than the portal here; Table 10 adds supplies. Use Table 11.';
-      return Math.abs(x.t10) > 0.004 ? null : 'Table 10 is nil. Enter the supply in GSTR-9 Table 10 first.';
+      if (Math.abs(x.t10) <= 0.004) return 'Table 10 is nil. Enter the supply in GSTR-9 Table 10 first.';
+      if (x.t10v) {
+        const need = { t: Math.max(0, x.diff.t), i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
+        const short = shortOf(need, x.t10v, x.hasTaxable, x.hasTax, tol);
+        if (short) return `Table 10 holds less than this difference (${short}). Table 10 must hold the whole supply.`;
+      }
+      return null;
     case 't11':
       if (x.hasTaxable && x.diff.t > tol) return 'Books are higher than the portal here; Table 11 reduces supplies. Use Table 10.';
-      return Math.abs(x.t11) > 0.004 ? null : 'Table 11 is nil. Enter the reduction in GSTR-9 Table 11 first.';
+      if (Math.abs(x.t11) <= 0.004) return 'Table 11 is nil. Enter the reduction in GSTR-9 Table 11 first.';
+      if (x.t11v) {
+        const need = { t: Math.max(0, -x.diff.t), i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };
+        const short = shortOf(need, x.t11v, x.hasTaxable, x.hasTax, tol);
+        if (short) return `Table 11 holds less than this difference (${short}). Table 11 must hold the whole reduction.`;
+      }
+      return null;
+    case 't12': {
+      if (taxUp <= tol) return 'The return does not claim more than the books here; Table 12 is for ITC claimed above the books.';
+      const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
+      const short = shortOf(need, x.t12, false, true, tol);
+      return short ? `Table 12 holds less than this difference (${short}). If only part was reversed next year, pick DRC-03: Payables carries the rest.` : null;
+    }
+    case 't13': {
+      const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
+      if (taxDown <= tol) return 'The books do not hold more ITC than the return here; Table 13 is for ITC in the books claimed next year.';
+      if (taxUp > tol) return 'The return claims more than the books on another head; dispose of that part (Table 12 or DRC-03) first.';
+      const need = { i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };
+      const short = shortOf(need, x.t13, false, true, tol);
+      return short ? `Table 13 holds less than this difference (${short}). If the rest is not to be claimed, pick "Not claimed, lapsed".` : null;
+    }
+    case 'lapsed':
+      return taxUp <= tol ? null : 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
     case 'wrong_row':
       return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${x.rowsTogether.toFixed(2)}; another row only explains a move between rows.`;
     case 'value_only':

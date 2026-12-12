@@ -307,11 +307,13 @@ export function diffPortalImport(current: PortalDoc, incoming: Partial<PortalDoc
 export function applyPortalImport(current: PortalDoc, changes: ImportChange[]): PortalDoc {
   let next = current;
   const manual = { ...current.manual };
+  const system = { ...(current.system ?? {}) };
   changes.forEach((c) => {
     next = setPath(next, c.path, c.incoming);
     delete manual[c.path];
+    delete system[c.path];
   });
-  return { ...next, manual };
+  return { ...next, manual, system };
 }
 
 /** Human label for a portal field path, e.g. "gstr9.table4.b2b.c" → "Table 4B · CGST". */

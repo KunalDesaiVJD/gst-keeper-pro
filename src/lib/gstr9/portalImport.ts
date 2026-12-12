@@ -11,7 +11,7 @@
 // computes every figure; this only moves portal numbers into PortalDoc.
 
 import { MONTH_LABEL, T4_ROWS } from './engine';
-import { gstr9Fp, monthKeyForPeriod, parseGstr3bSummary, periodsForFY, portalPathLabel, setPath, unwrap } from './portalParser';
+import { getPath, gstr9Fp, monthKeyForPeriod, parseGstr3bSummary, periodsForFY, pnum, portalPathLabel, setPath, unwrap } from './portalParser';
 import type { ParsedGstr9 } from './portalParser';
 import type { AsFiledReturn } from './store';
 import { FY_MONTHS } from './types';
@@ -170,7 +170,13 @@ export function applyHandEdits(doc: PortalDoc, edits: FieldEdit[]): PortalDoc {
   const f = { ...portalFormulas(doc) };
   const months = new Set<MonthKey>();
   let gstr9 = false;
+  const system = { ...(doc.system ?? {}) };
+  // A pulled (not typed) GSTR-9 figure keeps its system-computed value the first time it is typed over.
+  const pulledGstr9 = !!doc.gstr9Meta?.source && doc.gstr9Meta.source !== 'manual';
   edits.forEach((e) => {
+    if (pulledGstr9 && e.path.startsWith('gstr9.') && !doc.manual[e.path] && !(e.path in system)) {
+      system[e.path] = pnum(getPath(doc, e.path));
+    }
     next = setPath(next, e.path, e.value);
     manual[e.path] = true;
     if (e.formula) f[e.path] = e.formula;
@@ -185,7 +191,7 @@ export function applyHandEdits(doc: PortalDoc, edits: FieldEdit[]): PortalDoc {
   months.forEach((m) => {
     if (!monthMeta[m]?.source) monthMeta = { ...monthMeta, [m]: { ...monthMeta[m], source: 'manual' } };
   });
-  return { ...next, manual, gstr9Meta, monthMeta, f };
+  return { ...next, manual, gstr9Meta, monthMeta, f, ...(Object.keys(system).length ? { system } : {}) };
 }
 
 /** Number of typed figures under a path prefix ("months.apr." / "gstr9."). */

@@ -116,5 +116,55 @@ const b = J.buildGstr9cPortalJson({ gstin: ctx.gstin, financialYear: ctx.financi
 is('9C JSON: held (BOOKSTIE)', b.checks.some((c) => c.rule === 'BOOKSTIE'), true);
 is('9C JSON: BOOKSTIE leaves Mark prepared alone', J.prepareJsonErrors(b), b.errors - b.awaitingFiledG9 - b.awaitingTie);
 
+
+// ---- 12 Dec 2026: the recheck (A to G) ----
+const T = (i = 0, c = 0, s2 = 0) => ({ i, c, s: s2, x: 0 });
+const P = (key, disposition, diff, extra = {}) => B.bvpProblem({ key, disposition, text: 'r', diff, hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, ...extra });
+// A: ITC dispositions (diff = return − books).
+is('A: Table 12 covers an excess', P('itc.books', 't12', v(0, 0, 5000, 5000), { t12: T(0, 5000, 5000) }), null);
+is('A: Table 12 short is refused', P('itc.books', 't12', v(0, 0, 5000, 5000), { t12: T(0, 3000, 3000) }) !== null, true);
+is('A: Table 13 covers ITC not claimed', P('itc.books', 't13', v(0, 0, -4000, -4000), { t13: T(0, 4000, 4000) }), null);
+is('A: lapsed refused when the return claims more', P('itc.books', 'lapsed', v(0, 0, 100, 100)) !== null, true);
+is('A: lapsed allowed when the books hold more', P('itc.books', 'lapsed', v(0, 0, -100, -100)), null);
+is('A: Table 10 does not fit an ITC line', P('itc.books', 't10', v(0, 0, 100, 100), { t10: 100 }) !== null, true);
+is('A: ITC line offers no Table 10', B.bvpDispositionsFor('itc.books').some((d) => d.key === 't10'), false);
+is('A: output line offers no Table 12', B.bvpDispositionsFor('out.b2c').some((d) => d.key === 't12'), false);
+is('B: timing offered on dto months only', [B.isMonthLine('dto.apr'), B.isMonthLine('dto.pl'), B.isMonthLine('dti.lye')].join(), 'true,false,false');
+// C: Table 10 must hold the line's whole difference.
+is('C: Table 10 smaller than the difference refused', B.bvpProblem({ key: 'out.b2c', disposition: 't10', text: 'r', diff: v(8000, 0, 720, 720), hasTax: true, hasTaxable: true, tol: 10, t10: 5000, t11: 0, t10v: v(5000, 0, 450, 450), rowsTogether: 0 }) !== null, true);
+is('C: Table 10 holding it closes', B.bvpProblem({ key: 'out.b2c', disposition: 't10', text: 'r', diff: v(8000, 0, 720, 720), hasTax: true, hasTaxable: true, tol: 10, t10: 8000, t11: 0, t10v: v(8000, 0, 720, 720), rowsTogether: 0 }), null);
+
+const d2 = D.emptyDocs();
+d2.portal.gstr9.table4.b2c = v(100000, 0, 9000, 9000);
+d2.portal.gstr9.table9.cgst.payable = 9000; d2.portal.gstr9.table9.cgst.cash = 9000;
+d2.portal.gstr9.table9.sgst.payable = 9000; d2.portal.gstr9.table9.sgst.cash = 9000;
+d2.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T14:23:00Z', arn: null, filedDate: null };
+d2.sales.partA = [{ id: 'a', ledger: 'Fees 18%', taxable: 108000, rate: 18, igst: 0, cgst: 9720, sgst: null, cess: 0, category: 'b2c', supplyType: 'intra' }];
+d2.gstr9.t10 = v(8000, 0, 720, 720);
+let w2 = E.computeWorkings(d2, ctx);
+is('C: Table 14 payable must equal tax on 10 − 11', line(w2, 'g9.t14.payable')?.open, true);
+d2.gstr9.t14.cgst = { payable: 720, paid: 720 }; d2.gstr9.t14.sgst = { payable: 720, paid: 720 };
+w2 = E.computeWorkings(d2, ctx);
+is('C: Table 14 payable ties', line(w2, 'g9.t14.payable').open, false);
+is('C: Table 14 paid without a DRC-03 set-off is open', line(w2, 'g9.t14.drc03')?.open, true);
+w2 = E.computeWorkings(d2, { ...ctx, setOffs: [{ side: 'output', method: 'drc03', tax: T(0, 720, 720) }] });
+is('C: with the DRC-03 set off, no Table 14 line open', w2.diffs.filter((d) => d.key.startsWith('g9.t14') && d.open).length, 0);
+// D: a typed-over system figure opens a line.
+const P2 = await load('src/lib/gstr9/portalImport.ts');
+const typed = P2.applyHandEdits(d2.portal, [{ path: 'gstr9.table4.b2c.t', value: 108000 }]);
+is('D: the system figure is kept', typed.system?.['gstr9.table4.b2c.t'], 100000);
+w2 = E.computeWorkings({ ...d2, portal: typed }, ctx);
+is('D: typed over opens a line', line(w2, 'typed.gstr9.table4.b2c.t')?.open, true);
+// E: 5I against the portal.
+d2.gstr9.t5Extra.dr_nt = 500;
+w2 = E.computeWorkings(d2, ctx);
+is('E: 5I books vs portal is a books-vs-portal line', !!line(w2, 'g9.t5.5I')?.bvp, true);
+// G: 9C Table 11 above the clause 9 difference reaches Payables.
+d2.gstr9c.t11.A = v(10000, 0, 900, 900);
+w2 = E.computeWorkings(d2, { ...ctx, no9c: false });
+is('G: 9C Table 11 extra in Payables', w2.payables.output.components.some((c) => c.key === 'c11'), true);
+w2 = E.computeWorkings(d2, ctx);
+is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => c.key === 'c11'), false);
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');

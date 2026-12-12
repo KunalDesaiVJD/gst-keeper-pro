@@ -1179,6 +1179,35 @@ Workings locked before `BVP_FROM` (11 Dec 2026) keep the earlier rule while lock
 workings follow it, so reasons given before on books-vs-portal lines are open again until a disposition is picked.
 Run `node scripts/verify-gstr9-books-portal.mjs`.
 
+**The recheck of 12 Dec 2026 (A to G).** Kunal asked why books and typed values did not seem to reach GSTR-9 and its
+comparison with the system-computed return. Table 4 and Table 9 stay the portal's (11 Dec decision); the gaps were
+elsewhere, chiefly ITC: 6B input services is the balancing figure, so 6J is nil by construction, and Annexure-2 J nets
+to about 6K to 6M, which left "7J vs books" (for information) as the only ITC comparison. Now:
+
+- **A. ITC.** `itc.books` (7J − books) is a books-vs-portal line. Its dispositions are ITC ones
+  (`bvpDispositionsFor`): **Table 12** (reversed next FY; Table 12 must hold the excess on every head), **DRC-03**
+  (Payables carries the gap not in Table 12, Annexure-3 row 3), **Table 13** (claimed next FY; Table 13 must hold the
+  shortfall) and **lapsed** (books higher, not claimed; nothing due). A books error is corrected in the books, not
+  disposed. Tables 10 / 11, another row, value only and portal-higher do not fit ITC lines.
+- **B. Duties.** The monthly output tax and input tax lines against the GSTR-3B (`dto.<m>`, `dti.<m>`) are
+  books-vs-portal lines; **timing** fits month lines only (RCM, output, input), while the compared year ties. An input
+  line reads its difference as return − books (`itcFlip`).
+- **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
+  each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
+  nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a DRC-03 set-off on the output
+  side of Payables. These must tie (no reason closes them). Read with the 11 Dec rule: DRC-03 stays out of GSTR-9 when
+  the disposition is DRC-03; when it is Table 10, the form's Table 14 shows the tax the DRC-03 paid.
+- **D. Typed-over portal figures.** When a pulled GSTR-9 cell is first typed over, its system-computed figure is kept
+  (`PortalDoc.system`, `applyHandEdits`; a re-import takes it off), and `typed.<path>` needs a reason; a Table 9
+  payable typed over the portal's gives `typed.t9payable.<head>`. Cells typed before 12 Dec 2026 carry no system figure.
+- **E. Table 5.** 5I, 5J and 5K are compared with the portal's Table 5 debit notes and amendments.
+- **F. Table 7.** `itc.7e4b1`: 7A2 + Rule 42 / 43 as reversed + 7E against the GSTR-3Bs' 4B(1), shown when they
+  differ (a typed 7E, or 7A2 / 7C / 7D above 4B(1)). More reversed in GSTR-9 is paid by DRC-03; less is corrected.
+- **G. GSTR-9C Tables 11 and 16** reach Payables (9C clients): Table 11 above the clause-9 difference (output, `c11`)
+  and Table 16 above Annexure-3 row 3 (input, `c16`), so the same tax is never counted twice.
+
+All of these follow the gate above and leave workings locked before `BVP_FROM` as they were.
+
 **Tables 10 and 11 (11 Dec 2026).** The tie is now **5N − 5F + 10 − 11**: the year's turnover (5N + 10 − 11, the figure shown above Table 17 as "Turnover") less non-GST supplies. Tables 10 and 11 are this FY's supplies declared or reduced through amendments in the next FY's returns; the books, and so an HSN summary filled from them, carry them, while 5N does not. Case: SBL-UK FY 2025-26, Table 17 from books ₹29,03,55,949 against 5N ₹21,21,68,482; the whole ₹7,81,87,467 excess was Table 10. This replaces the 5N less 5F tie of 1 Dec 2026 (also an elected position, not a firm sign-off). The database still reads the figure the app stamps, so a working stamped before this change is checked against the old figure until the page is reloaded and the step re-run; migration `20261211160000` only changes the wording of the database's refusal. `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs`.
 
 ## 17. Payables are live, and say what the client still owes (12 Dec 2026)
