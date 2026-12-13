@@ -25,6 +25,7 @@ import {
   Scale,
   FileUp,
   History,
+  CheckCheck,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FirmLogo } from '@/components/brand/FirmLogo';
@@ -157,6 +158,14 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Reports',
     path: '/reports',
     icon: <FolderDown className="h-5 w-5" />,
+  },
+  // Approvals (maker-checker, 20261214140000): what I decide and what I asked
+  // for. Open to every staff member; the database decides who may decide what.
+  {
+    label: 'Approvals',
+    path: '/approvals',
+    icon: <CheckCheck className="h-5 w-5" />,
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // Who changed what on the GST working pages (gst_change_log). Firm Admin,
   // GST Manager, and employees whose position has the Change history key.

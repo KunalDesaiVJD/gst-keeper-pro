@@ -2157,6 +2157,33 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Clear filters"
   ],
   "sections": []
+ },
+ {
+  "route": "/approvals",
+  "menu": "Approvals",
+  "component": "ApprovalsPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "Approvals",
+  "subtitle": "Requests you decide, requests you asked for, and what was decided",
+  "tabs": [
+   "To decide",
+   "My requests",
+   "Decided"
+  ],
+  "buttons": [
+   "Refresh",
+   "Excel",
+   "PDF",
+   "Approve chosen",
+   "Reject chosen",
+   "Approve",
+   "Reject",
+   "Take back",
+   "Cancel",
+   "Same as filed"
+  ],
+  "sections": []
  }
 ];
 export const ASSISTANT_PERMISSIONS: AssistantPermission[] = [
