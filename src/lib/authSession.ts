@@ -7,6 +7,7 @@
 // the database keeps its SHA-256. A sign-in saved without a token (before this
 // existed) is not a sign-in any more: everyone signs in again once.
 import { supabase } from '@/integrations/supabase/client';
+import { sessionHeaders } from '@/lib/changeLogHeaders';
 
 const ENV = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
 const SUPABASE_URL = ENV.VITE_SUPABASE_URL ?? '';
@@ -77,7 +78,7 @@ async function call<T>(action: string, body: Record<string, unknown>): Promise<T
   try {
     res = await fetch(FN_URL, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
+      headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}`, ...sessionHeaders() },
       body: JSON.stringify({ action, ...body }),
     });
   } catch {
@@ -109,17 +110,38 @@ export const noteIdleLock = () =>
 export const endSession = () =>
   call('logout', { sessionToken: getSessionToken() }).catch(() => undefined);
 
-export type SessionStatus = { status: 'active' | 'ended' | 'unknown'; reason: string | null } | null;
+export type SessionStatus = {
+  status: 'active' | 'ended' | 'unknown';
+  reason: string | null;
+  /** Whose session the token is (auth_sessions.user_id); null for an unknown token. */
+  userId: string | null;
+  /** 'staff' or 'client'; null for an unknown token. */
+  userKind: 'staff' | 'client' | null;
+} | null;
 
 /** Whether this browser's session is still the person's live one; null when it could not be read. */
 export async function sessionStatus(token: string | null = getSessionToken()): Promise<SessionStatus> {
-  if (!token) return { status: 'unknown', reason: null };
+  if (!token) return { status: 'unknown', reason: null, userId: null, userKind: null };
   const { data, error } = await supabase.rpc('auth_session_status' as never, { p_token: token } as never);
   if (error) return null;
   const rows = data as unknown;
-  const row = (Array.isArray(rows) ? rows[0] : rows) as { status?: string; reason?: string | null } | null | undefined;
+  const row = (Array.isArray(rows) ? rows[0] : rows) as
+    { status?: string; reason?: string | null; user_id?: string | null; user_kind?: string | null } | null | undefined;
   if (!row?.status) return null;
-  return { status: row.status as 'active' | 'ended' | 'unknown', reason: row.reason ?? null };
+  const status = row.status === 'active' || row.status === 'ended' ? row.status : 'unknown';
+  const kind = row.user_kind === 'staff' || row.user_kind === 'client' ? row.user_kind : null;
+  return { status, reason: row.reason ?? null, userId: row.user_id ?? null, userKind: kind };
+}
+
+/**
+ * Whether a live session belongs to the user this browser holds: the same id,
+ * and a client sign-in for a client, a staff one for staff (audit H7). A
+ * session that is not active, or names no user, never matches.
+ */
+export function sessionBelongsTo(st: SessionStatus, user: { id: string; role: string } | null | undefined): boolean {
+  if (!st || st.status !== 'active' || !user || !st.userId || !st.userKind) return false;
+  if (st.userId !== user.id) return false;
+  return st.userKind === (user.role === 'client' ? 'client' : 'staff');
 }
 
 /** What to tell the person when their sign-in ended elsewhere. */

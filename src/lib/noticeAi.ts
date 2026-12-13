@@ -4,6 +4,7 @@
 // Function (it reaches Claude through the Claude CLI gateway, or the API key); the database decides who may be
 // read, what an answer may use and what the firm's examples are. Read
 // docs/REPLY_FACTORY_POSITIONS.md §13 before changing a rule here.
+import { currentSessionToken } from '@/lib/changeLogHeaders';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, Json } from '@/integrations/supabase/types';
 import { fmtAgo } from '@/lib/noticeFormat';
@@ -101,7 +102,7 @@ export async function askAssistant(v: {
   actor?: string | null;
 }): Promise<AssistResult> {
   const { data, error } = await supabase.functions.invoke('notice-ai', {
-    body: { action: 'assist', notice_id: v.noticeId, mode: v.mode, issue_id: v.issueId ?? null, question: v.question ?? null, text: v.text ?? null, actor: v.actor ?? null },
+    body: { action: 'assist', notice_id: v.noticeId, mode: v.mode, issue_id: v.issueId ?? null, question: v.question ?? null, text: v.text ?? null, actor: v.actor ?? null, sessionToken: currentSessionToken() },
   });
   if (error) {
     const msg = error instanceof Error ? error.message : String(error);

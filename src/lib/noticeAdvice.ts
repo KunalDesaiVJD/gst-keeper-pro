@@ -3,6 +3,7 @@
 // written by the Edge Function notice-ai) and, until it is in, the usual step
 // for the case's form under GST law. Guidance for staff: nothing is filed,
 // paid or closed by it.
+import { currentSessionToken } from '@/lib/changeLogHeaders';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Track } from '@/lib/noticeCases';
@@ -67,7 +68,7 @@ export const adviceOf = (m: Map<string, AdviceRow> | undefined, clientId: string
 /** Ask the assistant for this case now; answered in about half a minute. */
 export async function askCaseAdvice(clientId: string, caseKey: string, actor: string | null): Promise<{ error: string | null }> {
   const { data, error } = await supabase.functions.invoke('notice-ai', {
-    body: { action: 'advise', client_id: clientId, case_key: caseKey, actor },
+    body: { action: 'advise', client_id: clientId, case_key: caseKey, actor, sessionToken: currentSessionToken() },
   });
   if (error) {
     // The function could not be reached: queue it for the next scheduled run instead.

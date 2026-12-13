@@ -3,7 +3,7 @@
 // 26 Nov 2026). Without a key, with the assistant off, a client opted out of
 // AI or any failure, the caller falls back to the rules summary (variance.ts).
 import { supabase } from '@/integrations/supabase/client';
-import { currentActorId } from '@/lib/changeLogHeaders';
+import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
 import { sessionsEndedAt } from '@/lib/assistant/api';
 import type { Workings } from './engine';
 import { varianceRequestBody, type VarianceCell, type VarianceRemark, type VarianceSummary } from './variance';
@@ -20,6 +20,7 @@ export async function summariseWithAi(req: {
   const { data, error } = await supabase.functions.invoke('gst-assistant', {
     body: {
       actorId: currentActorId(),
+      sessionToken: currentSessionToken(),
       sessionsEndedAt: sessionsEndedAt(),
       mode: 'variance_summary',
       clientId: req.clientId,

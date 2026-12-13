@@ -1,6 +1,6 @@
 // The GST Assistant's call to its Edge Function (gst-assistant, 23 Nov 2026).
 import { supabase } from '@/integrations/supabase/client';
-import { currentActorId } from '@/lib/changeLogHeaders';
+import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
 import { ASSISTANT_SCREENS } from './screens.generated';
 import type { PageSnapshot } from './pageSnapshot';
 import { forRequest, type Attachment } from './attachments';
@@ -48,6 +48,7 @@ export async function askAssistant(req: { question: string; conversationId: stri
   const { data, error } = await supabase.functions.invoke('gst-assistant', {
     body: {
       actorId: currentActorId(),
+      sessionToken: currentSessionToken(),
       sessionsEndedAt: sessionsEndedAt(),
       conversationId: req.conversationId,
       question: req.question,

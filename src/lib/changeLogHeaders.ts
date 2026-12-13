@@ -18,6 +18,15 @@
 // changes (setChangeLogActor). It is never read from the saved sign-in at
 // request time: another tab's sign-in overwrites that, while this tab still
 // shows, and saves as, its own user (round 2 review).
+//
+// x-gst-session (P0, Dec 2026): the database trusts only the sign-in's own
+// session token (public.gst_session_token() reads this header, gst_session()
+// resolves it against auth_sessions), not x-gst-actor. It goes on every
+// request to /rest/v1 AND to /functions/v1 (each Edge Function lists
+// x-gst-session in its CORS allow-list; the other x-gst-* headers go to
+// /rest/v1 only). The token is this tab's own (setChangeLogSession, called by
+// AuthContext with the user); while the tab has none yet (restoring or
+// finishing a sign-in) it falls back to the token saved in this browser.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -26,6 +35,36 @@ let tabActor: string | null = null;
 /** This tab's signed-in user (AuthContext calls it with every change of user; null when signed out). */
 export function setChangeLogActor(id: string | null | undefined): void {
   tabActor = typeof id === 'string' && UUID_RE.test(id) ? id : null;
+}
+
+let tabSession: string | null = null;
+
+/** This tab's session token (AuthContext calls it with every change of user; null when signed out). */
+export function setChangeLogSession(token: string | null | undefined): void {
+  tabSession = typeof token === 'string' && token.trim() ? token.trim() : null;
+}
+
+/** The session token this tab's requests carry: its own, else the one saved in this browser. */
+export function currentSessionToken(): string | null {
+  if (tabSession) return tabSession;
+  try {
+    const t = typeof localStorage === 'undefined' ? null : localStorage.getItem('gstk_session_token');
+    return t && t.trim() ? t.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Header value of the session token (plain ASCII, as every header value must be). */
+function sessionHeaderValue(): string | null {
+  const t = currentSessionToken();
+  return t && /^[\x21-\x7e]+$/.test(t) ? t : null;
+}
+
+/** { 'x-gst-session': token } for a raw fetch to Supabase (empty when signed out). */
+export function sessionHeaders(): Record<string, string> {
+  const t = sessionHeaderValue();
+  return t ? { 'x-gst-session': t } : {};
 }
 
 /** The user signed in in this tab, or null. */
@@ -74,12 +113,21 @@ function urlOf(input: RequestInfo | URL): string {
   return input.url;
 }
 
-/** Adds the headers to a request to /rest/v1; anything else is left as it is. */
+/**
+ * Adds the headers to a request to /rest/v1 (who is acting, the page, the
+ * session) or /functions/v1 (the session only); anything else is left as it is.
+ */
 export function withChangeLogHeaders(input: RequestInfo | URL, init?: RequestInit, actorId: string | null = currentActorId(),
   page: string | null = typeof location === 'undefined' ? null : location.pathname): RequestInit | undefined {
-  if (!urlOf(input).includes('/rest/v1/')) return init;
+  const url = urlOf(input);
+  const rest = url.includes('/rest/v1/');
+  const fn = !rest && url.includes('/functions/v1/');
+  if (!rest && !fn) return init;
   const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined));
-  for (const [k, v] of Object.entries(changeLogHeaders(actorId, taggedPage(page)))) headers.set(k, v);
+  if (rest) for (const [k, v] of Object.entries(changeLogHeaders(actorId, taggedPage(page)))) headers.set(k, v);
+  const token = sessionHeaderValue();
+  if (token) headers.set('x-gst-session', token);
+  else headers.delete('x-gst-session');
   return { ...init, headers };
 }
 

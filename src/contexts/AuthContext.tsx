@@ -2,11 +2,11 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { sessionsEndedAt } from '@/lib/staffLevels';
-import { setChangeLogActor } from '@/lib/changeLogHeaders';
+import { setChangeLogActor, setChangeLogSession } from '@/lib/changeLogHeaders';
 import { toast } from 'sonner';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
 import {
-  AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionStatus,
+  AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionBelongsTo, sessionStatus,
   setSessionToken, startLogin, verifyCode, type LoginStep, type SessionUser,
 } from '@/lib/authSession';
 
@@ -284,6 +284,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // x-gst-actor), set the moment the user changes, before any page reacts.
   const setUser = useCallback((next: AppUser | null) => {
     setChangeLogActor(next?.id ?? null);
+    // And this tab's own session token (x-gst-session), the one thing the
+    // database trusts to know who is acting.
+    setChangeLogSession(next?.sessionToken ?? null);
     setUserState(next);
   }, []);
   const [isLoading, setIsLoading] = useState(true);
@@ -351,12 +354,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const token = getSessionToken();
           // A sign-in from before login security (no session token) is over:
           // everyone signs in again once, with the authenticator.
-          const status = token && parsedUser.sessionToken === token ? await sessionStatus(token) : { status: 'unknown' as const, reason: null };
-          if (status && status.status !== 'active') {
+          // The session must be live AND be this saved user's own (audit H7:
+          // same user id, client for a client, staff for staff). A read that
+          // fails, or answers nothing, is not a live session (fail closed).
+          const status = token && parsedUser.sessionToken === token ? await sessionStatus(token) : null;
+          if (!sessionBelongsTo(status, parsedUser)) {
             clearStoredSignIn();
             toast.info('Please log in again', {
-              description: status.status === 'ended' ? endedMessage(status.reason)
-                : 'Sign-in is now protected by an authenticator app. Please sign in again.',
+              description: status?.status === 'ended' ? endedMessage(status.reason)
+                : status?.status === 'active' ? 'This sign-in does not belong to the saved user. Please sign in again.'
+                : !token || parsedUser.sessionToken !== token ? 'Sign-in is now protected by an authenticator app. Please sign in again.'
+                : 'Your sign-in could not be checked. Please sign in again.',
             });
           } else if (parsedUser.role === 'client') {
             const { data: clientRow } = await supabase
@@ -721,14 +729,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.location.reload();
         return;
       }
+      // A failed read (network, RPC error) is tried again at the next check;
+      // an ended or unknown session, or one that is not this user's own
+      // (audit H7), signs this tab out.
       const st = await sessionStatus(stored);
-      if (stopped || !st || st.status === 'active') return;
+      if (stopped || !st) return;
+      if (sessionBelongsTo(st, user)) return;
       stopped = true;
       clearStoredSignIn();
       setSession(null);
       setUser(null);
       setPendingFirstLogin(null);
-      toast.info('Please log in again', { description: endedMessage(st.reason), duration: 15_000 });
+      toast.info('Please log in again', {
+        description: st.status === 'active' ? 'This sign-in does not belong to the signed-in user.' : endedMessage(st.reason),
+        duration: 15_000,
+      });
     };
     const timer = window.setInterval(check, 60_000);
     const onVisible = () => { void check(); };

@@ -2,7 +2,7 @@
 // remark_effect; 25 Nov 2026). It only suggests: nothing is written until a
 // person presses Apply on the working (remarkEffects.ts).
 import { supabase } from '@/integrations/supabase/client';
-import { currentActorId } from '@/lib/changeLogHeaders';
+import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
 import { sessionsEndedAt } from '@/lib/assistant/api';
 import type { DiffLine } from './engine';
 import { EFFECT_KINDS, type CarriedEffect, type EffectDraft } from './remarkEffects';
@@ -21,6 +21,7 @@ export async function readRemarkWithAi(req: RemarkEffectRequest): Promise<{ ok: 
   const { data, error } = await supabase.functions.invoke('gst-assistant', {
     body: {
       actorId: currentActorId(),
+      sessionToken: currentSessionToken(),
       sessionsEndedAt: sessionsEndedAt(),
       mode: 'remark_effect',
       clientId: req.clientId,
