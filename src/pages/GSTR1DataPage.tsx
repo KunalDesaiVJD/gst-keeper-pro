@@ -393,7 +393,7 @@ interface B2BInvoice {
 }
 
 const GSTR1DataPage: React.FC = () => {
-  const { user, isStaffRole, canEditFilingStatus, canDeleteReturnData, canExportData } = useAuth();
+  const { user, can, isStaffRole, canEditFilingStatus, canDeleteReturnData, canExportData } = useAuth();
   const confirm = useConfirm();
   // Shared selections so opening this page after picking a client/month on
   // another page (e.g. ITC Summary, Suspended Reco) preserves the context.
@@ -1280,6 +1280,10 @@ const GSTR1DataPage: React.FC = () => {
   // when the user picks a file, even if they tweaked the dropdowns between
   // clicking Import JSON and picking the file in the OS file dialog.
   const handleImportClick = () => {
+    if (!can('import_gstr1_json')) {
+      toast.error('Importing a GSTR-1 needs the duty Import GSTR-1 JSON.');
+      return;
+    }
     if (!selectedClient || !selectedMonth) {
       toast.error('Please select a client and month first');
       return;
@@ -2738,7 +2742,7 @@ const GSTR1DataPage: React.FC = () => {
                 variant={gstr1Data ? 'outline' : 'default'}
                 className={WS_BTN}
                 onClick={handleImportClick}
-                disabled={isImporting || !selectedClient || !selectedMonth || isFiled}
+                disabled={isImporting || !selectedClient || !selectedMonth || isFiled || !can('import_gstr1_json')}
                 title={isFiled ? 'GSTR-1 already Filed — import locked to preserve the filed record' : undefined}
               >
                 {isImporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}

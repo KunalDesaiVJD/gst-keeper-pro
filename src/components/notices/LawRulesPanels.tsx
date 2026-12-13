@@ -38,9 +38,9 @@ const Confirmed: React.FC<{ at: string | null; by: string | null }> = ({ at, by 
 
 // ── Holidays ────────────────────────────────────────────────────────────────
 export const HolidaysPanel: React.FC = () => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const qc = useQueryClient();
-  const canEdit = canManageNoticeTypes(user?.role);
+  const canEdit = canManageNoticeTypes(can);
   const [day, setDay] = useState('');
   const [name, setName] = useState('');
   const list = useQuery({
@@ -90,9 +90,9 @@ export const HolidaysPanel: React.FC = () => {
 type Tab = 'periods' | 'forms' | 'years';
 
 export const LawRulesPanel: React.FC = () => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const qc = useQueryClient();
-  const canEdit = canManageNoticeTypes(user?.role);
+  const canEdit = canManageNoticeTypes(can);
   const [tab, setTab] = useState<Tab>('periods');
   const [edit, setEdit] = useState<Record<string, string>>({});
   const data = useQuery({

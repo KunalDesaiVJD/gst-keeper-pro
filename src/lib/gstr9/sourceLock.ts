@@ -1,4 +1,5 @@
-// Figures that come from a source are the Firm Admin's to change.
+// Figures that come from a source are changed only by holders of the duty
+// edit_annual_source_figures (the Firm Admin on day one).
 //
 // Two kinds of figure in the workings are not typed by staff:
 //  - portal data: the GSTR-9 system-computed figures and the as-filed GSTR-3B.
@@ -9,12 +10,13 @@
 //
 // The database enforces the same list (annual_return_docs_source_lock in
 // supabase/migrations/20261002100000_annual_return_source_lock.sql) against
-// the role the app declares on save; keep the two in step.
+// the role the app declares on save (by level until that check moves to
+// gst_require); keep the two in step.
 
 import type { AnnualReturnDocs, DocKey } from './types';
 
-/** The role that may change a locked figure. */
-export const SOURCE_EDITOR_ROLE = 'firm_admin';
+/** The duty that changes a locked figure (Roles & Responsibilities; the Firm Admin on day one). */
+export const SOURCE_EDITOR_DUTY = 'edit_annual_source_figures';
 
 /** The locked fields of each sheet, as dot paths into the doc. */
 export const LOCKED_FIELDS: Partial<Record<DocKey, readonly string[]>> = {
@@ -62,25 +64,25 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
 }
 
 /**
- * Fields a named set of roles may change (not only the Firm Admin). The GSTR-1A effect
- * (gstr9.g1a) changes the portal's Tables 4 and 5, so the Firm Admin or a GST Manager types it
- * (Kunal, 11 Dec 2026). The database holds the same list (annual_return_docs_role_lock,
- * 20261211150000).
+ * Fields changed by holders of a named duty (not only the source editor). The GSTR-1A effect
+ * (gstr9.g1a) changes the portal's Tables 4 and 5, so it is the duty GSTR-1A effect (the Firm
+ * Admin and GST Managers on day one, Kunal, 11 Dec 2026). The database holds the same list by
+ * level (annual_return_docs_role_lock, 20261211150000).
  */
-export const ROLE_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, readonly string[]>>> = {
-  gstr9: { g1a: ['firm_admin', 'gst_manager'] },
+export const DUTY_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, string>>> = {
+  gstr9: { g1a: 'edit_annual_gstr1a_effect' },
 };
 
-/** The role-locked fields (dot paths) a change touches that this role may not make; empty when none. */
-export function roleLockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs[K] | undefined, after: AnnualReturnDocs[K] | undefined, role: string): string[] {
-  return Object.entries(ROLE_LOCKED_FIELDS[key] ?? {})
-    .filter(([p, roles]) => !roles.includes(role) && !same(at(before, p), at(after, p)))
+/** The duty-locked fields (dot paths) a change touches that this user may not make; empty when none. */
+export function dutyLockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs[K] | undefined, after: AnnualReturnDocs[K] | undefined, can: (duty: string) => boolean): string[] {
+  return Object.entries(DUTY_LOCKED_FIELDS[key] ?? {})
+    .filter(([p, duty]) => !can(duty) && !same(at(before, p), at(after, p)))
     .map(([p]) => p);
 }
 
-/** May this role change the field? */
-export const roleMayEdit = (key: DocKey, path: string, role: string): boolean =>
-  (ROLE_LOCKED_FIELDS[key]?.[path] ?? [SOURCE_EDITOR_ROLE]).includes(role);
+/** May this user change the field? */
+export const dutyMayEdit = (key: DocKey, path: string, can: (duty: string) => boolean): boolean =>
+  can(DUTY_LOCKED_FIELDS[key]?.[path] ?? SOURCE_EDITOR_DUTY);
 
 /** The message for a refused change. */
 export const lockedMessage = (key: DocKey): string =>

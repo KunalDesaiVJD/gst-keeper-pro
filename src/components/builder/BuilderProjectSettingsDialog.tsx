@@ -95,9 +95,9 @@ interface Props {
 const BuilderProjectSettingsDialog: React.FC<Props> = ({
   open, onOpenChange, clientId, project, readOnly, onSaved, onDeleted,
 }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const confirm = useConfirm();
-  const canDelete = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const canDelete = can('delete_builder_projects');
   const [form, setForm] = useState(emptyForm);
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);

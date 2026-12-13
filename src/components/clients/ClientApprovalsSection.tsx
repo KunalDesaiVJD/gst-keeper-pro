@@ -32,9 +32,9 @@ const fmtIst = (iso: string) => new Intl.DateTimeFormat('en-IN', {
  * nothing is waiting. `onDecided` lets a page reload its own list.
  */
 const ClientApprovalsSection: React.FC<{ onDecided?: () => void }> = ({ onDecided }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const navigate = useNavigate();
-  const isApprover = user?.role === 'firm_admin';
+  const isApprover = can('approve_clients');
   const [rows, setRows] = useState<PendingClient[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<PendingClient | null>(null);

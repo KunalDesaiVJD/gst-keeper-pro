@@ -516,7 +516,7 @@ const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string
 );
 
 const Import2BTab: React.FC = () => {
-  const { user, isStaffRole, canWork2BImport, canDelete2BRows } = useAuth();
+  const { user, can, isStaffRole, canWork2BImport, canDelete2BRows } = useAuth();
   const { selectedClientId: selectedClient, setSelectedClientId: setSelectedClient } = useClient();
   const { selectedMonth, setSelectedMonth } = useMonth();
 
@@ -623,7 +623,7 @@ const Import2BTab: React.FC = () => {
   // register and Post stay with a GST Manager or the Firm Admin, through
   // the one door (twob_prior_books_apply), with a preview first.
   const isPrior = monthState.isPrior;
-  const canPriorBooks = canChangePriorBooks(user?.role);
+  const canPriorBooks = canChangePriorBooks(can);
   // A client's own login sets the 2B documents' Action and saves it on its
   // own GSTIN like staff (the firm, 20 Nov 2026); the database accepts that
   // client as the actor for its own rows (20261120100000). The books

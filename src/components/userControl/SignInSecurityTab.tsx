@@ -77,9 +77,9 @@ const authenticatorText = (r: SecurityOverviewRow): string =>
   r.totp_enabled_at ? `Set up on ${fmtDate(r.totp_enabled_at)}` : r.totp_pending ? 'Waiting for first code' : 'Not set up';
 
 const SignInSecurityTab: React.FC = () => {
-  const { user, canExportData } = useAuth();
+  const { user, can, canExportData } = useAuth();
   const confirm = useConfirm();
-  const isFirmAdmin = user?.role === 'firm_admin';
+  const mayRequireTotp = can('require_client_totp');
 
   const [loading, setLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -523,14 +523,14 @@ const SignInSecurityTab: React.FC = () => {
         <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
           <Switch
             checked={!!clientTotp}
-            disabled={!isFirmAdmin || clientTotp == null}
+            disabled={!mayRequireTotp || clientTotp == null}
             onCheckedChange={(v) => void onClientTotp(v)}
             aria-label="Clients must use an authenticator too"
           />
           <span className="font-medium">Clients must use an authenticator too</span>
           <span className="text-xs text-muted-foreground">
             {clientTotp == null ? 'setting not readable' : clientTotp ? 'on: each client sets one up at their next sign-in' : 'off: password only'}
-            {!isFirmAdmin && ' (only the Firm Admin changes this)'}
+            {!mayRequireTotp && ' (needs the duty Client authenticator rule)'}
           </span>
         </label>
         <p className="text-xs text-muted-foreground">

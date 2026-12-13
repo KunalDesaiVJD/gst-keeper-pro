@@ -64,9 +64,12 @@ export interface SignoffActor {
   name: string;
   role: string;
   isStaff: boolean;
-  /** Firm Admin or GST manager: allots, verifies, reviews & locks, acts for others. */
-  isManager: boolean;
-  isFirmAdmin: boolean;
+  /** Holds review_lock_annual: verifies any working, reviews & locks, withdraws or sends back others' sign-offs. */
+  mayReview: boolean;
+  /** Holds allot_annual: allots the preparer, verifier and reviewer. */
+  canAllot: boolean;
+  /** Holds override_annual_signoff: locks past the three-person rule, with a reason. */
+  mayOverride: boolean;
   canUnlock: boolean;
 }
 
@@ -182,7 +185,7 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
 
   switch (action) {
     case 'allot':
-      return me.isManager ? yes : no('Only a GST manager or the Firm Admin can allot.');
+      return me.canAllot ? yes : no('Allotting needs the duty Allot annual workings.');
     case 'prepare':
       if (s.verified) return no('It is verified — withdraw the verification first.');
       if (!s.sheets) return no('Nothing has been saved in the working yet.');
@@ -193,7 +196,7 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
     case 'withdraw_prepared':
       if (!s.prepared) return no('It is not marked prepared.');
       if (s.verified) return no('It is verified — withdraw the verification first.');
-      return isMe(s.prepared) || me.isManager ? yes : no(`Only ${displayName(s.prepared.name)} (who marked it prepared) or a GST manager can withdraw it.`);
+      return isMe(s.prepared) || me.mayReview ? yes : no(`Only ${displayName(s.prepared.name)} (who marked it prepared) or a GST manager can withdraw it.`);
     case 'verify':
       if (!s.prepared) return no('It has to be prepared first.');
       if (s.verified) return no('It is already verified.');
@@ -201,30 +204,30 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
       if (isMe(s.prepared) || isMe(s.preparer)) {
         const self = isMe(s.prepared) ? 'You prepared it' : 'You are allotted to prepare it';
         // A GST manager / the Firm Admin may verify their own preparation, with a reason (DB: 20261124120000).
-        return me.isManager
+        return me.mayReview
           ? { ok: true, override: `${self}, so verifying it yourself needs a reason. A third person still reviews & locks.` }
           : no(`${self} — someone else must verify it.`);
       }
-      if (isMe(s.verifier) || me.isManager) return yes;
+      if (isMe(s.verifier) || me.mayReview) return yes;
       return no(s.verifier
         ? `Allotted to ${displayName(s.verifier.name)} to verify.`
         : 'No verifier is allotted — a GST manager or the Firm Admin verifies it, or allots a verifier.');
     case 'withdraw_verified':
       if (!s.verified) return no('It is not verified.');
-      return isMe(s.verified) || me.isManager ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) or a GST manager can withdraw the verification.`);
+      return isMe(s.verified) || me.mayReview ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) or a GST manager can withdraw the verification.`);
     case 'send_back':
       if (!s.prepared) return no('It is not prepared yet, so there is nothing to send back.');
-      if (!s.verified) return isMe(s.verifier) || me.isManager ? yes : no('Only the verifier or a GST manager can send it back.');
-      return me.isManager ? yes : no('Only a GST manager or the Firm Admin can send back a verified working.');
+      if (!s.verified) return isMe(s.verifier) || me.mayReview ? yes : no('Only the verifier or a GST manager can send it back.');
+      return me.mayReview ? yes : no('Only a GST manager or the Firm Admin can send back a verified working.');
     case 'lock': {
-      if (!me.isManager) return no('Only a GST manager or the Firm Admin can review and lock the year.');
+      if (!me.mayReview) return no('Only a GST manager or the Firm Admin can review and lock the year.');
       if (!s.prepared) return no('It has to be prepared and verified first.');
       const problem = !s.verified ? 'It has not been verified.'
         : isMe(s.verified) || isMe(s.verifier) ? 'You verified it — a third person must review it.'
           : isMe(s.prepared) || isMe(s.preparer) ? 'You prepared it — a third person must review it.'
             : null;
       if (!problem) return yes;
-      return me.isFirmAdmin ? { ok: true, override: problem } : no(problem);
+      return me.mayOverride ? { ok: true, override: problem } : no(problem);
     }
     default:
       return no('Not available.');
@@ -240,7 +243,7 @@ export const isWaitingOnMe = (s: SignoffState, me: SignoffActor | null): boolean
 
 /** A verify or review step nobody is allotted to, which I (a GST manager / the Firm Admin) may sign as it stands. */
 export const isManagerPool = (s: SignoffState, me: SignoffActor | null): boolean => {
-  if (!me?.isStaff || !me.isManager) return false;
+  if (!me?.isStaff || !me.mayReview) return false;
   const o = ownerOf(s);
   if (o.kind !== 'managers') return false;
   // Only work they may sign as it stands — a Firm Admin's override on their own work is not theirs to pick up.
@@ -414,6 +417,7 @@ export const allotBlock = (s: SignoffState, slot: Slot, who: { id: string; role:
   if (s.stage === 'locked') return 'locked';
   if (slot === 'preparer' && s.prepared) return 'already prepared';
   if (slot === 'verifier' && s.verified) return 'already verified';
+  // duties-ok: the candidate's level, as annual_return_allot still checks it (by level until it moves to gst_duty_holders).
   if (slot === 'reviewer' && who.role !== 'firm_admin' && who.role !== 'gst_manager') return 'not a GST manager';
   const is = (p: { id: string | null } | null) => !!p?.id && p.id === who.id;
   if (slot !== 'preparer' && (is(s.preparer) || is(s.prepared))) return 'prepares this';

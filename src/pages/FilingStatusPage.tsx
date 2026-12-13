@@ -26,7 +26,7 @@ import { MultiSelectPopover } from '@/components/ui/multi-select-popover';
 import RequestDirectFilingDialog, { DirectFilingTarget } from '@/components/filing/RequestDirectFilingDialog';
 import DirectFilingApprovalsPanel from '@/components/filing/DirectFilingApprovalsPanel';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { canChangePriorBooks, describeFilingCarry, describeRerun, fetchCarryGaps, fetchCarryOutcome, fetchEverFiled, monthName, reopenFiled, rerunCarry, type CarryOutcome } from '@/lib/twobPriorMonth';
+import { describeFilingCarry, describeRerun, fetchCarryGaps, fetchCarryOutcome, fetchEverFiled, monthName, reopenFiled, rerunCarry, type CarryOutcome } from '@/lib/twobPriorMonth';
 import FilingTable, { type FilingRecord, type FilingRowContext } from '@/components/filing/FilingTable';
 import ManualAttachDialog, { type ManualAttachTarget } from '@/components/filing/ManualAttachDialog';
 import ReasonDialog, { type ReasonDialogSpec } from '@/components/filing/ReasonDialog';
@@ -141,7 +141,7 @@ interface Client {
 interface PullItem { clientId: string; return_type: string; period_month: string }
 
 const FilingStatusPage: React.FC = () => {
-  const { canUnlockSheets, isStaffRole, user, canEditFilingStatus, canExportData } = useAuth();
+  const { canUnlockSheets, isStaffRole, user, can, canEditFilingStatus, canExportData } = useAuth();
   const confirm = useConfirm();
   const { selectedMonth: contextMonth, setSelectedMonth: setContextMonth } = useMonth();
   const [searchParams] = useSearchParams();
@@ -261,8 +261,8 @@ const FilingStatusPage: React.FC = () => {
   // longer deletes and copies the whole list again (that wiped later months'
   // reclaims).
   const handleRetryCarryForward = async (record: FilingRecord) => {
-    if (!canChangePriorBooks(user?.role) || !user?.id) {
-      toast.error('Only a GST Manager or the Firm Admin can re-run the carry forward.');
+    if (!can('carry_rerun') || !user?.id) {
+      toast.error('Re-running the carry forward needs the duty Re-run carry forward.');
       return;
     }
     setRetryingCarryForwardId(record.id);
@@ -306,7 +306,7 @@ const FilingStatusPage: React.FC = () => {
   // Reconciliation, writing why (twob_reopen_filed; docs §13). Unlock sheets
   // does not do this: a month really filed stays prior.
   const handleReopenFiled = async (record: FilingRecord) => {
-    if (!canChangePriorBooks(user?.role) || !user?.id) return;
+    if (!can('reopen_filed_month') || !user?.id) return;
     const period = record.period_month || selectedMonth;
     let reason = '';
     const ok = await confirm({
@@ -489,7 +489,10 @@ const FilingStatusPage: React.FC = () => {
   // IFF that was not pushed through GST Keeper cannot become Filed until a
   // Firm Admin approves a request — a DB trigger enforces it; this keeps
   // staff on a request dialog instead of the raw trigger error.
-  const isFirmAdmin = user?.role === 'firm_admin';
+  const canAllowManual = can('allow_manual_source');
+  const canUnfile = can('unfile_returns');
+  const canDecideDirect = can('approve_direct_filing');
+  const canDecideConflicts = can('decide_pull_conflict');
   const [directApprovals, setDirectApprovals] = useState<DirectFilingApproval[]>([]);
   const [approvalUserNames, setApprovalUserNames] = useState<Record<string, string>>({});
   const [directFilingTarget, setDirectFilingTarget] = useState<(DirectFilingTarget & { record: FilingRecord; localArn?: string }) | null>(null);
@@ -1203,7 +1206,7 @@ const FilingStatusPage: React.FC = () => {
   };
 
   const allowManual = (record: FilingRecord) => {
-    if (!isFirmAdmin || !user?.id) return;
+    if (!canAllowManual || !user?.id) return;
     const period = record.period_month || selectedMonth;
     const ruleType = manualRuleType(record.return_type, effectiveTypeOf(record));
     setReasonSpec({
@@ -1228,7 +1231,7 @@ const FilingStatusPage: React.FC = () => {
   };
 
   const unfile = (record: FilingRecord) => {
-    if (!isFirmAdmin || !user?.id || record.id.startsWith('temp-')) return;
+    if (!canUnfile || !user?.id || record.id.startsWith('temp-')) return;
     setReasonSpec({
       title: 'Take this return off Filed',
       subtitle: `${record.clientName} · ${record.return_type} · ${record.period_month}${record.arn ? ` · ARN ${record.arn}` : ''}`,
@@ -1261,7 +1264,7 @@ const FilingStatusPage: React.FC = () => {
     // Shown once a request exists (a return not pushed yet shows no badge: it
     // is usually still being prepared; its Pull opens the request instead).
     if (state !== 'pending' && state !== 'rejected') return null;
-    const action = directFilingActionLabel(state, isFirmAdmin);
+    const action = directFilingActionLabel(state, canDecideDirect);
     const current = pickApproval(approvalsFor(record));
     const label = state === 'pending' ? 'Awaiting Firm Admin' : 'Rejected';
     const variant = state === 'pending' ? 'info' : 'destructive';
@@ -1571,10 +1574,11 @@ const FilingStatusPage: React.FC = () => {
         GSTR-1 and GSTR-3B are marked Filed only from the GST portal: Pull reads the ARN, the filing date and the return PDF through the extension (one return, all of a client's, or every return in view with Pull filed returns). The PDF is kept only when it is the filed return showing its ARN. When a pull cannot be done, the Firm Admin can allow one manual upload for that return, with a reason; it shows as manual. GSTR-1 (IFF), GSTR-3B (Q), GSTR-6 and GSTR-7 can be pulled, and can still be attached by hand until their pull is proven; CMP-08 and ITC-04 have no pull yet. A PDF or date no pull checked says so. Remarks save when you leave the box.
       </Note>
 
-      {(isFirmAdmin || conflicts.length > 0 || allowances.length > 0) && (
+      {(canAllowManual || conflicts.length > 0 || allowances.length > 0) && (
         <FilingExceptionsPanel
           periodMonth={selectedMonth}
-          isFirmAdmin={isFirmAdmin}
+          canDecideConflicts={canDecideConflicts}
+          canAllowManual={canAllowManual}
           userId={user?.id ?? null}
           clientNames={clientNameMap}
           userNames={userNames}
@@ -1584,7 +1588,7 @@ const FilingStatusPage: React.FC = () => {
         />
       )}
 
-      {isFirmAdmin && (
+      {canDecideDirect && (
         <DirectFilingApprovalsPanel
           userId={user?.id ?? null}
           clientNames={clientNameMap}
@@ -1627,7 +1631,8 @@ const FilingStatusPage: React.FC = () => {
               clearRemarks={() => setSelectedRemarks([])}
               canUnlockSheets={canUnlockSheets()}
               canEditFilingStatus={canEditFilingStatus()}
-              isFirmAdmin={isFirmAdmin}
+              canAllowManual={canAllowManual}
+              canUnfile={canUnfile}
               extReady={extReady}
               extOutdated={extOutdated}
               pullRunning={pendingCount > 0}
@@ -1636,7 +1641,7 @@ const FilingStatusPage: React.FC = () => {
               retryingCarryForwardId={retryingCarryForwardId}
               everFiled={everFiled}
               carryGaps={carryGaps}
-              canChangePriorBooks={canChangePriorBooks(user?.role)}
+              canChangePriorBooks={can('carry_rerun') && can('reopen_filed_month')}
               directFilingBadge={renderDirectFilingBadge}
               onStatusChange={(r, s) => { void handleStatusChange(r, s); }}
               onRemarksChange={(r, rem) => { void handleRemarksChange(r, rem); }}
@@ -1657,7 +1662,7 @@ const FilingStatusPage: React.FC = () => {
       <RequestDirectFilingDialog
         target={directFilingTarget}
         onClose={() => setDirectFilingTarget(null)}
-        isFirmAdmin={isFirmAdmin}
+        canDecide={canDecideDirect}
         userId={user?.id ?? null}
         userNames={approvalUserNames}
         onDone={(approval, approved) => {

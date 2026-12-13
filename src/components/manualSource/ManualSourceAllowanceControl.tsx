@@ -34,9 +34,9 @@ interface Props {
 // one is open. The database checks who acts (manual_source_allow /
 // manual_source_revoke, migration 20261021120000).
 const ManualSourceAllowanceControl: React.FC<Props> = ({ clientId, clientName, periodMonth, scope, what, allowance, openingAllowanceId, names, onChanged }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const confirm = useConfirm();
-  const isFirmAdmin = user?.role === 'firm_admin';
+  const mayAllow = can('allow_manual_source');
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,7 @@ const ManualSourceAllowanceControl: React.FC<Props> = ({ clientId, clientName, p
     }
   };
 
-  if (!isFirmAdmin) {
+  if (!mayAllow) {
     if (!allowance || allowance.used_at) return null;
     return (
       <p className="text-[11px] text-muted-foreground">

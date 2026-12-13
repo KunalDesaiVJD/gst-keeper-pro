@@ -156,15 +156,15 @@ const GenericVersionHistoryDialog: React.FC<GenericVersionHistoryDialogProps> = 
   subtitle,
   tableName,
 }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const [confirmRestore, setConfirmRestore] = useState<GenericVersion | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<GenericVersion | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewingVersion, setViewingVersion] = useState<GenericVersion | null>(null);
 
   // Only Firm Admin can restore and delete versions
-  const canRestore = user?.role === 'firm_admin';
-  const canDelete = user?.role === 'firm_admin';
+  const canRestore = can('restore_versions');
+  const canDelete = can('delete_versions');
 
   const handleRestoreClick = (version: GenericVersion) => {
     setConfirmRestore(version);

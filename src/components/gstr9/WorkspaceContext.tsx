@@ -40,7 +40,7 @@ import {
 } from '@/lib/gstr9/store';
 import { toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
-import { lockedChanges, lockedMessage, roleLockedChanges, SOURCE_EDITOR_ROLE } from '@/lib/gstr9/sourceLock';
+import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
 const DOC_LABEL: Record<DocKey, string> = {
   sales: 'Sales', purchases: 'Purchases & ITC', duties_output: 'Duties & Taxes (output)', duties_input: 'Duties & Taxes (input)',
@@ -180,7 +180,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   financialYear,
   children,
 }) => {
-  const { user, isStaffRole, canUnlockSheets } = useAuth();
+  const { user, can, isStaffRole, canUnlockSheets } = useAuth();
   const userName = user?.firstName || user?.email || 'staff';
   const isStaff = isStaffRole();
 
@@ -202,7 +202,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const cgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cgSaving = useRef<Promise<boolean> | null>(null);
   const role: string = user?.role ?? 'employee';
-  const canVerify = role === 'firm_admin' || role === 'gst_manager';
+  const canVerify = can('review_lock_annual');
   const me = useSignoffActor();
   const [changes, setChanges] = useState<SignoffChanges | null>(null);
   /** When a sheet was last saved, as loaded (lastSavedAt only covers this session's saves). */
@@ -511,7 +511,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
 
   const locked = period?.status === 'locked';
   const readOnly = locked || !isStaff;
-  const canEditSource = !readOnly && role === SOURCE_EDITOR_ROLE;
+  const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
     if (readOnly || !docsRef.current) return;
@@ -521,8 +521,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       toast.error(`${lockedMessage(key)} Your change was not made.`);
       return;
     }
-    if (roleLockedChanges(key, docsRef.current[key], changed, role).length) {
-      toast.error('Only a Firm Admin or a GST Manager can change the GSTR-1A effect. Your change was not made.');
+    if (dutyLockedChanges(key, docsRef.current[key], changed, can).length) {
+      toast.error('Changing the GSTR-1A effect needs the duty GSTR-1A effect. Your change was not made.');
       return;
     }
     const next = { ...docsRef.current, [key]: changed } as AnnualReturnDocs;
@@ -536,7 +536,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, canEditSource, role, schedule]);
+  }, [readOnly, canEditSource, can, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -631,7 +631,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const setStatus = useCallback<WorkspaceValue['setStatus']>(async (to, opts) => {
     let payables: unknown;
     if (to === 'locked') {
-      if (!canVerify) throw new Error('only a GST manager or the Firm Admin can review and lock the year.');
+      if (!canVerify) throw new Error('reviewing and locking the year needs the duty Review & lock annual workings.');
       const r = await flush();
       if (!r.ok || !r.workings) {
         throw new Error('your latest changes could not be saved (or were replaced by someone else\'s), so the year was not locked. Check them and try again.');

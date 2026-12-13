@@ -15,6 +15,7 @@ import { figAnchor } from '@/lib/gstr9/figureLinks';
 import { fmtMoney } from '../grid/money';
 import { KpiTile, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { FigLink } from '../figure/FigLink';
 import { builderAdvFigure, c9T5 } from '../figure/targetsData';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
@@ -67,6 +68,7 @@ type ReasonAsk = { kind: 'close' | 'reopen'; fy: string } | null;
 
 const BuilderAdvanceCard: React.FC = () => {
   const { docs, workings, update, readOnly, client, financialYear, me, flush } = useWorkspace();
+  const { can } = useAuth();
   const doc = normalizeBuilderAdv(docs.gstr9c.builderAdv);
   const W = workings.gstr9c;
   const [chain, setChain] = useState<BuilderChainYear[] | null>(null);
@@ -95,7 +97,7 @@ const BuilderAdvanceCard: React.FC = () => {
   }, [chain, doc, self, financialYear]);
   const why = chain ? editableReason(financialYear, liveChain) : null;
   const editable = !readOnly && !!chain && why === null;
-  const isSuper = me.role === 'firm_admin';
+  const isSuper = can('reopen_builder_advance_year');
 
   const setDoc = (fn: (d: BuilderAdvanceDoc) => BuilderAdvanceDoc, action?: string) =>
     update('gstr9c', (d) => ({ ...d, builderAdv: fn(normalizeBuilderAdv(d.builderAdv) ?? emptyBuilderAdv(carry)) }), action ? { action } : undefined);
@@ -231,7 +233,7 @@ const BuilderAdvanceCard: React.FC = () => {
           <>
             {self?.closed
               ? <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" />FY {financialYear} closed</span>
-              : me.isManager && (
+              : can('close_builder_advance_year') && (
                 <Button size="sm" variant="outline" disabled={readOnly || busy || !!why} onClick={() => setAsk({ kind: 'close', fy: financialYear })}>
                   <Lock className="mr-1 h-3.5 w-3.5" />Close FY {financialYear}
                 </Button>

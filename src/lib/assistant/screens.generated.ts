@@ -2084,7 +2084,14 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Excel",
      "PDF",
      "Clear filters",
-     "Load more"
+     "Load more",
+     "Copy from person",
+     "Give",
+     "Take back",
+     "New team",
+     "Edit",
+     "Copy",
+     "Save team"
     ]
    },
    {

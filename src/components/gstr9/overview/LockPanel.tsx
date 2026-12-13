@@ -122,7 +122,7 @@ export const LockPanel: React.FC = () => {
   const renderChip = (slot: Slot) => {
     const signed = s.stage === 'locked' || (slot === 'preparer' && !!s.prepared) || (slot === 'verifier' && !!s.verified);
     const chip = <AllotChip slot={slot} person={s[slot]} meId={me.id} />;
-    if (!me.isManager || signed) return chip;
+    if (!me.canAllot || signed) return chip;
     return (
       <Popover open={picking === slot} onOpenChange={(o) => setPicking(o ? slot : null)}>
         <PopoverTrigger asChild>

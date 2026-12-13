@@ -22,6 +22,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
+import { isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
 import SuperadminPasswordDialog from '@/components/dialogs/SuperadminPasswordDialog';
 import { addStaffLevel, endStaffSessions, removeStaff, setStaffLevel, STAFF_LEVEL_LABEL } from '@/lib/staffLevels';
@@ -135,7 +136,7 @@ const UserManagementSection: React.FC = () => {
             role: role as 'gst_manager' | 'employee',
           });
 
-          if (role === 'gst_manager') gstManagerCount++;
+          if (isGstManagerLevel(role)) gstManagerCount++;
           else if (role === 'employee') employeeCount++;
         }
       });
@@ -198,7 +199,7 @@ const UserManagementSection: React.FC = () => {
     }
     if (!user) return;
     const level = newEmployee.role;
-    if (level === 'gst_manager' && !canChangeStaffLevel()) {
+    if (isGstManagerLevel(level) && !canChangeStaffLevel()) {
       toast.error('Only the Firm Admin can add a GST Manager.');
       return;
     }
@@ -224,7 +225,7 @@ const UserManagementSection: React.FC = () => {
       fetchEmployees();
     };
 
-    if (level === 'gst_manager') {
+    if (isGstManagerLevel(level)) {
       passwordNext.current = true;
       setShowAddDialog(false);
       setPasswordAsk({ title: `Add ${firstName} as a GST Manager`, confirmText: 'Add', run: create });
@@ -235,7 +236,7 @@ const UserManagementSection: React.FC = () => {
 
   const handleDeleteEmployee = async (emp: Employee) => {
     if (!user) return;
-    if (emp.role === 'gst_manager' && !canChangeStaffLevel()) {
+    if (isGstManagerLevel(emp.role) && !canChangeStaffLevel()) {
       toast.error('Only the Firm Admin can remove a GST Manager.');
       return;
     }
@@ -252,7 +253,7 @@ const UserManagementSection: React.FC = () => {
       toast.success(`${emp.first_name} has been removed.`);
       fetchEmployees();
     };
-    if (emp.role === 'gst_manager') {
+    if (isGstManagerLevel(emp.role)) {
       setPasswordAsk({ title: `Remove ${emp.first_name} (GST Manager)`, confirmText: 'Remove', run: remove });
       return;
     }
@@ -261,7 +262,7 @@ const UserManagementSection: React.FC = () => {
 
   const handleEndSessions = async (emp: Employee) => {
     if (!user) return;
-    if (emp.role === 'gst_manager' && !canChangeStaffLevel()) {
+    if (isGstManagerLevel(emp.role) && !canChangeStaffLevel()) {
       toast.error('Only the Firm Admin can log out a GST Manager.');
       return;
     }
@@ -275,7 +276,7 @@ const UserManagementSection: React.FC = () => {
       await endStaffSessions(user.id, emp.user_id, password);
       toast.success(`${emp.first_name} is logged out and must log in again.`);
     };
-    if (emp.role === 'gst_manager') {
+    if (isGstManagerLevel(emp.role)) {
       setPasswordAsk({ title: `Log out ${emp.first_name} (GST Manager)`, confirmText: 'Log out', run: end });
       return;
     }
@@ -302,7 +303,7 @@ const UserManagementSection: React.FC = () => {
     }
     setShowEditDialog(false);
     setPasswordAsk({
-      title: `Make ${target.first_name} ${target.role === 'gst_manager' ? 'a GST Manager' : 'an Employee'}`,
+      title: `Make ${target.first_name} ${isGstManagerLevel(target.role) ? 'a GST Manager' : 'an Employee'}`,
       confirmText: 'Change level',
       run: async (password) => {
         await setStaffLevel(user.id, password, target.user_id, target.role);
@@ -387,10 +388,10 @@ const UserManagementSection: React.FC = () => {
         <div className="flex items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">
-              {selectedFilter === 'gst_manager' ? 'GST Managers' : selectedFilter === 'employee' ? 'Employees' : 'All Staff'}
+              {isGstManagerLevel(selectedFilter) ? 'GST Managers' : selectedFilter === 'employee' ? 'Employees' : 'All Staff'}
             </h3>
             <p className="text-xs text-muted-foreground">
-              {filteredEmployees.length} {selectedFilter === 'all' ? 'staff members' : selectedFilter === 'gst_manager' ? 'managers' : 'employees'}
+              {filteredEmployees.length} {selectedFilter === 'all' ? 'staff members' : isGstManagerLevel(selectedFilter) ? 'managers' : 'employees'}
             </p>
           </div>
           <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
@@ -459,7 +460,7 @@ const UserManagementSection: React.FC = () => {
           ) : filteredEmployees.length === 0 ? (
             <TableEmptyState
               icon={<Users className="h-6 w-6" />}
-              title={`No ${selectedFilter === 'all' ? 'staff members' : selectedFilter === 'gst_manager' ? 'GST managers' : 'employees'} found`}
+              title={`No ${selectedFilter === 'all' ? 'staff members' : isGstManagerLevel(selectedFilter) ? 'GST managers' : 'employees'} found`}
               description="Use Add Employee to create a staff login."
             />
           ) : (
@@ -477,7 +478,7 @@ const UserManagementSection: React.FC = () => {
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="truncate text-sm font-medium">{emp.first_name}</p>
-                      {emp.role === 'gst_manager' ? (
+                      {isGstManagerLevel(emp.role) ? (
                         <Badge variant="info" className="flex items-center gap-1 text-[10px] font-medium">
                           <Shield className="h-3 w-3" />
                           Manager
@@ -497,8 +498,8 @@ const UserManagementSection: React.FC = () => {
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
                     onClick={() => handleEndSessions(emp)}
-                    disabled={emp.role === 'gst_manager' && !canChangeStaffLevel()}
-                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the Firm Admin can log out a GST Manager' : 'Log out (must log in again)'}
+                    disabled={isGstManagerLevel(emp.role) && !canChangeStaffLevel()}
+                    title={isGstManagerLevel(emp.role) && !canChangeStaffLevel() ? 'Only the Firm Admin can log out a GST Manager' : 'Log out (must log in again)'}
                     aria-label={`Log out ${emp.first_name}`}
                   >
                     <LogOut className="h-3.5 w-3.5" />
@@ -519,8 +520,8 @@ const UserManagementSection: React.FC = () => {
                     size="icon"
                     className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                     onClick={() => handleDeleteEmployee(emp)}
-                    disabled={emp.role === 'gst_manager' && !canChangeStaffLevel()}
-                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : 'Remove staff member'}
+                    disabled={isGstManagerLevel(emp.role) && !canChangeStaffLevel()}
+                    title={isGstManagerLevel(emp.role) && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : 'Remove staff member'}
                     aria-label={`Remove staff member ${emp.first_name}`}
                   >
                     <Trash2 className="h-3.5 w-3.5" />

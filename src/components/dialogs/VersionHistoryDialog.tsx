@@ -48,15 +48,15 @@ const VersionHistoryDialog: React.FC<VersionHistoryDialogProps> = ({
   clientName,
   month,
 }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const [confirmRestore, setConfirmRestore] = useState<TwoBVersion | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<TwoBVersion | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [viewingVersion, setViewingVersion] = useState<TwoBVersion | null>(null);
 
   // Only Firm Admin can restore versions and delete versions; a prior month is never restored.
-  const canRestore = user?.role === 'firm_admin' && !restoreBlockedReason;
-  const canDelete = user?.role === 'firm_admin';
+  const canRestore = can('restore_versions') && !restoreBlockedReason;
+  const canDelete = can('delete_versions');
 
   const handleDownloadVersion = (version: TwoBVersion) => {
     try {

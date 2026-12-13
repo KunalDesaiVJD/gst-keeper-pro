@@ -362,6 +362,7 @@ const DocEditor: React.FC<{
   seed?: { text: string; n: number } | null;
   onSaved: () => void; onStarted: () => void;
 }> = ({ clientId, caseKey, appeal, doc, versions, runs, actor, clientName, closedWhy, seed, onSaved, onStarted }) => {
+  const { can } = useAuth();
   const readOnly = !!closedWhy;
   const latest = versions[0];
   const [shown, setShown] = useState<number | null>(null); // a version picked to read, else the latest
@@ -390,6 +391,7 @@ const DocEditor: React.FC<{
   const newer = !!latest && latest.version > loadedVersion && (dirty || !!shown);
 
   const ask = async (mode: 'draft' | 'improve') => {
+    if (!can('draft_appeals')) { toast.error('Drafting an appeal needs the duty Draft appeals.'); return; }
     setBusy(mode);
     const r = await startAppealDraft({
       clientId, caseKey, appealKey: appeal.appeal_key, docType: doc, mode, text: mode === 'improve' ? text : null,

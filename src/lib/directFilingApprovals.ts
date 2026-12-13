@@ -62,11 +62,11 @@ export const isDirectFilingBlocked = (state: DirectFilingState): boolean =>
  * points to), rejected "Request again", pending "View request" (the
  * Firm Admin: "Review request"). null when nothing is held back.
  */
-export function directFilingActionLabel(state: DirectFilingState, isFirmAdmin: boolean): string | null {
+export function directFilingActionLabel(state: DirectFilingState, canDecide: boolean): string | null {
   switch (state) {
     case 'needs_request': return 'Request approval';
     case 'rejected': return 'Request again';
-    case 'pending': return isFirmAdmin ? 'Review request' : 'View request';
+    case 'pending': return canDecide ? 'Review request' : 'View request';
     default: return null;
   }
 }

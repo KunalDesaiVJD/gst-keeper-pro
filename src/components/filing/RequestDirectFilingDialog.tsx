@@ -33,13 +33,14 @@ const fmtWhen = (iso: string | null | undefined) =>
 const RequestDirectFilingDialog: React.FC<{
   target: DirectFilingTarget | null;
   onClose: () => void;
-  isFirmAdmin: boolean;
+  /** Holds approve_direct_filing. */
+  canDecide: boolean;
   userId: string | null;
   /** Names for requested_by / decided_by ids. */
   userNames?: Record<string, string>;
   /** Called after a successful write. `approved` = the return may now be filed. */
   onDone: (approval: DirectFilingApproval, approved: boolean) => void;
-}> = ({ target, onClose, isFirmAdmin, userId, userNames = {}, onDone }) => {
+}> = ({ target, onClose, canDecide, userId, userNames = {}, onDone }) => {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<'request' | 'approve' | null>(null);
 
@@ -130,7 +131,7 @@ const RequestDirectFilingDialog: React.FC<{
             </div>
           )}
 
-          {(!pending || isFirmAdmin) && (
+          {(!pending || canDecide) && (
             <label className="block space-y-1">
               <span className="text-xs font-medium">
                 {pending ? 'Approval note (optional)' : REASON_PROMPT}
@@ -154,15 +155,15 @@ const RequestDirectFilingDialog: React.FC<{
 
         <DialogFooter className="gap-2 sm:gap-1">
           <Button variant="outline" size="sm" className={WS_BTN} onClick={onClose} disabled={!!busy}>
-            {pending && !isFirmAdmin ? 'Close' : 'Cancel'}
+            {pending && !canDecide ? 'Close' : 'Cancel'}
           </Button>
           {!pending && (
-            <Button size="sm" variant={isFirmAdmin ? 'outline' : 'default'} className={WS_BTN} disabled={!reasonOk || !!busy} onClick={() => submit(false)}>
+            <Button size="sm" variant={canDecide ? 'outline' : 'default'} className={WS_BTN} disabled={!reasonOk || !!busy} onClick={() => submit(false)}>
               {busy === 'request' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Send to Firm Admin
             </Button>
           )}
-          {isFirmAdmin && (
+          {canDecide && (
             <Button size="sm" className={WS_BTN} disabled={(!pending && !reasonOk) || !!busy} onClick={() => submit(true)}>
               {busy === 'approve' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {target.fromFiled ? 'Approve now & pull' : 'Approve now'}
