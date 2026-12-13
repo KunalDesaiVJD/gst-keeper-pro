@@ -1,6 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable, { type UserOptions } from 'jspdf-autotable';
-import firmLogo from '@/assets/logo-small.png';
+import { BRAND, logoAspect } from '@/lib/firmBrand';
 
 // The house look for every printed working paper — builder, advance and
 // contractor alike.
@@ -16,32 +16,30 @@ import firmLogo from '@/assets/logo-small.png';
 //   the summary band are standalone and set normally. Forcing column alignment
 //   onto a large standalone number just makes it look loose.
 
-// The firm's details, kept once for the app's papers (the firm, 28 October 2026);
-// the database holds the same in firm_profile (migration 20261028130000).
+// The firm's details for the app's papers. Kept once, in the database row
+// firm_profile (Settings > Firm profile, white-label Phase 1); these getters read
+// the live copy (src/lib/firmBrand.ts), so a paper always prints the firm's own.
 export const REPORT_FIRM = {
-  name: 'V. J. Desai & Co. LLP',
-  designation: 'Chartered Accountants',
-  email: 'gst@vjdesai.com',
-  frn: '113541W/W101248',
-  address: 'B-901/902, Ratnaakar Nine Square, Opp ITC Narmada, Satellite, Ahmedabad-380015',
-  city: 'Ahmedabad',
-  phone: '9426662515',
-  partner: 'CA Kunal Desai',
-  membershipNo: '153784',
+  get name() { return BRAND.name; },
+  get designation() { return BRAND.designation; },
+  get email() { return BRAND.email; },
+  get frn() { return BRAND.frn; },
+  get address() { return BRAND.address; },
+  get city() { return BRAND.city; },
+  get phone() { return BRAND.phone; },
+  get partner() { return BRAND.partner; },
+  get membershipNo() { return BRAND.membershipNo; },
 };
 
 /**
- * The firm logo, as it appears in the app itself.
- *
- * Its true proportions are 895 x 142 — a little over 6:1. Callers give a WIDTH
- * and the height follows from that ratio, because the three exports that drew
- * it before this helper existed each hard-coded 60 x 20mm and stretched the
- * mark to half again its height. A squashed logo on a client-facing paper is
- * worse than no logo.
+ * The firm logo, as the Firm Admin uploaded it (firm_profile.logo_data with its
+ * pixel size). Callers give a WIDTH and the height follows from the logo's own
+ * ratio, because the three exports that drew it before this helper existed each
+ * hard-coded 60 x 20mm and stretched the mark. A squashed logo on a
+ * client-facing paper is worse than no logo. A firm with no logo gets its name.
  */
-const LOGO_W = 895;
-const LOGO_H = 142;
-export const LOGO_ASPECT = LOGO_W / LOGO_H;
+/** Width / height of the firm's logo (6.3 for a wide mark when none is set). */
+export const logoAspectRatio = (): number => logoAspect() || 895 / 142;
 
 export interface LogoOptions {
   /** Printed width in mm. Height is derived. */
@@ -55,7 +53,7 @@ export interface LogoOptions {
 
 /** Draws the firm logo and returns the y just below it. */
 export const drawFirmLogo = (doc: jsPDF, opts: LogoOptions): number => {
-  const height = opts.width / LOGO_ASPECT;
+  const height = opts.width / logoAspectRatio();
   const x = opts.align === 'center'
     ? (doc.internal.pageSize.getWidth() - opts.width) / 2
     : (opts.x ?? 14);
@@ -65,7 +63,9 @@ export const drawFirmLogo = (doc: jsPDF, opts: LogoOptions): number => {
     // ten-page register measured 141 kB that way and 38 kB with 'SLOW'. The
     // explicit alias only pins the de-duplication jsPDF already does by
     // hashing the data, so one copy is embedded however many pages carry it.
-    doc.addImage(firmLogo, 'PNG', x, opts.y, opts.width, height, 'vjd-firm-logo', 'SLOW');
+    if (!BRAND.logo) throw new Error('no logo');
+    const kind = BRAND.logo.startsWith('data:image/jpeg') ? 'JPEG' : 'PNG';
+    doc.addImage(BRAND.logo, kind, x, opts.y, opts.width, height, 'firm-logo', 'SLOW');
   } catch {
     // A report that cannot load the logo is still a report worth having —
     // fall back to the firm name rather than throwing away the export.

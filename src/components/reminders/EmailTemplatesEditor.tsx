@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { Loader2, Save, Bell, CheckCircle2, AlertTriangle, Mail, Building2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { buildEmailHtml } from '@/lib/emailTemplate';
+import { BRAND } from '@/lib/firmBrand';
 
 interface Tpl {
   key: string;
@@ -76,8 +77,8 @@ const SAMPLE: Record<string, string> = {
   arn: 'AA2407250000000',
   filing_date: '18 Aug 2025',
   staff_name: 'GST Team',
-  firm_name: 'V. J. Desai & Co. LLP',
-  firm_email: 'gst@vjdesai.com',
+  get firm_name() { return BRAND.name; },
+  get firm_email() { return BRAND.email; },
   firm_phone: '+91 265 000 0000',
   notice_type: 'DRC-01',
   reference_number: 'ZA2409000012345',
@@ -93,7 +94,7 @@ const SAMPLE: Record<string, string> = {
   reply_ref_number: 'RPL/2026/001',
   order_date: '',
   order_number: '',
-  actor_name: 'Kunal Desai',
+  actor_name: 'Staff member',
   overdue_count: '3',
   unassigned_count: '2',
   notice_list: '  DRC-01 - ZA2409000012345 (Due: 15/09/2026)\n  ASMT-10 - ZB2409000067890 (Due: 12/09/2026)',
@@ -206,7 +207,7 @@ const EmailTemplatesEditor: React.FC = () => {
       <CardHeader>
         <CardTitle>GST email templates</CardTitle>
         <CardDescription>
-          The copy used for data reminders and filing confirmations, sent from gst@vjdesai.com.
+          The copy used for data reminders and filing confirmations, sent from {BRAND.email}.
           Edit the wording freely — <code className="text-xs">{'{{variables}}'}</code> are filled in automatically per client and return.
         </CardDescription>
       </CardHeader>

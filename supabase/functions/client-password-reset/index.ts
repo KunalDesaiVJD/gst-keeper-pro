@@ -23,6 +23,7 @@
 //
 // Secrets: GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, GRAPH_SENDER.
 // Auto-injected: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+import { loadFirm } from '../_shared/firm.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { graphToken, sendMail } from '../_shared/graph.ts';
 import { markWithRetry } from './mark.ts';
@@ -78,6 +79,7 @@ async function drain(): Promise<void> {
 type EdgeRuntimeLike = { waitUntil?: (p: Promise<unknown>) => void };
 
 Deno.serve(async (req) => {
+  await loadFirm();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const json = (o: unknown, s = 200) =>
     new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json' } });

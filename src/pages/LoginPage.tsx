@@ -12,12 +12,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { AlertTriangle, ArrowLeft, Lock, ShieldAlert, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { toast } from 'sonner';
 import { AFTER_LOGIN_KEY } from '@/lib/docLinks';
-import logo from '@/assets/logo.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
+import { useFirmBrand } from '@/lib/firmBrandLoad';
 import ChangePasswordDialog from '@/components/auth/ChangePasswordDialog';
 import ForgotPasswordDialog from '@/components/auth/ForgotPasswordDialog';
 import ClientForgotPasswordDialog from '@/components/auth/ClientForgotPasswordDialog';
 
 const LoginPage: React.FC = () => {
+  const brand = useFirmBrand();
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -129,15 +131,11 @@ const LoginPage: React.FC = () => {
           <CardHeader className="text-center space-y-4 pb-2">
             {/* Logo */}
             <div className="flex justify-center">
-              <img 
-                src={logo} 
-                alt="V. J. Desai & Co. LLP"
-                className="h-16 object-contain"
-              />
+              <FirmLogo className="h-16 object-contain" textClassName="text-xl" />
             </div>
             <div>
               <CardTitle className="text-2xl font-heading text-primary">
-                GST Management System
+                {brand.productName}
               </CardTitle>
               <CardDescription className="text-muted-foreground mt-1">
                 Sign in to access your account
@@ -324,7 +322,7 @@ const LoginPage: React.FC = () => {
         </Card>
         
         <p className="text-center text-xs text-muted-foreground mt-4">
-          © 2026 V. J. Desai & Co. LLP. All rights reserved.
+          © {new Date().getFullYear()} {brand.name}. All rights reserved.
         </p>
       </div>
 

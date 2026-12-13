@@ -75,3 +75,41 @@ right) goes there, never in `supabase/migrations/`, and runs only on `gcquafqxby
 (`--data-fixes`). `scripts/verify-migrations.mjs`, run by `npm run typecheck`, refuses a migration
 after the baseline that names a row by its UUID (end the line with `-- uuid-ok` for an id the
 migration itself creates) or names this firm's addresses.
+
+## Phase 1: the firm's own name and logo (14 Dec 2026)
+
+Nothing in the app, its exports, its e-mails or its AI prompts names a firm any more.
+Everything comes from the one row `firm_profile`, which the **Firm Admin** edits in
+**Settings → Firm profile** (logo, square icon, name, short name, FRN, address, partner,
+grievance officer, the firm's e-mail domains, the product name on screens).
+
+- **Database** (`20261214100000_firm_branding.sql`): new columns `short_name`, `website`,
+  `product_name`, `logo_data` / `logo_width` / `logo_height` (a PNG or JPEG data URL with
+  its pixel size, at most ~500 KB), `icon_data`, `email_domains`. Saved only through
+  `firm_profile_save(token, patch)` (Firm Admin, every save in the private
+  `firm_profile_log`, read through `firm_profile_history`, Firm Admin or GST Manager).
+  SQL reads `firm_name()`, `firm_short_name()`, `firm_email()`, `firm_email_domains()`;
+  the seven functions that typed the firm's name, e-mail or domain were rewritten to call
+  them (a RAISE message gets the address as its `%` argument). A new database gets a
+  placeholder row ("Your firm name") the Firm Admin replaces.
+- **The firm's own copy**: `supabase/data-fixes/20261214100100_vjdesai_branding.sql` fills
+  its short name, domain and the logo the app used to bundle, so nothing it sees changes.
+- **App**: `src/lib/firmBrand.ts` holds `BRAND` (pure: no React, no Supabase, so engines
+  and verify scripts may import it); `src/lib/firmBrandLoad.ts` reads it before the first
+  paint (cached in localStorage `gstk_brand`, at most 1.5 s wait) and gives `useFirmBrand()`;
+  `<FirmLogo />` (`src/components/brand/FirmLogo.tsx`) draws the logo, or the firm name /
+  initials when there is none. `REPORT_FIRM`, `FIRM` (report exports), `GST_FIRM` and the
+  GSTR-9 papers' `firmName()` are views over `BRAND`, so the Big4 papers keep their look and
+  print the firm's own name; `drawFirmLogo` draws `BRAND.logo` at its own aspect, else the name.
+  The firm logo files are no longer in `src/assets/`.
+- **Edge Functions**: `supabase/functions/_shared/firm.ts` (`FIRM`, `loadFirm()`, read with the
+  service key, cached 5 minutes); the e-mail shell, reminders, engagement letter, password
+  reset, BU confirmation and the GST Assistant prompts read it. The sending mailbox stays the
+  `GRAPH_SENDER` secret (set per firm), else the firm e-mail.
+- **Check**: `scripts/verify-tenant-branding.mjs` (run by `npm run typecheck`) fails on the
+  firm's name, FRN, address, partner, phone or e-mail anywhere in `src/`, `supabase/functions/`
+  or `index.html` outside comments, and on a bundled logo. Addresses (`gst.vjdesai.com`, the
+  Supabase project) are Phase 2's.
+- **Release order**: run the migration and the data fix on the live database first, then
+  merge (the app asks for the new columns; before them it falls back to the old ones and
+  shows no logo).

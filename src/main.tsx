@@ -2,8 +2,13 @@ import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import "./index.css";
 import { installChunkReloadHandler } from "./lib/chunkReload";
+import { loadFirmBrandWithin } from "./lib/firmBrandLoad";
 
 // A tab open across a deploy asks for chunks that are gone: load the new build.
 installChunkReloadHandler();
 
-createRoot(document.getElementById("root")!).render(<App />);
+// The firm's name and logo (firm_profile) before the first paint; the cached
+// copy shows at once, and a slow network waits at most 1.5 s.
+loadFirmBrandWithin(1500).finally(() => {
+  createRoot(document.getElementById("root")!).render(<App />);
+});

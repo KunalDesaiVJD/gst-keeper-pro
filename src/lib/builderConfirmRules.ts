@@ -6,8 +6,7 @@
 // address rules (supabase/migrations/20261021140000_bu_confirm_cc.sql:
 // builder_bu_confirm_email_ok, builder_bu_confirm_is_staff).
 
-/** The firm's domain: its addresses may get a copy but never answer. */
-export const FIRM_DOMAIN = 'vjdesai.com';
+import { BRAND } from './firmBrand';
 
 /** One e-mail address: a dot-atom local part (no leading, trailing or doubled
  *  dot) and a domain of labels made of letters, digits and inner hyphens.
@@ -17,11 +16,12 @@ export const EMAIL_RE = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=
 export const emailOk = (a: string): boolean =>
   a.length <= 254 && a.split('@')[0].length <= 64 && EMAIL_RE.test(a);
 
-/** The firm's own address (its domain or a subdomain). The database also
- *  counts every staff member's profile e-mail. */
-export const isFirmAddress = (a: string): boolean => {
+/** The firm's own address (one of its e-mail domains, firm_profile.email_domains,
+ *  or a subdomain): it may get a copy but never answer. The database also counts
+ *  every staff member's profile e-mail (builder_bu_confirm_is_staff). */
+export const isFirmAddress = (a: string, domains: readonly string[] = BRAND.emailDomains): boolean => {
   const domain = a.trim().toLowerCase().split('@')[1] || '';
-  return domain === FIRM_DOMAIN || domain.endsWith(`.${FIRM_DOMAIN}`);
+  return !!domain && domains.some((f) => domain === f || domain.endsWith(`.${f}`));
 };
 
 /** Split on commas, semicolons and new lines that are not inside quotes; each

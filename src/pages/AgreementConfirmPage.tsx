@@ -16,7 +16,7 @@ import {
   restoredCodeMessage, type CodeStep, type PageUnitState,
 } from '@/lib/builderConfirmRules';
 import { GST_FIRM } from '@/lib/gstReminders';
-import logo from '@/assets/logo.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
 
 // Public, no-login confirmation page. The link comes from the BU agreement
 // value e-mail: since 21 Oct 2026 one link per e-mail, listing every unit
@@ -285,7 +285,7 @@ const AgreementConfirmPage: React.FC = () => {
         <Card className="shadow-xl border-0 bg-card/95 backdrop-blur-sm">
           <CardHeader className="text-center space-y-4 pb-2">
             <div className="flex justify-center">
-              <img src={logo} alt="V. J. Desai & Co. LLP" className="h-16 object-contain" />
+              <FirmLogo className="h-16 object-contain" textClassName="text-base" />
             </div>
           </CardHeader>
           <CardContent className="space-y-4">{children}</CardContent>

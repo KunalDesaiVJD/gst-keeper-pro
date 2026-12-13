@@ -14,7 +14,7 @@ import { reportTable } from '@/utils/reportTheme';
 import type { Workings } from './engine';
 import { drawChrome, drawTitleBlock, NAVY, PAGE, pdfText } from './export/chrome';
 import { gstr9FormTables, noticeTables, type FormCell, type FormTable } from './export/formTables';
-import { exportFileName, FIRM_NAME, fmtDateTime, stepFileKind, type ExportMeta, type WorkingPapersInput } from './export/model';
+import { exportFileName, firmName, fmtDateTime, stepFileKind, type ExportMeta, type WorkingPapersInput } from './export/model';
 import { buildWorkingPapers } from './export/papers';
 import { renderWorkingPapersPdf } from './export/pdf';
 
@@ -114,7 +114,7 @@ function renderTables(doc: Doc, tables: FormTable[], startY: number, opts: { sho
 /** The running header and footer of a standalone form PDF. */
 const chrome = (doc: Doc, meta: ExportMeta, right: string): void =>
   drawChrome(doc, {
-    firm: FIRM_NAME,
+    firm: firmName(),
     clientName: meta.clientName,
     gstin: meta.gstin,
     financialYear: meta.financialYear,

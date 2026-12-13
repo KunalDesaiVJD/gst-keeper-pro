@@ -1,5 +1,7 @@
 // The reset e-mail. Fixed in code on purpose: email_templates can be edited by
 // anyone holding the anon key, and this message carries a sign-in link.
+import { FIRM } from '../_shared/firm.ts';
+const escFirm = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 import { buildEmailHtml } from '../_shared/email.ts';
 
 export interface ClaimedLink {
@@ -48,8 +50,8 @@ export function resetEmail(row: ClaimedLink): { subject: string; html: string } 
   const link = esc(checkedLink(row));
   const login = esc(LOGIN_URL);
   const opening = row.via === 'staff'
-    ? 'Our team has sent you this link so that you can set a new password for the GST client portal of V. J. Desai &amp; Co. LLP.'
-    : 'We received a request to reset the password you use to sign in to the GST client portal of V. J. Desai &amp; Co. LLP.';
+    ? 'Our team has sent you this link so that you can set a new password for the GST client portal of ' + escFirm(FIRM.name) + '.'
+    : 'We received a request to reset the password you use to sign in to the GST client portal of ' + escFirm(FIRM.name) + '.';
   const message = [
     opening,
     'Use the button above to choose a new password. The link works once and does not expire; if you asked more than once, any of the links works until one is used.',

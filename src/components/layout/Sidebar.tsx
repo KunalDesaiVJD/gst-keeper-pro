@@ -27,8 +27,7 @@ import {
   History,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import logo from '@/assets/logo.png';
-import logoIcon from '@/assets/logo-icon.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface NavItem {
@@ -331,7 +330,7 @@ export const SidebarContents: React.FC<{
       {/* Logo Section with Settings and User Control icons */}
       <div className="p-4 border-b border-sidebar-border">
         <div className={cn('bg-white rounded-lg px-3 py-2 mb-2 flex items-center justify-center', inDrawer && 'mr-9')}>
-          <img src={logo} alt="V. J. Desai & Co. LLP" className="h-8 w-auto object-contain max-w-full" />
+          <FirmLogo className="h-8 w-auto object-contain max-w-full" textClassName="text-base" />
         </div>
         <div className="flex items-center justify-between">
           <p className="text-xs text-sidebar-foreground/70">GST Management System</p>
@@ -476,7 +475,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isMinimized = false, onToggleMinimize
         {/* Minimized header with expand button */}
         <div className="p-2 border-b border-sidebar-border flex flex-col items-center gap-2">
           <div className="h-10 w-10 bg-white rounded-lg flex items-center justify-center p-1">
-            <img src={logoIcon} alt="V. J. Desai & Co. LLP" className="h-full w-auto object-contain" />
+            <FirmLogo variant="icon" className="h-full w-auto object-contain" />
           </div>
           <button
             onClick={onToggleMinimize}

@@ -5,6 +5,7 @@
 // October 2026).
 // Fixed in code on purpose: email_templates can be edited by anyone holding the
 // anon key, and these messages carry the link and the code that sign for a client.
+import { FIRM } from '../_shared/firm.ts';
 import { buildEmailHtml } from '../_shared/email.ts';
 import { DOC_LINK_ORIGIN } from '../_shared/docLink.ts';
 
@@ -43,8 +44,8 @@ export interface IssuedLetter {
 }
 
 const firmVars = (f: Firm) => ({
-  firm_name: esc(f.name || 'V. J. Desai & Co. LLP'),
-  firm_email: esc(f.email || 'gst@vjdesai.com'),
+  firm_name: esc(f.name || FIRM.name),
+  firm_email: esc(f.email || FIRM.email),
   // The firm's name is the line under it.
   staff_name: esc(f.partner_name ?? ''),
 });

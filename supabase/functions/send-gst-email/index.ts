@@ -14,13 +14,14 @@
 // Secrets (Supabase vault, never in the repo):
 //   GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, GRAPH_SENDER
 // Auto-injected: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+import { FIRM, loadFirm } from '../_shared/firm.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { buildEmailHtml } from '../_shared/email.ts';
 
 const TENANT = Deno.env.get('GRAPH_TENANT_ID')!;
 const CLIENT_ID = Deno.env.get('GRAPH_CLIENT_ID')!;
 const CLIENT_SECRET = Deno.env.get('GRAPH_CLIENT_SECRET')!;
-const SENDER = Deno.env.get('GRAPH_SENDER') ?? 'gst@vjdesai.com';
+const senderOf = () => Deno.env.get('GRAPH_SENDER') || FIRM.email;
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
@@ -76,7 +77,7 @@ async function sendMail(
     },
     saveToSentItems: true,
   };
-  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(SENDER)}/sendMail`, {
+  const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(senderOf())}/sendMail`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -89,6 +90,7 @@ async function sendMail(
 }
 
 Deno.serve(async (req) => {
+  await loadFirm();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const json = (o: unknown, s = 200) =>
     new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json' } });

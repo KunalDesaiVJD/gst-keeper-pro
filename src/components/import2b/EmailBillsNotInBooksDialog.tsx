@@ -13,6 +13,7 @@ import {
   billsWorkbookName, buildBillsWorkbook, creditWording, isEmailList, lastBillsMail, loadBillsNotInBooks, rupees, sendBillsNotInBooks, summariseBills, unpostedSentence,
   type BillNotInBooks, type LastSent,
 } from '@/lib/billsNotInBooksMail';
+import { BRAND } from '@/lib/firmBrand';
 
 /**
  * Import 2B: one button that e-mails the client its bills not in books, the
@@ -158,7 +159,7 @@ const EmailBillsNotInBooksDialog: React.FC<{
             <DialogTitle>Email bills not in books to {snap.clientName}</DialogTitle>
             <DialogDescription>
               {sum.count} document{sum.count === 1 ? '' : 's'} in GSTR-2B not recorded in the client's books ({months}),
-              credit {creditWording(sum)}. The full list goes as an Excel attachment, from gst@vjdesai.com.
+              credit {creditWording(sum)}. The full list goes as an Excel attachment, from {BRAND.email}.
             </DialogDescription>
           </DialogHeader>
 

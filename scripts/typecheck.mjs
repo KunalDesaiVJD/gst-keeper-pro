@@ -44,6 +44,11 @@ process.stdout.write(migs.stdout ?? '');
 process.stderr.write(migs.stderr ?? '');
 if (migs.status !== 0) { console.error('typecheck: FAILED — a migration after the baseline names this firm\'s address or a row id (docs/WHITE_LABEL.md).'); process.exit(1); }
 
+const brand = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-tenant-branding.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(brand.stdout ?? '');
+process.stderr.write(brand.stderr ?? '');
+if (brand.status !== 0) { console.error('typecheck: FAILED — a firm is named in code; read it from firm_profile (docs/WHITE_LABEL.md, Phase 1).'); process.exit(1); }
+
 const tsc = spawnSync('npx', ['tsc', '--noEmit', '-p', 'tsconfig.app.json', '--pretty', 'false'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const out = `${tsc.stdout ?? ''}${tsc.stderr ?? ''}`;
 const errors = out.split('\n').filter((l) => /\): error TS\d+:/.test(l)).map((l) => ({ file: l.slice(0, l.indexOf('(')).replace(/\\/g, '/'), line: l }));

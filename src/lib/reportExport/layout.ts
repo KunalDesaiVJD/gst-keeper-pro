@@ -11,15 +11,16 @@
 // 1,23,456.00 with negatives in brackets and nil as a dash, totals bold with a
 // rule above and a double rule below, status carried by a word (a tint only
 // helps), identification strip under the title, page x of y in the footer.
+import { BRAND } from '@/lib/firmBrand';
 import type {
   ColumnGroup, ReportKpi, ReportMetaField, ReportSheet, ReportSummary, ReportTable, RowKind, RowTone,
 } from '@/utils/allClientsReports';
 import { lastPulledField, pullsSheet } from '@/lib/pullStamp';
 
 export const FIRM = {
-  name: 'V. J. Desai & Co. LLP',
-  designation: 'Chartered Accountants',
-  email: 'gst@vjdesai.com',
+  get name() { return BRAND.name; },
+  get designation() { return BRAND.designation; },
+  get email() { return BRAND.email; },
   footer: "For the client's internal use",
 };
 

@@ -4,6 +4,9 @@
 // send-gst-email calls it at send time. Keep in sync with the mirror copy at
 // src/lib/emailTemplate.ts (used only for the editor preview).
 
+import { FIRM } from './firm.ts';
+
+const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 import { DOC_LINK_ORIGIN, docLinkPath } from './docLink.ts';
 
 type EmailVars = Record<string, string | null | undefined>;
@@ -138,9 +141,9 @@ ${g('pdf_url') ? `<td style="padding-left:16px;"><a href="${docLink(g('pdf_url')
 </tr></table>`
     : '';
 
-  const firmName = g('firm_name') || 'V. J. Desai & Co. LLP';
-  const firmEmail = g('firm_email') || 'gst@vjdesai.com';
-  const staff = g('staff_name') || 'V. J. Desai & Co. (GST Team)';
+  const firmName = g('firm_name') || escHtml(FIRM.name);
+  const firmEmail = g('firm_email') || escHtml(FIRM.email);
+  const staff = g('staff_name') || escHtml(FIRM.team);
   const contact = g('contact_person') || g('client_name') || 'Sir/Madam';
   const greeting = internal ? '' : `<p style="margin:0 0 14px;">Dear ${contact},</p>`;
   const signature = internal ? '' : `<p style="margin:0 0 6px;">Warm regards,</p>
@@ -156,8 +159,8 @@ ${g('pdf_url') ? `<td style="padding-left:16px;"><a href="${docLink(g('pdf_url')
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:600px;max-width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;">
 <tr><td style="height:4px;background:${meta.accent};font-size:0;line-height:0;">&nbsp;</td></tr>
 <tr><td style="background:#0f2b46;padding:22px 28px;">
-<div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:.3px;">V. J. Desai &amp; Co. LLP</div>
-<div style="color:#9fb3c8;font-size:11px;letter-spacing:2px;text-transform:uppercase;margin-top:3px;">Chartered Accountants &nbsp;&middot;&nbsp; GST Compliance Desk</div>
+<div style="color:#ffffff;font-size:20px;font-weight:700;letter-spacing:.3px;">${firmName}</div>
+<div style="color:#9fb3c8;font-size:11px;letter-spacing:2px;text-transform:uppercase;margin-top:3px;">${escHtml(FIRM.designation)} &nbsp;&middot;&nbsp; GST Compliance Desk</div>
 </td></tr>
 <tr><td style="padding:28px 28px 6px 28px;color:#1f2937;font-size:14px;line-height:1.6;">
 ${pill}

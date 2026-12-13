@@ -39,6 +39,7 @@ import {
   CHARGE_HEAD_SETTING_KEY,
   type ChargeInclusionSettings,
 } from '@/utils/builderRates';
+import { BRAND } from '@/lib/firmBrand';
 
 interface BuilderClientRow {
   id: string;
@@ -473,7 +474,7 @@ const BuilderSettingsPage: React.FC = () => {
             )}
             description={(
               <>
-                The elections above are the client's, not ours. Send the letter from {`gst@vjdesai.com`},
+                The elections above are the client's, not ours. Send the letter from {BRAND.email},
                 then record their reply here.
               </>
             )}

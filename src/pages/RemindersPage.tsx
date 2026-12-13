@@ -14,6 +14,7 @@ import OutboxTab, { type OutboxRow } from '@/components/reminders/OutboxTab';
 import ReminderClientsTab from '@/components/reminders/ReminderClientsTab';
 import NoticeAlertsTab from '@/components/reminders/NoticeAlertsTab';
 import EmailTemplatesEditor from '@/components/reminders/EmailTemplatesEditor';
+import { BRAND } from '@/lib/firmBrand';
 
 // GST Reminders: one tab per job, so the page stays short.
 //   Dates      when each reminder goes out, per return period (any date, e.g.
@@ -122,7 +123,7 @@ const RemindersPage: React.FC<RemindersPageProps> = ({ embedded = false }) => {
       <div className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-foreground">
         <Mail className="mt-0.5 h-4 w-4 shrink-0 text-success-strong" />
         <span>
-          Sending is <strong>live</strong> from <strong>gst@vjdesai.com</strong>. Reminders are queued at 9:30 am IST on their dates;
+          Sending is <strong>live</strong> from <strong>{BRAND.email}</strong>. Reminders are queued at 9:30 am IST on their dates;
           filing confirmations when a return is marked <em>Filed</em>. Queued e-mails go out every 15 minutes
           {queued ? <> · <button type="button" className="font-medium underline" onClick={() => changeTab('outbox')}>{queued} queued now</button></> : null}.
         </span>

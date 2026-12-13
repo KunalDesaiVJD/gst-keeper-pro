@@ -22,11 +22,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import logo from '@/assets/logo.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
 import {
   askLetterCode, CAPACITIES, declineLetter, downloadLetterPdf, fingerprintMatches, istDateTime, letterError, LETTER_ERRORS, signLetter, viewLetter,
   type LetterClause, type LetterView,
 } from '@/lib/engagementLetters';
+import { BRAND } from '@/lib/firmBrand';
 
 const longDate = (iso: string | null | undefined) => (iso
   ? new Date(iso).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' }) : '');
@@ -201,12 +202,12 @@ const EngagementLetterPage: React.FC = () => {
     <div className="min-h-screen bg-gradient-to-br from-primary/5 via-background to-primary/10 px-4 py-6 sm:py-10">
       <div className="mx-auto w-full max-w-3xl space-y-4">
         <header className="flex flex-col items-center gap-1 text-center">
-          <img src={logo} alt={firm.name || 'V. J. Desai & Co. LLP'} className="h-14 object-contain" />
+          <FirmLogo className="h-14 object-contain" textClassName="text-base" />
           <div className="text-xs uppercase tracking-[0.2em] text-muted-foreground">Chartered Accountants</div>
         </header>
         {children}
         <footer className="pt-2 text-center text-xs text-muted-foreground">
-          {firm.name || 'V. J. Desai & Co. LLP'}{firm.email ? <> · <a className="underline" href={`mailto:${firm.email}`}>{firm.email}</a></> : null}
+          {firm.name || BRAND.name}{firm.email ? <> · <a className="underline" href={`mailto:${firm.email}`}>{firm.email}</a></> : null}
         </footer>
       </div>
     </div>

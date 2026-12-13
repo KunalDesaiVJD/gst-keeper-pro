@@ -30,6 +30,7 @@
 // remark explains, { ok, summary } (one tool, record_summary;
 // varianceSummary.ts). Same staff check, switch, key and ai_opt_out.
 
+import { loadFirm } from '../_shared/firm.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { resolveClaudeKey } from '../_shared/claudeKey.ts';
 import { AI_MODEL } from '../_shared/aiModel.ts';
@@ -409,6 +410,7 @@ async function varianceSummaryMode(sb: SupabaseClient, body: Record<string, unkn
 }
 
 Deno.serve(async (req) => {
+  await loadFirm();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json(405, { ok: false, error: 'Use POST.' });
   let body: Record<string, unknown>;

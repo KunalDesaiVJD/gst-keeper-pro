@@ -26,6 +26,7 @@
 //
 // Secrets: GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, GRAPH_SENDER.
 // Auto-injected: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+import { loadFirm } from '../_shared/firm.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { graphToken, sendMail } from '../_shared/graph.ts';
 import { makeHandler } from './handler.ts';
@@ -34,7 +35,13 @@ const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABA
   auth: { persistSession: false },
 });
 
-Deno.serve(makeHandler({
+const handler = makeHandler({
   rpc: (fn, args) => sb.rpc(fn, args),
   send: async (to, subject, html) => sendMail(await graphToken(), to, subject, html),
-}));
+});
+
+// The firm's name and mailbox (firm_profile) before each request (cached 5 min).
+Deno.serve(async (req) => {
+  await loadFirm();
+  return handler(req);
+});

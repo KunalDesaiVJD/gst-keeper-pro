@@ -6,7 +6,7 @@ import { PasswordInput } from '@/components/ui/password-input';
 import {
   AuthFnError, DEFAULT_IDLE_MINUTES, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, idleLockMinutes, noteIdleLock, unlockSession,
 } from '@/lib/authSession';
-import logo from '@/assets/logo.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
 
 /**
  * The idle lock (login security, 6 Dec 2026): after 15 minutes with no key,
@@ -120,7 +120,7 @@ const IdleLock: React.FC = () => {
     >
       <div className="w-full max-w-sm rounded-xl border bg-card shadow-2xl p-6 space-y-5 animate-fade-in">
         <div className="text-center space-y-3">
-          <img src={logo} alt="" className="h-12 mx-auto object-contain" />
+          <FirmLogo className="h-12 mx-auto object-contain" textClassName="text-base" />
           <div className="mx-auto h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
             <Lock className="h-5 w-5 text-primary" />
           </div>

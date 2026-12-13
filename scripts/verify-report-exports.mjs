@@ -353,7 +353,7 @@ for (const [name, table] of cases) timings[name] = (await checkReport(name, tabl
   check('header', 'header block at most 7 rows', ws.getRow(8).cellCount === 0 || !text(ws.getCell(8, FIRST_COL).value).startsWith('Prepared'));
   const rule = findCell(ws, 'Prepared 15-Oct-2026 14:05 IST  ·  GST Keeper', 8);
   check('header', 'a navy rule under the block, across the table', rule && ws.getCell(rule.row, FIRST_COL + 7).border?.bottom?.color?.argb === R.PALETTE.navy);
-  check('header', 'page header: firm left, title centre, client right', /&L.*V\. J\. Desai && Co\. LLP.*&C.*GSTR-2B.*&R.*Everest Textiles/.test(ws.headerFooter.oddHeader), ws.headerFooter.oddHeader);
+  check('header', 'page header: firm left, title centre, client right', new RegExp(`&L.*${R.FIRM.name.replace(/&/g, '&&').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*&C.*GSTR-2B.*&R.*Everest Textiles`).test(ws.headerFooter.oddHeader), ws.headerFooter.oddHeader);
 }
 
 // Pull stamps (table.pulls): "Last pulled" in the strip, in India time, and a

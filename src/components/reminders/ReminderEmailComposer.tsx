@@ -4,6 +4,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/gstr9/badge';
 import { buildEmailHtml } from '@/lib/emailTemplate';
 import type { ReminderEmail } from '@/lib/reminderPlans';
+import { BRAND } from '@/lib/firmBrand';
 
 // The variables queue-gst-reminders fills in a reminder (as the templates).
 const VARS = ['contact_person', 'client_name', 'gstin', 'return_type', 'period', 'due_date', 'data_by_date', 'staff_name', 'firm_name', 'firm_email', 'firm_phone'];
@@ -21,7 +22,7 @@ const ReminderEmailComposer: React.FC<{
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const vars: Record<string, string> = {
     contact_person: 'Rajesh Shah', client_name: 'ABC Enterprises', gstin: '24ABCDE1234F1Z5',
-    staff_name: 'GST Team', firm_name: 'V. J. Desai & Co. LLP', firm_email: 'gst@vjdesai.com', firm_phone: '',
+    staff_name: 'GST Team', firm_name: BRAND.name, firm_email: BRAND.email, firm_phone: BRAND.phone,
     ...sample,
   };
   const render = (s: string) => s.replace(/\{\{(\w+)\}\}/g, (_m, k) => vars[k] ?? `{{${k}}}`);
