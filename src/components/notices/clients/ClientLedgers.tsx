@@ -8,6 +8,7 @@ import { SectionCard } from '@/components/notices/ui/Panel';
 import { Badge } from '@/components/gstr9/badge';
 import type { Drc03Fact } from '@/lib/noticeFacts';
 import { fmtDate, sentenceCase } from '@/lib/noticeFormat';
+import { safeHref } from '@/lib/safeHref';
 
 const firstDoc = (docs: unknown): string | null => {
   const d = Array.isArray(docs) ? (docs[0] as { url?: unknown } | undefined) : undefined;
@@ -21,7 +22,7 @@ const FolderLink: React.FC<{ clientId: string; caseId: string; label: string }> 
   </Link>
 );
 const PdfLink: React.FC<{ url: string; label: string }> = ({ url, label }) => (
-  <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline">
+  <a href={safeHref(url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline">
     <FileText className="h-3.5 w-3.5" aria-hidden /> PDF<span className="sr-only"> of {label}</span>
   </a>
 );

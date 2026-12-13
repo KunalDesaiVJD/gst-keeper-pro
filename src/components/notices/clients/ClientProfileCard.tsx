@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { WS_BTN } from '@/components/workspace/theme';
 import { fmtAgo, fmtDate } from '@/lib/noticeFormat';
 import type { ClientExtras, ClientRecord, TaxpayerProfile } from './profileData';
+import { safeHref } from '@/lib/safeHref';
 
 const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
   <>
@@ -47,7 +48,7 @@ export const ClientProfileCard: React.FC<{
         {profile?.aadhaar_authentication_status && <Row label="Aadhaar authentication">{profile.aadhaar_authentication_status}</Row>}
         {profile?.registration_certificate_url && (
           <Row label="Certificate">
-            <a href={profile.registration_certificate_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline underline-offset-2">
+            <a href={safeHref(profile.registration_certificate_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline underline-offset-2">
               Registration certificate <ExternalLink className="h-3 w-3" aria-hidden />
             </a>
           </Row>

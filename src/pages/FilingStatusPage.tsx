@@ -1040,7 +1040,7 @@ const FilingStatusPage: React.FC = () => {
     // Actively ask the extension if it's present. The extension announces itself
     // on load, but as a SPA our listener usually mounts AFTER that one-shot
     // message — so we ping and the extension answers (race-proof either way).
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -1065,7 +1065,7 @@ const FilingStatusPage: React.FC = () => {
       const now = Date.now();
       if (now - lastAsk >= PULL_ASK_EVERY_MS) {
         lastAsk = now;
-        for (const requestId of pullWatch.current.requests()) window.postMessage({ __gstkReturnPullAsk: { requestId } }, '*');
+        for (const requestId of pullWatch.current.requests()) window.postMessage({ __gstkReturnPullAsk: { requestId } }, window.location.origin);
       }
       const silent = pullWatch.current.silent(now);
       const keys = silent.flatMap((x) => x.keys);
@@ -1103,14 +1103,14 @@ const FilingStatusPage: React.FC = () => {
     const now = Date.now();
     pullWatch.current.start(requestId, keys, now);
     setPending((prev) => { const next = { ...prev }; keys.forEach((k) => { next[k] = now; }); return next; });
-    window.postMessage({ __gstkPullReturns: { items, actorId: user?.id ?? null, requestId } }, '*');
+    window.postMessage({ __gstkPullReturns: { items, actorId: user?.id ?? null, requestId } }, window.location.origin);
   };
 
   // Log the client in on the portal and open THIS return's filing page (current
   // tab's return + period). The human does the CAPTCHA and the OTP/DSC submit.
   const openFilingOnPortal = (record: FilingRecord) => {
     if (!extReady) { toast.error('Install/enable the GST Keeper browser extension to log in from here.'); return; }
-    window.postMessage({ __gstkOpenFiling: { clientId: record.client_id, return_type: record.return_type, period_month: record.period_month, actorId: user?.id ?? null } }, '*');
+    window.postMessage({ __gstkOpenFiling: { clientId: record.client_id, return_type: record.return_type, period_month: record.period_month, actorId: user?.id ?? null } }, window.location.origin);
   };
 
   // The other row of the same return (GSTR-1 / GSTR-1 (IFF), GSTR-3B / GSTR-3B

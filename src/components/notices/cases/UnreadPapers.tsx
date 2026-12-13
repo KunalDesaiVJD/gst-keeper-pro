@@ -8,6 +8,7 @@ import { Note } from '@/components/gstr9/ui';
 import { supabase } from '@/integrations/supabase/client';
 import { docHref } from '@/lib/docLinks';
 import { fmtDate } from '@/lib/noticeFormat';
+import { safeHref } from '@/lib/safeHref';
 
 interface UnreadPaper { id: string; label?: string; date?: string; url?: string; why: string }
 
@@ -35,7 +36,7 @@ export const UnreadPapersNote: React.FC<{ clientId: string; caseKey: string; wha
       <ul className="mt-1 list-disc pl-5">
         {list.slice(0, 8).map((p) => (
           <li key={p.id} className="text-xs">
-            {p.url ? <a className="underline underline-offset-2" href={docHref(p.url)} target="_blank" rel="noreferrer">{p.label ?? 'Document'}</a> : (p.label ?? 'Document')}
+            {p.url ? <a className="underline underline-offset-2" href={safeHref(docHref(p.url))} target="_blank" rel="noreferrer">{p.label ?? 'Document'}</a> : (p.label ?? 'Document')}
             {p.date ? ` (${fmtDate(p.date)})` : ''}: {p.why}
           </li>
         ))}

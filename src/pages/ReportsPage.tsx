@@ -162,7 +162,7 @@ const ReportsPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -284,7 +284,7 @@ const ReportsPage: React.FC = () => {
           clientIds: job.clientIds,
           actorId,
         },
-      }, '*');
+      }, window.location.origin);
     } else {
       window.postMessage({
         __gstkPullSection: {
@@ -306,7 +306,7 @@ const ReportsPage: React.FC = () => {
           } : {}),
           actorId,
         },
-      }, '*');
+      }, window.location.origin);
     }
 
     // If this report's preview is already open, silently re-check for new

@@ -28,6 +28,7 @@ import type { CaseItem, CaseItemFacts, KeyDate } from '@/lib/noticeCases';
 import { readingNote, scanReading } from '@/lib/noticeAi';
 import { fmtAiTokens, fmtDate, fmtDateTime, fmtInr } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
+import { safeHref } from '@/lib/safeHref';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SECTION_KIND: Record<string, string> = { NOTICES: 'Notice', ORDRS: 'Order', REPLY: 'Reply', APLCN: 'Application', OTHERS: 'Document' };
@@ -186,7 +187,7 @@ function Reading({ it }: { it: CaseItem }) {
 
 function FileChip({ href, label, primary }: { href: string; label: string; primary?: boolean }) {
   return (
-    <a href={href} target="_blank" rel="noreferrer" title={label}
+    <a href={safeHref(href)} target="_blank" rel="noreferrer" title={label}
       className={cn('inline-flex h-7 max-w-[16rem] items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:border-primary/50 hover:bg-primary/5',
         primary ? 'border-primary/30 bg-primary/5 font-medium text-primary' : 'text-foreground/80')}>
       {primary ? <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <Paperclip className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />}

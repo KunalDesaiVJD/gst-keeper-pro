@@ -18,6 +18,7 @@ import { Note } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { useExtensionBridge } from '../portal/useExtensionBridge';
 import { rupees, sumTax } from '../overview/steps';
+import { safeHref } from '@/lib/safeHref';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 const RUPEE_TOLERANCE = 1;
@@ -261,7 +262,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
                                 <span className="text-muted-foreground">{d.filedDate ?? ''}</span>
                                 {fy && <Badge variant="success" className="px-1.5 py-0 text-[10px] font-medium">FY {financialYear}</Badge>}
                                 {d.financialYear && !fy && <span className="text-muted-foreground">FY {d.financialYear}</span>}
-                                {d.pdfUrl && <a href={d.pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={(e) => e.stopPropagation()}>copy <ExternalLink className="h-3 w-3" /></a>}
+                                {d.pdfUrl && <a href={safeHref(d.pdfUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={(e) => e.stopPropagation()}>copy <ExternalLink className="h-3 w-3" /></a>}
                               </span>
                               <span className="block truncate text-muted-foreground">{d.cause ?? ''}{d.section ? ` · ${d.section}` : ''}</span>
                               <span className="block tabular-nums">

@@ -35,6 +35,7 @@ import { noticeCaseHref } from '@/lib/noticeCases';
 import { fmtDisputeYears, useNoticeDisputeYears } from '@/lib/noticeDisputeYears';
 import { DisputeYearCell } from './DisputeYearCell';
 import { cn } from '@/lib/utils';
+import { safeHref } from '@/lib/safeHref';
 
 export function DueCell({ r }: { r: NoticeFact }) {
   if (r.reply_date) return <span className="text-xs"><span className="block font-medium text-success-strong">Replied</span><span className="text-muted-foreground">{fmtDate(r.reply_date)}</span></span>;
@@ -288,7 +289,7 @@ export const NoticeTable: React.FC<{
                   <td className={cn(WS_TD, 'whitespace-nowrap')}>
                     <div className="flex items-center gap-1">
                       {r.pdf_url ? (
-                        <a href={r.pdf_url} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-muted" aria-label={`Open the notice PDF for ${r.reference_number ?? r.client_name}`}>
+                        <a href={safeHref(r.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-muted" aria-label={`Open the notice PDF for ${r.reference_number ?? r.client_name}`}>
                           <FileText className="h-4 w-4 text-muted-foreground" aria-hidden />
                         </a>
                       ) : <span className="inline-block w-7"><span className="sr-only">no PDF captured</span></span>}

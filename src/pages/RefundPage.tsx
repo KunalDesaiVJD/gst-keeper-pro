@@ -47,13 +47,14 @@ import { appealsShown, useCaseAppeals } from '@/lib/noticeAppeals';
 import { istToday } from '@/lib/noticeFacts';
 import { dueWords, fmtAiTokens, fmtDate, fmtInr, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
+import { safeHref } from '@/lib/safeHref';
 
 const TAB_LABEL: Record<string, string> = {
   APPLICATIONS: 'Application', ORDERS: 'Orders', 'NOTICE/ ACKNOWLEDGEMENT': 'Notices and acknowledgements', REPLIES: 'Replies',
 };
 
 const DocChip: React.FC<{ label: string; url: string }> = ({ label, url }) => (
-  <a href={url} target="_blank" rel="noreferrer" title={label}
+  <a href={safeHref(url)} target="_blank" rel="noreferrer" title={label}
     className="inline-flex max-w-[20rem] items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-[13px] text-foreground/90 hover:border-primary/50 hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
     <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
     <span className="truncate">{label}</span><span className="sr-only"> (PDF, opens in a new tab)</span>

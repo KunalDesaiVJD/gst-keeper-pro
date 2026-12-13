@@ -17,6 +17,7 @@ import { TONE_VARIANT, isSentinelCell, isUrlCell, kitCellClass, statusVariant } 
 import { TableKitHeader, type KitExtraColumn } from './TableKitHead';
 import type { DisplayItem, FailedPeriod, ModelRow } from './tableModel';
 import type { TableKit } from './useTableKit';
+import { safeHref } from '@/lib/safeHref';
 
 export interface TableKitTableProps {
   kit: TableKit;
@@ -105,7 +106,7 @@ export const StandardCell: React.FC<{ kit: TableKit; row: ModelRow; col: number 
   const cell = row.cells[col];
   if (isUrlCell(cell)) {
     return (
-      <a href={cell} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 whitespace-nowrap text-primary hover:underline">
+      <a href={safeHref(cell)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 whitespace-nowrap text-primary hover:underline">
         <ExternalLink className="h-3 w-3" /> View
       </a>
     );

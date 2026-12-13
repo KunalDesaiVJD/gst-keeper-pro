@@ -12,6 +12,7 @@ import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { fmtWhen, sumTax } from '../overview/steps';
 import { useWorkspace } from '../WorkspaceContext';
+import { safeHref } from '@/lib/safeHref';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 
@@ -70,7 +71,7 @@ export const SetOffRegister: React.FC = () => {
                   <td className={cn('border-b px-2 py-1.5 text-right font-medium tabular-nums', gone && 'line-through')}>{fmtMoney(sumTax(o.tax))}</td>
                   <td className="border-b px-2 py-1.5">
                     {o.evidenceUrl ? (
-                      <a href={o.evidenceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary hover:underline">
+                      <a href={safeHref(o.evidenceUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary hover:underline">
                         {o.evidenceName ? <span className="max-w-[10rem] truncate">{o.evidenceName}</span> : 'Copy'} <ExternalLink className="h-3 w-3 shrink-0" />
                       </a>
                     ) : '—'}

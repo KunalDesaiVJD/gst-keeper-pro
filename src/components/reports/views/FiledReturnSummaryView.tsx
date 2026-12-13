@@ -34,6 +34,7 @@ import { FileText, Inbox } from 'lucide-react';
 import { TableKitPager, TableKitTable, TableKitToolbar, isUrlCell, useTableKit, type ModelRow } from './tableKit';
 import { NonZeroToggle, SectionFilter, TopDownHint } from './TopDownControls';
 import { cellText, splitPeriods, type Row } from './topDownRows';
+import { safeHref } from '@/lib/safeHref';
 
 interface FiledReturnSummaryViewProps {
   table: ReportTable;
@@ -337,7 +338,7 @@ export const FiledReturnSummaryView: React.FC<FiledReturnSummaryViewProps> = ({ 
         </span>
         {url !== undefined ? (
           <Button asChild size="sm" className="h-7 gap-1 px-2.5 text-xs">
-            <a href={url} target="_blank" rel="noreferrer">
+            <a href={safeHref(url)} target="_blank" rel="noreferrer">
               <FileText className="h-3.5 w-3.5" />
               View filed PDF
             </a>

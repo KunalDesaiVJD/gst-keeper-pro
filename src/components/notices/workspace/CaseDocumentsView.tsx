@@ -32,6 +32,7 @@ import { EVIDENCE_TYPES } from '@/lib/evidenceTypes';
 import { uploadDocument, type Workspace } from '@/lib/noticeWorkspace';
 import { fmtDate, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
+import { safeHref } from '@/lib/safeHref';
 
 const ICON: Record<DocCategory, React.ComponentType<{ className?: string }>> = {
   notice: ScrollText, reply: Reply, order: Gavel, acknowledgement: FileCheck2, application: FileText,
@@ -159,9 +160,9 @@ export const DocRow: React.FC<{
       <div className="flex shrink-0 items-center">
         {doc.url ? (
           <>
-            <a href={doc.url} target="_blank" rel="noreferrer" className={ACTION}>Open <ExternalLink className="h-3 w-3" aria-hidden /><span className="sr-only">{doc.name}</span></a>
+            <a href={safeHref(doc.url)} target="_blank" rel="noreferrer" className={ACTION}>Open <ExternalLink className="h-3 w-3" aria-hidden /><span className="sr-only">{doc.name}</span></a>
             {dl && dl !== doc.url && (
-              <a href={dl} className={ACTION} title={`Download as "${doc.isEvidence && doc.exhibit ? `E-${doc.exhibit} ` : ''}${doc.name}"`}>
+              <a href={safeHref(dl)} className={ACTION} title={`Download as "${doc.isEvidence && doc.exhibit ? `E-${doc.exhibit} ` : ''}${doc.name}"`}>
                 <Download className="h-3.5 w-3.5" aria-hidden /><span className="sr-only">Download {doc.name}</span>
               </a>
             )}

@@ -80,6 +80,7 @@ import { assistantOffered, draftEditable, draftingPhase } from '@/lib/noticeDraf
 import { appealOfPaper, appealViewHref, appealsShown, useCaseAppeals } from '@/lib/noticeAppeals';
 import { useRefundLedger } from '@/components/notices/reports/ledgerData';
 import { refundHref } from '@/components/notices/reports/refundModel';
+import { safeHref } from '@/lib/safeHref';
 
 const TABS: { key: WorkspaceTab; label: string }[] = [
   { key: 'issues', label: 'Issues' },
@@ -450,7 +451,7 @@ const NoticeWorkspacePage: React.FC = () => {
             {n.din && <>DIN <span className="font-mono">{n.din}</span> · </>}
             {n.issue_date ? `issued ${fmtDate(n.issue_date)}` : 'issue date not known'}{n.issued_by ? ` by ${n.issued_by}` : ''}
             {n.portal_key?.startsWith('manual:') ? ' · typed in' : ''}
-            {n.pdf_url && <> · <a href={n.pdf_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">PDF <ExternalLink className="h-3.5 w-3.5" /></a></>}
+            {n.pdf_url && <> · <a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">PDF <ExternalLink className="h-3.5 w-3.5" /></a></>}
           </p>
           {n.description && <p className="line-clamp-2 text-[15px]" title={n.description}>{sentenceCase(n.description)}</p>}
         </div>
@@ -470,7 +471,7 @@ const NoticeWorkspacePage: React.FC = () => {
               {canManageNoticeTypes(user?.role) && <DropdownMenuItem onSelect={() => setHiding(true)}><EyeOff className="mr-2 h-4 w-4" /> Not required (hide)</DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={openPortal} disabled={!bridge.ready}><ExternalLink className="mr-2 h-4 w-4" /> Open on the portal{!bridge.ready ? ' (needs the extension)' : ''}</DropdownMenuItem>
-              {n.pdf_url && <DropdownMenuItem asChild><a href={n.pdf_url} target="_blank" rel="noreferrer"><FileText className="mr-2 h-4 w-4" /> Notice PDF</a></DropdownMenuItem>}
+              {n.pdf_url && <DropdownMenuItem asChild><a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer"><FileText className="mr-2 h-4 w-4" /> Notice PDF</a></DropdownMenuItem>}
               {n.case_id && <DropdownMenuItem asChild><Link to={`${caseHref(n.client_id as string, n.case_id)}?view=portal`}><FileText className="mr-2 h-4 w-4" /> Portal case folder</Link></DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>

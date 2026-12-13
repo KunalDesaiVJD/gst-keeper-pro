@@ -1263,7 +1263,7 @@ const GSTR1DataPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -1702,7 +1702,7 @@ const GSTR1DataPage: React.FC = () => {
           ...(einvoicePlan ? { einvoice: einvoicePlan } : {}),
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info(
       'Opening the GST portal in a new tab — clear the CAPTCHA and let the upload run. Progress will appear here.'
@@ -1755,7 +1755,7 @@ const GSTR1DataPage: React.FC = () => {
           nil: true,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Opening the GST portal in a new tab — clear the CAPTCHA and let the NIL marking run. Progress will appear here.');
   };
@@ -1790,7 +1790,7 @@ const GSTR1DataPage: React.FC = () => {
           actorId: user?.id ?? null,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Pulling e-invoices from the GST portal — clear the CAPTCHA in the new tab if asked.');
   };
@@ -2013,7 +2013,7 @@ const GSTR1DataPage: React.FC = () => {
           actorId: user?.id ?? null,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Opening the GST portal to fetch the latest error report — clear the CAPTCHA in the new tab.');
   };

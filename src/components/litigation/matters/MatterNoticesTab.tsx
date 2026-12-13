@@ -19,6 +19,7 @@ import { linkNoticesToMatter, unlinkNotice, type MatterWorkspace } from '@/lib/l
 import { clockWords } from './ClockCell';
 import { cn } from '@/lib/utils';
 import { noticeCaseHref } from '@/lib/noticeCases';
+import { safeHref } from '@/lib/safeHref';
 
 export const noticeLabel = (n: Pick<NoticeFact, 'form_code' | 'reference_number' | 'case_id'>) =>
   [n.form_code, n.reference_number || n.case_id].filter(Boolean).join(' ') || 'notice';
@@ -142,7 +143,7 @@ export const MatterNoticesTab: React.FC<{ ws: MatterWorkspace; canEdit: boolean;
                 <td className={WS_TD_NUM}>{Number(n.amount_of_demand) > 0 ? fmtInr(n.amount_of_demand) : '—'}</td>
                 <td className={cn(WS_TD, 'whitespace-nowrap')}>
                   {n.pdf_url && (
-                    <a href={n.pdf_url} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-muted" aria-label={`Open the PDF of ${noticeLabel(n)}`}>
+                    <a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-muted" aria-label={`Open the PDF of ${noticeLabel(n)}`}>
                       <FileText className="h-4 w-4 text-muted-foreground" aria-hidden />
                     </a>
                   )}
