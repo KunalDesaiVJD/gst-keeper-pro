@@ -192,7 +192,7 @@ const itcRowSig = (row: { id: string; is_locked: boolean | null; updated_at: str
   row ? `${row.id}|${row.is_locked ? 1 : 0}|${row.updated_at ?? ''}` : 'none';
 
 const ITCSummaryPage: React.FC = () => {
-  const { canUnlockSheets, user, isStaffRole, canExportData, canClearData, canViewVersionHistory } = useAuth();
+  const { canUnlockSheets, user, can, isStaffRole, canExportData, canClearData, canViewVersionHistory } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const selectedClient = selectedClientId;
@@ -200,8 +200,9 @@ const ITCSummaryPage: React.FC = () => {
   const [isLocked, setIsLocked] = useState(false);
   // The Firm Admin may edit every working sheet (firm's decision, 13 Oct
   // 2026), a filed period included; the lock still shows.
-  const isFirmAdmin = user?.role === 'firm_admin';
-  const editLocked = isLocked && !isFirmAdmin;
+  const canEditLocked = can('edit_locked_sheets');
+  // A staff member types here while holding Edit ITC Summary cells; a filed month only with Edit locked months.
+  const editLocked = (isLocked && !canEditLocked) || (isStaffRole() && !can('edit_itc_summary'));
   const [clients, setClients] = useState<Client[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [itcSummaryId, setItcSummaryId] = useState<string | null>(null);
@@ -1780,8 +1781,8 @@ const ITCSummaryPage: React.FC = () => {
           {isLocked && (
             <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-foreground">
               <Lock className="h-3.5 w-3.5 shrink-0 text-warning" />
-              {isFirmAdmin
-                ? 'The return for this period has been filed. You can still edit as Firm Admin — changes do not reach the filed return.'
+              {canEditLocked
+                ? 'The return for this period has been filed. You can still edit (Edit locked months) — changes do not reach the filed return.'
                 : 'This sheet is locked because the return has been filed.'}
             </div>
           )}

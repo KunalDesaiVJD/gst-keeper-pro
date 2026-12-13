@@ -127,7 +127,10 @@ export interface FilingTableProps {
   // Who may do what.
   canUnlockSheets: boolean;
   canEditFilingStatus: boolean;
-  isFirmAdmin: boolean;
+  /** Holds allow_manual_source. */
+  canAllowManual: boolean;
+  /** Holds unfile_returns. */
+  canUnfile: boolean;
   extReady: boolean;
   extOutdated: boolean;
   /** A pull is running in the extension: one at a time, so every Pull waits. */
@@ -353,7 +356,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
             const lockedOut = !!record.is_locked && !p.canUnlockSheets;
             const allowanceOpen = ctx.allowance && !ctx.allowance.used_at ? ctx.allowance : null;
             const { canAttach, canAllow, showAllowance, ruleType } = manualActions(record, {
-              canEdit: p.canEditFilingStatus, isFirmAdmin: p.isFirmAdmin, notApplicable, lockedOut, allowance: ctx.allowance,
+              canEdit: p.canEditFilingStatus, canAllowManual: p.canAllowManual, notApplicable, lockedOut, allowance: ctx.allowance,
               effectiveType: ctx.effectiveType,
             });
             // Pulling files a return: the Filing status permission, as the bulk button.
@@ -504,9 +507,9 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                   <div className="flex min-w-0 flex-col gap-0.5">
                     <span className="flex items-center gap-1">
                       <span className={cn('truncate font-mono text-xs', !record.arn && 'text-muted-foreground')}>{record.arn || '—'}</span>
-                      {p.isFirmAdmin && (isFiled || record.arn) && (
+                      {p.canUnfile && (isFiled || record.arn) && (
                         <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => p.onUnfile(record)}
-                          title="Take this return off Filed (Firm Admin, with a reason). Its ARN, date and PDF are kept in the log.">
+                          title="Take this return off Filed (with a reason). Its ARN, date and PDF are kept in the log.">
                           <Undo2 className="h-3 w-3" />
                         </button>
                       )}
@@ -568,7 +571,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                       )}
                       {canAllow && (
                         <button type="button" onClick={() => p.onAllowManual(record)} className="inline-flex items-center text-muted-foreground hover:text-foreground"
-                          title="Allow one manual upload for this return (Firm Admin, with a reason), when a pull cannot be done">
+                          title="Allow one manual upload for this return (with a reason), when a pull cannot be done">
                           <ShieldCheck className="h-3.5 w-3.5" />
                         </button>
                       )}

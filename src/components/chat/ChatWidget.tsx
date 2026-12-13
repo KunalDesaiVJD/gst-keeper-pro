@@ -19,7 +19,7 @@ interface StaffUser {
 }
 
 const ChatWidget: React.FC = () => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const {
     channels,
     activeChannelId,
@@ -286,7 +286,7 @@ const ChatWidget: React.FC = () => {
             <div className="flex items-center gap-1">
               {activeChannelId && activeChannel?.channel_type === 'group' && (
                 <>
-                  {(user?.role === 'firm_admin' || user?.role === 'gst_manager') && (
+                  {can('manage_chat_groups') && (
                     <Button variant="ghost" size="icon" onClick={handleViewMembers} className="h-8 w-8" title="View Members">
                       <Users className="h-4 w-4" />
                     </Button>

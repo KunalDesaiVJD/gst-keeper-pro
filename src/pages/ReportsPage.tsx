@@ -31,7 +31,13 @@ const isPreviewable = (_report: ReportDefinition) => true;
 interface ClientLite { id: string; name: string; gstin: string; }
 
 const ReportsPage: React.FC = () => {
-  const { isStaffRole, user } = useAuth();
+  const { isStaffRole, user, can } = useAuth();
+  // Reports Hub downloads: the duty Download Reports Hub exports (every staff level on day one).
+  const exportRefused = () => {
+    if (!isStaffRole() || can('export_reports')) return false;
+    toast.error('Downloading a report needs the duty Download Reports Hub exports.');
+    return true;
+  };
   const { selectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const [clients, setClients] = useState<ClientLite[]>([]);
@@ -361,6 +367,7 @@ const ReportsPage: React.FC = () => {
   }, [selectedPeriods]);
 
   const handleDownload = async (report: ReportDefinition, format: 'xlsx' | 'pdf') => {
+    if (exportRefused()) return;
     if ((report.needs === 'month' || report.needs === 'client+month') && selectedPeriods.length === 0) {
       toast.error('Pick at least one period first.');
       return;
@@ -408,7 +415,7 @@ const ReportsPage: React.FC = () => {
   }, [selectedPeriods, selectedClientId, withPulls]);
 
   const handleExportFromPreview = async (format: 'xlsx' | 'pdf') => {
-    if (!previewTable) return;
+    if (!previewTable || exportRefused()) return;
     setPreviewExportBusy(format);
     try {
       if (format === 'xlsx') await renderReportToExcel(previewTable);

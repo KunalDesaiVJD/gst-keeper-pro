@@ -191,7 +191,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
   const renderChip = (slot: Slot) => {
     const signed = s.stage === 'locked' || (slot === 'preparer' && !!s.prepared) || (slot === 'verifier' && !!s.verified);
     const chip = <AllotChip slot={slot} person={s[slot]} meId={me.id} />;
-    if (!me.isManager || signed) return chip;
+    if (!me.canAllot || signed) return chip;
     return (
       <button
         type="button"
@@ -437,7 +437,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
           <>
             <Note tone="info">GSTR-9 is not being filed for FY {fy} ({r.returns.toLowerCase()}). The allotment is kept in case that changes.</Note>
             <SignoffRail state={s} meId={me.id} renderChip={renderChip} />
-            {me.isManager && (s.preparer || s.verifier || s.reviewer) && s.stage !== 'locked' && (
+            {me.canAllot && (s.preparer || s.verifier || s.reviewer) && s.stage !== 'locked' && (
               <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!!busy || checking}
                 onClick={() => void clearAllotment()}>
                 Clear allotment

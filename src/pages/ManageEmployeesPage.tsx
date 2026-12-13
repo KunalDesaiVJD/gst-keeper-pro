@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -152,7 +153,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
     }
     if (!user) return;
     const level = newEmployee.role;
-    if (level === 'gst_manager' && !canChangeStaffLevel()) {
+    if (isGstManagerLevel(level) && !canChangeStaffLevel()) {
       toast.error('Only the Firm Admin can add a GST Manager.');
       return;
     }
@@ -191,7 +192,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
       fetchEmployees();
     };
 
-    if (level === 'gst_manager') {
+    if (isGstManagerLevel(level)) {
       passwordNext.current = true;
       setShowAddDialog(false);
       setPasswordAsk({ title: `Add ${firstName} as a GST Manager`, confirmText: 'Add', run: create });
@@ -210,7 +211,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
 
   const handleDeleteEmployee = async (emp: Employee) => {
     if (!user) return;
-    if (emp.role === 'gst_manager' && !canChangeStaffLevel()) {
+    if (isGstManagerLevel(emp.role) && !canChangeStaffLevel()) {
       toast.error('Only the Firm Admin can remove a GST Manager.');
       return;
     }
@@ -226,7 +227,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
       toast.success(`${emp.first_name} has been removed from the system.`);
       fetchEmployees();
     };
-    if (emp.role === 'gst_manager') {
+    if (isGstManagerLevel(emp.role)) {
       setPasswordAsk({ title: `Remove ${emp.first_name} (GST Manager)`, confirmText: 'Remove', run: remove });
       return;
     }
@@ -394,7 +395,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
                     <div>
                       <div className="flex items-center gap-2">
                         <p className="font-medium">{emp.first_name}</p>
-                        {emp.role === 'gst_manager' && (
+                        {isGstManagerLevel(emp.role) && (
                           <Badge className="bg-primary/10 text-primary border-0 flex items-center gap-1">
                             <Shield className="h-3 w-3" />
                             GST Manager
@@ -415,8 +416,8 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
                     aria-label={`Remove ${emp.first_name}`}
                     className="text-destructive hover:text-destructive hover:bg-destructive/10"
                     onClick={() => handleDeleteEmployee(emp)}
-                    disabled={emp.role === 'gst_manager' && !canChangeStaffLevel()}
-                    title={emp.role === 'gst_manager' && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : undefined}
+                    disabled={isGstManagerLevel(emp.role) && !canChangeStaffLevel()}
+                    title={isGstManagerLevel(emp.role) && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : undefined}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

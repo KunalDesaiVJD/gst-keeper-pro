@@ -111,7 +111,7 @@ const convertToFilingMonth = (month: string): string => {
 };
 
 const RCMSummaryPage: React.FC = () => {
-  const { user, isStaffRole, canUnlockSheets, canExportData, canClearData, canViewVersionHistory } = useAuth();
+  const { user, can, isStaffRole, canUnlockSheets, canExportData, canClearData, canViewVersionHistory } = useAuth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const navigate = useNavigate();
   const [clients, setClients] = useState<Client[]>([]);
@@ -141,8 +141,8 @@ const RCMSummaryPage: React.FC = () => {
   // Check if all months are locked
   const allMonthsLocked = months.length > 0 && months.every(m => lockedMonths.has(m));
   // The Firm Admin may edit filed months too (firm's decision, 13 Oct 2026).
-  const isFirmAdmin = user?.role === 'firm_admin';
-  const editAllLocked = allMonthsLocked && !isFirmAdmin;
+  const canEditLocked = can('edit_locked_sheets');
+  const editAllLocked = (allMonthsLocked && !canEditLocked) || (isStaff && !can('edit_rcm_summary'));
 
   // Set default financial year
   useEffect(() => {
@@ -912,7 +912,7 @@ const RCMSummaryPage: React.FC = () => {
               data={data}
               masters={masters}
               months={months}
-              lockedMonths={isFirmAdmin ? new Set<string>() : lockedMonths}
+              lockedMonths={canEditLocked ? new Set<string>() : lockedMonths}
               onDataChange={handleDataChange}
               isLocked={editAllLocked}
               isStaff={isStaff}

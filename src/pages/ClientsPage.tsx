@@ -92,13 +92,13 @@ const EINV_FILTER_LABEL: Record<EinvFilter, string> = {
 
 const ClientsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { canAddEditClients, canAddClients, canDeleteClients, canResetClientPasswords, user } = useAuth();
+  const { canAddEditClients, canAddClients, canDeleteClients, canResetClientPasswords, user, can } = useAuth();
   // Every staff member can reset a client's app password (the firm's decision).
   const showActions = canResetClientPasswords() || canAddEditClients() || canDeleteClients();
   const [resetTarget, setResetTarget] = useState<ResetClientTarget | null>(null);
   // Exporting the full credentials list (plain-text passwords) is limited to
   // Firm Admin and GST Manager; other staff can still view the table on screen.
-  const canExportCreds = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const canExportCreds = can('export_client_credentials');
   const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<TabId>('clients');
   const [searchTerm, setSearchTerm] = useState('');

@@ -80,7 +80,7 @@ const NoticesSettingsPage: React.FC = () => {
   const qc = useQueryClient();
   const q = useClientSettings();
   const tracks = useTracksOff();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const excluded = useQuery({ queryKey: ['notice-cases-excluded'], queryFn: loadExcludedCases });
   const [search, setSearch] = useState('');
   const [show, setShow] = useState<'all' | 'on' | 'off'>('all');
@@ -252,7 +252,7 @@ const NoticesSettingsPage: React.FC = () => {
           {!canEdit && <p className="pt-2 text-[11px] text-muted-foreground">Changing these needs the permission to add and edit clients.</p>}
         </Panel>
 
-        <OfficersPanel canEdit={canEdit || canManageNoticeTypes(user?.role)} />
+        <OfficersPanel canEdit={canEdit || canManageNoticeTypes(can)} />
 
         <LawRulesPanel />
         <HolidaysPanel />
@@ -269,7 +269,7 @@ const NoticesSettingsPage: React.FC = () => {
                       <div className="font-medium">{c.client_name} <span className="font-mono text-[11px] font-normal text-muted-foreground">{c.case_key.startsWith('N:') ? '' : c.case_key}</span></div>
                       <div className="text-xs text-muted-foreground">{c.single_notices ? `Notice ${c.references ?? ''} only · ` : ''}{c.forms ?? 'Notice'} · {c.notices} notice{c.notices === 1 ? '' : 's'} · {c.excluded_reason ?? 'Handled elsewhere'}{c.excluded_by_name ? ` · by ${c.excluded_by_name}` : ''}</div>
                     </div>
-                    {canManageNoticeTypes(user?.role) && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => bringBack(c)}>Bring back</Button>}
+                    {canManageNoticeTypes(can) && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => bringBack(c)}>Bring back</Button>}
                   </li>
                 ))}
               </ul>

@@ -3,7 +3,8 @@ import { ArrowRight, BookOpenCheck, CheckCircle2, ChevronDown, ChevronUp, Circle
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
-import { roleMayEdit } from '@/lib/gstr9/sourceLock';
+import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
+import { useAuth } from '@/contexts/AuthContext';
 import { useWorkspace } from '../WorkspaceContext';
 import { useGoStep } from '../gstr9form/hooks';
 
@@ -71,7 +72,8 @@ export const Gstr1aGuide: React.FC = () => {
   const go = useGoOutwardTab();
   const inUse = workings.g9.g1a.inUse;
   const [open, setOpen] = useState(!inUse);
-  const canType = roleMayEdit('gstr9', 'g1a', role);
+  const { can } = useAuth();
+  const canType = dutyMayEdit('gstr9', 'g1a', can);
   const named = !!docs.gstr9.g1a?.note?.trim();
   const outwardOpen = workings.stepOpen.outward;
   const hsn = hsnCheck(workings);

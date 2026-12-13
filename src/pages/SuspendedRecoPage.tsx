@@ -47,7 +47,7 @@ interface Client {
 }
 
 const SuspendedRecoPage: React.FC = () => {
-  const { user, isStaffRole, canManualOverride, canExportData, canClearData } = useAuth();
+  const { user, can, isStaffRole, canManualOverride, canExportData, canClearData } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const [clients, setClients] = useState<Client[]>([]);
@@ -658,7 +658,7 @@ const SuspendedRecoPage: React.FC = () => {
   };
 
   const renderEditableCell = (value: number, onChange: (val: number) => void) => {
-    if (!isStaff) {
+    if (!isStaff || !can('edit_suspended_reco')) {
       return <span className="block px-2 text-right tabular-nums">{formatNumber(value)}</span>;
     }
     return (
@@ -676,6 +676,7 @@ const SuspendedRecoPage: React.FC = () => {
   // A No-ITC promoter's books closing, typed (any staff; Save keeps it).
   const renderBooksCell = (head: 'cgst' | 'sgst' | 'igst') => {
     const shown = { cgst: booksCgst, sgst: booksSgst, igst: booksIgst }[head];
+    if (!can('edit_suspended_reco')) return <span className="block px-2 text-right tabular-nums">{formatNumber(shown)}</span>;
     return (
       <Input
         type="number"

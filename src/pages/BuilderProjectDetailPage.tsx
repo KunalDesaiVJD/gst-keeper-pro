@@ -136,7 +136,7 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
-  const { canManageBuilderProjects, canManageBuilderUnits, user } = useAuth();
+  const { canManageBuilderProjects, canManageBuilderUnits, user, can } = useAuth();
 
   const [project, setProject] = useState<ProjectRow | null>(null);
   const [groups, setGroups] = useState<GroupRow[]>([]);
@@ -309,8 +309,8 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
 
   /** Locked to everyone but Firm Admin once the unit has activity; also
    *  locked (conservatively) while the activity check is still in flight. */
-  const isFirmAdmin = user?.role === 'firm_admin';
-  const unitTypeLocked = !!editingUnit && unitHasActivity !== false && !isFirmAdmin;
+  const canChangeUsedUnitType = can('change_unit_type_with_activity');
+  const unitTypeLocked = !!editingUnit && unitHasActivity !== false && !canChangeUsedUnitType;
 
   // ── Units ────────────────────────────────────────────────────────────────
   const openCreateUnit = () => {
@@ -923,7 +923,7 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
                       + 'Its type drove their rate — only a Firm Admin can change it now.'}
                 </p>
               )}
-              {!unitTypeLocked && editingUnit && unitHasActivity && isFirmAdmin && (
+              {!unitTypeLocked && editingUnit && unitHasActivity && canChangeUsedUnitType && (
                 <p className="mt-1 flex items-center gap-1 text-xs text-amber-600 dark:text-amber-500">
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   This unit already has postings at the current type. Changing it won't rewrite them —

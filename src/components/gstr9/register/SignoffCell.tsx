@@ -47,7 +47,7 @@ const OwnerSide: React.FC<{ s: SignoffState; me: SignoffActor; turn: boolean }> 
     return (
       <span className="inline-flex min-w-0 items-center gap-1">
         <Monogram kind="nobody" />
-        <span className={cn('truncate', me.isManager ? 'font-medium text-primary' : 'text-muted-foreground')}>{me.isManager ? 'Allot' : 'Unallotted'}</span>
+        <span className={cn('truncate', me.canAllot ? 'font-medium text-primary' : 'text-muted-foreground')}>{me.canAllot ? 'Allot' : 'Unallotted'}</span>
       </span>
     );
   }

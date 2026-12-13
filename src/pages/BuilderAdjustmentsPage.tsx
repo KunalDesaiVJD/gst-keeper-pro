@@ -128,7 +128,7 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
-  const { canPostBuilderAdjustments, user } = useAuth();
+  const { canPostBuilderAdjustments, user, can } = useAuth();
 
   // Deep-linked from the Bookings page's open-cancellation badge — falls
   // back to the usual default when nothing points here directly.
@@ -194,8 +194,8 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
   const [refundPreview, setRefundPreview] = useState<{ available: number } | null>(null);
 
   const canEdit = canPostBuilderAdjustments();
-  const isFirmAdmin = user?.role === 'firm_admin';
-  const isGstManagerOrAbove = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const canReverse = can('reverse_builder_adjustments');
+  const canMarkDrc03Filed = can('mark_builder_drc03_filed');
   const unitNo = useCallback((id: string) => units.find((u) => u.id === id)?.unit_no || '—', [units]);
 
   const load = useCallback(async () => {
@@ -1134,7 +1134,7 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
                                 <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void exportDrc03(r, 'xlsx')}>Excel</Button>
                               </>
                             )}
-                            {isGstManagerOrAbove && r.status === 'POSTED' && r.discharge_mode !== 'GSTR1_AMENDMENT'
+                            {canMarkDrc03Filed && r.status === 'POSTED' && r.discharge_mode !== 'GSTR1_AMENDMENT'
                               && r.drc03_status !== 'FILED' && (
                               <Button
                                 size="sm" variant="outline" className="h-7 px-2 text-xs"
@@ -1143,7 +1143,7 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
                                 Mark filed
                               </Button>
                             )}
-                            {isFirmAdmin && r.status === 'POSTED' && (
+                            {canReverse && r.status === 'POSTED' && (
                               <Button
                                 size="sm" variant="outline"
                                 className="ml-1 h-7 gap-1 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"

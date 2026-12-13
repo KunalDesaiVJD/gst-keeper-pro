@@ -2,11 +2,14 @@ import { useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { SignoffActor } from '@/lib/gstr9/signoffFlow';
 
-/** The signed-in user as the sign-off rules see them (signoffFlow.ts). The database looks them up again by id. */
+/** The signed-in user as the sign-off rules see them (signoffFlow.ts), by their duties. The database looks them up again by id. */
 export function useSignoffActor(): SignoffActor {
-  const { user, isStaffRole, canUnlockSheets } = useAuth();
+  const { user, isStaffRole, canUnlockSheets, can } = useAuth();
   const isStaff = isStaffRole();
   const canUnlock = canUnlockSheets();
+  const mayReview = can('review_lock_annual');
+  const canAllot = can('allot_annual');
+  const mayOverride = can('override_annual_signoff');
   return useMemo(() => {
     const role = user?.role ?? 'client';
     return {
@@ -14,9 +17,10 @@ export function useSignoffActor(): SignoffActor {
       name: user?.firstName || user?.email || 'staff',
       role,
       isStaff,
-      isManager: isStaff && (role === 'firm_admin' || role === 'gst_manager'),
-      isFirmAdmin: role === 'firm_admin',
+      mayReview: isStaff && mayReview,
+      canAllot: isStaff && canAllot,
+      mayOverride: isStaff && mayOverride,
       canUnlock: isStaff && canUnlock,
     };
-  }, [user?.id, user?.firstName, user?.email, user?.role, isStaff, canUnlock]);
+  }, [user?.id, user?.firstName, user?.email, user?.role, isStaff, canUnlock, mayReview, canAllot, mayOverride]);
 }

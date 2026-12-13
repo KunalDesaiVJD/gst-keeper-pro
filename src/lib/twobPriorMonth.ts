@@ -111,7 +111,7 @@ export const isPriorPeriod = (period: string, priorThrough: string | null): bool
   !!priorThrough && periodKey(period) <= periodKey(priorThrough);
 
 /** A GST Manager or the Firm Admin: the only ones who change a prior month's books entries. */
-export const canChangePriorBooks = (role: string | null | undefined): boolean => role === 'firm_admin' || role === 'gst_manager';
+export const canChangePriorBooks = (can: (duty: string) => boolean): boolean => can('change_prior_books');
 
 /**
  * Whether a 2B Reconciliation cell (date, supplier, number, GSTIN, amount) is
@@ -123,8 +123,8 @@ export const canChangePriorBooks = (role: string | null | undefined): boolean =>
  */
 export const ledgerCellReadOnly = (o: {
   readOnly: boolean; isCarriedForward: boolean; editableForCF: boolean;
-  isFirmAdmin: boolean; isPrior: boolean; canPriorBooks: boolean;
-}): boolean => o.readOnly || (o.isCarriedForward && !o.editableForCF && !o.isFirmAdmin && !(o.isPrior && o.canPriorBooks));
+  canEditLocked: boolean; isPrior: boolean; canPriorBooks: boolean;
+}): boolean => o.readOnly || (o.isCarriedForward && !o.editableForCF && !o.canEditLocked && !(o.isPrior && o.canPriorBooks));
 
 type Raw = Record<string, unknown>;
 
