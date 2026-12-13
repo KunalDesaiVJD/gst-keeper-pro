@@ -79,6 +79,7 @@ const win = {
   postMessage: (m) => posted.push(m),
 };
 const page = vm.createContext({ chrome: chromeStub, window: win, location: { origin: 'https://gst.vjdesai.com' }, console, setTimeout, Promise });
+vm.runInContext(read('config.js'), page, { filename: 'config.js' }); // the manifest loads it first
 vm.runInContext(read('appbridge.js'), page, { filename: 'appbridge.js' });
 const send = (data) => listeners.forEach((fn) => fn({ source: win, origin: 'https://gst.vjdesai.com', data }));
 await new Promise((res) => setTimeout(res, 20));

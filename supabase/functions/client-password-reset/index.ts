@@ -10,7 +10,7 @@
 // voided and staff get a request on the Dashboard). The report is retried with
 // backoff (mark.ts; the database keeps a link's first report, so a repeat is
 // harmless): an e-mailed link whose report never arrives would be voided. A
-// link that does not point at https://gst.vjdesai.com is never sent
+// link that does not point at the app's own address (tenant_instance) is never sent
 // (message.ts checkedLink): it is reported as failed. A link claimed here
 // whose send is still unconfirmed after 15 minutes (the function stopped half
 // way, or every report failed), or never claimed, is voided by the

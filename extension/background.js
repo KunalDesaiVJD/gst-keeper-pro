@@ -143,7 +143,7 @@ const rpc = async (fn, body) => {
 };
 // 0.21.1: one wording for a Chrome without its device key (see getPortalPassword).
 const NOT_PAIRED = 'This Chrome is not paired with GST Keeper, so it cannot read the saved GST portal passwords. '
-  + 'Open GST Keeper (gst.vjdesai.com) in this Chrome, reload the page and sign in; it pairs by itself. Then try again.';
+  + `Open GST Keeper (${String((GSTK_CONFIG.APP_ORIGINS || [])[0] || 'the app').replace(/^https?:\/\//, '')}) in this Chrome, reload the page and sign in; it pairs by itself. Then try again.`;
 const isMissingRpc = (e) => e && (e.status === 404 || /PGRST202|Could not find the function/.test(String(e.message)));
 
 // ── The job slot (0.7.0) ────────────────────────────────────────────────────

@@ -142,6 +142,7 @@ const page = vm.createContext({
   window: { addEventListener() {}, postMessage: (m, o) => posted.push({ m, o }) },
   document: { addEventListener() {}, readyState: 'complete' },
 });
+vm.runInContext(read('config.js'), page, { filename: 'config.js' }); // the manifest loads it first
 vm.runInContext(read('appbridge.js'), page, { filename: 'appbridge.js' });
 const progress = () => posted.filter((p) => p.m && p.m.__gstkPullQueueProgress).map((p) => p.m.__gstkPullQueueProgress);
 const done = () => (posted.filter((p) => p.m && p.m.__gstkPullQueueDone).pop() || { m: {} }).m.__gstkPullQueueDone;
@@ -173,6 +174,7 @@ const page2 = vm.createContext({
   window: { addEventListener: (t, fn) => { if (t === 'message') pageListener = fn; }, postMessage: (m) => page2posted.push(m) },
   document: { addEventListener() {}, readyState: 'complete' },
 });
+vm.runInContext(read('config.js'), page2, { filename: 'config.js' }); // the manifest loads it first
 vm.runInContext(read('appbridge.js'), page2, { filename: 'appbridge.js' });
 reset();
 pageListener({ source: page2.window, origin: 'https://gst.vjdesai.com', data: { __gstkPullSection: { clientId: 'c1', mode: 'gstr3b_pull', period_months: ['04/2025'], queue: [{ mode: 'gstr1_pull', period_months: ['04/2025'] }] } } });

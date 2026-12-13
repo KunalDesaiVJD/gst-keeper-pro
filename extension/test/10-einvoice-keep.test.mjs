@@ -1045,6 +1045,7 @@ storage.gstk_active_job = { mode: 'gstr1_json_pull', idx: 0, step: 'gstr1_json_p
       storage: { local: { remove: async () => {} }, onChanged: { addListener: (fn) => { changed = fn; } } },
     },
   });
+  vm.runInContext(read('config.js'), ctx, { filename: 'config.js' }); // the manifest loads it first
   vm.runInContext(read('appbridge.js'), ctx, { filename: 'appbridge.js' });
   const plan = { keep: KEEP.slice(0, 2), planAt: PLAN_AT, basisUpdatedAt: STORED_UPDATED_AT };
   onMsg({ source: win, origin: 'https://gst.vjdesai.com', data: { __gstkUploadGstr1: { clientId: 'c1', period_month: '09/2026', einvoice: plan } } });

@@ -3,7 +3,7 @@
 // A stored file is never shown by its storage address
 // (https://<project>.supabase.co/storage/v1/object/public/<bucket>/<path>),
 // which names the backend and the path and opens for anyone who has it. The
-// app shows https://gst.vjdesai.com/d/<id> instead: the page /d/:id asks the
+// app shows <the app's own address>/d/<id> instead: the page /d/:id asks the
 // Edge Function doc-open, which checks who is signed in and streams the file.
 //
 // <id> is the first 9 bytes of sha256("<bucket>/<object name>") in base64url
@@ -11,7 +11,12 @@
 // database makes the same one (public.doc_link_id) to find the file. Shared by
 // the app (src/lib/docLinks.ts) and the e-mail shell (email.ts).
 
-export const DOC_LINK_ORIGIN = 'https://gst.vjdesai.com';
+// The app's own address (white-label Phase 2): set by the app from
+// window.location.origin (src/lib/docLinks.ts) and in Edge Functions from the
+// database's tenant_instance.app_origin (_shared/firm.ts loadFirm). Empty until set.
+let linkOrigin = '';
+export const docLinkOrigin = (): string => linkOrigin;
+export const setDocLinkOrigin = (origin: string): void => { linkOrigin = String(origin ?? '').trim().replace(/\/+$/, ''); };
 export const DOC_LINK_RE = /^[A-Za-z0-9_-]{12}$/;
 
 /** The buckets whose files are opened through /d/<id>. */

@@ -17,7 +17,8 @@ const L = await import('../supabase/functions/_shared/docLink.ts');
 
 const SB = 'https://gcquafqxbykxkbexcdpy.supabase.co';
 const store = (p) => `${SB}/storage/v1/object/public/return-pdfs/${p}`;
-const linkOf = (u) => { const p = L.docLinkPath(u, SB); return p ? `${L.DOC_LINK_ORIGIN}${p}` : u; };
+const linkOf = (u) => { const p = L.docLinkPath(u, SB); return p ? `${L.docLinkOrigin()}${p}` : u; };
+L.setDocLinkOrigin("https://gst.vjdesai.com");
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`ok  ${name}`); };

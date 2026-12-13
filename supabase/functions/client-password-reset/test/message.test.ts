@@ -1,6 +1,12 @@
 // deno test supabase/functions/client-password-reset/test/
 import { assert, assertEquals, assertStringIncludes, assertThrows } from 'jsr:@std/assert@1';
-import { APP_ORIGIN, checkedLink, esc, LOGIN_URL, resetEmail } from '../message.ts';
+import { appOrigin, checkedLink, esc, loginUrl, resetEmail } from '../message.ts';
+import { setDocLinkOrigin } from '../../_shared/docLink.ts';
+
+// The database's tenant_instance.app_origin, as loadFirm() would set it.
+setDocLinkOrigin('https://gst.vjdesai.com');
+const APP_ORIGIN = appOrigin();
+const LOGIN_URL = loginUrl();
 
 const row = {
   reset_id: '00000000-0000-0000-0000-000000000001',
@@ -66,4 +72,13 @@ Deno.test('the sign-in link is always the app\'s', () => {
   const appLinks = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((h) => /login|reset-password/.test(h));
   assertEquals(appLinks.length, 3); // button, plain-text fallback, sign-in
   assert(appLinks.every((h) => h.startsWith(`${APP_ORIGIN}/`)), appLinks.join(' '));
+});
+
+Deno.test('a database with no app address sends no reset link', () => {
+  setDocLinkOrigin('');
+  try {
+    assertThrows(() => checkedLink({ token: 'ab'.repeat(32), link: `https://gst.vjdesai.com/reset-password#token=${'ab'.repeat(32)}` }));
+  } finally {
+    setDocLinkOrigin('https://gst.vjdesai.com');
+  }
 });
