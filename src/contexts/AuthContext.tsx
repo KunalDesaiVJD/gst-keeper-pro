@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { sessionsEndedAt } from '@/lib/staffLevels';
@@ -290,7 +290,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUserState(next);
   }, []);
   const [isLoading, setIsLoading] = useState(true);
-  const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string; identifier: string } | null>(null);
+  const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string; identifier: string; kind: 'staff' | 'client' } | null>(null);
+  // The first-login password typed at sign-in, kept only in memory: the
+  // database checks it again before it takes the new one.
+  const firstLoginOldPassword = useRef<string>('');
 
   const fetchUserData = useCallback(async (authUserId: string, email: string): Promise<AppUser | null> => {
     try {
@@ -367,6 +370,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 : 'Your sign-in could not be checked. Please sign in again.',
             });
           } else if (parsedUser.role === 'client') {
+            // The session is checked and the user's own: send it before the
+            // first read, or the database answers a signed-out request.
+            setChangeLogSession(token);
             const { data: clientRow } = await supabase
               .from('clients').select('id').eq('id', parsedUser.id).maybeSingle();
             if (clientRow) {
@@ -378,6 +384,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             clearStoredSignIn();
           } else {
+            setChangeLogSession(token);
             const { data: roleData } = await supabase
               .from('user_roles')
               .select('role')
@@ -435,6 +442,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const finishSignIn = useCallback(async (done: Extract<LoginStep, { step: 'done' }> & { ipWarning?: LoginResult['ipWarning'] }): Promise<LoginResult> => {
     const u: SessionUser = done.user;
     const isClient = u.kind === 'client';
+    // Send the new session before reading permissions (signed-out reads are refused).
+    setChangeLogSession(done.sessionToken);
     const appUser: AppUser = {
       id: u.id,
       email: u.email,
@@ -464,10 +473,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [setUser]);
 
   // One step's answer, as LoginPage needs it.
-  const handleStep = useCallback(async (r: LoginStep & { ipWarning?: LoginResult['ipWarning'] }, identifier: string): Promise<LoginResult> => {
+  const handleStep = useCallback(async (r: LoginStep & { ipWarning?: LoginResult['ipWarning'] }, identifier: string, password = ''): Promise<LoginResult> => {
     switch (r.step) {
       case 'first_login':
-        setPendingFirstLogin({ userId: r.userId, firstName: r.firstName, identifier });
+        firstLoginOldPassword.current = password;
+        setPendingFirstLogin({ userId: r.userId, firstName: r.firstName, identifier, kind: r.kind === 'client' ? 'client' : 'staff' });
         toast.info('Password Change Required', { description: 'Please set a new password to continue.' });
         return { success: true, isFirstLogin: true };
       case 'totp':
@@ -481,7 +491,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (identifier: string, password: string): Promise<LoginResult> => {
     try {
-      return await handleStep(await startLogin(identifier.trim(), password), identifier.trim());
+      return await handleStep(await startLogin(identifier.trim(), password), identifier.trim(), password);
     } catch (error) {
       toast.error('Login Failed', {
         description: error instanceof AuthFnError ? error.message : 'An unexpected error occurred.',
@@ -503,11 +513,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const completeFirstLogin = useCallback(async (newPassword: string): Promise<LoginResult> => {
     if (!pendingFirstLogin) return { success: false };
     try {
-      const { data: clientCheck } = await supabase
-        .from('clients').select('id').eq('id', pendingFirstLogin.userId).maybeSingle();
-      const { error } = clientCheck
-        ? await supabase.rpc('complete_client_first_login', { target_client_id: pendingFirstLogin.userId, new_password: newPassword })
-        : await supabase.rpc('complete_first_login', { target_user_id: pendingFirstLogin.userId, new_password: newPassword });
+      // auth-session said whether this is a client or staff; signed out, the
+      // app can no longer read clients to find out.
+      const oldPassword = firstLoginOldPassword.current;
+      const { error } = pendingFirstLogin.kind === 'client'
+        ? await (supabase.rpc as any)('complete_client_first_login', { target_client_id: pendingFirstLogin.userId, old_password: oldPassword, new_password: newPassword })
+        : await (supabase.rpc as any)('complete_first_login', { target_user_id: pendingFirstLogin.userId, old_password: oldPassword, new_password: newPassword });
       if (error) {
         console.error('First login error:', error);
         toast.error('Failed to update password.');
@@ -516,6 +527,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toast.success('Password Set Successfully');
       // Now the usual sign-in with the new password: the authenticator comes next.
       const identifier = pendingFirstLogin.identifier;
+      firstLoginOldPassword.current = '';
       setPendingFirstLogin(null);
       return await login(identifier, newPassword);
     } catch (error) {
