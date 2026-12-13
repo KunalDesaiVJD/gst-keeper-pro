@@ -6,6 +6,7 @@ import type { RecoDiffResult } from './suspendedRecoCalc';
 import { fetchFiledFigures } from './itcAutoLink';
 import { fetchFsiCredit } from './builderFsiCredit';
 import { fetchTable4Adjustments } from './gstr3bTable4Adjustments';
+import { pushTolerance } from './policies';
 
 /**
  * M-1's net ITC (Table 4C) as the app pushed it: the latest successful GSTR-3B
@@ -87,7 +88,8 @@ const monthMatches = (storedMonth: string | null, patterns: ReturnType<typeof ge
   return hasMonth && hasYear;
 };
 
-const applyTolerance = (v: number) => (Math.abs(v) <= 10 ? 0 : v);
+// The push gate tolerance (Settings → Controls, ₹10 by default), as reco_tol() in the database.
+const withTolerance = (tol: number) => (v: number) => (Math.abs(v) <= tol ? 0 : v);
 
 // Every read of the push gate fails closed (docs §13): a read that errors
 // throws with the table named, and runPushRecoCheck blocks Push with it,
@@ -112,6 +114,7 @@ export async function computeGstReceivableRecoDiff(clientId: string, periodMonth
   const [mm, yyyy] = periodMonth.split('/').map(Number);
   const monthSortKey = mm && yyyy ? yyyy * 100 + mm : 0;
   if (monthSortKey < RECEIVABLE_FROM) return null;
+  const applyTolerance = withTolerance(await pushTolerance());
 
   const rowData = readOrThrow(await supabase
     .from('gst_receivable_reco' as any)

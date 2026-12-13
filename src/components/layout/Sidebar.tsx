@@ -26,6 +26,7 @@ import {
   FileUp,
   History,
   CheckCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FirmLogo } from '@/components/brand/FirmLogo';
@@ -165,7 +166,6 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Approvals',
     path: '/approvals',
     icon: <CheckCheck className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // Who changed what on the GST working pages (gst_change_log). Firm Admin,
   // GST Manager, and employees whose position has the Change history key.
@@ -174,6 +174,14 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     path: '/change-history',
     icon: <History className="h-5 w-5" />,
     duty: 'view_change_history',
+  },
+  // Settings → Controls: the firm's strict / needs-approval / liberal rules
+  // (gst_policy_*). Every staff member reads them; the database lets only the
+  // holders of the duty manage_policies change them.
+  {
+    label: 'Controls',
+    path: '/controls',
+    icon: <SlidersHorizontal className="h-5 w-5" />,
   },
   // Notices & Litigation is one entry, the last in the list: the module's own
   // tab bar (NoticesTopNav) moves between its pages, and this entry is marked

@@ -1,5 +1,6 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchFiledFigures } from './itcAutoLink';
+import { pushTolerance } from './policies';
 
 // Mirrors the "DIFFERENCE" figure on the Suspended Reco page
 // (src/pages/SuspendedRecoPage.tsx) — same source tables, same formula, same
@@ -157,7 +158,9 @@ export async function computeSuspendedRecoDiff(clientId: string, periodMonth: st
   const [mm, yyyy] = periodMonth.split('/').map(Number);
   const monthSortKey = mm && yyyy ? yyyy * 100 + mm : 0;
   const useNewFlow = monthSortKey >= NEW_FLOW_FROM;
-  const applyTolerance = (value: number): number => (useNewFlow ? (Math.abs(value) <= 10 ? 0 : value) : value);
+  // The push gate tolerance (Settings → Controls, ₹10 by default), as reco_tol() in the database.
+  const tol = await pushTolerance();
+  const applyTolerance = (value: number): number => (useNewFlow ? (Math.abs(value) <= tol ? 0 : value) : value);
 
   const suspendedData = readOrThrow(await supabase
     .from('suspended_reco')

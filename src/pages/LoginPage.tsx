@@ -28,7 +28,7 @@ const LoginPage: React.FC = () => {
   
   // After the password: the authenticator code ('totp'), or its first set-up ('enroll').
   const [codeStep, setCodeStep] = useState<{ kind: 'totp' | 'enroll'; challenge: string; secret?: string; otpauthUri?: string; canTrust?: boolean } | null>(null);
-  // "Trust this device for 30 days": no code on this device until then (never offered to the seller's login).
+  // "Trust this device" (the days are a policy, trusted_device_days; 30 by default): no code on this device until then (never offered to the seller's login).
   const [trustDevice, setTrustDevice] = useState(true);
   const [code, setCode] = useState('');
   const [qr, setQr] = useState<string | null>(null);
@@ -205,9 +205,9 @@ const LoginPage: React.FC = () => {
                       className="mt-0.5"
                     />
                     <span>
-                      Trust this device for 30 days
+                      Trust this device
                       <span className="block text-xs text-muted-foreground">
-                        No code on this computer and browser until then. Leave unticked on a shared or public computer.
+                        No code on this computer and browser for the days the firm allows (Settings → Controls; 30 unless changed). Leave unticked on a shared or public computer.
                       </span>
                     </span>
                   </label>

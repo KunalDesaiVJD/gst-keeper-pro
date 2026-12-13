@@ -216,7 +216,11 @@ export const entryProblem = (q: SelfCheckQuestion, e: SelfCheckEntry | null | un
   return null;
 };
 
-export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | undefined, opts: { jsonErrors?: number } = {}): SelfCheckStatus {
+/**
+ * `hsnRequired` false: the firm's controls do not require Table 17 for this client and year
+ * (Settings → Controls, gstr9_hsn_required; the database's check answers the same).
+ */
+export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | undefined, opts: { jsonErrors?: number; hsnRequired?: boolean } = {}): SelfCheckStatus {
   const answers = doc?.answers ?? {};
   const items = SELF_CHECK_QUESTIONS.filter((q) => !q.applies || q.applies(c)).map((q) => {
     const entry = answers[q.key] ?? null;
@@ -232,10 +236,11 @@ export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | 
     },
   ];
   const hsn = hsnCheck(c.w, c.partB);
+  const hsnRequired = opts.hsnRequired !== false;
   auto.push({
-    key: 'hsn', step: 'gstr9', ok: hsn.ok,
+    key: 'hsn', step: 'gstr9', ok: hsn.ok || !hsnRequired,
     label: 'GSTR-9 Table 17 (HSN summary of outward supplies) is filled and its taxable value ties to outward supplies (5N − 5F + 10 − 11)',
-    detail: hsn.detail,
+    detail: hsnRequired || hsn.ok ? hsn.detail : `Not required for this client and year by the firm's controls (Settings → Controls). ${hsn.detail}`,
   });
   if (c.file9c) {
     auto.push({

@@ -78,6 +78,7 @@ const LitigationMatterDetailPage = lazy(() => import("@/pages/LitigationMatterDe
 const LitigationMISPage = lazy(() => import("@/pages/LitigationMISPage"));
 const ChangeHistoryPage = lazy(() => import("@/pages/ChangeHistoryPage"));
 const ApprovalsPage = lazy(() => import("@/pages/ApprovalsPage"));
+const ControlsPage = lazy(() => import("@/pages/ControlsPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const DocumentOpenPage = lazy(() => import("@/pages/DocumentOpenPage"));
 const EngagementLetterPage = lazy(() => import("@/pages/EngagementLetterPage"));
@@ -172,6 +173,7 @@ const App = () => (
                   <Route path="/settings" element={<SettingsPage />} />
                   <Route path="/change-history" element={<StaffGuard><ChangeHistoryPage /></StaffGuard>} />
                   <Route path="/approvals" element={<StaffGuard><ApprovalsPage /></StaffGuard>} />
+                  <Route path="/controls" element={<StaffGuard><ControlsPage /></StaffGuard>} />
                 </Route>
                 
                 <Route path="*" element={<NotFound />} />

@@ -4,6 +4,7 @@ import { selfCheckStatus, type SelfCheckStatus } from '@/lib/gstr9/selfCheck';
 import type { SelfCheckAnswer } from '@/lib/gstr9/types';
 import { useApplicability } from '../register/useApplicability';
 import { useWorkspace } from '../WorkspaceContext';
+import { useHsnRequired } from '@/lib/policies';
 
 /** The preparer's self-validation as it stands, and a setter for one answer. */
 export function useSelfCheck(): {
@@ -27,9 +28,10 @@ export function useSelfCheck(): {
       : 0),
     [file9c, client.gstin, financialYear, workings, docs.gstr9c, docs.settings?.tolerance],
   );
+  const hsnRequired = useHsnRequired(client.id, financialYear);
   const status = useMemo(
-    () => selfCheckStatus({ w: workings, gstr9c: docs.gstr9c, file9c, partB: docs.sales.partB }, docs.selfcheck, { jsonErrors }),
-    [workings, docs.gstr9c, docs.selfcheck, file9c, jsonErrors],
+    () => selfCheckStatus({ w: workings, gstr9c: docs.gstr9c, file9c, partB: docs.sales.partB }, docs.selfcheck, { jsonErrors, hsnRequired }),
+    [workings, docs.gstr9c, docs.selfcheck, file9c, jsonErrors, hsnRequired],
   );
   const write = (key: string, patch: { answer?: SelfCheckAnswer; note?: string }) =>
     update('selfcheck', (doc) => {

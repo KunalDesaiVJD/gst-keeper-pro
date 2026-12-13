@@ -2184,6 +2184,52 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Same as filed"
   ],
   "sections": []
+ },
+ {
+  "route": "/controls",
+  "menu": "Controls",
+  "component": "ControlsPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "Controls",
+  "subtitle": "Strict, needs approval or liberal: the firm",
+  "tabs": [
+   "Firm defaults",
+   "Client groups",
+   "Per client",
+   "History"
+  ],
+  "buttons": [
+   "Set",
+   "Excel",
+   "PDF",
+   "New group",
+   "Edit",
+   "Remove",
+   "Cancel",
+   "Change",
+   "Save"
+  ],
+  "sections": [
+   {
+    "tab": "Firm defaults",
+    "component": "SectionCard",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Same as filed",
+     "Use as reason",
+     "Read the remark",
+     "Undo",
+     "Read again",
+     "Dismiss",
+     "Already in",
+     "Add to",
+     "Accept",
+     "Go to"
+    ]
+   }
+  ]
  }
 ];
 export const ASSISTANT_PERMISSIONS: AssistantPermission[] = [
