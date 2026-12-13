@@ -147,4 +147,47 @@ No code names the app's or the database's address any more (`verify-tenant-brand
    `GRAPH_SENDER` (the firm's own Microsoft 365 mailbox, or the shared sending mailbox).
 5. Build its extension (above) and give the firm the zip; each Chrome pairs on its first sign-in.
 
-Phase 3 runs steps 2 to 5 from one GitHub Action.
+Phase 3 runs steps 2 to 5 from one GitHub Action (below); step 1 stays with the firm's DNS.
+
+## Phase 3: a new firm in one run (15 Dec 2026)
+
+**Actions → Provision a firm → Run workflow** (`.github/workflows/provision-firm.yml`), with the
+firm's slug (`abc`), name, Firm Admin login name and e-mail, domain (`gst.abc.com`, or empty for
+`gst-keeper-abc.vercel.app`), sending mailbox, region (`ap-south-1`) and, when the seller has made
+one, the subscription's id. It runs `scripts/provision-firm.mjs`, then deploys the Edge Functions
+and the app:
+
+| Step | What | Where |
+| --- | --- | --- |
+| project | new Supabase project "GST Keeper - abc" in `SUPABASE_ORG_ID`, waits until healthy; its database password is random and never kept (reset it in the dashboard if ever needed) | management API |
+| keys | the project's public anon key | management API |
+| database | `db-migrate.mjs --fresh`: baseline, seed, every later migration | management API |
+| tenant | `tenant_instance_set(project address, app address, anon key)`; the firm's name, e-mail and domain on `firm_profile` | SQL |
+| admin | `firm_admin_bootstrap` with a random first password, written only to the artifact `firm-admin-<slug>` (kept one day, never in the log); the app asks a new password and an authenticator at first sign-in | SQL |
+| secrets | `GRAPH_TENANT_ID` / `GRAPH_CLIENT_ID` / `GRAPH_CLIENT_SECRET` (repository secrets), `GRAPH_SENDER` (input), `AUTH_TOTP_ISSUER` | management API |
+| vercel | Vercel project `gst-keeper-<slug>` (Vite), its three `VITE_SUPABASE_*` variables, the domain | Vercel API |
+| extension | `build-extension.mjs` for the firm, artifact `extension-<slug>` | runner |
+| seller | with a subscription id: its `supabase_project_ref` and `app_url` on the seller's subscription, logged `provisioned` (this database is the control plane) | SQL on this database |
+| functions | every Edge Function but `queue-notice-alerts`, `verify_jwt` from `supabase/config.toml` | Supabase CLI |
+| app | `vercel build` without this firm's `.env` (refused if the build still names this database), deployed to production | Vercel CLI |
+
+Each step done is kept per slug (Actions cache), so a run that stops is started again with the
+same inputs and goes on from the failed step; `project` resumes with a project made earlier. The
+run's summary lists what is still by hand: the DNS record, giving the Firm Admin the first password
+(by phone or in person) and the firm the extension zip.
+
+Repository secrets it needs: `SUPABASE_ACCESS_TOKEN` (set), `SUPABASE_ORG_ID`, `VERCEL_TOKEN`,
+`VERCEL_TEAM_ID` (when the projects live in a Vercel team), and the three `GRAPH_*` for e-mail.
+
+What the baseline cannot carry: `schema.sql` is the `public` schema only, so the storage buckets,
+their policies and the pg_cron jobs come from `20261215100000_tenant_storage_and_jobs.sql` (each
+created only where missing; on this database it changes nothing). A new bucket, storage policy or
+cron job goes in a migration of its own, never only in the dashboard.
+
+Not loaded on a new firm: the GST Assistant's docs (`assistant_knowledge`), because
+`build-assistant-knowledge.mjs` reads this repository's own notes; the assistant answers from the
+live screens until Phase 4 gives firms their own set.
+
+Check: `node scripts/verify-provision-firm.mjs` runs every step but the database against fake
+Supabase and Vercel APIs (inputs refused, the request bodies, the password never printed, nothing
+sent to the projects that are not firms).

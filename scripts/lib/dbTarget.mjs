@@ -2,6 +2,7 @@
 // (db-migrate.mjs, db-baseline.mjs). Two targets:
 //   --project <ref>  a Supabase project, through the management API
 //                    (POST /v1/projects/<ref>/database/query) with SUPABASE_ACCESS_TOKEN;
+//                    (SUPABASE_API_BASE replaces https://api.supabase.com, for the provisioning test);
 //   --db-url <url>   any Postgres (a scratch database, `supabase db start` in CI), through psql.
 // The project is always named by hand: SUPABASE_PROJECT_REF is never read (CLAUDE.md),
 // and the firm's other live project can never be a target.
@@ -28,7 +29,7 @@ export function parseTarget(argv) {
 export async function runSql(target, sql, { json = false } = {}) {
   if (target.kind === 'project') {
     for (let attempt = 1; ; attempt++) {
-      const res = await fetch(`https://api.supabase.com/v1/projects/${target.project}/database/query`, {
+      const res = await fetch(`${process.env.SUPABASE_API_BASE || 'https://api.supabase.com'}/v1/projects/${target.project}/database/query`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${process.env.SUPABASE_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ query: sql }),
