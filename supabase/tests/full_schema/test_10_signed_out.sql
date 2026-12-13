@@ -42,6 +42,7 @@ INSERT INTO gate_case VALUES
   ('/rest/v1/rpc/builder_bu_confirm_lookup', 'POST', true),
   ('/rest/v1/rpc/staff_password_reset_request', 'POST', true),
   ('/rpc/auth_session_status', 'POST', true),
+  ('/rest/v1/rpc/licence_state', 'POST', true),
   ('/rest/v1/firm_profile', 'GET', true),
   ('/firm_profile', 'GET', true),
   ('/rest/v1/clients', 'OPTIONS', true);
@@ -73,6 +74,14 @@ SELECT t.req(t.as_session('emp'), 'anon', '/rest/v1/clients', 'GET');
 SELECT t.passes('SELECT public.gst_pre_request()', 'staff session passes the gate');
 SELECT t.req(t.as_session('cla'), 'anon', '/rest/v1/twob_import_docs', 'GET');
 SELECT t.passes('SELECT public.gst_pre_request()', 'client session passes the gate');
+SELECT t.req(t.as_session('cla'), 'anon', '/rest/v1/rpc/twob_import2b_save_book', 'POST');
+SELECT t.passes('SELECT public.gst_pre_request()', 'client session may call an Import 2B function');
+SELECT t.req(t.as_session('cla'), 'anon', '/rest/v1/rpc/gst_holiday_set', 'POST');
+SELECT t.refused('SELECT public.gst_pre_request()', 'client session refused a staff function', 'PT403');
+SELECT t.req(t.as_session('cla'), 'anon', '/rest/v1/rpc/staff_set_password', 'POST');
+SELECT t.refused('SELECT public.gst_pre_request()', 'client session refused staff_set_password', 'PT403');
+SELECT t.req(t.as_session('emp'), 'anon', '/rest/v1/rpc/gst_holiday_set', 'POST');
+SELECT t.passes('SELECT public.gst_pre_request()', 'staff session reaches the same function (its own check decides)');
 SELECT t.req(t.as_device('dev'), 'anon', '/rest/v1/rpc/extension_portal_password', 'POST');
 SELECT t.passes('SELECT public.gst_pre_request()', 'paired device passes the gate');
 SELECT t.req('{}', 'service_role', '/rest/v1/clients', 'GET');

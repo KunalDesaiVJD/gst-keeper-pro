@@ -767,6 +767,43 @@ ALTER TABLE public.gst_gate_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.gst_gate_settings FROM anon, authenticated;
 INSERT INTO public.gst_gate_settings (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
 
+-- What a client login may call (the client screens: Dashboard, Import 2B,
+-- ITC Summary, GSTR-1 data, Documents). Add a row here when a client screen
+-- starts calling a new function; staff functions never belong here.
+CREATE TABLE IF NOT EXISTS public.gst_client_rpc_allow (
+  name text PRIMARY KEY,
+  note text
+);
+ALTER TABLE public.gst_client_rpc_allow ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.gst_client_rpc_allow FROM anon, authenticated;
+INSERT INTO public.gst_client_rpc_allow (name, note) VALUES
+  ('auth_session_status', 'session check'),
+  ('licence_state', 'licence banner'),
+  ('gst_my_duties', 'answers none for a client'),
+  ('gst_my_scoped_duties', 'answers none for a client'),
+  ('gst_policy', 'Strict / Liberal reads'),
+  ('gst_policy_mode', 'Strict / Liberal reads'),
+  ('gst_hsn_required', 'policy read'),
+  ('complete_client_first_login', 'first sign-in'),
+  ('client_password_reset_request', 'forgot password'),
+  ('client_password_reset_check', 'forgot password'),
+  ('client_password_reset_complete', 'forgot password'),
+  ('client_doc_requests', 'Documents'),
+  ('client_doc_request_upload', 'Documents'),
+  ('filing_effective_return_type', 'Dashboard'),
+  ('auth_trusted_devices_list', 'own trusted devices'),
+  ('auth_trusted_device_revoke', 'own trusted devices'),
+  ('twob_month_state', 'Import 2B'),
+  ('twob_nib_2b_copies', 'Import 2B'),
+  ('twob_import2b_step', 'Import 2B'),
+  ('twob_import2b_save_book', 'Import 2B books register'),
+  ('twob_import2b_flush_version', 'Import 2B'),
+  ('twob_import2b_reclaim', 'Import 2B'),
+  ('twob_import2b_unreclaim', 'Import 2B'),
+  ('twob_import2b_catch_up', 'Import 2B'),
+  ('twob_import2b_prior_save', 'Import 2B')
+ON CONFLICT (name) DO NOTHING;
+
 CREATE OR REPLACE FUNCTION public.gst_pre_request()
 RETURNS void
 LANGUAGE plpgsql
@@ -783,6 +820,16 @@ BEGIN
     RETURN;
   END IF;
   IF public.gst_session_user_id() IS NOT NULL THEN
+    -- A client login reaches tables through its own rows (RLS) and only the
+    -- database functions the client screens call (gst_client_rpc_allow);
+    -- every other function is staff work, even one with no caller check.
+    IF public.gst_session_kind() = 'client' THEN
+      fn := substring(p from '(?:^|/)rpc/([A-Za-z0-9_]+)/?$');
+      IF fn IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.gst_client_rpc_allow a WHERE a.name = fn) THEN
+        RAISE SQLSTATE 'PT403' USING MESSAGE = 'This is not available to a client login.',
+          DETAIL = format('Function %s is for staff.', fn);
+      END IF;
+    END IF;
     RETURN;
   END IF;
   IF NOT COALESCE((SELECT enforce FROM public.gst_gate_settings WHERE id), true) THEN
@@ -793,7 +840,7 @@ BEGIN
   END IF;
   fn := substring(p from '(?:^|/)rpc/([A-Za-z0-9_]+)/?$');
   IF fn IN (
-       'auth_session_status',
+       'auth_session_status', 'licence_state',
        'client_password_reset_request', 'client_password_reset_check', 'client_password_reset_complete',
        'complete_first_login', 'complete_client_first_login', 'staff_password_reset_request',
        'engagement_letter_view', 'engagement_letter_code_request', 'engagement_letter_sign',
