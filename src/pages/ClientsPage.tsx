@@ -187,7 +187,7 @@ const ClientsPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t = setInterval(ping, 1000);
     const stop = setTimeout(() => clearInterval(t), 6000);
@@ -199,7 +199,7 @@ const ClientsPage: React.FC = () => {
       toast.error('Install/enable the GST Keeper browser extension to log in from here.');
       return;
     }
-    window.postMessage({ __gstkPortalLogin: { clientId } }, '*');
+    window.postMessage({ __gstkPortalLogin: { clientId } }, window.location.origin);
   };
 
   const handleDeleteClient = async (id: string, name: string) => {

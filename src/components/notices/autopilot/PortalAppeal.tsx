@@ -6,6 +6,7 @@ import { fmtDate, fmtInr, plural } from '@/lib/noticeFormat';
 import type { PortalAppeal } from '@/lib/portalAppeal';
 import { periodText } from '@/components/notices/reports/refundModel';
 import { cn } from '@/lib/utils';
+import { safeHref } from '@/lib/safeHref';
 
 /** The appeal's facts and files, as the portal records them. */
 /** files: the appeal's files downloaded from its case folder (extension 0.18.5); the rest are named as on the portal. */
@@ -37,7 +38,7 @@ export const AppealFacts: React.FC<{ a: PortalAppeal; files?: { label: string; u
           <ul className="mt-1 flex flex-wrap gap-1.5">
             {files.map((f) => (
               <li key={f.url}>
-                <a href={f.url} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1 rounded border bg-card px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary/5">
+                <a href={safeHref(f.url)} target="_blank" rel="noreferrer" className="inline-flex max-w-[16rem] items-center gap-1 rounded border bg-card px-1.5 py-0.5 text-[11px] hover:border-primary/50 hover:bg-primary/5">
                   <FileText className="h-3 w-3 shrink-0" aria-hidden /><span className="truncate">{f.label}</span><span className="sr-only"> (opens in a new tab)</span>
                 </a>
               </li>

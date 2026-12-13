@@ -16,6 +16,7 @@ import PayableDisclosure from '../payables/PayableDisclosure';
 import SetOffDialog from '../payables/SetOffDialog';
 import SetOffRegister from '../payables/SetOffRegister';
 import { StepTab, StepTabsList, TabSub } from '../reco/StepTabs';
+import { safeHref } from '@/lib/safeHref';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 
@@ -209,7 +210,7 @@ const PayablesStep: React.FC = () => {
                           <td className="border-b px-2 py-1.5">
                             <div className="font-mono">{d.arn ?? '—'}</div>
                             <div className="text-[11px] text-muted-foreground">{d.filedDate ?? ''}</div>
-                            {d.pdfUrl && <a href={d.pdfUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-[11px] text-primary hover:underline">copy <ExternalLink className="h-3 w-3" /></a>}
+                            {d.pdfUrl && <a href={safeHref(d.pdfUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-[11px] text-primary hover:underline">copy <ExternalLink className="h-3 w-3" /></a>}
                           </td>
                           <td className="border-b px-2 py-1.5">{d.cause ?? '—'}<div className="text-[11px] text-muted-foreground">{d.section ?? ''}</div></td>
                           {HEADS.map(([h]) => <td key={h} className="border-b px-2 py-1.5 text-right tabular-nums">{fmtMoney(d.tax[h])}</td>)}

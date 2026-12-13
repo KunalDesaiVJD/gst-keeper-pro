@@ -31,6 +31,7 @@ import type { Database } from '@/integrations/supabase/types';
 import { cn } from '@/lib/utils';
 import { refundIndexKey, useRefundIndex } from '@/components/notices/reports/ledgerData';
 import { RefundWhenChip } from '@/components/notices/reports/RefundBits';
+import { safeHref } from '@/lib/safeHref';
 
 type Deadline = Database['public']['Tables']['matter_deadlines']['Row'];
 type Refund = Pick<Database['public']['Tables']['gst_refund_applications']['Row'], 'arn' | 'refund_type' | 'filed_date' | 'claimed_amount' | 'sanctioned_amount' | 'status'>;
@@ -131,7 +132,7 @@ const EventItem: React.FC<{ e: CaseEvent; events: CaseEvent[]; noticeId?: string
       {e.attachments.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1.5">
           {e.attachments.map((a) => (
-            <a key={a.url + a.label} href={a.url} target="_blank" rel="noreferrer"
+            <a key={a.url + a.label} href={safeHref(a.url)} target="_blank" rel="noreferrer"
               className="inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <FileText className="h-3 w-3 shrink-0" aria-hidden /> <span className="truncate">{a.label}</span>
             </a>

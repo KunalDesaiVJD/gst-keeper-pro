@@ -1816,7 +1816,7 @@ const Import2BTab: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -1829,7 +1829,7 @@ const Import2BTab: React.FC = () => {
     if (isPrior) { toast.error(PRIOR_MONTH_DOCS_MSG); return; }
     if (pendingCount > 0) { toast.error(UNSAVED_MSG); return; }
     if (!extReady) { toast.error('Install/enable the GST Keeper browser extension, then reload this page.'); return; }
-    window.postMessage({ __gstkPull2B: { clientId: selectedClient, period_month: selectedMonth, actorId: user?.id ?? null } }, '*');
+    window.postMessage({ __gstkPull2B: { clientId: selectedClient, period_month: selectedMonth, actorId: user?.id ?? null } }, window.location.origin);
     toast.info('Opening the portal in a new tab — type the CAPTCHA there; the GSTR-2B will import here automatically when it finishes.');
   };
 

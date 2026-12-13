@@ -459,7 +459,7 @@ const Gstr3bPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -741,7 +741,7 @@ const Gstr3bPage: React.FC = () => {
           gstr3bJson: draft,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Opening the GST portal in a new tab — clear the CAPTCHA and let the fill run. It stops before Confirm/Offset/File; review and submit yourself.');
   };

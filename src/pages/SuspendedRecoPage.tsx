@@ -707,7 +707,7 @@ const SuspendedRecoPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -727,7 +727,7 @@ const SuspendedRecoPage: React.FC = () => {
     // 0.16.0 saves the pull through reco_record_pull, stamped with who asked.
     if (!extensionCanPull(extVersion)) { toast.error(needsExtensionMessage(extVersion)); return; }
     pulledRef.current = true;
-    window.postMessage({ __gstkPullLedgers: { clientId: selectedClientId, period_month: selectedMonth, actorId: user?.id ?? null } }, '*');
+    window.postMessage({ __gstkPullLedgers: { clientId: selectedClientId, period_month: selectedMonth, actorId: user?.id ?? null } }, window.location.origin);
   };
 
   // Where the opening came from, for the Excel export: pulled, manual

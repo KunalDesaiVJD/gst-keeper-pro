@@ -29,6 +29,7 @@ import {
   TableKitTable, TableKitToolbar, ValuesPanel, facetValues, useTableKit,
   type ModelRow,
 } from './tableKit';
+import { safeHref } from '@/lib/safeHref';
 
 interface ProfileCardViewProps {
   table: ReportTable;
@@ -131,7 +132,7 @@ const FieldValue: React.FC<{ label: string; value: string | number; compact?: bo
   if (url) {
     return (
       <Button asChild size="sm" className={cn('gap-1 px-2.5 text-xs', compact ? 'h-6' : 'h-8')}>
-        <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5">
+        <a href={safeHref(url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5">
           <FileText className="h-3.5 w-3.5" />
           View Certificate
           <ExternalLink className="h-3 w-3" />

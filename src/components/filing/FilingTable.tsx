@@ -19,6 +19,7 @@ import {
 import type { ManualSourceAllowance } from '@/lib/manualSourceAllowances';
 import { describeCarryGap, filingRowTwobActions, type CarryOutcome } from '@/lib/twobPriorMonth';
 import { MIN_EXTENSION_VERSION } from '@/lib/extensionVersion';
+import { safeHref } from '@/lib/safeHref';
 
 export interface FilingRecord {
   id: string;
@@ -520,14 +521,14 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                       {record.return_pdf_url && holdsUncheckedHandPdf(record) ? (
                         // Round 3: a PDF attached by hand stays when a pull brings no
                         // checked PDF, shown for what it is.
-                        <a href={record.return_pdf_url} target="_blank" rel="noopener noreferrer"
+                        <a href={safeHref(record.return_pdf_url)} target="_blank" rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-[10px] leading-tight text-amber-700 hover:text-foreground dark:text-amber-400"
                           title={`View the PDF. ${record.pdf_note}`}>
                           <Eye className="h-3.5 w-3.5 shrink-0" />
                           <span className="text-left">{UNCHECKED_HAND_PDF}</span>
                         </a>
                       ) : record.return_pdf_url ? (
-                        <a href={record.return_pdf_url} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-primary/80"
+                        <a href={safeHref(record.return_pdf_url)} target="_blank" rel="noopener noreferrer" className="text-primary hover:text-primary/80"
                           title={record.pdf_note ? `View PDF. ${record.pdf_note}` : 'View the filed return'}>
                           <Eye className="h-3.5 w-3.5" />
                         </a>

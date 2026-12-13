@@ -44,7 +44,7 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
       });
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -114,11 +114,11 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
     const pdf = ids.length === 1 && pdfCapable;
     setPulling({ ids, since: Date.now(), pdf });
     if (pdf) {
-      window.postMessage({ __gstkPullSection: { clientId: ids[0], mode: 'annual_pdf_pull', period_month: period, period_months: [period], actorId: currentActorId() } }, '*');
+      window.postMessage({ __gstkPullSection: { clientId: ids[0], mode: 'annual_pdf_pull', period_month: period, period_months: [period], actorId: currentActorId() } }, window.location.origin);
       toast.info('Pulling this client\'s GSTR-9 / 9C filed status and filed PDF in a portal tab: type the CAPTCHA at login.');
       return;
     }
-    window.postMessage({ __gstkPullSectionAllClients: { mode: 'annual_status_pull', period_month: period, clientIds: ids, actorId: currentActorId() } }, '*');
+    window.postMessage({ __gstkPullSectionAllClients: { mode: 'annual_status_pull', period_month: period, clientIds: ids, actorId: currentActorId() } }, window.location.origin);
     toast.info(`Pulling the GSTR-9 / 9C filed status of ${ids.length === 1 ? 'this client' : `${ids.length} clients`} in a portal tab: type the CAPTCHA at login.`);
   }, [financialYear, pdfCapable]);
 
