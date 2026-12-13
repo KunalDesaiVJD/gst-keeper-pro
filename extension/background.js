@@ -54,12 +54,27 @@ const dnrReady = (async () => {
 // 20261021150000). Every /rest/v1 request says it comes from the extension
 // and, while a job the app started is running, names the app user who started
 // it (the job's actorId, the same id the app sends). A scheduled sync names no
-// one. Storage uploads (another API) are left as they were.
+// one. Storage uploads (another API) carry neither (0.21.6: they carry x-gst-device).
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// 0.21.6: this Chrome's device key (chrome.storage.local.gstk_device_key, given
+// by GST Keeper when a staff member signs in to the app in this Chrome:
+// appbridge.js, __gstkPairDevice) goes with EVERY request to the database, as
+// x-gst-device: the database takes it as the staff member who paired this
+// Chrome, since the extension holds no app session. /rest/v1 (tables and RPCs)
+// through hdrs() below, Storage in uploadPdf, the popup's reads in db.js. A
+// Chrome without one sends none, and a refusal then says it is not paired.
+const deviceKey = async () => {
+  try {
+    const { gstk_device_key: k } = await chrome.storage.local.get('gstk_device_key');
+    return typeof k === 'string' && k.length >= 32 && /^[\x21-\x7e]+$/.test(k) ? k : null;
+  } catch (e) { return null; }
+};
+const deviceHeader = async () => { const k = await deviceKey(); return k ? { 'x-gst-device': k } : {}; };
 const actorHeaders = async () => {
   const h = {
     'x-gst-source': 'extension',
     'x-gst-request': 'extension ' + chrome.runtime.getManifest().version + ' ' + Math.random().toString(16).slice(2, 10),
+    ...(await deviceHeader()),
   };
   try {
     const { gstk_active_job: job } = await chrome.storage.local.get('gstk_active_job');
@@ -69,25 +84,34 @@ const actorHeaders = async () => {
   return h;
 };
 const hdrs = async (extra) => ({ ...H, ...(await actorHeaders()), ...(extra || {}) });
+// 0.21.6: a request the database refused (401 / 403) from a Chrome holding no
+// device key is told as "not paired", not as a bare status code.
+const dbError = async (r, label, text) => {
+  const err = (r.status === 401 || r.status === 403) && !(await deviceKey())
+    ? new Error(NOT_PAIRED_DB)
+    : new Error(label + ' -> ' + r.status + (text ? ' ' + text : ''));
+  err.status = r.status;
+  return err;
+};
 
 const sel = async (path) => {
   const r = await fetch(base + path, { headers: await hdrs() });
-  if (!r.ok) throw new Error('GET ' + path + ' -> ' + r.status + ' ' + (await r.text()).slice(0, 120));
+  if (!r.ok) throw await dbError(r, 'GET ' + path, (await r.text()).slice(0, 120));
   return r.json();
 };
 const patch = async (path, body) => {
   const r = await fetch(base + path, { method: 'PATCH', headers: await hdrs({ Prefer: 'return=minimal' }), body: JSON.stringify(body) });
-  if (!r.ok) throw new Error('PATCH ' + path + ' -> ' + r.status);
+  if (!r.ok) throw await dbError(r, 'PATCH ' + path);
   return true;
 };
 const post = async (table, rows, prefer = 'return=minimal') => {
   const r = await fetch(base + table, { method: 'POST', headers: await hdrs({ Prefer: prefer }), body: JSON.stringify(rows) });
-  if (!r.ok) throw new Error('POST ' + table + ' -> ' + r.status + ' ' + (await r.text()).slice(0, 120));
+  if (!r.ok) throw await dbError(r, 'POST ' + table, (await r.text()).slice(0, 120));
   return true;
 };
 const del = async (table, query) => {
   const r = await fetch(base + table + '?' + query, { method: 'DELETE', headers: await hdrs() });
-  if (!r.ok) throw new Error('DELETE ' + table + ' -> ' + r.status);
+  if (!r.ok) throw await dbError(r, 'DELETE ' + table);
   return true;
 };
 const upsert = async (table, conflictCols, rows) => {
@@ -96,7 +120,7 @@ const upsert = async (table, conflictCols, rows) => {
     headers: await hdrs({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
     body: JSON.stringify(rows),
   });
-  if (!r.ok) throw new Error('UPSERT ' + table + ' -> ' + r.status + ' ' + (await r.text()).slice(0, 120));
+  if (!r.ok) throw await dbError(r, 'UPSERT ' + table, (await r.text()).slice(0, 120));
   return true;
 };
 
@@ -134,15 +158,14 @@ const EXT_VERSION = chrome.runtime.getManifest().version;
 const rpc = async (fn, body) => {
   const r = await fetch(base + 'rpc/' + fn, { method: 'POST', headers: await hdrs(), body: JSON.stringify(body) });
   const text = await r.text();
-  if (!r.ok) {
-    const err = new Error('RPC ' + fn + ' -> ' + r.status + ' ' + text.slice(0, 160));
-    err.status = r.status;
-    throw err;
-  }
+  if (!r.ok) throw await dbError(r, 'RPC ' + fn, text.slice(0, 160));
   return text ? JSON.parse(text) : null;
 };
 // 0.21.1: one wording for a Chrome without its device key (see getPortalPassword).
 const NOT_PAIRED = 'This Chrome is not paired with GST Keeper, so it cannot read the saved GST portal passwords. '
+  + `Open GST Keeper (${String((GSTK_CONFIG.APP_ORIGINS || [])[0] || 'the app').replace(/^https?:\/\//, '')}) in this Chrome, reload the page and sign in; it pairs by itself. Then try again.`;
+// 0.21.6: the database refuses a request carrying no device key.
+const NOT_PAIRED_DB = 'This Chrome is not paired with GST Keeper, so GST Keeper\'s database refused it. '
   + `Open GST Keeper (${String((GSTK_CONFIG.APP_ORIGINS || [])[0] || 'the app').replace(/^https?:\/\//, '')}) in this Chrome, reload the page and sign in; it pairs by itself. Then try again.`;
 const isMissingRpc = (e) => e && (e.status === 404 || /PGRST202|Could not find the function/.test(String(e.message)));
 
@@ -445,6 +468,17 @@ async function pwFingerprint(user, pass) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// 0.21.6: the modes a queued portal job (portal_jobs, run by runner.js in this
+// Chrome or by the office agent through startAgentJob) may run: exactly what
+// autopilot_enqueue writes (20261007120000_autopilot_queue.sql: 'notices_bundle'
+// for PULL_NOTICES_BUNDLE, 'login' for LOGIN_TEST, autopilot_report_modes() for
+// FETCH_REPORT). A job naming any other mode is not run.
+const QUEUE_MODES = new Set([
+  'login', 'notices_bundle', 'notices', 'refunds', 'refund_docs', 'drc03', 'taxpayerprofile', 'challans',
+  'gstr3b_pull', 'gstr1_pull', 'gstr1_json_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr9_pull',
+  'liabilityledger', 'cashledger', 'creditledgertxn', 'revrclm_pull', 'rcmliab_pull',
+]);
+
 const API = {
   // 0.8.2: portal_login_issue too (a client the portal refused is skipped); a
   // database without that column is read as before.
@@ -671,9 +705,10 @@ const API = {
   // watchdog leaves it to the agent, and the run belongs to the queue, so this
   // worker never finishes it.
   startAgentJob: async (info) => {
+    const mode = info.mode || 'notices_bundle';
+    if (!QUEUE_MODES.has(mode)) throw new Error('This extension does not run a queued job of mode "' + String(mode).slice(0, 40) + '".');
     const c = await API.getClient(info.clientId);
     if (!c || !c.gst_user_id) throw new Error('This client has no saved GST credentials.');
-    const mode = info.mode || 'notices_bundle';
     const periods = Array.isArray(info.periods) && info.periods.length ? info.periods : [''];
     const job = {
       mode, period: periods[0], periods, periodIdx: 0, idx: 0, step: 'login',
@@ -759,16 +794,17 @@ const API = {
   // them) for a private table; this Chrome reads them with its own device key,
   // given by GST Keeper when a staff member signs in to the app in this Chrome
   // (appbridge.js, __gstkPairDevice). A database from before that change still
-  // has the column, which is read as before.
+  // has the column, which was read as before until 0.21.6.
+  // 0.21.6: never read from clients.gst_password (a trigger keeps it NULL since
+  // 20261206120000); a database without extension_portal_password is told so.
   getPortalPassword: async (clientId) => {
     const { gstk_device_key: key } = await chrome.storage.local.get('gstk_device_key');
     try {
       const v = await rpc('extension_portal_password', { p_device_key: key || '', p_client_id: clientId });
       return v || null;
     } catch (e) {
-      if (e && e.status === 404) {
-        const rows = await sel(`clients?id=eq.${clientId}&select=gst_password&limit=1`);
-        return (rows[0] && rows[0].gst_password) || null;
+      if (isMissingRpc(e)) {
+        throw new Error('GST Keeper\'s database cannot give this Chrome the saved password (extension_portal_password, migration 20261206120000, is missing).');
       }
       // A revoked or unknown key: forget it, so the app pairs this Chrome again at its next sign-in.
       if (e && (e.status === 401 || e.status === 403)) {
@@ -785,7 +821,8 @@ const API = {
   // GST Keeper, and not on the portal's login page as "No saved password".
   // A Chrome holding a key passes (a revoked one is found at the login);
   // without one, a database from before 0.21.0 (no extension_portal_password)
-  // passes too, since the old column is read there.
+  // passes too, and the login says what is missing (0.21.6: the old column is
+  // no longer read).
   checkPaired: async () => {
     const { gstk_device_key: key } = await chrome.storage.local.get('gstk_device_key');
     if (typeof key === 'string' && key.length >= 32) return true;
@@ -1003,6 +1040,12 @@ const API = {
     // Never blocks longer than a moment: a slow or failed registration falls
     // through to the fetch, exactly as before 0.8.0.
     try { await Promise.race([dnrReady, new Promise((r) => setTimeout(r, 3000))]); } catch (e) { /* fetch anyway */ }
+    // 0.21.6: a portal file only: https, never the database (or a file:// address).
+    let target = null;
+    try { target = new URL(String(url)); } catch (e) { target = null; }
+    if (!target || target.protocol !== 'https:' || target.origin === new URL(SUPABASE_URL).origin) {
+      throw new Error('fetchCrossOriginAsBase64: not a portal address');
+    }
     const r = await fetch(url, { credentials: 'include' });
     if (!r.ok) throw new Error('fetchCrossOriginAsBase64 -> HTTP ' + r.status);
     const buf = await r.arrayBuffer();
@@ -1046,11 +1089,13 @@ const API = {
         headers: {
           apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
           'Content-Type': 'application/pdf', 'x-upsert': opts && opts.upsert === false ? 'false' : 'true',
+          // 0.21.6: this Chrome's device key, as on every /rest/v1 request.
+          ...(await deviceHeader()),
         },
         body: bytes,
         signal: controller.signal,
       });
-      if (!r.ok) throw new Error('PDF upload -> ' + r.status + ' ' + (await r.text()).slice(0, 100));
+      if (!r.ok) throw await dbError(r, 'PDF upload', (await r.text()).slice(0, 100));
       return SUPABASE_URL + '/storage/v1/object/public/return-pdfs/' + path;
     } finally {
       clearTimeout(timer);
@@ -2654,8 +2699,74 @@ if (chrome.notifications && chrome.notifications.onClicked) {
 }
 
 const NO_LOGIN_STARTS = new Set(['startEinvoiceStatus']);
+
+// 0.21.6: who may call what. A message reaches this worker from three kinds of
+// sender, and each may call only what it needs:
+//  - 'extension': the extension's own pages (the popup, the offscreen page):
+//    no tab, and an address inside this extension. Everything but the password.
+//  - 'app': appbridge.js on a GST Keeper tab (config.js APP_ORIGINS): only the
+//    starts the app asks for, and whether a filed-return pull still runs.
+//  - 'portal': content.js / filedpdf.js on a *.gst.gov.in tab: the job's own
+//    reads and writes; the saved portal password only for the running job's
+//    own tab and its clients.
+// Any other sender (another origin, another extension) is refused.
+const APP_FNS = new Set([
+  'returnPullStatus', 'startAllClientsSectionPull', 'startEinvoicePull', 'startFilingOpen', 'startGstr1RefreshErrors',
+  'startGstr1Upload', 'startGstr3bPush', 'startLedgerPull', 'startNoticeOpen', 'startPortalLogin', 'startReturnPull',
+  'startSectionPull', 'startTwoAPull', 'startTwobPull',
+]);
+const PORTAL_FNS = new Set([
+  'whoami', 'focusTab', 'backgroundTab',
+  'clearCaptchaNotice', 'einvoiceExcelLatest', 'endReturnPull', 'fetchCrossOriginAsBase64', 'getDnrDebug',
+  'getFiledReturnHead', 'getPortalPassword', 'ingest', 'ingestApplications', 'knownDocs', 'logClientSync', 'logStep',
+  'loginIssueSet', 'markGstr1NilPushed', 'noticeDetails', 'noticesNeedingDetail', 'notifyCaptcha', 'patchNoticeFields',
+  'patchRefundDocument', 'pullQueueNext', 'pwRefusalCheck', 'pwRefusalClear', 'pwRefusalMark', 'recordFiledPull',
+  'recordRecoPull', 'replaceCaseFolderItems', 'replaceCashLedgerEntries', 'replaceChallans', 'replaceCreditLedgerTxns',
+  'replaceCreditReversalReclaimEntries', 'replaceLiabilityLedgerEntries', 'replaceRcmLiabilityItcEntries',
+  'reportFiledPull', 'runFinish', 'runnerEndJob', 'saveVendorEinvoiceLookup', 'saveVendorGstinLookup',
+  'updateVendorLookupRun', 'uploadPdf', 'upsertFiledReturn', 'upsertTaxpayerProfile',
+  'saveGstr1UploadResult', 'finishGstr3bPush', 'finishEinvoicePull',
+]);
+const originOf = (u) => { try { return new URL(u).origin; } catch (e) { return null; } };
+function senderKind(sender) {
+  if (!sender) return null;
+  if (chrome.runtime.id && sender.id && sender.id !== chrome.runtime.id) return null;
+  const own = chrome.runtime.id ? 'chrome-extension://' + chrome.runtime.id : null;
+  const origin = sender.origin || (sender.url ? originOf(sender.url) : null);
+  if (!sender.tab) {
+    // An extension page (no tab). Its address, when Chrome gives one, is this extension's.
+    if (sender.url && own && origin !== own) return null;
+    return 'extension';
+  }
+  if (own && origin === own) return 'extension'; // the popup opened in a tab
+  if (sender.frameId != null && sender.frameId !== 0) return null; // the content scripts run in the top frame only
+  const apps = (GSTK_CONFIG.APP_ORIGINS || []);
+  if (origin && apps.includes(origin)) return 'app';
+  if (origin && /^https:\/\/([a-z0-9-]+\.)*gst\.gov\.in$/i.test(origin)) return 'portal';
+  return null;
+}
+// The saved portal password goes only to the running job's own portal tab, for one of its clients.
+async function passwordAllowed(sender, clientId) {
+  const { gstk_active_job: job } = await chrome.storage.local.get('gstk_active_job');
+  if (!job || job.tabId == null || !sender.tab || sender.tab.id !== job.tabId) return false;
+  if (Array.isArray(job.clients) && !job.clients.some((c) => c && c.clientId === clientId)) return false;
+  return true;
+}
+const PASSWORD_FNS = new Set(['getPortalPassword']);
+function fnAllowed(kind, fn) {
+  if (kind === 'extension') return true;
+  if (kind === 'app') return APP_FNS.has(fn);
+  if (kind === 'portal') return PORTAL_FNS.has(fn);
+  return false;
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.gstk) return;
+  const kind = senderKind(sender);
+  if (!fnAllowed(kind, msg.fn)) {
+    sendResponse({ error: 'not allowed from this page: ' + String(msg.fn).slice(0, 60) });
+    return;
+  }
   if (msg.fn === 'whoami') {
     sendResponse({ ok: true, data: { tabId: sender && sender.tab ? sender.tab.id : null, version: chrome.runtime.getManifest().version } });
     return true;
@@ -2677,14 +2788,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch((e) => sendResponse({ error: String(e && e.message ? e.message : e) }));
     return true;
   }
-  const fn = API[msg.fn];
-  if (!fn) { sendResponse({ error: 'unknown fn: ' + msg.fn }); return; }
+  const fn = Object.prototype.hasOwnProperty.call(API, msg.fn) ? API[msg.fn] : null;
+  if (typeof fn !== 'function') { sendResponse({ error: 'unknown fn: ' + msg.fn }); return; }
+  if (PASSWORD_FNS.has(msg.fn)) {
+    (kind === 'portal' ? passwordAllowed(sender, (msg.args || [])[0]) : Promise.resolve(false))
+      .then((allowed) => {
+        if (!allowed) throw new Error('The saved password is given only to the portal tab of the job that is running.');
+        return fn(...(msg.args || []));
+      })
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((e) => sendResponse({ error: String(e && e.message ? e.message : e) }));
+    return true;
+  }
   // 0.21.1: every start that logs a client in first checks that this Chrome can
   // read the saved passwords (startEinvoiceStatus only searches the IRP).
   // Any other call starts at once, as before (a finish racing a closed tab counts on that).
-  const run = (/^start/.test(msg.fn) && !NO_LOGIN_STARTS.has(msg.fn))
-    ? API.checkPaired().then(() => fn(...(msg.args || [])))
-    : Promise.resolve(fn(...(msg.args || [])));
+  let run;
+  try {
+    run = (/^start/.test(msg.fn) && !NO_LOGIN_STARTS.has(msg.fn))
+      ? API.checkPaired().then(() => fn(...(msg.args || [])))
+      : Promise.resolve(fn(...(msg.args || [])));
+  } catch (e) { run = Promise.reject(e); } // 0.21.6: a call that throws at once is answered, not left hanging
   run
     .then((data) => sendResponse({ ok: true, data }))
     .catch((e) => sendResponse({ error: String(e && e.message ? e.message : e) }));

@@ -199,6 +199,7 @@ export class NoticeReader {
     try {
       doc = await downloadPdf(claim.document_url, {
         signal, allow: (u) => documentUrlAllowed(u, this.cfg.supabaseUrl), storageKey: this.cfg.anonKey,
+        deviceKey: this.cfg.deviceKey,
       });
     } catch (e) {
       return fromDocumentError(e, null);

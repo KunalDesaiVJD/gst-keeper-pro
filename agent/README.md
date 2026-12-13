@@ -27,6 +27,9 @@ It can also read notice PDFs with the Claude API — off unless switched on; see
 - Nothing secret: the agent uses the app's publishable key from
   `extension/config.js`. No Supabase service-role key. (Reading notices with the
   Claude API, optional, needs the firm's Anthropic API key in `agent/.env`.)
+- A **device key** (`AGENT_DEVICE_KEY` in `agent/.env`, see
+  [Device key](#device-key)): the database answers the agent only as the staff
+  member who paired that key.
 
 ## Install (Windows)
 1. Copy or `git clone` the repository to the office PC.
@@ -127,6 +130,31 @@ valid key. A PDF that is too long, too large, not a PDF or password-protected:
 failed with that reason. Stopping the agent mid-reading puts the notice back on the
 queue.
 
+## Device key
+The agent holds no GST Keeper sign-in, so the database takes it as the staff
+member who paired its **device key**, as it does a staff member's Chrome
+(extension 0.21.0+, `docs/LOGIN_SECURITY.md` §7). The agent sends the key as
+`x-gst-device` on every database request and gives it to the extension in each
+of its browsers (`chrome.storage.local.gstk_device_key`, written when the browser
+starts), which sends it on its own requests (extension 0.21.6+). Without one, the
+database refuses the agent once it requires a session, and the agent's log says
+`set AGENT_DEVICE_KEY`.
+
+To get one (once, by the staff member the agent's work will be recorded under,
+ideally a login kept for the agent):
+1. In an ordinary Chrome on any PC, with the GST Keeper extension installed, sign
+   in to GST Keeper. The app pairs that Chrome by itself.
+2. In that Chrome open `chrome://extensions`, turn on Developer mode, and under
+   GST Keeper Portal Sync click **service worker**. In its Console run
+   `chrome.storage.local.get('gstk_device_key').then(console.log)` and copy the
+   64 characters.
+3. Put them in `agent/.env` as `AGENT_DEVICE_KEY=…` and restart the agent.
+
+The key is a password: keep `.env` on the office PC only. Revoking it (Settings →
+User Control → Sign-in security) cuts off the agent and that Chrome together;
+pair again and copy the new key. Using a Chrome kept only for this keeps the
+agent's key separate from anyone's daily browser.
+
 ## Updating
 `git pull` in the repository, then restart the task (Task Scheduler →
 GSTKeeperAgent → End, Run) — the agent copies the extension fresh at every start
@@ -141,6 +169,9 @@ when keeping sessions is on), `extension/` (the staged copy).
 - **Agent offline on the Autopilot page** — the PC is off or asleep, or the task
   stopped: run it from Task Scheduler, or `npm start` in this folder to see errors.
 - **"The extension … is older than 0.6.0"** — `git pull`.
+- **"…the database refused the agent, which has no device key"** or **"This
+  Chrome is not paired with GST Keeper"** in the log — set `AGENT_DEVICE_KEY`
+  ([Device key](#device-key)); if it is set, the key was revoked: pair again.
 - **Portal login page never shows a CAPTCHA** — the job is retried later as a portal
   error; if it keeps happening, watch the agent's browser window on the office PC.
   If the portal refuses the agent's browser, do not try to disguise it (see the

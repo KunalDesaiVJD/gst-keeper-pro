@@ -60,9 +60,9 @@ const chromeFor = (tabId) => ({
     sendMessage: (msg, cb) => {
       if (tabId == null && msg && msg.gstkReadFile) { // background -> the offscreen page (offscreen.js, below)
         offscreenAsked.push(msg.gstkReadFile);
-        return new Promise((resolve) => offscreenListener(msg, {}, resolve));
+        return new Promise((resolve) => offscreenListener(msg, BG_SENDER, resolve));
       }
-      bgListener(msg, { tab: { id: tabId } }, (resp) => cb && cb(resp));
+      bgListener(msg, { tab: { id: tabId }, url: tabId === 1 ? 'https://services.gst.gov.in/services/auth/' : 'https://gst.vjdesai.com/' }, (resp) => cb && cb(resp));
     },
     onMessage: { addListener: (fn) => { bgListener = fn; } },
     getContexts: async () => [],
@@ -87,13 +87,15 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
+// 0.21.6: who the offscreen page hears from (only the background worker).
+const BG_SENDER = { id: 'gstk-ext', url: 'chrome-extension://gstk-ext/background.js' };
 // offscreen.js, the page that reads a saved file back, with a fake XMLHttpRequest over `disk`.
 let offscreenListener = null;
 const off = vm.createContext({
-  chrome: { runtime: { onMessage: { addListener: (fn) => { offscreenListener = fn; } } } },
-  btoa, Uint8Array, String,
+  chrome: { runtime: { id: 'gstk-ext', getURL: (p) => 'chrome-extension://gstk-ext/' + p, onMessage: { addListener: (fn) => { offscreenListener = fn; } } } },
+  btoa, Uint8Array, String, URL,
   XMLHttpRequest: class {
     open(m, u) { this.u = u; }
     send() {
@@ -141,7 +143,7 @@ const fastDate = (step = 2500) => { let t = Date.now(); return class extends Dat
 let lastHref = null;
 async function runPage(href, opts = {}) {
   const document = makeDocument(opts);
-  const location = { get href() { return href; }, set href(v) { lastHref = v; }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} };
+  const location = { get href() { return href; }, set href(v) { lastHref = v; }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, get origin() { return new URL(href).origin; }, reload() {} };
   const sandbox = {
     console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date: opts.Date || Date, fetch: opts.fetch, Number, String, Object, Array,
     Map, Set, RegExp, Error, isFinite, parseInt, parseFloat, URL, encodeURIComponent, Blob: class {}, File: class {},
@@ -159,13 +161,16 @@ async function runPage(href, opts = {}) {
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox; sandbox.self = sandbox;
   const listeners = [];
+  let inside = null;
   sandbox.addEventListener = (t, fn) => { if (t === 'message') listeners.push(fn); };
   sandbox.removeEventListener = (t, fn) => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
-  sandbox.postMessage = (data) => setTimeout(() => listeners.slice().forEach((fn) => fn({ data })), 0);
+  sandbox.postMessage = (data) => setTimeout(() => listeners.slice().forEach((fn) => fn({ data, source: inside, origin: new URL(href).origin })), 0);
   sandbox.atob = atob; sandbox.btoa = btoa;
   if (opts.onSandbox) opts.onSandbox(sandbox);
   lastHref = null;
-  await vm.runInNewContext(contentSrc, vm.createContext(sandbox), { filename: 'content.js' });
+  const ctx = vm.createContext(sandbox);
+  inside = vm.runInContext('window', ctx); // the page's window as content.js sees it (0.21.6 checks a message's source)
+  await vm.runInContext(contentSrc, ctx, { filename: 'content.js' });
   await new Promise((r) => setTimeout(r, 50));
   return document;
 }
@@ -374,6 +379,25 @@ for (let i = 0; i < 400 && storage.gstk_active_job; i++) await new Promise((r) =
 const fl = upserts.find((a) => a[2] === 'GSTR9_8A');
 ok(pressed === 1 && !lastHref && fl && /^PULL FAILED: .*download: 8A\.zip from the page \(blob\), from the disk: not read: turn on "Allow access to file URLs"/.test(fl[3].status) && !('summary' in fl[3]),
   'not read back: PULL FAILED with the reason, status only, pressed once', { pressed, lastHref, status: fl && fl[3].status });
+
+// 0.21.6: the offscreen page reads a file only for the background worker, and only a saved ZIP / Excel / JSON.
+{
+  disk['file:///C:/Users/Kunal/Downloads/8A.zip'] = Buffer.from('PK\x03\x04').toString('base64');
+  disk['file:///C:/Users/Kunal/.ssh/id_rsa'] = Buffer.from('secret').toString('base64');
+  disk['file:///C:/Users/Kunal/.ssh/8A.zip'] = Buffer.from('PK\x03\x04').toString('base64');
+  disk['file:///C:/Users/Kunal/Downloads/../.ssh/8A.zip'] = disk['file:///C:/Users/Kunal/.ssh/8A.zip'];
+  const ask = (msg, sender) => new Promise((resolve) => { const r = offscreenListener(msg, sender, resolve); if (r === false) setTimeout(() => resolve(undefined), 20); });
+  let r = await ask({ gstkReadFile: 'file:///C:/Users/Kunal/Downloads/8A.zip' }, BG_SENDER);
+  ok(r && r.ok, 'offscreen: the background worker reads the saved file', r);
+  r = await ask({ gstkReadFile: 'file:///C:/Users/Kunal/Downloads/8A.zip' }, { id: 'gstk-ext', tab: { id: 1 }, url: 'https://return.gst.gov.in/x' });
+  ok(r && !r.ok && !r.b64, 'offscreen: a content script (a portal tab) is refused', r);
+  r = await ask({ gstkReadFile: 'file:///C:/Users/Kunal/Downloads/8A.zip' }, { id: 'another-extension', url: 'chrome-extension://another-extension/bg.js' });
+  ok(r && !r.ok && !r.b64, 'offscreen: another extension is refused', r);
+  r = await ask({ gstkReadFile: 'file:///C:/Users/Kunal/.ssh/id_rsa' }, BG_SENDER);
+  ok(r && !r.ok && !r.b64, 'offscreen: a file that is not a ZIP, Excel or JSON is refused', r);
+  r = await ask({ gstkReadFile: 'file:///C:/Users/Kunal/Downloads/../.ssh/8A.zip' }, BG_SENDER);
+  ok(r && !r.ok && !r.b64, 'offscreen: a path with .. is refused', r);
+}
 
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

@@ -121,7 +121,7 @@ const chromeStub = {
   runtime: {
     getManifest: () => JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8')),
     sendMessage: (msg, cb) => {
-      bgListener(msg, { tab: { id: 1 } }, (resp) => cb && cb(resp));
+      bgListener(msg, { tab: { id: 1 }, url: 'https://services.gst.gov.in/services/auth/' }, (resp) => cb && cb(resp));
     },
     onMessage: { addListener: (fn) => { bgListener = fn; } },
     lastError: null,
@@ -146,7 +146,7 @@ const bg = vm.createContext({
   ...fastTimers, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: SIM_SUPABASE, SUPABASE_ANON_KEY: JWT }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: SIM_SUPABASE, SUPABASE_ANON_KEY: JWT, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(fs.readFileSync(path.join(extDir, 'background.js'), 'utf8'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve, reject) => bgListener({ gstk: true, fn, args }, {}, (r) => (r && r.error ? reject(new Error(r.error)) : resolve(r && r.data))));
 

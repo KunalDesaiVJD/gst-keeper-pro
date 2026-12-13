@@ -8,6 +8,10 @@
 //   - a scheduled job (no actorId) or no job: no x-gst-actor
 //   - an actorId that is not a uuid is never sent
 //   - the API key headers and Prefer are unchanged; Storage uploads get none
+//   - 0.21.6: with a device key stored, every request (REST, RPC, Storage, the
+//     popup's own reads) carries x-gst-device; without one, none does, and a
+//     refusal says the Chrome is not paired
+//   - 0.21.6: the router answers each sender only what it needs
 //   - every job the app starts (through the real appbridge.js and start
 //     functions) and every agent job keeps the person's id, and the pull's
 //     writes carry it; without one, no one is named
@@ -48,6 +52,7 @@ let bgListener = null;
 const chromeStub = {
   storage: { local, onChanged: { addListener() {}, removeListener() {} } },
   runtime: {
+    id: 'gstk-ext',
     getManifest: () => JSON.parse(read('manifest.json')),
     sendMessage: () => {},
     onMessage: { addListener: (fn) => { bgListener = fn; } },
@@ -64,7 +69,7 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set, AbortController,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
@@ -73,7 +78,7 @@ const ok = (cond, name) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if 
 const restCalls = () => calls.filter((c) => c.url.startsWith(DB + '/rest/v1/'));
 
 const version = JSON.parse(read('manifest.json')).version;
-ok(version === '0.21.5', 'manifest is 0.21.5 (0.17.0 brought these headers; 0.18.x adds the Table 8A pull, the appeal files, the GSTR-1 upload watch and the ledger read by tax period; 0.19.0 the vendor GSTIN lookup; 0.19.1 the full GSTR-1 pull; 0.19.2 the vendor lookup on the portal\'s own Search Taxpayer page; 0.19.3 its run ledger and the public page fallback; 0.19.5 the e-invoice details for a whole year; 0.19.6 the IRP e-invoice status lookup; 0.19.7 its reading of the live IRP page; 0.19.8 the large GSTR-2B read in parts; 0.19.9 both together; 0.20.0 a Pull\'s queued jobs and the pulled_at stamp; 0.20.1 the 2A read three suppliers at a time; 0.20.2 the GSTR-9 / 9C filed status; 0.20.3 one client\'s filed GSTR-9 / 9C PDF; 0.21.0 the portal password read with this Chrome\'s device key; 0.21.1 an unpaired Chrome told so; 0.21.2 the filed GSTR-9 tables 4, 5, 9, 10 and 14 for GSTR-9C; 0.21.4 the GSTR-1A figures; 0.21.5 the app address from config.js, one build per firm)');
+ok(version === '0.21.6', 'manifest is 0.21.6 (0.17.0 brought these headers; 0.18.x adds the Table 8A pull, the appeal files, the GSTR-1 upload watch and the ledger read by tax period; 0.19.0 the vendor GSTIN lookup; 0.19.1 the full GSTR-1 pull; 0.19.2 the vendor lookup on the portal\'s own Search Taxpayer page; 0.19.3 its run ledger and the public page fallback; 0.19.5 the e-invoice details for a whole year; 0.19.6 the IRP e-invoice status lookup; 0.19.7 its reading of the live IRP page; 0.19.8 the large GSTR-2B read in parts; 0.19.9 both together; 0.20.0 a Pull\'s queued jobs and the pulled_at stamp; 0.20.1 the 2A read three suppliers at a time; 0.20.2 the GSTR-9 / 9C filed status; 0.20.3 one client\'s filed GSTR-9 / 9C PDF; 0.21.0 the portal password read with this Chrome\'s device key; 0.21.1 an unpaired Chrome told so; 0.21.2 the filed GSTR-9 tables 4, 5, 9, 10 and 14 for GSTR-9C; 0.21.4 the GSTR-1A figures; 0.21.5 the app address from config.js, one build per firm; 0.21.6 the device key on every request and the senders checked)');
 
 // 1. A job the app started: every write names the app user.
 await local.set({ gstk_active_job: { mode: 'filing', actorId: GITA, tabId: 1 } });
@@ -90,7 +95,7 @@ const during = restCalls();
 ok(during.length >= 4, `requests made (${during.length})`);
 ok(during.every((c) => c.headers['x-gst-source'] === 'extension'), 'every request: x-gst-source extension');
 ok(during.every((c) => c.headers['x-gst-actor'] === GITA), 'every request: the app user who started the job');
-ok(during.every((c) => /^extension 0\.21\.4 [0-9a-f]{1,8}$/.test(c.headers['x-gst-request'] || '')), 'every request: a request id naming the version');
+ok(during.every((c) => /^extension 0\.21\.6 [0-9a-f]{1,8}$/.test(c.headers['x-gst-request'] || '')), 'every request: a request id naming the version');
 ok(during.every((c) => c.headers.apikey === ANON && c.headers.Authorization === 'Bearer ' + ANON), 'the key headers unchanged');
 ok(during.some((c) => c.method === 'DELETE') && during.some((c) => c.method === 'POST'), 'deletes and inserts both carry them');
 const upsertCall = during.find((c) => /resolution=merge-duplicates/.test(c.headers.Prefer || ''));
@@ -119,11 +124,103 @@ await local.set({ gstk_active_job: { mode: 'filing', actorId: GITA, tabId: 1 } }
 calls.length = 0;
 await bgCall('uploadPdf', 'c1/x.pdf', 'data:application/pdf;base64,JVBERi0=');
 const up = calls.find((c) => c.url.includes('/storage/v1/'));
-ok(!!up && !('x-gst-actor' in up.headers) && !('x-gst-source' in up.headers), 'storage uploads unchanged');
+ok(!!up && !('x-gst-actor' in up.headers) && !('x-gst-source' in up.headers), 'storage uploads: no actor headers');
 
 // 5. The popup's own reads (db.js) say they come from the extension.
 const dbSrc = read('db.js');
-ok((dbSrc.match(/'x-gst-source': 'extension'/g) || []).length === 2, 'the popup reads carry x-gst-source');
+ok((dbSrc.match(/'x-gst-source': 'extension'/g) || []).length === 1 && /restHeaders\(cfg/.test(dbSrc), 'the popup reads carry x-gst-source');
+
+// 5b. 0.21.6: this Chrome's device key on EVERY request to the database.
+const KEY = 'd'.repeat(64);
+await local.set({ gstk_device_key: KEY, gstk_active_job: { mode: 'filing', actorId: GITA, tabId: 1 } });
+calls.length = 0;
+await bgCall('recordFiledPull', { clientId: 'c1', returnType: 'GSTR-3B', periodMonth: '09/2026', arn: 'AA240926000001X', actorId: GITA });
+await bgCall('replaceCreditLedgerTxns', 'c1', '09/2026', [{ is_debit: true, igst: 1, cgst: 0, sgst: 0, description: 'x' }]);
+await bgCall('replaceRefundApplications', 'c1', [{ client_id: 'c1', portal_key: 'k1', arn: 'AA2409260000001', status: 'Open' }], '2026-10-21T10:00:00Z', { complete: false });
+await bgCall('runSweep', 'c1');
+await bgCall('getClients');
+await bgCall('uploadPdf', 'c1/x.pdf', 'data:application/pdf;base64,JVBERi0=');
+const keyed = calls.filter((c) => c.url.startsWith(DB + '/'));
+ok(keyed.some((c) => c.method === 'GET') && keyed.some((c) => c.method === 'DELETE') && keyed.some((c) => c.url.includes('/rpc/'))
+  && keyed.some((c) => /merge-duplicates/.test(c.headers.Prefer || '')) && keyed.some((c) => c.url.includes('/storage/v1/')),
+  'device key: selects, deletes, RPCs, upserts and Storage all made');
+ok(keyed.length > 0 && keyed.every((c) => c.headers['x-gst-device'] === KEY), 'device key: every request carries x-gst-device');
+ok(keyed.every((c) => c.headers.apikey === ANON), 'device key: the key headers still sent');
+// The popup's reads (db.js restGet / restRpc), in a page that loads config.js.
+{
+  const popupCalls = [];
+  const pctx = vm.createContext({
+    chrome: { storage: { local }, runtime: { sendMessage() {} } }, console, Promise, JSON,
+    fetch: async (url, init = {}) => { popupCalls.push({ url: String(url), headers: { ...(init.headers || {}) } }); return new Response('[]', { status: 200 }); },
+  });
+  pctx.globalThis = pctx;
+  pctx.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] };
+  vm.runInContext(read('db.js'), pctx, { filename: 'db.js' });
+  await pctx.GSTKdb.getSyncStatus();
+  await pctx.GSTKdb.getAutopilot();
+  ok(popupCalls.length === 2 && popupCalls.every((c) => c.headers['x-gst-device'] === KEY && c.headers['x-gst-source'] === 'extension'),
+    'device key: the popup\'s reads and RPCs carry it');
+  await local.remove('gstk_device_key');
+  popupCalls.length = 0;
+  pctx.fetch = async (url, init = {}) => { popupCalls.push({ url: String(url), headers: { ...(init.headers || {}) } }); return new Response('{"message":"no session"}', { status: 401 }); };
+  let err = null;
+  try { await pctx.GSTKdb.getSyncStatus(); } catch (e) { err = e; }
+  ok(popupCalls.length === 1 && !('x-gst-device' in popupCalls[0].headers) && err && /not paired/.test(err.message) && /gst\.vjdesai\.com/.test(err.message),
+    'no device key: the popup sends none, and a refusal says this Chrome is not paired');
+}
+// The background without a key: none sent; a refusal says "not paired", not a bare 401.
+await local.remove('gstk_device_key');
+calls.length = 0;
+await bgCall('replaceCreditLedgerTxns', 'c1', '09/2026', [{ is_debit: false, igst: 5, cgst: 0, sgst: 0, description: 'v' }]);
+ok(restCalls().length > 0 && restCalls().every((c) => !('x-gst-device' in c.headers)), 'no device key: no x-gst-device sent');
+{
+  const real = bg.fetch;
+  bg.fetch = async (url, init = {}) => { calls.push({ method: init.method || 'GET', url: String(url), headers: { ...(init.headers || {}) } }); return new Response('{"message":"JWT required"}', { status: 401 }); };
+  const r = await bgCall('getClients');
+  ok(r && r.error && /not paired with GST Keeper/.test(r.error), 'no device key: a refused request says the Chrome is not paired', r);
+  await local.set({ gstk_device_key: KEY });
+  const r2 = await bgCall('getClients');
+  ok(r2 && r2.error && /-> 401/.test(r2.error), 'with a device key, a refusal keeps its status (not the pairing message)', r2);
+  await local.remove('gstk_device_key');
+  bg.fetch = real;
+}
+await local.remove('gstk_active_job');
+
+// 5c. 0.21.6: the router answers each kind of sender only what it needs.
+{
+  const as = (sender, fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, sender, resolve));
+  const APP = { tab: { id: 2 }, url: 'https://gst.vjdesai.com/filing-status', frameId: 0 };
+  const PORTAL = { tab: { id: 1 }, url: 'https://services.gst.gov.in/services/auth/', frameId: 0 };
+  const EVIL = { tab: { id: 3 }, url: 'https://gst.vjdesai.com.evil.example/' };
+  const notAllowed = (r) => r && /not allowed from this page/.test(r.error || '');
+  ok(notAllowed(await as(APP, 'replaceCreditLedgerTxns', 'c1', '09/2026', [])), 'router: the app may not write portal data');
+  ok(notAllowed(await as(APP, 'getClients')), 'router: the app may not read the clients through the extension');
+  ok(notAllowed(await as(APP, 'runnerSet', { enabled: true })), 'router: the app may not switch the scheduled runner');
+  ok(notAllowed(await as(PORTAL, 'startSectionPull', { clientId: 'c1', mode: 'cashledger', period_month: '09/2026' })), 'router: a portal page may not start jobs');
+  ok(notAllowed(await as(PORTAL, 'runnerSet', { enabled: true })), 'router: a portal page may not switch the scheduled runner');
+  ok(notAllowed(await as(PORTAL, 'getClients')), 'router: a portal page may not list the clients');
+  ok(notAllowed(await as(EVIL, 'startSectionPull', {})) && notAllowed(await as(EVIL, 'whoami')), 'router: another site is refused everything');
+  ok(notAllowed(await as({ ...PORTAL, frameId: 3 }, 'whoami')), 'router: a frame inside a portal page is refused');
+  ok(notAllowed(await as({ id: 'another-extension', url: 'chrome-extension://another-extension/x.html' }, 'getClients')), 'router: another extension is refused');
+  ok(!notAllowed(await as(PORTAL, 'replaceCreditLedgerTxns', 'c1', '09/2026', [])), 'router: a portal page may write the job\'s data');
+  ok(!notAllowed(await as(APP, 'returnPullStatus', 'req-x')), 'router: the app may ask whether its pull still runs');
+  ok(!notAllowed(await as({}, 'getClients')), 'router: an extension page (the popup) may read the clients');
+  // Every call the content scripts and the app bridge make is allowed for them.
+  // Read from the worker's own allow-lists (nothing is run).
+  const allowedFor = async (kind, fn) => vm.runInContext('fnAllowed', bg)(kind, fn);
+  const dbMap = Object.fromEntries([...read('db.js').matchAll(/(\w+): \([^)]*\) => call\('(\w+)'/g)].map((m) => [m[1], m[2]]));
+  const portalFns = new Set([...['content.js', 'filedpdf.js'].flatMap((f) => [...read(f).matchAll(/GSTKdb\.(\w+)/g)].map((m) => dbMap[m[1]] || m[1])),
+    ...[...read('content.js').matchAll(/(?:fn: |askBackground\()'(\w+)'/g)].map((m) => m[1])]);
+  portalFns.delete('logEvent'); // db.js answers it itself
+  const missing = [];
+  for (const fn of portalFns) if (!(await allowedFor('portal', fn))) missing.push(fn);
+  ok(portalFns.size >= 30 && !missing.length, 'router: every call content.js / filedpdf.js make is allowed from a portal page' + (missing.length ? ' (missing ' + missing.join(', ') + ')' : ''));
+  const appFns = new Set([...read('appbridge.js').matchAll(/fn: '(\w+)'/g)].map((m) => m[1]));
+  const missingApp = [];
+  for (const fn of appFns) if (!(await allowedFor('app', fn))) missingApp.push(fn);
+  ok(appFns.size >= 10 && !missingApp.length, 'router: every call appbridge.js makes is allowed from the app' + (missingApp.length ? ' (missing ' + missingApp.join(', ') + ')' : ''));
+  await local.remove('gstk_active_job');
+}
 
 // 6. Jobs the app starts, through the real bridge (appbridge.js) and the real
 // start functions: each stores the app user's id on the job, so the pull's
@@ -138,7 +235,7 @@ const appWindow = {
 const appCtx = vm.createContext({
   window: appWindow, location: { origin: 'https://gst.vjdesai.com' }, console, setTimeout, clearTimeout, Promise, JSON, Date,
   chrome: {
-    runtime: { getManifest: chromeStub.runtime.getManifest, lastError: null, sendMessage: (msg, cb) => bgListener(msg, {}, (r) => cb && cb(r)) },
+    runtime: { getManifest: chromeStub.runtime.getManifest, lastError: null, sendMessage: (msg, cb) => bgListener(msg, { tab: { id: 2 }, url: 'https://gst.vjdesai.com/' }, (r) => cb && cb(r)) },
     storage: { local, onChanged: { addListener() {} } },
   },
 });
@@ -184,6 +281,13 @@ await local.remove('gstk_active_job');
 await bgCall('startAgentJob', { clientId: 'c1', mode: 'notices_bundle', periods: ['09/2026'], runId: 'r2', jobId: 'j2', actorId: null });
 ok(!(await local.get('gstk_active_job')).gstk_active_job?.actorId, 'a scheduled agent job names no one');
 await local.remove('gstk_active_job');
+// 0.21.6: a queued job runs only a mode autopilot_enqueue writes (QUEUE_MODES).
+{
+  const r = await bgCall('startAgentJob', { clientId: 'c1', mode: 'gstr3b_push', periods: ['09/2026'], runId: 'r3', jobId: 'j3', actorId: null });
+  ok(r && /does not run a queued job of mode/.test(r.error || '') && !(await local.get('gstk_active_job')).gstk_active_job, 'an agent job of another mode (a push) is not run');
+  const modes = vm.runInContext('QUEUE_MODES', bg);
+  ok(['login', 'notices_bundle', 'gstr3b_pull', 'rcmliab_pull'].every((m) => modes.has(m)) && !modes.has('gstr3b_push') && !modes.has('gstr1_upload'), 'QUEUE_MODES: the enqueue modes, never a push or upload');
+}
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed');
 process.exit(fail ? 1 : 0);

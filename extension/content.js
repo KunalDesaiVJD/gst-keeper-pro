@@ -5,6 +5,9 @@
 (async () => {
   const JOB_KEY = 'gstk_active_job';
   const store = chrome.storage.local;
+  // 0.21.6: a file posted by inject.js (__gstkPdf) is taken only from this
+  // page itself (its own window and origin), never from a frame or another page.
+  const ownPageMsg = (e) => !!e && e.source === window && e.origin === location.origin;
   const getJob = async () => (await store.get(JOB_KEY))[JOB_KEY] || null;
   // A scheduled job (job.runner, 0.7.0) only ever writes or clears itself: a
   // sync a person starts in this Chrome takes the slot, and this tab is closed.
@@ -1564,6 +1567,7 @@
       let lastReason = null;
       const finish = (r) => { if (done) return; done = true; window.removeEventListener('message', onMsg); clearTimeout(timer); resolve(r); };
       const onMsg = async (e) => {
+        if (!ownPageMsg(e)) return;
         const d = e.data && e.data.__gstkPdf;
         if (!d || done) return;
         let v;
@@ -3448,7 +3452,7 @@
       chrome.storage.onChanged.addListener(onChg);
       setTimeout(() => { chrome.storage.onChanged.removeListener(onChg); resolve(false); }, 90000);
     });
-    const onPdf = (e) => { if (e.data && e.data.__gstkPdf) { window.removeEventListener('message', onPdf); storeTwobResult(cur, job.period, e.data.__gstkPdf); } };
+    const onPdf = (e) => { if (ownPageMsg(e) && e.data && e.data.__gstkPdf) { window.removeEventListener('message', onPdf); storeTwobResult(cur, job.period, e.data.__gstkPdf); } };
     window.addEventListener('message', onPdf);
 
     genBtn.click();
@@ -3554,7 +3558,7 @@
       chrome.storage.onChanged.addListener(onChg);
       setTimeout(() => { chrome.storage.onChanged.removeListener(onChg); resolve(false); }, 90000);
     });
-    const onPdf = (e) => { if (e.data && e.data.__gstkPdf) { window.removeEventListener('message', onPdf); storeTwoAResult(cur, job.period, e.data.__gstkPdf); } };
+    const onPdf = (e) => { if (ownPageMsg(e) && e.data && e.data.__gstkPdf) { window.removeEventListener('message', onPdf); storeTwoAResult(cur, job.period, e.data.__gstkPdf); } };
     window.addEventListener('message', onPdf);
 
     genBtn.click();
@@ -6552,7 +6556,7 @@
       seenFiles.add(dataUrl.length + ':' + dataUrl.slice(-64));
       files.push({ name: name || null, dataUrl, via, at: new Date().toISOString() });
     };
-    const onBlob = (e) => { const d = e.data && e.data.__gstkPdf; if (d && g8.pressedAt) keepFile(d, null, 'page'); };
+    const onBlob = (e) => { if (!ownPageMsg(e)) return; const d = e.data && e.data.__gstkPdf; if (d && g8.pressedAt) keepFile(d, null, 'page'); };
     window.addEventListener('message', onBlob);
 
     if (!g8.opened) {
@@ -8202,6 +8206,7 @@
       setTimeout(() => { chrome.storage.onChanged.removeListener(onChg); resolve(null); }, 60000);
     });
     const onBlob = (e) => {
+      if (!ownPageMsg(e)) return;
       const d = e.data && e.data.__gstkPdf;
       // An Excel workbook or a ZIP: both start with "PK" (base64 "UEsDB").
       if (!d || !/^data:[^,]*;base64,UEsDB/.test(d)) return;
@@ -8424,6 +8429,7 @@
       setTimeout(settle, 60000);
     });
     const onBlob = (e) => {
+      if (!ownPageMsg(e)) return;
       const d = e.data && e.data.__gstkPdf;
       if (!d || !/^data:[^,]*;base64,UEsDB/.test(d)) return; // an .xlsx or a ZIP ("PK")
       window.removeEventListener('message', onBlob);

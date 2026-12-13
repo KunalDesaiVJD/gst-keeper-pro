@@ -15,6 +15,12 @@ export interface AgentConfig {
   agentId: string;
   supabaseUrl: string;
   anonKey: string;
+  // This agent's device key (AGENT_DEVICE_KEY): the database takes it, sent as
+  // x-gst-device, as the staff member who paired it, since the agent holds no
+  // app session. Sent on every database request and given to the extension in
+  // each of the agent's browsers. Null: none is sent (the database refuses the
+  // agent once it requires a session).
+  deviceKey: string | null;
   extensionDir: string;
   dataDir: string;
   headful: boolean;
@@ -60,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     agentId: env.AGENT_ID || `office-${os.hostname().toLowerCase().replace(/[^a-z0-9-]/g, '') || 'pc'}`,
     supabaseUrl: (env.SUPABASE_URL || ext.url || '').replace(/\/+$/, ''),
     anonKey: env.SUPABASE_ANON_KEY || ext.key || '',
+    deviceKey: (env.AGENT_DEVICE_KEY || '').trim().toLowerCase() || null,
     extensionDir,
     dataDir: path.resolve(AGENT_ROOT, env.DATA_DIR || './.agent-data'),
     headful: bool(env.HEADFUL, true),
@@ -79,5 +86,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     throw new Error('No database address: set SUPABASE_URL and SUPABASE_ANON_KEY in agent/.env, or keep the extension folder next to the agent.');
   }
   if (/gst\.gov\.in/i.test(cfg.supabaseUrl)) throw new Error('SUPABASE_URL must be the GST Keeper database, not the portal.');
+  if (cfg.deviceKey !== null && !/^[0-9a-f]{64}$/.test(cfg.deviceKey)) {
+    throw new Error('AGENT_DEVICE_KEY must be the 64-character device key of a paired Chrome (see README.md, "Device key").');
+  }
   return cfg;
 }

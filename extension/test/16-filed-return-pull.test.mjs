@@ -131,7 +131,7 @@ const chromeFor = (tabId) => ({
   storage: { local, onChanged: { addListener() {}, removeListener() {} } },
   runtime: {
     getManifest: () => JSON.parse(read('manifest.json')),
-    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId } }, (resp) => cb && cb(resp)); },
+    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId }, url: tabId === 1 ? 'https://services.gst.gov.in/services/auth/' : 'https://gst.vjdesai.com/' }, (resp) => cb && cb(resp)); },
     onMessage: { addListener: (fn) => { bgListener = fn; } },
     lastError: null,
   },
@@ -146,7 +146,7 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set, AbortController,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
@@ -225,6 +225,7 @@ function makeDocument(page, win) {
 let lastHref = null;
 async function runPage(href, page, portalFetch) {
   const listeners = [];
+  let inside = null;
   const sandbox = {
     console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, Number, String, Object, Array,
     Map, Set, RegExp, Error, isFinite, parseInt, parseFloat, URL, encodeURIComponent, Blob: class {}, File: class {},
@@ -236,13 +237,14 @@ async function runPage(href, page, portalFetch) {
     chrome: chromeFor(1), jspdf: {},
     addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn); },
     removeEventListener: (type, fn) => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); },
-    postMessage: (data) => { for (const fn of listeners.slice()) fn({ data, source: sandbox }); },
+    postMessage: (data) => { for (const fn of listeners.slice()) fn({ data, source: inside, origin: new URL(href).origin }); },
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox; sandbox.self = sandbox;
   sandbox.document = makeDocument(page, sandbox);
-  sandbox.location = { get href() { return href; }, set href(x) { lastHref = x; }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} };
+  sandbox.location = { get href() { return href; }, set href(x) { lastHref = x; }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, get origin() { return new URL(href).origin; }, reload() {} };
   lastHref = null;
   const ctx = vm.createContext(sandbox);
+  inside = vm.runInContext('window', ctx); // the page's window as content.js sees it (0.21.6 checks a message's source)
   vm.runInContext(read('db.js'), ctx, { filename: 'db.js' });
   vm.runInContext(read('filedpdf.js'), ctx, { filename: 'filedpdf.js' });
   await vm.runInContext(contentSrc, ctx, { filename: 'content.js' });

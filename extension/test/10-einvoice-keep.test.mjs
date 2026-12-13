@@ -233,7 +233,7 @@ const chromeFor = (tabId, onChanged) => ({
   storage: { local, onChanged: onChanged || { addListener: (fn) => storageListeners.add(fn), removeListener: (fn) => storageListeners.delete(fn) } },
   runtime: {
     getManifest: () => JSON.parse(read('manifest.json')),
-    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId } }, (resp) => cb && cb(resp)); },
+    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId }, url: tabId === 1 ? 'https://services.gst.gov.in/services/auth/' : 'https://gst.vjdesai.com/' }, (resp) => cb && cb(resp)); },
     onMessage: { addListener: (fn) => { bgListener = fn; } },
     lastError: null,
   },
@@ -249,7 +249,7 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
@@ -287,7 +287,7 @@ async function runPage(href, opts = {}) {
     Event: class { constructor(t) { this.type = t; } }, KeyboardEvent: class { constructor(t) { this.type = t; } },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     chrome: chromeFor(1), document,
-    location: { href, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} },
+    location: { href, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, get origin() { return new URL(href).origin; }, reload() {} },
     GSTKdb: {
       whoami: async () => ({ tabId: 1 }), logClientSync: async () => null, logStep: async () => null,
       getPortalPassword: async () => null, focusTab: async () => true, backgroundTab: async () => true,
@@ -298,11 +298,14 @@ async function runPage(href, opts = {}) {
     ...(opts.globals || {}),
   };
   sandbox.window = sandbox; sandbox.globalThis = sandbox; sandbox.self = sandbox;
-  await vm.runInNewContext(contentSrc, vm.createContext(sandbox), { filename: 'content.js' });
+  const ctx = vm.createContext(sandbox);
+  pageWindow = vm.runInContext('window', ctx); // the page's window as content.js sees it (0.21.6 checks a message's source)
+  await vm.runInContext(contentSrc, ctx, { filename: 'content.js' });
   await new Promise((r) => setTimeout(r, 50)); // fire-and-forget messages land
   return document;
 }
 
+let pageWindow = null;
 let fail = 0;
 const ok = (cond, name) => { console.log((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) fail++; };
 const reset = () => {
@@ -1144,7 +1147,7 @@ async function runExcelStep({ withButton = true, imported = true, blob = XLSX_UR
   const winListeners = new Set();
   const clicked = [];
   const btn = { textContent: 'DOWNLOAD DETAILS FROM E-INVOICES (EXCEL)', offsetParent: {}, disabled: false, getAttribute: () => null,
-    click() { clicked.push('btn'); setTimeout(() => { for (const fn of [...winListeners]) fn({ data: { __gstkPdf: blob } }); }, 0); } };
+    click() { clicked.push('btn'); setTimeout(() => { for (const fn of [...winListeners]) fn({ data: { __gstkPdf: blob }, source: pageWindow, origin: 'https://return.gst.gov.in' }); }, 0); } };
   let importCalls = 0;
   const globals = {
     Date: FakeDate,

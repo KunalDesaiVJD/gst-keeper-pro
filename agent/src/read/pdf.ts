@@ -59,6 +59,8 @@ export interface DownloadOptions {
   allow?: (url: string) => boolean;
   // The database key, sent only to an address `allow` passes.
   storageKey?: string;
+  // The agent's device key (x-gst-device), sent with the database key only.
+  deviceKey?: string | null;
 }
 
 export async function downloadPdf(url: string, opts: DownloadOptions = {}): Promise<Downloaded> {
@@ -77,7 +79,7 @@ export async function downloadPdf(url: string, opts: DownloadOptions = {}): Prom
         const key = opts.storageKey;
         r = await (opts.fetchImpl ?? fetch)(storageReadUrl(at, !!key), {
           signal: ctl.signal, redirect: 'manual',
-          ...(key ? { headers: { Authorization: `Bearer ${key}`, apikey: key } } : {}),
+          ...(key ? { headers: { Authorization: `Bearer ${key}`, apikey: key, ...(opts.deviceKey ? { 'x-gst-device': opts.deviceKey } : {}) } } : {}),
         });
       } catch (e) {
         if (opts.signal?.aborted) throw new DocumentError('stopped while downloading the PDF', 'agent_stopped', true);
