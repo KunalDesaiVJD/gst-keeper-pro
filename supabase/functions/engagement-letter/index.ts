@@ -11,6 +11,7 @@
 //
 // Secrets: GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, GRAPH_SENDER.
 // Auto-injected: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY.
+import { FIRM, loadFirm } from '../_shared/firm.ts';
 import { graphToken, sendMail } from '../_shared/graph.ts';
 import { makeHandler } from './handler.ts';
 
@@ -28,8 +29,14 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<{ data: u
   try { return { data: text ? JSON.parse(text) : null, error: null }; } catch { return { data: null, error: { message: 'not JSON' } }; }
 }
 
-Deno.serve(makeHandler({
+const handler = makeHandler({
   rpc,
   send: async (to, subject, html, cc) => sendMail(await graphToken(), to, subject, html, cc),
-  firmMailbox: Deno.env.get('GRAPH_SENDER') || 'gst@vjdesai.com',
-}));
+  get firmMailbox() { return Deno.env.get('GRAPH_SENDER') || FIRM.email; },
+});
+
+// The firm's name and mailbox (firm_profile) before each request (cached 5 min).
+Deno.serve(async (req) => {
+  await loadFirm();
+  return handler(req);
+});

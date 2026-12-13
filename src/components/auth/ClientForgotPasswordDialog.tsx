@@ -5,7 +5,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { KeyRound, MailCheck, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { RESET_REQUESTED_MESSAGE, requestClientPasswordReset } from '@/lib/clientPasswordReset';
+import { resetRequestedMessage, requestClientPasswordReset } from '@/lib/clientPasswordReset';
+import { BRAND } from '@/lib/firmBrand';
 
 interface ClientForgotPasswordDialogProps {
   children?: React.ReactNode;
@@ -41,7 +42,7 @@ const ClientForgotPasswordDialog: React.FC<ClientForgotPasswordDialogProps> = ({
       setSent(true);
     } catch (error) {
       console.error('Error requesting a reset link:', error);
-      toast.error('Could not send the request. Please try again, or write to gst@vjdesai.com.');
+      toast.error(`Could not send the request. Please try again, or write to ${BRAND.email}.`);
     } finally {
       setIsSubmitting(false);
     }
@@ -71,7 +72,7 @@ const ClientForgotPasswordDialog: React.FC<ClientForgotPasswordDialogProps> = ({
           <div className="space-y-4 pt-2">
             <div className="flex items-start gap-3 rounded-lg border border-success/30 bg-success/10 p-3">
               <MailCheck className="mt-0.5 h-5 w-5 flex-shrink-0 text-success" />
-              <p className="text-sm text-foreground">{RESET_REQUESTED_MESSAGE}</p>
+              <p className="text-sm text-foreground">{resetRequestedMessage()}</p>
             </div>
             <Button className="w-full" onClick={() => { setOpen(false); reset(); }}>
               Back to sign in

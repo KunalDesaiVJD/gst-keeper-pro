@@ -162,7 +162,7 @@ for (const name of Object.keys(tables)) {
   const t = tables[name];
   const p1 = flat(pages[0].text);
   check(name, 'page 1 carries the title', p1.includes(flat(t.title)), p1.slice(0, 200));
-  check(name, 'footer: firm, prepared stamp, internal use, Page 1 of N', p1.includes('V. J. Desai & Co. LLP') && p1.includes('Prepared 15-Oct-2026 14:05 IST') && p1.includes("For the client's internal use") && p1.includes(`Page 1 of ${pages.length}`));
+  check(name, 'footer: firm, prepared stamp, internal use, Page 1 of N', p1.includes('Your firm') && p1.includes('Prepared 15-Oct-2026 14:05 IST') && p1.includes("For the client's internal use") && p1.includes(`Page 1 of ${pages.length}`));
   check(name, `last page says Page ${pages.length} of ${pages.length}`, flat(pages[pages.length - 1].text).includes(`Page ${pages.length} of ${pages.length}`));
   if (pages.length > 1) check(name, 'page 2 carries the running header (title)', flat(pages[1].text).startsWith(flat(t.title).slice(0, 20)) || flat(pages[1].text).includes(flat(t.title)), flat(pages[1].text).slice(0, 120));
   const heads = pages.flatMap((p) => p.heads);

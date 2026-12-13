@@ -6,6 +6,7 @@
 // Secrets (function env, never in the repo):
 //   GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, GRAPH_SENDER
 
+import { FIRM } from './firm.ts';
 const env = (k: string) => Deno.env.get(k) ?? '';
 
 export async function graphToken(): Promise<string> {
@@ -32,7 +33,7 @@ export const recipients = (list: string | null | undefined) =>
 
 /** Sends one HTML message (to, and cc when given); throws unless Graph accepts it (202). */
 export async function sendMail(token: string, to: string, subject: string, html: string, cc?: string | null): Promise<void> {
-  const sender = env('GRAPH_SENDER') || 'gst@vjdesai.com';
+  const sender = env('GRAPH_SENDER') || FIRM.email;
   const r = await fetch(`https://graph.microsoft.com/v1.0/users/${encodeURIComponent(sender)}/sendMail`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

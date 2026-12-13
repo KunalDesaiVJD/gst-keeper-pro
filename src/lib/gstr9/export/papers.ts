@@ -68,7 +68,7 @@ import {
 } from '../types';
 import { gstr9FormTables, noticeTables, type FormRow, type FormTable } from './formTables';
 import {
-  FIRM_NAME,
+  firmName,
   fmtDate,
   fmtDateTime,
   papersForSteps,
@@ -315,7 +315,7 @@ function cover(c: Ctx): WorkingPaper {
   p.h1('Annual Return — GSTR-9 & GSTR-9C working papers');
   p.note('Reproduces the firm’s MASTER_PMS.xlsx working; every figure comes from the working’s computation, never typed into these papers.');
   const t = p.table([], { plain: true });
-  t.data('FIRM', FIRM_NAME);
+  t.data('FIRM', firmName());
   t.data('PARTY NAME', meta.clientName);
   t.data('YEAR', meta.financialYear);
   if (meta.period) t.data('PERIOD COVERED', meta.period);
@@ -2134,7 +2134,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   ordered[1] = index(ctx, ordered);
   return {
     papers: ordered,
-    firm: FIRM_NAME,
+    firm: firmName(),
     meta,
     status,
     printed: ctx.printed,

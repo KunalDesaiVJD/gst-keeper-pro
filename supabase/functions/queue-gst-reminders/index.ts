@@ -39,6 +39,7 @@
 //
 // The wording: Send now's customEmail, else the e-mail written for that
 // period, return and step (reminder_period_emails), else the step's template.
+import { FIRM, loadFirm } from '../_shared/firm.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   PLAN_RETURN_TYPES, STEP_TEMPLATE, type ReminderStep, type ResolvedPlan,
@@ -50,12 +51,8 @@ import {
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
-const GST_FIRM = {
-  name: 'V. J. Desai & Co. LLP',
-  email: 'gst@vjdesai.com',
-  phone: '',
-  team: 'V. J. Desai & Co. (GST Team)',
-};
+// The firm on reminder e-mails: firm_profile, read by loadFirm() in the handler.
+const GST_FIRM = FIRM;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 const CORS: Record<string, string> = {
@@ -225,6 +222,7 @@ const REASON_TEXT: Record<string, string> = {
 };
 
 Deno.serve(async (req) => {
+  await loadFirm();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   const json = (o: unknown, s = 200) =>
     new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json' } });

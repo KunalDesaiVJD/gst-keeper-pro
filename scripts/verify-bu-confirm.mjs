@@ -112,10 +112,13 @@ const m = /p ~ \('([^]*?)'\s*\|\|\s*'([^]*?)'\);/.exec(mig);
 const sqlRe = m ? (m[1] + m[2]).replace(/''/g, "'") : null;
 check(sqlRe !== null && sqlRe === R.EMAIL_RE.source, 'EMAIL_RE is the pattern of builder_bu_confirm_email_ok', `${sqlRe} vs ${R.EMAIL_RE.source}`);
 
-check(R.isFirmAddress('gst@vjdesai.com') && R.isFirmAddress(' Junior@VJDesai.com ') && R.isFirmAddress('a@mail.vjdesai.com'), 'the firm\'s domain and subdomains are the firm\'s');
-check(!R.isFirmAddress('a@notvjdesai.com') && !R.isFirmAddress('vjdesai.com@client.com'), 'look-alikes are not');
-const mig2 = /= '([a-z.]+)'\s*\n\s*OR split_part\(lower\(btrim\(COALESCE\(p, ''\)\)\), '@', 2\) LIKE '%\.([a-z.]+)'/.exec(mig);
-check(mig2 && mig2[1] === R.FIRM_DOMAIN && mig2[2] === R.FIRM_DOMAIN, 'the database knows the same firm domain', mig2 ? mig2.slice(1).join(',') : 'not found');
+// The firm's own domains come from firm_profile.email_domains (white-label Phase 1).
+const D = ['vjdesai.com'];
+check(R.isFirmAddress('gst@vjdesai.com', D) && R.isFirmAddress(' Junior@VJDesai.com ', D) && R.isFirmAddress('a@mail.vjdesai.com', D), 'the firm\'s domain and subdomains are the firm\'s');
+check(!R.isFirmAddress('a@notvjdesai.com', D) && !R.isFirmAddress('vjdesai.com@client.com', D), 'look-alikes are not');
+check(!R.isFirmAddress('gst@vjdesai.com', []), 'no domains set: no address is the firm\'s by domain');
+const mig3 = src('supabase/migrations/20261214100000_firm_branding.sql');
+check(/= ANY \(public\.firm_email_domains\(\)\)/.test(mig3) && /LIKE ''%\.'' \|\| d/.test(mig3), 'the database reads the same firm domains (builder_bu_confirm_is_staff rewritten by 20261214100000)');
 
 // The client master's e-mail (round 2, defect: "no e-mail on record" shown next to the invalid one it holds).
 check(R.masterState(null) === null && R.masterState({ valid: [], invalid: [] }) === 'empty', 'an empty master is "empty"');

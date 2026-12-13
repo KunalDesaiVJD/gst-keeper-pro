@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import { PageLoading } from './PageLoading';
-import logo from '@/assets/logo.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
 import { checkForNewBuild, installBuildWatcher, newBuildAvailable } from '@/lib/buildVersion';
 
 // The GST Assistant, loaded once a staff page is up.
@@ -78,7 +78,7 @@ const MainLayout: React.FC = () => {
     return (
       <div className="min-h-screen bg-background">
         <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-border bg-card px-4 py-2 shadow-sm">
-          <img src={logo} alt="GST Keeper" className="h-7 w-auto object-contain" />
+          <FirmLogo className="h-7 w-auto object-contain" textClassName="text-base" />
           <span className="text-sm font-medium text-muted-foreground">Superadmin · Subscriptions</span>
           <Button variant="ghost" size="sm" className="ml-auto gap-1" onClick={() => void logout()}>
             <LogOut className="h-4 w-4" />Log out
@@ -123,7 +123,7 @@ const MainLayout: React.FC = () => {
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <img src={logo} alt="V. J. Desai & Co. LLP" className="h-7 w-auto object-contain" />
+          <FirmLogo className="h-7 w-auto object-contain" textClassName="text-base" />
           <div className="ml-auto">{isStaffRole() && <NotificationBell />}</div>
         </header>
 

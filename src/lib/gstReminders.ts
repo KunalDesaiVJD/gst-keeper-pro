@@ -1,13 +1,13 @@
+import { BRAND, firmTeamName } from '@/lib/firmBrand';
 import { supabase } from '@/integrations/supabase/client';
 
-// Firm identity used to fill the {{firm_*}} template variables. gst@vjdesai.com
-// is fixed (the sending address); phone is left blank for the firm to fill in
-// the template footer or here later.
+// Firm identity used to fill the {{firm_*}} template variables.
+/** The firm on reminder e-mails, read from firm_profile (src/lib/firmBrand.ts). */
 export const GST_FIRM = {
-  name: 'V. J. Desai & Co. LLP',
-  email: 'gst@vjdesai.com',
-  phone: '',
-  team: 'V. J. Desai & Co. (GST Team)',
+  get name() { return BRAND.name; },
+  get email() { return BRAND.email; },
+  get phone() { return BRAND.phone; },
+  get team() { return firmTeamName(); },
 };
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

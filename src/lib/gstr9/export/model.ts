@@ -7,11 +7,13 @@
 import type { ChangeLogEntry } from '../audit';
 import type { StepKey, Workings } from '../engine';
 import type { Drc03Filing, SetOff } from '../payables';
+import { BRAND } from '../../firmBrand';
 import { displayName, stageOf } from '../signoffFlow';
 import type { AnnualReturnPeriod } from '../store';
 import type { AnnualReturnDocs } from '../types';
 
-export const FIRM_NAME = 'V. J. Desai & Co. LLP';
+/** The firm printed on the working papers (firm_profile, src/lib/firmBrand.ts). */
+export const firmName = (): string => BRAND.name;
 
 export interface ExportMeta {
   clientName: string;

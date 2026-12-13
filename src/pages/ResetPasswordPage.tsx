@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { CheckCircle2, KeyRound, Loader2, XCircle } from 'lucide-react';
-import logo from '@/assets/logo.png';
+import { FirmLogo } from '@/components/brand/FirmLogo';
 import ClientForgotPasswordDialog from '@/components/auth/ClientForgotPasswordDialog';
 import {
   checkResetToken,
@@ -14,6 +14,7 @@ import {
   type ResetLinkState,
 } from '@/lib/clientPasswordReset';
 import { clientPasswordProblem } from '@/lib/passwordRules';
+import { BRAND } from '@/lib/firmBrand';
 
 // Public page, reached from the e-mailed link (/reset-password#token=…). The
 // token, not a session, is what lets the client set a new password; it is
@@ -79,13 +80,13 @@ const ResetPasswordPage: React.FC = () => {
         <Card className="shadow-xl border-0 bg-card/95 backdrop-blur-sm">
           <CardHeader className="text-center space-y-4 pb-2">
             <div className="flex justify-center">
-              <img src={logo} alt="V. J. Desai & Co. LLP" className="h-16 object-contain" />
+              <FirmLogo className="h-16 object-contain" textClassName="text-base" />
             </div>
           </CardHeader>
           <CardContent className="space-y-4 pt-2">{children}</CardContent>
         </Card>
         <p className="text-center text-xs text-muted-foreground mt-4">
-          © 2026 V. J. Desai & Co. LLP. All rights reserved.
+          © {new Date().getFullYear()} {BRAND.name}. All rights reserved.
         </p>
       </div>
     </div>

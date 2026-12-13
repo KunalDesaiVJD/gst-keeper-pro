@@ -2,7 +2,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 import { Compass, LayoutDashboard } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import logo from "@/assets/logo.png";
+import { FirmLogo } from '@/components/brand/FirmLogo';
 
 const NotFound = () => {
   const location = useLocation();
@@ -15,7 +15,7 @@ const NotFound = () => {
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <div className="w-full max-w-md text-center animate-fade-in">
         <div className="bg-white rounded-lg px-4 py-3 mb-6 inline-flex items-center justify-center shadow-sm border border-border">
-          <img src={logo} alt="V. J. Desai & Co. LLP" className="h-9 w-auto object-contain" />
+          <FirmLogo className="h-9 w-auto object-contain" textClassName="text-base" />
         </div>
 
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted">

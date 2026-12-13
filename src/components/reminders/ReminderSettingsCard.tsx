@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { Loader2, Save, BellRing } from 'lucide-react';
+import { BRAND } from '@/lib/firmBrand';
 
 interface Props { clientId: string }
 
@@ -82,7 +83,7 @@ const ReminderSettingsCard: React.FC<Props> = ({ clientId }) => {
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><BellRing className="h-5 w-5" /> GST Data Reminders</CardTitle>
         <CardDescription>
-          Automatic email reminders (from gst@vjdesai.com) asking this client to share their GST return data,
+          Automatic email reminders (from {BRAND.email}) asking this client to share their GST return data,
           plus a confirmation once the return is filed. Set per client.
         </CardDescription>
         <CardDescription className="pt-1">

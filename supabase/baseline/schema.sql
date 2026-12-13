@@ -2096,7 +2096,7 @@ BEGIN
     RETURN false;
   END IF;
   PERFORM net.http_post(
-    url := 'https://gcquafqxbykxkbexcdpy.supabase.co/functions/v1/notice-ai',
+    url := public.tenant_supabase_url() || '/functions/v1/notice-ai',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
       'Authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'gst_cron_anon_key')),
@@ -6900,7 +6900,7 @@ DECLARE
   -- The app's address, fixed. Never read from a table: notice_settings (and
   -- every other app table) can be changed with the anon key, and a link to
   -- another site would hand it a working token.
-  c_base  constant text := 'https://gst.vjdesai.com';
+  c_base  constant text := public.tenant_app_origin();
   v       record;
   v_id    uuid;
   v_token text;
@@ -7206,7 +7206,7 @@ BEGIN
        INTO v_key;
     IF v_key IS NULL THEN RETURN; END IF;
     PERFORM net.http_post(
-      url := 'https://gcquafqxbykxkbexcdpy.supabase.co/functions/v1/client-password-reset',
+      url := public.tenant_supabase_url() || '/functions/v1/client-password-reset',
       body := '{}'::jsonb,
       params := '{}'::jsonb,
       headers := jsonb_build_object('Content-Type', 'application/json', 'Authorization', 'Bearer ' || v_key),
@@ -9223,9 +9223,9 @@ CREATE OR REPLACE FUNCTION "public"."filing_pdf_url_ok"("p_client_id" "uuid", "p
     AS $_$
   SELECT COALESCE(
     p_client_id IS NOT NULL
-    AND left(p_url, length('https://gcquafqxbykxkbexcdpy.supabase.co/storage/v1/object/public/return-pdfs/' || p_client_id::text || '/'))
-        = 'https://gcquafqxbykxkbexcdpy.supabase.co/storage/v1/object/public/return-pdfs/' || p_client_id::text || '/'
-    AND substr(p_url, length('https://gcquafqxbykxkbexcdpy.supabase.co/storage/v1/object/public/return-pdfs/' || p_client_id::text || '/') + 1)
+    AND left(p_url, length(public.tenant_supabase_url() || '/storage/v1/object/public/return-pdfs/' || p_client_id::text || '/'))
+        = public.tenant_supabase_url() || '/storage/v1/object/public/return-pdfs/' || p_client_id::text || '/'
+    AND substr(p_url, length(public.tenant_supabase_url() || '/storage/v1/object/public/return-pdfs/' || p_client_id::text || '/') + 1)
         ~ '^[A-Za-z0-9 ()%._-]+(/[A-Za-z0-9 ()%._-]+)*\.[Pp][Dd][Ff]$'
     AND position('..' IN p_url) = 0,
     false);
@@ -19294,7 +19294,7 @@ CREATE OR REPLACE FUNCTION "public"."notice_case_advice_dispatch"() RETURNS bool
 BEGIN
   IF NOT coalesce((SELECT read_enabled AND coalesce(runner, 'edge') = 'edge' FROM public.ai_settings WHERE id), false) THEN RETURN false; END IF;
   PERFORM net.http_post(
-    url := 'https://gcquafqxbykxkbexcdpy.supabase.co/functions/v1/notice-ai',
+    url := public.tenant_supabase_url() || '/functions/v1/notice-ai',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
       'Authorization', 'Bearer ' || (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'gst_cron_anon_key')),
@@ -30052,6 +30052,74 @@ $$;
 ALTER FUNCTION "public"."sync_run_start"("p_mode" "text", "p_clients_total" integer, "p_ext_version" "text", "p_machine" "text") OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."tenant_app_origin"() RETURNS "text"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE v text;
+BEGIN
+  SELECT app_origin INTO v FROM public.tenant_instance WHERE id;
+  IF v IS NULL THEN
+    RAISE EXCEPTION 'This database has no app address yet: run tenant_instance_set first (docs/WHITE_LABEL.md).';
+  END IF;
+  RETURN v;
+END $$;
+
+
+ALTER FUNCTION "public"."tenant_app_origin"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."tenant_instance_set"("p_supabase_url" "text", "p_app_origin" "text", "p_cron_anon_key" "text" DEFAULT NULL::"text") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE
+  v_url    text := rtrim(lower(btrim(p_supabase_url)), '/');
+  v_origin text := rtrim(lower(btrim(p_app_origin)), '/');
+  v_id     uuid;
+BEGIN
+  INSERT INTO public.tenant_instance (id, supabase_url, app_origin, updated_at, updated_by)
+  VALUES (true, v_url, v_origin, now(), current_user)
+  ON CONFLICT (id) DO UPDATE
+     SET supabase_url = EXCLUDED.supabase_url, app_origin = EXCLUDED.app_origin,
+         updated_at = now(), updated_by = current_user;
+
+  UPDATE public.notice_settings SET app_base_url = v_origin;
+
+  IF p_cron_anon_key IS NOT NULL AND btrim(p_cron_anon_key) <> '' THEN
+    SELECT id INTO v_id FROM vault.secrets WHERE name = 'gst_cron_anon_key';
+    IF v_id IS NULL THEN
+      PERFORM vault.create_secret(btrim(p_cron_anon_key), 'gst_cron_anon_key', 'Anon key the pg_cron jobs send to Edge Functions');
+    ELSE
+      PERFORM vault.update_secret(v_id, btrim(p_cron_anon_key));
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object('supabase_url', v_url, 'app_origin', v_origin,
+                            'cron_key', EXISTS (SELECT 1 FROM vault.secrets WHERE name = 'gst_cron_anon_key'));
+END $$;
+
+
+ALTER FUNCTION "public"."tenant_instance_set"("p_supabase_url" "text", "p_app_origin" "text", "p_cron_anon_key" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."tenant_supabase_url"() RETURNS "text"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE v text;
+BEGIN
+  SELECT supabase_url INTO v FROM public.tenant_instance WHERE id;
+  IF v IS NULL THEN
+    RAISE EXCEPTION 'This database has no Supabase address yet: run tenant_instance_set first (docs/WHITE_LABEL.md).';
+  END IF;
+  RETURN v;
+END $$;
+
+
+ALTER FUNCTION "public"."tenant_supabase_url"() OWNER TO "postgres";
+
+
 CREATE OR REPLACE FUNCTION "public"."twob__acting_user"() RETURNS "uuid"
     LANGUAGE "sql" STABLE
     AS $$
@@ -35786,6 +35854,23 @@ CREATE OR REPLACE VIEW "public"."annual_return_signoff_changes" WITH ("security_
 
 
 ALTER VIEW "public"."annual_return_signoff_changes" OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."app_migrations" (
+    "name" "text" NOT NULL,
+    "kind" "text" DEFAULT 'migration'::"text" NOT NULL,
+    "sha256" "text",
+    "applied_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "applied_by" "text" DEFAULT CURRENT_USER NOT NULL,
+    CONSTRAINT "app_migrations_kind_check" CHECK (("kind" = ANY (ARRAY['migration'::"text", 'baseline'::"text", 'data-fix'::"text"])))
+);
+
+
+ALTER TABLE "public"."app_migrations" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."app_migrations" IS 'Which files of supabase/migrations (and the baseline / data-fixes) this database has had. Written only by scripts/db-migrate.mjs.';
+
 
 
 CREATE TABLE IF NOT EXISTS "public"."assistant_actions" (
@@ -42676,7 +42761,7 @@ CREATE TABLE IF NOT EXISTS "public"."notice_settings" (
     "quiet_start" time without time zone DEFAULT '20:00:00'::time without time zone NOT NULL,
     "quiet_end" time without time zone DEFAULT '08:00:00'::time without time zone NOT NULL,
     "new_notice_max_age_days" integer DEFAULT 30 NOT NULL,
-    "app_base_url" "text" DEFAULT 'https://gst.vjdesai.com'::"text" NOT NULL,
+    "app_base_url" "text" DEFAULT "public"."tenant_app_origin"() NOT NULL,
     "reply_place" "text",
     "reply_signatory" "text",
     CONSTRAINT "notice_settings_alerts_mode_check" CHECK (("alerts_mode" = ANY (ARRAY['off'::"text", 'preview'::"text", 'live'::"text"]))),
@@ -43600,6 +43685,25 @@ CREATE TABLE IF NOT EXISTS "public"."sync_runs" (
 ALTER TABLE "public"."sync_runs" OWNER TO "postgres";
 
 
+CREATE TABLE IF NOT EXISTS "public"."tenant_instance" (
+    "id" boolean DEFAULT true NOT NULL,
+    "supabase_url" "text" NOT NULL,
+    "app_origin" "text" NOT NULL,
+    "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "updated_by" "text" DEFAULT CURRENT_USER NOT NULL,
+    CONSTRAINT "tenant_instance_app_origin_check" CHECK (("app_origin" ~ '^https://[a-z0-9.-]+$'::"text")),
+    CONSTRAINT "tenant_instance_id_check" CHECK ("id"),
+    CONSTRAINT "tenant_instance_supabase_url_check" CHECK (("supabase_url" ~ '^https://[a-z0-9.-]+$'::"text"))
+);
+
+
+ALTER TABLE "public"."tenant_instance" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."tenant_instance" IS 'One row: this copy''s Supabase address and the app''s web address (no trailing slash). Changed only by tenant_instance_set.';
+
+
+
 CREATE TABLE IF NOT EXISTS "public"."twob_autopost_state" (
     "client_id" "uuid" NOT NULL,
     "period_month" "text" NOT NULL,
@@ -44175,6 +44279,11 @@ ALTER TABLE ONLY "public"."annual_return_periods"
 
 ALTER TABLE ONLY "public"."annual_return_periods"
     ADD CONSTRAINT "annual_return_periods_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."app_migrations"
+    ADD CONSTRAINT "app_migrations_pkey" PRIMARY KEY ("name");
 
 
 
@@ -45650,6 +45759,11 @@ ALTER TABLE ONLY "public"."sync_run_items"
 
 ALTER TABLE ONLY "public"."sync_runs"
     ADD CONSTRAINT "sync_runs_pkey" PRIMARY KEY ("id");
+
+
+
+ALTER TABLE ONLY "public"."tenant_instance"
+    ADD CONSTRAINT "tenant_instance_pkey" PRIMARY KEY ("id");
 
 
 
@@ -51323,6 +51437,9 @@ CREATE POLICY "app manage return_reminder_schedules" ON "public"."return_reminde
 
 
 
+ALTER TABLE "public"."app_migrations" ENABLE ROW LEVEL SECURITY;
+
+
 ALTER TABLE "public"."assistant_actions" ENABLE ROW LEVEL SECURITY;
 
 
@@ -54621,6 +54738,13 @@ ALTER TABLE "public"."sync_runs" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "sync_runs_public" ON "public"."sync_runs" USING (true) WITH CHECK (true);
+
+
+
+ALTER TABLE "public"."tenant_instance" ENABLE ROW LEVEL SECURITY;
+
+
+CREATE POLICY "tenant_instance_read" ON "public"."tenant_instance" FOR SELECT USING (true);
 
 
 
@@ -59261,6 +59385,23 @@ GRANT ALL ON FUNCTION "public"."sync_run_start"("p_mode" "text", "p_clients_tota
 
 
 
+GRANT ALL ON FUNCTION "public"."tenant_app_origin"() TO "anon";
+GRANT ALL ON FUNCTION "public"."tenant_app_origin"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."tenant_app_origin"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."tenant_instance_set"("p_supabase_url" "text", "p_app_origin" "text", "p_cron_anon_key" "text") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."tenant_instance_set"("p_supabase_url" "text", "p_app_origin" "text", "p_cron_anon_key" "text") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."tenant_supabase_url"() TO "anon";
+GRANT ALL ON FUNCTION "public"."tenant_supabase_url"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."tenant_supabase_url"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."twob__acting_user"() TO "anon";
 GRANT ALL ON FUNCTION "public"."twob__acting_user"() TO "authenticated";
 GRANT ALL ON FUNCTION "public"."twob__acting_user"() TO "service_role";
@@ -60318,6 +60459,10 @@ GRANT ALL ON TABLE "public"."annual_return_periods" TO "service_role";
 GRANT ALL ON TABLE "public"."annual_return_signoff_changes" TO "anon";
 GRANT ALL ON TABLE "public"."annual_return_signoff_changes" TO "authenticated";
 GRANT ALL ON TABLE "public"."annual_return_signoff_changes" TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."app_migrations" TO "service_role";
 
 
 
@@ -61792,6 +61937,12 @@ GRANT ALL ON TABLE "public"."suspended_reco" TO "service_role";
 GRANT ALL ON TABLE "public"."sync_runs" TO "anon";
 GRANT ALL ON TABLE "public"."sync_runs" TO "authenticated";
 GRANT ALL ON TABLE "public"."sync_runs" TO "service_role";
+
+
+
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE "public"."tenant_instance" TO "anon";
+GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE "public"."tenant_instance" TO "authenticated";
+GRANT ALL ON TABLE "public"."tenant_instance" TO "service_role";
 
 
 

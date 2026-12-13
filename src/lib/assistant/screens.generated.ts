@@ -2037,6 +2037,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "User Control",
    "Masters",
    "GST Reminders",
+   "Firm profile",
    "AI Assistant"
   ],
   "buttons": [
@@ -2044,14 +2045,26 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   ],
   "sections": [
    {
+    "tab": "Firm profile",
+    "component": "FirmProfileSettings",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Remove",
+     "Save firm profile",
+     "Discard changes",
+     "Change history",
+     "Same as filed"
+    ]
+   },
+   {
     "tab": "AI Assistant",
     "component": "AssistantSettings",
     "title": null,
     "tabs": [],
     "buttons": [
      "Excel",
-     "PDF",
-     "Same as filed"
+     "PDF"
     ]
    },
    {

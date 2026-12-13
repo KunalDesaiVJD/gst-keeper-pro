@@ -35,6 +35,7 @@ import {
   requestFsiConsent, saveFsiWorking, type PreparedFsi,
 } from '@/lib/builderFsiData';
 import { fetchBuilderSettings } from '@/lib/builderSettings';
+import { BRAND } from '@/lib/firmBrand';
 
 interface ProjectRow {
   id: string; client_id: string; name: string;
@@ -252,7 +253,7 @@ const BuilderFsiPage: React.FC = () => {
         userId: user?.id ?? null,
       });
       if (!res.ok) { toast.error(res.reason || 'Could not send.'); return; }
-      toast.success('Instruction request queued to the client from gst@vjdesai.com');
+      toast.success(`Instruction request queued to the client from ${BRAND.email}`);
       await load();
     } catch (e) {
       toast.error(`Could not send: ${(e as Error).message}`);
