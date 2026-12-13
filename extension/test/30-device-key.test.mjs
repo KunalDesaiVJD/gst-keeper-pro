@@ -2,6 +2,8 @@
 // (extension_portal_password), never from clients.gst_password, unless the
 // database is from before migration 20261206120000 (the function answers 404).
 // A refused key is forgotten. The app's pairing message stores a key.
+// 0.21.6: never from clients.gst_password; only to the running job's own
+// portal tab, for its client; x-gst-device on the request when a key is held.
 // Runs the REAL background.js and appbridge.js in a Node VM.
 //   node test/30-device-key.test.mjs
 import fs from 'node:fs';
@@ -17,7 +19,7 @@ let mode = 'new';
 const calls = [];
 async function dbFetch(url, init = {}) {
   const u = String(url);
-  calls.push({ url: u, body: init.body ? JSON.parse(init.body) : null });
+  calls.push({ url: u, body: init.body ? JSON.parse(init.body) : null, headers: { ...(init.headers || {}) } });
   if (u === DB + '/rest/v1/rpc/extension_portal_password') {
     if (mode === 'old') return new Response('{"code":"PGRST202"}', { status: 404 });
     const b = JSON.parse(init.body);
@@ -49,27 +51,54 @@ const chromeStub = {
 const bg = vm.createContext({
   chrome: chromeStub, fetch: dbFetch, console, setTimeout, clearTimeout, setInterval, clearInterval,
   URL, URLSearchParams, Response, Request, Headers, TextEncoder, TextDecoder, crypto, Blob, FormData, atob, btoa,
-  importScripts: () => {}, GSTK_CONFIG: { SUPABASE_URL: DB, SUPABASE_ANON_KEY: 'anon' }, self: {},
+  importScripts: () => {}, GSTK_CONFIG: { SUPABASE_URL: DB, SUPABASE_ANON_KEY: 'anon', APP_ORIGINS: ['https://gst.vjdesai.com'] }, self: {},
 });
 bg.globalThis = bg;
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
-const call = (fn, ...args) => new Promise((res) => bgListener({ gstk: true, fn, args }, {}, res));
 
-let r = await call('getPortalPassword', 'c1');
+// 0.21.6: the password goes only to the running job's own portal tab, for its client.
+const PORTAL_TAB = { tab: { id: 7 }, url: 'https://services.gst.gov.in/services/login' };
+storage.gstk_active_job = { mode: 'notices', tabId: 7, clients: [{ clientId: 'c1' }] };
+const pw = (sender, clientId = 'c1') => new Promise((res) => bgListener({ gstk: true, fn: 'getPortalPassword', args: [clientId] }, sender, res));
+
+let r = await pw(PORTAL_TAB);
 ok(r && !r.ok && /not paired/i.test(r.error || ''), 'no key: refused, saying the Chrome is not paired');
 ok(!calls.some((c) => c.url.includes('select=gst_password')), 'no key: the column is not read');
+ok(calls.length > 0 && calls.every((c) => !('x-gst-device' in c.headers)), 'no key: no x-gst-device sent');
 
 storage.gstk_device_key = 'k'.repeat(64);
-r = await call('getPortalPassword', 'c1');
+calls.length = 0;
+r = await pw(PORTAL_TAB);
 ok(r && r.ok && r.data === 'secret-pass', 'paired: the password comes from extension_portal_password');
+ok(calls.length > 0 && calls.every((c) => c.headers['x-gst-device'] === 'k'.repeat(64)), 'paired: the request carries x-gst-device');
+
+for (const [sender, name] of [
+  [{ tab: { id: 8 }, url: 'https://services.gst.gov.in/services/login' }, 'another portal tab'],
+  [{ tab: { id: 7 }, url: 'https://gst.vjdesai.com/clients' }, 'the app (even on the job\'s tab id)'],
+  [{}, 'an extension page (the popup)'],
+  [{ tab: { id: 7 }, url: 'https://evil.example/' }, 'another site'],
+]) {
+  calls.length = 0;
+  r = await pw(sender);
+  ok(r && !r.ok && !calls.length, 'the password is not given to ' + name);
+}
+calls.length = 0;
+r = await pw(PORTAL_TAB, 'c2');
+ok(r && !r.ok && !calls.length, 'the password is not given for a client that is not the job\'s');
 
 storage.gstk_device_key = 'x'.repeat(64);
-r = await call('getPortalPassword', 'c1');
+r = await pw(PORTAL_TAB);
 ok(r && !r.ok && !('gstk_device_key' in storage), 'a refused key is forgotten');
 
 mode = 'old';
-r = await call('getPortalPassword', 'c1');
-ok(r && r.ok && r.data === 'column-pass', 'database before the migration: the column is read');
+storage.gstk_device_key = 'k'.repeat(64);
+calls.length = 0;
+r = await pw(PORTAL_TAB);
+ok(r && !r.ok && /extension_portal_password/.test(r.error || ''), 'database before the migration: said so');
+ok(!calls.some((c) => c.url.includes('gst_password') || c.url.includes('/clients?')), 'database before the migration: clients.gst_password is never read (0.21.6)');
+mode = 'new';
+delete storage.gstk_device_key;
+delete storage.gstk_active_job;
 
 // appbridge: the app's pairing message stores the key; a bad key is ignored.
 const posted = [];

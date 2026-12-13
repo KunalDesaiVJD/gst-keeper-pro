@@ -20,7 +20,7 @@ let claimed = null;
 const calls = [];
 async function dbFetch(url, init = {}) {
   const u = String(url);
-  calls.push({ method: init.method || 'GET', url: u, headers: { ...(init.headers || {}) } });
+  calls.push({ method: init.method || 'GET', url: u, headers: { ...(init.headers || {}) }, body: init.body || null });
   const rpc = u.startsWith(DB + '/rest/v1/rpc/') ? u.slice((DB + '/rest/v1/rpc/').length) : null;
   if (rpc === 'autopilot_heartbeat') return new Response(JSON.stringify({ enabled: true, runner: 'chrome', serves: true, captcha_wait_secs: 120 }), { status: 200 });
   if (rpc === 'portal_job_claim') return new Response(JSON.stringify(claimed), { status: 200 });
@@ -53,7 +53,7 @@ const chromeStub = {
 const bg = vm.createContext({ chrome: chromeStub, fetch: dbFetch, console, URL, Response, setTimeout, clearTimeout, setInterval, clearInterval,
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set, AbortController, crypto: globalThis.crypto });
 bg.globalThis = bg;
-bg.importScripts = (f) => { if (f === 'config.js') bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; else vm.runInContext(read(f), bg, { filename: f }); };
+bg.importScripts = (f) => { if (f === 'config.js') bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; else vm.runInContext(read(f), bg, { filename: f }); };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
@@ -78,6 +78,20 @@ for (const [name, requestedBy, expected] of cases) {
   const writes = calls.filter((c) => c.url.startsWith(DB + '/rest/v1/') && c.method !== 'GET');
   ok(writes.length > 0 && writes.every((c) => c.headers['x-gst-source'] === 'extension' && (c.headers['x-gst-actor'] ?? null) === expected),
     `${name}: the pull's writes carry ${expected ? 'her id' : 'no person'} (x-gst-source extension)`);
+}
+
+// 0.21.6: a claimed job of a mode autopilot_enqueue never writes is finished failed, the portal never opened.
+await local.remove('gstk_active_job');
+claimed = { id: 'j-odd', client_id: 'c1', client_name: CLIENT.name, gstin: CLIENT.gstin, job_type: 'FETCH_REPORT',
+  payload: { mode: 'gstr3b_push', periods: ['09/2026'] }, run_id: 'r2', attempts: 0, requested_by: null };
+calls.length = 0;
+await bgCall('runnerNow');
+{
+  const { gstk_active_job: job } = await local.get('gstk_active_job');
+  const body = calls.filter((c) => c.url.endsWith('/rpc/portal_job_finish') && c.body).map((c) => JSON.parse(c.body)).find((b) => b.p_job_id === 'j-odd') || null;
+  ok(!job, 'an unknown mode (gstr3b_push): no job started in this Chrome');
+  ok(!!body && body.p_job_id === 'j-odd' && body.p_outcome === 'failed' && /does not run a queued job of mode "gstr3b_push"/.test(body.p_error || ''), 'an unknown mode: finished failed, saying why');
+  ok(!calls.some((c) => c.url.endsWith('/rpc/portal_job_start')), 'an unknown mode: never marked started');
 }
 
 console.log(fail ? `\n${fail} FAILED` : '\nall passed');

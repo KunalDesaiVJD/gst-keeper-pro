@@ -60,7 +60,7 @@ const chromeFor = (tabId) => ({
   storage: { local, onChanged: { addListener: (fn) => changeListeners.add(fn), removeListener: (fn) => changeListeners.delete(fn) } },
   runtime: {
     getManifest: () => JSON.parse(read('manifest.json')),
-    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId } }, (resp) => cb && cb(resp)); },
+    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId }, url: tabId === 1 ? 'https://services.gst.gov.in/services/auth/' : 'https://gst.vjdesai.com/' }, (resp) => cb && cb(resp)); },
     onMessage: { addListener: (fn) => { if (tabId == null) bgListener = fn; } },
     lastError: null,
   },
@@ -76,7 +76,7 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set, crypto: globalThis.crypto,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: 'anon' }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: 'anon', APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
