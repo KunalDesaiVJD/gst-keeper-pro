@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -70,8 +71,10 @@ const UserManagementSection: React.FC = () => {
     role: 'employee' as 'gst_manager' | 'employee',
   });
 
+  // A background poll reads without the table's spinner.
+  const quietRef = useRef(false);
   const fetchEmployees = useCallback(async () => {
-    setIsLoading(true);
+    if (!quietRef.current) setIsLoading(true);
     try {
       // Fetch all profiles first
       const { data: allProfiles, error: profilesError } = await supabase
@@ -173,8 +176,16 @@ const UserManagementSection: React.FC = () => {
         fetchEmployees();
       })
       .subscribe();
+    // Realtime no longer delivers under the session-gated RLS: poll as well.
+    const stop = startLivePoll(() => {
+      quietRef.current = true;
+      const run = fetchEmployees();
+      quietRef.current = false;
+      return run;
+    }, LIVE_POLL.list);
 
     return () => {
+      stop();
       supabase.removeChannel(channel);
     };
   }, [fetchEmployees]);

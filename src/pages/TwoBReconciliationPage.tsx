@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
@@ -577,7 +578,40 @@ const TwoBReconciliationPage: React.FC = () => {
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'bills_not_in_books' }, onChange)
       .subscribe();
 
+    // Realtime no longer delivers under the session-gated RLS (20261214120000):
+    // every 20 s the month is read and compared with the rows the page shows,
+    // and each difference is heard as the change realtime would have sent,
+    // through onChange above (so: never a reload over unsaved edits or
+    // pending deletes, the banner instead; during a Save, kept for its end).
+    let stopped = false;
+    const stopPoll = startLivePoll(async () => {
+      if (savingRef.current) return;
+      const [res2B, resBooks] = await Promise.all([
+        supabase.from('bills_not_in_2b').select('*').eq('client_id', clientId).eq('period_month', period),
+        supabase.from('bills_not_in_books').select('*').eq('client_id', clientId).eq('period_month', period),
+      ]);
+      if (res2B.error) throw res2B.error;
+      if (resBooks.error) throw resBooks.error;
+      if (stopped || savingRef.current) return;
+      const shown = shownRowsRef.current;
+      const now = [...(res2B.data || []), ...(resBooks.data || [])] as unknown as Record<string, unknown>[];
+      const changes: LedgerChange[] = [];
+      const present = new Set<string>();
+      for (const row of now) {
+        const id = String(row.id);
+        present.add(id);
+        const change: LedgerChange = { eventType: shown.has(id) ? 'UPDATE' : 'INSERT', new: row, old: null };
+        if (!changeShown(change, view, shown)) changes.push(change);
+      }
+      for (const id of shown.keys()) {
+        if (!present.has(id)) changes.push({ eventType: 'DELETE', new: null, old: { id } });
+      }
+      changes.forEach(onChange);
+    }, LIVE_POLL.working);
+
     return () => {
+      stopped = true;
+      stopPoll();
       if (timer) clearTimeout(timer);
       liveKickRef.current = null;
       heardDuringSaveRef.current = [];

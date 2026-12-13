@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -169,8 +170,15 @@ const ClientsPage: React.FC = () => {
         void loadEinvoice();
       })
       .subscribe();
+    // Realtime no longer delivers under the session-gated RLS: poll the same
+    // reads as well; the e-invoice assessment (every client's turnover, a
+    // heavy round) only every 5 minutes.
+    const stop = startLivePoll(() => Promise.all([fetchClients(), loadCreds()]), LIVE_POLL.list);
+    const stopEinv = startLivePoll(loadEinvoice, 300_000);
 
     return () => {
+      stop();
+      stopEinv();
       supabase.removeChannel(channel);
     };
   }, [fetchClients, loadCreds, loadEinvoice]);

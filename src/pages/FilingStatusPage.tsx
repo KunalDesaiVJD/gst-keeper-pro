@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -351,7 +352,10 @@ const FilingStatusPage: React.FC = () => {
       toast.error('Failed to load clients');
       return;
     }
-    setClients(data || []);
+    // The same list read again (the 20 s poll) keeps the array it had, so
+    // what depends on it (the approvals read, the live channels) stays put.
+    const next = data || [];
+    setClients((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, []);
 
   // Fetch filing status records with user info for audit display
@@ -598,11 +602,19 @@ const FilingStatusPage: React.FC = () => {
     // gstr1_data is not in the realtime publication: read it again now and then,
     // and everything again when the tab comes back into view.
     const poll = setInterval(() => { void fetchGstr1DataClientIds(); }, 60_000);
+    // Realtime no longer delivers under the session-gated RLS: read what the
+    // channels above would have refreshed, every 20 s while in view.
+    const stopLive = startLivePoll(async () => {
+      refreshSoon();
+      await Promise.all([fetchClients(), fetchDirectApprovals()]);
+      setApprovalsPanelKey((k) => k + 1);
+    }, LIVE_POLL.working);
     const onVisible = () => { if (document.visibilityState === 'visible') { refreshSoon(); void fetchGstr1DataClientIds(); } };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       channels.forEach((c) => { void supabase.removeChannel(c); });
       clearInterval(poll);
+      stopLive();
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [fetchClients, fetchExceptions, fetchGstr1DataClientIds, fetchDirectApprovals, refreshSoon]);
