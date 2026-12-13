@@ -3,12 +3,15 @@ import App from "./App.tsx";
 import "./index.css";
 import { installChunkReloadHandler } from "./lib/chunkReload";
 import { loadFirmBrandWithin } from "./lib/firmBrandLoad";
+import { loadLicence } from "./lib/licence";
 
 // A tab open across a deploy asks for chunks that are gone: load the new build.
 installChunkReloadHandler();
 
 // The firm's name and logo (firm_profile) before the first paint; the cached
 // copy shows at once, and a slow network waits at most 1.5 s.
+// The licence (none on the seller's own database): which screens open, and the banner.
+void loadLicence();
 loadFirmBrandWithin(1500).finally(() => {
   createRoot(document.getElementById("root")!).render(<App />);
 });

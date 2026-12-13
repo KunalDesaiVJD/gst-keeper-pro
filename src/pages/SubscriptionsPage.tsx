@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BadgeCheck, Building2, Copy, KeyRound, Loader2, Plus, RefreshCw, UserPlus } from 'lucide-react';
+import { BadgeCheck, Building2, Copy, KeyRound, Loader2, Plus, RefreshCw, Rocket, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Checkbox } from '@/components/ui/checkbox';
 import { PasswordInput } from '@/components/ui/password-input';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -18,9 +19,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   createFirmAdmin, daysLeft, draftOf, draftProblem, emptyDraft, firmAdminSetupSql, loadSubscriptions,
-  PLANS, saveSubscription, STATUS_LABEL, tempPassword,
+  PLANS, RELEASE_RINGS, saveReleaseSettings, saveSubscription, slugProblem, STATUS_LABEL, tempPassword,
   type Subscription, type SubscriptionDraft,
 } from '@/lib/subscriptions';
+import { PERMISSIONS } from '@/lib/permissionCatalog';
 
 const fmtDate = (d: string | null) =>
   d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
@@ -219,6 +221,98 @@ const FirmAdminDialog: React.FC<{
   );
 };
 
+const SCREENS = PERMISSIONS.filter((p) => p.screen);
+const fmtWhen = (t: string | null | undefined) =>
+  t ? new Date(t).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+
+/** Release ring, slug and the screens the licence carries, for a firm on its own database. */
+const ReleaseDialog: React.FC<{
+  sub: Subscription | null; onClose: () => void; onSaved: () => void; actorId: string;
+}> = ({ sub, onClose, onSaved, actorId }) => {
+  const [slug, setSlug] = useState('');
+  const [ring, setRing] = useState(1);
+  const [all, setAll] = useState(true);
+  const [mods, setMods] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!sub) return;
+    setSlug(sub.slug ?? '');
+    setRing(sub.release_ring ?? 1);
+    setAll(!sub.modules || sub.modules.length === 0);
+    setMods(sub.modules ?? SCREENS.map((p) => p.key));
+  }, [sub]);
+  const problem = slugProblem(slug) ?? (!all && mods.length === 0 ? 'Tick at least one screen, or choose every screen.' : null);
+  const save = async () => {
+    if (!sub || busy || problem) return;
+    setBusy(true);
+    try {
+      await saveReleaseSettings(actorId, sub.id, slug, ring, all ? [] : mods);
+      toast.success('Saved. Issue the licence again (Actions → Issue a licence) for a change of screens to reach the firm.');
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (k: string, on: boolean) => setMods((m) => (on ? [...new Set([...m, k])] : m.filter((x) => x !== k)));
+  return (
+    <Dialog open={!!sub} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Release & licence: {sub?.firm_name}</DialogTitle>
+          <DialogDescription>
+            Updates reach this firm when Actions → Release to firms runs for its ring. The screens chosen here go into its next licence.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Slug" hint="Short name used by the Actions runs, e.g. shah-associates.">
+            <Input value={slug} onChange={(e) => setSlug(e.target.value)} />
+          </Field>
+          <Field label="Release ring" hint="Ring 1 gets an update first, ring 3 last.">
+            <Select value={String(ring)} onValueChange={(v) => setRing(Number(v))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>{RELEASE_RINGS.map((r) => <SelectItem key={r} value={String(r)}>Ring {r}</SelectItem>)}</SelectContent>
+            </Select>
+          </Field>
+        </div>
+        <div className="space-y-2">
+          <Label className="flex items-center gap-2 text-sm">
+            <Checkbox checked={all} onCheckedChange={(v) => setAll(v === true)} />Every screen (no module limit)
+          </Label>
+          {!all && (
+            <div className="grid gap-1.5 rounded border p-2 sm:grid-cols-2">
+              {SCREENS.map((p) => (
+                <Label key={p.key} className="flex items-center gap-2 text-xs font-normal">
+                  <Checkbox checked={mods.includes(p.key)} onCheckedChange={(v) => toggle(p.key, v === true)} />
+                  {p.label.replace(/^Open |^Use the /, '')}
+                </Label>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="grid gap-1 rounded border bg-muted/40 p-2 text-xs sm:grid-cols-2">
+          <div><span className="text-muted-foreground">Licence:</span> {sub?.licence_id ? `${sub.licence_id} · ${fmtWhen(sub.licence_issued_at)}` : 'Not issued yet'}</div>
+          <div><span className="text-muted-foreground">Last release:</span> {sub?.deployed_commit ? `${sub.deployed_commit.slice(0, 7)} · ${fmtWhen(sub.deployed_at)}` : 'Never'}</div>
+          {sub?.release_status && (
+            <div className={`sm:col-span-2 ${sub.release_status === 'failed' ? 'text-destructive' : ''}`}>
+              <span className="text-muted-foreground">Status:</span> {sub.release_status}{sub.release_note ? ` · ${sub.release_note}` : ''}
+            </div>
+          )}
+        </div>
+        {problem && <p className="text-xs text-destructive">{problem}</p>}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={!!problem || busy}>
+            {busy && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
 const ChangePasswordDialog: React.FC<{ open: boolean; onClose: () => void; actorId: string }> = ({ open, onClose, actorId }) => {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -264,6 +358,7 @@ const SubscriptionsPage: React.FC = () => {
   const [editing, setEditing] = useState<Subscription | null>(null);
   const [showEdit, setShowEdit] = useState(false);
   const [adminFor, setAdminFor] = useState<Subscription | null>(null);
+  const [releaseFor, setReleaseFor] = useState<Subscription | null>(null);
   const [showPassword, setShowPassword] = useState(false);
 
   const load = useCallback(async () => {
@@ -344,6 +439,14 @@ const SubscriptionsPage: React.FC = () => {
                   <TableCell className="text-xs">
                     {s.database_kind === 'this' ? 'This database' : (s.supabase_project_ref || 'Own project (ref not set)')}
                     {s.app_url && <div className="text-muted-foreground">{s.app_url}</div>}
+                    {s.database_kind === 'separate' && (
+                      <div className={s.release_status === 'failed' ? 'text-destructive' : 'text-muted-foreground'}>
+                        Ring {s.release_ring ?? 1}
+                        {s.deployed_commit ? ` · ${s.deployed_commit.slice(0, 7)}` : ' · not released'}
+                        {s.release_status === 'failed' ? ' · release failed' : ''}
+                        {s.licence_id ? '' : ' · no licence'}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell className="text-xs">
                     {s.firm_admins.length === 0 ? <span className="text-amber-600">None yet</span> : s.firm_admins.map((a) => (
@@ -356,6 +459,9 @@ const SubscriptionsPage: React.FC = () => {
                       <Button size="sm" variant="outline" className={WS_BTN} disabled={s.status !== 'active'}
                         title={s.status !== 'active' ? 'Make the subscription active first' : undefined}
                         onClick={() => setAdminFor(s)}><UserPlus className="h-3.5 w-3.5" />Firm Admin</Button>
+                      {s.database_kind === 'separate' && (
+                        <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setReleaseFor(s)}><Rocket className="h-3.5 w-3.5" />Release</Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -366,6 +472,7 @@ const SubscriptionsPage: React.FC = () => {
       )}
       <SubscriptionDialog open={showEdit} editing={editing} actorId={actorId} onClose={() => setShowEdit(false)} onSaved={() => void load()} />
       <FirmAdminDialog sub={adminFor} actorId={actorId} onClose={() => setAdminFor(null)} onSaved={() => void load()} />
+      <ReleaseDialog sub={releaseFor} actorId={actorId} onClose={() => setReleaseFor(null)} onSaved={() => void load()} />
       <ChangePasswordDialog open={showPassword} actorId={actorId} onClose={() => setShowPassword(false)} />
     </div>
   );
