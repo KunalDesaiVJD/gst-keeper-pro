@@ -1,0 +1,105 @@
+# Roles, duties, approvals and policies: build contract (14 Dec 2026)
+
+Shared contract for Phases 1 to 3 of the plan
+(https://claude.ai/artifact/UTKTjCzJ8W6K6jc275WAer). Each phase is built in
+parallel against the names below; change a name here first.
+
+## Standing rule (the firm, 13 Dec 2026)
+
+No role is ever hard-coded. An action said to be "for the Firm Admin / GST
+Manager / anyone" is a **duty** in the Roles & Responsibilities panel, ticked
+there for that role. Code asks `gst_can(duty)` (DB) or `can(duty)` (app), never
+`role === 'firm_admin'`. `scripts/verify-no-role-checks.mjs` (in
+`npm run typecheck`) refuses any new direct role comparison.
+
+## Identity (Phase 0, `20261214120000_trusted_identity.sql`)
+
+`gst_session_user_id()`, `gst_session_kind()` ('staff'|'client'),
+`gst_session_staff_level()`, `gst_is_staff()`, `gst_session_client_id()`,
+`gst_internal_call()` (service role / pg_cron), `gst_client_in_scope(client)`.
+Never trust `p_actor_id` or `x-gst-actor`. Open `USING (true)` policies are
+gone: a new table gets RLS on, a staff read policy
+`USING ((select public.gst_is_staff()))` (TO anon, authenticated), and writes
+only through SECURITY DEFINER functions with `SET search_path = public`.
+A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
+`20261211100000_client_approval.sql`).
+
+## Phase 1: duties (`20261214130000_duties.sql`)
+
+- `gst_duties(key text PK, module text, label text, risk text CHECK IN
+  ('routine','sensitive','critical'), needs text NULL /* screen key */,
+  description text, sort int)`. The existing permission keys are duties too
+  (same key). Catalogue mirrored in `src/lib/duties/catalog.ts` (`DUTIES`);
+  `scripts/verify-duties.mjs` checks the two match.
+- Who holds a duty:
+  - levels: `gst_level_duties(level app_role, duty)`; seeded so firm_admin and
+    gst_manager hold exactly what they hold today (no change on day one).
+    `firm_admin` can never lose `manage_roles` (no lock-out).
+  - positions (employee roles): `staff_position_permissions` as today (keys =
+    duties). Ready-made positions "Deputy Firm Admin" and "Reviewer / Approver"
+    are seeded rows in `staff_positions` (not new `app_role` values).
+  - per person: `gst_duty_grants(id, user_id, duty, team_id NULL, expires_at
+    NULL, reason, granted_by, granted_at, revoked_at)` (temporary rights).
+  - teams: `gst_teams(id, name)`, `gst_team_members(team_id, user_id)`,
+    `gst_team_clients(team_id, client_id)`; a grant with `team_id` holds only for
+    that team's clients.
+- `gst_can(p_duty text, p_client uuid DEFAULT NULL) RETURNS boolean`
+  (SECURITY DEFINER, STABLE): internal call → true; else the session user's
+  level duties ∪ position duties ∪ live grants (team-scoped ones only for a
+  client in the team), and `gst_client_in_scope(p_client)` when a client is
+  given. Clients and signed-out callers → false.
+- `gst_require(p_duty text, p_client uuid DEFAULT NULL)` raises SQLSTATE 42501
+  `'You do not have the duty: <label>'`.
+- `gst_my_duties() RETURNS SETOF text` for the app; `gst_duty_holders(p_duty,
+  p_client DEFAULT NULL) RETURNS SETOF uuid` (who can do it; Phase 2 routing).
+- Panel writes only through `gst_duty_set_level`, `gst_duty_grant`,
+  `gst_duty_revoke`, `gst_team_save` (each `gst_require('manage_roles')`,
+  logged in `gst_duty_log`).
+- App: `can(duty, clientId?)` on the auth context (`useAuth().can`), loaded
+  from `gst_my_duties()`.
+- Duties Phases 2/3 rely on: `manage_roles`, `manage_policies`,
+  `approve_returns`, `approve_reco`, `approve_annual`, `approve_notices`,
+  `approve_builder`, `approve_clients`, `approve_any`.
+
+## Phase 2: approvals (`20261214140000_approvals.sql`)
+
+- `approval_actions(key PK, duty, module, label, fn regproc-name text,
+  amount_path text NULL)`: a registered action runs `fn(payload jsonb) RETURNS
+  jsonb` under the approver's session.
+- `approval_requests(id, action, client_id NULL, payload jsonb, amount numeric
+  NULL, reason text NOT NULL, requested_by, status 'pending'|'approved'|
+  'rejected'|'cancelled'|'failed', step int, due_at, decided_by, decided_at,
+  decision_note, result jsonb, created_at)`.
+- `approval_routes(module, step, approver_duty text, hours int)`: default per
+  module step 1 `approve_<module>` 24 h, step 2 `approve_any` 48 h.
+- `approval_limits(action, holder_level app_role NULL, position_id NULL,
+  max_amount numeric)`: default gst_manager up to ₹1,00,000.
+- RPCs: `approval_request(action, client, payload, amount, reason)`,
+  `approval_decide(id, approve boolean, note)` (never the requester; amount
+  within limit; runs the action in the same transaction), `approval_cancel`,
+  `approval_inbox()`, `approval_escalate()` (pg_cron hourly), daily digest to
+  `email_outbox` (link to `/approvals`, never approve-by-link).
+- App: `/approvals` page, Dashboard tile, `RequestApprovalButton`.
+
+## Phase 3: policies (`20261214150000_policies.sql`)
+
+- `gst_policy_defs(key PK, module, label, kind 'mode'|'number'|'choice',
+  allowed jsonb, default_value jsonb, per_client bool, locked bool, risk text,
+  help text, sort int)`; the 20 policies of the plan plus the product-locked
+  list (`locked = true`, shown, never changed).
+- `gst_client_groups(id, name)`, `gst_client_group_members(group_id,
+  client_id)`.
+- `gst_policy_values(policy, scope 'firm'|'group'|'client', scope_id uuid NULL,
+  value jsonb, reason, set_by, set_at)`; log `gst_policy_log`.
+- `gst_policy(p_key text, p_client uuid DEFAULT NULL) RETURNS jsonb` (client,
+  then group, then firm, then default); `gst_policy_mode(p_key, p_client)
+  RETURNS text` ('strict'|'approval'|'liberal').
+- `gst_policy_set(p_key, p_scope, p_scope_id, p_value, p_reason)` needs
+  `manage_policies`.
+- "Needs approval" calls Phase 2's `approval_request`.
+- App: Settings → Controls (`/controls`), `usePolicy(key, clientId)`.
+
+## SQL rules for all three
+
+Idempotent (safe twice), no UUID literals, no app or database address, no firm
+name. All SQL is run once by the firm at the end, combined with Phase 0.
