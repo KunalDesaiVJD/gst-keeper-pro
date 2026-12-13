@@ -282,10 +282,17 @@ export const CaseChainPanel: React.FC<{
               <div className="rounded-lg border border-info/40 bg-info/5 px-3 py-2">
                 <p className="flex items-center gap-1.5 text-sm font-medium">
                   <Sparkles className="h-4 w-4 text-info" aria-hidden />
-                  {!isRefund ? 'May belong with this case'
+                  {!isRefund ? 'Not linked by itself'
                     : suggestions.every((c) => c.kind === 'reapplication') ? 'May be this refund filed again'
                     : suggestions.every((c) => c.kind === 'appeal') ? 'May be an appeal against this refund' : 'May belong with this refund'}
                 </p>
+                {!isRefund && (
+                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                    Cases are linked by themselves when the papers tie them (a number of one on the papers of the other, or the earlier
+                    notice named by its form and date) or when the law leaves only one possibility. These were left because the record
+                    cannot say for sure; each line says why.
+                  </p>
+                )}
                 <ul className="mt-1 divide-y">
                   {suggestions.slice(0, 4).map((c) => (
                     <Suggestion key={c.other_key} c={c} canEdit={canEdit} busy={busy} onLink={link}
@@ -368,7 +375,9 @@ const Suggestion: React.FC<{
           {o.refund_type && <span className="text-[11px] text-muted-foreground">{typeShort(o.refund_type)}</span>}
         </div>
         <div className="text-[11px] text-foreground/80">
-          {otherIsChild ? `It ${def.child} this case` : `This case ${def.child} it`}
+          {c.sequence
+            ? (otherIsChild ? 'It may be the show cause notice that followed this case' : 'This show cause notice may have followed it')
+            : otherIsChild ? `It ${def.child} this case` : `This case ${def.child} it`}
           {o.order ? ` (${o.order.form && o.order.form !== 'Order' ? o.order.form : 'order'}${o.order.ref ? ` ${o.order.ref}` : ''}${o.order.date ? ` of ${fmtDate(o.order.date)}` : ''})` : ''}
           {o.amount ? ` · ${fmtInrShort(o.amount)}` : ''}
         </div>

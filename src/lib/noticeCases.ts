@@ -422,6 +422,8 @@ export interface LinkCandidate {
   /** Which way it would be linked: the child belongs to the parent. */
   child_key: string; parent_key: string;
   kind: LinkKind; score: number; reasons: string[];
+  /** A scrutiny, audit or intimation before a show cause notice of the same year (20261213120000). */
+  sequence?: boolean;
   other: Pick<ChainMember, 'case_key' | 'case_id' | 'title' | 'form_code' | 'forms' | 'track' | 'marker' | 'is_open' | 'lead_notice_id'
     | 'first_date' | 'last_date' | 'financial_year' | 'amount' | 'order' | 'refund'>
     /** A refund application's type and period (YYYY-MM), 20261025150000. */
@@ -551,6 +553,19 @@ export function refundOutcome(r: CaseRefund | null | undefined): string | null {
   return null;
 }
 
+/** Forms that start a show cause proceeding, and the steps that may come before one (notice_proceeding_forms / notice_pre_scn_forms). */
+const SCN_FORMS = new Set(['DRC-01', 'DRC-07', 'DRC-07A', 'DRC-08', 'MOV-07', 'MOV-09']);
+const PRE_STEPS: [string, string][] = [
+  ['ASMT-10', 'ASMT-10 scrutiny (s.61)'], ['ADT-02', 'ADT-02 audit (s.65)'], ['ADT-01', 'ADT-01 audit (s.65)'],
+  ['DRC-01A', 'DRC-01A intimation (rule 142(1A))'],
+];
+/** The scrutiny, audit or intimation a case holds, named for a sentence; null when it holds a show cause notice itself. */
+export function precedingStep(forms: string[] | null | undefined): string | null {
+  const f = forms ?? [];
+  if (f.some((x) => SCN_FORMS.has(x))) return null;
+  return PRE_STEPS.find(([k]) => f.includes(k))?.[1] ?? null;
+}
+
 /** How a case is linked to its parent, in a sentence: "Appeal against the RFD-06 order ZF… of 12 Mar 2025 (partly rejected)". */
 export function describeLink(m: ChainMember, parent: ChainMember | undefined, fmt: (d: string) => string): string {
   const def = linkKindDef(m.kind);
@@ -565,7 +580,14 @@ export function describeLink(m: ChainMember, parent: ChainMember | undefined, fm
     case 'waiver': return `Waiver application against ${against}`;
     case 'rectification': return `Rectification of ${against}`;
     case 'reapplication': return `Fresh application after case ${parent.case_id ?? parent.case_key}${out ? ` (refund ${out})` : ''}`;
-    default: return `Related to case ${parent.case_id ?? parent.case_key}`;
+    default: {
+      // The statutory sequence (20261213120000): a scrutiny, audit or intimation, then the show cause notice it led to.
+      const pre = precedingStep(parent.forms);
+      if (pre && (m.forms ?? []).some((f) => SCN_FORMS.has(f))) {
+        return `Show cause proceeding that followed the ${pre} of case ${parent.case_id ?? parent.case_key}`;
+      }
+      return `Related to case ${parent.case_id ?? parent.case_key}`;
+    }
   }
 }
 
