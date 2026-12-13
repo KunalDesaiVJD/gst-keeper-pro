@@ -5,6 +5,7 @@ import { sessionsEndedAt } from '@/lib/staffLevels';
 import { setChangeLogActor } from '@/lib/changeLogHeaders';
 import { toast } from 'sonner';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
+import { licenceAllowsModule, useLicence } from '@/lib/licence';
 import {
   AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionStatus,
   setSessionToken, startLogin, verifyCode, type LoginStep, type SessionUser,
@@ -617,13 +618,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canAddClients = useCallback((): boolean =>
     !!user && ['firm_admin', 'gst_manager', 'employee'].includes(user.role) && !clientScope, [user, clientScope]);
 
+  // A screen the firm's licence leaves out is closed to every role (Phase 4).
+  const licence = useLicence();
   const canOpenModule = useCallback((module: ModuleKey): boolean => {
     if (!user) return false;
+    if (!licenceAllowsModule(module, licence)) return false;
     if (user.role !== 'employee') return true;
     const held = Object.entries(user.permissions).filter(([, on]) => on === true).map(([k]) => k);
     if (opensEveryScreen(held)) return true;
     return user.permissions[module] === true;
-  }, [user]);
+  }, [user, licence]);
   const canOpenPath = useCallback((pathname: string): boolean => {
     const m = moduleForPath(pathname);
     return m ? canOpenModule(m) : true;

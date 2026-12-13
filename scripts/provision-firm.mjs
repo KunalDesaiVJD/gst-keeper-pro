@@ -14,15 +14,16 @@
 //   2. keys      reads its public anon key
 //   3. database  scripts/db-migrate.mjs --fresh: baseline, seed, every later migration
 //   4. tenant    tenant_instance_set(its address, the app's address, anon key),
-//                the firm's name on firm_profile
+//                the firm's name on firm_profile, the assistant's docs (the firm's set)
 //   5. admin     the Firm Admin login (firm_admin_bootstrap) with a random first
 //                password, changed at first sign-in; written to <out>/firm-admin.txt only
 //   6. secrets   Edge Function secrets: GRAPH_* when set, AUTH_TOTP_ISSUER
 //   7. vercel    a Vercel project "gst-keeper-<slug>" with the three VITE_SUPABASE_*
 //                variables and the firm's domain (the workflow then deploys to it)
 //   8. extension the firm's own extension zip (scripts/build-extension.mjs)
-//   9. seller    with --subscription: its project ref and app address on the seller's
-//                subscription (this firm's own database, the control plane)
+//   9. seller    with --subscription: its project ref, app address, slug and Vercel
+//                project on the seller's subscription (the control plane)
+//  10. licence   with --subscription: scripts/licence.mjs issue (signed, installed)
 // Edge Functions and the Vercel deploy are the workflow's own steps (CLIs).
 //
 // Environment: SUPABASE_ACCESS_TOKEN, SUPABASE_ORG_ID (the organisation slug), VERCEL_TOKEN,
@@ -117,7 +118,8 @@ export function sqlFor(inp, st) {
     adminExists: `SELECT count(*)::int AS n FROM public.user_roles WHERE role = 'firm_admin';`,
     seller: `
 UPDATE public.subscriptions
-   SET supabase_project_ref = ${q(st.ref)}, app_url = ${q(inp.appOrigin)}, updated_at = now()
+   SET supabase_project_ref = ${q(st.ref)}, app_url = ${q(inp.appOrigin)}, slug = ${q(inp.slug)},
+       vercel_project_id = ${q(st.vercelProjectId)}, updated_at = now()
  WHERE id = ${q(inp.subscription)} AND database_kind = 'separate';
 INSERT INTO public.subscription_firm_admins (subscription_id, first_name, email)
 SELECT ${q(inp.subscription)}, ${q(inp.adminName)}, ${q(inp.adminEmail)}
@@ -188,9 +190,12 @@ async function stepTenant(inp, st) {
   const s = sqlFor(inp, st);
   await runSql(target, s.tenant);
   await runSql(target, s.profile);
-  // The GST Assistant's docs are not loaded here: build-assistant-knowledge.mjs reads the
-  // repository's own notes (CLAUDE.md, docs/), which are V. J. Desai & Co.'s and the code's
-  // internals. A firm's set without them is Phase 4's.
+  // The GST Assistant's docs: the licensed firm's set (no engineering notes, Phase 4).
+  const ksql = path.join(st.out, 'knowledge.sql');
+  const k = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-assistant-knowledge.mjs'), '--sql', ksql, '--for-firm'], { stdio: 'inherit' });
+  if (k.status !== 0) throw new Error('The assistant\'s docs could not be built.');
+  await runSql(target, fs.readFileSync(ksql, 'utf8'));
+  fs.rmSync(ksql, { force: true });
   const [row] = await runSql(target, `SELECT public.tenant_supabase_url() AS url, public.tenant_app_origin() AS origin`);
   if (row?.origin !== inp.appOrigin) throw new Error(`tenant_app_origin() reads ${row?.origin}, not ${inp.appOrigin}.`);
   return `${row.url} · ${row.origin}`;
@@ -257,13 +262,20 @@ async function stepSeller(inp, st) {
   if (!inp.subscription) return 'no subscription named: skipped';
   const [row] = await runSql({ kind: 'project', project: OWN_PROJECT }, sqlFor(inp, st).seller);
   if (!row?.n) throw new Error(`Subscription ${inp.subscription} was not found as a firm on its own database ("separate").`);
-  return 'project and address recorded on the subscription';
+  return 'project, address, slug and Vercel project recorded on the subscription';
+}
+
+async function stepLicence(inp) {
+  if (!inp.subscription) return 'no subscription named: unlicensed (issue one later)';
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'licence.mjs'), 'issue', '--subscription', inp.subscription], { stdio: 'inherit', env: process.env });
+  if (r.status !== 0) throw new Error('licence issue failed (see above).');
+  return 'issued and installed';
 }
 
 export const STEPS = [
   ['project', stepProject], ['healthy', stepHealthy], ['keys', stepKeys], ['database', stepDatabase],
   ['tenant', stepTenant], ['admin', stepAdmin], ['secrets', stepSecrets], ['vercel', stepVercel],
-  ['extension', stepExtension], ['seller', stepSeller],
+  ['extension', stepExtension], ['seller', stepSeller], ['licence', stepLicence],
 ];
 
 async function main() {

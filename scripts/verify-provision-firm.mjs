@@ -102,7 +102,7 @@ console.log = (...a) => { logs.push(a.join(' ')); };
 const notes = {};
 try {
   for (const [name, fn] of mod.STEPS) {
-    if (name === 'database') continue;
+    if (name === 'database' || name === 'licence') continue;
     notes[name] = await fn(inp, st);
   }
 } finally { console.log = origLog; }
@@ -125,7 +125,9 @@ ok('tenant: tenant_instance_set with the firm\'s domain, firm name and e-mail do
   const profile = sql.find((q) => q.includes('UPDATE public.firm_profile'));
   assert.match(profile, /name = 'ABC & Co\.'/);
   assert.match(profile, /email_domains = ARRAY\['abc\.com'\]/);
-  assert.ok(!sql.some((q) => q.includes('assistant_knowledge')), 'the firm\'s own notes are never loaded into another firm');
+  const k = sql.find((q) => q.includes('assistant_knowledge_replace'));
+  assert.ok(k, 'assistant docs loaded');
+  assert.ok(!/CLAUDE\.md|WHITE_LABEL|gcquafqxbykxkbexcdpy|vjdesai|Kunal/i.test(k), 'the firm\'s set carries no engineering notes, ids or the seller\'s name');
 });
 ok('admin: Firm Admin with a random first password kept only in firm-admin.txt (0600)', () => {
   const file = path.join(out, 'firm-admin.txt');
@@ -167,6 +169,8 @@ ok('seller: only the subscription is written on the seller\'s database', () => {
   assert.equal(own.length, 1);
   assert.match(own[0].body.query, /database_kind = 'separate'/);
   assert.match(own[0].body.query, /'provisioned'/);
+  assert.match(own[0].body.query, /slug = 'abc'/);
+  assert.match(own[0].body.query, /vercel_project_id = 'prj_abc'/);
 });
 ok('no call ever reaches the projects that are not firms', () => {
   assert.ok(!calls.some((c) => /hubyywmodekfdzhwiumb|mlgxmhzlqykwdvvybhnk/.test(c.path)));

@@ -15,6 +15,8 @@ import { cn } from '@/lib/utils';
 import { PageLoading } from './PageLoading';
 import { FirmLogo } from '@/components/brand/FirmLogo';
 import { checkForNewBuild, installBuildWatcher, newBuildAvailable } from '@/lib/buildVersion';
+import { LicenceBanner } from './LicenceBanner';
+import { licenceAllowsModule, useLicence } from '@/lib/licence';
 
 // The GST Assistant, loaded once a staff page is up.
 // The assistant never takes the screen down with it: its own chunk reloads
@@ -27,18 +29,24 @@ class AssistantBoundary extends React.Component<{ children: React.ReactNode }, {
   render() { return this.state.failed ? null : this.props.children; }
 }
 
-/** A screen the employee's role does not open (User Control → Roles). */
-const NoScreenAccess: React.FC<{ module: ModuleKey | null }> = ({ module }) => (
+/** A screen the employee's role (User Control → Roles) or the firm's licence does not open. */
+const NoScreenAccess: React.FC<{ module: ModuleKey | null }> = ({ module }) => {
+  const licence = useLicence();
+  const notLicensed = !!module && !licenceAllowsModule(module, licence);
+  const name = module ? <b>{PERMISSION_LABEL[module]?.replace(/^Open /, '')}</b> : 'this screen';
+  return (
   <div className="mx-auto mt-16 max-w-md rounded-lg border bg-card p-6 text-center shadow-sm">
     <Lock className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
-    <h1 className="text-base font-semibold">This screen is not in your role</h1>
+    <h1 className="text-base font-semibold">{notLicensed ? 'This screen is not in your plan' : 'This screen is not in your role'}</h1>
     <p className="mt-1 text-sm text-muted-foreground">
-      Your role does not include {module ? <b>{PERMISSION_LABEL[module]?.replace(/^Open /, '')}</b> : 'this screen'}.
-      Ask a GST Manager to add it to your role, or to give it to you as an extra.
+      {notLicensed
+        ? <>The firm's licence does not include {name}. Ask your Firm Admin about adding it to the plan.</>
+        : <>Your role does not include {name}. Ask a GST Manager to add it to your role, or to give it to you as an extra.</>}
     </p>
     <Button asChild size="sm" className="mt-4"><Link to="/dashboard">Go to Dashboard</Link></Button>
   </div>
-);
+  );
+};
 
 const MainLayout: React.FC = () => {
   const { isAuthenticated, isLoading, isStaffRole, canOpenPath, canOpenModule, user, logout } = useAuth();
@@ -135,6 +143,8 @@ const MainLayout: React.FC = () => {
         <main className="min-h-screen px-4 pb-24 pt-4 md:px-6 md:pb-24 md:pt-6">
           {/* CAPTCHAs waiting for a person (portal autopilot), on every staff page. */}
           {isStaffRole() && <AutopilotBadge />}
+          {/* The licence: grace, read-only or suspended (none on the seller's own database). */}
+          {isStaffRole() && <LicenceBanner />}
           {/* The sidebar stays while the next page's code loads. */}
           {/* A page that fails shows a message here; the sidebar stays (never a blank screen). */}
           <ErrorBoundary resetKey={location.pathname}>

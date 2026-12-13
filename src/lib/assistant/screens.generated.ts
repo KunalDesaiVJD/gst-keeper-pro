@@ -2019,7 +2019,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "My password",
    "New subscription",
    "Edit",
-   "Firm Admin"
+   "Firm Admin",
+   "Release"
   ],
   "sections": []
  },

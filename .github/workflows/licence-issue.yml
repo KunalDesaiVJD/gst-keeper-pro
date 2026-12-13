@@ -1,0 +1,41 @@
+# Issues (or renews) a licensed firm's licence (white-label Phase 4, 15 Dec 2026).
+# Actions → Issue a licence → Run workflow, with the subscription's id from the
+# seller's Subscriptions screen. The licence is built from the subscription as it
+# stands (plan, expiry, staff and client limits, modules, status), signed with the
+# seller's Ed25519 key (kept in the seller database's Vault; made on first use) and
+# installed in the firm's database. Renewal = change the expiry, run this again.
+# Read docs/WHITE_LABEL.md ("Phase 4").
+name: Issue a licence
+
+on:
+  workflow_dispatch:
+    inputs:
+      subscription_id:
+        description: 'The subscription''s id (Subscriptions screen)'
+        required: true
+      dry_run:
+        description: 'Only show the licence, install nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Issue and install
+        env:
+          SUB: ${{ inputs.subscription_id }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::SUPABASE_ACCESS_TOKEN is not set"; exit 1; }
+          node scripts/licence.mjs issue --subscription "$SUB" $([ "$DRY" = "true" ] && echo --dry-run) | tee "$RUNNER_TEMP/out.txt"
+          { echo "## Licence"; echo; echo '```'; cat "$RUNNER_TEMP/out.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
