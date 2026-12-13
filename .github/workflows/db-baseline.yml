@@ -1,0 +1,104 @@
+# White-label Phase 0 (13 Dec 2026): writes the baseline a new firm's database is built
+# from, and proves it builds. Read docs/WHITE_LABEL.md.
+#
+#   1. dump    `supabase db dump` of the firm's own database (schema only, no rows)
+#              -> supabase/baseline/schema.sql; scripts/db-baseline.mjs -> seed.sql
+#              (reference tables only, seed-tables.txt) and manifest.txt
+#   2. verify  an empty local Postgres 17 (`supabase db start`) built from the baseline
+#              alone with scripts/db-migrate.mjs --fresh, then every later migration,
+#              then a smoke check of the objects the app depends on
+#   3. commit  the three files back to the branch the run was started on (not main)
+#
+# Started by hand (Actions -> DB baseline -> Run workflow, on a branch), or by a push
+# that changes supabase/baseline/CUTOFF or this file. Needs SUPABASE_ACCESS_TOKEN;
+# SUPABASE_DB_PASSWORD (the database password) only if the CLI's temporary login role
+# is refused. The project is named here by hand, never from SUPABASE_PROJECT_REF.
+name: DB baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/**']
+    paths:
+      - 'supabase/baseline/CUTOFF'
+      - 'supabase/baseline/seed-tables.txt'
+      - '.github/workflows/db-baseline.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: db-baseline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      PROJECT: gcquafqxbykxkbexcdpy
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Dump the schema
+        run: |
+          supabase --version
+          supabase link --project-ref "$PROJECT"
+          supabase db dump --linked -f supabase/baseline/schema.sql
+          {
+            echo "-- GST Keeper baseline schema: supabase db dump of $PROJECT on $(date -u +%F), before $(cat supabase/baseline/CUTOFF)."
+            echo "-- Written by .github/workflows/db-baseline.yml; do not edit by hand (docs/WHITE_LABEL.md)."
+            cat supabase/baseline/schema.sql
+          } > /tmp/schema.sql && mv /tmp/schema.sql supabase/baseline/schema.sql
+          wc -c supabase/baseline/schema.sql
+          if grep -nE "^(COPY|INSERT INTO) " supabase/baseline/schema.sql | head -5 | grep -q .; then
+            echo "::error::the schema dump holds rows"; exit 1
+          fi
+      - name: Seed and manifest
+        run: node scripts/db-baseline.mjs --project "$PROJECT"
+      - name: Build an empty database from the baseline
+        run: |
+          # an empty database: db start would otherwise replay supabase/migrations itself
+          mv supabase/migrations /tmp/migrations-aside
+          supabase db start
+          mv /tmp/migrations-aside supabase/migrations
+          URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          node scripts/db-migrate.mjs --db-url "$URL" --fresh
+          psql "$URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE missing text;
+          BEGIN
+            SELECT string_agg(o, ', ') INTO missing FROM unnest(ARRAY[
+              'public.clients', 'public.profiles', 'public.user_roles', 'public.gst_notices', 'public.filing_status',
+              'public.annual_return_docs', 'public.twob_import_docs', 'public.gst_change_log', 'public.auth_sessions',
+              'public.client_portal_secrets', 'public.subscriptions', 'public.tenant_instance', 'public.app_migrations']) o
+             WHERE to_regclass(o) IS NULL;
+            IF missing IS NOT NULL THEN RAISE EXCEPTION 'baseline is missing: %', missing; END IF;
+            PERFORM 'public.authenticate_staff'::regproc;
+            PERFORM 'public.firm_admin_bootstrap'::regproc;
+            PERFORM 'public.tenant_instance_set'::regproc;
+            IF (SELECT count(*) FROM public.notice_form_rules) = 0 THEN RAISE EXCEPTION 'seed rows missing'; END IF;
+          END $$;
+          SELECT public.tenant_instance_set('https://abcdefghijklmnopqrst.supabase.co', 'https://gst.example.com', NULL);
+          SELECT public.tenant_supabase_url(), public.tenant_app_origin();
+          SELECT count(*) AS functions FROM pg_proc WHERE pronamespace = 'public'::regnamespace;
+          SELECT count(*) AS still_naming_firm FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+             AND prosrc LIKE '%gcquafqxbykxkbexcdpy.supabase.co%';
+          SQL
+          supabase stop --no-backup || true
+      - name: Commit the baseline to this branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add supabase/baseline/schema.sql supabase/baseline/seed.sql supabase/baseline/manifest.txt
+          if git diff --cached --quiet; then echo "baseline unchanged"; exit 0; fi
+          git commit -m "DB baseline: schema, seed and manifest from $PROJECT ($(date -u +%F))"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

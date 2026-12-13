@@ -1,0 +1,22 @@
+# Reference tables a new firm starts with (scripts/db-baseline.mjs copies their rows into seed.sql).
+# Never a table of clients, people, returns or logs. One name a line.
+ai_settings
+assistant_settings
+auth_security_settings
+autopilot_settings
+email_templates
+gst_change_log_tables
+gst_holidays
+gst_limitation_years
+litigation_rules
+notice_alert_rules
+notice_form_rules
+notice_settings
+notice_stages
+notice_type_settings
+rcm_masters
+reminder_period_plans
+reminder_period_emails
+reply_issue_types
+reply_templates
+return_reminder_schedules
