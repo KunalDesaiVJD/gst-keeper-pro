@@ -1,6 +1,6 @@
 // The approvals engine (maker-checker), Phase 2 of the roles, duties,
 // approvals and policies plan: docs/ROLES_DUTIES_CONTRACT.md, migration
-// 20261214140000_approvals.sql.
+// 20261216120000_approvals.sql.
 //
 // A person asks (requestApproval, reason required); someone else who holds the
 // step's duty decides on /approvals. On approval the database runs the

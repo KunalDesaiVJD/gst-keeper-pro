@@ -1,5 +1,5 @@
--- The pieces 20261214130000_duties.sql expects, as on the live project after
--- Phase 0 (20261214120000_trusted_identity.sql), reduced to what the duties
+-- The pieces 20261216110000_duties.sql expects, as on the live project after
+-- Phase 0 (20261216100000_trusted_identity.sql), reduced to what the duties
 -- read. The proven caller is set per test with set_config('test.uid' / 'test.kind'),
 -- an internal call with set_config('test.internal', 'on'). Fictional only.
 DO $$ BEGIN CREATE ROLE anon NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;

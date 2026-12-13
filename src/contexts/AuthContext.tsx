@@ -560,7 +560,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else toast.success('Logged Out', { description: 'You have been successfully logged out.' });
   }, [setUser]);
 
-  // ── Duties (Roles & Responsibilities, 20261214130000_duties.sql) ──────────
+  // ── Duties (Roles & Responsibilities, 20261216110000_duties.sql) ──────────
   // What this sign-in may do comes from the database (gst_my_duties), never
   // from the role's name. Until it answers (or on a database without duties
   // yet) the day-one holders stand in: the level's duties from the catalogue,

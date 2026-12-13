@@ -160,7 +160,7 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     path: '/reports',
     icon: <FolderDown className="h-5 w-5" />,
   },
-  // Approvals (maker-checker, 20261214140000): what I decide and what I asked
+  // Approvals (maker-checker, 20261216120000): what I decide and what I asked
   // for. Open to every staff member; the database decides who may decide what.
   {
     label: 'Approvals',

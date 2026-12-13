@@ -57,7 +57,7 @@ if (roleChecks.status !== 0) { console.error('typecheck: FAILED — a role is ha
 const duties = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(ROOT, 'scripts', 'verify-duties.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(duties.stdout ?? '');
 process.stderr.write(duties.stderr ?? '');
-if (duties.status !== 0) { console.error('typecheck: FAILED — the duties catalogue and its SQL seed differ (src/lib/duties/catalog.ts, 20261214130000_duties.sql).'); process.exit(1); }
+if (duties.status !== 0) { console.error('typecheck: FAILED — the duties catalogue and its SQL seed differ (src/lib/duties/catalog.ts, 20261216110000_duties.sql).'); process.exit(1); }
 
 const lic = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-licence.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(lic.stdout ?? '');

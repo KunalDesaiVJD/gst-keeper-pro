@@ -1,5 +1,5 @@
 -- After 20261211100000_client_approval.sql: just enough of the trusted
--- identity layer and the rules 20261214150000_policies.sql rewires.
+-- identity layer and the rules 20261216130000_policies.sql rewires.
 -- Session: header {"x-gst-session": token} names an auth_sessions row; no
 -- headers = the database itself (trusted).
 CREATE OR REPLACE FUNCTION public.gst_request_header(p_name text) RETURNS text LANGUAGE sql STABLE AS $$

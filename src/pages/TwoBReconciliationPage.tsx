@@ -579,7 +579,7 @@ const TwoBReconciliationPage: React.FC = () => {
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'bills_not_in_books' }, onChange)
       .subscribe();
 
-    // Realtime no longer delivers under the session-gated RLS (20261214120000):
+    // Realtime no longer delivers under the session-gated RLS (20261216100000):
     // every 20 s the month is read and compared with the rows the page shows,
     // and each difference is heard as the change realtime would have sent,
     // through onChange above (so: never a reload over unsaved edits or

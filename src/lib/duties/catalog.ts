@@ -8,7 +8,7 @@
 // (SQL), never `role === 'firm_admin'`.
 //
 // This list is mirrored row for row by the seed of
-// supabase/migrations/20261214130000_duties.sql (table gst_duties, and
+// supabase/migrations/20261216110000_duties.sql (table gst_duties, and
 // gst_level_duties from `levels`): `node scripts/verify-duties.mjs` (run by
 // `npm run typecheck`) fails when the two differ. Adding a duty: add it here,
 // add the same row to the migration's seed (a new migration once that one is

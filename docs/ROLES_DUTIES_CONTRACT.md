@@ -12,7 +12,7 @@ there for that role. Code asks `gst_can(duty)` (DB) or `can(duty)` (app), never
 `role === 'firm_admin'`. `scripts/verify-no-role-checks.mjs` (in
 `npm run typecheck`) refuses any new direct role comparison.
 
-## Identity (Phase 0, `20261214120000_trusted_identity.sql`)
+## Identity (Phase 0, `20261216100000_trusted_identity.sql`)
 
 `gst_session_user_id()`, `gst_session_kind()` ('staff'|'client'),
 `gst_session_staff_level()`, `gst_is_staff()`, `gst_session_client_id()`,
@@ -24,7 +24,7 @@ only through SECURITY DEFINER functions with `SET search_path = public`.
 A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
 `20261211100000_client_approval.sql`).
 
-## Phase 1: duties (`20261214130000_duties.sql`)
+## Phase 1: duties (`20261216110000_duties.sql`)
 
 - `gst_duties(key text PK, module text, label text, risk text CHECK IN
   ('routine','sensitive','critical'), needs text NULL /* screen key */,
@@ -75,7 +75,7 @@ A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
 - **App**: `can(duty, clientId?)` on the auth context reads `gst_my_duties` and `gst_my_scoped_duties`; until they answer (or on a database without duties) the catalogue's level holders plus the person's own permission keys stand in. Every `can*()` helper now asks `can()`. The panel is Settings → User Control → Roles & Responsibilities (`src/components/userControl/RolesDutiesTab.tsx`): who holds what (levels and roles, by area, with risk), grants to one person (end date, team), teams, what can this person do, copy from person, duty log.
 - **Role comparisons left on purpose** (`scripts/verify-no-role-checks.mjs` allows them): AuthContext's own role derivation, the seller-only routing in MainLayout and SubscriptionsPage, `staffLevels.ts` (another person's level, as data), and lines marked `duties-ok:` comparing a *target's* level (sign-off allot block, bulk allot). Label switches by level are display, not checks.
 
-## Phase 2: approvals (`20261214140000_approvals.sql`)
+## Phase 2: approvals (`20261216120000_approvals.sql`)
 
 - `approval_actions(key PK, duty, module, label, fn regproc-name text,
   amount_path text NULL)`: a registered action runs `fn(payload jsonb) RETURNS
@@ -95,7 +95,7 @@ A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
   `email_outbox` (link to `/approvals`, never approve-by-link).
 - App: `/approvals` page, Dashboard tile, `RequestApprovalButton`.
 
-## Phase 3: policies (`20261214150000_policies.sql`)
+## Phase 3: policies (`20261216130000_policies.sql`)
 
 - `gst_policy_defs(key PK, module, label, kind 'mode'|'number'|'choice',
   allowed jsonb, default_value jsonb, per_client bool, locked bool, risk text,
@@ -118,7 +118,7 @@ A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
 Idempotent (safe twice), no UUID literals, no app or database address, no firm
 name. All SQL is run once by the firm at the end, combined with Phase 0.
 
-## Phase 2 as built (`20261214140000_approvals.sql`, 14 Dec 2026)
+## Phase 2 as built (`20261216120000_approvals.sql`, 14 Dec 2026)
 
 Every name above is built as written. What the contract left open, and the
 few additions (no name above changed):
@@ -185,7 +185,7 @@ few additions (no name above changed):
   is not yet placed on the existing screens.
 ## Phase 3 as built (14 Dec 2026)
 
-Migration `20261214150000_policies.sql` (stand-ins for `gst_can` / `gst_require`
+Migration `20261216130000_policies.sql` (stand-ins for `gst_can` / `gst_require`
 when Phase 1 is not applied: the Firm Admin holds every duty), tests
 `supabase/tests/policies/run.sh` (local PostgreSQL; applies the file twice).
 App: `src/lib/policies.ts` (`usePolicy`, `pushTolerance`, `useHsnRequired`,
