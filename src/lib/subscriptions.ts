@@ -39,6 +39,16 @@ export interface Subscription {
   /** Staff and clients in use: counted only for the firm on this database. */
   staff_count: number | null;
   client_count: number | null;
+  /** White-label Phase 4 (20261215110000): a firm on its own database. */
+  slug?: string | null;
+  release_ring?: number | null;
+  modules?: string[] | null;
+  licence_id?: string | null;
+  licence_issued_at?: string | null;
+  deployed_commit?: string | null;
+  deployed_at?: string | null;
+  release_status?: string | null;
+  release_note?: string | null;
 }
 
 /** The fields the seller types; numbers and dates as typed ('' = none). */
@@ -166,4 +176,24 @@ const sqlText = (v: string) => `'${v.replace(/'/g, "''")}'`;
 export function firmAdminSetupSql(firstName: string, email: string, password: string): string {
   return `-- Creates the Firm Admin login. Run once in this firm's own Supabase SQL editor.\n`
     + `SELECT public.firm_admin_bootstrap(${sqlText(firstName.trim())}, ${sqlText(email.trim())}, ${sqlText(password)});\n`;
+}
+
+/** Release rings: 1 goes first after this firm, 3 last (Actions → Release to firms). */
+export const RELEASE_RINGS = [1, 2, 3] as const;
+
+/** A firm's short name for its address and Actions runs: a-z, 0-9 and hyphens. */
+export function slugProblem(slug: string): string | null {
+  const v = slug.trim().toLowerCase();
+  if (!v) return null;
+  return /^[a-z][a-z0-9-]{1,30}$/.test(v) ? null : 'A slug starts with a letter and has 2 to 31 lower-case letters, digits or hyphens.';
+}
+
+/** Saves the slug, release ring and licensed screens (empty list = every screen). */
+export async function saveReleaseSettings(
+  actorId: string, id: string, slug: string, ring: number, modules: string[],
+): Promise<void> {
+  const { error } = await rpc('seller_subscription_release', {
+    p_actor_id: actorId, p_id: id, p_slug: slug.trim().toLowerCase(), p_release_ring: ring, p_modules: modules,
+  });
+  if (error) fail(error);
 }

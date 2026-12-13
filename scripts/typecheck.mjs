@@ -59,6 +59,11 @@ process.stdout.write(duties.stdout ?? '');
 process.stderr.write(duties.stderr ?? '');
 if (duties.status !== 0) { console.error('typecheck: FAILED — the duties catalogue and its SQL seed differ (src/lib/duties/catalog.ts, 20261214130000_duties.sql).'); process.exit(1); }
 
+const lic = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-licence.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(lic.stdout ?? '');
+process.stderr.write(lic.stderr ?? '');
+if (lic.status !== 0) { console.error('typecheck: FAILED — licence signing or the firms\' release list (docs/WHITE_LABEL.md, Phase 4).'); process.exit(1); }
+
 const tsc = spawnSync('npx', ['tsc', '--noEmit', '-p', 'tsconfig.app.json', '--pretty', 'false'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const out = `${tsc.stdout ?? ''}${tsc.stderr ?? ''}`;
 const errors = out.split('\n').filter((l) => /\): error TS\d+:/.test(l)).map((l) => ({ file: l.slice(0, l.indexOf('(')).replace(/\\/g, '/'), line: l }));

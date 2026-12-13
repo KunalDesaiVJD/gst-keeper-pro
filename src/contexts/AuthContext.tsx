@@ -6,6 +6,7 @@ import { setChangeLogActor, setChangeLogSession } from '@/lib/changeLogHeaders';
 import { toast } from 'sonner';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
 import { levelDuties } from '@/lib/duties/catalog';
+import { licenceAllowsModule, useLicence } from '@/lib/licence';
 import {
   AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionBelongsTo, sessionStatus,
   setSessionToken, startLogin, verifyCode, type LoginStep, type SessionUser,
@@ -642,18 +643,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // list, so the database refuses it.
   const canAddClients = useCallback((): boolean => can('add_clients') && !clientScope, [can, clientScope]);
 
-  // Screens: a staff member opens a screen while they hold its duty. An
-  // employee whose role and extras name no screen at all opens every screen
-  // (a role from before screens). Clients have their own menu.
+  // Screens: closed to every role when the firm's licence leaves them out
+  // (white-label Phase 4); otherwise a staff member opens a screen while they
+  // hold its duty. An employee whose role and extras name no screen at all
+  // opens every screen (a role from before screens). Clients have their own menu.
+  const licence = useLicence();
   const canOpenModule = useCallback((module: ModuleKey): boolean => {
     if (!user) return false;
+    if (!licenceAllowsModule(module, licence)) return false;
     if (user.role === 'client' || user.role === 'superadmin') return true;
     if (user.role === 'employee') {
       const held = Object.entries(user.permissions).filter(([, on]) => on === true).map(([k]) => k);
       if (opensEveryScreen(held)) return true;
     }
     return can(module);
-  }, [user, can]);
+  }, [user, can, licence]);
   const canOpenPath = useCallback((pathname: string): boolean => {
     const m = moduleForPath(pathname);
     return m ? canOpenModule(m) : true;

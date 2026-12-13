@@ -147,4 +147,80 @@ No code names the app's or the database's address any more (`verify-tenant-brand
    `GRAPH_SENDER` (the firm's own Microsoft 365 mailbox, or the shared sending mailbox).
 5. Build its extension (above) and give the firm the zip; each Chrome pairs on its first sign-in.
 
-Phase 3 runs steps 2 to 5 from one GitHub Action.
+Phase 3 runs steps 2 to 5 from one GitHub Action (below); step 1 stays with the firm's DNS.
+
+## Phase 3: a new firm in one run (15 Dec 2026)
+
+**Actions → Provision a firm → Run workflow** (`.github/workflows/provision-firm.yml`), with the
+firm's slug (`abc`), name, Firm Admin login name and e-mail, domain (`gst.abc.com`, or empty for
+`gst-keeper-abc.vercel.app`), sending mailbox, region (`ap-south-1`) and, when the seller has made
+one, the subscription's id. It runs `scripts/provision-firm.mjs`, then deploys the Edge Functions
+and the app:
+
+| Step | What | Where |
+| --- | --- | --- |
+| project | new Supabase project "GST Keeper - abc" in `SUPABASE_ORG_ID`, waits until healthy; its database password is random and never kept (reset it in the dashboard if ever needed) | management API |
+| keys | the project's public anon key | management API |
+| database | `db-migrate.mjs --fresh`: baseline, seed, every later migration | management API |
+| tenant | `tenant_instance_set(project address, app address, anon key)`; the firm's name, e-mail and domain on `firm_profile` | SQL |
+| admin | `firm_admin_bootstrap` with a random first password, written only to the artifact `firm-admin-<slug>` (kept one day, never in the log); the app asks a new password and an authenticator at first sign-in | SQL |
+| secrets | `GRAPH_TENANT_ID` / `GRAPH_CLIENT_ID` / `GRAPH_CLIENT_SECRET` (repository secrets), `GRAPH_SENDER` (input), `AUTH_TOTP_ISSUER` | management API |
+| vercel | Vercel project `gst-keeper-<slug>` (Vite), its three `VITE_SUPABASE_*` variables, the domain | Vercel API |
+| extension | `build-extension.mjs` for the firm, artifact `extension-<slug>` | runner |
+| seller | with a subscription id: its `supabase_project_ref` and `app_url` on the seller's subscription, logged `provisioned` (this database is the control plane) | SQL on this database |
+| functions | every Edge Function but `queue-notice-alerts`, `verify_jwt` from `supabase/config.toml` | Supabase CLI |
+| app | `vercel build` without this firm's `.env` (refused if the build still names this database), deployed to production | Vercel CLI |
+
+Each step done is kept per slug (Actions cache), so a run that stops is started again with the
+same inputs and goes on from the failed step; `project` resumes with a project made earlier. The
+run's summary lists what is still by hand: the DNS record, giving the Firm Admin the first password
+(by phone or in person) and the firm the extension zip.
+
+Repository secrets it needs: `SUPABASE_ACCESS_TOKEN` (set), `SUPABASE_ORG_ID`, `VERCEL_TOKEN`,
+`VERCEL_TEAM_ID` (when the projects live in a Vercel team), and the three `GRAPH_*` for e-mail.
+
+What the baseline cannot carry: `schema.sql` is the `public` schema only, so the storage buckets,
+their policies and the pg_cron jobs come from `20261215100000_tenant_storage_and_jobs.sql` (each
+created only where missing; on this database it changes nothing). A new bucket, storage policy or
+cron job goes in a migration of its own, never only in the dashboard.
+
+Not loaded on a new firm: the GST Assistant's docs (`assistant_knowledge`), because
+`build-assistant-knowledge.mjs` reads this repository's own notes; the assistant answers from the
+live screens until Phase 4 gives firms their own set.
+
+Check: `node scripts/verify-provision-firm.mjs` runs every step but the database against fake
+Supabase and Vercel APIs (inputs refused, the request bodies, the password never printed, nothing
+sent to the projects that are not firms).
+
+## Phase 4: licence and releases (15 Dec 2026)
+
+Migration `20261215110000_licence_and_releases.sql`, tests `supabase/tests/licence/run.sh`, `node scripts/verify-licence.mjs` (in `npm run typecheck`).
+
+### The licence
+
+- A licence is a JSON document (firm, project ref, plan, starts_on, expires_on, max_staff, max_clients, modules, status, issued_at), written with its keys sorted at every level and signed with Ed25519 by `scripts/licence.mjs`.
+- The private key lives only in the seller's database Vault (`licence_signing_key_<key_id>`); its public half is in `licence_keys`. The first `issue` makes the pair.
+- A firm's database keeps the licence in `tenant_licence` (RLS on, no grants to the public key), installed only by `tenant_licence_install` (service role or SQL editor). It refuses a licence for another project, a malformed one, or one older than what is installed; every install is logged in `tenant_licence_log`. Postgres cannot check Ed25519, so the script verifies the signature before installing, and `node scripts/licence.mjs verify --project <ref>` re-checks it at any time.
+- `licence_state()` (open to the app) says: `unlicensed` (no licence row: the seller's own database, no limits), `active`, `grace` (15 days after expiry, still writable), `read_only` or `suspended`.
+
+### What the licence enforces
+
+- Only on a database that holds a licence (`licence_guard_attach`); the seller's own database gets no trigger.
+- Read-only / suspended: a statement trigger `zz_licence_write_guard` on every public table refuses writes. Sign-in, the change log, alerts, document links, tenant tables and the ledger stay writable (`licence_guard_exempt`); on `profiles` / `user_roles` only new and removed rows are refused, so people can still sign in and change their password. The event trigger `licence_guard_on_ddl` guards tables added later.
+- Limits: `zz_licence_client_limit` and `zz_licence_staff_limit` refuse a client or staff login beyond `max_clients` / `max_staff`.
+- Screens: when the licence lists modules, the app hides the other `module_*` screens (`src/lib/licence.ts`, `AuthContext.canOpenModule`, MainLayout says "not in your plan"). This is in the app only.
+- Staff see a banner (`LicenceBanner`) in grace, read-only or suspended, and the Firm Admin 30 days before expiry.
+
+### Issuing a licence
+
+Subscriptions (seller login) → Release: slug, release ring and the screens. Then Actions → **Issue a licence** with the subscription id (dry run first if you like). Renewal is the same: change the dates on the subscription and issue again. Suspending = set the subscription to Suspended and issue again. Provisioning (Phase 3) issues the first licence when it is given a subscription id.
+
+### Releases, ring by ring
+
+- Ring 0 is the seller's own firm: main deploys there by itself (Vercel + `edge-functions.yml`).
+- Rings 1 to 3 are licensed firms (`subscriptions.release_ring`). Actions → **Release to firms** (firm = one slug or all, max ring, plan only) runs `scripts/release-firms.mjs`: for each firm in ring order, the migrations (`db-migrate.mjs`), the firm-safe GST Assistant docs, every Edge Function (`scripts/lib/edgeFunctions.mjs`), then the app build on the firm's Vercel project. It records `deployed_commit`, `deployed_at` and `release_status` on the subscription, and stops at the first failure (`release_status = 'failed'`, with the reason).
+- Release ring 1 first, check it, then ring 2 and 3.
+
+### The GST Assistant on another firm
+
+`node scripts/build-assistant-knowledge.mjs --for-firm` builds a firm-safe set: no engineering docs (CLAUDE.md, this file, login security and the like), and no file paths, migration names, project refs or the seller firm's name. Provisioning and releases load only this set on a firm's database.
