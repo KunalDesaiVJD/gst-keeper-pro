@@ -41,6 +41,7 @@
 // period, return and step (reminder_period_emails), else the step's template.
 import { FIRM, loadFirm } from '../_shared/firm.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { ALLOW_HEADERS, AuthError, clientInScope, isCronCall, requireSession, type Session } from '../_shared/session.ts';
 import {
   PLAN_RETURN_TYPES, STEP_TEMPLATE, type ReminderStep, type ResolvedPlan,
   currentReturnPeriod, dueDateFor, formatDate, parsePeriod, resolvePlan, returnFiledForPeriod,
@@ -57,7 +58,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -235,20 +236,40 @@ Deno.serve(async (req) => {
   let onlyReturnTypes: Set<string> | null = null;
   let onlyClients: Set<string> | null = null;
   let onceEmail: { subject: string; body: string } | null = null;
-  try {
-    const b = await req.json();
+  let b: Record<string, unknown> & { customEmail?: { subject?: unknown; body?: unknown } } = {};
+  try { b = (await req.json()) ?? {}; } catch { /* no body → the daily run */ }
+  {
     if (b?.mode === 'now') mode = 'now';
     if (b?.period && parsePeriod(String(b.period))) periods = [String(b.period).padStart(7, '0')];
     if (b?.staffName) staffName = String(b.staffName);
     if (b?.dryRun) dryRun = true;
     if ([1, 2, 3].includes(Number(b?.step))) manualStep = Number(b.step) as ReminderStep;
-    if (Array.isArray(b?.returnTypes) && b.returnTypes.length) onlyReturnTypes = new Set(b.returnTypes.map(String));
-    if (Array.isArray(b?.clientIds) && b.clientIds.length) onlyClients = new Set(b.clientIds.map(String));
+    if (Array.isArray(b?.returnTypes) && b.returnTypes.length) onlyReturnTypes = new Set((b.returnTypes as unknown[]).map(String));
+    if (Array.isArray(b?.clientIds) && b.clientIds.length) onlyClients = new Set((b.clientIds as unknown[]).map(String));
     // Send now only: this one send's own subject and wording, instead of the template.
     if (b?.customEmail && String(b.customEmail.subject ?? '').trim() && String(b.customEmail.body ?? '').trim()) {
       onceEmail = { subject: String(b.customEmail.subject), body: String(b.customEmail.body) };
     }
-  } catch { /* no body → the daily run */ }
+  }
+  // Who is calling: the daily run is the schedule's (x-gst-cron or the
+  // service-role key) or a staff member's; Send now, a dry run, an e-mail of
+  // one's own or a narrowed run only a live staff session's.
+  const manual = mode === 'now' || dryRun || !!onceEmail || !!onlyClients || !!onlyReturnTypes || !!b?.period;
+  let session: Session | null = null;
+  if (manual || !(await isCronCall(req))) {
+    try {
+      session = await requireSession(req, b, { staff: true });
+    } catch (e) {
+      return e instanceof AuthError ? json({ error: e.message }, e.status) : json({ error: 'Who is signed in could not be checked. Try again.' }, 500);
+    }
+  }
+  if (session && !staffName) staffName = session.name;
+  // An employee's named clients: only those in their allotment.
+  if (session && session.level === 'employee' && onlyClients) {
+    const kept = new Set<string>();
+    for (const id of onlyClients) if (await clientInScope(session, id)) kept.add(id);
+    onlyClients = kept;
+  }
   if (mode === 'now' && periods.length !== 1) return json({ error: 'Choose one period to send now.' }, 400);
   if (onceEmail && mode !== 'now') return json({ error: 'An e-mail of your own goes only with Send now.' }, 400);
 

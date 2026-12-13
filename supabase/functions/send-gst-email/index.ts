@@ -7,9 +7,9 @@
 // ([{ name, content_type, content_base64 }], e.g. Import 2B's bills not in
 // books workbook) go out as Graph file attachments.
 //
-// Invoked by:
-//   • the "Send queued now" button on the Reminders page (anon key), and
-//   • a daily pg_cron job (service-role key).
+// Invoked by (P0 security audit, _shared/session.ts; nothing else is served):
+//   • the app's buttons and saves, with a live staff session (x-gst-session), and
+//   • the pg_cron job, with x-gst-cron (the Vault secret) or the service-role key.
 //
 // Secrets (Supabase vault, never in the repo):
 //   GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET, GRAPH_SENDER
@@ -17,6 +17,7 @@
 import { FIRM, loadFirm } from '../_shared/firm.ts';
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { buildEmailHtml } from '../_shared/email.ts';
+import { ALLOW_HEADERS, AuthError, isCronCall, requireSession } from '../_shared/session.ts';
 
 const TENANT = Deno.env.get('GRAPH_TENANT_ID')!;
 const CLIENT_ID = Deno.env.get('GRAPH_CLIENT_ID')!;
@@ -27,7 +28,7 @@ const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -95,16 +96,26 @@ Deno.serve(async (req) => {
   const json = (o: unknown, s = 200) =>
     new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
-  const sb = createClient(SUPABASE_URL, SERVICE_KEY);
+  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
 
-  // Optional body: { limit?: number, id?: string } — id targets one row (for testing).
+  // Optional body: { limit?: number, id?: string } — id targets one row.
   let limit = 200;
   let onlyId: string | null = null;
-  try {
-    const b = await req.json();
-    if (b?.limit) limit = Math.min(500, Math.max(1, Number(b.limit)));
-    if (b?.id) onlyId = String(b.id);
-  } catch { /* no body */ }
+  let b: Record<string, unknown> = {};
+  try { b = (await req.json()) ?? {}; } catch { /* no body */ }
+  if (b?.limit) limit = Math.min(500, Math.max(1, Number(b.limit) || 1));
+  if (b?.id) onlyId = String(b.id);
+
+  // Only the schedule or a live staff session: never an arbitrary caller.
+  if (!(await isCronCall(req))) {
+    try {
+      await requireSession(req, b, { staff: true });
+    } catch (e) {
+      return e instanceof AuthError ? json({ error: e.message }, e.status) : json({ error: 'Who is signed in could not be checked. Try again.' }, 500);
+    }
+  }
+
+  const sb = createClient(SUPABASE_URL, SERVICE_KEY);
 
   let q = sb.from('email_outbox')
     .select('id, to_email, cc_email, subject, body, kind, template_key, render_vars, attachments')
@@ -113,14 +124,18 @@ Deno.serve(async (req) => {
     .limit(limit);
   if (onlyId) q = q.eq('id', onlyId);
   const { data: rows, error } = await q;
-  if (error) return json({ error: error.message }, 500);
+  if (error) {
+    console.error('send-gst-email outbox', error.message);
+    return json({ error: 'The outbox could not be read. Try again.' }, 500);
+  }
   if (!rows?.length) return json({ sent: 0, failed: 0, message: 'nothing pending' });
 
   let token: string;
   try {
     token = await graphToken();
   } catch (e) {
-    return json({ error: 'graph auth failed: ' + (e as Error).message }, 502);
+    console.error('send-gst-email graph auth', (e as Error).message);
+    return json({ error: 'The mail service could not be reached. Try again.' }, 502);
   }
 
   let sent = 0, failed = 0, skipped = 0;
@@ -156,5 +171,7 @@ Deno.serve(async (req) => {
       failed++;
     }
   }
-  return json({ sent, failed, skipped, errors: errors.slice(0, 10) });
+  // Each failure's detail is on its email_outbox row; the answer names the rows only.
+  if (errors.length) console.error('send-gst-email failures', JSON.stringify(errors.slice(0, 10)));
+  return json({ sent, failed, skipped, failed_ids: errors.slice(0, 10).map((x) => x.id) });
 });

@@ -1,9 +1,9 @@
 // gst-assistant (23 Nov 2026): the GST Assistant of GST Keeper.
 //
 // Request (POST, JSON, from the assistant panel):
-//   { actorId, sessionsEndedAt?, conversationId, question, history?, page, screens }
-//   actorId          the signed-in staff member (the app has no Supabase auth
-//                    session, CLAUDE.md; checked against user_roles like doc-open)
+//   { conversationId, question, history?, page, screens } with the session
+//   token (header x-gst-session, else body.sessionToken; _shared/session.ts):
+//   a live staff session, never an actorId from the body
 //   history          the conversation so far, as this function returned it
 //   page             what the user's screen shows now (route, title, client,
 //                    period, headings, tabs, buttons, fields, tables), read by
@@ -19,13 +19,11 @@
 // lock, guard and the change log hold). Every request's tokens are recorded per
 // user in assistant_usage.
 //
-// Mode 'remark_effect' (body.mode, 25 Nov 2026): { actorId, sessionsEndedAt,
-// mode, clientId, financialYear, line, remark, figures, carried } → the GSTR-9
+// Mode 'remark_effect' (body.mode, 25 Nov 2026): { mode, clientId, financialYear, line, remark, figures, carried } → the GSTR-9
 // effect of an Annual Return difference line's remark, { ok, effect } (one
 // tool, record_effect; remarkEffect.ts). Same staff check, switch and key.
 //
-// Mode 'variance_summary' (26 Nov 2026): { actorId, sessionsEndedAt, mode,
-// clientId, financialYear, cells, remarks, nextFy } → why the final GSTR-9
+// Mode 'variance_summary' (26 Nov 2026): { mode, clientId, financialYear, cells, remarks, nextFy } → why the final GSTR-9
 // differs from the system-computed GSTR-9, per table, and the differences no
 // remark explains, { ok, summary } (one tool, record_summary;
 // varianceSummary.ts). Same staff check, switch, key and ai_opt_out.
@@ -33,9 +31,10 @@
 import { loadFirm } from '../_shared/firm.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { resolveClaudeKey } from '../_shared/claudeKey.ts';
+import { actingHeaders, ALLOW_HEADERS, AuthError, clientInScope, requireSession, type Session } from '../_shared/session.ts';
 import { AI_MODEL } from '../_shared/aiModel.ts';
 import { assistantTurn, makeClient, scrub, type Msg, type SystemBlock, type Tool, type TurnUsage } from './claude.ts';
-import { checkFilters, cleanRows, searchDocs, selectList, tableAllowed, type DocSection } from './readRules.ts';
+import { checkFilters, cleanRows, orFilterText, searchDocs, selectList, tableAllowed, type DocSection } from './readRules.ts';
 import { parseRemarkRequest, RECORD_EFFECT_TOOL, remarkSystemPrompt, remarkUserText, validateEffect, type RemarkEffect } from './remarkEffect.ts';
 import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSystemPrompt, varianceUserText, type VarianceAnswer } from './varianceSummary.ts';
 
@@ -43,7 +42,6 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const STAFF = new Set(['firm_admin', 'gst_manager', 'employee']);
 const MAX_TURNS = 8;
 const MAX_HISTORY_QUESTIONS = 6;
 // Files sent with a question (the panel reads them, src/lib/assistant/attachments.ts).
@@ -95,7 +93,7 @@ function fileBlocks(raw: unknown): { blocks: FileBlock[]; names: string[] } | { 
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), {
@@ -291,27 +289,25 @@ function compactHistory(msgs: Msg[]): Msg[] {
 }
 
 // ── Shared by every mode: who is asking, the firm's switch, and the key.
-interface Gate { actorId: string; role: string; who: { name: string; role: string }; settings: { enabled?: boolean; allow_fill?: boolean } | null }
+interface Gate { session: Session; actorId: string; role: string; who: { name: string; role: string }; settings: { enabled?: boolean; allow_fill?: boolean } | null }
 
-/** Staff only, not signed out everywhere since, and the assistant switched on. */
-async function staffGate(sb: SupabaseClient, body: Record<string, unknown>): Promise<Gate | Response> {
-  const actorId = typeof body.actorId === 'string' ? body.actorId : '';
-  if (!UUID_RE.test(actorId)) return json(401, { ok: false, error: 'Please log in to use the assistant.' });
-
-  // Who is asking: staff only, and not signed out everywhere since.
-  const { data: roleRows } = await sb.from('user_roles').select('role').eq('user_id', actorId);
-  const roles = (roleRows ?? []).map((r: { role: string }) => r.role);
-  const role = ['firm_admin', 'gst_manager', 'employee'].find((r) => roles.includes(r));
-  if (!role || !STAFF.has(role)) return json(403, { ok: false, error: 'The GST Assistant is for the firm’s staff.' });
-  const { data: prof } = await sb.from('profiles').select('first_name, sessions_ended_at').eq('user_id', actorId).maybeSingle();
-  const ended = prof?.sessions_ended_at as string | null | undefined;
-  const signedIn = typeof body.sessionsEndedAt === 'string' ? body.sessionsEndedAt : null;
-  if (ended && (!signedIn || Date.parse(ended) > Date.parse(signedIn))) return json(401, { ok: false, error: 'Your sessions were ended. Please log in again.' });
-  const who = { name: (prof?.first_name as string) || 'staff member', role };
+/** A live staff session (never an actorId from the body), and the assistant switched on. */
+async function staffGate(sb: SupabaseClient, req: Request, body: Record<string, unknown>): Promise<Gate | Response> {
+  let session: Session;
+  try {
+    session = await requireSession(req, body, { staff: true, forbidden: 'The GST Assistant is for the firm’s staff.' });
+  } catch (e) {
+    if (e instanceof AuthError) return json(e.status, { ok: false, error: e.status === 401 ? 'Please log in to use the assistant.' : e.message });
+    return json(500, { ok: false, error: 'Who is signed in could not be checked. Try again.' });
+  }
+  const actorId = session.userId;
+  const role = session.level as string;
+  const { data: prof } = await sb.from('profiles').select('first_name').eq('user_id', actorId).maybeSingle();
+  const who = { name: (prof?.first_name as string) || session.name || 'staff member', role };
 
   const { data: settings } = await sb.from('assistant_settings').select('enabled, allow_fill').eq('id', true).maybeSingle();
   if (settings && !settings.enabled) return json(200, { ok: false, error: 'The GST Assistant is switched off (Settings → AI Assistant).' });
-  return { actorId, role, who, settings: settings ?? null };
+  return { session, actorId, role, who, settings: settings ?? null };
 }
 
 /** The Claude client with the saved key (or the secret), or the answer saying none is saved. */
@@ -339,6 +335,7 @@ async function oneToolCall<T>(
   let model = AI_MODEL;
   let value: T | null = null;
   let failure: string | null = null;
+  let crashed = false;
 
   try {
     for (let attempt = 0; attempt < 2 && value === null; attempt += 1) {
@@ -368,6 +365,8 @@ async function oneToolCall<T>(
     if (value !== null) failure = null;
   } catch (e) {
     failure = scrub(String((e as Error)?.message ?? e)).slice(0, 400);
+    console.error('gst-assistant', failure);
+    crashed = true;
   }
 
   await sb.from('assistant_usage').insert({
@@ -375,7 +374,8 @@ async function oneToolCall<T>(
     input_tokens: total.input, output_tokens: total.output, cache_read_tokens: total.cacheRead, cache_write_tokens: total.cacheWrite,
     status: value !== null ? 'ok' : 'error', error: value !== null ? null : failure,
   });
-  return value !== null ? { value } : { error: failure ?? `no ${opts.what} given.` };
+  if (value !== null) return { value };
+  return { error: crashed ? 'the AI service did not answer. Try again.' : failure ?? `no ${opts.what} given.` };
 }
 
 // ── Mode 'remark_effect' (25 Nov 2026): the GSTR-9 effect of an Annual Return
@@ -384,6 +384,7 @@ async function oneToolCall<T>(
 async function remarkEffectMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
   const parsed = parseRemarkRequest(body);
   if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
   const blocked = await optedOut(sb);
   if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: the remark is not sent to the assistant.' });
   const r = await oneToolCall<RemarkEffect>(sb, gate, {
@@ -399,6 +400,7 @@ async function remarkEffectMode(sb: SupabaseClient, body: Record<string, unknown
 async function varianceSummaryMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
   const parsed = parseVarianceRequest(body);
   if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
   const blocked = await optedOut(sb);
   if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: the differences are not sent to the assistant.' });
   const ids = new Set(parsed.cells.map((c) => c.id));
@@ -417,7 +419,7 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json(400, { ok: false, error: 'The request was not JSON.' }); }
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
-  const gate = await staffGate(sb, body);
+  const gate = await staffGate(sb, req, body);
   if (gate instanceof Response) return gate;
   const { actorId, role, who, settings } = gate;
   if (body.mode === 'remark_effect') return remarkEffectMode(sb, body, gate);
@@ -443,10 +445,16 @@ Deno.serve(async (req) => {
   if (pageClient?.id && blocked.has(pageClient.id)) {
     screen = { route: page.route, title: page.title, period: page.period, headings: page.headings, tabs: page.tabs, buttons: page.buttons, note: 'This client opted out of AI: its figures are not shown to the assistant.' };
   }
-  // Reads go through the anon key as the user, like the app's own requests.
-  const asUser = createClient(SUPABASE_URL, ANON_KEY || SERVICE_KEY, {
+  // Reads go through the anon key as the user, like the app's own requests:
+  // the session token (and the user id it resolved to), so allotment,
+  // approval and RLS hold. Never the service key: without the anon key, no reads.
+  if (!ANON_KEY) {
+    console.error('gst-assistant: SUPABASE_ANON_KEY is not set');
+    return json(500, { ok: false, error: 'The assistant is not set up on the server.' });
+  }
+  const asUser = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { persistSession: false },
-    global: { headers: { 'x-gst-actor': actorId, 'x-gst-source': 'app', 'x-gst-request': 'assistant read' } },
+    global: { headers: { ...actingHeaders(gate.session), 'x-gst-source': 'app', 'x-gst-request': 'assistant read' } },
   });
 
   const tools = [...SERVER_TOOLS, ...CLIENT_TOOLS, ...(allowFill ? [FILL_TOOL] : [])];
@@ -480,9 +488,9 @@ Deno.serve(async (req) => {
       return found ? `${found.kind} ${t}: ${found.columns.filter((c) => !/password|token|secret|hash|gst_user_id/i.test(c)).join(', ')}` : `No description of ${t}; read_data with limit 1 shows its columns.`;
     }
     if (name === 'find_clients') {
-      const t = String(input.text ?? '').replace(/[%,()]/g, ' ').trim().slice(0, 60);
+      const t = orFilterText(String(input.text ?? ''));
       if (t.length < 2) return 'Give at least two characters.';
-      const { data, error } = await asUser.from('clients').select('id, name, gstin, registration_type, regular_sub_type, returns_filing, liberal_2b_reconciliation').or(`name.ilike.%${t}%,gstin.ilike.%${t}%`).limit(15);
+      const { data, error } = await asUser.from('clients').select('id, name, gstin, registration_type, regular_sub_type, returns_filing, liberal_2b_reconciliation').or(`name.ilike."%${t}%",gstin.ilike."%${t}%"`).limit(15);
       if (error) return `Could not read clients: ${error.message}`;
       const { rows, withheld } = cleanRows('clients', (data ?? []) as Record<string, unknown>[], blocked);
       return JSON.stringify(rows) + (withheld ? `\n(${withheld} client(s) opted out of AI and are not shown.)` : '');
@@ -545,6 +553,7 @@ Deno.serve(async (req) => {
     }
   } catch (e) {
     failure = scrub(String((e as Error)?.message ?? e)).slice(0, 400);
+    console.error('gst-assistant', failure);
   }
 
   await sb.from('assistant_usage').insert({
@@ -553,7 +562,7 @@ Deno.serve(async (req) => {
     status: failure ? 'error' : 'ok', error: failure,
   });
 
-  if (failure && !reply) return json(200, { ok: false, error: `The assistant could not answer: ${failure}`, conversationId });
+  if (failure && !reply) return json(200, { ok: false, error: 'The assistant could not answer. Try again in a moment.', conversationId });
   // The history ends on the last assistant turn; a dangling tool use is dropped by trimHistory next time.
   return json(200, {
     ok: true,
