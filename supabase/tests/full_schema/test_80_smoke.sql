@@ -1,0 +1,42 @@
+-- The new readers and jobs run on the real schema (no error), for each kind of caller.
+BEGIN;
+SELECT t.req(t.as_session('fa'));
+SET LOCAL ROLE anon;
+SELECT t.passes('SELECT * FROM public.approval_inbox()', 'inbox (Firm Admin)');
+SELECT t.passes('SELECT * FROM public.gst_my_scoped_duties()', 'scoped duties');
+SELECT t.passes(format('SELECT * FROM public.gst_duty_holders(%L, %L)', 'approve_reco', t.id('cla')), 'duty holders');
+SELECT t.refused('SELECT public.approval_escalate()', 'escalate is for pg_cron only (no grant to the public key)', '42501');
+SELECT t.passes($$SELECT public.gst_duty_grant(md5('fx:emp2')::uuid, 'export_data', NULL, now() + interval '1 day', 'for the year end')$$, 'grant a duty for a day');
+SELECT t.req(t.as_session('emp2'));
+SELECT t.ok(public.gst_can('export_data'), 'granted duty held');
+SELECT t.passes('SELECT * FROM public.approval_inbox()', 'inbox (employee)');
+SELECT t.refused('SELECT public.approval_escalate()', 'escalate refused to an employee', '42501');
+SELECT t.req(t.as_session('gm'));
+SELECT t.passes('SELECT * FROM public.approval_inbox()', 'inbox (GST Manager)');
+SELECT t.ok(t.n('SELECT * FROM public.approval_inbox()') = 0, 'GM inbox empty before a request');
+SELECT t.req(t.as_session('emp2'));
+SELECT t.passes($$SELECT public.approval_request('reco_override_opening', md5('fx:cla')::uuid, '{"reco":"suspended","period":"04/2026","opening":{"igst":1}}'::jsonb, 1, 'small fix please')$$, 'a request');
+SELECT t.req(t.as_session('gm'));
+SELECT t.ok(t.n('SELECT * FROM public.approval_inbox()') >= 1, 'GM sees it');
+SELECT t.req(t.as_session('cla'));
+SELECT t.eq(t.n('SELECT * FROM public.approval_inbox()'), 0::bigint, 'a client''s inbox is empty');
+-- signed-out pages: the allow-listed functions work with no session
+SELECT t.req('{}', 'anon', '/rest/v1/rpc/staff_password_reset_request');
+SELECT t.eq(public.staff_password_reset_request('Emp Test'), true, 'staff forgot-password asks');
+SELECT t.eq(public.staff_password_reset_request('Nobody At All'), true, 'same answer for an unknown name');
+SELECT t.passes($$SELECT * FROM public.auth_session_status('not-a-token-at-all-not-a-token-at-all')$$, 'auth_session_status signed out');
+SELECT t.eq((SELECT status FROM public.auth_session_status(t.tok('emp'))), 'active', 'auth_session_status sees a live session');
+SELECT t.passes($$SELECT public.client_password_reset_request('27AAAAA0000A1Z5')$$, 'client reset request signed out');
+SELECT t.passes($$SELECT public.builder_bu_confirm_lookup('no-such-token')$$, 'BU lookup signed out');
+SELECT t.passes($$SELECT public.engagement_letter_view('no-such-token', 'summary')$$, 'engagement letter view signed out');
+SELECT t.passes('SELECT * FROM public.firm_profile', 'firm profile readable signed out');
+RESET ROLE;
+SELECT t.eq((SELECT count(*) FROM public.password_reset_requests WHERE user_id = t.id('emp')), 1::bigint, 'one staff reset request recorded');
+-- jobs, as pg_cron runs them
+SELECT set_config('request.headers', '', true), set_config('request.jwt.claims', '', true);
+SELECT t.passes('SELECT public.approval_escalate()', 'approval-escalate job');
+SELECT t.passes('SELECT public.approval_digest()', 'approval-digest job');
+SELECT t.passes('SELECT public.autopilot_tick()', 'autopilot-tick job');
+SELECT t.passes('SELECT public.notices_sweep(null), public.notice_clocks_refresh(null)', 'nightly notices sweep');
+SELECT t.passes($$SELECT public.notice_alerts_run('events')$$, 'notice alerts');
+ROLLBACK;

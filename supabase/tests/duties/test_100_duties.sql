@@ -2,7 +2,7 @@
 BEGIN;
 SELECT t_eq((SELECT count(*) FROM gst_duties), 108::bigint, 'catalogue size');
 SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'firm_admin'), 108::bigint, 'firm admin holds every duty');
-SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'gst_manager'), 86::bigint, 'gst manager');
+SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'gst_manager'), 85::bigint, 'gst manager');
 SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'employee'), 10::bigint, 'employee level');
 SELECT t_eq((SELECT count(*) FROM staff_positions WHERE name IN ('Deputy Firm Admin', 'Reviewer / Approver')), 2::bigint, 'seeded roles');
 SELECT t_eq((SELECT count(*) FROM staff_position_permissions spp JOIN staff_positions sp ON sp.id = spp.position_id WHERE sp.name = 'Deputy Firm Admin'), 106::bigint, 'deputy duties');

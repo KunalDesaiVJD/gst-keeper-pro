@@ -470,8 +470,9 @@ WITH seed(level, duty) AS (VALUES
   ('gst_manager', 'approve_notices'),
   ('firm_admin', 'approve_builder'),
   ('gst_manager', 'approve_builder'),
-  ('firm_admin', 'approve_any'),
-  ('gst_manager', 'approve_any')
+  ('firm_admin', 'approve_any')
+  -- not the GST Manager: approve_any lifts every approval limit
+  -- (approval__blocker), and the GST Manager's limit is Rs 1,00,000.
 )
 INSERT INTO public.gst_level_duties (level, duty)
 SELECT s.level::public.app_role, s.duty

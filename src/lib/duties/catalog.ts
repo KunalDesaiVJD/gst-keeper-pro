@@ -204,7 +204,7 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['approve_annual', 'approvals', 'critical', 'Approve annual return requests', null, FA_GM, 'Approve requests on GSTR-9 / 9C workings'],
   ['approve_notices', 'approvals', 'critical', 'Approve notices requests', null, FA_GM, 'Approve requests on notices and litigation'],
   ['approve_builder', 'approvals', 'critical', 'Approve builder requests', null, FA_GM, 'Approve requests on the Builder module'],
-  ['approve_any', 'approvals', 'critical', 'Approve any request', null, FA_GM, 'Approve any request, and the escalated ones'],
+  ['approve_any', 'approvals', 'critical', 'Approve any request', null, FA, 'Approve any request, and the escalated ones'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

@@ -22,9 +22,9 @@
 // x-gst-session (P0, Dec 2026): the database trusts only the sign-in's own
 // session token (public.gst_session_token() reads this header, gst_session()
 // resolves it against auth_sessions), not x-gst-actor. It goes on every
-// request to /rest/v1 AND to /functions/v1 (each Edge Function lists
-// x-gst-session in its CORS allow-list; the other x-gst-* headers go to
-// /rest/v1 only). The token is this tab's own (setChangeLogSession, called by
+// request to /rest/v1, /functions/v1 (each Edge Function lists
+// x-gst-session in its CORS allow-list) and /storage/v1 (uploads need a
+// proven caller); the other x-gst-* headers go to /rest/v1 only. The token is this tab's own (setChangeLogSession, called by
 // AuthContext with the user); while the tab has none yet (restoring or
 // finishing a sign-in) it falls back to the token saved in this browser.
 
@@ -115,13 +115,16 @@ function urlOf(input: RequestInfo | URL): string {
 
 /**
  * Adds the headers to a request to /rest/v1 (who is acting, the page, the
- * session) or /functions/v1 (the session only); anything else is left as it is.
+ * session) or /functions/v1 and /storage/v1 (the session only); anything else
+ * is left as it is.
  */
 export function withChangeLogHeaders(input: RequestInfo | URL, init?: RequestInit, actorId: string | null = currentActorId(),
   page: string | null = typeof location === 'undefined' ? null : location.pathname): RequestInit | undefined {
   const url = urlOf(input);
   const rest = url.includes('/rest/v1/');
-  const fn = !rest && url.includes('/functions/v1/');
+  // /storage/v1 too: uploads are allowed only to a proven caller (storage
+  // policies of 20261216100000_trusted_identity.sql read x-gst-session).
+  const fn = !rest && (url.includes('/functions/v1/') || url.includes('/storage/v1/'));
   if (!rest && !fn) return init;
   const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined));
   if (rest) for (const [k, v] of Object.entries(changeLogHeaders(actorId, taggedPage(page)))) headers.set(k, v);
