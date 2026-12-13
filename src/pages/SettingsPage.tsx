@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -12,7 +13,7 @@ import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepT
 import { WS_PAGE } from '@/components/workspace/theme';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2 } from 'lucide-react';
+import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2, SlidersHorizontal } from 'lucide-react';
 import ManageMastersPage from '@/pages/ManageMastersPage';
 import UserControlPage from '@/pages/UserControlPage';
 import RemindersPage from '@/pages/RemindersPage';
@@ -45,6 +46,7 @@ const RequiredMark: React.FC = () => (
 
 const SettingsPage: React.FC = () => {
   const { user, canManageEmployees, canManagePositions, isStaffRole } = useAuth();
+  const navigate = useNavigate();
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -307,6 +309,13 @@ const SettingsPage: React.FC = () => {
               <Sparkles className="h-4 w-4" />
               AI Assistant
             </TabsTrigger>
+          )}
+          {isStaffRole() && (
+            // Controls is its own page (/controls); the tab opens it.
+            <button type="button" className={TAB_TRIGGER_CLASS} onClick={() => navigate('/controls')}>
+              <SlidersHorizontal className="h-4 w-4" />
+              Controls
+            </button>
           )}
         </TabsList>
 

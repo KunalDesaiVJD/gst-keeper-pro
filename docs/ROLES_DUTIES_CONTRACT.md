@@ -103,3 +103,56 @@ A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
 
 Idempotent (safe twice), no UUID literals, no app or database address, no firm
 name. All SQL is run once by the firm at the end, combined with Phase 0.
+
+## Phase 3 as built (14 Dec 2026)
+
+Migration `20261214150000_policies.sql` (stand-ins for `gst_can` / `gst_require`
+when Phase 1 is not applied: the Firm Admin holds every duty), tests
+`supabase/tests/policies/run.sh` (local PostgreSQL; applies the file twice).
+App: `src/lib/policies.ts` (`usePolicy`, `pushTolerance`, `useHsnRequired`,
+`setPolicy`, client groups), `src/pages/ControlsPage.tsx` (`/controls`, sidebar
+"Controls", and a Controls tab on Settings that opens it): firm defaults,
+client groups, per client, history; Excel / PDF through the Reports Hub export.
+
+Beyond the contract: `gst_policy_defs.enforced` / `enforced_where` (set by the
+migration only when the wiring is in place; Controls shows "Not yet enforced"
+otherwise), `gst_policy_number`, `gst_policy_item` (per-item maps),
+`gst_policy_can_manage()`, `gst_client_group_save` / `_delete` (manage_policies,
+a reason, logged), `gst_hsn_required(client, fy)`. A client sits in one group at
+most. Policy 4 is two rows (`gstr3b_push_tolerance`, `gstr3b_push_untied`), so
+there are 21 switchable rows and 6 locked ones.
+
+Wiring rewrites the **live** definition of a function (as the trusted identity
+migration does) rather than pasting an older copy over later rewrites; a block
+whose pattern is not found leaves its policy not enforced and raises a NOTICE.
+Older switches that hold the same rule stay and are kept in step both ways
+(`gst_policy_apply` writes them; a trigger turns a change on the old screen into
+a policy value, logged with `source = 'screen'`; the session setting
+`gst.policy_sync` stops the round trip). Values that differed from the defaults
+on the day (Liberal clients, the idle minutes, the client authenticator, the AI
+reading scope) were carried over as values, so nothing changes on day one.
+
+| # | Policy (key) | Enforced where, or why not yet |
+|---|---|---|
+| 1 | 2B Reconciliation editing (`twob_reco_editing`, per client) | Enforced: `clients.liberal_2b_reconciliation`, kept in step both ways (`gst_policy_apply`, trigger `z_gst_policy_from_liberal`, new clients follow the firm default); every page and function reads the column as before. `clients_liberal_switch_guard` lets the policy's own sync through. |
+| 2 | Filing status by pull only, per return type (`filing_pull_only`) | Not yet: `filing_pull_only(return type)` takes no client and the app mirrors it in `PULL_ONLY_RETURN_TYPES`; wiring one without the other would split them. |
+| 3 | Reco openings from pull only (`reco_openings_pull_only`) | Enforced (Strict): trigger `trg_manual_source_policy` refuses a `reco:` manual allowance. Approval keeps today's one-off allowance, not yet routed through `approval_request`. |
+| 4a | GSTR-3B push gate tolerance (`gstr3b_push_tolerance`, firm) | Enforced: `reco_tol()` (gate and reco functions) and the app's push check (`suspendedRecoCalc.ts`, `gstReceivableRecoCalc.ts` through `pushTolerance()`). The reco pages' own display of a difference is not changed. |
+| 4b | Push untied (`gstr3b_push_untied`) | Not yet: Approval needs the push registered as a Phase 2 action; today Strict. |
+| 5 | Changing a filed month's books (`prior_month_books`) | Not yet: `twob_prior_books_apply` is applied directly by a manager; no approval route. |
+| 6 | Reopening a filed return (`reopen_filed_return`) | Not yet: routing `twob_reopen_filed` through `approval_request` would change today's behaviour (a manager reopens with a reason) and needs a registered action. |
+| 7 | Annual return sign-off people (`annual_signoff_people`) | Not yet: three people are held in `annual_return_signoff` and `signoffFlow.ts` in several places. |
+| 8 | Typing over portal figures (`gstr9_portal_override`) | Not yet: the source lock is not rewired. |
+| 9 | HSN Table 17 compulsory (`gstr9_hsn_required`, per client) | Enforced: `annual_return_hsn_problem` wraps the live check (kept as `annual_return_hsn_problem_core`) with `gst_hsn_required()`, so Mark prepared, Verify and Lock follow it; the app's self-check and `stampHsn` read `useHsnRequired()`. Unknown turnover counts as above. The self-validation question "hsn" is still asked. |
+| 10 | Books-vs-portal gate (`gstr9_books_portal_gate`) | Not yet: Approval needs an approval action for Verify / Lock; today Strict. |
+| 11 | BU value confirmation (`builder_bu_confirmation`) | Not yet: Approval needs an approval action; today Strict with the override right. |
+| 12 | New client approval (`client_approval`, firm) | Enforced: the end of `clients_approval_on_insert` (live definition) approves a pending client when Off, or Off for managers and the adder holds `approve_any`. Clients already pending stay pending. |
+| 13 | Notice auto-link confidence (`notice_link_confidence`, firm) | Enforced: `notice_case_link_min_confidence()`, read by `notice_case_links_gate`. |
+| 14 | Notice auto-close per form (`notice_auto_close`, per client) | Enforced: part 3 of `notices_sweep` (closing by form rule). The other closing parts (closure folder, paid refund, LUT, DRC-03) are not switched. |
+| 15 | AI reading of client documents (`ai_reading_scope`, firm) | Enforced: `ai_settings.consent_scope`, kept in step both ways with Reply Factory -> AI. |
+| 16 | Version restore (`version_restore`) | Not yet: the restore functions check the restorer themselves. |
+| 17 | Idle lock minutes (`idle_lock_minutes`, firm) | Enforced: `auth_security_settings.idle_lock_minutes`, kept in step both ways; read by `IdleLock`. |
+| 18 | Trusted device days (`trusted_device_days`, firm) | Enforced: `auth_trusted_device_add` (0 trusts no device); a trust given before keeps its date. |
+| 19 | Client authenticator (`client_authenticator`, firm) | Enforced: `auth_security_settings.client_totp_required`, kept in step both ways; read by `auth-session`. |
+| 20 | Exports of all-client reports (`all_client_exports`) | Not yet: exports are made in the browser; no approval before download. |
+| L | One reclaim per 2B document, FSI never 4A(3), password hashes hidden, change log, Sonnet-only AI, staff authenticator | Locked: shown, `gst_policy_set` refuses them. |

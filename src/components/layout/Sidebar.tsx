@@ -25,6 +25,7 @@ import {
   Scale,
   FileUp,
   History,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FirmLogo } from '@/components/brand/FirmLogo';
@@ -180,6 +181,15 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     icon: <History className="h-5 w-5" />,
     roles: ['firm_admin', 'gst_manager', 'employee'],
     can: 'viewChangeHistory',
+  },
+  // Settings → Controls: the firm's strict / needs-approval / liberal rules
+  // (gst_policy_*). Every staff member reads them; the database lets only the
+  // holders of the duty manage_policies change them.
+  {
+    label: 'Controls',
+    path: '/controls',
+    icon: <SlidersHorizontal className="h-5 w-5" />,
+    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // Notices & Litigation is one entry, the last in the list: the module's own
   // tab bar (NoticesTopNav) moves between its pages, and this entry is marked
