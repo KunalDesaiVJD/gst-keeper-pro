@@ -28,6 +28,7 @@ import { portalReplyFrom } from './DocumentsTab';
 import { versionAsk } from './versionAck';
 import { fmtDateTime } from '@/lib/noticeFormat';
 import { ReplyOptions } from './ReplyOptions';
+import { FullDraftPanel } from './FullDraftPanel';
 import { supabase } from '@/integrations/supabase/client';
 import { fillPartB, hasPartBPlaceholders } from '@/lib/reply/partB';
 import type { AnnexureSummary } from '@/lib/reply/types';
@@ -214,10 +215,16 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
       onStarted={(v) => { setOpening(v); onChanged(); }} />
   );
 
+  const fullDraft = ws.fact.response_need === 'none' && !drafts.length ? null : (
+    <FullDraftPanel ws={ws} canEdit={canEdit} latest={latest} dirty={dirty} shownBody={shown?.body ?? null}
+      onSaved={() => { setOpening((latest?.version ?? 0) + 1); onChanged(); }} />
+  );
+
   if (!latest && !body) {
     return (
       <div className="space-y-4">
         {replyOptions}
+        {fullDraft}
         <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
           {ws.fact.response_need === 'none'
             ? 'No draft. This notice type needs no reply; start a blank draft only if you want to reply anyway.'
@@ -231,6 +238,7 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
   return (
     <div className="space-y-4">
       {replyOptions}
+      {fullDraft}
       <section aria-labelledby={`draft-${ws.notice.id}`} className="space-y-2">
         <h3 id={`draft-${ws.notice.id}`} className="text-sm font-semibold">The draft</h3>
         <div className="flex flex-wrap items-center gap-2">

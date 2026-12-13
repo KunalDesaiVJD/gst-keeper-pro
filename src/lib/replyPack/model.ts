@@ -216,3 +216,11 @@ export function annexureIndex(m: ReplyPackModel): PackTable {
 /** The reply's paragraphs (blank lines part them; single line breaks are kept). */
 export const replyParagraphs = (body: string): string[] =>
   body.replace(/\r\n/g, '\n').split(/\n{2,}/).map((p) => p.replace(/\s+$/g, '')).filter((p) => p.trim());
+
+/** A paragraph that is a heading of the full reply (§16 of docs/REPLY_FACTORY_POSITIONS.md):
+ *  one line, "A. PRELIMINARY OBJECTIONS", "Issue 1: ..." or "VERIFICATION". Set bold by the Word and PDF files. */
+export const isReplyHeading = (para: string): boolean => {
+  const p = para.trim();
+  if (!p || p.includes('\n') || p.length > 160) return false;
+  return /^[A-H]\.\s+[A-Z][A-Z ,&]+$/.test(p) || /^VERIFICATION$/.test(p) || /^Issue \d+:\s+\S/.test(p);
+};

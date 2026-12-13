@@ -9,13 +9,16 @@
 // "submission", "mode": "draft" | "improve", "text"?, "instructions"?, "actor"?}:
 // answered at once with the run's id ({"started": true, "run_id"}), drafted in
 // the background; the page watches notice_appeal_ai_runs. {"action": "status"}
-// says whether a way to Claude is set.
+// says whether a way to Claude is set. Since 1.5.0 (16 December 2026, §43) a
+// draft stands on the law library and the firm's filed and approved replies,
+// reads the order in full with the limitation test computed, and gets a
+// second, review pass kept on the run (notice_appeal_ai_review_save).
 import { createClient } from '@supabase/supabase-js';
 import { scrub } from '../notice-ai/claude.ts';
 import { resolveCaller, rpcKeyReader } from '../notice-ai/backend.ts';
 import { beginAppeal, type AppealDeps } from './appeal.ts';
 
-export const VERSION = 'notice-appeal-ai 1.4.0';
+export const VERSION = 'notice-appeal-ai 1.5.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -36,7 +39,7 @@ async function deps(): Promise<AppealDeps> {
     },
   };
   const { caller } = await resolveCaller(rpcKeyReader((fn) => db.rpc(fn)));
-  return { db, claude: caller };
+  return { db, claude: caller, sb };
 }
 
 Deno.serve(async (req) => {

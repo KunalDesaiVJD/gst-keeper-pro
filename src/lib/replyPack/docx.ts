@@ -6,7 +6,7 @@
 // reply), the same letterhead and paragraphs without the annexures.
 import { docxKit, saveBlob, type DocxKit } from '@/lib/docxKit';
 import { fileBase } from '@/lib/reportExport/layout';
-import { annexureIndex, packIdentification, replyParagraphs, type PackTable, type ReplyPackModel } from './model';
+import { annexureIndex, isReplyHeading, packIdentification, replyParagraphs, type PackTable, type ReplyPackModel } from './model';
 
 const FOOTER = 'Reply working papers for filing; figures from the GST portal as pulled';
 
@@ -33,7 +33,7 @@ function replyBlocks(k: DocxKit, m: ReplyPackModel): Block[] {
   const body = m.draft?.body?.trim() ? m.draft.body : '';
   return [
     ...(m.final ? [] : [k.para('DRAFT: this version is not approved for filing.', { bold: true })]),
-    ...(body ? replyParagraphs(body).map((p) => k.para(p, { justify: true })) : [k.para('No reply has been drafted for this notice yet.', { muted: true })]),
+    ...(body ? replyParagraphs(body).map((p) => (isReplyHeading(p) ? k.para(p.trim(), { bold: true }) : k.para(p, { justify: true }))) : [k.para('No reply has been drafted for this notice yet.', { muted: true })]),
   ];
 }
 

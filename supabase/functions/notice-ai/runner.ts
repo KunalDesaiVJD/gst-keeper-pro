@@ -188,7 +188,7 @@ export async function readNoticeJob(deps: Deps, claim: NoticeClaim, signal: Abor
       content: [
         ...(prepared ? [] : [{ type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data: toBase64(part?.bytes ?? doc.bytes) } }]),
         ...(part ? [{ type: 'text' as const, text: part.note }] : []),
-        { type: 'text', text: userText(claim.issue_codes ?? []) },
+        { type: 'text', text: userText(claim.issue_codes ?? [], claim.form_code) },
       ],
       schema: OUTPUT_SCHEMA,
       signal,

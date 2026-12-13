@@ -1,5 +1,6 @@
 // The Notice Response AI Assistant: drafts a reply paragraph for each issue of a
-// notice (draft), rewrites a text in the firm's style (improve) or answers a
+// notice (draft), the whole reply with its review pass (draft_full, draft/run.ts,
+// §16 and §17 of docs/REPLY_FACTORY_POSITIONS.md), rewrites a text in the firm's style (improve) or answers a
 // question about the notice (ask), from what the database hands it
 // (ai_assist_begin): the notice, its issues with the paragraphs as read, the
 // case's documents as read, the evidence prepared, the latest draft, and the
@@ -10,6 +11,7 @@
 import { AI_EFFORT, AI_MODEL } from '../_shared/aiModel.ts';
 import { scrub, type CallUsage } from './claude.ts';
 import type { Deps } from './runner.ts';
+import { draftFull, type DraftFullDeps } from './draft/run.ts';
 
 export const ASSIST_SYSTEM_PROMPT = `You are the Notice Response Assistant of a firm of chartered accountants in India that answers notices issued under GST law (the CGST Act, 2017, the State and Union Territory GST Acts, the IGST Act and their rules). Staff of the firm ask you, and a partner reviews every word before anything is filed.
 
@@ -68,7 +70,10 @@ const rs = (n: unknown) => {
 const one = (s: unknown, n = 4000) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 
 // The context as the model reads it, with the examples labelled E1, E2, …
-export function assistUserText(ctx: J): { text: string; labels: Map<string, string> } {
+// 16 December 2026 (§16): the context is no longer cut to a few hundred characters a
+// part: the reading, each issue's paragraph and each document are handed over at
+// sizes a full reply needs. blocks: what draft_full adds before the last line.
+export function assistUserText(ctx: J, blocks: string[] = []): { text: string; labels: Map<string, string> } {
   const labels = new Map<string, string>();
   const out: string[] = [];
   const n = ctx.notice ?? {};
@@ -77,12 +82,12 @@ export function assistUserText(ctx: J): { text: string; labels: Map<string, stri
     n.form_code && `Form ${n.form_code}`, n.reference_number && `reference ${n.reference_number}`, n.issue_date && `dated ${n.issue_date}`,
     n.section_of_law && `under section ${n.section_of_law}`, n.financial_year && `financial year ${n.financial_year}`,
     n.period_from && n.period_to && `period ${n.period_from} to ${n.period_to}`, rs(n.amount_of_demand) && `demand ${rs(n.amount_of_demand)}`,
-    n.due_date && `reply due ${n.due_date}`, n.issued_by && `issued by ${one(n.issued_by, 200)}`,
+    n.due_date && `reply due ${n.due_date}`, n.issued_by && `issued by ${one(n.issued_by, 300)}`, n.din && `DIN ${one(n.din, 60)}`,
   ].filter(Boolean).join(', ');
-  out.push(`The notice: ${facts || 'details not recorded'}.${n.description ? ` Portal description: ${one(n.description, 400)}.` : ''}`);
-  if (ctx.reading?.summary) out.push(`The notice as read: ${one(ctx.reading.summary, 1200)}`);
+  out.push(`The notice: ${facts || 'details not recorded'}.${n.description ? ` Portal description: ${one(n.description, 2000)}.` : ''}`);
+  if (ctx.reading?.summary) out.push(`The notice as read: ${one(ctx.reading.summary, 30000)}`);
   if (Array.isArray(ctx.reading?.documents_asked) && ctx.reading.documents_asked.length) {
-    out.push(`Documents the notice asks for: ${ctx.reading.documents_asked.map((d: unknown) => one(d, 200)).join('; ')}`);
+    out.push(`Documents the notice asks for: ${ctx.reading.documents_asked.map((d: unknown) => one(d, 500)).join('; ')}`);
   }
   const issues: J[] = Array.isArray(ctx.issues) ? ctx.issues : [];
   if (issues.length) {
@@ -94,10 +99,10 @@ export function assistUserText(ctx: J): { text: string; labels: Map<string, stri
         i.status && `status ${i.status}`,
       ].filter(Boolean).join('; ');
       out.push(`- ${bits}`);
-      if (i.detail) out.push(`  Detail: ${one(i.detail, 800)}`);
-      if (i.text) out.push(`  The paragraph as printed: ${one(i.text, 2000)}`);
-      else if (i.quote) out.push(`  Quoted from the notice: ${one(i.quote, 500)}`);
-      if (i.position) out.push(`  The firm's position typed by staff: ${one(i.position, 2000)}`);
+      if (i.detail) out.push(`  Detail: ${one(i.detail, 3000)}`);
+      if (i.text) out.push(`  The paragraph as printed: ${one(i.text, 8000)}`);
+      else if (i.quote) out.push(`  Quoted from the notice: ${one(i.quote, 1500)}`);
+      if (i.position) out.push(`  The firm's position typed by staff: ${one(i.position, 4000)}`);
     }
   } else {
     out.push('Issues: none recorded; work from the notice as read.');
@@ -106,9 +111,9 @@ export function assistUserText(ctx: J): { text: string; labels: Map<string, stri
   if (docs.length) {
     out.push('Documents of the case as read:');
     for (const d of docs) {
-      out.push(`- ${one(d.title || d.label, 200)} (${d.role}${d.doc_kind ? `, ${d.doc_kind}` : ''}${d.date ? `, ${d.date}` : ''}${d.outcome ? `, outcome ${d.outcome}` : ''}): ${one(d.summary, 600)}`);
-      for (const p of (Array.isArray(d.paragraphs) ? d.paragraphs : []).slice(0, 8)) {
-        out.push(`  ${p.kind}${p.para ? ` ${p.para}` : ''}: ${one(p.text, 700)}`);
+      out.push(`- ${one(d.title || d.label, 200)} (${d.role}${d.doc_kind ? `, ${d.doc_kind}` : ''}${d.date ? `, ${d.date}` : ''}${d.outcome ? `, outcome ${d.outcome}` : ''}): ${one(d.summary, 3000)}`);
+      for (const p of (Array.isArray(d.paragraphs) ? d.paragraphs : []).slice(0, 30)) {
+        out.push(`  ${p.kind}${p.para ? ` ${p.para}` : ''}: ${one(p.text, 3000)}`);
       }
     }
   }
@@ -116,7 +121,7 @@ export function assistUserText(ctx: J): { text: string; labels: Map<string, stri
   if (ann.length) {
     out.push(`Evidence prepared: ${ann.map((a) => [one(a.title, 160), a.financial_year, rs(a.explained_amount) && `explains ${rs(a.explained_amount)}`, rs(a.to_pay_amount) && `to pay ${rs(a.to_pay_amount)}`].filter(Boolean).join(', ')).join('; ')}`);
   }
-  if (ctx.draft?.body) out.push(`The current draft (version ${ctx.draft.version}, ${ctx.draft.status}):\n${String(ctx.draft.body).slice(0, 8000)}`);
+  if (ctx.draft?.body) out.push(`The current draft (version ${ctx.draft.version}, ${ctx.draft.status}):\n${String(ctx.draft.body).slice(0, 30000)}`);
   const ex: J[] = Array.isArray(ctx.examples) ? ctx.examples : [];
   if (ex.length) {
     out.push('Learned examples (the firm\'s own past answers, chosen by the firm):');
@@ -132,7 +137,8 @@ export function assistUserText(ctx: J): { text: string; labels: Map<string, stri
   }
   if (ctx.question) out.push(`The question: ${one(ctx.question, 2000)}`);
   if (ctx.text) out.push(`The text to improve:\n${String(ctx.text).slice(0, 12000)}`);
-  out.push(ctx.mode === 'draft' ? 'Draft the reply for each issue.' : ctx.mode === 'improve' ? 'Rewrite the text in the firm\'s style.' : 'Answer the question.');
+  out.push(...blocks);
+  out.push(ctx.mode === 'draft_full' ? 'Write the full reply.' : ctx.mode === 'draft' ? 'Draft the reply for each issue.' : ctx.mode === 'improve' ? 'Rewrite the text in the firm\'s style.' : 'Answer the question.');
   return { text: out.join('\n\n'), labels };
 }
 
@@ -164,9 +170,12 @@ export interface AssistInput {
   actor?: string | null;
 }
 
-export async function runAssist(deps: Deps, input: AssistInput): Promise<Record<string, unknown>> {
+export const ASSIST_MODES = ['draft', 'draft_full', 'ask', 'improve'] as const;
+
+/** extra.sb: a Supabase client for the law library and the firm's precedents (draft_full). */
+export async function runAssist(deps: Deps, input: AssistInput, extra: DraftFullDeps = {}): Promise<Record<string, unknown>> {
   if (!input.notice_id || !/^[0-9a-f-]{36}$/i.test(input.notice_id)) return { error: 'bad_request' };
-  const mode = input.mode === 'ask' || input.mode === 'improve' ? input.mode : 'draft';
+  const mode = input.mode === 'ask' || input.mode === 'improve' || input.mode === 'draft_full' ? input.mode : 'draft';
   const begin = await deps.db.rpc<J>('ai_assist_begin', {
     p_notice_id: input.notice_id, p_mode: mode, p_issue_id: input.issue_id || null,
     p_question: input.question || null, p_text: input.text || null, p_actor: input.actor || null,
@@ -178,6 +187,13 @@ export async function runAssist(deps: Deps, input: AssistInput): Promise<Record<
     });
   if (!deps.claude) {
     return { ...(await finish('failed', null, null, 'No Claude API key is set: save one under Reply Factory, AI, Claude API key (or set ANTHROPIC_API_KEY for the Edge Functions).', 'no_key')), error: 'no_key' };
+  }
+  if (mode === 'draft_full') {
+    // The whole reply, then its review (draft/run.ts): two calls, one run.
+    const ctx = { ...(begin.context ?? {}), mode };
+    const r = await draftFull(deps, ctx, (blocks) => assistUserText(ctx, blocks), extra);
+    if (r.error) return await finish('failed', null, r.usage, r.error.message, r.error.reason);
+    return await finish('done', r.output, r.usage, null, null);
   }
   const { text, labels } = assistUserText(begin.context ?? {});
   const out = await deps.claude({
