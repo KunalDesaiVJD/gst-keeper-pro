@@ -1,0 +1,215 @@
+# Sets up one new licensed firm from nothing (white-label Phase 3, 15 Dec 2026):
+# its own Supabase project built from supabase/baseline/, its Firm Admin login,
+# its Edge Functions, its Vercel project on its own domain, and its own Chrome
+# extension. Actions → Provision a firm → Run workflow. Read docs/WHITE_LABEL.md.
+#
+# A run that stops part way is started again with the same inputs: the steps
+# already done are kept (cached per slug) and it goes on from the one that failed.
+# To go on with a project made by hand or by an earlier run, give its ref.
+#
+# Repository secrets: SUPABASE_ACCESS_TOKEN (already set), SUPABASE_ORG_ID (the
+# Supabase organisation slug the firms' projects go in), VERCEL_TOKEN, and
+# VERCEL_TEAM_ID when the Vercel projects live in a team. Optional, for e-mail:
+# GRAPH_TENANT_ID, GRAPH_CLIENT_ID, GRAPH_CLIENT_SECRET (the sending app).
+#
+# Costs money: each firm is a new Supabase project (its own compute) and a
+# Vercel project. Only the repository's owner should run it.
+name: Provision a firm
+
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: 'Short id for the firm, letters / digits / hyphens (e.g. abc). Names its projects.'
+        required: true
+      firm_name:
+        description: 'The firm''s name (e.g. ABC & Co.). The Firm Admin can change it later.'
+        required: true
+      admin_name:
+        description: 'The Firm Admin''s login name (no @)'
+        required: true
+      admin_email:
+        description: 'The Firm Admin''s e-mail (optional)'
+        required: false
+      domain:
+        description: 'The firm''s GST Keeper address, e.g. gst.abc.com (empty = gst-keeper-<slug>.vercel.app)'
+        required: false
+      graph_sender:
+        description: 'Mailbox the firm''s e-mails go out from (optional; e-mail stays off without it)'
+        required: false
+      region:
+        description: 'Supabase region'
+        required: false
+        default: ap-south-1
+      subscription_id:
+        description: 'The firm''s subscription id from the seller''s Subscriptions screen (optional)'
+        required: false
+      project:
+        description: 'Go on with this Supabase project ref (optional; to resume)'
+        required: false
+
+concurrency:
+  group: provision-${{ inputs.slug }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_ORG_ID: ${{ secrets.SUPABASE_ORG_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_TEAM_ID: ${{ secrets.VERCEL_TEAM_ID }}
+      GRAPH_TENANT_ID: ${{ secrets.GRAPH_TENANT_ID }}
+      GRAPH_CLIENT_ID: ${{ secrets.GRAPH_CLIENT_ID }}
+      GRAPH_CLIENT_SECRET: ${{ secrets.GRAPH_CLIENT_SECRET }}
+      GRAPH_SENDER: ${{ inputs.graph_sender }}
+      OUT: dist/firm-${{ inputs.slug }}
+      # Same list as edge-functions.yml, plus the assistant (deployed there by
+      # assistant-knowledge.yml). queue-notice-alerts waits for alerts to go live.
+      FUNCTIONS: >-
+        ai-key auth-session bu-confirm-code client-password-reset doc-open
+        engagement-letter gst-assistant gst-push notice-ai notice-appeal-ai
+        notice-link-ai queue-gst-reminders send-gst-email
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Secrets present?
+        run: |
+          missing=""
+          for s in SUPABASE_ACCESS_TOKEN SUPABASE_ORG_ID VERCEL_TOKEN; do
+            [ -n "${!s}" ] || missing="$missing $s"
+          done
+          if [ -n "$missing" ]; then echo "::error::Add the repository secret(s):$missing"; exit 1; fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Steps already done (earlier runs for this slug)
+        uses: actions/cache/restore@v4
+        with:
+          path: .provision-state
+          key: provision-${{ inputs.slug }}-${{ github.run_id }}
+          restore-keys: provision-${{ inputs.slug }}-
+
+      - name: Database, Firm Admin, secrets, Vercel project, extension
+        env:
+          IN_SLUG: ${{ inputs.slug }}
+          IN_FIRM: ${{ inputs.firm_name }}
+          IN_ADMIN: ${{ inputs.admin_name }}
+          IN_EMAIL: ${{ inputs.admin_email }}
+          IN_DOMAIN: ${{ inputs.domain }}
+          IN_REGION: ${{ inputs.region }}
+          IN_SUB: ${{ inputs.subscription_id }}
+          IN_PROJECT: ${{ inputs.project }}
+        run: |
+          mkdir -p "$OUT" .provision-state
+          [ -f .provision-state/state.json ] && cp .provision-state/state.json "$OUT/state.json"
+          set +e
+          node scripts/provision-firm.mjs --out "$OUT" --slug "$IN_SLUG" --firm-name "$IN_FIRM" \
+            --admin-name "$IN_ADMIN" --admin-email "$IN_EMAIL" --domain "$IN_DOMAIN" \
+            --region "${IN_REGION:-ap-south-1}" --subscription "$IN_SUB" --project "$IN_PROJECT"
+          code=$?
+          [ -f "$OUT/state.json" ] && cp "$OUT/state.json" .provision-state/state.json
+          exit $code
+
+      - name: Keep the steps done
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .provision-state
+          key: provision-${{ inputs.slug }}-${{ github.run_id }}
+
+      - name: Read the result
+        id: r
+        run: |
+          for k in project app_origin vercel_project_id vercel_org_id domain; do
+            echo "$k=$(jq -r ".$k // \"\"" "$OUT/result.json")" >> "$GITHUB_OUTPUT"
+          done
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Edge Functions
+        env:
+          REF: ${{ steps.r.outputs.project }}
+        run: |
+          failed=""
+          for f in $FUNCTIONS; do
+            echo "::group::$f"
+            supabase functions deploy "$f" --project-ref "$REF" --yes || failed="$failed $f"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::Not deployed:$failed (run again to retry)"; exit 1; fi
+
+      - name: The app, on the firm's Vercel project
+        env:
+          VERCEL_ORG_ID: ${{ steps.r.outputs.vercel_org_id }}
+          VERCEL_PROJECT_ID: ${{ steps.r.outputs.vercel_project_id }}
+          REF: ${{ steps.r.outputs.project }}
+        run: |
+          npm ci
+          npm i -g vercel@latest
+          # The repository's .env is V. J. Desai & Co.'s; this build is the firm's.
+          rm -f .env
+          vercel pull --yes --environment=production --token "$VERCEL_TOKEN"
+          grep -q "VITE_SUPABASE_PROJECT_ID=\"\?$REF" .vercel/.env.production.local \
+            || { echo "::error::The Vercel project's VITE_SUPABASE_PROJECT_ID is not $REF"; exit 1; }
+          vercel build --prod --token "$VERCEL_TOKEN"
+          if grep -rq gcquafqxbykxkbexcdpy .vercel/output/static; then
+            echo "::error::The build still names V. J. Desai & Co.'s database; not deployed."; exit 1
+          fi
+          vercel deploy --prebuilt --prod --token "$VERCEL_TOKEN" | tee "$RUNNER_TEMP/deploy.txt"
+
+      - name: The firm's extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: extension-${{ inputs.slug }}
+          path: ${{ env.OUT }}/extension-${{ inputs.slug }}.zip
+          retention-days: 30
+
+      - name: The Firm Admin's first password (kept one day)
+        uses: actions/upload-artifact@v4
+        with:
+          name: firm-admin-${{ inputs.slug }}
+          path: ${{ env.OUT }}/firm-admin.txt
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Summary
+        if: always()
+        env:
+          IN_SLUG: ${{ inputs.slug }}
+        run: |
+          [ -f "$OUT/result.json" ] || { echo "No result: see the failed step, then run again with the same inputs." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          R="$OUT/result.json"
+          {
+            echo "## $(jq -r .firm "$R") is set up"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| App | $(jq -r .app_origin "$R") |"
+            echo "| Database | $(jq -r .supabase_url "$R") |"
+            echo "| Vercel project | $(jq -r .vercel_project "$R") |"
+            echo "| Firm Admin login | $(jq -r .admin "$R") |"
+            echo
+            echo "### Steps"
+            jq -r '.notes | to_entries[] | "- **\(.key)**: \(.value)"' "$R"
+            echo
+            echo "### Still to do by hand"
+            if [ -n "$(jq -r '.domain // ""' "$R")" ]; then
+              echo "1. In the firm's DNS: \`CNAME $(jq -r .domain "$R") → cname.vercel-dns.com\`. Vercel issues the certificate once it resolves."
+            else
+              echo "1. No domain was given: the firm uses the vercel.app address above."
+            fi
+            echo "2. Download the artifact **firm-admin-$IN_SLUG** (kept one day) and give the Firm Admin the login name and first password by phone or in person. The app asks for a new password and an authenticator at first sign-in."
+            echo "3. Give the firm the artifact **extension-$IN_SLUG** (Chrome → Extensions → Load unpacked, or the zip). Each Chrome pairs at its first sign-in."
+            echo "4. The Firm Admin fills Settings → Firm profile (logo, FRN, address, partner) and adds the firm's users."
+          } >> "$GITHUB_STEP_SUMMARY"
