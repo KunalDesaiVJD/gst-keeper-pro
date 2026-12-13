@@ -93,7 +93,7 @@ jobs:
           SELECT count(*) AS still_naming_firm FROM pg_proc WHERE pronamespace = 'public'::regnamespace
              AND prosrc LIKE '%gcquafqxbykxkbexcdpy.supabase.co%';
           SQL
-          supabase db stop --no-backup
+          supabase stop --no-backup || true
       - name: Commit the baseline to this branch
         run: |
           git config user.name "github-actions[bot]"
