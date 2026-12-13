@@ -103,3 +103,69 @@ A new table with `client_id` also gets `staff_client_scope_guard` (section 5 of
 
 Idempotent (safe twice), no UUID literals, no app or database address, no firm
 name. All SQL is run once by the firm at the end, combined with Phase 0.
+
+## Phase 2 as built (`20261214140000_approvals.sql`, 14 Dec 2026)
+
+Every name above is built as written. What the contract left open, and the
+few additions (no name above changed):
+
+- **Who decides.** A staff member who is not the requester, holds the action's
+  duty or any route step's duty up to the request's current step (escalation
+  widens, never narrows), has the client in scope (`gst_client_in_scope`), and,
+  when the request carries an amount, is within the lowest matching
+  `approval_limits` row for their level or position (action key or `'*'`), or
+  holds `approve_any`. `approval__blocker()` gives the reason; the inbox shows
+  it on rows that cannot be decided.
+- **Running the action.** `approval_decide` runs `fn(payload || {approve,
+  note, request_id, request_reason, requested_by, client_id})` inside a
+  sub-block: an error marks the request `failed` with the message in `result`
+  and keeps nothing the function did. The existing functions keep their own
+  checks, so a decider who holds the duty but not the level that function asks
+  for (e.g. `client_approval_decide`, `manual_source_allow`,
+  `builder_itc_reversal_approve`: Firm Admin) gets a `failed` request, not a
+  change. A rejection does not run `fn`, except for items already waiting on
+  their own screens (below), whose rejection is the screen's own.
+- **The seven existing approvals** are actions (`approval_actions`), each
+  `public.approval_fn_<key>(jsonb)` (not callable with the public key):
+  `client_approval` (`client_approval_decide` with the session token),
+  `manual_source_allow`, `reco_override_opening` (amount from `p_amount` or
+  payload `amount`), `twob_reopen_filed`, `advance_setoff_override` (decides
+  the PENDING row as `decideOverride` does, mirrored to `audit_log`),
+  `builder_fsi_consent` (approve sets `approved_at`; reject changes nothing and
+  hides the item until the instruction is received again),
+  `notice_reply_approval` (in_review → approved / changes_requested, as
+  `setDraftStatus`; the trigger logs it), `builder_itc_reversal` (approve with
+  the lines frozen at submission; reject = `builder_itc_reversal_withdraw`).
+  The screens are unchanged and keep working.
+- **One inbox.** `approval_inbox()` also lists what waits on those screens
+  (`approval__existing_items()`: clients pending, overrides PENDING, FSI
+  instructions received, drafts in review, ITC reversals submitted), with
+  `request_id` null; `approval_decide_item(action, ref, approve, note)` records
+  such an item as a request (asked by whoever asked on the screen, at that
+  time; payload `{ref, _title, _link}`) and decides it through
+  `approval_decide`. Their step is read from their age along the route.
+  A requester's payload may not carry `ref` or `approve`.
+- **Additions.** `approval_history(id)`; `approval_log.by_name` / `step`;
+  `approval_escalate()` is also callable by a holder of `approve_any`;
+  `approval_digest()` (pg_cron `approval-digest`, 03:30 UTC = 09:00 IST;
+  `approval-escalate` at minute 7 of every hour) queues `email_outbox` kind
+  `approval_digest` (added to `email_outbox_kind_check`), dedupe
+  `approval_digest:<user>:<IST date>`, to each duty holder with something to
+  decide (from `gst_duty_holders`), linking `tenant_app_origin()/approvals`;
+  nothing is sent while the database has no app address.
+- **Defaults.** Routes: step 1 `approve_<module>` 24 h, step 2 `approve_any`
+  48 h for clients, returns, reco, annual, notices, builder. Limits: GST
+  Manager up to ₹1,00,000 on `reco_override_opening` and
+  `builder_itc_reversal` (the two actions that carry an amount).
+  `approve_annual` has a route but no action yet.
+- **Without Phase 1** the migration makes stand-ins for `gst_can` (the two
+  manager levels hold every duty, so the limit never bites) and
+  `gst_duty_holders`; it adds the `approve_*` duties to `gst_duties` only when
+  missing, and only those it added get level holders (Firm Admin all; GST
+  Manager the module approvals except clients).
+- **App.** `src/lib/approvals.ts`, `/approvals` (`ApprovalsPage`: To decide /
+  My requests / Decided, bulk decide with one note, filters by module and
+  client, Excel / PDF through `src/lib/reportExport`), the Dashboard tile
+  (`ApprovalsDashboardTile`), `RequestApprovalButton` (reason required). The
+  page is open to all staff (no screen key); the sidebar lists it. The button
+  is not yet placed on the existing screens.

@@ -23,6 +23,7 @@ import UserManagementSection from './UserManagementSection';
 import PasswordResetRequestsSection from './PasswordResetRequestsSection';
 import AdminAlertsSection from './AdminAlertsSection';
 import ClientApprovalsSection from '@/components/clients/ClientApprovalsSection';
+import ApprovalsDashboardTile from '@/components/approvals/ApprovalsDashboardTile';
 import TargetDueAlertDialog from './TargetDueAlertDialog';
 import TaskReminderDialog from './TaskReminderDialog';
 import { ReturnType } from '@/types';
@@ -400,6 +401,8 @@ const StaffDashboard: React.FC = () => {
       {user && (
         <TaskReminderDialog open={showTaskReminder} onOpenChange={setShowTaskReminder} userId={user.id} />
       )}
+
+      <ApprovalsDashboardTile />
 
       <ClientApprovalsSection />
 
