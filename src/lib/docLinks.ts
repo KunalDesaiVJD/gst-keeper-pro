@@ -11,14 +11,18 @@
 // <a href> on any page that still names a storage address is turned into its
 // short link as it appears, so a link added later cannot show the address.
 import {
-  DOC_LINK_ORIGIN,
   docLinkId,
+  docLinkOrigin,
+  setDocLinkOrigin,
   docLinkPath,
   parseStorageUrl,
 } from '../../supabase/functions/_shared/docLink.ts';
 import { currentActorId } from '@/lib/changeLogHeaders';
 
-export { DOC_LINK_ORIGIN };
+export { docLinkOrigin };
+
+// Exports link to this app's own address (each firm's domain).
+if (typeof window !== 'undefined' && window.location?.origin) setDocLinkOrigin(window.location.origin);
 
 /** Where the login page goes after signing in, when a document link sent it (sessionStorage). */
 export const AFTER_LOGIN_KEY = 'gstk_after_login';
@@ -40,10 +44,10 @@ export function docHref(url: string | null | undefined): string | undefined {
   return docLinkPath(url, SUPABASE_URL) ?? url;
 }
 
-/** https://gst.vjdesai.com/d/<id>, for what leaves the app (exports). */
+/** <this app's address>/d/<id>, for what leaves the app (exports). */
 export function docHrefAbsolute(url: string): string {
   const p = docLinkPath(url, SUPABASE_URL);
-  return p ? `${DOC_LINK_ORIGIN}${p}` : url;
+  return p ? `${docLinkOrigin()}${p}` : url;
 }
 
 /** window.open, through the short link. */

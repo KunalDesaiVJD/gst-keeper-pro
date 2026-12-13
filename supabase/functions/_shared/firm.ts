@@ -2,6 +2,9 @@
 // Read once per isolate from firm_profile (the Firm Admin's Settings > Firm profile)
 // with the service key; until then, and where the read fails, a neutral default.
 // Call `await loadFirm()` at the top of a handler that builds an e-mail or a prompt.
+// Phase 2: it also reads this database's app address (tenant_instance.app_origin,
+// writable only by tenant_instance_set in the SQL editor) for every link it e-mails.
+import { setDocLinkOrigin } from './docLink.ts';
 export interface Firm {
   name: string;
   shortName: string;
@@ -48,6 +51,15 @@ export async function loadFirm(): Promise<Firm> {
   const url = Deno.env.get('SUPABASE_URL');
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   if (!url || !key) return FIRM;
+  try {
+    const r = await fetch(`${url}/rest/v1/tenant_instance?select=app_origin&limit=1`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+    });
+    const rows = r.ok ? await r.json() : [];
+    if (Array.isArray(rows) && rows[0]?.app_origin) setDocLinkOrigin(String(rows[0].app_origin));
+  } catch {
+    // keep the last address; an empty one refuses reset links and leaves file links as they are
+  }
   for (const cols of ['name,short_name,designation,email,phone', 'name,designation,email,phone']) {
     try {
       const r = await fetch(`${url}/rest/v1/firm_profile?select=${cols}&limit=1`, {

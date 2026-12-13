@@ -3,16 +3,19 @@
 // firm. The firm's name, FRN, address, partner, e-mail and logo come only from
 // firm_profile (src/lib/firmBrand.ts in the app, supabase/functions/_shared/firm.ts
 // in Edge Functions). Comments may name the firm (history); code and text may not.
-// Run by `npm run typecheck`. Addresses (gst.vjdesai.com, the Supabase project)
-// are Phase 2's and are checked there, not here. docs/WHITE_LABEL.md.
+// Run by `npm run typecheck`. Since Phase 2 (14 Dec 2026) the app's and the
+// database's addresses too: the app uses window.location.origin and its .env,
+// Edge Functions tenant_instance (loadFirm) and SUPABASE_URL; the extension's
+// own copy (extension/config.js, manifest.json) is built per firm by
+// scripts/build-extension.mjs and is not scanned. docs/WHITE_LABEL.md.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const FIRM = /V\. ?J\. ?Desai|VJ Desai|113541W|Ratnaakar|9426662515|153784|Kunal|gst@vjdesai\.com|@vjdesai\.com|['"`]vjdesai\.com['"`]/;
+const FIRM = /gst\.vjdesai\.com|gcquafqxbykxkbexcdpy|V\. ?J\. ?Desai|VJ Desai|113541W|Ratnaakar|9426662515|153784|Kunal|gst@vjdesai\.com|@vjdesai\.com|['"`]vjdesai\.com['"`]/;
 const SCAN = ['src', 'supabase/functions', 'index.html'];
-const SKIP = [/\/test\//, /\.test\.ts$/, /src\/integrations\/supabase\/types\.ts$/];
+const SKIP = [/\/test\//, /\.test\.ts$/, /src\/integrations\/supabase\/types\.ts$/, /supabase\/functions\/.*README\.md$/];
 
 const files = [];
 const walk = (p) => {

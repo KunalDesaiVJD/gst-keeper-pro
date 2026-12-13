@@ -1,5 +1,6 @@
 // The reset e-mail. Fixed in code on purpose: email_templates can be edited by
 // anyone holding the anon key, and this message carries a sign-in link.
+import { docLinkOrigin } from '../_shared/docLink.ts';
 import { FIRM } from '../_shared/firm.ts';
 const escFirm = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 import { buildEmailHtml } from '../_shared/email.ts';
@@ -20,15 +21,17 @@ export const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 /**
- * The app's address, fixed in code. The database fixes it too
- * (client_password_reset_claim); it is never read from a setting, since the
- * app's tables can be changed with the anon key and a link to another site
- * would hand that site a working token.
+ * The app's address: this database's tenant_instance.app_origin (white-label
+ * Phase 2), read with the service key by loadFirm(). That row has no write
+ * grant for the anon or authenticated keys (only tenant_instance_set, SQL
+ * editor), so the app's users cannot point a link at another site, which would
+ * hand that site a working token. The database builds the link from the same
+ * row (client_password_reset_claim). Unset = every link refused.
  */
-export const APP_ORIGIN = 'https://gst.vjdesai.com';
+export const appOrigin = (): string => docLinkOrigin();
 
 /** The sign-in page, always on the app's own address. */
-export const LOGIN_URL = `${APP_ORIGIN}/login`;
+export const loginUrl = (): string => `${appOrigin()}/login`;
 
 /**
  * The link to e-mail: exactly the app's reset page with this row's token.
@@ -37,7 +40,9 @@ export const LOGIN_URL = `${APP_ORIGIN}/login`;
  */
 export function checkedLink(row: Pick<ClaimedLink, 'token' | 'link'>): string {
   const token = String(row.token ?? '');
-  const expected = `${APP_ORIGIN}/reset-password#token=${token}`;
+  const origin = appOrigin();
+  if (!origin) throw new Error('This database has no app address (tenant_instance); no reset link is sent.');
+  const expected = `${origin}/reset-password#token=${token}`;
   if (!/^[0-9a-f]{64}$/.test(token) || row.link !== expected) {
     throw new Error('refused: the reset link does not point at the app');
   }
@@ -48,7 +53,7 @@ export function resetEmail(row: ClaimedLink): { subject: string; html: string } 
   // The link is ours (the fixed address plus a hex token, checked); it is
   // still escaped like everything else that goes into the HTML.
   const link = esc(checkedLink(row));
-  const login = esc(LOGIN_URL);
+  const login = esc(loginUrl());
   const opening = row.via === 'staff'
     ? 'Our team has sent you this link so that you can set a new password for the GST client portal of ' + escFirm(FIRM.name) + '.'
     : 'We received a request to reset the password you use to sign in to the GST client portal of ' + escFirm(FIRM.name) + '.';

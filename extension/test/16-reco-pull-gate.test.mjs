@@ -164,6 +164,7 @@ gateAnswer = { status: 200, body: { ok: false, reasons: [{ code: 'suspended_not_
     chrome: { ...chromeApi, runtime: { ...chromeApi.runtime, sendMessage: (msg, cb) => bgListener(msg, {}, cb) } },
     window: win, location: { origin: 'https://gst.vjdesai.com' }, console, setTimeout, clearTimeout, JSON, Promise,
   });
+  vm.runInContext(read('config.js'), ab, { filename: 'config.js' }); // the manifest loads it first
   vm.runInContext(read('appbridge.js'), ab, { filename: 'appbridge.js' });
   pageListener({ source: win, origin: 'https://gst.vjdesai.com', data: { __gstkPushGstr3b: pushInfo } });
   await new Promise((r) => setTimeout(r, 30));

@@ -7,14 +7,14 @@
 import { FIRM } from './firm.ts';
 
 const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-import { DOC_LINK_ORIGIN, docLinkPath } from './docLink.ts';
+import { docLinkOrigin, docLinkPath } from './docLink.ts';
 
 type EmailVars = Record<string, string | null | undefined>;
 
 // A stored file is linked by its short link, never by its storage address.
 const docLink = (url: string): string => {
   const p = docLinkPath(url, (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno?.env.get('SUPABASE_URL') ?? '');
-  return p ? `${DOC_LINK_ORIGIN}${p}` : url;
+  return p && docLinkOrigin() ? `${docLinkOrigin()}${p}` : url;
 };
 
 interface ShellMeta {

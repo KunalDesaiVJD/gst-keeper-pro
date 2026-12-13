@@ -3,6 +3,10 @@
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
 import { makeHandler, mintToken, tokenHash, type Deps } from '../handler.ts';
 import { letterEmail } from '../message.ts';
+import { setDocLinkOrigin } from '../../_shared/docLink.ts';
+
+// The database's tenant_instance.app_origin, as loadFirm() would set it.
+setDocLinkOrigin('https://gst.vjdesai.com');
 
 const LETTER = '11111111-2222-4333-8444-555555555555';
 const CODE = '66666666-7777-4888-8999-000000000000';

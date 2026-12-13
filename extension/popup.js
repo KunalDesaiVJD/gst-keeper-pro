@@ -3,7 +3,7 @@
   // src/lib/extensionVersion.ts; keep them in step when the app raises them.
   const MIN_VERSION = '0.4.0';
   const RECOMMENDED_VERSION = '0.7.1';
-  const APP_URL = 'https://gst.vjdesai.com';
+  const APP_URL = ((globalThis.GSTK_CONFIG && globalThis.GSTK_CONFIG.APP_ORIGINS) || [])[0] || '';
   const DASHBOARD_URL = APP_URL + '/notices-dashboard';
   const LOGIN_URL = 'https://services.gst.gov.in/services/login';
   const MIN_PER_CLIENT = 2.5;

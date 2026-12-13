@@ -62,7 +62,7 @@ const SAMPLE: Record<string, string> = {
   unit_count: '3 units',
   unit_table: 'Unit A-101: Rs. 45,00,000.00\nUnit A-102: Rs. 52,00,000.00\nUnit A-103: Rs. 39,00,000.00 (taxable from its sale deed of 02 Sep 2026)',
   total_value: '1,36,00,000.00',
-  confirm_link: 'https://gst.vjdesai.com/agreement-confirm/3f9c…',
+  get confirm_link() { return `${window.location.origin}/agreement-confirm/3f9c…`; },
   bill_count: '12 documents',
   table_html: '<p style="margin:0 0 8px;font-weight:600;color:#0f2b46;">By supplier</p><p style="margin:0 0 18px;color:#64748b;font-size:12px;">(The supplier table of the client\'s documents appears here; every document is in the attached Excel.)</p>',
   itc_total: '₹1,84,320.00',

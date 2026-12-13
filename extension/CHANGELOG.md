@@ -2,6 +2,12 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-14 — 0.21.5: one build per firm (v0.21.5)
+
+- **The app's address is no longer typed into the code** (white-label Phase 2). `config.js` now carries `APP_ORIGINS` (the firm's own GST Keeper domain first, then its preview addresses) beside `SUPABASE_URL` and the public key; the app bridge answers only those origins, the popup opens the first, and the "not paired" message names it. The manifest loads `config.js` before `appbridge.js`.
+- **`node scripts/build-extension.mjs`** writes one firm's copy: its `config.js`, the manifest's Supabase host permission, the app-bridge matches for its domain and its own extension name, zipped for Chrome. The copy in this folder stays V. J. Desai & Co.'s, so nothing changes for the firm.
+- Tests load `config.js` before `appbridge.js`, as the manifest does; `test/17-actor-headers.test.mjs` expects 0.21.5.
+
 ## 2026-12-12 — 0.21.4: GSTR-1A figures for GSTR-9 (v0.21.4)
 
 - **A new mode, `gstr1a_pull`**, for the GSTR-9 Annual Return module (from FY 2024-25 the portal's system-computed Tables 4 and 5 include GSTR-1A). Started with `__gstkPullSection { clientId, mode: 'gstr1a_pull', period_months: ['MM/YYYY', …], actorId }` (a month that is not `MM/YYYY` is refused), or queued in a Pull. Before 0.21.4 a GSTR-1A was only recorded as filed (its ARN, seen next to the GSTR-1 on e-Filed Returns).

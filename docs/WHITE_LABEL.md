@@ -113,3 +113,38 @@ grievance officer, the firm's e-mail domains, the product name on screens).
 - **Release order**: run the migration and the data fix on the live database first, then
   merge (the app asks for the new columns; before them it falls back to the old ones and
   shows no logo).
+
+## Phase 2: the firm's own domain and extension (14 Dec 2026)
+
+No code names the app's or the database's address any more (`verify-tenant-branding.mjs` checks
+`src/`, `supabase/functions/` and `index.html` for this firm's domain and project too).
+
+- **App**: talks to the database its `.env` names (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
+  set per Vercel project); links that leave the app (exports, the `/d/<id>` short links) use
+  `window.location.origin`, so they carry the firm's own domain (`setDocLinkOrigin` in
+  `supabase/functions/_shared/docLink.ts`, set by `src/lib/docLinks.ts`).
+- **Edge Functions**: `loadFirm()` (`_shared/firm.ts`) also reads `tenant_instance.app_origin` with the
+  service key; every e-mailed link (document links, the engagement letter, the password reset page,
+  the sign-in link) is on that address. `tenant_instance` has no write grant for the public key
+  (only `tenant_instance_set`, SQL editor), so nobody using the app can point a reset link elsewhere;
+  with no address set, `client-password-reset` sends nothing (reported failed).
+- **Extension 0.21.5**: `config.js` carries `APP_ORIGINS` (the app bridge answers only those, the popup
+  opens the first). `node scripts/build-extension.mjs --project <ref> --anon-key <public key>
+  --app-origin https://gst.<firm>.com --name "<Firm> GST Keeper Sync"` writes the firm's copy and its
+  zip (its `config.js`, Supabase host permission, app-bridge matches and name; refuses a service key,
+  the two projects that are not firms, and any leftover of another firm's address). The copy in
+  `extension/` is V. J. Desai & Co.'s own.
+
+### Putting a firm on its own domain (one time, per firm)
+
+1. In the firm's DNS: `CNAME gst.<firm>.com → cname.vercel-dns.com` (the firm's IT, or Kunal with its DNS login).
+2. In the firm's Vercel project: Settings → Domains → add `gst.<firm>.com` (Vercel issues the certificate);
+   Environment Variables `VITE_SUPABASE_URL`, `VITE_SUPABASE_PROJECT_ID`, `VITE_SUPABASE_PUBLISHABLE_KEY`
+   of the firm's Supabase project.
+3. In the firm's database (SQL editor): `SELECT public.tenant_instance_set('https://<ref>.supabase.co',
+   'https://gst.<firm>.com', '<anon key>');`
+4. Edge Function secrets of the firm's project: `GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, `GRAPH_CLIENT_SECRET`,
+   `GRAPH_SENDER` (the firm's own Microsoft 365 mailbox, or the shared sending mailbox).
+5. Build its extension (above) and give the firm the zip; each Chrome pairs on its first sign-in.
+
+Phase 3 runs steps 2 to 5 from one GitHub Action.

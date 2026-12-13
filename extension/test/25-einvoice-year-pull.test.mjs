@@ -199,6 +199,7 @@ const page = vm.createContext({
   window: { addEventListener() {}, postMessage: (m, o) => posted.push({ m, o }) },
   document: { addEventListener() {}, readyState: 'complete' },
 });
+vm.runInContext(read('config.js'), page, { filename: 'config.js' }); // the manifest loads it first
 vm.runInContext(read('appbridge.js'), page, { filename: 'appbridge.js' });
 await local.set({ gstk_einvoice_year_result: { ok: true, clientId: 'c1', periods: [{ period: '04/2026', status: 'imported', note: '', docs: 1 }], at: 1 } });
 await new Promise((r) => setTimeout(r, 20));

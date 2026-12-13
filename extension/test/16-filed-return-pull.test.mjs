@@ -515,6 +515,7 @@ async function bridge(origin, msg) {
   };
   win.window = win;
   const ctx = vm.createContext(win);
+  vm.runInContext(read('config.js'), ctx, { filename: 'config.js' }); // the manifest loads it first
   vm.runInContext(read('appbridge.js'), ctx, { filename: 'appbridge.js' });
   // The page's own window, as the bridge sees it (the context's global).
   const self = vm.runInContext('globalThis', ctx);

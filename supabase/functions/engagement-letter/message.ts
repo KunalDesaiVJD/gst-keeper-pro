@@ -7,13 +7,13 @@
 // anon key, and these messages carry the link and the code that sign for a client.
 import { FIRM } from '../_shared/firm.ts';
 import { buildEmailHtml } from '../_shared/email.ts';
-import { DOC_LINK_ORIGIN } from '../_shared/docLink.ts';
+import { docLinkOrigin } from '../_shared/docLink.ts';
 
 export const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 /** The page of a letter's link: always the firm's own address, never one read from a setting. */
-export const letterLink = (token: string) => `${DOC_LINK_ORIGIN}/engagement/${encodeURIComponent(token)}`;
+export const letterLink = (token: string) => `${docLinkOrigin()}/engagement/${encodeURIComponent(token)}`;
 
 /** One address, as the database checked it (no list, no display name). */
 export function checkedAddress(to: unknown): string {
@@ -137,7 +137,7 @@ export function firmCopyEmail(s: SignedLetter): { subject: string; html: string 
       signed_by: esc(`${s.signer_name}, ${s.signer_capacity}`),
       signed_on: esc(istDateTime(s.signed_at)),
       letter_ref: esc(s.ref),
-      cta_url: `${DOC_LINK_ORIGIN}/notices-reply-factory?tab=consent&letter=${encodeURIComponent(s.id)}`,
+      cta_url: `${docLinkOrigin()}/notices-reply-factory?tab=consent&letter=${encodeURIComponent(s.id)}`,
       cta_label: 'Open the record',
     },
   });

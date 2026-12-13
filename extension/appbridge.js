@@ -10,7 +10,7 @@
 //     filing_record_pull (0.15.0).
 
 const EXT_VERSION = chrome.runtime.getManifest().version;
-const ALLOWED_ORIGINS = ['https://gst.vjdesai.com', 'https://gst-keeper-pro.vercel.app'];
+const ALLOWED_ORIGINS = (globalThis.GSTK_CONFIG && globalThis.GSTK_CONFIG.APP_ORIGINS) || [];
 
 // 0.8.6: the return a push result belongs to, as the page asked for it.
 const pushTarget = (info) => ({ clientId: info.clientId || null, period_month: info.period_month || null });
