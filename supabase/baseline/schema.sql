@@ -3994,7 +3994,7 @@ BEGIN
   v_sent := public.notice_alert_enqueue(
     'E17_client_portal_access', v_c.email, v_c.name, NULL,
     jsonb_build_object('client_name', v_c.name, 'gstin', coalesce(v_c.gstin, ''),
-                       'staff_name', coalesce(nullif(btrim(p_actor_name), ''), 'V. J. Desai & Co. (GST Team)')),
+                       'staff_name', coalesce(nullif(btrim(p_actor_name), ''), (public.firm_short_name() || ' (GST Team)'))),
     'E17:' || p_client_id || ':' || p_kind || ':' || to_char(clock_timestamp() AT TIME ZONE 'Asia/Kolkata', 'YYYYMMDD'),
     NULL, p_client_id, NULL, false,
     CASE p_kind WHEN 'password' THEN 'client_portal_password' ELSE 'client_portal_locked' END);
@@ -5106,7 +5106,7 @@ BEGIN
      AND k.claimed_at IS NOT NULL AND k.send_error IS NULL;
 
   IF n.mine_link_day >= 10 THEN
-    RAISE EXCEPTION 'We have sent 10 codes to this address today for this link. Please try again tomorrow, or write to us at gst@vjdesai.com.'
+    RAISE EXCEPTION 'We have sent 10 codes to this address today for this link. Please try again tomorrow, or write to us at %.', public.firm_email()
       USING ERRCODE = 'check_violation';
   END IF;
   IF n.mine_link_hour >= 5 THEN
@@ -5129,7 +5129,7 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   IF n.mine_all_day >= 20 THEN
-    RAISE EXCEPTION 'We have sent 20 codes to this address today from your connection, over all our links. Please try again tomorrow, or write to us at gst@vjdesai.com.'
+    RAISE EXCEPTION 'We have sent 20 codes to this address today from your connection, over all our links. Please try again tomorrow, or write to us at %.', public.firm_email()
       USING ERRCODE = 'check_violation';
   END IF;
   IF v_caller_hour >= 20 THEN
@@ -5137,7 +5137,7 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   IF n.address_day >= 40 OR (n.address_day >= 30 AND n.mine_all_day >= 2) THEN
-    RAISE EXCEPTION 'Too many codes were e-mailed to this address today. Please try again tomorrow, or write to us at gst@vjdesai.com.'
+    RAISE EXCEPTION 'Too many codes were e-mailed to this address today. Please try again tomorrow, or write to us at %.', public.firm_email()
       USING ERRCODE = 'check_violation';
   END IF;
   IF v_link_hour >= 80 OR (v_link_hour >= 60 AND n.mine_link_day >= 2) THEN
@@ -5190,7 +5190,7 @@ BEGIN
          AND c2.caller IS NOT DISTINCT FROM k.caller
          AND c2.created_at > now() - interval '24 hours') >= 10 THEN
     RETURN v_no || jsonb_build_object('message',
-      'Too many wrong codes for this address today. Please try again tomorrow, or write to us at gst@vjdesai.com.');
+      'Too many wrong codes for this address today. Please try again tomorrow, or write to us at ' || public.firm_email() || '.');
   END IF;
   -- Never claimed, or over a ceiling: the mailer did not e-mail it.
   IF k.claimed_at IS NULL OR k.send_error IS NOT NULL THEN
@@ -5298,8 +5298,8 @@ CREATE OR REPLACE FUNCTION "public"."builder_bu_confirm_is_staff"("p" "text") RE
     LANGUAGE "sql" STABLE
     SET "search_path" TO 'public'
     AS $$
-  SELECT split_part(lower(btrim(COALESCE(p, ''))), '@', 2) = 'vjdesai.com'
-      OR split_part(lower(btrim(COALESCE(p, ''))), '@', 2) LIKE '%.vjdesai.com'
+  SELECT split_part(lower(btrim(COALESCE(p, ''))), '@', 2) = ANY (public.firm_email_domains())
+      OR EXISTS (SELECT 1 FROM unnest(public.firm_email_domains()) d WHERE split_part(lower(btrim(COALESCE(p, ''))), '@', 2) LIKE '%.' || d)
       OR EXISTS (SELECT 1
                    FROM public.profiles pr
                    JOIN public.user_roles r ON r.user_id = pr.user_id
@@ -9504,9 +9504,9 @@ BEGIN
     'period', public.filing_period_words(p_row.period_month),
     'arn', COALESCE(p_row.arn, ''),
     'filing_date', COALESCE(to_char(p_row.filed_date, 'YYYY-MM-DD'), ''),
-    'staff_name', COALESCE(NULLIF(btrim(v_staff), ''), 'V. J. Desai & Co. (GST Team)'),
-    'firm_name', 'V. J. Desai & Co. LLP',
-    'firm_email', 'gst@vjdesai.com',
+    'staff_name', COALESCE(NULLIF(btrim(v_staff), ''), (public.firm_short_name() || ' (GST Team)')),
+    'firm_name', public.firm_name(),
+    'firm_email', public.firm_email(),
     'firm_phone', '',
     'due_date', '',
     'data_by_date', '');
@@ -10263,6 +10263,182 @@ $$;
 
 
 ALTER FUNCTION "public"."firm_admin_insert"("p_first_name" "text", "p_email" "text", "p_temp_password" "text") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."firm_email"() RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+  SELECT (SELECT email FROM public.firm_profile WHERE id)
+$$;
+
+
+ALTER FUNCTION "public"."firm_email"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."firm_email_domains"() RETURNS "text"[]
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+  SELECT COALESCE(NULLIF((SELECT email_domains FROM public.firm_profile WHERE id), '{}'),
+                  ARRAY[split_part((SELECT lower(email) FROM public.firm_profile WHERE id), '@', 2)])
+$$;
+
+
+ALTER FUNCTION "public"."firm_email_domains"() OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."firm_name"() RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+  SELECT COALESCE((SELECT name FROM public.firm_profile WHERE id), 'Your firm')
+$$;
+
+
+ALTER FUNCTION "public"."firm_name"() OWNER TO "postgres";
+
+
+CREATE TABLE IF NOT EXISTS "public"."firm_profile_log" (
+    "id" bigint NOT NULL,
+    "at" timestamp with time zone DEFAULT "now"() NOT NULL,
+    "user_id" "uuid",
+    "user_name" "text",
+    "changed" "text"[] NOT NULL,
+    "before" "jsonb" NOT NULL,
+    "after" "jsonb" NOT NULL
+);
+
+
+ALTER TABLE "public"."firm_profile_log" OWNER TO "postgres";
+
+
+COMMENT ON TABLE "public"."firm_profile_log" IS 'Every save of firm_profile (logo bytes left out). Private: read through firm_profile_history.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."firm_profile_history"("p_token" "text", "p_limit" integer DEFAULT 50) RETURNS SETOF "public"."firm_profile_log"
+    LANGUAGE "plpgsql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+DECLARE s public.auth_sessions := public.auth_session_of(p_token);
+BEGIN
+  IF s.id IS NULL OR s.ended_at IS NOT NULL OR s.user_kind <> 'staff'
+     OR COALESCE(public.staff_level_of(s.user_id), '') NOT IN ('firm_admin', 'gst_manager') THEN
+    RAISE EXCEPTION 'Only the Firm Admin or a GST Manager sees the firm profile history.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN QUERY SELECT * FROM public.firm_profile_log ORDER BY at DESC LIMIT LEAST(GREATEST(p_limit, 1), 500);
+END $$;
+
+
+ALTER FUNCTION "public"."firm_profile_history"("p_token" "text", "p_limit" integer) OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."firm_profile_save"("p_token" "text", "p_patch" "jsonb") RETURNS "jsonb"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'extensions'
+    AS $_$
+DECLARE
+  s        public.auth_sessions := public.auth_session_of(p_token);
+  v_old    public.firm_profile;
+  v_new    public.firm_profile;
+  v_key    text;
+  v_keys   text[] := ARRAY['name','short_name','designation','frn','address','city','email','phone','website',
+                           'partner_name','partner_membership_no','grievance_name','grievance_email','product_name',
+                           'logo_data','logo_width','logo_height','icon_data','email_domains'];
+  v_req    text[] := ARRAY['name','designation','frn','address','city','email','partner_name','partner_membership_no','product_name'];
+  v_changed text[] := '{}';
+  v_who    text;
+  v_strip  text[] := ARRAY['logo_data','icon_data'];
+BEGIN
+  IF s.id IS NULL OR s.ended_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Your sign-in has ended. Please log in again.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF s.user_kind <> 'staff' OR COALESCE(public.staff_level_of(s.user_id), '') <> 'firm_admin' THEN
+    RAISE EXCEPTION 'Only the Firm Admin changes the firm profile.' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF jsonb_typeof(p_patch) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Nothing to save.' USING ERRCODE = 'check_violation';
+  END IF;
+  FOR v_key IN SELECT jsonb_object_keys(p_patch) LOOP
+    IF NOT v_key = ANY (v_keys) THEN
+      RAISE EXCEPTION 'The firm profile has no field "%".', v_key USING ERRCODE = 'check_violation';
+    END IF;
+  END LOOP;
+
+  SELECT * INTO v_old FROM public.firm_profile WHERE id FOR UPDATE;
+  IF v_old.id IS NULL THEN
+    RAISE EXCEPTION 'This database has no firm profile row.' USING ERRCODE = 'no_data_found';
+  END IF;
+
+  -- Text fields trimmed; an empty optional field becomes NULL.
+  v_new := jsonb_populate_record(v_old, (
+    SELECT COALESCE(jsonb_object_agg(k, CASE
+             WHEN jsonb_typeof(v) = 'string' AND k NOT IN ('logo_data', 'icon_data')
+               THEN COALESCE(to_jsonb(NULLIF(btrim(v #>> '{}'), '')), 'null'::jsonb)
+             WHEN k = 'email_domains' AND jsonb_typeof(v) = 'array'
+               THEN (SELECT COALESCE(jsonb_agg(DISTINCT lower(btrim(d #>> '{}'))) FILTER (WHERE btrim(d #>> '{}') <> ''), '[]'::jsonb)
+                       FROM jsonb_array_elements(v) d)
+             ELSE v END), '{}'::jsonb)
+      FROM jsonb_each(p_patch) AS e(k, v)));
+
+  FOREACH v_key IN ARRAY v_req LOOP
+    IF COALESCE(btrim(to_jsonb(v_new) ->> v_key), '') = '' THEN
+      RAISE EXCEPTION 'Fill in %: it is printed on every working paper.', replace(v_key, '_', ' ') USING ERRCODE = 'check_violation';
+    END IF;
+  END LOOP;
+  IF v_new.email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' THEN
+    RAISE EXCEPTION 'The firm e-mail does not look like an e-mail address.' USING ERRCODE = 'check_violation';
+  END IF;
+  IF (v_new.logo_data IS NULL) <> (v_new.logo_width IS NULL) THEN
+    RAISE EXCEPTION 'A logo needs its width and height.' USING ERRCODE = 'check_violation';
+  END IF;
+
+  FOREACH v_key IN ARRAY v_keys LOOP
+    IF (to_jsonb(v_old) -> v_key) IS DISTINCT FROM (to_jsonb(v_new) -> v_key) THEN
+      v_changed := v_changed || v_key;
+    END IF;
+  END LOOP;
+  IF cardinality(v_changed) = 0 THEN
+    RETURN jsonb_build_object('changed', '[]'::jsonb);
+  END IF;
+
+  SELECT NULLIF(btrim(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), '') INTO v_who
+    FROM public.profiles WHERE user_id = s.user_id;
+  v_new.updated_at := now();
+  v_new.updated_by := COALESCE(v_who, 'Firm Admin');
+
+  UPDATE public.firm_profile SET
+    name = v_new.name, short_name = v_new.short_name, designation = v_new.designation, frn = v_new.frn,
+    address = v_new.address, city = v_new.city, email = v_new.email, phone = v_new.phone, website = v_new.website,
+    partner_name = v_new.partner_name, partner_membership_no = v_new.partner_membership_no,
+    grievance_name = v_new.grievance_name, grievance_email = v_new.grievance_email, product_name = v_new.product_name,
+    logo_data = v_new.logo_data, logo_width = v_new.logo_width, logo_height = v_new.logo_height,
+    icon_data = v_new.icon_data, email_domains = v_new.email_domains,
+    updated_at = v_new.updated_at, updated_by = v_new.updated_by
+  WHERE id;
+
+  INSERT INTO public.firm_profile_log (user_id, user_name, changed, before, after)
+  VALUES (s.user_id, v_new.updated_by, v_changed,
+          to_jsonb(v_old) - v_strip || jsonb_build_object('logo_set', v_old.logo_data IS NOT NULL, 'icon_set', v_old.icon_data IS NOT NULL),
+          to_jsonb(v_new) - v_strip || jsonb_build_object('logo_set', v_new.logo_data IS NOT NULL, 'icon_set', v_new.icon_data IS NOT NULL));
+
+  RETURN jsonb_build_object('changed', to_jsonb(v_changed), 'updated_at', v_new.updated_at);
+END $_$;
+
+
+ALTER FUNCTION "public"."firm_profile_save"("p_token" "text", "p_patch" "jsonb") OWNER TO "postgres";
+
+
+CREATE OR REPLACE FUNCTION "public"."firm_short_name"() RETURNS "text"
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public'
+    AS $$
+  SELECT COALESCE((SELECT COALESCE(short_name, name) FROM public.firm_profile WHERE id), 'Your firm')
+$$;
+
+
+ALTER FUNCTION "public"."firm_short_name"() OWNER TO "postgres";
 
 
 CREATE OR REPLACE FUNCTION "public"."fmt_inr"("p" numeric) RETURNS "text"
@@ -17984,9 +18160,9 @@ BEGIN
 
   v_raw := jsonb_build_object(
              'contact_person', coalesce(p_to_name, ''),
-             'staff_name', CASE WHEN v_client THEN 'V. J. Desai & Co. (GST Team)' ELSE '' END,
-             'firm_name', 'V. J. Desai & Co. LLP',
-             'firm_email', 'gst@vjdesai.com')
+             'staff_name', CASE WHEN v_client THEN (public.firm_short_name() || ' (GST Team)') ELSE '' END,
+             'firm_name', public.firm_name(),
+             'firm_email', public.firm_email())
            || coalesce(p_vars, '{}'::jsonb);
 
   -- Colour by days left: two days or less (or overdue) red, a week amber.
@@ -25032,7 +25208,7 @@ BEGIN p_actor_id := public.gst_actor(p_actor_id);
       'financial_year', coalesce(v_n.financial_year, ''),
       'document_list', v_items, 'document_count', v_count::text,
       -- Signed by the person who asked, not "automated alert".
-      'staff_name', coalesce(nullif(btrim(p_actor_name), ''), 'V. J. Desai & Co. (GST Team)')),
+      'staff_name', coalesce(nullif(btrim(p_actor_name), ''), (public.firm_short_name() || ' (GST Team)'))),
     -- One e-mail per notice per minute: a double click sends once.
     'E12:' || p_notice_id || ':' || to_char(clock_timestamp() AT TIME ZONE 'Asia/Kolkata', 'YYYYMMDDHH24MI'),
     p_notice_id, v_n.client_id);
@@ -39311,14 +39487,35 @@ CREATE TABLE IF NOT EXISTS "public"."firm_profile" (
     "grievance_email" "text",
     "updated_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "updated_by" "text",
-    CONSTRAINT "firm_profile_id_check" CHECK ("id")
+    "short_name" "text",
+    "website" "text",
+    "product_name" "text" DEFAULT 'GST Keeper'::"text" NOT NULL,
+    "logo_data" "text",
+    "logo_width" integer,
+    "logo_height" integer,
+    "icon_data" "text",
+    "email_domains" "text"[] DEFAULT '{}'::"text"[] NOT NULL,
+    CONSTRAINT "firm_profile_domains_ok" CHECK (("array_to_string"("email_domains", ','::"text") ~ '^([a-z0-9-]+(\.[a-z0-9-]+)+(,[a-z0-9-]+(\.[a-z0-9-]+)+)*)?$'::"text")),
+    CONSTRAINT "firm_profile_id_check" CHECK ("id"),
+    CONSTRAINT "firm_profile_logo_ok" CHECK (((("logo_data" IS NULL) OR (("logo_data" ~ '^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$'::"text") AND ("length"("logo_data") <= 700000) AND (("logo_width" >= 1) AND ("logo_width" <= 6000)) AND (("logo_height" >= 1) AND ("logo_height" <= 6000)))) AND (("icon_data" IS NULL) OR (("icon_data" ~ '^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$'::"text") AND ("length"("icon_data") <= 200000)))))
 );
 
 
 ALTER TABLE "public"."firm_profile" OWNER TO "postgres";
 
 
-COMMENT ON TABLE "public"."firm_profile" IS 'The firm''s own details, kept once: name, FRN, address, the engagement partner and membership number, the DPDP grievance officer. Read by the engagement letter (version 2 on); written only by a migration (20261028130000).';
+COMMENT ON TABLE "public"."firm_profile" IS 'The firm''s own details and branding, kept once: name, FRN, address, partner, grievance officer, logo, e-mail domains. Read by every screen, export and e-mail; changed only by firm_profile_save (Firm Admin). docs/WHITE_LABEL.md.';
+
+
+
+ALTER TABLE "public"."firm_profile_log" ALTER COLUMN "id" ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME "public"."firm_profile_log_id_seq"
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 
@@ -44969,6 +45166,11 @@ ALTER TABLE ONLY "public"."filing_status"
 
 ALTER TABLE ONLY "public"."filing_status"
     ADD CONSTRAINT "filing_status_unique_client_return_month" UNIQUE ("client_id", "return_type", "period_month");
+
+
+
+ALTER TABLE ONLY "public"."firm_profile_log"
+    ADD CONSTRAINT "firm_profile_log_pkey" PRIMARY KEY ("id");
 
 
 
@@ -51883,6 +52085,9 @@ CREATE POLICY "filing_status_log_public" ON "public"."filing_status_log" USING (
 ALTER TABLE "public"."firm_profile" ENABLE ROW LEVEL SECURITY;
 
 
+ALTER TABLE "public"."firm_profile_log" ENABLE ROW LEVEL SECURITY;
+
+
 CREATE POLICY "firm_profile_read" ON "public"."firm_profile" FOR SELECT USING (true);
 
 
@@ -56633,6 +56838,48 @@ GRANT ALL ON FUNCTION "public"."firm_admin_insert"("p_first_name" "text", "p_ema
 
 
 
+GRANT ALL ON FUNCTION "public"."firm_email"() TO "anon";
+GRANT ALL ON FUNCTION "public"."firm_email"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."firm_email"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."firm_email_domains"() TO "anon";
+GRANT ALL ON FUNCTION "public"."firm_email_domains"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."firm_email_domains"() TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."firm_name"() TO "anon";
+GRANT ALL ON FUNCTION "public"."firm_name"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."firm_name"() TO "service_role";
+
+
+
+GRANT ALL ON TABLE "public"."firm_profile_log" TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."firm_profile_history"("p_token" "text", "p_limit" integer) FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."firm_profile_history"("p_token" "text", "p_limit" integer) TO "anon";
+GRANT ALL ON FUNCTION "public"."firm_profile_history"("p_token" "text", "p_limit" integer) TO "authenticated";
+GRANT ALL ON FUNCTION "public"."firm_profile_history"("p_token" "text", "p_limit" integer) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."firm_profile_save"("p_token" "text", "p_patch" "jsonb") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."firm_profile_save"("p_token" "text", "p_patch" "jsonb") TO "anon";
+GRANT ALL ON FUNCTION "public"."firm_profile_save"("p_token" "text", "p_patch" "jsonb") TO "authenticated";
+GRANT ALL ON FUNCTION "public"."firm_profile_save"("p_token" "text", "p_patch" "jsonb") TO "service_role";
+
+
+
+GRANT ALL ON FUNCTION "public"."firm_short_name"() TO "anon";
+GRANT ALL ON FUNCTION "public"."firm_short_name"() TO "authenticated";
+GRANT ALL ON FUNCTION "public"."firm_short_name"() TO "service_role";
+
+
+
 GRANT ALL ON FUNCTION "public"."fmt_inr"("p" numeric) TO "anon";
 GRANT ALL ON FUNCTION "public"."fmt_inr"("p" numeric) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."fmt_inr"("p" numeric) TO "service_role";
@@ -61133,6 +61380,12 @@ GRANT ALL ON TABLE "public"."filing_status_log" TO "service_role";
 GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE "public"."firm_profile" TO "anon";
 GRANT SELECT,REFERENCES,TRIGGER,MAINTAIN ON TABLE "public"."firm_profile" TO "authenticated";
 GRANT ALL ON TABLE "public"."firm_profile" TO "service_role";
+
+
+
+GRANT ALL ON SEQUENCE "public"."firm_profile_log_id_seq" TO "anon";
+GRANT ALL ON SEQUENCE "public"."firm_profile_log_id_seq" TO "authenticated";
+GRANT ALL ON SEQUENCE "public"."firm_profile_log_id_seq" TO "service_role";
 
 
 
