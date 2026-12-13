@@ -7,15 +7,17 @@
 // that still targets it runs the same engine — there is one implementation.
 //
 // Body: { mode?: "events" | "daily" | "weekly" | "all" } (default "all";
-// the old "digest" mode maps to "daily").
+// the old "digest" mode maps to "daily"). Only the schedule (x-gst-cron or
+// the service-role key) or a Firm Admin / GST Manager's live session.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { ALLOW_HEADERS, AuthError, isCronCall, MANAGERS, requireSession } from '../_shared/session.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -25,14 +27,24 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(o), { status: s, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
   let mode = 'all';
-  try {
-    const b = await req.json();
-    if (b?.mode) mode = String(b.mode) === 'digest' ? 'daily' : String(b.mode);
-  } catch { /* no body */ }
-  if (!['events', 'daily', 'weekly', 'all'].includes(mode)) return json({ error: `unknown mode ${mode}` }, 400);
+  let b: Record<string, unknown> = {};
+  try { b = (await req.json()) ?? {}; } catch { /* no body */ }
+  if (b?.mode) mode = String(b.mode) === 'digest' ? 'daily' : String(b.mode);
+  if (!['events', 'daily', 'weekly', 'all'].includes(mode)) return json({ error: 'unknown mode' }, 400);
+
+  if (!(await isCronCall(req))) {
+    try {
+      await requireSession(req, b, { levels: MANAGERS });
+    } catch (e) {
+      return e instanceof AuthError ? json({ error: e.message }, e.status) : json({ error: 'Who is signed in could not be checked. Try again.' }, 500);
+    }
+  }
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY);
   const { data, error } = await sb.rpc('notice_alerts_run', { p_mode: mode });
-  if (error) return json({ error: error.message }, 500);
+  if (error) {
+    console.error('notice_alerts_run', error.message);
+    return json({ error: 'The alerts could not be run. Try again.' }, 500);
+  }
   return json(data);
 });

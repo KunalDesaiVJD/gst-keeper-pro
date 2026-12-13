@@ -1,31 +1,31 @@
 // ai-key: the Claude API key, set from the app (Reply Factory → AI → Claude API
 // key; 4 November 2026, migration 20261104100000_ai_api_key_vault.sql).
 //
-// Request (POST, JSON): { action, actorId, sessionsEndedAt?, password?, key? }
+// Request (POST, JSON): { action, password?, key? } with the session token
+// (header x-gst-session, else body.sessionToken; _shared/session.ts)
 //   status  what may be shown: the masked key, who saved it and when, and which
 //           key the AI functions use now (the saved one, the ANTHROPIC_API_KEY
 //           secret, or none)
 //   save    { password, key }: the key, checked to start with sk-ant-, into Vault
 //   test    one tiny call to Claude with the key in use, answered OK or the error
 //   remove  { password }: the saved key overwritten in Vault and forgotten
-// Only a Firm Admin or a GST Manager: the app has no server-checked session
-// (custom sign-in, CLAUDE.md), so like doc-open this checks the actor id the
-// page sends against the database, and a save or a removal also needs their
-// own password, checked by the database function itself. The key goes to the
+// Only a Firm Admin or a GST Manager, by their live session (an actorId in
+// the body is ignored), and a save or a removal also needs their own
+// password, checked by the database function itself. The key goes to the
 // database once and never comes back: no answer, log line or error carries it.
 import { createClient } from '@supabase/supabase-js';
 import { callClaude, makeClaudeClient, scrub } from '../notice-ai/claude.ts';
 import { AI_EFFORT, AI_MODEL } from '../_shared/aiModel.ts';
+import { ALLOW_HEADERS, authFailure, MANAGERS, requireSession } from '../_shared/session.ts';
 import { clearClaudeKeyCache, looksLikeClaudeKey, resolveClaudeKey } from '../_shared/claudeKey.ts';
 
 export const VERSION = 'ai-key 1.0.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_BODY = 4096;
 const TEST_TIMEOUT_MS = 30_000;
 
@@ -57,24 +57,15 @@ Deno.serve(async (req) => {
   }
   const str = (k: string) => (typeof body[k] === 'string' ? (body[k] as string) : '');
   const action = str('action');
-  const actorId = str('actorId');
-  if (!UUID_RE.test(actorId)) return answer(401, { error: 'Please log in again.' });
+  let actorId: string;
+  try {
+    actorId = (await requireSession(req, body, { levels: MANAGERS, forbidden: 'Only a GST Manager or the Firm Admin can manage the Claude API key.' })).userId;
+  } catch (e) {
+    return authFailure(e, CORS, (m) => ({ error: m })) ?? answer(500, { error: 'Who is signed in could not be checked. Try again.' });
+  }
 
   const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     { auth: { persistSession: false, autoRefreshToken: false } });
-
-  // Who is acting: a Firm Admin or a GST Manager, still signed in.
-  const { data: roles, error: roleErr } = await sb.from('user_roles').select('role').eq('user_id', actorId);
-  if (roleErr) return answer(500, { error: 'Who is signed in could not be checked. Try again.' });
-  if (!(roles ?? []).some((r: { role: string }) => r.role === 'firm_admin' || r.role === 'gst_manager')) {
-    return answer(403, { error: 'Only a GST Manager or the Firm Admin can manage the Claude API key.' });
-  }
-  const { data: prof } = await sb.from('profiles').select('sessions_ended_at').eq('user_id', actorId).maybeSingle();
-  const ended = prof?.sessions_ended_at as string | null | undefined;
-  const signedInEnded = str('sessionsEndedAt') || null;
-  if (ended && (!signedInEnded || new Date(ended).getTime() > new Date(signedInEnded).getTime())) {
-    return answer(401, { error: 'You were logged out by an administrator. Please log in again.' });
-  }
 
   const readSaved = async () => {
     const { data, error } = await sb.rpc('ai_api_key_read');
@@ -128,6 +119,10 @@ Deno.serve(async (req) => {
 
     return answer(400, { error: 'Unknown action.' });
   } catch (e) {
-    return answer(500, { error: scrub(String((e as Error)?.message ?? e)).slice(0, 300) });
+    const m = String((e as Error)?.message ?? e);
+    // The messages this function raises itself are plain; anything else stays in the log.
+    if (PLAIN.includes(m) || m.startsWith('The key')) return answer(500, { error: m });
+    console.error(VERSION, scrub(m).slice(0, 300));
+    return answer(500, { error: 'The request failed on the server. Try again.' });
   }
 });

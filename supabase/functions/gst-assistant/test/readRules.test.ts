@@ -23,3 +23,12 @@ Deno.test('doc search prefers headings', () => {
   ];
   assertEquals(searchDocs(docs, 'credit note')[0].doc, 'a.md');
 });
+
+Deno.test('orFilterText: nothing that ends a quoted .or() value or adds a condition', async () => {
+  const { orFilterText } = await import('../readRules.ts');
+  assertEquals(orFilterText('M J Surgical'), 'M J Surgical');
+  assertEquals(orFilterText('a",id.neq.x'), 'a id neq x');
+  assertEquals(orFilterText('x\\")),or(id.not.is.null'), 'x or id not is null');
+  assertEquals(orFilterText('24ABQFM*%'), '24ABQFM');
+  assertEquals(orFilterText("Shah & Sons D'Souza"), "Shah & Sons D'Souza");
+});

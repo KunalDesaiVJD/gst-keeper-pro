@@ -87,3 +87,13 @@ export function searchDocs(docs: DocSection[], q: string, k = 5): DocSection[] {
   scored.sort((a, b) => b.s - a.s);
   return scored.slice(0, k).map((x) => x.d);
 }
+
+/**
+ * Text safe inside a quoted PostgREST .or() value: letters, digits, spaces and
+ * a few name characters only (no quote, backslash, comma, parenthesis,
+ * wildcard or dot that could end the value or add a condition).
+ */
+export function orFilterText(raw: string): string {
+  return raw.normalize('NFKC').replace(/[^\p{L}\p{N} &'\-/]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+

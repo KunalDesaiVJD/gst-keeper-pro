@@ -11,7 +11,9 @@
 //   * The client's GST-portal username/password are read from the DB with the
 //     service-role key, so they never travel through the browser at push time.
 //
-// Request body (from the app): { clientId, periodMonth, actorId?, actorRole? }
+// Request body (from the app): { clientId, periodMonth } with the session
+// token (header x-gst-session, else body.sessionToken; _shared/session.ts).
+// actorId / actorRole in the body are ignored.
 //   - periodMonth is "MM/YYYY" (the app's shared MonthContext format).
 //
 // Response: always HTTP 200 for anything we handle gracefully, with an `ok`
@@ -20,6 +22,7 @@
 // -----------------------------------------------------------------------------
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { ALLOW_HEADERS, AuthError, clientInScope, OPERATIONAL_STAFF, requireSession, type Session } from '../_shared/session.ts';
 
 const HUMONEX_URL = 'https://app.humonex.com/api/v1/gst-push/run';
 
@@ -31,7 +34,7 @@ const MONTH_FULL = [
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -75,10 +78,8 @@ Deno.serve(async (req: Request) => {
   try {
     const token = Deno.env.get('HUMONEX_BEARER_TOKEN');
     if (!token) {
-      return json({
-        ok: false,
-        error: 'Server is not configured: HUMONEX_BEARER_TOKEN secret is missing.',
-      });
+      console.error('gst-push: HUMONEX_BEARER_TOKEN is not set');
+      return json({ ok: false, error: 'The push is not set up on the server.' });
     }
 
     let payload: Record<string, unknown>;
@@ -88,11 +89,18 @@ Deno.serve(async (req: Request) => {
       return json({ ok: false, error: 'Request body is not valid JSON.' });
     }
 
-    const clientId = payload?.clientId as string | undefined;
-    const periodMonth = payload?.periodMonth as string | undefined;
-    // actorRole from the client is intentionally ignored — the caller's real
-    // permission is re-derived from the DB below (never trust a client-sent role).
-    const actorId = (payload?.actorId as string | undefined) ?? null;
+    // Who is calling: a live staff session (never an actorId from the body).
+    let session: Session;
+    try {
+      session = await requireSession(req, payload, { staff: true, forbidden: 'Not authorized to push returns to the GST portal.' });
+    } catch (e) {
+      const status = e instanceof AuthError ? e.status : 500;
+      return json({ ok: false, error: e instanceof AuthError ? e.message : 'Who is signed in could not be checked. Try again.' }, status);
+    }
+    const actorId = session.userId;
+
+    const clientId = typeof payload?.clientId === 'string' ? payload.clientId : undefined;
+    const periodMonth = typeof payload?.periodMonth === 'string' ? payload.periodMonth : undefined;
 
     if (!clientId || !periodMonth) {
       return json({ ok: false, error: 'clientId and periodMonth are required.' });
@@ -108,25 +116,10 @@ Deno.serve(async (req: Request) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
     );
 
-    // 0) Authorize the caller SERVER-SIDE. The UI already hides the button, but
-    // because this app uses custom (localStorage) auth there is no verifiable
-    // session token, so we re-derive the actor's permission from the DB rather
-    // than trusting the role the client sent. A caller must be a real staff
-    // member who is superadmin/gst_manager, or an employee holding the
-    // 'edit_filing_status' permission — mirroring canEditFilingStatus() in-app.
-    if (!actorId) {
-      return json({ ok: false, error: 'Not authorized: missing actor identity.' });
-    }
-    const { data: roleRow } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', actorId)
-      .maybeSingle();
-    const resolvedRole = roleRow?.role as string | undefined;
-    const STAFF_ROLES = ['firm_admin', 'gst_manager', 'employee'];
-    if (!resolvedRole || !STAFF_ROLES.includes(resolvedRole)) {
-      return json({ ok: false, error: 'Not authorized to push returns to the GST portal.' });
-    }
+    // 0) Authorize: Firm Admin / GST Manager, or an employee holding
+    // 'edit_filing_status' (canEditFilingStatus() in-app), and the client in
+    // their allotment and approved.
+    const resolvedRole = session.level as string;
     let authorized = resolvedRole === 'firm_admin' || resolvedRole === 'gst_manager';
     if (!authorized) {
       const { data: permRow } = await supabase
@@ -140,6 +133,9 @@ Deno.serve(async (req: Request) => {
     if (!authorized) {
       return json({ ok: false, error: 'You do not have permission to push returns to the GST portal.' });
     }
+    if (!(await clientInScope(session, clientId))) {
+      return json({ ok: false, error: 'Client not found.' });
+    }
 
     // 1) Client + GST-portal credentials (stored on the client record).
     const { data: clientRow, error: clientErr } = await supabase
@@ -148,7 +144,7 @@ Deno.serve(async (req: Request) => {
       .eq('id', clientId)
       .maybeSingle();
 
-    if (clientErr) return json({ ok: false, error: `Failed to load client: ${clientErr.message}` });
+    if (clientErr) { console.error('gst-push client', clientErr.message); return json({ ok: false, error: 'Failed to load the client. Try again.' }); }
     if (!clientRow) return json({ ok: false, error: 'Client not found.' });
     // 6 Dec 2026 (20261206120000): the password lives in the private
     // client_portal_secrets (clients.gst_password is kept empty); a database
@@ -171,7 +167,7 @@ Deno.serve(async (req: Request) => {
       .eq('period_month', derived.shortLabel)
       .maybeSingle();
 
-    if (gstr1Err) return json({ ok: false, error: `Failed to load GSTR-1 data: ${gstr1Err.message}` });
+    if (gstr1Err) { console.error('gst-push gstr1', gstr1Err.message); return json({ ok: false, error: 'Failed to load the GSTR-1 data. Try again.' }); }
     if (!gstr1 || !gstr1.raw_json) {
       return json({
         ok: false,
@@ -223,10 +219,8 @@ Deno.serve(async (req: Request) => {
         response = text;
       }
     } catch (e) {
-      return json({
-        ok: false,
-        error: `Could not reach Humonex: ${e instanceof Error ? e.message : String(e)}`,
-      });
+      console.error('gst-push humonex', e instanceof Error ? e.message : String(e));
+      return json({ ok: false, error: 'Could not reach Humonex. Try again.' });
     }
 
     const ok = httpStatus >= 200 && httpStatus < 300;
@@ -291,9 +285,7 @@ Deno.serve(async (req: Request) => {
     });
   } catch (e) {
     // Truly unexpected — surface as a 500 so the client shows a hard failure.
-    return json(
-      { ok: false, error: `Unexpected server error: ${e instanceof Error ? e.message : String(e)}` },
-      500,
-    );
+    console.error('gst-push', e instanceof Error ? e.message : String(e));
+    return json({ ok: false, error: 'Unexpected server error. Try again.' }, 500);
   }
 });
