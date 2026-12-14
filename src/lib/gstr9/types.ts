@@ -1009,4 +1009,9 @@ export interface WorkspaceContext {
    * 12 Dec 2026): both stay on the switch, as when it was reviewed. Unlocked workings follow the rule.
    */
   payR43Legacy?: boolean;
+  /**
+   * The working was locked before Rule 42's still-to-reverse reached Payables without its switch (payables.ts,
+   * 14 Dec 2026): with the switch off it stays flagged "not carried", as when it was reviewed.
+   */
+  payR42Legacy?: boolean;
 }

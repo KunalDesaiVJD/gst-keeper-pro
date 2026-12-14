@@ -211,6 +211,14 @@ const Rule42Card: React.FC = () => {
         </label>
       )}
     >
+      {!R.enabled && !workings.ctx.noItcBuilder && workings.r42Turnover && (
+        <Note tone="info">
+          The working is off: 7C stays as typed in Table 7. Switch on “Use for GSTR-9 7C” above to bring 7C from here.
+          {workings.ctx.payR42Legacy || workings.ctx.payR43Legacy
+            ? ' Locked before 14 Dec 2026: what is still to reverse reaches Payables only with the switch on, as reviewed.'
+            : ' What is still to reverse, with its interest, goes to Payables all the same: the switch decides what 7C reports, not whether the client owes the reversal.'}
+        </Note>
+      )}
       {workings.ctx.noItcBuilder && <Note tone="info">No-ITC builder: every month’s credit is reversed in full, so there is nothing to apportion.</Note>}
       {!W.applies && !workings.ctx.noItcBuilder && (
         <Note tone="info">No exempt supplies in the year (Sales Part B classes) or no credit: Rule 42 does not bite. Classify Part B ledgers on Sales and tag credit use on Purchases and RCM first.</Note>

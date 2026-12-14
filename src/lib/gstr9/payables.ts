@@ -101,6 +101,18 @@ export const drc03Available = (d: Drc03Filing, setOffs: SetOff[]): Tax => {
  */
 export const PAY_R43_FROM = '2026-12-12T10:00:00Z';
 
+/**
+ * When Rule 42's still-to-reverse and interest started reaching Payables with the Rule 42 switch off too, as
+ * Rule 43's do (14 Dec 2026). Workings locked before it keep the earlier rule while locked.
+ */
+export const PAY_R42_FROM = '2026-12-14T10:00:00Z';
+
+export function payR42LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(PAY_R42_FROM).getTime();
+}
+
 export function payR43LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
   if (!period || period.status !== 'locked') return false;
   if (!period.locked_at) return true;

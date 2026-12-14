@@ -162,6 +162,7 @@ const year = ({ taxable = 90000, exempt = 10000, partA = 1080000, partBExempt = 
   eq('8 7C as typed', w.g9.t7.C.c, 50);
   eq('8 7E = 4B(1) less typed 7C', w.g9.t7.E.c, 1150);
   is('8 no Payables line', w.payables.input.components.some((c) => c.key === 'r42'), false);
+  is('8 typed 7C above the working\'s reversals: flagged, not carried', w.payables.notCarried.some((n) => n.key === 'r42' && /typed/.test(n.label)), w.r42.payable.c > 0.005 || w.r42.interest.c > 0.005);
 }
 
 // 9. Switched on: 7E keeps out only what the 3Bs reversed under Rule 42; override wins in 7C.
@@ -377,11 +378,20 @@ const asset = (o) => ({
   is('22 off: Rule 43 in Payables', !!p43, true);
   eq('22 off: Rule 43 still to reverse', p43 ? p43.value.c : -1, w.r43.payable.c);
   is('22 off: Rule 43 interest in Payables', !!w.payables.input.components.find((x) => x.key === 'r43Interest'), true);
-  is('22 off: Rule 42 not carried', !!w.payables.input.components.find((x) => x.key === 'r42'), false);
+  // 14 Dec 2026: Rule 42 follows Rule 43, carried with the switch off.
   is('22 off: Rule 42 shows a shortfall', w.r42.payable.c > 0, true);
-  is('22 off: Rule 42 flagged', w.payables.notCarried.map((n) => n.key).join(), 'r42');
+  const p42 = w.payables.input.components.find((x) => x.key === 'r42');
+  is('22 off: Rule 42 in Payables', !!p42, true);
+  eq('22 off: Rule 42 still to reverse', p42 ? p42.value.c : -1, w.r42.payable.c);
+  is('22 off: Rule 42 interest in Payables', !!w.payables.input.components.find((x) => x.key === 'r42Interest'), true);
+  is('22 off: nothing flagged', w.payables.notCarried.length, 0);
+  w = E.computeWorkings(d, { ...c2, payR42Legacy: true });
+  is('22 locked before 14 Dec: Rule 42 not carried', !!w.payables.input.components.find((x) => x.key === 'r42'), false);
+  is('22 locked before 14 Dec: Rule 42 flagged', w.payables.notCarried.map((n) => n.key).join(), 'r42');
+  is('22 locked before 14 Dec: Rule 43 still carried', !!w.payables.input.components.find((x) => x.key === 'r43'), true);
   eq('22 balance includes Rule 43', w.payables.totals.balance.c >= (p43 ? p43.value.c : 0) - 0.005 ? 1 : 0, 1);
   w = E.computeWorkings(d, { ...c2, payR43Legacy: true });
+  is('22 locked before: Rule 42 stays on the switch', !!w.payables.input.components.find((x) => x.key === 'r42'), false);
   is('22 locked before: Rule 43 stays on the switch', !!w.payables.input.components.find((x) => x.key === 'r43'), false);
   is('22 locked before: nothing flagged', w.payables.notCarried.length, 0);
   w = E.computeWorkings(d, ctx);
