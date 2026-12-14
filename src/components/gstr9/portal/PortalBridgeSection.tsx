@@ -5,7 +5,7 @@ import { Download, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { compareVersions } from '@/lib/extensionVersion';
-import { anyGap, periodWord, periodsOfFy, nextFyAmendPeriods, type BridgeRow } from '@/lib/gstr9/portalBridge';
+import { anyGap, periodWord, periodsOfFy, nextFyAmendPeriods, type BridgeRow, type BridgeTotalRow } from '@/lib/gstr9/portalBridge';
 import type { ValTax } from '@/lib/gstr9/types';
 import { Money, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
@@ -72,7 +72,7 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
   ];
 
   const rowCell = (v: number | null | undefined) => (v === null || v === undefined ? <span className="text-muted-foreground">—</span> : <Money value={v} signed />);
-  const diffTone = (r: BridgeRow) => (r.diff && anyGap(r.diff, true) && !r.notCompared ? 'bg-warning/10 font-semibold' : '');
+  const diffTone = (r: BridgeRow | BridgeTotalRow) => (r.diff && anyGap(r.diff, true) && !r.notCompared ? 'bg-warning/10 font-semibold' : '');
 
   return (
     <div className="space-y-3">
@@ -138,6 +138,30 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
                   <td className={td}>{r.key === 't4.rchrg' ? rowCell(null) : rowCell(r.g1a.t)}</td>
                   <td className={td}>{rowCell(r.threeB?.t)}</td>
                   <td className={cn(td, diffTone(r))}>{r.notCompared && r.key !== 't4.rchrg' && !r.diff ? rowCell(null) : rowCell(r.diff?.t)}</td>
+                  <td className={cn(td, diffTone(r))}>{r.hasTax ? rowCell(tax(r.diff)) : rowCell(null)}</td>
+                  <td className="border-b px-2 py-1 align-top text-[11px] text-muted-foreground">{r.cause ?? r.notCompared ?? ''}</td>
+                </tr>
+              ))}
+              <tr className="bg-muted/60">
+                <td colSpan={8} className="border-b px-2 py-1.5 text-left font-semibold">
+                  Totals against GSTR-3B 3.1
+                  <span className="ml-2 font-normal text-muted-foreground">3B has no row-wise split of 3.1(a), so it is compared with the sum of the GSTR-9 rows it covers.</span>
+                </td>
+              </tr>
+              {bridge.totals.map((r) => (
+                <tr key={r.key}>
+                  <td className="border-b border-r px-2 py-1 align-top">
+                    <div className="font-medium">{r.label}</div>
+                    <div className="text-[11px] text-muted-foreground">{r.rowsText}</div>
+                  </td>
+                  <td className={td}>{rowCell(r.calc?.t)}</td>
+                  <td className={td}>{rowCell(r.g1.t)}</td>
+                  <td className={td}>{rowCell(r.g1a.t)}</td>
+                  <td className={td}>
+                    {rowCell(r.threeB?.t)}
+                    {r.hasTax && r.threeB && <div className="text-[11px] text-muted-foreground">tax <Money value={tax(r.threeB) ?? 0} /></div>}
+                  </td>
+                  <td className={cn(td, diffTone(r))}>{rowCell(r.diff?.t)}</td>
                   <td className={cn(td, diffTone(r))}>{r.hasTax ? rowCell(tax(r.diff)) : rowCell(null)}</td>
                   <td className="border-b px-2 py-1 align-top text-[11px] text-muted-foreground">{r.cause ?? r.notCompared ?? ''}</td>
                 </tr>
