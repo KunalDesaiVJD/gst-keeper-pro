@@ -9,11 +9,9 @@
 // on this PC encrypted with Windows' own protection (safeStorage, DPAPI), and
 // drops it when the PC has no device key or the database refuses the key.
 //
-// The key belongs to the firm's own CAPTCHA extension (added with Add
-// extension…). The Helper never solves a CAPTCHA: an "adapter" below only
-// writes the key where that extension keeps it in its own settings. No adapter
-// is known yet; add one per extension (its Chrome Web Store id) once the firm
-// names the extension it uses.
+// A FastCaptcha key lets the Helper solve GST portal login images directly.
+// Other CAPTCHA extensions can receive the key through an adapter below,
+// keyed by their Chrome Web Store id.
 import { safeStorage } from 'electron';
 import log from 'electron-log/main';
 import fs from 'node:fs';
@@ -49,6 +47,32 @@ export class CaptchaKeyStore {
     this.timer = setInterval(() => void this.refresh(), HOUR);
   }
   stop() { if (this.timer) clearInterval(this.timer); }
+
+  /** Solve one GST portal login image with the saved FastCaptcha key. */
+  async solveLoginImage(image: string): Promise<{ attempted: boolean; text?: string }> {
+    const saved = this.state.key;
+    if (!saved || (saved.provider && !/^fast[\s-]*captcha(?:\.org)?$/i.test(saved.provider))) return { attempted: false };
+    if (!/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > 2_000_000) {
+      return { attempted: false };
+    }
+    try {
+      const response = await this.ext.ses.fetch('https://fastcaptcha.org/api/v1/ocr/', {
+        method: 'POST',
+        headers: { 'X-API-Key': saved.key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base64_image: image }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const result = await response.json() as { success?: boolean; text?: string };
+      if (!response.ok || !result.success || !result.text?.trim()) {
+        log.warn('FastCaptcha could not solve the GST login image:', response.status);
+        return { attempted: true };
+      }
+      return { attempted: true, text: result.text.trim() };
+    } catch (error) {
+      log.warn('FastCaptcha request failed:', (error as Error).message);
+      return { attempted: true };
+    }
+  }
 
   private config(): { url: string; anon: string } | null {
     try {
