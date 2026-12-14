@@ -1,7 +1,8 @@
 // Runs on *.gst.gov.in pages. Driven by a small state machine kept in
 // chrome.storage (survives navigations). Steps: login -> filing -> ledger -> done.
 // Because this executes in the user's OWN browser on their normal IP, the portal
-// treats it as a normal user (no datacenter firewall block). CAPTCHA stays human.
+// treats it as a normal user (no datacenter firewall block). The Helper can
+// solve a login CAPTCHA; a person can enter it when needed.
 (async () => {
   const JOB_KEY = 'gstk_active_job';
   const store = chrome.storage.local;
@@ -169,6 +170,17 @@
     el.value = val;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function loginCaptchaImage() {
+    const image = $('#imgCaptcha');
+    if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      return canvas.toDataURL('image/png');
+    } catch (e) { return null; }
   }
   function selectByText(sel, textStart) {
     const s = $(sel);
@@ -667,6 +679,7 @@
     // bounce and error paths above report themselves. Its page still waits.
     const failPush = pushFailer(job);
     if (failPush) { await failPush(job, 'The portal login did not complete, so nothing was pushed: ' + (bannerWords() || 'no answer from the portal') + '.'); return; }
+    if (job.mode === 'login') { await clearJob(); return; }
     if (job.periodIdx + 1 < job.periods.length) {
       job.periodIdx++;
       job.period = job.periods[job.periodIdx];
@@ -746,10 +759,21 @@
   // CAPTCHA the portal kept rejecting is 'captcha_failed' and an unexpected
   // page 'portal_error', so neither reads as a password issue anywhere.
   async function logLoginFailure(job, cur, message, reason) {
+    await reportPortalLogin(job, 'failed', message || 'The GST portal login did not complete.');
     const why = reason || 'login_failed';
     job.pqFail = 'Login did not complete: ' + (message || why); // 0.20.0: a queued Pull reports this job failed
     try { await GSTKdb.logClientSync(cur.clientId, 'login_failed', 'failed', message || null); } catch (e) { /* diagnostic only */ }
     if (ledgerJob(job)) { try { await GSTKdb.logStep(job.runId, cur.clientId, 'login', 'failed', why, message || null); } catch (e) { /* diagnostic only */ } }
+  }
+
+  async function reportPortalLogin(job, status, message) {
+    if (job.mode !== 'login') return;
+    const client = job.clients && job.clients[0];
+    try { await store.set({ gstk_portal_login_status: {
+      requestId: job.requestId || null, clientId: client && client.clientId,
+      clientName: client && client.creds && client.creds.name,
+      status, ...(message ? { message } : {}), at: Date.now(),
+    } }); } catch (e) { /* the portal job can still continue without page status */ }
   }
 
   // ── 0.8.1: a refused password ends the client, once ──────────────────────
@@ -1178,6 +1202,7 @@
         // Simple login from the Clients → Credentials "Login" button: log in and
         // stop on the portal, no return/ledger navigation.
         banner('Logged in ✓ — ' + cur.creds.name + '. You are on the GST portal; this tab is yours now.', '#16a34a');
+        await reportPortalLogin(job, 'success');
         await clearJob();
       } else if (job.mode === 'noticeopen') {
         // From a Notices Dashboard row's "Portal" icon: log in and land on
@@ -1211,6 +1236,7 @@
       + (gstr1Attached(job) ? ' The GSTR-1 JSON was already uploaded (' + istTime(job.gstr1.attached.at) + '): this login only reads its status; the JSON is not sent again.' : ''));
     if (!(await waitFor('#username'))) {
       banner('Login form did not load — reload the page.', '#dc2626');
+      if (job.mode === 'login') { await reportPortalLogin(job, 'failed', 'The GST portal login form did not load.'); await clearJob(); }
       if (job.runner) await runnerEnd(job, 'retry', 'portal_error', 'The portal login page did not load.');
       return;
     }
@@ -1234,6 +1260,7 @@
     if (!portalPass) {
       if (passProblem) banner('Could not read the GST portal password for ' + cur.creds.name + ': ' + passProblem, '#dc2626');
       else banner('No saved GST portal password for ' + cur.creds.name + ' — update it in Edit Client.', '#dc2626');
+      if (job.mode === 'login') { await reportPortalLogin(job, 'failed', passProblem || 'No saved GST portal password for this client.'); await clearJob(); }
       // Nobody is at a scheduled sync to read the banner: it goes in the run ledger, and the client fails with it.
       if (job.runner) { await logLoginFailure(job, cur, passProblem ? 'Could not read the saved portal password: ' + passProblem : 'No saved GST portal password for this client.'); await advance(job); }
       // 0.8.6: nor at a push, whose page waits for a result.
@@ -1369,8 +1396,32 @@
       return;
     }
     if (!autoFilled) {
+      await reportPortalLogin(job, 'manual_required', 'Enter the CAPTCHA in the portal window and press Login.');
       banner('Type the CAPTCHA and press Login yourself — auto-submit only kicks in for a scripted/OCR fill.' + progress, '#2563eb');
       return; // Human takes it from here; their own click navigates the page and re-runs this script.
+    }
+    if (cap && cap.gstkSolvedImage) {
+      // The portal can replace the image after an input event. An answer for
+      // the previous image must never be submitted with the new challenge.
+      await sleep(500);
+      if (loginCaptchaImage() !== cap.gstkSolvedImage) {
+        setVal(cap, '');
+        delete cap.gstkSolvedImage;
+        job.captchaImageRefreshes = (job.captchaImageRefreshes || 0) + 1;
+        await setJob(job);
+        if (job.captchaImageRefreshes < 3) {
+          banner('The portal refreshed its CAPTCHA. Solving the new image…' + progress);
+          location.reload();
+        } else {
+          await reportPortalLogin(job, 'manual_required', 'The portal refreshed its CAPTCHA repeatedly. Enter the current CAPTCHA in the portal window.');
+          banner('The portal kept refreshing its CAPTCHA. Enter it and press Login yourself.' + progress, '#2563eb');
+        }
+        return;
+      }
+      if (job.captchaImageRefreshes) {
+        delete job.captchaImageRefreshes;
+        await setJob(job);
+      }
     }
     const btn =
       $$('button').find((b) => /login/i.test(b.textContent || '') && /btn-primary/.test(b.className || '')) ||
@@ -1394,6 +1445,9 @@
       notePress(cur);
       btn.click();
       settleAutoLogin(job, cur, progress, portalPass, before, guard).catch(() => { /* the watchdog ends a stuck client */ });
+    } else if (job.mode === 'login') {
+      await reportPortalLogin(job, 'failed', 'The GST portal Login button was not found.');
+      await clearJob();
     }
     // Page navigates; next content-script load (step still 'login') re-checks isLoggedIn().
   }

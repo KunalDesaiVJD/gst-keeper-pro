@@ -81,6 +81,14 @@ const SERVICE_BADGES: { col: 'returns_filing' | 'annual_return_assigned' | 'noti
 ];
 
 type TabId = 'clients' | 'services' | 'credentials';
+type PortalLoginStatus = {
+  requestId: string | null;
+  clientId: string;
+  clientName: string;
+  status: 'pending' | 'manual_required' | 'success' | 'failed' | 'closed';
+  message?: string;
+  at: number;
+};
 
 /** E-invoice filters behind the e-invoice tiles (also reachable as /clients?einvoice=…). */
 type EinvFilter = 'einv' | 'approaching' | 'should_tick';
@@ -121,6 +129,7 @@ const ClientsPage: React.FC = () => {
   const [credSearch, setCredSearch] = useState('');
   const [exporting, setExporting] = useState<null | 'xlsx' | 'pdf'>(null);
   const [extReady, setExtReady] = useState(false);
+  const [portalLogin, setPortalLogin] = useState<PortalLoginStatus | null>(null);
 
   const fetchClients = useCallback(async () => {
     const { data, error } = await supabase
@@ -190,9 +199,19 @@ const ClientsPage: React.FC = () => {
       const d = e.data;
       if (!d || typeof d !== 'object') return;
       if (d.__gstkExtensionReady) setExtReady(true);
+      if (d.__gstkPortalLoginStatus) {
+        const next = d.__gstkPortalLoginStatus as PortalLoginStatus;
+        if (next.clientId && next.status) {
+          setPortalLogin((current) => current && current.requestId !== next.requestId ? current : next);
+        }
+      }
       if (d.__gstkPortalLoginResult) {
-        if (d.__gstkPortalLoginResult.ok) toast.success('Portal opening in a new tab — type the CAPTCHA there to finish logging in.');
-        else toast.error('Could not start login: ' + d.__gstkPortalLoginResult.error);
+        const result = d.__gstkPortalLoginResult;
+        if (!result.ok) {
+          setPortalLogin((current) => current && current.requestId === result.requestId
+            ? { ...current, status: 'failed', message: result.error, at: Date.now() } : current);
+          toast.error('Could not start login: ' + result.error);
+        }
       }
     };
     window.addEventListener('message', onMsg);
@@ -203,12 +222,14 @@ const ClientsPage: React.FC = () => {
     return () => { window.removeEventListener('message', onMsg); clearInterval(t); clearTimeout(stop); };
   }, []);
 
-  const handlePortalLogin = (clientId: string) => {
+  const handlePortalLogin = (clientId: string, clientName: string) => {
     if (!extReady) {
       noPortalLinkToast('log in from here');
       return;
     }
-    window.postMessage({ __gstkPortalLogin: { clientId } }, window.location.origin);
+    const requestId = crypto.randomUUID();
+    setPortalLogin({ requestId, clientId, clientName, status: 'pending', at: Date.now() });
+    window.postMessage({ __gstkPortalLogin: { clientId, clientName, requestId } }, window.location.origin);
   };
 
   const handleDeleteClient = async (id: string, name: string) => {
@@ -615,6 +636,21 @@ const ClientsPage: React.FC = () => {
             </CardContent>
           </Card>
 
+          {portalLogin && (
+            <div role="status" aria-live="polite" className={cn('rounded-md border px-3 py-2 text-sm',
+              portalLogin.status === 'success' ? 'border-green-300 bg-green-50 text-green-900'
+                : portalLogin.status === 'failed' || portalLogin.status === 'closed' ? 'border-red-300 bg-red-50 text-red-900'
+                  : 'border-blue-300 bg-blue-50 text-blue-900')}>
+              <span className="font-medium">{portalLogin.clientName}</span>{' — '}
+              {portalLogin.status === 'success' ? 'Logged in to the GST portal.'
+                : portalLogin.status === 'failed' ? `Login failed. ${portalLogin.message || 'Try again.'}`
+                  : portalLogin.status === 'closed' ? 'Portal window closed before login finished.'
+                    : portalLogin.status === 'manual_required' ? portalLogin.message || 'Enter the CAPTCHA in the portal window.'
+                      : 'Login started. Waiting for the portal and CAPTCHA.'}
+              {' '}<span className="opacity-70">{new Date(portalLogin.at).toLocaleTimeString('en-IN')}</span>
+            </div>
+          )}
+
           {/* Credentials table — every client, live-updating */}
           <div className={cn(WS_TABLE_WRAP, 'max-h-[65vh]')}>
             <table className={cn(WS_TABLE, 'min-w-[720px]')}>
@@ -641,14 +677,14 @@ const ClientsPage: React.FC = () => {
                     <td className={cn(WS_TD, 'py-0.5 text-center')}>
                       <button
                         type="button"
-                        onClick={() => handlePortalLogin(c.id)}
+                        onClick={() => handlePortalLogin(c.id, c.name)}
                         disabled={!c.gst_user_id}
                         className={`inline-flex items-center justify-center h-7 w-7 rounded ${
                           !c.gst_user_id ? 'text-muted-foreground/40 cursor-not-allowed'
                             : extReady ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'
                         }`}
                         title={!c.gst_user_id ? 'No GST credentials saved'
-                          : extReady ? `Log ${c.name} into the GST portal (you do the CAPTCHA)`
+                          : extReady ? `Log ${c.name} into the GST portal`
                             : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
                         aria-label={`Log ${c.name} into the GST portal`}
                       >

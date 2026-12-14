@@ -1499,15 +1499,17 @@ const API = {
   },
 
   // From the Clients → Credentials "Login" button: just log the client into the
-  // GST portal and stop (mode 'login'). No return/ledger navigation. Human does
-  // the CAPTCHA.
+  // GST portal and stop (mode 'login'). No return/ledger navigation.
   startPortalLogin: async (info) => {
     const c = await API.getClient(info.clientId);
     if (!c || !c.gst_user_id) throw new Error('This client has no saved GST credentials.');
     const job = {
-      mode: 'login', idx: 0, step: 'login', startedAt: Date.now(),
+      mode: 'login', idx: 0, step: 'login', startedAt: Date.now(), requestId: info.requestId || null,
       clients: [{ clientId: c.id, creds: { user: c.gst_user_id, name: c.name, gstin: c.gstin, selectedReturns: c.selected_returns || [] } }],
     };
+    await chrome.storage.local.set({ gstk_portal_login_status: {
+      requestId: job.requestId, clientId: c.id, clientName: c.name, status: 'pending', at: Date.now(),
+    } });
     const tab = await chrome.tabs.create({ url: 'https://services.gst.gov.in/services/login' });
     job.tabId = tab.id;
     await setActiveJob(job);
@@ -2631,7 +2633,18 @@ const EINVOICE_ENDED = 'The e-invoice pull ended (its portal tab was closed, or 
 // What a GSTR-1 upload's result says about e-invoices left out (0.8.7).
 const einvoiceTally = (g) => ({ einvoiceKept: Number(g && g.einvoiceKept) || 0, einvoiceKeepUnmatched: Number(g && g.einvoiceKeepUnmatched) || 0 });
 async function pushTabClosed(tabId) {
-  const { gstk_active_job: job } = await chrome.storage.local.get('gstk_active_job');
+  const { gstk_active_job: job, gstk_portal_login_status: loginStatus } = await chrome.storage.local.get(['gstk_active_job', 'gstk_portal_login_status']);
+  if (job && job.mode === 'login' && job.tabId === tabId) {
+    const c = job.clients && job.clients[0];
+    if (!loginStatus || loginStatus.requestId !== (job.requestId || null) || !['success', 'failed'].includes(loginStatus.status)) {
+      await chrome.storage.local.set({ gstk_portal_login_status: {
+        requestId: job.requestId || null, clientId: c && c.clientId, clientName: c && c.creds && c.creds.name,
+        status: 'closed', at: Date.now(),
+      } });
+    }
+    await chrome.storage.local.remove('gstk_active_job');
+    return;
+  }
   // 0.20.0: a queued Pull whose tab was closed: the running job and the rest
   // are reported (failed, not run), then its own mode's handling below; a
   // plain section pull's job is removed (its tab is gone).

@@ -65,7 +65,7 @@ function isGstkMessage(d: unknown): d is Record<string, unknown> {
 }
 
 /** A request the app makes of the extension (not an answer). */
-const ANSWER_KEY = /^__gstk(ExtensionReady|HelperHello|.*(Result|Done|Progress|Started|Alive|Excel))$/;
+const ANSWER_KEY = /^__gstk(ExtensionReady|HelperHello|.*(Result|Done|Progress|Started|Alive|Excel|Status))$/;
 function isRequest(d: Record<string, unknown>): boolean {
   const k = Object.keys(d).find((x) => x.startsWith('__gstk'));
   return !!k && !ANSWER_KEY.test(k);
