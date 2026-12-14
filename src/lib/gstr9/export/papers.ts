@@ -1729,6 +1729,12 @@ function gstr9c(c: Ctx): WorkingPaper {
     return [withValue ? amt(n0(x.t), s, at?.('t')) : null, amt(n0(x.c), s, at?.('c')), amt(n0(x.s), s, at?.('s')), amt(n0(x.i), s, at?.('i')), amt(n0(x.x), s, at?.('x'))];
   };
   const unset = (v: unknown) => v === null || v === undefined;
+  /** Tables 12 and 14: the row's figures plus "Total ITC" (Central + State/UT + Integrated + Cess), the one amount the portal shows (14 Dec 2026). */
+  const vtTot = (r: Partial<ValTax> | null | undefined, s?: Src, withValue = true, at?: At): Cell[] => {
+    const x = r ?? {};
+    return [...vt(r, s, withValue, at), Math.round((n0(x.c) + n0(x.s) + n0(x.i) + n0(x.x)) * 100) / 100];
+  };
+  const V_HEAD_TOT = [...V_HEAD, 'Total ITC'];
   /** The same figure of the row anchored `anchor` (the first that a paper carries). */
   const from = (...anchors: Array<string | false | undefined>): At => (h) => linkTo(c, h, ...anchors);
   const self = (anchor: string): SheetLink => ({ sheet: 'D2 GSTR-9C', anchor, col: 't' });
@@ -1806,25 +1812,25 @@ function gstr9c(c: Ctx): WorkingPaper {
 
   p.h2('Pt. IV   Reconciliation of Input Tax Credit (ITC)');
   p.h3('Reconciliation of net input tax credit (ITC)', '12');
-  const t12 = p.table([['No.', 'Description', ...V_HEAD, 'Justification']], { keyCols: 2 });
+  const t12 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });
   const over12 = (k: 'A' | 'B' | 'C'): Src | undefined => (C[`t12${k}`] === null || C[`t12${k}`] === undefined ? undefined : 'typed');
   // 12A defaults to the books' net ITC (B2), 12C to GSTR-9 Table 13; 12E is 7J. 12B (last-year effect less 6A1) is a difference, not linked.
-  t12.data('12A', T12_LABEL.A, ...vt(W.t12.A, over12('A'), false, over12('A') ? undefined : from('B2.netItc')));
-  t12.data('12B', `${T12_LABEL.B} (+)`, ...vt(W.t12.B, over12('B'), false));
-  t12.data('12C', `${T12_LABEL.C} (−)`, ...vt(W.t12.C, over12('C'), false, over12('C') ? undefined : from('D1.10–13.13')));
-  t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vt(W.t12.D, undefined, false));
-  t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vt(W.t12.E, 'portal', false) : vt(W.t12.E, undefined, false, from('D1.7.J'))));
-  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vt(W.t12.F, undefined, false), just('gstr9c.12F'));
+  t12.data('12A', T12_LABEL.A, ...vtTot(W.t12.A, over12('A'), false, over12('A') ? undefined : from('B2.netItc')));
+  t12.data('12B', `${T12_LABEL.B} (+)`, ...vtTot(W.t12.B, over12('B'), false));
+  t12.data('12C', `${T12_LABEL.C} (−)`, ...vtTot(W.t12.C, over12('C'), false, over12('C') ? undefined : from('D1.10–13.13')));
+  t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vtTot(W.t12.D, undefined, false));
+  t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t12.E, 'portal', false) : vtTot(W.t12.E, undefined, false, from('D1.7.J'))));
+  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vtTot(W.t12.F, undefined, false), just('gstr9c.12F'));
   reasons('13', 'Reasons for un-reconciled difference in ITC', C.t13Reasons, 'gstr9c.12F');
 
   p.h3('Reconciliation of ITC declared in annual return (GSTR-9) with ITC availed on expenses as per audited annual financial statement or books of account', '14');
-  const t14 = p.table([['No.', 'Description', ...V_HEAD, 'Justification']], { keyCols: 2 });
+  const t14 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });
   // Table 14 is the ITC by expense head of the GSTR 9C working (C3), row for row.
-  T14_ROWS.forEach((r) => t14.row(r.k === 'A2' ? 'subtotal' : 'data', [`14${r.k}`, r.label, ...vt(W.t14.rows[r.k], undefined, true, from(`C3.${r.k}`))]));
-  t14.total('14R', 'Total amount of eligible ITC availed', ...vt(W.t14.R, undefined, true, from('C3.R')));
-  t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vt(W.t14.S, 'portal', false) : vt(W.t14.S, undefined, false, from('D1.7.J'))));
+  T14_ROWS.forEach((r) => t14.row(r.k === 'A2' ? 'subtotal' : 'data', [`14${r.k}`, r.label, ...vtTot(W.t14.rows[r.k], undefined, true, from(`C3.${r.k}`))]));
+  t14.total('14R', 'Total amount of eligible ITC availed', ...vtTot(W.t14.R, undefined, true, from('C3.R')));
+  t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t14.S, 'portal', false) : vtTot(W.t14.S, undefined, false, from('D1.7.J'))));
   // 14T is S − R, the sign C3's T (R − S) reverses: computed here, not linked.
-  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vt(W.t14.T, undefined, false), just('gstr9c.14T'));
+  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vtTot(W.t14.T, undefined, false), just('gstr9c.14T'));
   reasons('15', 'Reasons for un-reconciled difference in ITC', C.t15Reasons, 'gstr9c.14T');
 
   p.h3('Tax payable on un-reconciled difference in ITC (due to reasons specified in Tables 13 and 15 above)', '16');
@@ -1853,7 +1859,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   return paper(c, {
     ref: 'D2', title: 'GSTR-9C — Reconciliation statement (official tables)', sheet: 'D2 GSTR-9C', phase: 'returns', master: '— (9C offline utility)',
     source: 'Source: the working (books, GSTR-9) as the GSTR-9C step prefills it, with the figures typed over there — GSTR-9C offline utility tables 5–16 and Part V',
-    widths: [8, 80, 18, 18, 18, 18, 18, 48],
+    widths: [8, 80, 18, 18, 18, 18, 18, 48, 48],
   }, p);
 }
 
