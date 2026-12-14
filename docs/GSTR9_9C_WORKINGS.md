@@ -1191,7 +1191,11 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   disposed. Tables 10 / 11, another row, value only and portal-higher do not fit ITC lines.
 - **B. Duties.** The monthly output tax and input tax lines against the GSTR-3B (`dto.<m>`, `dti.<m>`) are
   books-vs-portal lines; **timing** fits month lines only (RCM, output, input), while the compared year ties. An input
-  line reads its difference as return − books (`itcFlip`).
+  line reads its difference as return − books (`itcFlip`). The year's total leaves out the month lines closed on
+  their own by any other disposition (14 Dec 2026, Kunal: Oct −710 and Nov +710 even out, while March's ITC of
+  2,202.58 claimed in the next FY is its own line, closed by **Claimed next FY (Table 13)**). While a gap is left, the
+  timing warning names the months that may carry it (a difference on the gap's head, the same way round) and the
+  disposition that fits. Interest u/s 50 on tax paid late still goes in the timing remark.
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
   each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
   nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a DRC-03 set-off on the output

@@ -10,7 +10,8 @@
 //   wrong_row   reported in another row of Tables 4 / 5 (the rows together must tie)
 //   value_only  a value difference with no tax (each tax head within tolerance)
 //   paid_more   the portal shows more tax than the books (no tax due)
-//   timing      a month line that evens out within the year (the year's total ties)
+//   timing      a month line that evens out within the year (the year's total ties, leaving out
+//               month lines closed on their own, e.g. March's ITC claimed next FY in Table 13; 14 Dec 2026)
 // ITC lines (7J against the books, the monthly input tax against the 3B; 12 Dec 2026):
 //   t12         ITC claimed above the books, reversed in the next FY's GSTR-3B (Table 12 must hold it)
 //   t13         ITC in the books not claimed this FY, claimed in the next FY (Table 13 must hold it)
@@ -45,7 +46,7 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 't12', label: 'Reversed next FY (Table 12)', hint: 'ITC claimed above the books, reversed in the next FY\'s GSTR-3B (Table 4B, up to the s.16(4) cut-off). Table 12 must hold at least this difference on every head; what is not reversed is paid by DRC-03.' },
   { key: 't13', label: 'Claimed next FY (Table 13)', hint: 'ITC in the books not claimed this year, claimed in the next FY\'s GSTR-3B. Table 13 must hold at least this difference on every head.' },
   { key: 'lapsed', label: 'Not claimed, lapsed', hint: 'ITC in the books that was not claimed and will not be (time-barred or left out). No tax is due; not allowed while the return claims more than the books on any head.' },
-  { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head. Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
+  { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head, leaving out a month closed on its own (e.g. ITC claimed next FY, Table 13). Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
 ];
 
 /** A remark effect the preparer recorded stands for the disposition it names, when none was picked (11 Dec 2026). */
@@ -107,6 +108,11 @@ export interface BvpCheckInput {
   rowsTogether: number;
   /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
   yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
+  /** Month lines with a timing disposition: the other month lines of the year closed on their own
+   *  (e.g. ITC claimed next FY, Table 13), whose differences no longer have to even out (14 Dec 2026). */
+  yearCovered?: { t: number; i: number; c: number; s: number; x: number };
+  /** The other month lines not closed on their own, with their difference (same reading as `diff`). */
+  yearCarriers?: Array<{ label: string; diff: { t: number; i: number; c: number; s: number; x: number } }>;
 }
 
 const HEADS = ['i', 'c', 's', 'x'] as const;
@@ -174,9 +180,23 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';
     case 'timing': {
       if (!x.yearDiff) return 'Only a month line can be a timing difference within the year.';
-      const y = x.yearDiff;
-      const off = Math.max(x.hasTaxable ? Math.abs(y.t) : 0, ...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(y[h])));
-      return off <= tol ? null : `The year's total still differs by ${off.toFixed(2)}, so this does not even out within the year.`;
+      const cov = x.yearCovered ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+      const y = { t: x.yearDiff.t - cov.t, i: x.yearDiff.i - cov.i, c: x.yearDiff.c - cov.c, s: x.yearDiff.s - cov.s, x: x.yearDiff.x - cov.x };
+      const off = Math.max(x.hasTaxable ? Math.abs(y.t) : 0, ...HEADS.map((h) => Math.abs(y[h])));
+      if (off <= tol) return null;
+      const heads = HEADS.filter((h) => Math.abs(y[h]) > tol);
+      const gap = heads.map((h) => `${HEAD_NAME[h]} ${f2(y[h])}`).join(', ') || `taxable value ${f2(y.t)}`;
+      // The lines that may carry the gap: a difference on a head the gap is on, the same way round.
+      const carriers = (x.yearCarriers ?? []).filter((l) => heads.some((h) => Math.sign(l.diff[h]) === Math.sign(y[h]) && Math.abs(l.diff[h]) > tol)
+        || (!heads.length && Math.sign(l.diff.t) === Math.sign(y.t) && Math.abs(l.diff.t) > tol));
+      const itc = !!x.key && isItcLine(x.key);
+      const how = itc
+        ? (heads.some((h) => y[h] < 0) ? '"Claimed next FY (Table 13)" (or "Not claimed, lapsed")' : '"Reversed next FY (Table 12)" or "Paid through DRC-03"')
+        : 'its own disposition (e.g. "Paid through DRC-03")';
+      const where = carriers.length
+        ? `Close ${carriers.map((l) => l.label).join(' / ')} first with ${how}; then this timing reason stands.`
+        : `Close the month that carries it with ${how}; then this timing reason stands.`;
+      return `After the months closed on their own, the year still differs by ${gap}, so this does not even out within the year. ${where}`;
     }
     case 'paid_more':
       return taxUp <= tol ? null : 'The books show more tax than the return on this line, so tax may be due.';
