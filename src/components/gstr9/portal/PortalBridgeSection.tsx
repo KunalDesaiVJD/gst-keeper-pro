@@ -20,6 +20,14 @@ const G1A_MIN = '0.21.4';
 type PullKind = 'g1' | 'g1next' | 'g1a';
 const PULL_LABEL: Record<PullKind, string> = { g1: 'GSTR-1 of this FY', g1next: 'GSTR-1 of next FY, April to November', g1a: 'GSTR-1A figures' };
 
+/** The 3B line a GSTR-9 row is part of (3B has no row-wise split of 3.1(a)). */
+const IN_3B: Partial<Record<BridgeRow['key'], string>> = {
+  't4.b2c': '3.1(a)', 't4.b2b': '3.1(a)', 't4.exp': '3.1(b)', 't4.sez': '3.1(b)', 't4.deemed': '3.1(a)', 't4.at': '3.1(a)',
+  't4.cr_nt': '3.1(a)/(b)', 't4.dr_nt': '3.1(a)/(b)', 't4.amd_pos': '3.1(a)/(b)', 't4.amd_neg': '3.1(a)/(b)',
+  't4.ecom': '3.1.1', 't5.ecom_14': '3.1.1', 't5.zero_rtd': '3.1(b)', 't5.sez': '3.1(b)',
+  't5.exmt': '3.1(c)', 't5.nil': '3.1(c)', 't5.non_gst': '3.1(e)',
+};
+
 const tax = (v: ValTax | null | undefined): number | null => (v ? v.i + v.c + v.s + v.x : null);
 const th = 'border-b border-r px-2 py-1.5 text-right font-semibold text-muted-foreground whitespace-nowrap';
 const td = 'border-b border-r px-2 py-1 text-right align-top tabular-nums whitespace-nowrap';
@@ -130,22 +138,10 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
               </tr>
             </thead>
             <tbody>
-              {bridge.rows.map((r) => (
-                <tr key={r.key}>
-                  <td className="border-b border-r px-2 py-1 align-top">{r.label}</td>
-                  <td className={td}>{rowCell(r.calc?.t)}</td>
-                  <td className={td}>{r.key === 't4.rchrg' ? rowCell(null) : rowCell(r.g1.t)}</td>
-                  <td className={td}>{r.key === 't4.rchrg' ? rowCell(null) : rowCell(r.g1a.t)}</td>
-                  <td className={td}>{rowCell(r.threeB?.t)}</td>
-                  <td className={cn(td, diffTone(r))}>{r.notCompared && r.key !== 't4.rchrg' && !r.diff ? rowCell(null) : rowCell(r.diff?.t)}</td>
-                  <td className={cn(td, diffTone(r))}>{r.hasTax ? rowCell(tax(r.diff)) : rowCell(null)}</td>
-                  <td className="border-b px-2 py-1 align-top text-[11px] text-muted-foreground">{r.cause ?? r.notCompared ?? ''}</td>
-                </tr>
-              ))}
               <tr className="bg-muted/60">
                 <td colSpan={8} className="border-b px-2 py-1.5 text-left font-semibold">
-                  Totals against GSTR-3B 3.1
-                  <span className="ml-2 font-normal text-muted-foreground">3B has no row-wise split of 3.1(a), so it is compared with the sum of the GSTR-9 rows it covers.</span>
+                  GSTR-3B 3.1 against GSTR-9, year totals
+                  <span className="ml-2 font-normal text-muted-foreground">3B has no row-wise split of 3.1(a), so its figures are compared here with the sum of the GSTR-9 rows each line covers.</span>
                 </td>
               </tr>
               {bridge.totals.map((r) => (
@@ -162,6 +158,24 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
                     {r.hasTax && r.threeB && <div className="text-[11px] text-muted-foreground">tax <Money value={tax(r.threeB) ?? 0} /></div>}
                   </td>
                   <td className={cn(td, diffTone(r))}>{rowCell(r.diff?.t)}</td>
+                  <td className={cn(td, diffTone(r))}>{r.hasTax ? rowCell(tax(r.diff)) : rowCell(null)}</td>
+                  <td className="border-b px-2 py-1 align-top text-[11px] text-muted-foreground">{r.cause ?? r.notCompared ?? ''}</td>
+                </tr>
+              ))}
+              <tr className="bg-muted/60">
+                <td colSpan={8} className="border-b px-2 py-1.5 text-left font-semibold">
+                  Row by row
+                  <span className="ml-2 font-normal text-muted-foreground">Only 4G has a 3B figure of its own; every other row is in a 3B total above.</span>
+                </td>
+              </tr>
+              {bridge.rows.map((r) => (
+                <tr key={r.key}>
+                  <td className="border-b border-r px-2 py-1 align-top">{r.label}</td>
+                  <td className={td}>{rowCell(r.calc?.t)}</td>
+                  <td className={td}>{r.key === 't4.rchrg' ? rowCell(null) : rowCell(r.g1.t)}</td>
+                  <td className={td}>{r.key === 't4.rchrg' ? rowCell(null) : rowCell(r.g1a.t)}</td>
+                  <td className={td}>{r.threeB ? rowCell(r.threeB.t) : IN_3B[r.key] ? <span className="text-[11px] text-muted-foreground">in 3B {IN_3B[r.key]} ↑</span> : rowCell(null)}</td>
+                  <td className={cn(td, diffTone(r))}>{r.notCompared && r.key !== 't4.rchrg' && !r.diff ? rowCell(null) : rowCell(r.diff?.t)}</td>
                   <td className={cn(td, diffTone(r))}>{r.hasTax ? rowCell(tax(r.diff)) : rowCell(null)}</td>
                   <td className="border-b px-2 py-1 align-top text-[11px] text-muted-foreground">{r.cause ?? r.notCompared ?? ''}</td>
                 </tr>
