@@ -9,6 +9,14 @@ import { supabase } from '@/integrations/supabase/client';
 
 export type StaffLevel = 'employee' | 'gst_manager';
 
+/**
+ * Another person's level, as data (lists, filters, which pop-up to show). What
+ * the signed-in user may do is never read from a level: ask can('<duty>')
+ * (scripts/verify-no-role-checks.mjs allows level names only in this file).
+ */
+export const isGstManagerLevel = (level: string | null | undefined): boolean => level === 'gst_manager';
+export const isFirmAdminLevel = (level: string | null | undefined): boolean => level === 'firm_admin';
+
 export const STAFF_LEVEL_LABEL: Record<StaffLevel, string> = { employee: 'Employee', gst_manager: 'GST Manager' };
 
 /** What the database said, as a sentence for a toast. */

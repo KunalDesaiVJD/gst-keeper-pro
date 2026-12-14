@@ -4,10 +4,13 @@
 // ANTHROPIC_API_KEY secret; the Claude CLI gateway only when there is no key), always Sonnet at medium effort. Its
 // own function, so notice-ai is never redeployed for it.
 //
-// Body: {"client_id", "child_key", "parent_key", "kind"?, "actor"?}: answered
+// Body: {"client_id", "child_key", "parent_key", "kind"?} with the session token
+// (header x-gst-session; _shared/session.ts: staff only, the client in its
+// allotment; the actor recorded is the session's name, never the body's): answered
 // with {"opinion": {verdict, kind, confidence, reasons, law}} or {"error"}.
 // {"action": "status"} says whether a way to Claude is set.
 import { createClient } from '@supabase/supabase-js';
+import { ALLOW_HEADERS, authFailure, clientInScope, requireSession, type Session } from '../_shared/session.ts';
 import { scrub } from '../notice-ai/claude.ts';
 import { resolveCaller, rpcKeyReader } from '../notice-ai/backend.ts';
 import { judgeLink, type LinkDeps } from './link.ts';
@@ -16,7 +19,7 @@ export const VERSION = 'notice-link-ai 1.2.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': ALLOW_HEADERS,
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -46,17 +49,28 @@ Deno.serve(async (req) => {
   let body: Record<string, unknown> = {};
   try { body = await req.json(); } catch { /* no body */ }
   const str = (k: string) => (typeof body[k] === 'string' ? body[k] as string : undefined);
+  // A live staff session (header x-gst-session), and the client in its allotment.
+  let session: Session;
+  try {
+    session = await requireSession(req, body, { staff: true });
+  } catch (e) {
+    return authFailure(e, CORS, (m) => ({ error: m })) ?? json({ error: 'Who is signed in could not be checked. Try again.' }, 500);
+  }
+  const clientId = str('client_id');
+  if (clientId && !(await clientInScope(session, clientId))) return json({ error: 'not_found' }, 200);
+  const actor = session.name ?? session.userId;
   try {
     if (str('action') === 'status') {
       const c = (await deps()).claude;
       return json({ version: VERSION, key: !!c, backend: c?.backend ?? null });
     }
     const r = await judgeLink(await deps(), {
-      client_id: str('client_id'), child_key: str('child_key'), parent_key: str('parent_key'), kind: str('kind') ?? null, actor: str('actor') ?? null,
+      client_id: str('client_id'), child_key: str('child_key'), parent_key: str('parent_key'), kind: str('kind') ?? null, actor,
     });
     if (r.error) return json({ error: r.error }, r.error === 'bad_request' ? 400 : 200);
     return json({ opinion: r.opinion });
   } catch (e) {
-    return json({ error: scrub(String((e as Error)?.message ?? e)).slice(0, 400) }, 500);
+    console.error(VERSION, scrub(String((e as Error)?.message ?? e)).slice(0, 400));
+    return json({ error: 'failed' }, 500);
   }
 });

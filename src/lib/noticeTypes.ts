@@ -80,9 +80,8 @@ export function responseNeedDef(key: string | null | undefined): ResponseNeedDef
   return BY_KEY.get((key || 'critical') as ResponseNeed) ?? RESPONSE_NEEDS[0];
 }
 
-/** Only a Firm Admin or a GST manager changes the settings; everyone else reads them. */
-export const canManageNoticeTypes = (role: string | null | undefined): boolean =>
-  role === 'firm_admin' || role === 'gst_manager';
+/** Holders of the duty manage_notice_settings change the settings; everyone else reads them. */
+export const canManageNoticeTypes = (can: (duty: string) => boolean): boolean => can('manage_notice_settings');
 
 export const NOTICE_TYPES_KEY = ['notice-types'] as const;
 

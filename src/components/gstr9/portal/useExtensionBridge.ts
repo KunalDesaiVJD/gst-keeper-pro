@@ -30,7 +30,7 @@ export function useExtensionBridge(clientId: string): PullBridge {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -44,7 +44,7 @@ export function useExtensionBridge(clientId: string): PullBridge {
   const start = useCallback<PullBridge['start']>(
     (payload, onStarted) => {
       pending.current = onStarted;
-      window.postMessage({ __gstkPullSection: { clientId, ...payload, actorId: currentActorId() } }, '*');
+      window.postMessage({ __gstkPullSection: { clientId, ...payload, actorId: currentActorId() } }, window.location.origin);
     },
     [clientId],
   );

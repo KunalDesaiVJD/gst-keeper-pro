@@ -6,6 +6,7 @@
 // in the Edge Function notice-appeal-ai and keeps its answer as a new
 // version; staff edit, save and mark a version final. Nothing is filed by the
 // app. Read §33 of docs/NOTICES_LITIGATION_POSITIONS.md first.
+import { currentSessionToken } from '@/lib/changeLogHeaders';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
@@ -163,7 +164,7 @@ export async function startAppealDraft(v: {
   const { data, error } = await supabase.functions.invoke('notice-appeal-ai', {
     body: {
       client_id: v.clientId, case_key: v.caseKey, appeal_key: v.appealKey, doc_type: v.docType, mode: v.mode,
-      text: v.text ?? null, instructions: v.instructions ?? null, actor: v.actor,
+      text: v.text ?? null, instructions: v.instructions ?? null, actor: v.actor, sessionToken: currentSessionToken(),
     },
   });
   if (error) return { runId: null, error: 'The notice-appeal-ai Edge Function could not be reached. Try again in a minute.' };

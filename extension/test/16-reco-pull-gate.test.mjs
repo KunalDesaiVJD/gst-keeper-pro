@@ -93,7 +93,7 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
@@ -161,7 +161,7 @@ gateAnswer = { status: 200, body: { ok: false, reasons: [{ code: 'suspended_not_
     postMessage: (data) => posted.push(data),
   };
   const ab = vm.createContext({
-    chrome: { ...chromeApi, runtime: { ...chromeApi.runtime, sendMessage: (msg, cb) => bgListener(msg, {}, cb) } },
+    chrome: { ...chromeApi, runtime: { ...chromeApi.runtime, sendMessage: (msg, cb) => bgListener(msg, { tab: { id: 2 }, url: 'https://gst.vjdesai.com/' }, cb) } },
     window: win, location: { origin: 'https://gst.vjdesai.com' }, console, setTimeout, clearTimeout, JSON, Promise,
   });
   vm.runInContext(read('config.js'), ab, { filename: 'config.js' }); // the manifest loads it first

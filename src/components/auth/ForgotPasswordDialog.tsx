@@ -25,33 +25,17 @@ const ForgotPasswordDialog: React.FC<ForgotPasswordDialogProps> = ({ children })
     setIsSubmitting(true);
 
     try {
-      // Find the user by first_name in profiles
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('user_id, first_name')
-        .ilike('first_name', userId.trim())
-        .single();
-
-      if (!profile) {
-        toast.error('User Not Found', {
-          description: 'No employee found with that User ID. Please contact your administrator.',
-        });
-        return;
-      }
-
-      // Create password reset request
-      const { error } = await supabase
-        .from('password_reset_requests')
-        .insert([{
-          user_id: profile.user_id,
-          requested_by_name: profile.first_name,
-          status: 'pending',
-        }]);
+      // One call, signed out: the database finds the person and records the
+      // request, and answers the same whether or not the name exists, so the
+      // form cannot be used to list staff (trusted identity, Phase 0).
+      const { error } = await (supabase.rpc as any)('staff_password_reset_request', {
+        p_name: userId.trim(),
+      });
 
       if (error) throw error;
 
       toast.success('Request Submitted', {
-        description: 'Your password reset request has been sent to the administrator. They will reset your password shortly.',
+        description: 'If that User ID exists, the request has gone to your administrator, who will reset your password.',
       });
 
       setOpen(false);

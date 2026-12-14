@@ -95,13 +95,14 @@ is('5A explained by the GSTR-1A', V.isExplained(c5, remarks), true);
 const c4b = cells.find((c) => c.id === '4B.t');
 is('a row the GSTR-1A did not touch is not explained by it', c4b ? V.isExplained(c4b, remarks) : 'no 4B variance', 'no 4B variance');
 
-// The Firm Admin or a GST Manager may type it; nobody else.
-const rl = (role) => L.roleLockedChanges('gstr9', D.emptyDocs().gstr9, docs.gstr9, role);
-is('Firm Admin may', rl('firm_admin').length, 0);
-is('GST Manager may', rl('gst_manager').length, 0);
-is('employee may not', rl('employee').includes('g1a'), true);
+// Holders of the duty GSTR-1A effect may type it (the Firm Admin and GST Managers on day one); nobody else.
+const holds = (duties) => (d) => duties.includes(d);
+const rl = (duties) => L.dutyLockedChanges('gstr9', D.emptyDocs().gstr9, docs.gstr9, holds(duties));
+is('a holder of the duty may', rl(['edit_annual_gstr1a_effect']).length, 0);
+is('the source editor alone may not', rl(['edit_annual_source_figures']).includes('g1a'), true);
+is('someone without it may not', rl([]).includes('g1a'), true);
 is('not in the Firm-Admin-only list', L.lockedChanges('gstr9', D.emptyDocs().gstr9, docs.gstr9).includes('g1a'), false);
-is('absent and absent compare equal (old docs save as before)', L.roleLockedChanges('gstr9', D.emptyDocs().gstr9, D.emptyDocs().gstr9, 'employee').length, 0);
+is('absent and absent compare equal (old docs save as before)', L.dutyLockedChanges('gstr9', D.emptyDocs().gstr9, D.emptyDocs().gstr9, () => false).length, 0);
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall GSTR-1A checks passed');

@@ -12,6 +12,9 @@
 //   {action: 'copy', letter_id}: once a letter is signed, e-mails the signed
 //     copy with its own link (engagement_letter_copy_claim, once only) to the
 //     signer and the CC, and a note to the firm (engagement_letter_copy_mark).
+// 'send' is staff only (a live staff session, checked by deps.staffOnly before
+// anything else); 'code' and 'copy' come from the public page, and the
+// database decides what they may send.
 // Answers {ok, status: 'sent' | 'failed' | 'none'}; never a token, a code or
 // Graph's error (the caller may be the public page). Never logs a token or a code.
 import { codeEmail, checkedAddress, copyEmail, firmCopyEmail, letterEmail, type ClaimedCode, type IssuedLetter, type SignedLetter } from './message.ts';
@@ -21,6 +24,11 @@ export interface Deps {
   rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>;
   /** Sends one message (no copy in the firm's Sent Items). */
   send: (to: string, subject: string, html: string, cc?: string | null) => Promise<void>;
+  /**
+   * 'send' only: null when the caller holds a live staff session, else the
+   * refusal (_shared/session.ts requireSession in index.ts).
+   */
+  staffOnly: (req: Request, body: Record<string, unknown>) => Promise<{ status: number; error: string } | null>;
   /** The firm's mailbox, for its note of a signature. */
   firmMailbox?: string;
   /** A new token (tests give their own). */
@@ -30,7 +38,7 @@ export interface Deps {
 
 export const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-gst-session',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
@@ -65,6 +73,8 @@ export function makeHandler(deps: Deps): (req: Request) => Promise<Response> {
     if (!['send', 'code', 'copy'].includes(action) || !UUID_RE.test(id)) return json({ ok: false, status: 'none' }, 400);
 
     if (action === 'send') {
+      const refused = await deps.staffOnly(req, body);
+      if (refused) return json({ ok: false, status: 'none', error: refused.error }, refused.status);
       const token = newToken();
       const { data, error } = await deps.rpc('engagement_letter_issue', { p_letter_id: id, p_token_hash: await tokenHash(token) });
       if (error) { log(`engagement-letter: issue ${id} failed: ${error.message}`); return json({ ok: false, status: 'failed' }, 500); }

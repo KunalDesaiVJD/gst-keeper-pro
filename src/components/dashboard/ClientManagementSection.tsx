@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -64,8 +65,11 @@ const ClientManagementSection: React.FC = () => {
         fetchClients();
       })
       .subscribe();
+    // Realtime no longer delivers under the session-gated RLS: poll as well.
+    const stop = startLivePoll(fetchClients, LIVE_POLL.list);
 
     return () => {
+      stop();
       supabase.removeChannel(channel);
     };
   }, [fetchClients]);

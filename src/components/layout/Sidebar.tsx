@@ -25,6 +25,8 @@ import {
   Scale,
   FileUp,
   History,
+  CheckCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FirmLogo } from '@/components/brand/FirmLogo';
@@ -34,9 +36,8 @@ interface NavItem {
   label: string;
   path: string;
   icon: React.ReactNode;
-  roles?: ('superadmin' | 'firm_admin' | 'gst_manager' | 'employee' | 'client')[];
-  /** Shown only when this check passes (a permission key, on top of the role). */
-  can?: 'viewChangeHistory';
+  /** Shown only to a holder of this duty (Roles & Responsibilities), on top of the screen check. */
+  duty?: string;
 }
 
 interface SidebarProps {
@@ -83,55 +84,47 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Clients',
     path: '/clients',
     icon: <Users className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: '2B Reconciliation',
     path: '/2b-and-rcm',
     icon: <FileText className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'RCM Summary',
     path: '/rcm-summary',
     icon: <Repeat className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'ITC Summary',
     path: '/itc-summary',
     icon: <Calculator className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GSTR-1',
     path: '/gstr1-data',
     icon: <FileJson className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GSTR-3B',
     path: '/gstr3b',
     icon: <FileCheck2 className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'Filing Status',
     path: '/filing-status',
     icon: <ClipboardList className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GSTR-3B Adjustments',
     path: '/gstr3b-adjustments',
     icon: <FileSignature className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager'],
+    duty: 'gstr3b_adjustments',
   },
   {
     label: 'Advances',
     path: '/advances',
     icon: <HandCoins className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // Deliberately its own top-level item, not folded into the "GST Working"
   // group or any other tab — the annual return draws on all of them (2B
@@ -140,13 +133,11 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Annual Return (9/9C)',
     path: '/annual-return',
     icon: <ScrollText className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'GST Update Sheet',
     path: '/gst-running-update',
     icon: <FileSpreadsheet className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // "GST Reminders" now lives inside Settings -> GST Reminders tab (not a top-level nav item).
   // The whole promoter module is one destination: /builder is a sequential
@@ -157,20 +148,24 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Builder',
     path: '/builder',
     icon: <Building className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   {
     label: 'Builder Reports',
     path: '/builder-reports',
     icon: <FolderDown className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
   // "Manage Masters" now lives inside Settings -> Masters tab (not a top-level nav item).
   {
     label: 'Reports',
     path: '/reports',
     icon: <FolderDown className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
+  },
+  // Approvals (maker-checker, 20261217120000): what I decide and what I asked
+  // for. Open to every staff member; the database decides who may decide what.
+  {
+    label: 'Approvals',
+    path: '/approvals',
+    icon: <CheckCheck className="h-5 w-5" />,
   },
   // Who changed what on the GST working pages (gst_change_log). Firm Admin,
   // GST Manager, and employees whose position has the Change history key.
@@ -178,8 +173,15 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Change History',
     path: '/change-history',
     icon: <History className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
-    can: 'viewChangeHistory',
+    duty: 'view_change_history',
+  },
+  // Settings → Controls: the firm's strict / needs-approval / liberal rules
+  // (gst_policy_*). Every staff member reads them; the database lets only the
+  // holders of the duty manage_policies change them.
+  {
+    label: 'Controls',
+    path: '/controls',
+    icon: <SlidersHorizontal className="h-5 w-5" />,
   },
   // Notices & Litigation is one entry, the last in the list: the module's own
   // tab bar (NoticesTopNav) moves between its pages, and this entry is marked
@@ -188,7 +190,6 @@ const STAFF_NAV_ITEMS: NavItem[] = [
     label: 'Notices & Litigation',
     path: '/notices-dashboard',
     icon: <Scale className="h-5 w-5" />,
-    roles: ['firm_admin', 'gst_manager', 'employee'],
   },
 ];
 
@@ -260,15 +261,14 @@ const getRoleLabel = (role: string) => {
  * mobile drawer.
  */
 export const useSidebarNavItems = (): NavItem[] => {
-  const { user, isStaffRole, canViewChangeHistory, canOpenPath } = useAuth();
+  const { isStaffRole, can, canOpenPath } = useAuth();
   const staff = isStaffRole();
   const items = staff ? STAFF_NAV_ITEMS : CLIENT_NAV_ITEMS;
   return items.filter(item => {
-    if (item.can === 'viewChangeHistory' && !canViewChangeHistory()) return false;
-    // The employee's role decides which screens they open (User Control → Roles).
+    if (item.duty && !can(item.duty)) return false;
+    // The duties decide which screens a staff member opens (User Control → Roles & Responsibilities).
     if (staff && !canOpenPath(item.path)) return false;
-    if (!item.roles) return true;
-    return user && item.roles.includes(user.role);
+    return true;
   });
 };
 

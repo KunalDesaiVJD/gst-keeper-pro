@@ -14,6 +14,7 @@
 import { FIRM, loadFirm } from '../_shared/firm.ts';
 import { graphToken, sendMail } from '../_shared/graph.ts';
 import { makeHandler } from './handler.ts';
+import { AuthError, requireSession } from '../_shared/session.ts';
 
 const url = (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/+$/, '');
 const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -31,6 +32,14 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<{ data: u
 
 const handler = makeHandler({
   rpc,
+  staffOnly: async (req, body) => {
+    try {
+      await requireSession(req, body, { staff: true, forbidden: 'Only the firm\'s staff can send an engagement letter.' });
+      return null;
+    } catch (e) {
+      return e instanceof AuthError ? { status: e.status, error: e.message } : { status: 500, error: 'Who is signed in could not be checked. Try again.' };
+    }
+  },
   send: async (to, subject, html, cc) => sendMail(await graphToken(), to, subject, html, cc),
   get firmMailbox() { return Deno.env.get('GRAPH_SENDER') || FIRM.email; },
 });

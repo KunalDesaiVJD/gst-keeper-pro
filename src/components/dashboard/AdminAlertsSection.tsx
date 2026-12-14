@@ -21,7 +21,7 @@ const fmtIst = (iso: string) => new Intl.DateTimeFormat('en-IN', {
  * (admin_alert_viewer); for anyone else the list is empty and the card hides.
  */
 const AdminAlertsSection: React.FC = () => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const navigate = useNavigate();
   const [alerts, setAlerts] = useState<AdminAlert[]>([]);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ const AdminAlertsSection: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (user?.role !== 'firm_admin') return;
+    if (!can('view_admin_alerts')) return;
     void load();
     const t = window.setInterval(() => void load(), 120_000);
     return () => window.clearInterval(t);
@@ -49,7 +49,7 @@ const AdminAlertsSection: React.FC = () => {
     }
   };
 
-  if (user?.role !== 'firm_admin' || alerts.length === 0) return null;
+  if (!can('view_admin_alerts') || alerts.length === 0) return null;
   const clients = alerts.filter((a) => a.kind === 'new_client').length;
   const users = alerts.filter((a) => a.kind === 'new_user').length;
   const ips = alerts.length - clients - users;

@@ -8,14 +8,15 @@ import { licenceNotice, loadLicence, useLicence } from '@/lib/licence';
 import { cn } from '@/lib/utils';
 
 export const LicenceBanner: React.FC = () => {
-  const { user } = useAuth();
+  const { can } = useAuth();
   const licence = useLicence();
   useEffect(() => {
     void loadLicence();
     const t = window.setInterval(() => { void loadLicence(); }, 10 * 60_000);
     return () => window.clearInterval(t);
   }, []);
-  const notice = licenceNotice(licence, user?.role === 'firm_admin');
+  // The renewal warning goes to whoever holds the firm-settings duty (Roles & Responsibilities).
+  const notice = licenceNotice(licence, can('manage_firm_settings'));
   if (!notice) return null;
   const Icon = notice.tone === 'stop' ? Lock : AlertTriangle;
   return (

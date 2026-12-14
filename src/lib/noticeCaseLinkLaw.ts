@@ -13,6 +13,7 @@
 // link again with it. The database refuses a link against the law without one,
 // whatever screen sends it. The AI (Edge Function notice-link-ai, Sonnet at
 // medium effort) gives a second opinion on request; it never links.
+import { currentSessionToken } from '@/lib/changeLogHeaders';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
@@ -108,7 +109,7 @@ export interface LinkOpinion { verdict: 'link' | 'keep_apart' | 'unsure'; kind: 
 /** The AI's second opinion on a pair (notice-link-ai); advice only. */
 export async function askLinkAi(p: LinkPair, actor: string | null): Promise<{ opinion: LinkOpinion | null; error: string | null }> {
   const { data, error } = await supabase.functions.invoke('notice-link-ai', {
-    body: { client_id: p.clientId, child_key: p.childKey, parent_key: p.parentKey, kind: p.kind, actor },
+    body: { client_id: p.clientId, child_key: p.childKey, parent_key: p.parentKey, kind: p.kind, actor, sessionToken: currentSessionToken() },
   });
   if (error) return { opinion: null, error: 'The AI could not be reached. Try again in a minute.' };
   const d = (data ?? {}) as { opinion?: LinkOpinion; error?: string };

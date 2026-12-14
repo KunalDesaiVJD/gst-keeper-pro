@@ -17,7 +17,7 @@ import {
   docLinkPath,
   parseStorageUrl,
 } from '../../supabase/functions/_shared/docLink.ts';
-import { currentActorId } from '@/lib/changeLogHeaders';
+import { currentActorId, currentSessionToken, sessionHeaders } from '@/lib/changeLogHeaders';
 
 export { docLinkOrigin };
 
@@ -64,8 +64,8 @@ export function fetchDocById(id: string, download?: string | null,
   who: { id: string | null; sessionsEndedAt?: string | null } = signedIn()): Promise<Response> {
   return fetch(FN_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
-    body: JSON.stringify({ id, actorId: who.id, sessionsEndedAt: who.sessionsEndedAt ?? null, download: download ?? null }),
+    headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}`, ...sessionHeaders() },
+    body: JSON.stringify({ id, actorId: who.id, sessionToken: currentSessionToken(), sessionsEndedAt: who.sessionsEndedAt ?? null, download: download ?? null }),
   });
 }
 

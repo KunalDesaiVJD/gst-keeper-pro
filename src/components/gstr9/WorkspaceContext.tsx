@@ -11,6 +11,7 @@ import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson';
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
+import { useHsnRequired } from '@/lib/policies';
 import { AnnualReturnDocs, BvpDisposition, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
 import { payR43LegacyFor } from '@/lib/gstr9/payables';
@@ -40,7 +41,7 @@ import {
 } from '@/lib/gstr9/store';
 import { toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
-import { lockedChanges, lockedMessage, roleLockedChanges, SOURCE_EDITOR_ROLE } from '@/lib/gstr9/sourceLock';
+import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
 const DOC_LABEL: Record<DocKey, string> = {
   sales: 'Sales', purchases: 'Purchases & ITC', duties_output: 'Duties & Taxes (output)', duties_input: 'Duties & Taxes (input)',
@@ -180,7 +181,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   financialYear,
   children,
 }) => {
-  const { user, isStaffRole, canUnlockSheets } = useAuth();
+  const { user, can, isStaffRole, canUnlockSheets } = useAuth();
   const userName = user?.firstName || user?.email || 'staff';
   const isStaff = isStaffRole();
 
@@ -202,7 +203,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const cgTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cgSaving = useRef<Promise<boolean> | null>(null);
   const role: string = user?.role ?? 'employee';
-  const canVerify = role === 'firm_admin' || role === 'gst_manager';
+  const canVerify = can('review_lock_annual');
   const me = useSignoffActor();
   const [changes, setChanges] = useState<SignoffChanges | null>(null);
   /** When a sheet was last saved, as loaded (lastSavedAt only covers this session's saves). */
@@ -221,6 +222,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const noItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'NO_ITC';
   // GSTR-9C's own reasons tables are required only when 9C is filed (or that is not yet known).
   const { result: applicable } = useApplicability(client, financialYear);
+  // Table 17 compulsory or not (Settings → Controls, gstr9_hsn_required; the database checks the same).
+  const hsnRequired = useHsnRequired(client.id, financialYear);
   const no9c = !!applicable && applicable.gstr9 !== 'unknown' && !applicable.file9c;
   const quarterly = client.registration_type === 'IFF';
   const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax })), [setOffs]);
@@ -511,7 +514,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
 
   const locked = period?.status === 'locked';
   const readOnly = locked || !isStaff;
-  const canEditSource = !readOnly && role === SOURCE_EDITOR_ROLE;
+  const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
     if (readOnly || !docsRef.current) return;
@@ -521,8 +524,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       toast.error(`${lockedMessage(key)} Your change was not made.`);
       return;
     }
-    if (roleLockedChanges(key, docsRef.current[key], changed, role).length) {
-      toast.error('Only a Firm Admin or a GST Manager can change the GSTR-1A effect. Your change was not made.');
+    if (dutyLockedChanges(key, docsRef.current[key], changed, can).length) {
+      toast.error('Changing the GSTR-1A effect needs the duty GSTR-1A effect. Your change was not made.');
       return;
     }
     const next = { ...docsRef.current, [key]: changed } as AnnualReturnDocs;
@@ -536,7 +539,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, canEditSource, role, schedule]);
+  }, [readOnly, canEditSource, can, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -606,7 +609,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     // 11 Dec 2026: Verify and Review & lock of a client filing GSTR-9C too are never stopped (its JSON is the
     // block); a GSTR-9-only client is stopped until everything ties, Table 17 included.
     const gate = what === 'marked prepared' || !!no9c;
-    if (!h.ok && gate) throw new Error(`${h.detail} So it was not ${what}.`);
+    if (!h.ok && gate && hsnRequired) throw new Error(`${h.detail} So it was not ${what}.`);
     if (no9c && what !== 'marked prepared') {
       const blockers = signoffBlockers(w);
       if (blockers.length) {
@@ -621,7 +624,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}` });
     const r2 = await flush();
     if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
-  }, [update, flush, me.name, no9c]);
+  }, [update, flush, me.name, no9c, hsnRequired]);
 
   /**
    * Review & lock, or unlock. Locking first saves everything and re-checks,
@@ -631,7 +634,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const setStatus = useCallback<WorkspaceValue['setStatus']>(async (to, opts) => {
     let payables: unknown;
     if (to === 'locked') {
-      if (!canVerify) throw new Error('only a GST manager or the Firm Admin can review and lock the year.');
+      if (!canVerify) throw new Error('reviewing and locking the year needs the duty Review & lock annual workings.');
       const r = await flush();
       if (!r.ok || !r.workings) {
         throw new Error('your latest changes could not be saved (or were replaced by someone else\'s), so the year was not locked. Check them and try again.');
@@ -671,7 +674,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         const jsonErrors = file9c
           ? prepareJsonErrors(buildGstr9cPortalJson({ gstin: client.gstin, financialYear, workings: r.workings, doc: r.docs.gstr9c, tolerance: r.docs.settings?.tolerance ?? 0 }))
           : 0;
-        const sc = selfCheckStatus({ w: r.workings, gstr9c: r.docs.gstr9c, file9c, partB: r.docs.sales.partB }, r.docs.selfcheck, { jsonErrors });
+        const sc = selfCheckStatus({ w: r.workings, gstr9c: r.docs.gstr9c, file9c, partB: r.docs.sales.partB }, r.docs.selfcheck, { jsonErrors, hsnRequired });
         if (!sc.ok) {
           const failed = sc.auto.filter((a) => !a.ok).map((a) => a.detail);
           const parts = [sc.pending ? `${sc.pending} self-validation question${sc.pending === 1 ? ' is' : 's are'} not answered` : '', ...failed].filter(Boolean);
@@ -698,7 +701,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       throw e;
     }
     await afterSignoff(row);
-  }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn]);
+  }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn, hsnRequired]);
 
   const workings = useMemo(() => (docs ? compute(docs) : null), [docs, compute]);
   // Sheets saved so far (a version above 0) — "Preparing" as soon as one is.

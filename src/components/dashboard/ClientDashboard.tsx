@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/gstr9/badge';
@@ -59,10 +60,12 @@ const ClientDashboard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [einv, setEinv] = useState<{ attention: EinvoiceAttention; assessment: EinvoiceAssessment } | null>(null);
 
+  // A background poll reads without the full-page spinner.
+  const quietRef = useRef(false);
   const fetchClientData = useCallback(async () => {
     if (!user?.userId) return;
 
-    setIsLoading(true);
+    if (!quietRef.current) setIsLoading(true);
     try {
       // Find client by matching PAN (userId) in GSTIN
       const { data: clients, error } = await supabase
@@ -130,7 +133,16 @@ const ClientDashboard: React.FC = () => {
       })
       .subscribe();
 
+    // Realtime no longer delivers under the session-gated RLS: poll as well.
+    const stop = startLivePoll(() => {
+      quietRef.current = true;
+      const run = fetchClientData();
+      quietRef.current = false;
+      return run;
+    }, LIVE_POLL.list);
+
     return () => {
+      stop();
       supabase.removeChannel(channel);
     };
   }, [client?.id, fetchClientData]);

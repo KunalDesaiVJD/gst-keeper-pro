@@ -19,6 +19,7 @@ import { documentUrl } from '@/lib/noticeWorkspace';
 import { fmtDate, fmtDateTime, noticeTitle } from '@/lib/noticeFormat';
 import { DOC_KINDS, DOC_SOURCE_LABEL, docKindKey, toStageKey, uploadMatterDocument, type MatterWorkspace } from '@/lib/litigationData';
 import { noticeLabel } from './MatterNoticesTab';
+import { safeHref } from '@/lib/safeHref';
 
 const SECTION_KIND: Record<string, string> = {
   INTIM: 'notice', NOTCE: 'notice', NOTAC: 'notice', REPLY: 'reply', ORDRS: 'order', CLSR: 'order', CLOSR: 'order', CLOSURE: 'order', APLCN: 'appeal',
@@ -122,7 +123,7 @@ export const MatterDocumentsTab: React.FC<{ ws: MatterWorkspace; canEdit: boolea
                 </span>
                 <Badge variant={i.source === 'portal' ? 'info' : 'secondary'} className="text-[10px]">{DOC_SOURCE_LABEL[i.source] ?? i.source}</Badge>
                 {i.url
-                  ? <a href={i.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2">Open<span className="sr-only"> {i.title}</span> <ExternalLink className="h-3 w-3" aria-hidden /></a>
+                  ? <a href={safeHref(i.url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-primary underline underline-offset-2">Open<span className="sr-only"> {i.title}</span> <ExternalLink className="h-3 w-3" aria-hidden /></a>
                   : <span className="text-xs text-muted-foreground">no file attached</span>}
               </li>
             ))}

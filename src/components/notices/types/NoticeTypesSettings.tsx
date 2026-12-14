@@ -137,9 +137,9 @@ export const NoticeTypesSettings: React.FC<{
   onSaved?: () => void;
   className?: string;
 }> = ({ urlState = false, onSaved, className }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const qc = useQueryClient();
-  const canEdit = canManageNoticeTypes(user?.role);
+  const canEdit = canManageNoticeTypes(can);
   const types = useNoticeTypes();
   const unclassified = useQuery({ queryKey: ['notice-types-unclassified'], queryFn: countUnclassifiedOpen, staleTime: 60_000 });
   const [filters, setFilters] = useTypeFilters(urlState);

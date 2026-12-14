@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -91,13 +92,13 @@ const EINV_FILTER_LABEL: Record<EinvFilter, string> = {
 
 const ClientsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { canAddEditClients, canAddClients, canDeleteClients, canResetClientPasswords, user } = useAuth();
+  const { canAddEditClients, canAddClients, canDeleteClients, canResetClientPasswords, user, can } = useAuth();
   // Every staff member can reset a client's app password (the firm's decision).
   const showActions = canResetClientPasswords() || canAddEditClients() || canDeleteClients();
   const [resetTarget, setResetTarget] = useState<ResetClientTarget | null>(null);
   // Exporting the full credentials list (plain-text passwords) is limited to
   // Firm Admin and GST Manager; other staff can still view the table on screen.
-  const canExportCreds = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const canExportCreds = can('export_client_credentials');
   const confirm = useConfirm();
   const [activeTab, setActiveTab] = useState<TabId>('clients');
   const [searchTerm, setSearchTerm] = useState('');
@@ -169,8 +170,15 @@ const ClientsPage: React.FC = () => {
         void loadEinvoice();
       })
       .subscribe();
+    // Realtime no longer delivers under the session-gated RLS: poll the same
+    // reads as well; the e-invoice assessment (every client's turnover, a
+    // heavy round) only every 5 minutes.
+    const stop = startLivePoll(() => Promise.all([fetchClients(), loadCreds()]), LIVE_POLL.list);
+    const stopEinv = startLivePoll(loadEinvoice, 300_000);
 
     return () => {
+      stop();
+      stopEinv();
       supabase.removeChannel(channel);
     };
   }, [fetchClients, loadCreds, loadEinvoice]);
@@ -187,7 +195,7 @@ const ClientsPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t = setInterval(ping, 1000);
     const stop = setTimeout(() => clearInterval(t), 6000);
@@ -199,7 +207,7 @@ const ClientsPage: React.FC = () => {
       toast.error('Install/enable the GST Keeper browser extension to log in from here.');
       return;
     }
-    window.postMessage({ __gstkPortalLogin: { clientId } }, '*');
+    window.postMessage({ __gstkPortalLogin: { clientId } }, window.location.origin);
   };
 
   const handleDeleteClient = async (id: string, name: string) => {

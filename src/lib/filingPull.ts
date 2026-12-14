@@ -238,7 +238,7 @@ export function manualRuleType(returnType: string, effectiveType?: string | null
 export function manualActions(
   r: { status: string | null; return_type: string; return_pdf_url: string | null; filed_source?: string | null; pdf_note?: string | null; arn?: string | null },
   o: {
-    canEdit: boolean; isFirmAdmin: boolean; notApplicable: boolean; lockedOut: boolean; allowance: { used_at: string | null } | null;
+    canEdit: boolean; canAllowManual: boolean; notApplicable: boolean; lockedOut: boolean; allowance: { used_at: string | null } | null;
     effectiveType?: string | null;
   },
 ): { canAttach: boolean; canAllow: boolean; showAllowance: boolean; ruleType: string } {
@@ -250,7 +250,7 @@ export function manualActions(
   return {
     canAttach: o.canEdit && !o.notApplicable && !o.lockedOut && !wrongTwin
       && (pullOnly ? open && !pulled : !(r.status === 'Filed' && r.return_pdf_url) || holdsUncheckedHandPdf(r)),
-    canAllow: o.isFirmAdmin && pullOnly && !wrongTwin && !o.notApplicable && !o.allowance && !pulled,
+    canAllow: o.canAllowManual && pullOnly && !wrongTwin && !o.notApplicable && !o.allowance && !pulled,
     showAllowance: open && !pulled && !wrongTwin,
     ruleType,
   };

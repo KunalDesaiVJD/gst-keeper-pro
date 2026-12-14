@@ -19,7 +19,8 @@ import { fmtMoney } from '../grid/money';
 import { outwardBuckets, outwardExtra, portalT4, portalT4Total, salesPartARow, salesPartATotal } from '../figure/targetsReco';
 import { G1A_T4_KEYS, G1A_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type T4Key } from '@/lib/gstr9/types';
 import { Input } from '@/components/ui/input';
-import { roleMayEdit } from '@/lib/gstr9/sourceLock';
+import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
+import { useAuth } from '@/contexts/AuthContext';
 import { Gstr1aGuide, Gstr1aPointer } from '../reco/Gstr1aGuide';
 
 // Step 6 — GSTR 9-OUTPUT: (A) data as per books vs (B) data auto-populated in
@@ -454,7 +455,8 @@ const nv = (v: Partial<ValTax> | undefined): ValTax => ({ t: n0(v?.t), i: n0(v?.
 const Gstr1aCard: React.FC = () => {
   const { docs, workings, update, readOnly, role } = useWorkspace();
   const G = docs.gstr9.g1a;
-  const locked = readOnly || !roleMayEdit('gstr9', 'g1a', role);
+  const { can } = useAuth();
+  const locked = readOnly || !dutyMayEdit('gstr9', 'g1a', can);
   const [note, setNote] = useState(G?.note ?? '');
 
   const rows: G1aRow[] = [

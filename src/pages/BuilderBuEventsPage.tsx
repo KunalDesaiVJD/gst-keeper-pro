@@ -121,7 +121,7 @@ const BuilderBuEventsPage: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
-  const { canPostBuEvent, canOverrideBuAgreement, user } = useAuth();
+  const { canPostBuEvent, canOverrideBuAgreement, user, can } = useAuth();
 
   const [project, setProject] = useState<ProjectRow | null>(null);
   const [units, setUnits] = useState<UnitRow[]>([]);
@@ -441,19 +441,19 @@ const BuilderBuEventsPage: React.FC = () => {
    */
   const handleAcceptAgreement = async (ev: EventRow, unitIds: string[]) => {
     if (!user?.id || !unitIds.length) return;
-    const isFirmAdmin = user.role === 'firm_admin';
+    const reasonOptional = can('override_bu_no_reason');
     const what = unitIds.length === 1
       ? `unit ${units.find((u) => u.id === unitIds[0])?.unit_no || ''}`
       : `${unitIds.length} units`;
     const reason = window.prompt(
       `Accept the agreement value for ${what} without the client's confirmation?\n\n`
-      + (isFirmAdmin
-        ? 'Reason (optional for the Firm Admin):'
+      + (reasonOptional
+        ? 'Reason (optional):'
         : 'Reason (required, at least 10 characters) — e.g. "Client confirmed on call 13/10, mail to follow":'),
       '',
     );
     if (reason === null) return;
-    if (!isFirmAdmin && reason.trim().length < 10) {
+    if (!reasonOptional && reason.trim().length < 10) {
       toast.error('Give a reason of at least 10 characters.');
       return;
     }

@@ -29,7 +29,7 @@ import { AutopilotLine } from '@/components/notices/command/CommandCards';
 import { masterForRpc, useMaster } from '@/lib/masterFilters';
 
 const NoticesDashboardPage: React.FC = () => {
-  const { isStaffRole, user, canEditNoticeStatus } = useAuth();
+  const { isStaffRole, user, can, canEditNoticeStatus } = useAuth();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
   const { m } = useMaster();
@@ -81,7 +81,7 @@ const NoticesDashboardPage: React.FC = () => {
         </Note>
       )}
 
-      {canManageNoticeTypes(user?.role) && <StaleDemands />}
+      {canManageNoticeTypes(can) && <StaleDemands />}
       <AttentionTiles c={total} mine={who$.data?.mine} who={who} when={when} onPick={pick} />
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_17rem]">
         <MyWork who={who} when={when} master={m} meId={meId} onPick={pick}

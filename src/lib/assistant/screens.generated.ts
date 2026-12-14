@@ -2103,7 +2103,14 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Excel",
      "PDF",
      "Clear filters",
-     "Load more"
+     "Load more",
+     "Copy from person",
+     "Give",
+     "Take back",
+     "New team",
+     "Edit",
+     "Copy",
+     "Save team"
     ]
    },
    {
@@ -2169,6 +2176,79 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Clear filters"
   ],
   "sections": []
+ },
+ {
+  "route": "/approvals",
+  "menu": "Approvals",
+  "component": "ApprovalsPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "Approvals",
+  "subtitle": "Requests you decide, requests you asked for, and what was decided",
+  "tabs": [
+   "To decide",
+   "My requests",
+   "Decided"
+  ],
+  "buttons": [
+   "Refresh",
+   "Excel",
+   "PDF",
+   "Approve chosen",
+   "Reject chosen",
+   "Approve",
+   "Reject",
+   "Take back",
+   "Cancel",
+   "Same as filed"
+  ],
+  "sections": []
+ },
+ {
+  "route": "/controls",
+  "menu": "Controls",
+  "component": "ControlsPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "Controls",
+  "subtitle": "Strict, needs approval or liberal: the firm",
+  "tabs": [
+   "Firm defaults",
+   "Client groups",
+   "Per client",
+   "History"
+  ],
+  "buttons": [
+   "Set",
+   "Excel",
+   "PDF",
+   "New group",
+   "Edit",
+   "Remove",
+   "Cancel",
+   "Change",
+   "Save"
+  ],
+  "sections": [
+   {
+    "tab": "Firm defaults",
+    "component": "SectionCard",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Same as filed",
+     "Use as reason",
+     "Read the remark",
+     "Undo",
+     "Read again",
+     "Dismiss",
+     "Already in",
+     "Add to",
+     "Accept",
+     "Go to"
+    ]
+   }
+  ]
  }
 ];
 export const ASSISTANT_PERMISSIONS: AssistantPermission[] = [

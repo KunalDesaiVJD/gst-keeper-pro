@@ -51,7 +51,7 @@ export function useExtensionBridge(opts: { announceVersion?: boolean } = {}) {
       if (d.__gstkOpenNoticeResult) settle(open, d.__gstkOpenNoticeResult);
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -62,7 +62,7 @@ export function useExtensionBridge(opts: { announceVersion?: boolean } = {}) {
     };
   }, [announce]);
 
-  const recheck = useCallback(() => window.postMessage({ __gstkAppReady: true }, '*'), []);
+  const recheck = useCallback(() => window.postMessage({ __gstkAppReady: true }, window.location.origin), []);
 
   const request = useCallback((ref: typeof pull, message: Record<string, unknown>): Promise<PullResult> => {
     if (ref.current) return Promise.resolve({ ok: false, error: 'Already waiting for the extension.' });
@@ -74,7 +74,7 @@ export function useExtensionBridge(opts: { announceVersion?: boolean } = {}) {
         resolve({ ok: false, error: "The extension didn't respond. Reload it (chrome://extensions → Reload) and try again." });
       }, NO_REPLY_MS);
       ref.current = { resolve, timer };
-      window.postMessage(message, '*');
+      window.postMessage(message, window.location.origin);
     });
   }, []);
 

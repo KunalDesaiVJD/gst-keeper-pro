@@ -28,13 +28,14 @@ const signed = {
   consents: { engagement: true, data_processing: true, ai_processing: true }, doc_sha256: 'a'.repeat(64),
 };
 
-function fake(replies: Record<string, unknown>, failSend = false) {
+function fake(replies: Record<string, unknown>, failSend = false, staff = true) {
   const calls: { fn: string; args: Record<string, unknown> }[] = [];
   const sent: { to: string; subject: string; html: string; cc?: string | null }[] = [];
   const logs: string[] = [];
   const deps: Deps = {
     rpc: (fn, args) => { calls.push({ fn, args }); return Promise.resolve({ data: replies[fn] ?? null, error: null }); },
     send: (to, subject, html, cc) => { if (failSend) return Promise.reject(new Error('graph 500 with secret detail')); sent.push({ to, subject, html, cc }); return Promise.resolve(); },
+    staffOnly: () => Promise.resolve(staff ? null : { status: 401, error: 'Please log in again.' }),
     firmMailbox: 'gst@vjdesai.com',
     token: () => TOKEN,
     log: (l) => logs.push(l),
@@ -107,4 +108,18 @@ Deno.test('tokens are long and random; the e-mail escapes what it shows', async 
   assertEquals((await tokenHash('x')).length, 64);
   assertStringIncludes(letterEmail({ ...issued, client_name: '<b>' }, 't').html, '&lt;b&gt;');
   assertStringIncludes(letterEmail({ ...issued, resend: true }, 't').subject, 'Reminder: ');
+});
+
+Deno.test('send: refused without a staff session, before the database or Graph', async () => {
+  const f = fake({ engagement_letter_issue: issued }, false, false);
+  const r = await makeHandler(f.deps)(post({ action: 'send', letter_id: LETTER }));
+  assertEquals(r.status, 401);
+  assertEquals(f.calls.length, 0);
+  assertEquals(f.sent.length, 0);
+});
+
+Deno.test('code and copy stay open to the public page', async () => {
+  const f = fake({}, false, false);
+  assertEquals((await makeHandler(f.deps)(post({ action: 'code', code_id: CODE }))).status, 200);
+  assertEquals((await makeHandler(f.deps)(post({ action: 'copy', letter_id: LETTER }))).status, 200);
 });

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -186,8 +187,12 @@ interface ReversalTotals {
   sgst: number;
 }
 
+/** What tells one read of an itc_summaries row from another (none: no row). */
+const itcRowSig = (row: { id: string; is_locked: boolean | null; updated_at: string | null } | null): string =>
+  row ? `${row.id}|${row.is_locked ? 1 : 0}|${row.updated_at ?? ''}` : 'none';
+
 const ITCSummaryPage: React.FC = () => {
-  const { canUnlockSheets, user, isStaffRole, canExportData, canClearData, canViewVersionHistory } = useAuth();
+  const { canUnlockSheets, user, can, isStaffRole, canExportData, canClearData, canViewVersionHistory } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const selectedClient = selectedClientId;
@@ -195,8 +200,9 @@ const ITCSummaryPage: React.FC = () => {
   const [isLocked, setIsLocked] = useState(false);
   // The Firm Admin may edit every working sheet (firm's decision, 13 Oct
   // 2026), a filed period included; the lock still shows.
-  const isFirmAdmin = user?.role === 'firm_admin';
-  const editLocked = isLocked && !isFirmAdmin;
+  const canEditLocked = can('edit_locked_sheets');
+  // A staff member types here while holding Edit ITC Summary cells; a filed month only with Edit locked months.
+  const editLocked = (isLocked && !canEditLocked) || (isStaffRole() && !can('edit_itc_summary'));
   const [clients, setClients] = useState<Client[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [itcSummaryId, setItcSummaryId] = useState<string | null>(null);
@@ -357,8 +363,11 @@ const ITCSummaryPage: React.FC = () => {
         fetchClients();
       })
       .subscribe();
+    // Realtime no longer delivers under the session-gated RLS: poll as well.
+    const stop = startLivePoll(fetchClients, LIVE_POLL.list);
 
     return () => {
+      stop();
       supabase.removeChannel(channel);
     };
   }, [user, isStaffRole]);
@@ -532,6 +541,22 @@ const ITCSummaryPage: React.FC = () => {
     }
   }, [selectedClient, selectedMonth]);
 
+  // The itc_summaries row as last read for (client, month): the poll that
+  // stands in for realtime acts only when the row has changed since.
+  const itcRowSigRef = useRef<{ key: string; sig: string } | null>(null);
+
+  // After this page's own write: the row as it now stands, so the poll does
+  // not take the page's own save for someone else's.
+  const markItcRowRead = useCallback(async (client: string, month: string) => {
+    const { data } = await supabase
+      .from('itc_summaries')
+      .select('id, is_locked, updated_at')
+      .eq('client_id', client)
+      .eq('period_month', month)
+      .maybeSingle();
+    itcRowSigRef.current = { key: `${client}|${month}`, sig: itcRowSig(data) };
+  }, []);
+
   // Fetch ITC Summary data when client/month changes
   const fetchITCSummary = useCallback(async () => {
     if (!selectedClient || !selectedMonth) return;
@@ -568,6 +593,7 @@ const ITCSummaryPage: React.FC = () => {
     // Check if either GSTR-3B or GSTR-3B (Q) is filed
     const isFiledLocked = filingData?.some(f => f.status === 'Filed' || f.is_locked) || false;
 
+    itcRowSigRef.current = { key: `${selectedClient}|${selectedMonth}`, sig: itcRowSig(data) };
     if (data) {
       setItcSummaryId(data.id);
       setIsLocked(data.is_locked || isFiledLocked || false);
@@ -902,7 +928,46 @@ const ITCSummaryPage: React.FC = () => {
       )
       .subscribe();
 
+    // Realtime no longer delivers under the session-gated RLS: poll the row
+    // and, when it changed since it was last read, apply it as the realtime
+    // handler above would.
+    const key = `${selectedClient}|${selectedMonth}`;
+    let stopped = false;
+    const stop = startLivePoll(async () => {
+      const { data: head, error } = await supabase
+        .from('itc_summaries')
+        .select('id, is_locked, updated_at')
+        .eq('client_id', selectedClient)
+        .eq('period_month', selectedMonth)
+        .maybeSingle();
+      if (error) throw error;
+      if (stopped) return;
+      const sig = itcRowSig(head);
+      const prev = itcRowSigRef.current;
+      if (!prev || prev.key !== key) { itcRowSigRef.current = { key, sig }; return; }
+      if (prev.sig === sig) return;
+      itcRowSigRef.current = { key, sig };
+      if (!head) return;
+      const { data: row, error: rowError } = await supabase
+        .from('itc_summaries')
+        .select('id, period_month, is_locked, data')
+        .eq('id', head.id)
+        .maybeSingle();
+      if (rowError) throw rowError;
+      if (stopped || !row || row.period_month !== selectedMonth) return;
+      setItcSummaryId(row.id);
+      setIsLocked(row.is_locked || false);
+      const newData = row.data as unknown as ITCData | null;
+      if (newData && newData.section4A) {
+        const template = isReversalClient ? getPartialITCData() : getDefaultITCData();
+        setItcData(applyStructuralFlags(newData, template));
+        toast.info('ITC Summary updated by another user');
+      }
+    }, LIVE_POLL.working);
+
     return () => {
+      stopped = true;
+      stop();
       supabase.removeChannel(channel);
     };
   }, [selectedClient, selectedMonth]);
@@ -1057,6 +1122,7 @@ const ITCSummaryPage: React.FC = () => {
         fetchVersions();
       } catch (vErr) { console.error('Error saving ITC version:', vErr); }
 
+      void markItcRowRead(selectedClient, selectedMonth);
       toast.success('ITC Summary saved successfully');
     } catch (error: any) {
       console.error('Error saving ITC summary:', error);
@@ -1077,6 +1143,7 @@ const ITCSummaryPage: React.FC = () => {
 
       if (error) throw error;
       setIsLocked(false);
+      if (selectedClient && selectedMonth) void markItcRowRead(selectedClient, selectedMonth);
       toast.success('ITC Summary Sheet unlocked successfully');
     } catch (error: any) {
       toast.error('Failed to unlock: ' + error.message);
@@ -1714,8 +1781,8 @@ const ITCSummaryPage: React.FC = () => {
           {isLocked && (
             <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-foreground">
               <Lock className="h-3.5 w-3.5 shrink-0 text-warning" />
-              {isFirmAdmin
-                ? 'The return for this period has been filed. You can still edit as Firm Admin — changes do not reach the filed return.'
+              {canEditLocked
+                ? 'The return for this period has been filed. You can still edit (Edit locked months) — changes do not reach the filed return.'
                 : 'This sheet is locked because the return has been filed.'}
             </div>
           )}

@@ -24,6 +24,7 @@ import { daysBetween, istToday } from '@/lib/noticeFacts';
 import { fmtAgo, fmtDate, fmtDateTime, plural } from '@/lib/noticeFormat';
 import { useCaseDocuments } from '@/lib/caseDocuments';
 import { CaseFileCard, DocRow, EvidenceDocumentsCard } from '@/components/notices/workspace/CaseDocumentsView';
+import { safeHref } from '@/lib/safeHref';
 
 /** A portal date (DD/MM/YYYY, DD-MM-YYYY or ISO) as YYYY-MM-DD. */
 export function portalDateToIso(v: unknown): string | null {
@@ -110,7 +111,7 @@ const RequestRow: React.FC<{
             {r.client_note && <span className="break-words">· “{r.client_note}”</span>}
           </div>
         )}
-        {url && <a href={url} target="_blank" rel="noreferrer" className={`${LINK} text-xs`}>{doc?.title ?? 'Open the file'} <ExternalLink className="h-3 w-3" aria-hidden /></a>}
+        {url && <a href={safeHref(url)} target="_blank" rel="noreferrer" className={`${LINK} text-xs`}>{doc?.title ?? 'Open the file'} <ExternalLink className="h-3 w-3" aria-hidden /></a>}
       </div>
       <Badge variant={r.status === 'received' ? 'success' : r.status === 'waived' ? 'secondary' : 'warning'} className="text-xs">
         {r.status === 'received' ? 'Received' : r.status === 'waived' ? 'Waived' : 'Pending'}

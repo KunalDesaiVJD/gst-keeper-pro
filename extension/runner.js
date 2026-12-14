@@ -202,6 +202,10 @@
       wait_secs: waitSecs, tab_id: null, window_id: null, known_tabs: [], phase: 'starting',
     };
     await save(st);
+    // 0.21.6: only the modes autopilot_enqueue writes (QUEUE_MODES, background.js).
+    if (!QUEUE_MODES.has(mode)) {
+      return finish(c, st, { outcome: 'failed', reason: 'agent_error', error: 'Not run: this Chrome does not run a queued job of mode "' + String(mode).slice(0, 40) + '".' });
+    }
     let client = null;
     try { client = await API.getClient(claimed.client_id); }
     catch (e) { return finish(c, st, { outcome: 'retry', reason: 'agent_error', error: 'Could not read the client: ' + errText(e) }); }

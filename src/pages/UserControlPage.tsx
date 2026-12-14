@@ -5,6 +5,7 @@ import {
   BriefcaseBusiness, Building2, Copy, History, ListChecks, Loader2, LockKeyhole, Plus, PlusCircle, Save, Search, Shield, Sparkles,
   Trash2, Users,
 } from 'lucide-react';
+import { isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
@@ -32,6 +33,7 @@ import {
 import { setStaffLevel, STAFF_LEVEL_LABEL, type StaffLevel } from '@/lib/staffLevels';
 import ClientAccessTab from '@/components/userControl/ClientAccessTab';
 import SignInSecurityTab from '@/components/userControl/SignInSecurityTab';
+import RolesDutiesTab from '@/components/userControl/RolesDutiesTab';
 
 /**
  * User Control — roles plus extra permissions.
@@ -73,7 +75,7 @@ interface LogRow {
   actor_id: string | null;
 }
 
-type Tab = 'people' | 'positions' | 'clients' | 'security' | 'catalog' | 'log';
+type Tab = 'people' | 'positions' | 'duties' | 'clients' | 'security' | 'catalog' | 'log';
 
 const ROLE_LABEL: Record<Staff['role'], string> = { gst_manager: 'GST Manager', employee: 'Employee' };
 const NONE = '__none__';
@@ -116,7 +118,7 @@ interface UserControlPageProps {
 }
 
 const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) => {
-  const { user, canManagePositions, canChangeStaffLevel } = useAuth();
+  const { user, can, canManagePositions, canChangeStaffLevel } = useAuth();
   const confirm = useConfirm();
   // A level change waiting for the Firm Admin's password (staff_set_level).
   const [levelAsk, setLevelAsk] = useState<{ person: Staff; level: StaffLevel } | null>(null);
@@ -127,7 +129,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
   // ?tab=security opens Sign-in security (the Dashboard's alerts link there).
   const [tab, setTab] = useState<Tab>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    return t === 'security' || t === 'clients' || t === 'positions' ? t : 'people';
+    return t === 'security' || t === 'clients' || t === 'positions' || t === 'duties' ? t : 'people';
   });
   const [positions, setPositions] = useState<Position[]>([]);
   const [grants, setGrants] = useState<Record<string, Set<string>>>({});
@@ -395,7 +397,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
       await setStaffLevel(user.id, password, person.user_id, level);
       toast.success(level === 'employee' && !person.position_id
         ? `${person.first_name} is now an Employee: choose their role to give them permissions`
-        : `${person.first_name} is now ${level === 'gst_manager' ? 'a GST Manager' : 'an Employee'}`);
+        : `${person.first_name} is now ${isGstManagerLevel(level) ? 'a GST Manager' : 'an Employee'}`);
       void load();
       return true;
     } catch (e) {
@@ -408,7 +410,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
   if (!canManagePositions()) return <Navigate to="/dashboard" replace />;
 
   // Sign-in security: GST Manager / Firm Admin (the database checks it again).
-  const isManagerLevel = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const canSeeSecurity = can('view_signin_security');
   const employees = staff.filter((s) => s.role === 'employee');
   const unassigned = employees.filter((s) => !s.position_id).length;
   const withExtras = employees.filter((s) => (extras[s.user_id]?.size || 0) > 0).length;
@@ -443,8 +445,9 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
         {([
           ['people', 'People', <Users key="i" className="h-4 w-4" />],
           ['positions', 'Roles', <BriefcaseBusiness key="i" className="h-4 w-4" />],
+          ['duties', 'Roles & Responsibilities', <Sparkles key="i" className="h-4 w-4" />],
           ['clients', 'Client access', <Building2 key="i" className="h-4 w-4" />],
-          ...(isManagerLevel ? [['security', 'Sign-in security', <LockKeyhole key="i" className="h-4 w-4" />] as const] : []),
+          ...(canSeeSecurity ? [['security', 'Sign-in security', <LockKeyhole key="i" className="h-4 w-4" />] as const] : []),
           ['catalog', 'Permission list', <ListChecks key="i" className="h-4 w-4" />],
           ['log', 'Change log', <History key="i" className="h-4 w-4" />],
         ] as const).map(([k, label, icon]) => (
@@ -508,11 +511,11 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                           </Select>
                         ) : (
                           <span title="Only the Firm Admin changes a level">
-                            <Badge variant={s.role === 'gst_manager' ? 'default' : 'secondary'} className="text-[10px]">{ROLE_LABEL[s.role]}</Badge>
+                            <Badge variant={isGstManagerLevel(s.role) ? 'default' : 'secondary'} className="text-[10px]">{ROLE_LABEL[s.role]}</Badge>
                           </span>
                         )}
                       </td>
-                      {s.role === 'gst_manager' ? (
+                      {isGstManagerLevel(s.role) ? (
                         <>
                           <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>Not needed</td>
                           <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>Not needed</td>
@@ -758,13 +761,30 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
             )}
           </SectionCard>
         </div>
+      ) : tab === 'duties' ? (
+        <RolesDutiesTab
+          people={staff}
+          positions={activePositions.map((p) => ({ id: p.id, name: p.name }))}
+          positionKeys={grants}
+          extras={extras}
+          actorId={user?.id || ''}
+          nameOf={(id) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : '—')}
+          onRolesChanged={load}
+          onAssignRole={async (userId, positionId) => {
+            const { error } = await supabase.rpc('staff_assign_position', {
+              p_user_id: userId, p_position_id: positionId, p_actor_id: user?.id ?? null,
+            } as never);
+            if (error) { toast.error(error.message); return false; }
+            return true;
+          }}
+        />
       ) : tab === 'clients' ? (
         <ClientAccessTab
           people={employees}
           actorId={user?.id || ''}
           nameOf={(id) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : '—')}
         />
-      ) : tab === 'security' && isManagerLevel ? (
+      ) : tab === 'security' && canSeeSecurity ? (
         <SignInSecurityTab />
       ) : tab === 'catalog' ? (
         <SectionCard
@@ -912,7 +932,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
 
       <SuperadminPasswordDialog
         open={!!levelAsk}
-        title={levelAsk ? `Make ${levelAsk.person.first_name} ${levelAsk.level === 'gst_manager' ? 'a GST Manager' : 'an Employee'}` : ''}
+        title={levelAsk ? `Make ${levelAsk.person.first_name} ${isGstManagerLevel(levelAsk.level) ? 'a GST Manager' : 'an Employee'}` : ''}
         confirmText="Change level"
         onOpenChange={(open) => { if (!open) setLevelAsk(null); }}
         onConfirm={changeLevel}

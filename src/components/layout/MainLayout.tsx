@@ -18,6 +18,12 @@ import { checkForNewBuild, installBuildWatcher, newBuildAvailable } from '@/lib/
 import { LicenceBanner } from './LicenceBanner';
 import { licenceAllowsModule, useLicence } from '@/lib/licence';
 
+// A client login opens only its own screens (the client menu, Sidebar's
+// CLIENT_NAV_ITEMS); any other address goes back to its Dashboard. The
+// database refuses staff functions to a client session as well
+// (gst_client_rpc_allow, 20261217100000).
+const CLIENT_PATHS = ['/dashboard', '/2b-and-rcm', '/itc-summary', '/gstr1-data', '/client-documents', '/settings'];
+
 // The GST Assistant, loaded once a staff page is up.
 // The assistant never takes the screen down with it: its own chunk reloads
 // like a page's after a deploy, and an error in it hides only the panel.
@@ -150,6 +156,8 @@ const MainLayout: React.FC = () => {
           <ErrorBoundary resetKey={location.pathname}>
             {isStaffRole() && !canOpenPath(location.pathname)
               ? <NoScreenAccess module={moduleForPath(location.pathname)} />
+              : user && !isStaffRole() && !CLIENT_PATHS.some(cp => location.pathname === cp || location.pathname.startsWith(cp + '/'))
+              ? <Navigate to="/dashboard" replace />
               : <Suspense fallback={<PageLoading />}><Outlet /></Suspense>}
           </ErrorBoundary>
         </main>

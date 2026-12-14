@@ -16,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { SortHead } from './ReportBits';
 import { periodText, type Drc03Row, type Heads, type NoticeRef } from './ledgerData';
 import { noticeCaseHref } from '@/lib/noticeCases';
+import { safeHref } from '@/lib/safeHref';
 
 export type Drc03Sort = 'filed' | 'client' | 'total';
 
@@ -146,7 +147,7 @@ export const Drc03Table: React.FC<Drc03TableProps> = ({ rows, showClient, sort, 
   );
 
   const pdf = (r: Drc03Row) => (r.fact.pdf_url ? (
-    <a href={r.fact.pdf_url} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    <a href={safeHref(r.fact.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-label={`Open the DRC-03 PDF for ${r.fact.arn ?? r.fact.client_name} (opens in a new tab)`}>
       <FileText className="h-4 w-4 text-primary" aria-hidden />
     </a>

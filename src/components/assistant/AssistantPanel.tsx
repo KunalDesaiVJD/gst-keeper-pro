@@ -22,6 +22,7 @@ import { annotatedScreenshot } from '@/lib/assistant/screenshot';
 import { applyFill } from '@/lib/assistant/fill';
 import { ACCEPT, MAX_FILES, MAX_TOTAL_BYTES, chipOf, formatSize, readAttachment, totalBytes, type Attachment, type AttachmentChip } from '@/lib/assistant/attachments';
 import GuideOverlay, { type GuideStep } from './GuideOverlay';
+import { safeHref } from '@/lib/safeHref';
 
 interface ChatItem {
   id: string;
@@ -182,6 +183,11 @@ const AssistantPanel: React.FC = () => {
     if (a.client_id) setSelectedClientId(a.client_id);
     if (a.period && /^\d{2}\/\d{4}$/.test(a.period)) setSelectedMonth(a.period);
     if (a.route.includes(':')) { toast.error('That screen needs a record picked first.'); return; }
+    // The route comes from the AI: only a path of this app, never another origin or scheme.
+    if (typeof a.route !== 'string' || !/^\/[A-Za-z0-9/_\-?=&.%]*$/.test(a.route) || a.route.startsWith('//')) {
+      toast.error('The assistant named a screen this app does not have.');
+      return;
+    }
     navigate(a.route);
     setDone((d) => ({ ...d, [a.id]: 'Opened' }));
     void markAction(a.id, 'applied', 'opened');
@@ -286,7 +292,7 @@ const AssistantPanel: React.FC = () => {
                             {a.steps.map((s, i) => <li key={i}>{s.instruction}{s.target ? <span className="text-muted-foreground"> ({s.target})</span> : null}</li>)}
                           </ol>
                           {typeof shots[a.id] === 'object' && (
-                            <a href={(shots[a.id] as { url: string }).url} download="gst-assistant-steps.png" title="Download the screenshot">
+                            <a href={safeHref((shots[a.id] as { url: string }).url)} download="gst-assistant-steps.png" title="Download the screenshot">
                               <img src={(shots[a.id] as { url: string }).url} alt={`Screenshot with the steps of ${a.title} numbered`} className="w-full rounded border" />
                             </a>
                           )}

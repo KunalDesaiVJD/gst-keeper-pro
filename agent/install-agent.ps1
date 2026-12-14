@@ -58,6 +58,8 @@ if (-not (Test-Path $envPath)) {
 AGENT_ID=$agentId
 HEADFUL=true
 AGENT_SESSION_KEY=$sessionKey
+# The device key of a Chrome paired by signing in to GST Keeper (see README.md, "Device key"):
+AGENT_DEVICE_KEY=
 # Portal e-mail inbox (optional; see src\mail\README.md):
 # IMAP_HOST=imap.gmail.com
 # IMAP_USER=notices@yourfirm.com

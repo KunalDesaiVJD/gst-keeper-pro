@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/gstr9/badge';
@@ -90,8 +91,11 @@ const PasswordResetRequestsSection: React.FC = () => {
         fetchRequests();
       })
       .subscribe();
+    // Realtime no longer delivers under the session-gated RLS: poll as well.
+    const stop = startLivePoll(fetchRequests, LIVE_POLL.list);
 
     return () => {
+      stop();
       supabase.removeChannel(channel);
     };
   }, [fetchRequests]);

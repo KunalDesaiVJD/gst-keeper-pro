@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { isFirmAdminLevel, isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -12,7 +14,7 @@ import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepT
 import { WS_PAGE } from '@/components/workspace/theme';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2 } from 'lucide-react';
+import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2, SlidersHorizontal } from 'lucide-react';
 import ManageMastersPage from '@/pages/ManageMastersPage';
 import UserControlPage from '@/pages/UserControlPage';
 import RemindersPage from '@/pages/RemindersPage';
@@ -44,7 +46,8 @@ const RequiredMark: React.FC = () => (
 );
 
 const SettingsPage: React.FC = () => {
-  const { user, canManageEmployees, canManagePositions, isStaffRole } = useAuth();
+  const { user, can, canManageEmployees, canManagePositions, isStaffRole } = useAuth();
+  const navigate = useNavigate();
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -83,7 +86,7 @@ const SettingsPage: React.FC = () => {
               role: userRole?.role || 'employee',
             };
           })
-          .filter(e => e.role !== 'firm_admin' && e.role !== 'client');
+          .filter(e => !isFirmAdminLevel(e.role) && e.role !== 'client');
 
         setEmployees(employeeList);
       }
@@ -296,7 +299,7 @@ const SettingsPage: React.FC = () => {
               GST Reminders
             </TabsTrigger>
           )}
-          {user?.role === 'firm_admin' && (
+          {can('manage_firm_settings') && (
             <TabsTrigger value="firm" className={TAB_TRIGGER_CLASS}>
               <Building2 className="h-4 w-4" />
               Firm profile
@@ -308,9 +311,16 @@ const SettingsPage: React.FC = () => {
               AI Assistant
             </TabsTrigger>
           )}
+          {isStaffRole() && (
+            // Controls is its own page (/controls); the tab opens it.
+            <button type="button" className={TAB_TRIGGER_CLASS} onClick={() => navigate('/controls')}>
+              <SlidersHorizontal className="h-4 w-4" />
+              Controls
+            </button>
+          )}
         </TabsList>
 
-        {user?.role === 'firm_admin' && (
+        {can('manage_firm_settings') && (
           <TabsContent value="firm">
             <FirmProfileSettings />
           </TabsContent>
@@ -481,7 +491,7 @@ const SettingsPage: React.FC = () => {
                             <div className="flex items-center gap-2">
                               <span>{emp.first_name}</span>
                               <Badge variant="secondary" className="text-xs">
-                                {emp.role === 'gst_manager' ? 'GST Manager' : 'Employee'}
+                                {isGstManagerLevel(emp.role) ? 'GST Manager' : 'Employee'}
                               </Badge>
                             </div>
                           </SelectItem>

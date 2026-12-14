@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 
 export interface ChannelMessage {
   id: string;
@@ -40,6 +41,14 @@ export const useChannelChat = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const profileCache = useRef<ProfileCache>({});
+  // Messages already taken in (realtime, the poll or a channel load), by id:
+  // a message is appended, counted and toasted once, whichever brings it.
+  const seenIds = useRef<Set<string>>(new Set());
+  // The newest created_at the poll has read; null until it first reads.
+  const pollMark = useRef<string | null>(null);
+  const activeChannelRef = useRef<string | null>(activeChannelId);
+  activeChannelRef.current = activeChannelId;
+  const channelIdsRef = useRef<string[]>([]);
 
   const totalUnread = channels.reduce((sum, ch) => sum + (ch.unreadCount || 0), 0);
 
@@ -142,10 +151,13 @@ export const useChannelChat = () => {
     // Postgres RPC doing the GROUP BY server-side would be the next step.
     const { data: allMessages } = await supabase
       .from('chat_channel_messages')
-      .select('channel_id, sender_id, message, created_at')
+      .select('id, channel_id, sender_id, message, created_at')
       .in('channel_id', channelIds)
       .order('created_at', { ascending: false })
       .limit(5000);
+    // Counted here already: the poll (below) takes in only what is newer.
+    (allMessages || []).forEach((m) => seenIds.current.add(m.id));
+    if (pollMark.current === null) pollMark.current = allMessages?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
 
     const lastMessageByChannel = new Map<string, { message: string; created_at: string }>();
     const unreadByChannel = new Map<string, number>();
@@ -209,6 +221,7 @@ export const useChannelChat = () => {
       return new Date(bTime).getTime() - new Date(aTime).getTime();
     });
 
+    channelIdsRef.current = channelIds;
     setChannels(deduped);
   }, [user, resolveProfiles]);
 
@@ -250,6 +263,7 @@ export const useChannelChat = () => {
         })
       );
 
+      enriched.forEach((m) => seenIds.current.add(m.id));
       const sorted = enriched.reverse();
       if (before) {
         setMessages(prev => [...sorted, ...prev]);
@@ -363,6 +377,53 @@ export const useChannelChat = () => {
     setHasMore(true);
   }, []);
 
+  // A new message, from realtime or the poll: taken in once, as realtime
+  // always took it (the active channel's list, the channel row's last
+  // message and unread count, the mention toast).
+  const takeIn = useCallback(async (msg: any) => {
+    if (!user || !msg?.id || seenIds.current.has(msg.id)) return;
+    seenIds.current.add(msg.id);
+    const profile = await resolveProfile(msg.sender_id);
+    const enriched: ChannelMessage = {
+      id: msg.id,
+      channel_id: msg.channel_id,
+      sender_id: msg.sender_id,
+      sender_name: profile.first_name,
+      sender_role: profile.role,
+      message: msg.message,
+      mentions: msg.mentions || [],
+      created_at: msg.created_at,
+    };
+    const activeId = activeChannelRef.current;
+
+    // If it's for the active channel, add to messages
+    if (msg.channel_id === activeId) {
+      setMessages(prev => (prev.some(m => m.id === enriched.id) ? prev : [...prev, enriched]));
+    }
+
+    // Update channel list (unread, last message). Don't bump unread for
+    // the user's own messages or for the channel they're currently viewing.
+    const isOwnMessage = msg.sender_id === user.id;
+    const isActiveChannel = msg.channel_id === activeId;
+    setChannels(prev => prev.map(ch => {
+      if (ch.id === msg.channel_id) {
+        return {
+          ...ch,
+          lastMessage: msg.message,
+          lastMessageAt: msg.created_at,
+          unreadCount: isActiveChannel || isOwnMessage ? (ch.unreadCount || 0) : (ch.unreadCount || 0) + 1,
+        };
+      }
+      return ch;
+    }));
+
+    // Mention notification
+    if (msg.mentions?.includes(user.id) && msg.sender_id !== user.id) {
+      const { toast } = await import('sonner');
+      toast.info(`${profile.first_name} mentioned you`);
+    }
+  }, [user, resolveProfile]);
+
   // Realtime subscription for new messages
   useEffect(() => {
     if (!user) return;
@@ -372,52 +433,54 @@ export const useChannelChat = () => {
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'chat_channel_messages' },
-        async (payload) => {
-          const msg = payload.new as any;
-          const profile = await resolveProfile(msg.sender_id);
-          const enriched: ChannelMessage = {
-            id: msg.id,
-            channel_id: msg.channel_id,
-            sender_id: msg.sender_id,
-            sender_name: profile.first_name,
-            sender_role: profile.role,
-            message: msg.message,
-            mentions: msg.mentions || [],
-            created_at: msg.created_at,
-          };
-
-          // If it's for the active channel, add to messages
-          if (msg.channel_id === activeChannelId) {
-            setMessages(prev => [...prev, enriched]);
-          }
-
-          // Update channel list (unread, last message). Don't bump unread for
-          // the user's own messages or for the channel they're currently viewing.
-          const isOwnMessage = msg.sender_id === user.id;
-          const isActiveChannel = msg.channel_id === activeChannelId;
-          setChannels(prev => prev.map(ch => {
-            if (ch.id === msg.channel_id) {
-              return {
-                ...ch,
-                lastMessage: msg.message,
-                lastMessageAt: msg.created_at,
-                unreadCount: isActiveChannel || isOwnMessage ? (ch.unreadCount || 0) : (ch.unreadCount || 0) + 1,
-              };
-            }
-            return ch;
-          }));
-
-          // Mention notification
-          if (msg.mentions?.includes(user.id) && msg.sender_id !== user.id) {
-            const { toast } = await import('sonner');
-            toast.info(`${profile.first_name} mentioned you`);
-          }
-        }
+        (payload) => { void takeIn(payload.new); }
       )
       .subscribe();
 
     return () => { supabase.removeChannel(channel); };
-  }, [user, activeChannelId, resolveProfile]);
+  }, [user, takeIn]);
+
+  // Realtime no longer delivers under the session-gated RLS: every 5 s read
+  // the user's channels' messages newer than the newest one read (at or
+  // after it, by id, so a message sharing its time is not lost). The first
+  // read only sets the mark.
+  useEffect(() => {
+    if (!user) return;
+    let stopped = false;
+    const poll = async () => {
+      const ids = channelIdsRef.current;
+      if (ids.length === 0) return;
+      if (pollMark.current === null) {
+        const { data, error } = await supabase
+          .from('chat_channel_messages')
+          .select('id, created_at')
+          .in('channel_id', ids)
+          .order('created_at', { ascending: false })
+          .limit(1);
+        if (error) throw error;
+        if (stopped) return;
+        pollMark.current = data?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
+        (data || []).forEach((r) => seenIds.current.add(r.id));
+        return;
+      }
+      const { data, error } = await supabase
+        .from('chat_channel_messages')
+        .select('*')
+        .in('channel_id', ids)
+        .gte('created_at', pollMark.current)
+        .order('created_at', { ascending: true })
+        .limit(200);
+      if (error) throw error;
+      if (stopped) return;
+      for (const row of data || []) {
+        if (row.created_at > (pollMark.current ?? '')) pollMark.current = row.created_at;
+        await takeIn(row);
+      }
+    };
+    void poll().catch(() => { /* the poller retries */ });
+    const stop = startLivePoll(poll, LIVE_POLL.chat);
+    return () => { stopped = true; stop(); };
+  }, [user, takeIn]);
 
   // Initial load
   useEffect(() => {

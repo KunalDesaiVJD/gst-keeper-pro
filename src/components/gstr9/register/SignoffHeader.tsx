@@ -74,7 +74,7 @@ export const SignoffHeader: React.FC = () => {
               </DropdownMenuRadioGroup>
             </DropdownMenuSubContent>
           </DropdownMenuSub>
-          {ctx.me.isManager && (
+          {ctx.me.canAllot && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem className="text-xs" disabled={!ctx.allotScope.length} onSelect={() => ctx.openBulk()}>

@@ -176,7 +176,7 @@ const VIEW_KEY = (userId: string) => `ar-register-view:${userId}`;
  * which is ticked here per return. Opens each client's working.
  */
 export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (clientId: string, extra?: Record<string, string>) => void }> = ({ financialYear, onOpen }) => {
-  const { user, isStaffRole } = useAuth();
+  const { user, can, isStaffRole } = useAuth();
   const by = user?.firstName || user?.email || 'staff';
   const readOnly = !isStaffRole();
   const invalidate = useInvalidateApplicability();
@@ -190,7 +190,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [view, setViewState] = useState<View>(() => {
     try {
       const v = me.id ? localStorage.getItem(VIEW_KEY(me.id)) : null;
-      return v === 'mine' || v === 'turn' || v === 'all' || (v === 'pool' && me.isManager) ? v : 'all';
+      return v === 'mine' || v === 'turn' || v === 'all' || (v === 'pool' && me.mayReview) ? v : 'all';
     } catch { return 'all'; }
   });
   const viewChosen = useRef(false);
@@ -204,7 +204,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [openFor, setOpenFor] = useState<string | null>(null);
   const restoreFocusRef = useRef<(() => void) | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const isSuper = !readOnly && me.isFirmAdmin;
+  const isSuper = !readOnly && can('set_annual_applicability');
   const [overrideFor, setOverrideFor] = useState<OverrideTarget | null>(null);
   const openOverride = useCallback((r: Row) => setOverrideFor({
     clientId: r.id, name: r.c.name, gstin: r.c.gstin, input: r.input,
@@ -361,11 +361,11 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   useEffect(() => {
     if (loading || firstLoadDone.current || !me.id) return;
     firstLoadDone.current = true;
-    if (viewChosen.current || me.isManager) return;
+    if (viewChosen.current || me.mayReview) return;
     let stored: string | null = null;
     try { stored = localStorage.getItem(VIEW_KEY(me.id)); } catch { /* storage unavailable */ }
     if (!stored && turnAnywhere > 0) { viewChosen.current = true; setFilter('all'); setViewState('turn'); }
-  }, [loading, me.isManager, me.id, turnAnywhere]);
+  }, [loading, me.mayReview, me.id, turnAnywhere]);
 
   const stageCounts = useMemo(() => {
     const c: Partial<Record<StageFilter, number>> = {};
@@ -858,7 +858,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           label="Allotted"
           value={fmtCount(allotted, file9.length)}
           hint={allotted < file9.length
-            ? me.isManager
+            ? me.mayReview
               ? <button type="button" onClick={allotUnallotted} className="font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Allot {file9.length - allotted} without a preparer →</button>
               : `${file9.length - allotted} without a preparer`
             : file9.length ? 'Every working has a preparer' : 'Nothing to file yet'}
@@ -905,7 +905,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 onChange={setView}
                 options={[
                   { value: 'turn', label: `Waiting on me${viewCounts.turn ? ` (${viewCounts.turn})` : ''}`, title: 'Named to me, and my step now: prepare, verify or review' },
-                  ...(me.isManager
+                  ...(me.mayReview
                     ? [{ value: 'pool' as const, label: `Any manager can sign${viewCounts.pool ? ` (${viewCounts.pool})` : ''}`, title: 'Verify or review steps nobody is allotted to: any GST manager or the Firm Admin can sign them' }]
                     : []),
                   { value: 'mine', label: `Allotted to me${viewCounts.mine ? ` (${viewCounts.mine})` : ''}`, title: `Every working I am named on, not yet locked: ${viewCounts.mineWaiting} waiting on me · ${viewCounts.mine - viewCounts.mineWaiting} with others` },

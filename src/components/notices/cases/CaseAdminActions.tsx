@@ -14,19 +14,18 @@ import { Textarea } from '@/components/ui/textarea';
 import { WS_BTN } from '@/components/workspace/theme';
 import { useAuth } from '@/contexts/AuthContext';
 import { closeCase, excludeCase, reopenCase } from '@/lib/noticeCases';
-import { canManageNoticeTypes } from '@/lib/noticeTypes';
 
 const CLOSE_REASONS = ['No action required', 'Settled: paid and accepted', 'Dropped by the department', 'Time barred', 'Duplicate of another case'];
 const ELSEWHERE_REASONS = ['Handled by another CA', 'Handled by the client', 'Not in our engagement'];
 
 export const CaseAdminActions: React.FC<{ clientId: string; caseKey: string; open: boolean }> = ({ clientId, caseKey, open }) => {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<'close' | 'elsewhere' | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!user || !canManageNoticeTypes(user.role)) return null;
+  if (!user || !can('manage_notice_cases')) return null;
   const actor = { id: user.id, firstName: user.firstName };
 
   const refresh = () => {

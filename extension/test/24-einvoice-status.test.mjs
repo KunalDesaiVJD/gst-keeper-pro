@@ -63,7 +63,7 @@ const chromeFor = (tabId) => ({
   storage: { local, onChanged: { addListener() {}, removeListener() {} } },
   runtime: {
     getManifest: () => JSON.parse(read('manifest.json')),
-    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId } }, (resp) => cb && cb(resp)); },
+    sendMessage: (msg, cb) => { bgListener(msg, { tab: { id: tabId }, url: tabId === 1 ? 'https://services.gst.gov.in/services/auth/' : 'https://gst.vjdesai.com/' }, (resp) => cb && cb(resp)); },
     onMessage: { addListener: (fn) => { bgListener = fn; } },
     getContexts: async () => [],
     lastError: null,
@@ -80,7 +80,7 @@ const bg = vm.createContext({
   atob, btoa, TextEncoder, Uint8Array, ArrayBuffer, Date, Math, JSON, Promise, Error, Map, Set,
 });
 bg.globalThis = bg;
-bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON }; };
+bg.importScripts = () => { bg.GSTK_CONFIG = { SUPABASE_URL: DB, SUPABASE_ANON_KEY: ANON, APP_ORIGINS: ['https://gst.vjdesai.com'] }; };
 vm.runInContext(read('background.js'), bg, { filename: 'background.js' });
 const bgCall = (fn, ...args) => new Promise((resolve) => bgListener({ gstk: true, fn, args }, {}, resolve));
 
@@ -293,9 +293,9 @@ async function runPage(href) {
       whoami: async () => ({ tabId: 1 }), logClientSync: stub('logClientSync'), logStep: stub('logStep'),
       getPortalPassword: stub('getPortalPassword'), focusTab: async () => true, backgroundTab: async () => true,
       pwRefusalClear: stub('pwRefusalClear'), pwRefusalSet: stub('pwRefusalSet'), loginIssueSet: stub('loginIssueSet'), clearCaptchaNotice: stub('clearCaptchaNotice'),
-      saveVendorEinvoiceLookup: (row) => new Promise((resolve, reject) => bgListener({ gstk: true, fn: 'saveVendorEinvoiceLookup', args: [row] }, { tab: { id: 1 } },
+      saveVendorEinvoiceLookup: (row) => new Promise((resolve, reject) => bgListener({ gstk: true, fn: 'saveVendorEinvoiceLookup', args: [row] }, { tab: { id: 1 }, url: 'https://services.gst.gov.in/services/auth/' },
         (resp) => (resp && resp.error ? reject(new Error(resp.error)) : resolve(resp && resp.data)))),
-      updateVendorLookupRun: (id, p) => new Promise((resolve, reject) => bgListener({ gstk: true, fn: 'updateVendorLookupRun', args: [id, p] }, { tab: { id: 1 } },
+      updateVendorLookupRun: (id, p) => new Promise((resolve, reject) => bgListener({ gstk: true, fn: 'updateVendorLookupRun', args: [id, p] }, { tab: { id: 1 }, url: 'https://services.gst.gov.in/services/auth/' },
         (resp) => (resp && resp.error ? reject(new Error(resp.error)) : resolve(resp && resp.data)))),
     },
   };

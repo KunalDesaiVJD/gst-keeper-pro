@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 import { dmy, type AnnualPdf, type FilingVerdict, type PortalFiling } from '@/lib/gstr9/filedStatus';
 import { docHref } from '@/lib/docLinks';
 import { formatPulledAt } from '@/lib/pullStamp';
+import { safeHref } from '@/lib/safeHref';
 
 /**
  * One return's filed status on the Annual Return home, coloured by the design
@@ -57,7 +58,7 @@ export const filingTitle = (v: FilingVerdict, f: PortalFiling | null, pdf?: Annu
 export const FiledPdfLink: React.FC<{ pdf: AnnualPdf | null | undefined; label: string }> = ({ pdf, label }) =>
   pdf?.url ? (
     <a
-      href={docHref(pdf.url)}
+      href={safeHref(docHref(pdf.url))}
       target="_blank"
       rel="noreferrer"
       onMouseDown={(e) => e.stopPropagation()}

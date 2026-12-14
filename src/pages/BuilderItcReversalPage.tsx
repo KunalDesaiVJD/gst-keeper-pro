@@ -72,8 +72,9 @@ const isBlank = (y: YearRow) => y.gstr9_match === 'UNVERIFIED'
 const BuilderItcReversalPage: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
-  const { user, canPostBuEvent } = useAuth();
-  const isFirmAdmin = user?.role === 'firm_admin';
+  const { user, can, canPostBuEvent } = useAuth();
+  const canCorrectFetched = can('edit_builder_locked_fields');
+  const canApproveReversal = can('approve_builder_itc_reversal');
   const canEdit = canPostBuEvent();
 
   const [project, setProject] = useState<{ id: string; name: string; client_id: string } | null>(null);
@@ -417,7 +418,7 @@ const BuilderItcReversalPage: React.FC = () => {
                 const portal = !y.is_bu_year ? filed[y.financial_year] : undefined;
                 // What a filed GSTR-9 gave is the Firm Admin's to change (the DB
                 // refuses anyone else); a year whose GSTR-9 is not filed stays editable.
-                const canType = (f: LockField) => editable && (!isLocked(y, f) || isFirmAdmin);
+                const canType = (f: LockField) => editable && (!isLocked(y, f) || canCorrectFetched);
                 const lockedAll = !y.is_bu_year && !!y.portal && (['inputs_services', 'capital_goods', 'reversed_r42', 'reversed_r43', 't7_other'] as LockField[]).every((f) => isLocked(y, f));
                 const cell = (value: number, typable: boolean, onChange: (v: string) => void, key: string) => (
                   <td key={key} className={cn(WS_TD, 'p-0')}>
@@ -489,7 +490,7 @@ const BuilderItcReversalPage: React.FC = () => {
                               const typable = canType('t7_other');
                               return (
                                 <tr key={l.key} className={WS_TR}>
-                                  <td className={WS_TD}>{l.label}{isLocked(y, 't7_other') && <span className="block text-[11px] text-muted-foreground">{isFirmAdmin ? 'fetched (filed GSTR-9); Firm Admin may correct' : 'locked (filed GSTR-9); only a Firm Admin can change it'}</span>}</td>
+                                  <td className={WS_TD}>{l.label}{isLocked(y, 't7_other') && <span className="block text-[11px] text-muted-foreground">{canCorrectFetched ? 'fetched (filed GSTR-9); you may correct it' : 'locked (filed GSTR-9); needs the duty Correct fetched builder figures'}</span>}</td>
                                   {HEADS.map((h) => cell(v[h], typable, (val) => setT7(y.id, l.key, h, val), h))}
                                 </tr>
                               );
@@ -500,7 +501,7 @@ const BuilderItcReversalPage: React.FC = () => {
                               <tr key={l.field} className={WS_TR}>
                                 <td className={WS_TD}>
                                   {l.label}
-                                  <span className="block text-[11px] text-muted-foreground">{l.hint}{isLocked(y, l.field) ? (isFirmAdmin ? ' · fetched (filed GSTR-9); Firm Admin may correct' : ' · locked (filed GSTR-9); only a Firm Admin can change it') : ''}</span>
+                                  <span className="block text-[11px] text-muted-foreground">{l.hint}{isLocked(y, l.field) ? (canCorrectFetched ? ' · fetched (filed GSTR-9); you may correct it' : ' · locked (filed GSTR-9); needs the duty Correct fetched builder figures') : ''}</span>
                                 </td>
                                 {HEADS.map((h) => cell(v[h], typable, (val) => setYearField(y.id, l.field, h, val), h))}
                               </tr>
@@ -642,15 +643,15 @@ const BuilderItcReversalPage: React.FC = () => {
                   <Send className="h-3.5 w-3.5" /> Submit for approval
                 </Button>
               )}
-              {working.status === 'SUBMITTED' && isFirmAdmin && (
+              {working.status === 'SUBMITTED' && canApproveReversal && (
                 <Button size="sm" className={WS_BTN} disabled={busy} onClick={() => void approve()}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Approve and post to GSTR-3B
                 </Button>
               )}
-              {working.status === 'SUBMITTED' && !isFirmAdmin && (
+              {working.status === 'SUBMITTED' && !canApproveReversal && (
                 <span className="text-sm text-muted-foreground">Waiting for the Firm Admin's approval.</span>
               )}
-              {((working.status === 'SUBMITTED' && canEdit) || (working.status === 'APPROVED' && isFirmAdmin)) && (
+              {((working.status === 'SUBMITTED' && canEdit) || (working.status === 'APPROVED' && canApproveReversal)) && (
                 <Button variant="outline" size="sm" className={WS_BTN} disabled={busy} onClick={() => void withdraw()}>
                   <Undo2 className="h-3.5 w-3.5" /> {working.status === 'APPROVED' ? 'Withdraw approval' : 'Back to draft'}
                 </Button>

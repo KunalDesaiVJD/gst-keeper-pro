@@ -1,7 +1,8 @@
 // Runs in the PAGE's own JS world (world: MAIN). The portal downloads a filed
 // return by building a Blob and calling URL.createObjectURL(blob) + a hidden
 // click. We hook createObjectURL to capture that Blob as a base64 data URL and
-// hand it to our content script via postMessage. (Read-only capture; we still
+// hand it to our content script via postMessage (0.21.6: to this page's own
+// origin only, never '*'). (Read-only capture; we still
 // return the real object URL so the portal's own download proceeds normally.)
 (() => {
   const orig = URL.createObjectURL.bind(URL);
@@ -9,7 +10,7 @@
     try {
       if (obj instanceof Blob && obj.size > 0) {
         const fr = new FileReader();
-        fr.onload = () => window.postMessage({ __gstkPdf: fr.result, size: obj.size, type: obj.type }, '*');
+        fr.onload = () => window.postMessage({ __gstkPdf: fr.result, size: obj.size, type: obj.type }, location.origin);
         fr.readAsDataURL(obj);
       }
     } catch (e) { /* ignore */ }
@@ -40,7 +41,7 @@
       let s = JSON.stringify(list);
       while (s.length > 4_000_000 && list.length > 1) { list.shift(); s = JSON.stringify(list); }
       sessionStorage.setItem(KEY, s);
-      window.postMessage({ __gstkG9: true, url: String(url) }, '*');
+      window.postMessage({ __gstkG9: true, url: String(url) }, location.origin);
     } catch (e) { /* never disturb the page */ }
   };
   try {

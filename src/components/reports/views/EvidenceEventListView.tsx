@@ -31,6 +31,7 @@ import {
   type ModelColumn, type ModelRow,
 } from './tableKit';
 import { openDoc } from '@/lib/docLinks';
+import { safeHref } from '@/lib/safeHref';
 
 interface EvidenceEventListViewProps {
   table: ReportTable;
@@ -278,7 +279,7 @@ export const EvidenceEventListView: React.FC<EvidenceEventListViewProps> = ({ ta
           {/* A real <a> click is normal browser navigation, not a
               script-triggered popup — window.open() here got silently
               blocked by popup-blocker policies on some machines. */}
-          <a href={cell} target="_blank" rel="noopener noreferrer" aria-label="Open document">
+          <a href={safeHref(cell)} target="_blank" rel="noopener noreferrer" aria-label="Open document">
             <FileText className="h-3.5 w-3.5" />
           </a>
         </Button>

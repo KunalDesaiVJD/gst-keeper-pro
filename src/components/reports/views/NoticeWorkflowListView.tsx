@@ -44,6 +44,7 @@ import {
   type KitCustomFilter, type KitExtraColumn, type ModelRow,
 } from './tableKit';
 import { openDoc } from '@/lib/docLinks';
+import { safeHref } from '@/lib/safeHref';
 
 interface NoticeWorkflowListViewProps {
   table: ReportTable;
@@ -268,7 +269,7 @@ export const NoticeWorkflowListView: React.FC<NoticeWorkflowListViewProps> = ({ 
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -292,7 +293,7 @@ export const NoticeWorkflowListView: React.FC<NoticeWorkflowListViewProps> = ({ 
     if (!extReady) { toast.error('GST Keeper browser extension not detected.'); return; }
     const referenceNumber = referenceColIdx !== -1 ? cellToText(rows[idx]?.[referenceColIdx]) : '';
     setOpeningIdx(idx);
-    window.postMessage({ __gstkOpenNotice: { clientId, referenceNumber } }, '*');
+    window.postMessage({ __gstkOpenNotice: { clientId, referenceNumber } }, window.location.origin);
   };
   // Firm-wide lists prepend a GSTIN column; rendered monospaced so the
   // 15-character ids line up down the page.
@@ -687,7 +688,7 @@ export const NoticeWorkflowListView: React.FC<NoticeWorkflowListViewProps> = ({ 
           title="Open document"
           asChild
         >
-          <a href={cell} target="_blank" rel="noopener noreferrer">
+          <a href={safeHref(cell)} target="_blank" rel="noopener noreferrer">
             <FileText className="h-3.5 w-3.5" />
           </a>
         </Button>
@@ -767,7 +768,7 @@ export const NoticeWorkflowListView: React.FC<NoticeWorkflowListViewProps> = ({ 
     if (isUrl(cell)) {
       return (
         <Button variant="link" size="sm" className="h-auto p-0 text-xs" asChild>
-          <a href={cell} target="_blank" rel="noopener noreferrer">View</a>
+          <a href={safeHref(cell)} target="_blank" rel="noopener noreferrer">View</a>
         </Button>
       );
     }

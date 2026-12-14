@@ -47,7 +47,7 @@ interface Client {
 }
 
 const SuspendedRecoPage: React.FC = () => {
-  const { user, isStaffRole, canManualOverride, canExportData, canClearData } = useAuth();
+  const { user, can, isStaffRole, canManualOverride, canExportData, canClearData } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const [clients, setClients] = useState<Client[]>([]);
@@ -658,7 +658,7 @@ const SuspendedRecoPage: React.FC = () => {
   };
 
   const renderEditableCell = (value: number, onChange: (val: number) => void) => {
-    if (!isStaff) {
+    if (!isStaff || !can('edit_suspended_reco')) {
       return <span className="block px-2 text-right tabular-nums">{formatNumber(value)}</span>;
     }
     return (
@@ -676,6 +676,7 @@ const SuspendedRecoPage: React.FC = () => {
   // A No-ITC promoter's books closing, typed (any staff; Save keeps it).
   const renderBooksCell = (head: 'cgst' | 'sgst' | 'igst') => {
     const shown = { cgst: booksCgst, sgst: booksSgst, igst: booksIgst }[head];
+    if (!can('edit_suspended_reco')) return <span className="block px-2 text-right tabular-nums">{formatNumber(shown)}</span>;
     return (
       <Input
         type="number"
@@ -707,7 +708,7 @@ const SuspendedRecoPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -727,7 +728,7 @@ const SuspendedRecoPage: React.FC = () => {
     // 0.16.0 saves the pull through reco_record_pull, stamped with who asked.
     if (!extensionCanPull(extVersion)) { toast.error(needsExtensionMessage(extVersion)); return; }
     pulledRef.current = true;
-    window.postMessage({ __gstkPullLedgers: { clientId: selectedClientId, period_month: selectedMonth, actorId: user?.id ?? null } }, '*');
+    window.postMessage({ __gstkPullLedgers: { clientId: selectedClientId, period_month: selectedMonth, actorId: user?.id ?? null } }, window.location.origin);
   };
 
   // Where the opening came from, for the Excel export: pulled, manual

@@ -128,16 +128,36 @@
     getRunnerMode: () => restRpc('autopilot_badge', {}),
   };
 
+  // 0.21.6: this Chrome's device key (background.js deviceKey) on the popup's
+  // own reads too; without one a refusal says the Chrome is not paired.
+  async function deviceKey() {
+    try {
+      const { gstk_device_key: k } = await chrome.storage.local.get('gstk_device_key');
+      return typeof k === 'string' && k.length >= 32 && /^[\x21-\x7e]+$/.test(k) ? k : null;
+    } catch (e) { return null; }
+  }
+  async function restHeaders(cfg, extra) {
+    const key = await deviceKey();
+    return { apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY, 'x-gst-source': 'extension', ...(key ? { 'x-gst-device': key } : {}), ...(extra || {}) };
+  }
+  async function restError(r, label) {
+    if ((r.status === 401 || r.status === 403) && !(await deviceKey())) {
+      const app = String(((globalThis.GSTK_CONFIG || {}).APP_ORIGINS || [])[0] || 'the app').replace(/^https?:\/\//, '');
+      return new Error('This Chrome is not paired with GST Keeper: open GST Keeper (' + app + ') in this Chrome and sign in.');
+    }
+    return new Error(label + ' -> ' + r.status + ' ' + (await r.text()).slice(0, 120));
+  }
+
   // An RPC from an extension page that loads config.js (the popup).
   async function restRpc(fn, body) {
     const cfg = globalThis.GSTK_CONFIG;
     if (!cfg) throw new Error('config.js is not loaded on this page');
     const r = await fetch(cfg.SUPABASE_URL + '/rest/v1/rpc/' + fn, {
       method: 'POST',
-      headers: { apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY, 'Content-Type': 'application/json', 'x-gst-source': 'extension' },
+      headers: await restHeaders(cfg, { 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {}),
     });
-    if (!r.ok) throw new Error('RPC ' + fn + ' -> ' + r.status + ' ' + (await r.text()).slice(0, 120));
+    if (!r.ok) throw await restError(r, 'RPC ' + fn);
     return r.json();
   }
 
@@ -146,10 +166,8 @@
   async function restGet(path) {
     const cfg = globalThis.GSTK_CONFIG;
     if (!cfg) throw new Error('config.js is not loaded on this page');
-    const r = await fetch(cfg.SUPABASE_URL + '/rest/v1/' + path, {
-      headers: { apikey: cfg.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + cfg.SUPABASE_ANON_KEY, 'x-gst-source': 'extension' },
-    });
-    if (!r.ok) throw new Error('GET ' + path.split('?')[0] + ' -> ' + r.status + ' ' + (await r.text()).slice(0, 120));
+    const r = await fetch(cfg.SUPABASE_URL + '/rest/v1/' + path, { headers: await restHeaders(cfg) });
+    if (!r.ok) throw await restError(r, 'GET ' + path.split('?')[0]);
     return r.json();
   }
 })();

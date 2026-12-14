@@ -338,6 +338,7 @@ export class PortalWorker {
     if (this.hooks.route) await this.hooks.route(context);
     this.context = context;
     this.sw = await this.findServiceWorker();
+    await this.seedDeviceKey();
     const version = await this.api('agentVersion').catch(() => null);
     log('info', `worker ${this.n}: browser ready (extension ${version ?? '?'})`);
   }
@@ -347,6 +348,15 @@ export class PortalWorker {
     const existing = ctx.serviceWorkers().find((w) => w.url().startsWith('chrome-extension://'));
     if (existing) return existing;
     return ctx.waitForEvent('serviceworker', { timeout: 30000 });
+  }
+
+  // Extension 0.21.6 sends this Chrome's device key (chrome.storage.local
+  // gstk_device_key) as x-gst-device on every database request; a person's
+  // Chrome gets it by signing in to GST Keeper, this browser from AGENT_DEVICE_KEY.
+  private async seedDeviceKey() {
+    const key = this.cfg.deviceKey;
+    if (!key || !this.sw) return;
+    await this.sw.evaluate((k: string) => chrome.storage.local.set({ gstk_device_key: k }), key);
   }
 
   // Calls a function of the extension's background worker (background.js API).
@@ -376,4 +386,7 @@ export class PortalWorker {
   }
 }
 
-declare const chrome: { runtime: { getManifest(): { version: string } } };
+declare const chrome: {
+  runtime: { getManifest(): { version: string } };
+  storage: { local: { set(items: Record<string, unknown>): Promise<void> } };
+};

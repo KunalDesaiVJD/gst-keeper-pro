@@ -81,8 +81,8 @@ const emptyForm = {
 };
 
 const Gstr3bAdjustmentsPage: React.FC = () => {
-  const { user } = useAuth();
-  const isAllowed = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const { user, can } = useAuth();
+  const isAllowed = can('gstr3b_adjustments');
 
   const { selectedClientId: selectedClient, setSelectedClientId: setSelectedClient } = useClient();
   const { selectedMonth, setSelectedMonth } = useMonth();

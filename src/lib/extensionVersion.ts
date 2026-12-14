@@ -15,7 +15,10 @@
 // clients.gst_password for a private table (20261206120000) and only 0.21.0
 // reads them, with its paired device key; an older copy would log in with no
 // password and record every client as a failed login.
-export const MIN_EXTENSION_VERSION = '0.21.0';
+// 0.21.6 (14 Dec 2026, trusted identity): every call carries the paired device
+// key (x-gst-device); once the database refuses signed-out calls an older copy
+// is refused outright.
+export const MIN_EXTENSION_VERSION = '0.21.6';
 // Phase 1: 0.5.0 writes through the database's single ingest door (sync_ingest),
 // fills the run ledger, skips documents already stored and has the CAPTCHA
 // watchdog. Phase 3: 0.6.0 also reads applications on the portal, the

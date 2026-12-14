@@ -1,13 +1,14 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { sessionsEndedAt } from '@/lib/staffLevels';
-import { setChangeLogActor } from '@/lib/changeLogHeaders';
+import { setChangeLogActor, setChangeLogSession } from '@/lib/changeLogHeaders';
 import { toast } from 'sonner';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
+import { levelDuties } from '@/lib/duties/catalog';
 import { licenceAllowsModule, useLicence } from '@/lib/licence';
 import {
-  AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionStatus,
+  AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionBelongsTo, sessionStatus,
   setSessionToken, startLogin, verifyCode, type LoginStep, type SessionUser,
 } from '@/lib/authSession';
 
@@ -219,6 +220,13 @@ interface AuthContextType {
   canOverrideBuAgreement: () => boolean;
   hasPermission: (permission: keyof UserPermissions) => boolean;
   /**
+   * Whether this sign-in holds a duty (Settings → User Control → Roles &
+   * Responsibilities; src/lib/duties/catalog.ts), for this client when one is
+   * named (a team grant holds only for its team's clients). Every role-restricted
+   * action asks this, never the role's name.
+   */
+  can: (duty: string, clientId?: string | null) => boolean;
+  /**
    * The clients this sign-in may reach, when a GST Manager limited the employee
    * to their allotted clients (Settings → User Control → Client access); null =
    * every client. The database holds the limit itself (policy
@@ -288,10 +296,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // x-gst-actor), set the moment the user changes, before any page reacts.
   const setUser = useCallback((next: AppUser | null) => {
     setChangeLogActor(next?.id ?? null);
+    // And this tab's own session token (x-gst-session), the one thing the
+    // database trusts to know who is acting.
+    setChangeLogSession(next?.sessionToken ?? null);
     setUserState(next);
   }, []);
   const [isLoading, setIsLoading] = useState(true);
-  const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string; identifier: string } | null>(null);
+  const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string; identifier: string; kind: 'staff' | 'client' } | null>(null);
+  // The first-login password typed at sign-in, kept only in memory: the
+  // database checks it again before it takes the new one.
+  const firstLoginOldPassword = useRef<string>('');
 
   const fetchUserData = useCallback(async (authUserId: string, email: string): Promise<AppUser | null> => {
     try {
@@ -355,14 +369,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const token = getSessionToken();
           // A sign-in from before login security (no session token) is over:
           // everyone signs in again once, with the authenticator.
-          const status = token && parsedUser.sessionToken === token ? await sessionStatus(token) : { status: 'unknown' as const, reason: null };
-          if (status && status.status !== 'active') {
+          // The session must be live AND be this saved user's own (audit H7:
+          // same user id, client for a client, staff for staff). A read that
+          // fails, or answers nothing, is not a live session (fail closed).
+          const status = token && parsedUser.sessionToken === token ? await sessionStatus(token) : null;
+          if (!sessionBelongsTo(status, parsedUser)) {
             clearStoredSignIn();
             toast.info('Please log in again', {
-              description: status.status === 'ended' ? endedMessage(status.reason)
-                : 'Sign-in is now protected by an authenticator app. Please sign in again.',
+              description: status?.status === 'ended' ? endedMessage(status.reason)
+                : status?.status === 'active' ? 'This sign-in does not belong to the saved user. Please sign in again.'
+                : !token || parsedUser.sessionToken !== token ? 'Sign-in is now protected by an authenticator app. Please sign in again.'
+                : 'Your sign-in could not be checked. Please sign in again.',
             });
           } else if (parsedUser.role === 'client') {
+            // The session is checked and the user's own: send it before the
+            // first read, or the database answers a signed-out request.
+            setChangeLogSession(token);
             const { data: clientRow } = await supabase
               .from('clients').select('id').eq('id', parsedUser.id).maybeSingle();
             if (clientRow) {
@@ -374,6 +396,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
             clearStoredSignIn();
           } else {
+            setChangeLogSession(token);
             const { data: roleData } = await supabase
               .from('user_roles')
               .select('role')
@@ -431,6 +454,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const finishSignIn = useCallback(async (done: Extract<LoginStep, { step: 'done' }> & { ipWarning?: LoginResult['ipWarning'] }): Promise<LoginResult> => {
     const u: SessionUser = done.user;
     const isClient = u.kind === 'client';
+    // Send the new session before reading permissions (signed-out reads are refused).
+    setChangeLogSession(done.sessionToken);
     const appUser: AppUser = {
       id: u.id,
       email: u.email,
@@ -460,10 +485,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [setUser]);
 
   // One step's answer, as LoginPage needs it.
-  const handleStep = useCallback(async (r: LoginStep & { ipWarning?: LoginResult['ipWarning'] }, identifier: string): Promise<LoginResult> => {
+  const handleStep = useCallback(async (r: LoginStep & { ipWarning?: LoginResult['ipWarning'] }, identifier: string, password = ''): Promise<LoginResult> => {
     switch (r.step) {
       case 'first_login':
-        setPendingFirstLogin({ userId: r.userId, firstName: r.firstName, identifier });
+        firstLoginOldPassword.current = password;
+        setPendingFirstLogin({ userId: r.userId, firstName: r.firstName, identifier, kind: r.kind === 'client' ? 'client' : 'staff' });
         toast.info('Password Change Required', { description: 'Please set a new password to continue.' });
         return { success: true, isFirstLogin: true };
       case 'totp':
@@ -477,7 +503,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = useCallback(async (identifier: string, password: string): Promise<LoginResult> => {
     try {
-      return await handleStep(await startLogin(identifier.trim(), password), identifier.trim());
+      return await handleStep(await startLogin(identifier.trim(), password), identifier.trim(), password);
     } catch (error) {
       toast.error('Login Failed', {
         description: error instanceof AuthFnError ? error.message : 'An unexpected error occurred.',
@@ -499,11 +525,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const completeFirstLogin = useCallback(async (newPassword: string): Promise<LoginResult> => {
     if (!pendingFirstLogin) return { success: false };
     try {
-      const { data: clientCheck } = await supabase
-        .from('clients').select('id').eq('id', pendingFirstLogin.userId).maybeSingle();
-      const { error } = clientCheck
-        ? await supabase.rpc('complete_client_first_login', { target_client_id: pendingFirstLogin.userId, new_password: newPassword })
-        : await supabase.rpc('complete_first_login', { target_user_id: pendingFirstLogin.userId, new_password: newPassword });
+      // auth-session said whether this is a client or staff; signed out, the
+      // app can no longer read clients to find out.
+      const oldPassword = firstLoginOldPassword.current;
+      const { error } = pendingFirstLogin.kind === 'client'
+        ? await (supabase.rpc as any)('complete_client_first_login', { target_client_id: pendingFirstLogin.userId, old_password: oldPassword, new_password: newPassword })
+        : await (supabase.rpc as any)('complete_first_login', { target_user_id: pendingFirstLogin.userId, old_password: oldPassword, new_password: newPassword });
       if (error) {
         console.error('First login error:', error);
         toast.error('Failed to update password.');
@@ -512,6 +539,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toast.success('Password Set Successfully');
       // Now the usual sign-in with the new password: the authenticator comes next.
       const identifier = pendingFirstLogin.identifier;
+      firstLoginOldPassword.current = '';
       setPendingFirstLogin(null);
       return await login(identifier, newPassword);
     } catch (error) {
@@ -535,67 +563,65 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else toast.success('Logged Out', { description: 'You have been successfully logged out.' });
   }, [setUser]);
 
-  // Role-based permission checks - Firm Admin has all permissions by default
+  // ── Duties (Roles & Responsibilities, 20261217110000_duties.sql) ──────────
+  // What this sign-in may do comes from the database (gst_my_duties), never
+  // from the role's name. Until it answers (or on a database without duties
+  // yet) the day-one holders stand in: the level's duties from the catalogue,
+  // plus an employee's role and extra keys.
+  const [dutySet, setDutySet] = useState<Set<string>>(new Set());
+  const [scopedDuties, setScopedDuties] = useState<Map<string, Set<string>>>(new Map());
+  useEffect(() => {
+    let live = true;
+    if (!user || user.role === 'client') {
+      setDutySet(new Set());
+      setScopedDuties(new Map());
+      return;
+    }
+    const fallback = new Set<string>(levelDuties(user.role));
+    Object.entries(user.permissions).forEach(([k, on]) => { if (on === true) fallback.add(k); });
+    setDutySet(fallback);
+    setScopedDuties(new Map());
+    (async () => {
+      const { data, error } = await (supabase.rpc as any)('gst_my_duties');
+      if (!live) return;
+      if (!error && Array.isArray(data)) {
+        setDutySet(new Set((data as unknown[]).map((r) => (typeof r === 'string' ? r : String((r as Record<string, unknown>)?.gst_my_duties ?? '')))));
+      }
+      const scoped = await (supabase.rpc as any)('gst_my_scoped_duties');
+      if (!live || scoped.error || !Array.isArray(scoped.data)) return;
+      const m = new Map<string, Set<string>>();
+      for (const r of scoped.data as { duty: string; client_id: string }[]) {
+        if (!m.has(r.duty)) m.set(r.duty, new Set());
+        m.get(r.duty)!.add(r.client_id);
+      }
+      setScopedDuties(m);
+    })();
+    return () => { live = false; };
+  }, [user]);
+
+  const can = useCallback((duty: string, clientId?: string | null): boolean => {
+    if (!user) return false;
+    if (dutySet.has(duty)) return true;
+    return !!clientId && !!scopedDuties.get(duty)?.has(clientId);
+  }, [user, dutySet, scopedDuties]);
+
   const isStaffRole = useCallback((): boolean => {
     const staffRoles: UserRole[] = ['firm_admin', 'gst_manager', 'employee'];
     return user ? staffRoles.includes(user.role) : false;
   }, [user]);
 
-  const hasPermission = useCallback((permission: keyof UserPermissions): boolean => {
-    if (!user) return false;
-    // Firm Admin has all permissions
-    if (user.role === 'firm_admin') return true;
-    // GST Manager has all permissions
-    if (user.role === 'gst_manager') return true;
-    // Check specific permission for employees
-    return user.permissions[permission] === true;
-  }, [user]);
+  const hasPermission = useCallback((permission: keyof UserPermissions): boolean => can(permission), [can]);
 
-  const canManageEmployees = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin') return true;
-    return hasPermission('manage_employees');
-  }, [user, hasPermission]);
-
-  const canUnlockSheets = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('unlock_sheets');
-  }, [user, hasPermission]);
-
-  const canViewVersionHistory = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('view_version_history');
-  }, [user, hasPermission]);
-
-  const canViewChangeHistory = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return user.role === 'employee' && hasPermission('view_change_history');
-  }, [user, hasPermission]);
-
-  const canResetPasswords = useCallback((): boolean => {
-    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
-  }, [user]);
-
-  // The firm's decision (17 Oct 2026): any staff level, no permission key;
-  // staff_set_client_password checks the same in the database.
-  const canResetClientPasswords = useCallback((): boolean => isStaffRole(), [isStaffRole]);
-
-  const canManageNoticeAlerts = useCallback((): boolean => {
-    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
-  }, [user]);
-
-  const canApproveNoticeReplies = useCallback((): boolean => {
-    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
-  }, [user]);
-
-  const canAddEditClients = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('add_edit_clients');
-  }, [user, hasPermission]);
+  const canManageEmployees = useCallback(() => can('manage_employees'), [can]);
+  const canUnlockSheets = useCallback(() => can('unlock_sheets'), [can]);
+  const canViewVersionHistory = useCallback(() => can('view_version_history'), [can]);
+  const canViewChangeHistory = useCallback(() => can('view_change_history'), [can]);
+  const canResetPasswords = useCallback(() => can('reset_staff_passwords'), [can]);
+  // Every staff level on day one (the firm, 17 Oct 2026); staff_set_client_password checks in the database.
+  const canResetClientPasswords = useCallback(() => can('reset_client_passwords'), [can]);
+  const canManageNoticeAlerts = useCallback(() => can('manage_notice_alerts'), [can]);
+  const canApproveNoticeReplies = useCallback(() => can('approve_notice_replies'), [can]);
+  const canAddEditClients = useCallback(() => can('add_edit_clients'), [can]);
 
   // The allotted-clients limit of an employee's sign-in (null = every client).
   const [clientScope, setClientScope] = useState<{ clientIds: string[] } | null>(null);
@@ -614,111 +640,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => { live = false; };
   }, [user]);
 
-  // Every staff member may add a client (Kunal, 11 Dec 2026): one added by
-  // anyone but the Firm Admin waits for the Firm Admin's approval, held by
-  // the database (20261211100000). A limited employee's new client would sit
-  // outside their list, so the database refuses it.
-  const canAddClients = useCallback((): boolean =>
-    !!user && ['firm_admin', 'gst_manager', 'employee'].includes(user.role) && !clientScope, [user, clientScope]);
+  // Adding a client (every staff level on day one, Kunal, 11 Dec 2026): one
+  // added without Approve clients waits for approval, held by the database
+  // (20261211100000). A limited employee's new client would sit outside their
+  // list, so the database refuses it.
+  const canAddClients = useCallback((): boolean => can('add_clients') && !clientScope, [can, clientScope]);
 
-  // A screen the firm's licence leaves out is closed to every role (Phase 4).
+  // Screens: closed to every role when the firm's licence leaves them out
+  // (white-label Phase 4); otherwise a staff member opens a screen while they
+  // hold its duty. An employee whose role and extras name no screen at all
+  // opens every screen (a role from before screens). Clients have their own menu.
   const licence = useLicence();
   const canOpenModule = useCallback((module: ModuleKey): boolean => {
     if (!user) return false;
     if (!licenceAllowsModule(module, licence)) return false;
-    if (user.role !== 'employee') return true;
-    const held = Object.entries(user.permissions).filter(([, on]) => on === true).map(([k]) => k);
-    if (opensEveryScreen(held)) return true;
-    return user.permissions[module] === true;
-  }, [user, licence]);
+    if (user.role === 'client' || user.role === 'superadmin') return true;
+    if (user.role === 'employee') {
+      const held = Object.entries(user.permissions).filter(([, on]) => on === true).map(([k]) => k);
+      if (opensEveryScreen(held)) return true;
+    }
+    return can(module);
+  }, [user, can, licence]);
   const canOpenPath = useCallback((pathname: string): boolean => {
     const m = moduleForPath(pathname);
     return m ? canOpenModule(m) : true;
   }, [canOpenModule]);
 
-  const canDeleteClients = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('delete_clients');
-  }, [user, hasPermission]);
-
-  const canEditFilingStatus = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('edit_filing_status');
-  }, [user, hasPermission]);
-
-  const canEditNoticeStatus = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('edit_notice_status');
-  }, [user, hasPermission]);
-
-  const canSignOffLawLibrary = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('sign_off_law_library');
-  }, [user, hasPermission]);
-
-  const canExportData = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('export_data');
-  }, [user, hasPermission]);
-
-  const canDelete2BRows = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('delete_2b_rows');
-  }, [user, hasPermission]);
-
-  const canManageRCMMasters = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('manage_rcm_masters');
-  }, [user, hasPermission]);
-
-  const canEditUpdateSheet = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('edit_update_sheet');
-  }, [user, hasPermission]);
-
-  const canImportExcel = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('import_excel');
-  }, [user, hasPermission]);
-
-  // Overriding an opening balance (Suspended Reco, GST Receivable Reco) is for
-  // the Firm Admin and GST Managers (the firm's decision, 21 Oct 2026; it was
-  // the Firm Admin's alone from 20 Oct). The database refuses an override
-  // stamped by anyone else, or without a reason (20261021120000).
-  const canManualOverride = useCallback((): boolean => {
-    if (!user) return false;
-    return user.role === 'firm_admin' || user.role === 'gst_manager';
-  }, [user]);
-
-  const keyOrManager = useCallback((key: keyof UserPermissions): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission(key);
-  }, [user, hasPermission]);
-  const canDeleteReturnData = useCallback(() => keyOrManager('delete_return_data'), [keyOrManager]);
-  const canWork2BImport = useCallback(() => keyOrManager('work_2b_import'), [keyOrManager]);
-  const canClearData = useCallback(() => keyOrManager('clear_data'), [keyOrManager]);
-  const canSendClientEmails = useCallback(() => keyOrManager('send_client_emails'), [keyOrManager]);
-  const canManageEmailTemplates = useCallback(() => keyOrManager('manage_email_templates'), [keyOrManager]);
-  const canOverrideBuAgreement = useCallback(() => keyOrManager('override_bu_agreement'), [keyOrManager]);
-  // Positions decide every employee's controls, so they stay with the roles
-  // that already hold everything: an employee with manage_employees must not
-  // be able to give themselves a stronger position.
-  const canManagePositions = useCallback((): boolean => {
-    return user?.role === 'firm_admin' || user?.role === 'gst_manager';
-  }, [user]);
-
-  const canChangeStaffLevel = useCallback((): boolean => user?.role === 'firm_admin', [user]);
-
+  const canDeleteClients = useCallback(() => can('delete_clients'), [can]);
+  const canEditFilingStatus = useCallback(() => can('edit_filing_status'), [can]);
+  const canEditNoticeStatus = useCallback(() => can('edit_notice_status'), [can]);
+  const canSignOffLawLibrary = useCallback(() => can('sign_off_law_library'), [can]);
+  const canExportData = useCallback(() => can('export_data'), [can]);
+  const canDelete2BRows = useCallback(() => can('delete_2b_rows'), [can]);
+  const canManageRCMMasters = useCallback(() => can('manage_rcm_masters'), [can]);
+  const canEditUpdateSheet = useCallback(() => can('edit_update_sheet'), [can]);
+  const canImportExcel = useCallback(() => can('import_excel'), [can]);
+  // Overriding an opening balance (Suspended Reco, GST Receivable Reco); the
+  // database refuses an override without a reason (20261021120000).
+  const canManualOverride = useCallback(() => can('manual_override'), [can]);
+  const canDeleteReturnData = useCallback(() => can('delete_return_data'), [can]);
+  const canWork2BImport = useCallback(() => can('work_2b_import'), [can]);
+  const canClearData = useCallback(() => can('clear_data'), [can]);
+  const canSendClientEmails = useCallback(() => can('send_client_emails'), [can]);
+  const canManageEmailTemplates = useCallback(() => can('manage_email_templates'), [can]);
+  const canOverrideBuAgreement = useCallback(() => can('override_bu_agreement'), [can]);
+  // Roles decide every employee's controls: the duty Roles & responsibilities.
+  const canManagePositions = useCallback(() => can('manage_roles'), [can]);
+  const canChangeStaffLevel = useCallback(() => can('change_staff_level'), [can]);
   // A sign-in ends when a newer sign-in of the same person opens (one at a
   // time), when an administrator ends it, or when it signs out elsewhere:
   // checked every minute and whenever the tab comes back into view.
@@ -734,14 +702,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         window.location.reload();
         return;
       }
+      // A failed read (network, RPC error) is tried again at the next check;
+      // an ended or unknown session, or one that is not this user's own
+      // (audit H7), signs this tab out.
       const st = await sessionStatus(stored);
-      if (stopped || !st || st.status === 'active') return;
+      if (stopped || !st) return;
+      if (sessionBelongsTo(st, user)) return;
       stopped = true;
       clearStoredSignIn();
       setSession(null);
       setUser(null);
       setPendingFirstLogin(null);
-      toast.info('Please log in again', { description: endedMessage(st.reason), duration: 15_000 });
+      toast.info('Please log in again', {
+        description: st.status === 'active' ? 'This sign-in does not belong to the signed-in user.' : endedMessage(st.reason),
+        duration: 15_000,
+      });
     };
     const timer = window.setInterval(check, 60_000);
     const onVisible = () => { void check(); };
@@ -756,93 +731,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user, setUser]);
 
   // ── Advance set-off gate (docs/ADVANCE_SETOFF_POSITIONS.md §6) ───────────
-  // Two separate powers, deliberately not one helper: raising a request and
-  // deciding it are the whole point of the control. An employee may ask, with
-  // a reason; only a manager may let the return out.
-  const canRequestAdvanceOverride = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('override_advance_setoff');
-  }, [user, hasPermission]);
-
-  // Maintaining the register is ordinary working-paper entry, so it follows the
-  // usual pattern (manager and above implicitly, employees by grant) rather
-  // than the stricter rule the override itself needs.
-  const canManageAdvanceRegister = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('manage_advance_register');
-  }, [user, hasPermission]);
-
-  // Never row-grantable. An employee who could approve their own request would
-  // turn the two-step flow back into a one-step dismissal, which is exactly
-  // what the hard block exists to prevent.
-  const canApproveAdvanceOverride = useCallback((): boolean => {
-    if (!user) return false;
-    return user.role === 'firm_admin' || user.role === 'gst_manager';
-  }, [user]);
-
-  // Switching a client between Strict (Import 2B only) and Liberal (directly
-  // editable) 2B Reconciliation changes what the whole team trusts that
-  // client's sheet to mean — Firm Admin/gst_manager only, no employee grant.
-  const canManage2BLiberalMode = useCallback((): boolean => {
-    if (!user) return false;
-    return user.role === 'firm_admin' || user.role === 'gst_manager';
-  }, [user]);
+  // Two separate duties, deliberately: raising a request and deciding it.
+  // The database never lets anyone approve their own request.
+  const canRequestAdvanceOverride = useCallback(() => can('override_advance_setoff'), [can]);
+  const canManageAdvanceRegister = useCallback(() => can('manage_advance_register'), [can]);
+  const canApproveAdvanceOverride = useCallback(() => can('approve_advance_override'), [can]);
+  // Strict / Liberal 2B Reconciliation (held by the database too).
+  const canManage2BLiberalMode = useCallback(() => can('switch_liberal_mode'), [can]);
 
   // ── Builder module ────────────────────────────────────────────────────────
-  const canManageBuilderProjects = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('manage_builder_projects');
-  }, [user, hasPermission]);
-
-  const canManageBuilderUnits = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('manage_builder_units');
-  }, [user, hasPermission]);
-
-  const canEnterBuilderReceipts = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('enter_builder_receipts');
-  }, [user, hasPermission]);
-
-  const canPostBuEvent = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('post_bu_event');
-  }, [user, hasPermission]);
-
-  const canPostBuilderAdjustments = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('post_builder_adjustments');
-  }, [user, hasPermission]);
-
-  // Deliberately NOT grantable to employees. A client's written instruction to
-  // skip RCM on TDR/FSI is signed off by the GST Manager (or Firm Admin) alone.
-  const canApproveFsiConsent = useCallback((): boolean => {
-    if (!user) return false;
-    return user.role === 'firm_admin' || user.role === 'gst_manager';
-  }, [user]);
-
-  const canViewBuilderReports = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('view_builder_reports');
-  }, [user, hasPermission]);
-
-  // Gates who can change a client's GSTR-1 Import Mode (json / manual /
-  // json_manual) — not everyone should be able to switch a client onto the
-  // fully-manual-edit path, since it changes what "the return" is trusted to be.
-  const canEditGstr1ImportMode = useCallback((): boolean => {
-    if (!user) return false;
-    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
-    return hasPermission('edit_gstr1_import_mode');
-  }, [user, hasPermission]);
-
+  const canManageBuilderProjects = useCallback(() => can('manage_builder_projects'), [can]);
+  const canManageBuilderUnits = useCallback(() => can('manage_builder_units'), [can]);
+  const canEnterBuilderReceipts = useCallback(() => can('enter_builder_receipts'), [can]);
+  const canPostBuEvent = useCallback(() => can('post_bu_event'), [can]);
+  const canPostBuilderAdjustments = useCallback(() => can('post_builder_adjustments'), [can]);
+  // A client's written instruction to skip RCM on TDR/FSI.
+  const canApproveFsiConsent = useCallback(() => can('approve_fsi_consent'), [can]);
+  const canViewBuilderReports = useCallback(() => can('view_builder_reports'), [can]);
+  // Switching a client onto the fully-manual GSTR-1 path changes what "the return" is trusted to be.
+  const canEditGstr1ImportMode = useCallback(() => can('edit_gstr1_import_mode'), [can]);
   return (
     <AuthContext.Provider
       value={{
@@ -895,6 +802,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canChangeStaffLevel,
         canOverrideBuAgreement,
         hasPermission,
+        can,
         clientScope,
         canAddClients,
         canOpenModule,

@@ -49,6 +49,16 @@ process.stdout.write(brand.stdout ?? '');
 process.stderr.write(brand.stderr ?? '');
 if (brand.status !== 0) { console.error('typecheck: FAILED — a firm is named in code; read it from firm_profile (docs/WHITE_LABEL.md, Phase 1).'); process.exit(1); }
 
+const roleChecks = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-no-role-checks.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(roleChecks.stdout ?? '');
+process.stderr.write(roleChecks.stderr ?? '');
+if (roleChecks.status !== 0) { console.error('typecheck: FAILED — a role is hard-coded; ask can(\'<duty>\') (docs/ROLES_DUTIES_CONTRACT.md).'); process.exit(1); }
+
+const duties = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(ROOT, 'scripts', 'verify-duties.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(duties.stdout ?? '');
+process.stderr.write(duties.stderr ?? '');
+if (duties.status !== 0) { console.error('typecheck: FAILED — the duties catalogue and its SQL seed differ (src/lib/duties/catalog.ts, 20261217110000_duties.sql).'); process.exit(1); }
+
 const lic = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-licence.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(lic.stdout ?? '');
 process.stderr.write(lic.stderr ?? '');

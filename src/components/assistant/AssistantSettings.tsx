@@ -34,8 +34,8 @@ const monthLabel = (m: string) => {
 };
 
 const AssistantSettings: React.FC = () => {
-  const { user } = useAuth();
-  const isAdmin = user?.role === 'firm_admin' || user?.role === 'gst_manager';
+  const { user, can } = useAuth();
+  const isAdmin = can('manage_assistant_settings');
   const [settings, setSettings] = useState<{ enabled: boolean; allow_fill: boolean } | null>(null);
   const [rows, setRows] = useState<UsageRow[]>([]);
   const [knowledge, setKnowledge] = useState<{ commit?: string; loaded_at?: string; docs?: number } | null>(null);
@@ -124,7 +124,7 @@ const AssistantSettings: React.FC = () => {
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           The firm's notes: {knowledge?.docs ? `${knowledge.docs} sections from main (commit ${knowledge.commit ?? 'unknown'}, loaded ${knowledge.loaded_at ? new Date(knowledge.loaded_at).toLocaleString('en-IN') : 'unknown'}).` : 'not loaded yet. They load on the next push to main once the repository secret SUPABASE_ACCESS_TOKEN is set.'} Screens are read from each deploy and from the live page.
-          {!isAdmin && ' Only a GST Manager or the Firm Admin changes these switches.'}
+          {!isAdmin && ' Only someone with the duty GST Assistant settings changes these switches.'}
         </p>
       </SectionCard>
 

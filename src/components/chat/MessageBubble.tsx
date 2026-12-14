@@ -1,6 +1,7 @@
 import React from 'react';
 import { format } from 'date-fns';
 import { useAuth } from '@/contexts/AuthContext';
+import { safeHref } from '@/lib/safeHref';
 
 interface MessageBubbleProps {
   senderName: string;
@@ -36,8 +37,8 @@ const renderMessageWithMentions = (message: string, allUsers: { id: string; name
   const imgMatch = message.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
   if (imgMatch) {
     return (
-      <a href={imgMatch[2]} target="_blank" rel="noopener noreferrer">
-        <img src={imgMatch[2]} alt={imgMatch[1]} className="max-w-[240px] max-h-[200px] rounded-lg object-cover" />
+      <a href={safeHref(imgMatch[2])} target="_blank" rel="noopener noreferrer">
+        <img src={safeHref(imgMatch[2])} alt={imgMatch[1]} className="max-w-[240px] max-h-[200px] rounded-lg object-cover" />
       </a>
     );
   }
@@ -46,7 +47,7 @@ const renderMessageWithMentions = (message: string, allUsers: { id: string; name
   const fileMatch = message.match(/^\[📎 ([^\]]*)\]\(([^)]+)\)$/);
   if (fileMatch) {
     return (
-      <a href={fileMatch[2]} target="_blank" rel="noopener noreferrer" className={`underline text-sm ${isOwn ? 'text-primary-foreground' : 'text-primary'}`}>
+      <a href={safeHref(fileMatch[2])} target="_blank" rel="noopener noreferrer" className={`underline text-sm ${isOwn ? 'text-primary-foreground' : 'text-primary'}`}>
         📎 {fileMatch[1]}
       </a>
     );

@@ -1,4 +1,5 @@
-import React, { useEffect, useCallback, useMemo } from 'react';
+import React, { useEffect, useCallback, useMemo, useRef } from 'react';
+import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMonth } from '@/contexts/MonthContext';
@@ -23,6 +24,7 @@ import UserManagementSection from './UserManagementSection';
 import PasswordResetRequestsSection from './PasswordResetRequestsSection';
 import AdminAlertsSection from './AdminAlertsSection';
 import ClientApprovalsSection from '@/components/clients/ClientApprovalsSection';
+import ApprovalsDashboardTile from '@/components/approvals/ApprovalsDashboardTile';
 import TargetDueAlertDialog from './TargetDueAlertDialog';
 import TaskReminderDialog from './TaskReminderDialog';
 import { ReturnType } from '@/types';
@@ -153,8 +155,10 @@ const StaffDashboard: React.FC = () => {
 
   const months = generateMonths();
 
+  // A background poll reads without blanking the tiles.
+  const quietRef = useRef(false);
   const fetchMetrics = useCallback(async () => {
-    setIsLoading(true);
+    if (!quietRef.current) setIsLoading(true);
     try {
       const { data: clientData, count: clientCount } = await supabase
         .from('clients')
@@ -319,7 +323,14 @@ const StaffDashboard: React.FC = () => {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'client_scheme_history' }, () => fetchMetrics())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'user_roles' }, () => fetchMetrics())
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    // Realtime no longer delivers under the session-gated RLS: poll as well.
+    const stop = startLivePoll(() => {
+      quietRef.current = true;
+      const run = fetchMetrics();
+      quietRef.current = false;
+      return run;
+    }, LIVE_POLL.list);
+    return () => { stop(); supabase.removeChannel(channel); };
   }, [fetchMetrics]);
 
   const handleTargetDueClick = () => {
@@ -400,6 +411,8 @@ const StaffDashboard: React.FC = () => {
       {user && (
         <TaskReminderDialog open={showTaskReminder} onOpenChange={setShowTaskReminder} userId={user.id} />
       )}
+
+      <ApprovalsDashboardTile />
 
       <ClientApprovalsSection />
 

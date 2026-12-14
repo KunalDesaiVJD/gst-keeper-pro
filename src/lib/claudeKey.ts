@@ -2,7 +2,7 @@
 // to the Edge Function ai-key, sends a key once (to save it) and never gets it
 // back, only its masked form. The key lives in Supabase Vault
 // (20261104100000_ai_api_key_vault.sql); nothing of it is kept in the browser.
-import { currentActorId } from '@/lib/changeLogHeaders';
+import { currentActorId, currentSessionToken, sessionHeaders } from '@/lib/changeLogHeaders';
 
 const ENV = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
 const SUPABASE_URL = ENV.VITE_SUPABASE_URL ?? '';
@@ -36,8 +36,8 @@ function sessionsEndedAt(): string | null {
 async function call<T>(action: string, extra: Record<string, string> = {}): Promise<T> {
   const res = await fetch(FN_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}` },
-    body: JSON.stringify({ action, actorId: currentActorId(), sessionsEndedAt: sessionsEndedAt(), ...extra }),
+    headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: `Bearer ${ANON}`, ...sessionHeaders() },
+    body: JSON.stringify({ action, actorId: currentActorId(), sessionToken: currentSessionToken(), sessionsEndedAt: sessionsEndedAt(), ...extra }),
   }).catch(() => null);
   if (!res) throw new Error('The server could not be reached. Try again.');
   const body = await res.json().catch(() => ({})) as T & { error?: string };

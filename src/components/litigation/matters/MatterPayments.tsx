@@ -26,6 +26,7 @@ import {
   forumKey, PAYMENT_KINDS, paymentKind, paymentTotal, recordPayment, removePayment, type Drc03Filing, type MatterPayment, type MatterWorkspace,
 } from '@/lib/litigationData';
 import { cn } from '@/lib/utils';
+import { safeHref } from '@/lib/safeHref';
 
 const HEADS = ['tax', 'interest', 'penalty', 'cess'] as const;
 type Head = (typeof HEADS)[number];
@@ -302,7 +303,7 @@ export const MatterPaymentsTab: React.FC<{ ws: MatterWorkspace; canEdit: boolean
                         {p.drc03_arn && (d ? (
                           <span className="mt-0.5 flex flex-wrap items-center gap-1">
                             <Badge variant="success" className="text-[10px]">On the portal</Badge>
-                            {d.pdf_url && <a href={d.pdf_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2">PDF <ExternalLink className="h-3 w-3" aria-hidden /></a>}
+                            {d.pdf_url && <a href={safeHref(d.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primary underline underline-offset-2">PDF <ExternalLink className="h-3 w-3" aria-hidden /></a>}
                           </span>
                         ) : <span className="block text-[11px] text-muted-foreground">not among the synced DRC-03s</span>)}
                       </td>

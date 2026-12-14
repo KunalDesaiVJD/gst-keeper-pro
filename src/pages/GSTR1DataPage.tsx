@@ -393,7 +393,7 @@ interface B2BInvoice {
 }
 
 const GSTR1DataPage: React.FC = () => {
-  const { user, isStaffRole, canEditFilingStatus, canDeleteReturnData, canExportData } = useAuth();
+  const { user, can, isStaffRole, canEditFilingStatus, canDeleteReturnData, canExportData } = useAuth();
   const confirm = useConfirm();
   // Shared selections so opening this page after picking a client/month on
   // another page (e.g. ITC Summary, Suspended Reco) preserves the context.
@@ -1263,7 +1263,7 @@ const GSTR1DataPage: React.FC = () => {
       }
     };
     window.addEventListener('message', onMsg);
-    const ping = () => window.postMessage({ __gstkAppReady: true }, '*');
+    const ping = () => window.postMessage({ __gstkAppReady: true }, window.location.origin);
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
@@ -1280,6 +1280,10 @@ const GSTR1DataPage: React.FC = () => {
   // when the user picks a file, even if they tweaked the dropdowns between
   // clicking Import JSON and picking the file in the OS file dialog.
   const handleImportClick = () => {
+    if (!can('import_gstr1_json')) {
+      toast.error('Importing a GSTR-1 needs the duty Import GSTR-1 JSON.');
+      return;
+    }
     if (!selectedClient || !selectedMonth) {
       toast.error('Please select a client and month first');
       return;
@@ -1702,7 +1706,7 @@ const GSTR1DataPage: React.FC = () => {
           ...(einvoicePlan ? { einvoice: einvoicePlan } : {}),
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info(
       'Opening the GST portal in a new tab — clear the CAPTCHA and let the upload run. Progress will appear here.'
@@ -1755,7 +1759,7 @@ const GSTR1DataPage: React.FC = () => {
           nil: true,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Opening the GST portal in a new tab — clear the CAPTCHA and let the NIL marking run. Progress will appear here.');
   };
@@ -1790,7 +1794,7 @@ const GSTR1DataPage: React.FC = () => {
           actorId: user?.id ?? null,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Pulling e-invoices from the GST portal — clear the CAPTCHA in the new tab if asked.');
   };
@@ -2013,7 +2017,7 @@ const GSTR1DataPage: React.FC = () => {
           actorId: user?.id ?? null,
         },
       },
-      '*'
+      window.location.origin
     );
     toast.info('Opening the GST portal to fetch the latest error report — clear the CAPTCHA in the new tab.');
   };
@@ -2738,7 +2742,7 @@ const GSTR1DataPage: React.FC = () => {
                 variant={gstr1Data ? 'outline' : 'default'}
                 className={WS_BTN}
                 onClick={handleImportClick}
-                disabled={isImporting || !selectedClient || !selectedMonth || isFiled}
+                disabled={isImporting || !selectedClient || !selectedMonth || isFiled || !can('import_gstr1_json')}
                 title={isFiled ? 'GSTR-1 already Filed — import locked to preserve the filed record' : undefined}
               >
                 {isImporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}

@@ -23,6 +23,7 @@ interface Plan {
 }
 
 const LOAD_KEY: Record<Slot, keyof Load> = { preparer: 'prepare', verifier: 'verify', reviewer: 'review' };
+// duties-ok: a candidate's level, as annual_return_allot still checks the reviewer by level.
 const isManagerRole = (role: string) => role === 'firm_admin' || role === 'gst_manager';
 
 const skip = (m: Map<string, SignoffRowInfo[]>, why: string, r: SignoffRowInfo) => m.set(why, [...(m.get(why) ?? []), r]);

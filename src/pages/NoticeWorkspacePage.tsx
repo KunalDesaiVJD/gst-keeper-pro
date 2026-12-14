@@ -22,7 +22,6 @@
 // primary button opens; the reply's steps are not offered for it (28 October
 // 2026). A refund order's appeal opens on the refund page.
 import { NoticeExcludeDialog } from '@/components/notices/NoticeExcludeDialog';
-import { canManageNoticeTypes } from '@/lib/noticeTypes';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -80,6 +79,7 @@ import { assistantOffered, draftEditable, draftingPhase } from '@/lib/noticeDraf
 import { appealOfPaper, appealViewHref, appealsShown, useCaseAppeals } from '@/lib/noticeAppeals';
 import { useRefundLedger } from '@/components/notices/reports/ledgerData';
 import { refundHref } from '@/components/notices/reports/refundModel';
+import { safeHref } from '@/lib/safeHref';
 
 const TABS: { key: WorkspaceTab; label: string }[] = [
   { key: 'issues', label: 'Issues' },
@@ -221,7 +221,7 @@ const NoticeWorkspacePage: React.FC = () => {
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const { user, isStaffRole, canEditNoticeStatus, canApproveNoticeReplies } = useAuth();
+  const { user, can, isStaffRole, canEditNoticeStatus, canApproveNoticeReplies } = useAuth();
   const bridge = useExtensionBridge();
   const [dialog, setDialog] = useState<DialogKey>(null);
   const [hiding, setHiding] = useState(false);
@@ -450,7 +450,7 @@ const NoticeWorkspacePage: React.FC = () => {
             {n.din && <>DIN <span className="font-mono">{n.din}</span> · </>}
             {n.issue_date ? `issued ${fmtDate(n.issue_date)}` : 'issue date not known'}{n.issued_by ? ` by ${n.issued_by}` : ''}
             {n.portal_key?.startsWith('manual:') ? ' · typed in' : ''}
-            {n.pdf_url && <> · <a href={n.pdf_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">PDF <ExternalLink className="h-3.5 w-3.5" /></a></>}
+            {n.pdf_url && <> · <a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">PDF <ExternalLink className="h-3.5 w-3.5" /></a></>}
           </p>
           {n.description && <p className="line-clamp-2 text-[15px]" title={n.description}>{sentenceCase(n.description)}</p>}
         </div>
@@ -467,10 +467,10 @@ const NoticeWorkspacePage: React.FC = () => {
               {/* A closed notice offers no matter or appeal (the firm's request of 12 October 2026). */}
               {canEdit && lit && !closed && <DropdownMenuItem onSelect={() => setDialog('matter')}><Scale className="mr-2 h-4 w-4" /> {n.matter_id ? 'Move to another matter' : 'Create or link a matter'}</DropdownMenuItem>}
               {canEdit && closed && phase === 'appeal' && appealHref && <DropdownMenuItem onSelect={() => changeStage('triaged')}><RefreshCw className="mr-2 h-4 w-4" /> Reopen</DropdownMenuItem>}
-              {canManageNoticeTypes(user?.role) && <DropdownMenuItem onSelect={() => setHiding(true)}><EyeOff className="mr-2 h-4 w-4" /> Not required (hide)</DropdownMenuItem>}
+              {can('manage_notice_cases') && <DropdownMenuItem onSelect={() => setHiding(true)}><EyeOff className="mr-2 h-4 w-4" /> Not required (hide)</DropdownMenuItem>}
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={openPortal} disabled={!bridge.ready}><ExternalLink className="mr-2 h-4 w-4" /> Open on the portal{!bridge.ready ? ' (needs the extension)' : ''}</DropdownMenuItem>
-              {n.pdf_url && <DropdownMenuItem asChild><a href={n.pdf_url} target="_blank" rel="noreferrer"><FileText className="mr-2 h-4 w-4" /> Notice PDF</a></DropdownMenuItem>}
+              {n.pdf_url && <DropdownMenuItem asChild><a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer"><FileText className="mr-2 h-4 w-4" /> Notice PDF</a></DropdownMenuItem>}
               {n.case_id && <DropdownMenuItem asChild><Link to={`${caseHref(n.client_id as string, n.case_id)}?view=portal`}><FileText className="mr-2 h-4 w-4" /> Portal case folder</Link></DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
