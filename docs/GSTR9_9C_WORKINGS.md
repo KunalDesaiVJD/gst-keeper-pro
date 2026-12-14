@@ -1270,8 +1270,8 @@ and books-vs-portal lines close only by tie or disposition (§16).
   Σ 3B 3.1(d). Amendments (4K / 4L, 5J / 5K) and e-commerce 9(5) (4G1 / 5C1) are not
   compared: GSTR-1 amendments carry only revised figures, and Table 15 is split by
   who reports it.
-- 3B has no row-wise split of 3.1(a), so only 4G has a 3B figure row by row. Below the
-  rows, the year's 3B 3.1 lines are compared at the total level (`totals`, 14 Dec 2026):
+- 3B has no row-wise split of 3.1(a), so only 4G has a 3B figure row by row (the others read "in 3B 3.1(x) ↑"). At the top of the
+  table, the year's 3B 3.1 lines are compared at the total level (`totals`, 14 Dec 2026):
   3.1(a)+(b) value against 4A + 4B + 4C + 4D + 4E + 4F − 4I + 4J + 4K − 4L + 5A + 5B,
   and its tax against the same Table 4 rows (4G is 3.1(d), 4G1 / 5C1 are 3.1.1);
   3.1(c) against 5D + 5E; 3.1(e) against 5F. A month whose as-filed 3B was imported
