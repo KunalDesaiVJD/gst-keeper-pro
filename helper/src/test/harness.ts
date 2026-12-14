@@ -9,8 +9,9 @@ import https from 'node:https';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ExtHost } from '../main/extHost';
+import { runPullChecks } from './pulls';
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 async function until<T>(fn: () => Promise<T | null | undefined | false> | T | null | undefined | false, ms = 15000, step = 200): Promise<T> {
   const end = Date.now() + ms;
   let last: any;
@@ -30,20 +31,27 @@ export async function runHarness(ext: ExtHost) {
     try { const d = await fn(); results.push({ name, ok: true, detail: d || undefined }); }
     catch (e) { results.push({ name, ok: false, detail: String((e as Error)?.message || e) }); }
   };
-  const dbCalls: { method: string; url: string; device: string | null }[] = [];
+  const dbCalls: { method: string; url: string; device: string | null; body?: string }[] = [];
+  const portalReqs: { method: string; url: string; body?: string }[] = [];
+  type Route = (method: string, u: URL, h: Record<string, any>, body: string) => Res | null;
+  const extraRoutes: Route[] = [];
   const appOrigin = ext.appOrigins[0];
   const cfgSrc = fs.readFileSync(path.join(process.env.GSTK_EXTENSION_DIR || path.resolve(__dirname, '../../../extension'), 'config.js'), 'utf8');
   const supabaseUrl = (/SUPABASE_URL:\s*'([^']+)'/.exec(cfgSrc) || [])[1];
 
-  type Res = { status?: number; type?: string; headers?: Record<string, string>; body: string | null };
+  type Res = { status?: number; type?: string; headers?: Record<string, string>; body: string | Buffer | null };
   const html = (body: string, title = 'page'): Res => ({ type: 'text/html', body: `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>` });
   const json = (v: any, status = 200): Res => ({ status, type: 'application/json', body: JSON.stringify(v) });
 
-  const route = (method: string, u: URL, h: Record<string, any>): Res => {
+  const route = (method: string, u: URL, h: Record<string, any>, body = ''): Res => {
+    if (/(^|\.)gst\.gov\.in$/.test(u.hostname)) portalReqs.push({ method, url: u.hostname + u.pathname + u.search, body: body ? body.slice(0, 400) : undefined });
+    if (supabaseUrl && u.origin === new URL(supabaseUrl).origin && method !== 'OPTIONS') dbCalls.push({ method, url: u.pathname + u.search, device: h['x-gst-device'] || null, body: body ? body.slice(0, 2000) : undefined });
+    for (const r of extraRoutes) { const x = r(method, u, h, body); if (x) return x; }
     if (appOrigin && u.origin === appOrigin) {
       return html(`<h1>Fake GST Keeper</h1><script>
         addEventListener('message', (e) => {
           const d = e.data || {};
+          if (e.source === window && d && typeof d === 'object') { const k = Object.keys(d)[0]; if (k && /Result$|Done$|Progress$|Started$/.test(k)) (window.__got = window.__got || []).push([k, JSON.stringify(d[k]).slice(0, 300)]); }
           if (d.__gstkExtensionReady) { window.__ext = d; if (!d.paired) postMessage({ __gstkPairDevice: { key: '${'ab'.repeat(32)}' } }, location.origin); }
           if (d.__gstkPairResult) window.__pair = d.__gstkPairResult;
           if (d.__gstkPortalLoginResult) window.__login = d.__gstkPortalLoginResult;
@@ -52,7 +60,6 @@ export async function runHarness(ext: ExtHost) {
       </script>`, 'GST Keeper');
     }
     if (supabaseUrl && u.origin === new URL(supabaseUrl).origin) {
-      dbCalls.push({ method, url: u.pathname + u.search, device: h['x-gst-device'] || null });
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
       if (method === 'OPTIONS') return { status: 204, headers: cors, body: null };
       if (u.pathname.startsWith('/rest/v1/rpc/extension_portal_password')) return { ...json(PASSWORD), headers: cors };
@@ -81,10 +88,16 @@ export async function runHarness(ext: ExtHost) {
   const server = https.createServer({
     key: fs.readFileSync(process.env.GSTK_HELPER_TLS_KEY!), cert: fs.readFileSync(process.env.GSTK_HELPER_TLS_CERT!),
   }, (req, res) => {
-    const u = new URL(req.url || '/', 'https://' + (req.headers.host || 'localhost'));
-    const r = route(req.method || 'GET', u, req.headers as any);
-    res.writeHead(r.status || 200, { ...(r.type ? { 'content-type': r.type } : {}), ...(r.headers || {}) });
-    res.end(r.body ?? undefined);
+    const chunks: Buffer[] = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const u = new URL(req.url || '/', 'https://' + (req.headers.host || 'localhost'));
+      let r: Res;
+      try { r = route(req.method || 'GET', u, req.headers as any, Buffer.concat(chunks).toString('utf8')); }
+      catch (e) { r = { status: 500, body: String(e) }; }
+      res.writeHead(r.status || 200, { ...(r.type ? { 'content-type': r.type } : {}), ...(r.headers || {}) });
+      res.end(r.body ?? undefined);
+    });
   });
   await new Promise<void>((ok) => server.listen(Number(process.env.GSTK_HELPER_TEST_PORT), '127.0.0.1', () => ok()));
   await ext.ses.setProxy({ mode: 'direct' });
@@ -221,12 +234,19 @@ export async function runHarness(ext: ExtHost) {
     return `notification ${id}, idle ${st}`;
   });
 
+  if (!process.env.GSTK_SKIP_PULLS) {
+    await runPullChecks({
+      ext, appWin: () => appWin!, check, until: until as any, sleep, dbCalls, portalReqs,
+      addRoute: (r) => extraRoutes.unshift(r as any), client: CLIENT, inBg,
+    });
+  }
+
   await sleep(500);
   const errors = ext.errors.slice();
   results.push({ name: 'no errors from the extension\'s pages and content scripts', ok: errors.length === 0, detail: errors.join('\n').slice(0, 4000) || undefined });
 
   const out = process.env.GSTK_HELPER_TEST!;
-  fs.writeFileSync(out, JSON.stringify({ results, dbCalls: dbCalls.slice(0, 50) }, null, 2));
+  fs.writeFileSync(out, JSON.stringify({ results, dbCalls: dbCalls.slice(-120), portalReqs: portalReqs.slice(-120) }, null, 2));
   ext.flush();
   app.exit(results.every((r) => r.ok) ? 0 : 1);
 }

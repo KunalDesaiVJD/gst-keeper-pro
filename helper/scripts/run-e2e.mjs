@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gstk-helper-e2e-'));
+console.log('e2e work folder: ' + tmp);
 const results = path.join(tmp, 'results.json');
 const env = {
   ...process.env,
@@ -28,8 +29,8 @@ const electron = (await import('electron')).default;
 const args = [electron, ROOT, '--no-sandbox'];
 const useXvfb = process.platform === 'linux' && !process.env.DISPLAY;
 const r = useXvfb
-  ? spawnSync('xvfb-run', ['-a', ...args], { env, stdio: 'inherit', timeout: 180000 })
-  : spawnSync(args[0], args.slice(1), { env, stdio: 'inherit', timeout: 180000 });
+  ? spawnSync('xvfb-run', ['-a', ...args], { env, stdio: 'inherit', timeout: 600000 })
+  : spawnSync(args[0], args.slice(1), { env, stdio: 'inherit', timeout: 600000 });
 if (!fs.existsSync(results)) { console.error('no results (exit ' + r.status + ')'); process.exit(1); }
 const out = JSON.parse(fs.readFileSync(results, 'utf8'));
 for (const t of out.results) console.log(`${t.ok ? 'PASS' : 'FAIL'}  ${t.name}${t.detail ? '\n      ' + t.detail.replace(/\n/g, '\n      ') : ''}`);
