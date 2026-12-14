@@ -9,7 +9,8 @@ import { PortalLinkHelp } from '@/lib/portalLinkToast';
 export function PortalLinkBadge() {
   const link = usePortalLink();
   const v = link.version ? ` ${link.version}` : '';
-  const label = link.kind === 'helper' ? `Helper connected (extension${v} built in)`
+  const hv = link.helperVersion ? ` v${link.helperVersion}` : '';
+  const label = link.kind === 'helper' ? `Helper${hv} connected (extension${v} built in)`
     : link.kind === 'extension' ? `Extension${v} connected`
     : 'No GST Keeper Helper or extension found';
   const Icon = link.kind === 'none' ? Unplug : PlugZap;

@@ -189,7 +189,7 @@ export class LocalBridge {
       win.on('closed', () => { if (ws.readyState === WebSocket.OPEN) ws.close(1011, 'relay closed'); });
     }
     try {
-      ws.send(JSON.stringify({ __gstkHelperHello: { extVersion: this.ext.version, relay: !!url } }));
+      ws.send(JSON.stringify({ __gstkHelperHello: { helperVersion: app.getVersion(), extVersion: this.ext.version, relay: !!url } }));
     } catch { /* closed already */ }
     ws.on('message', (raw) => {
       let data: any;

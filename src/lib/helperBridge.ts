@@ -37,6 +37,7 @@ let started = false;
 /** The Helper answered on the open socket (its own "ready"), so requests go to it. */
 let helperReady = false;
 let extensionVersion: string | null = null;
+let helperAppVersion: string | null = null;
 let rawPost: ((message: unknown, targetOrigin: string, transfer?: Transferable[]) => void) | null = null;
 function postRaw(d: unknown) {
   if (rawPost) rawPost(d, window.location.origin); else window.postMessage(d, window.location.origin);
@@ -45,11 +46,11 @@ function postRaw(d: unknown) {
 export function helperState(): HelperState { return state; }
 
 /** What links this page to the GST portal: the Helper, the browser extension, or nothing yet. */
-export interface PortalLink { kind: 'helper' | 'extension' | 'none'; version: string | null }
-let link: PortalLink = { kind: 'none', version: null };
+export interface PortalLink { kind: 'helper' | 'extension' | 'none'; version: string | null; helperVersion: string | null }
+let link: PortalLink = { kind: 'none', version: null, helperVersion: null };
 const linkListeners = new Set<() => void>();
 function setLink(next: PortalLink) {
-  if (next.kind === link.kind && next.version === link.version) return;
+  if (next.kind === link.kind && next.version === link.version && next.helperVersion === link.helperVersion) return;
   link = next;
   for (const l of linkListeners) { try { l(); } catch { /* a listener failed */ } }
 }
@@ -122,8 +123,14 @@ function connect(i = 0) {
   sock.onmessage = (ev) => {
     let d: unknown;
     try { d = JSON.parse(String(ev.data)); } catch { return; }
-    if (!isGstkMessage(d) || (d as Record<string, unknown>).__gstkHelperHello) return;
-    if ((d as Record<string, unknown>).__gstkExtensionReady) helperReady = true;
+    if (!isGstkMessage(d)) return;
+    const rec = d as Record<string, unknown>;
+    if (rec.__gstkHelperHello) {
+      const hello = rec.__gstkHelperHello as Record<string, unknown>;
+      helperAppVersion = typeof hello.helperVersion === 'string' ? hello.helperVersion : null;
+      return;
+    }
+    if (rec.__gstkExtensionReady) helperReady = true;
     postRaw({ ...(d as Record<string, unknown>), [VIA]: true });
   };
   sock.onclose = () => {
@@ -131,9 +138,10 @@ function connect(i = 0) {
     if (!opened) { connect(i + 1); return; }
     state = 'unreachable';
     helperReady = false;
+    helperAppVersion = null;
     if (link.kind === 'helper') {
       // Back to the extension, if this browser has one: ask it again so the app hears its version.
-      setLink(extensionVersion ? { kind: 'extension', version: extensionVersion } : { kind: 'none', version: null });
+      setLink(extensionVersion ? { kind: 'extension', version: extensionVersion, helperVersion: null } : { kind: 'none', version: null, helperVersion: null });
       if (extensionAnswered) postRaw({ __gstkAppReady: true });
     }
     if (retryTimer) clearTimeout(retryTimer);
@@ -166,7 +174,7 @@ export function startHelperBridge() {
     if (!d[VIA]) extensionVersion = version;
     // Both present: the Helper is shown (it is the one used) while it is connected.
     if (!d[VIA] && helperReady) return;
-    setLink({ kind: d[VIA] ? 'helper' : 'extension', version });
+    setLink({ kind: d[VIA] ? 'helper' : 'extension', version, helperVersion: d[VIA] ? helperAppVersion : null });
   });
   window.addEventListener('message', (e: MessageEvent) => {
     if (e.source !== window) return;
