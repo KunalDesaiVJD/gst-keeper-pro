@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
 import { Link, useNavigate } from 'react-router-dom';
 import { Bot, Loader2, PlugZap, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
@@ -96,6 +97,10 @@ export const SyncNowButton: React.FC<{ onStarted?: () => void }> = ({ onStarted 
           <p>Syncing runs in your own browser through the extension. Load the <span className="font-mono">extension</span> folder in
             Chrome (chrome://extensions → Developer mode → Load unpacked). It needs v{MIN_EXTENSION_VERSION} or later
             (v{RECOMMENDED_EXTENSION_VERSION} recommended).</p>
+          {HELPER_DOWNLOAD_URL && (
+            <p>Or install <a className="underline font-medium" href={HELPER_DOWNLOAD_URL}>GST Keeper Helper (beta)</a> for Windows:
+              GST Keeper with the extension built in, updated by itself.</p>
+          )}
           <p>Once the portal autopilot is on and the office PC's agent is running, a sync can be sent to it from here instead.</p>
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={bridge.recheck}>Check again</Button>
         </PopoverContent>

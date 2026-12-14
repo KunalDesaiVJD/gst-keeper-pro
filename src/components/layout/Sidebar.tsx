@@ -27,9 +27,11 @@ import {
   History,
   CheckCheck,
   SlidersHorizontal,
+  MonitorDown,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FirmLogo } from '@/components/brand/FirmLogo';
+import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface NavItem {
@@ -443,6 +445,17 @@ export const SidebarContents: React.FC<{
               {user && getRoleLabel(user.role)}
             </p>
           </div>
+          {/* GST Keeper Helper (beta): the Windows app with the extension built in */}
+          {HELPER_DOWNLOAD_URL && isStaffRole() && (
+            <a
+              href={HELPER_DOWNLOAD_URL}
+              className="p-2 rounded-lg text-sidebar-foreground/80 hover:bg-sidebar-accent transition-colors"
+              title="Install GST Keeper Helper (beta) for Windows: GST Keeper with the portal extension built in"
+              aria-label="Install GST Keeper Helper (beta)"
+            >
+              <MonitorDown className="h-4 w-4" />
+            </a>
+          )}
           {/* Logout icon button */}
           <button
             onClick={handleLogout}
