@@ -40,6 +40,7 @@ import { diffGstr3b, summariseDiff } from '@/utils/gstReturnDiff';
 import ReturnDiffTable from '@/components/dialogs/ReturnDiffTable';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { headsDifferOnly, headsEqual, headsNegative, headsText } from '@/lib/itcHeads';
+import { noPortalLinkToast, NO_PORTAL_LINK_SHORT } from '@/lib/portalLinkToast';
 
 interface Client { id: string; name: string; gstin: string; regular_sub_type?: string | null; builder_itc_type?: string | null; registration_type?: string | null }
 
@@ -665,7 +666,7 @@ const Gstr3bPage: React.FC = () => {
     if (!draft0 || isLoading) { toast.error('Wait for the GSTR-3B draft to finish loading.'); return; }
     if (!canEditFilingStatus()) { toast.error('Needs the Filing status & portal push permission — ask a GST Manager to add it to your position'); return; }
     if (!extReady) {
-      toast.error('Install / enable the GST Keeper browser extension to push from this page.');
+      noPortalLinkToast('push from this page');
       return;
     }
     if (!extensionCanPull(extVersion)) {
@@ -801,7 +802,7 @@ const Gstr3bPage: React.FC = () => {
                       : gateBlocks
                         ? `Push is locked. ${gateReasonsText(gate)}`
                         : !extReady
-                          ? 'Install / enable the GST Keeper browser extension'
+                          ? NO_PORTAL_LINK_SHORT
                           : 'Fills Table 3.1 + Table 4 on the live GSTR-3B form; stops before Confirm/Offset/File'
                 }
               >

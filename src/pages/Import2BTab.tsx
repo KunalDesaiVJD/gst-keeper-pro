@@ -60,6 +60,7 @@ import { KpiTile, Note } from '@/components/gstr9/ui';
 import {
   WS_PAGE, WS_BTN, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL, WS_FILTER_LABEL, WS_CONTROL,
 } from '@/components/workspace/theme';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 // The "Import 2B" tab. Import the portal's GSTR-2B .xlsx into the
 // twob_import_docs staging table (the whole B2B family: invoices, supplier
@@ -1828,7 +1829,7 @@ const Import2BTab: React.FC = () => {
     if (!selectedClient || !selectedMonth) { toast.error('Select a client and month first'); return; }
     if (isPrior) { toast.error(PRIOR_MONTH_DOCS_MSG); return; }
     if (pendingCount > 0) { toast.error(UNSAVED_MSG); return; }
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension, then reload this page.'); return; }
+    if (!extReady) { noPortalLinkToast('do this'); return; }
     window.postMessage({ __gstkPull2B: { clientId: selectedClient, period_month: selectedMonth, actorId: user?.id ?? null } }, window.location.origin);
     toast.info('Opening the portal in a new tab — type the CAPTCHA there; the GSTR-2B will import here automatically when it finishes.');
   };

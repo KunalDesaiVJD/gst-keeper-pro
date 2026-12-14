@@ -21,6 +21,7 @@ import {
   type ReportStatus,
 } from '@/lib/reportRegistry';
 import { fyMonthsForKey } from '@/utils/allClientsReports';
+import { NO_PORTAL_LINK_SHORT } from '@/lib/portalLinkToast';
 
 const PIN_STORAGE_KEY = 'gstk_pinned_reports_v1';
 const STATUS_ORDER: ReportStatus[] = ['ready', 'ready-approx', 'extends-login', 'new-login', 'ai-assisted'];
@@ -224,7 +225,7 @@ export const ReportsBrowser: React.FC<ReportsBrowserProps> = ({
       ? 'Pick a client and a period first'
       : pullMissingClient ? 'Pick a client first'
       : pullMissingMonth ? 'Pick a period first'
-      : !extReady ? 'Install/enable the GST Keeper browser extension to pull from the portal'
+      : !extReady ? NO_PORTAL_LINK_SHORT
       : null;
 
     return (

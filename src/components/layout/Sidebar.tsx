@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FirmLogo } from '@/components/brand/FirmLogo';
+import { PortalLinkBadge } from './PortalLinkBadge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface NavItem {
@@ -443,6 +444,8 @@ export const SidebarContents: React.FC<{
               {user && getRoleLabel(user.role)}
             </p>
           </div>
+          {/* What links this browser to the portal: the Helper, the extension, or neither */}
+          {isStaffRole() && <PortalLinkBadge />}
           {/* Logout icon button */}
           <button
             onClick={handleLogout}

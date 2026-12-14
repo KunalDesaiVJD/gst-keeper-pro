@@ -21,6 +21,7 @@ import type { ReportTable } from '@/utils/allClientsReports';
 import { buildForPeriods, oneMonthPerYear } from '@/lib/reportPeriodMerge';
 import { describeJob } from '@/utils/gstr2aVs2bReports';
 import { importPortalEinvoiceExcel, type PortalEinvoiceExcel } from '@/lib/einvoiceYear/importExcel';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 // Piloted on Notices/Refund/DRC-03 first (the categories that were actively
 // broken); ReportPreviewDialog works off any report's build() call, which
@@ -192,7 +193,7 @@ const ReportsPage: React.FC = () => {
     if (report.pull.needsMonth && selectedPeriods.length === 0) { toast.error('Select a period first'); return; }
     const actorId = user?.id ?? null;
     if (!extReady) {
-      toast.error('Install/enable the GST Keeper browser extension to pull from the portal.');
+      noPortalLinkToast('pull from the portal');
       // A report that records its runs records this refusal too, so the report shows it.
       if (report.pull.plan && report.pull.recordsRuns && selectedClientId) {
         try {

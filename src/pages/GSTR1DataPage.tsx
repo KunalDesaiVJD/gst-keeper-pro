@@ -68,6 +68,7 @@ import { compareVersions, isExtensionUpdateRecommended, updateRecommendedMessage
 import { describeHsnFixes, describeHsnProblems, editableUqc, isServiceHsn, normaliseGstr1Hsn, normaliseUqc } from '@/lib/gstr1/uqc';
 import { describeGstr1Issues, gstr1HasSectionData, notGstr1Reason, tidyGstr1Json, validateGstr1Json } from '@/lib/gstr1/validate';
 import { UqcSelect, UqcText } from '@/components/gstr1/UqcSelect';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** First extension version that pushes a NIL GSTR-1. */
 const NIL_PUSH_MIN_EXTENSION = '0.8.4';
@@ -1453,7 +1454,7 @@ const GSTR1DataPage: React.FC = () => {
       return;
     }
     if (!extReady) {
-      toast.error('Install / enable the GST Keeper browser extension to upload from this page.');
+      noPortalLinkToast('upload from this page');
       return;
     }
     // E-invoice client (§7), decided now: the evidence may still be loading,
@@ -1743,7 +1744,7 @@ const GSTR1DataPage: React.FC = () => {
       return;
     }
     if (!extReady) {
-      toast.error('Install / enable the GST Keeper browser extension to push from this page.');
+      noPortalLinkToast('push from this page');
       return;
     }
     nilPushRef.current = true;
@@ -1770,7 +1771,7 @@ const GSTR1DataPage: React.FC = () => {
   const handlePullEinvoice = () => {
     if (!selectedClient || !selectedMonth) return;
     if (!extReady) {
-      toast.error('Install / enable the GST Keeper browser extension to pull e-invoices.');
+      noPortalLinkToast('pull e-invoices');
       return;
     }
     if (!extVersion || compareVersions(extVersion, EINVOICE_MIN_EXTENSION) < 0) {
@@ -2004,7 +2005,7 @@ const GSTR1DataPage: React.FC = () => {
   const handleRefreshErrors = () => {
     if (!gstr1Data || !selectedClient || !selectedMonth) return;
     if (!extReady) {
-      toast.error('Install / enable the GST Keeper browser extension to refresh errors.');
+      noPortalLinkToast('refresh errors');
       return;
     }
     setIsUploading(true);

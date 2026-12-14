@@ -8,8 +8,9 @@
 // (SQL), never `role === 'firm_admin'`.
 //
 // This list is mirrored row for row by the seed of
-// supabase/migrations/20261217110000_duties.sql (table gst_duties, and
-// gst_level_duties from `levels`): `node scripts/verify-duties.mjs` (run by
+// supabase/migrations/20261217110000_duties.sql and the later migrations that
+// add duties (20261218100000_helper_captcha_key.sql), in file order (table
+// gst_duties, and gst_level_duties from `levels`): `node scripts/verify-duties.mjs` (run by
 // `npm run typecheck`) fails when the two differ. Adding a duty: add it here,
 // add the same row to the migration's seed (a new migration once that one is
 // applied), then check `can('<key>')` where the action happens.
@@ -29,7 +30,7 @@ export type DutyLevel = 'firm_admin' | 'gst_manager' | 'employee';
 
 export type DutyModule =
   | 'clients' | 'reco' | 'returns' | 'annual' | 'advances' | 'builder' | 'notices'
-  | 'reports' | 'emails' | 'assistant' | 'history' | 'staff' | 'security' | 'firm' | 'approvals';
+  | 'reports' | 'emails' | 'assistant' | 'history' | 'staff' | 'security' | 'firm' | 'approvals' | 'helper';
 
 export const DUTY_MODULES: { key: DutyModule; label: string }[] = [
   { key: 'clients', label: 'Clients' },
@@ -47,6 +48,7 @@ export const DUTY_MODULES: { key: DutyModule; label: string }[] = [
   { key: 'security', label: 'Sign-in security' },
   { key: 'firm', label: 'Firm settings & policies' },
   { key: 'approvals', label: 'Approvals' },
+  { key: 'helper', label: 'GST Keeper Helper' },
 ];
 
 export interface DutyDef {
@@ -206,6 +208,9 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['approve_notices', 'approvals', 'critical', 'Approve notices requests', null, FA_GM, 'Approve requests on notices and litigation'],
   ['approve_builder', 'approvals', 'critical', 'Approve builder requests', null, FA_GM, 'Approve requests on the Builder module'],
   ['approve_any', 'approvals', 'critical', 'Approve any request', null, FA, 'Approve any request, and the escalated ones'],
+
+  // GST Keeper Helper: seeded by 20261218100000_helper_captcha_key.sql
+  ['helper_captcha_key_manage', 'helper', 'critical', 'Manage the Helper CAPTCHA key', null, FA, "Save or remove the CAPTCHA service key that paired GST Keeper Helper PCs put into the firm's CAPTCHA extension"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

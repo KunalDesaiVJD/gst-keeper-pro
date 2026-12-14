@@ -19,6 +19,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { useExtensionBridge } from '../portal/useExtensionBridge';
 import { rupees, sumTax } from '../overview/steps';
 import { safeHref } from '@/lib/safeHref';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 const RUPEE_TOLERANCE = 1;
@@ -135,7 +136,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
 
   const syncDrc03 = () => {
     if (!bridge.ready) {
-      toast.error('The GST Keeper browser extension is not available in this browser. Import the DRC-03 by uploading its copy instead.');
+      noPortalLinkToast('import the DRC-03 from the portal', 'Or upload its copy instead.');
       return;
     }
     const before = new Set(drc03s.map((d) => `${d.id}|${d.status}`));

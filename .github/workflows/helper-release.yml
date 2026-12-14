@@ -1,0 +1,77 @@
+# Builds GST Keeper Helper (helper/, the Windows desktop app: a small browser
+# with the GST Keeper extension from extension/ built in, unchanged) and
+# publishes it to GitHub Releases. Push a tag helper-v<version>, where
+# <version> is helper/package.json's version (e.g. helper-v0.2.0). The
+# extension inside is the repository's extension/ at that tag. The release carries
+# GSTKeeperHelper-Setup.exe (NSIS, per user), the portable zip and latest.yml,
+# which the installed Helpers read to update themselves. Unsigned unless the
+# repository secret WIN_CSC_LINK (and WIN_CSC_KEY_PASSWORD) holds a certificate.
+# The GST Keeper address comes from the bundled extension's config.js
+# (APP_ORIGINS); the repository variable HELPER_DEFAULT_APP_URL is only a fallback. Read helper/README.md ("Releasing").
+name: Helper release
+
+on:
+  push:
+    tags: ['helper-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: helper-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: helper/package-lock.json
+
+      - run: npm ci
+
+      - name: Tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/helper-v')
+        shell: bash
+        run: |
+          want="helper-v$(node -p "require('./package.json').version")"
+          if [ "$want" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json ($want)"; exit 1
+          fi
+
+      - name: Build
+        run: npm run build
+        env:
+          HELPER_DEFAULT_APP_URL: ${{ vars.HELPER_DEFAULT_APP_URL }}
+          HELPER_EXTRA_ORIGINS: ${{ vars.HELPER_EXTRA_ORIGINS }}
+
+      - name: End-to-end check (real extension, faked portal / app / database)
+        shell: bash
+        run: node scripts/run-e2e.mjs
+
+      - name: Package and publish (NSIS + zip)
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis zip --x64 --publish ${{ startsWith(github.ref, 'refs/tags/helper-v') && 'always' || 'never' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HELPER_EDIT_EXE: '1'
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gst-keeper-helper-windows
+          path: |
+            helper/release/*.exe
+            helper/release/*.zip
+            helper/release/latest.yml
+          if-no-files-found: error

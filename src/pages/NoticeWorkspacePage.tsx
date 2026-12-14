@@ -80,6 +80,7 @@ import { appealOfPaper, appealViewHref, appealsShown, useCaseAppeals } from '@/l
 import { useRefundLedger } from '@/components/notices/reports/ledgerData';
 import { refundHref } from '@/components/notices/reports/refundModel';
 import { safeHref } from '@/lib/safeHref';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const TABS: { key: WorkspaceTab; label: string }[] = [
   { key: 'issues', label: 'Issues' },
@@ -359,7 +360,7 @@ const NoticeWorkspacePage: React.FC = () => {
     finally { setBusy(false); }
   };
   const openPortal = async () => {
-    if (!bridge.ready) { toast.error('Install or enable the GST Keeper extension to open the portal from here.'); return; }
+    if (!bridge.ready) { noPortalLinkToast('open the portal from here'); return; }
     const r = await bridge.openOnPortal(n.client_id, n.reference_number);
     if (!r.ok) toast.error(r.error || 'Could not open the portal.');
   };
