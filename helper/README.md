@@ -69,7 +69,9 @@ extension" message now names both.
   folder, Extensions (Add extension…, each added one), CAPTCHA key, Check for updates, Start when Windows starts, Open
   log folder, Restart the extension, Quit.
 - **Portal windows** open from the Helper with a small menu (Back `Alt+←`,
-  Forward `Alt+→`, Reload `F5`, zoom, developer tools). Type the CAPTCHA there.
+  Forward `Alt+→`, Reload `F5`, zoom, developer tools). With a FastCaptcha key
+  saved in GST Keeper, the Helper fills login CAPTCHAs automatically. You can
+  still type one there if the API cannot solve it.
 - **Downloads** (portal PDFs, Excel files) go to the Windows Downloads folder.
 - It **starts with Windows** (in the tray). Turn this off in the tray menu.
 - The Helper's data (extension storage, cookies, extra extensions) is in
@@ -77,7 +79,9 @@ extension" message now names both.
 
 ## The CAPTCHA filler (your own extension)
 
-GST Keeper never solves CAPTCHAs itself. A firm that uses a CAPTCHA-filler
+The Helper can solve GST portal login CAPTCHAs directly with a FastCaptcha API
+key saved in GST Keeper. It sends the image to FastCaptcha, fills the answer,
+and lets the existing login flow submit it. A firm that uses another CAPTCHA-filler
 Chrome extension adds **that extension** to the Helper (best effort: the
 Helper provides the chrome.* features such extensions use: content scripts in
 every frame, `storage.sync` (kept on this PC), `runtime.getURL` images,
@@ -105,7 +109,8 @@ Settings → **Helper**, with their own password. Each paired Helper reads it at
 start, every hour, when it is paired again, and on tray → **Read the CAPTCHA
 key from GST Keeper now**; it keeps an encrypted copy (Windows DPAPI) for when
 it is offline, and drops it when the PC is no longer paired or the key is
-removed. The tray shows the masked key. To write it into an extension the
+removed. The tray shows the masked key. Select FastCaptcha as the provider to
+use the built-in solver. To write a key into another extension the
 Helper needs a small adapter for that extension (which setting holds the key);
 0.4.0 ships none yet, so until one is added type the key in the extension's
 own Settings as in step 3.

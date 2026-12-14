@@ -1323,6 +1323,7 @@
           settled = true;
           cap.removeEventListener('input', onInput);
           cap.removeEventListener('keydown', onKey);
+          document.documentElement.removeAttribute('data-gstk-helper-captcha');
           clearTimeout(giveUp);
           if (poll) clearInterval(poll);
           resolve(filled);
@@ -1339,6 +1340,7 @@
         const onKey = (e) => { if (e.isTrusted) keyed = true; };
         cap.addEventListener('input', onInput);
         cap.addEventListener('keydown', onKey);
+        document.documentElement.setAttribute('data-gstk-helper-captcha', 'ready');
         // The office agent waits for this before it shows the CAPTCHA on the wall.
         if (job.agent) document.documentElement.setAttribute('data-gstk-captcha', 'ready');
         // A scheduled job also takes a box the CAPTCHA extension filled before

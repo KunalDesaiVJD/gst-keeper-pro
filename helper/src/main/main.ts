@@ -392,6 +392,7 @@ app.whenReady().then(async () => {
   bridge = new LocalBridge(ext, () => buildMenus());
   await bridge.start();
   captcha = new CaptchaKeyStore(ext, () => extras, app.getPath('userData'), () => buildMenus());
+  ext.solveLoginCaptcha = (image) => captcha!.solveLoginImage(image);
   // Pairing (or unpairing) this PC changes what the database answers for the CAPTCHA key.
   ext.storageListeners.push((changes, area) => { if (area === 'local' && 'gstk_device_key' in changes) void captcha?.refresh(); });
 
