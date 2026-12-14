@@ -60,6 +60,47 @@ function schedule(entries: any[], runEntry: (cs: any) => void, onIdle?: () => vo
   else go();
 }
 
+function solvePortalLoginCaptcha() {
+  let pending = false;
+  let lastAttemptImage = '';
+  setInterval(async () => {
+    if (pending || document.documentElement.getAttribute('data-gstk-helper-captcha') !== 'ready') return;
+    const input = document.querySelector('#captcha') as HTMLInputElement | null;
+    const image = document.querySelector('#imgCaptcha') as HTMLImageElement | null;
+    if (!input || input.value || !image?.complete || image.naturalWidth < 20 || image.naturalHeight < 10) return;
+
+    let captured: string;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext('2d')?.drawImage(image, 0, 0);
+      captured = canvas.toDataURL('image/png');
+    } catch { return; }
+    if (captured === lastAttemptImage) return;
+
+    pending = true;
+    try {
+      const answer = await ipcRenderer.invoke('ext:solveLoginCaptcha', captured) as { attempted: boolean; text?: string };
+      if (answer.attempted) lastAttemptImage = captured;
+      if (answer.text && !input.value && input.isConnected
+          && document.documentElement.getAttribute('data-gstk-helper-captcha') === 'ready'
+          && image.isConnected && image.complete) {
+        const current = document.createElement('canvas');
+        current.width = image.naturalWidth;
+        current.height = image.naturalHeight;
+        current.getContext('2d')?.drawImage(image, 0, 0);
+        if (current.toDataURL('image/png') === captured) {
+          input.value = answer.text;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      }
+    } catch (error) { console.error('[gstk-helper] CAPTCHA solve failed:', error); }
+    finally { pending = false; }
+  }, 1500);
+}
+
 function main() {
   if (!extDir) return;
   const url = location.href;
@@ -70,6 +111,7 @@ function main() {
   // Hidden windows ("Show browser windows" off): a portal CAPTCHA waiting for a
   // person brings its window up. Only reads the page; never touches the field.
   if (top && /(^|\.)gst\.gov\.in$/i.test(location.hostname)) {
+    if (location.hostname === 'services.gst.gov.in' && location.pathname === '/services/login') solvePortalLoginCaptcha();
     let emptyFor = 0;
     setInterval(() => {
       const c = document.querySelector('#captcha') as HTMLInputElement | null;

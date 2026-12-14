@@ -1,5 +1,5 @@
 // Settings → Helper: the CAPTCHA service key that paired GST Keeper Helper PCs
-// put into the firm's CAPTCHA extension (duty helper_captcha_key_manage). The
+// use for the built-in FastCaptcha solver or another CAPTCHA extension (duty helper_captcha_key_manage). The
 // key is typed once and never shown again: only its masked form, who saved it,
 // and when a Helper PC last read it. A Helper reads it at start and every hour.
 import React, { useId, useState } from 'react';
@@ -24,7 +24,7 @@ export const HelperCaptchaKeyCard: React.FC = () => {
   const uid = useId();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: QK, queryFn: loadHelperCaptchaKeyStatus, staleTime: 30_000, retry: false });
-  const [provider, setProvider] = useState('');
+  const [provider, setProvider] = useState('FastCaptcha');
   const [key, setKey] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState<null | 'save' | 'remove'>(null);
@@ -53,7 +53,7 @@ export const HelperCaptchaKeyCard: React.FC = () => {
   return (
     <Panel
       title="Helper CAPTCHA key"
-      info="GST Keeper Helper PCs paired with GST Keeper read this key and put it into the firm's CAPTCHA extension added to the Helper. It is kept encrypted in Supabase Vault and never sent back to the browser. Saving or removing it asks for your own password."
+      info="Paired GST Keeper Helper PCs use a FastCaptcha key to fill GST portal login CAPTCHAs. The key is kept encrypted in Supabase Vault and never sent back to the browser. Saving or removing it asks for your own password."
     >
       {q.isLoading ? <Skeleton className="h-24 w-full" /> : q.error ? (
         <p className="text-sm text-destructive-strong">{(q.error as Error).message}</p>

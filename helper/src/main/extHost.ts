@@ -71,6 +71,7 @@ const servedSessions = new WeakSet<Session>();
 
 
 export class ExtHost {
+  solveLoginCaptcha?: (image: string) => Promise<{ attempted: boolean; text?: string }>;
   readonly id: string;
   /** IPC channel prefix ('ext' for GST Keeper's extension). */
   readonly P: string;
@@ -576,6 +577,13 @@ export class ExtHost {
       if (!this.isOurs(e.sender)) return { __error: 'not an extension context' };
       try { return await fn(e, ...a); } catch (err) { return { __error: String((err as Error)?.message || err) }; }
     };
+    if (!this.opts.extra) ipcMain.handle('ext:solveLoginCaptcha', safe((e, image: string) => {
+      const tab = this.tabs.get(e.sender.id);
+      if (!tab || this.relayIds.has(e.sender.id) || !/^https:\/\/services\.gst\.gov\.in\/services\/login(?:[/?#]|$)/i.test(e.sender.getURL())) {
+        return { attempted: false };
+      }
+      return this.solveLoginCaptcha?.(image) || { attempted: false };
+    }));
     ipcMain.handle(`${this.P}:sendMessage`, safe((e, msg) => {
       // runtime.sendMessage reaches the extension's pages (never content scripts), never the sender itself.
       const targets = [...this.contexts.values()].filter((c) => c.wc.id !== e.sender.id && !c.wc.isDestroyed()).map((c) => c.wc);
