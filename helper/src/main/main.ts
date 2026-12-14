@@ -1,8 +1,9 @@
 // GST Keeper Helper — main process.
-// A small Windows browser with the GST Keeper Chrome extension built in
-// (extension/, unchanged; see extHost.ts). GST Keeper and the GST portal both
-// open inside it, so the app talks to the extension exactly as in Chrome.
-// Tray icon, starts at login, updates itself from GitHub Releases.
+// A tray app with the GST Keeper Chrome extension built in (extension/,
+// unchanged; see extHost.ts). GST Keeper stays on the web in the person's own
+// browser and reaches the extension here through the local bridge (bridge.ts);
+// the GST portal windows open from the Helper, as Chrome opened them for the
+// extension. Starts at login, updates itself from GitHub Releases.
 import {
   app, BrowserWindow, clipboard, dialog, Menu, MenuItemConstructorOptions, nativeImage, Notification, shell, Tray,
 } from 'electron';
@@ -10,7 +11,8 @@ import log from 'electron-log/main';
 import { autoUpdater } from 'electron-updater';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ExtHost, registerExtScheme } from './extHost';
+import { LocalBridge } from './bridge';
+import { ExtHost, extIdFor, registerExtScheme } from './extHost';
 
 log.initialize();
 log.transports.file.level = 'info';
@@ -64,25 +66,32 @@ if (!TEST_MODE && !app.requestSingleInstanceLock()) {
 }
 
 let ext: ExtHost;
-let mainWin: BrowserWindow | null = null;
+let bridge: LocalBridge;
+const extras: ExtHost[] = [];
 let tray: Tray | null = null;
 let quitting = false;
 let updateReady: string | null = null;
 
-app.on('second-instance', () => showMain());
+app.on('second-instance', () => openApp());
 
 function appUrl(): string {
   const c = loadConfig();
   const origins = ext.appOrigins;
   if (c.appUrl && (origins.length === 0 || origins.includes(c.appUrl))) return c.appUrl;
-  return origins[0] || buildInfo().defaultAppUrl || 'about:blank';
+  return origins[0] || buildInfo().defaultAppUrl || '';
 }
 
 function notify(title: string, body: string) {
   if (Notification.isSupported()) new Notification({ title, body, icon: assetPath('icon.png') }).show();
 }
 
-// ---------------------------------------------------------------- windows
+/** GST Keeper opens in the person's own browser (the Helper has no GST Keeper window). */
+function openApp() {
+  const u = appUrl();
+  if (u) void shell.openExternal(u);
+}
+
+// ---------------------------------------------------------------- windows (GST portal)
 function decorate(win: BrowserWindow) {
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3 || !/^https?:/i.test(url)) return; // -3: a navigation replaced by another
@@ -92,7 +101,7 @@ function decorate(win: BrowserWindow) {
       <p>${safe}</p><p style="color:#64748b">${String(desc).replace(/[<>&]/g, '')} (${code}). Check the internet connection, then try again.</p>
       <p><a href="${safe}" style="background:#1e3a5f;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">Try again</a></p></body>`));
   });
-  win.on('page-title-updated', (e, title) => { e.preventDefault(); win.setTitle(`${title || 'GST Keeper'} — GST Keeper Helper`); });
+  win.on('page-title-updated', (e, title) => { e.preventDefault(); win.setTitle(`${title || 'GST portal'} — GST Keeper Helper`); });
   win.webContents.on('before-input-event', (_e, input) => {
     if (input.type !== 'keyDown') return;
     const wc = win.webContents;
@@ -101,37 +110,14 @@ function decorate(win: BrowserWindow) {
   });
 }
 
-function showMain(show = true) {
-  if (mainWin && !mainWin.isDestroyed()) {
-    if (!show) return mainWin;
-    if (mainWin.isMinimized()) mainWin.restore();
-    mainWin.show();
-    mainWin.focus();
-    return mainWin;
-  }
-  mainWin = ext.openTab(appUrl(), { show: false, width: 1366, height: 900 });
-  if (show) { mainWin.maximize(); mainWin.show(); }
-  mainWin.on('close', (e) => {
-    if (quitting || TEST_MODE) return;
-    // Scheduled syncs and running pulls need the Helper; closing GST Keeper keeps it in the tray.
-    e.preventDefault();
-    mainWin?.hide();
-    const c = loadConfig();
-    if (!c.closeNoticeShown) {
-      saveConfig({ closeNoticeShown: true });
-      notify('GST Keeper Helper is still running', 'It stays in the tray so portal pulls and scheduled syncs keep working. Use Quit in the tray menu to stop it.');
-    }
-  });
-  mainWin.on('closed', () => { mainWin = null; });
-  return mainWin;
-}
-
 function focusedWc() {
   const w = BrowserWindow.getFocusedWindow();
   return w ? w.webContents : null;
 }
 
 function openDownloads() { void shell.openPath(app.getPath('downloads')); }
+function extrasDir() { return path.join(app.getPath('userData'), 'extensions'); }
+function openExtrasFolder() { fs.mkdirSync(extrasDir(), { recursive: true }); void shell.openPath(extrasDir()); }
 
 function setStartAtLogin(on: boolean) {
   saveConfig({ startAtLogin: on });
@@ -143,11 +129,16 @@ function setStartAtLogin(on: boolean) {
 
 function chooseAddress(origin: string) {
   saveConfig({ appUrl: origin });
-  if (mainWin && !mainWin.isDestroyed()) void mainWin.loadURL(origin);
   buildMenus();
 }
 
 // ---------------------------------------------------------------- menus
+function bridgeLine(): string {
+  if (!bridge) return '';
+  if (bridge.error || !bridge.port) return 'GST Keeper link: NOT RUNNING (' + (bridge.error || 'starting') + ')';
+  return bridge.connected ? `GST Keeper connected (${bridge.connected} tab${bridge.connected === 1 ? '' : 's'})` : 'Waiting for GST Keeper (open it in Chrome)';
+}
+
 function buildMenus() {
   const c = loadConfig();
   const origins = ext.appOrigins;
@@ -158,18 +149,27 @@ function buildMenus() {
   const updateItems: MenuItemConstructorOptions[] = updateReady
     ? [{ label: `Restart to update (${updateReady})`, click: () => { quitting = true; autoUpdater.quitAndInstall(); } }]
     : [{ label: 'Check for updates', click: () => void checkForUpdates(true) }];
+  const extraItems: MenuItemConstructorOptions[] = extras.map((x) => ({
+    label: `${x.name}${x.backgroundError ? ' (failed to start)' : ''}`,
+    submenu: [
+      { label: 'Settings (options page)', click: () => x.openOptions() },
+      { label: 'Popup', click: () => x.openPopup() },
+      { label: 'Restart it', click: () => x.restartBackground() },
+    ],
+  }));
+  const logFolder = () => void shell.openPath(path.dirname(log.transports.file.getFile().path));
 
-  const appMenu: MenuItemConstructorOptions[] = [
+  // The portal windows' own menu.
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
     {
-      label: 'GST Keeper',
+      label: 'Helper',
       submenu: [
-        { label: 'GST Keeper home', accelerator: 'CmdOrCtrl+Shift+H', click: () => { const w = showMain(); void w.loadURL(current); } },
+        { label: 'Open GST Keeper (in your browser)', click: () => openApp() },
         { label: 'Open GST portal', accelerator: 'CmdOrCtrl+Shift+P', click: () => ext.openTab(PORTAL_URL) },
         { label: 'Extension (sync status)', accelerator: 'CmdOrCtrl+Shift+E', click: () => ext.openPopup() },
         { label: 'Open Downloads folder', click: () => openDownloads() },
-        ...addressMenu,
         { type: 'separator' },
-        { label: 'Quit GST Keeper Helper', accelerator: 'CmdOrCtrl+Q', click: () => { quitting = true; app.quit(); } },
+        { label: 'Close this window', accelerator: 'CmdOrCtrl+W', role: 'close' },
       ],
     },
     { role: 'editMenu' },
@@ -179,45 +179,46 @@ function buildMenus() {
         { label: 'Back', accelerator: 'Alt+Left', click: () => { const wc = focusedWc(); if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack(); } },
         { label: 'Forward', accelerator: 'Alt+Right', click: () => { const wc = focusedWc(); if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward(); } },
         { label: 'Reload', accelerator: 'F5', click: () => focusedWc()?.reload() },
-        { label: 'Reload (ignore cache)', accelerator: 'CmdOrCtrl+F5', click: () => focusedWc()?.reloadIgnoringCache() },
         { label: 'Copy page address', click: () => { const wc = focusedWc(); if (wc) clipboard.writeText(wc.getURL()); } },
       ],
     },
     {
       label: 'View',
       submenu: [
-        { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' }, { role: 'togglefullscreen' },
-        { type: 'separator' },
+        { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' }, { type: 'separator' },
         { label: 'Developer tools (this window)', accelerator: 'CmdOrCtrl+Shift+I', click: () => focusedWc()?.toggleDevTools() },
         { label: 'Developer tools (extension background)', click: () => ext.openBackgroundDevTools() },
       ],
     },
-    {
-      label: 'Help',
-      submenu: [
-        { label: `Helper ${VERSION} · extension ${ext.version}`, enabled: false },
-        ...updateItems,
-        { label: 'Start when Windows starts', type: 'checkbox', checked: c.startAtLogin !== false, click: (i) => setStartAtLogin(i.checked) },
-        { label: 'Open log folder', click: () => void shell.openPath(path.dirname(log.transports.file.getFile().path)) },
-        { label: 'Restart the extension', click: () => ext.restartBackground() },
-      ],
-    },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenu));
+  ]));
 
   if (!tray) return;
-  tray.setToolTip(`GST Keeper Helper ${VERSION}\nExtension ${ext.version}${ext.backgroundError ? ' — NOT RUNNING' : ''}`);
+  tray.setToolTip(`GST Keeper Helper ${VERSION}\nExtension ${ext.version}${ext.backgroundError ? ' — NOT RUNNING' : ''}\n${bridgeLine()}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `GST Keeper Helper ${VERSION}`, enabled: false },
     { label: ext.backgroundError ? `Extension ${ext.version} failed to start` : `Extension ${ext.version} running`, enabled: false },
+    { label: bridgeLine(), enabled: false },
     { type: 'separator' },
-    { label: 'Open GST Keeper', click: () => showMain() },
+    { label: 'Open GST Keeper', click: () => openApp() },
     { label: 'Open GST portal', click: () => ext.openTab(PORTAL_URL) },
     { label: 'Extension (sync status)', click: () => ext.openPopup() },
     { label: 'Open Downloads folder', click: () => openDownloads() },
+    ...addressMenu,
+    { type: 'separator' },
+    {
+      label: 'Other extensions',
+      submenu: [
+        ...(extraItems.length ? extraItems : [{ label: 'None added', enabled: false } as MenuItemConstructorOptions]),
+        { type: 'separator' },
+        { label: 'Open the extensions folder…', click: () => openExtrasFolder() },
+        { label: 'Restart the Helper to load them', click: () => { quitting = true; app.relaunch(); app.quit(); } },
+      ],
+    },
     { type: 'separator' },
     ...updateItems,
     { label: 'Start when Windows starts', type: 'checkbox', checked: c.startAtLogin !== false, click: (i) => setStartAtLogin(i.checked) },
+    { label: 'Open log folder', click: logFolder },
+    { label: 'Restart the extension', click: () => ext.restartBackground() },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -228,8 +229,30 @@ function makeTray() {
   let img = fs.existsSync(p) ? nativeImage.createFromPath(p) : nativeImage.createEmpty();
   if (!img.isEmpty()) img = img.resize({ width: 16, height: 16 });
   tray = new Tray(img);
-  tray.on('click', () => showMain());
-  tray.on('double-click', () => showMain());
+  tray.on('click', () => tray?.popUpContextMenu());
+  tray.on('double-click', () => openApp());
+}
+
+/** Extra unpacked extensions: <userData>/extensions/<name>/manifest.json (e.g. the firm's CAPTCHA filler). */
+function loadExtras(primary: ExtHost) {
+  const dir = extrasDir();
+  let names: string[] = [];
+  try { names = fs.readdirSync(dir); } catch { return; }
+  names.sort().forEach((name, i) => {
+    const d = path.join(dir, name);
+    if (!fs.existsSync(path.join(d, 'manifest.json'))) return;
+    try {
+      const x = new ExtHost({
+        extDir: d, dataDir: app.getPath('userData'), iconPath: assetPath('icon.png'),
+        extra: { primary, id: extIdFor(name), ipc: `x${i}` },
+      });
+      x.start();
+      extras.push(x);
+      log.info(`extra extension loaded: ${x.name} ${x.version} from ${d}`);
+    } catch (e) {
+      log.error(`extra extension ${d} not loaded:`, e);
+    }
+  });
 }
 
 // ---------------------------------------------------------------- updates
@@ -270,7 +293,7 @@ function setupUpdater() {
 
 // ---------------------------------------------------------------- start
 app.on('window-all-closed', () => { /* stays in the tray */ });
-app.on('before-quit', () => { quitting = true; ext?.flush(); });
+app.on('before-quit', () => { quitting = true; ext?.flush(); for (const x of extras) x.flush(); bridge?.stop(); });
 
 app.whenReady().then(async () => {
   if (TEST_MODE && process.env.GSTK_HELPER_DOWNLOADS) app.setPath('downloads', process.env.GSTK_HELPER_DOWNLOADS);
@@ -287,13 +310,16 @@ app.whenReady().then(async () => {
     onWindow: decorate,
   });
   ext.ses.setUserAgent(app.userAgentFallback);
+  loadExtras(ext); // before start, so the portal windows get their content scripts
   ext.start();
   log.info(`GST Keeper Helper ${VERSION} with extension ${ext.version} from ${dir}`);
+  bridge = new LocalBridge(ext, () => buildMenus());
+  await bridge.start();
 
   if (TEST_MODE) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { runHarness } = require('../test/harness');
-    await runHarness(ext);
+    await runHarness(ext, { bridge, extras });
     return;
   }
 
@@ -301,10 +327,11 @@ app.whenReady().then(async () => {
   if (c.startAtLogin === undefined) setStartAtLogin(true);
   makeTray();
   buildMenus();
-  setInterval(() => buildMenus(), 30_000); // the tray line about the extension
+  setInterval(() => buildMenus(), 30_000); // the tray lines about the extension and GST Keeper
   setupUpdater();
-  if (!HIDDEN_START) showMain();
-  // Started with Windows: GST Keeper's window is made (so the app pairs and
-  // scheduled syncs run) but stays hidden until the tray icon is clicked.
-  else showMain(false);
+  if (bridge.error) {
+    notify('GST Keeper Helper could not start its link to GST Keeper', `${bridge.error}. Close other copies of the Helper, then start it again.`);
+  } else if (!HIDDEN_START) {
+    notify('GST Keeper Helper is running', 'It sits in the tray. Use GST Keeper in Chrome as usual: Login, Pull and Sync now open the portal from here.');
+  }
 });

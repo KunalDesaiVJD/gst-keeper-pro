@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Fake CAPTCHA filler (Helper test)",
+  "version": "1.0.0",
+  "permissions": ["storage"],
+  "background": { "service_worker": "bg.js" },
+  "options_page": "options.html",
+  "content_scripts": [
+    { "matches": ["https://services.gst.gov.in/services/login*"], "js": ["cs.js"], "run_at": "document_idle" }
+  ]
+}

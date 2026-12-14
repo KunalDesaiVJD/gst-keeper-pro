@@ -1,8 +1,8 @@
 {
   "name": "gst-keeper-helper",
   "productName": "GST Keeper Helper",
-  "version": "0.2.0",
-  "description": "GST Keeper Helper: a small browser for GST Keeper with the GST Keeper extension built in.",
+  "version": "0.3.0",
+  "description": "GST Keeper Helper: a tray app that runs the GST Keeper extension for GST Keeper open in your own browser.",
   "author": "GST Keeper",
   "license": "UNLICENSED",
   "private": true,
@@ -20,10 +20,12 @@
   },
   "dependencies": {
     "electron-log": "^5.4.4",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.2",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "typescript": "^5.6.3"

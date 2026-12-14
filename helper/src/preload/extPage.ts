@@ -16,10 +16,11 @@ const arg = (name: string) => {
 const kind = (arg('kind') || 'popup') as ContextKind;
 const extDir = arg('ext-dir');
 const id = arg('ext-id');
+const ipcPrefix = arg('ipc') || 'ext';
 const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
 
 const g = globalThis as any;
-const chromeObj = buildChrome(ipcRenderer, { id, manifest, kind });
+const chromeObj = buildChrome(ipcRenderer, { id, manifest, kind, ipc: ipcPrefix });
 try { Object.defineProperty(g, 'chrome', { value: chromeObj, writable: true, configurable: true }); } catch { g.chrome = chromeObj; }
 
 /** Runs one of the extension's files as a classic script in this page's global scope. */
@@ -36,9 +37,9 @@ if (kind === 'background') {
   const sw = manifest.background && (manifest.background.service_worker || (manifest.background.scripts || [])[0]);
   try {
     if (sw) runFile(sw);
-    ipcRenderer.send('ext:backgroundReady', true);
+    ipcRenderer.send(`${ipcPrefix}:backgroundReady`, true);
   } catch (e) {
     console.error('[gstk-helper] background failed to start:', e);
-    ipcRenderer.send('ext:backgroundReady', false, String((e as Error)?.stack || e));
+    ipcRenderer.send(`${ipcPrefix}:backgroundReady`, false, String((e as Error)?.stack || e));
   }
 }

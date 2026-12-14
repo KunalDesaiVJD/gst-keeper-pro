@@ -13,6 +13,8 @@ export interface ShimInfo {
   id: string;
   manifest: any;
   kind: ContextKind;
+  /** IPC channel prefix of this extension's host ('ext' for GST Keeper's). */
+  ipc?: string;
 }
 
 type Listener = (...args: any[]) => any;
@@ -41,6 +43,7 @@ class ChromeEvent {
 
 export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   const { id, manifest, kind } = info;
+  const P = info.ipc || 'ext';
   let lastError: { message: string } | undefined;
 
   /** Promise form, or callback form with runtime.lastError set while the callback runs. */
@@ -83,7 +86,7 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
     'downloads.onChanged': ev.dlChanged,
     'notifications.onClicked': ev.notifClicked,
   };
-  ipc.on('ext:event', (_e, name: string, args: any[]) => {
+  ipc.on(`${P}:event`, (_e, name: string, args: any[]) => {
     if (name === 'tabs.onUpdated') {
       const [tabId, change, tab] = args;
       ev.tabsUpdated.dispatch([tabId, change, tab], (filter) => {
@@ -97,18 +100,18 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
     const e = byName[name];
     if (e) e.dispatch(args);
   });
-  ipc.on('ext:storageChanged', (_e, changes: any, area: string) => { ev.storageChanged.dispatch([changes, area]); });
+  ipc.on(`${P}:storageChanged`, (_e, changes: any, area: string) => { ev.storageChanged.dispatch([changes, area]); });
 
   // runtime.onMessage: a message from another context. The main process waits
   // for one reply per context (responded or not).
-  ipc.on('ext:deliver', (_e, mid: number, msg: any, sender: any) => {
+  ipc.on(`${P}:deliver`, (_e, mid: number, msg: any, sender: any) => {
     let done = false;
     const reply = (responded: boolean, value?: any) => {
       if (done) return;
       done = true;
-      try { ipc.send('ext:reply', mid, responded, value); } catch (err) {
+      try { ipc.send(`${P}:reply`, mid, responded, value); } catch (err) {
         // a value that cannot be cloned: send it as JSON instead
-        try { ipc.send('ext:reply', mid, responded, JSON.parse(JSON.stringify(value === undefined ? null : value))); } catch { ipc.send('ext:reply', mid, responded, undefined); }
+        try { ipc.send(`${P}:reply`, mid, responded, JSON.parse(JSON.stringify(value === undefined ? null : value))); } catch { ipc.send(`${P}:reply`, mid, responded, undefined); }
       }
     };
     let keep = false;
@@ -136,7 +139,7 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
       if (typeof a[0] === 'string' && a.length > 1) a.shift();
       const msg = a[0];
       const p = (async () => {
-        const r = await ipc.invoke('ext:sendMessage', msg);
+        const r = await ipc.invoke(`${P}:sendMessage`, msg);
         if (r && r.noReceiver) throw new Error('Could not establish connection. Receiving end does not exist.');
         if (r && r.noResponse) {
           if (cb) throw new Error('The message port closed before a response was received.');
@@ -146,20 +149,21 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
       })();
       return wrap(p, cb);
     },
-    getContexts: (filter: any, cb?: any) => wrap(call('ext:getContexts', filter || {}), cb),
+    getContexts: (filter: any, cb?: any) => wrap(call(`${P}:getContexts`, filter || {}), cb),
     getPlatformInfo: (cb?: any) => wrap(Promise.resolve({ os: 'win', arch: 'x86-64', nacl_arch: 'x86-64' }), cb),
-    reload: () => { ipc.send('ext:reload'); },
+    reload: () => { ipc.send(`${P}:reload`); },
+    openOptionsPage: (cb?: any) => { ipc.send(`${P}:openOptions`); return wrap(Promise.resolve(), cb); },
   };
 
   // ---- storage ----------------------------------------------------------------------
   const area = (name: 'local' | 'session') => ({
     get: (keys?: any, cb?: any) => {
       if (typeof keys === 'function') { cb = keys; keys = null; }
-      return wrap(call('ext:storage', name, 'get', keys === undefined ? null : keys), cb);
+      return wrap(call(`${P}:storage`, name, 'get', keys === undefined ? null : keys), cb);
     },
-    set: (items: any, cb?: any) => wrap(call('ext:storage', name, 'set', items).then(() => undefined), cb),
-    remove: (keys: any, cb?: any) => wrap(call('ext:storage', name, 'remove', keys).then(() => undefined), cb),
-    clear: (cb?: any) => wrap(call('ext:storage', name, 'clear').then(() => undefined), cb),
+    set: (items: any, cb?: any) => wrap(call(`${P}:storage`, name, 'set', items).then(() => undefined), cb),
+    remove: (keys: any, cb?: any) => wrap(call(`${P}:storage`, name, 'remove', keys).then(() => undefined), cb),
+    clear: (cb?: any) => wrap(call(`${P}:storage`, name, 'clear').then(() => undefined), cb),
     getBytesInUse: (_k: any, cb?: any) => wrap(Promise.resolve(0), cb),
     setAccessLevel: () => Promise.resolve(),
   });
@@ -168,7 +172,7 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   // ---- tabs / windows ---------------------------------------------------------------
   const tabsOp = (op: string) => (...a: any[]) => {
     const cb = typeof a[a.length - 1] === 'function' ? a.pop() : undefined;
-    return wrap(call('ext:tabs', op, a), cb);
+    return wrap(call(`${P}:tabs`, op, a), cb);
   };
   const tabs = {
     create: tabsOp('create'), update: tabsOp('update'), remove: tabsOp('remove'), get: tabsOp('get'),
@@ -179,7 +183,7 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   };
   const winOp = (op: string) => (...a: any[]) => {
     const cb = typeof a[a.length - 1] === 'function' ? a.pop() : undefined;
-    return wrap(call('ext:windows', op, a), cb);
+    return wrap(call(`${P}:windows`, op, a), cb);
   };
   const windows = {
     create: winOp('create'), update: winOp('update'), get: winOp('get'), remove: winOp('remove'),
@@ -236,43 +240,43 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
     if (idleTimer) return;
     idleTimer = setInterval(async () => {
       try {
-        const s = await call('ext:idle', idleInterval);
+        const s = await call(`${P}:idle`, idleInterval);
         if (s && s !== idleLast) { idleLast = s; ev.idleChanged.dispatch([s]); }
       } catch { /* ignore */ }
     }, 15_000);
   }
   const idle = {
-    queryState: (secs: number, cb?: any) => wrap(call('ext:idle', secs), cb),
+    queryState: (secs: number, cb?: any) => wrap(call(`${P}:idle`, secs), cb),
     setDetectionInterval: (s: number) => { idleInterval = Math.max(15, Number(s) || 60); },
     onStateChanged: ev.idleChanged,
   };
 
   // ---- downloads / notifications / offscreen / declarativeNetRequest -----------------
   const downloads = {
-    search: (q: any, cb?: any) => wrap(call('ext:downloads', 'search', q || {}), cb),
-    download: (o: any, cb?: any) => wrap(call('ext:downloads', 'download', o || {}), cb),
+    search: (q: any, cb?: any) => wrap(call(`${P}:downloads`, 'search', q || {}), cb),
+    download: (o: any, cb?: any) => wrap(call(`${P}:downloads`, 'download', o || {}), cb),
     onCreated: ev.dlCreated, onChanged: ev.dlChanged,
   };
   const notifications = {
     create: (...a: any[]) => {
       const cb = typeof a[a.length - 1] === 'function' ? a.pop() : undefined;
       const [nid, opts] = typeof a[0] === 'string' ? a : ['', a[0]];
-      return wrap(call('ext:notify', 'create', nid || ('n' + Date.now()), opts || {}), cb);
+      return wrap(call(`${P}:notify`, 'create', nid || ('n' + Date.now()), opts || {}), cb);
     },
-    clear: (nid: string, cb?: any) => wrap(call('ext:notify', 'clear', nid), cb),
+    clear: (nid: string, cb?: any) => wrap(call(`${P}:notify`, 'clear', nid), cb),
     onClicked: ev.notifClicked, onClosed: new ChromeEvent(), onButtonClicked: new ChromeEvent(),
   };
   const offscreen = {
-    createDocument: (p: any, cb?: any) => wrap(call('ext:offscreen', 'create', p || {}), cb),
-    closeDocument: (cb?: any) => wrap(call('ext:offscreen', 'close'), cb),
-    hasDocument: () => call('ext:offscreen', 'has'),
+    createDocument: (p: any, cb?: any) => wrap(call(`${P}:offscreen`, 'create', p || {}), cb),
+    closeDocument: (cb?: any) => wrap(call(`${P}:offscreen`, 'close'), cb),
+    hasDocument: () => call(`${P}:offscreen`, 'has'),
     Reason: { BLOBS: 'BLOBS' },
   };
   const declarativeNetRequest = {
-    updateDynamicRules: (o: any, cb?: any) => wrap(call('ext:dnr', 'update', o || {}).then(() => undefined), cb),
-    getDynamicRules: (f?: any, cb?: any) => { if (typeof f === 'function') { cb = f; f = undefined; } return wrap(call('ext:dnr', 'get', f || {}), cb); },
-    updateSessionRules: (o: any, cb?: any) => wrap(call('ext:dnr', 'update', o || {}).then(() => undefined), cb),
-    getSessionRules: (cb?: any) => wrap(call('ext:dnr', 'get', {}), cb),
+    updateDynamicRules: (o: any, cb?: any) => wrap(call(`${P}:dnr`, 'update', o || {}).then(() => undefined), cb),
+    getDynamicRules: (f?: any, cb?: any) => { if (typeof f === 'function') { cb = f; f = undefined; } return wrap(call(`${P}:dnr`, 'get', f || {}), cb); },
+    updateSessionRules: (o: any, cb?: any) => wrap(call(`${P}:dnr`, 'update', o || {}).then(() => undefined), cb),
+    getSessionRules: (cb?: any) => wrap(call(`${P}:dnr`, 'get', {}), cb),
   };
   const extension = {
     isAllowedFileSchemeAccess: (cb?: any) => wrap(Promise.resolve(true), cb),
@@ -281,7 +285,7 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   };
   const action = {
     setBadgeText: () => Promise.resolve(), setBadgeBackgroundColor: () => Promise.resolve(),
-    setTitle: () => Promise.resolve(), setIcon: () => Promise.resolve(), openPopup: () => { ipc.send('ext:openPopup'); return Promise.resolve(); },
+    setTitle: () => Promise.resolve(), setIcon: () => Promise.resolve(), openPopup: () => { ipc.send(`${P}:openPopup`); return Promise.resolve(); },
   };
 
   const chromeObj: any = { runtime, storage, extension };

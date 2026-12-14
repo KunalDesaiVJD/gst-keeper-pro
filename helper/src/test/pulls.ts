@@ -13,7 +13,8 @@ export type Route = (method: string, u: URL, h: Record<string, any>, body: strin
 
 export interface PullCtx {
   ext: ExtHost;
-  appWin: () => BrowserWindow;
+  /** Runs code in the GST Keeper page (the Helper's own window, or Chrome through the local bridge). */
+  appExec: (code: string) => Promise<any>;
   check: (name: string, fn: () => Promise<string | void>) => Promise<void>;
   until: <T>(fn: () => any, ms?: number, step?: number) => Promise<T>;
   sleep: (ms: number) => Promise<void>;
@@ -69,7 +70,7 @@ export async function runPullChecks(c: PullCtx) {
     const before = new Set(tabsOnLogin().map((w) => w.id));
     const dbStart = c.dbCalls.length;
     const prStart = c.portalReqs.length;
-    await c.appWin().webContents.executeJavaScript(`postMessage(${JSON.stringify(appMsg)}, location.origin)`);
+    await c.appExec(`postMessage(${JSON.stringify(appMsg)}, location.origin)`);
     const wc = await personLogsIn(before);
     try {
       const r = await c.until(async () => (await done()) || null, ms, 300);
@@ -104,7 +105,7 @@ export async function runPullChecks(c: PullCtx) {
   });
 
   const appGot = async (key: string) => {
-    const l: [string, string][] = JSON.parse(await c.appWin().webContents.executeJavaScript('JSON.stringify(window.__got || [])'));
+    const l: [string, string][] = JSON.parse(await c.appExec('JSON.stringify(window.__got || [])'));
     return l.filter((x) => x[0] === key);
   };
 
@@ -302,7 +303,7 @@ export async function runPullChecks(c: PullCtx) {
   await check('closing the portal window mid-job is reported like a closed Chrome tab', async () => {
     await c.inBg("window.__removed = []; chrome.tabs.onRemoved.addListener((id, info) => window.__removed.push([id, !!info.isWindowClosing])); true");
     const before = new Set(tabsOnLogin().map((w) => w.id));
-    await c.appWin().webContents.executeJavaScript(`postMessage(${JSON.stringify({ __gstkPullSection: { clientId: c.client.id, mode: 'gstr3b_pull', period_months: ['06/2025'] } })}, location.origin)`);
+    await c.appExec(`postMessage(${JSON.stringify({ __gstkPullSection: { clientId: c.client.id, mode: 'gstr3b_pull', period_months: ['06/2025'] } })}, location.origin)`);
     const wc = await c.until<WebContents>(() => tabsOnLogin().find((w) => !before.has(w.id)) || null, 20000);
     const job = await c.until<any>(async () => { const j = await activeJob(); return j && j.tabId === wc.id ? j : null; }, 15000);
     BrowserWindow.fromWebContents(wc)!.close();
@@ -352,4 +353,5 @@ export async function runPullChecks(c: PullCtx) {
     await c.inBg("chrome.storage.local.set({ gstk_runner: { enabled: false } }).then(() => GSTK_RUNNER.tick('test'))");
     return 'claimed, ran gstr3b_pull 07/2025, finished: ' + (fin.body || '').slice(0, 160);
   });
+  return { runMode, wrote };
 }

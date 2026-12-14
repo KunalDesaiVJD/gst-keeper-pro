@@ -19,12 +19,26 @@ const env = {
   ELECTRON_ENABLE_LOGGING: '1',
 };
 fs.mkdirSync(env.GSTK_HELPER_DOWNLOADS, { recursive: true });
+// An extra extension in the Helper's extensions folder (a fake CAPTCHA filler fixture, never a solver).
+fs.cpSync(path.join(ROOT, 'test', 'fixtures', 'fakecaptcha'), path.join(env.GSTK_HELPER_USERDATA, 'extensions', 'fakecaptcha'), { recursive: true });
+// The app's own src/lib/helperBridge.ts, bundled for the extension-less browser (needs the app's node_modules).
+const esbuild = path.resolve(ROOT, '..', 'node_modules', '.bin', process.platform === 'win32' ? 'esbuild.cmd' : 'esbuild');
+const bridgeSrc = path.resolve(ROOT, '..', 'src', 'lib', 'helperBridge.ts');
+if (fs.existsSync(esbuild) && fs.existsSync(bridgeSrc)) {
+  env.GSTK_HELPER_BRIDGE_JS = path.join(tmp, 'helperBridge.js');
+  const b = spawnSync(esbuild, [bridgeSrc, '--bundle', '--format=iife', '--global-name=GSTKHB', '--target=es2020',
+    `--alias:sonner=${path.join(ROOT, 'test', 'fixtures', 'sonnerStub.js')}`, `--outfile=${env.GSTK_HELPER_BRIDGE_JS}`], { stdio: 'inherit', shell: process.platform === 'win32' });
+  if (b.status !== 0) console.error('could not bundle helperBridge.ts');
+} else { env.GSTK_NO_EXTLESS = '1'; console.log('app node_modules not installed: the extension-less browser checks are skipped (npm ci in the repository root runs them)'); }
 // A throwaway certificate for the local HTTPS server (the Helper ignores certificate errors only in this test).
 env.GSTK_HELPER_TLS_KEY = path.join(tmp, 'key.pem');
 env.GSTK_HELPER_TLS_CERT = path.join(tmp, 'cert.pem');
 env.GSTK_HELPER_TEST_PORT = String(40000 + Math.floor(Math.random() * 20000));
 spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost',
   '-keyout', env.GSTK_HELPER_TLS_KEY, '-out', env.GSTK_HELPER_TLS_CERT], { stdio: 'ignore' });
+// The extension-less browser for the bridge checks is Playwright's Chromium; without it those checks are skipped (said so).
+try { (await import('node:module')).createRequire(import.meta.url).resolve('playwright'); }
+catch { env.GSTK_NO_EXTLESS = '1'; console.log('Playwright not found: the extension-less browser checks are skipped'); }
 const electron = (await import('electron')).default;
 const args = [electron, ROOT, '--no-sandbox'];
 const useXvfb = process.platform === 'linux' && !process.env.DISPLAY;

@@ -9,6 +9,8 @@ import https from 'node:https';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { ExtHost } from '../main/extHost';
+import type { LocalBridge } from '../main/bridge';
+import { ExtlessBrowser, runBridgeChecks, runExtraChecks, startExtlessBrowser } from './bridge';
 import { runPullChecks } from './pulls';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -25,7 +27,7 @@ async function until<T>(fn: () => Promise<T | null | undefined | false> | T | nu
 const CLIENT = { id: '11111111-2222-3333-4444-555555555555', name: 'Test Client Pvt Ltd', gstin: '27AAAAA0000A1Z5', gst_user_id: 'testuser01', selected_returns: [] };
 const PASSWORD = 'Secret@123';
 
-export async function runHarness(ext: ExtHost) {
+export async function runHarness(ext: ExtHost, opts: { bridge: LocalBridge; extras: ExtHost[] }) {
   const results: { name: string; ok: boolean; detail?: string }[] = [];
   const check = async (name: string, fn: () => Promise<string | void>) => {
     try { const d = await fn(); results.push({ name, ok: true, detail: d || undefined }); }
@@ -47,8 +49,15 @@ export async function runHarness(ext: ExtHost) {
     if (/(^|\.)gst\.gov\.in$/.test(u.hostname)) portalReqs.push({ method, url: u.hostname + u.pathname + u.search, body: body ? body.slice(0, 400) : undefined });
     if (supabaseUrl && u.origin === new URL(supabaseUrl).origin && method !== 'OPTIONS') dbCalls.push({ method, url: u.pathname + u.search, device: h['x-gst-device'] || null, body: body ? body.slice(0, 2000) : undefined });
     for (const r of extraRoutes) { const x = r(method, u, h, body); if (x) return x; }
+    if (u.hostname === 'evil.test') return html('<p>another site</p>', 'Another site');
+    if (appOrigin && u.origin === appOrigin && u.pathname === '/__test/helperBridge.js') {
+      const f = process.env.GSTK_HELPER_BRIDGE_JS;
+      return f && fs.existsSync(f) ? { type: 'text/javascript', body: fs.readFileSync(f) } : { status: 404, body: 'not built' };
+    }
     if (appOrigin && u.origin === appOrigin) {
-      return html(`<h1>Fake GST Keeper</h1><script>
+      // /extless/...: GST Keeper as it runs in Chrome with no extension, with the app's own helperBridge.ts.
+      const extless = u.pathname.startsWith('/extless') ? '<script src="/__test/helperBridge.js"></script><script>GSTKHB.startHelperBridge()</script>' : '';
+      return html(`<h1>Fake GST Keeper</h1>${extless}<script>
         addEventListener('message', (e) => {
           const d = e.data || {};
           if (e.source === window && d && typeof d === 'object') { const k = Object.keys(d)[0]; if (k && /Result$|Done$|Progress$|Started$/.test(k)) (window.__got = window.__got || []).push([k, JSON.stringify(d[k]).slice(0, 300)]); }
@@ -116,6 +125,7 @@ export async function runHarness(ext: ExtHost) {
   });
 
   let appWin: BrowserWindow | null = null;
+  let appExec = (code: string): Promise<any> => appWin!.webContents.executeJavaScript(code);
   await check('app bridge: GST Keeper sees the extension version and pairs', async () => {
     appWin = ext.openTab(appOrigin + '/clients', { show: true });
     const r: any = await until(async () => {
@@ -234,9 +244,24 @@ export async function runHarness(ext: ExtHost) {
     return `notification ${id}, idle ${st}`;
   });
 
+  // ── The local bridge: GST Keeper in a browser with no extension ─────────
+  let browser: ExtlessBrowser | null = null;
+  const bctx = { ext, bridge: opts.bridge, extras: opts.extras, check, until: until as any, sleep, inBg, appOrigin, clientId: CLIENT.id, gstUserId: CLIENT.gst_user_id, dbCalls };
+  let viaBridge: ((code: string) => Promise<any>) | null = null;
+  if (process.env.GSTK_NO_EXTLESS) {
+    results.push({ name: 'local bridge from a browser without the extension', ok: true, detail: 'SKIPPED: Playwright is not installed on this machine' });
+  } else {
+    try { browser = await startExtlessBrowser(); } catch (e) { results.push({ name: 'extension-less browser (Playwright) starts', ok: false, detail: String((e as Error).message) }); }
+    viaBridge = await runBridgeChecks(bctx, browser);
+  }
+  await runExtraChecks(bctx);
+  // The pulls run from GST Keeper in the extension-less browser, through the bridge (as in the office),
+  // unless GSTK_PULLS_VIA=helper-window or the bridge is down.
+  if (viaBridge && process.env.GSTK_PULLS_VIA !== 'helper-window') appExec = viaBridge;
+
   if (!process.env.GSTK_SKIP_PULLS) {
     await runPullChecks({
-      ext, appWin: () => appWin!, check, until: until as any, sleep, dbCalls, portalReqs,
+      ext, appExec: (code: string) => appExec(code), check, until: until as any, sleep, dbCalls, portalReqs,
       addRoute: (r) => extraRoutes.unshift(r as any), client: CLIENT, inBg,
     });
   }
@@ -245,6 +270,7 @@ export async function runHarness(ext: ExtHost) {
   const errors = ext.errors.slice();
   results.push({ name: 'no errors from the extension\'s pages and content scripts', ok: errors.length === 0, detail: errors.join('\n').slice(0, 4000) || undefined });
 
+  if (browser) await browser.quit();
   const out = process.env.GSTK_HELPER_TEST!;
   fs.writeFileSync(out, JSON.stringify({ results, dbCalls: dbCalls.slice(-120), portalReqs: portalReqs.slice(-120) }, null, 2));
   ext.flush();

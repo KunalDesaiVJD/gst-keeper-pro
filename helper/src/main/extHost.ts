@@ -52,14 +52,33 @@ export interface ExtHostOptions {
   windowDefaults?: BrowserWindowConstructorOptions;
   /** Called for every new browser window (menus, title). */
   onWindow?: (win: BrowserWindow) => void;
+  /** An extra unpacked extension (e.g. the firm's CAPTCHA filler): its own id and IPC prefix; it shares the primary's windows. */
+  extra?: { primary: ExtHost; id: string; ipc: string };
 }
 
+/** A stable 32-letter (a-p) id for a folder name, as Chrome makes ids. */
+export function extIdFor(name: string): string {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const h: Buffer = require('node:crypto').createHash('sha256').update('gstk-extra:' + name).digest();
+  return [...h.subarray(0, 16)].map((b) => String.fromCharCode(97 + (b >> 4)) + String.fromCharCode(97 + (b & 15))).join('');
+}
+
+/** Extension files are served from gstk-ext://<id>/; one handler per session for every extension. */
+const extRoots = new Map<string, string>();
+const servedSessions = new WeakSet<Session>();
+
+
 export class ExtHost {
-  readonly id = EXT_ID;
+  readonly id: string;
+  /** IPC channel prefix ('ext' for GST Keeper's extension). */
+  readonly P: string;
+  private siblings: ExtHost[] = [];
+  /** Relay windows (the local bridge's): hidden, never a portal window. */
+  readonly relayIds = new Set<number>();
   readonly manifest: any;
   readonly ses: Session;
   private contexts = new Map<number, { kind: CtxKind; wc: WebContents; win: BrowserWindow }>();
-  private tabs = new Map<number, TabRec>();
+  readonly tabs: Map<number, TabRec>;
   private store: { local: Record<string, any>; session: Record<string, any> } = { local: {}, session: {} };
   private storeFile: string;
   private saveTimer: NodeJS.Timeout | null = null;
@@ -76,9 +95,13 @@ export class ExtHost {
   readonly errors: string[] = [];
 
   constructor(private opts: ExtHostOptions) {
+    this.id = opts.extra ? opts.extra.id : EXT_ID;
+    this.P = opts.extra ? opts.extra.ipc : 'ext';
+    this.tabs = opts.extra ? opts.extra.primary.tabs : new Map<number, TabRec>();
+    if (opts.extra) opts.extra.primary.siblings.push(this);
     this.manifest = JSON.parse(fs.readFileSync(path.join(opts.extDir, 'manifest.json'), 'utf8'));
     this.ses = session.fromPartition(PARTITION);
-    this.storeFile = path.join(opts.dataDir, 'extension-storage.json');
+    this.storeFile = path.join(opts.dataDir, opts.extra ? `extension-storage-${this.id}.json` : 'extension-storage.json');
     try { this.store.local = JSON.parse(fs.readFileSync(this.storeFile, 'utf8')) || {}; } catch { this.store.local = {}; }
   }
 
@@ -95,23 +118,34 @@ export class ExtHost {
   }
 
   // ------------------------------------------------------------------ start
+  get name(): string { return String(this.manifest.name || this.id); }
+  get isExtra(): boolean { return !!this.opts.extra; }
+  get extDir(): string { return this.opts.extDir; }
+
   start() {
     this.serveFiles();
     this.wireIpc();
-    this.wireNetwork();
-    this.wireDownloads();
-    this.startBackground();
+    if (!this.opts.extra) {
+      this.wireNetwork();
+      this.wireDownloads();
+    }
+    if (this.manifest.background && (this.manifest.background.service_worker || (this.manifest.background.scripts || []).length)) this.startBackground();
+    else this.backgroundReady = true;
   }
 
   private serveFiles() {
-    const root = path.resolve(this.opts.extDir);
+    extRoots.set(this.id, path.resolve(this.opts.extDir));
+    if (servedSessions.has(this.ses)) return;
+    servedSessions.add(this.ses);
     this.ses.protocol.handle(EXT_SCHEME, async (req) => {
       const u = new URL(req.url);
+      const root = extRoots.get(u.hostname);
+      if (!root) return new Response('not found', { status: 404 });
       let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
       if (rel === '_background.html') {
         return new Response('<!doctype html><meta charset="utf-8"><title>GST Keeper extension background</title>', { headers: { 'content-type': 'text/html' } });
       }
-      if (!rel) rel = 'popup.html';
+      if (!rel) rel = 'index.html';
       const file = path.resolve(root, rel);
       if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
         return new Response('not found', { status: 404 });
@@ -129,7 +163,7 @@ export class ExtHost {
       show,
       width: size?.width || 420,
       height: size?.height || 640,
-      title: kind === 'popup' ? 'GST Keeper extension' : `GST Keeper ${kind}`,
+      title: kind === 'popup' ? this.name : `${this.name} ${kind}`,
       icon: this.opts.iconPath,
       autoHideMenuBar: true,
       webPreferences: {
@@ -141,7 +175,7 @@ export class ExtHost {
         webSecurity: false, // an extension page with host permissions: no CORS for the portal and the database
         backgroundThrottling: false,
         additionalArguments: [
-          `--gstk-kind=${kind}`, `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`,
+          `--gstk-kind=${kind}`, `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`, `--gstk-ipc=${this.P}`,
         ],
       },
     });
@@ -186,6 +220,14 @@ export class ExtHost {
     return this.popupWin;
   }
 
+  /** The extension's options page (manifest options_ui / options_page), else its popup. */
+  openOptions() {
+    const page = (this.manifest.options_ui && this.manifest.options_ui.page) || this.manifest.options_page;
+    if (!page) return this.openPopup();
+    const win = this.extPageWindow('popup', page, true, { width: 820, height: 720 });
+    return win;
+  }
+
   openBackgroundDevTools() { this.bgWin?.webContents.openDevTools({ mode: 'detach' }); }
 
   private watchErrors(wc: WebContents, label: string) {
@@ -203,27 +245,35 @@ export class ExtHost {
   }
 
   // ------------------------------------------------------------------ tabs
-  private tabWebPreferences() {
+  private tabWebPreferences(o: { partition?: string; relay?: boolean } = {}) {
+    // Extra extensions' content scripts run in every window too (preload/tab.ts).
+    const extras = this.siblings.map((x) => ({ dir: x.opts.extDir, id: x.id, ipc: x.P }));
     return {
-      partition: PARTITION,
+      partition: o.partition || PARTITION,
       preload: path.join(__dirname, '..', 'preload', 'tab.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      additionalArguments: [`--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`],
+      additionalArguments: [
+        `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`,
+        ...(extras.length ? [`--gstk-extras=${encodeURIComponent(JSON.stringify(extras))}`] : []),
+        ...(o.relay ? ['--gstk-relay=1'] : []),
+      ],
     };
   }
 
   /** A browser window (a "tab" to the extension). */
-  openTab(url: string, o: { show?: boolean | 'inactive'; width?: number; height?: number; openerTabId?: number } = {}): BrowserWindow {
+  openTab(url: string, o: { show?: boolean | 'inactive'; width?: number; height?: number; openerTabId?: number; partition?: string; relay?: boolean } = {}): BrowserWindow {
+    if (this.opts.extra) return this.opts.extra.primary.openTab(url, o);
     const win = new BrowserWindow({
       width: o.width || 1280,
       height: o.height || 860,
       show: false,
       icon: this.opts.iconPath,
       ...(this.opts.windowDefaults || {}),
-      webPreferences: this.tabWebPreferences(),
+      webPreferences: this.tabWebPreferences({ partition: o.partition, relay: o.relay }),
     });
+    if (o.relay) this.relayIds.add(win.webContents.id);
     this.adoptTab(win, o.openerTabId);
     if (o.show === 'inactive') win.showInactive();
     else if (o.show !== false) win.show();
@@ -236,7 +286,7 @@ export class ExtHost {
     const id = wc.id;
     this.tabs.set(id, { wc, win, openerTabId, createdAt: Date.now() });
     this.watchErrors(wc, 'tab');
-    const upd = (change: any) => { if (!wc.isDestroyed()) this.emit('tabs.onUpdated', [id, change, this.tabInfo(id)]); };
+    const upd = (change: any) => { if (!wc.isDestroyed()) this.emitAll('tabs.onUpdated', [id, change, this.tabInfo(id)]); };
     wc.on('did-start-loading', () => upd({ status: 'loading' }));
     wc.on('did-navigate', (_e, url) => upd({ status: 'loading', url }));
     wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) upd({ url }); });
@@ -245,7 +295,8 @@ export class ExtHost {
     const windowId = win.id;
     win.on('closed', () => {
       this.tabs.delete(id);
-      this.emit('tabs.onRemoved', [id, { windowId, isWindowClosing: true }]);
+      this.relayIds.delete(id);
+      this.emitAll('tabs.onRemoved', [id, { windowId, isWindowClosing: true }]);
     });
     wc.setWindowOpenHandler(() => ({
       action: 'allow',
@@ -255,7 +306,7 @@ export class ExtHost {
       },
     }));
     wc.on('did-create-window', (child) => this.adoptTab(child, id));
-    this.opts.onWindow?.(win);
+    if (!this.relayIds.has(id)) this.opts.onWindow?.(win);
   }
 
   private tabInfo(id: number): any {
@@ -389,18 +440,24 @@ export class ExtHost {
         };
         this.replies.set(mid, onReply);
         wc.once('destroyed', gone);
-        try { wc.send('ext:deliver', mid, msg, sender); } catch { gone(); }
+        try { wc.send(`${this.P}:deliver`, mid, msg, sender); } catch { gone(); }
       }
     });
   }
 
+  /** A tab event: to this extension and the extra ones (they share the windows). */
+  emitAll(name: string, args: any[]) {
+    this.emit(name, args);
+    for (const x of this.siblings) x.emit(name, args);
+  }
+
   emit(name: string, args: any[]) {
-    for (const c of this.contexts.values()) if (!c.wc.isDestroyed()) c.wc.send('ext:event', name, args);
+    for (const c of this.contexts.values()) if (!c.wc.isDestroyed()) c.wc.send(`${this.P}:event`, name, args);
   }
 
   private broadcastStorage(changes: any, area: string) {
     const all = [...this.contexts.values()].map((c) => c.wc).concat([...this.tabs.values()].map((t) => t.wc));
-    for (const wc of all) if (!wc.isDestroyed()) wc.send('ext:storageChanged', changes, area);
+    for (const wc of all) if (!wc.isDestroyed()) wc.send(`${this.P}:storageChanged`, changes, area);
   }
 
   // ------------------------------------------------------------------ storage
@@ -456,25 +513,26 @@ export class ExtHost {
       if (!this.isOurs(e.sender)) return { __error: 'not an extension context' };
       try { return await fn(e, ...a); } catch (err) { return { __error: String((err as Error)?.message || err) }; }
     };
-    ipcMain.handle('ext:sendMessage', safe((e, msg) => {
+    ipcMain.handle(`${this.P}:sendMessage`, safe((e, msg) => {
       // runtime.sendMessage reaches the extension's pages (never content scripts), never the sender itself.
       const targets = [...this.contexts.values()].filter((c) => c.wc.id !== e.sender.id && !c.wc.isDestroyed()).map((c) => c.wc);
       return this.deliver(targets, msg, this.senderOf(e.sender));
     }));
-    ipcMain.on('ext:reply', (_e: IpcMainEvent, mid: number, responded: boolean, value: any) => {
+    ipcMain.on(`${this.P}:reply`, (_e: IpcMainEvent, mid: number, responded: boolean, value: any) => {
       const r = this.replies.get(mid);
       if (r) r(responded, value);
     });
-    ipcMain.on('ext:backgroundReady', (e: IpcMainEvent, ok: boolean, err?: string) => {
+    ipcMain.on(`${this.P}:backgroundReady`, (e: IpcMainEvent, ok: boolean, err?: string) => {
       if (!this.contexts.has(e.sender.id)) return;
       this.backgroundReady = !!ok;
       this.backgroundError = ok ? null : (err || 'unknown error');
       if (!ok) this.errors.push('[background] ' + this.backgroundError);
       log.info('extension background', ok ? 'started' : 'FAILED: ' + err, '— version', this.version);
     });
-    ipcMain.on('ext:openPopup', () => { this.openPopup(); });
-    ipcMain.on('ext:reload', () => { this.restartBackground(); });
-    ipcMain.handle('ext:storage', safe((_e, area: 'local' | 'session', op: string, arg: any) => {
+    ipcMain.on(`${this.P}:openPopup`, () => { this.openPopup(); });
+    ipcMain.on(`${this.P}:openOptions`, () => { this.openOptions(); });
+    ipcMain.on(`${this.P}:reload`, () => { this.restartBackground(); });
+    ipcMain.handle(`${this.P}:storage`, safe((_e, area: 'local' | 'session', op: string, arg: any) => {
       if (area !== 'local' && area !== 'session') throw new Error('no storage area ' + area);
       if (op === 'get') return this.getStorage(area, arg);
       if (op === 'set') { this.setStorage(area, arg); return true; }
@@ -482,15 +540,15 @@ export class ExtHost {
       if (op === 'clear') { this.removeStorage(area, Object.keys(this.store[area]).filter((k) => !k.startsWith('__helper_'))); return true; }
       throw new Error('storage.' + op);
     }));
-    ipcMain.handle('ext:tabs', safe((_e, op: string, a: any[]) => this.tabsOp(op, a || [])));
-    ipcMain.handle('ext:windows', safe((_e, op: string, a: any[]) => this.windowsOp(op, a || [])));
-    ipcMain.handle('ext:getContexts', safe((_e, f: any) => {
+    ipcMain.handle(`${this.P}:tabs`, safe((_e, op: string, a: any[]) => this.tabsOp(op, a || [])));
+    ipcMain.handle(`${this.P}:windows`, safe((_e, op: string, a: any[]) => this.windowsOp(op, a || [])));
+    ipcMain.handle(`${this.P}:getContexts`, safe((_e, f: any) => {
       const map: Record<CtxKind, string> = { background: 'BACKGROUND', popup: 'POPUP', offscreen: 'OFFSCREEN_DOCUMENT' };
       return [...this.contexts.values()].map((c) => ({ contextType: map[c.kind], documentUrl: c.wc.getURL() }))
         .filter((c) => !f.contextTypes || f.contextTypes.includes(c.contextType));
     }));
-    ipcMain.handle('ext:idle', safe((_e, secs: number) => powerMonitor.getSystemIdleState(Math.max(15, Number(secs) || 60))));
-    ipcMain.handle('ext:notify', safe((_e, op: string, nid: string, o: any) => {
+    ipcMain.handle(`${this.P}:idle`, safe((_e, secs: number) => powerMonitor.getSystemIdleState(Math.max(15, Number(secs) || 60))));
+    ipcMain.handle(`${this.P}:notify`, safe((_e, op: string, nid: string, o: any) => {
       if (op === 'clear') { const n = this.notes.get(nid); if (n) n.close(); this.notes.delete(nid); return !!n; }
       if (!Notification.isSupported()) return nid;
       const n = new Notification({ title: String(o.title || 'GST Keeper'), body: String(o.message || ''), icon: this.opts.iconPath, silent: !!o.silent });
@@ -500,7 +558,7 @@ export class ExtHost {
       n.show();
       return nid;
     }));
-    ipcMain.handle('ext:offscreen', safe(async (_e, op: string, p: any) => {
+    ipcMain.handle(`${this.P}:offscreen`, safe(async (_e, op: string, p: any) => {
       const alive = this.offscreenWin && !this.offscreenWin.isDestroyed();
       if (op === 'has') return !!alive;
       if (op === 'close') { if (alive) this.offscreenWin!.destroy(); this.offscreenWin = null; return undefined; }
@@ -511,7 +569,7 @@ export class ExtHost {
       await new Promise<void>((res) => { win.webContents.once('did-finish-load', () => res()); win.webContents.once('did-fail-load', () => res()); });
       return undefined;
     }));
-    ipcMain.handle('ext:dnr', safe((_e, op: string, o: any) => {
+    ipcMain.handle(`${this.P}:dnr`, safe((_e, op: string, o: any) => {
       const rules: any[] = this.store.local.__helper_dnr || [];
       if (op === 'get') return o && o.ruleIds ? rules.filter((r) => o.ruleIds.includes(r.id)) : rules;
       const remove = new Set<number>([...(o.removeRuleIds || []), ...((o.addRules || []).map((r: any) => r.id))]);
@@ -520,7 +578,7 @@ export class ExtHost {
       this.scheduleSave();
       return undefined;
     }));
-    ipcMain.handle('ext:downloads', safe((e, op: string, q: any) => {
+    ipcMain.handle(`${this.P}:downloads`, safe((e, op: string, q: any) => {
       if (op === 'download') {
         if (!q.url) throw new Error('downloads.download needs a url');
         const before = this.nextDl;

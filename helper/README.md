@@ -1,103 +1,127 @@
 # GST Keeper Helper (beta)
 
-A small Windows app: **GST Keeper with the GST Keeper extension built in.**
-GST Keeper and the GST portal open inside the Helper, and the extension in
-`extension/` runs inside it **unchanged**, so every pull, push, sync, pairing
-and scheduled sync works exactly as it does in Chrome. Nothing in the database
-or the app changes for it. The Chrome extension keeps working; a PC can use
-either.
+A small Windows **tray app that runs the GST Keeper extension** for GST Keeper
+open in your own browser. You keep using GST Keeper on the web in Chrome, as
+today, with no extension installed in that Chrome. When GST Keeper asks for the
+extension (Login to portal, Pull, Sync now, push), it reaches the Helper on the
+same PC, and the Helper opens the GST portal in its own window and does the job.
+
+The extension in `extension/` runs inside the Helper **unchanged**: pairing,
+portal passwords, pulls, pushes and scheduled syncs work exactly as in Chrome,
+on the same tables. Nothing in the database changes. The Chrome extension keeps
+working too: a browser that has the extension uses it, and never the Helper.
 
 ## Installing (each PC, once)
 
-1. In GST Keeper, click the **monitor-with-arrow icon** next to Logout at the
-   bottom of the sidebar ("Install GST Keeper Helper (beta)"), or use the zip
-   you were given.
-   - **Installer** (`GSTKeeperHelper-Setup.exe`): run it. It installs for the
-     signed-in Windows user only, with no administrator rights, and puts a
-     shortcut on the desktop and in the Start menu.
+1. Get the Helper:
+   - **Installer** (`GSTKeeperHelper-Setup.exe`, once released): from GST
+     Keeper, the monitor-with-arrow icon next to Logout ("Install GST Keeper
+     Helper (beta)"). It installs for the signed-in Windows user only, with no
+     administrator rights.
    - **Zip** (`GSTKeeperHelper-<version>-win-x64.zip`, for testing): unzip it
      into a folder, for example `Documents\GST Keeper Helper`, and run
      `GST Keeper Helper.exe`. A zip copy does **not** update itself.
 2. Windows SmartScreen says "Windows protected your PC", because the Helper is
-   not code-signed yet: click **More info**, then **Run anyway**. (A code-signing
-   certificate removes this; see "Code signing".)
-3. The Helper opens GST Keeper (the address comes from the extension's own
-   settings). **Sign in as usual.** On the first sign-in GST Keeper pairs the
-   Helper's extension by itself, exactly as it pairs a Chrome; nothing to do.
-4. That's it. Use GST Keeper inside the Helper window: every "Pull", "Sync now",
-   "Login to portal" and push opens the portal in a Helper window and runs.
+   not code-signed: click **More info**, then **Run anyway**.
+3. The Helper shows a notice and sits in the **tray** (bottom right, next to the
+   clock; it may be under the ^ arrow). There is no GST Keeper window in it.
+4. Open GST Keeper **in Chrome** as usual and sign in. The page finds the Helper
+   by itself (about 2 seconds after a page asks for the extension) and pairs it
+   on sign-in, exactly as it pairs a Chrome extension.
+5. **Chrome may ask once**: "gst... wants to access other apps and services on
+   this device" (Chrome's local network access). Click **Allow**. If it was
+   blocked: click the icon left of the address → **Site settings** → **Local
+   network access** → **Allow**, then reload the page. GST Keeper shows "GST
+   Keeper Helper is not reachable on this PC" with these steps when it can't
+   reach a Helper it used before.
+
+**Until the app change is merged**, live GST Keeper doesn't know the Helper.
+To test now, run GST Keeper from this branch on the same PC: `npm ci` and
+`npm run dev` in the repository root, then open `http://localhost:8080` in
+Chrome (the Helper accepts that address too). Chrome must have the GST Keeper
+extension **disabled** for the test (with the extension on, the page uses it).
 
 ## Using it
 
-- **Menus:** *GST Keeper* (home, open GST portal, the extension's own window
-  with the sync status and "Run scheduled syncs in this Chrome", Downloads
-  folder, quit), *Navigate* (Back `Alt+←`, Forward `Alt+→`, Reload `F5`),
-  *View* (zoom, developer tools), *Help* (versions, check for updates, start
-  with Windows, log folder, restart the extension).
-- **CAPTCHA:** type it on the portal page as in Chrome. The CAPTCHA-filler
-  Chrome extension some PCs use is **not** inside the Helper, so CAPTCHAs are
-  typed by hand here (scheduled syncs on a PC that relies on the filler should
-  stay in that Chrome for now).
-- **Closing the window** keeps the Helper in the tray (bottom right, next to the
-  clock) so running pulls and scheduled syncs go on. Tray icon → **Quit** stops it.
-- **Downloads** (portal PDFs, Excel files) go to the Windows Downloads folder
-  without asking.
-- It **starts with Windows** (hidden in the tray). Turn this off under
-  Help → Start when Windows starts.
-- One portal login session is shared by all Helper windows, like one Chrome
-  profile. The Helper's data (extension storage, cookies) is in
+- **Tray menu:** status (extension running, GST Keeper tabs linked), Open GST
+  Keeper (in your browser), Open GST portal, Extension (sync status: the
+  extension's own popup, with "Run scheduled syncs in this Chrome"), Downloads
+  folder, Other extensions, Check for updates, Start when Windows starts, Open
+  log folder, Restart the extension, Quit.
+- **Portal windows** open from the Helper with a small menu (Back `Alt+←`,
+  Forward `Alt+→`, Reload `F5`, zoom, developer tools). Type the CAPTCHA there.
+- **Downloads** (portal PDFs, Excel files) go to the Windows Downloads folder.
+- It **starts with Windows** (in the tray). Turn this off in the tray menu.
+- The Helper's data (extension storage, cookies, extra extensions) is in
   `%APPDATA%\GST Keeper Helper`.
+
+## The CAPTCHA filler (your own extension)
+
+GST Keeper never solves CAPTCHAs itself. A firm that uses a CAPTCHA-filler
+Chrome extension can load **that extension** in the Helper (best effort: the
+Helper provides the common chrome.* features; an extension needing more may not
+work):
+
+1. Get the extension as an unpacked folder (the folder that holds its
+   `manifest.json`; from a `.crx`/`.zip`, unzip it).
+2. Tray → **Other extensions → Open the extensions folder…** (it is
+   `%APPDATA%\GST Keeper Helper\extensions`) and copy the folder in, e.g.
+   `extensions\captcha-filler\manifest.json`.
+3. Tray → **Other extensions → Restart the Helper to load them**.
+4. Tray → **Other extensions → <its name> → Settings** opens its options page:
+   type its API key there, as you did in Chrome. Its scripts then run on the
+   portal pages the Helper opens.
 
 ## Updates: how they reach every PC
 
 - **Who publishes:** whoever maintains GST Keeper pushes a tag
   `helper-v<version>` (the version in `helper/package.json`, e.g.
-  `helper-v0.2.0`). The GitHub Action **Helper release**
-  (`.github/workflows/helper-release.yml`) then builds the installer on
-  Windows, runs the end-to-end check, and publishes a GitHub Release with
+  `helper-v0.3.0`). The GitHub Action **Helper release**
+  (`.github/workflows/helper-release.yml`) builds the installer on Windows,
+  runs the end-to-end check, and publishes a GitHub Release with
   `GSTKeeperHelper-Setup.exe`, the zip and `latest.yml`.
 - **How PCs pick it up:** every installed Helper checks GitHub 20 seconds after
   it starts and then every 4 hours, downloads a newer version in the
   background, and installs it the next time the Helper quits or restarts. When
-  one is ready, the tray and Help menu show **Restart to update** and Windows
-  shows a notice. Nobody has to visit each PC.
+  one is ready the tray shows **Restart to update** and Windows shows a notice.
+  GST Keeper pages reconnect by themselves after the restart.
 - **A new extension version:** change `extension/` as always, bump
   `helper/package.json`'s version, and push the tag. The Helper carries the
-  repository's `extension/` at that tag, so the extension updates with it. The
-  app's `MIN_EXTENSION_VERSION` check sees the built-in extension's version,
-  just as it does for Chrome.
-- The installer download link in GST Keeper is the build setting
-  `VITE_HELPER_DOWNLOAD_URL` (Vercel → Settings → Environment Variables), e.g.
+  repository's `extension/` at that tag. The app's `MIN_EXTENSION_VERSION`
+  check sees the built-in extension's version, as it does for Chrome.
+- The install link in GST Keeper is the build setting `VITE_HELPER_DOWNLOAD_URL`
+  (Vercel → Settings → Environment Variables), e.g.
   `https://github.com/<owner>/<repo>/releases/latest/download/GSTKeeperHelper-Setup.exe`.
-  Unset = no button. ("latest" always points at the newest release, so the
-  link never changes.)
+  Unset = no button.
 - electron-updater reads the repository's **latest** GitHub release, so the
   newest release of this repository must stay a Helper release.
-
-## Code signing
-
-Unsigned builds trigger SmartScreen on first run. To sign, add the repository
-secrets `WIN_CSC_LINK` (the .pfx, base64 or URL) and `WIN_CSC_KEY_PASSWORD`;
-the workflow signs automatically when they exist. Nothing else changes.
 
 ## How it works (for developers)
 
 - `src/main/extHost.ts` runs the extension: its service worker
   (`background.js` + `runner.js`) in a hidden window under the private scheme
-  `gstk-ext://`, its content scripts (`inject.js` in the page's own world at
-  document start; `db.js`, `filedpdf.js`, `content.js`, `appbridge.js` in an
-  isolated world) in every window, and a `chrome.*` stand-in
-  (`src/shared/chromeShim.ts`): runtime messaging, storage (a JSON file),
-  tabs/windows (Helper windows), alarms, downloads (Downloads folder),
-  notifications, idle, the offscreen page, declarativeNetRequest header rules
-  (session webRequest) and portal cookies on the background's own fetches.
-- `chrome.runtime.id` is the extension's fixed id; the app bridge, sender
-  checks (`senderKind`, the offscreen page's own check) and pairing behave as in
-  Chrome.
-- The extension bundled is `../extension` (or `HELPER_EXTENSION_DIR`, e.g. a
-  firm's build from `node scripts/build-extension.mjs`). Its `config.js`
-  `APP_ORIGINS` gives the GST Keeper address; more than one address shows a
-  "GST Keeper address" choice in the menu.
+  `gstk-ext://`, its content scripts in every portal window (`inject.js` in the
+  page's world at document start, the others in an isolated world), and a
+  `chrome.*` stand-in (`src/shared/chromeShim.ts`): messaging, storage (a JSON
+  file), tabs/windows, alarms, downloads, notifications, idle, the offscreen
+  page, declarativeNetRequest header rules and portal cookies.
+- `src/main/bridge.ts` is the **local bridge**: a WebSocket server on
+  `127.0.0.1:47815` (47816–47819 if busy), never on the network, that accepts
+  only the GST Keeper addresses in the extension's `config.js` `APP_ORIGINS`
+  (plus `http://localhost:8080` for development). Each GST Keeper tab that
+  connects gets a hidden **relay window** at GST Keeper's own address (served by
+  the Helper, never fetched), where the extension's real `appbridge.js` runs:
+  the page's window messages are re-posted there, and appbridge's answers go
+  back. To the extension that window is the GST Keeper tab; to the app the
+  Helper is the extension.
+- `src/lib/helperBridge.ts` (the app) is the page's end: started in
+  `src/main.tsx`, it connects only when a page asks for the extension
+  (`__gstkAppReady`) and no extension answers within 1.5 s; it forwards the
+  app's `__gstk…` requests and re-posts the answers. `vercel.json` allows
+  `ws://127.0.0.1:*` in `connect-src`.
+- Extra extensions (`%APPDATA%\GST Keeper Helper\extensions\<name>`) each get
+  their own host (own id, storage file and IPC prefix), share the portal
+  windows, and run their content scripts with their own `chrome`.
 
 ### Commands
 
@@ -107,31 +131,36 @@ npm run build        # tsc + icons
 npm run dev          # build and run (uses ../extension)
 npm run test:e2e     # end-to-end check (xvfb on Linux)
 npm run dist:win     # Windows zip  -> release/
-npm run dist:win:all # Windows installer + zip (needs Windows or wine for the installer)
+npm run dist:win:all # Windows installer + zip
 npm run release      # publish to GitHub Releases (needs GH_TOKEN)
 ```
 
 `npm run test:e2e` starts the Helper with the real extension against a local
-HTTPS server that stands in for GST Keeper, the GST portal and the database at
-their real addresses (Chromium's host-resolver-rules), and checks: the
-background starts with no errors; the app bridge reports the extension version
-and pairs; a portal login job runs end to end (app → background → database with
-`x-gst-device` → portal tab filled with username and password, waiting at the
-CAPTCHA); content script ↔ background messages; the Referer rule and portal
-cookies on background fetches; storage change events; `inject.js` in the page
-world; the scheduled-sync runner; alarms; a download landing and being heard;
-the offscreen page reading it back; the popup; notifications and idle.
+HTTPS server standing in for GST Keeper, the GST portal and the database at
+their real addresses. Besides the extension checks (background, messaging,
+storage, alarms, downloads, offscreen, popup, seven pull modes, two windows,
+closing mid-job, the scheduled runner), it opens GST Keeper in a **separate
+Chromium with no extension** (Playwright, `scripts/extless-browser.cjs`, running
+the app's own `helperBridge.ts`) and checks: the page sees the extension's
+version through the Helper and pairs; a portal login from that page opens and
+fills the portal in the Helper; every pull runs from that page through the
+bridge; a page from another address is refused; and an extra extension (a fake
+fixture in `test/fixtures/fakecaptcha`, never a solver) loads with its
+background, options page and content script. Without Playwright or the app's
+`node_modules`, the extension-less browser checks are skipped and say so.
 
 ## Troubleshooting
 
-- **"This page could not be opened"**: no internet, or the address is blocked;
-  press Try again.
-- **GST Keeper says the extension is not installed**: Help → Restart the
-  extension, then reload (F5). The log is under Help → Open log folder
-  (`main.log`).
-- **Pulls say "not paired"**: sign out of GST Keeper inside the Helper and sign
-  in again; it pairs on sign-in.
-- **Update not arriving**: Help → Check for updates. A zip copy never updates;
+- **GST Keeper still says "Install/enable the GST Keeper browser extension"**:
+  check the Helper is running (tray), allow Chrome's local network access for
+  the site (step 5 above), and reload. Live GST Keeper needs the app change
+  merged first (see "Until the app change is merged").
+- **The tray says "GST Keeper link: NOT RUNNING"**: another program uses ports
+  47815–47819, or a second copy runs. Quit all copies and start it again.
+- **Pulls say "not paired"**: sign out of GST Keeper and sign in again; it
+  pairs on sign-in.
+- **Update not arriving**: tray → Check for updates. A zip copy never updates;
   install with `GSTKeeperHelper-Setup.exe`.
+- **Logs**: tray → Open log folder (`main.log`).
 - **Start over**: quit the Helper and delete `%APPDATA%\GST Keeper Helper`
-  (this forgets the pairing and the extension's settings).
+  (this forgets the pairing, the extension's settings and extra extensions).
