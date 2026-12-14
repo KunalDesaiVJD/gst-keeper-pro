@@ -1308,21 +1308,31 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // POSITION (12 Dec 2026): Rule 43 runs on the capital goods register's common-use assets, so its shortfall and
   // interest reach Payables whenever the register holds one in the year, whether or not the Rule 42 switch
   // ("Use for GSTR-9 7C / 7D") is on: the switch decides what 7C / 7D report, not whether the client owes the
-  // reversal. Rule 42 stays on its switch; with the switch off a shortfall it shows is flagged, never carried.
-  // Workings locked before PAY_R43_FROM keep the earlier rule (both on the switch) while locked.
+  // reversal. POSITION (14 Dec 2026, Kunal): Rule 42 follows the same rule: its still-to-reverse and interest
+  // reach Payables with the switch off too (a liability either way; the switch decides only what 7C reports).
+  // Workings locked before PAY_R43_FROM keep both on the switch, and those locked before PAY_R42_FROM keep
+  // Rule 42 on the switch (flagged "not carried" when off), while locked.
   const r43Carried = r42Turnover && !ctx.noItcBuilder && (r42On || (!ctx.payR43Legacy && r43.commonCount > 0));
+  // With the switch off, a Rule 42 reversal typed in Table 7 (7C) above what the working's periods show as
+  // reversed in the GSTR-3Bs means the per-period reversals were never typed: the shortfall would count that
+  // reversal again, so it is flagged (type the reversals per period) and not carried.
+  const r42Typed7C = tin(G.t7.r42);
+  const r42Untyped = !r42On && totalTax(r42Typed7C) > totalTax(r42.reversed) + 0.005;
+  const r42Carried = r42Turnover && !ctx.noItcBuilder && !r42Untyped && (r42On || (!ctx.payR43Legacy && !ctx.payR42Legacy));
   const payNotCarried: Workings['payables']['notCarried'] = [];
-  if (!r42On && r42Turnover && !ctx.noItcBuilder && !ctx.payR43Legacy) {
+  if (!r42Carried && r42Turnover && !ctx.noItcBuilder && !ctx.payR43Legacy) {
     const v = addT(r42.payable, r42.interest);
     if (maxAbs(withT(0, v)) > 0.005) {
-      payNotCarried.push({ key: 'r42', label: 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
+      payNotCarried.push({ key: 'r42', label: r42Untyped
+        ? 'Rule 42 reversal still due with its interest u/s 50: Table 7C is typed but the Rule 42 working shows less reversed in the GSTR-3Bs; type each period’s reversal (ITC reco › 7C/7D · Rule 42/43) to carry it'
+        : 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
     }
   }
   const payInput = payableSide('input', [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
     ...(isNonZeroT(c16Extra) ? [{ key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above Annexure-3 row 3', value: c16Extra }] : []),
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
-    ...(r42On && r42Turnover ? [
+    ...(r42Carried ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
       { key: 'r42Interest', label: 'Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates)', value: r42.interest },
     ] : []),

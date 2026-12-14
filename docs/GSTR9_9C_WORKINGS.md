@@ -1234,15 +1234,18 @@ must say whenever anything is still payable after the DRC-03 set-offs.
   decides what 7C / 7D report, not whether the client owes the reversal: Rule 43's shortfall and its interest are
   carried whenever the capital goods register holds a common-use asset in the year (before, only with the switch
   on, so Shyam Girdhar's 13.40 + 1.20 was on the Rule 43 card but not in Payables). Not for a builder with no
-  ITC, nor with the turnover method off. Rule 42 stays on its switch; with it off, a shortfall the working shows
-  is flagged on Payables, Overview and Review ("not carried"), never added.
+  ITC, nor with the turnover method off.
+- **POSITION (14 Dec 2026, Kunal): Rule 42 follows the same rule.** Its still-to-reverse (final for the year less
+  reversed in the GSTR-3Bs) and interest u/s 50 reach Payables with the switch off too: the switch decides only
+  what 7C reports (Shyam Girdhar FY 2025-26: 28,632.30 + 4,999.19 was on the Rule 42 card, flagged "not carried").
+  Workings locked before `PAY_R42_FROM` keep Rule 42 on the switch while locked (flagged "not carried" when off).
 - **Alert.** `PayableAlert` on Overview, Review (both tabs) and Payables: "The client still has to pay ₹X after the
   set-offs recorded so far", split output / input with the rows it comes from; red above the tolerance, amber
   within it (still unpaid). The E1 export paper carries the same line.
 - **Books-vs-portal lines closed as "Paid through DRC-03"** (§16) are listed on Payables with their tax, beside the
   payable and not added to it (clause 9 and the Annexure-3 rows already carry most of it; adding would count it
   twice). When their tax is more than Payables carries, a warning asks for the rest in Annexure-3 row 4.
-- Workings locked before `PAY_R43_FROM` (`payables.ts`) keep Rule 43 on the switch while locked. Check:
+- Workings locked before `PAY_R43_FROM` (`payables.ts`) keep Rule 42 and Rule 43 on the switch while locked. Check:
   `node scripts/verify-gstr9-rule42.mjs` case 22.
 
 ## 18. Why the system-computed GSTR-9 differs from GSTR-1 / GSTR-1A / 3B: the portal bridge (12 Dec 2026)
