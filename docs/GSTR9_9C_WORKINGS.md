@@ -1196,6 +1196,10 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   2,202.58 claimed in the next FY is its own line, closed by **Claimed next FY (Table 13)**). While a gap is left, the
   timing warning names the months that may carry it (a difference on the gap's head, the same way round) and the
   disposition that fits. Interest u/s 50 on tax paid late still goes in the timing remark.
+  **Reversed in GSTR-3B (Rule 42/43)** (`rev3b`, 14 Dec 2026, Kunal) fits an input month line where the return claims
+  less than the books because that month's GSTR-3B reversed ITC straight in 4B(1) (Rules 38 / 42 / 43, s.17(5)) or
+  4B(2) and the books did not: that month's (quarter's) 4B(1) + 4B(2) must hold at least the difference on every head.
+  That GSTR-9 Table 7 shows the reversal is checked by the Table 7 vs 4B(1) line (`itc.7e4b1`).
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
   each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
   nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a DRC-03 set-off on the output
