@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const src = fs.readFileSync(new URL('../content.js', import.meta.url), 'utf8');
+const src = fs.readFileSync(new URL('../content.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const c0 = src.indexOf('  const LOGIN_ERR_SEL');
 const c1 = src.indexOf('  };', src.indexOf('  const REFUSAL_WORDS')) + 4;
 const f0 = src.indexOf('  function classifyLogin(msgs) {');

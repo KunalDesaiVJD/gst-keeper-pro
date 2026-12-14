@@ -28,6 +28,14 @@ function announce() {
   );
 }
 
+function announceLoginStatus() {
+  Promise.resolve(chrome.storage.local.get('gstk_portal_login_status')).then((stored) => {
+    if (stored && stored.gstk_portal_login_status) {
+      window.postMessage({ __gstkPortalLoginStatus: stored.gstk_portal_login_status }, location.origin);
+    }
+  }).catch(() => {});
+}
+
 window.addEventListener('message', (e) => {
   if (e.source !== window) return;
   // Only the app's own origins — any other page (e.g. any *.vercel.app site) must
@@ -37,7 +45,7 @@ window.addEventListener('message', (e) => {
   if (!d || typeof d !== 'object') return;
 
   // The app (re)mounted and is asking whether the extension is loaded.
-  if (d.__gstkAppReady) { announce(); return; }
+  if (d.__gstkAppReady) { announce(); announceLoginStatus(); return; }
 
   // 0.21.0: the app gives this Chrome its device key (64 hex characters, made by
   // extension_device_pair for the signed-in staff member). Kept in this
@@ -130,14 +138,20 @@ window.addEventListener('message', (e) => {
   }
 
   // The Clients → Credentials "Login" button asked to just log a client into the
-  // GST portal (no return/ledger navigation). Human does the CAPTCHA.
+  // GST portal (no return/ledger navigation).
   if (d.__gstkPortalLogin) {
     const info = d.__gstkPortalLogin;
     if (!info.clientId) return;
     chrome.runtime.sendMessage({ gstk: true, fn: 'startPortalLogin', args: [info] }, (resp) => {
       const ok = resp && resp.ok;
       const error = (resp && resp.error) || (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'failed';
-      window.postMessage({ __gstkPortalLoginResult: ok ? { ok: true } : { ok: false, error } }, location.origin);
+      if (!ok) chrome.storage.local.set({ gstk_portal_login_status: {
+        requestId: info.requestId || null, clientId: info.clientId, clientName: info.clientName || '',
+        status: 'failed', message: error, at: Date.now(),
+      } });
+      window.postMessage({ __gstkPortalLoginResult: ok
+        ? { ok: true, requestId: info.requestId, clientId: info.clientId, clientName: resp.data && resp.data.client }
+        : { ok: false, error, requestId: info.requestId, clientId: info.clientId } }, location.origin);
     });
     return;
   }
@@ -283,6 +297,9 @@ window.addEventListener('message', (e) => {
 // the app page so it can import via its own parser, then clear it.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
+  if (changes.gstk_portal_login_status && changes.gstk_portal_login_status.newValue) {
+    window.postMessage({ __gstkPortalLoginStatus: changes.gstk_portal_login_status.newValue }, location.origin);
+  }
   if (changes.gstk_twob_result) {
     const v = changes.gstk_twob_result.newValue;
     if (v) {
