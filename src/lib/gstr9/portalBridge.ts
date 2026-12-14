@@ -59,6 +59,17 @@ export interface BridgeRow {
   hasTax: boolean;
 }
 
+/**
+ * A GSTR-3B 3.1 line against the GSTR-9 rows the portal builds it from. GSTR-3B carries no
+ * row-wise split of 3.1(a), so these are compared at the total level only (§18).
+ */
+export type BridgeTotalKey = '3b.ab' | '3b.c' | '3b.e';
+export interface BridgeTotalRow extends Omit<BridgeRow, 'key'> {
+  key: BridgeTotalKey;
+  /** The GSTR-9 rows summed, as the user reads them ("4A + 4B + … − 4I"). */
+  rowsText: string;
+}
+
 export interface BridgeMonth {
   month: MonthKey;
   period: string;
@@ -81,6 +92,10 @@ export interface BridgeFinding {
 
 export interface BridgeResult {
   rows: BridgeRow[];
+  /** GSTR-3B 3.1(a)+(b), (c) and (e) for the year against the GSTR-9 rows they cover. */
+  totals: BridgeTotalRow[];
+  /** Months whose 3B 3.1 values are not held (imported before 23 Nov 2026). */
+  threeBValuesMissing: string[];
   months: BridgeMonth[];
   findings: BridgeFinding[];
   g1Held: string[];
@@ -363,10 +378,67 @@ export const buildPortalBridge = (input: BridgeInput): BridgeResult => {
     return row;
   });
 
+  // ─── GSTR-3B 3.1 totals against the GSTR-9 rows they cover ──────────────
+  // 3B has no row-wise split of 3.1(a), so the comparison is at the total level:
+  //   3.1(a)+(b) = 4A + 4B + 4C + 4D + 4E + 4F − 4I + 4J + 4K − 4L  +  5A + 5B (value; tax from Table 4 alone)
+  //   3.1(c)     = 5D + 5E        3.1(e) = 5F
+  // 4G (3.1(d)) has its own row above; 4G1 / 5C1 sit in 3B 3.1.1, outside these lines.
+  const months3b = FY_MONTHS.map((mk, k) => ({ p: periods[k], m: input.months[mk] }));
+  const threeBValuesMissing = months3b.filter((x) => !x.m?.turnover).map((x) => x.p);
+  const threeBHeld = months3b.filter((x) => x.m);
+  const T4_AB: Array<[T4Key, number]> = [['b2c', 1], ['b2b', 1], ['exp', 1], ['sez', 1], ['deemed', 1], ['at', 1], ['cr_nt', -1], ['dr_nt', 1], ['amd_pos', 1], ['amd_neg', -1]];
+  const sumRows = (pick: (key: BridgeRowKey) => ValTax | null | undefined, t4: Array<[T4Key, number]>, t5: T5Key[]): ValTax | null => {
+    let acc: ValTax | null = null;
+    for (const [k, sign] of t4) { const v = pick(`t4.${k}`); if (v) acc = add(acc ?? zero(), v, sign); }
+    for (const k of t5) { const v = pick(`t5.${k}`); if (v) acc = add(acc ?? zero(), { ...zero(), t: v.t }); }
+    return acc ? r2(acc) : null;
+  };
+  const rowOf = (key: BridgeRowKey) => rows.find((x) => x.key === key);
+  const totalRow = (key: BridgeTotalKey, label: string, rowsText: string, t4: Array<[T4Key, number]>, t5: T5Key[],
+    of3b: (m: PortalMonth) => ValTax, cause: (d: ValTax) => string): BridgeTotalRow => {
+    const hasTax = t4.length > 0;
+    const c = calc ? sumRows((k) => calcRow(calc, k), t4, t5) : null;
+    const g = sumRows((k) => rowOf(k)?.g1, t4, t5) ?? zero();
+    const a = sumRows((k) => rowOf(k)?.g1a, t4, t5) ?? zero();
+    const tb = threeBHeld.length ? r2(threeBHeld.reduce((acc, x) => add(acc, of3b(x.m!)), zero())) : null;
+    const row: BridgeTotalRow = { key, label, rowsText, calc: c, g1: g, g1a: a, threeB: tb, diff: null, hasTax };
+    if (!c) { row.notCompared = 'System-computed GSTR-9 not fetched.'; return row; }
+    if (!tb) { row.notCompared = 'As-filed GSTR-3B not pulled.'; return row; }
+    let d = r2(add(c, tb, -1));
+    if (!hasTax) d = { ...d, i: 0, c: 0, s: 0, x: 0 };
+    row.diff = d;
+    if (threeBValuesMissing.length) {
+      row.notCompared = `3B values not held for ${list(threeBValuesMissing)} (imported before 23 Nov 2026): pull the as-filed GSTR-3B again.`;
+      if (!hasTax) row.diff = null;
+    } else if (threeBHeld.length < 12) {
+      row.notCompared = `As-filed GSTR-3B held for ${threeBHeld.length} of 12 months.`;
+    }
+    if (row.diff && anyGap(row.diff) && !row.notCompared) row.cause = cause(row.diff);
+    return row;
+  };
+  const totals: BridgeTotalRow[] = [
+    totalRow('3b.ab', '3B 3.1(a) + 3.1(b): taxable and zero rated', '4A + 4B + 4C + 4D + 4E + 4F − 4I + 4J + 4K − 4L + 5A + 5B (tax: Table 4 alone)',
+      T4_AB, ['zero_rtd', 'sez'],
+      (m) => ({ t: (m.turnover?.taxable ?? 0) + (m.turnover?.zero ?? 0), ...m.outTax }),
+      (d) => (Math.abs(taxOf(d)) > TOL
+        ? (taxOf(d) > 0
+          ? 'GSTR-9 Table 4 carries more tax than 3B 3.1(a)+(b) paid: invoices in GSTR-1 paid in a later 3B, next FY or by DRC-03 (see the month table below).'
+          : '3B paid more tax than the GSTR-1s filed: invoices missing from GSTR-1, advances or RCM put in 3.1(a), or a credit note in GSTR-1 only.')
+        : 'Values differ, tax ties: a credit / debit note on an export or exempt supply (5H / 5I), or a supply put in 3.1(c) in 3B and 4 / 5A in GSTR-1.')),
+    totalRow('3b.c', '3B 3.1(c): nil rated and exempted', '5D + 5E', [], ['exmt', 'nil'],
+      (m) => ({ ...zero(), t: m.turnover?.nilExempt ?? 0 }),
+      () => 'GSTR-1 Table 8 left blank or split differently from 3B, or supplies on which the recipient pays tax (5C) shown in 3.1(c).'),
+    totalRow('3b.e', '3B 3.1(e): non-GST outward supplies', '5F', [], ['non_gst'],
+      (m) => ({ ...zero(), t: m.turnover?.nonGst ?? 0 }),
+      () => 'GSTR-1 Table 8 non-GST column left blank or filled differently from 3B 3.1(e).'),
+  ];
+
   // ─── findings, one per tab where they help ──────────────────────────────
   const findings: BridgeFinding[] = [];
   const f = (x: BridgeFinding) => findings.push(x);
 
+  const ab = totals[0];
+  if (ab.diff && anyGap(ab.diff) && !ab.notCompared) f({ id: 'totals.3b', tab: 'portal', tone: 'info', title: `Table 4 + 5A + 5B differs from 3B 3.1(a)+(b) by ${inr(ab.diff.t)} in value and ${inr(taxOf(ab.diff))} in tax`, text: ab.cause ?? '' });
   if (!calc) f({ id: 'calc.none', tab: 'portal', tone: 'warn', title: 'System-computed GSTR-9 not fetched', text: 'Pull it on the GSTR-9 system computed tab; nothing can be traced without it.' });
 
   // A GSTR-1 or GSTR-1A filed after the calc was pulled: the calc may be stale.
@@ -430,5 +502,5 @@ export const buildPortalBridge = (input: BridgeInput): BridgeResult => {
   f({ id: 'itc.8a', tab: 'itc', tone: 'info', title: 'Why 8A differs from the 2B', text: '8A takes only 2B Table 3(I) of this FY\'s invoices, including 2B of April to October next FY and leaving out last FY\'s invoices; ISD credit (6G) is never in 8A; IMS rejected documents are out. Trace it on Reports › GSTR-2B vs GSTR-8A reconciliation.' });
   f({ id: 'gstr9.t9', tab: 'gstr9', tone: 'info', title: 'Table 9 comes from 3B', text: 'The payable is 3B Table 6.1 (a month with a negative net liability is left blank), so it can differ from the GSTR-1 tax in Table 4. Tax paid by DRC-03 is not in it.' });
 
-  return { rows, months, findings, g1Held, g1Missing, g1NextHeld, g1NextMissing, g1aFiled, nextFyAmendments, priorFyAmendments };
+  return { rows, totals, threeBValuesMissing, months, findings, g1Held, g1Missing, g1NextHeld, g1NextMissing, g1aFiled, nextFyAmendments, priorFyAmendments };
 };
