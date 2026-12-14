@@ -1,6 +1,6 @@
 // Polling that stands in for Supabase Realtime.
 //
-// Since 20261216100000_trusted_identity.sql a row is readable only when the
+// Since 20261217100000_trusted_identity.sql a row is readable only when the
 // request carries x-gst-session (src/lib/changeLogHeaders.ts). Realtime's
 // postgres_changes checks RLS without the request's headers, so its events
 // no longer arrive. Each screen keeps its realtime subscription (harmless,

@@ -135,7 +135,12 @@ export async function downloadPdf(url: string, opts: {
     }));
     if (buf.byteLength > maxBytes) throw new DocumentError(`the PDF is larger than ${Math.round(maxBytes / 1048576)} MB`, 'too_large', false);
     const image = opts.allowImages ? imageType(buf) : null;
-    if (!image && !isPdf(buf)) throw new DocumentError('the document is not a PDF', 'not_pdf', false);
+    if (!image && !isPdf(buf)) {
+      // A photo of a page under a .pdf name is read only through the gateway
+      // that opens files (§44): it says so, so the row is not taken for a broken file.
+      const photo = imageType(buf);
+      throw new DocumentError(photo ? `the document is a photo (${photo === 'image/png' ? 'PNG' : 'JPG'}) stored under a .pdf name, not a PDF` : 'the document is not a PDF', 'not_pdf', false);
+    }
     return { bytes: buf, sha256: await sha256Hex(buf), mediaType: image ?? 'application/pdf' };
   } finally {
     clearTimeout(timer);

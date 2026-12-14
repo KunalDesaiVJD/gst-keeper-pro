@@ -29,7 +29,7 @@ rm -f "/tmp/$db.schema.sql"
 psql_q -f "$base/seed.sql" >/dev/null || { echo "FAILED loading baseline/seed.sql"; exit 1; }
 echo "ok   baseline"
 
-ours="20261216100000_trusted_identity.sql 20261216110000_duties.sql 20261216120000_approvals.sql 20261216130000_policies.sql"
+ours="20261217100000_trusted_identity.sql 20261217110000_duties.sql 20261217120000_approvals.sql 20261217130000_policies.sql"
 for f in $(ls "$migs" | grep '\.sql$' | sort); do
   grep -qxF "$f" "$base/manifest.txt" && continue
   psql_q -f "$migs/$f" >/dev/null 2>"/tmp/$db.err" || { echo "FAIL $f"; cat "/tmp/$db.err"; exit 1; }

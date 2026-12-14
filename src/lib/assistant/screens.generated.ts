@@ -1311,7 +1311,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Preview :",
      "Use this reply :",
      "Close",
-     "Use this reply"
+     "Use this reply",
+     "Use as v"
     ]
    },
    {
@@ -1539,6 +1540,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Notice types",
    "Reply templates",
    "Reply rules",
+   "Law library",
    "AI",
    "Learning",
    "Client consent"
@@ -1594,6 +1596,22 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Edit",
      "Request changes to",
      "Approve",
+     "Cancel",
+     "Save"
+    ]
+   },
+   {
+    "tab": "Law library",
+    "component": "LawLibraryTab",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Excel",
+     "PDF",
+     "Add an authority",
+     "Edit",
+     "Withdraw sign-off of",
+     "Sign off",
      "Cancel",
      "Save"
     ]
@@ -2431,6 +2449,12 @@ export const ASSISTANT_PERMISSIONS: AssistantPermission[] = [
   "group": "notices",
   "label": "Edit notice status",
   "description": "Open / close notices, priority, and reply / order / submission details"
+ },
+ {
+  "key": "sign_off_law_library",
+  "group": "notices",
+  "label": "Sign off the GST law library",
+  "description": "Mark a law library authority verified against its source (or withdraw that), so replies may cite it"
  },
  {
   "key": "module_reports",

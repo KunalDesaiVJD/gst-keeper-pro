@@ -123,7 +123,7 @@ export function withChangeLogHeaders(input: RequestInfo | URL, init?: RequestIni
   const url = urlOf(input);
   const rest = url.includes('/rest/v1/');
   // /storage/v1 too: uploads are allowed only to a proven caller (storage
-  // policies of 20261216100000_trusted_identity.sql read x-gst-session).
+  // policies of 20261217100000_trusted_identity.sql read x-gst-session).
   const fn = !rest && (url.includes('/functions/v1/') || url.includes('/storage/v1/'));
   if (!rest && !fn) return init;
   const headers = new Headers(init?.headers ?? (typeof Request !== 'undefined' && input instanceof Request ? input.headers : undefined));

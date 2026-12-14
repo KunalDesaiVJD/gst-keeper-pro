@@ -57,12 +57,17 @@ if (roleChecks.status !== 0) { console.error('typecheck: FAILED — a role is ha
 const duties = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', path.join(ROOT, 'scripts', 'verify-duties.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(duties.stdout ?? '');
 process.stderr.write(duties.stderr ?? '');
-if (duties.status !== 0) { console.error('typecheck: FAILED — the duties catalogue and its SQL seed differ (src/lib/duties/catalog.ts, 20261216110000_duties.sql).'); process.exit(1); }
+if (duties.status !== 0) { console.error('typecheck: FAILED — the duties catalogue and its SQL seed differ (src/lib/duties/catalog.ts, 20261217110000_duties.sql).'); process.exit(1); }
 
 const lic = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-licence.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(lic.stdout ?? '');
 process.stderr.write(lic.stderr ?? '');
 if (lic.status !== 0) { console.error('typecheck: FAILED — licence signing or the firms\' release list (docs/WHITE_LABEL.md, Phase 4).'); process.exit(1); }
+
+const law = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-law-library.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(law.stdout ?? '');
+process.stderr.write(law.stderr ?? '');
+if (law.status !== 0) { console.error('typecheck: FAILED — the GST law library seed (docs/GST_LAW_LIBRARY.md).'); process.exit(1); }
 
 const tsc = spawnSync('npx', ['tsc', '--noEmit', '-p', 'tsconfig.app.json', '--pretty', 'false'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const out = `${tsc.stdout ?? ''}${tsc.stderr ?? ''}`;

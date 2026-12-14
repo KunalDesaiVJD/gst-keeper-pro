@@ -1,8 +1,8 @@
 -- Day one: every level holds what it held; the writes check the duty.
 BEGIN;
-SELECT t_eq((SELECT count(*) FROM gst_duties), 108::bigint, 'catalogue size');
-SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'firm_admin'), 108::bigint, 'firm admin holds every duty');
-SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'gst_manager'), 85::bigint, 'gst manager');
+SELECT t_eq((SELECT count(*) FROM gst_duties), 109::bigint, 'catalogue size');
+SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'firm_admin'), 109::bigint, 'firm admin holds every duty');
+SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'gst_manager'), 86::bigint, 'gst manager');
 SELECT t_eq((SELECT count(*) FROM gst_level_duties WHERE level = 'employee'), 10::bigint, 'employee level');
 SELECT t_eq((SELECT count(*) FROM staff_positions WHERE name IN ('Deputy Firm Admin', 'Reviewer / Approver')), 2::bigint, 'seeded roles');
 SELECT t_eq((SELECT count(*) FROM staff_position_permissions spp JOIN staff_positions sp ON sp.id = spp.position_id WHERE sp.name = 'Deputy Firm Admin'), 106::bigint, 'deputy duties');
@@ -17,7 +17,7 @@ SELECT t_eq(gst_can('add_clients'), false, 'client holds nothing');
 -- Firm Admin
 SELECT set_config('test.uid', '00000000-0000-4000-8000-0000000000fa', true), set_config('test.kind', 'staff', true);
 SELECT t_eq(gst_can('restore_versions'), true, 'FA restore');
-SELECT t_eq((SELECT count(*) FROM gst_my_duties()), 108::bigint, 'FA my duties');
+SELECT t_eq((SELECT count(*) FROM gst_my_duties()), 109::bigint, 'FA my duties');
 SELECT t_refused($$SELECT gst_duty_set_level('firm_admin', 'manage_roles', false)$$, 'FA keeps manage_roles');
 -- GST Manager: as before.
 SELECT set_config('test.uid', '00000000-0000-4000-8000-0000000000a1', true);

@@ -15,8 +15,8 @@
 -- shown on the page as "not yet enforced": the switch is kept, it changes
 -- nothing yet. "Section 9" of the contract doc lists them.
 --
--- Runs after 20261216110000_duties.sql (gst_can / gst_require) and
--- 20261216120000_approvals.sql; when those are not applied, section 0 makes
+-- Runs after 20261217110000_duties.sql (gst_can / gst_require) and
+-- 20261217120000_approvals.sql; when those are not applied, section 0 makes
 -- minimal stand-ins (the Firm Admin holds every duty) that the real ones
 -- replace. Idempotent: safe to run twice. No UUID literal, no address, no
 -- firm name.

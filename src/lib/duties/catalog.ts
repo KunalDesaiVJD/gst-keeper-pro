@@ -8,7 +8,7 @@
 // (SQL), never `role === 'firm_admin'`.
 //
 // This list is mirrored row for row by the seed of
-// supabase/migrations/20261216110000_duties.sql (table gst_duties, and
+// supabase/migrations/20261217110000_duties.sql (table gst_duties, and
 // gst_level_duties from `levels`): `node scripts/verify-duties.mjs` (run by
 // `npm run typecheck`) fails when the two differ. Adding a duty: add it here,
 // add the same row to the migration's seed (a new migration once that one is
@@ -153,6 +153,7 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   // Notices & litigation
   ['module_notices', 'notices', 'routine', 'Open Notices & Litigation', null, FA_GM, 'Notices, cases, calendar, refunds, DRC-03 and litigation'],
   ['edit_notice_status', 'notices', 'routine', 'Edit notice status', 'module_notices', FA_GM, 'Open / close notices, priority, and reply / order / submission details'],
+  ['sign_off_law_library', 'notices', 'sensitive', 'Sign off the GST law library', 'module_notices', FA_GM, 'Mark a law library authority verified against its source (or withdraw that), so replies may cite it'],
   ['draft_appeals', 'notices', 'routine', 'Draft appeals', 'module_notices', ALL, 'Draft the statement of facts, grounds of appeal and written submission of an appeal'],
   ['manage_notice_settings', 'notices', 'sensitive', 'Notice types, law rules & officers', 'module_notices', FA_GM, 'Notice types, law rules and the officers list (Notices · Settings)'],
   ['manage_notice_cases', 'notices', 'sensitive', 'Hide or close cases', 'module_notices', FA_GM, 'Hide a case handled elsewhere, close a case for good, link against the law with a reason'],

@@ -249,5 +249,5 @@ SELECT t_eq((SELECT status FROM ai_documents WHERE label = 'SALES REGISTER.pdf')
 SELECT t_eq(ai_documents_request('10200000-0000-0000-0000-0000000000a1') >= 1, true, 'read this case''s documents now');
 SELECT t_eq((SELECT min(priority) FROM ai_documents WHERE case_id = 'AD-CASE-1' AND status = 'queued'), 70, 'first in the queue');
 SELECT t_eq((SELECT (s -> 'documents' ->> 'done')::int || '/' || (s -> 'learning' ->> 'pairs_included') || '/' || (s -> 'runner' ->> 'key_ok')
-               FROM (SELECT ai_read_status() AS s) x), '2/3/true', 'the AI page''s numbers (the edited paragraph joined its chosen response)');
+               FROM (SELECT ai_read_status() AS s) x), '3/3/true', 'the AI page''s numbers (the edited paragraph joined its chosen response; the order''s copy carries its reading, 20261028120000)');
 ROLLBACK;

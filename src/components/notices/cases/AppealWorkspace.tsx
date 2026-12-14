@@ -37,8 +37,8 @@ import { CaseTimeline } from '@/components/notices/cases/CaseTimeline';
 import { daysTo } from '@/components/notices/reports/ledgerStatus';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  APPEAL_DOCS, appealDocLabel, appealDocState, appealPhase, type AppealPhase, appealDraftsKey, appealRunsKey, caseAppealsKey, downloadAppealDocx, loadAppealDrafts, runNotes,
-  saveAppealDraft, saveTribunalAppeal, startAppealDraft, useAppealRuns, type AppealDocType, type AppealDraft, type CaseAppeal,
+  APPEAL_DOCS, appealDocLabel, appealDocState, appealPhase, type AppealPhase, appealDraftsKey, appealRunsKey, caseAppealsKey, downloadAppealDocx, loadAppealDrafts, runNotes, runReview,
+  saveAppealDraft, saveTribunalAppeal, startAppealDraft, useAppealRuns, type AppealDocType, type AppealDraft, type AppealReview, type CaseAppeal,
 } from '@/lib/noticeAppeals';
 import { appealKeyDates, appealNext, appealPapers, appealSteps, type AppealStep } from '@/lib/appealProgress';
 import type { CaseItem, KeyDate } from '@/lib/noticeCases';
@@ -380,6 +380,7 @@ const DocEditor: React.FC<{
   const running = (runs ?? []).find((r) => r.status === 'running');
   const lastRun = (runs ?? []).find((r) => r.status !== 'running');
   const notes = runNotes((runs ?? []).find((r) => r.status === 'done'));
+  const review = runReview((runs ?? []).find((r) => r.status === 'done'));
 
   // A new version came in (the AI, or a colleague): show it unless there are edits here.
   useEffect(() => {
@@ -511,6 +512,19 @@ const DocEditor: React.FC<{
           <Textarea id={`guide-${doc}`} value={guide} onChange={(e) => setGuide(e.target.value)} rows={4} className="text-xs"
             placeholder={doc === 'grounds' ? 'e.g. Lead with limitation; add a ground on the supplier\'s cancellation.' : doc === 'submission' ? 'e.g. Rely on the purchase invoices and the bank statement; keep it to 8 pages.' : 'e.g. Mention that no personal hearing was given.'} />
         </div>
+        {review && <AppealReviewPanel review={review} />}
+        {notes.needed.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-muted-foreground">Information needed from the client</div>
+            <ul className="list-disc space-y-1 pl-4 text-xs">{notes.needed.map((c) => <li key={c}>{c}</li>)}</ul>
+          </div>
+        )}
+        {notes.limitation.length > 0 && (
+          <details className="text-xs">
+            <summary className="cursor-pointer font-medium text-muted-foreground">Limitation and section 75, as computed</summary>
+            <ul className="mt-1 space-y-1 pl-1">{notes.limitation.map((c, i) => <li key={i}>{c}</li>)}</ul>
+          </details>
+        )}
         {notes.cautions.length > 0 && (
           <div className="space-y-1">
             <div className="text-xs font-medium text-muted-foreground">Cautions from the AI</div>
@@ -533,7 +547,54 @@ const DocEditor: React.FC<{
             </ul>
           </div>
         )}
+        {notes.firmPrecedents.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-xs font-medium text-muted-foreground">The firm's replies it was given</div>
+            <ul className="space-y-1 text-xs">
+              {notes.firmPrecedents.map((p, i) => (
+                <li key={i}>{p.title || 'Untitled'} <span className="text-muted-foreground">({p.source === 'filed_reply' ? 'reply filed' : p.source === 'approved_draft' ? 'approved draft' : 'verified paragraph'}, {p.same_client ? 'this client' : 'another client'})</span></li>
+              ))}
+            </ul>
+          </div>
+        )}
       </aside>}
+    </div>
+  );
+};
+
+/** The second pass over the latest AI version: structure, figures, citations, gaps (§43 of the positions). */
+const AppealReviewPanel: React.FC<{ review: AppealReview }> = ({ review }) => {
+  if (review.verdict === 'not_reviewed') {
+    return <p className="text-xs text-muted-foreground">The review pass did not run for this version{review.error ? ` (${review.error})` : ''}.</p>;
+  }
+  const missing = review.structure.filter((x) => !x.present);
+  const untraced = review.figures.filter((f) => !f.traced);
+  const flagged = review.citations.filter((c) => !c.in_library);
+  return (
+    <div className="space-y-1.5 rounded-md border p-2" aria-label="Review of the draft">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium">Review of the AI version</span>
+        <Badge variant={review.verdict === 'ready_for_partner' ? 'success' : 'warning'} className="text-xs">{review.verdict === 'ready_for_partner' ? 'Ready for the partner' : 'Needs work'}</Badge>
+      </div>
+      <ul className="space-y-0.5 text-xs">
+        {review.structure.map((x) => (
+          <li key={x.item} className={cn(!x.present && 'text-amber-700 dark:text-amber-400')}>
+            {x.present ? <Check className="mr-1 inline h-3 w-3" aria-label="present" /> : <X className="mr-1 inline h-3 w-3" aria-label="missing" />}{x.item}{x.note ? <span className="text-muted-foreground">: {x.note}</span> : null}
+          </li>
+        ))}
+      </ul>
+      {missing.length === 0 && review.structure.length > 0 && <p className="text-xs text-muted-foreground">Every part of the checklist is there.</p>}
+      {untraced.length > 0 && (
+        <div className="text-xs"><span className="font-medium">Figures not traced to the record:</span> {untraced.map((f) => f.figure).join('; ')}</div>
+      )}
+      {flagged.length > 0 && (
+        <div className="text-xs"><span className="font-medium">Citations not in the law library (confirm before filing):</span> {flagged.map((c) => c.citation).join('; ')}</div>
+      )}
+      {review.citation_marks > 0 && <div className="text-xs">{review.citation_marks} place{review.citation_marks === 1 ? '' : 's'} marked [citation to confirm].</div>}
+      {review.placeholders.length > 0 && (
+        <div className="text-xs"><span className="font-medium">Placeholders left:</span> {review.placeholders.join(', ')}</div>
+      )}
+      {review.issues.length > 0 && <ul className="list-disc space-y-0.5 pl-4 text-xs">{review.issues.map((x) => <li key={x}>{x}</li>)}</ul>}
     </div>
   );
 };

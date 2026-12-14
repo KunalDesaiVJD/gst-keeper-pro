@@ -47,6 +47,7 @@ interface UserPermissions {
   view_builder_reports: boolean;
   edit_gstr1_import_mode: boolean;
   edit_notice_status: boolean;
+  sign_off_law_library: boolean;
   delete_return_data: boolean;
   work_2b_import: boolean;
   clear_data: boolean;
@@ -95,6 +96,7 @@ const DEFAULT_PERMISSIONS: UserPermissions = {
   view_builder_reports: false,
   edit_gstr1_import_mode: false,
   edit_notice_status: false,
+  sign_off_law_library: false,
   delete_return_data: false,
   work_2b_import: false,
   clear_data: false,
@@ -199,6 +201,7 @@ interface AuthContextType {
   canViewBuilderReports: () => boolean;
   canEditGstr1ImportMode: () => boolean;
   canEditNoticeStatus: () => boolean;
+  canSignOffLawLibrary: () => boolean;
   /** Delete a period's GSTR-1 data / GST Running Update rows. */
   canDeleteReturnData: () => boolean;
   /** Import 2B: import or pull 2B; the Import 2B saves that change the 2B Reconciliation ledger (each such save writes through by itself, as Post did; the database refuses them without it); bring a month's ledger up to date. Saves that leave the ledger as it is are open to all staff. */
@@ -560,7 +563,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     else toast.success('Logged Out', { description: 'You have been successfully logged out.' });
   }, [setUser]);
 
-  // ── Duties (Roles & Responsibilities, 20261216110000_duties.sql) ──────────
+  // ── Duties (Roles & Responsibilities, 20261217110000_duties.sql) ──────────
   // What this sign-in may do comes from the database (gst_my_duties), never
   // from the role's name. Until it answers (or on a database without duties
   // yet) the day-one holders stand in: the level's duties from the catalogue,
@@ -666,6 +669,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const canDeleteClients = useCallback(() => can('delete_clients'), [can]);
   const canEditFilingStatus = useCallback(() => can('edit_filing_status'), [can]);
   const canEditNoticeStatus = useCallback(() => can('edit_notice_status'), [can]);
+  const canSignOffLawLibrary = useCallback(() => can('sign_off_law_library'), [can]);
   const canExportData = useCallback(() => can('export_data'), [can]);
   const canDelete2BRows = useCallback(() => can('delete_2b_rows'), [can]);
   const canManageRCMMasters = useCallback(() => can('manage_rcm_masters'), [can]);
@@ -788,6 +792,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canViewBuilderReports,
         canEditGstr1ImportMode,
         canEditNoticeStatus,
+        canSignOffLawLibrary,
         canDeleteReturnData,
         canWork2BImport,
         canClearData,

@@ -25,7 +25,7 @@ import {
 
 /**
  * Settings → User Control → Roles & Responsibilities (duties, Phase 1,
- * 20261216110000_duties.sql; docs/ROLES_DUTIES_CONTRACT.md).
+ * 20261217110000_duties.sql; docs/ROLES_DUTIES_CONTRACT.md).
  *
  * Every role-restricted action is a duty. Here a manager ticks who holds it:
  * a level (Firm Admin, GST Manager, every employee: gst_duty_set_level), a

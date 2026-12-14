@@ -86,6 +86,11 @@ export function docUserText(claim: DocumentClaim): string {
     : claim.source === 'refund'
       ? `It is one of a refund application's documents on the GST portal${tab ? ` (its ${tab} tab)` : ''}, for the refund ${claim.case_id ?? ''}. Read the amounts claimed, sanctioned, rejected and paid, and the period, where it states them.`
       : ROLE_HINTS[claim.role] ?? ROLE_HINTS.other;
+  // A case folder item the portal lists with no file stored (§44): its portal
+  // record (one field a line) is the document.
+  if (claim.context?.portal_record === true) {
+    lines.push(`The document is the GST portal's own record of a case folder item${claim.folder_section ? ` (section ${claim.folder_section})` : ''}, one field a line: no file of it was stored, so the record is all there is. Quote its values exactly; leave out what it does not state.`);
+  }
   lines.push(`About the document: ${what}${claim.form_code ? ` The case's notice is a ${claim.form_code}${claim.financial_year ? ` for ${claim.financial_year}` : ''}.` : ''}`);
   const ctx = claim.context ?? {};
   const typed = [ctx.reply_reason, ctx.reply_text].filter((x) => typeof x === 'string' && x.trim()).join(' | ');

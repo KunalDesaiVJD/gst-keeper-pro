@@ -16,8 +16,8 @@
 -- reply draft in review, a Builder ITC reversal submitted) are listed in the
 -- same inbox (approval_inbox) and decided through approval_decide_item.
 --
--- Runs after 20261216100000_trusted_identity.sql (identity helpers) and
--- 20261216110000_duties.sql (gst_can, gst_duty_holders, gst_duties). When the
+-- Runs after 20261217100000_trusted_identity.sql (identity helpers) and
+-- 20261217110000_duties.sql (gst_can, gst_duty_holders, gst_duties). When the
 -- duties migration is not there yet, section 0 makes minimal stand-ins that
 -- the duties migration then replaces.
 --
@@ -32,7 +32,7 @@ SET lock_timeout = '10s';
 DO $$
 BEGIN
   IF to_regprocedure('public.gst_can(text,uuid)') IS NULL THEN
-    -- Stand-in until 20261216110000: the two manager levels hold every duty.
+    -- Stand-in until 20261217110000: the two manager levels hold every duty.
     EXECUTE $f$
       CREATE FUNCTION public.gst_can(p_duty text, p_client uuid DEFAULT NULL)
       RETURNS boolean

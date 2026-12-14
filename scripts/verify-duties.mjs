@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The duties catalogue (src/lib/duties/catalog.ts) and the SQL seed of
-// supabase/migrations/20261216110000_duties.sql must say the same thing: every
+// supabase/migrations/20261217110000_duties.sql must say the same thing: every
 // duty with the same module, label, risk, screen and description, in the same
 // order, and every level holding the same duties on day one. Every permission
 // key of src/lib/permissionCatalog.ts is a duty too. Run by `npm run typecheck`
@@ -10,7 +10,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const MIG = path.join(ROOT, 'supabase', 'migrations', '20261216110000_duties.sql');
+const MIG = path.join(ROOT, 'supabase', 'migrations', '20261217110000_duties.sql');
 const { DUTIES } = await import(pathToFileURL(path.join(ROOT, 'src', 'lib', 'duties', 'catalog.ts')).href);
 
 const fails = [];

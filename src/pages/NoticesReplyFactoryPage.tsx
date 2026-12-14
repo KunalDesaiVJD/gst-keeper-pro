@@ -23,6 +23,7 @@ import { LoadError } from '@/components/notices/autopilot/parts';
 import { FactoryStatusLine } from '@/components/notices/reply/factory/FactoryStatusLine';
 import { OverviewTab } from '@/components/notices/reply/factory/OverviewTab';
 import { RulesTab } from '@/components/notices/reply/factory/RulesTab';
+import { LawLibraryTab } from '@/components/notices/reply/factory/LawLibraryTab';
 import { TemplatesTab } from '@/components/notices/reply/factory/TemplatesTab';
 import { AiReadingTab } from '@/components/notices/reply/factory/AiReadingTab';
 import { ConsentTab } from '@/components/notices/reply/factory/ConsentTab';
@@ -36,6 +37,7 @@ const TABS: { key: FactoryTab; label: string }[] = [
   { key: 'types', label: 'Notice types' },
   { key: 'templates', label: 'Reply templates' },
   { key: 'rules', label: 'Reply rules' },
+  { key: 'law', label: 'Law library' },
   { key: 'ai', label: 'AI' },
   { key: 'learning', label: 'Learning' },
   { key: 'consent', label: 'Client consent' },
@@ -94,6 +96,7 @@ const NoticesReplyFactoryPage: React.FC = () => {
         <TabsContent value="types" className="mt-0"><NoticeTypesSettings urlState /></TabsContent>
         <TabsContent value="templates" className="mt-0"><TemplatesTab /></TabsContent>
         <TabsContent value="rules" className="mt-0"><RulesTab /></TabsContent>
+        <TabsContent value="law" className="mt-0"><LawLibraryTab /></TabsContent>
         <TabsContent value="ai" className="mt-0"><AiReadingTab s={s} loading={status.isLoading} /></TabsContent>
         <TabsContent value="learning" className="mt-0"><LearningTab s={s} /></TabsContent>
         <TabsContent value="consent" className="mt-0"><ConsentTab /></TabsContent>

@@ -7,7 +7,7 @@
 //
 // Body: {"action": "tick"} (pg_cron every two minutes, or "Run now" in the
 // app: one run of the reader, in the background), {"action": "assist",
-// "notice_id", "mode": "draft" | "ask" | "improve", "issue_id"?, "question"?,
+// "notice_id", "mode": "draft" | "draft_full" | "ask" | "improve", "issue_id"?, "question"?,
 // "text"?, "actor"?} (the assistant, answered when done), {"action": "advise",
 // "client_id", "case_key", "actor"?} (what to do now on a case, answered when
 // done), {"action": "advise_next"} (pg_cron notice-ai-advise: the next cases
@@ -32,7 +32,7 @@ import { runAdvise, runAdviseNext } from './advise.ts';
 import { runTick, type Db, type Deps } from './runner.ts';
 import { ALLOW_HEADERS, authFailure, clientInScope, isCronCall, MANAGERS, requireSession, type Session } from '../_shared/session.ts';
 
-export const VERSION = 'notice-ai 1.9.0';
+export const VERSION = 'notice-ai 1.10.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -125,7 +125,10 @@ Deno.serve(async (req) => {
         question: typeof body.question === 'string' ? body.question : null,
         text: typeof body.text === 'string' ? body.text : null,
         actor: actorName,
-      });
+      }, body.mode === 'draft_full'
+        // The law library and the firm's precedents are read with the service role (draft/run.ts).
+        ? { sb: createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', { auth: { persistSession: false, autoRefreshToken: false } }) }
+        : {});
       return json(r, r.error === 'bad_request' ? 400 : 200);
     }
     if (action === 'advise') {

@@ -1,6 +1,6 @@
 /**
  * Policies: the strict / needs-approval / liberal switchboard (Phase 3 of
- * docs/ROLES_DUTIES_CONTRACT.md; migration 20261216130000_policies.sql).
+ * docs/ROLES_DUTIES_CONTRACT.md; migration 20261217130000_policies.sql).
  *
  * The database answers a policy for a client (client, then its group, then
  * the firm, then the product default; `gst_policy`) and holds every change

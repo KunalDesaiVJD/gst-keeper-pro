@@ -104,6 +104,7 @@ export const PERMISSIONS: PermissionDef[] = [
   // Notices
   { key: 'module_notices', group: 'notices', label: 'Open Notices & Litigation', description: 'Notices, cases, calendar, refunds, DRC-03 and litigation', screen: true },
   { key: 'edit_notice_status', group: 'notices', label: 'Edit notice status', description: 'Open / close notices, priority, and reply / order / submission details', needs: 'module_notices' },
+  { key: 'sign_off_law_library', group: 'notices', label: 'Sign off the GST law library', description: 'Mark a law library authority verified against its source (or withdraw that), so replies may cite it', needs: 'module_notices' },
 
   // Reports & exports
   { key: 'module_reports', group: 'reports', label: 'Open Reports', description: 'The Reports Hub: every report, pulled from the portal', screen: true },

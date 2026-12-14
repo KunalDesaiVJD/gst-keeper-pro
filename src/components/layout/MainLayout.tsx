@@ -21,7 +21,7 @@ import { licenceAllowsModule, useLicence } from '@/lib/licence';
 // A client login opens only its own screens (the client menu, Sidebar's
 // CLIENT_NAV_ITEMS); any other address goes back to its Dashboard. The
 // database refuses staff functions to a client session as well
-// (gst_client_rpc_allow, 20261216100000).
+// (gst_client_rpc_allow, 20261217100000).
 const CLIENT_PATHS = ['/dashboard', '/2b-and-rcm', '/itc-summary', '/gstr1-data', '/client-documents', '/settings'];
 
 // The GST Assistant, loaded once a staff page is up.

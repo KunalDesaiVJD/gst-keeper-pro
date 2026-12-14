@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Replays 20261216130000_policies.sql (twice: it must be safe to re-run) on a
+# Replays 20261217130000_policies.sql (twice: it must be safe to re-run) on a
 # throwaway local database, on a stub of the live schema (client approval
 # applied for real), and runs the tests here. Needs a local PostgreSQL 15/16:
 #   PGHOST=/tmp/pgsock PGPORT=55432 PGUSER=postgres supabase/tests/policies/run.sh
@@ -7,7 +7,7 @@
 set -euo pipefail
 export PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning"
 here="$(cd "$(dirname "$0")" && pwd)"
-mig="$here/../../migrations/20261216130000_policies.sql"
+mig="$here/../../migrations/20261217130000_policies.sql"
 db="policies_test_$$"
 psql_q() { psql -X -q -v ON_ERROR_STOP=1 -d "$db" "$@"; }
 createdb "$db"

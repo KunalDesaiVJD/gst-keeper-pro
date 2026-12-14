@@ -222,6 +222,7 @@ INSERT INTO public.gst_duties (key, module, label, risk, needs, description, sor
   ('view_builder_reports', 'builder', 'Builder reports', 'routine', 'module_builder', 'Working papers and their Excel / PDF exports', 700),
   ('module_notices', 'notices', 'Open Notices & Litigation', 'routine', NULL, 'Notices, cases, calendar, refunds, DRC-03 and litigation', 710),
   ('edit_notice_status', 'notices', 'Edit notice status', 'routine', 'module_notices', 'Open / close notices, priority, and reply / order / submission details', 720),
+  ('sign_off_law_library', 'notices', 'Sign off the GST law library', 'sensitive', 'module_notices', 'Mark a law library authority verified against its source (or withdraw that), so replies may cite it', 725),
   ('draft_appeals', 'notices', 'Draft appeals', 'routine', 'module_notices', 'Draft the statement of facts, grounds of appeal and written submission of an appeal', 730),
   ('manage_notice_settings', 'notices', 'Notice types, law rules & officers', 'sensitive', 'module_notices', 'Notice types, law rules and the officers list (Notices · Settings)', 740),
   ('manage_notice_cases', 'notices', 'Hide or close cases', 'sensitive', 'module_notices', 'Hide a case handled elsewhere, close a case for good, link against the law with a reason', 750),
@@ -406,6 +407,8 @@ WITH seed(level, duty) AS (VALUES
   ('gst_manager', 'module_notices'),
   ('firm_admin', 'edit_notice_status'),
   ('gst_manager', 'edit_notice_status'),
+  ('firm_admin', 'sign_off_law_library'),
+  ('gst_manager', 'sign_off_law_library'),
   ('firm_admin', 'draft_appeals'),
   ('gst_manager', 'draft_appeals'),
   ('employee', 'draft_appeals'),
@@ -1134,8 +1137,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 10. Checks (each should return the value in its comment)
 -- ---------------------------------------------------------------------------
--- SELECT count(*) FROM public.gst_duties;                                       -- 108
--- SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin';      -- 108 less what the firm untick
+-- SELECT count(*) FROM public.gst_duties;                                       -- 109
+-- SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin';      -- 109 less what the firm untick
 -- SELECT count(*) FROM public.gst_level_duties WHERE level = 'gst_manager';     -- 86 on day one
 -- SELECT count(*) FROM public.gst_level_duties WHERE level = 'employee';        -- 10 on day one
 -- SELECT public.client_approver_level('firm_admin'), public.client_approver_level('gst_manager');  -- t, f

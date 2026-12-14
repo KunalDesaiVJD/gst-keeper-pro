@@ -68,7 +68,8 @@ SELECT t_eq((SELECT effective_due FROM notice_facts WHERE id = '12000000-0000-00
 SELECT t_eq((SELECT effective_due FROM notice_facts WHERE id = '12000000-0000-0000-0000-0000000000b1'), '2024-09-25'::date,
             'the portal''s own date first');
 
--- 4. Reply options: amount from the issues, the State as the place, the DRC-03, the officer.
+-- 4. Reply options: amount from the issues, the place (16 Dec 2026: the client's city, never
+-- the State; "[place]" where no city is on record), the DRC-03, the officer.
 INSERT INTO notice_issues (notice_id, seq, title, amount, issue_code) VALUES
  ('12000000-0000-0000-0000-0000000000c1', 1, 'Excess ITC', 41000, 'OTHER'),
  ('12000000-0000-0000-0000-0000000000c1', 2, 'Interest', 900, 'OTHER');
@@ -81,10 +82,10 @@ UPDATE gst_notices SET issued_by = 'Maharashtra',
  WHERE id = '12000000-0000-0000-0000-0000000000c1';
 SELECT t_eq((SELECT (x ->> 'demand_total_figure') || ' | ' || (x ->> 'place') || ' | ' || (x ->> 'payment_clause') || ' | ' || (x ->> 'officer')
                FROM notice_reply_context('12000000-0000-0000-0000-0000000000c1') x),
-            'Rs. 41,900 | Maharashtra | through FORM GST DRC 03 vide ARN AD2409240000DR1 dated 10 September 2024 for Rs. 900 | Ravi Kumar, State Tax Officer',
-            'the issues'' sum, the client''s State, the linked DRC-03 and the officer read');
-SELECT t_eq((SELECT count(*) FROM notice_reply_options WHERE notice_id = '12000000-0000-0000-0000-0000000000c1' AND body ~ '\[amount\]|\[place\]'),
-            0::bigint, 'no [amount] or [place] left in its options');
+            'Rs. 41,900 | [place] | through FORM GST DRC 03 vide ARN AD2409240000DR1 dated 10 September 2024 for Rs. 900 | Ravi Kumar, State Tax Officer',
+            'the issues'' sum, no State as the place, the linked DRC-03 and the officer read');
+SELECT t_eq((SELECT count(*) FROM notice_reply_options WHERE notice_id = '12000000-0000-0000-0000-0000000000c1' AND body ~ '\[amount\]'),
+            0::bigint, 'no [amount] left in its options');
 
 -- 5. The reader.
 DELETE FROM notice_extractions WHERE client_id = '12000000-0000-0000-0000-000000000001';
