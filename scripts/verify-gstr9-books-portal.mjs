@@ -132,6 +132,25 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   is('engine: Oct timing closes', line(w2, 'dti.oct').open, false);
   is('engine: Nov timing closes', line(w2, 'dti.nov').open, false);
 }
+// 14 Dec 2026: Mar's ITC reversed straight in GSTR-3B 4B(1) under Rule 43, books silent (IGST 1,640, CGST / SGST 2,805).
+{
+  const d3 = D.emptyDocs();
+  for (const m of Object.keys(d3.portal.monthMeta)) d3.portal.monthMeta[m] = { source: 'extension' };
+  d3.portal.months.mar.itcExclRcm = { i: -1640, c: -2805, s: -2805, x: 0 };
+  const w1 = E.computeWorkings(d3, ctx);
+  is('rev3b: offered on an ITC month line', B.bvpDispositionsFor('dti.mar').some((o) => o.key === 'rev3b'), true);
+  is('rev3b: not on output months or the annual ITC line', [B.bvpDispositionsFor('dto.mar'), B.bvpDispositionsFor('itc.books')].some((l) => l.some((o) => o.key === 'rev3b')), false);
+  d3.justifications.lines['dti.mar'] = { text: 'Directly reversed as per Rule 43 in GSTR-3B and paid', diffAt: line(w1, 'dti.mar').diff, by: 'x', at: '2026-12-14T00:00:00Z', disposition: 'rev3b' };
+  let w2 = E.computeWorkings(d3, ctx);
+  is('rev3b: open while that 3B shows no 4B reversal', /4B\(1\) \+ 4B\(2\) reversed less/.test(line(w2, 'dti.mar').bvp.problem ?? ''), true);
+  d3.portal.months.mar.itc4b1 = { i: 1640, c: 2805, s: 2805, x: 0 };
+  w2 = E.computeWorkings(d3, ctx);
+  is('rev3b: closes when 4B(1) holds the difference', line(w2, 'dti.mar').open, false);
+  d3.portal.months.mar.itc4b1 = { i: 1640, c: 2000, s: 2805, x: 0 };
+  w2 = E.computeWorkings(d3, ctx);
+  is('rev3b: open when one head falls short', line(w2, 'dti.mar').open, true);
+  is('rev3b: refused when the return claims more', B.bvpProblem({ disposition: 'rev3b', text: 'x', diff: v(0, 100, 0, 0), hasTax: true, hasTaxable: false, tol: 1, t10: 0, t11: 0, rowsTogether: 0, key: 'dti.mar', rev3b: { i: 500, c: 0, s: 0, x: 0 } }) !== null, true);
+}
 is('a recorded timing effect stands for the disposition', B.dispositionOf({ effect: { kind: 'timing', status: 'applied' } }), 'timing');
 is('a suggested effect does not', B.dispositionOf({ effect: { kind: 'timing', status: 'suggested' } }), undefined);
 is('a picked disposition wins over the effect', B.dispositionOf({ disposition: 'drc03', effect: { kind: 'timing', status: 'applied' } }), 'drc03');
