@@ -56,6 +56,7 @@ import {
   WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR,
   WS_FILTER_LABEL, WS_CONTROL, WS_TABS_LIST, WS_TAB, WS_TAB_ACTIVE,
 } from '@/components/workspace/theme';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 interface Client {
   id: string;
@@ -204,7 +205,7 @@ const ClientsPage: React.FC = () => {
 
   const handlePortalLogin = (clientId: string) => {
     if (!extReady) {
-      toast.error('Install/enable the GST Keeper browser extension to log in from here.');
+      noPortalLinkToast('log in from here');
       return;
     }
     window.postMessage({ __gstkPortalLogin: { clientId } }, window.location.origin);

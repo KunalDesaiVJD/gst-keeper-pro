@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { buildChrome } from '../shared/chromeShim';
+import { loadMessages } from '../shared/extFiles';
 import { matchesAny } from '../shared/matchPattern';
 
 const arg = (name: string) => {
@@ -38,8 +39,11 @@ const readIn = (dir: string, rel: string) => {
   if (!file.startsWith(path.resolve(dir) + path.sep)) throw new Error('content script outside the extension: ' + rel);
   return fs.readFileSync(file, 'utf8');
 };
+const top = process.isMainFrame;
+// In a frame, only the content scripts that ask for all_frames (as Chrome).
 const entriesFor = (manifest: any, url: string) => (manifest.content_scripts || []).filter((cs: any) =>
-  matchesAny(cs.matches, url) && !(cs.exclude_matches && cs.exclude_matches.length && matchesAny(cs.exclude_matches, url)));
+  (top || cs.all_frames === true)
+  && matchesAny(cs.matches, url) && !(cs.exclude_matches && cs.exclude_matches.length && matchesAny(cs.exclude_matches, url)));
 
 /** Runs entries at their run_at; returns once all are scheduled. `onIdle` runs after the last document_idle entry. */
 function schedule(entries: any[], runEntry: (cs: any) => void, onIdle?: () => void) {
@@ -57,7 +61,7 @@ function schedule(entries: any[], runEntry: (cs: any) => void, onIdle?: () => vo
 }
 
 function main() {
-  if (!extDir || !process.isMainFrame) return;
+  if (!extDir) return;
   const url = location.href;
   if (!/^https?:/i.test(url)) return;
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
@@ -69,12 +73,15 @@ function main() {
       const m = JSON.parse(fs.readFileSync(path.join(x.dir, 'manifest.json'), 'utf8'));
       const es = entriesFor(m, url);
       if (!es.length) return null;
-      const chromeX = buildChrome(ipcRenderer, { id: x.id, manifest: m, kind: 'content', ipc: x.ipc });
+      const chromeX = buildChrome(ipcRenderer, {
+        id: x.id, manifest: m, kind: 'content', ipc: x.ipc, urlBase: `gstk-ext://${x.id}/`, messages: loadMessages(x.dir, m),
+      });
       return { x, m, es, chromeX, src: new Map<string, string>(es.flatMap((cs: any) => (cs.js || []).map((rel: string) => [rel, readIn(x.dir, rel)]))) };
     } catch (e) { console.error('[gstk-helper] extra extension failed:', x.dir, e); return null; }
   }).filter(Boolean) as any[];
 
-  if (!entries.length && !extraPlans.length && !isRelay) return;
+  const relay = isRelay && top;
+  if (!entries.length && !extraPlans.length && !relay) return;
 
   const runInIsolated = (rel: string) => vm.runInThisContext(readIn(extDir, rel), { filename: `chrome-extension://${id}/${rel}` });
   let chromeReady = false;
@@ -83,8 +90,10 @@ function main() {
     chromeReady = true;
     const chromeObj = buildChrome(ipcRenderer, { id, manifest, kind: 'content' });
     try { Object.defineProperty(g, 'chrome', { value: chromeObj, writable: true, configurable: true }); } catch { g.chrome = chromeObj; }
-    // Keep what this preload needs, then take Node's globals out of the
-    // isolated world so the extension's scripts see a browser, not Node.
+  };
+  // Keep what this preload needs, then take Node's globals out of the
+  // isolated world so the extensions' scripts see a browser, not Node.
+  const dropNode = () => {
     for (const k of ['process', 'Buffer', 'global', 'require', 'module', 'exports']) {
       try { delete g[k]; } catch { /* not configurable */ }
     }
@@ -116,16 +125,17 @@ function main() {
           const fn = vm.runInThisContext('(function () {\n' + body + '\n})', { filename: rel });
           contextBridge.executeInMainWorld({ func: fn });
         } else {
-          const fn = vm.runInThisContext('(function (chrome, browser) {\n' + body + '\n})', { filename: `chrome-extension://${plan.x.id}/${rel}` });
+          const fn = vm.runInThisContext('(function (chrome, browser) {\n' + body + '\n})', { filename: `gstk-ext://${plan.x.id}/${rel}` });
           fn.call(g, plan.chromeX, plan.chromeX);
         }
       } catch (e) { console.error('[gstk-helper] extra content script failed:', plan.x.dir, rel, e); }
     }
   };
 
-  if (isRelay) wireRelay();
-  ensureChrome();
-  schedule(entries, runEntry, isRelay ? () => setTimeout(() => ipcRenderer.send('relay:ready'), 30) : undefined);
+  if (relay) wireRelay();
+  if (entries.length || relay) ensureChrome();
+  dropNode();
+  schedule(entries, runEntry, relay ? () => setTimeout(() => ipcRenderer.send('relay:ready'), 30) : undefined);
   for (const plan of extraPlans) schedule(plan.es, runExtra(plan));
 }
 

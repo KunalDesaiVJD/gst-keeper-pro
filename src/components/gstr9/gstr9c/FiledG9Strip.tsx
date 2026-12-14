@@ -9,6 +9,7 @@ import { loadFiledGstr9 } from '@/lib/gstr9/store';
 import { filedG9PullFailed } from '@/lib/gstr9/filedG9Ties';
 import { useWorkspace } from '../WorkspaceContext';
 import { useExtensionBridge } from '../portal/useExtensionBridge';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** The first extension that reads the filed GSTR-9's Tables 4, 5, 9, 10 and 14 for GSTR-9C. */
 export const FILED_G9_MIN_VERSION = '0.21.2';
@@ -37,7 +38,7 @@ export const FiledG9Strip: React.FC = () => {
 
   const pull = () => {
     if (!bridge.ready) {
-      toast.error('The GST Keeper browser extension was not detected in this Chrome. Install or enable it, then Pull again.');
+      noPortalLinkToast('pull from the portal');
       return;
     }
     if (!bridge.version || compareVersions(bridge.version, FILED_G9_MIN_VERSION) < 0) {

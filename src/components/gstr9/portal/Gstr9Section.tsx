@@ -37,6 +37,7 @@ import { ImportPreviewDialog } from './ImportPreviewDialog';
 import { PortalFieldCol, PortalFieldGrid, PortalFieldRow } from './PortalFieldGrid';
 import { FigLink } from '../figure/FigLink';
 import { gstr9T5Row, portalG9Itc, portalG9T4, portalG9T9 } from '../figure/targetsData';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** The browser-extension bridge the Portal step shares between its two sections. */
 export interface PullBridge {
@@ -190,7 +191,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   const pull = () => {
     if (readOnly) return;
     if (!bridge.ready) {
-      toast.error(`The GST Keeper browser extension was not detected. Install/enable it to pull from the portal — or use Upload, or ${typeIt}.`);
+      noPortalLinkToast('pull from the portal', `Or use Upload, or ${typeIt}.`);
       return;
     }
     // An extension from before v0.3.0 announces no version and would run its

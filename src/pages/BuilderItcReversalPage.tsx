@@ -28,6 +28,7 @@ import {
   PORTAL_SOURCE_LABEL, fillYearFromPortal, gstr9PeriodOf, saveWorking, saveYear, setStartFy, submitWorking, toYearInput, withdrawWorking,
   type BuEventOption, type CarpetBasis, type FiledGstr9, type LockField, type WorkingRow, type YearRow,
 } from '@/lib/builderItcReversalData';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /**
  * Builder › ITC Reversal — the final Rule 42/43 reversal at completion.
@@ -169,7 +170,7 @@ const BuilderItcReversalPage: React.FC = () => {
   const fetchFromPortal = () => {
     if (!project || !pastYears.length) return;
     if (!bridge.ready) {
-      toast.error('The GST Keeper browser extension was not detected. Install or enable it, then try again.');
+      noPortalLinkToast('do this');
       return;
     }
     if (!bridge.version || compareVersions(bridge.version, FILED_GSTR9_MIN_VERSION) < 0) {

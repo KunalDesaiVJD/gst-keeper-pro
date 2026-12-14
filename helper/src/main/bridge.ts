@@ -15,7 +15,9 @@
 // the page, which re-posts it in its own window. The app's code is unchanged:
 // to it, the Helper is the extension. One relay window per GST Keeper tab, as
 // Chrome has one appbridge per tab.
-import { ipcMain, session } from 'electron';
+import { app, ipcMain, session } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
 import log from 'electron-log/main';
 import http from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -30,6 +32,34 @@ const MAX_CONNECTIONS = 12;
 
 interface Conn { ws: WebSocket; origin: string; relayId: number | null; ready: boolean; queue: any[] }
 
+function splitList(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean);
+  return String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+}
+
+/** The extra addresses (see allowedOrigins), read each time so a changed file counts at once. */
+export function extraOrigins(): string[] {
+  const out: string[] = [];
+  out.push(...splitList(process.env.GSTK_HELPER_EXTRA_ORIGINS));
+  try {
+    const info = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'build-info.json'), 'utf8'));
+    out.push(...splitList(info.extraOrigins));
+  } catch { /* no build info */ }
+  try {
+    out.push(...splitList(JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'allowed-origins.json'), 'utf8'))));
+  } catch { /* no file */ }
+  // Only https addresses, or http on this PC; never a bare *.
+  return out.map((o) => o.replace(/\/+$/, '')).filter((o) => /^https:\/\/[^/]+$/i.test(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(o))
+    .filter((o) => !/^https:\/\/\*?$/i.test(o) && !/^https:\/\/\*\./.test(o));
+}
+
+/** An allowed address, exact or with * standing for part of one host label. */
+export function originMatches(pattern: string, origin: string): boolean {
+  if (!pattern.includes('*')) return pattern === origin;
+  const re = new RegExp('^' + pattern.split('*').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[a-z0-9-]*') + '$', 'i');
+  return re.test(origin);
+}
+
 export class LocalBridge {
   private server: http.Server | null = null;
   private wss: WebSocketServer | null = null;
@@ -41,9 +71,20 @@ export class LocalBridge {
 
   constructor(private ext: ExtHost, private onChange?: () => void) {}
 
+  /**
+   * GST Keeper's own addresses (the extension's config.js APP_ORIGINS), GST Keeper run
+   * locally, and any extra addresses: set when the Helper was built (HELPER_EXTRA_ORIGINS,
+   * e.g. the firm's Vercel preview addresses, in dist/build-info.json), in the Helper's data
+   * folder (allowed-origins.json: ["https://…"]) or, for tests, GSTK_HELPER_EXTRA_ORIGINS.
+   * An extra address may hold one or more * (letters, digits and dashes of one host label).
+   */
   allowedOrigins(): string[] {
-    const extra = (process.env.GSTK_HELPER_EXTRA_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
-    return [...new Set([...this.ext.appOrigins, ...DEV_ORIGINS, ...extra])];
+    return [...new Set([...this.ext.appOrigins, ...DEV_ORIGINS, ...extraOrigins()])];
+  }
+
+  originAllowed(origin: string): boolean {
+    if (!origin) return false;
+    return this.allowedOrigins().some((o) => originMatches(o, origin));
   }
 
   async start() {
@@ -77,7 +118,7 @@ export class LocalBridge {
         maxPayload: 256 * 1024 * 1024,
         verifyClient: (info: { origin: string; req: http.IncomingMessage }, cb: (ok: boolean, code?: number, msg?: string) => void) => {
           const origin = String(info.origin || info.req.headers.origin || '');
-          if (!this.allowedOrigins().includes(origin)) {
+          if (!this.originAllowed(origin)) {
             log.warn('local bridge: refused a connection from ' + (origin || '(no origin)'));
             cb(false, 403, 'Only GST Keeper may use the Helper');
             return;

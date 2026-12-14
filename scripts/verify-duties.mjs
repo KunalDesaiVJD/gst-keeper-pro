@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// The duties catalogue (src/lib/duties/catalog.ts) and the SQL seed of
-// supabase/migrations/20261217110000_duties.sql must say the same thing: every
+// The duties catalogue (src/lib/duties/catalog.ts) and the SQL seeds of
+// supabase/migrations/20261217110000_duties.sql and of every later migration
+// that adds duties (in file order) must say the same thing: every
 // duty with the same module, label, risk, screen and description, in the same
 // order, and every level holding the same duties on day one. Every permission
 // key of src/lib/permissionCatalog.ts is a duty too. Run by `npm run typecheck`
@@ -10,19 +11,25 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const MIG = path.join(ROOT, 'supabase', 'migrations', '20261217110000_duties.sql');
+// The first seed, then every later migration that adds duties, in file order.
+const MIG_DIR = path.join(ROOT, 'supabase', 'migrations');
+const MIGS = fs.readdirSync(MIG_DIR).filter((f) => f.endsWith('.sql') && f >= '20261217110000_duties.sql').sort()
+  .map((f) => path.join(MIG_DIR, f))
+  .filter((f) => fs.readFileSync(f, 'utf8').includes('INSERT INTO public.gst_duties (key, module, label, risk, needs, description, sort) VALUES'));
 const { DUTIES } = await import(pathToFileURL(path.join(ROOT, 'src', 'lib', 'duties', 'catalog.ts')).href);
 
 const fails = [];
-const sql = fs.readFileSync(MIG, 'utf8');
+const sqls = MIGS.map((f) => fs.readFileSync(f, 'utf8'));
+if (!MIGS.length || !MIGS[0].endsWith('20261217110000_duties.sql')) fails.push('20261217110000_duties.sql (the first duties seed) is missing');
 
 // SQL string literal or NULL, as the seed writes them.
 const lit = String.raw`(?:'(?:[^']|'')*'|NULL)`;
 const unq = (s) => (s === 'NULL' ? null : s.slice(1, -1).replace(/''/g, "'"));
 
 // 1. gst_duties seed
-const dutyBlock = sql.split('INSERT INTO public.gst_duties (key, module, label, risk, needs, description, sort) VALUES')[1]?.split('ON CONFLICT (key)')[0];
-if (!dutyBlock) fails.push('the gst_duties seed is not where it is expected');
+const dutyBlocks = sqls.map((sql) => sql.split('INSERT INTO public.gst_duties (key, module, label, risk, needs, description, sort) VALUES')[1]?.split('ON CONFLICT (key)')[0]);
+if (dutyBlocks.some((b) => !b)) fails.push('a gst_duties seed is not where it is expected');
+const dutyBlock = dutyBlocks.join('\n');
 const rowRe = new RegExp(String.raw`\(\s*(${lit}),\s*(${lit}),\s*(${lit}),\s*(${lit}),\s*(${lit}),\s*(${lit}),\s*(\d+)\s*\)`, 'g');
 const sqlDuties = [...(dutyBlock ?? '').matchAll(rowRe)].map((m) => ({
   key: unq(m[1]), module: unq(m[2]), label: unq(m[3]), risk: unq(m[4]), needs: unq(m[5]), description: unq(m[6]),
@@ -45,8 +52,9 @@ for (const d of DUTIES) {
 }
 
 // 2. gst_level_duties seed
-const levelBlock = sql.split('WITH seed(level, duty) AS (VALUES')[1]?.split('INSERT INTO public.gst_level_duties')[0];
-if (!levelBlock) fails.push('the gst_level_duties seed is not where it is expected');
+const levelBlocks = sqls.map((sql) => sql.split('WITH seed(level, duty) AS (VALUES')[1]?.split('INSERT INTO public.gst_level_duties')[0]);
+if (levelBlocks.some((b) => !b)) fails.push('a gst_level_duties seed is not where it is expected');
+const levelBlock = levelBlocks.join('\n');
 const sqlLevels = new Set([...(levelBlock ?? '').matchAll(/\(\s*'([a-z_]+)',\s*'([a-z0-9_]+)'\s*\)/g)].map((m) => `${m[1]}|${m[2]}`));
 const tsLevels = new Set(DUTIES.flatMap((d) => d.levels.map((l) => `${l}|${d.key}`)));
 for (const x of tsLevels) if (!sqlLevels.has(x)) fails.push(`level seed: ${x} is in catalog.ts, not in the SQL`);
@@ -84,4 +92,4 @@ if (fails.length) {
   console.error(fails.map((f) => `verify-duties: ${f}`).join('\n'));
   process.exit(1);
 }
-console.log(`verify-duties: ok (${DUTIES.length} duties, catalogue and SQL seed agree)`);
+console.log(`verify-duties: ok (${DUTIES.length} duties, catalogue and SQL seed agree; ${MIGS.length} migration(s))`);

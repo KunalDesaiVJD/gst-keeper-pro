@@ -37,6 +37,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import type { PullBridge } from './Gstr9Section';
 import { ImportPreviewDialog } from './ImportPreviewDialog';
 import { PortalFieldCol, PortalFieldGrid, PortalFieldRow } from './PortalFieldGrid';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const POLL_MS = 10_000;
 const POLL_MAX = 36;
@@ -182,7 +183,7 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   const pull = () => {
     if (readOnly) return;
     if (!bridge.ready) {
-      toast.error(`The GST Keeper browser extension was not detected. Install/enable it to pull from the portal — or ${typeIt}.`);
+      noPortalLinkToast('pull from the portal', `Or ${typeIt}.`);
       return;
     }
     const before = new Map(rows.map((r) => [r.period, `${r.updatedAt ?? ''}|${r.status ?? ''}`]));

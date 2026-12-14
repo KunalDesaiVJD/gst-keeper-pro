@@ -17,6 +17,8 @@ const env = {
   GSTK_HELPER_DOWNLOADS: path.join(tmp, 'downloads'),
   GSTK_EXTENSION_DIR: process.env.GSTK_EXTENSION_DIR || path.resolve(ROOT, '..', 'extension'),
   ELECTRON_ENABLE_LOGGING: '1',
+  // A firm's preview addresses, as HELPER_EXTRA_ORIGINS gives them at build time (the 0.4.0 check).
+  GSTK_HELPER_EXTRA_ORIGINS: 'https://gst-keeper-pro-*-firm-projects.vercel.app',
 };
 fs.mkdirSync(env.GSTK_HELPER_DOWNLOADS, { recursive: true });
 // An extra extension in the Helper's extensions folder (a fake CAPTCHA filler fixture, never a solver).

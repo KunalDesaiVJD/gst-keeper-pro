@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 import type { ExtHost } from '../main/extHost';
 import type { LocalBridge } from '../main/bridge';
 import { ExtlessBrowser, runBridgeChecks, runExtraChecks, startExtlessBrowser } from './bridge';
+import { runExtrasChecks } from './extras';
 import { runPullChecks } from './pulls';
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -27,7 +28,7 @@ async function until<T>(fn: () => Promise<T | null | undefined | false> | T | nu
 const CLIENT = { id: '11111111-2222-3333-4444-555555555555', name: 'Test Client Pvt Ltd', gstin: '27AAAAA0000A1Z5', gst_user_id: 'testuser01', selected_returns: [] };
 const PASSWORD = 'Secret@123';
 
-export async function runHarness(ext: ExtHost, opts: { bridge: LocalBridge; extras: ExtHost[] }) {
+export async function runHarness(ext: ExtHost, opts: { bridge: LocalBridge; extras: ExtHost[]; captcha: any; addFolder: (f: string) => any; extraMeta: (d: string) => any }) {
   const results: { name: string; ok: boolean; detail?: string }[] = [];
   const check = async (name: string, fn: () => Promise<string | void>) => {
     try { const d = await fn(); results.push({ name, ok: true, detail: d || undefined }); }
@@ -50,11 +51,12 @@ export async function runHarness(ext: ExtHost, opts: { bridge: LocalBridge; extr
     if (supabaseUrl && u.origin === new URL(supabaseUrl).origin && method !== 'OPTIONS') dbCalls.push({ method, url: u.pathname + u.search, device: h['x-gst-device'] || null, body: body ? body.slice(0, 2000) : undefined });
     for (const r of extraRoutes) { const x = r(method, u, h, body); if (x) return x; }
     if (u.hostname === 'evil.test') return html('<p>another site</p>', 'Another site');
-    if (appOrigin && u.origin === appOrigin && u.pathname === '/__test/helperBridge.js') {
+    if (appOrigin && (u.origin === appOrigin || /^https:\/\/[a-z0-9-]+-firm-projects\.vercel\.app$/.test(u.origin)) && u.pathname === '/__test/helperBridge.js') {
       const f = process.env.GSTK_HELPER_BRIDGE_JS;
       return f && fs.existsSync(f) ? { type: 'text/javascript', body: fs.readFileSync(f) } : { status: 404, body: 'not built' };
     }
-    if (appOrigin && u.origin === appOrigin) {
+    // GST Keeper at the firm's own address, or at a preview address (the 0.4.0 extra-address check).
+    if (appOrigin && (u.origin === appOrigin || /^https:\/\/[a-z0-9-]+-firm-projects\.vercel\.app$/.test(u.origin))) {
       // /extless/...: GST Keeper as it runs in Chrome with no extension, with the app's own helperBridge.ts.
       const extless = u.pathname.startsWith('/extless') ? '<script src="/__test/helperBridge.js"></script><script>GSTKHB.startHelperBridge()</script>' : '';
       return html(`<h1>Fake GST Keeper</h1>${extless}<script>
@@ -114,7 +116,8 @@ export async function runHarness(ext: ExtHost, opts: { bridge: LocalBridge; extr
   // A portal session cookie (SameSite=Lax, as browsers default) for the background fetch check.
   await ext.ses.cookies.set({ url: 'https://return.gst.gov.in/', domain: '.gst.gov.in', name: 'AuthToken', value: 'tok123', path: '/', secure: true, sameSite: 'lax' });
 
-  const bgWc = () => [...BrowserWindow.getAllWindows()].map((w) => w.webContents).find((wc) => wc.getURL().endsWith('/_background.html'))!;
+  // The built-in extension's background (an added extension has one too, at its own id).
+  const bgWc = () => [...BrowserWindow.getAllWindows()].map((w) => w.webContents).find((wc) => { try { const u = new URL(wc.getURL()); return u.hostname === ext.id && u.pathname === '/_background.html'; } catch { return false; } })!;
   const inBg = (code: string) => bgWc().executeJavaScript(code, true);
   const iso = (wc: WebContents, code: string) => wc.executeJavaScriptInIsolatedWorld(999, [{ code }], true);
 
@@ -265,6 +268,11 @@ export async function runHarness(ext: ExtHost, opts: { bridge: LocalBridge; extr
       addRoute: (r) => extraRoutes.unshift(r as any), client: CLIENT, inBg,
     });
   }
+
+  await runExtrasChecks({
+    ext, extras: opts.extras, bridge: opts.bridge, captcha: opts.captcha, addFolder: opts.addFolder, extraMeta: opts.extraMeta,
+    check, until: until as any, sleep, inBg, browser, addRoute: (r) => extraRoutes.unshift(r as any), dbCalls,
+  });
 
   await sleep(500);
   const errors = ext.errors.slice();

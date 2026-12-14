@@ -53,6 +53,7 @@ jobs:
         run: npm run build
         env:
           HELPER_DEFAULT_APP_URL: ${{ vars.HELPER_DEFAULT_APP_URL }}
+          HELPER_EXTRA_ORIGINS: ${{ vars.HELPER_EXTRA_ORIGINS }}
 
       - name: End-to-end check (real extension, faked portal / app / database)
         shell: bash

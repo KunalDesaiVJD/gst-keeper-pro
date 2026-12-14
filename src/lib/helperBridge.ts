@@ -32,6 +32,21 @@ let started = false;
 
 export function helperState(): HelperState { return state; }
 
+/** What links this page to the GST portal: the Helper, the browser extension, or nothing yet. */
+export interface PortalLink { kind: 'helper' | 'extension' | 'none'; version: string | null }
+let link: PortalLink = { kind: 'none', version: null };
+const linkListeners = new Set<() => void>();
+function setLink(next: PortalLink) {
+  if (next.kind === link.kind && next.version === link.version) return;
+  link = next;
+  for (const l of linkListeners) { try { l(); } catch { /* a listener failed */ } }
+}
+export function portalLink(): PortalLink { return link; }
+export function subscribePortalLink(cb: () => void): () => void {
+  linkListeners.add(cb);
+  return () => { linkListeners.delete(cb); };
+}
+
 function isGstkMessage(d: unknown): d is Record<string, unknown> {
   return !!d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d as object).some((k) => k.startsWith('__gstk'));
 }
@@ -96,6 +111,7 @@ function connect(i = 0) {
     if (ws === sock) ws = null;
     if (!opened) { connect(i + 1); return; }
     state = 'unreachable';
+    if (link.kind === 'helper') setLink({ kind: 'none', version: null });
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = setTimeout(() => connect(0), 3_000); // the Helper restarted (an update): come back by itself
   };
@@ -106,6 +122,14 @@ function connect(i = 0) {
 export function startHelperBridge() {
   if (started || typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
   started = true;
+  // Who answered "are you there?": the extension itself, or the Helper (re-posted here, marked).
+  window.addEventListener('message', (e: MessageEvent) => {
+    if (e.source !== window) return;
+    const d = e.data as Record<string, unknown> | null;
+    if (!d || typeof d !== 'object' || !d.__gstkExtensionReady) return;
+    const version = typeof d.version === 'string' ? d.version : null;
+    setLink({ kind: d[VIA] ? 'helper' : 'extension', version });
+  });
   window.addEventListener('message', (e: MessageEvent) => {
     if (e.source !== window) return;
     const d = e.data as unknown;

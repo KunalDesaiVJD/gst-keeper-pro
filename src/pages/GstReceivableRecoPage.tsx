@@ -42,6 +42,7 @@ import {
   type OpeningSource, type RecoLogEntry,
 } from '@/lib/recoSources';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const SCOPE = recoScope('receivable');
 
@@ -949,7 +950,7 @@ const GstReceivableRecoPage: React.FC = () => {
   }, [fetchData, checkGate]);
   const pullLedgers = () => {
     if (!selectedClientId || !selectedMonth) { toast.error('Select a client and month first'); return; }
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension to pull from the portal.'); return; }
+    if (!extReady) { noPortalLinkToast('pull from the portal'); return; }
     // 0.16.0 saves the pull through reco_record_pull, stamped with who asked.
     if (!extensionCanPullReceivable(extVersion)) { toast.error(needsReceivableExtensionMessage(extVersion)); return; }
     pulledRef.current = true;

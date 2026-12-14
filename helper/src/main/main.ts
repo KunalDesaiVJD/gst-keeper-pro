@@ -12,7 +12,9 @@ import { autoUpdater } from 'electron-updater';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LocalBridge } from './bridge';
+import { CaptchaKeyStore } from './captchaKey';
 import { ExtHost, extIdFor, registerExtScheme } from './extHost';
+import { addExtension, extraMeta, removeExtension } from './extras';
 
 log.initialize();
 log.transports.file.level = 'info';
@@ -68,6 +70,8 @@ if (!TEST_MODE && !app.requestSingleInstanceLock()) {
 let ext: ExtHost;
 let bridge: LocalBridge;
 const extras: ExtHost[] = [];
+let captcha: CaptchaKeyStore | null = null;
+let extraSeq = 0;
 let tray: Tray | null = null;
 let quitting = false;
 let updateReady: string | null = null;
@@ -150,13 +154,18 @@ function buildMenus() {
     ? [{ label: `Restart to update (${updateReady})`, click: () => { quitting = true; autoUpdater.quitAndInstall(); } }]
     : [{ label: 'Check for updates', click: () => void checkForUpdates(true) }];
   const extraItems: MenuItemConstructorOptions[] = extras.map((x) => ({
-    label: `${x.name}${x.backgroundError ? ' (failed to start)' : ''}`,
+    label: `${x.name} ${x.version}${x.backgroundError ? ' (failed to start)' : ''}`,
     submenu: [
       { label: 'Settings (options page)', click: () => x.openOptions() },
       { label: 'Popup', click: () => x.openPopup() },
       { label: 'Restart it', click: () => x.restartBackground() },
+      { type: 'separator' },
+      { label: 'Remove from the Helper…', click: () => void removeExtra(x) },
     ],
   }));
+  const captchaItems: MenuItemConstructorOptions[] = captcha
+    ? [{ label: captcha.line(), enabled: false }, { label: 'Read the CAPTCHA key from GST Keeper now', click: () => void captcha?.refresh() }]
+    : [];
   const logFolder = () => void shell.openPath(path.dirname(log.transports.file.getFile().path));
 
   // The portal windows' own menu.
@@ -206,14 +215,17 @@ function buildMenus() {
     ...addressMenu,
     { type: 'separator' },
     {
-      label: 'Other extensions',
+      label: 'Extensions',
       submenu: [
-        ...(extraItems.length ? extraItems : [{ label: 'None added', enabled: false } as MenuItemConstructorOptions]),
+        { label: `GST Keeper ${ext.version} (built in)`, enabled: false },
+        ...extraItems,
         { type: 'separator' },
-        { label: 'Open the extensions folder…', click: () => openExtrasFolder() },
-        { label: 'Restart the Helper to load them', click: () => { quitting = true; app.relaunch(); app.quit(); } },
+        { label: 'Add extension…', click: () => void addExtraFromDialog() },
+        { label: 'Open the extensions folder', click: () => openExtrasFolder() },
+        { label: 'Restart the Helper', click: () => { quitting = true; app.relaunch(); app.quit(); } },
       ],
     },
+    ...captchaItems,
     { type: 'separator' },
     ...updateItems,
     { label: 'Start when Windows starts', type: 'checkbox', checked: c.startAtLogin !== false, click: (i) => setStartAtLogin(i.checked) },
@@ -234,25 +246,84 @@ function makeTray() {
 }
 
 /** Extra unpacked extensions: <userData>/extensions/<name>/manifest.json (e.g. the firm's CAPTCHA filler). */
+function loadExtra(primary: ExtHost, name: string): ExtHost | null {
+  const d = path.join(extrasDir(), name);
+  if (!fs.existsSync(path.join(d, 'manifest.json'))) return null;
+  try {
+    const x = new ExtHost({
+      extDir: d, dataDir: app.getPath('userData'), iconPath: assetPath('icon.png'),
+      extra: { primary, id: extIdFor(name), ipc: `x${extraSeq++}` },
+    });
+    x.start();
+    extras.push(x);
+    log.info(`extra extension loaded: ${x.name} ${x.version} from ${d}`);
+    return x;
+  } catch (e) {
+    log.error(`extra extension ${d} not loaded:`, e);
+    return null;
+  }
+}
+
 function loadExtras(primary: ExtHost) {
-  const dir = extrasDir();
   let names: string[] = [];
-  try { names = fs.readdirSync(dir); } catch { return; }
-  names.sort().forEach((name, i) => {
-    const d = path.join(dir, name);
-    if (!fs.existsSync(path.join(d, 'manifest.json'))) return;
-    try {
-      const x = new ExtHost({
-        extDir: d, dataDir: app.getPath('userData'), iconPath: assetPath('icon.png'),
-        extra: { primary, id: extIdFor(name), ipc: `x${i}` },
-      });
-      x.start();
-      extras.push(x);
-      log.info(`extra extension loaded: ${x.name} ${x.version} from ${d}`);
-    } catch (e) {
-      log.error(`extra extension ${d} not loaded:`, e);
-    }
+  try { names = fs.readdirSync(extrasDir()); } catch { return; }
+  for (const name of names.sort()) if (!name.endsWith('.adding')) loadExtra(primary, name);
+}
+
+/** Tray → Extensions → Add extension…: copy a Chrome extension's folder into the Helper and start it. */
+async function addExtraFromDialog() {
+  const local = process.env.LOCALAPPDATA;
+  const chromeData = local ? path.join(local, 'Google', 'Chrome', 'User Data') : app.getPath('home');
+  const r = await dialog.showOpenDialog({
+    title: 'Add an extension to GST Keeper Helper',
+    message: 'Pick the extension\'s folder (the one with manifest.json). Chrome keeps installed extensions in '
+      + 'User Data\\<profile, e.g. Default>\\Extensions\\<extension id>\\<version>; picking the <extension id> folder is enough. '
+      + 'chrome://extensions (Developer mode on) shows each extension\'s id.',
+    defaultPath: fs.existsSync(chromeData) ? chromeData : undefined,
+    properties: ['openDirectory'],
   });
+  if (r.canceled || !r.filePaths[0]) return;
+  try {
+    const meta = addFolder(r.filePaths[0]);
+    void dialog.showMessageBox({
+      message: `${meta.title} ${meta.version} is added.`,
+      detail: 'It runs in the GST portal windows the Helper opens from now on. Open its settings from the tray: Extensions → '
+        + meta.title + ' → Settings. If it was already added, its settings are kept.',
+    });
+  } catch (e) {
+    void dialog.showMessageBox({ type: 'warning', message: 'The extension was not added.', detail: (e as Error).message });
+  }
+}
+
+/** Adds (or replaces) an extension from a folder and starts it. */
+function addFolder(folder: string) {
+  const meta = addExtension(extrasDir(), folder);
+  const old = extras.find((x) => path.basename(x.extDir) === meta.name);
+  if (old) {
+    // Replaced: restart so its new files load (its settings are kept).
+    old.restartBackground();
+  } else {
+    loadExtra(ext, meta.name);
+  }
+  captcha?.apply();
+  buildMenus();
+  log.info(`extension added: ${meta.title} ${meta.version} (${meta.sourceId || meta.name}) from ${meta.from}`);
+  return meta;
+}
+
+async function removeExtra(x: ExtHost) {
+  const name = path.basename(x.extDir);
+  const r = await dialog.showMessageBox({
+    type: 'question', buttons: ['Remove', 'Cancel'], defaultId: 1, cancelId: 1,
+    message: `Remove ${x.name} from the Helper?`,
+    detail: 'Its files and its settings on this PC are deleted. The Helper restarts.',
+  });
+  if (r.response !== 0) return;
+  removeExtension(extrasDir(), name, path.join(app.getPath('userData'), `extension-storage-${x.id}.json`));
+  log.info(`extension removed: ${x.name} (${name})`);
+  quitting = true;
+  app.relaunch();
+  app.quit();
 }
 
 // ---------------------------------------------------------------- updates
@@ -293,7 +364,7 @@ function setupUpdater() {
 
 // ---------------------------------------------------------------- start
 app.on('window-all-closed', () => { /* stays in the tray */ });
-app.on('before-quit', () => { quitting = true; ext?.flush(); for (const x of extras) x.flush(); bridge?.stop(); });
+app.on('before-quit', () => { quitting = true; ext?.flush(); for (const x of extras) x.flush(); bridge?.stop(); captcha?.stop(); });
 
 app.whenReady().then(async () => {
   if (TEST_MODE && process.env.GSTK_HELPER_DOWNLOADS) app.setPath('downloads', process.env.GSTK_HELPER_DOWNLOADS);
@@ -315,13 +386,17 @@ app.whenReady().then(async () => {
   log.info(`GST Keeper Helper ${VERSION} with extension ${ext.version} from ${dir}`);
   bridge = new LocalBridge(ext, () => buildMenus());
   await bridge.start();
+  captcha = new CaptchaKeyStore(ext, () => extras, app.getPath('userData'), () => buildMenus());
+  // Pairing (or unpairing) this PC changes what the database answers for the CAPTCHA key.
+  ext.storageListeners.push((changes, area) => { if (area === 'local' && 'gstk_device_key' in changes) void captcha?.refresh(); });
 
   if (TEST_MODE) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { runHarness } = require('../test/harness');
-    await runHarness(ext, { bridge, extras });
+    await runHarness(ext, { bridge, extras, captcha, addFolder, extraMeta });
     return;
   }
+  captcha.start();
 
   const c = loadConfig();
   if (c.startAtLogin === undefined) setStartAtLogin(true);

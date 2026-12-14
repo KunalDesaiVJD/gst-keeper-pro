@@ -74,6 +74,7 @@ import {
   isDirectFilingBlocked,
   pickApproval,
 } from '@/lib/directFilingApprovals';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 // Normalize an accountant name by stripping the trailing "/<number>" reference
 // (e.g. "PUNITBHAI/16" / "PAVANBHAI /66" / "PRIYA,MUKESHBHAI/ 28") so the same
@@ -1104,7 +1105,7 @@ const FilingStatusPage: React.FC = () => {
   }, [outcomes, pending, pendingCount, clearPending]);
 
   const startPull = (records: FilingRecord[], what: string) => {
-    if (!extReady) { toast.error('Install or enable the GST Keeper browser extension to pull from the portal.'); return; }
+    if (!extReady) { noPortalLinkToast('pull from the portal'); return; }
     // The extension runs one pull at a time (it refuses a second one).
     if (pendingCount) { toast.info('A pull is running. Wait for it to end, then pull again.'); return; }
     if (extOutdated) {
@@ -1124,7 +1125,7 @@ const FilingStatusPage: React.FC = () => {
   // Log the client in on the portal and open THIS return's filing page (current
   // tab's return + period). The human does the CAPTCHA and the OTP/DSC submit.
   const openFilingOnPortal = (record: FilingRecord) => {
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension to log in from here.'); return; }
+    if (!extReady) { noPortalLinkToast('log in from here'); return; }
     window.postMessage({ __gstkOpenFiling: { clientId: record.client_id, return_type: record.return_type, period_month: record.period_month, actorId: user?.id ?? null } }, window.location.origin);
   };
 

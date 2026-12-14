@@ -33,6 +33,7 @@ import {
   recordOverride, recoLogActionLabel, recoScope, suspendedSavePayload, type OpeningSource, type RecoLogEntry,
 } from '@/lib/recoSources';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** Dense workspace table; the last column drops its right rule (the wrapper draws it). */
 const TABLE_CLS = cn(WS_TABLE, '[&_tr>*:last-child]:border-r-0');
@@ -724,7 +725,7 @@ const SuspendedRecoPage: React.FC = () => {
   useEffect(() => { checkGate(); }, [checkGate]);
   const pullLedgers = () => {
     if (!selectedClientId || !selectedMonth) { toast.error('Select a client and month first'); return; }
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension to pull from the portal.'); return; }
+    if (!extReady) { noPortalLinkToast('pull from the portal'); return; }
     // 0.16.0 saves the pull through reco_record_pull, stamped with who asked.
     if (!extensionCanPull(extVersion)) { toast.error(needsExtensionMessage(extVersion)); return; }
     pulledRef.current = true;

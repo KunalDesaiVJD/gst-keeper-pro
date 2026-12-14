@@ -12,6 +12,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import type { PullBridge } from './Gstr9Section';
 import { BridgeHints } from './BridgeHints';
 import { bridgeQueryKey, usePortalBridge } from './usePortalBridge';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** gstr1_full_pull (0.19.1) reads every section of a month; gstr1a_pull is 0.21.4's. */
 const G1_MIN = '0.19.1';
@@ -52,7 +53,7 @@ export const PortalBridgeSection: React.FC<{ bridge: PullBridge }> = ({ bridge: 
     setAsk(null);
     if (!periods.length) return;
     const p = plan[kind];
-    if (!ext.ready) { toast.error('The GST Keeper browser extension was not detected. Install or enable it to pull from the portal.'); return; }
+    if (!ext.ready) { noPortalLinkToast('pull from the portal'); return; }
     if (!ext.version || compareVersions(ext.version, p.min) < 0) {
       toast.error(`Extension ${ext.version ? `v${ext.version}` : '(an old version)'} cannot pull ${PULL_LABEL[kind]}. Update it to v${p.min} or later (chrome://extensions → Reload).`);
       return;

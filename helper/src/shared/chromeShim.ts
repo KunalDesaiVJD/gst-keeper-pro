@@ -15,6 +15,10 @@ export interface ShimInfo {
   kind: ContextKind;
   /** IPC channel prefix of this extension's host ('ext' for GST Keeper's). */
   ipc?: string;
+  /** What runtime.getURL starts with (an added extension's files are served from gstk-ext://<id>/). */
+  urlBase?: string;
+  /** _locales/<default>/messages.json, for i18n.getMessage. */
+  messages?: Record<string, { message?: string; placeholders?: Record<string, { content?: string }> }>;
 }
 
 type Listener = (...args: any[]) => any;
@@ -44,6 +48,9 @@ class ChromeEvent {
 export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   const { id, manifest, kind } = info;
   const P = info.ipc || 'ext';
+  const urlBase = info.urlBase || `chrome-extension://${id}/`;
+  // A content script says it is here, so tabs.sendMessage knows this tab has a receiver.
+  if (kind === 'content') { try { ipc.send(`${P}:contentHello`); } catch { /* main process gone */ } }
   let lastError: { message: string } | undefined;
 
   /** Promise form, or callback form with runtime.lastError set while the callback runs. */
@@ -127,7 +134,7 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   const runtime: any = {
     id,
     getManifest: () => JSON.parse(JSON.stringify(manifest)),
-    getURL: (p: string) => `chrome-extension://${id}/${String(p || '').replace(/^\//, '')}`,
+    getURL: (p: string) => `${urlBase}${String(p || '').replace(/^\//, '')}`,
     get lastError() { return lastError; },
     onMessage: ev.onMessage,
     onInstalled: ev.onInstalled,
@@ -152,6 +159,8 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
     getContexts: (filter: any, cb?: any) => wrap(call(`${P}:getContexts`, filter || {}), cb),
     getPlatformInfo: (cb?: any) => wrap(Promise.resolve({ os: 'win', arch: 'x86-64', nacl_arch: 'x86-64' }), cb),
     reload: () => { ipc.send(`${P}:reload`); },
+    setUninstallURL: (_u: string, cb?: any) => wrap(Promise.resolve(), cb),
+    connect: () => { throw new Error('runtime.connect is not available in GST Keeper Helper'); },
     openOptionsPage: (cb?: any) => { ipc.send(`${P}:openOptions`); return wrap(Promise.resolve(), cb); },
   };
 
@@ -167,7 +176,13 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
     getBytesInUse: (_k: any, cb?: any) => wrap(Promise.resolve(0), cb),
     setAccessLevel: () => Promise.resolve(),
   });
-  const storage = { local: area('local'), session: area('session'), onChanged: ev.storageChanged };
+  // storage.sync is kept on this PC (there is no Chrome account to sync with); managed is always empty.
+  const managed = {
+    get: (_k?: any, cb?: any) => { if (typeof _k === 'function') cb = _k; return wrap(Promise.resolve({}), cb); },
+    onChanged: new ChromeEvent(),
+  };
+  const local = area('local');
+  const storage = { local, sync: { ...local, QUOTA_BYTES: 102400 }, session: area('session'), managed, onChanged: ev.storageChanged };
 
   // ---- tabs / windows ---------------------------------------------------------------
   const tabsOp = (op: string) => (...a: any[]) => {
@@ -177,7 +192,17 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
   const tabs = {
     create: tabsOp('create'), update: tabsOp('update'), remove: tabsOp('remove'), get: tabsOp('get'),
     query: tabsOp('query'), reload: tabsOp('reload'),
-    sendMessage: () => Promise.reject(new Error('tabs.sendMessage is not available in GST Keeper Helper')),
+    sendMessage: (...a: any[]) => {
+      // (tabId, message, options?, callback?): to this extension's content scripts in that tab.
+      const cb = typeof a[a.length - 1] === 'function' ? a.pop() : undefined;
+      const p = (async () => {
+        const r = await call(`${P}:tabSend`, a[0], a[1]);
+        if (r && r.noReceiver) throw new Error('Could not establish connection. Receiving end does not exist.');
+        if (r && r.noResponse) { if (cb) throw new Error('The message port closed before a response was received.'); return undefined; }
+        return r ? r.value : undefined;
+      })();
+      return wrap(p, cb);
+    },
     onUpdated: ev.tabsUpdated, onRemoved: ev.tabsRemoved, onActivated: new ChromeEvent(), onCreated: new ChromeEvent(),
     TAB_ID_NONE: -1,
   };
@@ -282,15 +307,60 @@ export function buildChrome(ipc: IpcRenderer, info: ShimInfo): any {
     isAllowedFileSchemeAccess: (cb?: any) => wrap(Promise.resolve(true), cb),
     isAllowedIncognitoAccess: (cb?: any) => wrap(Promise.resolve(false), cb),
     getURL: runtime.getURL,
+    getBackgroundPage: () => null,
   };
   const action = {
     setBadgeText: () => Promise.resolve(), setBadgeBackgroundColor: () => Promise.resolve(),
     setTitle: () => Promise.resolve(), setIcon: () => Promise.resolve(), openPopup: () => { ipc.send(`${P}:openPopup`); return Promise.resolve(); },
   };
 
-  const chromeObj: any = { runtime, storage, extension };
+  const i18n = {
+    getMessage: (name: string, subs?: any) => {
+      const m = info.messages && (info.messages[name] || info.messages[String(name).toLowerCase()]);
+      if (!m || typeof m.message !== 'string') return '';
+      const list = subs == null ? [] : Array.isArray(subs) ? subs.map(String) : [String(subs)];
+      let out = m.message.replace(/\$([A-Za-z0-9_@]+)\$/g, (_x, ph) => {
+        const c = m.placeholders && (m.placeholders[ph] || m.placeholders[String(ph).toLowerCase()]);
+        return c && typeof c.content === 'string' ? c.content : '';
+      });
+      out = out.replace(/\$(\d)/g, (_x, n) => list[Number(n) - 1] ?? '');
+      return out;
+    },
+    getUILanguage: () => 'en-US',
+    getAcceptLanguages: (cb?: any) => wrap(Promise.resolve(['en-US', 'en']), cb),
+    detectLanguage: (_t: string, cb?: any) => wrap(Promise.resolve({ isReliable: false, languages: [] }), cb),
+  };
+  const scripting = {
+    // Best effort: files or a function run in the tab's main frame (an isolated world with no chrome.*, or the page's world).
+    executeScript: (inj: any, cb?: any) => {
+      const o = { ...(inj || {}) };
+      if (typeof o.func === 'function') o.func = o.func.toString();
+      if (typeof o.function === 'function') { o.func = o.function.toString(); delete o.function; }
+      return wrap(call(`${P}:scripting`, 'executeScript', o), cb);
+    },
+    insertCSS: (inj: any, cb?: any) => wrap(call(`${P}:scripting`, 'insertCSS', inj || {}).then(() => undefined), cb),
+    removeCSS: (_inj: any, cb?: any) => wrap(Promise.resolve(), cb),
+    registerContentScripts: (_s: any, cb?: any) => wrap(Promise.resolve(), cb),
+    unregisterContentScripts: (_s: any, cb?: any) => wrap(Promise.resolve(), cb),
+    getRegisteredContentScripts: (_f: any, cb?: any) => { if (typeof _f === 'function') cb = _f; return wrap(Promise.resolve([]), cb); },
+  };
+  const noop = (..._a: any[]) => { const cb = _a.find((x) => typeof x === 'function'); if (cb) setTimeout(cb, 0); return Promise.resolve(); };
+  const contextMenus = { create: () => 0, update: noop, remove: noop, removeAll: noop, onClicked: new ChromeEvent() };
+  const commands = { getAll: (cb?: any) => wrap(Promise.resolve([]), cb), onCommand: new ChromeEvent() };
+  const permissions = {
+    contains: (_p: any, cb?: any) => wrap(Promise.resolve(true), cb),
+    request: (_p: any, cb?: any) => wrap(Promise.resolve(true), cb),
+    getAll: (cb?: any) => wrap(Promise.resolve({ permissions: manifest.permissions || [], origins: manifest.host_permissions || [] }), cb),
+    remove: (_p: any, cb?: any) => wrap(Promise.resolve(false), cb),
+    onAdded: new ChromeEvent(), onRemoved: new ChromeEvent(),
+  };
+
+  const chromeObj: any = { runtime, storage, extension, i18n };
   if (kind !== 'content') {
-    Object.assign(chromeObj, { tabs, windows, alarms, idle, downloads, notifications, offscreen, declarativeNetRequest, action });
+    Object.assign(chromeObj, {
+      tabs, windows, alarms, idle, downloads, notifications, offscreen, declarativeNetRequest, action,
+      browserAction: action, pageAction: action, scripting, contextMenus, commands, permissions,
+    });
   }
   return chromeObj;
 }

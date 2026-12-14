@@ -45,6 +45,7 @@ import {
 } from './tableKit';
 import { openDoc } from '@/lib/docLinks';
 import { safeHref } from '@/lib/safeHref';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 interface NoticeWorkflowListViewProps {
   table: ReportTable;
@@ -290,7 +291,7 @@ export const NoticeWorkflowListView: React.FC<NoticeWorkflowListViewProps> = ({ 
   const openInPortal = (idx: number) => {
     const clientId = clientIds?.[idx];
     if (!clientId) return;
-    if (!extReady) { toast.error('GST Keeper browser extension not detected.'); return; }
+    if (!extReady) { noPortalLinkToast('do this'); return; }
     const referenceNumber = referenceColIdx !== -1 ? cellToText(rows[idx]?.[referenceColIdx]) : '';
     setOpeningIdx(idx);
     window.postMessage({ __gstkOpenNotice: { clientId, referenceNumber } }, window.location.origin);

@@ -2057,7 +2057,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Masters",
    "GST Reminders",
    "Firm profile",
-   "AI Assistant"
+   "AI Assistant",
+   "Helper"
   ],
   "buttons": [
    "Reset"
@@ -2074,6 +2075,16 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Discard changes",
      "Change history",
      "Same as filed"
+    ]
+   },
+   {
+    "tab": "Helper",
+    "component": "HelperCaptchaKeyCard",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Remove",
+     "Save"
     ]
    },
    {

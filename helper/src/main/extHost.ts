@@ -18,6 +18,7 @@ import {
 import log from 'electron-log/main';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadMessages, Messages, resolveMsg } from '../shared/extFiles';
 import { matchesAny, matchUrlFilter } from '../shared/matchPattern';
 
 export const EXT_SCHEME = 'gstk-ext';
@@ -65,6 +66,7 @@ export function extIdFor(name: string): string {
 
 /** Extension files are served from gstk-ext://<id>/; one handler per session for every extension. */
 const extRoots = new Map<string, string>();
+const extRootsMeta = new Map<string, { moduleWorker?: string }>();
 const servedSessions = new WeakSet<Session>();
 
 
@@ -92,6 +94,9 @@ export class ExtHost {
   private popupWin: BrowserWindow | null = null;
   backgroundError: string | null = null;
   backgroundReady = false;
+  /** Tabs where this extension's content scripts said hello (they can receive tabs.sendMessage). */
+  private contentWcs = new Set<number>();
+  readonly messages: Messages;
   readonly errors: string[] = [];
 
   constructor(private opts: ExtHostOptions) {
@@ -100,6 +105,7 @@ export class ExtHost {
     this.tabs = opts.extra ? opts.extra.primary.tabs : new Map<number, TabRec>();
     if (opts.extra) opts.extra.primary.siblings.push(this);
     this.manifest = JSON.parse(fs.readFileSync(path.join(opts.extDir, 'manifest.json'), 'utf8'));
+    this.messages = loadMessages(opts.extDir, this.manifest);
     this.ses = session.fromPartition(PARTITION);
     this.storeFile = path.join(opts.dataDir, opts.extra ? `extension-storage-${this.id}.json` : 'extension-storage.json');
     try { this.store.local = JSON.parse(fs.readFileSync(this.storeFile, 'utf8')) || {}; } catch { this.store.local = {}; }
@@ -118,7 +124,15 @@ export class ExtHost {
   }
 
   // ------------------------------------------------------------------ start
-  get name(): string { return String(this.manifest.name || this.id); }
+  get name(): string { return resolveMsg(this.manifest.name, this.messages) || this.id; }
+  /** A value in this extension's chrome.storage.local (e.g. GST Keeper's device key). */
+  getLocal(key: string): any { return this.store.local[key]; }
+  /** The popup page, MV3 action or MV2 browser/page action. */
+  private popupPage(): string | null {
+    const m = this.manifest;
+    return (m.action && m.action.default_popup) || (m.browser_action && m.browser_action.default_popup)
+      || (m.page_action && m.page_action.default_popup) || null;
+  }
   get isExtra(): boolean { return !!this.opts.extra; }
   get extDir(): string { return this.opts.extDir; }
 
@@ -129,12 +143,15 @@ export class ExtHost {
       this.wireNetwork();
       this.wireDownloads();
     }
-    if (this.manifest.background && (this.manifest.background.service_worker || (this.manifest.background.scripts || []).length)) this.startBackground();
+    const bg = this.manifest.background;
+    if (bg && (bg.service_worker || bg.page || (bg.scripts || []).length)) this.startBackground();
     else this.backgroundReady = true;
   }
 
   private serveFiles() {
     extRoots.set(this.id, path.resolve(this.opts.extDir));
+    const bg = this.manifest.background || {};
+    extRootsMeta.set(this.id, { moduleWorker: bg.service_worker && bg.type === 'module' ? String(bg.service_worker).replace(/^\//, '') : undefined });
     if (servedSessions.has(this.ses)) return;
     servedSessions.add(this.ses);
     this.ses.protocol.handle(EXT_SCHEME, async (req) => {
@@ -143,7 +160,10 @@ export class ExtHost {
       if (!root) return new Response('not found', { status: 404 });
       let rel = decodeURIComponent(u.pathname).replace(/^\/+/, '');
       if (rel === '_background.html') {
-        return new Response('<!doctype html><meta charset="utf-8"><title>GST Keeper extension background</title>', { headers: { 'content-type': 'text/html' } });
+        // A module service worker loads as a module script; a classic one runs from the preload (importScripts).
+        const mw = extRootsMeta.get(u.hostname)?.moduleWorker;
+        const mod = mw ? `<script type="module" src="/${mw}"></script>` : '';
+        return new Response(`<!doctype html><meta charset="utf-8"><title>Extension background</title>${mod}`, { headers: { 'content-type': 'text/html' } });
       }
       if (!rel) rel = 'index.html';
       const file = path.resolve(root, rel);
@@ -175,6 +195,7 @@ export class ExtHost {
         webSecurity: false, // an extension page with host permissions: no CORS for the portal and the database
         backgroundThrottling: false,
         additionalArguments: [
+          ...(this.opts.extra ? [`--gstk-url-base=${encodeURIComponent(`${EXT_SCHEME}://${this.id}/`)}`] : []),
           `--gstk-kind=${kind}`, `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`, `--gstk-ipc=${this.P}`,
         ],
       },
@@ -191,7 +212,8 @@ export class ExtHost {
   private startBackground() {
     this.backgroundReady = false;
     this.backgroundError = null;
-    this.bgWin = this.extPageWindow('background', '_background.html', false);
+    const page = this.manifest.background && this.manifest.background.page;
+    this.bgWin = this.extPageWindow('background', page ? String(page) : '_background.html', false);
     const wc = this.bgWin.webContents;
     wc.once('did-finish-load', () => {
       // Chrome fires onInstalled when the version changes and onStartup when the browser starts.
@@ -214,7 +236,7 @@ export class ExtHost {
 
   openPopup() {
     if (this.popupWin && !this.popupWin.isDestroyed()) { this.popupWin.show(); this.popupWin.focus(); return this.popupWin; }
-    const popup = (this.manifest.action && this.manifest.action.default_popup) || 'popup.html';
+    const popup = this.popupPage() || 'popup.html';
     this.popupWin = this.extPageWindow('popup', popup, true, { width: 400, height: 640 });
     this.popupWin.on('closed', () => { this.popupWin = null; });
     return this.popupWin;
@@ -253,6 +275,8 @@ export class ExtHost {
       preload: path.join(__dirname, '..', 'preload', 'tab.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // The preload runs in frames too, for content scripts with all_frames (an added extension's CAPTCHA box may be in one).
+      nodeIntegrationInSubFrames: true,
       sandbox: false,
       additionalArguments: [
         `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`,
@@ -288,6 +312,9 @@ export class ExtHost {
     this.watchErrors(wc, 'tab');
     const upd = (change: any) => { if (!wc.isDestroyed()) this.emitAll('tabs.onUpdated', [id, change, this.tabInfo(id)]); };
     wc.on('did-start-loading', () => upd({ status: 'loading' }));
+    wc.on('did-start-navigation', (d: any) => {
+      if (d && d.isMainFrame && !d.isSameDocument) { this.contentWcs.delete(id); for (const x of this.siblings) x.contentWcs.delete(id); }
+    });
     wc.on('did-navigate', (_e, url) => upd({ status: 'loading', url }));
     wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) upd({ url }); });
     wc.on('did-stop-loading', () => upd({ status: 'complete' }));
@@ -295,6 +322,8 @@ export class ExtHost {
     const windowId = win.id;
     win.on('closed', () => {
       this.tabs.delete(id);
+      this.contentWcs.delete(id);
+      for (const x of this.siblings) x.contentWcs.delete(id);
       this.relayIds.delete(id);
       this.emitAll('tabs.onRemoved', [id, { windowId, isWindowClosing: true }]);
     });
@@ -487,8 +516,11 @@ export class ExtHost {
     for (const k of Array.isArray(keys) ? keys : [keys]) if (k in s) { changes[k] = { oldValue: s[k] }; delete s[k]; }
     this.afterStorage(area, changes);
   }
+  /** Main-process listeners of this extension's storage changes (e.g. a new device key). */
+  readonly storageListeners: ((changes: Record<string, any>, area: string) => void)[] = [];
   private afterStorage(area: 'local' | 'session', changes: Record<string, any>) {
     if (!Object.keys(changes).length) return;
+    for (const l of this.storageListeners) { try { l(changes, area); } catch (e) { log.warn('storage listener:', e); } }
     if (area === 'local') this.scheduleSave();
     this.broadcastStorage(changes, area);
   }
@@ -503,6 +535,14 @@ export class ExtHost {
       fs.writeFileSync(tmp, JSON.stringify(this.store.local));
       fs.renameSync(tmp, this.storeFile);
     } catch (e) { log.error('saving extension storage failed:', e); }
+  }
+
+  /** A file of this extension (for scripting.executeScript files). */
+  private readOwn(rel: string): string {
+    const root = path.resolve(this.opts.extDir);
+    const file = path.resolve(root, String(rel).replace(/^\//, ''));
+    if (!file.startsWith(root + path.sep)) throw new Error('file outside the extension: ' + rel);
+    return fs.readFileSync(file, 'utf8');
   }
 
   // ------------------------------------------------------------------ IPC
@@ -529,6 +569,29 @@ export class ExtHost {
       if (!ok) this.errors.push('[background] ' + this.backgroundError);
       log.info('extension background', ok ? 'started' : 'FAILED: ' + err, '— version', this.version);
     });
+    ipcMain.on(`${this.P}:contentHello`, (e: IpcMainEvent) => { if (this.tabs.has(e.sender.id)) this.contentWcs.add(e.sender.id); });
+    ipcMain.handle(`${this.P}:tabSend`, safe((e, tabId: number, msg: any) => {
+      const t = this.tabs.get(Number(tabId));
+      if (!t || t.wc.isDestroyed()) throw new Error(`No tab with id: ${tabId}.`);
+      if (!this.contentWcs.has(t.wc.id)) return { noReceiver: true };
+      return this.deliver([t.wc], msg, this.senderOf(e.sender));
+    }));
+    ipcMain.handle(`${this.P}:scripting`, safe(async (_e, op: string, o: any) => {
+      const t = this.tabs.get(Number(o && o.target && o.target.tabId));
+      if (!t || t.wc.isDestroyed()) throw new Error(`No tab with id: ${o && o.target && o.target.tabId}.`);
+      if (op === 'insertCSS') {
+        const css = o.css || (o.files || []).map((f: string) => this.readOwn(f)).join('\n');
+        await t.wc.insertCSS(String(css || ''));
+        return true;
+      }
+      const code = o.func
+        ? `(${o.func})(...${JSON.stringify(o.args || [])})`
+        : (o.files || []).map((f: string) => this.readOwn(f)).join('\n;\n');
+      const result = String(o.world || '').toUpperCase() === 'MAIN'
+        ? await t.wc.executeJavaScript(code, true)
+        : await t.wc.executeJavaScriptInIsolatedWorld(1500, [{ code }], true);
+      return [{ frameId: 0, documentId: String(t.wc.id), result }];
+    }));
     ipcMain.on(`${this.P}:openPopup`, () => { this.openPopup(); });
     ipcMain.on(`${this.P}:openOptions`, () => { this.openOptions(); });
     ipcMain.on(`${this.P}:reload`, () => { this.restartBackground(); });

@@ -36,17 +36,37 @@ working too: a browser that has the extension uses it, and never the Helper.
    reach a Helper it used before.
 
 **Until the app change is merged**, live GST Keeper doesn't know the Helper.
-To test now, run GST Keeper from this branch on the same PC: `npm ci` and
-`npm run dev` in the repository root, then open `http://localhost:8080` in
-Chrome (the Helper accepts that address too). Chrome must have the GST Keeper
-extension **disabled** for the test (with the extension on, the page uses it).
+Test it on this branch's **Vercel preview** instead (0.4.0 accepts it):
+
+- Preview address of this branch (copy it from the Vercel dashboard, or the
+  "Visit Preview" link on GitHub if it differs):
+  `https://gst-keeper-pro-git-claude-project-thread-3xawnp-kunaldesaivjds-projects.vercel.app`
+- This zip accepts every preview address of the project
+  (`https://gst-keeper-pro-*-kunaldesaivjds-projects.vercel.app`), so a
+  per-deployment link works too.
+- **Vercel deployment protection**: a preview may ask you to sign in to Vercel
+  first. Sign in with the account that owns the project, then open the link.
+- Turn the GST Keeper extension **off** in that Chrome for the test (with the
+  extension on, the page uses it, and the sidebar says "Extension connected").
+- Another address (a custom domain, a local `npm run dev` other than
+  `http://localhost:8080`): put it in
+  `%APPDATA%\GST Keeper Helper\allowed-origins.json` as
+  `["https://your.address"]` and restart the Helper. `https` only (or
+  `http://localhost`); a `*` stands for letters, digits and dashes inside one
+  name, never a whole domain.
+
+GST Keeper shows what it found at the bottom of the sidebar, next to Logout:
+a green plug "Helper connected (extension 0.21.6 built in)" or "Extension
+0.21.6 connected", or an amber plug "No GST Keeper Helper or extension found"
+with Install Helper and the extension's install steps. Every "needs the
+extension" message now names both.
 
 ## Using it
 
 - **Tray menu:** status (extension running, GST Keeper tabs linked), Open GST
   Keeper (in your browser), Open GST portal, Extension (sync status: the
   extension's own popup, with "Run scheduled syncs in this Chrome"), Downloads
-  folder, Other extensions, Check for updates, Start when Windows starts, Open
+  folder, Extensions (Add extension…, each added one), CAPTCHA key, Check for updates, Start when Windows starts, Open
   log folder, Restart the extension, Quit.
 - **Portal windows** open from the Helper with a small menu (Back `Alt+←`,
   Forward `Alt+→`, Reload `F5`, zoom, developer tools). Type the CAPTCHA there.
@@ -58,19 +78,37 @@ extension **disabled** for the test (with the extension on, the page uses it).
 ## The CAPTCHA filler (your own extension)
 
 GST Keeper never solves CAPTCHAs itself. A firm that uses a CAPTCHA-filler
-Chrome extension can load **that extension** in the Helper (best effort: the
-Helper provides the common chrome.* features; an extension needing more may not
-work):
+Chrome extension adds **that extension** to the Helper (best effort: the
+Helper provides the chrome.* features such extensions use: content scripts in
+every frame, `storage.sync` (kept on this PC), `runtime.getURL` images,
+`_locales` names, `tabs.sendMessage`, `scripting`, an options page and a
+toolbar popup; an extension needing more may not work):
 
-1. Get the extension as an unpacked folder (the folder that holds its
-   `manifest.json`; from a `.crx`/`.zip`, unzip it).
-2. Tray → **Other extensions → Open the extensions folder…** (it is
-   `%APPDATA%\GST Keeper Helper\extensions`) and copy the folder in, e.g.
-   `extensions\captcha-filler\manifest.json`.
-3. Tray → **Other extensions → Restart the Helper to load them**.
-4. Tray → **Other extensions → <its name> → Settings** opens its options page:
-   type its API key there, as you did in Chrome. Its scripts then run on the
-   portal pages the Helper opens.
+1. Tray → **Extensions → Add extension…**. The folder picker opens in Chrome's
+   own folder (`%LOCALAPPDATA%\Google\Chrome\User Data`). Go to
+   `<profile>\Extensions\<id>` (the profile is `Default` or `Profile 1`…;
+   the id is the one chrome://extensions shows with Developer mode on) and
+   pick that folder, or the version folder inside it. Any unpacked folder with
+   a `manifest.json` works too.
+2. The Helper copies it into `%APPDATA%\GST Keeper Helper\extensions\<id>`
+   (the newest version, so Chrome can update or remove its own copy freely)
+   and starts it at once.
+3. Tray → **Extensions → <its name> → Settings** (or **Popup**) opens its own
+   page: type its API key there as in Chrome, unless GST Keeper hands it the
+   key (below). Its settings stay on this PC across restarts and updates.
+4. **Remove…** in the same menu deletes the copy and its settings.
+
+**The CAPTCHA key from GST Keeper** (needs `RUN_THIS_helper_captcha_key.sql`
+run once on the database): a person holding *Manage the Helper CAPTCHA key*
+(Roles & Responsibilities; the Firm Admin on day one) saves it in GST Keeper →
+Settings → **Helper**, with their own password. Each paired Helper reads it at
+start, every hour, when it is paired again, and on tray → **Read the CAPTCHA
+key from GST Keeper now**; it keeps an encrypted copy (Windows DPAPI) for when
+it is offline, and drops it when the PC is no longer paired or the key is
+removed. The tray shows the masked key. To write it into an extension the
+Helper needs a small adapter for that extension (which setting holds the key);
+0.4.0 ships none yet, so until one is added type the key in the extension's
+own Settings as in step 3.
 
 ## Updates: how they reach every PC
 
@@ -151,16 +189,21 @@ background, options page and content script. Without Playwright or the app's
 
 ## Troubleshooting
 
-- **GST Keeper still says "Install/enable the GST Keeper browser extension"**:
-  check the Helper is running (tray), allow Chrome's local network access for
-  the site (step 5 above), and reload. Live GST Keeper needs the app change
-  merged first (see "Until the app change is merged").
+- **GST Keeper says "GST Keeper Helper or the GST Keeper browser extension is
+  needed"** (or the sidebar plug is amber): check the Helper is running (tray),
+  allow Chrome's local network access for the site (step 5 above), and reload.
+  The tray's log (`main.log`) says "refused a connection from <address>" when
+  the page's address is not one it accepts: add it to `allowed-origins.json`.
+  Live GST Keeper needs the app change merged first.
+- **An added extension does nothing**: tray → Extensions → <its name> →
+  Restart it, then open the portal again; `main.log` lists what it could not
+  run.
 - **The tray says "GST Keeper link: NOT RUNNING"**: another program uses ports
   47815–47819, or a second copy runs. Quit all copies and start it again.
 - **Pulls say "not paired"**: sign out of GST Keeper and sign in again; it
   pairs on sign-in.
 - **Update not arriving**: tray → Check for updates. A zip copy never updates;
   install with `GSTKeeperHelper-Setup.exe`.
-- **Logs**: tray → Open log folder (`main.log`).
+- **Logs**: tray → Open log folder: `%APPDATA%\GST Keeper Helper\logs\main.log`.
 - **Start over**: quit the Helper and delete `%APPDATA%\GST Keeper Helper`
   (this forgets the pairing, the extension's settings and extra extensions).

@@ -32,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { refundIndexKey, useRefundIndex } from '@/components/notices/reports/ledgerData';
 import { RefundWhenChip } from '@/components/notices/reports/RefundBits';
 import { safeHref } from '@/lib/safeHref';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 type Deadline = Database['public']['Tables']['matter_deadlines']['Row'];
 type Refund = Pick<Database['public']['Tables']['gst_refund_applications']['Row'], 'arn' | 'refund_type' | 'filed_date' | 'claimed_amount' | 'sanctioned_amount' | 'status'>;
@@ -228,7 +229,7 @@ export const CasePortalView: React.FC<{ clientId: string; caseId: string }> = ({
     || (!!latestReply.date && !!notice.issue_date && latestReply.date >= notice.issue_date));
   const canLogReply = canEdit && !!notice && !!notice.is_open && !notice.reply_date && answersNotice;
   const openPortal = async () => {
-    if (!bridge.ready) { toast.error('Install or enable the GST Keeper extension to open the portal from here.'); return; }
+    if (!bridge.ready) { noPortalLinkToast('open the portal from here'); return; }
     const r = await bridge.openOnPortal(clientId, notice?.reference_number ?? null);
     if (!r.ok) toast.error(r.error || 'Could not open the portal.');
   };
