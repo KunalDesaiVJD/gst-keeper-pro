@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "GST Keeper Portal Sync",
-  "version": "0.21.6",
+  "version": "0.21.7",
   "description": "Pulls GST portal data into GST Keeper from your own browser, so the portal treats it as a normal user (no server, no firewall block).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuZBxXHV4A8+YA7WjUGUmmcc3kcfNF+V0VY2sn/9c+lPrA4vxO2TLi4K9FP0QEFvBGo7DAdzE10oAnotR3UfKi2NzvU2PzFQMPQNvnxOliwC+hm2G/bHFWErXsiZFdGo6u+ZWRw+8k+Qz810RD2ZWCoNbtEIgAvwIdCWJWMDnkUwWbIFFthLlNrAqk48561X6jl+IurP1rUYtT89sS8qNEb+C/tQoswvxF+x6rrTSf/th9XKaS4UnpJpkK/T+4yQIEKb3ZwuOf3i5xRPWA5UHjZRM743djmLysi/oI4i9Z2cY9NXAPYHuYJkPA5WK8b/Qrg8F91RpraElf9kwJhWlrwIDAQAB",
   "permissions": [
     "storage",
     "tabs",

@@ -103,6 +103,21 @@
         : ' runs the scheduled syncs in this Chrome and is faster.'));
   }
 
+  // 0.21.7: an unpacked copy follows its folder (selfupdate.js); say when it last looked.
+  (async () => {
+    try {
+      const self = chrome.management && chrome.management.getSelf ? await chrome.management.getSelf() : null;
+      if (!self || self.installType !== 'development') return;
+      const st = (await chrome.storage.local.get('gstk_self_update')).gstk_self_update;
+      const el = $('selfUpdate');
+      const at = st && st.lastCheckAt ? new Date(st.lastCheckAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null;
+      el.textContent = 'Updates itself from its folder every 5 minutes' + (at ? '; last looked at ' + at : '')
+        + (st && st.folderVersion && st.folderVersion !== VERSION ? '; v' + st.folderVersion + ' is waiting'
+          + (st.lastResult === 'busy' ? ' for the running job to end' : ' and loads within 5 minutes') : '') + '.';
+      el.hidden = false;
+    } catch (e) { /* not shown */ }
+  })();
+
   $('openDash').onclick = () => openTab(DASHBOARD_URL);
   $('errReload').onclick = () => openTab('chrome://extensions/?id=' + chrome.runtime.id);
   $('errRetry').onclick = () => load(true);

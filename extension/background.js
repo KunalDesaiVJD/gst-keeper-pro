@@ -2,6 +2,7 @@
 // host_permissions are reliable here (unlike from the popup/content directly).
 // The popup + content script message it (see db.js).
 importScripts('config.js');
+importScripts('selfupdate.js'); // 0.21.7: reloads itself when its folder holds a new version
 
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = globalThis.GSTK_CONFIG;
 const base = SUPABASE_URL + '/rest/v1/';
