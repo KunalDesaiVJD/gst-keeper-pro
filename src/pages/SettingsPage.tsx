@@ -320,7 +320,7 @@ const SettingsPage: React.FC = () => {
           )}
           {isStaffRole() && (
             // Controls is its own page (/controls); the tab opens it.
-            <button type="button" className={TAB_TRIGGER_CLASS} onClick={() => navigate('/controls')}>
+            <button type="button" className={cn('inline-flex items-center justify-center whitespace-nowrap rounded-sm', TAB_TRIGGER_CLASS)} onClick={() => navigate('/controls')}>
               <SlidersHorizontal className="h-4 w-4" />
               Controls
             </button>
