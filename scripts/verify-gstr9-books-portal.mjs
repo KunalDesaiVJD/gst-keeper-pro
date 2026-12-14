@@ -96,6 +96,42 @@ is('GSTR-1A effect: no books-vs-portal line open', w.diffs.filter((d) => d.bvp &
 is('timing: refused without the year total', B.bvpProblem({ disposition: 'timing', text: 'x', diff: v(81000, 0, 2025, 2025), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, yearDiff: null }) !== null, true);
 is('timing: allowed when the year ties', B.bvpProblem({ disposition: 'timing', text: 'April RCM paid in January', diff: v(81000, 0, 2025, 2025), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, yearDiff: v(0) }), null);
 is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'timing', text: 'x', diff: v(81000, 0, 2025, 2025), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, yearDiff: v(5000, 0, 125, 125) }) !== null, true);
+// 14 Dec 2026: the year's gap sits in a month closed on its own (Mar ITC claimed next FY, Table 13).
+// ITC reading (return − books): Oct +710 CGST/SGST evens out with Nov; Mar's IGST −2,202.58 is Table 13.
+{
+  const base = { disposition: 'timing', text: 'Excess ITC claimed in Oct, reversed in Nov', diff: v(0, 0, 710, 710), hasTax: true, hasTaxable: false, tol: 1, t10: 0, t11: 0, rowsTogether: 0, key: 'dti.oct', yearDiff: v(0, -2202.58, 0, 0) };
+  const msg = B.bvpProblem({ ...base, yearCarriers: [{ label: 'Nov', diff: v(0, 0, -710, -710) }, { label: 'Mar', diff: v(0, -2202.58, 0, 0) }] });
+  is('timing: open year gap names the month carrying it', /Close Mar first/.test(msg ?? '') && /Table 13/.test(msg ?? '') && !/Nov/.test(msg ?? ''), true);
+  is('timing: allowed once that month is closed on its own (Table 13)', B.bvpProblem({ ...base, yearCovered: v(0, -2202.58, 0, 0), yearCarriers: [{ label: 'Nov', diff: v(0, 0, -710, -710) }] }), null);
+  is('timing: still refused when the covered month leaves a gap', B.bvpProblem({ ...base, yearCovered: v(0, -2000, 0, 0) }) !== null, true);
+}
+// The same through the engine: books vs GSTR-3B input tax, every month pulled.
+{
+  const d2 = D.emptyDocs();
+  for (const m of Object.keys(d2.portal.monthMeta)) d2.portal.monthMeta[m] = { source: 'extension' };
+  d2.duties_input.months.oct.purchase = { i: 0, c: 1800, s: 1800, x: 0 };
+  d2.portal.months.oct.itcExclRcm = { i: 0, c: 2510, s: 2510, x: 0 };
+  d2.duties_input.months.nov.purchase = { i: 0, c: 0, s: 0, x: 0 };
+  d2.portal.months.nov.itcExclRcm = { i: 0, c: -710, s: -710, x: 0 };
+  d2.duties_input.months.mar.purchase = { i: 2202.58, c: 0, s: 0, x: 0 };
+  const c2 = { ...ctx, financialYear: '2025-26' };
+  const w1 = E.computeWorkings(d2, c2);
+  const put = (k, text, disposition) => { d2.justifications.lines[k] = { text, diffAt: line(w1, k).diff, by: 'x', at: '2026-12-14T00:00:00Z', disposition }; };
+  put('dti.oct', 'Excess ITC claimed in Oct-25, reversed in Nov-25', 'timing');
+  put('dti.nov', 'Reversal of the Oct-25 excess', 'timing');
+  let w2 = E.computeWorkings(d2, c2);
+  is('engine: Oct timing open while Mar is not closed', line(w2, 'dti.oct').open, true);
+  is('engine: the warning names Mar and Table 13', /Close Mar first.*Table 13/.test(line(w2, 'dti.oct').bvp.problem ?? ''), true);
+  put('dti.mar', 'Mar-26 ITC claimed in Apr-26 GSTR-3B', 't13');
+  w2 = E.computeWorkings(d2, c2);
+  is('engine: Mar on Table 13 is open while Table 13 is nil', line(w2, 'dti.mar').open, true);
+  is('engine: so Oct timing is still open', line(w2, 'dti.oct').open, true);
+  d2.gstr9.t13 = { i: 2202.58, c: 0, s: 0, x: 0 };
+  w2 = E.computeWorkings(d2, c2);
+  is('engine: Mar closed by Table 13', line(w2, 'dti.mar').open, false);
+  is('engine: Oct timing closes', line(w2, 'dti.oct').open, false);
+  is('engine: Nov timing closes', line(w2, 'dti.nov').open, false);
+}
 is('a recorded timing effect stands for the disposition', B.dispositionOf({ effect: { kind: 'timing', status: 'applied' } }), 'timing');
 is('a suggested effect does not', B.dispositionOf({ effect: { kind: 'timing', status: 'suggested' } }), undefined);
 is('a picked disposition wins over the effect', B.dispositionOf({ disposition: 'drc03', effect: { kind: 'timing', status: 'applied' } }), 'drc03');

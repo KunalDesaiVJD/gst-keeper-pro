@@ -1503,6 +1503,22 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
   const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
   const drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+  // A month line closed on its own by a disposition other than timing (e.g. March's ITC claimed next FY,
+  // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
+  const closedOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): boolean => {
+    const jb = J[key] || null;
+    const disp = dispositionOf(jb);
+    const text = (jb?.text ?? '').trim();
+    if (!disp || disp === 'timing' || !text) return false;
+    if (jb?.diffAt) {
+      const at = { ...val(), ...jb.diffAt };
+      if (Math.max(maxAbs(subV(diff, at)), hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9) return false;
+    }
+    return !bvpProblem({
+      key, disposition: disp, text, diff: itcFlip ? negV(diff) : diff, hasTax: true, hasTaxable, tol,
+      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rowsTogether, yearDiff: null,
+    });
+  };
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
   const push = (
     key: string,
@@ -1524,6 +1540,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       yearDiff?: ValTax;
       /** An ITC line whose a − b is books − return: the disposition reads it the other way round (return − books). */
       itcFlip?: boolean;
+      /** Month lines: every month line of the same comparison, so a timing line may leave out those closed on their own. */
+      yearLines?: Array<{ key: string; label: string; diff: ValTax }>;
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1555,10 +1573,22 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         const at = { ...val(), ...jb.diffAt };
         staleB = Math.max(hasTax ? maxAbs(subV(diff, at)) : 0, hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9;
       }
+      let yearCovered: ValTax | undefined;
+      let yearCarriers: Array<{ label: string; diff: ValTax }> | undefined;
+      if (needs && opts.yearLines && dispositionOf(jb) === 'timing') {
+        const others = opts.yearLines.filter((l) => l.key !== key);
+        const closed = others.filter((l) => closedOnItsOwn(l.key, l.diff, hasTaxable, !!opts.itcFlip));
+        yearCovered = closed.length ? addV(...closed.map((l) => l.diff)) : val();
+        yearCarriers = others
+          .filter((l) => !closed.includes(l) && Math.max(maxAbs(l.diff), hasTaxable ? Math.abs(l.diff.t) : 0) > tol + 1e-9)
+          .map((l) => ({ label: l.label, diff: opts.itcFlip ? negV(l.diff) : l.diff }));
+      }
       const problem = needs
         ? bvpProblem({
+          yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           key, disposition: dispositionOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rowsTogether, yearDiff: opts.yearDiff ?? null,
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rowsTogether,
+          yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
         : null;
       const open = needs && (!!problem || staleB);
@@ -1640,7 +1670,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const q = qOut.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
     return q ? addT(...q.map((k) => dtoMonths[k].net)) : dtoMonths[m].net;
   };
+  const dtoLabelOf = (m: MonthKey) => (qOut.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m]);
   const dtoYear = withT(0, addT(...FY_MONTHS.filter((m) => outPresent[m]).map((m) => subT(dtoBooksOf(m), dtoMonths[m].asPer3B))));
+  const dtoLines = FY_MONTHS.filter((m) => outPresent[m]).map((m) => ({
+    key: `dto.${m}`, label: dtoLabelOf(m), diff: withT(0, subT(dtoBooksOf(m), dtoMonths[m].asPer3B)),
+  }));
   FY_MONTHS.forEach((m) => {
     if (!outPresent[m]) return;
     const q = qOut.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
@@ -1648,7 +1682,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dto.${m}`, 'duties', `Output tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtoMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net sales tax (books, quarter)' : 'Net sales tax (books)', bLabel: 'As per GSTR-3B',
-      bvp: true, yearDiff: dtoYear,
+      bvp: true, yearDiff: dtoYear, yearLines: dtoLines,
     });
   });
   push('dto.pl', 'duties', 'Output tax: P&L vs Duties & Taxes (annual)', withT(0, dtoAsPerPl), withT(0, dtoTotals.net), {
@@ -1674,6 +1708,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
   };
   const dtiYear = withT(0, addT(...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => subT(dtiBooksOf(m), dtiMonths[m].asPer3B))));
+  const dtiLines = FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({
+    key: `dti.${m}`,
+    label: qItc.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m],
+    diff: withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B)),
+  }));
   FY_MONTHS.forEach((m) => {
     if (!itcPresent[m]) return;
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
@@ -1681,7 +1720,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dti.${m}`, 'duties', `Input tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtiMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)', bLabel: 'As per GSTR-3B (excl. RCM)',
-      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, itcFlip: true,
+      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, yearLines: dtiLines, itcFlip: true,
     });
   });
   if (isNonZeroT(lye)) {
@@ -1693,11 +1732,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'Books − 3B', aLabel: 'RCM Part B with ITC (books)', bLabel: '3.1(d) less RCM with no ITC', informational: true,
   });
   // ITC P&L vs Duties & Taxes is one line, 'purchases.dt' (PL-INPUT row 81); the D&T input sheet's U29 is the same figure.
+  const rcmLines = partASource === 'gstr9' ? [] : FY_MONTHS
+    .filter((m) => isNonZeroV(partBMonths[m]) || isNonZeroV(partAMonths[m]))
+    .map((m) => ({ key: `rcm.${m}`, label: MONTH_LABEL[m], diff: subV(partBMonths[m], partAMonths[m]) }));
   FY_MONTHS.forEach((m) => {
     if (partASource === 'gstr9') return; // only the annual 4G figure exists — compared once, by rcm.annual
     if (!isNonZeroV(partBMonths[m]) && !isNonZeroV(partAMonths[m])) return;
     push(`rcm.${m}`, 'rcm', `RCM ${MONTH_LABEL[m]}: books vs portal`, partBMonths[m], partAMonths[m], {
-      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff,
+      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff, yearLines: rcmLines,
     });
   });
   if (partASource === 'gstr9') {
