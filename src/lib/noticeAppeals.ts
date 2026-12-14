@@ -189,14 +189,54 @@ export async function saveAppealDraft(v: {
   return { version: d.version ?? null, error: null };
 }
 
+/** The second pass over a draft (notice-appeal-ai 1.5.0, migration 20261216120000; §43 of the positions). */
+export interface AppealReview {
+  verdict: 'ready_for_partner' | 'needs_work' | 'not_reviewed';
+  structure: { item: string; present: boolean; note: string }[];
+  figures: { figure: string; traced: boolean; source: string }[];
+  citations: { citation: string; in_library: boolean }[];
+  placeholders: string[];
+  issues: string[];
+  citation_marks: number;
+  error?: string;
+}
+
+/** The review kept on a run, or null before one is kept (or on a database without the column). */
+export function runReview(run: AppealRun | null | undefined): AppealReview | null {
+  const r = (run as unknown as { review?: unknown } | null | undefined)?.review;
+  if (!r || typeof r !== 'object') return null;
+  const o = r as Record<string, unknown>;
+  const list = <T>(v: unknown, ok: (x: Record<string, unknown>) => T | null): T[] =>
+    (Array.isArray(v) ? v : []).map((x) => (x && typeof x === 'object' ? ok(x as Record<string, unknown>) : null)).filter((x): x is T => x !== null);
+  const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []);
+  return {
+    verdict: o.verdict === 'ready_for_partner' || o.verdict === 'needs_work' ? o.verdict : 'not_reviewed',
+    structure: list(o.structure, (x) => (typeof x.item === 'string' ? { item: x.item, present: x.present === true, note: typeof x.note === 'string' ? x.note : '' } : null)),
+    figures: list(o.figures, (x) => (typeof x.figure === 'string' ? { figure: x.figure, traced: x.traced === true, source: typeof x.source === 'string' ? x.source : '' } : null)),
+    citations: list(o.citations, (x) => (typeof x.citation === 'string' ? { citation: x.citation, in_library: x.in_library === true } : null)),
+    placeholders: strs(o.placeholders),
+    issues: strs(o.issues),
+    citation_marks: Number(o.citation_marks) || 0,
+    error: typeof o.error === 'string' ? o.error : undefined,
+  };
+}
+
 /** What the assistant's answer said besides the text: questions for the client, cautions, precedents used. */
-export function runNotes(run: AppealRun | null | undefined): { questions: string[]; cautions: string[]; precedents: { id: string; title: string; kind: string; same_client: boolean }[] } {
+export function runNotes(run: AppealRun | null | undefined): {
+  questions: string[]; cautions: string[]; precedents: { id: string; title: string; kind: string; same_client: boolean }[];
+  needed: string[]; limitation: string[]; firmPrecedents: { title: string; source: string; same_client: boolean }[];
+} {
   const o = (run?.output && typeof run.output === 'object' ? run.output : {}) as Record<string, unknown>;
   const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()) : []);
   const used = new Set<string>(strs(o.precedents_used));
   for (const s of Array.isArray(o.sections) ? o.sections : []) for (const id of strs((s as Record<string, unknown>)?.precedents_used)) used.add(id);
   const given = (Array.isArray(run?.precedents) ? run?.precedents : []) as Record<string, unknown>[];
+  const computed = (o.computed && typeof o.computed === 'object' ? o.computed : {}) as Record<string, unknown>;
+  const firm = (Array.isArray(o.firm_precedents) ? o.firm_precedents : []) as Record<string, unknown>[];
   return {
+    needed: strs(o.information_needed),
+    limitation: strs(computed.lines),
+    firmPrecedents: firm.map((p) => ({ title: String(p.title ?? ''), source: String(p.source ?? ''), same_client: p.same_client === true })),
     questions: strs(o.client_questions),
     cautions: strs(o.cautions),
     precedents: given.filter((p) => used.has(String(p.id))).map((p) => ({

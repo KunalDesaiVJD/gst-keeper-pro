@@ -10,7 +10,7 @@ import {
   amountBacked, amountInText, checkQuote, DocText, dateOrderCheck, demandForDb, gstinCheck, headsTotal,
   isoOf, nonZeroAmounts, normText, parseIso, squash, sumsCheck, type FieldCheck, type GstinCheck, type SumsCheck, type ValueKind,
 } from './checks.ts';
-import type { IssueCode } from './prompt.ts';
+import { isOutcomeForm, type IssueCode } from './prompt.ts';
 import { FIELD_KEYS, type FieldKey, type FieldOut, type HeadsOut, type ReadingOut } from './schema.ts';
 
 export interface ReaderClaim {
@@ -81,6 +81,10 @@ export interface ReadResult {
     documents_asked: string[];
     issues_withheld?: ResultIssue[];
     withheld?: string;
+    /** 'outcome': an outcome paper read lightly (§44): no issues, no demand, no dates to act by. */
+    reading?: 'outcome';
+    /** The amount an outcome paper decides, as read (not checked, never applied as a demand). */
+    outcome_amount?: number;
   };
   pages: number;
   text_layer: boolean;
@@ -243,7 +247,23 @@ function mark(field: ResultField, c: FieldCheck) {
   else delete field.why;
 }
 
-export function buildResult(reading: ReadingOut, doc: DocInfo, claim: Pick<ReaderClaim, 'client_gstin' | 'issue_date' | 'form_code' | 'reference_number' | 'issue_codes'>, model: string): ReadResult {
+export function buildResult(read: ReadingOut, doc: DocInfo, claim: Pick<ReaderClaim, 'client_gstin' | 'issue_date' | 'form_code' | 'reference_number' | 'issue_codes'>, model: string): ReadResult {
+  // An outcome paper (§44) decides or closes something: what it decides is in
+  // its summary, and it never brings a demand, an issue or a date to act by to
+  // the notice it is filed under (a dropped proceeding's amount is not owed).
+  const outcome = isOutcomeForm(claim.form_code);
+  const outcomeAmount = outcome && read.demand.stated && headsTotal(read.demand) > 0 ? headsTotal(read.demand) : null;
+  const reading: ReadingOut = outcome
+    ? {
+        ...read,
+        due_date: { value: '', page: 0, quote: '' },
+        hearing_date: { value: '', page: 0, quote: '' },
+        hearing_time: { value: '', page: 0, quote: '' },
+        hearing_venue: { value: '', page: 0, quote: '' },
+        demand: { ...read.demand, stated: false },
+        issues: [],
+      }
+    : read;
   const dt = new DocText(doc.pages, doc.textLayer);
   const fields: Record<string, ResultField> = {};
 
@@ -357,6 +377,10 @@ export function buildResult(reading: ReadingOut, doc: DocInfo, claim: Pick<Reade
   // whole notice. Those not sent stay in the reading for a person to see.
   const allOk = issues.length > 0 && issues.every((i) => i.quote_ok);
   const detail: ReadResult['detail'] = { summary: reading.summary, documents_asked: reading.documents_asked };
+  if (outcome) {
+    detail.reading = 'outcome';
+    if (outcomeAmount !== null) detail.outcome_amount = Math.round(outcomeAmount * 100) / 100;
+  }
   if (issues.length && !allOk) {
     detail.issues_withheld = issues;
     detail.withheld = doc.textLayer

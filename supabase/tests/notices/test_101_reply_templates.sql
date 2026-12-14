@@ -167,7 +167,7 @@ SELECT t_eq((SELECT body ~ 'show cause why the amounts set out therein should no
                    AND body ~ '^To,\nThe Proper Officer\n'
                    AND body ~ '\[name of the taxpayer\] \(hereinafter referred to as "the noticee"\)'
                    AND body !~ 'The personal hearing in the matter is fixed on'
-                   AND body ~ E'\n\\[List of documents enclosed\\]\n'
+                   AND body ~ E'\n\\[List the documents enclosed, as Annexure 1, Annexure 2 and so on\\]\n'
                    AND body ~ E'\nFor \\[name of the taxpayer\\]\n\nPartner, for the Authorised Signatory\nGSTIN: \\[GSTIN\\]\nPlace: Ahmedabad\n'
                FROM opts WHERE template_key = 'drc01_contest' AND client_id = 'c6100000-0000-0000-0000-000000000002'),
             true, 'every fact missing: graceful phrases and fill ins, never a gap');
@@ -178,7 +178,8 @@ SELECT t_eq((SELECT (SELECT count(*) FROM regexp_matches(o.body, E'\nIssue \\([a
             19::bigint, 'one paragraph for each of the nineteen issues');
 SELECT t_eq((SELECT count(*) FROM reply_issue_types t, opts o
               WHERE o.template_key = 'drc01_contest' AND o.client_id = 'c6100000-0000-0000-0000-000000000001'
-                AND strpos(o.body, t.para_contest) = 0), 0::bigint, 'each issue contested in its own words');
+                -- 16 Dec 2026: FY 2023/24, so without the sentence on Circulars 183 and 193 (FY 2017/18 to 2019/20 only).
+                AND strpos(o.body, reply_fit_old_circulars(t.para_contest, 2023)) = 0), 0::bigint, 'each issue contested in its own words');
 SELECT t_eq((SELECT count(*) FROM reply_issue_types t, opts o
               WHERE o.template_key = 'drc01_pay_conclude' AND o.client_id = 'c6100000-0000-0000-0000-000000000001'
                 AND strpos(o.body, t.para_accept) = 0), 0::bigint, 'and accepted in its own words');

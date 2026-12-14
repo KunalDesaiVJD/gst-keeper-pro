@@ -7,6 +7,7 @@ import { callClaude } from '../claude.ts';
 import { cleanOverview } from '../documents.ts';
 import { gstinValid } from '../gstin.ts';
 import { DocText, gstinCheck } from '../reader/checks.ts';
+import { isOutcomeForm, userText } from '../reader/prompt.ts';
 import { buildResult, normSection } from '../reader/result.ts';
 import { coerceReading, looksLikeReading, OUTPUT_SCHEMA, SCHEMA_BUDGET, schemaSize } from '../reader/schema.ts';
 import { readDocumentJob, runTick, textPlan, type Deps } from '../runner.ts';
@@ -212,4 +213,21 @@ Deno.test('API: a long scan goes as its first and last pages in a PDF of their o
   assertStringIncludes(content[1].text, 'a PDF of 45 pages, too long to read whole: the attached PDF holds only its pages 1 to 35 and 41 to 45');
   assertStringIncludes(content[1].text, 'the attached file\'s page 36 is the original\'s page 41');
   assertEquals((f.result as J).pages, 45);
+});
+
+Deno.test('an outcome paper (§44) is read lightly: no issues, no demand, no date to act by; its amount is kept as read', () => {
+  assert(isOutcomeForm('DROPPED') && isOutcomeForm(' rfd-04 ') && !isOutcomeForm('GSTR-3A') && !isOutcomeForm('DRC-01') && !isOutcomeForm(null));
+  const text = userText(ISSUE_CODES, 'DROPPED');
+  assertStringIncludes(text, 'outcome');
+  assert(!text.includes(ISSUE_CODES[0].code), 'the issue codes are not sent');
+  assertStringIncludes(userText(ISSUE_CODES, 'DRC-01'), ISSUE_CODES[0].code);
+  const due = { key: 'due_date', value: '2025-05-24', page: 1, quote: 'Date: 24/04/2025' };
+  const r = buildResult(coerceReading({ ...SAMPLE, fields: [...SAMPLE.fields, due] }), docInfo([NOTICE_LINES.join('\n')]), { ...claim, form_code: 'DROPPED' }, 'm');
+  assertEquals(r.issues, []);
+  assertEquals(r.fields.demand, undefined);
+  assertEquals(r.fields.due_date, undefined);
+  assertEquals(r.detail.reading, 'outcome');
+  assertEquals(r.detail.outcome_amount, 150000);
+  assertEquals(r.detail.issues_withheld, undefined);
+  assertEquals(r.fields.reference_number.quote_ok, true, 'its own facts are still read and checked');
 });

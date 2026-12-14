@@ -5,6 +5,11 @@
 // pairs: what the notice alleged and how the firm answered. Choosing a client
 // chooses all its responses, and every response of it read later; one response
 // or pair can still be left out under its client. Filters live in the URL.
+// Since 16 December 2026 (§18 of docs/REPLY_FACTORY_POSITIONS.md) drafts also
+// use, by default, the firm's filed and approved replies and its verified
+// pairs (the client's own always, another client's only while it is chosen
+// here, never a client that opted out of AI); the switch below narrows it back
+// to the chosen pairs (ai_settings.precedents_by_default).
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,7 +27,7 @@ import { Pager } from '@/components/notices/Pager';
 import { Panel, Stat } from '@/components/notices/ui/Panel';
 import { useAuth } from '@/contexts/AuthContext';
 import { fmtDate, fmtFy } from '@/lib/noticeFormat';
-import { fmtCount, type ReplyFactoryStatus } from '@/lib/replyFactory';
+import { fmtCount, saveAiSettings, type AiSettings, type ReplyFactoryStatus } from '@/lib/replyFactory';
 import {
   learningClientIds, loadClientResponses, loadLearningClients, loadPairs, PAIR_ORIGIN, RESPONSE_SOURCE, setClientsLearning,
   setPairsIncluded, setResponsesIncluded, type Chosen, type LearningClient, type LearningClientFilter, type LearningResponse,
@@ -79,6 +84,17 @@ export const LearningTab: React.FC<{ s: ReplyFactoryStatus | undefined }> = ({ s
   };
 
   const l = s?.ai.learning;
+  // ai_settings.precedents_by_default (20261216120000); on when the database does not have it yet.
+  const byDefault = (s?.ai.settings as unknown as { precedents_by_default?: boolean } | null)?.precedents_by_default !== false;
+  const [savingDefault, setSavingDefault] = useState(false);
+  const setByDefault = async (on: boolean) => {
+    setSavingDefault(true);
+    try {
+      await saveAiSettings({ precedents_by_default: on } as unknown as Partial<AiSettings>, user ? { id: user.id, firstName: user.firstName } : null);
+      toast.success(on ? 'Drafts use the firm\'s filed and approved replies by default.' : 'Drafts use only the pairs chosen here.');
+      qc.invalidateQueries({ queryKey: ['reply-factory-status'] });
+    } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); } finally { setSavingDefault(false); }
+  };
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
 
@@ -102,6 +118,18 @@ export const LearningTab: React.FC<{ s: ReplyFactoryStatus | undefined }> = ({ s
             <Stat label="Responses read" value={fmtCount(l?.responses)} sub={`${fmtCount(l?.responses_included)} chosen`} />
             <Stat label="Examples kept" value={fmtCount(l?.pairs_included)} sub={`of ${fmtCount(l?.pairs)} pairs`} />
             <Stat label="Used in answers" value={fmtCount(l?.uses)} />
+          </div>
+          <div className="flex items-start gap-2 rounded-md border bg-muted/30 p-2 text-xs">
+            <Switch id="precedents-by-default" checked={byDefault} disabled={!canEdit || savingDefault || !s}
+              onCheckedChange={(v) => setByDefault(v)} aria-label="Used by default: filed and approved replies" />
+            <label htmlFor="precedents-by-default" className="space-y-0.5">
+              <span className="font-medium">Used by default: filed and approved replies</span>
+              <span className="block text-muted-foreground">
+                {byDefault
+                  ? 'Every draft also learns from the replies the firm filed, the drafts a partner approved and the verified pairs: the client\'s own always, another client\'s only while that client is chosen here, never a client that opted out of AI. A pair left out below stays out.'
+                  : 'Off: drafts learn only from the pairs chosen here.'}
+              </span>
+            </label>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative w-full sm:w-64">

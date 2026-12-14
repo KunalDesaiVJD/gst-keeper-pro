@@ -8,7 +8,7 @@ import { GState, type jsPDF } from 'jspdf';
 import { drawNote, drawSectionTitle, nowStamp, reportTable, REPORT_FIRM, startDoc } from '@/utils/reportTheme';
 import { pdfSafe } from '@/lib/reply/export';
 import { fileBase } from '@/lib/reportExport/layout';
-import { annexureIndex, packIdentification, replyParagraphs, type PackTable, type ReplyPackModel } from './model';
+import { annexureIndex, isReplyHeading, packIdentification, replyParagraphs, type PackTable, type ReplyPackModel } from './model';
 
 const M = 14;
 const FOOTER = 'Reply working papers for filing; figures from the GST portal as pulled';
@@ -25,14 +25,19 @@ function letter(doc: jsPDF, body: string, y0: number): number {
   const lineH = 5.2;
   const maxW = width(doc) - 2 * M;
   for (const para of replyParagraphs(body)) {
+    const head = isReplyHeading(para);
+    // A heading is not left alone at the foot of a page.
+    if (head && y + lineH * 3 > height(doc) - 18) { doc.addPage('a4', 'p'); y = 20; }
+    doc.setFont('times', head ? 'bold' : 'normal');
     const lines = para.split('\n').flatMap((l) => doc.splitTextToSize(pdfSafe(l), maxW) as string[]);
     for (const l of lines) {
-      if (y + lineH > height(doc) - 18) { doc.addPage('a4', 'p'); y = 20; doc.setFont('times', 'normal'); doc.setFontSize(11); }
+      if (y + lineH > height(doc) - 18) { doc.addPage('a4', 'p'); y = 20; doc.setFont('times', head ? 'bold' : 'normal'); doc.setFontSize(11); }
       doc.text(l, M, y);
       y += lineH;
     }
     y += lineH * 0.6;
   }
+  doc.setFont('times', 'normal');
   return y;
 }
 

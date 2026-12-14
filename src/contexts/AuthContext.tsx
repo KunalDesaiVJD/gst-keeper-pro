@@ -46,6 +46,7 @@ interface UserPermissions {
   view_builder_reports: boolean;
   edit_gstr1_import_mode: boolean;
   edit_notice_status: boolean;
+  sign_off_law_library: boolean;
   delete_return_data: boolean;
   work_2b_import: boolean;
   clear_data: boolean;
@@ -94,6 +95,7 @@ const DEFAULT_PERMISSIONS: UserPermissions = {
   view_builder_reports: false,
   edit_gstr1_import_mode: false,
   edit_notice_status: false,
+  sign_off_law_library: false,
   delete_return_data: false,
   work_2b_import: false,
   clear_data: false,
@@ -198,6 +200,7 @@ interface AuthContextType {
   canViewBuilderReports: () => boolean;
   canEditGstr1ImportMode: () => boolean;
   canEditNoticeStatus: () => boolean;
+  canSignOffLawLibrary: () => boolean;
   /** Delete a period's GSTR-1 data / GST Running Update rows. */
   canDeleteReturnData: () => boolean;
   /** Import 2B: import or pull 2B; the Import 2B saves that change the 2B Reconciliation ledger (each such save writes through by itself, as Post did; the database refuses them without it); bring a month's ledger up to date. Saves that leave the ledger as it is are open to all staff. */
@@ -651,6 +654,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return hasPermission('edit_notice_status');
   }, [user, hasPermission]);
 
+  const canSignOffLawLibrary = useCallback((): boolean => {
+    if (!user) return false;
+    if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
+    return hasPermission('sign_off_law_library');
+  }, [user, hasPermission]);
+
   const canExportData = useCallback((): boolean => {
     if (!user) return false;
     if (user.role === 'firm_admin' || user.role === 'gst_manager') return true;
@@ -876,6 +885,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         canViewBuilderReports,
         canEditGstr1ImportMode,
         canEditNoticeStatus,
+        canSignOffLawLibrary,
         canDeleteReturnData,
         canWork2BImport,
         canClearData,
