@@ -42,7 +42,7 @@ if (TEST_MODE && process.env.GSTK_HELPER_TEST_PORT) {
 }
 
 // ---------------------------------------------------------------- settings
-interface Config { appUrl?: string; startAtLogin?: boolean; closeNoticeShown?: boolean }
+interface Config { appUrl?: string; startAtLogin?: boolean; closeNoticeShown?: boolean; showWindows?: boolean }
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 function loadConfig(): Config { try { return JSON.parse(fs.readFileSync(configFile(), 'utf8')); } catch { return {}; } }
 function saveConfig(patch: Partial<Config>) {
@@ -228,6 +228,10 @@ function buildMenus() {
     ...captchaItems,
     { type: 'separator' },
     ...updateItems,
+    {
+      label: 'Show browser windows', type: 'checkbox', checked: c.showWindows !== false,
+      click: (i) => { saveConfig({ showWindows: i.checked }); ext.applyShowWindows(i.checked); },
+    },
     { label: 'Start when Windows starts', type: 'checkbox', checked: c.startAtLogin !== false, click: (i) => setStartAtLogin(i.checked) },
     { label: 'Open log folder', click: logFolder },
     { label: 'Restart the extension', click: () => ext.restartBackground() },
@@ -381,6 +385,7 @@ app.whenReady().then(async () => {
     onWindow: decorate,
   });
   ext.ses.setUserAgent(app.userAgentFallback);
+  ext.showWindows = loadConfig().showWindows !== false;
   loadExtras(ext); // before start, so the portal windows get their content scripts
   ext.start();
   log.info(`GST Keeper Helper ${VERSION} with extension ${ext.version} from ${dir}`);

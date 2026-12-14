@@ -278,12 +278,34 @@ export class ExtHost {
       // The preload runs in frames too, for content scripts with all_frames (an added extension's CAPTCHA box may be in one).
       nodeIntegrationInSubFrames: true,
       sandbox: false,
+      // A hidden portal window ("Show browser windows" off) keeps working at full speed.
+      backgroundThrottling: false,
       additionalArguments: [
         `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`,
         ...(extras.length ? [`--gstk-extras=${encodeURIComponent(JSON.stringify(extras))}`] : []),
         ...(o.relay ? ['--gstk-relay=1'] : []),
       ],
     };
+  }
+
+  /** Tray "Show browser windows": off = portal windows stay hidden until a person must act. */
+  showWindows = true;
+
+  /** Bring a portal window up (the person must act, or windows are shown). */
+  private reveal(win: BrowserWindow, focus = true) {
+    if (win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    if (focus) { win.show(); win.focus(); } else win.showInactive();
+  }
+
+  /** Apply the switch to every open portal window. */
+  applyShowWindows(on: boolean) {
+    if (this.opts.extra) { this.opts.extra.primary.applyShowWindows(on); return; }
+    this.showWindows = on;
+    for (const [id, t] of this.tabs) {
+      if (this.relayIds.has(id) || t.win.isDestroyed()) continue;
+      if (on) this.reveal(t.win, false); else t.win.hide();
+    }
   }
 
   /** A browser window (a "tab" to the extension). */
@@ -299,8 +321,9 @@ export class ExtHost {
     });
     if (o.relay) this.relayIds.add(win.webContents.id);
     this.adoptTab(win, o.openerTabId);
-    if (o.show === 'inactive') win.showInactive();
-    else if (o.show !== false) win.show();
+    if (o.relay || o.show === false) { /* stays hidden */ }
+    else if (!this.showWindows) { /* hidden until a person must act (needsUser) */ }
+    else this.reveal(win, true);
     void win.loadURL(url || 'about:blank').catch((e) => log.warn('load failed', url, e?.message));
     return win;
   }
@@ -374,7 +397,7 @@ export class ExtHost {
         const t = need(id);
         p = p || {};
         if (p.url) void t.wc.loadURL(p.url).catch(() => { /* navigation replaced */ });
-        if (p.active === true || p.highlighted === true) { if (t.win.isMinimized()) t.win.restore(); t.win.show(); t.win.focus(); }
+        if ((p.active === true || p.highlighted === true) && this.showWindows) this.reveal(t.win);
         return this.tabInfo(t.wc.id);
       }
       case 'reload': { const t = need(a[0]); t.wc.reload(); return undefined; }
@@ -420,7 +443,7 @@ export class ExtHost {
         const w = needWin(a[0]);
         const p = a[1] || {};
         if (p.state === 'minimized') w.minimize();
-        if (p.focused === true || p.state === 'normal' || p.drawAttention) { if (w.isMinimized()) w.restore(); w.show(); w.focus(); }
+        if ((p.focused === true || p.state === 'normal' || p.drawAttention) && (this.showWindows || p.drawAttention)) this.reveal(w);
         return this.windowInfo(w);
       }
       case 'remove': { needWin(a[0]).destroy(); return undefined; }
@@ -592,6 +615,15 @@ export class ExtHost {
         : await t.wc.executeJavaScriptInIsolatedWorld(1500, [{ code }], true);
       return [{ frameId: 0, documentId: String(t.wc.id), result }];
     }));
+    ipcMain.on(`${this.P}:needsUser`, (e: IpcMainEvent, why: string) => {
+      const t = this.tabs.get(e.sender.id);
+      if (!t || this.relayIds.has(e.sender.id) || t.win.isDestroyed()) return;
+      if (!t.win.isVisible() || t.win.isMinimized()) {
+        log.info('a portal window needs a person:', why);
+        this.reveal(t.win);
+        t.win.flashFrame(true);
+      }
+    });
     ipcMain.on(`${this.P}:openPopup`, () => { this.openPopup(); });
     ipcMain.on(`${this.P}:openOptions`, () => { this.openOptions(); });
     ipcMain.on(`${this.P}:reload`, () => { this.restartBackground(); });

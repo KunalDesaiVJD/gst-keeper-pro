@@ -67,6 +67,18 @@ function main() {
   const manifest = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'));
   const entries = entriesFor(manifest, url);
 
+  // Hidden windows ("Show browser windows" off): a portal CAPTCHA waiting for a
+  // person brings its window up. Only reads the page; never touches the field.
+  if (top && /(^|\.)gst\.gov\.in$/i.test(location.hostname)) {
+    let emptyFor = 0;
+    setInterval(() => {
+      const c = document.querySelector('#captcha') as HTMLInputElement | null;
+      emptyFor = c && c.offsetParent !== null && !c.value ? emptyFor + 1 : 0;
+      // Empty for ~6 s: a CAPTCHA extension had its chance, so a person is needed.
+      if (emptyFor >= 4) ipcRenderer.send('ext:needsUser', 'captcha');
+    }, 1500);
+  }
+
   // Extra extensions: read now (Node is taken out of this world below).
   const extraPlans = extras.map((x) => {
     try {
