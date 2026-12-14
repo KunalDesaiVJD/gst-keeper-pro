@@ -18,7 +18,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
  * is written to the register, which then saves as a grid edit does.
  */
 export const CapitalGoodsExcelActions: React.FC<{ yearRows: CapitalGoodsAsset[] }> = ({ yearRows }) => {
-  const { client, financialYear, capitalGoods, updateCapitalGoods, readOnly, capitalGoodsLoaded, userName } = useWorkspace();
+  const { client, financialYear, capitalGoods, updateCapitalGoods, readOnly, reviewBlock, capitalGoodsLoaded, userName } = useWorkspace();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState<'template' | 'import' | null>(null);
   const [result, setResult] = useState<(CgImportResult & { fileName: string }) | null>(null);
@@ -75,7 +75,7 @@ export const CapitalGoodsExcelActions: React.FC<{ yearRows: CapitalGoodsAsset[] 
       <Button size="sm" variant="outline" onClick={download} disabled={busy !== null || !capitalGoodsLoaded} title="An Excel template in the working-paper style, with this year's assets already in it">
         {busy === 'template' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />} Download template
       </Button>
-      <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={busy !== null || disabled} title={readOnly ? 'The working is locked' : 'Import the filled-in template'}>
+      <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={busy !== null || disabled} title={readOnly ? reviewBlock ?? 'The working is locked' : 'Import the filled-in template'}>
         {busy === 'import' ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FileUp className="mr-1 h-3.5 w-3.5" />} Import from Excel
       </Button>
       <input ref={fileRef} type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={onFile} aria-label="Capital goods sold Excel file" />

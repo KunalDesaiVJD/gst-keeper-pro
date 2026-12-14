@@ -117,8 +117,9 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
 
   // Annual Return
   ['module_annual_return', 'annual', 'routine', 'Open Annual Return', null, FA_GM, 'GSTR-9 / 9C workings: prepare and verify the workings allotted to them'],
-  ['allot_annual', 'annual', 'sensitive', 'Allot annual workings', 'module_annual_return', FA_GM, 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw or send back others\' sign-offs'],
+  ['allot_annual', 'annual', 'sensitive', 'Allot annual workings', 'module_annual_return', FA_GM, 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw others\' sign-offs before a review starts'],
   ['review_lock_annual', 'annual', 'critical', 'Review & lock annual workings', 'module_annual_return', FA_GM, 'Verify any working, review and lock the year'],
+  ['return_annual_working', 'annual', 'sensitive', 'Return annual workings for changes', 'module_annual_return', FA_GM, 'Return a GSTR-9 / 9C working under review to its preparer or verifier for changes; only that person can edit it until they submit it again'],
   ['override_annual_signoff', 'annual', 'critical', 'Lock past the three-person rule', 'module_annual_return', FA, 'Review and lock a working the reviewer prepared or verified, with a reason'],
   ['edit_annual_source_figures', 'annual', 'critical', 'Type over source figures', 'module_annual_return', FA, 'Type over a figure that comes from the portal or another working'],
   ['edit_annual_gstr1a_effect', 'annual', 'sensitive', 'GSTR-1A effect', 'module_annual_return', FA_GM, 'Type the GSTR-1A effect on GSTR-9 Tables 4 and 5'],

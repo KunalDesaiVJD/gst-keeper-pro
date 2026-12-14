@@ -192,7 +192,7 @@ const diffSummary = (d: DiffLine): string => {
  * after it was justified), and opens a small editor for the reason.
  */
 export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; className?: string }> = ({ lineKey, compact, className }) => {
-  const { justify, readOnly, locked, canUnlock, workings, update } = useWorkspace();
+  const { justify, readOnly, locked, reviewBlock, canUnlock, workings, update } = useWorkspace();
   const { read: readRemark } = useRemarkEffects();
   const goStep = useGoStep();
   const d = useDiffLine(lineKey);
@@ -319,6 +319,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             )}
           </Note>
         )}
+        {!locked && reviewBlock && <Note tone="info">{reviewBlock}</Note>}
         {d.bvp && (
           <div className="space-y-1.5">
             {d.bvp.covered && !d.requiresReason ? (
@@ -364,7 +365,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           rows={4}
           readOnly={readOnly}
           className={readOnly ? 'bg-muted/40 text-foreground' : undefined}
-          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : 'Read only') : undefined}
+          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : reviewBlock ?? 'Read only') : undefined}
           aria-label="Justification"
         />
         {!readOnly && (

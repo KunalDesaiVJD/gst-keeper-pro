@@ -84,7 +84,7 @@ export const SignoffRail: React.FC<{
       return <>Done by <span className="font-medium text-foreground">{displayName(stamp.name)}</span>{role} · {fmtWhen(stamp.at)}</>;
     }
     if (backTo && STEPS.find((x) => x.step === step)?.slot === backTo) {
-      return <span className="text-destructive-strong">Sent back by <span className="font-medium">{displayName(s.returned?.by)}</span> · {fmtWhen(s.returned?.at)}</span>;
+      return <span className="text-destructive-strong">Returned for changes by <span className="font-medium">{displayName(s.returned?.by)}</span> · {fmtWhen(s.returned?.at)}</span>;
     }
     if (step === 'verify' && stage === 'locked') {
       return legacy ? 'Verified and locked in one step, before the three-stage sign-off' : 'Not verified — locked with a Firm Admin override';
@@ -132,7 +132,7 @@ export const SignoffRail: React.FC<{
               <div className="flex min-h-[20px] items-center justify-between gap-2">
                 <span className={cn('text-xs font-medium', at === step && 'text-foreground', at !== step && !(st === 'done' || st === 'stale') && 'text-muted-foreground')}>
                   {label}
-                  <span className="sr-only">: {back ? 'sent back' : SR_STATE[st]}</span>
+                  <span className="sr-only">: {back ? 'returned for changes' : SR_STATE[st]}</span>
                 </span>
                 {!forClient && (renderChip ? renderChip(slot) : <AllotChip slot={slot} person={s[slot]} meId={meId} />)}
               </div>

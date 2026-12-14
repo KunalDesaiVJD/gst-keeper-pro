@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle, CalendarRange, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText, Users } from 'lucide-react';
+import { AlertCircle, CalendarRange, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText, ShieldCheck, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -225,7 +225,7 @@ const HistoryButton: React.FC = () => (
 );
 
 const Workspace: React.FC = () => {
-  const { workings, client, financialYear, period, activeSpan, periodChange } = useWorkspace();
+  const { workings, client, financialYear, period, activeSpan, periodChange, reviewBlock } = useWorkspace();
   const [params, setParams] = useSearchParams();
   // A folded step (?step=expense) opens where it now lives, in place of the old link.
   const alias = STEP_ALIASES[params.get('step') ?? ''];
@@ -298,6 +298,12 @@ const Workspace: React.FC = () => {
         </p>
       )}
 
+      {reviewBlock && step.key !== 'payables' && (
+        <p role="status" className="flex items-center gap-1.5 text-xs text-warning-strong">
+          <ShieldCheck className="h-3 w-3 shrink-0" /> {reviewBlock}
+        </p>
+      )}
+
       {activeSpan.partial && activeSpan.months.length > 0 && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <CalendarRange className="h-3 w-3" /> Part-year working: {activeSpan.label}. Months after it are not active and are not asked for.
@@ -309,7 +315,7 @@ const Workspace: React.FC = () => {
         </p>
       )}
 
-      {step.key !== 'overview' && step.key !== 'review' && <CellLegend readOnly={period?.status === 'locked'} variance={step.key === 'gstr9'} />}
+      {step.key !== 'overview' && step.key !== 'review' && <CellLegend readOnly={period?.status === 'locked' || !!reviewBlock} variance={step.key === 'gstr9'} />}
       <StepComponent />
       <FigureFocus />
       <StepSelfCheck step={step.key} />

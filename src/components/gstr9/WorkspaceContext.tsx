@@ -38,8 +38,9 @@ import {
   type SignoffRow,
   SourceLockedError,
   YearLockedError,
+  InReviewError,
 } from '@/lib/gstr9/store';
-import { toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
+import { editAccess, toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
 import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
@@ -92,7 +93,12 @@ export interface WorkspaceValue {
    * Change a sheet; it autosaves. `action` labels the change in the revision
    * log (default "Edited"); `archive` keeps the replaced version as a snapshot.
    */
-  update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string }) => void;
+  /**
+   * `stamp`: the Table 17 / books-vs-portal stamps on the self-validation sheet that
+   * Verify and Lock write just before they land; the only write allowed while the
+   * working is under review (the database lets it through for the signer only).
+   */
+  update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string; stamp?: boolean }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
   /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
   justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null) => void;
@@ -100,8 +106,14 @@ export interface WorkspaceValue {
   lastSavedAt: Date | null;
   period: AnnualReturnPeriod | null;
   locked: boolean;
-  /** Locked, or a client login: nothing is editable. */
+  /** Locked, under review (not returned to me), or a client login: nothing is editable. */
   readOnly: boolean;
+  /**
+   * Why a staff user cannot edit the open working now (20261217140000): it is
+   * submitted / verified and under review, or returned to someone else for
+   * changes. Null when they can, or when it is locked (`locked` says that).
+   */
+  reviewBlock: string | null;
   /** A staff login (clients get a read-only view). Staff can record set-offs even after the lock. */
   isStaff: boolean;
   canUnlock: boolean;
@@ -116,7 +128,7 @@ export interface WorkspaceValue {
    * save everything first; verify also refuses with an open difference.
    */
   signoff: (
-    action: 'prepare' | 'withdraw_prepared' | 'verify' | 'withdraw_verified' | 'send_back',
+    action: 'prepare' | 'withdraw_prepared' | 'start_review' | 'verify' | 'withdraw_verified' | 'send_back',
     opts?: { note?: string; returnTo?: 'preparer' | 'verifier'; changesAck?: number },
   ) => Promise<void>;
   /** The signed-in user as the sign-off rules see them. */
@@ -321,7 +333,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         return true;
       } catch (e) {
         toast.error(e instanceof YearLockedError
-          ? 'The capital goods register was not saved: the year of that sale or purchase is locked.'
+          ? 'The capital goods register was not saved: the year of that sale or purchase is locked or under review (it must be returned for changes first).'
           : 'The capital goods register was not saved: ' + (e instanceof Error ? e.message : String(e)));
         await reloadCapitalGoods();
         return false;
@@ -437,6 +449,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
             await reload();
             return false;
           }
+          if (e instanceof InReviewError) {
+            toast.error(`Your unsaved changes could not be saved. ${e.message}`);
+            await reload();
+            return false;
+          }
           dirty.current.add(key);
           if (labels) pendingActions.current.set(key, labels);
           setSaveState('error');
@@ -513,11 +530,14 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, []);
 
   const locked = period?.status === 'locked';
-  const readOnly = locked || !isStaff;
+  // Under review nobody edits until the reviewer returns it to them (signoffFlow.editAccess; the database holds the same).
+  const access = useMemo(() => editAccess(toSignoffState(period), me), [period, me]);
+  const reviewBlock = !locked && isStaff && !access.ok ? access.reason ?? 'Under review.' : null;
+  const readOnly = locked || !isStaff || !!reviewBlock;
   const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
-    if (readOnly || !docsRef.current) return;
+    if ((readOnly && !(opts?.stamp && key === 'selfcheck' && isStaff && !locked)) || !docsRef.current) return;
     const changed = updater(docsRef.current[key]);
     // The grids already keep these cells read-only; this catches any other way in (paste, a reset, a restore).
     if (!canEditSource && lockedChanges(key, docsRef.current[key], changed).length) {
@@ -539,7 +559,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, canEditSource, can, schedule]);
+  }, [readOnly, canEditSource, can, schedule, isStaff, locked]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -621,7 +641,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       ...doc,
       hsnCheck: { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, at: new Date().toISOString(), by: me.name || null },
       tieCheck: { file9c: !no9c, open: w.openCount, untied: w.untiedCount, hsnOk: h.ok, at: new Date().toISOString(), by: me.name || null },
-    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}` });
+    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}`, stamp: true });
     const r2 = await flush();
     if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
   }, [update, flush, me.name, no9c, hsnRequired]);
@@ -756,6 +776,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     periodChange,
     locked,
     readOnly,
+    reviewBlock,
     isStaff,
     canUnlock: canUnlockSheets(),
     setStatus,

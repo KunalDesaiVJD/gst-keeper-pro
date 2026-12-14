@@ -10,7 +10,7 @@ SELECT t.eq(public.gst_session_staff_level(), 'employee', 'employee level');
 SELECT t.eq(t.n('SELECT id FROM public.clients'), 2::bigint, 'employee reads both clients');
 SELECT t.eq(t.n('SELECT user_id FROM public.profiles'), 4::bigint, 'employee reads profiles');
 SELECT t.eq(t.n('SELECT id FROM public.twob_import_docs'), 2::bigint, 'employee reads Import 2B');
-SELECT t.ok(t.n('SELECT key FROM public.gst_duties') = 109, 'duties catalogue readable');
+SELECT t.ok(t.n('SELECT key FROM public.gst_duties') = 110, 'duties catalogue readable');
 SELECT t.eq(t.n('SELECT id FROM public.email_outbox'), 1::bigint, 'staff read the outbox');
 -- A forged actor id is replaced by the session's own person
 SELECT t.refused(format($$SELECT public.staff_set_password(%L, %L, 'NewPass-123!', NULL)$$, t.id('fa'), t.id('gm')), 'employee cannot reset a manager password naming the Firm Admin', '42501');
@@ -44,8 +44,8 @@ SELECT t.req(t.as_session('gm'));
 SELECT pg_temp.level_matches('gst_manager');
 SELECT t.req(t.as_session('fa'));
 SELECT pg_temp.level_matches('firm_admin');
-SELECT t.eq((SELECT count(*) FROM public.gst_my_duties()), 109::bigint, 'Firm Admin holds all 109 duties');
-SELECT t.eq((SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin'), 109::bigint, 'firm_admin column full');
+SELECT t.eq((SELECT count(*) FROM public.gst_my_duties()), 110::bigint, 'Firm Admin holds all 110 duties');
+SELECT t.eq((SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin'), 110::bigint, 'firm_admin column full');
 SELECT t.eq((SELECT count(*) FROM public.gst_level_duties WHERE level = 'employee'), 10::bigint, 'employee column 10');
 SELECT t.ok(public.gst_can('delete_clients', t.id('cla')), 'Firm Admin may delete clients');
 -- a client session and nobody hold no duty

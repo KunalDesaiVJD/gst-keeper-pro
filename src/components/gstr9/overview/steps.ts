@@ -322,7 +322,7 @@ export function stepStatuses(docs: AnnualReturnDocs, w: Workings, period: Annual
     const stage = stageOf(period, anyData ? 1 : 0);
     const signed = stage === 'verified' ? `Verified by ${displayName(period?.verified_by_name)}`
       : stage === 'prepared' ? `Prepared by ${displayName(period?.prepared_by_name)}`
-        : stage === 'sent_back' ? `Sent back to the ${period?.returned_to === 'verifier' ? 'verifier' : 'preparer'}` : '';
+        : stage === 'sent_back' ? `Returned for changes to the ${period?.returned_to === 'verifier' ? 'verifier' : 'preparer'}` : '';
     base.review = {
       state: w.openCount > 0 ? 'open' : anyData ? 'ready' : 'todo',
       label: w.openCount > 0 || !anyData ? undefined

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, ChevronDown, ClipboardCheck, CornerUpLeft, History, Loader2, LockOpen, ShieldCheck, Undo2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, ChevronDown, ClipboardCheck, CornerUpLeft, Eye, History, Loader2, LockOpen, ShieldCheck, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { signoffStateOf } from '@/lib/gstr9/register';
 import {
-  allotBlock, can, changesSinceSignoff, currentStep, displayName, nextSentence, SKIP_TEXT, SLOT_WORD, STAGE_META,
+  allotBlock, can, changesSinceSignoff, currentStep, displayName, MIN_REVIEW_NOTE, nextSentence, SKIP_TEXT, SLOT_WORD, STAGE_META,
   type SignoffState, type Slot, type Step,
 } from '@/lib/gstr9/signoffFlow';
 import { allotAnnualReturn, setPeriodStatus, signoffAnnualReturn, SignoffStaleError, type SignoffRow } from '@/lib/gstr9/store';
@@ -16,6 +16,7 @@ import { Note } from '../ui';
 import { ChangesList } from '../signoff/ChangesList';
 import { StaffPicker, type StaffPick } from '../signoff/StaffPicker';
 import { AllotChip, SignoffRail } from '../signoff/SignoffRail';
+import { ReturnedNote, UnderReview } from '../signoff/ReviewNotes';
 import { useRegisterSignoff, type SignoffRowInfo } from './signoffContext';
 
 
@@ -70,8 +71,8 @@ const NoteForm: React.FC<{
 /**
  * The Sign-off popover: the three steps with who is allotted to each (a
  * GST manager / Firm Admin re-allots from the chip), who signed and when, and
- * the one or two things the viewer may do now. Prepare, send back, withdraw
- * and unlock happen here; verify and review & lock open the working, which
+ * the one or two things the viewer may do now. Prepare, start review, return
+ * for changes, withdraw and unlock happen here; verify and review & lock open the working, which
  * saves everything and checks the open differences first.
  */
 export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
@@ -116,7 +117,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
     }
   };
 
-  const signoff = (action: 'prepare' | 'withdraw_prepared' | 'withdraw_verified' | 'send_back', note: string | undefined, verb: string, done: (n: SignoffState) => string, to?: 'preparer' | 'verifier') =>
+  const signoff = (action: 'prepare' | 'withdraw_prepared' | 'start_review' | 'withdraw_verified' | 'send_back', note: string | undefined, verb: string, done: (n: SignoffState) => string, to?: 'preparer' | 'verifier') =>
     run(action, verb, () => signoffAnnualReturn(r.id, fy, action, { expectedRev: s.rev, actorId: me.id, note, returnTo: to }), done);
 
   const allot = async (slot: Slot, pick: StaffPick | null, prevOverride?: SignoffState) => {
@@ -232,6 +233,16 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
   const why = (reason?: string) => (reason ? <p className="mt-1 text-[11px] leading-snug text-muted-foreground">{reason}</p> : null);
   const row = (children: React.ReactNode) => <div className="mt-1.5 flex flex-wrap items-center gap-1.5">{children}</div>;
 
+  const startReview = can(s, me, 'start_review');
+  const startButton = startReview.ok && (
+    <Button size="sm" variant={s.review ? 'ghost' : 'outline'} className="h-7 text-xs" disabled={!!busy}
+      onClick={() => void signoff('start_review', undefined, 'start the review', () => `Review started — nobody can edit ${r.name} until you return it for changes or sign it.`)}>
+      {busy === 'start_review' ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Eye className="mr-1 h-3.5 w-3.5" />} {s.review ? 'Take over the review' : 'Start review'}
+    </Button>
+  );
+  const whoOf = (slot: 'preparer' | 'verifier') => displayName((slot === 'preparer' ? s.preparer?.name ?? s.prepared?.name : s.verifier?.name ?? s.verified?.name) ?? `the ${slot}`);
+  const returnDone = (slot: 'preparer' | 'verifier') => () => `Returned for changes to ${whoOf(slot)}. Only they can edit it until they submit it again.`;
+
   const renderActions = (step: Step): React.ReactNode => {
     if (checking) return null;
     if (step === 'prepare') {
@@ -240,7 +251,8 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
         if (!c.ok) return why(c.reason);
         if (form === 'prepare') {
           return (
-            <NoteForm id={`prep-${r.id}`} label="Note for the verifier (optional)" confirm="Mark prepared" busy={busy === 'prepare'}
+            <NoteForm id={`prep-${r.id}`} label={c.needsNote ? `${c.needsNote} (at least ${MIN_REVIEW_NOTE} characters)` : 'Note for the verifier (optional)'}
+              min={c.needsNote ? MIN_REVIEW_NOTE : 0} confirm={c.needsNote ? 'Submit again' : 'Mark prepared'} busy={busy === 'prepare'}
               hint="Marks what is saved. Anything saved after this shows as a change since prepared."
               onCancel={() => setForm(null)}
               onConfirm={(note) => void signoff('prepare', note, 'mark it prepared', (n) => `Prepared. Next: ${(nextSentence(n) ?? '').replace(/^With /, '')}.`)} />
@@ -255,7 +267,8 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
       if (s.prepared && !s.verified && s.stage !== 'locked') {
         const w = can(s, me, 'withdraw_prepared');
         const again = changed > 0 && can(s, me, 'prepare').ok;
-        if (!w.ok && !again) return null;
+        // Once a review has started the signer can no longer withdraw: say so to whoever could before.
+        if (!w.ok && !again) return s.review && (s.prepared.id === me.id || me.canAllot) ? why(w.reason) : null;
         if (form === 'prepare') {
           return (
             <NoteForm id={`prep-${r.id}`} label="Note for the verifier (optional)" confirm="Mark prepared again" busy={busy === 'prepare'}
@@ -285,27 +298,31 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
         // The Firm Admin may lock without a verification, with a recorded reason (in the working).
         const skip = can(s, me, 'lock');
         const override = skip.ok && !!skip.override;
+        // Return for changes only while it is submitted (a working already returned waits on its person).
+        const backOk = back.ok && s.stage !== 'sent_back';
         if (form === 'send_back') {
           return (
-            <NoteForm id={`back-${r.id}`} label={`What needs fixing? ${displayName(s.preparer?.name ?? s.prepared?.name ?? 'The preparer')} sees this.`}
-              min={5} confirm={`Send back to ${displayName(s.preparer?.name ?? s.prepared?.name ?? 'the preparer')}`} busy={busy === 'send_back'}
+            <NoteForm id={`back-${r.id}`} label={`What needs changing? ${whoOf('preparer')} sees this (at least ${MIN_REVIEW_NOTE} characters).`}
+              min={MIN_REVIEW_NOTE} confirm={`Return to ${whoOf('preparer')}`} busy={busy === 'send_back'}
+              hint="Only they can edit it until they submit it again, with a note of what they changed."
               onCancel={() => setForm(null)}
-              onConfirm={(note) => void signoff('send_back', note, 'send it back', () => `Sent back to ${displayName(s.preparer?.name ?? s.prepared?.name ?? 'the preparer')}.`, 'preparer')} />
+              onConfirm={(note) => void signoff('send_back', note, 'return it for changes', returnDone('preparer'), 'preparer')} />
           );
         }
-        if (!c.ok && !back.ok && !override) return why(c.reason);
+        if (!c.ok && !backOk && !override && !startReview.ok) return why(c.reason);
         return (
           <>
             {row(
               <>
+                {startButton}
                 {c.ok && (
                   <Button size="sm" className="h-7 text-xs" disabled={!!busy} onClick={() => openIn('verify')}>
                     <ShieldCheck className="mr-1 h-3.5 w-3.5" /> Verify in working <ArrowRight className="ml-1 h-3 w-3" />
                   </Button>
                 )}
-                {back.ok && (
+                {backOk && (
                   <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!!busy} onClick={() => setForm('send_back')}>
-                    <CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Send back…
+                    <CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Return for changes…
                   </Button>
                 )}
                 {override && (
@@ -319,7 +336,9 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
           </>
         );
       }
-      if (s.verified && s.stage !== 'locked' && can(s, me, 'withdraw_verified').ok) {
+      if (s.verified && s.stage !== 'locked') {
+        const wv = can(s, me, 'withdraw_verified');
+        if (!wv.ok) return s.review && (s.verified.id === me.id || me.canAllot) ? why(wv.reason) : null;
         return row(
           <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!!busy}
             onClick={() => void signoff('withdraw_verified', undefined, 'withdraw the verification', () => 'Verification withdrawn — back to Prepared.')}>
@@ -335,8 +354,8 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
       if (!can(s, me, 'unlock').ok) return null;
       if (form === 'unlock') {
         return (
-          <NoteForm id={`unlock-${r.id}`} label="Why is it being unlocked?" min={5} confirm="Unlock" destructive busy={busy === 'unlock'}
-            hint={`It goes back to ${s.verified ? `Verified (${displayName(s.verified.name)})` : 'Prepared'}; changes made after this must be checked at the next lock.`}
+          <NoteForm id={`unlock-${r.id}`} label={`Why is it being unlocked? (at least ${MIN_REVIEW_NOTE} characters)`} min={MIN_REVIEW_NOTE} confirm="Unlock" destructive busy={busy === 'unlock'}
+            hint={`It goes back to ${s.verified ? `Verified (${displayName(s.verified.name)})` : 'Prepared'} and stays frozen until the reviewer returns it for changes; changes made after that must be checked at the next lock.`}
             onCancel={() => setForm(null)}
             onConfirm={(note) => void run('unlock', 'unlock it', () => setPeriodStatus(r.id, fy, { to: 'in_progress', expectedRev: s.rev, actorId: me.id, note }),
               (n) => `Unlocked. It is back at ${STAGE_META[n.stage].label}.`)} />
@@ -352,12 +371,13 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
     const c = can(s, me, 'lock');
     const back = can(s, me, 'send_back');
     if (form === 'send_back') {
-      const who = (slot: 'preparer' | 'verifier') => displayName((slot === 'preparer' ? s.preparer?.name ?? s.prepared?.name : s.verifier?.name ?? s.verified?.name) ?? `the ${slot}`);
+      const who = whoOf;
       return (
-        <NoteForm id={`back-${r.id}`} label={`What needs fixing? ${who(returnTo)} sees this.`} min={5} confirm={`Send back to ${who(returnTo)}`} busy={busy === 'send_back'}
+        <NoteForm id={`back-${r.id}`} label={`What needs changing? ${who(returnTo)} sees this (at least ${MIN_REVIEW_NOTE} characters).`} min={MIN_REVIEW_NOTE} confirm={`Return to ${who(returnTo)}`} busy={busy === 'send_back'}
+          hint="Only they can edit it until they submit it again, with a note of what they changed."
           onCancel={() => setForm(null)}
-          onConfirm={(note) => void signoff('send_back', note, 'send it back', () => `Sent back to ${who(returnTo)}.`, returnTo)}>
-          <div role="radiogroup" aria-label="Send back to" className="flex flex-wrap gap-1">
+          onConfirm={(note) => void signoff('send_back', note, 'return it for changes', returnDone(returnTo), returnTo)}>
+          <div role="radiogroup" aria-label="Return to" className="flex flex-wrap gap-1">
             {(['verifier', 'preparer'] as const).map((t) => (
               <button key={t} type="button" role="radio" aria-checked={returnTo === t} onClick={() => setReturnTo(t)}
                 className={cn('rounded-full border px-2 py-0.5 text-[11px]', returnTo === t ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted')}>
@@ -368,11 +388,12 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
         </NoteForm>
       );
     }
-    if (!c.ok && !back.ok) return why(c.reason);
+    if (!c.ok && !back.ok && !startReview.ok) return why(c.reason);
     return (
       <>
         {row(
           <>
+            {startButton}
             {c.ok && (
               <Button size="sm" className="h-7 text-xs" disabled={!!busy} onClick={() => openIn('lock')}>
                 <ShieldCheck className="mr-1 h-3.5 w-3.5" /> {c.override ? 'Lock with override in working' : 'Review & lock in working'} <ArrowRight className="ml-1 h-3 w-3" />
@@ -380,7 +401,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
             )}
             {back.ok && (
               <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!!busy} onClick={() => { setReturnTo('verifier'); setForm('send_back'); }}>
-                <CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Send back…
+                <CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Return for changes…
               </Button>
             )}
           </>,
@@ -445,7 +466,11 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
             )}
           </>
         ) : (
-          <SignoffRail state={s} meId={me.id} renderChip={renderChip} renderActions={renderActions} renderExtra={renderExtra} />
+          <>
+            <ReturnedNote state={s} me={me} />
+            <UnderReview state={s} meId={me.id} />
+            <SignoffRail state={s} meId={me.id} renderChip={renderChip} renderActions={renderActions} renderExtra={renderExtra} />
+          </>
         )}
       </div>
       <div className="flex h-9 items-center justify-between border-t bg-muted/40 px-2">

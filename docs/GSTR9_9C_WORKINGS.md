@@ -1276,3 +1276,49 @@ and books-vs-portal lines close only by tie or disposition (§16).
   `gstr1a_pull` (extension 0.21.4; portal addresses not confirmed live; months from
   July 2024; never writes `arn` / `filed_date`).
 
+
+## 19. Under review nobody edits; Return for changes (14 Dec 2026)
+
+Kunal: "when any GST manager reviews, no one can make any changes unless it
+gives back to the respective person; each stage shall have stricter
+validation controls." Migration `20261217140000_annual_return_review_lock.sql`,
+tests `supabase/tests/full_schema/test_90_annual_review_lock.sql`.
+
+**Who edits the sheets** (`annual_return_edit_refusal` in the database, read by
+the save trigger `annual_return_docs_guard` and the capital goods register;
+`editAccess` in `signoffFlow.ts`, `reviewBlock` in the workspace):
+
+| Stage | Who may edit |
+|---|---|
+| Not started / Preparing | the GST team (team prepare, as before) |
+| Prepared / Verified | nobody: preparer, verifier and Firm Admin alike |
+| Returned for changes | only the person it went to (the allotted preparer or verifier; follows a re-allotment) |
+| Locked | nobody; Unlock puts it back to Verified, still frozen, so it must then be returned |
+
+The one write let through under review: the Table 17 / books-vs-portal stamps
+(`selfcheck.hsnCheck`, `.tieCheck`) that Verify and Lock write just before they
+land, only by someone who may sign that step, the answers and submission
+untouched. Payment set-offs stay open, as after the lock.
+
+**Steps**
+
+- *Start review* (`start_review`): the verifier (or a Review & lock holder) at
+  Prepared, a Review & lock holder at Verified. Records `review_started_*` /
+  `review_step`; from then the signer can no longer withdraw.
+- *Return for changes* (`send_back`): reason of 10+ characters, to the
+  preparer (or, from Verified, the verifier), recorded as
+  `returned_to_user_id` / `returned_to_name` / `returned_by` and in the
+  working's history. Duty `return_annual_working`, or the allotted verifier at
+  Prepared / the allotted reviewer at Verified.
+- *Mark prepared* again after a return: only the person it went to, with a
+  note of what changed (10+). *Verify* again after a return to the verifier:
+  only them, with a note.
+- *Verify* and *Review & lock* also need the preparer's self-validation on
+  record with nothing open (`annual_return_submitted_problem`); a working
+  prepared before the self-validation existed must be returned.
+- *Review & lock* is refused while the working is returned (no override); an
+  override reason and an unlock reason need 10+ characters.
+
+Duties, never roles: `review_lock_annual`, `return_annual_working`,
+`allot_annual` (withdraw another person's sign-off before review starts),
+`override_annual_signoff`, `unlock_sheets`.
