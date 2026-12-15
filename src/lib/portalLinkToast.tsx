@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
 
 /** Short form, for a button's tooltip. */
-export const NO_PORTAL_LINK_SHORT = 'Open GST Keeper Helper, or install / enable the GST Keeper browser extension';
+export const NO_PORTAL_LINK_SHORT = 'GST Keeper Helper is needed — install it or check that it is running';
 
 export function PortalLinkHelp() {
   return (
@@ -17,14 +17,13 @@ export function PortalLinkHelp() {
       ) : (
         <span className="block">If GST Keeper Helper is installed, check that it is running (its icon in the tray).</span>
       )}
-      <span className="block">Or install the extension in Chrome: chrome://extensions, Developer mode, Load unpacked, the extension folder. Then reload this page.</span>
     </span>
   );
 }
 
-/** `what` finishes "GST Keeper Helper or the browser extension is needed to …". */
+/** `what` finishes "GST Keeper Helper is needed to …". */
 export function noPortalLinkToast(what = 'reach the GST portal from here', extra?: string) {
-  toast.error(`GST Keeper Helper or the GST Keeper browser extension is needed to ${what}.${extra ? ' ' + extra : ''}`, {
+  toast.error(`GST Keeper Helper is needed to ${what}.${extra ? ' ' + extra : ''}`, {
     id: 'gstk-no-portal-link',
     description: <PortalLinkHelp />,
     duration: 15_000,

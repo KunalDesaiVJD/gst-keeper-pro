@@ -22,6 +22,14 @@ const PORTS = [47815, 47816, 47817, 47818, 47819];
 const DETECT_MS = 1500;
 const RETRY_MS = 30_000;
 const SEEN_KEY = 'gstk_helper_seen';
+/**
+ * Portal operations (sync, pull, login) work only through the Helper.
+ * The Chrome extension alone is not enough: its __gstkExtensionReady is
+ * suppressed from reaching pages, so their extReady stays false and every
+ * dispatch site stays gated. The extension's code is kept (standing rule)
+ * but only runs when it is loaded inside the Helper.
+ */
+const HELPER_REQUIRED = true;
 /** Marks the answers this file re-posts, so they are not sent back to the Helper. */
 const VIA = '__gstkViaHelper';
 
@@ -44,6 +52,9 @@ function postRaw(d: unknown) {
 }
 
 export function helperState(): HelperState { return state; }
+export function isHelperRequired(): boolean { return HELPER_REQUIRED; }
+/** True when portal operations can proceed: Helper connected, or Helper not required. */
+export function portalReady(): boolean { return !HELPER_REQUIRED || link.kind === 'helper'; }
 
 /** What links this page to the GST portal: the Helper, the browser extension, or nothing yet. */
 export interface PortalLink { kind: 'helper' | 'extension' | 'none'; version: string | null; helperVersion: string | null }
@@ -76,8 +87,8 @@ export function helperSeen(): boolean {
 }
 
 function hintUnreachable() {
-  // With the extension as the fallback, nothing is lost: no message.
-  if (extensionAnswered) return;
+  // With the extension as the fallback, nothing is lost — unless HELPER_REQUIRED.
+  if (!HELPER_REQUIRED && extensionAnswered) return;
   // Only for a browser that has used the Helper before: anyone else simply has no Helper.
   let seen = false;
   try { seen = localStorage.getItem(SEEN_KEY) === '1'; } catch { /* storage off */ }
@@ -161,6 +172,13 @@ export function startHelperBridge() {
       send(message);
       return;
     }
+    if (HELPER_REQUIRED && isGstkMessage(message) && isRequest(message) && !(message as Record<string, unknown>)[VIA]) {
+      toast.error('GST Keeper Helper is not connected. Start it or install it to use the portal.', {
+        id: 'gstk-helper-required',
+        duration: 10_000,
+      });
+      return;
+    }
     return (rawPost as (...a: unknown[]) => void)(message, ...rest);
   };
   try { window.postMessage = wrapped as typeof window.postMessage; } catch { /* left as it is: extension-first */ }
@@ -171,7 +189,29 @@ export function startHelperBridge() {
     const d = e.data as Record<string, unknown> | null;
     if (!d || typeof d !== 'object' || !d.__gstkExtensionReady) return;
     const version = typeof d.version === 'string' ? d.version : null;
-    if (!d[VIA]) extensionVersion = version;
+    if (!d[VIA]) {
+      extensionVersion = version;
+      if (HELPER_REQUIRED) {
+        // The extension answered directly (not via Helper). Merge the second
+        // listener's bookkeeping here and suppress the event from reaching
+        // pages: their extReady stays false, so every portal dispatch site
+        // stays gated. The badge still shows "Extension connected" so the
+        // user knows what is happening.
+        extensionAnswered = true;
+        if (detectTimer) { clearTimeout(detectTimer); detectTimer = null; }
+        if (!helperSeen()) {
+          buffer = [];
+          if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+          if (ws) { try { ws.close(); } catch { /* ignore */ } ws = null; }
+          state = 'idle';
+        } else if (!helperReady) {
+          buffer = [];
+        }
+        e.stopImmediatePropagation();
+        if (!helperReady) setLink({ kind: 'extension', version, helperVersion: null });
+        return;
+      }
+    }
     // Both present: the Helper is shown (it is the one used) while it is connected.
     if (!d[VIA] && helperReady) return;
     setLink({ kind: d[VIA] ? 'helper' : 'extension', version, helperVersion: d[VIA] ? helperAppVersion : null });

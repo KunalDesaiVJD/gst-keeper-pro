@@ -1,29 +1,29 @@
 // The sidebar's small sign of what links this browser to the GST portal:
 // GST Keeper Helper, the browser extension, or neither (with how to get one).
 import { useEffect } from 'react';
-import { MonitorDown, PlugZap, Unplug } from 'lucide-react';
+import { MonitorDown, PlugZap, ShieldAlert, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { usePortalLink } from '@/hooks/usePortalLink';
 import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
-import { helperSeen, portalLink } from '@/lib/helperBridge';
+import { helperSeen, isHelperRequired, portalLink } from '@/lib/helperBridge';
 import { PortalLinkHelp } from '@/lib/portalLinkToast';
 
 const AUTO_DOWNLOAD_KEY = 'gstk_helper_installer_requested';
 
 export function PortalLinkBadge() {
   const link = usePortalLink();
+  const helperMandatory = isHelperRequired();
+  const needsHelper = helperMandatory && link.kind !== 'helper';
   useEffect(() => {
-    if (link.kind !== 'none' || !HELPER_DOWNLOAD_URL || !/Windows/i.test(navigator.userAgent)) return;
-    // Trigger discovery even on pages without a portal action. Give the Helper
-    // and Chrome extension time to answer before treating this as a fresh PC.
+    if (link.kind === 'helper' || !HELPER_DOWNLOAD_URL || !/Windows/i.test(navigator.userAgent)) return;
     window.postMessage({ __gstkAppReady: true }, window.location.origin);
     const timer = window.setTimeout(() => {
-      if (portalLink().kind !== 'none') return;
+      if (portalLink().kind === 'helper') return;
       try {
         if (helperSeen() || localStorage.getItem(AUTO_DOWNLOAD_KEY) === '1') return;
         localStorage.setItem(AUTO_DOWNLOAD_KEY, '1');
-      } catch { return; } // Private browsing/storage disabled: use the manual link.
+      } catch { return; }
       const a = document.createElement('a');
       a.href = HELPER_DOWNLOAD_URL;
       a.download = 'GSTKeeperHelper-Setup.exe';
@@ -42,10 +42,10 @@ export function PortalLinkBadge() {
   const v = link.version ? ` ${link.version}` : '';
   const hv = link.helperVersion ? ` v${link.helperVersion}` : '';
   const label = link.kind === 'helper' ? `Helper${hv} connected (extension${v} built in)`
-    : link.kind === 'extension' ? `Extension${v} connected`
-    : 'No GST Keeper Helper or extension found';
-  const Icon = link.kind === 'none' ? Unplug : PlugZap;
-  const tone = link.kind === 'none' ? 'text-amber-500' : 'text-emerald-500';
+    : link.kind === 'extension' ? 'Helper required — extension alone cannot sync'
+    : 'GST Keeper Helper not found — install it';
+  const Icon = link.kind === 'helper' ? PlugZap : needsHelper ? ShieldAlert : Unplug;
+  const tone = link.kind === 'helper' ? 'text-emerald-500' : 'text-amber-500';
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -60,20 +60,22 @@ export function PortalLinkBadge() {
       </PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-80 space-y-2 text-xs">
         <div className="text-sm font-semibold">{label}</div>
-        {link.kind === 'helper' && <p>The GST Keeper Helper on this PC opens the portal and runs pulls, as the extension does in Chrome.</p>}
-        {link.kind === 'extension' && <p>The GST Keeper extension in this browser opens the portal and runs pulls.</p>}
+        {link.kind === 'helper' && <p>The GST Keeper Helper on this PC opens the portal and runs pulls.</p>}
+        {link.kind === 'extension' && (
+          <p className="text-amber-600">The browser extension is connected but portal operations (sync, pull, login) require the GST Keeper Helper. Download and install it to continue.</p>
+        )}
         {link.kind === 'none' && (
           <>
-            <p>Logging in to the portal and pulling from it need one of the two on this PC.</p>
+            <p>Logging in to the portal and pulling data need the GST Keeper Helper on this PC.</p>
             <PortalLinkHelp />
           </>
         )}
         {link.kind !== 'helper' && HELPER_DOWNLOAD_URL && (
           <a
             href={HELPER_DOWNLOAD_URL}
-            className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-medium hover:bg-muted"
+            className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 font-semibold text-amber-700 hover:bg-amber-100"
           >
-            <MonitorDown className="h-3.5 w-3.5" /> {link.kind === 'extension' ? 'Download Helper' : 'Install Helper'}
+            <MonitorDown className="h-3.5 w-3.5" /> Install Helper
           </a>
         )}
       </PopoverContent>
