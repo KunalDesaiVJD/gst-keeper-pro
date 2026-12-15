@@ -758,6 +758,41 @@ export class ExtHost {
           for (const line of (key ? d.responseHeaders[key] : []) || []) void this.storeCookie(d.url, line);
         }
       } catch { /* ignore */ }
+
+      // Electron has no built-in PDF viewer; a main-frame navigation to a PDF
+      // or binary file just shows a blank page.  Force such responses to
+      // Content-Disposition: attachment so they trigger will-download instead.
+      if (d.responseHeaders && (d.resourceType === 'mainFrame' || d.resourceType === 'subFrame')) {
+        const ctKey = Object.keys(d.responseHeaders).find((k) => k.toLowerCase() === 'content-type');
+        const ct = ctKey ? (d.responseHeaders[ctKey]![0] || '').toLowerCase() : '';
+        const downloadable = ct.includes('application/pdf') || ct.includes('application/octet-stream')
+          || ct.includes('application/zip') || ct.includes('application/x-zip')
+          || ct.includes('application/vnd.') || ct.includes('application/force-download');
+        if (downloadable) {
+          const cdKey = Object.keys(d.responseHeaders).find((k) => k.toLowerCase() === 'content-disposition');
+          const cd = cdKey ? (d.responseHeaders[cdKey]![0] || '') : '';
+          if (!cd || /^\s*inline/i.test(cd)) {
+            const h = { ...d.responseHeaders };
+            let filename = 'download';
+            if (cd) {
+              const m = cd.match(/filename[*]?="?([^";]+)"?/i);
+              if (m) filename = m[1];
+            } else {
+              try {
+                const seg = new URL(d.url).pathname.split('/').pop();
+                if (seg && /\.\w{2,5}$/.test(seg)) filename = decodeURIComponent(seg);
+                else if (ct.includes('pdf')) filename = 'document.pdf';
+                else if (ct.includes('zip')) filename = 'download.zip';
+              } catch { /* keep default */ }
+            }
+            h[cdKey || 'content-disposition'] = [`attachment; filename="${filename}"`];
+            log.info('download: forcing attachment for', ct, d.url.slice(0, 150));
+            cb({ responseHeaders: h });
+            return;
+          }
+        }
+      }
+
       cb({});
     });
   }
@@ -815,6 +850,16 @@ export class ExtHost {
         if (rec.error) delta.error = { current: rec.error };
         log.info('download', rec.state, p);
         this.emit('downloads.onChanged', [delta]);
+        // Close a window that opened only for this download (e.g. window.open to a PDF URL).
+        if (state === 'completed' && wc && !wc.isDestroyed()) {
+          try {
+            const pageUrl = wc.getURL();
+            if (!pageUrl || pageUrl === 'about:blank') {
+              const win = BrowserWindow.fromWebContents(wc);
+              if (win && !win.isDestroyed()) setTimeout(() => { if (!win.isDestroyed()) win.close(); }, 300);
+            }
+          } catch { /* ignore */ }
+        }
       });
     });
   }
