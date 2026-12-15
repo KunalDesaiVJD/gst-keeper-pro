@@ -1,7 +1,7 @@
 {
   "name": "gst-keeper-helper",
   "productName": "GST Keeper Helper",
-  "version": "0.4.7",
+  "version": "0.4.8",
   "description": "GST Keeper Helper: a tray app that runs the GST Keeper extension for GST Keeper open in your own browser.",
   "author": "GST Keeper",
   "license": "UNLICENSED",
