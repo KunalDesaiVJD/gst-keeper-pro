@@ -51,6 +51,7 @@ module.exports = {
   nsis: {
     oneClick: true,
     perMachine: false,
+    allowElevation: false,
     artifactName: 'GSTKeeperHelper-Setup.exe',
     deleteAppDataOnUninstall: false,
   },

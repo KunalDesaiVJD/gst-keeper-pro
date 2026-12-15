@@ -211,6 +211,16 @@ export class LocalBridge {
     this.onChange?.();
   }
 
+  /** Send a message to every connected GST Keeper tab (update notifications, etc.). */
+  broadcast(data: Record<string, unknown>) {
+    const msg = JSON.stringify(data);
+    for (const c of this.conns) {
+      if (c.ws.readyState === WebSocket.OPEN) {
+        try { c.ws.send(msg); } catch { /* closed meanwhile */ }
+      }
+    }
+  }
+
   stop() {
     for (const c of this.conns) { try { c.ws.close(); } catch { /* ignore */ } }
     try { this.wss?.close(); } catch { /* ignore */ }
