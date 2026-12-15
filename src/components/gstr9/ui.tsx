@@ -221,14 +221,6 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
     ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
     : null;
   const pairedOffsets = offsets && offsets.keys.includes(d.key) ? offsets : null;
-  const closeOffsets = () => {
-    if (!pairedOffsets) return;
-    pairedOffsets.keys.forEach((k) => {
-      const line = workings.diffs.find((x) => x.key === k);
-      if (line) justify(k, pairedOffsets.text, line.diff, 'wrong_row');
-    });
-    setOpen(false);
-  };
 
   // Payables not yet set off: nothing to write here, the DRC-03 is recorded on Payables.
   if (d.key === 'pay.balance') {
@@ -346,7 +338,10 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                       type="button"
                       disabled={readOnly}
                       title={o.hint}
-                      onClick={() => setDisp(o.key)}
+                      onClick={() => {
+                        setDisp(o.key);
+                        if (o.key === 'wrong_row' && pairedOffsets && !draft.trim()) setDraft(pairedOffsets.text);
+                      }}
                       className={cn(
                         'rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors',
                         disp === o.key ? 'border-primary bg-primary/10 font-medium text-foreground' : 'border-border text-muted-foreground hover:bg-muted/60',
@@ -357,15 +352,10 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   ))}
                 </div>
                 {disp && <div className="text-[11px] text-muted-foreground">{BVP_DISPOSITIONS.find((o) => o.key === disp)?.hint}</div>}
-                {pairedOffsets && !readOnly && (
-                  <Note tone="info">
-                    Table 4 ties in total on value and every tax head, so this difference is the same supply in another row
-                    ({pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')}).
-                    {' '}
-                    <button type="button" className="font-medium text-primary hover:underline" onClick={closeOffsets}>
-                      Close {pairedOffsets.keys.length === 2 ? 'both rows' : `all ${pairedOffsets.keys.length} rows`} as "Reported in another row"
-                    </button>
-                  </Note>
+                {pairedOffsets && disp === 'wrong_row' && (
+                  <div className="text-[11px] text-muted-foreground">
+                    Table 4 ties in total, so saving closes {pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')} together with this remark.
+                  </div>
                 )}
                 {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
                 {!d.open && d.untied && (
@@ -407,6 +397,13 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
               size="sm"
               onClick={() => {
                 justify(d.key, draft, d.diff, d.bvp ? disp : undefined);
+                // "Reported in another row" on a Table 4 row that another row offsets closes them together (15 Dec 2026).
+                if (disp === 'wrong_row' && pairedOffsets) {
+                  pairedOffsets.keys.filter((k) => k !== d.key).forEach((k) => {
+                    const line = workings.diffs.find((x) => x.key === k);
+                    if (line) justify(k, draft, line.diff, 'wrong_row');
+                  });
+                }
                 // The remark is read at once (rules, then the GST Assistant); the pop-over stays open to show the effect.
                 if (draft.trim() && draft.trim() !== text) void readRemark(d, draft);
               }}
