@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadMessages, Messages, resolveMsg } from '../shared/extFiles';
 import { matchesAny, matchUrlFilter } from '../shared/matchPattern';
+import type { CaptchaSolveResult } from './captchaKey';
 
 export const EXT_SCHEME = 'gstk-ext';
 export const PARTITION = 'persist:gstkeeper';
@@ -71,7 +72,7 @@ const servedSessions = new WeakSet<Session>();
 
 
 export class ExtHost {
-  solveLoginCaptcha?: (image: string) => Promise<{ attempted: boolean; text?: string }>;
+  solveLoginCaptcha?: (image: string) => Promise<CaptchaSolveResult>;
   readonly id: string;
   /** IPC channel prefix ('ext' for GST Keeper's extension). */
   readonly P: string;
