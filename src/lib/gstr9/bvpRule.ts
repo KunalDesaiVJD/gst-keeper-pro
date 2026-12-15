@@ -7,7 +7,9 @@
 //   drc03       paid through DRC-03; stays out of GSTR-9, the remark names the DRC-03, and
 //               the DRC-03 must be in Payables as a set-off (else the line is "untied")
 //   t10 / t11   declared / reduced in Table 10 / 11 (that table must hold a figure)
-//   wrong_row   reported in another row of Tables 4 / 5 (the rows together must tie)
+//   wrong_row   reported in another row of Tables 4 / 5: Table 4 ties on value and tax (a move inside Table 4,
+//               e.g. an amendment the portal shows in 4K−4L), or Tables 4 + 5 tie on value with Table 4
+//               tying on tax (15 Dec 2026)
 //   value_only  a value difference with no tax (each tax head within tolerance)
 //   paid_more   the portal shows more tax than the books (no tax due)
 //   timing      a month line that evens out within the year (the year's total ties, leaving out
@@ -45,7 +47,7 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 'drc03', label: 'Paid through DRC-03', hint: 'Stays out of GSTR-9. Name the DRC-03 (ARN, date, amount) in the remark and record it in Payables as a set-off.' },
   { key: 't10', label: 'Declared in Table 10', hint: 'Books higher than the portal: the supply is shown in Table 10 (supplies declared through amendments). Table 10 must hold it.' },
   { key: 't11', label: 'Reduced in Table 11', hint: 'Portal higher than the books: the supply is reduced in Table 11. Table 11 must hold it.' },
-  { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C); allowed while the rows together tie.' },
+  { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C, or the portal shows the original invoice in 4B and its amendment in 4K−4L while the books net it in 4B); allowed while Table 4 ties on value and tax, or Tables 4 and 5 together tie on value with Table 4 tying on tax.' },
   { key: 'value_only', label: 'Value only, no tax', hint: 'A value difference with no tax effect (e.g. non-GST income not in GSTR-1). Not allowed while any tax head differs.' },
   { key: 'paid_more', label: 'Portal tax higher, nothing due', hint: 'The return shows more tax than the books; no tax is due. Not allowed while the books show more tax on any head.' },
   { key: 't12', label: 'Reversed next FY (Table 12)', hint: 'ITC claimed above the books, reversed in the next FY\'s GSTR-3B (Table 4B, up to the s.16(4) cut-off). Table 12 must hold at least this difference on every head; what is not reversed is paid by DRC-03.' },
@@ -123,6 +125,10 @@ export interface BvpCheckInput {
   key?: string;
   /** Tables 4 and 5 rows together, books − portal, taxable value. */
   rowsTogether: number;
+  /** Table 4 rows together (the outward total), books − portal, value and every tax head (15 Dec 2026):
+   *  "another row" closes a line only while the rows together tie on tax too, and a move inside Table 4
+   *  (e.g. the portal's original invoice in 4B and its amendment in 4K−4L) needs Table 4 alone to tie. */
+  table4Diff?: { t: number; i: number; c: number; s: number; x: number };
   /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
   yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
   /** Month lines with a timing disposition: the other month lines of the year closed on their own
@@ -206,8 +212,16 @@ export function bvpProblem(x: BvpCheckInput): string | null {
     }
     case 'lapsed':
       return taxUp <= tol ? null : 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
-    case 'wrong_row':
-      return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${x.rowsTogether.toFixed(2)}; another row only explains a move between rows.`;
+    case 'wrong_row': {
+      const t4 = x.table4Diff;
+      if (t4) {
+        const off = HEADS.filter((h) => Math.abs(t4[h]) > tol);
+        if (off.length) return `Table 4 rows together still differ in tax (${off.map((h) => `${HEAD_NAME[h]} ${f2(t4[h])}`).join(', ')}); another row only explains a move between rows, so dispose of the tax on its own line first.`;
+        // A move inside Table 4: Table 4 ties by itself, whatever Table 5 holds.
+        if (Math.abs(t4.t) <= tol) return null;
+      }
+      return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${f2(x.rowsTogether)}; another row only explains a move between rows.`;
+    }
     case 'value_only':
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';
     case 'timing': {
@@ -235,4 +249,33 @@ export function bvpProblem(x: BvpCheckInput): string | null {
     default:
       return 'Pick what happened to this difference.';
   }
+}
+
+/**
+ * Table 4 rows that offset each other (15 Dec 2026): when Table 4 ties in total on value and every tax head,
+ * the rows that still differ hold the same supply in different rows (typically the portal's original invoice
+ * in 4B and its amendment in 4K−4L, while the books net it in 4B). They close together as "Reported in
+ * another row" with one remark naming each row; null when Table 4 does not tie or fewer than two rows differ.
+ */
+export function table4Offsets(
+  rows: Array<{ key: string; table: string; diff: { t: number; i: number; c: number; s: number; x: number } }>,
+  total: { t: number; i: number; c: number; s: number; x: number },
+  tolerance: number,
+): { keys: string[]; text: string } | null {
+  const tol = tolerance + 1e-9;
+  if (Math.abs(total.t) > tol || HEADS.some((h) => Math.abs(total[h]) > tol)) return null;
+  const off = rows.filter((r) => Math.abs(r.diff.t) > tol || HEADS.some((h) => Math.abs(r.diff[h]) > tol));
+  if (off.length < 2) return null;
+  const amd = off.some((r) => r.key === 'amd');
+  const parts = off.map((r) => {
+    const tax = HEADS.filter((h) => Math.abs(r.diff[h]) > tol).map((h) => `${HEAD_NAME[h]} ${f2(r.diff[h])}`);
+    return `${r.table} ${f2(r.diff.t)}${tax.length ? ` (${tax.join(', ')})` : ''}`;
+  });
+  const why = amd
+    ? 'The portal shows the original invoice in its own row and the amendment made through GSTR-1 in 4K−4L, while the books carry the amended figure in one row.'
+    : 'The portal shows this supply in a different row of Table 4 than the books.';
+  return {
+    keys: off.map((r) => `out.${r.key}`),
+    text: `Reported in another row. ${why} Differences, books less GSTR-9: ${parts.join('; ')}. Table 4 ties in total on value and every tax head, so no tax is due.`,
+  };
 }
