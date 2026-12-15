@@ -405,7 +405,9 @@ app.whenReady().then(async () => {
   captcha.start();
 
   const c = loadConfig();
-  if (c.startAtLogin === undefined) setStartAtLogin(true);
+  // Reapply the preference on every launch. A reinstall or updater can remove
+  // Windows' login item while config.json still says startAtLogin: true.
+  setStartAtLogin(c.startAtLogin !== false);
   makeTray();
   buildMenus();
   setInterval(() => buildMenus(), 30_000); // the tray lines about the extension and GST Keeper
