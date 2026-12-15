@@ -21,6 +21,7 @@ import { extraMeta } from './extras';
 
 export interface CaptchaKey { provider: string | null; key: string; masked: string | null; savedAt: string | null }
 export interface CaptchaKeyState { key: CaptchaKey | null; checkedAt: number | null; error: string | null; source: 'database' | 'cache' | null }
+export interface CaptchaSolveResult { attempted: boolean; text?: string; retryable?: boolean }
 
 /**
  * Chrome Web Store id → the storage items that put the key into that
@@ -49,28 +50,31 @@ export class CaptchaKeyStore {
   stop() { if (this.timer) clearInterval(this.timer); }
 
   /** Solve one GST portal login image with the saved FastCaptcha key. */
-  async solveLoginImage(image: string): Promise<{ attempted: boolean; text?: string }> {
+  async solveLoginImage(image: string): Promise<CaptchaSolveResult> {
     const saved = this.state.key;
     if (!saved || (saved.provider && !/^fast[\s-]*captcha(?:\.org)?$/i.test(saved.provider))) return { attempted: false };
     if (!/^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(image) || image.length > 2_000_000) {
       return { attempted: false };
     }
     try {
-      const response = await this.ext.ses.fetch('https://fastcaptcha.org/api/v1/ocr/', {
+      // No portal cookies are needed. Node's network stack also avoids a stalled
+      // Electron browser session preventing an otherwise reachable API call.
+      const response = await fetch('https://fastcaptcha.org/api/v1/ocr/', {
         method: 'POST',
         headers: { 'X-API-Key': saved.key, 'Content-Type': 'application/json' },
         body: JSON.stringify({ base64_image: image }),
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(15_000),
       });
       const result = await response.json() as { success?: boolean; text?: string };
       if (!response.ok || !result.success || !result.text?.trim()) {
         log.warn('FastCaptcha could not solve the GST login image:', response.status);
-        return { attempted: true };
+        return { attempted: true, retryable: response.status === 429 || response.status >= 500 };
       }
+      log.info('FastCaptcha solved a GST login image');
       return { attempted: true, text: result.text.trim() };
     } catch (error) {
       log.warn('FastCaptcha request failed:', (error as Error).message);
-      return { attempted: true };
+      return { attempted: true, retryable: true };
     }
   }
 
