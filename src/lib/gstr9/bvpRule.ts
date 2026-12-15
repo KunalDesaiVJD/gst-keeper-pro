@@ -18,6 +18,9 @@
 //   lapsed      ITC in the books not claimed and not to be claimed (lapses; no tax due)
 //   rev3b       a month's ITC reversed straight in that GSTR-3B (4B(1) Rule 38 / 42 / 43 / s.17(5), or
 //               4B(2)) and not in the books; that month's 4B must hold at least the difference (14 Dec 2026)
+//   prev6a1     a month's GSTR-3B claimed ITC of the previous FY (reported in that FY's GSTR-9 Table 8C / 13);
+//               this FY shows it in 6A1, out of 6B, 7J and 8B. 6A1 must hold the difference after earlier
+//               months' share, and only a GSTR-3B up to November (s.16(4)) may carry it (15 Dec 2026)
 // Tables 10 / 11 must hold at least this line's own difference (12 Dec 2026), not merely a figure.
 // A free-text remark alone no longer closes such a line. A books error is corrected in the books
 // (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
@@ -49,11 +52,12 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 't13', label: 'Claimed next FY (Table 13)', hint: 'ITC in the books not claimed this year, claimed in the next FY\'s GSTR-3B. Table 13 must hold at least this difference on every head.' },
   { key: 'lapsed', label: 'Not claimed, lapsed', hint: 'ITC in the books that was not claimed and will not be (time-barred or left out). No tax is due; not allowed while the return claims more than the books on any head.' },
   { key: 'rev3b', label: 'Reversed in GSTR-3B (Rule 42/43)', hint: 'ITC reversed straight in this month\'s GSTR-3B (4B(1): Rules 38 / 42 / 43, s.17(5); or 4B(2)) and not in the books. That month\'s 4B must hold at least this difference on every head, and GSTR-9 Table 7 must show it (the Table 7 vs 4B(1) line checks that).' },
+  { key: 'prev6a1', label: 'Previous FY ITC claimed this year (6A1)', hint: 'This month\'s GSTR-3B claimed ITC of the previous FY (shown in that year\'s GSTR-9 Table 8C / 13). This year\'s GSTR-9 shows it in 6A1, so it stays out of 6B, 7J and 8B. 6A1 (Last Year Effect on Duties & Taxes › Input, or typed on ITC reco) must hold at least this difference on every head, after the earlier months that use it. Only a GSTR-3B up to November may carry it (s.16(4)).' },
   { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head, leaving out a month closed on its own (e.g. ITC claimed next FY, Table 13). Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
 ];
 
 /** A remark effect the preparer recorded stands for the disposition it names, when none was picked (11 Dec 2026). */
-const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11', next_fy_t12: 't12', next_fy_t13: 't13' };
+const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11', next_fy_t12: 't12', next_fy_t13: 't13', prev_fy_itc: 'prev6a1' };
 
 export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect'> | null | undefined): BvpDisposition | undefined {
   if (!j) return undefined;
@@ -64,6 +68,9 @@ export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect'> |
 const MONTH_LINE = new RegExp(`^(rcm|dto|dti)\\.(${FY_MONTHS.join('|')})$`);
 /** A month line (RCM, output tax, input tax against the GSTR-3B): the only kind a timing disposition fits. */
 export const isMonthLine = (key: string): boolean => MONTH_LINE.test(key);
+/** ITC month lines whose GSTR-3B is filed after the s.16(4) cut-off for the previous FY's ITC (the November return;
+ *  a quarterly filer's Oct–Dec return, keyed dti.dec, still counts). */
+const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 /** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
 
@@ -77,6 +84,7 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   return BVP_DISPOSITIONS.filter((d) => {
     if (d.key === 'timing') return month;
     if (d.key === 'rev3b') return itc && month;
+    if (d.key === 'prev6a1') return itc && month && !LATE_FOR_PREV_FY.test(key);
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
     if (d.key === 't10' || d.key === 't11' || d.key === 'wrong_row' || d.key === 'value_only' || d.key === 'paid_more') return !itc;
     return true;
@@ -107,6 +115,9 @@ export interface BvpCheckInput {
   t13?: { i: number; c: number; s: number; x: number };
   /** ITC month lines: that GSTR-3B's reversal, 4B(1) + 4B(2), per head (a rev3b disposition must be within it). */
   rev3b?: { i: number; c: number; s: number; x: number };
+  /** ITC month lines: GSTR-9 6A1 per head left for this line after the earlier months disposed the same way
+   *  (a prev6a1 disposition must be within it). */
+  prev6a1?: { i: number; c: number; s: number; x: number };
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
    *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
   key?: string;
@@ -184,6 +195,15 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       const short = shortOf(need, x.rev3b, false, true, tol);
       return short ? `This month's GSTR-3B 4B(1) + 4B(2) reversed less than this difference (${short}). Check the GSTR-3B on Portal › As-filed 3B, or pick another reason.` : null;
     }
+    case 'prev6a1': {
+      const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
+      if (taxUp <= tol) return 'The return does not claim more ITC than the books on this line; ITC of the previous FY only explains the return claiming more.';
+      if (taxDown > tol) return 'The books hold more ITC than the return on another head; dispose of that part (Table 13, Rule 42/43 or lapsed) on its own.';
+      if (x.key && LATE_FOR_PREV_FY.test(x.key)) return 'ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)); claimed later it is time-barred. Pick "Paid through DRC-03".';
+      const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
+      const short = shortOf(need, x.prev6a1, false, true, tol);
+      return short ? `GSTR-9 6A1 holds less than this difference (${short}, after earlier months on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco.` : null;
+    }
     case 'lapsed':
       return taxUp <= tol ? null : 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
     case 'wrong_row':
@@ -203,7 +223,7 @@ export function bvpProblem(x: BvpCheckInput): string | null {
         || (!heads.length && Math.sign(l.diff.t) === Math.sign(y.t) && Math.abs(l.diff.t) > tol));
       const itc = !!x.key && isItcLine(x.key);
       const how = itc
-        ? (heads.some((h) => y[h] < 0) ? '"Claimed next FY (Table 13)" (or "Reversed in GSTR-3B (Rule 42/43)", "Not claimed, lapsed")' : '"Reversed next FY (Table 12)" or "Paid through DRC-03"')
+        ? (heads.some((h) => y[h] < 0) ? '"Claimed next FY (Table 13)" (or "Reversed in GSTR-3B (Rule 42/43)", "Not claimed, lapsed")' : '"Previous FY ITC claimed this year (6A1)", "Reversed next FY (Table 12)" or "Paid through DRC-03"')
         : 'its own disposition (e.g. "Paid through DRC-03")';
       const where = carriers.length
         ? `Close ${carriers.map((l) => l.label).join(' / ')} first with ${how}; then this timing reason stands.`

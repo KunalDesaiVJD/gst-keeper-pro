@@ -1200,6 +1200,14 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   less than the books because that month's GSTR-3B reversed ITC straight in 4B(1) (Rules 38 / 42 / 43, s.17(5)) or
   4B(2) and the books did not: that month's (quarter's) 4B(1) + 4B(2) must hold at least the difference on every head.
   That GSTR-9 Table 7 shows the reversal is checked by the Table 7 vs 4B(1) line (`itc.7e4b1`).
+  **Previous FY ITC claimed this year (6A1)** (`prev6a1`, 15 Dec 2026, Kunal: April's 3B claimed CGST / SGST 549 of
+  the previous FY) fits an input month line where the return claims more than the books because that GSTR-3B availed
+  ITC of the preceding FY, reported in that FY's GSTR-9 Table 8C / 13. This FY's GSTR-9 shows it in 6A1 (from 6A), so
+  it stays out of 6A2, 6B (the balancing input services), 7J, 8B (6B alone) and the Table 12 base. 6A1 (Last Year
+  Effect on Duties & Taxes › Input by default, or typed on ITC reco) must hold at least the difference on every head;
+  months so disposed share 6A1 in FY order. Offered up to the November GSTR-3B only (a quarterly filer's Oct–Dec
+  return counts): after the s.16(4) cut-off the claim is time-barred and goes to DRC-03. A recorded `prev_fy_itc`
+  remark effect stands for it. Annexure-4 still compares the previous FY's clause 13 with this 6A1.
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
   each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
   nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a DRC-03 set-off on the output
