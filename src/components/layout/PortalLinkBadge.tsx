@@ -66,15 +66,15 @@ export function PortalLinkBadge() {
           <>
             <p>Logging in to the portal and pulling from it need one of the two on this PC.</p>
             <PortalLinkHelp />
-            {HELPER_DOWNLOAD_URL && (
-              <a
-                href={HELPER_DOWNLOAD_URL}
-                className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-medium hover:bg-muted"
-              >
-                <MonitorDown className="h-3.5 w-3.5" /> Install Helper
-              </a>
-            )}
           </>
+        )}
+        {link.kind !== 'helper' && HELPER_DOWNLOAD_URL && (
+          <a
+            href={HELPER_DOWNLOAD_URL}
+            className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-medium hover:bg-muted"
+          >
+            <MonitorDown className="h-3.5 w-3.5" /> {link.kind === 'extension' ? 'Download Helper' : 'Install Helper'}
+          </a>
         )}
       </PopoverContent>
     </Popover>
