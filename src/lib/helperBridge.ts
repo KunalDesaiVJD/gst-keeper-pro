@@ -108,12 +108,12 @@ function send(data: unknown) {
 }
 
 function connect(i = 0) {
-  if ((extensionAnswered && !helperSeen()) || (ws && ws.readyState <= WebSocket.OPEN)) return;
+  if ((extensionAnswered && !helperSeen() && !HELPER_REQUIRED) || (ws && ws.readyState <= WebSocket.OPEN)) return;
   if (i >= PORTS.length) {
     state = 'unreachable';
     if (buffer.some((b) => isRequest(b.data as Record<string, unknown>) && !(b.data as Record<string, unknown>).__gstkAppReady)) hintUnreachable();
     if (retryTimer) clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => connect(0), RETRY_MS);
+    retryTimer = setTimeout(() => connect(0), HELPER_REQUIRED ? 5_000 : RETRY_MS);
     return;
   }
   state = 'connecting';
@@ -182,7 +182,7 @@ export function startHelperBridge() {
     return (rawPost as (...a: unknown[]) => void)(message, ...rest);
   };
   try { window.postMessage = wrapped as typeof window.postMessage; } catch { /* left as it is: extension-first */ }
-  if (helperSeen()) connect(0);
+  if (helperSeen() || HELPER_REQUIRED) connect(0);
   // Who answered "are you there?": the extension itself, or the Helper (re-posted here, marked).
   window.addEventListener('message', (e: MessageEvent) => {
     if (e.source !== window) return;
@@ -204,6 +204,8 @@ export function startHelperBridge() {
           if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
           if (ws) { try { ws.close(); } catch { /* ignore */ } ws = null; }
           state = 'idle';
+          // Helper mandatory but never seen: start looking for it now
+          if (HELPER_REQUIRED) connect(0);
         } else if (!helperReady) {
           buffer = [];
         }
