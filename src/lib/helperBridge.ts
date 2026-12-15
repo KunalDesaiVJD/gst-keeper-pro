@@ -71,7 +71,7 @@ function isRequest(d: Record<string, unknown>): boolean {
   return !!k && !ANSWER_KEY.test(k);
 }
 
-function helperSeen(): boolean {
+export function helperSeen(): boolean {
   try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return false; }
 }
 
