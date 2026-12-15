@@ -39,9 +39,8 @@ export function PortalLinkBadge() {
     return () => window.clearTimeout(timer);
   }, [link.kind]);
 
-  const v = link.version ? ` ${link.version}` : '';
   const hv = link.helperVersion ? ` v${link.helperVersion}` : '';
-  const label = link.kind === 'helper' ? `Helper${hv} connected (extension${v} built in)`
+  const label = link.kind === 'helper' ? `Helper${hv} connected`
     : link.kind === 'extension' ? 'Helper required — extension alone cannot sync'
     : 'GST Keeper Helper not found — install it';
   const Icon = link.kind === 'helper' ? PlugZap : needsHelper ? ShieldAlert : Unplug;
