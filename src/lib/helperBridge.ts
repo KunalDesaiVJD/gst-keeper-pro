@@ -44,6 +44,9 @@ let lastHint = 0;
 let started = false;
 /** The Helper answered on the open socket (its own "ready"), so requests go to it. */
 let helperReady = false;
+/** When the Helper was last connected — suppresses the toast during brief reconnection gaps (idle wake, update). */
+let lastConnectedAt = 0;
+const RECONNECT_GRACE_MS = 8_000;
 let extensionVersion: string | null = null;
 let helperAppVersion: string | null = null;
 let rawPost: ((message: unknown, targetOrigin: string, transfer?: Transferable[]) => void) | null = null;
@@ -124,6 +127,7 @@ function connect(i = 0) {
   sock.onopen = () => {
     opened = true;
     state = 'connected';
+    lastConnectedAt = Date.now();
     try { localStorage.setItem(SEEN_KEY, '1'); } catch { /* storage off */ }
     const fresh = buffer.filter((b) => Date.now() - b.at < 60_000);
     buffer = [];
@@ -132,6 +136,7 @@ function connect(i = 0) {
     send({ __gstkAppReady: true });
   };
   sock.onmessage = (ev) => {
+    lastConnectedAt = Date.now();
     let d: unknown;
     try { d = JSON.parse(String(ev.data)); } catch { return; }
     if (!isGstkMessage(d)) return;
@@ -173,6 +178,14 @@ export function startHelperBridge() {
       return;
     }
     if (HELPER_REQUIRED && isGstkMessage(message) && isRequest(message) && !(message as Record<string, unknown>)[VIA]) {
+      // Grace period: the Helper was connected recently (idle wake, update restart) — buffer the request
+      // and let the reconnection loop deliver it, instead of showing the toast immediately.
+      if (lastConnectedAt && Date.now() - lastConnectedAt < RECONNECT_GRACE_MS) {
+        buffer.push({ at: Date.now(), data: message });
+        if (buffer.length > 200) buffer.shift();
+        if (state !== 'connecting') connect(0);
+        return;
+      }
       toast.error('GST Keeper Helper is not connected. Start it or install it to use the portal.', {
         id: 'gstk-helper-required',
         duration: 10_000,
