@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_DISPOSITIONS, bvpDispositionsFor, dispositionOf } from '@/lib/gstr9/bvpRule';
+import { BVP_DISPOSITIONS, bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
@@ -216,6 +216,19 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const status = { label: st.label, ...STATUS_LOOK[st.kind] };
 
   const canWrite = !readOnly && (mag >= 0.005 || !!text);
+  // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
+  const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
+    ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
+    : null;
+  const pairedOffsets = offsets && offsets.keys.includes(d.key) ? offsets : null;
+  const closeOffsets = () => {
+    if (!pairedOffsets) return;
+    pairedOffsets.keys.forEach((k) => {
+      const line = workings.diffs.find((x) => x.key === k);
+      if (line) justify(k, pairedOffsets.text, line.diff, 'wrong_row');
+    });
+    setOpen(false);
+  };
 
   // Payables not yet set off: nothing to write here, the DRC-03 is recorded on Payables.
   if (d.key === 'pay.balance') {
@@ -344,6 +357,16 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   ))}
                 </div>
                 {disp && <div className="text-[11px] text-muted-foreground">{BVP_DISPOSITIONS.find((o) => o.key === disp)?.hint}</div>}
+                {pairedOffsets && !readOnly && (
+                  <Note tone="info">
+                    Table 4 ties in total on value and every tax head, so this difference is the same supply in another row
+                    ({pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')}).
+                    {' '}
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={closeOffsets}>
+                      Close {pairedOffsets.keys.length === 2 ? 'both rows' : `all ${pairedOffsets.keys.length} rows`} as "Reported in another row"
+                    </button>
+                  </Note>
+                )}
                 {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
                 {!d.open && d.untied && (
                   <Note tone="warn">

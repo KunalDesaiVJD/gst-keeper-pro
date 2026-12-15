@@ -247,5 +247,25 @@ is('G: 9C Table 11 extra in Payables', w2.payables.output.components.some((c) =>
 w2 = E.computeWorkings(d2, ctx);
 is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => c.key === 'c11'), false);
 
+// Table 4 rows offsetting each other (15 Dec 2026): the portal shows the original invoice in 4B and its
+// amendment in 4K−4L, the books net it in 4B; Table 4 ties in total, Table 5 may not.
+{
+  const W = (key, diff, extra = {}) => B.bvpProblem({ key, disposition: 'wrong_row', text: 'r', diff, hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 5000, ...extra });
+  is('wrong_row: 4B closes inside Table 4 even with Table 5 off', W('out.b2b', v(-180000, 0, -16200, -16200), { table4Diff: v(0) }), null);
+  is('wrong_row: 4K−4L closes inside Table 4', W('out.amd', v(180000, 0, 16200, 16200), { table4Diff: v(0) }), null);
+  is('wrong_row: refused while Table 4 tax differs', W('out.b2b', v(-180000, 0, -16200, -16200), { table4Diff: v(0, 0, 900, 900), rowsTogether: 0 }) !== null, true);
+  is('wrong_row: move to Table 5 closes when 4 + 5 tie and Table 4 tax ties', W('out.b2b', v(10000), { table4Diff: v(10000), rowsTogether: 0 }), null);
+  is('wrong_row: refused when 4 + 5 do not tie', W('out.b2b', v(10000), { table4Diff: v(10000) }) !== null, true);
+  const rows = [
+    { key: 'b2c', table: '4A', diff: v(0) },
+    { key: 'b2b', table: '4B', diff: v(-180000, 0, -16200, -16200) },
+    { key: 'amd', table: '4K−4L', diff: v(180000, 0, 16200, 16200) },
+  ];
+  const off = B.table4Offsets(rows, v(0), 10);
+  is('table4Offsets: pairs 4B with 4K−4L', (off?.keys ?? []).join(','), 'out.b2b,out.amd');
+  is('table4Offsets: remark names the amendment', /4K−4L/.test(off?.text ?? '') && /amendment/.test(off?.text ?? ''), true);
+  is('table4Offsets: none while Table 4 does not tie', B.table4Offsets(rows, v(0, 0, 10, 10), 1), null);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');

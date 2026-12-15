@@ -1148,7 +1148,7 @@ Such a line closes only when its figures tie (within the working's tolerance) or
 | --- | --- |
 | Paid through DRC-03 | the remark names the DRC-03 (`DRC-03` / `DRC 03`); **DRC-03 stays out of GSTR-9** (the firm, 11 Dec 2026). The line is "untied" until Payables holds a DRC-03 set-off and nothing is left to set off |
 | Declared in Table 10 / Reduced in Table 11 | books higher (10) / lower (11) and that table holds a figure |
-| Reported in another row | Tables 4 and 5 together tie (a supply in the wrong row) |
+| Reported in another row | Table 4 ties on value and every tax head (a move inside Table 4), or Tables 4 and 5 together tie on value while Table 4 ties on tax (a supply in the wrong row). Since 15 Dec 2026 a tax difference left in Table 4 keeps it open. When Table 4 ties in total, the rows that still differ offset each other (typically the portal's original invoice in 4B and its GSTR-1 amendment in 4K−4L, while the books net it in 4B): the line's pop-over offers to close them together with one remark naming each row (`table4Offsets`) |
 | Value only, no tax | every tax head within tolerance |
 | Portal tax higher, nothing due | no head shows more tax in the books |
 | Timing, evens out in the year | a month line (RCM by month) whose year total ties on every head; interest u/s 50 on tax paid in a later month is for the remark (added 11 Dec 2026) |
