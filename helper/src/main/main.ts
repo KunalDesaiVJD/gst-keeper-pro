@@ -375,7 +375,7 @@ function setupUpdater() {
   });
   if (app.isPackaged) {
     setTimeout(() => void checkForUpdates(false), 20_000);
-    setInterval(() => void checkForUpdates(false), 4 * 60 * 60_000);
+    setInterval(() => void checkForUpdates(false), 1 * 60 * 60_000);
   }
 }
 
