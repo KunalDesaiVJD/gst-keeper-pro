@@ -209,6 +209,10 @@ background, options page and content script. Without Playwright or the app's
   pairs on sign-in.
 - **Update not arriving**: tray → Check for updates. A zip copy never updates;
   install with `GSTKeeperHelper-Setup.exe`.
+- **GST Keeper offers the installer again**: first check whether the Helper is
+  running in the Windows tray. Start the installed Helper from the Start menu;
+  the website cannot connect to it while it is closed. Check **Start when
+  Windows starts** in the tray menu so it starts automatically next time.
 - **Logs**: tray → Open log folder: `%APPDATA%\GST Keeper Helper\logs\main.log`.
 - **Start over**: quit the Helper and delete `%APPDATA%\GST Keeper Helper`
   (this forgets the pairing, the extension's settings and extra extensions).

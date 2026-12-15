@@ -80,24 +80,29 @@ function solvePortalLoginCaptcha() {
     if (captured === lastAttemptImage) return;
 
     pending = true;
+    document.documentElement.setAttribute('data-gstk-helper-captcha-solving', '1');
     try {
       const answer = await ipcRenderer.invoke('ext:solveLoginCaptcha', captured) as { attempted: boolean; text?: string };
       if (answer.attempted) lastAttemptImage = captured;
       if (answer.text && !input.value && input.isConnected
           && document.documentElement.getAttribute('data-gstk-helper-captcha') === 'ready'
-          && image.isConnected && image.complete) {
+          && image.isConnected && document.querySelector('#imgCaptcha') === image && image.complete) {
         const current = document.createElement('canvas');
         current.width = image.naturalWidth;
         current.height = image.naturalHeight;
         current.getContext('2d')?.drawImage(image, 0, 0);
         if (current.toDataURL('image/png') === captured) {
+          (input as HTMLInputElement & { gstkSolvedImage?: string }).gstkSolvedImage = captured;
           input.value = answer.text;
           input.dispatchEvent(new Event('input', { bubbles: true }));
           input.dispatchEvent(new Event('change', { bubbles: true }));
         }
       }
     } catch (error) { console.error('[gstk-helper] CAPTCHA solve failed:', error); }
-    finally { pending = false; }
+    finally {
+      pending = false;
+      document.documentElement.removeAttribute('data-gstk-helper-captcha-solving');
+    }
   }, 1500);
 }
 
@@ -115,7 +120,8 @@ function main() {
     let emptyFor = 0;
     setInterval(() => {
       const c = document.querySelector('#captcha') as HTMLInputElement | null;
-      emptyFor = c && c.offsetParent !== null && !c.value ? emptyFor + 1 : 0;
+      emptyFor = c && c.offsetParent !== null && !c.value
+        && document.documentElement.getAttribute('data-gstk-helper-captcha-solving') !== '1' ? emptyFor + 1 : 0;
       // Empty for ~6 s: a CAPTCHA extension had its chance, so a person is needed.
       if (emptyFor >= 4) ipcRenderer.send('ext:needsUser', 'captcha');
     }, 1500);
