@@ -49,6 +49,8 @@ let lastConnectedAt = 0;
 const RECONNECT_GRACE_MS = 8_000;
 let extensionVersion: string | null = null;
 let helperAppVersion: string | null = null;
+/** The Helper version we saw before the WebSocket dropped (to detect updates on reconnect). */
+let previousHelperVersion: string | null = null;
 let rawPost: ((message: unknown, targetOrigin: string, transfer?: Transferable[]) => void) | null = null;
 function postRaw(d: unknown) {
   if (rawPost) rawPost(d, window.location.origin); else window.postMessage(d, window.location.origin);
@@ -143,7 +145,26 @@ function connect(i = 0) {
     const rec = d as Record<string, unknown>;
     if (rec.__gstkHelperHello) {
       const hello = rec.__gstkHelperHello as Record<string, unknown>;
-      helperAppVersion = typeof hello.helperVersion === 'string' ? hello.helperVersion : null;
+      const newVer = typeof hello.helperVersion === 'string' ? hello.helperVersion : null;
+      if (previousHelperVersion && newVer && previousHelperVersion !== newVer) {
+        toast.success(`GST Keeper Helper updated to v${newVer}`, {
+          id: 'gstk-helper-updated',
+          description: 'Refresh the page for the latest features.',
+          duration: 30_000,
+          action: { label: 'Refresh now', onClick: () => window.location.reload() },
+        });
+      }
+      if (newVer) previousHelperVersion = newVer;
+      helperAppVersion = newVer;
+      return;
+    }
+    if (rec.__gstkHelperUpdateReady) {
+      const info = rec.__gstkHelperUpdateReady as Record<string, unknown>;
+      const ver = typeof info.version === 'string' ? info.version : '';
+      toast.info(`Helper update v${ver} downloaded — restarting shortly`, {
+        id: 'gstk-helper-update-downloading',
+        duration: 10_000,
+      });
       return;
     }
     if (rec.__gstkExtensionReady) helperReady = true;

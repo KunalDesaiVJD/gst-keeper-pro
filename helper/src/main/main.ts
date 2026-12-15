@@ -358,7 +358,20 @@ function setupUpdater() {
   autoUpdater.on('update-downloaded', (info) => {
     updateReady = info.version;
     buildMenus();
-    notify('GST Keeper Helper update ready', `Version ${info.version} installs when the Helper restarts (tray menu → Restart to update).`);
+    bridge?.broadcast({ __gstkHelperUpdateReady: { version: info.version, currentVersion: VERSION } });
+    // Auto-install: restart silently when no portal windows are open.
+    const tryAutoInstall = () => {
+      const visible = BrowserWindow.getAllWindows().filter((w) => w.isVisible() && !w.isDestroyed());
+      if (visible.length === 0) {
+        log.info(`auto-installing Helper update ${info.version} (no portal windows open)`);
+        quitting = true;
+        autoUpdater.quitAndInstall(true, true);
+      } else {
+        log.info(`update ${info.version} waiting: ${visible.length} portal window(s) open`);
+        setTimeout(tryAutoInstall, 30_000);
+      }
+    };
+    setTimeout(tryAutoInstall, 10_000);
   });
   if (app.isPackaged) {
     setTimeout(() => void checkForUpdates(false), 20_000);
