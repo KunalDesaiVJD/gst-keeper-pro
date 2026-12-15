@@ -151,6 +151,32 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   is('rev3b: open when one head falls short', line(w2, 'dti.mar').open, true);
   is('rev3b: refused when the return claims more', B.bvpProblem({ disposition: 'rev3b', text: 'x', diff: v(0, 100, 0, 0), hasTax: true, hasTaxable: false, tol: 1, t10: 0, t11: 0, rowsTogether: 0, key: 'dti.mar', rev3b: { i: 500, c: 0, s: 0, x: 0 } }) !== null, true);
 }
+// 15 Dec 2026: Apr's GSTR-3B claimed ITC of the previous FY (CGST / SGST 549), books silent: 6A1.
+{
+  const d4 = D.emptyDocs();
+  for (const m of Object.keys(d4.portal.monthMeta)) d4.portal.monthMeta[m] = { source: 'extension' };
+  d4.portal.months.apr.itcExclRcm = { i: 0, c: 549, s: 549, x: 0 };
+  const w1 = E.computeWorkings(d4, ctx);
+  is('prev6a1: offered on Apr', B.bvpDispositionsFor('dti.apr').some((o) => o.key === 'prev6a1'), true);
+  is('prev6a1: not after November (s.16(4))', B.bvpDispositionsFor('dti.jan').some((o) => o.key === 'prev6a1'), false);
+  is('prev6a1: a quarterly Oct-Dec return still counts', B.bvpDispositionsFor('dti.dec').some((o) => o.key === 'prev6a1'), true);
+  is('prev6a1: not on output or the annual ITC line', [B.bvpDispositionsFor('dto.apr'), B.bvpDispositionsFor('itc.books')].some((l) => l.some((o) => o.key === 'prev6a1')), false);
+  d4.justifications.lines['dti.apr'] = { text: 'ITC of Previous Year claimed in the current year', diffAt: line(w1, 'dti.apr').diff, by: 'x', at: '2026-12-15T00:00:00Z', disposition: 'prev6a1' };
+  let w2 = E.computeWorkings(d4, ctx);
+  is('prev6a1: open while 6A1 is nil', /6A1 holds less/.test(line(w2, 'dti.apr').bvp.problem ?? ''), true);
+  d4.duties_input.lastYearEffect = { i: 0, c: 549, s: 549, x: 0 };
+  w2 = E.computeWorkings(d4, ctx);
+  is('prev6a1: closes once Last Year Effect (6A1) holds it', line(w2, 'dti.apr').open, false);
+  is('prev6a1: 6A1 follows', w2.g9.t6.A1.c, 549);
+  d4.portal.months.may.itcExclRcm = { i: 0, c: 100, s: 100, x: 0 };
+  const w3 = E.computeWorkings(d4, ctx);
+  d4.justifications.lines['dti.may'] = { text: 'ITC of previous year', diffAt: line(w3, 'dti.may').diff, by: 'x', at: '2026-12-15T00:00:00Z', disposition: 'prev6a1' };
+  w2 = E.computeWorkings(d4, ctx);
+  is('prev6a1: Apr keeps its share', line(w2, 'dti.apr').open, false);
+  is('prev6a1: May finds 6A1 used up by Apr', line(w2, 'dti.may').open, true);
+  is('prev6a1: refused when the books hold more', B.bvpProblem({ disposition: 'prev6a1', text: 'x', diff: v(0, -100, 0, 0), hasTax: true, hasTaxable: false, tol: 1, t10: 0, t11: 0, rowsTogether: 0, key: 'dti.apr', prev6a1: { i: 0, c: 500, s: 0, x: 0 } }) !== null, true);
+  is('prev6a1: a recorded 6A1 effect stands for it', B.dispositionOf({ effect: { kind: 'prev_fy_itc', status: 'applied' } }), 'prev6a1');
+}
 is('a recorded timing effect stands for the disposition', B.dispositionOf({ effect: { kind: 'timing', status: 'applied' } }), 'timing');
 is('a suggested effect does not', B.dispositionOf({ effect: { kind: 'timing', status: 'suggested' } }), undefined);
 is('a picked disposition wins over the effect', B.dispositionOf({ disposition: 'drc03', effect: { kind: 'timing', status: 'applied' } }), 'drc03');
