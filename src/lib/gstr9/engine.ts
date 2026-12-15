@@ -1517,6 +1517,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
   /** ITC month lines: that GSTR-3B's 4B(1) + 4B(2), for a "Reversed in GSTR-3B" disposition (filled with the dti lines). */
   const rev3bByKey: Record<string, Tax> = {};
+  /** ITC month lines: 6A1 left for a "Previous FY ITC claimed this year" disposition after earlier months (filled with the dti lines). */
+  const prev6a1ByKey: Record<string, Tax> = {};
   const closedOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): boolean => {
     const jb = J[key] || null;
     const disp = dispositionOf(jb);
@@ -1528,7 +1530,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     return !bvpProblem({
       key, disposition: disp, text, diff: itcFlip ? negV(diff) : diff, hasTax: true, hasTaxable, tol,
-      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], rowsTogether, yearDiff: null,
+      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, yearDiff: null,
     });
   };
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
@@ -1599,7 +1601,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         ? bvpProblem({
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           key, disposition: dispositionOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], rowsTogether,
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether,
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
         : null;
@@ -1724,6 +1726,18 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
     rev3bByKey[`dti.${m}`] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
   });
+  {
+    // 6A1 is shared out month by month in FY order: each line disposed "Previous FY ITC claimed this year"
+    // takes what the earlier ones left (return − books, per head, only where the return claims more).
+    let left = t6A1;
+    FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
+      const key = `dti.${m}`;
+      prev6a1ByKey[key] = left;
+      if (dispositionOf(J[key]) !== 'prev6a1') return;
+      const over = subT(dtiMonths[m].asPer3B, dtiBooksOf(m));
+      left = subT(left, { i: Math.max(0, over.i), c: Math.max(0, over.c), s: Math.max(0, over.s), x: Math.max(0, over.x) });
+    });
+  }
   const dtiLines = FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({
     key: `dti.${m}`,
     label: qItc.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m],
