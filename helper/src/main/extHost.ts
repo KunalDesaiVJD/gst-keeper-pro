@@ -13,7 +13,7 @@
 //   offscreen document        -> another hidden window
 import {
   app, BrowserWindow, BrowserWindowConstructorOptions, DownloadItem, ipcMain, IpcMainEvent, IpcMainInvokeEvent,
-  Notification, powerMonitor, protocol, session, Session, WebContents,
+  Notification, powerMonitor, protocol, session, Session, shell, WebContents,
 } from 'electron';
 import log from 'electron-log/main';
 import fs from 'node:fs';
@@ -73,6 +73,7 @@ const servedSessions = new WeakSet<Session>();
 
 export class ExtHost {
   solveLoginCaptcha?: (image: string) => Promise<CaptchaSolveResult>;
+  getDownloadDir?: () => string;
   readonly id: string;
   /** IPC channel prefix ('ext' for GST Keeper's extension). */
   readonly P: string;
@@ -823,7 +824,7 @@ export class ExtHost {
   private wireDownloads() {
     this.ses.on('will-download', (_e, item: DownloadItem, wc) => {
       const id = this.nextDl++;
-      const dir = app.getPath('downloads');
+      const dir = (this.getDownloadDir ? this.getDownloadDir() : null) || app.getPath('downloads');
       const name = [...(item.getFilename() || 'download')].map((ch) => (ch.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(ch) ? '_' : ch)).join('');
       let p = path.join(dir, name);
       const ext = path.extname(name);
@@ -850,6 +851,11 @@ export class ExtHost {
         if (rec.error) delta.error = { current: rec.error };
         log.info('download', rec.state, p);
         this.emit('downloads.onChanged', [delta]);
+        if (state === 'completed') {
+          const note = new Notification({ title: 'Download complete', body: `${path.basename(p)}\n${path.dirname(p)}` });
+          note.on('click', () => { shell.showItemInFolder(p); });
+          note.show();
+        }
         // Close a window that opened only for this download (e.g. window.open to a PDF URL).
         if (state === 'completed' && wc && !wc.isDestroyed()) {
           try {

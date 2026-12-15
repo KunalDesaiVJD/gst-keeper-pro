@@ -42,7 +42,7 @@ if (TEST_MODE && process.env.GSTK_HELPER_TEST_PORT) {
 }
 
 // ---------------------------------------------------------------- settings
-interface Config { appUrl?: string; startAtLogin?: boolean; closeNoticeShown?: boolean; showWindows?: boolean }
+interface Config { appUrl?: string; startAtLogin?: boolean; closeNoticeShown?: boolean; showWindows?: boolean; downloadDir?: string }
 const configFile = () => path.join(app.getPath('userData'), 'config.json');
 function loadConfig(): Config { try { return JSON.parse(fs.readFileSync(configFile(), 'utf8')); } catch { return {}; } }
 function saveConfig(patch: Partial<Config>) {
@@ -119,7 +119,12 @@ function focusedWc() {
   return w ? w.webContents : null;
 }
 
-function openDownloads() { void shell.openPath(app.getPath('downloads')); }
+function downloadDir(): string { return loadConfig().downloadDir || app.getPath('downloads'); }
+function openDownloads() { void shell.openPath(downloadDir()); }
+async function chooseDownloadDir() {
+  const res = await dialog.showOpenDialog({ title: 'Choose downloads folder', defaultPath: downloadDir(), properties: ['openDirectory'] });
+  if (!res.canceled && res.filePaths[0]) { saveConfig({ downloadDir: res.filePaths[0] }); buildMenus(); }
+}
 function extrasDir() { return path.join(app.getPath('userData'), 'extensions'); }
 function openExtrasFolder() { fs.mkdirSync(extrasDir(), { recursive: true }); void shell.openPath(extrasDir()); }
 
@@ -177,6 +182,7 @@ function buildMenus() {
         { label: 'Open GST portal', accelerator: 'CmdOrCtrl+Shift+P', click: () => ext.openTab(PORTAL_URL) },
         { label: 'Extension (sync status)', accelerator: 'CmdOrCtrl+Shift+E', click: () => ext.openPopup() },
         { label: 'Open Downloads folder', click: () => openDownloads() },
+        { label: 'Set downloads folder…', click: () => void chooseDownloadDir() },
         { type: 'separator' },
         { label: 'Close this window', accelerator: 'CmdOrCtrl+W', role: 'close' },
       ],
@@ -211,7 +217,8 @@ function buildMenus() {
     { label: 'Open GST Keeper', click: () => openApp() },
     { label: 'Open GST portal', click: () => ext.openTab(PORTAL_URL) },
     { label: 'Extension (sync status)', click: () => ext.openPopup() },
-    { label: 'Open Downloads folder', click: () => openDownloads() },
+    { label: `Open Downloads folder (${downloadDir()})`, click: () => openDownloads() },
+    { label: 'Set downloads folder…', click: () => void chooseDownloadDir() },
     ...addressMenu,
     { type: 'separator' },
     {
@@ -399,6 +406,7 @@ app.whenReady().then(async () => {
   });
   ext.ses.setUserAgent(app.userAgentFallback);
   ext.showWindows = loadConfig().showWindows !== false;
+  ext.getDownloadDir = downloadDir;
   loadExtras(ext); // before start, so the portal windows get their content scripts
   ext.start();
   log.info(`GST Keeper Helper ${VERSION} with extension ${ext.version} from ${dir}`);
