@@ -63,6 +63,9 @@ function schedule(entries: any[], runEntry: (cs: any) => void, onIdle?: () => vo
 function solvePortalLoginCaptcha() {
   let pending = false;
   let lastAttemptImage = '';
+  let activeImage = '';
+  let retries = 0;
+  let retryAfter = 0;
   setInterval(async () => {
     if (pending || document.documentElement.getAttribute('data-gstk-helper-captcha') !== 'ready') return;
     const input = document.querySelector('#captcha') as HTMLInputElement | null;
@@ -77,13 +80,27 @@ function solvePortalLoginCaptcha() {
       canvas.getContext('2d')?.drawImage(image, 0, 0);
       captured = canvas.toDataURL('image/png');
     } catch { return; }
-    if (captured === lastAttemptImage) return;
+    if (captured !== activeImage) {
+      activeImage = captured;
+      retries = 0;
+      retryAfter = 0;
+    }
+    if (captured === lastAttemptImage || Date.now() < retryAfter) return;
 
     pending = true;
     document.documentElement.setAttribute('data-gstk-helper-captcha-solving', '1');
     try {
-      const answer = await ipcRenderer.invoke('ext:solveLoginCaptcha', captured) as { attempted: boolean; text?: string };
-      if (answer.attempted) lastAttemptImage = captured;
+      const answer = await ipcRenderer.invoke('ext:solveLoginCaptcha', captured) as { attempted: boolean; text?: string; retryable?: boolean };
+      if (answer.attempted) {
+        if (answer.retryable && retries < 2) {
+          retries++;
+          retryAfter = Date.now() + retries * 1500;
+        } else {
+          lastAttemptImage = captured;
+          retries = 0;
+          retryAfter = 0;
+        }
+      }
       if (answer.text && !input.value && input.isConnected
           && document.documentElement.getAttribute('data-gstk-helper-captcha') === 'ready'
           && image.isConnected && document.querySelector('#imgCaptcha') === image && image.complete) {

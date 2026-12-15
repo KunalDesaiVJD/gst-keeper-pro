@@ -181,6 +181,34 @@ export async function runExtrasChecks(c: ExtrasCtx) {
     return `${reads - before} read; tray line "${c.captcha.line()}"; ${enc ? 'encrypted copy on disk' : 'no OS encryption here: kept in memory only'}`;
   });
 
+  await c.check('FastCaptcha: a temporary API failure can be retried, then the answer is returned', async () => {
+    const previousKey = c.captcha.state.key;
+    const realFetch = globalThis.fetch;
+    const calls: string[] = [];
+    try {
+      c.captcha.state.key = { provider: 'FastCaptcha', key: 'CK-123456', masked: 'CK-…3456', savedAt: null };
+      globalThis.fetch = async (_url, init) => {
+        calls.push(String((init?.headers as Record<string, string>)?.['X-API-Key'] || ''));
+        return new Response(JSON.stringify(calls.length === 1
+          ? { success: false, error: 'busy' }
+          : { success: true, text: 'ABC123' }), {
+          status: calls.length === 1 ? 503 : 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      };
+      const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB';
+      const first = await c.captcha.solveLoginImage(image);
+      const second = await c.captcha.solveLoginImage(image);
+      if (!first.attempted || !first.retryable || second.text !== 'ABC123' || calls.some((k) => k !== 'CK-123456')) {
+        throw new Error(`unexpected solve results: ${JSON.stringify({ first, second, calls: calls.length })}`);
+      }
+      return 'HTTP 503 marked retryable; next call solved; key header sent';
+    } finally {
+      globalThis.fetch = realFetch;
+      c.captcha.state.key = previousKey;
+    }
+  });
+
   await c.check('CAPTCHA key: dropped when this PC is no longer paired', async () => {
     await c.inBg("chrome.storage.local.set({ gstk_device_key: 'cd'.repeat(32) })"); // another key: the database refuses it
     await c.until(() => (c.captcha.state.key ? null : true), 5000).catch(() => null);

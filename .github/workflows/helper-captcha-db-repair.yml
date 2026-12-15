@@ -1,0 +1,27 @@
+name: Repair Helper CAPTCHA key lookup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT: gcquafqxbykxkbexcdpy
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the Helper CAPTCHA key repair to the live firm
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          jq -Rs '{query: .}' supabase/migrations/20261218120000_helper_captcha_key_device_read_log.sql > "$RUNNER_TEMP/body.json"
+          curl -fsS -X POST "https://api.supabase.com/v1/projects/$PROJECT/database/query" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H 'Content-Type: application/json' \
+            --data-binary "@$RUNNER_TEMP/body.json"
