@@ -853,6 +853,14 @@ screen where it applies.
     client is refused (an unsynced copy stores no amount, so it has no amount
     cap); a GSTR-3B effect is capped per head at that table's as-filed figure
     of the period across workings (uncapped while no 3B is pulled for it).
+    An uploaded copy's ARN is checked too (16 Dec 2026,
+    `20261218140000_annual_return_drc03_arn_checks.sql`, mirrored by
+    `src/lib/gstr9/drc03Arn.ts`): it must be "AD" + the client's state code
+    + MMYY + six digits + one check character, the DRC-03 date must fall in
+    the ARN's month or the month after, an ARN one last character off a
+    DRC-03 already on record for the client is refused as that DRC-03
+    mistyped (pick it instead), and another client's ARN is refused naming
+    that DRC-03's filing date.
 48. **The GSTR-1A effect on Tables 4 and 5** (Kunal, 10 Dec 2026). From FY
     2024-25 the portal auto-populates GSTR-9 Tables 4 and 5 from GSTR-1, IFF
     and GSTR-1A (GSTN's consolidated GSTR-9/9C FAQs for FY 2024-25, Q5). Table
