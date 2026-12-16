@@ -51,6 +51,13 @@ export interface FilingRow {
 }
 
 /** The FY's closing March as the portal names the annual period: '2025-26' → '03/2026'. */
+/**
+ * The filed GSTR-9 / 9C, their filed status and filed PDFs are pulled only once the client's
+ * working for the year is Reviewed & locked (the firm, 16 Dec 2026). The database refuses the
+ * rows too (migration 20261218130000, trigger gst_filed_returns_annual_lock_guard).
+ */
+export const ANNUAL_PULL_NOT_LOCKED = 'Working not reviewed & locked: lock it first, then pull the filed return and status';
+
 export const annualPeriodOf = (financialYear: string): string | null => {
   const y = Number(/^(\d{4})/.exec(financialYear)?.[1]);
   return Number.isFinite(y) && y > 2000 ? `03/${y + 1}` : null;

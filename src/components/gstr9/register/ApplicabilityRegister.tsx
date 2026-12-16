@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { formatPulledAt } from '@/lib/pullStamp';
 import {
-  dmy, filingVerdict, PORTAL_FILTER_LABEL, portalFilterCounts, portalFiltersOf,
+  ANNUAL_PULL_NOT_LOCKED, dmy, filingVerdict, PORTAL_FILTER_LABEL, portalFilterCounts, portalFiltersOf,
   type AnnualPdf, type FilingTone, type FilingVerdict, type PortalFilter, type PortalFilterRow, type PortalFiling,
 } from '@/lib/gstr9/filedStatus';
 import { loadAnnualFilings, type AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
@@ -446,9 +446,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
       onClick={() => void pull.open([pullRowOf(r)])}
-      disabled={!!pulling}
+      disabled={!!pulling || r.s.stage !== 'locked'}
       className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-primary/30 px-1.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      title={`Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status (and filed PDFs) from the GST portal`}
+      title={r.s.stage !== 'locked' ? ANNUAL_PULL_NOT_LOCKED : `Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status (and filed PDFs) from the GST portal`}
       aria-label={`Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status from the GST portal`}
     >
       {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
