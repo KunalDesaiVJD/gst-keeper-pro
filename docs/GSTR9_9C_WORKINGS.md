@@ -1196,6 +1196,10 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   2,202.58 claimed in the next FY is its own line, closed by **Claimed next FY (Table 13)**). While a gap is left, the
   timing warning names the months that may carry it (a difference on the gap's head, the same way round) and the
   disposition that fits. Interest u/s 50 on tax paid late still goes in the timing remark.
+  Input months whose GSTR-3B is not fetched (the "not fetched" line `dti.no3b`) are outside the compared year; when the
+  pulled GSTR-9's 6A (not typed over) equals the fetched months' 4A on every head, those GSTR-3Bs claimed no ITC and
+  join the year at nil (16 Dec 2026, Kunal: Aug 405 booked, Dec 2,385 booked, both claimed in Mar's GSTR-3B). Otherwise
+  a gap they would fill is named with "fetch it on Portal data".
   **Reversed in GSTR-3B (Rule 42/43)** (`rev3b`, 14 Dec 2026, Kunal) fits an input month line where the return claims
   less than the books because that month's GSTR-3B reversed ITC straight in 4B(1) (Rules 38 / 42 / 43, s.17(5)) or
   4B(2) and the books did not: that month's (quarter's) 4B(1) + 4B(2) must hold at least the difference on every head.

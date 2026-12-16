@@ -136,6 +136,9 @@ export interface BvpCheckInput {
   yearCovered?: { t: number; i: number; c: number; s: number; x: number };
   /** The other month lines not closed on their own, with their difference (same reading as `diff`). */
   yearCarriers?: Array<{ label: string; diff: { t: number; i: number; c: number; s: number; x: number } }>;
+  /** Months left out of the year's total because their GSTR-3B is not fetched, with their books figures
+   *  (same reading as `diff`): a gap they would fill is named, with Portal data as the way to close it. */
+  yearUnfetched?: { label: string; books: { t: number; i: number; c: number; s: number; x: number } };
 }
 
 const HEADS = ['i', 'c', 's', 'x'] as const;
@@ -239,6 +242,11 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       const how = itc
         ? (heads.some((h) => y[h] < 0) ? '"Claimed next FY (Table 13)" (or "Reversed in GSTR-3B (Rule 42/43)", "Not claimed, lapsed")' : '"Previous FY ITC claimed this year (6A1)", "Reversed next FY (Table 12)" or "Paid through DRC-03"')
         : 'its own disposition (e.g. "Paid through DRC-03")';
+      // A gap that the months with no fetched GSTR-3B would fill (their books, at a nil GSTR-3B, the other way round).
+      const u = x.yearUnfetched;
+      if (u && heads.length && heads.every((h) => Math.sign(u.books[h]) === -Math.sign(y[h]) && Math.abs(u.books[h]) + tol >= Math.abs(y[h]))) {
+        return `The year still differs by ${gap} because the GSTR-3B for ${u.label} is not fetched, so the ITC booked there is outside the year's comparison. Fetch it on Portal data (or pull the filed GSTR-9, whose 6A shows what every GSTR-3B claimed); then this timing reason stands.`;
+      }
       const where = carriers.length
         ? `Close ${carriers.map((l) => l.label).join(' / ')} first with ${how}; then this timing reason stands.`
         : `Close the month that carries it with ${how}; then this timing reason stands.`;

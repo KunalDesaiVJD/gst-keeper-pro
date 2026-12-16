@@ -1558,6 +1558,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       itcFlip?: boolean;
       /** Month lines: every month line of the same comparison, so a timing line may leave out those closed on their own. */
       yearLines?: Array<{ key: string; label: string; diff: ValTax }>;
+      /** Month lines: months left out of the year's comparison because their GSTR-3B is not fetched (books figures). */
+      yearUnfetched?: { label: string; books: ValTax };
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1602,6 +1604,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       const problem = needs
         ? bvpProblem({
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
+          yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
           t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff,
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
@@ -1723,7 +1726,19 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
     return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
   };
-  const dtiYear = withT(0, addT(...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => subT(dtiBooksOf(m), dtiMonths[m].asPer3B))));
+  // Months whose GSTR-3B is not fetched but whose books hold ITC (the "not fetched" line, dti.no3b) sit outside
+  // the year's comparison. When the pulled GSTR-9's 6A (every filed GSTR-3B's 4A, auto-filled by the portal)
+  // equals the fetched months' 4A on every head, those GSTR-3Bs claimed no ITC: they join the year's total
+  // at nil, so a month's timing reason can lean on them (16 Dec 2026). Otherwise a timing reason names them.
+  const dti3bNilProven = dtiMissing.length > 0 && gstr9Present && isNonZeroT(P.gstr9.t6A)
+    && !Object.keys(P.manual || {}).some((k) => k.startsWith('gstr9.t6A.'))
+    && maxAbs(withT(0, subT(P.gstr9.t6A, addT(...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => P.months[m].itc4aTotal))))) <= tol + 1e-9;
+  const dtiMissingBooks = withT(0, addT(...dtiMissing.map((m) => dtiMonths[m].net)));
+  const dtiMissingLabel = dtiMissing.map((m) => MONTH_LABEL[m]).join(', ');
+  const dtiYear = withT(0, addT(
+    ...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => subT(dtiBooksOf(m), dtiMonths[m].asPer3B)),
+    ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []),
+  ));
   FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
     rev3bByKey[`dti.${m}`] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
@@ -1744,7 +1759,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     key: `dti.${m}`,
     label: qItc.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m],
     diff: withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B)),
-  }));
+  })).concat(dti3bNilProven ? [{ key: 'dti.no3b', label: `${dtiMissingLabel} (GSTR-3B not fetched; GSTR-9 6A shows it claimed nil)`, diff: dtiMissingBooks }] : []);
   FY_MONTHS.forEach((m) => {
     if (!itcPresent[m]) return;
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
@@ -1753,6 +1768,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     push(`dti.${m}`, 'duties', `Input tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtiMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)', bLabel: 'As per GSTR-3B (excl. RCM)',
       bvp: !ctx.noItcBuilder, yearDiff: dtiYear, yearLines: dtiLines, itcFlip: true,
+      yearUnfetched: dtiMissing.length && !dti3bNilProven ? { label: dtiMissingLabel, books: dtiMissingBooks } : undefined,
     });
   });
   if (isNonZeroT(lye)) {
