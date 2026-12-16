@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { currentActorId } from '@/lib/changeLogHeaders';
 import { compareVersions } from '@/lib/extensionVersion';
-import { ANNUAL_PDF_PULL_VERSION, annualPeriodOf } from '@/lib/gstr9/filedStatus';
+import { ANNUAL_PDF_PULL_VERSION, ANNUAL_PULL_NOT_LOCKED, annualPeriodOf } from '@/lib/gstr9/filedStatus';
 import type { AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
 import type { FilingPullRow } from './FilingPullDialog';
 
@@ -87,25 +87,38 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
     setDialog({ loading: true, rows, single });
     try {
       const creds = new Map<string, { gst_user_id: string | null; portal_login_issue: string | null }>();
+      const locked = new Set<string>();
       const ids = rows.map((r) => r.id);
       for (let i = 0; i < ids.length; i += 200) {
-        const { data, error } = await supabase.from('clients').select('id, gst_user_id, portal_login_issue').in('id', ids.slice(i, i + 200));
+        const part = ids.slice(i, i + 200);
+        const { data, error } = await supabase.from('clients').select('id, gst_user_id, portal_login_issue').in('id', part);
         if (error) throw new Error(error.message);
         (data ?? []).forEach((c) => creds.set(c.id, c));
+        // The filed return and its status are pulled only once the working is Reviewed & locked
+        // (16 Dec 2026; the database refuses the rows too, trigger gst_filed_returns_annual_lock_guard).
+        const { data: per, error: perr } = await supabase.from('annual_return_periods').select('client_id, status')
+          .eq('financial_year', financialYear).in('client_id', part);
+        if (perr) throw new Error(perr.message);
+        (per ?? []).forEach((p) => { if (p.status === 'locked') locked.add(p.client_id); });
       }
       setDialog({
         loading: false,
         single,
         rows: rows.map((r) => {
           const c = creds.get(r.id);
-          return { ...r, blocked: !c?.gst_user_id ? 'No saved GST portal login' : c.portal_login_issue ? 'Portal password refused: fix it in Notices · Settings' : null };
+          return {
+            ...r,
+            blocked: !locked.has(r.id) ? ANNUAL_PULL_NOT_LOCKED
+              : !c?.gst_user_id ? 'No saved GST portal login' : c.portal_login_issue ? 'Portal password refused: fix it in Notices · Settings' : null,
+          };
         }),
       });
     } catch (e) {
-      toast.error('Could not read the portal logins: ' + (e instanceof Error ? e.message : String(e)));
-      setDialog({ loading: false, rows, single });
+      toast.error('Could not read the portal logins and lock status: ' + (e instanceof Error ? e.message : String(e)));
+      // Nothing is pulled while the lock status is unknown.
+      setDialog({ loading: false, rows: rows.map((r) => ({ ...r, blocked: r.blocked ?? 'Could not check that the working is locked' })), single });
     }
-  }, []);
+  }, [financialYear]);
 
   const start = useCallback((ids: string[]) => {
     setDialog(null);

@@ -4,7 +4,7 @@
 // fetch, with the choice of only what is not yet filed or never pulled, every
 // client again, or picked clients. Nothing is sent until Start pull.
 import React from 'react';
-import { AlertTriangle, CloudDownload, Info, Loader2 } from 'lucide-react';
+import { AlertTriangle, CloudDownload, Info, Loader2, Lock } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -79,7 +79,11 @@ export const FilingPullDialog: React.FC<{
           <DialogDescription className="text-xs">
             {single && rows[0] ? <><span className="font-medium text-foreground">{rows[0].name}</span> · </> : null}
             FY <span className="font-medium text-foreground">{financialYear}</span>{single ? '' : <> · {rows.length} client{rows.length === 1 ? '' : 's'} that file</>}
-            {blockedN ? <> · {blockedN} cannot be logged in (see the list)</> : null}
+            {blockedN ? <> · {blockedN} cannot be pulled (see the list)</> : null}
+            <span className="mt-1 flex items-center gap-1 text-muted-foreground">
+              <Lock className="h-3 w-3 shrink-0" aria-hidden />
+              Only a working that is Reviewed &amp; locked is pulled: the filed return and its filed status wait for the lock.
+            </span>
           </DialogDescription>
         </DialogHeader>
 

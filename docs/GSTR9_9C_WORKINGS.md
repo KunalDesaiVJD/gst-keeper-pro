@@ -1302,3 +1302,14 @@ and books-vs-portal lines close only by tie or disposition (§16).
   `gstr1a_pull` (extension 0.21.4; portal addresses not confirmed live; months from
   July 2024; never writes `arn` / `filed_date`).
 
+
+## 19. The filed return and its filed status are pulled only after Review & lock (16 Dec 2026)
+
+The firm's rule: until a client's working for the FY is Reviewed & locked, the filed GSTR-9 / 9C is not pulled and no filed status is recorded.
+
+- **Database** (migration `20261218130000_annual_filed_pull_after_lock.sql`): trigger `gst_filed_returns_annual_lock_guard` refuses the rows `GSTR9_STATUS`, `GSTR9C_STATUS`, `GSTR9_PDF`, `GSTR9C_PDF` and `GSTR9_FILED` for a client and FY (period `03/YYYY`) whose `annual_return_periods.status` is not `locked`, whoever writes them (app, extension, Helper, agent); `annual_filed_pull_refusal()` gives the reason. The extension already reports a refused save as "not saved" with that reason, so no extension change was needed. Internal calls (service role, pg_cron, SQL editor) are not refused.
+- `GSTR9_CALC` (the portal's system-computed GSTR-9, needed to prepare) is never blocked. A `gstr9_pull` on an unlocked working saves it and is refused only the filed part.
+- `GSTR9_FILED` is allowed for a year with no working data at all (no `annual_return_docs` row, period not past `not_started`), so Builder ITC reversal and notice evidence can still read the filed GSTR-9 of years never prepared here. Status and PDF rows always need the lock.
+- **App**: the home's per-row Pull and the working's Portal chip are disabled with the reason (`ANNUAL_PULL_NOT_LOCKED`); the bulk Pull dialog lists unlocked clients as not pullable; GSTR-9C's "Pull filed GSTR-9" waits for the lock.
+- Order of work: prepare → verify → Review & lock (9C 5Q / 7F / 9Q / 12E / 14S provisional; the lock never waits for the pull, PR #374) → file GSTR-9 → pull the filed GSTR-9 → 9C portal JSON (a working locked after 10 Dec 2026 reads the pulled figures). No circular dependency.
+- Rows pulled before this rule stay and are still shown.

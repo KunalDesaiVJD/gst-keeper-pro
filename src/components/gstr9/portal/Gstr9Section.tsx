@@ -343,7 +343,8 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
       actions={
         !readOnly && (
           <>
-            <Button size="sm" onClick={pull} disabled={!!polling || busy}>
+            <Button size="sm" onClick={pull} disabled={!!polling || busy}
+              title="Pulls the portal's system-computed GSTR-9. A filed GSTR-9 is saved from the portal only once the working is Reviewed & locked.">
               <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull from portal
             </Button>
             <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>
