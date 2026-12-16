@@ -265,6 +265,7 @@ const CREDIT_NOTE_SHEETS = ['B2B-CDNR', 'B2B-CDNRA'];
 
 const UNSAVED_MSG = 'Save or discard your row-action changes before importing.';
 /** A row (or dialog) of a (client, month) no longer selected acts on nothing (verification round 3). */
+const BOOK_ENTRY_NOT_YOURS_MSG = 'only the firm\'s staff, or this client\'s own login, record book entries for this client.';
 const OTHER_VIEW_MSG = 'That row belongs to another client or month than the one now selected. Nothing was saved; the page shows the month selected.';
 /** Why an Import 2B control is off for this row: saving it would change the 2B Reconciliation ledger, as Post did (docs §15). */
 const NEEDS_POST_MSG = 'Needs the Import 2B & post permission: saving this would change the 2B Reconciliation ledger. Ask a GST Manager to add it to your position.';
@@ -594,6 +595,11 @@ const Import2BTab: React.FC = () => {
   // Zone 4's three sub-tables can each run to dozens of rows — collapsible,
   // open by default.
   const [zone4Open, setZone4Open] = useState({ reclaim: true, bookEntry: true, booked: true, expensedOut: true });
+  // Awaiting book entry: the rows whose book entry is being saved, and why
+  // the last one was not saved, kept on screen (a toast alone was missed:
+  // "the Book Entry drop-down cannot be selected", Navratna S G Highway, Nov-26).
+  const [bookingIds, setBookingIds] = useState<ReadonlySet<string>>(new Set());
+  const [bookEntryRefusal, setBookEntryRefusal] = useState<string | null>(null);
   // Zone 1 (imported 2B) and Zone 2 (books register) are the biggest tables
   // on this page — collapsible for the same reason as Zone 4.
   const [zone1Open, setZone1Open] = useState(true);
@@ -731,6 +737,7 @@ const Import2BTab: React.FC = () => {
     const overtaken = () => seq !== loadSeq.current;
     setSelected(new Set());
     setBulkValue('');
+    setBookEntryRefusal(null);
     if (!selectedClient || !selectedMonth) {
       setTwoBDocs([]); setBooks([]); setRcmHidden(0); setLastImportedAt(null); setImporterName(null); setMonthState(OPEN_MONTH);
       setPendingBills2B([]); setPendingBillsBooks([]); setExpensedOutItems([]); setBookedItems([]); setLinkedEntries(new Map()); setLinkedDocEntries(new Map());
@@ -1135,7 +1142,13 @@ const Import2BTab: React.FC = () => {
     if (importingRef.current) return true;
     if (!selectedClient || !selectedMonth) return false;
     try {
-      const held = (await navigator.locks?.query?.())?.held || [];
+      // Never wait on the browser's lock list for ever: a write that hangs
+      // here does nothing and says nothing (the database still refuses a
+      // write over a running import's rows).
+      const query = navigator.locks?.query?.();
+      if (!query) return false;
+      const snapshot = await Promise.race([query, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      const held = snapshot?.held || [];
       return held.some((l) => l.name === importLockName(selectedClient, selectedMonth));
     } catch {
       return false;
@@ -2587,6 +2600,14 @@ const Import2BTab: React.FC = () => {
   // or the Firm Admin, through the door (its Not in Books side follows the
   // filed 2B and is named).
   const currentLabel = useMemo(() => periodMonthLabel(selectedMonth), [selectedMonth]);
+  // Why Awaiting book entry's buttons are off, said on screen (null: on).
+  const bookEntryLockReason: string | null = isPrior
+    ? PRIOR_MONTH_DOCS_MSG
+    : !(isStaff || isOwnClient)
+      ? BOOK_ENTRY_NOT_YOURS_MSG
+      : isImporting
+        ? 'this month is being imported. The buttons come back when the import ends.'
+        : null;
   const stepLine = useMemo(() => outOfStepLine(outOfStep, isPrior), [outOfStep, isPrior]);
   const canCatchUp = !!stepLine?.actionable && (isStaff || isOwnClient) && !isImporting
     && (isPrior ? canPriorBooks : (canWork2BImport() || isOwnClient));
@@ -2736,20 +2757,31 @@ const Import2BTab: React.FC = () => {
     if (row) setPendingBills2B((prev) => [{ ...row, reclaim_month: null, reclaim_subtype: null }, ...prev]);
   };
 
-  const setPendingBookEntry = async (id: string, value: 'blank' | 'current') => {
-    if (readOnly) { toast.error(PRIOR_MONTH_DOCS_MSG); return; }
+  // Records "Booked in <this month>" on an Awaiting book entry row. Every
+  // refusal is said in a toast and kept on screen above the table.
+  const setPendingBookEntry = async (id: string) => {
+    const refuse = (m: string) => { toast.error(m, { duration: 12000 }); setBookEntryRefusal(m); };
+    if (bookingIds.has(id)) return;
+    if (readOnly) { refuse(isPrior ? PRIOR_MONTH_DOCS_MSG : BOOK_ENTRY_NOT_YOURS_MSG); return; }
     const scope = pendingScope();
-    if (!scope) return;
-    if (await importRunning()) { toast.error(IMPORT_RUNNING_MSG); return; }
-    const label = periodMonthLabel(scope.period);
-    const patch = value === 'blank' ? { book_entry_month: null } : { book_entry_month: label };
-    const res = await updatePendingEntry('bills_not_in_books', id, patch, user?.id, scope, EXPECT_AWAITING_BOOK_ENTRY);
-    if (!res.ok) { toast.error(res.gone ? res.message : 'Save failed: ' + res.message, { duration: 12000 }); if (res.gone) await fetchAll(); return; }
-    if (value !== 'blank') toast.success('Book entry recorded.');
-    if (!isCurrentView(scope.clientId, scope.period)) return;
-    const row = pendingBillsBooks.find((r) => r.id === id);
-    setPendingBillsBooks((prev) => prev.filter((r) => value === 'blank' ? true : r.id !== id));
-    if (value !== 'blank' && row) setBookedItems((prev) => [{ ...row, book_entry_month: label }, ...prev]);
+    if (!scope) { setBookEntryRefusal(OTHER_VIEW_MSG); return; }
+    setBookingIds((prev) => new Set(prev).add(id));
+    try {
+      if (await importRunning()) { refuse(IMPORT_RUNNING_MSG); return; }
+      const label = periodMonthLabel(scope.period);
+      const res = await updatePendingEntry('bills_not_in_books', id, { book_entry_month: label }, user?.id, scope, EXPECT_AWAITING_BOOK_ENTRY);
+      if (!res.ok) { refuse(res.gone ? res.message : 'Save failed: ' + res.message); if (res.gone) await fetchAll(); return; }
+      toast.success('Book entry recorded.');
+      setBookEntryRefusal(null);
+      if (!isCurrentView(scope.clientId, scope.period)) return;
+      const row = pendingBillsBooks.find((r) => r.id === id);
+      setPendingBillsBooks((prev) => prev.filter((r) => r.id !== id));
+      if (row) setBookedItems((prev) => [{ ...row, book_entry_month: label }, ...prev]);
+    } catch (err) {
+      refuse('Save failed: ' + errMsg(err));
+    } finally {
+      setBookingIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    }
   };
 
   // Undo a book entry (Booked this period): the entry is back in Awaiting
@@ -3708,6 +3740,11 @@ const Import2BTab: React.FC = () => {
                       </p>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
+                    {(bookEntryLockReason || bookEntryRefusal) && (
+                      <Note tone="warn" className="mb-2">
+                        {bookEntryLockReason ? `Book Entry is off: ${bookEntryLockReason}` : `Book entry not saved: ${bookEntryRefusal}`}
+                      </Note>
+                    )}
                     <ScrollArea className={SCROLL_CLS}>
                       <div className="min-w-[900px]">
                         <table className={TABLE_CLS}>
@@ -3736,15 +3773,16 @@ const Import2BTab: React.FC = () => {
                                 <td className={WS_TD_NUM}>{num(r.input_sgst)}</td>
                                 <td className={WS_TD}>{r.bill_in_2b_month || '-'}</td>
                                 <td className={WS_TD}>
-                                  <select
-                                    className={rowSelectCls}
-                                    disabled={writeLocked}
-                                    value={r.book_entry_month ? 'current' : 'blank'}
-                                    onChange={(e) => setPendingBookEntry(r.id, e.target.value as 'blank' | 'current')}
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 w-full text-xs"
+                                    disabled={writeLocked || bookingIds.has(r.id)}
+                                    title={bookEntryLockReason ?? `Record that the client booked this document in ${currentLabel}`}
+                                    onClick={() => setPendingBookEntry(r.id)}
                                   >
-                                    <option value="blank">-</option>
-                                    <option value="current">Booked in {currentLabel}</option>
-                                  </select>
+                                    {bookingIds.has(r.id) ? 'Saving…' : `Booked in ${currentLabel}`}
+                                  </Button>
                                 </td>
                               </tr>
                             ))}
