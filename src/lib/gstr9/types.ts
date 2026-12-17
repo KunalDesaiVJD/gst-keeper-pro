@@ -464,6 +464,12 @@ export interface PortalMeta {
   arn?: string | null;
   filedDate?: string | null;
   status?: string | null;
+  /**
+   * The system-computed GSTR-9 the figures came from carried no Table 8 at all (17 Dec 2026): the portal has
+   * not computed 8A for this GSTIN, so 8A is nil on the portal's form too and cannot be typed there. Set on
+   * every pull or upload applied; a manual source leaves it unset.
+   */
+  t8aNotComputed?: boolean;
 }
 
 export interface PortalDoc {

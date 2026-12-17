@@ -1386,3 +1386,18 @@ The firm's rule: until a client's working for the FY is Reviewed & locked, the f
 - **App**: the home's per-row Pull and the working's Portal chip are disabled with the reason (`ANNUAL_PULL_NOT_LOCKED`); the bulk Pull dialog lists unlocked clients as not pullable; GSTR-9C's "Pull filed GSTR-9" waits for the lock.
 - Order of work: prepare → verify → Review & lock (9C 5Q / 7F / 9Q / 12E / 14S provisional; the lock never waits for the pull, PR #374) → file GSTR-9 → pull the filed GSTR-9 → 9C portal JSON (a working locked after 10 Dec 2026 reads the pulled figures). No circular dependency.
 - Rows pulled before this rule stay and are still shown.
+
+## 20. Table 8A not computed by the portal (17 Dec 2026)
+
+For some GSTINs the portal's system-computed GSTR-9 (`GSTR9_CALC`) comes without a `table8` key at all
+(FY 2025-26: Shree Maruti Infra, Leeba Infrastructure and three clients with no ITC). The GSTR-9 form then
+shows 8A as nil, although the "Table 8A document details" Excel on the same page lists the GSTR-2B ITC.
+8A is auto-populated and cannot be edited on the portal, so a typed 8A would never reach the filed return.
+
+* The working keeps the portal's nil 8A. A pull or upload applied without Table 8 records
+  `gstr9Meta.t8aNotComputed` (`src/lib/gstr9/t8aNotComputed.ts`); the 8A row on the GSTR-9 step and on
+  Portal › GSTR-9 says "Not computed by the portal".
+* 8D = −(8B + 8C) still needs a reason. Its reason pop-over offers a ready reason (portal did not compute 8A,
+  ITC supported by the 8A document details, negative 8D lapses nothing and goes to neither 8E nor 8F,
+  grievance number). Nothing is typed over, so no duty is involved.
+* If the portal later computes 8A, a fresh Pull brings Table 8 and clears the flag; re-check the reason then.

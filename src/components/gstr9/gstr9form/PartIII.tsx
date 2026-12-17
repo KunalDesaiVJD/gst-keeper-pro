@@ -1,4 +1,5 @@
 import React from 'react';
+import { T8A_NOT_COMPUTED_SHORT, t8aNotComputed } from '@/lib/gstr9/t8aNotComputed';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { type MatrixHead, MatrixRow, MatrixTable, Note, SectionCard } from '../ui';
@@ -298,7 +299,12 @@ export const Table8: React.FC = () => {
       label: twoB ? 'ITC as per GSTR-2B [Table 3(I) thereof]' : 'ITC as per GSTR-2A (Table 3 & 5 thereof)',
       value: t8.A,
       link: (h) => portalItc('t8A', h),
-      note: <RowSrc step="portal" src={<Src kind="portal" meta={meta} manual={isManualPath(manual, 'gstr9.t8A')} />} />,
+      note: (
+        <>
+          <RowSrc step="portal" src={<Src kind="portal" meta={meta} manual={isManualPath(manual, 'gstr9.t8A')} />} />
+          {t8aNotComputed(meta) && <span className="ml-1 text-[11px] text-warning">{T8A_NOT_COMPUTED_SHORT}</span>}
+        </>
+      ),
     },
     {
       key: '8B',
