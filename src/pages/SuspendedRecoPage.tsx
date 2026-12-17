@@ -1057,7 +1057,7 @@ const SuspendedRecoPage: React.FC = () => {
                       )}
                       {useNewFlow && !isPulled && !manualLabel && (
                         <p className="text-[11px] font-normal text-muted-foreground">
-                          Pull this from the portal. Upload and Not Applicable need the Firm Admin to allow a manual entry.
+                          Pull this from the portal. If the pull cannot read it (a Nil month included), someone holding Allow a manual upload can allow a manual entry here; then use Not Applicable or Upload.
                         </p>
                       )}
                     </div>
@@ -1148,7 +1148,7 @@ const SuspendedRecoPage: React.FC = () => {
           <Note>
             Difference = opening balance as per portal + current total − closing balance as per books.
             {useNewFlow && ' From the Jun-26 return period, a difference of ₹10 or less in a tax head reads as 0.'}
-            {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; the Firm Admin may allow a manual entry when a pull cannot be done.'}
+            {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; anyone holding Allow a manual upload (Roles & Responsibilities) may allow a manual entry when a pull cannot be done.'}
             {noItc && ' No-ITC builder: the current total is read from ITC Summary, the books closing may be typed, and a difference does not block the GSTR-3B push (the pull is still needed).'}
           </Note>
         </>
