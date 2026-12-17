@@ -99,11 +99,12 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   // quarterly (QRMP) client also the quarter-end month of a quarter that has an active month.
   const pullMonths = useMemo(() => {
     const act = activeSpan.months;
-    const qEnd = client.registration_type === 'IFF'
-      ? ([['apr', 'may', 'jun'], ['jul', 'aug', 'sep'], ['oct', 'nov', 'dec'], ['jan', 'feb', 'mar']] as MonthKey[][]).filter((q) => q.some((m) => act.includes(m))).map((q) => q[2])
-      : [];
+    // QRMP quarters by the scheme in force that year (qrmpQuarters.ts), not today's registration type.
+    const qrmp = workings.ctx.quarterlyEnds ?? (client.registration_type === 'IFF' ? ['jun', 'sep', 'dec', 'mar'] : []);
+    const qEnd = ([['apr', 'may', 'jun'], ['jul', 'aug', 'sep'], ['oct', 'nov', 'dec'], ['jan', 'feb', 'mar']] as MonthKey[][])
+      .filter((q) => qrmp.includes(q[2]) && q.some((m) => act.includes(m))).map((q) => q[2]);
     return FY_MONTHS.filter((m) => act.includes(m) || qEnd.includes(m));
-  }, [activeSpan.months, client.registration_type]);
+  }, [activeSpan.months, client.registration_type, workings.ctx.quarterlyEnds]);
   const pullPeriods = useMemo(() => pullMonths.map((m) => periods[FY_MONTHS.indexOf(m)]), [pullMonths, periods]);
   const nPull = pullPeriods.length;
   const monthsWord = nPull === 12 ? 'all 12 months' : `the ${nPull} active month${nPull === 1 ? '' : 's'}`;
