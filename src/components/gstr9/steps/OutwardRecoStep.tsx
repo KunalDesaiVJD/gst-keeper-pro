@@ -17,7 +17,7 @@ import { CountBadge, OpenBadge, StepTab, StepTabsList, ViewSwitch } from '../rec
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { fmtMoney } from '../grid/money';
 import { outwardBuckets, outwardExtra, portalT4, portalT4Total, salesPartARow, salesPartATotal } from '../figure/targetsReco';
-import { G1A_T4_KEYS, G1A_T5_KEYS, PREV_FY_T4_KEYS, PREV_FY_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type PrevFySupplies, type PrevFyT4Key, type PrevFyT5Key, type T4Key } from '@/lib/gstr9/types';
+import { G1A_T4_KEYS, G1A_T5_KEYS, PREV_FY_T4_KEYS, PREV_FY_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type AdditionalLiability, type PrevFySupplies, type PrevFyT4Key, type PrevFyT5Key, type T4Key } from '@/lib/gstr9/types';
 import { Input } from '@/components/ui/input';
 import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
 import { useAuth } from '@/contexts/AuthContext';
@@ -56,7 +56,7 @@ const initialView = (): CmpView => {
   }
 };
 
-const TABS = ['compare', 'ledgers', 'extras', 'gstr1a', 'prevfy'] as const;
+const TABS = ['compare', 'ledgers', 'extras', 'gstr1a', 'prevfy', 'addl'] as const;
 /** The comparison and ledger grids fill the screen below the step's header area and scroll inside themselves. */
 const MAX_HEIGHT = 'max(360px, calc(100vh - 300px))';
 
@@ -225,6 +225,7 @@ const ComparisonCard: React.FC = () => {
         Credit notes (4I) are shown as positive figures and deducted in the total.
         {workings.g9.g1a.inUse && ' The GSTR-9 column includes the GSTR-1A effect (tab GSTR-1A effect).'}
         {workings.g9.prevFy.inUse && ' The GSTR-9 column leaves out the previous FY supplies (tab Previous FY supplies).'}
+        {workings.g9.addl.inUse && ' The GSTR-9 column includes the additional liability paid by DRC-03 (tab Additional liability).'}
         {!showCess && ' Cess columns are hidden (nil throughout).'}
         {compact && ' Books and GSTR-9 tax heads: switch to All heads.'}
       </p>
@@ -673,6 +674,120 @@ const PrevFyCard: React.FC = () => {
   );
 };
 
+
+// ---------------------------------------------------------------------------
+// Additional liability (§6 position 50) — this FY's supplies left out of GSTR-1 / 3B, declared in GSTR-9, paid by DRC-03
+// ---------------------------------------------------------------------------
+
+const AD_ROW_KEYS: G1AT4Key[] = ['b2c', 'b2b', 'exp', 'sez', 'deemed', 'at'];
+
+const AddlCard: React.FC = () => {
+  const { docs, workings, update, readOnly } = useWorkspace();
+  const G = docs.gstr9.addl;
+  const { can } = useAuth();
+  const locked = readOnly || !dutyMayEdit('gstr9', 'addl', can);
+  const [note, setNote] = useState(G?.note ?? '');
+
+  const rows: G1aRow[] = G1A_T4_KEYS.map((k) => ({ id: `t4.${k}`, table: G1A_T4_LABEL[k][0], label: G1A_T4_LABEL[k][1], t5: false, v: nv(G?.t4?.[k]) }));
+  const heads: Array<[keyof ValTax, string]> = [['t', 'Value'], ['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
+  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Needs the duty Additional liability in GSTR-9 (Settings › User Control › Roles & Responsibilities): it changes the portal figures.') : undefined;
+  const columns: GridColumn<G1aRow>[] = [
+    { key: 'table', header: 'Table', type: 'display', align: 'left', width: 60, value: (r) => r.table },
+    { key: 'label', header: 'Particulars', type: 'display', align: 'left', width: 300, value: (r) => r.label },
+    ...heads.map(([h, hl]) =>
+      moneyCol<G1aRow>(h, hl, (r) => r.v[h], (r, n) => ({ ...r, v: { ...r.v, [h]: n ?? 0 } }), {
+        width: h === 'x' ? 100 : 124,
+        editable: () => !locked,
+        title: lockTitle,
+      }),
+    ),
+  ];
+
+  const save = (next: G1aRow[], nextNote: string) =>
+    update('gstr9', (d) => {
+      const t4: AdditionalLiability['t4'] = {};
+      next.forEach((r) => { t4[r.id.split('.')[1] as G1AT4Key] = { t: r.v.t, i: r.v.i, c: r.v.c, s: r.v.s, x: r.v.x }; });
+      return { ...d, addl: { t4, note: nextNote.trim() } };
+    });
+
+  // Books above GSTR-9 on a Table 4 row (4A to 4F): what the returns left out, to declare here.
+  const gaps = AD_ROW_KEYS.map((k) => {
+    const r = workings.outward.rows.find((x) => x.key === k);
+    if (!r) return null;
+    const d = { t: r.books.t - r.portal.t, i: r.books.i - r.portal.i, c: r.books.c - r.portal.c, s: r.books.s - r.portal.s, x: r.books.x - r.portal.x };
+    return d.t > 0.5 || d.i + d.c + d.s + d.x > 0.5 ? { k, d } : null;
+  }).filter((x): x is { k: G1AT4Key; d: ValTax } => !!x);
+  const fillFromBooks = () => {
+    const next = rows.map((r) => {
+      const g = gaps.find((x) => `t4.${x.k}` === r.id);
+      return g ? { ...r, v: { t: r.v.t + g.d.t, i: r.v.i + g.d.i, c: r.v.c + g.d.c, s: r.v.s + g.d.s, x: r.v.x + g.d.x } } : r;
+    });
+    save(next, note);
+  };
+
+  const g = workings.g9.addl;
+  const value = G1A_T4_KEYS.reduce((a, k) => a + (k === 'cr_nt' ? -1 : 1) * n0(g.t4[k].t), 0);
+  const taxTotal = n0(g.tax.i) + n0(g.tax.c) + n0(g.tax.s) + n0(g.tax.x);
+  const named = !!G?.note?.trim();
+
+  return (
+    <SectionCard
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          Additional liability declared in GSTR-9 (paid by DRC-03)
+          {g.inUse && (
+            <Badge variant="info" className="ml-1 text-[10px] font-normal">
+              in use
+            </Badge>
+          )}
+        </span>
+      }
+      description="A supply of this FY that the GSTR-1 and GSTR-3B never declared may be declared in GSTR-9 Table 4 (the form's note on Part II), its tax paid through DRC-03. Type it here: it is added to Table 4 and to Table 9's tax payable, so 4N, 5N, the Outward reco comparison and the Table 17 (HSN) tie include it. Table 9 paid stays what the 3Bs paid; Payables (clause 9) asks the DRC-03 and its set-off."
+      excelRef="GSTR-9 Table 4 (portal column), plus"
+    >
+      <Note tone="position">
+        Use this only for this FY&apos;s own supplies left out of the returns. Without it a supply paid by DRC-03 stays out of GSTR-9 (§16) and its HSN row must stay out of Table 17. Pay the DRC-03 (Form GST DRC-03, cause &quot;Annual return&quot;) before filing and record its set-off on Payables. Needs the duty Additional liability in GSTR-9.
+      </Note>
+      {gaps.length > 0 && !locked && (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <span>Books above GSTR-9: {gaps.map((x) => `${G1A_T4_LABEL[x.k][0]} ${fmtMoney(x.d.t)}`).join(', ')}.</span>
+          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={fillFromBooks}>
+            Add the books difference here
+          </Button>
+        </div>
+      )}
+      <SheetGrid<G1aRow>
+        label="Additional liability added to Table 4"
+        rows={rows}
+        columns={columns}
+        getRowId={(r) => r.id}
+        readOnly={locked}
+        onRowsChange={(next) => save(next, note)}
+      />
+      <div className="flex flex-col gap-1">
+        <label htmlFor="addl-note" className="text-xs font-medium">
+          What the returns left out, and the DRC-03 (ARN, date) that pays it
+        </label>
+        <Input
+          id="addl-note"
+          value={note}
+          disabled={locked}
+          placeholder="e.g. B2C sales of Aug 2025 not in GSTR-1 / 3B; tax paid by DRC-03 ARN AD240..., 15 Jan 2027"
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => { if (note.trim() !== (G?.note ?? '')) save(rows, note); }}
+          className="h-8 text-xs"
+        />
+      </div>
+      {g.inUse && (
+        <p className="text-[11px] text-muted-foreground">
+          Added: Table 4 value {fmtMoney(value)}, tax {fmtMoney(taxTotal)} (also in Table 9 payable, to be paid by DRC-03).
+          {!named && <span className="text-destructive"> Name the supplies and the DRC-03 above: the reviewer needs it.</span>}
+        </p>
+      )}
+    </SectionCard>
+  );
+};
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -722,6 +837,14 @@ const OutwardRecoStep: React.FC = () => {
               </Badge>
             )}
           </StepTab>
+          <StepTab value="addl">
+            Additional liability (DRC-03)
+            {workings.g9.addl.inUse && (
+              <Badge variant="info" className="h-4 px-1.5 text-[10px] font-normal leading-none">
+                in use
+              </Badge>
+            )}
+          </StepTab>
         </StepTabsList>
         <TabsContent value="compare" className="mt-0">
           <ComparisonCard />
@@ -737,6 +860,9 @@ const OutwardRecoStep: React.FC = () => {
         </TabsContent>
         <TabsContent value="prevfy" className="mt-0">
           <PrevFyCard />
+        </TabsContent>
+        <TabsContent value="addl" className="mt-0">
+          <AddlCard />
         </TabsContent>
       </Tabs>
     </div>

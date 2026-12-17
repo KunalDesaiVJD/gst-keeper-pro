@@ -213,6 +213,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['helper_captcha_key_manage', 'helper', 'critical', 'Manage the Helper CAPTCHA key', null, FA, "Save or remove the CAPTCHA service key that paired GST Keeper Helper PCs put into the firm's CAPTCHA extension"],
   // Annual return: seeded by 20261219110000_annual_return_prior_fy_supplies.sql
   ['edit_annual_prior_fy_supplies', 'annual', 'sensitive', 'Previous FY supplies in GSTR-9', 'module_annual_return', FA_GM, "Take an earlier FY's supplies declared in this FY's returns off GSTR-9 Tables 4 and 5"],
+  // Annual return: seeded by 20261219120000_annual_return_additional_liability.sql
+  ['edit_annual_additional_liability', 'annual', 'sensitive', 'Additional liability in GSTR-9', 'module_annual_return', FA_GM, "Declare in GSTR-9 Table 4 a supply the GSTR-1 / 3B left out, its tax paid by DRC-03"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

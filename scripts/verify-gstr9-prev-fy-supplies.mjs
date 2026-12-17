@@ -33,6 +33,7 @@ const is = (label, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`);
 };
 const v = (t, i = 0, c = 0, s = 0) => ({ t, i, c, s, x: 0 });
+const holds = (duties) => (d) => duties.includes(d);
 
 const docs = D.emptyDocs();
 const P = docs.portal.gstr9;
@@ -73,7 +74,32 @@ const h1 = H.hsnCheck(after);
 is('a Table 17 row for a supply kept out of Table 4 (DRC-03) is an excess', h1.ok, false);
 is('the excess message says why', /DRC-03/.test(h1.detail), true);
 
-// The firm's DRC-03 rule keeps this year's ₹21,33,333.33 out of Table 4, so its Table 17 row goes too.
+// §6 position 50: declare this year's ₹21,33,333.33 (left out of GSTR-1 / 3B) in Table 4A, tax paid by DRC-03.
+docs.gstr9.addl = { t4: { b2c: v(2133333.33, 0, 16000, 16000) }, note: 'B2C Aug 2025 not in GSTR-1 / 3B; DRC-03' };
+const ad = E.computeWorkings(docs, ctx);
+is('additional liability in use', ad.g9.addl.inUse, true);
+eq('4A = portal + additional', ad.g9.t4.A.t, 2133333.33);
+eq('4N tax = additional (CGST)', ad.g9.t4.N.c, 16000);
+eq('Table 9 payable = 3B + additional (CGST)', ad.g9.t9.cgst.payable, 56000);
+eq('Table 9 paid stays the 3B (CGST)', ad.g9.t9.cgst.paid, 40000);
+const t9c = ad.diffs.find((d) => d.key === 'g9.t9.cgst');
+is('Table 9 payable vs paid explained by the additional liability', t9c?.informational, true);
+const l49b = ad.diffs.find((d) => d.key === 'g9.4n9');
+eq('4N + prev FY vs Table 9 still ties (CGST)', l49b ? l49b.diff.c : 0, 0);
+const outB2c = ad.outward.rows.find((r) => r.key === 'b2c');
+eq('Outward reco 4A ties', outB2c.diff.t, 0);
+eq('Outward reco 4A CGST ties', outB2c.diff.c, 0);
+const h2 = H.hsnCheck(ad);
+is('Table 17 (books) now ties', h2.ok, true);
+const rem = V.gatherRemarks(docs, ad);
+const c4a = V.systemVariances(docs, ad).find((c) => c.id === '4A.t');
+is('4A explained by the additional liability', c4a ? V.isExplained(c4a, rem) : false, true);
+const rlA = (duties) => L.dutyLockedChanges('gstr9', D.emptyDocs().gstr9, docs.gstr9, holds(duties));
+is('the additional liability needs its own duty', rlA(['edit_annual_prior_fy_supplies']).includes('addl'), true);
+is('a holder of both may', rlA(['edit_annual_prior_fy_supplies', 'edit_annual_additional_liability']).length, 0);
+delete docs.gstr9.addl;
+
+// Without it (the firm's DRC-03 rule, §16) this year's supply stays out of Table 4, so its Table 17 row goes too.
 docs.gstr9.t17 = [];
 is('with Table 17 empty the tie holds', H.hsnCheck(E.computeWorkings(docs, ctx)).ok, true);
 
@@ -85,7 +111,6 @@ eq('4F differs from system-computed by the supplies taken off', c4?.diff ?? 0, -
 is('4F explained by the previous FY supplies', c4 ? V.isExplained(c4, remarks) : false, true);
 
 // Only holders of the duty may type it.
-const holds = (duties) => (d) => duties.includes(d);
 const rl = (duties) => L.dutyLockedChanges('gstr9', D.emptyDocs().gstr9, docs.gstr9, holds(duties));
 is('a holder of the duty may', rl(['edit_annual_prior_fy_supplies']).length, 0);
 is('the GSTR-1A duty alone may not', rl(['edit_annual_gstr1a_effect']).includes('prevFy'), true);
