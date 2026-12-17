@@ -461,6 +461,8 @@ export interface Workings {
      * (t4 / t5Portal / t5PortalTotals are net of it; §6 position 49). Table 9 keeps their tax.
      */
     prevFy: { inUse: boolean; t4: Record<PrevFyT4Key, ValTax>; t5: Record<PrevFyT5Key, number>; tax: Tax };
+    /** This FY's supplies left out of GSTR-1 / 3B, declared in Table 4 and Table 9 payable (§6 position 50). */
+    addl: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
     /** 8G when not typed: 8H + 8H1. */
@@ -954,6 +956,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const T4: Record<T4Key, ValTax> = { ...P.gstr9.table4 };
   G1A_T4_KEYS.forEach((k) => { T4[k] = addV(P.gstr9.table4[k], g1a4[k]); });
   PREV_FY_T4_KEYS.forEach((k) => { T4[k] = subV(T4[k], py4[k]); });
+  // POSITION (§6 position 50, 17 Dec 2026, Kunal): a supply of the year the GSTR-1 / 3B never declared may be declared
+  // in GSTR-9 Table 4 (the form's note on Part II), its tax paid by DRC-03. Added to Table 4 here and to Table 9's
+  // payable below; Table 9 paid stays the 3B's, so the clause-9 difference in Payables still asks the DRC-03.
+  const AD = docs.gstr9.addl;
+  const ad4 = Object.fromEntries(G1A_T4_KEYS.map((k) => [k, g1aV(AD?.t4?.[k])])) as Record<G1AT4Key, ValTax>;
+  const adInUse = G1A_T4_KEYS.some((k) => isNonZeroV(ad4[k]));
+  const adTax = subT(addT(...G1A_T4_KEYS.filter((k) => k !== 'cr_nt').map((k) => taxOf(ad4[k]))), taxOf(ad4.cr_nt));
+  G1A_T4_KEYS.forEach((k) => { T4[k] = addV(T4[k], ad4[k]); });
   const T5P: Record<T5Key, number> = { ...P.gstr9.table5 };
   G1A_T5_KEYS.forEach((k) => { T5P[k] = num(P.gstr9.table5[k]) + g1a5[k]; });
   PREV_FY_T5_KEYS.forEach((k) => { T5P[k] = num(T5P[k]) - py5[k]; });
@@ -1211,7 +1221,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     let payable: number;
     let payableSource: Table9Calc['payableSource'];
     if (override !== null && override !== undefined) { payable = num(override); payableSource = 'override'; }
-    else if (t9Portal) { payable = num(row.payable); payableSource = 'portal'; }
+    else if (t9Portal) { payable = num(row.payable) + adTax[headOf[h]]; payableSource = 'portal'; }
     else { payable = g4NTax[headOf[h]]; payableSource = '4N'; }
     const paid = num(row.cash) + num(row.itcI) + num(row.itcC) + num(row.itcS) + num(row.itcX);
     t9[h] = { payable, payableSource, cash: num(row.cash), itcI: num(row.itcI), itcC: num(row.itcC), itcS: num(row.itcS), itcX: num(row.itcX), paid, diff: payable - paid };
@@ -1957,8 +1967,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: '8A − (8B + 8C)', aLabel: '8A', bLabel: '8B + 8C',
   });
   TABLE9_HEADS.forEach((h) => {
-    push(`g9.t9.${h}`, 'gstr9', `Table 9 ${h.toUpperCase()}: payable vs paid`, withT(0, headT(h, t9[h].payable)), withT(0, headT(h, t9[h].paid)), {
-      direction: 'Payable − Paid', aLabel: 'Tax payable', bLabel: 'Total paid',
+    // Table 9 payable carries the additional liability declared in Table 4 (§6 position 50), paid by DRC-03 outside
+    // Table 9: that much of the gap is explained (the DRC-03 itself is asked by Payables' clause-9 difference).
+    const adH = adTax[headOf[h]];
+    const adExplains = adInUse && Math.abs(adH) > 0.005 && Math.abs(t9[h].payable - t9[h].paid - adH) <= Math.max(1, tol);
+    push(`g9.t9.${h}`, 'gstr9', `Table 9 ${h.toUpperCase()}: payable vs paid${adExplains ? ' (additional liability paid by DRC-03)' : ''}`, withT(0, headT(h, t9[h].payable)), withT(0, headT(h, t9[h].paid)), {
+      direction: 'Payable − Paid', aLabel: 'Tax payable', bLabel: 'Total paid', ...(adExplains ? { informational: true } : {}),
     });
   });
   push('gstr9c.5R', 'gstr9c', 'GSTR-9C 5R: un-reconciled turnover (Q − P)', val(t5Q), val(t5P), {
@@ -2107,7 +2121,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
-      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax }, t8Unsplit, t8GDefault, t8CDefault,
+      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t16: G.t16,

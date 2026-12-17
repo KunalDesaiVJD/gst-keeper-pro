@@ -72,7 +72,7 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
  * by duty since 20261219110000.
  */
 export const DUTY_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, string>>> = {
-  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies' },
+  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies', addl: 'edit_annual_additional_liability' },
 };
 
 /** The duty-locked fields (dot paths) a change touches that this user may not make; empty when none. */

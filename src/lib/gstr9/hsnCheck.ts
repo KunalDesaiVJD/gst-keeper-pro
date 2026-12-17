@@ -175,7 +175,7 @@ export function hsnCheck(w: Workings, partB: NonTaxRow[] = []): HsnCheck {
       : diff < 0 && !py?.inUse
         ? ' If Table 4 (from the portal) carries supplies of an earlier FY declared in this year\'s returns (March\'s supplies in the April return, an amendment of last year\'s invoice), they are not this year\'s supplies: take them off on Outward reco › Previous FY supplies and the tie follows.'
         : diff > 0
-          ? ' Table 17 holds more than Tables 4 and 5 report: a supply left out of Table 4 (paid by DRC-03, which stays out of GSTR-9, or of another FY) has no row here either.'
+          ? ' Table 17 holds more than Tables 4 and 5 report: a supply left out of Table 4 (of another FY, or paid by DRC-03) has no row here either. To report a supply the returns left out, declare it on Outward reco › Additional liability (DRC-03) and the tie follows.'
           : '';
     return {
       ...base, ok: false,

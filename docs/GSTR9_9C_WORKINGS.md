@@ -920,6 +920,26 @@ screen where it applies.
     2024-25 advances of 53,33,333.33 (CGST / SGST 40,000) in 4F and 26,66,666.67
     non-GST; Table 17 from the books 21,33,333.33 was short by 32,00,000 until
     they came off. `node scripts/verify-gstr9-prev-fy-supplies.mjs`.
+50. **Additional liability declared in GSTR-9, paid by DRC-03** (Kunal, 17 Dec
+    2026). The form's note on Part II lets additional liability of the year that
+    was not declared in GSTR-1 / GSTR-3B be declared in this return. §16 keeps a
+    DRC-03 payment out of GSTR-9 by default; where the firm chooses to declare
+    the supply, Outward reco › **Additional liability** (`gstr9.addl`, 4A to 4F,
+    4I, 4J value and tax, with a note naming the supplies and the DRC-03) adds it
+    to Table 4 (Table 4 = portal + GSTR-1A effect − previous FY supplies + this)
+    and its tax to Table 9's payable when Table 9 comes from the portal. Table 9
+    paid stays what the 3Bs paid, so the Table 9 payable-vs-paid line shows the
+    DRC-03 amount (informational when it equals the additional tax), and the
+    clause-9 difference (books payable less Table 9 paid) still puts it in
+    Payables, whose DRC-03 set-off and the Annexure-1 payable-vs-paid disposition
+    keep the existing gate. The Outward reco row then ties by figure and the
+    Table 17 tie includes the supply. "Add the books difference here" fills each
+    of 4A to 4F where the books exceed GSTR-9. A duty, **Additional liability in
+    GSTR-9** (`edit_annual_additional_liability`, Firm Admin and GST Manager on
+    day one; `annual_return_docs_role_lock`, `20261219120000`). Opt-in data;
+    locked workings unchanged. Case: the same builder, FY 2025-26: B2C
+    21,33,333.33 (CGST / SGST 16,000) in the books, not in the returns.
+    `node scripts/verify-gstr9-prev-fy-supplies.mjs` checks both positions.
 
 Carried over from the workbook as-is (firm positions, flagged in the UI):
 suspended-ITC reversals (incl. 180-day) are reported as 7H "other reversal"
@@ -1166,7 +1186,7 @@ Why 5N less 5F: 5N is every outward supply the year reports in Tables 4 and 5 (4
 
 **GSTR-1A (10 Dec 2026).** A Table 17 shortfall equal to a supply the GSTR-1 put in Table 4 and the books in Table 5 (or the reverse) is not a missing HSN row: the portal's system-computed Table 4 left out a GSTR-1A that moved it, and 5N counted it twice. Type the GSTR-1A on Outward reco › GSTR-1A effect (§6 position 48); 5N and the tie follow. The database check is unchanged: it reads the 5N less 5F the app stamps at each step.
 
-**An earlier FY's supplies (17 Dec 2026).** A Table 17 shortfall equal to supplies of an earlier FY that this FY's returns declared (the April return carrying March's receipts) is not a missing HSN row: Table 4 should not hold them (Tables 4 to 7 report the year's own values; the earlier FY's Table 10 / 14 do). Take them off on Outward reco › Previous FY supplies (§6 position 49); 5N and the tie follow, and the check says so when Table 17 is short. Conversely a Table 17 row for a supply kept out of Table 4 (paid by DRC-03, which stays out of GSTR-9 under §16) shows as an excess. The database check is unchanged.
+**An earlier FY's supplies (17 Dec 2026).** A Table 17 shortfall equal to supplies of an earlier FY that this FY's returns declared (the April return carrying March's receipts) is not a missing HSN row: Table 4 should not hold them (Tables 4 to 7 report the year's own values; the earlier FY's Table 10 / 14 do). Take them off on Outward reco › Previous FY supplies (§6 position 49); 5N and the tie follow, and the check says so when Table 17 is short. Conversely a Table 17 row for a supply kept out of Table 4 (paid by DRC-03, which stays out of GSTR-9 under §16) shows as an excess, unless the supply is declared on Outward reco › Additional liability (§6 position 50). The database check is unchanged.
 
 ## 16. Books vs portal must tie: dispositions, DRC-03 and the gate (11 Dec 2026)
 

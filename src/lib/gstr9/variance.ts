@@ -51,7 +51,7 @@ export interface VarianceCell {
   related: string[];
 }
 
-export type RemarkKind = 'reason' | 'gstr9c' | 'selfcheck' | 'gstr1a' | 'prevfy';
+export type RemarkKind = 'reason' | 'gstr9c' | 'selfcheck' | 'gstr1a' | 'prevfy' | 'addl';
 
 export interface VarianceRemark {
   /** Stable id: "reason:<line key>", "gstr9c:t6Reasons", "selfcheck:<question key>". */
@@ -309,6 +309,19 @@ export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRema
       text: `${note ? `${note}. ` : ''}Supplies of an earlier FY declared in this FY's returns, taken off the system-computed GSTR-9 (Tables 4 to 7 report the year's own values): ${figs.join(', ') || 'tax only'}.`,
     });
   }
+  // This FY's supplies left out of GSTR-1 / 3B, declared in Table 4 and paid by DRC-03 (§6 position 50).
+  const ad = w.g9.addl;
+  if (ad?.inUse) {
+    const rows = new Set<string>();
+    G1A_T4_ROW.forEach(([k, code]) => { if (VAL_COLS.some((h) => Math.abs(num(ad.t4[k]?.[h])) > 0.004)) rows.add(code); });
+    ['4H', '4M', '4N', '5N', '9A', '9B', '9C', '9D'].forEach((r) => rows.add(r));
+    const figs = G1A_T4_ROW.filter(([k]) => Math.abs(num(ad.t4[k]?.t)) > 0.004).map(([k, code]) => `${code} ${inr(num(ad.t4[k].t))}`);
+    const note = docs.gstr9.addl?.note?.trim();
+    out.push({
+      id: 'addl', kind: 'addl', label: 'Additional liability (Outward reco)', tables: ['4', '9'], rows: [...rows],
+      text: `${note ? `${note}. ` : ''}Supplies of this FY not declared in GSTR-1 / GSTR-3B, declared here with the tax paid through DRC-03: ${figs.join(', ') || 'tax only'}.`,
+    });
+  }
   const C = docs.gstr9c as unknown as Record<string, unknown>;
   GSTR9C_REASONS.forEach((r) => {
     const text = typeof C[r.key] === 'string' ? (C[r.key] as string).trim() : '';
@@ -326,13 +339,13 @@ export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRema
 /** The remarks that bear on one differing cell: its lines' reasons first, then 9C and self-check remarks on its table. */
 export function remarksForCell(cell: VarianceCell, remarks: VarianceRemark[]): VarianceRemark[] {
   const reasons = remarks.filter((r) => r.kind === 'reason' && r.lineKey && matches(r.lineKey, cell.related));
-  const others = remarks.filter((r) => r.kind !== 'reason' && (r.kind === 'gstr1a' || r.kind === 'prevfy' ? !!r.rows?.includes(cell.row) : r.tables.includes(cell.table)));
+  const others = remarks.filter((r) => r.kind !== 'reason' && (r.kind === 'gstr1a' || r.kind === 'prevfy' || r.kind === 'addl' ? !!r.rows?.includes(cell.row) : r.tables.includes(cell.table)));
   return [...reasons, ...others];
 }
 
 /** A cell is explained when a reason on one of its difference lines says why. */
 export const isExplained = (cell: VarianceCell, remarks: VarianceRemark[]): boolean =>
-  remarks.some((r) => (r.kind === 'reason' && r.lineKey && matches(r.lineKey, cell.related)) || ((r.kind === 'gstr1a' || r.kind === 'prevfy') && !!r.rows?.includes(cell.row)));
+  remarks.some((r) => (r.kind === 'reason' && r.lineKey && matches(r.lineKey, cell.related)) || ((r.kind === 'gstr1a' || r.kind === 'prevfy' || r.kind === 'addl') && !!r.rows?.includes(cell.row)));
 
 // ---------------------------------------------------------------------------
 // Digest, rules summary, the assistant's request

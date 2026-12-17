@@ -107,6 +107,12 @@ export const Table4: React.FC = () => {
           {docs.gstr9.prevFy?.note ? `: ${docs.gstr9.prevFy.note}` : ''} (Tables 4 to 7 report the year&apos;s own supplies; their tax stays in Table 9).
         </p>
       )}
+      {g.addl.inUse && (
+        <p className="text-[11px] text-muted-foreground">
+          Includes supplies the GSTR-1 / 3B left out, declared here with the tax paid by DRC-03, typed on <StepLink step="outward" tab={{ outwardtab: 'addl' }}>Outward reco › Additional liability</StepLink>
+          {docs.gstr9.addl?.note ? `: ${docs.gstr9.addl.note}` : ''}.
+        </p>
+      )}
     </SectionCard>
   );
 };

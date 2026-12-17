@@ -364,6 +364,18 @@ export interface PrevFySupplies {
   note?: string;
 }
 
+/**
+ * Additional liability declared in GSTR-9 (Gstr9ManualDoc.addl, 17 Dec 2026): this FY's own supplies the GSTR-1 /
+ * GSTR-3B never declared, declared in Table 4 (the form: "additional liability ... not declared in FORM GSTR-1 and
+ * FORM GSTR-3B may be declared in this return") with the tax paid through DRC-03. Added to the portal's Table 4 and
+ * to Table 9's tax payable; Table 9 paid stays the 3B's, and Payables (clause 9) asks the DRC-03.
+ */
+export interface AdditionalLiability {
+  t4?: Partial<Record<G1AT4Key, ValTax>>;
+  /** What was left out of the returns, and the DRC-03 (ARN, date) that pays it. */
+  note?: string;
+}
+
 export type T5Key = 'zero_rtd' | 'sez' | 'rchrg' | 'ecom_14' | 'exmt' | 'nil' | 'non_gst' | 'cr_nt' | 'dr_nt' | 'amd_pos' | 'amd_neg';
 export const T5_KEYS: T5Key[] = ['zero_rtd', 'sez', 'rchrg', 'ecom_14', 'exmt', 'nil', 'non_gst', 'cr_nt', 'dr_nt', 'amd_pos', 'amd_neg'];
 
@@ -628,6 +640,11 @@ export interface Gstr9ManualDoc {
    * edit_annual_prior_fy_supplies type it (DUTY_LOCKED_FIELDS, sourceLock.ts).
    */
   prevFy?: PrevFySupplies;
+  /**
+   * This FY's supplies left out of GSTR-1 / 3B, declared in GSTR-9 Table 4 with the tax paid by DRC-03 (17 Dec 2026,
+   * §6 position 50): added to Table 4 and to Table 9's payable. Only holders of edit_annual_additional_liability.
+   */
+  addl?: AdditionalLiability;
   /**
    * The last summary of why the final GSTR-9 differs from the portal's system-computed one
    * (GSTR-9 step, src/lib/gstr9/variance.ts; §12 of docs/GSTR9_9C_WORKINGS.md). Optional:
