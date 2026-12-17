@@ -211,6 +211,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
 
   // GST Keeper Helper: seeded by 20261218100000_helper_captcha_key.sql
   ['helper_captcha_key_manage', 'helper', 'critical', 'Manage the Helper CAPTCHA key', null, FA, "Save or remove the CAPTCHA service key that paired GST Keeper Helper PCs put into the firm's CAPTCHA extension"],
+  // Annual return: seeded by 20261219110000_annual_return_prior_fy_supplies.sql
+  ['edit_annual_prior_fy_supplies', 'annual', 'sensitive', 'Previous FY supplies in GSTR-9', 'module_annual_return', FA_GM, "Take an earlier FY's supplies declared in this FY's returns off GSTR-9 Tables 4 and 5"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

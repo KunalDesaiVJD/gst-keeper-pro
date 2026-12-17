@@ -1565,7 +1565,7 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
   };
 }
 
-const REMARK_KIND: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A' };
+const REMARK_KIND: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A', prevfy: 'Previous FY' };
 
 /** D1's first block: the figures that differ from the system-computed GSTR-9, the remarks on them and the summary (§12). */
 function varianceBlock(c: Ctx, p: PaperBuilder, cells: VarianceCell[]): void {

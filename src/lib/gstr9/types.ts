@@ -345,6 +345,25 @@ export interface Gstr1AEffect {
   note?: string;
 }
 
+/** Table 4 rows that can hold a supply of an earlier FY declared in this FY's returns (amendments included). */
+export type PrevFyT4Key = G1AT4Key | 'amd_pos' | 'amd_neg';
+export const PREV_FY_T4_KEYS: PrevFyT4Key[] = [...G1A_T4_KEYS, 'amd_pos', 'amd_neg'];
+/** Table 5 rows likewise (value only). */
+export type PrevFyT5Key = G1AT5Key | 'amd_pos' | 'amd_neg';
+export const PREV_FY_T5_KEYS: PrevFyT5Key[] = [...G1A_T5_KEYS, 'amd_pos', 'amd_neg'];
+/**
+ * Supplies of an earlier FY declared in this FY's GSTR-1 / GSTR-3B (Gstr9ManualDoc.prevFy, 17 Dec 2026):
+ * the amounts the portal's system-computed Tables 4 and 5 carry for them, taken off. GSTR-9 Tables 4 to 7
+ * report the year's own values only; the earlier FY reports them in its Tables 10 / 11 and their tax in its
+ * Table 14 (or, if declared after its cut-off, not at all). Table 9 keeps the tax paid in this FY's 3Bs.
+ */
+export interface PrevFySupplies {
+  t4?: Partial<Record<PrevFyT4Key, ValTax>>;
+  t5?: Partial<Record<PrevFyT5Key, number>>;
+  /** Which earlier FY, which returns (months), and where that FY's GSTR-9 reported it. */
+  note?: string;
+}
+
 export type T5Key = 'zero_rtd' | 'sez' | 'rchrg' | 'ecom_14' | 'exmt' | 'nil' | 'non_gst' | 'cr_nt' | 'dr_nt' | 'amd_pos' | 'amd_neg';
 export const T5_KEYS: T5Key[] = ['zero_rtd', 'sez', 'rchrg', 'ecom_14', 'exmt', 'nil', 'non_gst', 'cr_nt', 'dr_nt', 'amd_pos', 'amd_neg'];
 
@@ -603,6 +622,12 @@ export interface Gstr9ManualDoc {
    * once typed, and only by the Firm Admin or a GST Manager (the duty edit_annual_gstr1a_effect, DUTY_LOCKED_FIELDS, sourceLock.ts).
    */
   g1a?: Gstr1AEffect;
+  /**
+   * Supplies of an earlier FY that this FY's returns declared (17 Dec 2026, §6 position 49): taken off the
+   * portal's Tables 4 and 5 (Table 4 = portal + GSTR-1A effect − this). Optional; only holders of the duty
+   * edit_annual_prior_fy_supplies type it (DUTY_LOCKED_FIELDS, sourceLock.ts).
+   */
+  prevFy?: PrevFySupplies;
   /**
    * The last summary of why the final GSTR-9 differs from the portal's system-computed one
    * (GSTR-9 step, src/lib/gstr9/variance.ts; §12 of docs/GSTR9_9C_WORKINGS.md). Optional:

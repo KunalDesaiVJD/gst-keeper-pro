@@ -890,6 +890,36 @@ screen where it applies.
     2025-26, GSTR-1 Nov 4,88,428.12 and Dec 4,54,094.99 exports with IGST,
     books and GSTR-3B without; 5N 45,61,289.46 → 36,18,766.35, Table 17 ties.
     `node scripts/verify-gstr9-gstr1a.mjs`.
+49. **An earlier FY's supplies declared in this FY's returns** (Kunal, 17 Dec
+    2026). The form's instructions: Tables 4 to 7 report the values of the year
+    being filed only; the earlier FY reports such supplies in its Part V (Table
+    10 / 11, declared by 30 November) with their tax in its Table 14. The
+    portal's system-computed Table 4 / 5 sums every GSTR-1 of this FY, so March's
+    supplies in the April return, an invoice of last year filed late, or an
+    amendment of last year's invoice (4K / 4L) sits there too. Outward reco ›
+    **Previous FY supplies** takes them off (`gstr9.prevFy`, positive figures as
+    the portal row holds them, 4A to 4F, 4I to 4L value and tax, 5A to 5F, 5H,
+    5J, 5K value), with a note naming the supplies and where the earlier FY's
+    GSTR-9 reported them. Table 4 = portal + GSTR-1A effect − this; 4N, 5N, the
+    Outward reco comparison, the Table 5 cross-check and the Table 17 tie follow.
+    **Table 9 is not touched**: it is the tax paid in the returns filed during
+    the FY (its heading), so it keeps their tax, and the line 4N (+ 10 − 11) vs
+    Table 9 adds the tax taken off back (`g9.4n9`). An informational line sets
+    the tax taken off against the previous FY's Tables 10 − 11 on Annexure-4
+    (`ann4.prevfy`). If the earlier FY's GSTR-9 left them out (or they were
+    declared after its cut-off), they are reported nowhere else: leave them in
+    this year's Table 4 and say so in the remark. The final GSTR-9 shows the rows
+    differing from the system-computed one (§12), explained by a "Previous FY"
+    remark. A duty, **Previous FY supplies in GSTR-9**
+    (`edit_annual_prior_fy_supplies`, Firm Admin and GST Manager on day one;
+    `DUTY_LOCKED_FIELDS` and `annual_return_docs_role_lock`, which since
+    `20261219110000` asks duties for `g1a` too). The portal bridge flags GSTR-1
+    invoices / notes dated in an earlier FY (`docs.prior`) and points 4K / 4L
+    amendments of earlier documents here. Opt-in data, so locked workings are
+    unchanged. Case: a builder, FY 2025-26: the April 2025 return declared FY
+    2024-25 advances of 53,33,333.33 (CGST / SGST 40,000) in 4F and 26,66,666.67
+    non-GST; Table 17 from the books 21,33,333.33 was short by 32,00,000 until
+    they came off. `node scripts/verify-gstr9-prev-fy-supplies.mjs`.
 
 Carried over from the workbook as-is (firm positions, flagged in the UI):
 suspended-ITC reversals (incl. 180-day) are reported as 7H "other reversal"
@@ -1135,6 +1165,8 @@ Why 5N less 5F: 5N is every outward supply the year reports in Tables 4 and 5 (4
 **Exempt and nil rated supplies, interest included (9 Dec 2026).** Kunal reported that Table 17 seemed not to count nil rated and exempt supplies. It does: 5N less 5F includes 5D (exempt) and 5E (nil rated), and the HSN summary must carry rows for them, as GSTR-1 Table 12 does. The gap in his case (FY 2025-26, short by ₹24,013.75) was an exempt ledger with no goods HSN, Interest Income ₹24,013.65 (the ₹0.10 left is rounding, within the ₹1 tolerance); the nil rated and exempt goods were already in at 0%. The tie is unchanged (no SQL). The check now names the Sales › Part B exempt / nil rated ledgers a shortfall is made of (the fewest, up to three, that make it exactly, leaving out a ledger whose amount a row already holds; never a guess), and Table 17 offers **Add a row for …**: the ledger's amount, rate 0, no tax; interest gets SAC 997113 (credit-granting services, the code used for exempt interest on loans, advances and deposits) and UQC NA, any other ledger leaves the code for the preparer. Under the table a line shows 5D and 5E against the Table 17 rows with no tax. The Mark prepared / Verify / Lock refusals and the import dialog name the same ledgers; the template's instructions say exempt interest needs a row. SAC 997113 is an elected default the preparer may change. Run `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs` after a change.
 
 **GSTR-1A (10 Dec 2026).** A Table 17 shortfall equal to a supply the GSTR-1 put in Table 4 and the books in Table 5 (or the reverse) is not a missing HSN row: the portal's system-computed Table 4 left out a GSTR-1A that moved it, and 5N counted it twice. Type the GSTR-1A on Outward reco › GSTR-1A effect (§6 position 48); 5N and the tie follow. The database check is unchanged: it reads the 5N less 5F the app stamps at each step.
+
+**An earlier FY's supplies (17 Dec 2026).** A Table 17 shortfall equal to supplies of an earlier FY that this FY's returns declared (the April return carrying March's receipts) is not a missing HSN row: Table 4 should not hold them (Tables 4 to 7 report the year's own values; the earlier FY's Table 10 / 14 do). Take them off on Outward reco › Previous FY supplies (§6 position 49); 5N and the tie follow, and the check says so when Table 17 is short. Conversely a Table 17 row for a supply kept out of Table 4 (paid by DRC-03, which stays out of GSTR-9 under §16) shows as an excess. The database check is unchanged.
 
 ## 16. Books vs portal must tie: dispositions, DRC-03 and the gate (11 Dec 2026)
 
