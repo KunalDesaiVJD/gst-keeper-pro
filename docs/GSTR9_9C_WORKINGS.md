@@ -1250,9 +1250,14 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   remark effect stands for it. Annexure-4 still compares the previous FY's clause 13 with this 6A1.
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
   each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
-  nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a DRC-03 set-off on the output
-  side of Payables. These must tie (no reason closes them). Read with the 11 Dec rule: DRC-03 stays out of GSTR-9 when
-  the disposition is DRC-03; when it is Table 10, the form's Table 14 shows the tax the DRC-03 paid.
+  nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
+  Payables. These must tie (no reason closes them). Read with the 11 Dec rule: DRC-03 stays out of GSTR-9 when
+  the disposition is DRC-03; when it is Table 10, the form's Table 14 shows the tax paid for it.
+  POSITION (17 Dec 2026, Kunal): a Table 10 supply is declared in the next FY's GSTR-1 (up to November) and its tax is
+  normally paid in that year's GSTR-3B, so no DRC-03 exists. A GSTR-3B set-off (Payables › Record a set-off ›
+  GSTR-3B: the return period, 3.1(a) / (b) / (d), filing date and the filed copy; capped by the database at what that
+  3B table holds as pulled, `20261126100000`) in a return period **after this FY ends** backs Table 14 paid exactly as
+  a DRC-03 does (`isAfterFyPeriod`, `payables.ts`). A GSTR-3B of this FY does not: its tax is already in Table 9.
 - **D. Typed-over portal figures.** When a pulled GSTR-9 cell is first typed over, its system-computed figure is kept
   (`PortalDoc.system`, `applyHandEdits`; a re-import takes it off), and `typed.<path>` needs a reason; a Table 9
   payable typed over the portal's gives `typed.t9payable.<head>`. Cells typed before 12 Dec 2026 carry no system figure.

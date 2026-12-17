@@ -994,7 +994,7 @@ export interface WorkspaceContext {
    */
   no9c?: boolean;
   /** Live set-offs from the payable register (payables.ts); none when omitted. */
-  setOffs?: Array<{ side: 'output' | 'input'; method: 'drc03' | 'gstr3b'; tax: Tax }>;  /**
+  setOffs?: Array<{ side: 'output' | 'input'; method: 'drc03' | 'gstr3b'; tax: Tax; gstr3bPeriod?: string | null }>;  /**
    * The client's capital goods register (capital_goods_register, all years); the engine takes the
    * assets disposed of in this FY (s.18(6), capitalGoods.ts). None when omitted.
    */

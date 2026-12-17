@@ -59,6 +59,7 @@ import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
+import { isAfterFyPeriod } from './payables';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -1900,8 +1901,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   }
   // Table 14 is the differential tax on Tables 10 and 11 (12 Dec 2026): its payable is the tax on 10 less 11
-  // (never below nil), all of it paid, and what is paid stands behind a DRC-03 set-off in Payables (the clause-9
+  // (never below nil), all of it paid, and what is paid stands behind a set-off in Payables (the clause-9
   // payable already carries the tax of a supply declared only in Table 10, as Table 9 does not hold it).
+  // POSITION (17 Dec 2026, Kunal): Table 10 supplies are declared in the next FY's GSTR-1 and their tax is
+  // usually paid in that year's GSTR-3B, never by DRC-03. So a GSTR-3B set-off (output side, its filed copy on
+  // record) in a return period after this FY ends backs Table 14 paid as a DRC-03 does. A GSTR-3B of this FY
+  // does not: that tax is already in Table 9.
   if (!bvpLegacy) {
     const t14Payable = tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable);
     const t14PaidG = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
@@ -1913,13 +1918,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       });
       push('g9.t14.paid', 'gstr9', 'Table 14 paid vs payable', withT(0, t14PaidG), withT(0, t14Payable), {
         direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable',
-        mustTie: 'Pay the whole of Table 14 by DRC-03 before filing, and type it as paid.',
+        mustTie: 'Pay the whole of Table 14 (in a GSTR-3B of the next FY or by DRC-03) before filing, and type it as paid.',
       });
-      const notBacked = maxT0(subT(t14PaidG, payOutput.setOffDrc03));
+      const fyEnd = ctx.financialYear ?? '';
+      const setOffNext3b = addT(...liveSetOffs
+        .filter((o) => o.side === 'output' && o.method === 'gstr3b' && isAfterFyPeriod(o.gstr3bPeriod, fyEnd))
+        .map((o) => o.tax));
+      const notBacked = maxT0(subT(t14PaidG, addT(payOutput.setOffDrc03, setOffNext3b)));
       if (isNonZeroT(notBacked)) {
-        push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a DRC-03 set-off in Payables', withT(0, notBacked), val(), {
-          direction: 'Paid − DRC-03', aLabel: 'Paid without a DRC-03', bLabel: 'Nil',
-          mustTie: 'Record the DRC-03 that paid Table 14 on Payables (output side) as a set-off.',
+        push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a set-off in Payables (next FY GSTR-3B or DRC-03)', withT(0, notBacked), val(), {
+          direction: 'Paid − set off', aLabel: 'Paid without a set-off', bLabel: 'Nil',
+          mustTie: 'Record how Table 14 was paid on Payables (output side) as a set-off: GSTR-3B (the next FY month whose 3.1 carried the tax, with the filed copy) or DRC-03.',
         });
       }
     }

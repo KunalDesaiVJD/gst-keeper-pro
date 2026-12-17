@@ -74,7 +74,19 @@ export interface Drc03Filing {
 }
 
 /** What the engine needs of a set-off (live ones only). */
-export type SetOffLite = Pick<SetOff, 'side' | 'method' | 'tax'>;
+export type SetOffLite = Pick<SetOff, 'side' | 'method' | 'tax'> & Partial<Pick<SetOff, 'gstr3bPeriod'>>;
+
+/**
+ * A GSTR-3B set-off given in a return period after the working's FY ends (April of the next FY onwards):
+ * the tax of Table 10 supplies paid through a later year's GSTR-3B, which can back what GSTR-9 Table 14
+ * shows paid (17 Dec 2026). `period` is "MM/YYYY", `financialYear` "2025-26".
+ */
+export const isAfterFyPeriod = (period: string | null | undefined, financialYear: string): boolean => {
+  const m = /^(0[1-9]|1[0-2])\/(\d{4})$/.exec(period ?? '');
+  const start = Number(financialYear.slice(0, 4));
+  if (!m || !Number.isFinite(start)) return false;
+  return Number(m[2]) * 100 + Number(m[1]) > (start + 1) * 100 + 3;
+};
 
 /** A DRC-03's "Annual return" FY ("2023-2024") against the working's FY ("2023-24"). */
 export const drc03MatchesFY = (drc03Fy: string | null | undefined, financialYear: string): boolean => {

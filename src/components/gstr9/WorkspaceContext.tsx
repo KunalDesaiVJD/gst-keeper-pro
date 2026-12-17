@@ -226,7 +226,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const hsnRequired = useHsnRequired(client.id, financialYear);
   const no9c = !!applicable && applicable.gstr9 !== 'unknown' && !applicable.file9c;
   const quarterly = client.registration_type === 'IFF';
-  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax })), [setOffs]);
+  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod })), [setOffs]);
   // The part of the year the client was active (deactivated or cancelled during it: a part-year working).
   const activeSpan = useMemo(() => activePeriod({
     financialYear,

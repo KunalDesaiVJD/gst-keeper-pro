@@ -233,7 +233,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
               </label>
               <label className={cn('flex cursor-pointer items-start gap-2 rounded-md border p-2', method === 'gstr3b' && 'border-primary bg-primary/5')}>
                 <RadioGroupItem value="gstr3b" id="m-3b" className="mt-0.5" />
-                <span><span className="font-medium">GSTR-3B</span><br /><span className="text-xs text-muted-foreground">Effect given in a GSTR-3B — filing date and copy needed</span></span>
+                <span><span className="font-medium">GSTR-3B</span><br /><span className="text-xs text-muted-foreground">Effect given in a GSTR-3B — filing date and copy needed. A GSTR-3B of the next FY also backs GSTR-9 Table 14 paid.</span></span>
               </label>
             </RadioGroup>
           </fieldset>
