@@ -1343,6 +1343,8 @@ and books-vs-portal lines close only by tie or disposition (§16).
   July 2024; never writes `arn` / `filed_date`).
 
 
+**6A against Duties & Taxes-Input "As per 3B" (17 Dec 2026).** The portal's 6A sums the year's GSTR-3B 4A as claimed (all five rows, before any reversal); "As per 3B" on Duties & Taxes-Input is 4A(1) + 4A(4) + 4A(5) less 4B(1) and 4B(2). So 6A = As per 3B + 4B(1) + 4B(2) + 4A(2) / 4A(3). Neither figure is wrong: the reversals go to Table 7, and a credit reversed in 4B(2) and reclaimed in 4D(1) in the same year is in 6A twice. The Input tab shows that bridge, month by month, whenever the two differ (`src/components/gstr9/duties/SixABridgeNote.tsx`). Seen on Vijayan Pandya FY 2025-26: April 4A(5) 3,937.50 reversed in April 4B(2), reclaimed in January 4D(1).
+
 ## 19. The filed return and its filed status are pulled only after Review & lock (16 Dec 2026)
 
 The firm's rule: until a client's working for the FY is Reviewed & locked, the filed GSTR-9 / 9C is not pulled and no filed status is recorded.
