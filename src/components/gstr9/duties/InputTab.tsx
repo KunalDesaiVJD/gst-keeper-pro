@@ -7,6 +7,7 @@ import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
 import { taxDisplayCols, taxFooter } from '../grid/columns';
 import AdjustmentsGrid from './AdjustmentsGrid';
 import PortalNote from './PortalNote';
+import SixABridgeNote from './SixABridgeNote';
 import RateWiseDialog, { rateWiseCol } from './RateWiseDialog';
 import { FooterLabel } from './parts';
 import { FigLink } from '../figure/FigLink';
@@ -404,6 +405,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         excelRef="DUTIES & TAXES-INPUT B7:AC29"
       >
         <PortalNote what={WHAT_3B} missingKey="dti.no3b" />
+        <SixABridgeNote />
         <SheetGrid<DtiRow>
           label="Input tax credit by month"
           rows={rows}
