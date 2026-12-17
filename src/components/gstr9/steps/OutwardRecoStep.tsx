@@ -17,7 +17,7 @@ import { CountBadge, OpenBadge, StepTab, StepTabsList, ViewSwitch } from '../rec
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { fmtMoney } from '../grid/money';
 import { outwardBuckets, outwardExtra, portalT4, portalT4Total, salesPartARow, salesPartATotal } from '../figure/targetsReco';
-import { G1A_T4_KEYS, G1A_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type T4Key } from '@/lib/gstr9/types';
+import { G1A_T4_KEYS, G1A_T5_KEYS, PREV_FY_T4_KEYS, PREV_FY_T5_KEYS, type G1AT4Key, type G1AT5Key, type Gstr1AEffect, type PrevFySupplies, type PrevFyT4Key, type PrevFyT5Key, type T4Key } from '@/lib/gstr9/types';
 import { Input } from '@/components/ui/input';
 import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
 import { useAuth } from '@/contexts/AuthContext';
@@ -56,7 +56,7 @@ const initialView = (): CmpView => {
   }
 };
 
-const TABS = ['compare', 'ledgers', 'extras', 'gstr1a'] as const;
+const TABS = ['compare', 'ledgers', 'extras', 'gstr1a', 'prevfy'] as const;
 /** The comparison and ledger grids fill the screen below the step's header area and scroll inside themselves. */
 const MAX_HEIGHT = 'max(360px, calc(100vh - 300px))';
 
@@ -224,6 +224,7 @@ const ComparisonCard: React.FC = () => {
         {hasPortal && `Difference is always Books − GSTR-9. Red: beyond the ₹${tol} tolerance on some head — give a reason in Status. `}
         Credit notes (4I) are shown as positive figures and deducted in the total.
         {workings.g9.g1a.inUse && ' The GSTR-9 column includes the GSTR-1A effect (tab GSTR-1A effect).'}
+        {workings.g9.prevFy.inUse && ' The GSTR-9 column leaves out the previous FY supplies (tab Previous FY supplies).'}
         {!showCess && ' Cess columns are hidden (nil throughout).'}
         {compact && ' Books and GSTR-9 tax heads: switch to All heads.'}
       </p>
@@ -552,6 +553,126 @@ const Gstr1aCard: React.FC = () => {
   );
 };
 
+
+// ---------------------------------------------------------------------------
+// Previous FY supplies (§6 position 49) — an earlier FY's supplies declared in this FY's returns
+// ---------------------------------------------------------------------------
+
+const PY_T4_LABEL: Record<PrevFyT4Key, [string, string]> = {
+  ...G1A_T4_LABEL,
+  amd_pos: ['4K', 'Amendments (+) of an earlier FY\'s documents'],
+  amd_neg: ['4L', 'Amendments (−) of an earlier FY\'s documents'],
+};
+const PY_T5_LABEL: Record<PrevFyT5Key, [string, string]> = {
+  ...G1A_T5_LABEL,
+  amd_pos: ['5J', 'Amendments (+)'],
+  amd_neg: ['5K', 'Amendments (−)'],
+};
+
+const PrevFyCard: React.FC = () => {
+  const { docs, workings, update, readOnly, financialYear } = useWorkspace();
+  const G = docs.gstr9.prevFy;
+  const { can } = useAuth();
+  const locked = readOnly || !dutyMayEdit('gstr9', 'prevFy', can);
+  const [note, setNote] = useState(G?.note ?? '');
+
+  const rows: G1aRow[] = [
+    ...PREV_FY_T4_KEYS.map((k) => ({ id: `t4.${k}`, table: PY_T4_LABEL[k][0], label: PY_T4_LABEL[k][1], t5: false, v: nv(G?.t4?.[k]) })),
+    ...PREV_FY_T5_KEYS.map((k) => ({ id: `t5.${k}`, table: PY_T5_LABEL[k][0], label: PY_T5_LABEL[k][1], t5: true, v: { ...zv(), t: n0(G?.t5?.[k]) } })),
+  ];
+  const heads: Array<[keyof ValTax, string]> = [['t', 'Value'], ['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
+  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Needs the duty Previous FY supplies in GSTR-9 (Settings › User Control › Roles & Responsibilities): it changes the portal figures.') : undefined;
+  const columns: GridColumn<G1aRow>[] = [
+    { key: 'table', header: 'Table', type: 'display', align: 'left', width: 60, value: (r) => r.table },
+    { key: 'label', header: 'Particulars', type: 'display', align: 'left', width: 300, value: (r) => r.label },
+    ...heads.map(([h, hl]) =>
+      moneyCol<G1aRow>(h, hl, (r) => (r.t5 && h !== 't' ? null : r.v[h]), (r, n) => ({ ...r, v: { ...r.v, [h]: n ?? 0 } }), {
+        width: h === 'x' ? 100 : 124,
+        editable: (r) => !locked && !(r.t5 && h !== 't'),
+        title: lockTitle,
+      }),
+    ),
+  ];
+
+  const save = (next: G1aRow[], nextNote: string) =>
+    update('gstr9', (d) => {
+      const t4: PrevFySupplies['t4'] = {};
+      const t5: PrevFySupplies['t5'] = {};
+      next.forEach((r) => {
+        const [side, k] = r.id.split('.') as ['t4' | 't5', string];
+        if (side === 't4') t4[k as PrevFyT4Key] = { t: r.v.t, i: r.v.i, c: r.v.c, s: r.v.s, x: r.v.x };
+        else t5[k as PrevFyT5Key] = r.v.t;
+      });
+      return { ...d, prevFy: { t4, t5, note: nextNote.trim() } };
+    });
+
+  const g = workings.g9.prevFy;
+  const out4 = PREV_FY_T4_KEYS.reduce((a, k) => a + (k === 'cr_nt' || k === 'amd_neg' ? -1 : 1) * n0(g.t4[k].t), 0);
+  const out5 = PREV_FY_T5_KEYS.reduce((a, k) => a + (k === 'cr_nt' || k === 'amd_neg' ? -1 : 1) * n0(g.t5[k]), 0);
+  const taxOut = n0(g.tax.i) + n0(g.tax.c) + n0(g.tax.s) + n0(g.tax.x);
+  const fyStart = Number(String(financialYear).slice(0, 4));
+  const prevFyLabel = Number.isFinite(fyStart) ? `${fyStart - 1}-${String(fyStart % 100).padStart(2, '0')}` : 'the previous FY';
+  // The April return is where the previous FY's March supplies usually land: show what it reported.
+  const apr = docs.portal.months?.apr?.turnover;
+  const aprTax = docs.portal.months?.apr?.outTax;
+  const aprTaxTotal = aprTax ? n0(aprTax.i) + n0(aprTax.c) + n0(aprTax.s) + n0(aprTax.x) : 0;
+  const named = !!G?.note?.trim();
+
+  return (
+    <SectionCard
+      title={
+        <span className="inline-flex items-center gap-1.5">
+          Previous FY supplies declared in this year&apos;s returns
+          {g.inUse && (
+            <Badge variant="info" className="ml-1 text-[10px] font-normal">
+              in use
+            </Badge>
+          )}
+        </span>
+      }
+      description="GSTR-9 Tables 4 to 7 report the year's own supplies only (instructions to the form). The system-computed Table 4 adds up every GSTR-1 filed for this FY, so a supply of an earlier FY declared in them (March's receipts in the April return, an amendment of last year's invoice) sits in it too. Type here what the portal's Table 4 / 5 holds for such supplies: it is taken off Table 4 (and Table 5's portal cross-check), so 4N, 5N and the Table 17 (HSN) tie follow."
+      excelRef="GSTR-9 Tables 4 and 5 (portal column), less"
+    >
+      <Note tone="position">
+        {`Enter positive figures as the portal row holds them (a credit note too); they are taken off. Their tax stays in Table 9, which reports the tax paid in the returns filed during the FY, and the Table 4N vs Table 9 line adds it back. They belong to FY ${prevFyLabel}'s GSTR-9: Table 10 (or 11) if declared by 30 November, with the tax in its Table 14. If that GSTR-9 left them out (or they were declared after the cut-off), leave them in this year's Table 4 instead and say so in the remark, so they are reported once. Needs the duty Previous FY supplies in GSTR-9.`}
+      </Note>
+      {apr && (Math.abs(n0(apr.taxable)) > 0.5 || Math.abs(n0(apr.nonGst)) > 0.5) && (
+        <p className="text-[11px] text-muted-foreground">
+          April GSTR-3B (where the previous FY&apos;s March supplies usually land): taxable {fmtMoney(n0(apr.taxable))}, tax {fmtMoney(aprTaxTotal)}, non-GST {fmtMoney(n0(apr.nonGst))}. Check it against the books of FY {prevFyLabel} before typing.
+        </p>
+      )}
+      <SheetGrid<G1aRow>
+        label="Previous FY supplies taken off Tables 4 and 5"
+        rows={rows}
+        columns={columns}
+        getRowId={(r) => r.id}
+        readOnly={locked}
+        onRowsChange={(next) => save(next, note)}
+      />
+      <div className="flex flex-col gap-1">
+        <label htmlFor="prevfy-note" className="text-xs font-medium">
+          Which supplies, which returns, and where FY {prevFyLabel}&apos;s GSTR-9 reported them
+        </label>
+        <Input
+          id="prevfy-note"
+          value={note}
+          disabled={locked}
+          placeholder={`e.g. March receipts of FY ${prevFyLabel} declared in the April 3B / GSTR-1; reported in FY ${prevFyLabel} GSTR-9 Table 10, tax in Table 14`}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={() => { if (note.trim() !== (G?.note ?? '')) save(rows, note); }}
+          className="h-8 text-xs"
+        />
+      </div>
+      {g.inUse && (
+        <p className="text-[11px] text-muted-foreground">
+          Taken off: Table 4 value {fmtMoney(out4)} (tax {fmtMoney(taxOut)}), Table 5 value {fmtMoney(out5)}; 5N falls by {fmtMoney(out4 + out5)}.
+          {!named && <span className="text-destructive"> Name the supplies and the earlier GSTR-9 above: the reviewer needs it.</span>}
+        </p>
+      )}
+    </SectionCard>
+  );
+};
+
 // ---------------------------------------------------------------------------
 
 /**
@@ -593,6 +714,14 @@ const OutwardRecoStep: React.FC = () => {
               </Badge>
             )}
           </StepTab>
+          <StepTab value="prevfy">
+            Previous FY supplies
+            {workings.g9.prevFy.inUse && (
+              <Badge variant="info" className="h-4 px-1.5 text-[10px] font-normal leading-none">
+                in use
+              </Badge>
+            )}
+          </StepTab>
         </StepTabsList>
         <TabsContent value="compare" className="mt-0">
           <ComparisonCard />
@@ -605,6 +734,9 @@ const OutwardRecoStep: React.FC = () => {
         </TabsContent>
         <TabsContent value="gstr1a" className="mt-0">
           <Gstr1aCard />
+        </TabsContent>
+        <TabsContent value="prevfy" className="mt-0">
+          <PrevFyCard />
         </TabsContent>
       </Tabs>
     </div>

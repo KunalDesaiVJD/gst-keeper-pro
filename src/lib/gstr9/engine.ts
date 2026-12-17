@@ -39,6 +39,10 @@ import {
   G1AT5Key,
   G1A_T4_KEYS,
   G1A_T5_KEYS,
+  PrevFyT4Key,
+  PrevFyT5Key,
+  PREV_FY_T4_KEYS,
+  PREV_FY_T5_KEYS,
   TABLE9_HEADS,
   Table9Head,
   Tax,
@@ -451,6 +455,11 @@ export interface Workings {
     t5PortalTotals: { G: number; L: number; M: number };
     /** The GSTR-1A effect added to the portal's Tables 4 and 5 (t4 / t5Portal / t5PortalTotals include it). */
     g1a: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; t5: Record<G1AT5Key, number> };
+    /**
+     * Supplies of an earlier FY declared in this FY's returns, taken off the portal's Tables 4 and 5
+     * (t4 / t5Portal / t5PortalTotals are net of it; §6 position 49). Table 9 keeps their tax.
+     */
+    prevFy: { inUse: boolean; t4: Record<PrevFyT4Key, ValTax>; t5: Record<PrevFyT5Key, number>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
     /** 8G when not typed: 8H + 8H1. */
@@ -931,10 +940,22 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const g1a4 = Object.fromEntries(G1A_T4_KEYS.map((k) => [k, g1aV(G1A?.t4?.[k])])) as Record<G1AT4Key, ValTax>;
   const g1a5 = Object.fromEntries(G1A_T5_KEYS.map((k) => [k, num(G1A?.t5?.[k])])) as Record<G1AT5Key, number>;
   const g1aInUse = G1A_T4_KEYS.some((k) => isNonZeroV(g1a4[k])) || G1A_T5_KEYS.some((k) => Math.abs(g1a5[k]) > 0.004);
+  // POSITION (§6 position 49, 17 Dec 2026): Tables 4 to 7 report the year's own values only (the form's
+  // instructions). The portal's system-computed Table 4 / 5 sums this FY's GSTR-1s, so a supply of an earlier FY
+  // declared in them (e.g. March's supplies in the April return) sits there too; the preparer takes it off on
+  // Outward reco › Previous FY supplies. Its tax stays in Table 9 (tax paid in the returns filed during the FY).
+  const PY = docs.gstr9.prevFy;
+  const py4 = Object.fromEntries(PREV_FY_T4_KEYS.map((k) => [k, g1aV(PY?.t4?.[k])])) as Record<PrevFyT4Key, ValTax>;
+  const py5 = Object.fromEntries(PREV_FY_T5_KEYS.map((k) => [k, num(PY?.t5?.[k])])) as Record<PrevFyT5Key, number>;
+  const pyInUse = PREV_FY_T4_KEYS.some((k) => isNonZeroV(py4[k])) || PREV_FY_T5_KEYS.some((k) => Math.abs(py5[k]) > 0.004);
+  // Tax the earlier FY's supplies carry in Table 4 (credit notes and 4L amendments take it off).
+  const pyTax = subT(addT(...PREV_FY_T4_KEYS.filter((k) => k !== 'cr_nt' && k !== 'amd_neg').map((k) => taxOf(py4[k]))), taxOf(py4.cr_nt), taxOf(py4.amd_neg));
   const T4: Record<T4Key, ValTax> = { ...P.gstr9.table4 };
   G1A_T4_KEYS.forEach((k) => { T4[k] = addV(P.gstr9.table4[k], g1a4[k]); });
+  PREV_FY_T4_KEYS.forEach((k) => { T4[k] = subV(T4[k], py4[k]); });
   const T5P: Record<T5Key, number> = { ...P.gstr9.table5 };
   G1A_T5_KEYS.forEach((k) => { T5P[k] = num(P.gstr9.table5[k]) + g1a5[k]; });
+  PREV_FY_T5_KEYS.forEach((k) => { T5P[k] = num(T5P[k]) - py5[k]; });
   const g4 = {
     A: T4.b2c, B: T4.b2b, C: T4.exp, D: T4.sez, E: T4.deemed, F: T4.at,
     G: rcmPartA, // 4G = RCM!D22 (Part A)
@@ -1850,12 +1871,21 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (t9Portal && !bvpLegacy) {
       // The tax Table 4 (with 10 and 11) declares against the tax payable in Table 9 (the GSTR-3Bs), per head
       // (11 Dec 2026): a supply left out of Table 4 whose tax was paid in a 3B shows here.
-      const declared = subT(addT(taxOf(g4.N), taxOf(t10)), taxOf(t11));
+      // Table 9 also holds the tax of an earlier FY's supplies declared in this FY's 3Bs (taken off Table 4, §6 position 49).
+      const declared = addT(subT(addT(taxOf(g4.N), taxOf(t10)), taxOf(t11)), pyTax);
       const payable9 = tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable);
-      push('g9.4n9', 'gstr9', 'Tax in Table 4N (+ 10 − 11) vs tax payable in Table 9', withT(0, declared), withT(0, payable9), {
-        direction: '4N + 10 − 11 − Table 9', aLabel: '4N + 10 − 11 (tax)', bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
+      push('g9.4n9', 'gstr9', `Tax in Table 4N (+ 10 − 11${pyInUse ? ' + previous FY supplies' : ''}) vs tax payable in Table 9`, withT(0, declared), withT(0, payable9), {
+        direction: `4N + 10 − 11${pyInUse ? ' + prev FY' : ''} − Table 9`, aLabel: `4N + 10 − 11${pyInUse ? ' + previous FY supplies' : ''} (tax)`, bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
       });
     }
+  }
+  // The earlier FY's supplies taken off Table 4 against the previous FY's GSTR-9 Tables 10 − 11 (Annexure-4), tax:
+  // what this year's returns declared for that year should be what that year's GSTR-9 reported (§6 position 49).
+  const prevT10net = subT(tin(A.a4.c10), tin(A.a4.c11));
+  if (pyInUse && (isNonZeroT(prevT10net) || isNonZeroT(pyTax))) {
+    push('ann4.prevfy', 'annexures', 'Previous FY Tables 10 − 11 vs previous FY supplies taken off Table 4 (tax)', withT(0, prevT10net), withT(0, pyTax), {
+      direction: 'Prev 10 − 11 − taken off', aLabel: 'Previous FY GSTR-9 Tables 10 − 11', bLabel: 'Taken off this year\'s Table 4', informational: true,
+    });
   }
   if (isNonZeroT(tin(A.a4.c13)) || isNonZeroT(t6A1)) {
     push('ann4.c13', 'annexures', 'Previous FY Table 13 vs this FY 6A1', withT(0, tin(A.a4.c13)), withT(0, t6A1), {
@@ -2068,7 +2098,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
-      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, t8Unsplit, t8GDefault, t8CDefault,
+      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t16: G.t16,

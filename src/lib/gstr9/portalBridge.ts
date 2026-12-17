@@ -108,6 +108,8 @@ export interface BridgeResult {
   nextFyAmendments: { count: number; value: ValTax; periods: string[] };
   /** Amendments filed this FY of earlier FYs' documents. */
   priorFyAmendments: { count: number; value: ValTax };
+  /** Original invoices / notes dated in an earlier FY declared in this FY's GSTR-1 / 1A (they sit in this year's Table 4 / 5). */
+  priorFyDocs: { count: number; value: ValTax };
 }
 
 // ─── helpers ────────────────────────────────────────────────────────────────
@@ -295,6 +297,7 @@ export const buildPortalBridge = (input: BridgeInput): BridgeResult => {
   const g1aRows: Partial<Record<BridgeRowKey, ValTax>> = {};
   const months: BridgeMonth[] = [];
   const priorFyAmendments = { count: 0, value: zero() };
+  const priorFyDocs = { count: 0, value: zero() };
   FY_MONTHS.forEach((mk, k) => {
     const p = periods[k];
     const g = g1By.get(p);
@@ -307,8 +310,12 @@ export const buildPortalBridge = (input: BridgeInput): BridgeResult => {
     for (const src of [g, a]) {
       if (!hasFigures(src)) continue;
       for (const s of flattenGstr1(src!.json)) {
-        if (!AMEND.has(s.section)) continue;
         const r = s.row as Record<string, unknown>;
+        if (!AMEND.has(s.section)) {
+          const od = fyOfDate(String(r.idt ?? r.nt_dt ?? ''));
+          if (od && od < fy) { priorFyDocs.count += 1; priorFyDocs.value = add(priorFyDocs.value, vt(r)); }
+          continue;
+        }
         const of = fyOfDate(String(r.oidt ?? r.ont_dt ?? r.omon ?? ''));
         if (of && of < fy) { priorFyAmendments.count += 1; priorFyAmendments.value = add(priorFyAmendments.value, vt(r)); }
       }
@@ -486,7 +493,9 @@ export const buildPortalBridge = (input: BridgeInput): BridgeResult => {
   }
 
   if (priorFyAmendments.count) f({ id: 'amend.prior', tab: 'outward', tone: 'info', title: `${priorFyAmendments.count} amendment line${priorFyAmendments.count === 1 ? '' : 's'} of an earlier FY's documents`,
-    text: `Filed in this FY's GSTR-1, so the portal puts them in this year's 4K / 4L although the books carry them in the earlier year.` });
+    text: `Filed in this FY's GSTR-1, so the portal puts them in this year's 4K / 4L although the books carry them in the earlier year. Take them off on Outward reco › Previous FY supplies (4K / 4L rows).` });
+  if (priorFyDocs.count) f({ id: 'docs.prior', tab: 'outward', tone: 'warn', title: `${priorFyDocs.count} invoice / note line${priorFyDocs.count === 1 ? '' : 's'} dated in an earlier FY`,
+    text: `Declared in this FY's GSTR-1 (value ${inr(priorFyDocs.value.t)}), so the portal counts them in this year's Table 4 / 5. Tables 4 to 7 report the year's own supplies: take them off on Outward reco › Previous FY supplies (they belong to the earlier FY's Table 10).` });
   if (nextFyAmendments.count) f({ id: 'amend.next', tab: 'gstr9', tone: 'warn', title: `${nextFyAmendments.count} amendment / note line${nextFyAmendments.count === 1 ? '' : 's'} of this FY's documents filed next FY`,
     text: `In the GSTR-1 of ${list(nextFyAmendments.periods)} (revised value ${inr(nextFyAmendments.value.t)}). They are not in this year's system-computed GSTR-9: show them in Table 10 or 11.` });
   else if (g1NextMissing.length === nextPeriods.length) f({ id: 'amend.next.unread', tab: 'gstr9', tone: 'info', title: 'Next FY\'s GSTR-1 not pulled', text: 'Amendments and credit notes of this FY\'s documents filed from April to November next year go to Tables 10 / 11. Pull them on Portal data › GSTR-9 vs GSTR-1 / 3B to list them.' });
@@ -502,5 +511,5 @@ export const buildPortalBridge = (input: BridgeInput): BridgeResult => {
   f({ id: 'itc.8a', tab: 'itc', tone: 'info', title: 'Why 8A differs from the 2B', text: '8A takes only 2B Table 3(I) of this FY\'s invoices, including 2B of April to October next FY and leaving out last FY\'s invoices; ISD credit (6G) is never in 8A; IMS rejected documents are out. Trace it on Reports › GSTR-2B vs GSTR-8A reconciliation.' });
   f({ id: 'gstr9.t9', tab: 'gstr9', tone: 'info', title: 'Table 9 comes from 3B', text: 'The payable is 3B Table 6.1 (a month with a negative net liability is left blank), so it can differ from the GSTR-1 tax in Table 4. Tax paid by DRC-03 is not in it.' });
 
-  return { rows, totals, threeBValuesMissing, months, findings, g1Held, g1Missing, g1NextHeld, g1NextMissing, g1aFiled, nextFyAmendments, priorFyAmendments };
+  return { rows, totals, threeBValuesMissing, months, findings, g1Held, g1Missing, g1NextHeld, g1NextMissing, g1aFiled, nextFyAmendments, priorFyAmendments, priorFyDocs };
 };

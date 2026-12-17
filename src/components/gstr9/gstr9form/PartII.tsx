@@ -101,6 +101,12 @@ export const Table4: React.FC = () => {
           {docs.gstr9.g1a?.note ? `: ${docs.gstr9.g1a.note}` : ''} (the portal's system-computed figure leaves the GSTR-1A out).
         </p>
       )}
+      {g.prevFy.inUse && (
+        <p className="text-[11px] text-muted-foreground">
+          Leaves out supplies of an earlier FY declared in this year&apos;s returns, typed on <StepLink step="outward" tab={{ outwardtab: 'prevfy' }}>Outward reco › Previous FY supplies</StepLink>
+          {docs.gstr9.prevFy?.note ? `: ${docs.gstr9.prevFy.note}` : ''} (Tables 4 to 7 report the year&apos;s own supplies; their tax stays in Table 9).
+        </p>
+      )}
     </SectionCard>
   );
 };
