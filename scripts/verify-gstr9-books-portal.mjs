@@ -230,6 +230,12 @@ is('C: Table 14 payable ties', line(w2, 'g9.t14.payable').open, false);
 is('C: Table 14 paid without a DRC-03 set-off is open', line(w2, 'g9.t14.drc03')?.open, true);
 w2 = E.computeWorkings(d2, { ...ctx, setOffs: [{ side: 'output', method: 'drc03', tax: T(0, 720, 720) }] });
 is('C: with the DRC-03 set off, no Table 14 line open', w2.diffs.filter((d) => d.key.startsWith('g9.t14') && d.open).length, 0);
+w2 = E.computeWorkings(d2, { ...ctx, setOffs: [{ side: 'output', method: 'gstr3b', gstr3bPeriod: '05/2026', tax: T(0, 720, 720) }] });
+is('C: a next-FY GSTR-3B set-off backs Table 14 paid', w2.diffs.filter((d) => d.key.startsWith('g9.t14') && d.open).length, 0);
+w2 = E.computeWorkings(d2, { ...ctx, setOffs: [{ side: 'output', method: 'gstr3b', gstr3bPeriod: '03/2026', tax: T(0, 720, 720) }] });
+is('C: a GSTR-3B of this FY does not back Table 14 paid', line(w2, 'g9.t14.drc03')?.open, true);
+w2 = E.computeWorkings(d2, { ...ctx, setOffs: [{ side: 'output', method: 'gstr3b', gstr3bPeriod: '05/2026', tax: T(0, 500, 500) }] });
+is('C: a part set-off leaves the rest open', line(w2, 'g9.t14.drc03')?.open, true);
 // D: a typed-over system figure opens a line.
 const P2 = await load('src/lib/gstr9/portalImport.ts');
 const typed = P2.applyHandEdits(d2.portal, [{ path: 'gstr9.table4.b2c.t', value: 108000 }]);
