@@ -136,6 +136,28 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   eq('monthly client: Apr/May not fetched', wm.diffs.some((x) => x.key === 'dto.no3b') ? 1 : 0, 1);
 }
 
+// QRMP by the scheme then in force (17 Dec 2026): a client Regular from 10 Apr 2026 filed FY 2025-26 quarterly.
+{
+  const Q = await load('src/lib/gstr9/qrmpQuarters.ts');
+  const hist = [{ old_scheme: 'IFF', new_scheme: 'Regular', effective_from_date: '2026-04-10' }];
+  eq('left QRMP after the year: 4 quarters', Q.qrmpQuarterEnds('2025-26', 'Regular', hist).length, 4);
+  eq('the next FY: monthly', Q.qrmpQuarterEnds('2026-27', 'Regular', hist).length, 0);
+  eq('joined QRMP from Oct: 2 quarters', Q.qrmpQuarterEnds('2025-26', 'IFF', [{ old_scheme: 'Regular', new_scheme: 'IFF', effective_from_date: '2025-10-01' }]).length, 2);
+  eq('no history: today\'s type', Q.qrmpQuarterEnds('2025-26', 'IFF', []).length, 4);
+  // Books spread monthly, 3B paid per quarter: each quarter ties within the tolerance, so no reason is asked.
+  const d = D.emptyDocs();
+  d.settings.tolerance = 10;
+  ['apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec', 'jan', 'feb', 'mar'].forEach((m) => { d.duties_output.months[m].sales = { i: 0, c: 2381.4, s: null, x: 0 }; });
+  d.duties_output.months.mar.sales = { i: 0, c: 2381, s: null, x: 0 };
+  ['jun', 'sep', 'dec', 'mar'].forEach((m) => { d.portal.months[m].outTax = { i: 0, c: 7144.2, s: 7144.2, x: 0 }; d.portal.monthMeta[m] = { source: 'as_filed_3b' }; });
+  const c25 = { ...ctx, financialYear: '2025-26' };
+  const wq = E.computeWorkings(d, { ...c25, quarterly: true, quarterlyEnds: Q.qrmpQuarterEnds('2025-26', 'Regular', hist) });
+  eq('quarter lines: none open', wq.diffs.filter((x) => x.key.startsWith('dto.') && x.key !== 'dto.pl' && x.open).length, 0);
+  eq('Jan–Mar off by 0.40 only', wq.diffs.find((x) => x.key === 'dto.mar').diff.c, -0.4);
+  const wr = E.computeWorkings(d, { ...c25, quarterlyEnds: [] });
+  eq('read as monthly: quarter months open', wr.diffs.filter((x) => /^dto\.(jun|sep|dec|mar)$/.test(x.key) && x.open).length, 4);
+}
+
 // 8G typed from the bills of entry: what was paid and not availed lapses in 8J.
 {
   const d = D.emptyDocs();

@@ -735,7 +735,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // quarter whose last month has a 3B on a side and whose first two months have none is compared as
   // a quarter: books of the three months against that one 3B (the last month carries the difference).
   const quarterEnds = (present: Record<MonthKey, boolean>): MonthKey[] =>
-    !ctx.quarterly ? [] : QUARTERS.filter(([a, b, c]) => present[c] && !present[a] && !present[b]).map((q) => q[2]);
+    QUARTERS.filter(([a, b, c]) => (ctx.quarterlyEnds ? ctx.quarterlyEnds.includes(c) : !!ctx.quarterly)
+      && present[c] && !present[a] && !present[b]).map((q) => q[2]);
   const qOut = quarterEnds(outPresent);
   const qItc = quarterEnds(itcPresent);
   const inQuarter = (ends: MonthKey[], m: MonthKey) => QUARTERS.some((q) => ends.includes(q[2]) && q.includes(m));

@@ -1005,6 +1005,9 @@ export interface WorkspaceContext {
   noItcBuilder: boolean;
   /** QRMP client (registration type IFF): GSTR-3B is filed quarterly. */
   quarterly?: boolean;
+  /** Quarter-end months of the FY whose GSTR-3B is quarterly, from the scheme in force then
+   *  (client_scheme_history, qrmpQuarters.ts). Given, it decides per quarter in place of `quarterly`. */
+  quarterlyEnds?: MonthKey[];
   /**
    * GSTR-9C is not being filed for this FY (applicability.ts says so): its form reasons
    * (Tables 6, 8, 10, 13, 15) are then not required. Unknown or omitted = required.

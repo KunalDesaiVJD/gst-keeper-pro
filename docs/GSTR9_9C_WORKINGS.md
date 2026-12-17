@@ -625,6 +625,12 @@ screen where it applies.
     months have none is compared as a quarter: the three months of books
     against that one 3B (`dto.<month>` / `dti.<month>` of the last month,
     which carries the whole difference). A month-wise filer is unchanged.
+    Who is QRMP is decided per quarter by the scheme in force at the
+    quarter's first month (`client_scheme_history`, else today's
+    registration type; `src/lib/gstr9/qrmpQuarters.ts`, 17 Dec 2026): a
+    client that moved to Regular after the year (e.g. from 10 Apr 2026)
+    still filed that FY quarterly, so its quarters are compared as quarters
+    and a quarter within the tolerance needs no reason.
 27. **GSTR-9C 9K2** takes the Sales ledgers tagged 4G1 (an e-commerce
     operator's u/s 9(5) supplies), whatever their rate.
 28. **GSTR-3B 4(D) from July 2022 is 4D(2) only.** Notification 14/2022-CT

@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { computeWorkings, signoffBlockers, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
+import { qrmpQuarterEnds } from '@/lib/gstr9/qrmpQuarters';
 import { filedG9Ties, g9TieLegacyFor, type FiledG9Ties } from '@/lib/gstr9/filedG9Ties';
 import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
@@ -221,11 +222,17 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const scope = useRef(`${client.id}|${financialYear}`);
   const noItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'NO_ITC';
   // GSTR-9C's own reasons tables are required only when 9C is filed (or that is not yet known).
-  const { result: applicable } = useApplicability(client, financialYear);
+  const { result: applicable, schemes } = useApplicability(client, financialYear);
   // Table 17 compulsory or not (Settings → Controls, gstr9_hsn_required; the database checks the same).
   const hsnRequired = useHsnRequired(client.id, financialYear);
   const no9c = !!applicable && applicable.gstr9 !== 'unknown' && !applicable.file9c;
-  const quarterly = client.registration_type === 'IFF';
+  // QRMP quarters from the scheme in force in the year (a client that left QRMP later still filed this FY
+  // quarterly), so a quarterly GSTR-3B is compared with the quarter's three months of books.
+  const quarterlyEnds = useMemo(
+    () => qrmpQuarterEnds(financialYear, client.registration_type, schemes),
+    [financialYear, client.registration_type, schemes],
+  );
+  const quarterly = quarterlyEnds.length > 0;
   const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod })), [setOffs]);
   // The part of the year the client was active (deactivated or cancelled during it: a part-year working).
   const activeSpan = useMemo(() => activePeriod({
@@ -244,8 +251,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const payR43Legacy = payR43LegacyFor(period);
   const payR42Legacy = payR42LegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
