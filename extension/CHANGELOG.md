@@ -2,6 +2,12 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-18 — 0.21.10: a reversal ledger month with no data is a nil pull (v0.21.10)
+
+- **"No Data found for the selected period" is a loaded, empty month**, not "the page never confirmed the period" (`loadLedgerPeriod` returns `{ ok, empty }`; only words that came up after this GO count, or, when they were already on the page, words still the only answer 20 seconds on). Found by 0.21.8's reason on Sitaram Developers, Nov 2026, and the cause of NCP's Nov 2026 lock.
+- **Suspended Reco, an empty month:** the 12 months up to the month's end are read, since a balance carried from before shows no row in an empty month; their Closing Balance is the month's closing and is saved. Only when they are empty too is the month saved as nil (`reco_record_pull` with `p_no_rows`, "no balance on the portal for the month"). A wider range that does not load saves nothing and says why (`reco_pull_failed`).
+- `test/16-reco-pull-gate.test.mjs` covers the empty load, the carried balance, the nil save and the failure; `test/17-actor-headers.test.mjs` expects 0.21.10.
+
 ## 2026-12-18 — 0.21.9: a filed return's PDF that does not come says why (v0.21.9)
 
 V J Desai & Co LLP, GSTR-3B 10/2026 (18 Dec 2026): the pull read the ARN and the filing date, but no PDF reached the checker in the 25 seconds it waited after clicking "DOWNLOAD FILED GSTR-3B", and the row said only "No PDF came from the portal's download".
