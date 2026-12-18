@@ -41,6 +41,7 @@ import {
   receivableSavePayload, recordManualOpening, recordOverride, recoLogActionLabel, recoScope, UNSAVED_BOOKS_MESSAGE,
   type OpeningSource, type RecoLogEntry,
 } from '@/lib/recoSources';
+import RecoPullFailedNote from '@/components/reco/RecoPullFailedNote';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
@@ -1261,6 +1262,7 @@ const GstReceivableRecoPage: React.FC = () => {
                             Pull this from the portal. If the pull cannot read it (a Nil month included), someone holding Allow a manual upload can allow a manual entry here; then use Not Applicable or Upload.
                           </p>
                         )}
+                        {!isPulled && <RecoPullFailedNote log={recoLog} names={names} />}
                       </div>
                     </td>
                     <td className={cn(NUM, 'align-top')}>{formatNumber(openingIgst)}</td>

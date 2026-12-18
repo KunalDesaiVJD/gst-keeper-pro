@@ -2,6 +2,13 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-18 — 0.21.8: a reco pull that saves nothing says why (v0.21.8)
+
+- **Every Suspended Reco / GST Receivable Reco pull path that saves nothing now writes its reason** to the app through the new `reco_pull_failed` (migration `20261219160000`; a `pull_failed` line of `reco_opening_log`): the ledger form did not load, the month would not load (with the portal's period), no balance row and the page did not say the month is empty, or the save was refused. It carries what the portal page showed (`ledgerPageMessage`: its visible alerts, else the start of the statement, 600 characters at most). The reco page shows the latest under "Not pulled". Only for a pull an app user asked for; nothing is saved to the reco itself.
+- **An empty month is also read from "Record(s) not found" / "Data not available"** (`ledgerSaysNoRecords`), not only "No records found"; "Service not available" is not an empty month.
+- Why: NCP, Nov 2026: nine Pulls saved the credit ledger but never the reversal ledger, and the app showed only "Not pulled".
+- `test/16-reco-pull-gate.test.mjs` covers the wording and the reason written; `test/17-actor-headers.test.mjs` expects 0.21.8.
+
 ## 2026-12-14 — 0.21.6: this Chrome's device key on every request, and every sender checked (v0.21.6)
 
 - **The device key goes with every database request.** GST Keeper's database will soon refuse a request on the public key that proves no session; the extension holds no app session, so it proves the staff member who paired this Chrome instead: `x-gst-device: <chrome.storage.local.gstk_device_key>` (the key `appbridge.js` stores from `__gstkPairDevice`, 0.21.0) on every `/rest/v1` request (tables and RPCs, through `hdrs()` in background.js), every Storage upload (`uploadPdf`) and the popup's own reads (`db.js` `restGet` / `restRpc`). The extension calls no `/functions/v1`. A Chrome without a key sends none, and a refusal (401 / 403) then says "This Chrome is not paired with GST Keeper… Open GST Keeper (…) in this Chrome, reload the page and sign in" instead of a bare status code; with a key, a refusal keeps its status.
