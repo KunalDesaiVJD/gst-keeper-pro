@@ -1347,6 +1347,35 @@ must say whenever anything is still payable after the DRC-03 set-offs.
   the earlier register while locked). Check: `node scripts/verify-gstr9-books-portal.mjs`.
 - Workings locked before `PAY_R43_FROM` (`payables.ts`) keep Rule 42 and Rule 43 on the switch while locked. Check:
   `node scripts/verify-gstr9-rule42.mjs` case 22.
+- **Double-counting sweep (18 Dec 2026, after Hatish and Shreeji).** Same family of bugs, fixed together
+  (`sameMoney.ts`, `bvpRule.ts`, `engine.ts`, `remarkEffects.ts`; checks in `verify-gstr9-books-portal.mjs` and
+  `verify-remark-effects.mjs`):
+  - *RCM is in Annexure-1 paid and 4N vs Table 9.* Both compare books output tax **including RCM** with Table 9
+    (3.1(d) included), so an RCM line and `ann1.paid` closed DRC-03 are one difference. The output family now counts
+    the larger of (output part + RCM part) and its whole views (`ann1.paid`, `g9.4n9`); before, RCM was a family of
+    its own and was added again (2,500 + 2,500 owed shown as twice that).
+  - *Only the owed direction* (`drc03Owed`). A line's DRC-03 tax is, per head, books above the return for output
+    and RCM, the return above the books for ITC. A head running the other way (a payment under the wrong head, an
+    ITC under-claim) owes nothing; it used to be `abs()`, so IGST 32,000 paid instead of CGST + SGST 16,000 each
+    asked for IGST 32,000 as well.
+  - *Table 12 is never paid again by DRC-03.* The ITC lines carry the whole excess; what Table 12 shows reversed in
+    the next FY's GSTR-3B (and not already standing for a line closed "Reversed next FY (Table 12)") is taken off
+    the ITC family before the shortfall (gap 40,000, Table 12 25,000: DRC-03 15,000, not 40,000).
+  - *Only the same money absorbs a DRC-03 line.* The shortfall is measured against the clause 9 difference, GSTR-9C
+    Table 11 and row 4 (output), and row 3, GSTR-9C Table 16 and row 4 (input); never against RCM outside the books
+    (row 2), Rule 42 / 43, their interest or s.18(6) capital goods, which are other money.
+  - *Table 14 backing.* A DRC-03 set off against output lines closed as DRC-03 pays those lines, so it backs Table 14
+    paid only above their tax.
+  - *Remark effects once.* Applying a remark to a table adds only what the same difference's other applied lines do
+    not already hold (`effectsInTable` / `effectDelta`: `dti.may` and `itc.books` both applied to Table 12 put the
+    10,058.47 in once); Undo takes off only what no other applied line still holds, and never wipes another line's
+    Table 12 by putting it back on its computed figure. A total line (Table 4 total, Annexure-1 G) reads only what its
+    closed rows leave (`bvp.residual`). An AI reading never replaces the rules' "Paid through DRC-03".
+  - *Builder ITC reversal per project.* Each working's reversal (7C / 7D) and re-credit stand alone; one project's
+    re-credit no longer nets another's reversal.
+  - *Annexure-3* shows GSTR-9C Tables 11 / 16 as their own row, so its total equals the rows listed.
+  Workings locked before `PAY_DRC03_FROM` (now 03:55 UTC on 18 Dec 2026, when #435 went live) keep the earlier reading
+  while locked.
 
 ## 18. Why the system-computed GSTR-9 differs from GSTR-1 / GSTR-1A / 3B: the portal bridge (12 Dec 2026)
 

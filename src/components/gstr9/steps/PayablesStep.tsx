@@ -146,7 +146,7 @@ const PayablesStep: React.FC = () => {
           {w.payables.drc03Lines.length > 0 && (
             <SectionCard
               title="Books-vs-portal lines closed as “Paid through DRC-03”"
-              description="Their tax is what the client pays by DRC-03. It is shown beside the payable, not added to it: the clause 9 difference and the Annexure-3 rows already carry it, and adding would count it twice."
+              description="Their tax is what the client pays by DRC-03: each difference once, only the tax owed, less what Table 12 shows reversed next FY. What the clause 9 difference and Annexure-3 rows 1, 3 and 4 do not already carry for it is added to the payable as its own line."
             >
               <div className="overflow-x-auto rounded-md border">
                 <table className="w-full min-w-[720px] border-collapse text-sm" aria-label="Books-vs-portal lines paid through DRC-03">

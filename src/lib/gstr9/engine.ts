@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf, drc03TaxOnce } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, isItcLine } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -542,6 +542,8 @@ export interface Workings {
     rule4243: Tax;
     /** Books-vs-portal lines closed as "Paid through DRC-03" above what each side carries (18 Dec 2026), both sides. */
     drc03Bvp: Tax;
+    /** GSTR-9C Tables 11 and 16: additional amount payable above clause 9 / row 3 (Payables c11 + c16), both sides. */
+    c9c: Tax;
     total: Tax; // signed, as the Excel's D46: payables.output.net + payables.input.net
     payable: Tax; // = payables.totals.payable: MAX(net, 0) per side and head
     excessPaid: Tax; // MIN(net, 0) per side and head, shown positive
@@ -1094,7 +1096,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (k.f) r42Books.f += v;
     if (k.e) r42Books.e += v;
   });
-  const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear);
+  const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear, { netAcrossWorkings: !!ctx.payDrc03Legacy });
   const r42 = computeRule42({
     financialYear: ctx.financialYear,
     quarterly: !!ctx.quarterly,
@@ -1929,6 +1931,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // usually paid in that year's GSTR-3B, never by DRC-03. So a GSTR-3B set-off (output side, its filed copy on
   // record) in a return period after this FY ends backs Table 14 paid as a DRC-03 does. A GSTR-3B of this FY
   // does not: that tax is already in Table 9.
+  let t14Backing: { paid: Tax; next3b: Tax } | null = null;
   if (!bvpLegacy) {
     const t14Payable = tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable);
     const t14PaidG = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
@@ -1946,13 +1949,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       const setOffNext3b = addT(...liveSetOffs
         .filter((o) => o.side === 'output' && o.method === 'gstr3b' && isAfterFyPeriod(o.gstr3bPeriod, fyEnd))
         .map((o) => o.tax));
-      const notBacked = maxT0(subT(t14PaidG, addT(payOutput.setOffDrc03, setOffNext3b)));
-      if (isNonZeroT(notBacked)) {
-        push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a set-off in Payables (next FY GSTR-3B or DRC-03)', withT(0, notBacked), val(), {
-          direction: 'Paid − set off', aLabel: 'Paid without a set-off', bLabel: 'Nil',
-          mustTie: 'Record how Table 14 was paid on Payables (output side) as a set-off: GSTR-3B (the next FY month whose 3.1 carried the tax, with the filed copy) or DRC-03.',
-        });
-      }
+      // Pushed once the DRC-03 lines are known: a DRC-03 set off against output lines closed as "Paid through
+      // DRC-03" pays those lines, so it backs Table 14 only above their tax (18 Dec 2026 sweep).
+      t14Backing = { paid: t14PaidG, next3b: setOffNext3b };
     }
   }
   // A system-computed GSTR-9 figure typed over by hand (12 Dec 2026): the books are compared with the typed
@@ -2061,26 +2060,45 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 
-  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03, so
-  // Payables shows them beside the payable it carries (they are not added: the clause 9 difference and
-  // Annexure-3 rows already hold most of them, and adding would count the tax twice).
+  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03.
+  // Each line's tax is the part owed, per head (drc03Owed, 18 Dec 2026): a head running the other way (output
+  // paid above the books, ITC claimed below them, a payment under the wrong head) is never tax due. Workings
+  // locked before PAY_DRC03_FROM keep the earlier reading (every head, either way) while locked.
   const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
     .filter((d) => d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03')
-    .map((d) => ({ key: d.key, step: d.step, label: d.label, tax: { i: Math.abs(d.bvp!.residual.i), c: Math.abs(d.bvp!.residual.c), s: Math.abs(d.bvp!.residual.s), x: Math.abs(d.bvp!.residual.x) } }));
+    .map((d) => {
+      const r = d.bvp!.residual;
+      const tax = ctx.payDrc03Legacy
+        ? { i: Math.abs(r.i), c: Math.abs(r.c), s: Math.abs(r.s), x: Math.abs(r.x) }
+        : drc03Owed(d.key, r);
+      return { key: d.key, step: d.step, label: d.label, tax };
+    });
+  // The ITC lines carry the whole excess over the books; what Table 12 shows reversed in the next FY's GSTR-3B is
+  // not paid by DRC-03 (and Annexure-3 row 3 already carries only the rest), so it is taken off once (18 Dec 2026):
+  // the part of Table 12 not already standing for ITC lines closed as "Reversed next FY (Table 12)".
+  const t12Used = drc03TaxOnce(diffs
+    .filter((d) => d.bvp && d.requiresReason && isItcLine(d.key) && dispositionOf(d.justification) === 't12')
+    .map((d) => ({ key: d.key, tax: drc03Owed(d.key, d.bvp!.residual) })));
+  const drc03LessItc = ctx.payDrc03Legacy || t12Legacy ? undefined : maxT0(subT(t12, t12Used));
+  const isInputLine = (k: string) => /^(dti|itc|ann2)\./.test(k);
+  const drc03Side = (side: 'output' | 'input') =>
+    drc03TaxOnce(drc03Lines.filter((l) => isInputLine(l.key) === (side === 'input')), { lessItc: drc03LessItc });
   // POSITION (18 Dec 2026, Kunal): a line closed as "Paid through DRC-03" is tax the client pays by DRC-03, even
   // when the year's other differences net its side of Payables to nil (e.g. last year's tax paid in April's
   // GSTR-3B against August's books tax not paid): an excess paid on one return is not a payment of another.
-  // So the tax such lines hold above what the side already carries is its own line in Payables, per head, and the
-  // voluntary DRC-03 is set off against it in the register. Only the shortfall is added, so tax the clause 9
-  // difference or an Annexure-3 row already carries is never counted twice. Workings locked before
-  // PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
+  // So the tax such lines hold above what the side already carries for the SAME money is its own line in
+  // Payables, per head, and the voluntary DRC-03 is set off against it in the register. The same money is the
+  // clause 9 difference, GSTR-9C Table 11 and Annexure-3 row 4 on the output side, and Annexure-3 row 3 (excess
+  // ITC), GSTR-9C Table 16 and row 4 on the input side. RCM outside the books (row 2), Rule 42 / 43, their
+  // interest and s.18(6) capital goods are other money and never absorb it (18 Dec 2026 sweep). Workings locked
+  // before PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
   if (!bvpLegacy && !ctx.payDrc03Legacy && drc03Lines.length) {
-    const isInputLine = (k: string) => /^(dti|itc|ann2)\./.test(k);
-    const drc03Side = (side: 'output' | 'input') =>
-      drc03TaxOnce(drc03Lines.filter((l) => isInputLine(l.key) === (side === 'input')));
-    const shortOut = maxT0(subT(drc03Side('output'), payOutput.payable));
-    const shortIn = maxT0(subT(drc03Side('input'), payInput.payable));
-    const drc03Label = 'Books-vs-portal lines closed as “Paid through DRC-03”, above what this side already carries (voluntary DRC-03)';
+    const sameMoney = (side: 'output' | 'input') => maxT0(addT(...(side === 'output' ? outputComponents : inputComponents)
+      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other'] : ['excessItc', 'c16', 'other']).includes(c.key))
+      .map((c) => c.value)));
+    const shortOut = maxT0(subT(drc03Side('output'), sameMoney('output')));
+    const shortIn = maxT0(subT(drc03Side('input'), sameMoney('input')));
+    const drc03Label = 'Books-vs-portal lines closed as “Paid through DRC-03”, above what this side already carries for them (voluntary DRC-03)';
     if (isNonZeroT(shortOut)) {
       outputComponents.push({ key: 'drc03Bvp', label: drc03Label, value: shortOut, own: true });
       payOutput = payableSide('output', outputComponents);
@@ -2099,6 +2117,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
       diffs.forEach((d) => {
         if (d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03') d.untied = d.open || drc03Unpaid;
+      });
+    }
+  }
+  if (t14Backing) {
+    const drc03ForT14 = ctx.payDrc03Legacy ? payOutput.setOffDrc03 : maxT0(subT(payOutput.setOffDrc03, drc03Side('output')));
+    const notBacked = maxT0(subT(t14Backing.paid, addT(drc03ForT14, t14Backing.next3b)));
+    if (isNonZeroT(notBacked)) {
+      push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a set-off in Payables (next FY GSTR-3B or DRC-03)', withT(0, notBacked), val(), {
+        direction: 'Paid − set off', aLabel: 'Paid without a set-off', bLabel: 'Nil',
+        mustTie: 'Record how Table 14 was paid on Payables (output side) as a set-off: GSTR-3B (the next FY month whose 3.1 carried the tax, with the filed copy) or DRC-03. A DRC-03 set off for lines closed as “Paid through DRC-03” backs Table 14 only above their tax.',
       });
     }
   }
@@ -2182,6 +2210,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: cg.notDone,
       rule4243: ann3Rule4243,
       drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
+      c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
       total: ann3Total, payable: ann3Payable, excessPaid: ann3Excess, alreadyPaid,
       balance: ann3Balance,
     },
@@ -2195,7 +2224,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       },
       notCarried: payNotCarried,
       drc03Lines,
-      drc03Tax: drc03TaxOnce(drc03Lines),
+      drc03Tax: drc03TaxOnce(drc03Lines, { lessItc: drc03LessItc }),
     },
     gstr9c: {
       t5: { A: t5A, P: t5P, Q: t5Q, R: t5Q - t5P, rows: t5Rows, OCg: t5OCg },

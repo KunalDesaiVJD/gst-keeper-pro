@@ -131,7 +131,7 @@ export function payR42LegacyFor(period: { status?: string | null; locked_at?: st
  * can be set off even when the year's other differences net the side to nil. Workings locked before it keep the
  * earlier register while locked.
  */
-export const PAY_DRC03_FROM = '2026-12-18T05:00:00Z';
+export const PAY_DRC03_FROM = '2026-12-18T03:55:00Z';
 
 export function payDrc03LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
   if (!period || period.status !== 'locked') return false;
