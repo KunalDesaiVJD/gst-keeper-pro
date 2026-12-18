@@ -627,6 +627,20 @@ export interface Gstr9ManualDoc {
     demandPaid: Tax & { interest: number; penalty: number; lateFee: number; others: number };
     demandPending: Tax & { interest: number; penalty: number; lateFee: number; others: number };
   };
+  /**
+   * Where Table 15 was last filled from the portal's refunds and demands (18 Dec 2026, §19 of
+   * docs/GSTR9_9C_WORKINGS.md, t15Portal.ts): when, on which reading of "the FY", how many applications
+   * and orders, and the figures written then (a cell that differs now was typed over). Optional.
+   */
+  t15Portal?: {
+    appliedAt: string;
+    basis: 'in_fy' | 'of_fy';
+    refunds: number;
+    demands: number;
+    /** Last successful refunds sync of the client when filled (null = never). */
+    syncedAt: string | null;
+    applied: Record<string, Record<string, number>>;
+  };
   t16: {
     compositionSupplies: number;
     deemedSupply: ValTax;

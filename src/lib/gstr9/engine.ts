@@ -517,6 +517,8 @@ export interface Workings {
     /** Tables 14–19 are typed on the GSTR-9 step; passed through so exports read everything from workings. */
     t14: Gstr9ManualDoc['t14'];
     t15: Gstr9ManualDoc['t15'];
+    /** Where Table 15 was filled from the portal (t15Portal.ts), for the exports' note. */
+    t15Portal: Gstr9ManualDoc['t15Portal'] | null;
     t16: Gstr9ManualDoc['t16'];
     t17: Array<HsnRow & { tax: Tax }>;
     t18: Array<HsnRow & { tax: Tax }>;
@@ -2317,7 +2319,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
-      t14: G.t14, t15: G.t15, t16: G.t16,
+      t14: G.t14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,
       t17: (G.t17 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t18: (G.t18 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t19: G.t19,
