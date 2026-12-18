@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, isItcLine } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, partDiffs, splitOf } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -1573,14 +1573,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const closedOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): boolean => {
     const jb = J[key] || null;
     const disp = dispositionOf(jb);
+    const split = splitOf(jb);
     const text = (jb?.text ?? '').trim();
-    if (!disp || disp === 'timing' || !text) return false;
+    if ((!disp && !split) || disp === 'timing' || !text) return false;
     if (jb?.diffAt) {
       const at = { ...val(), ...jb.diffAt };
       if (Math.max(maxAbs(subV(diff, at)), hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9) return false;
     }
     return !bvpProblem({
-      key, disposition: disp, text, diff: itcFlip ? negV(diff) : diff, hasTax: true, hasTaxable, tol,
+      key, disposition: disp, split, text, diff: itcFlip ? negV(diff) : diff, hasTax: true, hasTaxable, tol,
       t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, yearDiff: null,
     });
   };
@@ -1651,7 +1652,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       const problem = needs
         ? bvpProblem({
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
-          key, disposition: dispositionOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
+          key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
           t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff,
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
@@ -1664,7 +1665,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         justification: jb, stale: staleB,
         open,
         bvp: { problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs },
-        untied: open || (needs && dispositionOf(jb) === 'drc03' && drc03Unpaid),
+        untied: open || (needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
       });
       return;
     }
@@ -1784,8 +1785,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
       const key = `dti.${m}`;
       prev6a1ByKey[key] = left;
-      if (dispositionOf(J[key]) !== 'prev6a1') return;
-      const over = subT(dtiMonths[m].asPer3B, dtiBooksOf(m));
+      if (!hasDisposition(J[key], 'prev6a1')) return;
+      // A split line takes only its 6A1 part (18 Dec 2026).
+      const over = negT(partDiffs(J[key], withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B))).find((p) => p.disposition === 'prev6a1')!.diff);
       left = subT(left, { i: Math.max(0, over.i), c: Math.max(0, over.c), s: Math.max(0, over.s), x: Math.max(0, over.x) });
     });
   }
@@ -2068,9 +2070,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // paid above the books, ITC claimed below them, a payment under the wrong head) is never tax due. Workings
   // locked before PAY_DRC03_FROM keep the earlier reading (every head, either way) while locked.
   const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
-    .filter((d) => d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03')
+    .filter((d) => d.bvp && d.requiresReason && hasDisposition(d.justification, 'drc03'))
     .map((d) => {
-      const r = d.bvp!.residual;
+      // A split line carries only its DRC-03 part (18 Dec 2026).
+      const r = partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 'drc03')!.diff;
       const tax = ctx.payDrc03Legacy
         ? { i: Math.abs(r.i), c: Math.abs(r.c), s: Math.abs(r.s), x: Math.abs(r.x) }
         : drc03Owed(d.key, r);
@@ -2080,8 +2083,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // not paid by DRC-03 (and Annexure-3 row 3 already carries only the rest), so it is taken off once (18 Dec 2026):
   // the part of Table 12 not already standing for ITC lines closed as "Reversed next FY (Table 12)".
   const t12Used = drc03TaxOnce(diffs
-    .filter((d) => d.bvp && d.requiresReason && isItcLine(d.key) && dispositionOf(d.justification) === 't12')
-    .map((d) => ({ key: d.key, tax: drc03Owed(d.key, d.bvp!.residual) })));
+    .filter((d) => d.bvp && d.requiresReason && isItcLine(d.key) && hasDisposition(d.justification, 't12'))
+    .map((d) => ({ key: d.key, tax: drc03Owed(d.key, partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 't12')!.diff) })));
   const drc03LessItc = ctx.payDrc03Legacy || t12Legacy ? undefined : maxT0(subT(t12, t12Used));
   const isInputLine = (k: string) => /^(dti|itc|ann2)\./.test(k);
   const drc03Side = (side: 'output' | 'input') =>
@@ -2119,7 +2122,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ann3Balance = addT(payOutput.balance, payInput.balance);
       drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
       diffs.forEach((d) => {
-        if (d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03') d.untied = d.open || drc03Unpaid;
+        if (d.bvp && d.requiresReason && hasDisposition(d.justification, 'drc03')) d.untied = d.open || drc03Unpaid;
       });
     }
   }
@@ -2309,8 +2312,10 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   if (d.bvp) {
     // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".
     const disp = dispositionOf(d.justification);
-    if (d.open) return { kind: 'open', label: disp ? 'Disposition incomplete' : 'Disposition needed' };
+    const split = splitOf(d.justification);
+    if (d.open) return { kind: 'open', label: disp || split ? 'Disposition incomplete' : 'Disposition needed' };
     if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'DRC-03 not set off' };
+    if (d.requiresReason && split) return { kind: 'justified', label: `Split: ${split.map((p) => BVP_LABEL[p.disposition]).join(' + ')}` };
     if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }

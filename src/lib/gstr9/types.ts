@@ -899,10 +899,22 @@ export interface RemarkEffect {
 /** What happened to a books-vs-portal difference (bvpRule.ts, 11 Dec 2026). */
 export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing' | 't12' | 't13' | 'lapsed' | 'rev3b' | 'prev6a1';
 
+export interface BvpSplitPart {
+  disposition: BvpDisposition;
+  amount: ValTax;
+}
+
 export interface Justification {
   text: string;
   /** Books-vs-portal lines only: what happened to the difference. Without it such a line stays open (bvpRule.ts). */
   disposition?: BvpDisposition;
+  /**
+   * Books-vs-portal lines only: the difference split across two or more dispositions (18 Dec 2026), e.g. IGST
+   * reversed next FY (Table 12) and CGST / SGST paid through DRC-03. Each part's `amount` is how much of the
+   * difference it covers per head (and value), as a positive figure, the sign following the line's difference;
+   * the parts add up to the whole difference. When present, `disposition` is not set (bvpRule.ts splitOf).
+   */
+  split?: BvpSplitPart[];
   /** The difference (per head) the justification was written against — reopens when it moves. */
   diffAt: ValTax;
   by: string | null;

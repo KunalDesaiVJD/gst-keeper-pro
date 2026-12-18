@@ -340,5 +340,32 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('drc03Owed: ITC month with the return above the books owes it', over.c, 20000);
 }
 
+// ---- 18 Dec 2026: one line split across reasons (Kunal: IGST reversed next FY in Table 12, CGST / SGST by DRC-03) ----
+{
+  // dti line, return − books (flipped): IGST 6,104.20, CGST 2,790, SGST 2,790 claimed above the books; Table 12 holds IGST only.
+  const diff = v(0, 6104.2, 2790, 2790);
+  const t12only = T(6104.2, 0, 0);
+  const S = (split, text = 'IGST reversed in June 2026 3B; CGST/SGST paid by DRC-03 ARN AD240626000123', extra = {}) =>
+    B.bvpProblem({ key: 'dti.mar', disposition: undefined, split, text, diff, hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, t12: t12only, ...extra });
+  is('split: the whole line on Table 12 is refused (Table 12 short)', P('dti.mar', 't12', diff, { t12: t12only }) !== null, true);
+  is('split: Table 12 IGST + DRC-03 CGST/SGST closes', S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }]), null);
+  is('split: the DRC-03 part still needs the DRC-03 named', S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }], 'IGST reversed in June 2026').startsWith('Paid through DRC-03 part'), true);
+  is('split: a head left in no part is refused', /SGST 2,790.00 of the difference is in no part/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 0) }]) ?? ''), true);
+  is('split: parts above the difference are refused', /more than the difference/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 100, 2790, 2790) }]) ?? ''), true);
+  is('split: each part checked on its own (Table 12 part too big)', /^Reversed next FY \(Table 12\) part: Table 12 holds less/.test(S([{ disposition: 't12', amount: v(0, 6104.2, 2790) }, { disposition: 'drc03', amount: v(0, 0, 0, 2790) }]) ?? ''), true);
+  is('split: timing is never a part', /cannot be one part/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }]) ?? ''), true);
+  is('split: a reason picked twice is refused', /picked twice/.test(S([{ disposition: 'drc03', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }]) ?? ''), true);
+  const j = { text: 'x', split: [{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }] };
+  is('split: dispositionOf is none (no single reason)', B.dispositionOf(j), undefined);
+  is('split: hasDisposition finds the DRC-03 part', B.hasDisposition(j, 'drc03'), true);
+  // Raw dti residual is books − return (negative): the DRC-03 part takes its sign, so drc03Owed reads CGST / SGST only.
+  const drcPart = B.partDiffs(j, v(0, -6104.2, -2790, -2790)).find((p) => p.disposition === 'drc03').diff;
+  const owed = B.drc03Owed('dti.mar', drcPart);
+  is('split: Payables carries only the DRC-03 part (IGST 0)', owed.i, 0);
+  is('split: Payables carries only the DRC-03 part (CGST 2,790)', owed.c, 2790);
+  const t12Part = B.partDiffs(j, v(0, -6104.2, -2790, -2790)).find((p) => p.disposition === 't12').diff;
+  is('split: Table 12 part is IGST alone', [B.drc03Owed('dti.mar', t12Part).i, B.drc03Owed('dti.mar', t12Part).c].join(), '6104.2,0');
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');

@@ -24,6 +24,11 @@
 //               this FY shows it in 6A1, out of 6B, 7J and 8B. 6A1 must hold the difference after earlier
 //               months' share, and only a GSTR-3B up to November (s.16(4)) may carry it (15 Dec 2026)
 // Tables 10 / 11 must hold at least this line's own difference (12 Dec 2026), not merely a figure.
+// Split (18 Dec 2026, Kunal): one line may carry two or more dispositions, each for part of the difference per
+// head (e.g. IGST reversed next FY in Table 12, CGST / SGST paid through DRC-03). Each part is checked on its own
+// amount exactly as a whole-line disposition is, the parts must add up to the whole difference on every head,
+// a reason is picked once, and "timing" is never a part (a timing line evens out whole). Payables carries only
+// the DRC-03 part, Table 12 / 13 / 6A1 hold only their parts.
 // A free-text remark alone no longer closes such a line. A books error is corrected in the books
 // (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
 //
@@ -32,7 +37,7 @@
 // GSTR-9C JSON for a client filing both; Verify and Review & lock of a 9C client are never
 // stopped (the JSON is the block). Workings locked before BVP_FROM keep the earlier rule.
 
-import { FY_MONTHS, type BvpDisposition, type Justification } from './types';
+import { FY_MONTHS, type BvpDisposition, type BvpSplitPart, type Justification } from './types';
 
 /** When the rule took effect: workings locked before it keep the earlier (free-text) rule while locked. */
 export const BVP_FROM = '2026-12-11T13:00:00Z';
@@ -61,10 +66,38 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
 /** A remark effect the preparer recorded stands for the disposition it names, when none was picked (11 Dec 2026). */
 const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11', next_fy_t12: 't12', next_fy_t13: 't13', prev_fy_itc: 'prev6a1' };
 
-export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect'> | null | undefined): BvpDisposition | undefined {
+export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined): BvpDisposition | undefined {
   if (!j) return undefined;
+  if (splitOf(j)) return undefined;
   if (j.disposition) return j.disposition;
   return j.effect && j.effect.status === 'applied' ? EFFECT_DISPOSITION[j.effect.kind] : undefined;
+}
+
+/** The line's split, when it has two or more parts (else undefined: one disposition, or none). */
+export function splitOf(j: Pick<Justification, 'split'> | null | undefined): BvpSplitPart[] | undefined {
+  return j?.split && j.split.length >= 2 ? j.split : undefined;
+}
+
+type VT = { t: number; i: number; c: number; s: number; x: number };
+const sgn = (n: number) => (n < 0 ? -1 : 1);
+
+/**
+ * The line's difference by disposition, in the reading of `diff` (whatever sign it carries): one entry with the
+ * whole difference for a single disposition, one per part for a split (the part's amount taking `diff`'s sign).
+ */
+export function partDiffs(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, diff: VT): Array<{ disposition: BvpDisposition | undefined; diff: VT }> {
+  const split = splitOf(j);
+  if (!split) return [{ disposition: dispositionOf(j), diff }];
+  return split.map((p) => ({
+    disposition: p.disposition,
+    diff: { t: sgn(diff.t) * Math.abs(p.amount.t ?? 0), i: sgn(diff.i) * Math.abs(p.amount.i ?? 0), c: sgn(diff.c) * Math.abs(p.amount.c ?? 0), s: sgn(diff.s) * Math.abs(p.amount.s ?? 0), x: sgn(diff.x) * Math.abs(p.amount.x ?? 0) },
+  }));
+}
+
+/** The line is closed (wholly or in part) with this disposition. */
+export function hasDisposition(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, key: BvpDisposition): boolean {
+  const split = splitOf(j);
+  return split ? split.some((p) => p.disposition === key) : dispositionOf(j) === key;
 }
 
 const MONTH_LINE = new RegExp(`^(rcm|dto|dti)\\.(${FY_MONTHS.join('|')})$`);
@@ -156,6 +189,8 @@ export const namesDrc03 = (text: string | null | undefined): boolean => /\bdrc[\
 /** The line's step-by-step guide when a disposition cannot close it (null = it closes). */
 export interface BvpCheckInput {
   disposition: BvpDisposition | undefined;
+  /** The difference split across dispositions (types.ts Justification.split); `disposition` is then ignored. */
+  split?: BvpSplitPart[];
   text: string;
   /** books − portal, per head. */
   diff: { t: number; i: number; c: number; s: number; x: number };
@@ -206,6 +241,7 @@ function shortOf(need: { t?: number; i: number; c: number; s: number; x: number 
 }
 
 export function bvpProblem(x: BvpCheckInput): string | null {
+  if (x.split && x.split.length >= 2) return splitProblem(x, x.split);
   if (x.disposition && x.key && !bvpDispositionsFor(x.key).some((d) => d.key === x.disposition)) {
     return `"${BVP_LABEL[x.disposition]}" does not fit this line. Pick one of the choices shown.`;
   }
@@ -304,6 +340,36 @@ export function bvpProblem(x: BvpCheckInput): string | null {
     default:
       return 'Pick what happened to this difference.';
   }
+}
+
+/** A split line: the parts cover the whole difference, each closes its own part (18 Dec 2026). */
+function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
+  const tol = x.tol + 1e-9;
+  if (!x.text.trim()) return 'Give the remark for this difference.';
+  const seen = new Set<BvpDisposition>();
+  for (const p of split) {
+    if (p.disposition === 'timing') return 'A timing difference evens out whole within the year; it cannot be one part of a split. Pick another reason for each part.';
+    if (x.key && !bvpDispositionsFor(x.key).some((d) => d.key === p.disposition)) return `"${BVP_LABEL[p.disposition] ?? p.disposition}" does not fit this line. Pick one of the choices shown.`;
+    if (seen.has(p.disposition)) return `"${BVP_LABEL[p.disposition]}" is picked twice. Pick each reason once and put its whole amount on it.`;
+    seen.add(p.disposition);
+    const any = (x.hasTaxable && Math.abs(p.amount.t ?? 0) > tol) || (x.hasTax && HEADS.some((h) => Math.abs(p.amount[h] ?? 0) > tol));
+    if (!any) return `"${BVP_LABEL[p.disposition]}" holds no amount. Enter its part of the difference, or take it out of the split.`;
+  }
+  // The parts add up to the whole difference, per head (and value).
+  const keys: Array<'t' | (typeof HEADS)[number]> = [...(x.hasTaxable ? (['t'] as const) : []), ...(x.hasTax ? HEADS : [])];
+  for (const k of keys) {
+    const placed = split.reduce((a, p) => a + Math.abs(p.amount[k] ?? 0), 0);
+    const whole = Math.abs(x.diff[k]);
+    const name = k === 't' ? 'taxable value' : HEAD_NAME[k];
+    if (placed - whole > tol) return `The parts add up to ${name} ${f2(placed)}, more than the difference of ${f2(whole)}. Reduce a part.`;
+    if (whole - placed > tol) return `${name} ${f2(whole - placed)} of the difference is in no part. Put it on one of the reasons (e.g. "Paid through DRC-03").`;
+  }
+  const parts = partDiffs({ split }, x.diff);
+  for (const p of parts) {
+    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff });
+    if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
+  }
+  return null;
 }
 
 /**
