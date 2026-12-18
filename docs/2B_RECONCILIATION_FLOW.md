@@ -934,6 +934,15 @@ and why. Filing Status says so whenever a GSTR-3B is moved away from Filed
 superadmin's, do that: Filed itself comes only from the portal pull or an
 attach the superadmin allowed, `docs/FILING_STATUS_PULL_ONLY.md`).
 
+Since 18 Dec 2026 (`20261219170000`) both steps are duties, not levels:
+Take off Filed asks `unfile_returns` and reopening asks `reopen_filed_month`
+(Settings, User Control, Roles & Responsibilities; ticked as before). Take off
+Filed on a GSTR-3B row offers to reopen the month at once with the same
+reason, and Import 2B's filed-month banner shows "Reopen this month" to a
+holder of the duty once the month's own GSTR-3B is no longer Filed and holds
+no ARN or filing source; otherwise the banner says why it stays filed (Unlock
+keeps the ARN, or a later month is filed).
+
 A return filed on the portal is never "Filed by mistake". Unlock leaves the
 row's ARN and filing source (`filed_source`) on it, because the return is
 still filed there, so the month stays prior: `twob_reopen_filed` refuses while
