@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Plus, XCircle } from 'lucide-react';
+import { CheckCircle2, Download, Loader2, Plus, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { hsnCheck, hsnRowForLedger } from '@/lib/gstr9/hsnCheck';
 import { addT, impliedRate, rateMismatch, rowTax } from '@/lib/gstr9/engine';
@@ -13,6 +13,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { HsnExcelActions } from './HsnExcel';
 import { FORM_GRID_MAX_H, FORM_HEAD_LABELS, particularsCol } from './helpers';
 import { FixedRow, FixedRowDef, lockFollowerRows, useFixedRows } from './hooks';
+import { T15SourceLine, useT15Portal } from './T15Portal';
 
 // ---------------------------------------------------------------------------
 // Table 15 — demands and refunds
@@ -70,9 +71,24 @@ export const Table15: React.FC = () => {
       ),
     ),
   ];
+  const portal = useT15Portal();
   return (
-    <SectionCard title="15 · Particulars of demands and refunds" description="Typed here — not part of the firm's sheet. As on the form, every row (refunds and demands) has interest, penalty, late fee and others.">
+    <SectionCard
+      title="15 · Particulars of demands and refunds"
+      description={<>
+        From the portal: the refund applications and demand orders (DRC-07) the Notices &amp; Litigation sync keeps for this client; every cell stays editable.
+        As on the form, every row (refunds and demands) has interest, penalty, late fee and others.
+        <span className="mt-1 block"><T15SourceLine meta={portal.meta} typedOver={portal.typedOver} /></span>
+      </>}
+      actions={
+        <Button size="sm" variant="outline" onClick={() => void portal.run()} disabled={portal.loading}
+          title="Reads the refund applications (RFD-01/04/06) and demand orders (DRC-07) of this FY from the Notices & Litigation data, and shows them against Table 15 before anything is written.">
+          {portal.loading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1 h-3.5 w-3.5" />} Fill from portal
+        </Button>
+      }
+    >
       <SheetGrid<T15Row> rows={rows} columns={columns} getRowId={(r) => r.id} onRowsChange={onRowsChange} readOnly={readOnly} label="GSTR-9 Table 15" />
+      {portal.dialog}
     </SectionCard>
   );
 };
