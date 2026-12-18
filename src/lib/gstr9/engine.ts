@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03TaxOnce } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -557,6 +557,8 @@ export interface Workings {
     notCarried: Array<{ key: string; label: string; value: Tax }>;
     /** Books-vs-portal lines closed as "Paid through DRC-03", with the tax of each (beside the payable, not added). */
     drc03Lines: Array<{ key: string; step: StepKey; label: string; tax: Tax }>;
+    /** Their tax with each difference counted once: a month line and the year line of the same ITC / output tax are one difference (bvpRule.ts drc03TaxOnce). */
+    drc03Tax: Tax;
   };
 
   gstr9c: {
@@ -2148,6 +2150,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       },
       notCarried: payNotCarried,
       drc03Lines,
+      drc03Tax: drc03TaxOnce(drc03Lines),
     },
     gstr9c: {
       t5: { A: t5A, P: t5P, Q: t5Q, R: t5Q - t5P, rows: t5Rows, OCg: t5OCg },

@@ -76,6 +76,46 @@ const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 /** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
 
+/**
+ * Which view of the same money a books-vs-portal line belongs to, for counting "Paid through DRC-03" tax once
+ * (18 Dec 2026). The same excess ITC shows on its GSTR-3B month (dti.may) and again on the year's 7J vs books
+ * (itc.books); the same short output tax on its month (dto.*), on its Table 4 row (out.*), on Annexure-1 payable vs
+ * paid and on 4N vs Table 9;
+ * RCM on its months or on the annual 4G line. Lines of one family are views of one difference: the months of a
+ * family add up to one view, and the family counts the largest view, per head. Any other line is its own family.
+ */
+function drc03View(key: string): { family: string; view: string } {
+  const m = /^(dti|dto|rcm)\.([a-z]+)$/.exec(key);
+  if (m && (FY_MONTHS as readonly string[]).includes(m[2])) {
+    return { family: m[1] === 'dti' ? 'itc' : m[1] === 'dto' ? 'out' : 'rcm', view: 'months' };
+  }
+  if (key === 'itc.books') return { family: 'itc', view: key };
+  if (key === 'ann1.paid' || key === 'g9.4n9') return { family: 'out', view: key };
+  // Table 4 rows, their total and Annexure-1 income (each takes off the rows already closed) add up to one view.
+  if (/^out\./.test(key) || key === 'ann1.income') return { family: 'out', view: 'table4' };
+  if (key === 'rcm.annual') return { family: 'rcm', view: key };
+  return { family: key, view: key };
+}
+
+/** The tax of the lines closed as "Paid through DRC-03", each difference counted once (drc03View). */
+export function drc03TaxOnce(lines: Array<{ key: string; tax: { i: number; c: number; s: number; x: number } }>): { i: number; c: number; s: number; x: number } {
+  const fam = new Map<string, Map<string, { i: number; c: number; s: number; x: number }>>();
+  lines.forEach((l) => {
+    const { family, view } = drc03View(l.key);
+    const views = fam.get(family) ?? new Map();
+    const t = views.get(view) ?? { i: 0, c: 0, s: 0, x: 0 };
+    views.set(view, { i: t.i + l.tax.i, c: t.c + l.tax.c, s: t.s + l.tax.s, x: t.x + l.tax.x });
+    fam.set(family, views);
+  });
+  const out = { i: 0, c: 0, s: 0, x: 0 };
+  fam.forEach((views) => {
+    const vs = [...views.values()];
+    (['i', 'c', 's', 'x'] as const).forEach((h) => { out[h] += Math.max(...vs.map((v) => v[h])); });
+  });
+  (['i', 'c', 's', 'x'] as const).forEach((h) => { out[h] = Math.round(out[h] * 100) / 100; });
+  return out;
+}
+
 /** The dispositions offered on a line (the rest cannot close it). */
 export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   // Table 7 against 4B(1): more reversed in GSTR-9 than in the 3Bs is paid by DRC-03; less is nothing due.
