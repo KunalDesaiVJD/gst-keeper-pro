@@ -15,8 +15,8 @@ import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
-import type { BvpDisposition, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_DISPOSITIONS, bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import type { BvpDisposition, BvpSplitPart, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
+import { BVP_DISPOSITIONS, BVP_LABEL, bvpDispositionsFor, dispositionOf, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
@@ -186,6 +186,88 @@ const diffSummary = (d: DiffLine): string => {
   return parts.join(' · ') || 'No difference';
 };
 
+// ── Split across reasons (18 Dec 2026) ──────────────────────────────────────────────
+type SplitKey = 't' | 'i' | 'c' | 's' | 'x';
+const SPLIT_HEAD: Record<SplitKey, string> = { t: 'Value', i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' };
+/** The figures a split places: value (when the line has one) and the tax heads that differ. */
+const splitKeys = (r: ValTax, d: DiffLine): SplitKey[] => [
+  ...(d.hasTaxable && Math.abs(r.t) > 0.004 ? (['t'] as const) : []),
+  ...(d.hasTax ? (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(r[h]) > 0.004) : []),
+];
+const r2 = (n: number) => Math.round(n * 100) / 100;
+/** The whole difference as positive amounts. */
+const splitWhole = (r: ValTax, d: DiffLine): ValTax => {
+  const a: ValTax = { t: 0, i: 0, c: 0, s: 0, x: 0 };
+  splitKeys(r, d).forEach((k) => { a[k] = r2(Math.abs(r[k])); });
+  return a;
+};
+/** What is not yet on any part, per figure (≥ 0). */
+const splitLeft = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): ValTax => {
+  const a = splitWhole(r, d);
+  splitKeys(r, d).forEach((k) => { a[k] = r2(Math.max(0, a[k] - split.reduce((s, p) => s + Math.abs(p.amount[k] ?? 0), 0))); });
+  return a;
+};
+const splitReady = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): boolean =>
+  split.length >= 2 && splitKeys(r, d).every((k) => Math.abs(Math.abs(r[k]) - split.reduce((s, p) => s + Math.abs(p.amount[k] ?? 0), 0)) < 0.005);
+
+/** The parts of a split difference: one row per reason, an amount per head that differs, and what is left to place. */
+const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (s: BvpSplitPart[]) => void; readOnly: boolean }> = ({ line, split, onChange, readOnly }) => {
+  const r = line.bvp?.residual ?? line.diff;
+  const keys = splitKeys(r, line);
+  const left = splitLeft(r, line, split);
+  const over = keys.filter((k) => split.reduce((s, p) => s + Math.abs(p.amount[k] ?? 0), 0) - Math.abs(r[k]) > 0.004);
+  // What is being typed, so "6104." keeps its point while the amount is read as a number.
+  const [raw, setRaw] = useState<Record<string, string>>({});
+  const set = (i: number, k: SplitKey, v: string) => {
+    setRaw((m) => ({ ...m, [`${split[i].disposition}.${k}`]: v }));
+    const n = Number(v.replace(/,/g, ''));
+    onChange(split.map((p, j) => (j === i ? { ...p, amount: { ...p.amount, [k]: Number.isFinite(n) ? Math.abs(n) : 0 } } : p)));
+  };
+  if (!split.length) return <div className="text-[11px] text-muted-foreground">Pick the first reason above.</div>;
+  return (
+    <div className="space-y-1 rounded-md border border-border bg-muted/30 p-1.5">
+      <table className="w-full text-[11px]">
+        <thead>
+          <tr className="text-muted-foreground">
+            <th className="py-0.5 text-left font-medium">Reason</th>
+            {keys.map((k) => <th key={k} className="py-0.5 pl-1 text-right font-medium">{SPLIT_HEAD[k]}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {split.map((p, i) => (
+            <tr key={p.disposition} className="border-t border-border/60">
+              <td className="py-0.5 pr-1 leading-tight">{BVP_LABEL[p.disposition]}</td>
+              {keys.map((k) => (
+                <td key={k} className="py-0.5 pl-1">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    disabled={readOnly}
+                    value={raw[`${p.disposition}.${k}`] ?? (p.amount[k] ? String(p.amount[k]) : '')}
+                    placeholder="0.00"
+                    onChange={(e) => set(i, k, e.target.value)}
+                    aria-label={`${BVP_LABEL[p.disposition]} ${SPLIT_HEAD[k]}`}
+                    className="h-6 w-full min-w-[64px] rounded border border-input bg-background px-1 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </td>
+              ))}
+            </tr>
+          ))}
+          <tr className="border-t border-border font-medium">
+            <td className="py-0.5">Left to place</td>
+            {keys.map((k) => (
+              <td key={k} className={cn('py-0.5 pl-1 text-right tabular-nums', left[k] > 0.004 || over.includes(k) ? 'text-destructive-strong' : 'text-success-strong')}>
+                {over.includes(k) ? 'Over' : fmtMoney(left[k])}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      {split.length < 2 && <div className="text-[11px] text-muted-foreground">Pick a second reason for the rest.</div>}
+    </div>
+  );
+};
+
 /**
  * Status + reason editor for one difference line. Shows "Matched", "Within
  * tolerance", "Reason needed", "Justified" or "Re-check" (the difference moved
@@ -199,6 +281,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
+  /** Split across reasons (18 Dec 2026): null = one reason for the whole difference. */
+  const [split, setSplit] = useState<BvpSplitPart[] | null>(null);
   if (!d) return null;
   const text = d.justification?.text?.trim() ?? '';
   const mag = Math.max(d.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(d.diff[h]))) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
@@ -283,7 +367,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   }
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? ''); setDisp(dispositionOf(d.justification) ?? null); } }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? ''); setDisp(dispositionOf(d.justification) ?? null); setSplit(splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } })) ?? null); } }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -330,28 +414,63 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
               <Note tone="info">The rows under this line close it: their differences are tied or disposed, and what is left is within tolerance.</Note>
             ) : (
               <>
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">What happened to this difference</div>
-                <div className="grid grid-cols-2 gap-1">
-                  {bvpDispositionsFor(d.key).map((o) => (
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">What happened to this difference</div>
+                  {!readOnly && d.requiresReason && (
                     <button
-                      key={o.key}
                       type="button"
-                      disabled={readOnly}
-                      title={o.hint}
+                      className="text-[11px] font-medium text-primary hover:underline"
+                      title={split ? 'One reason for the whole difference' : 'Part of the difference went one way, part another (e.g. IGST reversed next FY, CGST / SGST paid by DRC-03)'}
                       onClick={() => {
-                        setDisp(o.key);
-                        if (o.key === 'wrong_row' && pairedOffsets && !draft.trim()) setDraft(pairedOffsets.text);
+                        if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
+                        // Start the split with the reason picked so far holding the whole difference.
+                        setSplit(disp && disp !== 'timing' ? [{ disposition: disp, amount: splitWhole(d.bvp!.residual, d) }] : []);
                       }}
-                      className={cn(
-                        'rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors',
-                        disp === o.key ? 'border-primary bg-primary/10 font-medium text-foreground' : 'border-border text-muted-foreground hover:bg-muted/60',
-                      )}
                     >
-                      {o.label}
+                      {split ? 'One reason only' : 'Split across reasons'}
                     </button>
-                  ))}
+                  )}
                 </div>
-                {disp && <div className="text-[11px] text-muted-foreground">{BVP_DISPOSITIONS.find((o) => o.key === disp)?.hint}</div>}
+                {split && (
+                  <div className="text-[11px] text-muted-foreground">
+                    Pick each reason that applies and put its part of the difference on it. The parts must add up to the whole difference on every head; each part is checked on its own (e.g. Table 12 must hold the Table 12 part, Payables carries only the DRC-03 part).
+                  </div>
+                )}
+                <div className="grid grid-cols-2 gap-1">
+                  {bvpDispositionsFor(d.key).filter((o) => !split || o.key !== 'timing').map((o) => {
+                    const on = split ? split.some((p) => p.disposition === o.key) : disp === o.key;
+                    return (
+                      <button
+                        key={o.key}
+                        type="button"
+                        disabled={readOnly}
+                        title={o.hint}
+                        aria-pressed={on}
+                        onClick={() => {
+                          if (split) {
+                            setSplit(on
+                              ? split.filter((p) => p.disposition !== o.key)
+                              : [...split, { disposition: o.key, amount: splitLeft(d.bvp!.residual, d, split) }]);
+                            return;
+                          }
+                          setDisp(o.key);
+                          if (o.key === 'wrong_row' && pairedOffsets && !draft.trim()) setDraft(pairedOffsets.text);
+                        }}
+                        className={cn(
+                          'rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors',
+                          on ? 'border-primary bg-primary/10 font-medium text-foreground' : 'border-border text-muted-foreground hover:bg-muted/60',
+                        )}
+                      >
+                        {o.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {split ? (
+                  <SplitEditor line={d} split={split} onChange={setSplit} readOnly={readOnly} />
+                ) : (
+                  disp && <div className="text-[11px] text-muted-foreground">{BVP_DISPOSITIONS.find((o) => o.key === disp)?.hint}</div>
+                )}
                 {pairedOffsets && disp === 'wrong_row' && (
                   <div className="text-[11px] text-muted-foreground">
                     Table 4 ties in total, so saving closes {pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')} together with this remark.
@@ -396,7 +515,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             <Button
               size="sm"
               onClick={() => {
-                justify(d.key, draft, d.diff, d.bvp ? disp : undefined);
+                if (d.bvp && split) justify(d.key, draft, d.diff, null, split);
+                else justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
                 // "Reported in another row" on a Table 4 row that another row offsets closes them together (15 Dec 2026).
                 if (disp === 'wrong_row' && pairedOffsets) {
                   pairedOffsets.keys.filter((k) => k !== d.key).forEach((k) => {
@@ -407,8 +527,10 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 // The remark is read at once (rules, then the GST Assistant); the pop-over stays open to show the effect.
                 if (draft.trim() && draft.trim() !== text) void readRemark(d, draft);
               }}
-              disabled={!draft.trim() || (!!d.bvp && d.requiresReason && !disp)}
-              title={d.bvp && d.requiresReason && !disp ? 'Pick what happened to the difference first' : undefined}
+              disabled={!draft.trim() || (!!d.bvp && d.requiresReason && (split ? !splitReady(d.bvp.residual, d, split) : !disp))}
+              title={d.bvp && d.requiresReason && (split ? !splitReady(d.bvp.residual, d, split) : !disp)
+                ? (split ? 'Pick at least two reasons and place the whole difference across them' : 'Pick what happened to the difference first')
+                : undefined}
             >
               Save reason
             </Button>

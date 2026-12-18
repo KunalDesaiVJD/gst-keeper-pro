@@ -13,7 +13,7 @@ import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
-import { AnnualReturnDocs, BvpDisposition, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
+import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor } from '@/lib/gstr9/payables';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
@@ -96,7 +96,7 @@ export interface WorkspaceValue {
   update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
   /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
-  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null) => void;
+  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null, split?: BvpSplitPart[] | null) => void;
   saveState: SaveState;
   lastSavedAt: Date | null;
   period: AnnualReturnPeriod | null;
@@ -563,14 +563,17 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }, SAVE_DELAY_MS);
   }, [readOnly, saveCapitalGoodsNow]);
 
-  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition) => {
+  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition, split) => {
     update('justifications', (j) => {
       const lines = { ...j.lines };
       // The effect read from the remark stays with it (an applied one can only be undone from there); a changed remark is read again.
       const effect = lines[lineKey]?.effect;
-      const disp = disposition === undefined ? lines[lineKey]?.disposition : disposition ?? undefined;
+      // A split (two or more parts) replaces a single disposition; picking one disposition drops the split (18 Dec 2026).
+      const parts = split && split.length >= 2 ? split
+        : split === undefined && disposition === undefined ? lines[lineKey]?.split : undefined;
+      const disp = parts ? undefined : disposition === undefined ? lines[lineKey]?.disposition : disposition ?? undefined;
       if (!text.trim()) delete lines[lineKey];
-      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}) } satisfies Justification;
+      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}), ...(parts ? { split: parts } : {}) } satisfies Justification;
       return { ...j, lines };
     }, { action: text.trim() ? 'Reason written' : 'Reason cleared' });
   }, [update, userName]);
