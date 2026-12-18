@@ -274,7 +274,7 @@ const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (
  * after it was justified), and opens a small editor for the reason.
  */
 export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; className?: string }> = ({ lineKey, compact, className }) => {
-  const { justify, readOnly, locked, canUnlock, workings, update } = useWorkspace();
+  const { justify, readOnly, locked, frozen, period, canUnlock, workings, update } = useWorkspace();
   const { read: readRemark } = useRemarkEffects();
   const goStep = useGoStep();
   const d = useDiffLine(lineKey);
@@ -392,6 +392,11 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
           </Note>
         )}
+        {frozen && (
+          <Note tone="info">
+            Verified by {period?.verified_by_name ?? 'the verifier'}, so its reasons cannot be changed until {period?.verified_by_name ?? 'the verifier'} withdraws the verification on Review.
+          </Note>
+        )}
         {locked && (
           <Note tone="info">
             This year is locked (reviewed), so its reasons cannot be changed.{' '}
@@ -496,7 +501,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           rows={4}
           readOnly={readOnly}
           className={readOnly ? 'bg-muted/40 text-foreground' : undefined}
-          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : 'Read only') : undefined}
+          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : frozen ? 'Verified: the verifier withdraws the verification on Review before a reason changes' : 'Read only') : undefined}
           aria-label="Justification"
         />
         {!readOnly && (

@@ -94,7 +94,7 @@ export interface WorkspaceValue {
    * Change a sheet; it autosaves. `action` labels the change in the revision
    * log (default "Edited"); `archive` keeps the replaced version as a snapshot.
    */
-  update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string }) => void;
+  update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string; stamp?: boolean }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
   /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
   justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null, split?: BvpSplitPart[] | null) => void;
@@ -102,7 +102,12 @@ export interface WorkspaceValue {
   lastSavedAt: Date | null;
   period: AnnualReturnPeriod | null;
   locked: boolean;
-  /** Locked, or a client login: nothing is editable. */
+  /**
+   * Verified and not locked (18 Dec 2026): nothing changes, for anyone, until the
+   * person who verified withdraws the verification (DB: ANNUAL_RETURN_FROZEN).
+   */
+  frozen: boolean;
+  /** Locked, verified, or a client login: nothing is editable. */
   readOnly: boolean;
   /** A staff login (clients get a read-only view). Staff can record set-offs even after the lock. */
   isStaff: boolean;
@@ -333,7 +338,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         return true;
       } catch (e) {
         toast.error(e instanceof YearLockedError
-          ? 'The capital goods register was not saved: the year of that sale or purchase is locked.'
+          ? 'The capital goods register was not saved: the year of that sale or purchase is verified or locked.'
           : 'The capital goods register was not saved: ' + (e instanceof Error ? e.message : String(e)));
         await reloadCapitalGoods();
         return false;
@@ -445,7 +450,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
             continue;
           }
           if (e instanceof YearLockedError) {
-            toast.error('This year was locked by someone else, so your unsaved changes could not be saved. Showing the locked working.');
+            toast.error(`${e.message} Your unsaved changes could not be saved; the saved working is shown again.`);
             await reload();
             return false;
           }
@@ -525,11 +530,14 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, []);
 
   const locked = period?.status === 'locked';
-  const readOnly = locked || !isStaff;
+  const frozen = !locked && !!period?.verified_at;
+  const readOnly = locked || frozen || !isStaff;
   const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
-    if (readOnly || !docsRef.current) return;
+    if (!docsRef.current) return;
+    // Review & lock's own check stamp may land on a verified working (the database lets that alone through).
+    if (readOnly && !(opts?.stamp && frozen && isStaff)) return;
     const changed = updater(docsRef.current[key]);
     // The grids already keep these cells read-only; this catches any other way in (paste, a reset, a restore).
     if (!canEditSource && lockedChanges(key, docsRef.current[key], changed).length) {
@@ -551,7 +559,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, canEditSource, can, schedule]);
+  }, [readOnly, frozen, isStaff, canEditSource, can, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -636,7 +644,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       ...doc,
       hsnCheck: { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, at: new Date().toISOString(), by: me.name || null },
       tieCheck: { file9c: !no9c, open: w.openCount, untied: w.untiedCount, hsnOk: h.ok, at: new Date().toISOString(), by: me.name || null },
-    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}` });
+    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}`, stamp: true });
     const r2 = await flush();
     if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
   }, [update, flush, me.name, no9c, hsnRequired]);
@@ -739,7 +747,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       action: wantedPeriod ? `Period covered: ${wantedPeriod}` : 'Period covered: the whole year',
     });
   }, [loading, docs, readOnly, started, wantedPeriod, recordedPeriod, update]);
-  const periodChange = locked && isStaff && !loading && docs && started && wantedPeriod !== recordedPeriod
+  const periodChange = (locked || frozen) && isStaff && !loading && docs && started && wantedPeriod !== recordedPeriod
     ? { was: recordedPeriod ?? 'the whole year', now: wantedPeriod ?? 'the whole year' }
     : null;
 
@@ -771,6 +779,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     activeSpan,
     periodChange,
     locked,
+    frozen,
     readOnly,
     isStaff,
     canUnlock: canUnlockSheets(),

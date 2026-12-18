@@ -70,6 +70,8 @@ export interface SignoffActor {
   canAllot: boolean;
   /** Holds override_annual_signoff: locks past the three-person rule, with a reason. */
   mayOverride: boolean;
+  /** Holds withdraw_annual_verification: withdraws or sends back a verification another person gave, with a reason. */
+  mayWithdrawOthers: boolean;
   canUnlock: boolean;
 }
 
@@ -167,7 +169,7 @@ export const ownerOf = (s: SignoffState): Owner => {
   return slot === 'preparer' ? { kind: 'unallotted' } : { kind: 'managers', slot };
 };
 
-export interface Can { ok: boolean; reason?: string; /** Lock only: the Firm Admin may go ahead with a reason. */ override?: string }
+export interface Can { ok: boolean; reason?: string; /** Lock: the Firm Admin may go ahead with a reason; withdraw_verified: another's verification, with a reason. */ override?: string }
 
 const yes: Can = { ok: true };
 const no = (reason: string): Can => ({ ok: false, reason });
@@ -212,13 +214,18 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
       return no(s.verifier
         ? `Allotted to ${displayName(s.verifier.name)} to verify.`
         : 'No verifier is allotted — a GST manager or the Firm Admin verifies it, or allots a verifier.');
+    // 18 Dec 2026 (Kunal): a verified working changes only after the person who verified
+    // withdraws it; anyone else needs the duty Withdraw another's verification and a reason (DB: 20261219200000).
     case 'withdraw_verified':
       if (!s.verified) return no('It is not verified.');
-      return isMe(s.verified) || me.mayReview ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) or a GST manager can withdraw the verification.`);
+      if (isMe(s.verified)) return yes;
+      return me.mayWithdrawOthers
+        ? { ok: true, override: `${displayName(s.verified.name)} verified it, so withdrawing their verification needs a reason.` }
+        : no(`Only ${displayName(s.verified.name)} (who verified it) can withdraw the verification.`);
     case 'send_back':
       if (!s.prepared) return no('It is not prepared yet, so there is nothing to send back.');
       if (!s.verified) return isMe(s.verifier) || me.mayReview ? yes : no('Only the verifier or a GST manager can send it back.');
-      return me.mayReview ? yes : no('Only a GST manager or the Firm Admin can send back a verified working.');
+      return isMe(s.verified) || me.mayWithdrawOthers ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) can send it back; ask them to withdraw the verification.`);
     case 'lock': {
       if (!me.mayReview) return no('Only a GST manager or the Firm Admin can review and lock the year.');
       if (!s.prepared) return no('It has to be prepared and verified first.');
