@@ -120,11 +120,17 @@ export class OutdatedAppError extends Error {
 }
 
 export class YearLockedError extends Error {
-  constructor() {
-    super('This year is locked. Unlock it before editing.');
+  /** Locked, or (ANNUAL_RETURN_FROZEN, 18 Dec 2026) verified: the database's own words when it gave them. */
+  constructor(message?: string) {
+    super(message || 'This year is locked. Unlock it before editing.');
     this.name = 'YearLockedError';
   }
 }
+
+const frozenMessage = (message: string | undefined): string | null => {
+  const m = /ANNUAL_RETURN_FROZEN:\s*(.*)$/.exec(message ?? '');
+  return m ? m[1] : null;
+};
 
 export async function loadWorkspace(clientId: string, financialYear: string): Promise<LoadedWorkspace> {
   const { data, error } = await supabase
@@ -195,6 +201,8 @@ export async function saveDoc<K extends DocKey>(
     if (error.message?.includes('ANNUAL_RETURN_VERSION_CONFLICT')) throw new DocConflictError(key);
     if (error.message?.includes('ANNUAL_RETURN_SOURCE_LOCKED')) throw new SourceLockedError(key);
     if (error.message?.includes('ANNUAL_RETURN_LOCKED')) throw new YearLockedError();
+    const fz = frozenMessage(error.message);
+    if (fz) throw new YearLockedError(fz);
     const b = /BUILDER_ADV_[A-Z_]+:\s*(.*)$/.exec(error.message ?? '');
     if (b) throw new Error(b[1]);
     throw error;
@@ -242,6 +250,8 @@ const rpcError = (message: string | undefined, code?: string): Error | null => {
   if (message.includes('ANNUAL_RETURN_SELFCHECK')) return new NotAllowedError(cap(said('ANNUAL_RETURN_SELFCHECK')));
   if (message.includes('ANNUAL_RETURN_BAD_ACTION')) return new Error(cap(said('ANNUAL_RETURN_BAD_ACTION')));
   if (message.includes('ANNUAL_RETURN_LOCKED')) return new YearLockedError();
+  const fz = frozenMessage(message);
+  if (fz) return new YearLockedError(fz);
   const s = /ANNUAL_RETURN_SETOFF_INVALID:\s*(.*)$/.exec(message);
   if (s) return new Error(s[1]);
   if (code === 'PGRST202' || message.includes('Could not find the function')) return new OutdatedAppError();

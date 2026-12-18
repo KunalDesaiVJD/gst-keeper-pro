@@ -1502,3 +1502,12 @@ paper **C2C** (C2B is Rule 86B), rows in `docs.gstr9.writeOffs`. Check: `node --
 * **AI**: gst-assistant mode `writeoff_effect` (`writeOffEffect.ts`) suggests kind, treatment, rate and
   the GSTR-9 place with its reasoning and a question to confirm; Apply writes it, nothing before.
 * Workings locked before `WOFF_FROM` (18 Dec 2026) keep the earlier register: nothing reaches Payables.
+
+## 22. Nothing changes after verification until the verifier withdraws it (18 Dec 2026)
+
+Kunal: after a working is verified, no one changes anything unless the person who verified it withdraws the verification. Before this only a locked year refused edits, so a verified working kept taking saves (ten figure changes on the Purchases ledger grid and the GSTR-9C Table 15 reasons after one verification).
+
+- **The database holds it** (`20261219200000_annual_return_verified_freeze.sql`): the trigger `annual_return_docs_verified_freeze` refuses every insert, update and delete of `annual_return_docs` (every sheet: ledgers, tables, reasons, heads, dispositions, settings, restores), `annual_return_carry_forward` and `annual_return_bs_pl_uploads` while the year is verified or locked, for everyone, the verifier and the Firm Admin included (`ANNUAL_RETURN_FROZEN`). The one write let through is Review & lock's own stamp of the Table 17 / ties check (`selfcheck.hsnCheck` / `tieCheck`, nothing else). The capital goods register refuses a change touching a verified or locked year (`capital_goods_year_locked`). Internal calls (SQL editor, service role) pass.
+- **Who reopens it**: the person who verified (Withdraw verification, or Send back, which also takes the verification off). Anyone else needs the duty *Withdraw another's verification* (`withdraw_annual_verification`, ticked on day one for the Firm Admin only; untick it to make it the verifier's alone) and a reason of 10+ characters, logged as "Withdrew <name>'s verification". The reviewer no longer sends a verified working back on the review duty alone.
+- **Left open on purpose**: Payables set-offs (they record a payment made after the working, as after the lock) and the applicability override. Unlock already returns to Verified, so an unlocked year stays frozen.
+- **App**: `frozen` in the workspace makes every step read-only with a line naming the verifier; the sign-off rules mirror the database (`signoffFlow.ts`, `mayWithdrawOthers`).
