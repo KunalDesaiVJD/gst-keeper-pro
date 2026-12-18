@@ -24,7 +24,7 @@ import {
   type T7Key, type Tax, type YearReference, type YearResult,
 } from '@/utils/builderItcReversal';
 import {
-  approveWorking, createWorking, fetchBuEvents, fetchCarpetBasis, fetchFiledGstr9, fetchReferences, fetchWorking, isLocked, needsPortalFill,
+  approveWorking, createWorking, fetchBuEvents, fetchCarpetBasis, fetchFiledGstr9, fetchReferences, fetchWorking, isLocked, needsPortalFill, carpetRuleFor,
   PORTAL_SOURCE_LABEL, fillYearFromPortal, gstr9PeriodOf, saveWorking, saveYear, setStartFy, submitWorking, toYearInput, withdrawWorking,
   type BuEventOption, type CarpetBasis, type FiledGstr9, type LockField, type WorkingRow, type YearRow,
 } from '@/lib/builderItcReversalData';
@@ -104,13 +104,14 @@ const BuilderItcReversalPage: React.FC = () => {
     setLoading(true);
     try {
       const { data: p, error } = await supabase.from('builder_projects')
-        .select('id, name, client_id').eq('id', projectId).maybeSingle();
+        .select('id, name, client_id, itc_scheme, commenced_on').eq('id', projectId).maybeSingle();
       if (error) throw error;
-      const proj = p as { id: string; name: string; client_id: string } | null;
+      const proj = p as { id: string; name: string; client_id: string; itc_scheme?: string | null; commenced_on?: string | null } | null;
       setProject(proj);
       if (!proj) return;
       const { data: c } = await supabase.from('clients').select('registration_date').eq('id', proj.client_id).maybeSingle();
-      setRegistrationDate((c as { registration_date: string | null } | null)?.registration_date ?? null);
+      // The working starts from the project's commencement when recorded, else the GSTIN's registration.
+      setRegistrationDate(proj.commenced_on || ((c as { registration_date: string | null } | null)?.registration_date ?? null));
       const evs = await fetchBuEvents(projectId);
       setEvents(evs);
       setEventId((cur) => cur || evs[evs.length - 1]?.id || '');
@@ -209,6 +210,7 @@ const BuilderItcReversalPage: React.FC = () => {
       includeInterest: working.include_interest,
       years: years.map(toYearInput),
       references: refs,
+      carpetRule: carpetRuleFor(working),
     });
   }, [working, years, refs]);
 
@@ -229,6 +231,7 @@ const BuilderItcReversalPage: React.FC = () => {
     if (!project || !event || !basis) return;
     await createWorking({
       clientId: project.client_id, projectId: project.id, event, basis, registrationDate, actorId: user?.id ?? null,
+      transitioned: (project as { itc_scheme?: string | null }).itc_scheme === 'TRANSITIONED_REP',
     });
   }, 'Working started — enter each year\'s figures');
 
@@ -255,6 +258,7 @@ const BuilderItcReversalPage: React.FC = () => {
         inputs_services: tax(y.inputs_services), capital_goods: tax(y.capital_goods),
         reversed_r42: tax(y.reversed_r42), reversed_r43: tax(y.reversed_r43), t7_other: t7(y.t7_other),
         gstr9_arn: y.gstr9_arn, gstr9_filed_on: y.gstr9_filed_on, gstr9_match: y.gstr9_match, remarks: y.remarks,
+        ...(y.carpet_in_7e ? { carpet_in_7e: tax(y.carpet_in_7e) } : {}),
       }, user?.id ?? null);
     }
   }, 'Saved');
@@ -508,6 +512,15 @@ const BuilderItcReversalPage: React.FC = () => {
                               </tr>
                             );
                           })}
+                          {!y.is_bu_year && working && carpetRuleFor(working) && (
+                            <tr className={WS_TR}>
+                              <td className={WS_TD}>
+                                Of 7E / 7H: carpet-area reversal (Rule 42, Partial ITC)
+                                <span className="block text-[11px] text-muted-foreground">The monthly carpet reversal reported in 7E / 7H that year. It is common credit already reversed, so it counts as 7C here and is not taken out of the base again.</span>
+                              </td>
+                              {HEADS.map((h) => cell(tax(y.carpet_in_7e)[h], editable, (val) => setYearMeta(y.id, { carpet_in_7e: { ...tax(y.carpet_in_7e), [h]: Number(val) || 0 } }), h))}
+                            </tr>
+                          )}
                           {yr?.filed7i && !isLocked(y, 't7_other') && (
                             <tr className={cn(WS_TR, 'text-xs text-muted-foreground')}>
                               <td className={WS_TD}>7I as in the filed GSTR-9 (portal) — the rows above must add up to it</td>

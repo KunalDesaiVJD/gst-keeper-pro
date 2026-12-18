@@ -21,6 +21,8 @@ import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
 import { loadApprovedBuilderReversals } from '@/lib/gstr9/builderReversalStore';
+import { loadBuilderCarpet } from '@/lib/gstr9/builderCarpetStore';
+import { carpetLegacyFor, type BuilderCarpetData } from '@/lib/gstr9/builderCarpet';
 import type { BuilderReversalWorking } from '@/lib/gstr9/builderReversal';
 import {
   AnnualReturnPeriod,
@@ -204,6 +206,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [filedG9, setFiledG9] = useState<FiledG9Ties | null>(null);
   const [filedG9Loaded, setFiledG9Loaded] = useState(false);
   const [builderReversals, setBuilderReversals] = useState<BuilderReversalWorking[]>([]);
+  const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
   const cgRef = useRef<CapitalGoodsAsset[]>([]);
   /** The register as last saved (id → JSON), to save only what changed. */
   const cgSaved = useRef<Map<string, string>>(new Map());
@@ -256,12 +259,14 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const bvpLegacy = bvpLegacyFor(period);
   const payR43Legacy = payR43LegacyFor(period);
   const payR42Legacy = payR42LegacyFor(period);
+  const carpetLegacy = carpetLegacyFor(period);
+  const partialItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'PARTIAL_ITC';
   const payDrc03Legacy = payDrc03LegacyFor(period);
   const cgDrc03Legacy = cgDrc03LegacyFor(period);
   const woffLegacy = woffLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -288,6 +293,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       .catch((e) => toast.error('Could not load the approved Builder ITC Reversal workings: ' + (e instanceof Error ? e.message : String(e))));
     return () => { live = false; };
   }, [client.id, isBuilder]);
+  /** Partial-ITC builders: projects and dated carpet areas for Rules 42 / 43 by carpet area. A failure never blocks the working. */
+  useEffect(() => {
+    if (!partialItcBuilder) { setBuilderCarpet(null); return; }
+    let live = true;
+    loadBuilderCarpet(client.id)
+      .then((d) => { if (live) setBuilderCarpet(d); })
+      .catch((e) => toast.error('Could not load the builder projects\u2019 carpet areas: ' + (e instanceof Error ? e.message : String(e))));
+    return () => { live = false; };
+  }, [client.id, partialItcBuilder]);
   const applyPeriod = useCallback((p: AnnualReturnPeriod | null) => {
     periodRef.current = p;
     setPeriod(p);

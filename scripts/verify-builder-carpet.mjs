@@ -1,0 +1,92 @@
+#!/usr/bin/env node
+// Checks for the carpet-area Rule 42 / 43 working of a Partial ITC builder (src/lib/gstr9/builderCarpet.ts)
+// and the completion working's carpet rules (src/utils/builderItcReversal.ts, positions A2 / A13).
+//
+//   node scripts/verify-builder-carpet.mjs
+
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const load = async (rel) => {
+  const out = buildSync({ entryPoints: [path.join(root, rel)], bundle: true, format: 'esm', platform: 'node', write: false });
+  return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+};
+const C = await load('src/lib/gstr9/builderCarpet.ts');
+const B = await load('src/utils/builderItcReversal.ts');
+
+let failed = 0;
+const eq = (label, got, want, tol = 0.011) => {
+  const ok = Math.abs(got - want) < tol;
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${got}${ok ? '' : ` (want ${want})`}`);
+};
+const T = (c = 0, s = c, i = 0) => ({ i, c, s, x: 0 });
+
+// 1. Ratio from the client profile: residential 20946.44, commercial 18620.19 → 52.9397%.
+const prof = C.carpetRatioOn({ projects: [], profile: { residential: 20946.44, commercial: 18620.19 } }, '2025-04-30');
+eq('profile ratio %', prof.ratio * 100, 52.9397, 0.0001);
+
+// 2. Projects: NEW_REP res 1000 / com 500 (100 kept after CC) and RREP 300 → E = 1100 + 300, F = 1500 + 300.
+const data = {
+  profile: { residential: 1, commercial: 1 },
+  projects: [
+    { id: 'a', name: 'A', scheme: 'NEW_REP', status: 'Active', current: { residential: 1000, commercial: 500, retained: 100 }, versions: [] },
+    { id: 'b', name: 'B', scheme: 'RREP', status: 'Active', current: { residential: 300, commercial: 0, retained: 0 }, versions: [] },
+  ],
+};
+eq('projects ratio', C.carpetRatioOn(data, '2025-04-30').ratio, 1400 / 1800, 1e-9);
+// A dated version from 2025-06 changes project A to res 800 / com 700.
+data.projects[0].versions = [{ from: '2025-06-01', residential: 800, commercial: 700, retained: 0 }];
+eq('version not yet in force (May)', C.carpetRatioOn(data, '2025-05-31').ratio, 1400 / 1800, 1e-9);
+eq('version in force (June)', C.carpetRatioOn(data, '2025-06-30').ratio, 1100 / 1800, 1e-9);
+
+// 3. Year: ratio 0.5; Apr over-reverses 100, May short 150 → 100 covered, 50 payable with interest to the posting period.
+const per = (key, months, period, c2, reversed) => ({
+  key, label: key, months, period, ratio: 0.5, c2: T(c2), t2: T(), cg: T(), te: T(), reversed: T(reversed),
+  reversed42Typed: null, reversed43Typed: null, notUtilised: false,
+});
+const y = C.computeCarpetYear({
+  periods: [per('04', ['04'], '04/2025', 1000, 600), per('05', ['05'], '05/2025', 1000, 350)],
+  postingPeriod: '09/2026',
+});
+eq('Apr due CGST', y.periods[0].due42.c, 500);
+eq('Apr payable', y.periods[0].payable42.c, 0);
+eq('May covered by Apr excess', y.periods[1].covered42.c, 100);
+eq('May payable', y.periods[1].payable42.c, 50);
+eq('held at year end', y.held42.c, 0);
+// 20 Jun 2025 to 20 Oct 2026 = 487 days; 50 × 18% × 487 / 365 = 12.01
+eq('May interest days', y.periods[1].interestDays, 487);
+eq('May interest CGST', y.periods[1].interest.c, 12.01);
+eq('7C = reversed + payable', y.t7C.c, 950 + 50);
+
+// 4. Excess left at year end is held, never re-credited.
+const y2 = C.computeCarpetYear({ periods: [per('04', ['04'], '04/2025', 1000, 700)], postingPeriod: '09/2026' });
+eq('held excess', y2.held42.c, 200);
+eq('no payable', y2.payable42.c, 0);
+
+// 5. Completion working: credit 1,00,000 (CGST), ratio 52.94%, 52,940 reversed and reported in 7E.
+const year = (carpetIn7E) => ({
+  financialYear: '2024-25', isBuYear: false,
+  inputsServices: T(100000), capitalGoods: T(), reversedR42: T(), reversedR43: T(),
+  otherReversed: { a: T(), b: T(), e: T(52940), f: T(), g: T(), h: T() },
+  gstr9Arn: 'X', gstr9Match: 'CONFIRMED', carpetIn7E,
+});
+const base = { completionDate: '2025-06-15', totalCarpet: 10000, exemptCarpet: 5294, postingPeriod: '09/2026', includeInterest: true, references: {} };
+const old = B.computeItcReversal({ ...base, years: [year(null)] });
+eq('old rule: over-reversal asked', old.years[0].netR42.c, 24913.56);
+const neu = B.computeItcReversal({ ...base, carpetRule: true, years: [year(T(52940))] });
+eq('carpet rule: nothing more to reverse', neu.years[0].netR42.c, 0);
+// Interest from 1 Apr after the completion FY (1 Apr 2026) to 20 Oct 2026 = 202 days, for every year (A2).
+const short = B.computeItcReversal({ ...base, carpetRule: true, years: [year(T(50000))] });
+// Only 50,000 of the 52,940 in 7E is carpet: the other 2,940 stays out of the base.
+eq('carpet rule: partly carpet', short.years[0].netR42.c, 1383.56);
+eq('carpet rule: interest days from 1 Apr after completion FY', short.years[0].interestDays, 202);
+
+// 6. Transitioned REP starts from 1 Jul 2017.
+console.log(`${B.defaultStartFy('2016-05-01', true) === '2017-18' ? 'ok  ' : 'FAIL'} transitioned start FY: ${B.defaultStartFy('2016-05-01', true)}`);
+if (B.defaultStartFy('2016-05-01', true) !== '2017-18') failed += 1;
+
+if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
+console.log('\nAll builder carpet checks passed.');

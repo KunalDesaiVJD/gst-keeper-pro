@@ -130,7 +130,21 @@ export const Table12Card: React.FC = () => {
   );
 };
 
-const reasonOf = (w: Workings) => rule4243Reason({
+const Z0 = { i: 0, c: 0, s: 0, x: 0 };
+const reasonOf = (w: Workings) => w.carpet ? rule4243Reason({
+  financialYear: w.ctx.financialYear,
+  on: true,
+  carpet: true,
+  t7C: w.g9.t7.C,
+  t7D: w.g9.t7.D,
+  payable42: w.carpet.payable42,
+  payable43: w.carpet.payable43,
+  interest42: w.carpet.interest,
+  interest43: Z0,
+  postingPeriod: w.carpet.postingPeriod,
+  builderR42: w.builderRev.r42,
+  builderR43: w.builderRev.r43,
+}) : rule4243Reason({
   financialYear: w.ctx.financialYear,
   on: w.r42.enabled,
   t7C: w.g9.t7.C,
