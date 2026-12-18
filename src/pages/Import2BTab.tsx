@@ -27,7 +27,7 @@ import {
 } from '@/lib/postImport2B';
 import {
   OPEN_MONTH, PRIOR_MONTH_MSG, PRIOR_MONTH_MANAGER_MSG, PRIOR_MONTH_DOCS_MSG, applyPriorBooks, canChangePriorBooks, describePriorPreview,
-  fetchTwobMonthState, isPriorPeriod, monthName, previewAndApplyPriorSave, refusalLines, type TwobChange, type TwobMonthState,
+  fetchReopenableReturn, fetchTwobMonthState, isPriorPeriod, monthName, periodKey, reopenFiled, previewAndApplyPriorSave, refusalLines, type TwobChange, type TwobMonthState,
 } from '@/lib/twobPriorMonth';
 import {
   bookSaveTouchesLedger, catchUpMonth, catchUpRefusalLines, catchUpSkippedLines, deleteImported2BMonth, describeCatchUp, docChangeTouchesLedger,
@@ -631,6 +631,12 @@ const Import2BTab: React.FC = () => {
   // the one door (twob_prior_books_apply), with a preview first.
   const isPrior = monthState.isPrior;
   const canPriorBooks = canChangePriorBooks(can);
+  // A filed month whose own GSTR-3B was taken off Filed (no ARN left) can be
+  // reopened here by whoever holds the duty Reopen a filed month; Unlock on
+  // Filing Status alone keeps the ARN, so the month stays filed (docs §13).
+  const canReopenMonth = can('reopen_filed_month');
+  const [reopenable, setReopenable] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
   // A client's own login sets the 2B documents' Action and saves it on its
   // own GSTIN like staff (the firm, 20 Nov 2026); the database accepts that
   // client as the actor for its own rows (20261120100000). The books
@@ -659,6 +665,13 @@ const Import2BTab: React.FC = () => {
   const mayDeleteBookRows = canDelete2BRows() || isOwnClient;
   const booksWriteLocked = booksReadOnly || isImporting;
   const confirm = useConfirm();
+  useEffect(() => {
+    let live = true;
+    setReopenable(null);
+    if (!monthState.isPrior || !canReopenMonth || !selectedClient || !selectedMonth) return;
+    fetchReopenableReturn(selectedClient, selectedMonth).then((rt) => { if (live) setReopenable(rt); });
+    return () => { live = false; };
+  }, [monthState.isPrior, canReopenMonth, selectedClient, selectedMonth]);
 
   const monthOptions = useMemo(() => {
     const months: { value: string; label: string }[] = [];
@@ -1976,6 +1989,46 @@ const Import2BTab: React.FC = () => {
     });
   };
 
+  // Reopen a filed month whose own GSTR-3B is no longer Filed on Filing
+  // Status (twob_reopen_filed, with a reason; the duty Reopen a filed month).
+  const reopenMonth = async () => {
+    if (!reopenable || !canReopenMonth || !user?.id || !selectedClient || !selectedMonth) return;
+    const clientId = selectedClient;
+    const period = selectedMonth;
+    let reason = '';
+    const ok = await confirm({
+      title: `Reopen ${monthName(period)} for Import 2B and 2B Reconciliation?`,
+      description: (
+        <>
+          Its {reopenable} is no longer Filed on Filing Status. Reopened, the month opens again for everyone (unless a later month is filed): the 2B actions, Pull, Import and Delete 2B work as in any open month. A pull that finds the return filed on the portal marks it Filed again, and the month is filed again.
+          <br /><br />
+          <textarea
+            className="w-full rounded-md border bg-background p-2 text-sm text-foreground"
+            rows={3}
+            placeholder="Why is the month reopened?"
+            onChange={(e) => { reason = e.target.value; }}
+          />
+        </>
+      ),
+      confirmText: 'Reopen',
+      destructive: true,
+    });
+    if (!ok) return;
+    if (!reason.trim()) { toast.error('Write why the month is reopened. Nothing was reopened.'); return; }
+    setReopening(true);
+    try {
+      const state = await reopenFiled(user.id, clientId, reopenable, period, reason.trim());
+      toast.success(state.isPrior
+        ? `${monthName(period)} is no longer recorded as filed, but a later month is filed, so it stays a filed month here.`
+        : `${monthName(period)} is open again for Import 2B and 2B Reconciliation.`, { duration: 10000 });
+      await fetchAll();
+    } catch (err) {
+      toast.error(`Nothing was reopened: ${(err as Error).message}`);
+    } finally {
+      setReopening(false);
+    }
+  };
+
   const confirmReclaim = async (pendingId: string, docId: string) => {
     if (readOnly || !selectedClient || !selectedMonth || !user?.id) { toast.error(PRIOR_MONTH_DOCS_MSG); return; }
     if (await importRunning()) { toast.error(IMPORT_RUNNING_MSG); return; }
@@ -3117,6 +3170,19 @@ const Import2BTab: React.FC = () => {
       {isPrior && selectedClient && selectedMonth && (
         <Note tone="warn">
           <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" /> {canPriorBooks ? PRIOR_MONTH_MANAGER_MSG : PRIOR_MONTH_MSG}</span>
+          {canReopenMonth && (reopenable ? (
+            <span className="mt-1.5 flex flex-wrap items-center gap-2">
+              <span>Its {reopenable} is no longer Filed on Filing Status, so you can reopen the month here.</span>
+              <Button size="sm" variant="outline" className="h-7" disabled={reopening} onClick={() => { void reopenMonth(); }}>
+                {reopening ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1 h-3.5 w-3.5" />}
+                Reopen this month
+              </Button>
+            </span>
+          ) : monthState.priorThrough && periodKey(monthState.priorThrough) > periodKey(selectedMonth) ? (
+            <span className="mt-1.5 block">It stays filed because {monthName(monthState.priorThrough)} is filed. Reopen that month first on Filing Status.</span>
+          ) : (
+            <span className="mt-1.5 block">Unlocking the GSTR-3B keeps its ARN, so the month stays filed here. To change it, take the return off Filed on Filing Status (Take off Filed); then reopen the month here.</span>
+          ))}
         </Note>
       )}
       {!isPrior && isStaff && !canWork2BImport() && selectedClient && selectedMonth && (
