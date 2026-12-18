@@ -76,43 +76,58 @@ const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 /** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
 
+import { drc03View } from './sameMoney.ts';
+
+type T4 = { i: number; c: number; s: number; x: number };
+const T4_HEADS = ['i', 'c', 's', 'x'] as const;
+
 /**
- * Which view of the same money a books-vs-portal line belongs to, for counting "Paid through DRC-03" tax once
- * (18 Dec 2026). The same excess ITC shows on its GSTR-3B month (dti.may) and again on the year's 7J vs books
- * (itc.books); the same short output tax on its month (dto.*), on its Table 4 row (out.*), on Annexure-1 payable vs
- * paid and on 4N vs Table 9;
- * RCM on its months or on the annual 4G line. Lines of one family are views of one difference: the months of a
- * family add up to one view, and the family counts the largest view, per head. Any other line is its own family.
+ * The tax a line closed as "Paid through DRC-03" holds in the direction that is owed, per head (18 Dec 2026).
+ * `residual` is the line's a − b: books − return on output, RCM and Annexure-1 lines and on 4N vs Table 9; return − books
+ * on 7J vs books and Table 7 vs 4B(1); books − return on a GSTR-3B month's input tax (dti.*), which owes when the return
+ * claimed more, so it is read the other way round. A head running the other way (the return paid more output tax, or
+ * claimed less ITC; or a payment made under the wrong head) owes nothing and is never turned into tax due.
  */
-function drc03View(key: string): { family: string; view: string } {
-  const m = /^(dti|dto|rcm)\.([a-z]+)$/.exec(key);
-  if (m && (FY_MONTHS as readonly string[]).includes(m[2])) {
-    return { family: m[1] === 'dti' ? 'itc' : m[1] === 'dto' ? 'out' : 'rcm', view: 'months' };
-  }
-  if (key === 'itc.books') return { family: 'itc', view: key };
-  if (key === 'ann1.paid' || key === 'g9.4n9') return { family: 'out', view: key };
-  // Table 4 rows, their total and Annexure-1 income (each takes off the rows already closed) add up to one view.
-  if (/^out\./.test(key) || key === 'ann1.income') return { family: 'out', view: 'table4' };
-  if (key === 'rcm.annual') return { family: 'rcm', view: key };
-  return { family: key, view: key };
+export function drc03Owed(key: string, residual: T4): T4 {
+  const flip = /^dti\./.test(key) ? -1 : 1;
+  const o = { i: 0, c: 0, s: 0, x: 0 };
+  T4_HEADS.forEach((h) => { o[h] = Math.max(0, flip * residual[h]); });
+  return o;
 }
 
-/** The tax of the lines closed as "Paid through DRC-03", each difference counted once (drc03View). */
-export function drc03TaxOnce(lines: Array<{ key: string; tax: { i: number; c: number; s: number; x: number } }>): { i: number; c: number; s: number; x: number } {
-  const fam = new Map<string, Map<string, { i: number; c: number; s: number; x: number }>>();
+/**
+ * The tax of the lines closed as "Paid through DRC-03", each difference counted once (drc03View).
+ * `lessItc`: what of the ITC family's excess is not paid by DRC-03 because it was reversed in the next FY's GSTR-3B
+ * (GSTR-9 Table 12): the month and year lines carry the whole excess, but only the rest is a DRC-03 (Kunal,
+ * 18 Dec 2026: ITC paid back by DRC-03 is never Table 12, and Table 12 is never paid again by DRC-03).
+ */
+export function drc03TaxOnce(lines: Array<{ key: string; tax: T4 }>, opts: { lessItc?: T4 } = {}): T4 {
+  const fam = new Map<string, Map<string, Map<string, T4>>>();
   lines.forEach((l) => {
-    const { family, view } = drc03View(l.key);
-    const views = fam.get(family) ?? new Map();
+    const { family, part, view } = drc03View(l.key);
+    const parts = fam.get(family) ?? new Map<string, Map<string, T4>>();
+    const pk = part ?? family;
+    const views = parts.get(pk) ?? new Map<string, T4>();
     const t = views.get(view) ?? { i: 0, c: 0, s: 0, x: 0 };
     views.set(view, { i: t.i + l.tax.i, c: t.c + l.tax.c, s: t.s + l.tax.s, x: t.x + l.tax.x });
-    fam.set(family, views);
+    parts.set(pk, views);
+    fam.set(family, parts);
   });
+  const maxOf = (views: Map<string, T4> | undefined, h: (typeof T4_HEADS)[number]) =>
+    views && views.size ? Math.max(...[...views.values()].map((v) => v[h])) : 0;
   const out = { i: 0, c: 0, s: 0, x: 0 };
-  fam.forEach((views) => {
-    const vs = [...views.values()];
-    (['i', 'c', 's', 'x'] as const).forEach((h) => { out[h] += Math.max(...vs.map((v) => v[h])); });
+  fam.forEach((parts, family) => {
+    T4_HEADS.forEach((h) => {
+      if (family === 'out') {
+        out[h] += Math.max(maxOf(parts.get('out'), h) + maxOf(parts.get('rcm'), h), maxOf(parts.get('whole'), h));
+      } else if (family === 'itc') {
+        out[h] += Math.max(0, maxOf(parts.get('itc'), h) - Math.max(0, opts.lessItc?.[h] ?? 0));
+      } else {
+        parts.forEach((views) => { out[h] += maxOf(views, h); });
+      }
+    });
   });
-  (['i', 'c', 's', 'x'] as const).forEach((h) => { out[h] = Math.round(out[h] * 100) / 100; });
+  T4_HEADS.forEach((h) => { out[h] = Math.round(out[h] * 100) / 100; });
   return out;
 }
 

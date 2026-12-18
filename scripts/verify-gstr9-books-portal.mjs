@@ -100,6 +100,12 @@ is('no books-vs-portal line holds Verify', E.signoffBlockers(wSet).filter((d) =>
   is('nil side: with the DRC-03 set off, 4A is tied', line(wNS, 'out.b2c').untied, false);
   is('nil side: nothing left to pay', wNS.payables.totals.balance.c, 0);
   is('nil side: no books-vs-portal line holds Verify', E.signoffBlockers(wNS).filter((d) => d.bvp || d.key === 'pay.balance').length, 0);
+  // RCM outside the books (Annexure-3 row 2) is other money: it never absorbs a DRC-03 line (18 Dec 2026 sweep).
+  const dR = structuredClone(docs);
+  dR.annexures.a3RcmToPay = { i: 0, c: 720, s: 720, x: 0 };
+  const wR = E.computeWorkings(dR, ctx);
+  is('row 2 RCM: the DRC-03 line is still carried on its own', wR.payables.output.components.find((c) => c.key === 'drc03Bvp')?.value.c, 720);
+  is('row 2 RCM: payable is RCM + the DRC-03 line', wR.payables.output.payable.c, 1440);
   const wL = E.computeWorkings(dN, { ...ctx, payDrc03Legacy: true });
   is('locked before the change: not carried', wL.payables.output.components.some((c) => c.key === 'drc03Bvp'), false);
   // Side already carrying the tax: nothing added.
@@ -313,6 +319,25 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('drc03TaxOnce: a Table 4 row and 4N vs Table 9 counted once', t4.c, 720);
   const apart = B.drc03TaxOnce([{ key: 'dti.may', tax: t(10) }, { key: 'dto.may', tax: t(20) }, { key: 'rcm.annual', tax: t(5) }]);
   is('drc03TaxOnce: ITC, output and RCM are different differences', apart.c, 35);
+  // 18 Dec 2026 sweep: RCM is part of what Annexure-1 paid and 4N vs Table 9 compare, so an RCM line and
+  // ann1.paid closed DRC-03 are one difference; an output month and an RCM month still add up.
+  const rcmOnce = B.drc03TaxOnce([{ key: 'rcm.may', tax: t(2500) }, { key: 'ann1.paid', tax: t(2500) }]);
+  is('drc03TaxOnce: RCM month and Annexure-1 paid counted once', rcmOnce.c, 2500);
+  const outRcm = B.drc03TaxOnce([{ key: 'dto.aug', tax: t(16000) }, { key: 'rcm.annual', tax: t(2500) }]);
+  is('drc03TaxOnce: output month and RCM annual add up', outRcm.c, 18500);
+  const outRcmWhole = B.drc03TaxOnce([{ key: 'dto.aug', tax: t(16000) }, { key: 'rcm.may', tax: t(2500) }, { key: 'ann1.paid', tax: t(18500) }, { key: 'g9.4n9', tax: t(18500) }]);
+  is('drc03TaxOnce: output + RCM against Annexure-1 paid, the larger view', outRcmWhole.c, 18500);
+  // Table 12 part of the excess ITC is not paid again by DRC-03.
+  const part12 = B.drc03TaxOnce([{ key: 'itc.books', tax: t(20000) }, { key: 'dti.may', tax: t(20000) }], { lessItc: t(12500) });
+  is('drc03TaxOnce: ITC less what Table 12 reversed next FY', part12.c, 7500);
+  // Only the owed direction counts (wrong-head payment, ITC under-claim).
+  const wrongHead = B.drc03Owed('dto.aug', { i: -32000, c: 16000, s: 16000, x: 0 });
+  is('drc03Owed: IGST paid instead of CGST/SGST owes no IGST', wrongHead.i, 0);
+  is('drc03Owed: the CGST still owed', wrongHead.c, 16000);
+  const under = B.drc03Owed('dti.oct', { i: 0, c: 20000, s: 20000, x: 0 });
+  is('drc03Owed: ITC month with books above the return owes nothing', under.c, 0);
+  const over = B.drc03Owed('dti.may', { i: 0, c: -20000, s: -20000, x: 0 });
+  is('drc03Owed: ITC month with the return above the books owes it', over.c, 20000);
 }
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }

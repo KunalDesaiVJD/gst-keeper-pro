@@ -1199,12 +1199,13 @@ function annexure(c: Ctx): WorkingPaper {
   const a3 = p.table([['SR NO', 'PARTICULARS', ...headRow(all)]], { keyCols: 2 });
   a3.data(sr(1), 'CLAUSE 9 DIFFERENCE OF GSTR 9', ...taxCells(A3.clause9, all));
   a3.data(sr(2), `RCM TO BE PAID (AS PER RCM SHEET)${docs.annexures.a3RcmToPay === null ? ' — suggested' : ''}`, ...(docs.annexures.a3RcmToPay === null ? taxCells(A3.rcmToPay, all) : srcTax(A3.rcmToPay, all, () => 'typed')));
-  a3.data(sr(3), `EXCESS ITC CLAIMED AS PER RECO${docs.annexures.a3ExcessItc === null ? ' — suggested (Table 12)' : ''}`, ...(docs.annexures.a3ExcessItc === null ? taxCells(A3.excessItc, all) : srcTax(A3.excessItc, all, () => 'typed')));
+  a3.data(sr(3), `EXCESS ITC CLAIMED AS PER RECO${docs.annexures.a3ExcessItc === null ? ` — suggested (${w.ctx.t12Legacy ? 'Table 12' : 'gap less Table 12'})` : ''}`, ...(docs.annexures.a3ExcessItc === null ? taxCells(A3.excessItc, all) : srcTax(A3.excessItc, all, () => 'typed')));
   a3.data(sr(4), 'ANY OTHER PAYMENT (TO BE SPECIFIED)', ...taxCells(A3.other, all));
   docs.annexures.a3Other.forEach((o) => a3.data('', `   ${o.description || 'Other'}`, ...srcTax(tin(o), all, () => 'typed')));
   let a3n = 5;
   if (nz(A3.cg186)) a3.data(sr(a3n++), 'CAPITAL GOODS SOLD u/s 18(6): SHORTFALL NOT YET REVERSED (C6 ANNEXURE-5)', ...taxCells(A3.cg186, all));
   if (nz(A3.rule4243)) a3.data(sr(a3n++), 'RULE 42 / 43 REVERSAL STILL DUE, WITH INTEREST u/s 50 (C2A)', ...taxCells(A3.rule4243, all));
+  if (A3.c9c && nz(A3.c9c)) a3.data(sr(a3n++), 'GSTR-9C TABLES 11 / 16: ADDITIONAL AMOUNT PAYABLE ABOVE ROWS 1 AND 3', ...taxCells(A3.c9c, all));
   if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
   a3.data('', 'DRC-03 PAYABLE (POSITIVE HEADS, OUTPUT AND INPUT SIDE APART)', ...taxCells(A3.payable, all));
@@ -1976,7 +1977,7 @@ function payables(c: Ctx): WorkingPaper {
   });
   if ((P.drc03Lines ?? []).length) {
     p.h2('BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03');
-    p.note('Shown beside the payable, not added to it: the clause 9 difference and the Annexure-3 rows already carry this tax.');
+    p.note('Each difference counted once, only the tax owed (a head running the other way owes nothing), less what Table 12 shows reversed next FY. What the clause 9 difference and Annexure-3 rows 1, 3 and 4 do not already carry for it is added as its own line (Annexure-3, voluntary DRC-03).');
     const dl = p.table(hd, { keyCols: 1 });
     P.drc03Lines.forEach((l) => line(dl, 'data', l.label, l.tax));
     if (P.drc03Tax) line(dl, 'total', 'TO PAY BY DRC-03, EACH DIFFERENCE ONCE (A MONTH AND ITS YEAR LINE ARE THE SAME DIFFERENCE)', P.drc03Tax);
