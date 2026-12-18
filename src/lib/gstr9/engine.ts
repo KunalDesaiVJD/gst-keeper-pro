@@ -63,6 +63,7 @@ import { periodOf as periodOfMonth } from './rule42';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
+import { GSTR9C_LINKED_REASONS, reasonsDiffer } from './linkedReasons';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -225,6 +226,12 @@ export interface DiffLine {
    * carries those reasons, so the line stays open until they are typed.
    */
   remarkMissing?: string;
+  /**
+   * GSTR-9C lines only: the justification and the form's reasons table (e.g. "12F and Table 13")
+   * say two different things (saved before they were linked, 18 Dec 2026, linkedReasons.ts). One
+   * matter has one remark, so the line stays open until one wording is kept.
+   */
+  remarkDiffers?: string;
   /**
    * A line the GST portal checks for equality (GSTR-9C 5Q and 9Q against the GSTR-9): no
    * reason closes it, only the figure. Holds what to fix, shown instead of the reason editor.
@@ -1774,13 +1781,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     const hasText = !!j && !!j.text && !!j.text.trim();
     const remarkMissing = requiresReason && opts.remark && !ctx.no9c && !(opts.remark.text ?? '').trim() ? `Table ${opts.remark.table}` : undefined;
+    // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
+    const remarkDiffers = requiresReason && opts.remark && !ctx.no9c && !bvpLegacy && hasText && reasonsDiffer(j!.text, opts.remark.text)
+      ? `${GSTR9C_LINKED_REASONS[key]?.line ?? 'Line'} and Table ${opts.remark.table}` : undefined;
     diffs.push({
       key, step, label, a, b, diff,
       direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
       hasTaxable, hasTax, informational, requiresReason,
       justification: j, stale: hasText && stale,
       ...(remarkMissing ? { remarkMissing } : {}),
-      open: requiresReason && (!hasText || stale || !!remarkMissing),
+      ...(remarkDiffers ? { remarkDiffers } : {}),
+      open: requiresReason && (!hasText || stale || !!remarkMissing || !!remarkDiffers),
     });
   };
 
@@ -2422,6 +2433,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }
+  if (d.open && d.remarkDiffers && !d.stale) return { kind: 'open', label: `${d.remarkDiffers} differ` };
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
   if (text) return { kind: 'justified', label: 'Justified' };
   if (mag < 0.005) return { kind: 'matched', label: 'Matched' };

@@ -15,6 +15,7 @@ import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
 import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
+import { linkedReasonField } from '@/lib/gstr9/linkedReasons';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor } from '@/lib/gstr9/payables';
 import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
@@ -600,6 +601,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}), ...(parts ? { split: parts } : {}) } satisfies Justification;
       return { ...j, lines };
     }, { action: text.trim() ? 'Reason written' : 'Reason cleared' });
+    // A GSTR-9C line and its form reasons table are one remark (18 Dec 2026): the table follows.
+    const field = linkedReasonField(lineKey);
+    if (field && (docsRef.current?.gstr9c?.[field] ?? '') !== text) {
+      update('gstr9c', (doc) => ({ ...doc, [field]: text }), { action: text.trim() ? 'Reason written' : 'Reason cleared' });
+    }
   }, [update, userName]);
 
   /** The period (with the payables snapshot) and the figure changes since sign-off, fresh. */
