@@ -267,6 +267,16 @@ sign-off covers GSTR-9 and GSTR-9C together.
   the form's own reasons table (Tables 6, 8, 10, 13, 15) are typed
   (`DiffLine.remarkMissing`), because the filed statement carries those
   reasons; not when GSTR-9C is not filed for the year (`ctx.no9c`).
+- **One matter, one remark (18 Dec 2026, Kunal).** The justification on 5R,
+  7G, 9R, 12F and 14T and the text of Tables 6, 8, 10, 13 and 15 are one
+  remark (`src/lib/gstr9/linkedReasons.ts`): saving the justification writes
+  the table, typing in the table writes the justification (its disposition and
+  read effect kept). A pair saved before the link that says two different
+  things keeps the line open ("12F and Table 13 differ", `DiffLine.remarkDiffers`)
+  and the table box shows both wordings with Keep one / Join both; a verified
+  or locked working shows them read-only until it is reopened. Workings locked
+  before 11 Dec 2026 (`ctx.bvpLegacy`) are not flagged.
+  `node scripts/verify-gstr9c-linked-reasons.mjs`.
 - **Verify.** The allotted verifier, or a GST manager or the superadmin —
   never the allotted reviewer, nor whoever prepared it or is allotted to
   prepare it, except that a GST manager or the superadmin may verify their
