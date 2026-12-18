@@ -2,6 +2,13 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-14 — 0.21.7: updates itself from its shared folder (v0.21.7)
+
+- **`selfupdate.js`** (loaded by background.js): an unpacked copy reads its own `manifest.json` every 5 minutes and reloads itself (`chrome.runtime.reload()`) when the version there differs, seen on two checks in a row, never during a running job (`gstk_active_job`, at most 4 hours), and an unreadable manifest is skipped. A notification says it was updated; the popup says when it last looked. A packed or Web Store copy does nothing.
+- **A fixed extension id**: the manifest carries `key`, so the id is `fokoijkmehkincnihahoafjaebjmjmnd` from any folder. `chrome.storage.local` (the device pairing) keeps across a reload, a new version or a moved folder. Moving from the old folder gives the new id once, so each Chrome signs in to GST Keeper once to pair again.
+- Host PC scripts `tools/extension-share/` keep the shared folder equal to main every 10 minutes. Read `docs/EXTENSION_AUTO_UPDATE.md`.
+- `test/32-self-update.test.mjs`; `test/17-actor-headers.test.mjs` expects 0.21.7.
+
 ## 2026-12-14 — 0.21.6: this Chrome's device key on every request, and every sender checked (v0.21.6)
 
 - **The device key goes with every database request.** GST Keeper's database will soon refuse a request on the public key that proves no session; the extension holds no app session, so it proves the staff member who paired this Chrome instead: `x-gst-device: <chrome.storage.local.gstk_device_key>` (the key `appbridge.js` stores from `__gstkPairDevice`, 0.21.0) on every `/rest/v1` request (tables and RPCs, through `hdrs()` in background.js), every Storage upload (`uploadPdf`) and the popup's own reads (`db.js` `restGet` / `restRpc`). The extension calls no `/functions/v1`. A Chrome without a key sends none, and a refusal (401 / 403) then says "This Chrome is not paired with GST Keeper… Open GST Keeper (…) in this Chrome, reload the page and sign in" instead of a bare status code; with a key, a refusal keeps its status.
