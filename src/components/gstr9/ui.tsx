@@ -424,7 +424,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                       onClick={() => {
                         if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
                         // Start the split with the reason picked so far holding the whole difference.
-                        setSplit(disp && disp !== 'timing' ? [{ disposition: disp, amount: splitWhole(d.bvp!.residual, d) }] : []);
+                        setSplit(disp ? [{ disposition: disp, amount: splitWhole(d.bvp!.residual, d) }] : []);
                       }}
                     >
                       {split ? 'One reason only' : 'Split across reasons'}
@@ -437,7 +437,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-1">
-                  {bvpDispositionsFor(d.key).filter((o) => !split || o.key !== 'timing').map((o) => {
+                  {bvpDispositionsFor(d.key).map((o) => {
                     const on = split ? split.some((p) => p.disposition === o.key) : disp === o.key;
                     return (
                       <button

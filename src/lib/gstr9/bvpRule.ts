@@ -27,7 +27,8 @@
 // Split (18 Dec 2026, Kunal): one line may carry two or more dispositions, each for part of the difference per
 // head (e.g. IGST reversed next FY in Table 12, CGST / SGST paid through DRC-03). Each part is checked on its own
 // amount exactly as a whole-line disposition is, the parts must add up to the whole difference on every head,
-// a reason is picked once, and "timing" is never a part (a timing line evens out whole). Payables carries only
+// a reason is picked once; a "timing" part must even out within the year once the line's other parts and the months
+// closed on their own are left out (18 Dec 2026, Kunal: IGST on Table 12, CGST / SGST timing). Payables carries only
 // the DRC-03 part, Table 12 / 13 / 6A1 hold only their parts.
 // A free-text remark alone no longer closes such a line. A books error is corrected in the books
 // (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
@@ -348,7 +349,6 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
   if (!x.text.trim()) return 'Give the remark for this difference.';
   const seen = new Set<BvpDisposition>();
   for (const p of split) {
-    if (p.disposition === 'timing') return 'A timing difference evens out whole within the year; it cannot be one part of a split. Pick another reason for each part.';
     if (x.key && !bvpDispositionsFor(x.key).some((d) => d.key === p.disposition)) return `"${BVP_LABEL[p.disposition] ?? p.disposition}" does not fit this line. Pick one of the choices shown.`;
     if (seen.has(p.disposition)) return `"${BVP_LABEL[p.disposition]}" is picked twice. Pick each reason once and put its whole amount on it.`;
     seen.add(p.disposition);
@@ -366,7 +366,16 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
   }
   const parts = partDiffs({ split }, x.diff);
   for (const p of parts) {
-    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff });
+    // A timing part (month lines): the year must even out once this line's other parts and the months closed on
+    // their own are left out, so the line's own other parts count as covered (18 Dec 2026, Kunal).
+    let yearCovered = x.yearCovered;
+    if (p.disposition === 'timing') {
+      const c = x.yearCovered ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+      const others = parts.filter((q) => q !== p);
+      yearCovered = { t: c.t, i: c.i, c: c.c, s: c.s, x: c.x };
+      others.forEach((q) => { (['t', ...HEADS] as const).forEach((k) => { yearCovered![k] += q.diff[k]; }); });
+    }
+    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, yearCovered });
     if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
   }
   return null;

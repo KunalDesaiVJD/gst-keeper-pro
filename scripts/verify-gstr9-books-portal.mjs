@@ -164,6 +164,28 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   is('engine: Oct timing closes', line(w2, 'dti.oct').open, false);
   is('engine: Nov timing closes', line(w2, 'dti.nov').open, false);
 }
+// 18 Dec 2026 (Kunal): Mar split, IGST 6,104.20 on Table 12 and CGST / SGST 2,790 as timing against Aug 405 + Dec 2,385.
+{
+  const d4 = D.emptyDocs();
+  for (const m of Object.keys(d4.portal.monthMeta)) d4.portal.monthMeta[m] = { source: 'extension' };
+  d4.duties_input.months.aug.purchase = { i: 0, c: 405, s: 405, x: 0 };
+  d4.duties_input.months.dec.purchase = { i: 0, c: 2385, s: 2385, x: 0 };
+  d4.portal.months.mar.itcExclRcm = { i: 6104.2, c: 2790, s: 2790, x: 0 };
+  d4.gstr9.t12 = { i: 6104.2, c: 0, s: 0, x: 0 };
+  const c4 = { ...ctx, financialYear: '2025-26' };
+  const w0 = E.computeWorkings(d4, c4);
+  const put = (k, text, extra) => { d4.justifications.lines[k] = { text, diffAt: line(w0, k).diff, by: 'x', at: '2026-12-18T00:00:00Z', ...extra }; };
+  put('dti.aug', 'Aug ITC claimed in Mar 3B', { disposition: 'timing' });
+  put('dti.dec', 'Dec ITC claimed in Mar 3B', { disposition: 'timing' });
+  put('dti.mar', 'IGST reversed in June 2026 3B; CGST/SGST of Aug and Dec', { split: [{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }] });
+  const w4 = E.computeWorkings(d4, c4);
+  is('engine split: Mar (Table 12 + timing) closes', line(w4, 'dti.mar').open, false);
+  is('engine split: Aug timing closes (Mar IGST covered by Table 12)', line(w4, 'dti.aug').open, false);
+  is('engine split: Dec timing closes', line(w4, 'dti.dec').open, false);
+  is('engine split: status names both reasons', E.diffStatus(line(w4, 'dti.mar'), 1).label, 'Split: Reversed next FY (Table 12) + Timing, evens out in the year');
+  d4.gstr9.t12 = { i: 0, c: 0, s: 0, x: 0 };
+  is('engine split: Table 12 nil reopens Mar', line(E.computeWorkings(d4, c4), 'dti.mar').open, true);
+}
 // 14 Dec 2026: Mar's ITC reversed straight in GSTR-3B 4B(1) under Rule 43, books silent (IGST 1,640, CGST / SGST 2,805).
 {
   const d3 = D.emptyDocs();
@@ -353,7 +375,12 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('split: a head left in no part is refused', /SGST 2,790.00 of the difference is in no part/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 0) }]) ?? ''), true);
   is('split: parts above the difference are refused', /more than the difference/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 100, 2790, 2790) }]) ?? ''), true);
   is('split: each part checked on its own (Table 12 part too big)', /^Reversed next FY \(Table 12\) part: Table 12 holds less/.test(S([{ disposition: 't12', amount: v(0, 6104.2, 2790) }, { disposition: 'drc03', amount: v(0, 0, 0, 2790) }]) ?? ''), true);
-  is('split: timing is never a part', /cannot be one part/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }]) ?? ''), true);
+  // Timing as one part (Kunal 18 Dec 2026): Mar CGST/SGST −2,790 evened by Aug 405 + Dec 2,385; IGST only in Mar, on Table 12.
+  // Readings return − books: year = IGST 6,104.20 (Mar only), CGST / SGST 0.
+  const yearDiff = v(0, 6104.2, 0, 0);
+  const TS = (yearCovered) => S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }], 'IGST reversed in June 2026 3B; CGST/SGST claimed in Aug and Dec', { yearDiff, yearCovered });
+  is('split: timing part evens out once the Table 12 part is left out', TS(undefined), null);
+  is('split: timing part refused while the year still differs', /year still differs/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }], 'r', { yearDiff: v(0, 6104.2, 500, 500) }) ?? ''), true);
   is('split: a reason picked twice is refused', /picked twice/.test(S([{ disposition: 'drc03', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }]) ?? ''), true);
   const j = { text: 'x', split: [{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }] };
   is('split: dispositionOf is none (no single reason)', B.dispositionOf(j), undefined);
