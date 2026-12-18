@@ -128,6 +128,7 @@ const round2 = (v: number): number => Math.round((v + Number.EPSILON) * 100) / 1
 const tax = (i = 0, c = 0, s = 0, x = 0): Tax => ({ i, c, s, x });
 const sumT = (t: Tax): number => t.i + t.c + t.s + t.x;
 const addT = (...xs: Tax[]): Tax => xs.reduce((a, b) => tax(a.i + b.i, a.c + b.c, a.s + b.s, a.x + b.x), tax());
+const subT = (a: Tax, b: Tax): Tax => tax(a.i - b.i, a.c - b.c, a.s - b.s, a.x - b.x);
 const cleanT = (t: Partial<Tax> | null | undefined): Tax => tax(n(t?.i), n(t?.c), n(t?.s ?? t?.c), n(t?.x));
 
 /** "2025-09-10" → "2025-26"; null when the date cannot be read. */
@@ -235,7 +236,8 @@ export interface CgYearSummary {
   valueOutsidePl: number;
   /** Output tax on those sales, as booked (the Duties & Taxes output ledger carries it, the P&L does not). */
   outTaxOutsidePl: Tax;
-  /** Shortfall reported as an ITC reversal (GSTR-9 Table 7H): every route but extra output tax. */
+  /** Shortfall reported as an ITC reversal (GSTR-9 Table 7H): reversed in GSTR-3B 4(B)(2) or not yet dealt with
+   *  (a DRC-03 payment stays out of GSTR-9 since 18 Dec 2026; before, every route but extra output tax). */
   reversal: Tax;
   /** Shortfall not yet dealt with in the year: an input-side payable. */
   notDone: Tax;
@@ -243,9 +245,12 @@ export interface CgYearSummary {
   reversed3b: Tax;
   /** Shortfall paid by DRC-03 during the year. */
   drc03: Tax;
+  /** Of it, what reaches Payables (input side) to be set off against the DRC-03 (18 Dec 2026; nil for a legacy working). */
+  drc03Payable: Tax;
   /** Shortfall paid as extra output tax on the invoice (in Table 4, not 7H). */
   asOutputTax: Tax;
-  /** Shortfall in 7H not posted to the books' ITC ledger: the ITC reco's reconciling item. */
+  /** Shortfall in 7H not posted to the books' ITC ledger, less a DRC-03 shortfall posted to it (not in 7H, so the
+   *  books are below 7J by it): the ITC reco's reconciling item. */
   notInBooks: Tax;
   /** Total payable u/s 18(6) (the higher of, summed). */
   payable: number;
@@ -259,12 +264,18 @@ const addVT = (a: CgValTax, t: number, x: Tax): CgValTax => ({ t: a.t + t, i: a.
 /** Rate key as the 9C Table 9 rows read it (engine.ts byRate: "18", "5" …). */
 const rateKey = (r: number | null): string => (r === null || r === undefined ? 'unknown' : String(n(r)));
 
-export function summariseCgYear(all: CapitalGoodsAsset[], fy: string): CgYearSummary {
+/**
+ * POSITION (Kunal, 18 Dec 2026): a shortfall paid by DRC-03 stays out of GSTR-9 (as every DRC-03 payment, 11 Dec
+ * 2026), so it is not reported in 7H; it reaches Payables (input side) and the DRC-03 is set off against it. When it
+ * is posted to the books' ITC ledger, the books are below 7J by it, which the ITC reco takes back (notInBooks).
+ * `drc03In7H`: a working locked before CG_DRC03_FROM keeps the earlier rule (in 7H, not in Payables) while locked.
+ */
+export function summariseCgYear(all: CapitalGoodsAsset[], fy: string, opts: { drc03In7H?: boolean } = {}): CgYearSummary {
   const assets = all.filter((a) => disposedInFy(a, fy));
   const calc: Record<string, CgSaleCalc> = {};
   const s: CgYearSummary = {
     assets, calc, table4: { b2b: zeroVT(), b2c: zeroVT() }, byRate: {}, valueOutsidePl: 0, outTaxOutsidePl: tax(),
-    reversal: tax(), notDone: tax(), reversed3b: tax(), drc03: tax(), asOutputTax: tax(), notInBooks: tax(), payable: 0, incomplete: 0,
+    reversal: tax(), notDone: tax(), reversed3b: tax(), drc03: tax(), drc03Payable: tax(), asOutputTax: tax(), notInBooks: tax(), payable: 0, incomplete: 0,
   };
   assets.forEach((a) => {
     const c = computeCgSale(a);
@@ -286,7 +297,14 @@ export function summariseCgYear(all: CapitalGoodsAsset[], fy: string): CgYearSum
     switch (a.shortfallRoute) {
       case 'output_tax': s.asOutputTax = addT(s.asOutputTax, c.shortfall); return;
       case 'reversed_4b2': s.reversed3b = addT(s.reversed3b, c.shortfall); break;
-      case 'drc03': s.drc03 = addT(s.drc03, c.shortfall); break;
+      case 'drc03':
+        s.drc03 = addT(s.drc03, c.shortfall);
+        if (!opts.drc03In7H) {
+          s.drc03Payable = addT(s.drc03Payable, c.shortfall);
+          if (a.postedInBooks) s.notInBooks = subT(s.notInBooks, c.shortfall);
+          return;
+        }
+        break;
       default: s.notDone = addT(s.notDone, c.shortfall);
     }
     s.reversal = addT(s.reversal, c.shortfall);
@@ -302,7 +320,7 @@ export const DISPOSAL_LABEL: Record<DisposalType, string> = {
 export const ITC_ROUTE_LABEL: Record<ItcRoute, string> = { normal: 'ITC taken', tran1: 'TRAN-1 credit', not_taken: 'ITC not taken / blocked' };
 export const SHORTFALL_ROUTE_LABEL: Record<ShortfallRoute, string> = {
   reversed_4b2: 'Reversed in GSTR-3B 4(B)(2)',
-  drc03: 'Paid by DRC-03',
+  drc03: 'Paid by DRC-03 (out of 7H, set off in Payables)',
   output_tax: 'Paid as output tax on the invoice',
   not_done: 'Not yet done',
 };

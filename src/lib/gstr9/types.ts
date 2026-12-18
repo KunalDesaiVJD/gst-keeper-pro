@@ -1070,4 +1070,6 @@ export interface WorkspaceContext {
    * own line (payables.ts, 18 Dec 2026): it keeps them listed beside the payable only, as when it was reviewed.
    */
   payDrc03Legacy?: boolean;
+  /** Locked before CG_DRC03_FROM (payables.ts): a capital goods shortfall paid by DRC-03 stays in 7H, not in Payables. */
+  cgDrc03Legacy?: boolean;
 }

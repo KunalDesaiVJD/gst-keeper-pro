@@ -777,7 +777,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
 
   // Capital goods sold (s.18(6), Annexure-5): a sale not in a Sales ledger is added to Table 4 (4B
   // registered buyer, 4A otherwise) and to the 9C Table 9 rate rows. POSITION (§6 item 34).
-  const cg = summariseCgYear(ctx.capitalGoods ?? [], ctx.financialYear);
+  const cg = summariseCgYear(ctx.capitalGoods ?? [], ctx.financialYear, { drc03In7H: !!ctx.cgDrc03Legacy });
   outwardBooks.b2b = addV(outwardBooks.b2b, cg.table4.b2b);
   outwardBooks.b2c = addV(outwardBooks.b2c, cg.table4.b2c);
   Object.entries(cg.byRate).forEach(([k, v]) => {
@@ -1387,6 +1387,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ] : []),
     ...(isNonZeroT(cg.notDone)
       ? [{ key: 'cg186', label: 'Capital goods sold u/s 18(6): shortfall not yet reversed (Annexure-5)', value: cg.notDone }]
+      : []),
+    ...(isNonZeroT(cg.drc03Payable)
+      ? [{ key: 'cg186drc03', label: 'Capital goods sold u/s 18(6): shortfall paid by DRC-03, out of GSTR-9 7H (Annexure-5)', value: cg.drc03Payable }]
       : []),
   ];
   let payInput = payableSide('input', inputComponents);
@@ -2207,7 +2210,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ann1: { A: ann1A, nonGst: ann1NonGst, CG: ann1CG, B: ann1B, C: ann1C, D: ann1D, E: ann1E, F: ann1F, G: ann1G, payable: ann1Payable, paid: ann1Paid, payDiff: ann1PayDiff },
     ann2,
     ann3: {
-      clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: cg.notDone,
+      clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: addT(cg.notDone, cg.drc03Payable),
       rule4243: ann3Rule4243,
       drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
       c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
