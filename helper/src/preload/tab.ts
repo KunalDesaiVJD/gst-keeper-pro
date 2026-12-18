@@ -210,10 +210,24 @@ function main() {
   };
 
   if (relay) wireRelay();
+  if (top && !isRelay && /^https:\/\/([^/]+\.)?gst\.gov\.in\//i.test(url)) wirePageFiles();
   if (entries.length || relay) ensureChrome();
   dropNode();
   schedule(entries, runEntry, relay ? () => setTimeout(() => ipcRenderer.send('relay:ready'), 30) : undefined);
   for (const plan of extraPlans) schedule(plan.es, runExtra(plan));
+}
+
+// 0.4.13: a file a portal page builds as a Blob (inject.js posts it as
+// __gstkPdf to its own window) goes to the Helper, which hands a PDF on to the
+// portal page that opened this window (the filed GSTR-3B's PDF is built in a
+// window of its own) and saves it to Downloads for the person.
+function wirePageFiles() {
+  window.addEventListener('message', (e) => {
+    if (e.source !== window) return;
+    const d = e.data && e.data.__gstkPdf;
+    if (typeof d !== 'string' || d.length > 36 * 1024 * 1024) return;
+    try { ipcRenderer.send('ext:pageFile', d); } catch { /* the page goes on */ }
+  });
 }
 
 function wireRelay() {
