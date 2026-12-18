@@ -58,6 +58,8 @@ import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './bui
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
+import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
+import { periodOf as periodOfMonth } from './rule42';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
@@ -326,8 +328,12 @@ export interface Workings {
   r43: Rule43Result;
   /** Builder clients: the approved Builder ITC Reversal workings posted in this FY (7C / 7D with the working on). */
   builderRev: BuilderReversalYear;
-  /** The turnover method (E ÷ F) of the working is used (off: builder project credit only). */
+  /** The turnover method (E ÷ F) of the working is used (off: builder project credit only, or carpet mode). */
   r42Turnover: boolean;
+  /** Builder on Partial ITC: the carpet-area working (builderCarpet.ts); null when not in carpet mode. */
+  carpet: CarpetYear | null;
+  /** The carpet E ÷ F of each Rule 42 period (same order as r42.periods); empty when not in carpet mode. */
+  carpetRatios: CarpetRatio[];
   ctx: WorkspaceContext;
   tolerance: number;
 
@@ -1102,6 +1108,26 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (k.e) r42Books.e += v;
   });
   const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear, { netAcrossWorkings: !!ctx.payDrc03Legacy });
+  // ------------------------------------------------------------ Carpet area (builder on Partial ITC)
+  // POSITION (position 45, Kunal 18 Dec 2026): a Partial-ITC builder's Rules 42 / 43 go by carpet area per project
+  // (Rule 42(1) / 43(1) provisos for para 5(b)); no yearly true-up (Rule 42(2) excepts para 5(b)). The month's
+  // carpet reversal is 4(B)(1) as filed less the typed T3 (s.17(5) and other) and the completion working posted
+  // then: it reaches 7C / 7D (not 7E), and is kept out of the Rule 42 working's untyped T3. Workings locked before
+  // CARPET_FROM keep 7C / 7D / 7E as reviewed.
+  const carpetOn = !!ctx.partialItcBuilder && !ctx.noItcBuilder && !ctx.carpetLegacy && R42.carpet !== false;
+  const builderPostedBy: Partial<Record<MonthKey, Tax>> = {};
+  if (carpetOn) {
+    builderRev.workings.forEach((w) => {
+      const m = FY_MONTHS.find((k) => periodOfMonth(ctx.financialYear, k) === w.postingPeriod);
+      if (!m) return;
+      const pos0 = (t: Tax): Tax => ({ i: Math.max(0, t.i), c: Math.max(0, t.c), s: Math.max(0, t.s), x: Math.max(0, t.x) });
+      builderPostedBy[m] = addT(builderPostedBy[m] ?? tax(), pos0(w.r42), pos0(w.r43));
+    });
+  }
+  const carpetRevBy = byMonth((m) => (carpetOn
+    ? maxT0(subT(P.months[m].itc4b1, tin(R42.months?.[m]?.t3 ?? null), builderPostedBy[m] ?? tax()))
+    : tax()));
+  const carpetRevYear = sumMonths(carpetRevBy);
   const r42 = computeRule42({
     financialYear: ctx.financialYear,
     quarterly: !!ctx.quarterly,
@@ -1116,35 +1142,66 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     tagged: r42Tagged,
     books: r42Books,
     legacyBase: !!ctx.r42BaseLegacy,
-    builder4B1: addT(builderRev.r42, builderRev.r43),
+    builder4B1: addT(builderRev.r42, builderRev.r43, carpetRevYear),
   });
-  const r42On = !!R42.enabled && !ctx.noItcBuilder;
+  const carpetRatios = carpetOn
+    ? r42.periods.map((p) => carpetRatioOn(ctx.builderCarpet, lastDayOf(p.period)))
+    : [];
+  const r42On = (!!R42.enabled || carpetOn) && !ctx.noItcBuilder;
   // POSITION (Rule 42 working): 7C is the year's final figure; 7E keeps out only what the GSTR-3Bs reversed under Rule 42.
   // POSITION (position 42): a builder's approved carpet-area reversal posted in this FY's GSTR-3B adds to 7C / 7D
   // and is already in that 4(B)(1); the turnover method may be switched off when all credit is project credit.
-  const r42Turnover = R42.turnover !== false;
-  // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
-  // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
-  const t7C = r42On
-    ? (R42.final7C ? tin(R42.final7C) : addT(r42Turnover ? r42.annual.final : tax(), builderRev.r42))
-    : addT(tin(G.t7.r42), builderRev.r42);
-  const r42In4B1 = r42On ? addT(r42.reversed, builderRev.r42) : addT(tin(G.t7.r42), builderRev.r42);
+  // In carpet mode the turnover method is not used: every credit of the GSTIN is project credit unless tagged
+  // T4 (kept) or T2 (reversed in full) on the carpet working.
+  const r42Turnover = R42.turnover !== false && !carpetOn;
   // ------------------------------------------------------------ Rule 43 (capital goods in common use)
   // POSITION (position 40): the register's common assets, Tc ÷ 60 a month for 60 months from the invoice,
   // Te at the Rule 42 period's E ÷ F; 7D is Σ Te (no annual re-computation), 7E keeps out what was reversed.
+  // In carpet mode E ÷ F is the period's carpet ratio.
   const r43 = computeRule43({
     financialYear: ctx.financialYear,
     quarterly: !!ctx.quarterly,
     doc: R42,
     assets: ctx.capitalGoods ?? [],
-    periods: r42.periods.map((p) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: p.ratio })),
+    periods: r42.periods.map((p, k) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetOn ? carpetRatios[k].ratio : p.ratio })),
     postingPeriod: r42.postingPeriod,
     cgTagged: r42.annual.cg,
   });
-  const t7D = r42On
-    ? (R42.final7D ? tin(R42.final7D) : addT(r42Turnover ? r43.te : tax(), builderRev.r43))
-    : addT(tin(G.t7.r43), builderRev.r43);
-  const r43In4B1 = r42On ? addT(r43.reversed, builderRev.r43) : addT(tin(G.t7.r43), builderRev.r43);
+  const carpet: CarpetYear | null = carpetOn
+    ? computeCarpetYear({
+      postingPeriod: r42.postingPeriod,
+      ratioSource: carpetRatios.length ? carpetRatios[carpetRatios.length - 1].source : 'none',
+      periods: r42.periods.map((p, k) => {
+        const typed = (f: 'reversed' | 'reversed43') => {
+          const vals = p.months.map((m) => R42.months?.[m]?.[f]).filter((v) => v !== null && v !== undefined) as TaxIn[];
+          return vals.length ? addT(...vals.map((v) => tin(v))) : null;
+        };
+        return {
+          key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetRatios[k].ratio,
+          c2: p.c2, t2: p.t2, cg: p.cg,
+          te: r43.periods[k]?.te ?? tax(),
+          reversed: addT(...p.months.map((m) => carpetRevBy[m])),
+          reversed42Typed: typed('reversed'),
+          reversed43Typed: typed('reversed43'),
+          notUtilised: p.notUtilised,
+        };
+      }),
+    })
+    : null;
+  // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
+  // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
+  const t7C = carpet
+    ? (R42.final7C ? tin(R42.final7C) : addT(carpet.t7C, builderRev.r42))
+    : r42On
+      ? (R42.final7C ? tin(R42.final7C) : addT(r42Turnover ? r42.annual.final : tax(), builderRev.r42))
+      : addT(tin(G.t7.r42), builderRev.r42);
+  const r42In4B1 = carpet ? addT(carpet.reversed42, builderRev.r42) : r42On ? addT(r42.reversed, builderRev.r42) : addT(tin(G.t7.r42), builderRev.r42);
+  const t7D = carpet
+    ? (R42.final7D ? tin(R42.final7D) : addT(carpet.t7D, builderRev.r43))
+    : r42On
+      ? (R42.final7D ? tin(R42.final7D) : addT(r42Turnover ? r43.te : tax(), builderRev.r43))
+      : addT(tin(G.t7.r43), builderRev.r43);
+  const r43In4B1 = carpet ? addT(carpet.reversed43, builderRev.r43) : r42On ? addT(r43.reversed, builderRev.r43) : addT(tin(G.t7.r43), builderRev.r43);
 
   const monthly4B1 = sumMonths(byMonth((m) => P.months[m].itc4b1));
   // POSITION: 3B 4B(1) holds the Rule 38, 42 and 43 reversals as well as s.17(5). 7E defaults to
@@ -1394,6 +1451,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
       { key: 'r42Interest', label: 'Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates)', value: r42.interest },
     ] : []),
+    ...(carpet && isNonZeroT(addT(carpet.payable42, carpet.payable43)) ? [
+      { key: 'carpet', label: 'Rule 42 / 43 by carpet area (para 5(b)): reversed short in the GSTR-3Bs, after the year\u2019s earlier excess', value: addT(carpet.payable42, carpet.payable43) },
+    ] : []),
+    ...(carpet && isNonZeroT(carpet.interest) ? [
+      { key: 'carpetInterest', label: 'Interest u/s 50 on the carpet-area short reversal (each period from its due date)', value: carpet.interest },
+    ] : []),
     ...(r43Carried ? [
       { key: 'r43', label: 'Rule 43 reversal still due: Σ Te less reversed in the GSTR-3Bs', value: r43.payable },
       { key: 'r43Interest', label: 'Interest u/s 50 on Rule 43 (each period from its due date)', value: r43.interest },
@@ -1416,7 +1479,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // Annexure-3 is the same register as Payables: the same lines (Rule 42 / 43 and their interest included),
   // the same set-offs, the payable and balance side by side (no netting of output against input).
   // POSITION (§6 item 7): the total stays the sheet's signed D46, payable − excess paid.
-  let ann3Rule4243 = addT(...payInput.components.filter((c) => /^r4[23]/.test(c.key)).map((c) => c.value));
+  let ann3Rule4243 = addT(...payInput.components.filter((c) => /^(r4[23]|carpet)/.test(c.key)).map((c) => c.value));
   let ann3Total = addT(payOutput.net, payInput.net); // D46 (+ s.18(6) not yet reversed, + Rule 42 / 43 still due)
   let ann3Payable = addT(payOutput.payable, payInput.payable);
   let ann3Excess = addT(payOutput.excess, payInput.excess);
@@ -1729,7 +1792,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   push('purchases.dt', 'purchases', 'Net ITC: P&L vs Duties & Taxes (PL-INPUT row 81)', withT(0, taxOf(netItc)), withT(0, dtiNet), {
     direction: 'P&L − D&T', aLabel: 'Net ITC as per P&L', bLabel: 'Duties & Taxes net',
   });
-  if (r42On) {
+  if (carpet) {
+    push('itc.carpet', 'itc', 'Rule 42 / 43 by carpet area: due vs reversed in the GSTR-3Bs (short settled in Payables, excess held for completion)',
+      withT(0, addT(carpet.due42, carpet.due43)), withT(0, addT(carpet.reversed42, carpet.reversed43)), {
+        direction: 'Due − reversed', aLabel: 'Due (E ÷ F × C2 + T2, and Te)', bLabel: 'Reversed in 4(B)(1)', informational: true,
+      });
+  }
+  if (r42On && !carpet) {
     push('itc.r42F', 'itc', 'Rule 42: total turnover F, books vs the periods', val(r42Books.f), val(r42.periodsF), {
       direction: 'Books − periods', aLabel: 'Books (Sales)', bLabel: 'Σ periods (3B / typed)', hasTaxable: true, hasTax: false,
     });
@@ -2145,7 +2214,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     if (isNonZeroT(shortOut) || isNonZeroT(shortIn)) {
       alreadyPaid = addT(payOutput.setOff, payInput.setOff);
-      ann3Rule4243 = addT(...payInput.components.filter((c) => /^r4[23]/.test(c.key)).map((c) => c.value));
+      ann3Rule4243 = addT(...payInput.components.filter((c) => /^(r4[23]|carpet)/.test(c.key)).map((c) => c.value));
       ann3Total = addT(payOutput.net, payInput.net);
       ann3Payable = addT(payOutput.payable, payInput.payable);
       ann3Excess = addT(payOutput.excess, payInput.excess);
@@ -2200,6 +2269,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     r43,
     builderRev,
     r42Turnover,
+    carpet,
+    carpetRatios,
     r42: { ...r42, enabled: r42On, tagged: r42Tagged, books: { e: Math.round(r42Books.e * 100) / 100, f: Math.round(r42Books.f * 100) / 100 } },
     sales: {
       rows: salesRows, partA, partATaxable: partA.t, partBTotal, partBByNature,

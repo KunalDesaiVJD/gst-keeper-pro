@@ -561,6 +561,11 @@ export interface Rule42Doc {
   turnover?: boolean;
   /** 7D override (Firm Admin) — null/absent = the Rule 43 working's Σ Te. */
   final7D?: TaxIn | null;
+  /**
+   * Builder on Partial ITC: Rules 42 / 43 by carpet area, project by project (builderCarpet.ts, §6 position 45).
+   * Absent/true = on for such a client; false = switched off (the turnover method as for any client).
+   */
+  carpet?: boolean;
   months: Record<MonthKey, Rule42Month>;
   note: string;
 }
@@ -1091,4 +1096,10 @@ export interface WorkspaceContext {
   cgDrc03Legacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */
   woffLegacy?: boolean;
+  /** Builder on the PARTIAL_ITC scheme: Rules 42 / 43 go by carpet area (builderCarpet.ts). */
+  partialItcBuilder?: boolean;
+  /** Its projects, dated areas and profile areas (builderCarpetStore.ts). */
+  builderCarpet?: import('./builderCarpet').BuilderCarpetData | null;
+  /** Locked before CARPET_FROM (builderCarpet.ts): 7C / 7D / 7E stay as reviewed, no carpet working. */
+  carpetLegacy?: boolean;
 }

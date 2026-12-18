@@ -955,6 +955,29 @@ interest/FD income is Non-GST (5F).
 
 
 
+51. **Carpet-area Rule 42 / 43 for a Partial ITC builder** (Kunal, 18 Dec
+    2026, positions A1 to A13 of the plan doc; `src/lib/gstr9/builderCarpet.ts`,
+    card ITC reco › Rule 42/43 › Carpet area method, `node scripts/verify-builder-carpet.mjs`).
+    For a client with sub-type Builder and ITC type Partial ITC the turnover
+    method is replaced by carpet area (Rule 42(1) provisos): E/F per period
+    from the projects' carpet (scheme per project, dated versions, units kept
+    to sell after completion in E), else the client profile areas. Due = C2 ×
+    E/F + T2 (Rule 42) and Te (Rule 43, same ratio); the carpet reversal
+    actually made is 3B 4(B)(1) less typed T3 and the completion working posted
+    that period. No annual true-up (Rule 42(2) excludes 5(b)): an excess
+    carries forward inside the FY only and is otherwise held to completion; a
+    short goes to Payables with interest from the period's due date to the
+    posting period's (none when Not utilised). 7C = reversed + payable (Rule
+    42), 7D the same for Rule 43; never 7E and never Table 12, even when paid
+    in the next FY (flagged to Kunal against his Table 12 rule, consistent with
+    position 39). Duties & Taxes › Input shows the carpet due / reversed /
+    short per 3B period. Workings locked before 18 Dec 2026 14:00 UTC
+    (`CARPET_FROM`) keep the old rule. The completion working (Builder › ITC
+    Reversal) takes the carpet reversal reported in a year's 7E / 7H as
+    reversed under Rule 42 (A13) and runs interest from 1 April after the
+    completion FY for every year (A2); workings approved before then keep
+    their frozen figures. SQL `20261219210000_builder_carpet_rule42.sql`.
+
 ## 7. Portal fetch (browser extension)
 
 Extension 0.3.3 or later is needed for the GSTR-9 pull; the Portal step
