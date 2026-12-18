@@ -13,6 +13,7 @@
 
 /** Tax heads, in the order the Excel uses them: IGST, CGST, SGST, Cess. */
 import type { BuilderAdvanceDoc } from './builderAdvances';
+import type { WriteOffDoc } from './writeOffItc';
 
 export interface Tax {
   i: number;
@@ -609,6 +610,8 @@ export interface Gstr9ManualDoc {
   t14: Record<'igst' | 'cgst' | 'sgst' | 'cess' | 'interest', { payable: number; paid: number }>;
   /** Rule 42 working (ITC reco › Rule 42/43). Optional: docs saved before 23 Nov 2026 have none. */
   r42?: Rule42Doc;
+  /** ITC on kasar / vatav, discounts received and balances written off (ITC reco › Write-offs & discounts, writeOffItc.ts). Optional: from 18 Dec 2026. */
+  writeOffs?: WriteOffDoc;
   t15: {
     // The form's interest / penalty / late fee columns apply to refunds too; optional for docs saved before 24 Oct 2026.
     refundClaimed: Tax & Partial<Record<'interest' | 'penalty' | 'lateFee' | 'others', number>>;
@@ -961,6 +964,8 @@ export interface SelfCheckSubmitted {
   jsonErrors: number;
   /** Table 17 check (hsnCheck.ts): what its taxable value must tie to (5N − 5F) and the tolerance; the database sums the rows itself. Absent before 1 Dec 2026. */
   hsn?: { expected: number; tolerance: number; ok: boolean };
+  /** Write-off ledgers (kasar / vatav, discounts, creditors written back) not yet decided, and rows or checks still open (writeOffItc.ts); the database refuses Mark prepared above nil. Absent before 18 Dec 2026. */
+  writeoffOpen?: number;
 }
 
 export interface SelfCheckDoc {
@@ -1084,4 +1089,6 @@ export interface WorkspaceContext {
   payDrc03Legacy?: boolean;
   /** Locked before CG_DRC03_FROM (payables.ts): a capital goods shortfall paid by DRC-03 stays in 7H, not in Payables. */
   cgDrc03Legacy?: boolean;
+  /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */
+  woffLegacy?: boolean;
 }

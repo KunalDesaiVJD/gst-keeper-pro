@@ -34,6 +34,7 @@ import {
 } from '../engine';
 import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff } from '../payables';
 import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGoods';
+import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '../signoff';
@@ -984,6 +985,48 @@ function rule42Paper(c: Ctx): WorkingPaper {
   }, p);
 }
 
+/** ITC on kasar / vatav, discounts received and balances written off (writeOffItc.ts, 18 Dec 2026). */
+function writeOffPaper(c: Ctx): WorkingPaper {
+  const { w, heads, docs } = c;
+  const S = w.writeOff;
+  const n = heads.length;
+  const p = new PaperBuilder();
+  p.h1('ITC ON KASAR / VATAV, DISCOUNTS RECEIVED AND WRITE-OFFS');
+  p.note('Rule 37 (s.16(2) second proviso): value and tax not paid to the supplier, kasar / vatav and creditors written back, take the ITC back for good with interest u/s 50 from availment. S.15(3)(b) (Finance Act 2025) and s.34(2) proviso: a GST credit note counts only once the recipient reverses the ITC (Circular 253/10/2025). Circular 92/11/2019: a financial credit note without GST needs no reversal. S.17(5)(h): goods written off.');
+  p.note('Firm rules: DRC-03 payments stay out of GSTR-9 and reach Payables once; Table 12 only for ITC reversed in the next FY\u2019s GSTR-3B; interest u/s 50 at 18%.');
+  const t = p.table([
+    [{ v: 'LEDGER', rowSpan: 2 }, { v: 'FOUND IN', rowSpan: 2 }, { v: 'BOOKS AMOUNT', rowSpan: 2 }, { v: 'WHAT IT IS', rowSpan: 2 }, { v: 'ITC DEALT WITH', rowSpan: 2 },
+      { v: 'ITC', span: n, align: 'center' }, { v: 'INTEREST U/S 50', span: n, align: 'center' }, { v: 'GSTR-9', rowSpan: 2 }, { v: 'CLIENT\u2019S PRACTICE (REMARK)', rowSpan: 2 }],
+    [null, null, null, null, null, ...headRow(heads), ...headRow(heads), null, null],
+  ], { freeze: true, keyCols: 1, groups: groupCols(2, n, 0).map((g) => g.map((x) => x + 4)) });
+  S.lines.forEach((l) => {
+    const r = l.row;
+    t.data(r.ledger || 'Ledger', r.source === 'typed' ? 'Typed' : r.source === 'sales' ? 'Sales Part B' : r.source === 'purchases' ? 'Purchases' : 'Duties & Taxes', r.amount,
+      r.kind ? WO_KIND_LABEL[r.kind] : 'Not decided', r.treatment ? WO_TREATMENT_LABEL[r.treatment] : 'Not decided',
+      ...taxCells(l.itc, heads), ...taxCells(l.interest, heads), l.gstr9,
+      [r.remark.trim(), l.interestDays ? `${l.interestDays} days, ${l.availedOn} to ${l.settledOn}${l.availedAssumed || l.settledAssumed ? ' (dates assumed)' : ''}` : '', r.ai ? `Assistant: ${r.ai.summary}` : ''].filter(Boolean).join(' | '));
+  });
+  S.undecided.forEach((u) => t.data(u.ledger, u.where, u.amount, 'NOT DECIDED', 'NOT DECIDED', ...Array(2 * n).fill(null), 'Open', ''));
+  t.total('TOTAL', null, null, null, null, ...taxCells(S.lines.reduce((a, l) => ({ i: a.i + l.itc.i, c: a.c + l.itc.c, s: a.s + l.itc.s, x: a.x + l.itc.x }), { i: 0, c: 0, s: 0, x: 0 }), heads), ...taxCells(S.interest, heads), null, null);
+  p.h2('EFFECT');
+  const e = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { keyCols: 1, cols: figCols(heads, 1) });
+  e.data('REVERSED IN THIS FY\u2019S GSTR-3B: RULE 37 (WITHIN 7A)', ...taxCells(S.t7A, heads), `GSTR-9 7A as filed: ${heads.reduce((a, h) => a + w.g9.t7.A[h], 0).toLocaleString('en-IN')}`);
+  e.data('REVERSED IN THIS FY\u2019S GSTR-3B: s.17(5)(h) (WITHIN 7E)', ...taxCells(S.t7E, heads), '7E defaults to GSTR-3B 4B(1)');
+  e.data('REVERSED IN THIS FY\u2019S GSTR-3B: OTHER (7H)', ...taxCells(S.t7H, heads), '');
+  e.data('REVERSED IN THE NEXT FY\u2019S GSTR-3B (WITHIN TABLE 12)', ...taxCells(S.t12, heads), 'Payables, set off by that GSTR-3B');
+  e.data('PAID / TO PAY BY DRC-03 (OUT OF GSTR-9)', ...taxCells(S.drc03, heads), 'Payables');
+  e.total('TO PAYABLES', ...taxCells(S.payable, heads), S.legacy ? 'Locked before 18 Dec 2026: not carried' : 'E1, input side');
+  e.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(S.interest, heads), '');
+  S.checks.forEach((x) => p.note(x));
+  const ans = docs.selfcheck?.answers?.itc_writeoff;
+  if (ans) p.note(`Preparer\u2019s self-validation: ${ans.answer === 'yes' ? 'Yes' : ans.answer === 'no' ? 'No' : 'Not applicable'}. ${ans.note?.trim() ?? ''}`);
+  return paper(c, {
+    ref: 'C2C', title: 'WRITE-OFFS — ITC on kasar / vatav, discounts received and balances written off', sheet: 'C2C WRITE-OFFS', phase: 'reconcile', master: 'ITC REVERSAL',
+    source: 'Source: books ledgers (Sales Part B, Purchases, Duties & Taxes adjustments) found by name or added by the preparer; treatment and remark by the preparer, with the GST Assistant\u2019s suggestion where asked — Write-offs & discounts of the Annual Return',
+    widths: [30, 18, 14, 26, 26, ...Array(2 * n).fill(13), 34, 50], freezeCols: 1,
+  }, p);
+}
+
 /** Builder clients: the customer-advance roll-forward behind GSTR-9C Table 5 (the firm's TURNOVER IN 9C sheet). */
 function builderAdvPaper(c: Ctx): WorkingPaper {
   const { w, docs, meta, just } = c;
@@ -1205,6 +1248,7 @@ function annexure(c: Ctx): WorkingPaper {
   let a3n = 5;
   if (nz(A3.cg186)) a3.data(sr(a3n++), 'CAPITAL GOODS SOLD u/s 18(6): SHORTFALL NOT YET REVERSED (C6 ANNEXURE-5)', ...taxCells(A3.cg186, all));
   if (nz(A3.rule4243)) a3.data(sr(a3n++), 'RULE 42 / 43 REVERSAL STILL DUE, WITH INTEREST u/s 50 (C2A)', ...taxCells(A3.rule4243, all));
+  if (A3.writeOff && nz(A3.writeOff)) a3.data(sr(a3n++), 'ITC ON KASAR / VATAV, DISCOUNTS AND WRITE-OFFS, WITH INTEREST u/s 50 (C2C)', ...taxCells(A3.writeOff, all));
   if (A3.c9c && nz(A3.c9c)) a3.data(sr(a3n++), 'GSTR-9C TABLES 11 / 16: ADDITIONAL AMOUNT PAYABLE ABOVE ROWS 1 AND 3', ...taxCells(A3.c9c, all));
   if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
@@ -2128,7 +2172,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     cover(ctx),
     signOff(ctx),
     plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx),
-    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
+    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);
   const d2a = w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];
