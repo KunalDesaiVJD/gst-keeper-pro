@@ -1297,6 +1297,14 @@ All of these follow the gate above and leave workings locked before `BVP_FROM` a
 
 **Tables 10 and 11 (11 Dec 2026).** The tie is now **5N − 5F + 10 − 11**: the year's turnover (5N + 10 − 11, the figure shown above Table 17 as "Turnover") less non-GST supplies. Tables 10 and 11 are this FY's supplies declared or reduced through amendments in the next FY's returns; the books, and so an HSN summary filled from them, carry them, while 5N does not. Case: SBL-UK FY 2025-26, Table 17 from books ₹29,03,55,949 against 5N ₹21,21,68,482; the whole ₹7,81,87,467 excess was Table 10. This replaces the 5N less 5F tie of 1 Dec 2026 (also an elected position, not a firm sign-off). The database still reads the figure the app stamps, so a working stamped before this change is checked against the old figure until the page is reloaded and the step re-run; migration `20261211160000` only changes the wording of the database's refusal. `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs`.
 
+**"Paid through DRC-03" tax counted once (18 Dec 2026).** One difference can show on more than one books-vs-portal
+line: excess ITC on its GSTR-3B month (`dti.may`) and again on the year's 7J vs books (`itc.books`); short output tax
+on its month (`dto.*`), on Annexure-1 payable vs paid and on 4N vs Table 9; RCM on its months or on the annual 4G
+line. When each is closed as DRC-03 the tax is one DRC-03, so `drc03TaxOnce` (`bvpRule.ts`) adds the months of a
+family as one view and counts the largest view per head; Payables' alert compares that (`payables.drc03Tax`), not the
+plain sum of the lines, with what Payables carries (Hatish FY 2025-26: May's 20,116.95 CGST + SGST on both lines,
+40,233.90 once, not 80,467.80). The lines table still lists every line and shows the once-only total below.
+
 ## 17. Payables are live, and say what the client still owes (12 Dec 2026)
 
 Kunal (12 Dec 2026, Shyam Girdhar FY 2025-26): the Payables step must follow every change on the other steps, and

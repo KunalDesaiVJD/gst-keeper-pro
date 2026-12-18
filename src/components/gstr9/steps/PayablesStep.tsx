@@ -166,6 +166,15 @@ const PayablesStep: React.FC = () => {
                       </tr>
                     ))}
                   </tbody>
+                  {w.payables.drc03Tax && (
+                    <tfoot>
+                      <tr className="bg-muted/50 font-semibold">
+                        <td className="px-2 py-1.5">To pay by DRC-03, each difference once (a month and its year line are the same difference)</td>
+                        {HEADS.map(([h]) => <td key={h} className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(w.payables.drc03Tax[h])}</td>)}
+                        <td className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(sumTax(w.payables.drc03Tax))}</td>
+                      </tr>
+                    </tfoot>
+                  )}
                 </table>
               </div>
             </SectionCard>

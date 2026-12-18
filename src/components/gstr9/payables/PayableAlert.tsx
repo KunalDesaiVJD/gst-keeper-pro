@@ -22,7 +22,10 @@ export const PayableAlert: React.FC<{ where: 'overview' | 'review' | 'payables';
   const setOff = sumTax(P.totals.setOff);
   const notCarried = P.notCarried ?? [];
   const drc03Lines = P.drc03Lines ?? [];
-  const drc03Tax = drc03Lines.reduce((a, l) => a + sumTax(l.tax), 0);
+  // Each difference once: a month line and the year line of the same ITC are one DRC-03, not two (drc03TaxOnce).
+  const drc03Tax = P.drc03Tax ? sumTax(P.drc03Tax) : drc03Lines.reduce((a, l) => a + sumTax(l.tax), 0);
+  const drc03Raw = drc03Lines.reduce((a, l) => a + sumTax(l.tax), 0);
+  const drc03Twins = drc03Raw - drc03Tax > w.tolerance + 1e-9;
   const drc03Short = drc03Tax - payable > w.tolerance + 1e-9;
   const open = (extra?: Record<string, string>) => go('payables', { payablestab: 'disclosure', ...extra });
 
@@ -45,7 +48,7 @@ export const PayableAlert: React.FC<{ where: 'overview' | 'review' | 'payables';
     warnings.push(
       <span key="drc03">
         {drc03Lines.length === 1 ? '1 books-vs-portal line is' : `${drc03Lines.length} books-vs-portal lines are`} closed as “Paid through DRC-03” for{' '}
-        <span className="font-semibold tabular-nums">{rupees(drc03Tax)}</span> of tax, but Payables carries only{' '}
+        <span className="font-semibold tabular-nums">{rupees(drc03Tax)}</span> of tax{drc03Twins ? ' (a month and its year line counted once)' : ''}, but Payables carries only{' '}
         <span className="font-semibold tabular-nums">{rupees(payable)}</span>. Put the rest on its side in Annexure-3 row 4 (other payments), so the DRC-03 is set off against it.
         <button type="button" className="ml-1 text-primary hover:underline" onClick={() => go('annexures')}>Open Annexure-3</button>
       </span>,

@@ -1978,6 +1978,7 @@ function payables(c: Ctx): WorkingPaper {
     p.note('Shown beside the payable, not added to it: the clause 9 difference and the Annexure-3 rows already carry this tax.');
     const dl = p.table(hd, { keyCols: 1 });
     P.drc03Lines.forEach((l) => line(dl, 'data', l.label, l.tax));
+    if (P.drc03Tax) line(dl, 'total', 'TO PAY BY DRC-03, EACH DIFFERENCE ONCE (A MONTH AND ITS YEAR LINE ARE THE SAME DIFFERENCE)', P.drc03Tax);
   }
 
   p.h2('SET-OFF REGISTER');

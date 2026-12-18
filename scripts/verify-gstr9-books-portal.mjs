@@ -273,5 +273,19 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('table4Offsets: none while Table 4 does not tie', B.table4Offsets(rows, v(0, 0, 10, 10), 1), null);
 }
 
+// "Paid through DRC-03" counted once (18 Dec 2026, Hatish FY 2025-26): the same excess ITC closed as DRC-03 on its
+// GSTR-3B month (dti.may) and on the year's 7J vs books (itc.books) is one DRC-03 of 40,233.90, not 80,467.80.
+{
+  const t = (c) => ({ i: 0, c, s: c, x: 0 });
+  const once = B.drc03TaxOnce([{ key: 'dti.may', tax: t(20116.95) }, { key: 'itc.books', tax: t(20116.95) }]);
+  is('drc03TaxOnce: month + year line of the same ITC counted once', once.c + once.s, 40233.9);
+  const months = B.drc03TaxOnce([{ key: 'dti.may', tax: t(100) }, { key: 'dti.jun', tax: t(50) }, { key: 'itc.books', tax: t(120) }]);
+  is('drc03TaxOnce: months add up, the larger view counts', months.c, 150);
+  const out = B.drc03TaxOnce([{ key: 'dto.apr', tax: t(30) }, { key: 'ann1.paid', tax: t(30) }, { key: 'g9.4n9', tax: t(30) }]);
+  is('drc03TaxOnce: output month, Annexure-1 paid and 4N vs 9 counted once', out.c, 30);
+  const apart = B.drc03TaxOnce([{ key: 'dti.may', tax: t(10) }, { key: 'dto.may', tax: t(20) }, { key: 'rcm.annual', tax: t(5) }]);
+  is('drc03TaxOnce: ITC, output and RCM are different differences', apart.c, 35);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');
