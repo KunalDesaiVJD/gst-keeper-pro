@@ -217,7 +217,8 @@ export function suggestFromRules(line: DiffLine, remark: string, fy: string): Ef
     };
   };
 
-  if (/\bdrc[\s-]*0?3\b/.test(t)) return draft('pay_drc03', 'The remark says the difference is paid (or to be paid) through DRC-03.', 'medium');
+  // "Reversed via DRC" is a DRC-03 payment, never Table 12 (Kunal, 18 Dec 2026): only a reversal in a GSTR-3B is Table 12.
+  if (/\bdrc[\s-]*0?3\b/.test(t) || /\bdrc\b(?![\s-]*0?[0-24-9])/.test(t)) return draft('pay_drc03', 'The remark says the difference is paid (or to be paid) through DRC-03.', 'medium');
 
   const reversed = /\brevers(ed|al|e)\b/.test(t);
   const reduced = /\bcredit\s+notes?\b|\bc\/?n\b|\breduc(ed|tion|e)\b|\bamend\w*\s+(down|to\s+reduce)/.test(t);

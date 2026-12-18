@@ -128,10 +128,10 @@ The user wrote a remark explaining a difference line in the annual return workin
 Kinds of effect:
 - next_fy_t10: supplies or tax of FY ${fy} declared in the next FY's returns (GSTR-1 / GSTR-3B of April ${y.end} onwards) through invoices, debit notes or amendments. This FY: GSTR-9 Table 10. Next FY: these sit in the next FY's GSTR-3B but are not the next FY's supplies (Annexure-4, clause 10 of the next FY's working).
 - next_fy_t11: supplies or tax of FY ${fy} reduced in the next FY's returns through credit notes or amendments. This FY: Table 11.
-- next_fy_t12: ITC of FY ${fy} reversed in the next FY's returns. This FY: Table 12. Next FY: keep it out of its Table 7.
+- next_fy_t12: ITC of FY ${fy} reversed in the next FY's GSTR-3B (Table 4B). This FY: Table 12. Next FY: keep it out of its Table 7. ITC paid back through DRC-03 ("reversed via DRC", "paid by DRC-03"), in whichever FY, is never Table 12: it is pay_drc03.
 - next_fy_t13: ITC of FY ${fy} availed in the next FY's returns, up to the cut-off of s.16(4) (30 November ${y.end}, or the annual return's filing date if earlier). This FY: Table 13 and 8C. Next FY: report it in Table 6A1, not 6B. ITC availed after the cut-off is not eligible: say so in question and give confidence low.
 - prev_fy_itc: ITC of FY ${prev} availed in FY ${fy}'s returns. This FY: Table 6A1.
-- pay_drc03: a short payment of tax that was paid, or is to be paid, through DRC-03. This FY: Payables.
+- pay_drc03: a short payment of tax, or excess ITC paid back, that was paid or is to be paid through DRC-03 (a remark saying "DRC" alone means DRC-03). This FY: Payables.
 - timing: a timing difference inside FY ${fy} (e.g. booked in one month, in GSTR-3B in another month of the same FY). No table effect.
 - no_effect: the remark explains the difference and GSTR-9 needs no change (e.g. a books error, a rounding, an entry outside GST).
 

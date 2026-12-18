@@ -1037,6 +1037,8 @@ Kunal asked (25 Nov 2026) that a remark written on a difference line be read and
 - **Exports.** C5 Differences carries the effect, its next-FY treatment and its status (Big4 papers, same layout).
 - Check: `node --experimental-strip-types scripts/verify-remark-effects.mjs`.
 
+**DRC-03 is never Table 12 (Kunal, 18 Dec 2026).** ITC paid back through DRC-03, in this FY or the next, is a DRC-03 payment (`pay_drc03`, Payables); Table 12 holds only ITC reversed in the next FY's GSTR-3B. The rules read a remark saying "DRC" alone ("reversed via DRC") as DRC-03, and the AI is told the same.
+
 ## 11. Figure links to their source (25 Nov 2026)
 
 Every figure on the GSTR-9 and GSTR-9C steps that comes from another step is a
