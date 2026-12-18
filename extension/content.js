@@ -3920,7 +3920,38 @@
   // balance row came in 25 seconds, so a page that is still drawing is not
   // read as empty; without such words nothing is saved.
   function ledgerSaysNoRecords(text) {
-    return /\bno\s+(?:records?|data|transactions?|entries|entry|details?)(?:\s+(?:found|available|to\s+display))?\b/i.test(String(text || ''));
+    const t = String(text || '');
+    // 0.21.8: also "Record(s) not found" / "Data not available", the portal's
+    // other wording for an empty range.
+    return /\bno\s+(?:records?|data|transactions?|entries|entry|details?)(?:\s+(?:found|available|to\s+display))?\b/i.test(t)
+      || /\b(?:records?(?:\(s\))?|data|transactions?|entries)\s+(?:(?:is|are)\s+)?(?:not\s+found|not\s+available|unavailable)\b/i.test(t);
+  }
+
+  // 0.21.8: what the portal page says, for a reco pull that saved nothing: its
+  // visible alerts / error lines first, else the start of the page body (at
+  // most 600 characters), so the reason reaches the app.
+  function ledgerPageMessage() {
+    const seen = new Set();
+    const msgs = [];
+    for (const el of $$('.alert, .err, .error, .text-danger, .help-block, [role="alert"], .modal-body')) {
+      if (el.offsetParent === null && !(el.closest && el.closest('.modal.in, .modal.show'))) continue;
+      const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t && !seen.has(t)) { seen.add(t); msgs.push(t); }
+    }
+    const body = ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').trim();
+    const k = body.search(/credit\s+reversal|reversal\s+and\s+re-?claim/i);
+    const text = msgs.length ? msgs.join(' | ') : (k >= 0 ? body.slice(k) : body);
+    return text.slice(0, 600);
+  }
+
+  // 0.21.8: a Suspended Reco pull that saved nothing writes why (the banner's
+  // words and the page's) through reco_pull_failed, so the reco page shows it
+  // instead of a bare "Not pulled". Only for a pull an app user asked for.
+  async function reportRecoPullFailed(job, cur, reco, reason) {
+    if (!job || !job.actorId || !cur || !cur.clientId) return;
+    try {
+      await GSTKdb.recordRecoPullFailed({ reco, clientId: cur.clientId, period: job.period, actorId: job.actorId, reason, page: ledgerPageMessage() });
+    } catch (e) { /* a note only: the pull already saved nothing */ }
   }
 
   async function handleLedger(job, cur, progress) {
@@ -3928,6 +3959,7 @@
     banner('Reading credit-ledger opening balance…' + progress);
     if (!(await waitFor('#sumlg_frdt', 20000))) {
       banner('Ledger form did not load — moving on.' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'receivable', 'The credit ledger form did not load.');
       job.step = 'reversal';
       await setJob(job);
       location.href = 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger';
@@ -3950,6 +3982,7 @@
     }
     if (!per.ok) {
       banner('Credit ledger: could not load ' + per.from + ' – ' + per.to + ' (' + per.why + '). Skipped so a wrong period is not saved.', '#dc2626');
+      await reportRecoPullFailed(job, cur, 'receivable', 'Could not load ' + per.from + ' to ' + per.to + ': ' + per.why + '.');
       await sleep(2000);
       job.step = 'reversal';
       await setJob(job);
@@ -4014,11 +4047,13 @@
         banner('Credit ledger → opening CGST ' + inr(bal.cgst) + utilNote + drcNote + ' — saved. Now the reversal ledger…' + progress, '#16a34a');
       } catch (e) {
         banner('Credit ledger read, but NOT saved: ' + ((e && e.message) || 'unknown error') + '. Now the reversal ledger…' + progress, '#dc2626');
+        await reportRecoPullFailed(job, cur, 'receivable', 'Read, but the save was refused: ' + ((e && e.message) || 'unknown error') + '.');
         await sleep(2500);
       }
       await sleep(1200);
     } else {
       banner('No credit-ledger opening row — now the reversal ledger…' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'receivable', 'No Opening Balance row on the credit ledger for ' + per.from + ' to ' + per.to + '.');
     }
     job.step = 'reversal';
     await setJob(job);
@@ -4031,7 +4066,12 @@
   async function handleReversal(job, cur, progress) {
     if (!/revreclaimdetledger/.test(url)) { location.href = 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger'; return; }
     banner('Reading ITC-reversal ledger opening…' + progress);
-    if (!(await waitFor('input', 20000))) { banner('Reversal ledger form did not load — moving on.' + progress, '#f59e0b'); await chainOrStop(job, 'ledgers', proceedToLiabilityLedger); return; }
+    if (!(await waitFor('input', 20000))) {
+      banner('Reversal ledger form did not load — moving on.' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'suspended', 'The reversal ledger form did not load.');
+      await chainOrStop(job, 'ledgers', proceedToLiabilityLedger);
+      return;
+    }
     const per = await loadLedgerPeriod(job.period);
     if (!per.ok) {
       debugPanel([
@@ -4042,6 +4082,7 @@
         'Nothing was saved (so a wrong period cannot overwrite your figures).',
       ]);
       banner('Reversal ledger: could not load ' + per.from + ' – ' + per.to + ' (' + per.why + '). Nothing saved — see the diagnostic box.', '#dc2626');
+      await reportRecoPullFailed(job, cur, 'suspended', 'Could not load ' + per.from + ' to ' + per.to + ': ' + per.why + '.');
       await sleep(4000);
       await chainOrStop(job, 'ledgers', proceedToLiabilityLedger);
       return;
@@ -4079,11 +4120,13 @@
           : 'Reversal ledger → no balance on the portal for the month — saved as 0.' + progress, '#16a34a');
       } catch (e) {
         banner('Reversal ledger read, but NOT saved: ' + ((e && e.message) || 'unknown error') + '.' + progress, '#dc2626');
+        await reportRecoPullFailed(job, cur, 'suspended', 'Read, but the save was refused: ' + ((e && e.message) || 'unknown error') + '.');
         await sleep(2500);
       }
       await sleep(1500);
     } else {
       banner('No reversal balance row found, and the portal did not say the month is empty: nothing saved.' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'suspended', 'No Closing Balance row on the reversal ledger for ' + per.from + ' to ' + per.to + ', and the page did not say the month is empty.');
       await sleep(2500);
     }
     // mode 'ledgers' (the reco pages' own Pull button) stops right here —

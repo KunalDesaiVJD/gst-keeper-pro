@@ -32,6 +32,7 @@ import {
   extensionCanPull, fetchRecoLog, fmtDateTime, needsExtensionMessage, openingManualState, openingSourceText, pulledLabel, recordManualOpening,
   recordOverride, recoLogActionLabel, recoScope, suspendedSavePayload, type OpeningSource, type RecoLogEntry,
 } from '@/lib/recoSources';
+import RecoPullFailedNote from '@/components/reco/RecoPullFailedNote';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
@@ -1060,6 +1061,7 @@ const SuspendedRecoPage: React.FC = () => {
                           Pull this from the portal. If the pull cannot read it (a Nil month included), someone holding Allow a manual upload can allow a manual entry here; then use Not Applicable or Upload.
                         </p>
                       )}
+                      {useNewFlow && !isPulled && <RecoPullFailedNote log={recoLog} names={names} />}
                     </div>
                   </td>
                   {useNewFlow ? (

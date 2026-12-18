@@ -1412,6 +1412,17 @@ recos with a push already agreed with it; that one alone differed.
 | Clear Data (Suspended Reco) | `reco_clear` | Staff; the log names who cleared | A direct delete still works but is logged with nobody named |
 | Books closing (GST Receivable Reco), the current-total snapshot (Suspended Reco) | Typed / computed, Save | Staff, as before | — |
 
+- A Pull that saves nothing says why (18 Dec 2026, extension 0.21.8,
+  `20261219160000`): every path of the credit / reversal ledger read that
+  saves nothing (form or month would not load, no balance row and no "no
+  records" / "record(s) not found" / "data not available" words, save
+  refused) calls `reco_pull_failed`, a `pull_failed` line in
+  `reco_opening_log` with the reason and the portal page's own words
+  (`after.page`, 600 characters); the reco pages show the latest one under
+  "Not pulled" until a pull or manual entry comes after it
+  (`latestPullFailure`, `RecoPullFailedNote`). It changes no figure or
+  source. Why: NCP's Nov 2026 Suspended Reco pull saved nothing nine times
+  and only "Not pulled" showed.
 - A reco row stays with its client and month: an update that changes either
   is refused, for every period (a row moved from an old month, or between
   months or clients, would carry a pull, an override or a cleared difference

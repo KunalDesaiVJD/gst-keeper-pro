@@ -507,6 +507,12 @@ const API = {
     p_opening: opening || null, p_utilised: utilised || null, p_drc: drc || null, p_ext_version: EXT_VERSION,
     p_no_rows: !!noRows,
   }),
+  // 0.21.8: a reco pull that saved nothing says why (reco_pull_failed, a
+  // 'pull_failed' line in reco_opening_log the reco page shows).
+  recordRecoPullFailed: ({ reco, clientId, period, actorId, reason, page }) => rpc('reco_pull_failed', {
+    p_actor_id: actorId || null, p_reco: reco, p_client_id: clientId, p_period: period,
+    p_reason: String(reason || '').slice(0, 500), p_page: page ? String(page).slice(0, 600) : null, p_ext_version: EXT_VERSION,
+  }),
   // 0.16.0: the GSTR-3B push gate (gstr3b_push_gate), the same function the
   // app's GSTR-3B page asks. Returns { ok, reasons: [{ code, message }], ... }.
   gstr3bPushGate: (clientId, period) => rpc('gstr3b_push_gate', { p_client_id: clientId, p_period: period }),
@@ -2734,7 +2740,7 @@ const PORTAL_FNS = new Set([
   'getFiledReturnHead', 'getPortalPassword', 'ingest', 'ingestApplications', 'knownDocs', 'logClientSync', 'logStep',
   'loginIssueSet', 'markGstr1NilPushed', 'noticeDetails', 'noticesNeedingDetail', 'notifyCaptcha', 'patchNoticeFields',
   'patchRefundDocument', 'pullQueueNext', 'pwRefusalCheck', 'pwRefusalClear', 'pwRefusalMark', 'recordFiledPull',
-  'recordRecoPull', 'replaceCaseFolderItems', 'replaceCashLedgerEntries', 'replaceChallans', 'replaceCreditLedgerTxns',
+  'recordRecoPull', 'recordRecoPullFailed', 'replaceCaseFolderItems', 'replaceCashLedgerEntries', 'replaceChallans', 'replaceCreditLedgerTxns',
   'replaceCreditReversalReclaimEntries', 'replaceLiabilityLedgerEntries', 'replaceRcmLiabilityItcEntries',
   'reportFiledPull', 'runFinish', 'runnerEndJob', 'saveVendorEinvoiceLookup', 'saveVendorGstinLookup',
   'updateVendorLookupRun', 'uploadPdf', 'upsertFiledReturn', 'upsertTaxpayerProfile',

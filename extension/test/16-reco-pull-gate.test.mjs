@@ -252,6 +252,56 @@ ok(cx.classifyLedgerRows([]).utilised === null, 'no ledger row read: ITC utilise
   ok(cx.ledgerSaysNoRecords('Opening Balance 0 1,200 1,200 0 Closing Balance') === false && cx.ledgerSaysNoRecords('') === false
     && cx.ledgerSaysNoRecords(null) === false, 'a page without them is not');
 }
+
+// ── 0.21.8: a reco pull that saves nothing says why ────────────────────────
+// NCP, Nov 2026: every Suspended Reco pull saved nothing and the app showed a
+// bare "Not pulled". The other wording for an empty month is read as empty,
+// and a reversal pull that saves nothing writes its reason (reco_pull_failed).
+{
+  const sig2 = '\n  function ledgerSaysNoRecords(';
+  const k = content.indexOf(sig2);
+  const src2 = content.slice(k + 1, content.indexOf('\n  }\n', k) + 4);
+  const cxN = vm.createContext({});
+  vm.runInContext(src2 + '\nthis.f = ledgerSaysNoRecords;', cxN);
+  ok(cxN.f('Record(s) not found') === true && cxN.f('Data not available for the selected period') === true
+    && cxN.f('Records are not found') === true, '0.21.8: "Record(s) not found" / "Data not available" are an empty month too');
+  ok(cxN.f('Service not available, try later') === false, '0.21.8: a portal outage is not an empty month');
+
+  const cut = (name, kw = 'async function') => {
+    const j = content.indexOf('\n  ' + kw + ' ' + name + '(');
+    return content.slice(j + 1, content.indexOf('\n  }\n', j) + 4);
+  };
+  const runNoRow = async (actorId) => {
+    const saved = []; const failed = [];
+    const ctx = vm.createContext({
+      url: 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger',
+      location: { pathname: '/returns/auth/ledger/revreclaimdetledger', href: '' },
+      document: { body: { innerText: 'Electronic Credit Reversal and Re-claimed Statement  Something unexpected' } },
+      $$: () => [],
+      waitFor: async () => true,
+      loadLedgerPeriod: async () => ({ ok: true, from: '01/11/2026', to: '30/11/2026' }),
+      readLedgerBalance: async () => null,
+      ledgerSaysNoRecords: () => false, shownPeriod: () => '01/11/2026 - 30/11/2026', debugPanel: () => {}, banner: () => {},
+      sleep: async () => {}, inr: (n) => String(n), chainOrStop: async () => {}, proceedToLiabilityLedger: async () => {},
+      headerShowsOther: async () => false,
+      GSTKdb: {
+        recordRecoPull: async (x) => { saved.push(x); },
+        recordRecoPullFailed: async (x) => { failed.push(x); },
+      },
+    });
+    vm.runInContext(cut('ledgerPageMessage', 'function') + '\n' + cut('reportRecoPullFailed') + '\n' + cut('handleReversal') + '\nthis.fn = handleReversal;', ctx);
+    await ctx.fn({ period: '11/2026', actorId, mode: 'ledgers' }, { clientId: 'c1' }, '');
+    return { saved, failed };
+  };
+  const r1 = await runNoRow('u-1');
+  ok(r1.saved.length === 0 && r1.failed.length === 1 && r1.failed[0].reco === 'suspended' && r1.failed[0].clientId === 'c1'
+    && r1.failed[0].actorId === 'u-1' && /No Closing Balance row/.test(r1.failed[0].reason)
+    && /^Credit Reversal and Re-claimed Statement Something unexpected$/.test(r1.failed[0].page), '0.21.8: no balance row, page not empty: nothing saved, the reason and the page\'s words are written');
+  const r2 = await runNoRow(null);
+  ok(r2.failed.length === 0, '0.21.8: without an app user nothing is written');
+  ok(/'recordRecoPullFailed'/.test(read('background.js')) && /rpc\('reco_pull_failed'/.test(read('background.js')),
+    '0.21.8: background.js sends it to rpc/reco_pull_failed, and content.js may call it');
+}
 const c3 = cx.classifyLedgerRows([credit, setoff, drc, rcm]);
 ok(eq(c3.utilised, { igst: 10, cgst: 200, sgst: 200 }) && eq(c3.drc, { igst: 0, cgst: 7, sgst: 7 }), 'the set-off debit is ITC utilised; other debits but reverse charge are DRC-03');
 

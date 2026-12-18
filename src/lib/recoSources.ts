@@ -191,13 +191,15 @@ export interface RecoLogEntry {
   actor_id: string | null;
   reason: string | null;
   ext_version?: string | null;
+  /** pull_failed: { page } — what the portal page said (extension 0.21.8). */
+  after?: { page?: string } | null;
   logged_at: string;
 }
 
 /** The latest changes to a reco's portal side (pull, manual entry, override, delete). */
 export async function fetchRecoLog(kind: RecoKind, clientId: string, periodMonth: string, limit = 8): Promise<RecoLogEntry[]> {
   const { data, error } = await supabase.from('reco_opening_log')
-    .select('id, action, source, actor_id, reason, ext_version, logged_at')
+    .select('id, action, source, actor_id, reason, ext_version, after, logged_at')
     .eq('reco', kind).eq('client_id', clientId).eq('period_month', periodMonth)
     .order('logged_at', { ascending: false }).limit(limit);
   if (error) return [];
@@ -211,8 +213,21 @@ const ACTION_WORDS: Record<string, string> = {
   insert: 'Row created',
   save: 'Saved',
   delete: 'Cleared',
+  pull_failed: 'Pull saved nothing',
 };
 export const recoLogActionLabel = (a: string) => ACTION_WORDS[a] || a;
+
+/**
+ * The latest pull that saved nothing (extension 0.21.8, reco_pull_failed), when
+ * no pull or manual entry came after it. The log is newest first.
+ */
+export function latestPullFailure(log: RecoLogEntry[]): RecoLogEntry | null {
+  for (const l of log) {
+    if (l.action === 'pull_failed') return l;
+    if (l.action === 'pull' || l.action === 'manual' || l.action === 'override') return null;
+  }
+  return null;
+}
 
 export const fmtDateTime = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
