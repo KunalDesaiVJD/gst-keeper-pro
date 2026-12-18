@@ -213,8 +213,15 @@ export async function runPullChecks(c: PullCtx) {
       <td><a title="download" href="#" onclick="event.preventDefault(); dl();">Download</a></td></tr></tbody></table>
     <script>const PDF = ${JSON.stringify(pdf3b).replace(/</g, '\\u003c')};
       function dl() { const b = new Blob([PDF], { type: 'application/pdf' }); const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'GSTR3B.pdf'; document.body.appendChild(a); a.click(); }</script>`;
+  // 0.4.13: the PDF opens in a window the portal opens, which builds it as a Blob and shows it
+  // (the filed GSTR-3B, 18 Dec 2026): only the Helper's download hands it to the pull.
+  let popupPdf = false;
+  const efiledPopup = efiled.replace("onclick=\"event.preventDefault(); dl();\"", "onclick=\"event.preventDefault(); window.open('/returns/auth/pdfwin');\"");
+  const pdfWin = `<script>const PDF = ${JSON.stringify(pdf3b).replace(/</g, '\\u003c')};
+      location.href = URL.createObjectURL(new Blob([PDF], { type: 'application/pdf' }));</script>`;
   c.addRoute((_m, u) => {
-    if (u.hostname === 'return.gst.gov.in' && u.pathname === '/returns/auth/efiledReturns') return html(efiled, 'e-Filed Returns');
+    if (u.hostname === 'return.gst.gov.in' && u.pathname === '/returns/auth/efiledReturns') return html(popupPdf ? efiledPopup : efiled, 'e-Filed Returns');
+    if (u.hostname === 'return.gst.gov.in' && u.pathname === '/returns/auth/pdfwin') return html(pdfWin, 'PDF');
     return null;
   });
   await check('pull: filed GSTR-3B + checked PDF (returnpdf) finds the ARN, captures the page-built PDF and records it', async () => {
@@ -227,6 +234,18 @@ export async function runPullChecks(c: PullCtx) {
     const rec = wrote(s, /rpc\/filing_record_pull/, /AA2705250000001/)!;
     if (!/storage\/v1\/object\/public\/return-pdfs\//.test(rec.body || '')) throw new Error('record has no PDF address: ' + (rec.body || '').slice(0, 300));
     return 'filing_record_pull with ARN and the checked PDF';
+  });
+  await check('pull: filed GSTR-3B whose PDF opens in a portal window: the Helper downloads it and the pull keeps it', async () => {
+    popupPdf = true;
+    try {
+      const s = c.dbCalls.length;
+      await runMode('returnpdf', { __gstkPullReturns: { items: [{ clientId: c.client.id, return_type: 'GSTR-3B', period_month: '05/2025' }], requestId: 'r2' } },
+        () => wrote(s, /rpc\/filing_record_pull/, /AA2705250000001/));
+      const up = c.dbCalls.slice(s).find((d) => /storage\/v1\/object\/return-pdfs\//.test(d.url));
+      const rec = wrote(s, /rpc\/filing_record_pull/, /AA2705250000001/)!;
+      if (!up) throw new Error('PDF from the window not uploaded; recorded ' + (rec.body || '').slice(0, 700));
+      return 'filing_record_pull with the PDF the portal window showed';
+    } finally { popupPdf = false; }
   });
 
   // ── Vendor GSTIN lookups (the logged-in Search Taxpayer page) ───────────

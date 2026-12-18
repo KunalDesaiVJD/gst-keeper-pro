@@ -65,6 +65,10 @@ export function extIdFor(name: string): string {
   return [...h.subarray(0, 16)].map((b) => String.fromCharCode(97 + (b >> 4)) + String.fromCharCode(97 + (b & 15))).join('');
 }
 
+/** A portal address (or a Blob the portal made): https://*.gst.gov.in/… or blob:https://*.gst.gov.in/… */
+const PORTAL_URL = /^(blob:)?https:\/\/([^/]+\.)?gst\.gov\.in(\/|:|$)/i;
+const isPortalUrl = (u: string | undefined | null) => !!u && PORTAL_URL.test(String(u));
+
 /** Extension files are served from gstk-ext://<id>/; one handler per session for every extension. */
 const extRoots = new Map<string, string>();
 const extRootsMeta = new Map<string, { moduleWorker?: string }>();
@@ -283,6 +287,8 @@ export class ExtHost {
       sandbox: false,
       // A hidden portal window ("Show browser windows" off) keeps working at full speed.
       backgroundThrottling: false,
+      // 0.4.13: Chromium's PDF viewer, so a PDF a person opens shows instead of a blank window.
+      plugins: true,
       additionalArguments: [
         `--gstk-ext-dir=${encodeURIComponent(this.opts.extDir)}`, `--gstk-ext-id=${this.id}`,
         ...(extras.length ? [`--gstk-extras=${encodeURIComponent(JSON.stringify(extras))}`] : []),
@@ -360,7 +366,36 @@ export class ExtHost {
         webPreferences: this.tabWebPreferences(),
       },
     }));
-    wc.on('did-create-window', (child) => this.adoptTab(child, id));
+    wc.on('did-create-window', (child, details) => {
+      this.adoptTab(child, id);
+      // 0.4.13: a window a portal page opens (the filed GSTR-3B's PDF opens in
+      // one, 18 Dec 2026) is told to the page that opened it, so a pull that
+      // gets no PDF can say what happened.
+      if (isPortalUrl(wc.getURL())) this.noteToPortal(id, 'The portal opened a window: ' + String(details?.url || 'about:blank').slice(0, 160));
+    });
+    // 0.4.13: a Blob or data PDF shown in a window (a portal pop-up, or the
+    // tab itself) is downloaded, so the person gets the file and the pull
+    // gets it through will-download (handOverPdf). Electron shows no PDF
+    // viewer for it otherwise: the window stayed blank and nothing was saved.
+    wc.on('did-navigate', (_e, url) => {
+      const u = String(url || '');
+      const blobPortal = /^blob:https:\/\/([^/]+\.)?gst\.gov\.in\//i.test(u);
+      const dataPdf = /^data:application\/pdf/i.test(u);
+      const fromPortal = blobPortal || (dataPdf && openerIsPortal());
+      if (!fromPortal) return;
+      log.info('portal window shows a', blobPortal ? 'Blob' : 'data', 'document');
+      this.noteToPortal(id, 'The portal showed a document in a window.');
+      // A data PDF carries its bytes: download it (will-download hands it on).
+      // A Blob's address dies with the page that made it; that page's Blob
+      // came through ext:pageFile already.
+      if (dataPdf) { try { wc.downloadURL(u); } catch (e) { log.warn('download of a shown document failed:', (e as Error).message); } }
+    });
+    const openerIsPortal = () => {
+      for (let t = this.tabs.get(id), n = 0; t && n < 5; t = t.openerTabId != null ? this.tabs.get(t.openerTabId) : undefined, n++) {
+        if (!t.wc.isDestroyed() && isPortalUrl(t.wc.getURL())) return true;
+      }
+      return false;
+    };
     if (!this.relayIds.has(id)) this.opts.onWindow?.(win);
   }
 
@@ -602,6 +637,7 @@ export class ExtHost {
       if (!ok) this.errors.push('[background] ' + this.backgroundError);
       log.info('extension background', ok ? 'started' : 'FAILED: ' + err, '— version', this.version);
     });
+    ipcMain.on(`${this.P}:pageFile`, (e: IpcMainEvent, dataUrl: string) => { void this.pageFile(e.sender, dataUrl); });
     ipcMain.on(`${this.P}:contentHello`, (e: IpcMainEvent) => { if (this.tabs.has(e.sender.id)) this.contentWcs.add(e.sender.id); });
     ipcMain.handle(`${this.P}:tabSend`, safe((e, tabId: number, msg: any) => {
       const t = this.tabs.get(Number(tabId));
@@ -820,6 +856,87 @@ export class ExtHost {
     try { await this.ses.cookies.set(c); } catch { /* refused */ }
   }
 
+  // ------------------------------------------------------------------ PDFs to the pull
+  /** The portal tabs a download from `src` belongs to: that tab and the tabs that opened it. */
+  private portalTabsFor(src: WebContents | undefined | null): WebContents[] {
+    const out: WebContents[] = [];
+    let t = src && !src.isDestroyed() ? this.tabs.get(src.id) : undefined;
+    for (let n = 0; t && n < 5; n++) {
+      if (!t.wc.isDestroyed() && !this.relayIds.has(t.wc.id) && isPortalUrl(t.wc.getURL())) out.push(t.wc);
+      t = t.openerTabId != null ? this.tabs.get(t.openerTabId) : undefined;
+    }
+    return out;
+  }
+
+  /** A line for a waiting pull (content.js captureFiledPdf adds it to its reason). */
+  private noteToPortal(tabId: number, text: string) {
+    const t = this.tabs.get(tabId);
+    for (const wc of this.portalTabsFor(t ? t.wc : null)) {
+      void wc.executeJavaScript(`window.postMessage({ __gstkHelperNote: ${JSON.stringify(text)} }, location.origin)`, true).catch(() => { /* gone */ });
+    }
+  }
+
+  /**
+   * 0.4.13: a PDF the portal downloaded (from its page or a window it opened)
+   * is handed to the portal page that asked, as inject.js hands over a Blob
+   * the page builds (__gstkPdf). The pull keeps it only when it is the filed
+   * return showing the ARN (filedpdf.js), so a stray PDF does no harm.
+   */
+  private async handOverPdf(src: WebContents | undefined, file: string, rec: DlRec) {
+    try {
+      const fromPortal = isPortalUrl(rec.url) || isPortalUrl(rec.finalUrl) || isPortalUrl(rec.referrer)
+        || (!!src && !src.isDestroyed() && isPortalUrl(src.getURL())) || (/^data:application\/pdf/i.test(rec.url) && this.portalTabsFor(src).length > 0);
+      if (!fromPortal) return;
+      const size = fs.statSync(file).size;
+      if (size < 100 || size > 25 * 1024 * 1024) return;
+      const buf = fs.readFileSync(file);
+      if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') return;
+      const targets = this.portalTabsFor(src);
+      if (!targets.length) { log.info('portal PDF downloaded, no portal page to hand it to:', path.basename(file)); return; }
+      const dataUrl = 'data:application/pdf;base64,' + buf.toString('base64');
+      for (const wc of targets) {
+        await wc.executeJavaScript(`window.postMessage({ __gstkPdf: ${JSON.stringify(dataUrl)}, size: ${size}, type: 'application/pdf', via: 'helper-download' }, location.origin)`, true)
+          .catch(() => { /* the page moved on */ });
+      }
+      log.info('portal PDF handed to', targets.length, 'portal page(s):', path.basename(file), size, 'bytes');
+    } catch (e) { log.warn('hand over of a portal PDF failed:', (e as Error).message); }
+  }
+
+  /**
+   * 0.4.13: a PDF a portal window built as a Blob (preload/tab.ts). When the
+   * window was opened by a portal page, the PDF is handed to that page (and
+   * the pages that opened it) and saved to Downloads, as Chrome would show or
+   * save it. A PDF built in the page that asks for it reaches that page's
+   * own listener already (inject.js) and is left alone here.
+   */
+  private async pageFile(sender: WebContents, dataUrl: string) {
+    try {
+      if (this.P !== 'ext' || !this.tabs.has(sender.id) || !isPortalUrl(sender.getURL())) return;
+      const targets = this.portalTabsFor(sender).filter((w) => w.id !== sender.id);
+      if (!targets.length) return;
+      const m = /^data:([^;,]*)(;base64)?,/i.exec(String(dataUrl || ''));
+      if (!m || !m[2]) return;
+      const buf = Buffer.from(dataUrl.slice(m[0].length), 'base64');
+      if (buf.length < 100 || buf.subarray(0, 5).toString('latin1') !== '%PDF-') return;
+      const pdfUrl = 'data:application/pdf;base64,' + buf.toString('base64');
+      for (const wc of targets) {
+        await wc.executeJavaScript(`window.postMessage({ __gstkPdf: ${JSON.stringify(pdfUrl)}, size: ${buf.length}, type: 'application/pdf', via: 'helper-window' }, location.origin)`, true)
+          .catch(() => { /* the page moved on */ });
+      }
+      log.info('PDF built in a portal window handed to', targets.length, 'portal page(s),', buf.length, 'bytes');
+      // The person's copy, as Chrome's viewer would let them save it.
+      try {
+        const dir = (this.getDownloadDir ? this.getDownloadDir() : null) || app.getPath('downloads');
+        let p = path.join(dir, 'GST portal document.pdf');
+        for (let n = 1; fs.existsSync(p); n++) p = path.join(dir, `GST portal document (${n}).pdf`);
+        fs.writeFileSync(p, buf);
+        const note = new Notification({ title: 'Download complete', body: `${path.basename(p)}\n${path.dirname(p)}` });
+        note.on('click', () => { shell.showItemInFolder(p); });
+        note.show();
+      } catch (e) { log.warn('could not save the portal window PDF:', (e as Error).message); }
+    } catch (e) { log.warn('portal window PDF failed:', (e as Error).message); }
+  }
+
   // ------------------------------------------------------------------ downloads
   private wireDownloads() {
     this.ses.on('will-download', (_e, item: DownloadItem, wc) => {
@@ -851,6 +968,7 @@ export class ExtHost {
         if (rec.error) delta.error = { current: rec.error };
         log.info('download', rec.state, p);
         this.emit('downloads.onChanged', [delta]);
+        if (state === 'completed') void this.handOverPdf(wc, p, rec);
         if (state === 'completed') {
           const note = new Notification({ title: 'Download complete', body: `${path.basename(p)}\n${path.dirname(p)}` });
           note.on('click', () => { shell.showItemInFolder(p); });
@@ -860,7 +978,7 @@ export class ExtHost {
         if (state === 'completed' && wc && !wc.isDestroyed()) {
           try {
             const pageUrl = wc.getURL();
-            if (!pageUrl || pageUrl === 'about:blank') {
+            if (!pageUrl || pageUrl === 'about:blank' || /^(blob|data):/i.test(pageUrl)) {
               const win = BrowserWindow.fromWebContents(wc);
               if (win && !win.isDestroyed()) setTimeout(() => { if (!win.isDestroyed()) win.close(); }, 300);
             }

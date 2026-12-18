@@ -1617,22 +1617,54 @@
   // Waits for the PDF the click produces and keeps the first one that is the
   // filed return showing the ARN (GSTKFiledPdf, filedpdf.js). A System
   // generated summary, a GSTR-1A or another month's return is passed over.
+  // 0.21.9: when nothing has come by half the wait, the control is clicked
+  // once more (the portal can take the first click while still busy), and a
+  // wait that ends with nothing names what the portal showed on screen after
+  // the click (an error or alert that was not there before), so the row says
+  // why instead of only "no PDF came".
+  function visibleNotes() {
+    const sel = '.alert, .alert-danger, .alert-warning, .err, .error, .text-danger, .toast, .toast-message, .modal.in .modal-body, .modal.show .modal-body, [role="alert"]';
+    const out = new Set();
+    for (const el of $$(sel)) {
+      if (!el || el.offsetParent === null) continue;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t && t.length > 3) out.add(t.slice(0, 220));
+    }
+    return out;
+  }
   function captureFiledPdf(clickEl, want, ms) {
     return new Promise((resolve) => {
       let done = false;
       let lastReason = null;
-      const finish = (r) => { if (done) return; done = true; window.removeEventListener('message', onMsg); clearTimeout(timer); resolve(r); };
+      let got = 0;
+      const helperNotes = new Set(); // what the Helper saw (a window the portal opened, a document it downloaded)
+      const before = visibleNotes();
+      const finish = (r) => { if (done) return; done = true; window.removeEventListener('message', onMsg); clearTimeout(timer); clearTimeout(again); resolve(r); };
       const onMsg = async (e) => {
         if (!ownPageMsg(e)) return;
+        if (e.data && typeof e.data.__gstkHelperNote === 'string') { helperNotes.add(e.data.__gstkHelperNote.slice(0, 200)); return; }
         const d = e.data && e.data.__gstkPdf;
         if (!d || done) return;
+        got++;
         let v;
         try { v = await globalThis.GSTKFiledPdf.checkDataUrl(d, want); } catch (err) { v = { ok: false, reason: 'The PDF could not be checked (' + ((err && err.message) || err) + ').' }; }
         if (v.ok) finish({ dataUrl: d, check: v });
         else lastReason = v.reason;
       };
       window.addEventListener('message', onMsg);
-      const timer = setTimeout(() => finish({ dataUrl: null, check: null, reason: lastReason || 'No PDF came from the portal\'s download.' }), ms);
+      const again = setTimeout(() => {
+        if (done || got) return;
+        try { if (clickEl && clickEl.isConnected) clickEl.click(); } catch (e) { /* the wait goes on */ }
+      }, Math.round(ms / 2));
+      const timer = setTimeout(() => {
+        if (lastReason) { finish({ dataUrl: null, check: null, reason: lastReason }); return; }
+        const shown = [...visibleNotes()].filter((t) => !before.has(t)).concat([...helperNotes]);
+        const secs = Math.round(ms / 1000);
+        const reason = shown.length
+          ? 'No PDF came from the portal\'s download in ' + secs + ' s (clicked twice). Seen: ' + shown.join(' | ').slice(0, 300)
+          : 'No PDF came from the portal\'s download in ' + secs + ' s (clicked twice; the portal showed no message). Pull again, or download it on the portal to see whether the portal gives it.';
+        finish({ dataUrl: null, check: null, reason });
+      }, ms);
       clickEl.click();
     });
   }
@@ -1772,7 +1804,7 @@
     job.pdfClicked = true;
     job.ret = r0;
     await setJob(job);
-    const captured = await captureFiledPdf(directDl, { arn, returnType: ret.return_type }, 20000);
+    const captured = await captureFiledPdf(directDl, { arn, returnType: ret.return_type }, 40000);
     await saveCheckedReturn(job, cur, r0, captured);
   }
 
@@ -1862,7 +1894,7 @@
     banner('Downloading the ' + ret.return_type + ' PDF and checking it…');
     job.viewClicked = true;
     await setJob(job);
-    const captured = await captureFiledPdf(dl, { arn, returnType: ret.return_type }, 25000);
+    const captured = await captureFiledPdf(dl, { arn, returnType: ret.return_type }, 60000);
     await saveCheckedReturn(job, cur, ret, captured);
   }
 
