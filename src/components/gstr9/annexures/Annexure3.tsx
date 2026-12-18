@@ -79,6 +79,7 @@ const Annexure3: React.FC = () => {
   const extra: FixedTaxRow[] = [];
   if (hasAny(w.cg186)) extra.push({ id: 'cg186', kind: 'computed', value: w.cg186, label: `${5 + extra.length}. Capital goods sold u/s 18(6): shortfall not yet reversed`, hint: 'Annexure-5 (Sales · Capital goods sold), input side', link: salesCg() });
   if (hasAny(w.rule4243)) extra.push({ id: 'rule4243', kind: 'computed', value: w.rule4243, label: `${5 + extra.length}. Rule 42 / 43 reversal still due, with interest u/s 50`, hint: 'ITC reco › Rule 42/43: final for the year less reversed in the GSTR-3Bs, input side' });
+  if (hasAny(w.drc03Bvp)) extra.push({ id: 'drc03Bvp', kind: 'computed', value: w.drc03Bvp, label: `${5 + extra.length}. Books-vs-portal lines closed as “Paid through DRC-03” (voluntary DRC-03)`, hint: 'Review › Differences: the tax of the lines closed as Paid through DRC-03, above what rows 1 to 4 already carry' });
   const sumRows: FixedTaxRow[] = [
     ...extra,
     { id: 'total', kind: 'computed', value: w.total, emphasis: true, label: `Total (${Array.from({ length: 4 + extra.length }, (_, i) => i + 1).join(' + ')})`, hint: 'Signed, as the sheet (D46)' },

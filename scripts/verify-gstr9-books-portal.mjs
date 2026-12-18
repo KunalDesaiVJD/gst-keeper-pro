@@ -83,6 +83,32 @@ const wSet = E.computeWorkings(docs, { ...ctx, setOffs: [{ side: 'output', metho
 is('with the DRC-03 set off, 4A is tied', line(wSet, 'out.b2c').untied, false);
 is('no books-vs-portal line holds Verify', E.signoffBlockers(wSet).filter((d) => d.bvp).length, 0);
 
+// Shreeji (18 Dec 2026): another difference nets the output side to nil (an excess paid, here a row 4 credit), so
+// Payables carried nothing and the voluntary DRC-03 could not be set off. The DRC-03 lines' tax above the side's
+// payable is now carried as its own line, and the set-off ties it.
+{
+  const dN = structuredClone(docs);
+  dN.annexures.a3Other = [{ id: 'n', description: 'excess paid elsewhere', side: 'output', i: 0, c: -5000, s: -5000, x: 0 }];
+  const wN = E.computeWorkings(dN, ctx);
+  const carried = wN.payables.output.components.find((c) => c.key === 'drc03Bvp');
+  is('nil side: the DRC-03 lines are carried as their own line', !!carried, true);
+  is('nil side: carried once (720 CGST), not per line', carried?.value.c, 720);
+  is('nil side: balance outstanding is the DRC-03 tax', wN.payables.totals.balance.c, 720);
+  is('nil side: Annexure-3 shows the line', wN.ann3.drc03Bvp.c, 720);
+  is('nil side: 4A untied until set off', line(wN, 'out.b2c').untied, true);
+  const wNS = E.computeWorkings(dN, { ...ctx, setOffs: [{ side: 'output', method: 'drc03', tax: { i: 0, c: 720, s: 720, x: 0 } }] });
+  is('nil side: with the DRC-03 set off, 4A is tied', line(wNS, 'out.b2c').untied, false);
+  is('nil side: nothing left to pay', wNS.payables.totals.balance.c, 0);
+  is('nil side: no books-vs-portal line holds Verify', E.signoffBlockers(wNS).filter((d) => d.bvp || d.key === 'pay.balance').length, 0);
+  const wL = E.computeWorkings(dN, { ...ctx, payDrc03Legacy: true });
+  is('locked before the change: not carried', wL.payables.output.components.some((c) => c.key === 'drc03Bvp'), false);
+  // Side already carrying the tax: nothing added.
+  dN.annexures.a3Other = [{ id: 'p', description: 'same tax typed in row 4', side: 'output', i: 0, c: 720, s: 720, x: 0 }];
+  const wC = E.computeWorkings(dN, ctx);
+  is('side already carrying it: nothing added', wC.payables.output.components.some((c) => c.key === 'drc03Bvp'), false);
+  is('side already carrying it: payable stays 720', wC.payables.totals.payable.c, 720);
+}
+
 // The GSTR-1A effect ties the row by figure instead.
 delete docs.justifications.lines['out.b2c'];
 delete docs.justifications.lines['g9.4n9'];

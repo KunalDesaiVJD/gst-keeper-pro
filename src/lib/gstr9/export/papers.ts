@@ -1205,6 +1205,7 @@ function annexure(c: Ctx): WorkingPaper {
   let a3n = 5;
   if (nz(A3.cg186)) a3.data(sr(a3n++), 'CAPITAL GOODS SOLD u/s 18(6): SHORTFALL NOT YET REVERSED (C6 ANNEXURE-5)', ...taxCells(A3.cg186, all));
   if (nz(A3.rule4243)) a3.data(sr(a3n++), 'RULE 42 / 43 REVERSAL STILL DUE, WITH INTEREST u/s 50 (C2A)', ...taxCells(A3.rule4243, all));
+  if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
   a3.data('', 'DRC-03 PAYABLE (POSITIVE HEADS, OUTPUT AND INPUT SIDE APART)', ...taxCells(A3.payable, all));
   a3.data('', 'EXCESS PAID (NEGATIVE HEADS)', ...taxCells(A3.excessPaid, all));

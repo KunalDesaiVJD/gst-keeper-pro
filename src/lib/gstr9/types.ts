@@ -1065,4 +1065,9 @@ export interface WorkspaceContext {
    * 14 Dec 2026): with the switch off it stays flagged "not carried", as when it was reviewed.
    */
   payR42Legacy?: boolean;
+  /**
+   * The working was locked before books-vs-portal lines closed as "Paid through DRC-03" reached Payables as their
+   * own line (payables.ts, 18 Dec 2026): it keeps them listed beside the payable only, as when it was reviewed.
+   */
+  payDrc03Legacy?: boolean;
 }
