@@ -1332,6 +1332,17 @@ must say whenever anything is still payable after the DRC-03 set-offs.
 - **Books-vs-portal lines closed as "Paid through DRC-03"** (§16) are listed on Payables with their tax, beside the
   payable and not added to it (clause 9 and the Annexure-3 rows already carry most of it; adding would count it
   twice). When their tax is more than Payables carries, a warning asks for the rest in Annexure-3 row 4.
+- **POSITION (18 Dec 2026, Kunal, SHREEJI DEVELOPERS-NO ITC FY 2025-26): what those lines hold above the payable is
+  carried as its own line** ("Books-vs-portal lines closed as Paid through DRC-03", key `drc03Bvp`, also Annexure-3
+  after row 4). Shreeji: August books output tax was ₹32,000 more than the GSTR-3B (paid by voluntary DRC-03),
+  while April's GSTR-3B paid ₹80,000 of last year's tax; the clause 9 difference netted the two to nil, Balance
+  outstanding showed nil and no set-off could be recorded, so Verify stayed held. An excess paid on one return is
+  not a payment of another, so per side (input = `dti.` / `itc.` / `ann2.` lines, output the rest) and per head, the
+  shortfall `max(0, DRC-03 lines' tax − that side's payable)` is added. Only the shortfall: tax the clause 9
+  difference or an Annexure-3 row already carries is never counted twice. The lines' tax is counted once per
+  family of the same money (`drc03TaxOnce`). The DRC-03 is then set off against it in the register as usual. The
+  row 4 route is no longer needed (the warning stays only for workings locked before `PAY_DRC03_FROM`, which keep
+  the earlier register while locked). Check: `node scripts/verify-gstr9-books-portal.mjs`.
 - Workings locked before `PAY_R43_FROM` (`payables.ts`) keep Rule 42 and Rule 43 on the switch while locked. Check:
   `node scripts/verify-gstr9-rule42.mjs` case 22.
 

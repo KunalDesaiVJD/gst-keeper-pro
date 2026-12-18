@@ -125,6 +125,20 @@ export function payR42LegacyFor(period: { status?: string | null; locked_at?: st
   return new Date(period.locked_at).getTime() < new Date(PAY_R42_FROM).getTime();
 }
 
+/**
+ * When a books-vs-portal line closed as "Paid through DRC-03" started reaching Payables by itself (18 Dec 2026):
+ * the tax such lines hold above what the side already carries is added as its own line, so a voluntary DRC-03
+ * can be set off even when the year's other differences net the side to nil. Workings locked before it keep the
+ * earlier register while locked.
+ */
+export const PAY_DRC03_FROM = '2026-12-18T05:00:00Z';
+
+export function payDrc03LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(PAY_DRC03_FROM).getTime();
+}
+
 export function payR43LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
   if (!period || period.status !== 'locked') return false;
   if (!period.locked_at) return true;

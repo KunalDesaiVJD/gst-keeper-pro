@@ -302,7 +302,8 @@ export interface Table9Calc {
 
 export interface PayableSideWorking {
   /** The Annexure-3 rows that make up this side, signed. */
-  components: Array<{ key: string; label: string; value: Tax }>;
+  /** `own`: owed on its own, not netted against an excess on the side (DRC-03 lines' shortfall). */
+  components: Array<{ key: string; label: string; value: Tax; own?: boolean }>;
   net: Tax;
   /** Positive heads of net — the payable. */
   payable: Tax;
@@ -539,6 +540,8 @@ export interface Workings {
     cg186: Tax;
     /** Rule 42 / 43 reversal still due with its interest u/s 50 (the Rule 42 working, input side). */
     rule4243: Tax;
+    /** Books-vs-portal lines closed as "Paid through DRC-03" above what each side carries (18 Dec 2026), both sides. */
+    drc03Bvp: Tax;
     total: Tax; // signed, as the Excel's D46: payables.output.net + payables.input.net
     payable: Tax; // = payables.totals.payable: MAX(net, 0) per side and head
     excessPaid: Tax; // MIN(net, 0) per side and head, shown positive
@@ -1314,13 +1317,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     addT(...liveSetOffs.filter((o) => o.side === side && (!method || o.method === method)).map((o) => o.tax));
   const otherOf = (side: 'output' | 'input') => addT(...A.a3Other.filter((o) => (o.side ?? 'output') === side).map((o) => tin(o)));
   const payableSide = (side: 'output' | 'input', components: PayableSideWorking['components']): PayableSideWorking => {
-    const net = addT(...components.map((c) => c.value));
-    const payable = maxT0(net);
+    // A line marked `own` (DRC-03 lines' shortfall, 18 Dec 2026) is owed on its own: an excess elsewhere on the
+    // side does not absorb it, so it is added after the netting.
+    const netted = addT(...components.filter((c) => !c.own).map((c) => c.value));
+    const own = addT(...components.filter((c) => c.own).map((c) => c.value));
+    const net = addT(netted, own);
+    const payable = addT(maxT0(netted), own);
     const setOffDrc03 = setOffOf(side, 'drc03');
     const setOffGstr3b = setOffOf(side, 'gstr3b');
     const setOff = addT(setOffDrc03, setOffGstr3b);
     return {
-      components, net, payable, excess: negT(minT0(net)), setOffDrc03, setOffGstr3b, setOff,
+      components, net, payable, excess: negT(minT0(netted)), setOffDrc03, setOffGstr3b, setOff,
       balance: maxT0(subT(payable, setOff)), overSetOff: maxT0(subT(setOff, payable)),
     };
   };
@@ -1334,12 +1341,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const c16Tax = c9cOn && c16 ? tax(num(c16.C), num(c16.A), num(c16.B), num(c16.D)) : tax();
   const c11Extra = maxT0(subT(c11Tax, maxT0(ann1PayDiff)));
   const c16Extra = maxT0(subT(c16Tax, maxT0(excessItc)));
-  const payOutput = payableSide('output', [
+  const outputComponents: PayableSideWorking['components'] = [
     { key: 'clause9', label: 'Clause 9 difference — tax payable as per books less paid in GSTR-9 Table 9 (Annexure-3 row 1)', value: ann1PayDiff },
     ...(isNonZeroT(c11Extra) ? [{ key: 'c11', label: 'GSTR-9C Table 11: additional tax payable above the clause 9 difference', value: c11Extra }] : []),
     { key: 'rcm', label: 'RCM to be paid (Annexure-3 row 2)', value: rcmToPay },
     { key: 'other', label: 'Other payments — output (Annexure-3 row 4)', value: otherOf('output') },
-  ]);
+  ];
+  let payOutput = payableSide('output', outputComponents);
   // POSITION (12 Dec 2026): Rule 43 runs on the capital goods register's common-use assets, so its shortfall and
   // interest reach Payables whenever the register holds one in the year, whether or not the Rule 42 switch
   // ("Use for GSTR-9 7C / 7D") is on: the switch decides what 7C / 7D report, not whether the client owes the
@@ -1363,7 +1371,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         : 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
     }
   }
-  const payInput = payableSide('input', [
+  const inputComponents: PayableSideWorking['components'] = [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
     ...(isNonZeroT(c16Extra) ? [{ key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above Annexure-3 row 3', value: c16Extra }] : []),
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
@@ -1378,16 +1386,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ...(isNonZeroT(cg.notDone)
       ? [{ key: 'cg186', label: 'Capital goods sold u/s 18(6): shortfall not yet reversed (Annexure-5)', value: cg.notDone }]
       : []),
-  ]);
-  const alreadyPaid = addT(payOutput.setOff, payInput.setOff);
+  ];
+  let payInput = payableSide('input', inputComponents);
+  let alreadyPaid = addT(payOutput.setOff, payInput.setOff);
   // Annexure-3 is the same register as Payables: the same lines (Rule 42 / 43 and their interest included),
   // the same set-offs, the payable and balance side by side (no netting of output against input).
   // POSITION (§6 item 7): the total stays the sheet's signed D46, payable − excess paid.
-  const ann3Rule4243 = addT(...payInput.components.filter((c) => /^r4[23]/.test(c.key)).map((c) => c.value));
-  const ann3Total = addT(payOutput.net, payInput.net); // D46 (+ s.18(6) not yet reversed, + Rule 42 / 43 still due)
-  const ann3Payable = addT(payOutput.payable, payInput.payable);
-  const ann3Excess = addT(payOutput.excess, payInput.excess);
-  const ann3Balance = addT(payOutput.balance, payInput.balance);
+  let ann3Rule4243 = addT(...payInput.components.filter((c) => /^r4[23]/.test(c.key)).map((c) => c.value));
+  let ann3Total = addT(payOutput.net, payInput.net); // D46 (+ s.18(6) not yet reversed, + Rule 42 / 43 still due)
+  let ann3Payable = addT(payOutput.payable, payInput.payable);
+  let ann3Excess = addT(payOutput.excess, payInput.excess);
+  let ann3Balance = addT(payOutput.balance, payInput.balance);
 
   // ------------------------------------------------------------ GSTR-9C official tables
   const C = docs.gstr9c;
@@ -1549,7 +1558,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // A DRC-03 disposition is tied only once Payables holds a DRC-03 set-off and nothing is left to set off.
   const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
   const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
-  const drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+  let drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
   // A month line closed on its own by a disposition other than timing (e.g. March's ITC claimed next FY,
   // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
   /** ITC month lines: that GSTR-3B's 4B(1) + 4B(2), for a "Reversed in GSTR-3B" disposition (filled with the dti lines). */
@@ -2052,6 +2061,47 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 
+  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03, so
+  // Payables shows them beside the payable it carries (they are not added: the clause 9 difference and
+  // Annexure-3 rows already hold most of them, and adding would count the tax twice).
+  const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
+    .filter((d) => d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03')
+    .map((d) => ({ key: d.key, step: d.step, label: d.label, tax: { i: Math.abs(d.bvp!.residual.i), c: Math.abs(d.bvp!.residual.c), s: Math.abs(d.bvp!.residual.s), x: Math.abs(d.bvp!.residual.x) } }));
+  // POSITION (18 Dec 2026, Kunal): a line closed as "Paid through DRC-03" is tax the client pays by DRC-03, even
+  // when the year's other differences net its side of Payables to nil (e.g. last year's tax paid in April's
+  // GSTR-3B against August's books tax not paid): an excess paid on one return is not a payment of another.
+  // So the tax such lines hold above what the side already carries is its own line in Payables, per head, and the
+  // voluntary DRC-03 is set off against it in the register. Only the shortfall is added, so tax the clause 9
+  // difference or an Annexure-3 row already carries is never counted twice. Workings locked before
+  // PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
+  if (!bvpLegacy && !ctx.payDrc03Legacy && drc03Lines.length) {
+    const isInputLine = (k: string) => /^(dti|itc|ann2)\./.test(k);
+    const drc03Side = (side: 'output' | 'input') =>
+      drc03TaxOnce(drc03Lines.filter((l) => isInputLine(l.key) === (side === 'input')));
+    const shortOut = maxT0(subT(drc03Side('output'), payOutput.payable));
+    const shortIn = maxT0(subT(drc03Side('input'), payInput.payable));
+    const drc03Label = 'Books-vs-portal lines closed as “Paid through DRC-03”, above what this side already carries (voluntary DRC-03)';
+    if (isNonZeroT(shortOut)) {
+      outputComponents.push({ key: 'drc03Bvp', label: drc03Label, value: shortOut, own: true });
+      payOutput = payableSide('output', outputComponents);
+    }
+    if (isNonZeroT(shortIn)) {
+      inputComponents.push({ key: 'drc03Bvp', label: drc03Label, value: shortIn, own: true });
+      payInput = payableSide('input', inputComponents);
+    }
+    if (isNonZeroT(shortOut) || isNonZeroT(shortIn)) {
+      alreadyPaid = addT(payOutput.setOff, payInput.setOff);
+      ann3Rule4243 = addT(...payInput.components.filter((c) => /^r4[23]/.test(c.key)).map((c) => c.value));
+      ann3Total = addT(payOutput.net, payInput.net);
+      ann3Payable = addT(payOutput.payable, payInput.payable);
+      ann3Excess = addT(payOutput.excess, payInput.excess);
+      ann3Balance = addT(payOutput.balance, payInput.balance);
+      drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+      diffs.forEach((d) => {
+        if (d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03') d.untied = d.open || drc03Unpaid;
+      });
+    }
+  }
   if (!bvpLegacy && maxAbs(withT(0, ann3Balance)) > tol + 1e-9) {
     // Payables not yet set off (DRC-03 or a GSTR-3B effect): it does not stop Mark prepared, but it is not tied, so it
     // stops the GSTR-9C JSON, and Verify / Lock of a GSTR-9-only client (11 Dec 2026). DRC-03 stays out of GSTR-9.
@@ -2064,12 +2114,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       bvp: { problem: null, residual: withT(0, ann3Balance), covered: false }, untied: true,
     });
   }
-  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03, so
-  // Payables shows them beside the payable it carries (they are not added: the clause 9 difference and
-  // Annexure-3 rows already hold most of them, and adding would count the tax twice).
-  const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
-    .filter((d) => d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03')
-    .map((d) => ({ key: d.key, step: d.step, label: d.label, tax: { i: Math.abs(d.bvp!.residual.i), c: Math.abs(d.bvp!.residual.c), s: Math.abs(d.bvp!.residual.s), x: Math.abs(d.bvp!.residual.x) } }));
   // Capital goods sold that cannot be computed as typed (Annexure-5).
   cg.assets.forEach((a) => {
     const c = cg.calc[a.id];
@@ -2137,6 +2181,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ann3: {
       clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: cg.notDone,
       rule4243: ann3Rule4243,
+      drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
       total: ann3Total, payable: ann3Payable, excessPaid: ann3Excess, alreadyPaid,
       balance: ann3Balance,
     },
