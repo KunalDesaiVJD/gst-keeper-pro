@@ -61,6 +61,7 @@ import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
+import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -543,6 +544,8 @@ export interface Workings {
     cg186: Tax;
     /** Rule 42 / 43 reversal still due with its interest u/s 50 (the Rule 42 working, input side). */
     rule4243: Tax;
+    /** ITC on kasar / vatav, discounts and write-offs to pay back (DRC-03 / next FY GSTR-3B) with its interest u/s 50 (writeOffItc.ts), input side. */
+    writeOff: Tax;
     /** Books-vs-portal lines closed as "Paid through DRC-03" above what each side carries (18 Dec 2026), both sides. */
     drc03Bvp: Tax;
     /** GSTR-9C Tables 11 and 16: additional amount payable above clause 9 / row 3 (Payables c11 + c16), both sides. */
@@ -636,6 +639,8 @@ export interface Workings {
   cg: CgYearSummary;
   diffs: DiffLine[];
   openCount: number;
+  /** ITC on kasar / vatav, discounts received and balances written off (writeOffItc.ts). */
+  writeOff: WriteOffSummary;
   /** Lines not tied yet (open, or DRC-03 not set off): stop the GSTR-9C JSON, and Verify / Lock of a GSTR-9-only client (bvpRule.ts). */
   untiedCount: number;
   stepOpen: Record<StepKey, number>;
@@ -1393,6 +1398,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         : 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
     }
   }
+  // ITC on kasar / vatav, discounts received and balances written off (18 Dec 2026, §21): what is paid back by
+  // DRC-03 or reversed in the next FY's GSTR-3B reaches Payables once, with its interest u/s 50; what was reversed
+  // in this FY's GSTR-3B is checked against 7A / Table 12 only. Other money: never absorbs the DRC-03 lines.
+  // Workings locked before WOFF_FROM keep the earlier register while locked.
+  const writeOff = summariseWriteOffs({
+    financialYear: ctx.financialYear, doc: G.writeOffs, candidates: findCandidates(docs), t7A: t7.A, t12, legacy: !!ctx.woffLegacy,
+  });
+  const woffOn = !ctx.woffLegacy && !ctx.noItcBuilder;
   const inputComponents: PayableSideWorking['components'] = [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
     ...(isNonZeroT(c16Extra) ? [{ key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above Annexure-3 row 3', value: c16Extra }] : []),
@@ -1410,6 +1423,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       : []),
     ...(isNonZeroT(cg.drc03Payable)
       ? [{ key: 'cg186drc03', label: 'Capital goods sold u/s 18(6): shortfall paid by DRC-03, out of GSTR-9 7H (Annexure-5)', value: cg.drc03Payable }]
+      : []),
+    ...(woffOn && isNonZeroT(writeOff.payable)
+      ? [{ key: 'woff', label: 'ITC on kasar / vatav, discounts and balances written off: paid back by DRC-03 or reversed in the next FY’s GSTR-3B (ITC reco › Write-offs)', value: writeOff.payable }]
+      : []),
+    ...(woffOn && isNonZeroT(writeOff.interest)
+      ? [{ key: 'woffInterest', label: 'Interest u/s 50 on the write-off ITC (from availment to reversal or payment)', value: writeOff.interest }]
       : []),
   ];
   let payInput = payableSide('input', inputComponents);
@@ -2236,6 +2255,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ann3: {
       clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: addT(cg.notDone, cg.drc03Payable),
       rule4243: ann3Rule4243,
+      writeOff: addT(...payInput.components.filter((c) => c.key === 'woff' || c.key === 'woffInterest').map((c) => c.value)),
       drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
       c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
       r86b: addT(...payOutput.components.filter((c) => c.key === 'r86b' || c.key === 'r86bInterest').map((c) => c.value)),
@@ -2279,6 +2299,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     cg,
     diffs,
     openCount: stepOpen.review,
+    writeOff,
     untiedCount,
     stepOpen,
   };

@@ -11,7 +11,7 @@ import { rupees, sumTax, useGoToStep } from '../overview/steps';
 import { KpiTile, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 
-// GSTR-9 › Table 9 › Rule 86B (src/lib/gstr9/rule86b.ts, §21 of docs/GSTR9_9C_WORKINGS.md): month by month,
+// GSTR-9 › Table 9 › Rule 86B (src/lib/gstr9/rule86b.ts, §22 of docs/GSTR9_9C_WORKINGS.md): month by month,
 // whether the rule applied, which exception lifted it, the cash it asked and the cash paid, and the
 // shortfall with interest that Payables carries. Everything comes from the portal's own records and the
 // GST Assistant; the one thing the app cannot see (income tax paid, or the Commissioner's removal) can be

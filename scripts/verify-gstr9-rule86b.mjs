@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Rule 86B (src/lib/gstr9/rule86b.ts, §21 of docs/GSTR9_9C_WORKINGS.md): month by month, the exceptions and
+// Rule 86B (src/lib/gstr9/rule86b.ts, §22 of docs/GSTR9_9C_WORKINGS.md): month by month, the exceptions and
 // the cash short, from GSTR-3B summaries shaped as the portal returns them (tt_val, sup_details, intr_ltfee).
 //
 //   node scripts/verify-gstr9-rule86b.mjs

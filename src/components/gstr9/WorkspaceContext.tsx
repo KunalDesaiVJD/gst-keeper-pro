@@ -16,6 +16,7 @@ import { useHsnRequired } from '@/lib/policies';
 import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
+import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
 import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
@@ -258,9 +259,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const payDrc03Legacy = payDrc03LegacyFor(period);
   const cgDrc03Legacy = cgDrc03LegacyFor(period);
   const r86bLegacy = r86bLegacyFor(period);
+  const woffLegacy = woffLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, r86bReturns, r86bRefunds, r86bLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, r86bReturns, r86bRefunds, r86bLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, r86bReturns, r86bRefunds, r86bLegacy, woffLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, r86bReturns, r86bRefunds, r86bLegacy, woffLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -717,6 +719,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         update('selfcheck', (doc) => ({
           ...doc,
           submitted: { at: new Date().toISOString(), by: me.name || null, required: sc.required, open: r.workings!.openCount, jsonErrors,
+            writeoffOpen: r.workings!.writeOff.legacy || r.workings!.ctx.noItcBuilder ? 0 : r.workings!.writeOff.open,
             hsn: (() => { const h = hsnCheck(r.workings!); return { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, ok: h.ok }; })() },
         }), { action: 'Self-validation submitted' });
         const r2 = await flush();

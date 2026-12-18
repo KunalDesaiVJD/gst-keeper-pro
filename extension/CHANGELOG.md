@@ -2,6 +2,14 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-18 — 0.21.9: a filed return's PDF that does not come says why (v0.21.9)
+
+V J Desai & Co LLP, GSTR-3B 10/2026 (18 Dec 2026): the pull read the ARN and the filing date, but no PDF reached the checker in the 25 seconds it waited after clicking "DOWNLOAD FILED GSTR-3B", and the row said only "No PDF came from the portal's download".
+
+- `captureFiledPdf` (Filing Status pull, View and row download, and the annual PDF pull) waits longer (View page 60 s, row download 40 s), clicks the same control once more when nothing has come by half the wait, and, when the wait ends with nothing, writes what the portal showed on screen after the click (an alert, error or modal that was not there before), or says it showed nothing. Only a PDF that is the filed return showing the ARN is kept, as before.
+- In the Helper (0.4.13), a PDF the portal downloads, from its page or from a window it opens, is handed to the waiting pull the same way (`__gstkPdf`, `via: 'helper-download'`), and a Blob or data PDF the portal shows in a window is downloaded first (Electron showed it as a blank window, so neither the pull nor a person clicking by hand got the file). What the Helper saw (a window opened, a document downloaded) is added to the reason when no PDF is kept (`__gstkHelperNote`).
+- `test/17-actor-headers.test.mjs` expects 0.21.9.
+
 ## 2026-12-18 — 0.21.8: a reco pull that saves nothing says why (v0.21.8)
 
 - **Every Suspended Reco / GST Receivable Reco pull path that saves nothing now writes its reason** to the app through the new `reco_pull_failed` (migration `20261219160000`; a `pull_failed` line of `reco_opening_log`): the ledger form did not load, the month would not load (with the portal's period), no balance row and the page did not say the month is empty, or the save was refused. It carries what the portal page showed (`ledgerPageMessage`: its visible alerts, else the start of the statement, 600 characters at most). The reco page shows the latest under "Not pulled". Only for a pull an app user asked for; nothing is saved to the reco itself.
