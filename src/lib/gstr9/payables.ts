@@ -144,3 +144,12 @@ export function payR43LegacyFor(period: { status?: string | null; locked_at?: st
   if (!period.locked_at) return true;
   return new Date(period.locked_at).getTime() < new Date(PAY_R43_FROM).getTime();
 }
+
+/** When a capital goods (s.18(6)) shortfall paid by DRC-03 left GSTR-9 7H for Payables (Kunal, 18 Dec 2026). */
+export const CG_DRC03_FROM = '2026-12-18T05:24:00Z';
+
+export function cgDrc03LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(CG_DRC03_FROM).getTime();
+}

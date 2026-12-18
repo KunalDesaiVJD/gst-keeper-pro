@@ -1276,8 +1276,13 @@ function capitalGoodsSold(c: Ctx): WorkingPaper {
     g.data('Sales outside the Sales ledgers — unregistered buyers', cg.table4.b2c.t, ...taxCells(cg.table4.b2c, heads), 'GSTR-9 4A (C1), 9C Table 9');
     g.data('Shortfall reported as ITC reversal', null, ...taxCells(cg.reversal, heads), 'GSTR-9 7H (C2), Annexure-2 G2').at('C6.reversal');
     g.data('   of which reversed in GSTR-3B 4(B)(2)', null, ...taxCells(cg.reversed3b, heads), '');
-    g.data('   of which paid by DRC-03', null, ...taxCells(cg.drc03, heads), '');
-    g.data('   of which not yet dealt with', null, ...taxCells(cg.notDone, heads), 'Annexure-3 row 5, Payables input side (E1)');
+    if (nz(cg.drc03Payable)) {
+      g.data('   of which not yet dealt with', null, ...taxCells(cg.notDone, heads), 'Annexure-3 row 5, Payables input side (E1)');
+      g.data('Shortfall paid by DRC-03 (out of GSTR-9)', null, ...taxCells(cg.drc03, heads), 'Not in 7H; Annexure-3 row 5, Payables input side (E1), set off by the DRC-03');
+    } else {
+      g.data('   of which paid by DRC-03', null, ...taxCells(cg.drc03, heads), '');
+      g.data('   of which not yet dealt with', null, ...taxCells(cg.notDone, heads), 'Annexure-3 row 5, Payables input side (E1)');
+    }
     g.data('Shortfall paid as output tax on the invoice', null, ...taxCells(cg.asOutputTax, heads), 'GSTR-9 Table 4');
     g.data('Shortfall not yet in the books’ ITC ledger', null, ...taxCells(cg.notInBooks, heads), 'ITC reco (C2), Annexure-2 A3');
     g.data('Sale value outside the P&L revenue', cg.valueOutsidePl, ...heads.map(() => null), 'Annexure-1 (C4), GSTR-9C 5O (D2)').at('C6.outsidePl');

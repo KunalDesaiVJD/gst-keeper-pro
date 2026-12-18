@@ -1374,6 +1374,11 @@ must say whenever anything is still payable after the DRC-03 set-offs.
   - *Builder ITC reversal per project.* Each working's reversal (7C / 7D) and re-credit stand alone; one project's
     re-credit no longer nets another's reversal.
   - *Annexure-3* shows GSTR-9C Tables 11 / 16 as their own row, so its total equals the rows listed.
+  - *POSITION (Kunal, 18 Dec 2026): a capital goods s.18(6) shortfall paid by DRC-03 is out of 7H.* As every DRC-03
+    payment (11 Dec 2026), it stays out of GSTR-9: not in 7H (§6 position 35 put it there), but in Payables (input
+    side, `cg186drc03`, Annexure-3 row 5) to be set off by the DRC-03. Posted to the books' ITC ledger, the books sit
+    below 7J by it, so the ITC reco takes it back (`notInBooks` negative). Workings locked before `CG_DRC03_FROM` keep
+    it in 7H while locked.
   Workings locked before `PAY_DRC03_FROM` (now 03:55 UTC on 18 Dec 2026, when #435 went live) keep the earlier reading
   while locked.
 
