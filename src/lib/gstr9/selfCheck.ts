@@ -46,6 +46,8 @@ export interface SelfCheckQuestion {
   short: string;
   question: string;
   allowNa: boolean;
+  /** A remark is needed whatever the answer (the firm wants the client's practice in words). */
+  noteRequired?: boolean;
   /** What the working shows that bears on the answer (null = nothing to add). */
   hint?: (c: SelfCheckContext) => string | null;
   /** When the question applies; always when omitted. */
@@ -117,6 +119,25 @@ export const SELF_CHECK_QUESTIONS: SelfCheckQuestion[] = [
     question: 'Is all blocked and ineligible ITC (s.17(5), s.16(4), Rules 37, 38, 42 and 43) either reversed in the GSTR-3Bs or shown in Table 7?',
     allowNa: true,
     hint: ({ w }) => `Table 7 total reversed (7I): ${inr(totalTax(w.g9.t7I))}.`,
+  },
+  {
+    // Kunal, 18 Dec 2026: asked of every working, with the client's practice in words whatever the answer.
+    key: 'itc_writeoff',
+    step: 'itc',
+    short: 'ITC on kasar / vatav, discounts and write-offs',
+    question: 'Did you ask the client whether it books kasar / vatav, discounts received (with or without a credit note, including on settlement) or writes off / back creditors or other balances on which ITC was taken, and is the ITC on each reversed or set out on ITC reco › Write-offs & discounts? Write what the client does.',
+    allowNa: false,
+    noteRequired: true,
+    hint: ({ w }) => {
+      const s = w.writeOff;
+      if (!s) return null;
+      const found = s.candidates.length
+        ? `Ledgers in the books that look like it: ${s.candidates.slice(0, 6).map((c) => c.ledger).join(', ')}${s.candidates.length > 6 ? ` and ${s.candidates.length - 6} more` : ''}.`
+        : 'No ledger in the books looks like kasar / vatav, a discount received or a write-off; ask the client anyway.';
+      const open = s.undecided.length ? ` ${s.undecided.length} still to decide on the Write-offs & discounts tab.` : '';
+      const pay = s.payable.i + s.payable.c + s.payable.s + s.payable.x > 0.004 ? ` ITC to pay back ${inr(s.payable.i + s.payable.c + s.payable.s + s.payable.x)} with interest ${inr(s.interest.i + s.interest.c + s.interest.s + s.interest.x)} (Payables).` : '';
+      return `${found}${open}${pay}`;
+    },
   },
   {
     key: 'rcm_paid',
@@ -191,7 +212,7 @@ export interface SelfCheckItem {
 }
 
 export interface SelfCheckAuto {
-  key: 'differences' | 'json' | 'hsn';
+  key: 'differences' | 'json' | 'hsn' | 'writeoff';
   label: string;
   ok: boolean;
   detail: string;
@@ -213,6 +234,7 @@ export const entryProblem = (q: SelfCheckQuestion, e: SelfCheckEntry | null | un
   if (!e || !e.answer) return 'Not answered';
   if (e.answer === 'na' && !q.allowNa) return 'Answer Yes or No';
   if (e.answer === 'no' && (e.note ?? '').trim().length < SELF_CHECK_NOTE_MIN) return 'Say why, and what is being done';
+  if (q.noteRequired && (e.note ?? '').trim().length < SELF_CHECK_NOTE_MIN) return 'Write what the client does (a remark is needed whatever the answer)';
   return null;
 };
 
@@ -242,6 +264,16 @@ export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | 
     label: 'GSTR-9 Table 17 (HSN summary of outward supplies) is filled and its taxable value ties to outward supplies (5N − 5F + 10 − 11)',
     detail: hsnRequired || hsn.ok ? hsn.detail : `Not required for this client and year by the firm's controls (Settings → Controls). ${hsn.detail}`,
   });
+  const wo = c.w.writeOff;
+  if (wo && !wo.legacy && !c.w.ctx.noItcBuilder) {
+    auto.push({
+      key: 'writeoff', step: 'itc', ok: wo.open === 0,
+      label: 'Every kasar / vatav, discount received and written-off ledger has its ITC effect decided (ITC reco › Write-offs & discounts)',
+      detail: wo.open === 0
+        ? (wo.lines.length ? `${wo.lines.length} ledger${wo.lines.length === 1 ? '' : 's'} decided.` : 'No such ledger found in the books.')
+        : [wo.undecided.length ? `${wo.undecided.length} ledger${wo.undecided.length === 1 ? '' : 's'} not decided` : '', wo.lines.filter((l) => l.problems.length).length ? `${wo.lines.filter((l) => l.problems.length).length} row${wo.lines.filter((l) => l.problems.length).length === 1 ? '' : 's'} incomplete` : '', ...wo.checks].filter(Boolean).join('; ') + '.',
+    });
+  }
   if (c.file9c) {
     auto.push({
       key: 'json', step: 'gstr9c', ok: jsonErrors === 0,

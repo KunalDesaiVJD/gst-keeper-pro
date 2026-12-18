@@ -19,6 +19,8 @@
 // lock, guard and the change log hold). Every request's tokens are recorded per
 // user in assistant_usage.
 //
+// Mode 'writeoff_effect' (body.mode, 18 Dec 2026): { mode, clientId, financialYear, ledger, remark, figures } → what a
+// kasar / vatav, discount or write-off ledger is and its ITC treatment, with reasoning (writeOffEffect.ts).
 // Mode 'remark_effect' (body.mode, 25 Nov 2026): { mode, clientId, financialYear, line, remark, figures, carried } → the GSTR-9
 // effect of an Annual Return difference line's remark, { ok, effect } (one
 // tool, record_effect; remarkEffect.ts). Same staff check, switch and key.
@@ -36,6 +38,7 @@ import { AI_MODEL } from '../_shared/aiModel.ts';
 import { assistantTurn, makeClient, scrub, type Msg, type SystemBlock, type Tool, type TurnUsage } from './claude.ts';
 import { checkFilters, cleanRows, orFilterText, searchDocs, selectList, tableAllowed, type DocSection } from './readRules.ts';
 import { parseRemarkRequest, RECORD_EFFECT_TOOL, remarkSystemPrompt, remarkUserText, validateEffect, type RemarkEffect } from './remarkEffect.ts';
+import { RECORD_WRITEOFF_TOOL, parseWriteOffRequest, validateWriteOff, writeOffSystemPrompt, writeOffUserText, type WriteOffReading } from './writeOffEffect.ts';
 import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSystemPrompt, varianceUserText, type VarianceAnswer } from './varianceSummary.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -394,6 +397,22 @@ async function remarkEffectMode(sb: SupabaseClient, body: Record<string, unknown
   return json(200, { ok: true, effect: r.value });
 }
 
+// ── Mode 'writeoff_effect' (18 Dec 2026): what a kasar / vatav, discount received or
+// written-off ledger is and how its ITC is dealt with (writeOffEffect.ts). The app applies
+// the suggestion only when the user presses Apply.
+async function writeOffEffectMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const parsed = parseWriteOffRequest(body);
+  if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
+  const blocked = await optedOut(sb);
+  if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: the ledger is not sent to the assistant.' });
+  const r = await oneToolCall<WriteOffReading>(sb, gate, {
+    system: writeOffSystemPrompt(parsed.financialYear), tool: RECORD_WRITEOFF_TOOL, user: writeOffUserText(parsed), validate: validateWriteOff, what: 'a reading',
+  });
+  if ('error' in r) return json(200, { ok: false, error: `The assistant could not read the ledger: ${r.error}` });
+  return json(200, { ok: true, reading: r.value });
+}
+
 // ── Mode 'variance_summary' (26 Nov 2026): why the final GSTR-9 differs from
 // the system-computed GSTR-9, per table, from the working's remarks
 // (varianceSummary.ts). The app shows it and keeps it on the working.
@@ -424,6 +443,7 @@ Deno.serve(async (req) => {
   const { actorId, role, who, settings } = gate;
   if (body.mode === 'remark_effect') return remarkEffectMode(sb, body, gate);
   if (body.mode === 'variance_summary') return varianceSummaryMode(sb, body, gate);
+  if (body.mode === 'writeoff_effect') return writeOffEffectMode(sb, body, gate);
   const allowFill = settings?.allow_fill !== false;
 
   const question = typeof body.question === 'string' ? body.question.trim().slice(0, 4000) : '';

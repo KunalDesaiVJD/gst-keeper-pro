@@ -1465,3 +1465,38 @@ shows 8A as nil, although the "Table 8A document details" Excel on the same page
   ITC supported by the 8A document details, negative 8D lapses nothing and goes to neither 8E nor 8F,
   grievance number). Nothing is typed over, so no duty is involved.
 * If the portal later computes 8A, a fresh Pull brings Table 8 and clears the flag; re-check the reason then.
+
+## 21. ITC on kasar / vatav, discounts received and write-offs (18 Dec 2026)
+
+Kunal asked that the preparer be asked, every time, about ITC on kasar / vatav, discounts received and
+creditors or other balances written off, and that the effect be given where ITC was taken. Built in
+`src/lib/gstr9/writeOffItc.ts` (pure), ITC reco › **Write-offs & discounts** (`WriteOffCard`), working
+paper **C2B**, rows in `docs.gstr9.writeOffs`. Check: `node --experimental-strip-types scripts/verify-gstr9-writeoffs.mjs`.
+
+* **Question `itc_writeoff`** (selfCheck.ts, ITC reco step): asked of every working, Yes or No only, and a
+  remark is needed whatever the answer (what the client does). In `c_core`, `c_no_na` and `c_note` of
+  `annual_return_selfcheck_problem` (`20261219180000`).
+* **Found in the books** by name (`looksLikeWriteOff`): Sales Part B ledgers, Purchases ledgers and the
+  Duties & Taxes adjustments' reasons (kasar, vatav, rate difference, discount received, sundry balances
+  / creditors written off or back, stock written off …; bad debts, round off and discount allowed are
+  left out). Each is decided (Work out the ITC / No ITC); the preparer adds ledgers the names miss.
+* **Per row**: what it is, how the ITC was dealt with, the ITC (rate on an amount that includes GST, or
+  typed by head), dates and interest u/s 50 at 18% (from availment; dates assumed mid-year and by the
+  treatment's usual date until typed), and the remark.
+* **Law** (checked 18 Dec 2026): kasar / vatav and creditors written back are value and tax not paid,
+  so Rule 37 / s.16(2) second proviso reverse the ITC for good with interest; a post-supply discount
+  counts only by GST credit note with the ITC reversed (s.15(3)(b) as amended by the Finance Act 2025,
+  s.34(2) proviso; Circular 253/10/2025 withdrew the certificate of Circular 212/6/2024), netting in 6B;
+  a financial credit note needs no reversal (Circular 92/11/2019) unless the bill was paid short; goods
+  written off are s.17(5)(h), 7E.
+* **Effect** (firm rules): reversed in this FY's GSTR-3B → 7A (Rule 37), 7E (s.17(5)(h)), 7H (other),
+  6B net (GST credit note), and 7A / Table 12 must hold what the working says (else open); reversed in the
+  next FY's GSTR-3B → Table 12 and Payables; DRC-03 → out of GSTR-9, Payables once; already in the books'
+  ITC ledger → the 7J − books gap carries the tax (Rule 37 interest still to Payables). Payables input
+  lines `woff` and `woffInterest`, Annexure-3 row "ITC on kasar / vatav …". Rule 37 kinds can never be
+  "no reversal".
+* **Mark prepared** needs nothing open on the tab: `submitted.writeoffOpen` (undecided ledgers,
+  incomplete rows, 7A / 12 short), refused by the database too.
+* **AI**: gst-assistant mode `writeoff_effect` (`writeOffEffect.ts`) suggests kind, treatment, rate and
+  the GSTR-9 place with its reasoning and a question to confirm; Apply writes it, nothing before.
+* Workings locked before `WOFF_FROM` (18 Dec 2026) keep the earlier register: nothing reaches Payables.

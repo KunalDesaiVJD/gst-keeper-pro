@@ -20,6 +20,7 @@ import { FigureTable, type FigColumn, type FigRow } from '../reco/FigureTable';
 import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
 import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
+import WriteOffCard from '../reco/WriteOffCard';
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { ann3Top, itcNextYear } from '../figure/targetsFinish';
 import {
@@ -689,7 +690,7 @@ const NextYearCard: React.FC = () => {
 
 // ---------------------------------------------------------------------------
 
-const TABS = ['working', 'rule42', 'table7', 'next', 'table14'] as const;
+const TABS = ['working', 'rule42', 'table7', 'writeoff', 'next', 'table14'] as const;
 
 /**
  * Step 7 — ITC reco, in working order: the working (Tables 6 and 7 against
@@ -716,6 +717,9 @@ const ItcRecoStep: React.FC = () => {
           <StepTab value="table7" title="7A to 7H, rule by rule">
             Table 7 entries
           </StepTab>
+          <StepTab value="writeoff" title="ITC on kasar / vatav, discounts received and creditors or other balances written off: what is reversed, where in GSTR-9, and what goes to Payables with interest">
+            Write-offs &amp; discounts <OpenBadge n={workings.writeOff.legacy || workings.ctx.noItcBuilder ? 0 : workings.writeOff.open} />
+          </StepTab>
           <StepTab value="next" title="Tables 12 and 13, and the typed Table 8 rows (8C, 8E, 8F, 8G, 8H1)">
             Tables 8, 12 &amp; 13
           </StepTab>
@@ -736,6 +740,9 @@ const ItcRecoStep: React.FC = () => {
         </TabsContent>
         <TabsContent value="table7" className="mt-0">
           <Table7Card />
+        </TabsContent>
+        <TabsContent value="writeoff" className="mt-0">
+          <WriteOffCard />
         </TabsContent>
         <TabsContent value="next" className="mt-0 space-y-3">
           <NextYearCard />
