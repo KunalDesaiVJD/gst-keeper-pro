@@ -65,7 +65,7 @@ export const STEP_PAPERS: Partial<Record<StepKey, string[]>> = {
   duties: ['B3', 'B4'],
   rcm: ['B5'],
   outward: ['C1'],
-  itc: ['C2', 'C2A', 'C2B', 'C3'],
+  itc: ['C2', 'C2A', 'C2C', 'C3'],
   annexures: ['C4'],
   gstr9: ['D1'],
   gstr9c: ['D2', 'D2A'],

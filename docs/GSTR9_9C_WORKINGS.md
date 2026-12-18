@@ -1471,7 +1471,7 @@ shows 8A as nil, although the "Table 8A document details" Excel on the same page
 Kunal asked that the preparer be asked, every time, about ITC on kasar / vatav, discounts received and
 creditors or other balances written off, and that the effect be given where ITC was taken. Built in
 `src/lib/gstr9/writeOffItc.ts` (pure), ITC reco › **Write-offs & discounts** (`WriteOffCard`), working
-paper **C2B**, rows in `docs.gstr9.writeOffs`. Check: `node --experimental-strip-types scripts/verify-gstr9-writeoffs.mjs`.
+paper **C2C** (C2B is Rule 86B), rows in `docs.gstr9.writeOffs`. Check: `node --experimental-strip-types scripts/verify-gstr9-writeoffs.mjs`.
 
 * **Question `itc_writeoff`** (selfCheck.ts, ITC reco step): asked of every working, Yes or No only, and a
   remark is needed whatever the answer (what the client does). In `c_core`, `c_no_na` and `c_note` of

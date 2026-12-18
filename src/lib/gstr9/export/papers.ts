@@ -1021,7 +1021,7 @@ function writeOffPaper(c: Ctx): WorkingPaper {
   const ans = docs.selfcheck?.answers?.itc_writeoff;
   if (ans) p.note(`Preparer\u2019s self-validation: ${ans.answer === 'yes' ? 'Yes' : ans.answer === 'no' ? 'No' : 'Not applicable'}. ${ans.note?.trim() ?? ''}`);
   return paper(c, {
-    ref: 'C2B', title: 'WRITE-OFFS — ITC on kasar / vatav, discounts received and balances written off', sheet: 'C2B WRITE-OFFS', phase: 'reconcile', master: 'ITC REVERSAL',
+    ref: 'C2C', title: 'WRITE-OFFS — ITC on kasar / vatav, discounts received and balances written off', sheet: 'C2C WRITE-OFFS', phase: 'reconcile', master: 'ITC REVERSAL',
     source: 'Source: books ledgers (Sales Part B, Purchases, Duties & Taxes adjustments) found by name or added by the preparer; treatment and remark by the preparer, with the GST Assistant\u2019s suggestion where asked — Write-offs & discounts of the Annual Return',
     widths: [30, 18, 14, 26, 26, ...Array(2 * n).fill(13), 34, 50], freezeCols: 1,
   }, p);
@@ -1248,7 +1248,7 @@ function annexure(c: Ctx): WorkingPaper {
   let a3n = 5;
   if (nz(A3.cg186)) a3.data(sr(a3n++), 'CAPITAL GOODS SOLD u/s 18(6): SHORTFALL NOT YET REVERSED (C6 ANNEXURE-5)', ...taxCells(A3.cg186, all));
   if (nz(A3.rule4243)) a3.data(sr(a3n++), 'RULE 42 / 43 REVERSAL STILL DUE, WITH INTEREST u/s 50 (C2A)', ...taxCells(A3.rule4243, all));
-  if (A3.writeOff && nz(A3.writeOff)) a3.data(sr(a3n++), 'ITC ON KASAR / VATAV, DISCOUNTS AND WRITE-OFFS, WITH INTEREST u/s 50 (C2B)', ...taxCells(A3.writeOff, all));
+  if (A3.writeOff && nz(A3.writeOff)) a3.data(sr(a3n++), 'ITC ON KASAR / VATAV, DISCOUNTS AND WRITE-OFFS, WITH INTEREST u/s 50 (C2C)', ...taxCells(A3.writeOff, all));
   if (A3.c9c && nz(A3.c9c)) a3.data(sr(a3n++), 'GSTR-9C TABLES 11 / 16: ADDITIONAL AMOUNT PAYABLE ABOVE ROWS 1 AND 3', ...taxCells(A3.c9c, all));
   if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
