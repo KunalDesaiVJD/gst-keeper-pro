@@ -984,6 +984,37 @@ function rule42Paper(c: Ctx): WorkingPaper {
   }, p);
 }
 
+/** Rule 86B: month by month, the exceptions and the cash short (rule86b.ts, §21 of the workings doc). */
+function rule86bPaper(c: Ctx): WorkingPaper {
+  const { w, heads } = c;
+  const R = w.r86b!;
+  const p = new PaperBuilder();
+  p.h1('RULE 86B — AT LEAST 1% OF THE OUTPUT TAX IN CASH');
+  p.note('Rule 86B (N/N 94/2020-CT, from 1 January 2021): where the value of taxable supply other than exempt and zero-rated supply in a month exceeds ₹50 lakh, the electronic credit ledger may pay at most 99% of the output tax, unless an exception of the first proviso applies or the Commissioner removed the restriction.');
+  p.note(R.summary);
+  p.h2('EXCEPTIONS');
+  const ex = p.table([['EXCEPTION', 'MET', 'HOW IT WAS DECIDED']], { keyCols: 1 });
+  R.exceptions.forEach((e) => ex.data(e.label, e.met === true ? 'Yes' : e.met === false ? 'No' : 'Pending', e.reason));
+  ex.data('(d) Cash above 1% of the output tax, cumulative to the month', 'Month-wise', 'Cash that paid the output tax from April to the month, over the output tax of those months (below).');
+  p.h2('MONTH BY MONTH (AS-FILED GSTR-3B PULLED FROM THE PORTAL)');
+  const t = p.table([['MONTH', '3.1(a) TAXABLE VALUE', 'OUTPUT TAX 3.1(a)+(b)', 'PAID FROM CREDIT', 'PAID IN CASH', '1% IN CASH', 'CASH TO DATE %', 'SHORT IN CASH', 'INTEREST DAYS', 'INTEREST U/S 50', 'VERDICT']], { freeze: true, keyCols: 1 });
+  const tsum = (x: Tax) => heads.reduce((a, h) => a + x[h], 0);
+  R.months.filter((m) => m.status !== 'before_rule' && m.status !== 'inactive').forEach((m) => {
+    t.data(m.label, m.value, m.outTax, m.itcUsed, m.cashUsed, m.cashRequired,
+      m.cumOut > 0 ? `${((m.cumCash / m.cumOut) * 100).toFixed(2)}%` : '', tsum(m.shortfall), m.interestDays || null, tsum(m.interest), m.explain);
+  });
+  t.total('TOTAL', null, null, null, null, null, null, tsum(R.shortfall), null, tsum(R.interest), '');
+  const q = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
+  q.total('SHORT IN CASH (PAYABLES, OUTPUT SIDE)', ...taxCells(R.shortfall, heads), 'Split over the heads in the proportion of each month’s output tax');
+  q.total('INTEREST U/S 50 (PAYABLES, OUTPUT SIDE)', ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${R.interestTo}; recompute to the day of payment on the DRC-03`);
+  R.gaps.forEach((g) => p.note(`Not judged: ${g}.`));
+  return paper(c, {
+    ref: 'C2B', title: 'RULE 86B — Output tax paid in cash, months above ₹50 lakh', sheet: 'C2B RULE 86B', phase: 'reconcile', master: '—',
+    source: 'Source: as-filed GSTR-3B 3.1 and 6.1 totals pulled from the portal; refund applications synced from the portal; the PAN in the GSTIN and the GST Assistant’s reading of the legal name; exceptions recorded on the working — GSTR-9 › Rule 86B',
+    widths: [22, 16, 16, 16, 16, 14, 12, 14, 10, 14, 60], freezeCols: 1,
+  }, p);
+}
+
 /** Builder clients: the customer-advance roll-forward behind GSTR-9C Table 5 (the firm's TURNOVER IN 9C sheet). */
 function builderAdvPaper(c: Ctx): WorkingPaper {
   const { w, docs, meta, just } = c;
@@ -1206,6 +1237,7 @@ function annexure(c: Ctx): WorkingPaper {
   if (nz(A3.cg186)) a3.data(sr(a3n++), 'CAPITAL GOODS SOLD u/s 18(6): SHORTFALL NOT YET REVERSED (C6 ANNEXURE-5)', ...taxCells(A3.cg186, all));
   if (nz(A3.rule4243)) a3.data(sr(a3n++), 'RULE 42 / 43 REVERSAL STILL DUE, WITH INTEREST u/s 50 (C2A)', ...taxCells(A3.rule4243, all));
   if (A3.c9c && nz(A3.c9c)) a3.data(sr(a3n++), 'GSTR-9C TABLES 11 / 16: ADDITIONAL AMOUNT PAYABLE ABOVE ROWS 1 AND 3', ...taxCells(A3.c9c, all));
+  if (A3.r86b && nz(A3.r86b)) a3.data(sr(a3n++), 'RULE 86B: OUTPUT TAX TO BE PAID IN CASH (ABOVE 99% FROM THE CREDIT LEDGER), WITH INTEREST u/s 50', ...taxCells(A3.r86b, all));
   if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
   a3.data('', 'DRC-03 PAYABLE (POSITIVE HEADS, OUTPUT AND INPUT SIDE APART)', ...taxCells(A3.payable, all));
@@ -2128,7 +2160,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     cover(ctx),
     signOff(ctx),
     plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx),
-    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
+    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);
   const d2a = w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];

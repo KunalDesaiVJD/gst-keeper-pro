@@ -1,5 +1,6 @@
 import React from 'react';
 import PayableAlert from '../payables/PayableAlert';
+import { Rule86BNote } from '../gstr9form/Rule86BCard';
 import { useSearchParams } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -75,11 +76,13 @@ const ReviewStep: React.FC = () => {
 
       <TabsContent value="differences" className="mt-0 space-y-2">
         <PayableAlert where="review" />
+        <Rule86BNote />
         <DifferenceList />
       </TabsContent>
 
       <TabsContent value="signoff" className="mt-0 space-y-3">
         <PayableAlert where="review" />
+        <Rule86BNote />
         <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
           <LockPanel />
           <ToleranceSetting />

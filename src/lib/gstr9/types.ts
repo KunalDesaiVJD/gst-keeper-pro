@@ -565,6 +565,8 @@ export interface Rule42Doc {
 }
 
 export interface Gstr9ManualDoc {
+  /** Rule 86B (rule86b.ts): the AI's reading of the kind of body, and an exception recorded with its evidence. */
+  r86b?: import('./rule86b').R86bDoc | null;
   /** 6A1 — ITC of a preceding FY availed in this FY (other than reclaim). null = use Last Year Effect. */
   t6A1: TaxIn | null;
   /** 6G override — null = portal 6G. */
@@ -1084,4 +1086,10 @@ export interface WorkspaceContext {
   payDrc03Legacy?: boolean;
   /** Locked before CG_DRC03_FROM (payables.ts): a capital goods shortfall paid by DRC-03 stays in 7H, not in Payables. */
   cgDrc03Legacy?: boolean;
+  /** Rule 86B (rule86b.ts): the FY's GSTR-3Bs pulled from the portal; undefined = not read yet. */
+  r86bReturns?: import('./rule86b').R86bReturn[];
+  /** Rule 86B exceptions (b) / (c): the client's refund applications synced from the portal. */
+  r86bRefunds?: import('./rule86b').R86bRefund[];
+  /** Locked before R86B_FROM (payables.ts): no Rule 86B check, as when it was reviewed. */
+  r86bLegacy?: boolean;
 }

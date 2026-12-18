@@ -15,7 +15,9 @@ import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
 import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
-import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor } from '@/lib/gstr9/payables';
+import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
+import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
+import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
@@ -198,6 +200,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [filedG9, setFiledG9] = useState<FiledG9Ties | null>(null);
   const [filedG9Loaded, setFiledG9Loaded] = useState(false);
   const [builderReversals, setBuilderReversals] = useState<BuilderReversalWorking[]>([]);
+  /** Rule 86B: the FY's pulled GSTR-3Bs and the refund applications (undefined until read). */
+  const [r86bReturns, setR86bReturns] = useState<R86bReturn[] | undefined>(undefined);
+  const [r86bRefunds, setR86bRefunds] = useState<R86bRefund[] | undefined>(undefined);
   const cgRef = useRef<CapitalGoodsAsset[]>([]);
   /** The register as last saved (id → JSON), to save only what changed. */
   const cgSaved = useRef<Map<string, string>>(new Map());
@@ -252,9 +257,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const payR42Legacy = payR42LegacyFor(period);
   const payDrc03Legacy = payDrc03LegacyFor(period);
   const cgDrc03Legacy = cgDrc03LegacyFor(period);
+  const r86bLegacy = r86bLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, r86bReturns, r86bRefunds, r86bLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, r86bReturns, r86bRefunds, r86bLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -293,6 +299,21 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     else toast.error('Could not load the set-off register: ' + (so.reason instanceof Error ? so.reason.message : String(so.reason)));
     if (drc.status === 'fulfilled') setDrc03s(drc.value);
   }, [client.id, financialYear]);
+
+  /** Rule 86B's inputs: the FY's GSTR-3Bs pulled from the portal and the refunds. A failure never blocks the working. */
+  const reloadRule86b = useCallback(async () => {
+    const want = `${client.id}|${financialYear}`;
+    const [ret, ref] = await Promise.allSettled([loadRule86bReturns(client.id, financialYear), loadRule86bRefunds(client.id)]);
+    if (scope.current !== want) return;
+    if (ret.status === 'fulfilled') setR86bReturns(ret.value);
+    else toast.error('Could not read the GSTR-3Bs for Rule 86B: ' + (ret.reason instanceof Error ? ret.reason.message : String(ret.reason)));
+    setR86bRefunds(ref.status === 'fulfilled' ? ref.value : undefined);
+  }, [client.id, financialYear]);
+  useEffect(() => {
+    setR86bReturns(undefined);
+    setR86bRefunds(undefined);
+    void reloadRule86b();
+  }, [reloadRule86b]);
 
   /** The capital goods register. A failure here never blocks the working itself. */
   const reloadCapitalGoods = useCallback(async () => {
@@ -489,9 +510,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const refreshLive = useCallback(async () => {
     if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
     const cgOk = await saveCapitalGoodsNow();
-    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve()]);
+    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b()]);
     setLiveReadAt(new Date());
-  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods]);
+  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b]);
 
   // Save whatever is pending when switching client/FY or leaving the page.
   useEffect(() => () => { if (dirty.current.size) void saveDirty(); }, [saveDirty]);
