@@ -18,6 +18,9 @@ assert.equal(kind(line('out.b2b', { t: 1000, i: 180 }, { hasTaxable: true }), 'C
 // Previous FY ITC, DRC-03, timing.
 assert.equal(kind(line('dti.04', { c: -50, s: -50 }), 'ITC of last year claimed this year'), 'prev_fy_itc');
 assert.equal(kind(line('dto.05', { c: 50, s: 50 }), 'Short paid, paid via DRC-03'), 'pay_drc03');
+// Reversed via DRC is a DRC-03 payment, never Table 12 (Kunal, 18 Dec 2026); a DRC-01 is not a payment.
+assert.equal(kind(line('itc.books', { c: 100, s: 100 }), 'ITC Reversed in FY 2026-27 via DRC'), 'pay_drc03');
+assert.notEqual(kind(line('itc.books', { c: 100, s: 100 }), 'Reply to DRC-01 filed in FY 2026-27'), 'pay_drc03');
 assert.equal(kind(line('dto.05', { c: 50, s: 50 }), 'Booked in May 2025, shown in June 2025 3B'), 'timing');
 assert.equal(kind(line('dto.05', { c: 50, s: 50 }), 'Rounding'), 'no_effect');
 
