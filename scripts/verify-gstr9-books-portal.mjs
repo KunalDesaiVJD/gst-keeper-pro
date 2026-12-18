@@ -283,6 +283,8 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('drc03TaxOnce: months add up, the larger view counts', months.c, 150);
   const out = B.drc03TaxOnce([{ key: 'dto.apr', tax: t(30) }, { key: 'ann1.paid', tax: t(30) }, { key: 'g9.4n9', tax: t(30) }]);
   is('drc03TaxOnce: output month, Annexure-1 paid and 4N vs 9 counted once', out.c, 30);
+  const t4 = B.drc03TaxOnce([{ key: 'out.b2c', tax: t(720) }, { key: 'g9.4n9', tax: t(720) }]);
+  is('drc03TaxOnce: a Table 4 row and 4N vs Table 9 counted once', t4.c, 720);
   const apart = B.drc03TaxOnce([{ key: 'dti.may', tax: t(10) }, { key: 'dto.may', tax: t(20) }, { key: 'rcm.annual', tax: t(5) }]);
   is('drc03TaxOnce: ITC, output and RCM are different differences', apart.c, 35);
 }

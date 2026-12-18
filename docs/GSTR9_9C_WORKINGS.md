@@ -1299,7 +1299,7 @@ All of these follow the gate above and leave workings locked before `BVP_FROM` a
 
 **"Paid through DRC-03" tax counted once (18 Dec 2026).** One difference can show on more than one books-vs-portal
 line: excess ITC on its GSTR-3B month (`dti.may`) and again on the year's 7J vs books (`itc.books`); short output tax
-on its month (`dto.*`), on Annexure-1 payable vs paid and on 4N vs Table 9; RCM on its months or on the annual 4G
+on its month (`dto.*`), on its Table 4 row (`out.*`, with the total and Annexure-1 income as one view), on Annexure-1 payable vs paid and on 4N vs Table 9; RCM on its months or on the annual 4G
 line. When each is closed as DRC-03 the tax is one DRC-03, so `drc03TaxOnce` (`bvpRule.ts`) adds the months of a
 family as one view and counts the largest view per head; Payables' alert compares that (`payables.drc03Tax`), not the
 plain sum of the lines, with what Payables carries (Hatish FY 2025-26: May's 20,116.95 CGST + SGST on both lines,

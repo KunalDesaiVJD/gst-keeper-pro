@@ -79,7 +79,8 @@ export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\
 /**
  * Which view of the same money a books-vs-portal line belongs to, for counting "Paid through DRC-03" tax once
  * (18 Dec 2026). The same excess ITC shows on its GSTR-3B month (dti.may) and again on the year's 7J vs books
- * (itc.books); the same short output tax on its month (dto.*), on Annexure-1 payable vs paid and on 4N vs Table 9;
+ * (itc.books); the same short output tax on its month (dto.*), on its Table 4 row (out.*), on Annexure-1 payable vs
+ * paid and on 4N vs Table 9;
  * RCM on its months or on the annual 4G line. Lines of one family are views of one difference: the months of a
  * family add up to one view, and the family counts the largest view, per head. Any other line is its own family.
  */
@@ -90,6 +91,8 @@ function drc03View(key: string): { family: string; view: string } {
   }
   if (key === 'itc.books') return { family: 'itc', view: key };
   if (key === 'ann1.paid' || key === 'g9.4n9') return { family: 'out', view: key };
+  // Table 4 rows, their total and Annexure-1 income (each takes off the rows already closed) add up to one view.
+  if (/^out\./.test(key) || key === 'ann1.income') return { family: 'out', view: 'table4' };
   if (key === 'rcm.annual') return { family: 'rcm', view: key };
   return { family: key, view: key };
 }
