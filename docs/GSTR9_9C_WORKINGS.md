@@ -1279,8 +1279,10 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   **Split across reasons** (18 Dec 2026, Kunal: Jan–Mar quarterly 3B claimed IGST 6,104.20 reversed in the June 2026
   3B, and CGST / SGST 2,790 each that was not): one line may carry two or more dispositions, each for its own part
   of the difference per head (and value), saved as `Justification.split` (`disposition` is then unset). The parts
-  must add up to the whole difference on every head; each reason is picked once; "Timing" is never a part (a
-  timing line evens out whole). Each part is checked on its own amount exactly as a whole-line disposition is
+  must add up to the whole difference on every head; each reason is picked once. A "Timing" part must even out within the year once
+  this line's other parts and the months closed on their own are left out (Kunal, same day: IGST on Table 12, CGST /
+  SGST 2,790 as timing against Aug 405 + Dec 2,385); a month split this way counts only its other parts as closed
+  on its own for the other months' timing check. Each part is checked on its own amount exactly as a whole-line disposition is
   (Table 12 must hold the Table 12 part, a DRC-03 part needs the DRC-03 named, and so on). Payables carries only the
   DRC-03 part, the Table 12 credit taken off the ITC family's DRC-03 counts only the Table 12 part, and 6A1 is shared
   out by the 6A1 part. The status reads "Split: A + B". In the reason pop-over: "Split across reasons", pick the

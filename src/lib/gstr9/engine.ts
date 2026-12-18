@@ -1589,20 +1589,28 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const rev3bByKey: Record<string, Tax> = {};
   /** ITC month lines: 6A1 left for a "Previous FY ITC claimed this year" disposition after earlier months (filled with the dti lines). */
   const prev6a1ByKey: Record<string, Tax> = {};
-  const closedOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): boolean => {
+  /** The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
+   *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
+  const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => {
     const jb = J[key] || null;
     const disp = dispositionOf(jb);
     const split = splitOf(jb);
     const text = (jb?.text ?? '').trim();
-    if ((!disp && !split) || disp === 'timing' || !text) return false;
+    if ((!disp && !split) || disp === 'timing' || !text) return null;
     if (jb?.diffAt) {
       const at = { ...val(), ...jb.diffAt };
-      if (Math.max(maxAbs(subV(diff, at)), hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9) return false;
+      if (Math.max(maxAbs(subV(diff, at)), hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9) return null;
     }
-    return !bvpProblem({
-      key, disposition: disp, split, text, diff: itcFlip ? negV(diff) : diff, hasTax: true, hasTaxable, tol,
+    const base = {
+      key, text, hasTax: true, hasTaxable, tol,
       t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, yearDiff: null,
-    });
+    };
+    if (split && split.some((p) => p.disposition === 'timing')) {
+      const own = partDiffs(jb, diff).filter((p) => p.disposition !== 'timing');
+      if (own.some((p) => bvpProblem({ ...base, disposition: p.disposition, diff: itcFlip ? negV(p.diff as ValTax) : (p.diff as ValTax) }))) return null;
+      return own.length ? addV(...own.map((p) => p.diff as ValTax)) : null;
+    }
+    return bvpProblem({ ...base, disposition: disp, split, diff: itcFlip ? negV(diff) : diff }) ? null : diff;
   };
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
   const push = (
@@ -1660,12 +1668,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       }
       let yearCovered: ValTax | undefined;
       let yearCarriers: Array<{ label: string; diff: ValTax }> | undefined;
-      if (needs && opts.yearLines && dispositionOf(jb) === 'timing') {
+      if (needs && opts.yearLines && hasDisposition(jb, 'timing')) {
         const others = opts.yearLines.filter((l) => l.key !== key);
-        const closed = others.filter((l) => closedOnItsOwn(l.key, l.diff, hasTaxable, !!opts.itcFlip));
-        yearCovered = closed.length ? addV(...closed.map((l) => l.diff)) : val();
+        const cover = others.map((l) => ({ l, c: coveredOnItsOwn(l.key, l.diff, hasTaxable, !!opts.itcFlip) }));
+        const closed = cover.filter((x) => x.c).map((x) => x.l);
+        yearCovered = closed.length ? addV(...cover.filter((x) => x.c).map((x) => x.c!)) : val();
+        // A line closed only in part still carries what its timing part holds.
+        const fully = cover.filter((x) => x.c && Math.max(maxAbs(subV(x.l.diff, x.c)), hasTaxable ? Math.abs(x.l.diff.t - x.c.t) : 0) <= tol + 1e-9).map((x) => x.l);
         yearCarriers = others
-          .filter((l) => !closed.includes(l) && Math.max(maxAbs(l.diff), hasTaxable ? Math.abs(l.diff.t) : 0) > tol + 1e-9)
+          .filter((l) => !fully.includes(l) && Math.max(maxAbs(l.diff), hasTaxable ? Math.abs(l.diff.t) : 0) > tol + 1e-9)
           .map((l) => ({ label: l.label, diff: opts.itcFlip ? negV(l.diff) : l.diff }));
       }
       const problem = needs
