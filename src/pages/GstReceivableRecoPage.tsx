@@ -3,14 +3,14 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FileText, Save, Loader2, Upload, Info, Edit3, FileSpreadsheet, RefreshCw } from 'lucide-react';
+import { Save, Loader2, Upload, Info, Edit3, Download, CloudDownload, Wallet, FileCheck2 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, InfoBanner, KpiStrip, MoreMenu, NextStepCard, SaveStamp, TableCard } from '@/components/page';
 import {
   WS_BTN, WS_CELL_INPUT, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR, WS_TR_TOTAL,
 } from '@/components/workspace/theme';
@@ -123,7 +123,10 @@ const monthMatches = (storedMonth: string | null, patterns: ReturnType<typeof ge
   return hasMonth && hasYear;
 };
 
-const GstReceivableRecoPage: React.FC = () => {
+const GstReceivableRecoPage: React.FC<{
+  /** The wrapper's tabs (ITC Summary / GST Receivable Reco), drawn on this page's header row. */
+  headerTabs?: React.ReactNode;
+}> = ({ headerTabs }) => {
   const { user, isStaffRole, canManualOverride } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
@@ -968,79 +971,45 @@ const GstReceivableRecoPage: React.FC = () => {
   const INPUT_TD = cn(WS_TD, 'bg-primary/[0.03] p-0');
   const diffCls = (v: number) => (v !== 0 ? 'text-destructive-strong' : '');
 
+  const exportExcel = () => {
+    if (!selectedClientData) return;
+    exportGstReceivableRecoToExcel({
+      clientName: selectedClientData.name,
+      clientGstin: selectedClientData.gstin,
+      month: selectedMonth,
+      prevMonthLabel,
+      openingCgst, openingSgst, openingIgst,
+      availedCgst, availedSgst, availedIgst,
+      utilizedCgst: actualUtilizedCgst,
+      utilizedSgst: actualUtilizedSgst,
+      utilizedIgst: actualUtilizedIgst,
+      drcCgst, drcSgst, drcIgst,
+      portalClosingCgst, portalClosingSgst, portalClosingIgst,
+      booksClosingCgst, booksClosingSgst, booksClosingIgst,
+      diffCgst, diffSgst, diffIgst,
+      openingSource: exportOpeningSource(),
+    });
+    toast.success('Excel exported successfully');
+  };
+  // v3: one primary, the real next action: Pull while the opening is not
+  // pulled, Save once it is (only the look changes; both stay where they were).
+  const pullIsPrimary = !isPulled;
+
   return (
     <div className={WS_PAGE}>
+      {/* v3: one header row (title and the wrapper's tabs); pickers, save
+          stamp and the reco's actions share one context bar below. */}
       <PageHeader
         compact
-        embedded
         title="GST Receivable Reco"
         subtitle="Electronic Credit Ledger closing vs books"
-        icon={<FileText />}
-        actions={
-          <>
-            <ChangeHistoryButton page="receivable" clientId={selectedClientId} month={selectedMonth} />
-            {lastSavedBy && (
-              <span className="text-xs text-muted-foreground">
-                Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
-                {lastSavedBy.role && <> ({lastSavedBy.role})</>}
-                {lastSavedBy.time && (
-                  <> · {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</>
-                )}
-              </span>
-            )}
-            {isStaff && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={pullLedgers}
-                disabled={!selectedClientId || !selectedMonth}
-                className={cn(WS_BTN, !extReady && 'text-muted-foreground')}
-                title={extReady
-                  ? 'Pull the opening balance from the portal ledgers (via the browser extension)'
-                  : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Pull
-              </Button>
-            )}
-            {isEligibleMonth && selectedClientData && (
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => {
-                exportGstReceivableRecoToExcel({
-                  clientName: selectedClientData.name,
-                  clientGstin: selectedClientData.gstin,
-                  month: selectedMonth,
-                  prevMonthLabel,
-                  openingCgst, openingSgst, openingIgst,
-                  availedCgst, availedSgst, availedIgst,
-                  utilizedCgst: actualUtilizedCgst,
-                  utilizedSgst: actualUtilizedSgst,
-                  utilizedIgst: actualUtilizedIgst,
-                  drcCgst, drcSgst, drcIgst,
-                  portalClosingCgst, portalClosingSgst, portalClosingIgst,
-                  booksClosingCgst, booksClosingSgst, booksClosingIgst,
-                  diffCgst, diffSgst, diffIgst,
-                  openingSource: exportOpeningSource(),
-                });
-                toast.success('Excel exported successfully');
-              }}>
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Export Excel</span>
-              </Button>
-            )}
-            {isStaff && isEligibleMonth && (
-              <Button size="sm" className={cn(WS_BTN, 'px-3')} onClick={handleSave} disabled={isSaving}>
-                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                {isSaving ? 'Saving…' : 'Save changes'}
-              </Button>
-            )}
-          </>
-        }
+        icon={<Wallet />}
+        tabs={headerTabs}
       />
 
-      {/* Filters: one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
+      <ContextBar
+        pickers={
+          <>
             <label className="w-full min-w-0 space-y-0.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
@@ -1064,9 +1033,55 @@ const GstReceivableRecoPage: React.FC = () => {
                 className={WS_CONTROL}
               />
             </label>
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        }
+        stamp={lastSavedBy ? (
+          <SaveStamp>
+            Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
+            {lastSavedBy.role && <> ({lastSavedBy.role})</>}
+            {lastSavedBy.time && (
+              <> · {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</>
+            )}
+          </SaveStamp>
+        ) : undefined}
+        actions={
+          <>
+            <ChangeHistoryButton page="receivable" clientId={selectedClientId} month={selectedMonth} />
+            {isStaff && (
+              <Button
+                variant={pullIsPrimary ? 'default' : 'outline'}
+                size="sm"
+                onClick={pullLedgers}
+                disabled={!selectedClientId || !selectedMonth}
+                className={cn(WS_BTN, !extReady && !pullIsPrimary && 'text-muted-foreground')}
+                title={extReady
+                  ? 'Pull the opening balance from the portal ledgers (via the browser extension)'
+                  : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
+              >
+                <CloudDownload className="h-3.5 w-3.5" />
+                Pull
+              </Button>
+            )}
+            {isStaff && isEligibleMonth && (
+              <Button variant={pullIsPrimary ? 'outline' : 'default'} size="sm" className={cn(WS_BTN, 'px-3')} onClick={handleSave} disabled={isSaving}>
+                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {isSaving ? 'Saving…' : 'Save changes'}
+              </Button>
+            )}
+            <MoreMenu
+              items={[
+                {
+                  key: 'export-excel',
+                  label: 'Export Excel',
+                  icon: <Download />,
+                  onSelect: exportExcel,
+                  hidden: !(isEligibleMonth && selectedClientData),
+                },
+              ]}
+            />
+          </>
+        }
+      />
 
       {!selectedClientId || !selectedMonth ? (
         <Card>
@@ -1089,9 +1104,9 @@ const GstReceivableRecoPage: React.FC = () => {
       ) : (
         <>
           {loadError && (
-            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              The previous month's figures could not be read ({loadError}). The Net ITC available (4C) shows 0, so the closing and the difference below are incomplete. Reload the page.
-            </div>
+            <InfoBanner tone="error" lead="The previous month's figures could not be read.">
+              ({loadError}) The Net ITC available (4C) shows 0, so the closing and the difference below are incomplete. Reload the page.
+            </InfoBanner>
           )}
           {availedPush && (() => {
             const s = availedPush.itcSummary;
@@ -1100,37 +1115,42 @@ const GstReceivableRecoPage: React.FC = () => {
               .filter((x) => Math.abs(x.d) > 1);
             if (!gap.length) return null;
             return (
-              <div role="status" className="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+              <InfoBanner tone="warn" lead="Pushed GSTR-3B and ITC Summary differ.">
                 Net ITC (4C) is taken from {prevMonthLabel || 'the previous month'}'s GSTR-3B as pushed on{' '}
                 {new Date(availedPush.pushedAt).toLocaleDateString('en-IN')}. {prevMonthLabel || 'Its'} ITC Summary gives a different figure
                 ({gap.map((x) => `${x.h.toUpperCase()} ${formatNumber(s[x.h])}`).join(', ')}): its saved snapshot is older than the push.
                 Open that ITC Summary and save it again so the two agree.
-              </div>
+              </InfoBanner>
             );
           })()}
-          {/* Headline figures */}
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
-            <KpiTile label="Opening as per portal" value={formatNumber(openingTotal)} hint={isPulled ? (openingPortalEmpty ? 'Pulled, no balance on the portal' : 'Pulled from the portal') : manualLabel ? 'Manual (allowed)' : manualRevoked ? 'Manual entry revoked' : openingSource === 'csv' ? 'CSV, not allowed' : openingSource === 'not_applicable' ? 'Not applicable, not allowed' : 'Not pulled'} />
-            <KpiTile
-              label="Add: Net ITC available (4C)"
-              value={formatNumber(availedTotal)}
-              hint={availedPush
-                ? `From ${prevMonthLabel || 'the previous month'}'s GSTR-3B as pushed`
-                : prevMonthLabel ? `From ${prevMonthLabel} ITC Summary` : 'Previous month ITC Summary'}
-            />
-            <KpiTile label="Closing as per portal" value={formatNumber(portalClosingTotal)} hint="Opening + 4C − utilized − DRC-03" />
-            <KpiTile label="Closing as per books" value={formatNumber(booksClosingTotal)} hint="Typed from the books" />
-            <KpiTile
-              label="Difference"
-              value={formatNumber(diffTotal)}
-              hint={diffTallies ? 'Tallies (within ₹10 per head)' : diffTotal === 0 ? 'Heads differ: each must tally' : 'Portal − books'}
-              tone={diffTallies ? 'ok' : 'error'}
-            />
-          </div>
+          {/* Headline figures (v3: one row of plain tiles). */}
+          <KpiStrip
+            items={[
+              { key: 'opening', label: 'Opening as per portal', value: formatNumber(openingTotal), hint: isPulled ? (openingPortalEmpty ? 'Pulled, no balance on the portal' : 'Pulled from the portal') : manualLabel ? 'Manual (allowed)' : manualRevoked ? 'Manual entry revoked' : openingSource === 'csv' ? 'CSV, not allowed' : openingSource === 'not_applicable' ? 'Not applicable, not allowed' : 'Not pulled' },
+              {
+                key: 'availed',
+                label: 'Add: Net ITC available (4C)',
+                value: formatNumber(availedTotal),
+                hint: availedPush
+                  ? `From ${prevMonthLabel || 'the previous month'}'s GSTR-3B as pushed`
+                  : prevMonthLabel ? `From ${prevMonthLabel} ITC Summary` : 'Previous month ITC Summary',
+              },
+              { key: 'portal-closing', label: 'Closing as per portal', value: formatNumber(portalClosingTotal), hint: 'Opening + 4C − utilized − DRC-03' },
+              { key: 'books-closing', label: 'Closing as per books', value: formatNumber(booksClosingTotal), hint: 'Typed from the books' },
+              {
+                key: 'diff',
+                label: 'Difference',
+                value: formatNumber(diffTotal),
+                hint: diffTallies ? 'Tallies (within ₹10 per head)' : diffTotal === 0 ? 'Heads differ: each must tally' : 'Portal − books',
+                tone: diffTallies ? 'ok' : 'error',
+              },
+            ]}
+          />
 
-          <SectionCard
+          <TableCard
             title={selectedClientData?.name ?? 'GST Receivable Reco'}
-            description={<>Return period <span className="font-medium text-foreground">{selectedMonth}</span>{selectedClientData?.gstin && <> · {selectedClientData.gstin}</>}</>}
+            description={<>Electronic credit ledger roll-forward · return period <span className="font-medium text-foreground">{selectedMonth}</span>{selectedClientData?.gstin && <> · <span className="font-mono text-xs">{selectedClientData.gstin}</span></>}</>}
+            bodyClassName="space-y-3"
           >
             <div className={WS_TABLE_WRAP}>
               <table className={cn(WS_TABLE, 'min-w-[760px]')} aria-label="GST receivable reconciliation">
@@ -1375,16 +1395,25 @@ const GstReceivableRecoPage: React.FC = () => {
             </div>
 
             {!utilizedFromCsv && (
-              <Note tone="warn">
-                Not pulled yet: ITC utilised is an estimate from the GSTR-1. Pull from the portal to read the credit ledger.
-              </Note>
+              <InfoBanner tone="warn" lead="Not pulled yet:">
+                ITC utilised is an estimate from the GSTR-1. Pull from the portal to read the credit ledger.
+              </InfoBanner>
             )}
-            <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} stale={booksDirty} />
-            <Note>
-              Differences of ₹10 or less per head are treated as nil. The opening, ITC utilised and DRC-03 come only from
-              the portal pull; anyone holding Allow a manual upload (Roles &amp; Responsibilities) may allow a manual entry when a pull cannot be done.
-            </Note>
-          </SectionCard>
+          </TableCard>
+
+          <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} stale={booksDirty} />
+          <InfoBanner lead="Differences of ₹10 or less per head are treated as nil.">
+            The opening, ITC utilised and DRC-03 come only from the portal pull; anyone holding Allow a manual upload
+            (Roles &amp; Responsibilities) may allow a manual entry when a pull cannot be done.
+          </InfoBanner>
+
+          {/* Where the work continues: the GSTR-3B push gate reads this reco. */}
+          <NextStepCard
+            to="/gstr3b"
+            icon={<FileCheck2 />}
+            title={`GSTR-3B for ${selectedMonth}`}
+            description="The push gate reads this reco and Suspended Reco; every head must tally."
+          />
         </>
       )}
 

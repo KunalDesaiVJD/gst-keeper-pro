@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
-import { Upload, Loader2, Trash2, Plus, Lock, X, RefreshCw, Inbox, FileSpreadsheet, Clock, ChevronDown } from 'lucide-react';
+import { Upload, Loader2, Trash2, Plus, Lock, X, RefreshCw, Inbox, FileSpreadsheet, Clock, ChevronDown, CloudDownload, Info, Calculator } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { ContextBar, SaveStamp, KpiTileV3, InfoBanner, TableCard, MoreMenu, RowMenu, NextStepCard } from '@/components/page';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -56,7 +57,7 @@ import {
   RowQueue, saveBookGuarded, saveDocTreatments, DOC_CHANGED_ELSEWHERE_MSG, type BookSaveState, type BookValues, type ReclaimEvidence,
   countUnlinkedReclaims, reclaimCandidateDocs, reclaimNoEvidenceNote,
 } from '@/lib/import2bGuardedSaves';
-import { KpiTile, Note } from '@/components/gstr9/ui';
+import { Note } from '@/components/gstr9/ui';
 import {
   WS_PAGE, WS_BTN, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL, WS_FILTER_LABEL, WS_CONTROL,
 } from '@/components/workspace/theme';
@@ -501,21 +502,41 @@ async function loadLedgerSide(actorId: string | null, clientId: string, month: s
 
 type LedgerSide = Awaited<ReturnType<typeof loadLedgerSide>>;
 
-/** A KPI tile that also acts as a filter toggle. */
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
+/**
+ * A one-line v3 banner whose long text opens under it on demand (the kit's
+ * InfoBanner takes one line; the full wording stays one click away).
+ */
+const FoldBanner: React.FC<{
+  tone?: 'info' | 'warn';
+  lead: React.ReactNode;
+  children?: React.ReactNode;
+  detail?: React.ReactNode;
+  detailLabel?: string;
+  action?: React.ReactNode;
+}> = ({ tone = 'info', lead, children, detail, detailLabel = 'Details', action }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-1">
+      <InfoBanner
+        tone={tone}
+        lead={lead}
+        action={(action || detail) ? (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {detail && (
+              <button type="button" className="text-sm font-medium text-primary underline-offset-2 hover:underline" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+                {open ? 'Hide' : detailLabel}
+              </button>
+            )}
+            {action}
+          </span>
+        ) : undefined}
+      >
+        {children}
+      </InfoBanner>
+      {detail && open && <div className="rounded-lg border bg-muted/30 px-3.5 py-2 text-xs leading-relaxed text-muted-foreground">{detail}</div>}
+    </div>
+  );
+};
 
 const Import2BTab: React.FC = () => {
   const { user, can, isStaffRole, canWork2BImport, canDelete2BRows } = useAuth();
@@ -3077,74 +3098,12 @@ const Import2BTab: React.FC = () => {
 
   return (
     <div className={WS_PAGE}>
-      {/* Header */}
-      <PageHeader
-        compact
-        embedded
-        title="Import 2B"
-        subtitle="Import GSTR-2B & reconcile with books · B2B invoices, debit and credit notes, amendments"
-        icon={<FileSpreadsheet />}
-        actions={isStaff ? (
+      {/* Context (v3): Client / Month, the import stamp and the page's actions on one bar.
+          The page title and the tabs are the wrapper's header (2B and RCM). */}
+      <ContextBar
+        pickers={(
           <>
-            <ChangeHistoryButton page="import2b" clientId={selectedClient} month={selectedMonth} />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={pull2BFromPortal}
-              disabled={isImporting || !selectedClient || !selectedMonth || isPrior || !canWork2BImport()}
-              className={cn(WS_BTN, !extReady && 'text-muted-foreground')}
-              title={isPrior ? PRIOR_MONTH_DOCS_MSG : !canWork2BImport() ? 'Needs the Import 2B & post permission — ask a GST Manager to add it to your position' : extReady
-                ? 'Pull this client\'s GSTR-2B from the portal via the browser extension'
-                : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Pull from portal
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className={cn(WS_BTN, 'text-muted-foreground hover:text-foreground')}
-              onClick={handleImportClick}
-              disabled={isImporting || !selectedClient || !selectedMonth || isPrior || !canWork2BImport()}
-              title={isPrior ? PRIOR_MONTH_DOCS_MSG : canWork2BImport() ? "Manual fallback — import a GSTR-2B Excel file if the portal pull didn't work" : 'Needs the Import 2B & post permission — ask a GST Manager to add it to your position'}
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Import file
-            </Button>
-            {selectedClient && selectedMonth && (twoBDocs.length > 0 || pendingBillsBooks.length > 0) && (
-              <EmailBillsNotInBooksDialog
-                clientId={selectedClient}
-                clientName={selectedClientName}
-                clientGstin={clients.find((c) => c.id === selectedClient)?.gstin || ''}
-                periodMonth={selectedMonth}
-                monthFiled={isPrior}
-                triggerClassName={WS_BTN}
-                blockedReason={isImporting ? 'Wait for the import to finish.'
-                  : pendingCount > 0 ? 'Save your row-action changes first: the e-mail lists the saved Not in Books documents.' : null}
-              />
-            )}
-            {twoBDocs.length > 0 && (
-              <Button
-                variant="destructive"
-                size="sm"
-                className={WS_BTN}
-                onClick={deleteImported2B}
-                disabled={writeLocked || !canDelete2BRows()}
-                title={isPrior ? PRIOR_MONTH_DOCS_MSG : canDelete2BRows() ? undefined : 'Needs the Delete 2B rows permission — ask a GST Manager to add it to your position'}
-              >
-                <Trash2 className="h-3.5 w-3.5" />Delete 2B
-              </Button>
-            )}
-          </>
-        ) : undefined}
-      />
-      <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFileChange} />
-
-      {/* Filters (client / month): one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="w-full min-w-0 space-y-0.5 sm:w-64">
+            <label className="w-full min-w-0 space-y-0.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect options={clients.map((c) => ({ value: c.id, label: c.name }))}
                 value={selectedClient} onValueChange={setSelectedClient} placeholder="Select Client" className={WS_CONTROL} />
@@ -3153,54 +3112,110 @@ const Import2BTab: React.FC = () => {
               <span className={WS_FILTER_LABEL}>Month</span>
               <SearchableMonthSelect options={monthOptions} value={selectedMonth} onValueChange={setSelectedMonth} placeholder="Select Month" className={WS_CONTROL} />
             </label>
-            {lastImportedAt && (
-              <div className="ml-auto text-right text-[11px] leading-snug text-muted-foreground">
-                Imported {new Date(lastImportedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                {importerName ? ` by ${importerName}` : ''}
-                <br />{twoBDocs.length} docs{rcmHidden ? ` · ${rcmHidden} RCM hidden` : ''}
-                {lastVersion && (
-                  <><br />Reconciliation updated {new Date(lastVersion.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}{lastVersion.version ? ` · v${lastVersion.version}` : ''}</>
-                )}
-              </div>
+          </>
+        )}
+        stamp={lastImportedAt ? (
+          <span className="flex flex-col items-end gap-0.5 text-right">
+            <SaveStamp>
+              Imported {new Date(lastImportedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+              {importerName ? ` by ${importerName}` : ''} · {twoBDocs.length} docs{rcmHidden ? ` · ${rcmHidden} RCM hidden` : ''}
+            </SaveStamp>
+            {lastVersion && (
+              <SaveStamp icon={<Clock className="h-3.5 w-3.5" />}>
+                Reconciliation updated {new Date(lastVersion.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}{lastVersion.version ? ` · v${lastVersion.version}` : ''}
+              </SaveStamp>
             )}
-          </div>
-        </CardContent>
-      </Card>
+          </span>
+        ) : undefined}
+        actions={isStaff ? (
+          <>
+            <ChangeHistoryButton page="import2b" clientId={selectedClient} month={selectedMonth} />
+            <Button
+              variant="outline"
+              size="sm"
+              className={WS_BTN}
+              onClick={handleImportClick}
+              disabled={isImporting || !selectedClient || !selectedMonth || isPrior || !canWork2BImport()}
+              title={isPrior ? PRIOR_MONTH_DOCS_MSG : canWork2BImport() ? "Manual fallback — import a GSTR-2B Excel file if the portal pull didn't work" : 'Needs the Import 2B & post permission — ask a GST Manager to add it to your position'}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import file
+            </Button>
+            <Button
+              size="sm"
+              onClick={pull2BFromPortal}
+              disabled={isImporting || !selectedClient || !selectedMonth || isPrior || !canWork2BImport()}
+              className={WS_BTN}
+              title={isPrior ? PRIOR_MONTH_DOCS_MSG : !canWork2BImport() ? 'Needs the Import 2B & post permission — ask a GST Manager to add it to your position' : extReady
+                ? 'Pull this client\'s GSTR-2B from the portal via the browser extension'
+                : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
+            >
+              <CloudDownload className="h-3.5 w-3.5" />
+              Pull from portal
+            </Button>
+            <MoreMenu
+              items={[
+                {
+                  key: 'delete-2b',
+                  label: 'Delete 2B',
+                  icon: <Trash2 />,
+                  destructive: true,
+                  hidden: twoBDocs.length === 0,
+                  disabled: writeLocked || !canDelete2BRows(),
+                  reason: isPrior ? PRIOR_MONTH_DOCS_MSG : canDelete2BRows() ? undefined : 'Needs the Delete 2B rows permission — ask a GST Manager to add it to your position',
+                  onSelect: () => { void deleteImported2B(); },
+                },
+              ]}
+            />
+          </>
+        ) : undefined}
+      />
+      <input ref={fileInputRef} type="file" accept=".xlsx,.xls" className="hidden" onChange={handleFileChange} />
 
       {isPrior && selectedClient && selectedMonth && (
-        <Note tone="warn">
-          <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" /> {canPriorBooks ? PRIOR_MONTH_MANAGER_MSG : PRIOR_MONTH_MSG}</span>
-          {canReopenMonth && (reopenable ? (
-            <span className="mt-1.5 flex flex-wrap items-center gap-2">
-              <span>Its {reopenable} is no longer Filed on Filing Status, so you can reopen the month here.</span>
-              <Button size="sm" variant="outline" className="h-7" disabled={reopening} onClick={() => { void reopenMonth(); }}>
-                {reopening ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1 h-3.5 w-3.5" />}
-                Reopen this month
-              </Button>
-            </span>
-          ) : monthState.priorThrough && periodKey(monthState.priorThrough) > periodKey(selectedMonth) ? (
-            <span className="mt-1.5 block">It stays filed because {monthName(monthState.priorThrough)} is filed. Reopen that month first on Filing Status.</span>
-          ) : (
-            <span className="mt-1.5 block">Unlocking the GSTR-3B keeps its ARN, so the month stays filed here. To change it, take the return off Filed on Filing Status (Take off Filed); then reopen the month here.</span>
-          ))}
-        </Note>
+        <FoldBanner
+          tone="warn"
+          lead={<span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" /> {monthName(selectedMonth)} is filed.</span>}
+          detailLabel={canReopenMonth && !reopenable ? 'Why it stays filed' : 'What can change'}
+          detail={(
+            <>
+              <span className="block">{canPriorBooks ? PRIOR_MONTH_MANAGER_MSG : PRIOR_MONTH_MSG}</span>
+              {canReopenMonth && (reopenable ? (
+                <span className="mt-1 block">Its {reopenable} is no longer Filed on Filing Status, so you can reopen the month here.</span>
+              ) : monthState.priorThrough && periodKey(monthState.priorThrough) > periodKey(selectedMonth) ? (
+                <span className="mt-1 block">It stays filed because {monthName(monthState.priorThrough)} is filed. Reopen that month first on Filing Status.</span>
+              ) : (
+                <span className="mt-1 block">Unlocking the GSTR-3B keeps its ARN, so the month stays filed here. To change it, take the return off Filed on Filing Status (Take off Filed); then reopen the month here.</span>
+              ))}
+            </>
+          )}
+          action={canReopenMonth && reopenable ? (
+            <Button size="sm" variant="outline" className="h-7" disabled={reopening} onClick={() => { void reopenMonth(); }}>
+              {reopening ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1 h-3.5 w-3.5" />}
+              Reopen this month
+            </Button>
+          ) : undefined}
+        >
+          {canPriorBooks ? 'You can change its books entries; 2B documents stay as filed.' : 'Only a GST Manager or the Firm Admin can change its books entries.'}
+        </FoldBanner>
       )}
       {!isPrior && isStaff && !canWork2BImport() && selectedClient && selectedMonth && (
-        <Note>
-          <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 shrink-0" /> {LEDGER_SAVES_NOTE}</span>
-        </Note>
+        <FoldBanner lead={<span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5 shrink-0" /> Ledger saves need Import 2B &amp; post.</span>} detailLabel="Which saves" detail={LEDGER_SAVES_NOTE}>
+          Ask a GST Manager to add it to your position.
+        </FoldBanner>
       )}
 
       {/* Every save writes through to the 2B Reconciliation ledger (docs §15);
           a month saved before that, or changed on 2B Reconciliation since, says so. */}
       {selectedClient && selectedMonth && !isLoading && ledgerShown && stepLine && (
-        <Note tone="warn">
-          <span>{stepLine.text}</span>
-          {stepLine.actionable && (isStaff || isOwnClient) && (
+        <InfoBanner
+          tone="warn"
+          lead="Reconciliation out of step."
+          action={stepLine.actionable && (isStaff || isOwnClient) ? (
             <Button
               size="sm"
               variant="outline"
-              className={cn(WS_BTN, 'ml-2 align-middle')}
+              className={WS_BTN}
               onClick={bringUpToDate}
               disabled={!canCatchUp || isCatchingUp}
               title={isPrior && !canPriorBooks ? PRIOR_MONTH_MSG : !isPrior && !(canWork2BImport() || isOwnClient)
@@ -3210,11 +3225,15 @@ const Import2BTab: React.FC = () => {
               {isCatchingUp ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               Bring the reconciliation up to date
             </Button>
-          )}
-        </Note>
+          ) : undefined}
+        >
+          {stepLine.text}
+        </InfoBanner>
       )}
       {selectedClient && selectedMonth && !isLoading && ledgerShown && stepError && (
-        <Note tone="warn">Could not check whether the 2B Reconciliation ledger follows this month's Import 2B: {stepError}. Reload to try again.</Note>
+        <InfoBanner tone="warn" lead="Could not check the ledger.">
+          Could not check whether the 2B Reconciliation ledger follows this month's Import 2B: {stepError}. Reload to try again.
+        </InfoBanner>
       )}
 
       {isLoading ? (
@@ -3238,37 +3257,38 @@ const Import2BTab: React.FC = () => {
           {/* Headline tiles: 2B docs by action (each tile filters zone 1 to that action) + books entries.
               Amounts are the net ITC effect: a credit note subtracts, an amendment counts its difference. */}
           {(twoBDocs.length > 0 || books.length > 0) && (
-            <div className={cn('grid grid-cols-2 gap-2 sm:grid-cols-4', summary2b.length > 6 ? 'xl:grid-cols-9' : 'xl:grid-cols-8')}>
-              <TileButton
-                active={!filters.action}
-                onClick={() => { setFilters((f) => ({ ...f, action: '' })); setZone1Open(true); }}
-                title="Show every 2B doc"
-              >
-                <KpiTile
+            <div
+              className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:[grid-template-columns:repeat(var(--kpi-n),minmax(0,1fr))]"
+              style={{ '--kpi-n': summary2b.length + 2 } as React.CSSProperties}
+            >
+              <div title="Show every 2B doc" className="grid min-w-0">
+                <KpiTileV3
+                  key="all"
                   label="2B docs"
                   value={twoBDocs.length}
                   hint={`Counted in ITC ${num(clean(taxOf(counted2b))) || '0'}`}
+                  active={!filters.action}
+                  onSelect={() => { setFilters((f) => ({ ...f, action: '' })); setZone1Open(true); }}
                 />
-              </TileButton>
+              </div>
               {summary2b.map((r) => {
                 const active = filters.action === r.value;
                 return (
-                  <TileButton
-                    key={r.value}
-                    active={active}
-                    onClick={() => { setFilters((f) => ({ ...f, action: active ? '' : r.value })); setZone1Open(true); }}
-                    title={active ? 'Show every 2B doc' : `Show ${r.label} docs only`}
-                  >
-                    <KpiTile
+                  <div key={r.value} title={active ? 'Show every 2B doc' : `Show ${r.label} docs only`} className="grid min-w-0">
+                    <KpiTileV3
+                      key={r.value}
                       label={r.label}
                       value={r.count}
                       hint={`${isCountedAction(r.value) ? 'Counted' : 'Not counted'} ${num(clean(r.igst + r.cgst + r.sgst)) || '0'}`}
                       tone={r.count ? ACTION_TONE[r.value] : 'neutral'}
+                      active={active}
+                      onSelect={() => { setFilters((f) => ({ ...f, action: active ? '' : r.value })); setZone1Open(true); }}
                     />
-                  </TileButton>
+                  </div>
                 );
               })}
-              <KpiTile
+              <KpiTileV3
+                key="books"
                 label="Books entries"
                 value={books.length}
                 hint={summaryBooks.filter((t) => t.count).map((t) => `${t.label} ${t.count}`).join(' · ') || 'None added'}
@@ -3278,61 +3298,113 @@ const Import2BTab: React.FC = () => {
           )}
 
           {/* Zone 1 — imported 2B */}
-          <Card>
-            <CardContent className="px-4 py-3">
-              <Collapsible open={zone1Open} onOpenChange={setZone1Open}>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <CollapsibleTrigger className="flex items-center gap-1.5 text-left group">
+          <Collapsible open={zone1Open} onOpenChange={setZone1Open}>
+          <TableCard
+            title={(
+              <span className="inline-flex items-center gap-1.5">
+                <CollapsibleTrigger className="group flex items-center gap-1.5 text-left">
                   <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${zone1Open ? '' : '-rotate-90'}`} />
-                  <div>
-                    <p className="text-[15px] font-semibold leading-snug text-foreground">1 · GSTR-2B (imported)</p>
-                    <p className="text-xs text-muted-foreground">
-                      {filteredDocs.length}{anyFilter ? ` of ${twoBDocs.length}` : ''} invoices, notes and amendments{rcmHidden ? ` · ${rcmHidden} RCM hidden (RCM Summary)` : ''} · set the action per row
-                    </p>
-                  </div>
+                  1 · GSTR-2B (imported)
                 </CollapsibleTrigger>
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* Bulk apply bar */}
-                  {!readOnly && selected.size > 0 && (
-                    <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2 py-1">
-                      <span className="text-xs font-medium">{selected.size} selected</span>
-                      <select className="h-7 rounded-md border border-input bg-background px-2 text-xs" value={bulkValue} onChange={(e) => setBulkValue(e.target.value)}>
-                        <option value="">Set action to…</option>
-                        {BULK_TWOB_ACTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                      </select>
-                      <Button size="sm" className="h-7 px-2.5 text-xs" onClick={applyBulk} disabled={!bulkValue}>Apply</Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                        onClick={() => setSelected(new Set())}
-                        aria-label="Clear selection"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  )}
-                  {/* Save staged row-action changes — nothing writes to the DB until this is clicked. */}
-                  {!readOnly && pendingCount > 0 && (
-                    <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1">
-                      <span className="text-xs font-medium text-foreground">{pendingCount} unsaved change{pendingCount === 1 ? '' : 's'}</span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-7 text-xs text-muted-foreground hover:text-foreground"
-                        onClick={() => setPendingActions({})}
-                        disabled={isSavingActions}
-                      >
-                        Discard
-                      </Button>
-                      <Button size="sm" className="h-7 gap-1 px-2.5 text-xs" onClick={saveActions} disabled={isSavingActions || isImporting}>
-                        {isSavingActions ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-                        Save changes
-                      </Button>
-                    </div>
-                  )}
-                </div>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums">
+                  {filteredDocs.length}{anyFilter ? ` of ${twoBDocs.length}` : ''}
+                </span>
+                {twoBDocs.length > 0 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="How each action counts">
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-80 text-xs leading-relaxed text-muted-foreground">
+                      Amounts are the net ITC effect: a credit note subtracts, an amendment counts only its difference. Only Matched and Mismatched rows count in ITC Summary; a held row counts nowhere.
+                    </PopoverContent>
+                  </Popover>
+                )}
+              </span>
+            )}
+            description={<>Invoices, notes and amendments{rcmHidden ? ` · ${rcmHidden} RCM hidden (RCM Summary)` : ''} · set the action per row</>}
+            filters={twoBDocs.length > 0 ? (
+              // Legend: one chip per kind of document, in its colours; each filters the table to that kind.
+              <div className="flex flex-wrap items-center gap-1.5">
+                {TONES.map((t) => {
+                  const active = filters.type === t;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setFilters((f) => ({ ...f, type: active ? '' : t }))}
+                      title={active ? 'Show every kind of document' : `Show ${TONE_LABEL[t].toLowerCase()}s only`}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        TONE_BADGE[t],
+                        active && 'ring-2 ring-primary/60',
+                      )}
+                    >
+                      {TONE_LABEL[t]}
+                      <span className="tabular-nums opacity-80">{toneCounts[t]}</span>
+                    </button>
+                  );
+                })}
               </div>
+            ) : undefined}
+            actions={(
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Bulk apply bar */}
+                {!readOnly && selected.size > 0 && (
+                  <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2 py-1">
+                    <span className="text-xs font-medium">{selected.size} selected</span>
+                    <select className="h-7 rounded-md border border-input bg-background px-2 text-xs" value={bulkValue} onChange={(e) => setBulkValue(e.target.value)}>
+                      <option value="">Set action to…</option>
+                      {BULK_TWOB_ACTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    </select>
+                    <Button size="sm" className="h-7 px-2.5 text-xs" onClick={applyBulk} disabled={!bulkValue}>Apply</Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                      onClick={() => setSelected(new Set())}
+                      aria-label="Clear selection"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                )}
+                {/* Save staged row-action changes — nothing writes to the DB until this is clicked. */}
+                {!readOnly && pendingCount > 0 && (
+                  <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2 py-1">
+                    <span className="text-xs font-medium text-foreground">{pendingCount} unsaved change{pendingCount === 1 ? '' : 's'}</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs text-muted-foreground hover:text-foreground"
+                      onClick={() => setPendingActions({})}
+                      disabled={isSavingActions}
+                    >
+                      Discard
+                    </Button>
+                    <Button size="sm" className="h-7 gap-1 px-2.5 text-xs" onClick={saveActions} disabled={isSavingActions || isImporting}>
+                      {isSavingActions ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                      Save changes
+                    </Button>
+                  </div>
+                )}
+                {isStaff && selectedClient && selectedMonth && (twoBDocs.length > 0 || pendingBillsBooks.length > 0) && (
+                  <EmailBillsNotInBooksDialog
+                    clientId={selectedClient}
+                    clientName={selectedClientName}
+                    clientGstin={clients.find((c) => c.id === selectedClient)?.gstin || ''}
+                    periodMonth={selectedMonth}
+                    monthFiled={isPrior}
+                    triggerClassName={WS_BTN}
+                    blockedReason={isImporting ? 'Wait for the import to finish.'
+                      : pendingCount > 0 ? 'Save your row-action changes first: the e-mail lists the saved Not in Books documents.' : null}
+                  />
+                )}
+              </div>
+            )}
+          >
               <CollapsibleContent>
               {twoBDocs.length === 0 ? (
                 <TableEmptyState
@@ -3342,32 +3414,6 @@ const Import2BTab: React.FC = () => {
                 />
               ) : (
                 <>
-                {/* Legend: one chip per kind of document, in its colours; each filters the table to that kind. */}
-                <div className="mb-2 flex flex-wrap items-center gap-1.5">
-                  {TONES.map((t) => {
-                    const active = filters.type === t;
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setFilters((f) => ({ ...f, type: active ? '' : t }))}
-                        title={active ? 'Show every kind of document' : `Show ${TONE_LABEL[t].toLowerCase()}s only`}
-                        className={cn(
-                          'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          TONE_BADGE[t],
-                          active && 'ring-2 ring-primary/60',
-                        )}
-                      >
-                        {TONE_LABEL[t]}
-                        <span className="tabular-nums opacity-80">{toneCounts[t]}</span>
-                      </button>
-                    );
-                  })}
-                  <span className="text-[11px] text-muted-foreground">
-                    Amounts are the net ITC effect: a credit note subtracts, an amendment counts only its difference. Only Matched and Mismatched rows count in ITC Summary; a held row counts nowhere.
-                  </span>
-                </div>
                 <ScrollArea className={SCROLL_CLS}>
                   <div className="min-w-[1150px]">
                     <table className={TABLE_CLS}>
@@ -3533,26 +3579,26 @@ const Import2BTab: React.FC = () => {
                 </>
               )}
               </CollapsibleContent>
-              </Collapsible>
-            </CardContent>
-          </Card>
+          </TableCard>
+          </Collapsible>
 
           {/* Zone 2 — books register */}
-          <Card>
-            <CardContent className="px-4 py-3">
-              <Collapsible open={zone2Open} onOpenChange={setZone2Open}>
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <CollapsibleTrigger className="flex items-center gap-1.5 text-left group">
+          <Collapsible open={zone2Open} onOpenChange={setZone2Open}>
+          <TableCard
+            title={(
+              <span className="inline-flex items-center gap-1.5">
+                <CollapsibleTrigger className="group flex items-center gap-1.5 text-left">
                   <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${zone2Open ? '' : '-rotate-90'}`} />
-                  <div>
-                    <p className="text-[15px] font-semibold leading-snug text-foreground">2 · Books / purchase register</p>
-                    <p className="text-xs text-muted-foreground">Add purchases booked but missing from 2B · a debit note (purchase return) waits for the supplier's credit note in 2B · CGST fills SGST</p>
-                  </div>
+                  2 · Books / purchase register
                 </CollapsibleTrigger>
-                {!booksReadOnly && (
-                  <Button variant="outline" size="sm" className={WS_BTN} onClick={addBookRow} disabled={isImporting}><Plus className="h-3.5 w-3.5" />Add row</Button>
-                )}
-              </div>
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums">{books.length}</span>
+              </span>
+            )}
+            description="Add purchases booked but missing from 2B · a debit note (purchase return) waits for the supplier's credit note in 2B · CGST fills SGST"
+            actions={!booksReadOnly ? (
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={addBookRow} disabled={isImporting}><Plus className="h-3.5 w-3.5" />Add row</Button>
+            ) : undefined}
+          >
               <CollapsibleContent>
               <ScrollArea className={SCROLL_CLS}>
                 <div className="min-w-[1150px]">
@@ -3658,17 +3704,20 @@ const Import2BTab: React.FC = () => {
                           </td>
                           {!booksReadOnly && (
                             <td className="border-b border-r px-1 text-center">
-                              <Button
-                                variant="ghost"
-                                disabled={!mayDeleteBookRows || isImporting}
-                                title={mayDeleteBookRows ? undefined : 'Needs the Delete 2B rows permission — ask a GST Manager to add it to your position'}
-                                size="icon"
-                                className="h-7 w-7 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive-strong focus-visible:opacity-100 group-hover:opacity-100"
-                                onClick={() => deleteBookRow(b.id)}
-                                aria-label={`Delete books row ${b.supplier_invoice_number || ''}`.trim()}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
+                              <RowMenu
+                                label={`Books row actions ${b.supplier_invoice_number || ''}`.trim()}
+                                items={[
+                                  {
+                                    key: 'delete',
+                                    label: 'Delete books row',
+                                    icon: <Trash2 />,
+                                    destructive: true,
+                                    disabled: !mayDeleteBookRows || isImporting,
+                                    reason: mayDeleteBookRows ? 'Wait for the import to finish.' : 'Needs the Delete 2B rows permission — ask a GST Manager to add it to your position',
+                                    onSelect: () => { void deleteBookRow(b.id); },
+                                  },
+                                ]}
+                              />
                             </td>
                           )}
                         </tr>
@@ -3697,14 +3746,11 @@ const Import2BTab: React.FC = () => {
                 <ScrollBar orientation="horizontal" />
               </ScrollArea>
               </CollapsibleContent>
-              </Collapsible>
-            </CardContent>
-          </Card>
+          </TableCard>
+          </Collapsible>
 
           {/* Zone 3 — amount-wise summary */}
-          <Card>
-            <CardContent className="space-y-3 px-4 py-3">
-              <p className="text-[15px] font-semibold leading-snug text-foreground">3 · Reconciliation summary (amount-wise)</p>
+          <TableCard title="3 · Reconciliation summary (amount-wise)" bodyClassName="space-y-3">
               {renderSummaryTable('GSTR-2B (imported) by action, net ITC effect', summary2b, 'Total, every action', { label: 'Counted in ITC Summary (5.1 less 5.3)', ...counted2b })}
               {renderSummaryTable('Books — by treatment', summaryBooks)}
               {rcmHidden > 0 && <p className="text-xs text-muted-foreground">Plus {rcmHidden} RCM doc(s) hidden — handled in RCM Summary.</p>}
@@ -3714,19 +3760,15 @@ const Import2BTab: React.FC = () => {
                 counted. "Not in Books" documents and "Not in 2B" books rows reach the 2B Reconciliation ledger as you
                 save them (a row without a date or supplier, a debit note or a minus row says on the row why it does not).
               </Note>
-            </CardContent>
-          </Card>
+          </TableCard>
 
           {/* Zone 4 — pending items already on the ledger, awaiting a decision */}
           {ledgerShown && (pendingBills2B.length > 0 || pendingBillsBooks.length > 0 || expensedOutItems.length > 0 || bookedItems.length > 0) && (
-            <Card>
-              <CardContent className="space-y-3 px-4 py-3">
-                <div>
-                  <p className="flex items-center gap-1.5 text-[15px] font-semibold leading-snug text-foreground"><Clock className="h-4 w-4 text-muted-foreground" />4 · Pending items</p>
-                  <p className="text-xs text-muted-foreground">
-                    Already on the 2B Reconciliation ledger for {selectedMonth} · decide Reclaim / Book Entry here — the ledger itself is read-only.
-                  </p>
-                </div>
+            <TableCard
+              title={<span className="inline-flex items-center gap-1.5"><Clock className="h-4 w-4 text-muted-foreground" />4 · Pending items</span>}
+              description={<>Already on the 2B Reconciliation ledger for {selectedMonth} · decide Reclaim / Book Entry here — the ledger itself is read-only.</>}
+              bodyClassName="space-y-3"
+            >
 
                 {pendingBills2B.length > 0 && (
                   <Collapsible open={zone4Open.reclaim} onOpenChange={(open) => setZone4Open((z) => ({ ...z, reclaim: open }))}>
@@ -3994,8 +4036,17 @@ const Import2BTab: React.FC = () => {
                     </CollapsibleContent>
                   </Collapsible>
                 )}
-              </CardContent>
-            </Card>
+            </TableCard>
+          )}
+
+          {/* Where the flow continues (v3): the classified 2B feeds ITC Summary, then GSTR-3B. */}
+          {twoBDocs.length > 0 && (
+            <NextStepCard
+              to="/itc-summary"
+              icon={<Calculator />}
+              title={`ITC Summary for ${monthName(selectedMonth)}`}
+              description={`Counted in ITC Summary (5.1 less 5.3): ₹${num(clean(taxOf(counted2b))) || '0'}`}
+            />
           )}
         </>
       )}

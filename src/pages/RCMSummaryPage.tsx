@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, KpiStrip, MoreMenu, NextStepCard, SaveStamp, TableCard } from '@/components/page';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -13,7 +15,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { Calculator, FileSpreadsheet, FileText, Save, Loader2, Lock, Settings, Unlock, History, Trash2 } from 'lucide-react';
+import { Calculator, ChevronDown, Download, FileSpreadsheet, FileText, Save, Loader2, Lock, Settings, Unlock, History, Trash2, Receipt } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
 import ClearDataDialog from '@/components/dialogs/ClearDataDialog';
@@ -708,72 +710,22 @@ const RCMSummaryPage: React.FC = () => {
   );
   const lockedInFy = months.filter(m => lockedMonths.has(m)).length;
 
+  const exportBlockedReason = canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position';
+
   return (
     <div className={WS_PAGE}>
-      {/* One compact row: title, last save, and the sheet's actions. */}
+      {/* v3: one header row; pickers, save stamp and the sheet's actions share
+          one context bar below. */}
       <PageHeader
         compact
         title="RCM Summary"
         subtitle="Reverse Charge Mechanism, month by month"
         icon={<Calculator />}
-        actions={
-          <>
-            {lastSavedBy && (
-              <span className="text-xs text-muted-foreground">
-                Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
-                {lastSavedBy.role && <> ({lastSavedBy.role})</>}
-                {' '}· {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                {' '}· v{lastSavedBy.version}
-              </span>
-            )}
-            {allMonthsLocked && (
-              <Badge variant="warning" className="gap-1 text-[10px] font-medium">
-                <Lock className="h-3 w-3" />
-                All periods locked
-              </Badge>
-            )}
-            {canViewVersions && selectedClient && (
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowVersionHistory(true)} aria-label="Version history">
-                <History className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">History</span>
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={handleExportPDF}
-              disabled={!canExportData()}
-              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-            >
-              <FileText className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export PDF</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={handleExportExcel}
-              disabled={!canExportData()}
-              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Export Excel</span>
-            </Button>
-            {canClearData() && selectedClient && (
-              <Button variant="outline" size="sm" className={cn(WS_BTN, 'text-destructive hover:text-destructive')} onClick={() => setShowClearData(true)}>
-                <Trash2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Clear Data</span>
-              </Button>
-            )}
-          </>
-        }
       />
 
-      {/* Filters: one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
+      <ContextBar
+        pickers={
+          <>
             <label className="w-full min-w-0 space-y-0.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
@@ -806,82 +758,98 @@ const RCMSummaryPage: React.FC = () => {
                 </SelectContent>
               </Select>
             </label>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {selectedClient && (
-                <GSTPortalLink
-                  clientId={selectedClient}
-                  clientName={selectedClientData?.name}
-                />
-              )}
-              {isStaff && (
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/manage-masters')}>
-                  <Settings className="h-3.5 w-3.5" />
-                  Manage Masters
+          </>
+        }
+        chips={allMonthsLocked ? (
+          <Badge variant="warning" className="gap-1 text-[10px] font-medium">
+            <Lock className="h-3 w-3" />
+            All periods locked
+          </Badge>
+        ) : undefined}
+        stamp={lastSavedBy ? (
+          <SaveStamp>
+            Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
+            {lastSavedBy.role && <> ({lastSavedBy.role})</>}
+            {' '}· {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+            {' '}· v{lastSavedBy.version}
+          </SaveStamp>
+        ) : undefined}
+        actions={
+          <>
+            {canViewVersions && selectedClient && (
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowVersionHistory(true)} aria-label="Version history">
+                <History className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">History</span>
+              </Button>
+            )}
+            {/* Export PDF and Export Excel, one menu (v3). */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className={WS_BTN} title={exportBlockedReason}>
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Export</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
                 </Button>
-              )}
-              {/* Add Master button removed - now in Manage Masters page */}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[180px]">
+                <DropdownMenuItem className="gap-2" onSelect={handleExportPDF} disabled={!canExportData()} title={exportBlockedReason}>
+                  <FileText className="h-4 w-4 text-muted-foreground" />
+                  Export PDF
+                </DropdownMenuItem>
+                <DropdownMenuItem className="gap-2" onSelect={handleExportExcel} disabled={!canExportData()} title={exportBlockedReason}>
+                  <FileSpreadsheet className="h-4 w-4 text-muted-foreground" />
+                  Export Excel
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <MoreMenu
+              items={[
+                {
+                  key: 'masters',
+                  label: 'Manage Masters',
+                  icon: <Settings />,
+                  onSelect: () => navigate('/manage-masters'),
+                  hidden: !isStaff,
+                },
+                {
+                  key: 'clear',
+                  label: 'Clear Data',
+                  icon: <Trash2 />,
+                  onSelect: () => setShowClearData(true),
+                  destructive: true,
+                  hidden: !(canClearData() && selectedClient),
+                },
+              ]}
+            />
+          </>
+        }
+      />
 
       {selectedClient && !isLoading && (
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <KpiTile
-            label={`Taxable value under RCM · FY ${financialYear}`}
-            value={`₹${fyTaxableTotal.toLocaleString('en-IN')}`}
-            hint="All expense heads, all months"
-          />
-          <KpiTile
-            label="Expense heads"
-            value={data.length}
-            hint={`${masters.length} in the RCM masters`}
-          />
-          <KpiTile
-            label="Periods locked"
-            value={`${lockedInFy} / ${months.length}`}
-            hint={allMonthsLocked ? 'Whole year filed' : lockedInFy ? 'Filed periods are read-only' : 'None filed yet'}
-            tone={allMonthsLocked ? 'ok' : 'neutral'}
-          />
-          <KpiTile
-            label="Unsaved changes"
-            value={hasChanges ? 'Yes' : 'No'}
-            hint={hasChanges ? 'Save before leaving the page' : 'Everything is saved'}
-            tone={hasChanges ? 'warn' : 'ok'}
-          />
-        </div>
-      )}
-
-      {/* Locked Months Indicator */}
-      {lockedMonths.size > 0 && !allMonthsLocked && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5">
-          <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-            <Lock className="h-3.5 w-3.5" />
-            Locked months
-          </span>
-          {Array.from(lockedMonths).map((month) => (
-            <Badge key={month} variant="warning" className="gap-1 px-1.5 text-[10px] font-medium">
-              <Lock className="h-3 w-3" />
-              {month}
-              {canUnlock && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="ml-0.5 h-4 w-4 p-0 hover:bg-warning/30"
-                  aria-label={`Unlock ${month}`}
-                  title={`Unlock ${month}`}
-                  onClick={() => handleUnlockMonth(month)}
-                >
-                  <Unlock className="h-3 w-3" />
-                </Button>
-              )}
-            </Badge>
-          ))}
-        </div>
+        <KpiStrip
+          items={[
+            { key: 'taxable', label: `Taxable value under RCM · FY ${financialYear}`, value: `₹${fyTaxableTotal.toLocaleString('en-IN')}`, hint: 'All expense heads, all months' },
+            { key: 'heads', label: 'Expense heads', value: data.length, hint: `${masters.length} in the RCM masters` },
+            {
+              key: 'locked',
+              label: 'Periods locked',
+              value: `${lockedInFy} / ${months.length}`,
+              hint: allMonthsLocked ? 'Whole year filed' : lockedInFy ? 'Filed periods are read-only' : 'None filed yet',
+              tone: allMonthsLocked ? 'ok' : 'neutral',
+            },
+            {
+              key: 'unsaved',
+              label: 'Unsaved changes',
+              value: hasChanges ? 'Yes' : 'No',
+              hint: hasChanges ? 'Save before leaving the page' : 'Everything is saved',
+              tone: hasChanges ? 'warn' : 'ok',
+            },
+          ]}
+        />
       )}
 
       {/* Main table */}
-      <SectionCard
+      <TableCard
         title={selectedClientData
           ? `${selectedClientData.name} · FY ${financialYear}`
           : 'Select a client to view RCM data'}
@@ -895,6 +863,41 @@ const RCMSummaryPage: React.FC = () => {
             )}
             Save changes
           </Button>
+        ) : undefined}
+        banner={lockedMonths.size > 0 && !allMonthsLocked ? (
+          /* Locked months: filed periods are read-only; Unlock where the person may. */
+          <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5">
+            <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              <Lock className="h-3.5 w-3.5" />
+              Locked months
+            </span>
+            {Array.from(lockedMonths).map((month) => (
+              <Badge key={month} variant="warning" className="gap-1 px-1.5 text-[10px] font-medium">
+                <Lock className="h-3 w-3" />
+                {month}
+                {canUnlock && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="ml-0.5 h-4 w-4 p-0 hover:bg-warning/30"
+                    aria-label={`Unlock ${month}`}
+                    title={`Unlock ${month}`}
+                    onClick={() => handleUnlockMonth(month)}
+                  >
+                    <Unlock className="h-3 w-3" />
+                  </Button>
+                )}
+              </Badge>
+            ))}
+          </div>
+        ) : undefined}
+        footer={selectedClient ? (
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            <GSTPortalLink
+              clientId={selectedClient}
+              clientName={selectedClientData?.name}
+            />
+          </div>
         ) : undefined}
       >
           {isLoading ? (
@@ -918,7 +921,17 @@ const RCMSummaryPage: React.FC = () => {
               isStaff={isStaff}
             />
           )}
-      </SectionCard>
+      </TableCard>
+
+      {/* Where the work continues: RCM ITC is auto-linked into ITC Summary 4A(3). */}
+      {selectedClient && (
+        <NextStepCard
+          to="/itc-summary"
+          icon={<Receipt />}
+          title="ITC Summary"
+          description="RCM ITC flows to 4A(3), auto-linked."
+        />
+      )}
 
       {/* Add Master Dialog */}
       <AddMasterDialog

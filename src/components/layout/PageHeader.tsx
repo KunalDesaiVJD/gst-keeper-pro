@@ -43,7 +43,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   className,
 }) => compact ? (
   <div className={cn('flex flex-wrap items-center gap-2', !embedded && 'md:pr-12', className)}>
-    <div className="mr-auto flex min-w-0 items-center gap-2">
+    <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
       {back}
       {icon && (
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary [&>svg]:h-4 [&>svg]:w-4">
@@ -54,7 +54,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         {title}
         {subtitle && <span className="font-semibold text-muted-foreground"> · {subtitle}</span>}
       </h1>
-      {tabs && <div className="ml-2 shrink-0">{tabs}</div>}
+      {tabs && <div className="max-w-full overflow-x-auto md:ml-2">{tabs}</div>}
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>
@@ -73,7 +73,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         </h1>
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </div>
-      {tabs && <div className="ml-2 shrink-0">{tabs}</div>}
+      {tabs && <div className="max-w-full overflow-x-auto md:ml-2">{tabs}</div>}
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>

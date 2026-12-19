@@ -6,13 +6,14 @@ import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { Note } from '@/components/gstr9/ui';
+import { ContextBar, InfoBanner, KpiStrip, MoreMenu, NextStepCard, SaveStamp, TableCard } from '@/components/page';
 import {
   WS_BTN, WS_CELL_INPUT, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR, WS_TR_HEADING, WS_TR_TOTAL,
 } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { isQuarterEndMonth } from '@/types';
-import { Lock, AlertCircle, Save, FileText, History, Trash2, Receipt, Loader2 } from 'lucide-react';
+import { Lock, AlertCircle, Save, Download, History, Trash2, Receipt, Loader2, FileCheck2 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
@@ -191,7 +192,10 @@ interface ReversalTotals {
 const itcRowSig = (row: { id: string; is_locked: boolean | null; updated_at: string | null } | null): string =>
   row ? `${row.id}|${row.is_locked ? 1 : 0}|${row.updated_at ?? ''}` : 'none';
 
-const ITCSummaryPage: React.FC = () => {
+const ITCSummaryPage: React.FC<{
+  /** The wrapper's tabs (ITC Summary / GST Receivable Reco), drawn on this page's header row. */
+  headerTabs?: React.ReactNode;
+}> = ({ headerTabs }) => {
   const { canUnlockSheets, user, can, isStaffRole, canExportData, canClearData, canViewVersionHistory } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
@@ -1606,61 +1610,19 @@ const ITCSummaryPage: React.FC = () => {
 
   return (
     <div className={WS_PAGE}>
-      {/* One compact row: title, last save, and the sheet's actions. */}
+      {/* v3: one header row (title and the wrapper's tabs); the pickers, save
+          stamp and the sheet's actions share one context bar below. */}
       <PageHeader
         compact
         title="ITC Summary"
         subtitle="Input Tax Credit for the month"
         icon={<Receipt />}
-        actions={
-          <>
-            {lastSavedBy && (
-              <span className="text-xs text-muted-foreground">
-                Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
-                {lastSavedBy.role && <> ({lastSavedBy.role})</>}
-                {' '}· {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                {' '}· v{lastSavedBy.version}
-              </span>
-            )}
-            {selectedClient && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={WS_BTN}
-                onClick={handleExportPDF}
-                disabled={!canExportData()}
-                title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-              >
-                <FileText className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Export PDF</span>
-              </Button>
-            )}
-            {canClearData() && selectedClient && (
-              <Button variant="outline" size="sm" className={cn(WS_BTN, 'text-destructive hover:text-destructive')} onClick={() => setShowClearData(true)}>
-                <Trash2 className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Clear Data</span>
-              </Button>
-            )}
-            {selectedClient && !editLocked && (
-              <Button
-                size="sm"
-                className={cn(WS_BTN, 'px-3')}
-                onClick={handleSave}
-                disabled={isSaving || import2BReadFailed}
-                title={import2BReadFailed ? 'Rows 5.1 and 5.3 could not be read from Import 2B. Reload the page before saving.' : undefined}
-              >
-                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                {isSaving ? 'Saving…' : 'Save changes'}
-              </Button>
-            )}
-          </>
-        }
+        tabs={headerTabs}
       />
 
-      {/* Filters: one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
+      <ContextBar
+        pickers={
+          <>
             <label className="w-full min-w-0 space-y-0.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
@@ -1684,24 +1646,66 @@ const ITCSummaryPage: React.FC = () => {
                 className={WS_CONTROL}
               />
             </label>
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              {selectedClient && (
-                <GSTPortalLink 
-                  clientId={selectedClient} 
-                  clientName={selectedClientData?.name} 
-                />
-              )}
-              {canViewVersions && selectedClient && (
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowVersionHistory(true)}>
-                  <History className="h-3.5 w-3.5" />
-                  Versions
-                </Button>
-              )}
-              <ChangeHistoryButton page="itc" clientId={selectedClient} month={selectedMonth} />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+          </>
+        }
+        stamp={lastSavedBy ? (
+          <SaveStamp>
+            Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
+            {lastSavedBy.role && <> ({lastSavedBy.role})</>}
+            {' '}· {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+            {' '}· v{lastSavedBy.version}
+          </SaveStamp>
+        ) : undefined}
+        actions={
+          <>
+            <ChangeHistoryButton page="itc" clientId={selectedClient} month={selectedMonth} />
+            {selectedClient && (
+              <Button
+                variant="outline"
+                size="sm"
+                className={WS_BTN}
+                onClick={handleExportPDF}
+                disabled={!canExportData()}
+                title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Export PDF</span>
+              </Button>
+            )}
+            {selectedClient && !editLocked && (
+              <Button
+                size="sm"
+                className={cn(WS_BTN, 'px-3')}
+                onClick={handleSave}
+                disabled={isSaving || import2BReadFailed}
+                title={import2BReadFailed ? 'Rows 5.1 and 5.3 could not be read from Import 2B. Reload the page before saving.' : undefined}
+              >
+                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                {isSaving ? 'Saving…' : 'Save changes'}
+              </Button>
+            )}
+            <MoreMenu
+              items={[
+                {
+                  key: 'versions',
+                  label: 'Versions',
+                  icon: <History />,
+                  onSelect: () => setShowVersionHistory(true),
+                  hidden: !(canViewVersions && selectedClient),
+                },
+                {
+                  key: 'clear',
+                  label: 'Clear Data',
+                  icon: <Trash2 />,
+                  onSelect: () => setShowClearData(true),
+                  destructive: true,
+                  hidden: !(canClearData() && selectedClient),
+                },
+              ]}
+            />
+          </>
+        }
+      />
 
       {/* Version History Dialog */}
       <GenericVersionHistoryDialog
@@ -1731,67 +1735,51 @@ const ITCSummaryPage: React.FC = () => {
         <>
           {/* Negative value error message */}
           {negativeValueError && (
-            <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-1.5 text-xs text-foreground">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-destructive" />
-              {negativeValueError}
-            </div>
+            <InfoBanner tone="error" lead="Cannot save.">{negativeValueError}</InfoBanner>
           )}
 
           {/* GST Update Sheet reminder */}
           {gstUpdateCount > 0 && (
-            <Note tone="warn">
-              An effect is written on GST Update Sheet. Make sure that effect is given.{' '}
+            <InfoBanner tone="warn" lead="An effect is written on GST Update Sheet.">
+              Make sure that effect is given.{' '}
               <span className="text-muted-foreground">(Entries found: {gstUpdateCount})</span>
-            </Note>
+            </InfoBanner>
           )}
-
-          {/* Headline figures */}
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
-            <KpiTile
-              label="Total ITC excl. RCM · 4A − 4A(3)"
-              value={`₹${inr(exclRcm.igst + exclRcm.cgst + exclRcm.sgst)}`}
-              hint={headSplit(exclRcm)}
-            />
-            <KpiTile
-              label="RCM ITC"
-              value={`₹${inr(rcmTotals.igst + rcmTotals.cgst + rcmTotals.sgst)}`}
-              hint={headSplit(rcmTotals)}
-            />
-            <KpiTile
-              label="Reclaimed · 5.4 + 5.5"
-              value={`₹${inr(totalReclaimed)}`}
-              hint="IGST + CGST + SGST"
-              tone={totalReclaimed > 0 ? 'ok' : 'neutral'}
-            />
-            <KpiTile
-              label="Reversal · 4(B)"
-              value={`₹${inr(totalReversal)}`}
-              hint="IGST + CGST + SGST"
-              tone={totalReversal > 0 ? 'warn' : 'neutral'}
-            />
-            <KpiTile
-              label="Net ITC · 4(C) = 4A − 4B"
-              value={`₹${inr(net4CTotal)}`}
-              hint={headSplit(net4C)}
-              tone={net4CTotal < 0 ? 'error' : 'ok'}
-            />
-          </div>
 
           {/* Lock indicator - No unlock button here, only on Filing Status page */}
           {isLocked && (
-            <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-foreground">
-              <Lock className="h-3.5 w-3.5 shrink-0 text-warning" />
+            <InfoBanner tone="warn" lead={canEditLocked ? 'The return for this period has been filed.' : 'This sheet is locked.'}>
               {canEditLocked
-                ? 'The return for this period has been filed. You can still edit (Edit locked months) — changes do not reach the filed return.'
-                : 'This sheet is locked because the return has been filed.'}
-            </div>
+                ? 'You can still edit (Edit locked months) — changes do not reach the filed return.'
+                : 'The return has been filed.'}
+            </InfoBanner>
           )}
 
+          {/* Headline figures (v3: one row of plain tiles; they sum the statement, they do not filter it). */}
+          <KpiStrip
+            items={[
+              { key: 'excl-rcm', label: 'Total ITC excl. RCM · 4A − 4A(3)', value: `₹${inr(exclRcm.igst + exclRcm.cgst + exclRcm.sgst)}`, hint: headSplit(exclRcm) },
+              { key: 'rcm', label: 'RCM ITC', value: `₹${inr(rcmTotals.igst + rcmTotals.cgst + rcmTotals.sgst)}`, hint: headSplit(rcmTotals) },
+              { key: 'reclaimed', label: 'Reclaimed · 5.4 + 5.5', value: `₹${inr(totalReclaimed)}`, hint: 'IGST + CGST + SGST', tone: totalReclaimed > 0 ? 'ok' : 'neutral' },
+              { key: 'reversal', label: 'Reversal · 4(B)', value: `₹${inr(totalReversal)}`, hint: 'IGST + CGST + SGST', tone: totalReversal > 0 ? 'warn' : 'neutral' },
+              { key: 'net', label: 'Net ITC · 4(C) = 4A − 4B', value: `₹${inr(net4CTotal)}`, hint: headSplit(net4C), tone: net4CTotal < 0 ? 'error' : 'ok' },
+            ]}
+          />
+
           {/* ITC Summary statement */}
-          <SectionCard
+          <TableCard
             title={selectedClientData?.name ?? 'ITC Summary'}
-            description={<>ITC summary for the month <span className="font-medium text-foreground">{selectedMonth}</span>{selectedClientData?.gstin && <> · {selectedClientData.gstin}</>}</>}
-            actions={isLocked ? <Badge variant="warning" className="gap-1 text-[10px] font-medium"><Lock className="h-3 w-3" />Locked</Badge> : undefined}
+            description={<>ITC summary for the month <span className="font-medium text-foreground">{selectedMonth}</span>{selectedClientData?.gstin && <> · <span className="font-mono text-xs">{selectedClientData.gstin}</span></>}</>}
+            actions={
+              <>
+                {isLocked && <Badge variant="warning" className="gap-1 text-[10px] font-medium"><Lock className="h-3 w-3" />Locked</Badge>}
+                <GSTPortalLink
+                  clientId={selectedClient}
+                  clientName={selectedClientData?.name}
+                />
+              </>
+            }
+            bodyClassName="space-y-3"
           >
               <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh]')}>
                 <table className={cn(WS_TABLE, 'min-w-[860px]')} aria-label="ITC Summary">
@@ -2007,7 +1995,15 @@ const ITCSummaryPage: React.FC = () => {
                   })()}
                 </div>
               )}
-          </SectionCard>
+          </TableCard>
+
+          {/* Where the work continues: GSTR-3B Table 4 reads these figures. */}
+          <NextStepCard
+            to="/gstr3b"
+            icon={<FileCheck2 />}
+            title={`GSTR-3B for ${selectedMonth}`}
+            description={`Table 4 of the draft reads these figures, net ITC ₹${inr(net4CTotal)}.`}
+          />
         </>
       )}
       
