@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { Note, SectionCard } from '@/components/gstr9/ui';
 import { Badge } from '@/components/gstr9/badge';
 import {
-  WS_BTN, WS_CONTROL, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR,
+  WS_BTN, WS_CONTROL, WS_TAB, WS_TABLE, WS_TABLE_WRAP, WS_TAB_ACTIVE, WS_TABS_LIST, WS_TD, WS_TH, WS_TR,
 } from '@/components/workspace/theme';
 
 /**
@@ -199,11 +199,13 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
       >
         {person && (
           <>
-            <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+            <label className={cn('flex items-center gap-3 rounded-lg border px-3.5 py-2.5 text-sm', draftOn && 'border-primary/40 bg-primary/[0.04]')}>
               <Switch checked={draftOn} onCheckedChange={setDraftOn} aria-label="Only allotted clients" />
-              <span className="font-medium">Only allotted clients</span>
-              <span className="text-xs text-muted-foreground">
-                {draftOn ? `sees ${draft.size} of ${clients.length} clients` : 'off: sees every client'}
+              <span className="min-w-0">
+                <span className="block font-medium">Only the clients allotted</span>
+                <span className="block text-xs text-muted-foreground">
+                  {draftOn ? `${person.first_name} sees and works on these ${draft.size} of ${clients.length} clients only.` : 'Off: sees every client.'}
+                </span>
               </span>
             </label>
             {draftOn && draft.size === 0 && (
@@ -220,9 +222,17 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
                   placeholder="Search name or GSTIN" className={cn(WS_CONTROL, 'pl-7')}
                 />
               </div>
-              <label className="flex items-center gap-1.5 text-xs">
-                <Checkbox checked={onlyTicked} onCheckedChange={(v) => setOnlyTicked(v === true)} /> Ticked only
-              </label>
+              <div className={WS_TABS_LIST} role="group" aria-label="Show all clients or only those ticked">
+                {([[false, `All ${clients.length}`], [true, `Allotted ${draft.size}`]] as const).map(([v, label]) => (
+                  <button
+                    key={String(v)} type="button" aria-pressed={onlyTicked === v}
+                    className={cn(WS_TAB, 'h-7 px-2.5 text-xs', onlyTicked === v && WS_TAB_ACTIVE)}
+                    onClick={() => setOnlyTicked(v)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <Button variant="outline" size="sm" className={WS_BTN} onClick={() => tickShown(true)} disabled={!shown.length}>
                 Tick {shown.length === clients.length ? 'all' : `these ${shown.length}`}
               </Button>
@@ -236,12 +246,13 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
                   <tr>
                     <th className={cn(WS_TH, 'w-10')} aria-label="Allotted" />
                     <th className={WS_TH}>Client</th>
-                    <th className={cn(WS_TH, 'border-r-0')}>GSTIN</th>
+                    <th className={WS_TH}>GSTIN</th>
+                    <th className={cn(WS_TH, 'border-r-0')}>Access</th>
                   </tr>
                 </thead>
                 <tbody>
                   {shown.length === 0 && (
-                    <tr className={WS_TR}><td className={cn(WS_TD, 'border-r-0 text-muted-foreground')} colSpan={3}>No client matches.</td></tr>
+                    <tr className={WS_TR}><td className={cn(WS_TD, 'border-r-0 text-muted-foreground')} colSpan={4}>No client matches.</td></tr>
                   )}
                   {shown.map((c) => (
                     <tr key={c.id} className={cn(WS_TR, 'cursor-pointer')} onClick={() => toggle(c.id, !draft.has(c.id))}>
@@ -249,7 +260,10 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
                         <Checkbox checked={draft.has(c.id)} onCheckedChange={(v) => toggle(c.id, v === true)} aria-label={`Allot ${c.name}`} />
                       </td>
                       <td className={WS_TD}>{c.name}</td>
-                      <td className={cn(WS_TD, 'border-r-0 font-mono text-xs')}>{c.gstin || '—'}</td>
+                      <td className={cn(WS_TD, 'font-mono text-xs')}>{c.gstin || '—'}</td>
+                      <td className={cn(WS_TD, 'border-r-0 text-xs')}>
+                        {draft.has(c.id) ? <Badge variant="success" className="text-[10px] font-normal">Allotted</Badge> : <span className="text-muted-foreground">—</span>}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

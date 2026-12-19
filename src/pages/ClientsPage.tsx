@@ -3,12 +3,11 @@ import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiStrip, RowMenu, TableCard, type KpiItem } from '@/components/page';
+import { InfoBanner, KpiStrip, MoreMenu, RowMenu, TableCard, type KpiItem } from '@/components/page';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Plus,
-  Search,
   Pencil,
   Trash2,
   Building2,
@@ -19,7 +18,7 @@ import {
   KeyRound,
   Eye,
   EyeOff,
-  FileSpreadsheet,
+  Download,
   FileText,
   LogIn,
   X,
@@ -54,7 +53,7 @@ import {
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 import {
   WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR,
-  WS_FILTER_LABEL, WS_CONTROL, WS_TABS_LIST, WS_TAB, WS_TAB_ACTIVE,
+  WS_TABS_LIST, WS_TAB, WS_TAB_ACTIVE,
 } from '@/components/workspace/theme';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
@@ -81,6 +80,8 @@ const SERVICE_BADGES: { col: 'returns_filing' | 'annual_return_assigned' | 'noti
 ];
 
 type TabId = 'clients' | 'services' | 'credentials';
+/** Credentials tab: filter by whether a GST user ID is saved (the rows already loaded). */
+type CredFilter = 'all' | 'saved' | 'missing';
 type PortalLoginStatus = {
   requestId: string | null;
   clientId: string;
@@ -127,6 +128,7 @@ const ClientsPage: React.FC = () => {
   const [creds, setCreds] = useState<ClientCredentialRow[]>([]);
   const [showPasswords, setShowPasswords] = useState(false);
   const [credSearch, setCredSearch] = useState('');
+  const [credFilter, setCredFilter] = useState<CredFilter>('all');
   const [exporting, setExporting] = useState<null | 'xlsx' | 'pdf'>(null);
   const [extReady, setExtReady] = useState(false);
   const [portalLogin, setPortalLogin] = useState<PortalLoginStatus | null>(null);
@@ -294,13 +296,15 @@ const ClientsPage: React.FC = () => {
 
   const filteredCreds = useMemo(() => {
     const q = credSearch.trim().toLowerCase();
-    if (!q) return creds;
-    return creds.filter(c =>
+    const byLogin = credFilter === 'all' ? creds
+      : creds.filter((c) => (credFilter === 'saved') === !!c.gst_user_id);
+    if (!q) return byLogin;
+    return byLogin.filter(c =>
       (c.name || '').toLowerCase().includes(q) ||
       (c.gstin || '').toLowerCase().includes(q) ||
       (c.gst_user_id || '').toLowerCase().includes(q)
     );
-  }, [creds, credSearch]);
+  }, [creds, credSearch, credFilter]);
 
   if (isLoading) {
     return (
@@ -377,32 +381,25 @@ const ClientsPage: React.FC = () => {
                   )}
                 </>
               )
-            : (canExportCreds ? (
-              <>
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={() => handleExportCreds('xlsx')}
-                  disabled={exporting === 'xlsx'}
-                  className={WS_BTN}
-                  aria-label="Export credentials as Excel"
-                >
-                  {exporting === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
-                  Excel
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleExportCreds('pdf')}
-                  disabled={exporting === 'pdf'}
-                  className={WS_BTN}
-                  aria-label="Export credentials as PDF"
-                >
-                  {exporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                  PDF
-                </Button>
-              </>
-            ) : undefined)
+            : (
+              // Credentials (v3): the two exports move into the page's More menu.
+              <MoreMenu
+                heading="Credentials"
+                label="More credentials actions"
+                items={[
+                  {
+                    key: 'xlsx', label: exporting === 'xlsx' ? 'Exporting to Excel…' : 'Export to Excel', icon: <Download />,
+                    hidden: !canExportCreds, disabled: exporting === 'xlsx',
+                    onSelect: () => void handleExportCreds('xlsx'),
+                  },
+                  {
+                    key: 'pdf', label: exporting === 'pdf' ? 'Exporting to PDF…' : 'Export to PDF', icon: <FileText />,
+                    hidden: !canExportCreds, disabled: exporting === 'pdf',
+                    onSelect: () => void handleExportCreds('pdf'),
+                  },
+                ]}
+              />
+            )
         }
       />
 
@@ -411,10 +408,11 @@ const ClientsPage: React.FC = () => {
       {/* Summary tiles (v3): one row; each opens its tab or filters the list. */}
       <KpiStrip
         items={tiles}
-        activeKey={einvFilter ?? (activeTab === 'credentials' ? 'login' : activeTab === 'clients' ? 'clients' : null)}
+        activeKey={einvFilter ?? (activeTab === 'credentials' ? (credFilter === 'missing' ? 'nologin' : 'login') : activeTab === 'clients' ? 'clients' : null)}
         onSelect={(key) => {
           if (key === 'einv' || key === 'approaching' || key === 'should_tick') { toggleEinvFilter(key); setActiveTab('clients'); return; }
           if (einvFilter) setEinvFilter(null);
+          if (key === 'login' || key === 'nologin') setCredFilter(key === 'nologin' ? 'missing' : 'saved');
           setActiveTab(key === 'login' || key === 'nologin' ? 'credentials' : 'clients');
         }}
       />
@@ -579,98 +577,121 @@ const ClientsPage: React.FC = () => {
         </>
       ) : (
         <>
-          {/* Credentials toolbar */}
-          <Card>
-            <CardContent className="px-3 py-2">
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <label className="min-w-[220px] max-w-md flex-1 space-y-0.5">
-                  <span className={WS_FILTER_LABEL}>Search</span>
-                  <div className="relative">
-                    <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder="Search name / GSTIN / User ID..."
-                      value={credSearch}
-                      onChange={(e) => setCredSearch(e.target.value)}
-                      className={cn(WS_CONTROL, 'pl-8')}
-                    />
-                  </div>
-                </label>
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowPasswords((v) => !v)}>
-                  {showPasswords
-                    ? <><EyeOff className="h-3.5 w-3.5" /> Hide passwords</>
-                    : <><Eye className="h-3.5 w-3.5" /> Reveal passwords</>}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
           {portalLogin && (
-            <div role="status" aria-live="polite" className={cn('rounded-md border px-3 py-2 text-sm',
-              portalLogin.status === 'success' ? 'border-green-300 bg-green-50 text-green-900'
-                : portalLogin.status === 'failed' || portalLogin.status === 'closed' ? 'border-red-300 bg-red-50 text-red-900'
-                  : 'border-blue-300 bg-blue-50 text-blue-900')}>
-              <span className="font-medium">{portalLogin.clientName}</span>{' — '}
-              {portalLogin.status === 'success' ? 'Logged in to the GST portal.'
-                : portalLogin.status === 'failed' ? `Login failed. ${portalLogin.message || 'Try again.'}`
-                  : portalLogin.status === 'closed' ? 'Portal window closed before login finished.'
-                    : portalLogin.status === 'manual_required' ? portalLogin.message || 'Enter the CAPTCHA in the portal window.'
-                      : 'Login started. Waiting for the portal and CAPTCHA.'}
-              {' '}<span className="opacity-70">{new Date(portalLogin.at).toLocaleTimeString('en-IN')}</span>
-            </div>
+            <InfoBanner
+              tone={portalLogin.status === 'success' ? 'ok' : portalLogin.status === 'failed' || portalLogin.status === 'closed' ? 'error' : 'info'}
+              lead={portalLogin.clientName}
+              action={<span className="font-normal text-muted-foreground">{new Date(portalLogin.at).toLocaleTimeString('en-IN')}</span>}
+            >
+              <span aria-live="polite">
+                {portalLogin.status === 'success' ? 'Logged in to the GST portal.'
+                  : portalLogin.status === 'failed' ? `Login failed. ${portalLogin.message || 'Try again.'}`
+                    : portalLogin.status === 'closed' ? 'Portal window closed before login finished.'
+                      : portalLogin.status === 'manual_required' ? portalLogin.message || 'Enter the CAPTCHA in the portal window.'
+                        : 'Login started. Waiting for the portal and CAPTCHA.'}
+              </span>
+            </InfoBanner>
           )}
 
-          {/* Credentials table — every client, live-updating */}
-          <div className={cn(WS_TABLE_WRAP, 'max-h-[65vh]')}>
-            <table className={cn(WS_TABLE, 'min-w-[720px]')}>
-              <thead>
-                <tr>
-                  <th className={cn(WS_TH, 'w-10 text-center')}>#</th>
-                  <th className={WS_TH}>Client Name</th>
-                  <th className={WS_TH}>GSTIN</th>
-                  <th className={WS_TH}>GST User ID</th>
-                  <th className={WS_TH}>GST Password</th>
-                  <th className={cn(WS_TH, 'w-16 text-center')}>Login</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredCreds.map((c, i) => (
-                  <tr key={`${c.gstin || c.name}-${i}`} className={WS_TR}>
-                    <td className={cn(WS_TD, 'text-center tabular-nums text-muted-foreground')}>{i + 1}</td>
-                    <td className={cn(WS_TD, 'font-medium')}>{c.name}</td>
-                    <td className={cn(WS_TD, 'whitespace-nowrap font-mono')}>{c.gstin || '—'}</td>
-                    <td className={cn(WS_TD, 'font-mono')}>{c.gst_user_id || '—'}</td>
-                    <td className={cn(WS_TD, 'font-mono')}>
-                      {c.gst_password ? (showPasswords ? c.gst_password : '••••••••') : '—'}
-                    </td>
-                    <td className={cn(WS_TD, 'py-0.5 text-center')}>
-                      <button
-                        type="button"
-                        onClick={() => handlePortalLogin(c.id, c.name)}
-                        disabled={!c.gst_user_id}
-                        className={`inline-flex items-center justify-center h-7 w-7 rounded ${
-                          !c.gst_user_id ? 'text-muted-foreground/40 cursor-not-allowed'
-                            : extReady ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'
-                        }`}
-                        title={!c.gst_user_id ? 'No GST credentials saved'
-                          : extReady ? `Log ${c.name} into the GST portal`
-                            : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
-                        aria-label={`Log ${c.name} into the GST portal`}
-                      >
-                        <LogIn className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {filteredCreds.length === 0 && (
+          {/* Credentials table (v3): search, the portal-login filter and Reveal passwords in the card's header. */}
+          <TableCard
+            title="Credentials"
+            count={filteredCreds.length}
+            description="Passwords stay masked until you reveal them"
+            search={{ value: credSearch, onChange: setCredSearch, placeholder: 'Search name, GSTIN or user ID', width: 260 }}
+            filters={
+              <Select value={credFilter} onValueChange={(v) => setCredFilter(v as CredFilter)}>
+                <SelectTrigger className="h-9 w-[190px]" aria-label="Portal login">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Portal login: All</SelectItem>
+                  <SelectItem value="saved">Portal login: Saved</SelectItem>
+                  <SelectItem value="missing">Portal login: Not saved</SelectItem>
+                </SelectContent>
+              </Select>
+            }
+            actions={
+              <Button variant="outline" size="sm" className={cn(WS_BTN, 'h-9')} onClick={() => setShowPasswords((v) => !v)}>
+                {showPasswords
+                  ? <><EyeOff className="h-3.5 w-3.5" /> Hide passwords</>
+                  : <><Eye className="h-3.5 w-3.5" /> Reveal passwords</>}
+              </Button>
+            }
+            footer={`${creds.length} client${creds.length === 1 ? '' : 's'} · ${filteredCreds.length} shown`}
+            bodyClassName="px-0 pb-0"
+          >
+            <div className={cn(WS_TABLE_WRAP, 'max-h-[65vh] rounded-none border-x-0 border-b-0')}>
+              <table className={cn(WS_TABLE, 'min-w-[720px]')}>
+                <thead>
                   <tr>
-                    <td colSpan={6} className="px-2 py-6 text-center text-sm text-muted-foreground">
-                      {creds.length === 0 ? 'No clients found.' : 'No clients match your search.'}
-                    </td>
+                    <th className={cn(WS_TH, 'w-10 text-center')}>#</th>
+                    <th className={cn(WS_TH, 'sticky left-0 z-20 bg-muted')}>Client</th>
+                    <th className={WS_TH}>GSTIN</th>
+                    <th className={WS_TH}>GST user ID</th>
+                    <th className={WS_TH}>GST password</th>
+                    <th className={cn(WS_TH, 'w-24 text-center')}>Actions</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {filteredCreds.map((c, i) => (
+                    <tr key={`${c.gstin || c.name}-${i}`} className={WS_TR}>
+                      <td className={cn(WS_TD, 'text-center tabular-nums text-muted-foreground')}>{i + 1}</td>
+                      <td className={cn(WS_TD, 'sticky left-0 z-10 bg-card font-medium')}>
+                        <span className="flex items-center gap-1.5">
+                          <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+                          {c.name}
+                        </span>
+                      </td>
+                      <td className={cn(WS_TD, 'whitespace-nowrap font-mono')}>{c.gstin || '—'}</td>
+                      <td className={cn(WS_TD, 'font-mono')}>{c.gst_user_id || '—'}</td>
+                      <td className={cn(WS_TD, 'font-mono')}>
+                        {c.gst_password ? (showPasswords ? c.gst_password : '••••••••') : '—'}
+                      </td>
+                      <td className={cn(WS_TD, 'py-0.5 text-center')}>
+                        <div className="flex items-center justify-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handlePortalLogin(c.id, c.name)}
+                            disabled={!c.gst_user_id}
+                            className={`inline-flex items-center justify-center h-8 w-8 rounded ${
+                              !c.gst_user_id ? 'text-muted-foreground/40 cursor-not-allowed'
+                                : extReady ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'
+                            }`}
+                            title={!c.gst_user_id ? 'No GST credentials saved'
+                              : extReady ? `Log ${c.name} into the GST portal`
+                                : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
+                            aria-label={`Log ${c.name} into the GST portal`}
+                          >
+                            <LogIn className="h-3.5 w-3.5" />
+                          </button>
+                          {canAddEditClients() && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8"
+                              title="Edit client"
+                              aria-label={`Edit client ${c.name}`}
+                              onClick={() => navigate(`/edit-client/${c.id}`)}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredCreds.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-2 py-6 text-center text-sm text-muted-foreground">
+                        {creds.length === 0 ? 'No clients found.' : 'No clients match your search.'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </TableCard>
         </>
       )}
       <ResetClientPasswordDialog client={resetTarget} onOpenChange={(open) => { if (!open) setResetTarget(null); }} />

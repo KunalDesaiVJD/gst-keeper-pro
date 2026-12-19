@@ -4,8 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, SectionCard } from '@/components/gstr9/ui';
-import { WS_BTN } from '@/components/workspace/theme';
+import { RowMenu, TableCard } from '@/components/page';
+import { WS_BTN, WS_TABS_LIST, WS_TAB, WS_TAB_ACTIVE } from '@/components/workspace/theme';
+import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -62,6 +63,7 @@ const UserManagementSection: React.FC = () => {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedFilter, setSelectedFilter] = useState<'all' | 'gst_manager' | 'employee'>('all');
+  const [showAll, setShowAll] = useState(false);
   const [metrics, setMetrics] = useState<UserMetrics>({
     totalStaff: 0,
     gstManagers: 0,
@@ -353,117 +355,120 @@ const UserManagementSection: React.FC = () => {
     },
   ];
 
+  const SHOWN = 6;
+  const visibleEmployees = showAll ? filteredEmployees : filteredEmployees.slice(0, SHOWN);
+
+  // v3: one table card; the counts are the filter; six rows and Show all; the
+  // red row delete moved into the row menu.
   return (
-    <SectionCard
+    <TableCard
       title={
         <span className="flex items-center gap-2">
           <Users className="h-4 w-4 text-primary" />
-          User Management
+          Staff
         </span>
       }
-      description="Manage staff members and their roles"
+      description="People who sign in to GST Keeper"
       actions={
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-8 w-8"
-          onClick={fetchEmployees}
-          disabled={isLoading}
-          title="Refresh staff list"
-          aria-label="Refresh staff list"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-        </Button>
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            onClick={fetchEmployees}
+            disabled={isLoading}
+            title="Refresh staff list"
+            aria-label="Refresh staff list"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </Button>
+            <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+              <DialogTrigger asChild>
+                <Button size="sm" className={WS_BTN}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Add Employee
+                </Button>
+              </DialogTrigger>
+              <DialogContent onCloseAutoFocus={(e) => { if (passwordNext.current) { e.preventDefault(); passwordNext.current = false; } }}>
+                <DialogHeader>
+                  <DialogTitle>Add New Employee</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4 pt-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="firstName">Employee Name</Label>
+                    <Input
+                      id="firstName"
+                      value={newEmployee.firstName}
+                      onChange={(e) => setNewEmployee(prev => ({ ...prev, firstName: e.target.value }))}
+                      placeholder="Enter first name"
+                    />
+                    <p className="text-xs text-muted-foreground">Used as login ID</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Role</Label>
+                    <Select
+                      value={newEmployee.role}
+                      onValueChange={(value: 'gst_manager' | 'employee') => 
+                        setNewEmployee(prev => ({ ...prev, role: value }))
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="gst_manager" disabled={!canChangeStaffLevel()}>GST Manager</SelectItem>
+                        <SelectItem value="employee">Employee</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="bg-muted/50 p-3 rounded-lg">
+                    <p className="text-sm font-medium">Credentials:</p>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      Login: <span className="font-mono">{newEmployee.firstName || '[Name]'}</span> / 2026
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      (Must change on first login)
+                    </p>
+                  </div>
+                  <div className="flex gap-2 justify-end pt-2">
+                    <Button variant="outline" onClick={() => setShowAddDialog(false)}>Cancel</Button>
+                    <Button onClick={handleAddEmployee}>Add Employee</Button>
+                  </div>
+                </div>
+              </DialogContent>
+            </Dialog>
+        </>
       }
-    >
-        {/* Metric tiles double as the role filter */}
-        <div className="grid grid-cols-3 gap-2">
+      banner={
+        <div role="group" aria-label="Show staff by level" className={WS_TABS_LIST}>
           {metricCards.map((card) => (
             <button
               key={card.filterValue}
               type="button"
               onClick={() => setSelectedFilter(card.filterValue)}
-              title={`Show: ${card.label}`}
               aria-pressed={selectedFilter === card.filterValue}
-              className={cn(
-                'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-                selectedFilter === card.filterValue && 'ring-2 ring-primary/60',
-              )}
+              className={cn(WS_TAB, 'h-7 px-3 text-xs', selectedFilter === card.filterValue && WS_TAB_ACTIVE)}
             >
-              <KpiTile label={card.label} value={isLoading ? '—' : card.value} />
+              <span className="tabular-nums font-semibold">{isLoading ? '—' : card.value}</span>
+              {card.label}
             </button>
           ))}
         </div>
-
-        {/* Staff List Header */}
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-semibold">
-              {isGstManagerLevel(selectedFilter) ? 'GST Managers' : selectedFilter === 'employee' ? 'Employees' : 'All Staff'}
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {filteredEmployees.length} {selectedFilter === 'all' ? 'staff members' : isGstManagerLevel(selectedFilter) ? 'managers' : 'employees'}
-            </p>
-          </div>
-          <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-            <DialogTrigger asChild>
-              <Button size="sm" className={WS_BTN}>
-                <UserPlus className="h-3.5 w-3.5" />
-                Add Employee
-              </Button>
-            </DialogTrigger>
-            <DialogContent onCloseAutoFocus={(e) => { if (passwordNext.current) { e.preventDefault(); passwordNext.current = false; } }}>
-              <DialogHeader>
-                <DialogTitle>Add New Employee</DialogTitle>
-              </DialogHeader>
-              <div className="space-y-4 pt-4">
-                <div className="space-y-2">
-                  <Label htmlFor="firstName">Employee Name</Label>
-                  <Input
-                    id="firstName"
-                    value={newEmployee.firstName}
-                    onChange={(e) => setNewEmployee(prev => ({ ...prev, firstName: e.target.value }))}
-                    placeholder="Enter first name"
-                  />
-                  <p className="text-xs text-muted-foreground">Used as login ID</p>
-                </div>
-                <div className="space-y-2">
-                  <Label>Role</Label>
-                  <Select
-                    value={newEmployee.role}
-                    onValueChange={(value: 'gst_manager' | 'employee') => 
-                      setNewEmployee(prev => ({ ...prev, role: value }))
-                    }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="gst_manager" disabled={!canChangeStaffLevel()}>GST Manager</SelectItem>
-                      <SelectItem value="employee">Employee</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="bg-muted/50 p-3 rounded-lg">
-                  <p className="text-sm font-medium">Credentials:</p>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Login: <span className="font-mono">{newEmployee.firstName || '[Name]'}</span> / 2026
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    (Must change on first login)
-                  </p>
-                </div>
-                <div className="flex gap-2 justify-end pt-2">
-                  <Button variant="outline" onClick={() => setShowAddDialog(false)}>Cancel</Button>
-                  <Button onClick={handleAddEmployee}>Add Employee</Button>
-                </div>
-              </div>
-            </DialogContent>
-          </Dialog>
+      }
+      footer={filteredEmployees.length > SHOWN ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>{visibleEmployees.length} of {filteredEmployees.length} shown</span>
+          <span className="flex-1" />
+          <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Show fewer' : `Show all ${filteredEmployees.length}`}
+          </Button>
+          <span aria-hidden>·</span>
+          <Link to="/user-control" className="font-medium text-primary hover:underline">All staff in User Control</Link>
         </div>
-
+      ) : undefined}
+    >
         {/* Staff List */}
-        <div className="max-h-80 overflow-y-auto rounded-md border">
+        <div className="rounded-md border">
           {isLoading ? (
             <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" /> Loading…
@@ -475,7 +480,7 @@ const UserManagementSection: React.FC = () => {
               description="Use Add Employee to create a staff login."
             />
           ) : (
-            filteredEmployees.map((emp) => (
+            visibleEmployees.map((emp) => (
               <div
                 key={emp.user_id}
                 className="flex items-center justify-between gap-2 border-b px-3 py-1.5 transition-colors last:border-b-0 hover:bg-muted/30"
@@ -503,22 +508,11 @@ const UserManagementSection: React.FC = () => {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-0.5">
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
-                    onClick={() => handleEndSessions(emp)}
-                    disabled={isGstManagerLevel(emp.role) && !canChangeStaffLevel()}
-                    title={isGstManagerLevel(emp.role) && !canChangeStaffLevel() ? 'Only the Firm Admin can log out a GST Manager' : 'Log out (must log in again)'}
-                    aria-label={`Log out ${emp.first_name}`}
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                    className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
                     onClick={() => handleEditEmployee(emp)}
                     disabled={!canChangeStaffLevel()}
                     title={canChangeStaffLevel() ? 'Change level' : 'Only the Firm Admin can change a level'}
@@ -526,17 +520,24 @@ const UserManagementSection: React.FC = () => {
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                    onClick={() => handleDeleteEmployee(emp)}
-                    disabled={isGstManagerLevel(emp.role) && !canChangeStaffLevel()}
-                    title={isGstManagerLevel(emp.role) && !canChangeStaffLevel() ? 'Only the Firm Admin can remove a GST Manager' : 'Remove staff member'}
-                    aria-label={`Remove staff member ${emp.first_name}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </Button>
+                  <RowMenu
+                    label={`More actions for ${emp.first_name}`}
+                    heading={emp.first_name}
+                    items={[
+                      {
+                        key: 'logout', label: 'Sign out everywhere', icon: <LogOut />,
+                        disabled: isGstManagerLevel(emp.role) && !canChangeStaffLevel(),
+                        reason: 'Only the Firm Admin can log out a GST Manager',
+                        onSelect: () => void handleEndSessions(emp),
+                      },
+                      {
+                        key: 'remove', label: 'Remove staff member', icon: <Trash2 />, destructive: true,
+                        disabled: isGstManagerLevel(emp.role) && !canChangeStaffLevel(),
+                        reason: 'Only the Firm Admin can remove a GST Manager',
+                        onSelect: () => void handleDeleteEmployee(emp),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
             ))
@@ -588,7 +589,7 @@ const UserManagementSection: React.FC = () => {
           onOpenChange={(open) => { if (!open) setPasswordAsk(null); }}
           onConfirm={async (password) => (passwordAsk ? attempt(() => passwordAsk.run(password), 'Not done') : false)}
         />
-    </SectionCard>
+    </TableCard>
   );
 };
 

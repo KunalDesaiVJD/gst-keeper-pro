@@ -83,8 +83,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
-   "Task Reminder",
-   "Return-wise Breakdown",
+   "Task reminder",
+   "Add client",
+   "Return-wise breakdown",
    "Open Clients",
    "Download Portal"
   ],
@@ -123,8 +124,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "component": "AddClientPage",
   "staffOnly": true,
   "redirectsTo": null,
-  "title": "Add New Client",
-  "subtitle": "Fill in the client details below",
+  "title": "Add client",
+  "subtitle": "New client record",
   "tabs": [],
   "buttons": [
    "Cancel",
@@ -139,8 +140,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "component": "EditClientPage",
   "staffOnly": true,
   "redirectsTo": null,
-  "title": "Edit Client",
-  "subtitle": "What the firm does for this client, in any combination. Each module lists only the clients ticked for it.",
+  "title": "Edit client",
+  "subtitle": null,
   "tabs": [],
   "buttons": [
    "Cancel",
@@ -175,8 +176,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   ],
   "buttons": [
    "Add Client",
-   "Excel",
-   "PDF",
    "Download Template",
    "Liberal / Strict",
    "Undo",
@@ -392,13 +391,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "component": "ManageMastersPage",
   "staffOnly": true,
   "redirectsTo": null,
-  "title": "Manage RCM Masters",
-  "subtitle": "Add, edit, or delete expense masters",
+  "title": "RCM masters",
+  "subtitle": "Expense heads offered on RCM summary",
   "tabs": [],
   "buttons": [
-   "Add Master",
-   "Cancel",
-   "Same as filed"
+   "Add master",
+   "Show active masters",
+   "Cancel"
   ],
   "sections": []
  },
@@ -1982,13 +1981,28 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "User Control",
-  "subtitle": "Each employee gets a role, any extra permissions you give them, and, if you choose, only the clients allotted to them",
-  "tabs": [],
+  "subtitle": "Roles, extra permissions and allotted clients for each employee",
+  "tabs": [
+   "People",
+   "Roles",
+   "Roles & Responsibilities",
+   "Client access",
+   "Sign-in security",
+   "Permission list",
+   "Change log",
+   "Employees",
+   "With extra permissions",
+   "Without a role",
+   "GST Managers",
+   "Delete role"
+  ],
   "buttons": [
    "Add",
-   "Delete",
-   "Save",
+   "Save role",
+   "Previous",
+   "Next",
    "Cancel",
+   "Save",
    "Same as filed"
   ],
   "sections": []
@@ -2024,129 +2038,28 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "Settings",
-  "subtitle": "Manage your account and system settings",
-  "tabs": [
-   "My Password",
-   "Employee Passwords",
-   "User Control",
-   "Masters",
-   "GST Reminders",
-   "Firm profile",
-   "AI Assistant",
-   "Helper"
-  ],
+  "subtitle": null,
+  "tabs": [],
   "buttons": [
-   "Reset"
+   "Reset",
+   "Same as filed",
+   "Export",
+   "Remove",
+   "Change history",
+   "Discard changes",
+   "Save firm profile",
+   "Save",
+   "Add master",
+   "Show active masters",
+   "Cancel",
+   "Add",
+   "Save role",
+   "Previous",
+   "Next",
+   "Send queued now",
+   "Refresh"
   ],
-  "sections": [
-   {
-    "tab": "Firm profile",
-    "component": "FirmProfileSettings",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Remove",
-     "Save firm profile",
-     "Discard changes",
-     "Change history",
-     "Same as filed"
-    ]
-   },
-   {
-    "tab": "Helper",
-    "component": "HelperCaptchaKeyCard",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Remove",
-     "Save"
-    ]
-   },
-   {
-    "tab": "AI Assistant",
-    "component": "AssistantSettings",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Excel",
-     "PDF"
-    ]
-   },
-   {
-    "tab": "User Control",
-    "component": "UserControlPage",
-    "title": "User Control",
-    "tabs": [],
-    "buttons": [
-     "Add",
-     "Delete",
-     "Save",
-     "Cancel",
-     "Untick",
-     "Refresh",
-     "Reset authenticator",
-     "End sign-in",
-     "Excel",
-     "PDF",
-     "Clear filters",
-     "Load more",
-     "Copy from person",
-     "Give",
-     "Take back",
-     "New team",
-     "Edit",
-     "Copy",
-     "Save team"
-    ]
-   },
-   {
-    "tab": "Masters",
-    "component": "ManageMastersPage",
-    "title": "Manage RCM Masters",
-    "tabs": [],
-    "buttons": [
-     "Add Master",
-     "Cancel"
-    ]
-   },
-   {
-    "tab": "GST Reminders",
-    "component": "RemindersPage",
-    "title": "GST Reminders",
-    "tabs": [
-     "Reminder dates",
-     "Send now",
-     "Clients",
-     "E-mail wording",
-     "Notice alerts"
-    ],
-    "buttons": [
-     "Send queued now",
-     "Refresh",
-     "Change",
-     "E-mail",
-     "Move several returns' reminders",
-     "Don't send",
-     "Earlier",
-     "Later",
-     "Cancel",
-     "Save for",
-     "Save return",
-     "The template",
-     "Write my own for this send",
-     "Show who gets it",
-     "Queue for client",
-     "Check today",
-     "Queue today's now",
-     "Stop selected",
-     "Stop all queued shown",
-     "Turn on",
-     "Turn off",
-     "Run notice alerts",
-     "Save template"
-    ]
-   }
-  ]
+  "sections": []
  },
  {
   "route": "/change-history",
@@ -2170,23 +2083,26 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": true,
   "redirectsTo": null,
   "title": "Approvals",
-  "subtitle": "Requests you decide, requests you asked for, and what was decided",
+  "subtitle": "Decide, follow up, look back",
   "tabs": [
    "To decide",
    "My requests",
-   "Decided"
+   "Decided",
+   "Overdue",
+   "My requests waiting",
+   "Export Excel",
+   "Export PDF"
   ],
   "buttons": [
    "Refresh",
-   "Excel",
-   "PDF",
-   "Approve chosen",
-   "Reject chosen",
-   "Approve",
+   "Overdue only",
+   "Reject selected",
+   "Approve selected",
    "Reject",
+   "Approve",
    "Take back",
-   "Cancel",
-   "Same as filed"
+   "Open tab",
+   "Cancel"
   ],
   "sections": []
  },
@@ -2197,44 +2113,30 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": true,
   "redirectsTo": null,
   "title": "Controls",
-  "subtitle": "Strict, needs approval or liberal: the firm",
+  "subtitle": "Strict, approval or liberal, by level",
   "tabs": [
    "Firm defaults",
    "Client groups",
    "Per client",
-   "History"
+   "History",
+   "All controls",
+   "Enforced",
+   "Not yet enforced",
+   "Export PDF",
+   "Remove group…"
   ],
   "buttons": [
    "Set",
-   "Excel",
-   "PDF",
    "New group",
-   "Edit",
-   "Remove",
+   "Export Excel",
+   "Add clients",
+   "History",
    "Cancel",
    "Change",
-   "Save"
+   "Save",
+   "Remove"
   ],
-  "sections": [
-   {
-    "tab": "Firm defaults",
-    "component": "SectionCard",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Same as filed",
-     "Use as reason",
-     "Read the remark",
-     "Undo",
-     "Read again",
-     "Dismiss",
-     "Already in",
-     "Add to",
-     "Accept",
-     "Go to"
-    ]
-   }
-  ]
+  "sections": []
  }
 ];
 export const ASSISTANT_PERMISSIONS: AssistantPermission[] = [
