@@ -47,6 +47,10 @@ SELECT t.eq(t.n($$SELECT 1 FROM public.gst_duties WHERE key = 'return_annual_wor
 SELECT t.eq((SELECT array_agg(level::text ORDER BY level::text) FROM public.gst_level_duties WHERE duty = 'return_annual_working'),
             ARRAY['firm_admin', 'gst_manager'], 'return_annual_working ticked for firm_admin and gst_manager');
 
+-- The review lock as built on 14 Dec, before the 19 Dec duties Edit a prepared /
+-- verified working (20261220110000): untick them here, tick them again in (j).
+DELETE FROM public.gst_level_duties WHERE duty IN ('edit_annual_prepared', 'edit_annual_verified');
+
 -- Allotted: emp prepares, emp2 verifies, no reviewer.
 INSERT INTO public.annual_return_periods (client_id, financial_year, status, preparer_id, preparer_name, verifier_id, verifier_name)
 VALUES (t.id('cla'), '2025-26', 'not_started', t.id('emp'), 'Emp Test', t.id('emp2'), 'Emp2 Test');
@@ -219,6 +223,43 @@ SELECT t.passes($$SELECT pg_temp.st('in_progress', 'Client found an error in Tab
 SELECT t.ok((pg_temp.per()).status = 'in_progress' AND (pg_temp.per()).verified_at IS NOT NULL, 'unlocked back to Verified');
 SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":9}' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
                             'ANNUAL_RETURN_IN_REVIEW', 'still frozen after unlock');
+
+-- (j) 19 Dec 2026: Edit a prepared working (Firm Admin, GST Manager) and Edit a
+-- verified working (Firm Admin) edit a signed-off working, the status left as it is.
+RESET ROLE;
+INSERT INTO public.gst_level_duties (level, duty) VALUES
+  ('firm_admin', 'edit_annual_prepared'), ('gst_manager', 'edit_annual_prepared'), ('firm_admin', 'edit_annual_verified')
+ON CONFLICT DO NOTHING;
+SET LOCAL ROLE anon;
+-- Verified (unlocked back to Verified above)
+SELECT pg_temp.as_('gm');
+SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":11}' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                            'ANNUAL_RETURN_IN_REVIEW', 'GST Manager cannot edit a verified working');
+SELECT pg_temp.as_('emp');
+SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":11}' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                            'ANNUAL_RETURN_IN_REVIEW', 'preparer cannot edit a verified working');
+SELECT pg_temp.as_('fa');
+SELECT t.passes($$UPDATE public.annual_return_docs SET data = '{"x":11}', updated_by = 'FA' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                'Firm Admin edits a verified working');
+SELECT t.ok((pg_temp.per()).verified_at IS NOT NULL AND (pg_temp.per()).status = 'in_progress', 'status stays Verified after the Firm Admin''s edit');
+-- Prepared (the verifier withdraws)
+SELECT pg_temp.as_('emp2');
+SELECT t.passes($$SELECT pg_temp.so('withdraw_verified')$$, 'verifier withdraws the verification');
+SELECT pg_temp.as_('gm');
+SELECT t.passes($$UPDATE public.annual_return_docs SET data = '{"x":12}', updated_by = 'GM' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                'GST Manager edits a prepared working');
+SELECT pg_temp.as_('fa');
+SELECT t.passes($$UPDATE public.annual_return_docs SET data = '{"x":13}', updated_by = 'FA' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                'Firm Admin edits a prepared working');
+SELECT t.ok((pg_temp.per()).prepared_at IS NOT NULL AND (pg_temp.per()).verified_at IS NULL, 'status stays Prepared');
+SELECT pg_temp.as_('emp');
+SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":14}' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                            'ANNUAL_RETURN_IN_REVIEW', 'preparer (junior) cannot edit a prepared working');
+SELECT pg_temp.as_('emp2');
+SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":14}' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
+                            'ANNUAL_RETURN_IN_REVIEW', 'verifier (junior) cannot edit a prepared working');
+-- The verifier must acknowledge those changes before verifying again
+SELECT pg_temp.refused_with($$SELECT pg_temp.so('verify')$$, 'ANNUAL_RETURN_CHANGED_SINCE', 'changes since prepared are shown to the verifier');
 
 -- Internal callers (service role, migrations) are not held
 RESET ROLE;

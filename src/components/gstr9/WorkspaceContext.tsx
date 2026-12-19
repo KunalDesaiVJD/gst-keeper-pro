@@ -117,8 +117,9 @@ export interface WorkspaceValue {
   period: AnnualReturnPeriod | null;
   locked: boolean;
   /**
-   * Verified and not locked (18 Dec 2026): nothing changes, for anyone, until the
-   * person who verified withdraws the verification (DB: ANNUAL_RETURN_FROZEN).
+   * Verified and not locked (18 Dec 2026): nothing changes until the person who
+   * verified withdraws the verification (DB: ANNUAL_RETURN_FROZEN), except for a
+   * holder of Edit a verified working (19 Dec 2026), for whom this is false.
    */
   frozen: boolean;
   /** Locked, verified, under review (not returned to me), or a client login: nothing is editable. */
@@ -129,6 +130,11 @@ export interface WorkspaceValue {
    * changes. Null when they can, or when it is locked (`locked` says that).
    */
   reviewBlock: string | null;
+  /**
+   * Editing a prepared or verified working by duty (Edit a prepared / verified working,
+   * 19 Dec 2026): the banner's words. The status stays; changes show as changed since.
+   */
+  signedEdit: string | null;
   /** A staff login (clients get a read-only view). Staff can record set-offs even after the lock. */
   isStaff: boolean;
   canUnlock: boolean;
@@ -623,10 +629,13 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, []);
 
   const locked = period?.status === 'locked';
-  const frozen = !locked && !!period?.verified_at;
-  // Under review nobody edits until the reviewer returns it to them (signoffFlow.editAccess; the database holds the same).
+  // Verified: frozen unless the user holds Edit a verified working (19 Dec 2026, DB 20261220110000).
+  const frozen = !locked && !!period?.verified_at && !(isStaff && me.mayEditVerified);
+  // Under review nobody edits until the reviewer returns it to them, except a holder of
+  // Edit a prepared / verified working (signoffFlow.editAccess; the database holds the same).
   const access = useMemo(() => editAccess(toSignoffState(period), me), [period, me]);
   const reviewBlock = !locked && !frozen && isStaff && !access.ok ? access.reason ?? 'Under review.' : null;
+  const signedEdit = !locked && isStaff && access.ok ? access.signed ?? null : null;
   const readOnly = locked || frozen || !isStaff || !!reviewBlock;
   const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
@@ -883,6 +892,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     frozen,
     readOnly,
     reviewBlock,
+    signedEdit,
     isStaff,
     canUnlock: canUnlockSheets(),
     setStatus,

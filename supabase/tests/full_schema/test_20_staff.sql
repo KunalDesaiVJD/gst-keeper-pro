@@ -46,7 +46,7 @@ SELECT t.req(t.as_session('fa'));
 SELECT pg_temp.level_matches('firm_admin');
 SELECT t.eq((SELECT count(*) FROM public.gst_my_duties()), (SELECT count(*) FROM public.gst_duties), 'Firm Admin holds every duty');
 SELECT t.eq((SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin'), (SELECT count(*) FROM public.gst_duties), 'firm_admin column full');
-SELECT t.eq((SELECT count(*) FROM public.gst_level_duties WHERE level = 'employee'), 11::bigint, 'employee column 11 (use_phone_app, 20261219230500)');
+SELECT t.eq((SELECT count(*) FROM public.gst_level_duties WHERE level = 'employee'), 12::bigint, 'employee column 12 (use_phone_app 20261219230500, set_annual_interest_date 20261220100000)');
 SELECT t.ok(public.gst_can('delete_clients', t.id('cla')), 'Firm Admin may delete clients');
 -- a client session and nobody hold no duty
 SELECT t.req(t.as_session('cla'));

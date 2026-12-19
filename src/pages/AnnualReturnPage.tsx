@@ -225,7 +225,7 @@ const HistoryButton: React.FC = () => (
 );
 
 const Workspace: React.FC = () => {
-  const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock } = useWorkspace();
+  const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock, signedEdit } = useWorkspace();
   const [params, setParams] = useSearchParams();
   // A folded step (?step=expense) opens where it now lives, in place of the old link.
   const alias = STEP_ALIASES[params.get('step') ?? ''];
@@ -300,7 +300,12 @@ const Workspace: React.FC = () => {
 
       {frozen && period && step.key !== 'review' && step.key !== 'payables' && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3 w-3" /> Verified by {period.verified_by_name ?? 'the verifier'} — {client.name} FY {financialYear} is read-only for everyone until {period.verified_by_name ?? 'the verifier'} withdraws the verification or the reviewer returns it for changes (Review › Sign-off &amp; lock).
+          <Lock className="h-3 w-3" /> Verified by {period.verified_by_name ?? 'the verifier'} — {client.name} FY {financialYear} is read-only for you until {period.verified_by_name ?? 'the verifier'} withdraws the verification or the reviewer returns it for changes (only the duty Edit a verified working edits it now) (Review › Sign-off &amp; lock).
+        </p>
+      )}
+      {signedEdit && step.key !== 'payables' && (
+        <p role="status" className="flex items-center gap-1.5 text-xs text-warning-strong">
+          <ShieldCheck className="h-3 w-3 shrink-0" /> {signedEdit}
         </p>
       )}
       {reviewBlock && step.key !== 'payables' && (

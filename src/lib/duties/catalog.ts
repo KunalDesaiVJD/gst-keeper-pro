@@ -222,6 +222,9 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['use_phone_app', 'security', 'routine', 'Use the phone app', null, ALL, 'Sign in to GST Keeper on a phone; pulling from and pushing to the GST portal stays on the desktop'],
   // Annual return: seeded by 20261220100000_annual_return_interest_date.sql
   ['set_annual_interest_date', 'annual', 'routine', 'Set the interest date', 'module_annual_return', ALL, 'Enter the date interest u/s 50 runs to in a GSTR-9 / 9C working (Rule 42 / 43, Rule 86B, write-offs, Payables); open even when the working is verified, as it is not a figure of the return'],
+  // Annual return: seeded by 20261220110000_annual_return_signed_edit.sql
+  ['edit_annual_prepared', 'annual', 'sensitive', 'Edit a prepared working', 'module_annual_return', FA_GM, 'Change a GSTR-9 / 9C working after it is marked prepared, without taking it back; every change is logged and shown to the verifier'],
+  ['edit_annual_verified', 'annual', 'critical', 'Edit a verified working', 'module_annual_return', FA, 'Change a GSTR-9 / 9C working after it is verified, without withdrawing the verification; every change is logged and shown to the reviewer'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({
