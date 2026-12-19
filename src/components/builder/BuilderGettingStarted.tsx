@@ -47,18 +47,18 @@ export const BuilderGettingStarted: React.FC<{ canEdit: boolean; onImportUnits: 
   ];
 
   return (
-    <div className="mx-auto max-w-3xl py-4">
-      <div className="mb-3 text-center">
-        <p className="text-sm font-semibold text-foreground">Set up this project</p>
-        <p className="text-xs text-muted-foreground">Five steps, done once at onboarding. After this the work is monthly: receipts, invoices, returns.</p>
+    <section className="mx-auto max-w-3xl rounded-xl border bg-card shadow-sm">
+      <div className="px-4 pb-3 pt-3.5">
+        <h2 className="text-base font-bold text-foreground">Set up this project</h2>
+        <p className="mt-0.5 text-sm text-muted-foreground">Five steps, done once at onboarding. After this the work is monthly: receipts, invoices, returns.</p>
       </div>
-      <ol className="space-y-2">
+      <ol className="space-y-2 px-4 pb-4">
         {steps.map((s, i) => (
           <li
             key={s.title}
             className={cn(
-              'flex items-start gap-3 rounded-lg border px-3 py-2.5',
-              s.current ? 'border-primary/50 bg-primary/[0.04] shadow-sm' : 'bg-card',
+              'flex flex-wrap items-start gap-3 rounded-lg border px-3 py-2.5 sm:flex-nowrap',
+              s.current ? 'border-primary/50 bg-primary/[0.04] shadow-sm' : 'bg-background',
               s.later && 'opacity-60',
             )}
           >
@@ -84,7 +84,7 @@ export const BuilderGettingStarted: React.FC<{ canEdit: boolean; onImportUnits: 
           </li>
         ))}
       </ol>
-    </div>
+    </section>
   );
 };
 

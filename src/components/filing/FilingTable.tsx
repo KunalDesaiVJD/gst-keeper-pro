@@ -20,6 +20,7 @@ import type { ManualSourceAllowance } from '@/lib/manualSourceAllowances';
 import { describeCarryGap, filingRowTwobActions, type CarryOutcome } from '@/lib/twobPriorMonth';
 import { MIN_EXTENSION_VERSION } from '@/lib/extensionVersion';
 import { safeHref } from '@/lib/safeHref';
+import { RowMenu } from '@/components/page';
 
 export interface FilingRecord {
   id: string;
@@ -217,7 +218,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
         <thead>
           <tr>
             <th className={cn(WS_TH, 'w-12 text-center')}>No.</th>
-            <th className={cn(WS_TH, 'w-52')}>Client name</th>
+            <th className={cn(WS_TH, 'sticky left-0 z-20 w-52')}>Client</th>
             <th className={cn(WS_TH, 'w-28')}>
               <Popover>
                 <PopoverTrigger asChild>
@@ -339,8 +340,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                 </PopoverContent>
               </Popover>
             </th>
-            <th className={cn(WS_TH, 'w-16 text-center', !p.canUnlockSheets && 'border-r-0')}>Login</th>
-            {p.canUnlockSheets && <th className={cn(WS_TH, 'w-16 border-r-0 text-center')}>Unlock</th>}
+            <th className={cn(WS_TH, 'w-20 border-r-0 text-center')}>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -372,7 +372,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
             return (
               <tr key={record.id} className={cn(WS_TR, record.is_locked && 'bg-muted/30')}>
                 <td className={cn(WS_TD, 'text-center tabular-nums text-muted-foreground')}>{idx + 1}</td>
-                <td className={cn(WS_TD, 'truncate')}>
+                <td className={cn(WS_TD, 'sticky left-0 z-10 truncate', record.is_locked ? 'bg-muted' : 'bg-card')}>
                   <ClientHoverDetails
                     clientName={record.clientName || ''}
                     accountant={record.accountantName || '-'}
@@ -380,6 +380,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                     email={record.clientEmail || '-'}
                     lockIcon={record.is_locked ? <Lock className="ml-1.5 inline h-3 w-3 text-muted-foreground" aria-label="Locked" /> : undefined}
                   />
+                  {record.accountantName && <span className="block truncate text-[11px] leading-tight text-muted-foreground">{record.accountantName}</span>}
                 </td>
                 <td className={WS_TD}>
                   <Badge variant={record.filingFrequency === 'Quarterly' ? 'warning' : record.filingFrequency === 'IFF' ? 'info' : 'outline'} className="px-1.5 text-[10px] font-medium">
@@ -505,15 +506,7 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                 </td>
                 <td className={WS_TD}>
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <span className="flex items-center gap-1">
-                      <span className={cn('truncate font-mono text-xs', !record.arn && 'text-muted-foreground')}>{record.arn || '—'}</span>
-                      {p.canUnfile && (isFiled || record.arn) && (
-                        <button type="button" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={() => p.onUnfile(record)}
-                          title="Take this return off Filed (with a reason). Its ARN, date and PDF are kept in the log.">
-                          <Undo2 className="h-3 w-3" />
-                        </button>
-                      )}
-                    </span>
+                    <span className={cn('truncate font-mono text-xs', !record.arn && 'text-muted-foreground')}>{record.arn || '—'}</span>
                     {sourceLine(record, ctx)}
                     {outcomeLine(ctx)}
                   </div>
@@ -626,32 +619,42 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                     />
                   </div>
                 </td>
-                <td className={cn(WS_TD, 'py-1 text-center', !p.canUnlockSheets && 'border-r-0')}>
-                  <button
-                    onClick={() => p.onOpenFiling(record)}
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded ${p.extReady ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}`}
-                    title={p.extReady
-                      ? `Log ${record.clientName || 'this client'} in and open the ${record.return_type} filing page — you do the CAPTCHA & submit with OTP/DSC`
-                      : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
-                  >
-                    <LogIn className="h-3.5 w-3.5" />
-                  </button>
+                <td className={cn(WS_TD, 'border-r-0 py-1 text-center')}>
+                  <div className="flex items-center justify-center gap-0.5">
+                    <button
+                      onClick={() => p.onOpenFiling(record)}
+                      className={`inline-flex h-8 w-8 items-center justify-center rounded ${p.extReady ? 'text-primary hover:bg-primary/10' : 'text-muted-foreground hover:bg-muted'}`}
+                      aria-label={`Log ${record.clientName || 'this client'} in on the GST portal`}
+                      title={p.extReady
+                        ? `Log ${record.clientName || 'this client'} in and open the ${record.return_type} filing page — you do the CAPTCHA & submit with OTP/DSC`
+                        : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
+                    >
+                      <LogIn className="h-3.5 w-3.5" />
+                    </button>
+                    <RowMenu
+                      label={`More actions for ${record.clientName || 'this client'}`}
+                      heading={`${record.clientName || ''} · ${record.return_type}`}
+                      items={[
+                        {
+                          key: 'unlock', label: 'Unlock for corrections', icon: <Unlock />,
+                          hidden: !(p.canUnlockSheets && record.is_locked),
+                          onSelect: () => p.onUnlock(record),
+                        },
+                        {
+                          key: 'unfile', label: 'Take off Filed…', icon: <Undo2 />, destructive: true,
+                          hidden: !(p.canUnfile && (isFiled || record.arn)),
+                          onSelect: () => p.onUnfile(record),
+                        },
+                      ]}
+                    />
+                  </div>
                 </td>
-                {p.canUnlockSheets && (
-                  <td className={cn(WS_TD, 'border-r-0 py-1 text-center')}>
-                    {record.is_locked && (
-                      <Button variant="ghost" size="sm" onClick={() => p.onUnlock(record)} className="h-7 px-2" title="Unlock this record (the ARN, filing date and PDF are kept)">
-                        <Unlock className="h-3 w-3" />
-                      </Button>
-                    )}
-                  </td>
-                )}
               </tr>
             );
           })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={p.canUnlockSheets ? 11 : 10} className="px-3 py-10 text-center text-muted-foreground">
+              <td colSpan={10} className="px-3 py-10 text-center text-muted-foreground">
                 <ClipboardCheck className="mx-auto mb-1.5 h-5 w-5" />
                 <div className="font-medium text-foreground">No records</div>
                 {records.length === 0 ? `No clients have ${returnType} selected.` : 'No records match your filters.'}

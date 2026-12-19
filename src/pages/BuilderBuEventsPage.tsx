@@ -7,8 +7,9 @@ import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader'
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
-import { WS_BTN, WS_PAGE, WS_TABLE_WRAP } from '@/components/workspace/theme';
+import { Note, SectionCard } from '@/components/gstr9/ui';
+import { InfoBanner, KpiStrip, MoreMenu } from '@/components/page';
+import { WS_BTN, WS_PAGE, WS_TABLE_WRAP, WS_TABS_LIST, WS_TR_TOTAL } from '@/components/workspace/theme';
 import { B_TABLE, B_TD, B_TD_NUM, B_TH, B_TH_NUM, B_TR, B_TR_HEAD } from '@/components/builder/theme';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -22,7 +23,7 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from 'sonner';
 import {
   ArrowLeft, Loader2, Plus, CalendarCheck, CheckCircle2, Send, Undo2, Trash2,
@@ -656,12 +657,14 @@ const BuilderBuEventsPage: React.FC = () => {
         }
       />
 
-      <Note>
-        A unit's cut-off is the <strong>earlier</strong> of the completion date (BU, or first occupation if that came first) and its dastavej date. Units
-        booked before it are taxed on their entire balance; units unbooked at cut-off fall under
-        Schedule III and are omitted from GSTR-1 and 3B altogether, feeding the TDR/FSI working instead.
+      <InfoBanner
+        lead={<>A unit&apos;s cut-off is the <strong>earlier</strong> of completion (BU, or first occupation if that came first) and its dastavej.</>}
+      >
+        <span title="Units unbooked at cut-off are omitted from GSTR-1 and 3B altogether, feeding the TDR/FSI working instead.">
+          Booked before it: taxed on the entire balance; unbooked: Schedule III, out of GSTR-1 and 3B, into the TDR/FSI working.
+        </span>
         {availableUnits.length < units.length && (
-          <>
+          <span className="text-muted-foreground">
             {' '}{units.filter((u) => !!u.bu_event_id).length} of {units.length} units are already closed
             against an earlier event
             {closedPreOnboardingCount > 0 && (
@@ -669,9 +672,9 @@ const BuilderBuEventsPage: React.FC = () => {
               closed before onboarding — resolved under the firm's earlier records, so this software
               never sweeps them</>
             )}.
-          </>
+          </span>
         )}
-      </Note>
+      </InfoBanner>
 
       {(() => {
         // A unit falls where its taxability arose: the earlier of its
@@ -679,11 +682,14 @@ const BuilderBuEventsPage: React.FC = () => {
         const buCount = events.filter((ev) => !isDeedOnly(ev)).length;
         return (
           <>
-            <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-sm">
+            <div role="tablist" aria-label="BU effect or dastavej" className={cn(WS_TABS_LIST, 'p-0.5')}>
               {([['bu', `BU Effect (${buCount})`], ['dastavej', `Dastavej (${units.filter((u) => u.dastavej_date).length})`]] as const).map(([k, label]) => (
                 <button
-                  key={k} type="button" onClick={() => setView(k)}
-                  className={cn('rounded px-3 py-1', view === k ? 'bg-background font-semibold shadow-sm' : 'text-muted-foreground')}
+                  key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
+                  className={cn(
+                    'inline-flex h-8 items-center rounded-sm px-3 text-sm font-medium transition-colors',
+                    view === k ? 'bg-primary text-primary-foreground shadow' : 'hover:bg-card hover:text-foreground',
+                  )}
                 >{label}</button>
               ))}
             </div>
@@ -808,54 +814,59 @@ const BuilderBuEventsPage: React.FC = () => {
                   )}
                   {ev.status !== 'POSTED' && cfDisputed > 0 && canOverrideBuAgreement() && (
                     <Button
-                      size="sm" className={WS_BTN} disabled={isSaving}
+                      variant="outline" size="sm" className={WS_BTN} disabled={isSaving}
                       onClick={() => openApprove(ev)}
                       title="Approve the values the client gave with its disputes"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Approve client's values ({cfDisputed})
                     </Button>
                   )}
-                  {ev.status !== 'POSTED' && cfOutstanding > 0 && canOverrideBuAgreement() && (
-                    <Button
-                      variant="outline" size="sm" className={WS_BTN} disabled={isSaving}
-                      onClick={() => void handleAcceptAgreement(
-                        ev,
-                        taxable.filter((r) => !isAgreementCleared(cfByUnit.get(r.unit_id)?.status)).map((r) => r.unit_id),
-                      )}
-                      title="Accept the agreement value without the client's confirmation"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Accept all outstanding ({cfOutstanding})
-                    </Button>
-                  )}
                   {canPost && ev.status !== 'POSTED' && (
-                    <>
-                      <Button
-                        size="sm" className={WS_BTN} onClick={() => void handlePost(ev)} disabled={isSaving}
-                        title={cfOutstanding > 0 ? `${cfOutstanding} unit(s) still awaiting client confirmation` : undefined}
-                      >
-                        <Send className="h-3.5 w-3.5" /> Post
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleDelete(ev)} aria-label="Delete event">
-                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                      </Button>
-                    </>
+                    <Button
+                      size="sm" className={WS_BTN} onClick={() => void handlePost(ev)} disabled={isSaving}
+                      title={cfOutstanding > 0 ? `${cfOutstanding} unit(s) still awaiting client confirmation` : undefined}
+                    >
+                      <Send className="h-3.5 w-3.5" /> Post
+                    </Button>
                   )}
                   {canPost && ev.status === 'POSTED' && (
                     <Button variant="outline" size="sm" className={WS_BTN} onClick={() => handleUnpost(ev)} disabled={isSaving}>
                       <Undo2 className="h-3.5 w-3.5" /> Unpost
                     </Button>
                   )}
+                  <MoreMenu
+                    label="More for this BU event"
+                    className="h-8 w-8"
+                    items={[
+                      {
+                        key: 'acceptAll', label: `Accept all outstanding (${cfOutstanding})`, icon: <CheckCircle2 />,
+                        hidden: !(ev.status !== 'POSTED' && cfOutstanding > 0 && canOverrideBuAgreement()),
+                        disabled: isSaving, reason: 'Saving…',
+                        onSelect: () => void handleAcceptAgreement(
+                          ev,
+                          taxable.filter((r) => !isAgreementCleared(cfByUnit.get(r.unit_id)?.status)).map((r) => r.unit_id),
+                        ),
+                      },
+                      {
+                        key: 'delete', label: 'Delete event', icon: <Trash2 />, destructive: true,
+                        hidden: !(canPost && ev.status !== 'POSTED'),
+                        onSelect: () => { void handleDelete(ev); },
+                      },
+                    ]}
+                  />
                 </>
               )}
             >
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                <KpiTile label="Taxable units" value={taxable.length} />
-                <KpiTile label="Unbooked (Sch. III)" value={unbooked.length} />
-                <KpiTile label="Differential value" value={formatINR(tot.diff)} />
-                <KpiTile label="Taxable value" value={formatINR(tot.taxable)} />
-                <KpiTile label="CGST + SGST" value={formatINR(tot.cgst + tot.sgst)} />
-                <KpiTile label="Interest u/s 50" value={tot.interest > 0 ? formatINR(tot.interest) : '—'} tone={tot.interest > 0 ? 'warn' : 'neutral'} />
-              </div>
+              <KpiStrip
+                items={[
+                  { key: 'taxable', label: 'Taxable units', value: taxable.length },
+                  { key: 'unbooked', label: 'Unbooked (Sch. III)', value: unbooked.length },
+                  { key: 'diff', label: 'Differential value', value: formatINR(tot.diff) },
+                  { key: 'taxableValue', label: 'Taxable value', value: formatINR(tot.taxable) },
+                  { key: 'tax', label: 'CGST + SGST', value: formatINR(tot.cgst + tot.sgst) },
+                  { key: 'interest', label: 'Interest u/s 50', value: tot.interest > 0 ? formatINR(tot.interest) : '—', tone: tot.interest > 0 ? 'warn' : 'neutral' },
+                ]}
+              />
 
               {(lastReq || answers.length > 0) && (
                 <div className="space-y-0.5 text-xs text-muted-foreground">
@@ -900,18 +911,17 @@ const BuilderBuEventsPage: React.FC = () => {
               )}
 
               {ev.status === 'POSTED' && (
-                <Note tone="warn">
-                  These units are taxed in full. GST law gives no bad-debt relief, so if a booking
-                  cancels the tax is recoverable only through a credit note u/s 34 — deadline{' '}
+                <InfoBanner tone="warn" lead="Taxed in full.">
+                  No bad-debt relief: if a booking cancels, the tax comes back only through a credit note u/s 34 — deadline{' '}
                   <strong>{creditNoteDeadline(ev.posting_period)}</strong>.
-                </Note>
+                </InfoBanner>
               )}
 
               {isOpen && (
                 <Table className={B_TABLE} containerClassName={cn(WS_TABLE_WRAP, 'max-h-[70vh]')}>
                   <TableHeader>
                     <TableRow className={B_TR_HEAD}>
-                      <TableHead className={B_TH}>Unit</TableHead>
+                      <TableHead className={cn(B_TH, 'left-0 z-20')}>Unit</TableHead>
                       <TableHead className={B_TH}>Cut-off</TableHead>
                       <TableHead className={B_TH}>Status at cut-off</TableHead>
                       <TableHead className={B_TH_NUM}>Rate</TableHead>
@@ -931,7 +941,7 @@ const BuilderBuEventsPage: React.FC = () => {
                       const u = units.find((x) => x.id === r.unit_id);
                       return (
                         <TableRow key={r.id} className={cn(B_TR, !r.booked_at_cutoff && 'opacity-60')}>
-                          <TableCell className={cn(B_TD, 'font-medium')}>{u?.unit_no || '—'}</TableCell>
+                          <TableCell className={cn(B_TD, 'sticky left-0 z-[5] bg-card font-medium')}>{u?.unit_no || '—'}</TableCell>
                           <TableCell className={cn(B_TD, 'whitespace-nowrap')}>
                             {r.cut_off_date}
                             <span className="block text-[11px] text-muted-foreground">
@@ -1085,6 +1095,21 @@ const BuilderBuEventsPage: React.FC = () => {
                       );
                     })}
                   </TableBody>
+                  {taxable.length > 0 && (
+                    <TableFooter className={cn(WS_TR_TOTAL, 'border-t-0')}>
+                      <TableRow className={B_TR_HEAD}>
+                        <TableCell className={cn(B_TD, 'sticky left-0 z-[5] bg-muted font-semibold')} colSpan={7}>
+                          Total ({taxable.length} taxable unit{taxable.length === 1 ? '' : 's'})
+                        </TableCell>
+                        <TableCell className={cn(B_TD_NUM, 'font-semibold')}>{formatINR(tot.diff)}</TableCell>
+                        <TableCell className={cn(B_TD_NUM, 'font-semibold')}>{formatINR(tot.taxable)}</TableCell>
+                        <TableCell className={cn(B_TD_NUM, 'font-semibold')}>{formatINR(tot.cgst)}</TableCell>
+                        <TableCell className={cn(B_TD_NUM, 'font-semibold')}>{formatINR(tot.sgst)}</TableCell>
+                        <TableCell className={cn(B_TD_NUM, 'font-semibold')}>{tot.interest > 0 ? formatINR(tot.interest) : '—'}</TableCell>
+                        <TableCell className={B_TD} />
+                      </TableRow>
+                    </TableFooter>
+                  )}
                 </Table>
               )}
             </SectionCard>
