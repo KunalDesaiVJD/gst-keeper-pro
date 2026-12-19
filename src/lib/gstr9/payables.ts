@@ -153,3 +153,15 @@ export function cgDrc03LegacyFor(period: { status?: string | null; locked_at?: s
   if (!period.locked_at) return true;
   return new Date(period.locked_at).getTime() < new Date(CG_DRC03_FROM).getTime();
 }
+
+/**
+ * Rule 86B (18 Dec 2026): a month above ₹50 lakh whose output tax was paid more than 99% from the credit ledger
+ * owes the shortfall in cash with interest u/s 50 (rule86b.ts). Workings locked before keep no such line.
+ */
+export const R86B_FROM = '2026-12-18T09:00:00Z';
+
+export function r86bLegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(R86B_FROM).getTime();
+}

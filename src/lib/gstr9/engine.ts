@@ -56,6 +56,7 @@ import { getPath, pnum, portalPathLabel } from './portalParser';
 import { computeRule42, R42_CLASS_COUNTS, R42_NON_TAXABLE_LEGACY, type R42Tag, type Rule42Result } from './rule42';
 import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './builderAdvances';
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
+import { computeRule86B, type Rule86BResult } from './rule86b';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
@@ -340,6 +341,8 @@ export interface Workings {
   r42: Rule42Result & { tagged: Record<R42Tag, Tax>; books: { e: number; f: number } };
   /** Rule 43 working (capital goods in common use), on the same switch as Rule 42. */
   r43: Rule43Result;
+  /** Rule 86B (rule86b.ts): month by month, the exceptions and the shortfall in cash; null for a working locked before R86B_FROM. */
+  r86b: Rule86BResult | null;
   /** Builder clients: the approved Builder ITC Reversal workings posted in this FY (7C / 7D with the working on). */
   builderRev: BuilderReversalYear;
   /** The turnover method (E ÷ F) of the working is used (off: builder project credit only, or carpet mode). */
@@ -569,6 +572,8 @@ export interface Workings {
     drc03Bvp: Tax;
     /** GSTR-9C Tables 11 and 16: additional amount payable above clause 9 / row 3 (Payables c11 + c16), both sides. */
     c9c: Tax;
+    /** Rule 86B shortfall in cash with its interest u/s 50 (Payables r86b + r86bInterest, output side). */
+    r86b?: Tax;
     total: Tax; // signed, as the Excel's D46: payables.output.net + payables.input.net
     payable: Tax; // = payables.totals.payable: MAX(net, 0) per side and head
     excessPaid: Tax; // MIN(net, 0) per side and head, shown positive
@@ -1427,6 +1432,21 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     { key: 'rcm', label: 'RCM to be paid (Annexure-3 row 2)', value: rcmToPay },
     { key: 'other', label: 'Other payments — output (Annexure-3 row 4)', value: otherOf('output') },
   ];
+  // Rule 86B (18 Dec 2026): a month above ₹50 lakh whose output tax was paid more than 99% from the credit
+  // ledger, with no exception, owes the shortfall in cash with interest u/s 50. Its own money: an excess paid
+  // elsewhere on the output side does not pay it (own), and no DRC-03 line of the books-vs-portal family absorbs
+  // it (sameMoney below names only clause 9, Table 11 and row 4). Locked before R86B_FROM: not checked.
+  const r86b = ctx.r86bLegacy ? null : computeRule86B({
+    financialYear: ctx.financialYear, gstin: ctx.gstin, legalName: ctx.clientName,
+    returns: ctx.r86bReturns, refunds: ctx.r86bRefunds, doc: G.r86b ?? null,
+    quarterlyEnds: ctx.quarterlyEnds ?? (ctx.quarterly ? ['jun', 'sep', 'dec', 'mar'] : []), activeMonths: ctx.activeMonths,
+  });
+  if (r86b && isNonZeroT(r86b.shortfall)) {
+    outputComponents.push(
+      { key: 'r86b', label: 'Rule 86B: output tax paid from the credit ledger above 99% in months above ₹50 lakh, to be paid in cash', value: r86b.shortfall, own: true },
+      { key: 'r86bInterest', label: `Interest u/s 50 on the Rule 86B shortfall (each month from its GSTR-3B due date to ${r86b.interestTo})`, value: r86b.interest, own: true },
+    );
+  }
   let payOutput = payableSide('output', outputComponents);
   // POSITION (12 Dec 2026): Rule 43 runs on the capital goods register's common-use assets, so its shortfall and
   // interest reach Payables whenever the register holds one in the year, whether or not the Rule 42 switch
@@ -2291,6 +2311,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ctx,
     tolerance: tol,
     r43,
+    r86b,
     builderRev,
     r42Turnover,
     carpet,
@@ -2343,6 +2364,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       writeOff: addT(...payInput.components.filter((c) => c.key === 'woff' || c.key === 'woffInterest').map((c) => c.value)),
       drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
       c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
+      r86b: addT(...payOutput.components.filter((c) => c.key === 'r86b' || c.key === 'r86bInterest').map((c) => c.value)),
       total: ann3Total, payable: ann3Payable, excessPaid: ann3Excess, alreadyPaid,
       balance: ann3Balance,
     },

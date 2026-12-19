@@ -19,6 +19,8 @@
 // lock, guard and the change log hold). Every request's tokens are recorded per
 // user in assistant_usage.
 //
+// Mode 'rule86b_entity' (18 Dec 2026): { mode, clientId, financialYear } → whether the client is a Government
+// Department, PSU, local authority or statutory body under rule 86B (rule86bEntity.ts).
 // Mode 'writeoff_effect' (body.mode, 18 Dec 2026): { mode, clientId, financialYear, ledger, remark, figures } → what a
 // kasar / vatav, discount or write-off ledger is and its ITC treatment, with reasoning (writeOffEffect.ts).
 // Mode 'remark_effect' (body.mode, 25 Nov 2026): { mode, clientId, financialYear, line, remark, figures, carried } → the GSTR-9
@@ -40,6 +42,7 @@ import { checkFilters, cleanRows, orFilterText, searchDocs, selectList, tableAll
 import { parseRemarkRequest, RECORD_EFFECT_TOOL, remarkSystemPrompt, remarkUserText, validateEffect, type RemarkEffect } from './remarkEffect.ts';
 import { RECORD_WRITEOFF_TOOL, parseWriteOffRequest, validateWriteOff, writeOffSystemPrompt, writeOffUserText, type WriteOffReading } from './writeOffEffect.ts';
 import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSystemPrompt, varianceUserText, type VarianceAnswer } from './varianceSummary.ts';
+import { entitySystemPrompt, entityUserText, parseEntityRequest, RECORD_ENTITY_TOOL, validateEntity, type EntityReading } from './rule86bEntity.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -430,6 +433,29 @@ async function varianceSummaryMode(sb: SupabaseClient, body: Record<string, unkn
   return json(200, { ok: true, summary: r.value });
 }
 
+// ── Mode 'rule86b_entity' (18 Dec 2026): whether the client is a Government Department, PSU, local authority or
+// statutory body (rule 86B first proviso (e)), from its own record (rule86bEntity.ts). The app keeps the reading
+// on the working and shows its reason; the name is read here, never taken from the request.
+async function rule86bEntityMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const parsed = parseEntityRequest(body);
+  if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
+  const blocked = await optedOut(sb);
+  if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: its name is not sent to the assistant.' });
+  const { data: c } = await sb.from('clients').select('name, gstin').eq('id', parsed.clientId).maybeSingle();
+  if (!c?.name) return json(200, { ok: false, error: 'The client could not be read.' });
+  const { data: v } = c.gstin
+    ? await sb.from('vendor_gstin_latest').select('trade_name, constitution').eq('gstin', c.gstin).maybeSingle()
+    : { data: null };
+  const r = await oneToolCall<EntityReading>(sb, gate, {
+    system: entitySystemPrompt(), tool: RECORD_ENTITY_TOOL,
+    user: entityUserText({ name: c.name, gstin: c.gstin ?? '', tradeName: v?.trade_name ?? null, constitution: v?.constitution ?? null }, parsed.financialYear),
+    validate: validateEntity, what: 'a reading',
+  });
+  if ('error' in r) return json(200, { ok: false, error: `The assistant could not read the client: ${r.error}` });
+  return json(200, { ok: true, reading: { ...r.value, name: c.name } });
+}
+
 Deno.serve(async (req) => {
   await loadFirm();
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
@@ -443,6 +469,7 @@ Deno.serve(async (req) => {
   const { actorId, role, who, settings } = gate;
   if (body.mode === 'remark_effect') return remarkEffectMode(sb, body, gate);
   if (body.mode === 'variance_summary') return varianceSummaryMode(sb, body, gate);
+  if (body.mode === 'rule86b_entity') return rule86bEntityMode(sb, body, gate);
   if (body.mode === 'writeoff_effect') return writeOffEffectMode(sb, body, gate);
   const allowFill = settings?.allow_fill !== false;
 

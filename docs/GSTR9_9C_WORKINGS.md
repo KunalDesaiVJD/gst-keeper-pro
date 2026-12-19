@@ -1560,3 +1560,45 @@ Kunal: "in this pull from portal button, also pull refund data directly from por
   6. Flagged for a person, never guessed: an application with no head-wise RFD-01, a sanction status with no RFD-06 on record, an RFD-06 that does not account for the whole claim, an order whose heads were not read, an APL-04 or rectification order on the case.
 - **Exports**: Table 15 in the GSTR-9 PDF / Excel carries a note naming the source when it was filled from the portal.
 - Check: `node scripts/verify-gstr9-t15-portal.mjs`.
+
+## 24. Rule 86B: at least 1% of the output tax in cash (18 Dec 2026)
+
+Kunal (18 Dec 2026): Rule 86B is checked with no human effort, and any shortfall goes to Payables by itself.
+
+- **Law** (read live 18 Dec 2026): rule 86B, inserted by N/N 94/2020-CT from 1 January 2021, not amended since. In a
+  month whose value of taxable supply other than exempt and zero-rated supply exceeds ₹50 lakh, the credit ledger
+  may pay at most 99% of the output tax. Exceptions: (a) income tax above ₹1 lakh in each of the last two FYs,
+  (b) / (c) a refund above ₹1 lakh of unutilised ITC (zero-rated without tax, or inverted duty) received in the
+  preceding FY, (d) cash above 1% of the output tax cumulatively up to the month, (e) a Government Department, PSU,
+  local authority or statutory body; and the Commissioner's removal (second proviso).
+- **Data** (`src/lib/gstr9/rule86b.ts`, read by `rule86bLoad.ts`): the as-filed GSTR-3B summaries of the FY pulled
+  from the portal (`gst_filed_returns` GSTR3B): 3.1(a) value, 3.1(a) + (b) tax, and the 6.1 totals `tt_val`
+  (`tt_csh_pd`, `tt_itc_pd`). On 1,141 live summaries cash + credit = 3.1(a) + (b) + (d) tax + interest + late fee
+  for 98%; credit can pay none of RCM, interest or fee, so **cash that paid the output tax = cash less RCM, interest
+  and late fee**, and credit the rest of the output tax (this also reads the 2% that do not tie). Read again with
+  Payables' live data (`refreshLive`).
+- **Exceptions, decided without a person:** (e) from the PAN inside the GSTIN (4th character G = Government, L =
+  local authority; P, H, F, E can be none of them); for C, J, A, B, T the GST Assistant reads the legal name (Edge
+  Function `gst-assistant` mode `rule86b_entity`, `rule86bEntity.ts`; a low-confidence yes counts as no), asked once
+  when a month would otherwise be short and kept on the working (`gstr9.r86b.entity`, read again when the name
+  changes). (b) / (c) from the refund applications synced from the portal (`EXPWOP`, `SEZWOP`, `INVITC`, sanctioned,
+  above ₹1 lakh, filed in the preceding FY or the 60 days before it, rule 91(2)); **POSITION: a partly sanctioned
+  refund whose sanctioned amount is not on the portal record counts on its claim.** (d) month by month.
+- **POSITION (Kunal, 18 Dec 2026, decision card): the income-tax exception (a) is not established unless recorded.**
+  The app holds no income-tax data, so the shortfall goes to Payables; the preparer records the exception once on
+  the working (GSTR-9 › Table 9 › Rule 86B, with ITR / challan references; or the Commissioner's order), and the
+  line comes off. Recorded and taken off go to the revision history.
+- **Shortfall:** per month, credit used above 99% of the output tax (= 1% less cash), the month's own (later excess
+  cash does not pay it), split over the heads in proportion to the month's output tax. Interest u/s 50 at 18% from
+  the month's GSTR-3B due date to the GSTR-9 due date (31 December after the FY); the DRC-03 recomputes it to the
+  day paid.
+- **Payables:** output side, `r86b` and `r86bInterest`, `own` (no excess elsewhere on the side absorbs them, and no
+  books-vs-portal DRC-03 line counts them as its money), Annexure-3's next row, E1, and the new paper C2B. Set off
+  by DRC-03 in the register as usual.
+- **Not judged** (listed, never carried): a month above ₹50 lakh whose 3B is not pulled or has no 6.1 totals; a
+  quarterly 3B between ₹50 lakh and ₹1.5 crore (the month-wise value is not known); above ₹1.5 crore it is judged
+  on the quarter. Months before January 2021 are out.
+- **Shown** on GSTR-9 › Table 9 (Rule86BCard: exceptions with their reasons, the month table, the totals), and as a
+  line on Overview and Review.
+- Workings locked before `R86B_FROM` (`payables.ts`) keep no Rule 86B line while locked.
+- Check: `node scripts/verify-gstr9-rule86b.mjs`.
