@@ -67,7 +67,7 @@ follow the tab shown. Prepare, send back, withdraw and
 unlock can be done from the register; verify and review & lock happen
 only inside the working, which saves everything and checks the open
 differences first — the register links straight to the sign-off dialog
-there. The register exports to Excel (the clients shown, Big4 working paper). Layout (19 Dec 2026): a title strip with the year's due date and days left, the rules behind "How it is decided"; six summary tiles (To file, Turnover needed, Waiting on me, Not allotted, Locked, Filed on GST portal) and a sign-off pipeline bar, each of which sets the grid's filter when pressed (again to take it off); one toolbar (tabs, search, Whose work, Pull filed status, Excel, reload, More: hide inactive, bulk allot); the GST portal filter bar; and a "Filtered by" line naming every filter in force, each removable, with Clear all. Inside a working, a chip next to
+there. The register exports to Excel (the clients shown, Big4 working paper). Layout (19 Dec 2026): a title strip with the year's due date and days left, the rules behind "How it is decided"; six summary tiles (To file, Turnover needed, Waiting on me, Not allotted, Locked, Filed on GST portal) and a sign-off pipeline bar, each of which sets the grid's filter when pressed (again to take it off); one toolbar (tabs, search, Whose work, Pull filed status, Excel, reload, More: bulk allot); the GST portal filter bar; and a "Filtered by" line naming every filter in force, each removable, with Clear all. Inside a working, a chip next to
 Save shows the client's applicability, and the 9C step says when 9C is not
 required.
 
@@ -1135,12 +1135,13 @@ date to the day before the earlier of Inactive from and the registration's
 Cancellation Date (`registration_cancellation_date`). A month with one active day
 is an active month.
 
-- **Register:** the client stays listed (part year, "inactive from dd/mm/yyyy") in
-  every FY its active period touches; an FY that starts after the date is "Inactive
-  before FY". Since 19 Dec 2026 every client ticked for GSTR-9 / 9C (Clients ›
-  Services) is listed whether active or not, so the register's count equals the
-  Services tick count; an inactive one is marked "inactive" and muted, and More ›
-  Hide inactive clients takes those off (a tick without a date, or an FY wholly after it).
+- **Superseded 19 Dec 2026 (the firm):** "Inactive at hand" and its Inactive from date
+  are about **return filing only** and have no effect on GSTR-9 / 9C. The Services tick
+  for GSTR-9 / 9C overrides them: every ticked client is listed on the register as an
+  active client (no inactive tag, no greying, no hide switch; the count equals the
+  Services tick count), and the year's working runs to the registration's cancellation
+  date only (`activePeriod` is no longer given `inactiveFrom`). A row is greyed only when
+  GSTR-9 is Not applicable for the year.
 - **Applicability (position):** the ₹2 crore / ₹5 crore limits still read the FY's
   aggregate turnover, never pro-rated.
 - **Working:** `computeWorkings` takes `ctx.activeMonths`; months outside are never
