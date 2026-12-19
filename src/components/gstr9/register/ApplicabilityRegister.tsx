@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarClock, CloudDownload, Download, FileCheck2, Info, Landmark, Loader2, Lock, MoreHorizontal, PencilLine, RefreshCw, Search, ShieldAlert, UserCheck, Users, X } from 'lucide-react';
+import { CalendarClock, CloudDownload, Download, Info, Landmark, Loader2, Lock, MoreHorizontal, RefreshCw, Search, ShieldAlert, UserCheck, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
@@ -861,8 +861,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
 
   const anyFilter = filter !== 'all' || view !== 'all' || !!stageFilter || !!personFilter || !!filingFilter || !!needle;
   const clearAll = () => { focusOn({}); setQ(''); };
-  const VIEW_LABEL: Record<View, string> = { turn: 'Waiting on me', pool: 'Any manager can sign', mine: 'Allotted to me', all: 'Everyone' };
-  const TAB_LABEL: Record<Filter, string> = { all: 'All', file: 'To file', needed: 'Turnover needed', exempt: 'Exempt — not filing', na: 'Not applicable' };
 
   return (
     <RegisterSignoffContext.Provider value={signoffCtx}>
@@ -911,28 +909,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         </span>
       </div>
 
-      {/* Summary: six tiles that set the filter, then the year's sign-off pipeline. */}
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-6">
-        <SummaryTile
-          icon={FileCheck2}
-          label="To file"
-          value={file9.length}
-          sub={`9C ${file9c.length} · ${file9.filter((r) => r.a.gstr9 === 'required').length} required · ${file9.filter((r) => r.a.gstr9 === 'exempt').length} by wish${overriddenN ? ` · ${overriddenN} overridden` : ''}`}
-          pressed={isFocus({ tab: 'file' })}
-          onClick={() => toggleFocus({ tab: 'file' })}
-          title={`GSTR-9 to file: ${file9.length}; GSTR-9C to prepare: ${file9c.length} (${file9c.filter((r) => r.a.gstr9c === 'required').length} required, ${file9c.filter((r) => r.a.gstr9c === 'exempt').length} at the client's wish)`}
-        />
-        <SummaryTile
-          icon={PencilLine}
-          label="Turnover needed"
-          value={counts.needed}
-          ratio={applicable.length ? entered / applicable.length : null}
-          sub={`${fmtCount(entered, applicable.length)} typed`}
-          tone={counts.needed ? 'warn' : 'ok'}
-          pressed={isFocus({ tab: 'needed' })}
-          onClick={() => toggleFocus({ tab: 'needed' })}
-          title={applicable.length - entered ? `${applicable.length - entered} still to type` : 'Every client that files has a turnover'}
-        />
+      {/* Summary (v3): five tiles that set the filter (To file and Turnover needed are tabs below), then the year's sign-off pipeline. */}
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
         <SummaryTile
           icon={UserCheck}
           label="Waiting on me"
@@ -957,11 +935,21 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
             : undefined}
         />
         <SummaryTile
+          icon={CalendarClock}
+          label="Stuck 14 days or more"
+          value={stuck}
+          sub={stuck ? 'No step signed for 14 days or more' : 'Every working moved in the last 14 days'}
+          tone={stuck ? 'error' : file9.length ? 'ok' : 'neutral'}
+          pressed={isFocus({ tab: 'file', stage: 'stuck' })}
+          onClick={() => toggleFocus({ tab: 'file', stage: 'stuck' })}
+          title="Workings to file where no sign-off step has moved for 14 days or more"
+        />
+        <SummaryTile
           icon={Lock}
           label="Locked"
           value={fmtCount(lockedN, file9.length)}
           ratio={file9.length ? lockedN / file9.length : null}
-          sub={`${toPrepare} prepare · ${toVerify} verify · ${toReview} review${changedN ? ` · ${changedN} changed` : ''}${stuck ? ` · ${stuck} stuck 14d+` : ''}`}
+          sub={`${toPrepare} prepare · ${toVerify} verify · ${toReview} review${changedN ? ` · ${changedN} changed` : ''}`}
           tone={file9.length && lockedN === file9.length ? 'ok' : sentBack || changedN || stuck ? 'warn' : 'neutral'}
           pressed={isFocus({ tab: 'file', stage: 'locked' })}
           onClick={() => toggleFocus({ tab: 'file', stage: 'locked' })}
@@ -997,27 +985,17 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         />
       </section>
 
-      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="space-y-2">
+      {/* The table card (v3): tabs with the page's actions, then search and filters, then the grid. */}
+      <section className="space-y-2.5 rounded-xl border bg-card p-3 shadow-sm" aria-label="Clients">
+      <Tabs value={filter} onValueChange={(v) => setFilter(v as Filter)} className="space-y-2.5">
         <StepTabsList
           label="Show"
           value={filter}
           actions={
             <>
-              <div className="relative w-56">
-                <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search client or GSTIN…" className="h-8 pl-7 text-xs" aria-label="Search clients" />
-              </div>
-              <Select value={view} onValueChange={(v) => setView(v as View)}>
-                <SelectTrigger className="h-8 w-auto min-w-[11rem] gap-1.5 text-xs" aria-label="Whose work">
-                  <span className="text-muted-foreground">Whose work:</span> <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="turn" className="text-xs">Waiting on me{viewCounts.turn ? ` (${viewCounts.turn})` : ''}</SelectItem>
-                  {me.mayReview && <SelectItem value="pool" className="text-xs">Any manager can sign{viewCounts.pool ? ` (${viewCounts.pool})` : ''}</SelectItem>}
-                  <SelectItem value="mine" className="text-xs">Allotted to me{viewCounts.mine ? ` (${viewCounts.mine})` : ''}</SelectItem>
-                  <SelectItem value="all" className="text-xs">Everyone</SelectItem>
-                </SelectContent>
-              </Select>
+              <Button type="button" size="sm" variant="outline" className="h-8" onClick={exportXlsx} disabled={!rows.length} title="The clients shown, as a Big4 Excel working paper">
+                <Download className="mr-1 h-3.5 w-3.5" /> Excel
+              </Button>
               {!readOnly && (
                 <Button type="button" size="sm" className="h-8" onClick={openPull} disabled={loading || !!pulling}
                   title="Read each client's GSTR-9 / 9C filed status, ARN and date of filing from the GST portal (browser extension)">
@@ -1025,13 +1003,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                   {pulling ? `Pulling ${pulling.ids.length}…` : 'Pull filed status'}
                 </Button>
               )}
-              <Button type="button" size="sm" variant="outline" className="h-8" onClick={exportXlsx} disabled={!rows.length} title="The clients shown, as a Big4 Excel working paper">
-                <Download className="mr-1 h-3.5 w-3.5" /> Excel
-              </Button>
-              <Button type="button" size="sm" variant="outline" className="h-8 w-8 p-0" onClick={() => { void load(); void loadFilings(); }} disabled={loading} aria-label="Reload" title="Reload">
-                {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-              </Button>
-              {me.canAllot && !readOnly && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions" title="More">
@@ -1039,6 +1010,11 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuItem className="text-xs" disabled={loading} onSelect={() => { void load(); void loadFilings(); }}>
+                    <RefreshCw className="mr-2 h-3.5 w-3.5" /> Reload
+                  </DropdownMenuItem>
+                  {me.canAllot && !readOnly && (
+                    <>
                       <DropdownMenuLabel className="text-xs text-muted-foreground">Work</DropdownMenuLabel>
                       <DropdownMenuItem className="text-xs" disabled={!allotScope.length} onSelect={() => setBulkOpen(true)}>
                         <Users className="mr-2 h-3.5 w-3.5" /> Allot the {allotScope.length} shown…
@@ -1048,67 +1024,86 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                           <Users className="mr-2 h-3.5 w-3.5" /> Allot the {unallottedN} without a preparer…
                         </DropdownMenuItem>
                       )}
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
-              )}
             </>
           }
         >
           <StepTab value="all">All <CountBadge n={counts.all} label="clients" /></StepTab>
-          <StepTab value="file">To file <CountBadge n={counts.file} label="clients" /></StepTab>
-          <StepTab value="needed">Turnover needed <CountBadge n={counts.needed} label="clients" /></StepTab>
-          <StepTab value="exempt">Exempt — not filing <CountBadge n={counts.exempt} label="clients" /></StepTab>
+          <StepTab value="file" title={`GSTR-9 to file ${file9.length}; GSTR-9C ${file9c.length}; ${file9.filter((r) => r.a.gstr9 === 'required').length} required, ${file9.filter((r) => r.a.gstr9 === 'exempt').length} at the client's wish${overriddenN ? `; ${overriddenN} overridden` : ''}`}>To file <CountBadge n={counts.file} label="clients" /></StepTab>
+          <StepTab value="needed" title={`${fmtCount(entered, applicable.length)} turnovers typed`}>Turnover needed <CountBadge n={counts.needed} label="clients" /></StepTab>
+          <StepTab value="exempt">Exempt, not filing <CountBadge n={counts.exempt} label="clients" /></StepTab>
           <StepTab value="na">Not applicable <CountBadge n={counts.na} label="clients" /></StepTab>
         </StepTabsList>
 
-        {/* The GST portal's filed status, each return on its own, as one bar of filters. */}
-        <div role="group" aria-label="Filter by GST portal filed status" className="flex flex-wrap items-center gap-x-1 gap-y-1.5 rounded-lg border bg-card px-2 py-1.5 text-xs">
-          <span className="inline-flex items-center gap-1.5 px-1.5 font-semibold uppercase tracking-wide text-muted-foreground"><Landmark className="h-3.5 w-3.5" aria-hidden /> On the GST portal</span>
-          {([
-            ['GSTR-9', [['g9_filed', 'Filed', pc.g9_filed, 'good'], ['g9_pending', 'Pending', pc.g9_pending, 'warn'], ['g9_overdue', 'Overdue', pc.g9_overdue, 'bad'], ['g9_not_pulled', 'Not pulled', pc.g9_not_pulled, 'muted']]],
-            ['GSTR-9C', [['g9c_filed', 'Filed', pc.g9c_filed, 'good'], ['g9c_pending', 'Pending', pc.g9c_pending, 'warn'], ['g9c_overdue', 'Overdue', pc.g9c_overdue, 'bad'], ['g9c_not_pulled', 'Not pulled', pc.g9c_not_pulled, 'muted']]],
-            ['Together', [['all_filed', 'Every return filed', pc.all_filed, 'good'], ['g9_filed_9c_open', '9 filed · 9C pending', pc.g9_filed_9c_open, 'warn']]],
-          ] as Array<[string, Array<[PortalFilter, string, number, FilingTone]>]>).map(([group, chips]) => (
-            <div key={group} className="flex flex-wrap items-center gap-1 border-l pl-2 first-of-type:border-l-0">
-              <span className="mr-0.5 font-medium text-foreground/70">{group}</span>
-              {chips.filter(([k, , n]) => n > 0 || !k.endsWith('_overdue') || filingFilter === k).map(([k, label, n, tone]) => (
-                <button key={k} type="button" aria-pressed={filingFilter === k} onClick={() => pickFilingFilter(k)}
-                  title={`${PORTAL_FILTER_LABEL[k]}: ${n} client${n === 1 ? '' : 's'}`}
-                  className={cn(
-                    'inline-flex h-7 items-center gap-1 rounded-full border px-2.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    filingFilter === k ? 'border-primary bg-primary font-semibold text-primary-foreground' : 'bg-card hover:bg-muted',
-                  )}>
-                  {filingFilter !== k && <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', TONE_DOT[tone])} />}
-                  {label}
-                  <span className={cn('tabular-nums', filingFilter === k ? '' : 'text-muted-foreground')}>{n}</span>
-                </button>
+        {/* Search and the two filters; the GST portal's filed status, each return on its own, folds into one select with its counts. */}
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search client or GSTIN" className="h-9 pl-8 text-xs" aria-label="Search clients" />
+          </div>
+          <Select value={view} onValueChange={(v) => setView(v as View)}>
+            <SelectTrigger className="h-9 w-auto min-w-[12rem] gap-1.5 text-xs" aria-label="Whose work">
+              <span className="text-muted-foreground">Whose work:</span> <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="turn" className="text-xs">Waiting on me{viewCounts.turn ? ` (${viewCounts.turn})` : ''}</SelectItem>
+              {me.mayReview && <SelectItem value="pool" className="text-xs">Any manager can sign{viewCounts.pool ? ` (${viewCounts.pool})` : ''}</SelectItem>}
+              <SelectItem value="mine" className="text-xs">Allotted to me{viewCounts.mine ? ` (${viewCounts.mine})` : ''}</SelectItem>
+              <SelectItem value="all" className="text-xs">Everyone</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={filingFilter ?? 'any'} onValueChange={(v) => (v === 'any' ? setFilingFilter(null) : filingFilter !== v && pickFilingFilter(v as PortalFilter))}>
+            <SelectTrigger className="h-9 w-auto min-w-[11rem] gap-1.5 text-xs" aria-label="Filter by GST portal filed status">
+              <span className="text-muted-foreground">On portal:</span> {filingFilter ? PORTAL_FILTER_LABEL[filingFilter] : 'Any status'}
+            </SelectTrigger>
+            <SelectContent className="w-64">
+              <SelectItem value="any" className="text-xs">Any status</SelectItem>
+              {([
+                ['GSTR-9 on the portal', [['g9_filed', 'Filed', pc.g9_filed, 'good'], ['g9_pending', 'Pending', pc.g9_pending, 'warn'], ['g9_overdue', 'Overdue', pc.g9_overdue, 'bad'], ['g9_not_pulled', 'Not pulled', pc.g9_not_pulled, 'muted']]],
+                ['GSTR-9C on the portal', [['g9c_filed', 'Filed', pc.g9c_filed, 'good'], ['g9c_pending', 'Pending', pc.g9c_pending, 'warn'], ['g9c_overdue', 'Overdue', pc.g9c_overdue, 'bad'], ['g9c_not_pulled', 'Not pulled', pc.g9c_not_pulled, 'muted']]],
+                ['Together', [['all_filed', 'Every return filed', pc.all_filed, 'good'], ['g9_filed_9c_open', 'GSTR-9 filed, 9C pending', pc.g9_filed_9c_open, 'warn']]],
+              ] as Array<[string, Array<[PortalFilter, string, number, FilingTone]>]>).map(([group, chips], gi) => (
+                <React.Fragment key={group}>
+                  {gi > 0 && <SelectSeparator />}
+                  <SelectGroup>
+                    <SelectLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{group}</SelectLabel>
+                    {chips.filter(([k, , n]) => n > 0 || !k.endsWith('_overdue') || filingFilter === k).map(([k, label, n, tone]) => (
+                      <SelectItem key={k} value={k} className="text-xs" title={`${PORTAL_FILTER_LABEL[k]}: ${n} client${n === 1 ? '' : 's'}`}>
+                        <span className="flex w-44 items-center gap-1.5">
+                          <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', TONE_DOT[tone])} />
+                          <span className="flex-1">{label}</span>
+                          <span className="tabular-nums text-muted-foreground">{n}</span>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </React.Fragment>
               ))}
-            </div>
-          ))}
-          <span className="ml-auto px-1.5 text-muted-foreground">
+            </SelectContent>
+          </Select>
+          {anyFilter && (
+            <button type="button" onClick={clearAll}
+              className="inline-flex h-8 items-center rounded-md px-2 font-medium text-primary hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Clear filters
+            </button>
+          )}
+          <span className="ml-auto text-muted-foreground">
             Showing <span className="font-semibold text-foreground tabular-nums">{rows.length}</span> of <span className="tabular-nums">{visible.length}</span>
           </span>
         </div>
 
-        {/* What narrows the grid now, each removable, and how many rows that leaves. */}
-        {anyFilter && (
+        {/* The sign-off filters set from the tiles, the pipeline or the Sign-off column, each removable. */}
+        {(stageFilter || personFilter) && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="text-muted-foreground">Filtered by</span>
-          {filter !== 'all' && <FilterPill label={TAB_LABEL[filter]} onRemove={() => setFilter('all')}>{TAB_LABEL[filter]}</FilterPill>}
-          {view !== 'all' && <FilterPill label={VIEW_LABEL[view]} onRemove={() => setView('all')}>{VIEW_LABEL[view]}</FilterPill>}
           {stageFilter && <FilterPill label={stageFilterLabel(stageFilter)} onRemove={() => setStageFilter(null)}>Sign-off: {stageFilterLabel(stageFilter)}</FilterPill>}
           {personFilter && (
             <FilterPill label="person" onRemove={() => setPersonFilter(null)}>
               {personFilter === 'me' ? 'Allotted to me' : personFilter === 'unallotted' ? 'No preparer' : `Allotted to ${displayName(staffById.get(personFilter)?.name ?? 'someone')}`}
             </FilterPill>
-          )}
-          {filingFilter && <FilterPill label={PORTAL_FILTER_LABEL[filingFilter]} onRemove={() => setFilingFilter(null)}>Portal: {PORTAL_FILTER_LABEL[filingFilter]}</FilterPill>}
-          {needle && <FilterPill label="search" onRemove={() => setQ('')}>“{q.trim()}”</FilterPill>}
-          {anyFilter && (
-            <button type="button" onClick={clearAll}
-              className="inline-flex h-7 items-center rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Clear all
-            </button>
           )}
         </div>
         )}
@@ -1126,6 +1121,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client matches “${PORTAL_FILTER_LABEL[filingFilter]}” in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${VIEW_EMPTY[view]} on this tab — see All.` : `Nothing is ${VIEW_EMPTY[view]}.`) : 'No client in this view.'}
         />
       </Tabs>
+      </section>
       <BulkAllotDialog open={bulkOpen} onOpenChange={setBulkOpen} rows={allotScope} />
       <FilingPullDialog {...pull.dialogProps} />
       {isSuper && (

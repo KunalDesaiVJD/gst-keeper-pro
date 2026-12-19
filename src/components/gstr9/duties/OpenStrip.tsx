@@ -3,7 +3,8 @@ import { MONTH_LABEL } from '@/lib/gstr9/engine';
 import type { DiffLine } from '@/lib/gstr9/engine';
 import { FY_MONTHS, type MonthKey } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
-import { JustifyControl, Note } from '../ui';
+import { InfoBanner } from '@/components/page';
+import { JustifyControl } from '../ui';
 
 const GROUPS: Array<{ prefix: string; label: string }> = [
   { prefix: 'dto.', label: 'Output tax' },
@@ -32,10 +33,9 @@ const DutiesOpenStrip: React.FC = () => {
     { prefix: '', label: 'Other', items: open.filter((d) => !GROUPS.some((g) => d.key.startsWith(g.prefix))) },
   ].filter((g) => g.items.length);
   return (
-    <Note tone="warn" className="py-1">
-      <span className="font-medium">{open.length === 1 ? '1 difference needs a reason' : `${open.length} differences need a reason`}</span>
+    <InfoBanner tone="warn" className="py-1.5" lead={open.length === 1 ? '1 difference needs a reason' : `${open.length} differences need a reason`}>
       {groups.map((g) => (
-        <span key={g.label} className="ml-3 inline-flex flex-wrap items-center gap-1 align-middle">
+        <span key={g.label} className="mr-3 inline-flex flex-wrap items-center gap-1 align-middle">
           <span className="text-muted-foreground">{g.label}:</span>
           {g.items.map((d) => (
             <span key={d.key} className="inline-flex items-center gap-0.5 rounded border bg-card py-px pl-1.5 pr-0.5" title={d.label}>
@@ -45,7 +45,7 @@ const DutiesOpenStrip: React.FC = () => {
           ))}
         </span>
       ))}
-    </Note>
+    </InfoBanner>
   );
 };
 

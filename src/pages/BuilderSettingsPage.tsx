@@ -3,10 +3,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, InfoBanner, KpiTileV3 } from '@/components/page';
 import { WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE } from '@/components/workspace/theme';
 import { useBuilderEmbedded } from '@/contexts/BuilderWorkspaceContext';
 import { cn } from '@/lib/utils';
@@ -221,29 +221,33 @@ const BuilderSettingsPage: React.FC = () => {
         }
       />
 
-      <Card>
-        <CardContent className="px-3 py-2">
-          <label className="block max-w-md space-y-0.5">
-            <span className={WS_FILTER_LABEL}>Builder client</span>
-            <SearchableSelect
-              options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
-              value={selectedClientId || ''}
-              onValueChange={setSelectedClientId}
-              placeholder="Search builder client..."
-              searchPlaceholder="Type to search..."
-              emptyText="No builder clients. Set a client's sub-type to Builder first."
-              className={WS_CONTROL}
-            />
-          </label>
-        </CardContent>
-      </Card>
+      {/* Inside the workspace the client is chosen on its context bar. */}
+      {!embedded && (
+        <ContextBar
+          pickers={(
+            <label className="w-full min-w-0 space-y-0.5 sm:w-72">
+              <span className={WS_FILTER_LABEL}>Builder client</span>
+              <SearchableSelect
+                options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
+                value={selectedClientId || ''}
+                onValueChange={setSelectedClientId}
+                placeholder="Search builder client..."
+                searchPlaceholder="Type to search..."
+                emptyText="No builder clients. Set a client's sub-type to Builder first."
+                className={WS_CONTROL}
+              />
+            </label>
+          )}
+          chips={selectedClient?.gstin ? (
+            <span className="rounded-full border bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground sm:mt-4">{selectedClient.gstin}</span>
+          ) : undefined}
+        />
+      )}
 
       {isLoading && (
-        <Card>
-          <CardContent className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading settings…
-          </CardContent>
-        </Card>
+        <section className="flex items-center gap-2 rounded-xl border bg-card px-4 py-6 text-sm text-muted-foreground shadow-sm">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading settings…
+        </section>
       )}
 
       {settings && !isLoading && (
@@ -445,11 +449,11 @@ const BuilderSettingsPage: React.FC = () => {
               ))}
             </RadioGroup>
             {settings.default_fsi_treatment === 'IGNORE' && (
-              <Note tone="warn">
+              <InfoBanner tone="warn" lead="Returns will be blocked.">
                 The TDR/FSI liability crystallises on the BU date. Returns for a period carrying an
                 ignored FSI liability stay blocked until the client's written instruction is attached
                 and approved by the GST Manager.
-              </Note>
+              </InfoBanner>
             )}
           </SectionCard>
 
@@ -485,11 +489,12 @@ const BuilderSettingsPage: React.FC = () => {
               </Button>
             ) : undefined}
           >
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <KpiTile label="Letter sent" value={<span className="text-xs">{fmtWhen(settings.confirmation_sent_at)}</span>} />
-              <KpiTile
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <KpiTileV3 key="sent" label="Letter sent" value={<span className="text-sm">{fmtWhen(settings.confirmation_sent_at)}</span>} />
+              <KpiTileV3
+                key="reply"
                 label="Reply received"
-                value={<span className="text-xs">{fmtWhen(settings.confirmation_received_at)}</span>}
+                value={<span className="text-sm">{fmtWhen(settings.confirmation_received_at)}</span>}
                 tone={settings.confirmation_received_at ? 'ok' : 'neutral'}
               />
             </div>
@@ -525,22 +530,19 @@ const BuilderSettingsPage: React.FC = () => {
             </div>
 
             {selectedClient && !selectedClient.email && (
-              <Note tone="warn">
-                No email address on file for {selectedClient.name}. Add one on the client record before
-                sending the confirmation letter.
-              </Note>
+              <InfoBanner tone="warn" lead={`No email address on file for ${selectedClient.name}.`}>
+                Add one on the client record before sending the confirmation letter.
+              </InfoBanner>
             )}
           </SectionCard>
         </div>
       )}
 
       {!selectedClientId && !isLoading && (
-        <Card>
-          <CardContent className="px-4 py-8 text-center text-sm text-muted-foreground">
-            <Building2 className="mx-auto mb-2 h-6 w-6 opacity-40" />
-            Select a builder client to capture their GST elections.
-          </CardContent>
-        </Card>
+        <section className="rounded-xl border bg-card px-4 py-8 text-center text-sm text-muted-foreground shadow-sm">
+          <Building2 className="mx-auto mb-2 h-6 w-6 opacity-40" />
+          Select a builder client to capture their GST elections.
+        </section>
       )}
     </div>
   );

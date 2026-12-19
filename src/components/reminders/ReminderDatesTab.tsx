@@ -6,7 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Badge } from '@/components/gstr9/badge';
-import { SectionCard } from '@/components/gstr9/ui';
+import { RowMenu, TableCard } from '@/components/page';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { prettyPeriod } from '@/lib/gstReminders';
@@ -131,10 +131,15 @@ const ReminderDatesTab: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <SectionCard
-        title={<span className="flex items-center gap-2"><CalendarRange className="h-4 w-4" /> Reminder dates for {prettyPeriod(period)}</span>}
-        description="Pick a return period to see when each reminder goes out. Change any date for this period only, for example to send before Diwali or to follow a CBIC extension. Other periods keep the standard dates."
-        actions={
+      {/* v3 (FrRemDates): the period stepper and Filing now / Next in the card header, Move several returns beside them. */}
+      <TableCard
+        title={<><CalendarRange className="h-4 w-4" /> Reminder dates for {prettyPeriod(period)}</>}
+        description={
+          <span title="Pick a return period to see when each reminder goes out. Change any date for this period only, for example to send before Diwali or to follow a CBIC extension. Other periods keep the standard dates.">
+            Change a date for this period only, for example before Diwali or for a CBIC extension. Other periods keep the standard dates.
+          </span>
+        }
+        filters={
           <div className="flex flex-wrap items-center gap-1.5">
             <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setPeriod(shiftPeriod(period, -1))} aria-label="Previous period"><ChevronLeft className="h-3.5 w-3.5" /></Button>
             <Input
@@ -145,17 +150,32 @@ const ReminderDatesTab: React.FC = () => {
               className="h-8 w-[9.5rem] text-xs"
             />
             <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setPeriod(shiftPeriod(period, 1))} aria-label="Next period"><ChevronRight className="h-3.5 w-3.5" /></Button>
-            {periodChips.map((c) => (
-              <Button key={c.p} size="sm" variant={c.p === period ? 'default' : 'ghost'} className={WS_BTN} onClick={() => setPeriod(c.p)}>{c.label}</Button>
-            ))}
+            <div className="inline-flex items-center gap-0.5 rounded-md border bg-muted/40 p-0.5">
+              {periodChips.map((c) => (
+                <Button key={c.p} size="sm" variant={c.p === period ? 'default' : 'ghost'} className="h-7 px-2.5 text-xs" onClick={() => setPeriod(c.p)}>{c.label}</Button>
+              ))}
+            </div>
           </div>
         }
+        actions={
+          <Button size="sm" className={WS_BTN} disabled={!canEdit || loading} title={canEdit ? 'Move the reminders of several returns at once, for this period' : NO_EDIT} onClick={() => setShiftOpen(true)}>
+            <MoveLeft className="h-3.5 w-3.5" /> Move several returns' reminders
+          </Button>
+        }
+        footer={
+          <span className="inline-flex items-start gap-1.5">
+            <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            The daily run at 9:30 am IST sends each client at most one reminder a day: the latest one whose date has come.
+            A reminder whose date was missed is skipped, and nothing goes out after the due date or once the return is no longer Data Pending.
+          </span>
+        }
+        bodyClassName="px-0 pb-0"
       >
         {loading ? (
           <div className="flex items-center justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : (
           <>
-            <div className={WS_TABLE_WRAP}>
+            <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
               <table className={WS_TABLE}>
                 <thead>
                   <tr>
@@ -198,19 +218,25 @@ const ReminderDatesTab: React.FC = () => {
                               ) : null;
                             })()}
                           </td>
-                          <td className={cn(WS_TD, 'whitespace-nowrap')}>
-                            <div className="flex gap-1">
-                              <Button size="sm" variant="outline" className={WS_BTN} disabled={!canEdit} title={canEdit ? `Change ${returnType} dates for ${prettyPeriod(period)}` : NO_EDIT} onClick={() => openEdit(returnType, plan)}>
-                                <Pencil className="h-3.5 w-3.5" /> Change
+                          <td className={cn(WS_TD, 'whitespace-nowrap py-0.5')}>
+                            <div className="flex items-center gap-0.5">
+                              <Button size="icon" variant="ghost" className="h-8 w-8" disabled={!canEdit} title={canEdit ? `Change ${returnType} dates for ${prettyPeriod(period)}` : NO_EDIT} aria-label={`Change ${returnType} dates`} onClick={() => openEdit(returnType, plan)}>
+                                <Pencil className="h-3.5 w-3.5" />
                               </Button>
-                              <Button size="sm" variant="outline" className={WS_BTN} title={`The e-mail sent for ${returnType}, ${prettyPeriod(period)}: the template, or your own wording for this month`} onClick={() => setEmailFor({ returnType, plan })}>
-                                <Mail className="h-3.5 w-3.5" /> E-mail
+                              <Button size="icon" variant="ghost" className="h-8 w-8" title={`The e-mail sent for ${returnType}, ${prettyPeriod(period)}: the template, or your own wording for this month`} aria-label={`E-mail for ${returnType}`} onClick={() => setEmailFor({ returnType, plan })}>
+                                <Mail className="h-3.5 w-3.5" />
                               </Button>
-                              {plan.source === 'period' && (
-                                <Button size="sm" variant="ghost" className={WS_BTN} disabled={!canEdit} title="Use the standard dates again" onClick={() => void resetToStandard(returnType)}>
-                                  <RotateCcw className="h-3.5 w-3.5" />
-                                </Button>
-                              )}
+                              <RowMenu
+                                label={`More actions for ${returnType}`}
+                                heading={`${returnType} · ${prettyPeriod(period)}`}
+                                items={[
+                                  {
+                                    key: 'reset', label: 'Use the standard dates again', icon: <RotateCcw />,
+                                    hidden: plan.source !== 'period', disabled: !canEdit, reason: NO_EDIT,
+                                    onSelect: () => void resetToStandard(returnType),
+                                  },
+                                ]}
+                              />
                             </div>
                           </td>
                         </>
@@ -220,18 +246,9 @@ const ReminderDatesTab: React.FC = () => {
                 </tbody>
               </table>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
-              <span>
-                The daily run at 9:30 am IST sends each client at most one reminder a day: the latest one whose date has come.
-                A reminder whose date was missed is skipped, and nothing goes out after the due date or once the return is no longer Data Pending.
-              </span>
-              <Button size="sm" variant="outline" className={WS_BTN} disabled={!canEdit} title={canEdit ? undefined : NO_EDIT} onClick={() => setShiftOpen(true)}>
-                <MoveLeft className="h-3.5 w-3.5" /> Move several returns' reminders
-              </Button>
-            </div>
           </>
         )}
-      </SectionCard>
+      </TableCard>
 
       <StandardScheduleCard onSaved={() => void load()} />
 

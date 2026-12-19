@@ -11,7 +11,8 @@ const CREDIT_USE_OPTIONS = (Object.keys(CREDIT_USE_LABEL) as CreditUse[]).map((k
 import { SheetGrid, type GridColumn, type GridFooterRow } from '../grid/SheetGrid';
 import { moneyCol, taxFooter, taxInCols } from '../grid/columns';
 import { fmtRate } from '../grid/money';
-import { Note, SectionCard } from '../ui';
+import { SectionCard } from '../ui';
+import { InfoBanner, MoreMenu } from '@/components/page';
 import { useWorkspace } from '../WorkspaceContext';
 import {
   changeSupply,
@@ -231,19 +232,16 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
                 <Wand2 className="mr-1 h-3.5 w-3.5" /> Suggest 9C heads for {suggestions.length} untagged
               </Button>
             )}
-            <Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive-strong" onClick={clearSection}>
-              <Trash2 className="mr-1 h-3.5 w-3.5" /> Clear section
-            </Button>
+            <MoreMenu
+              label={`More actions for ${meta.title}`}
+              items={[{ key: 'clear', label: 'Clear section', icon: <Trash2 />, onSelect: () => { void clearSection(); }, destructive: true }]}
+            />
           </>
         ) : undefined
       }
     >
       {flagged.length > 0 && (
-        <Note tone="warn">
-          <span className="font-medium">
-            {flagged.length} ledger{flagged.length === 1 ? '' : 's'} where tax is not the GST rate on the value
-          </span>{' '}
-          — usually a partial or blocked credit, or a ledger mixing rates:{' '}
+        <InfoBanner tone="warn" className="py-2 text-xs" lead={`${flagged.length} ledger${flagged.length === 1 ? '' : 's'} where tax is not the GST rate on the value:`}>
           {flagged.slice(0, 3).map((r, i) => (
             <React.Fragment key={r.id}>
               {i > 0 && '; '}
@@ -251,8 +249,8 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
               {calc[r.id]?.impliedRate !== null && calc[r.id]?.impliedRate !== undefined && ` at ${calc[r.id]!.impliedRate}%`}
             </React.Fragment>
           ))}
-          {flagged.length > 3 && `; and ${flagged.length - 3} more`}. Hover the highlighted cell for detail.
-        </Note>
+          {flagged.length > 3 && `; and ${flagged.length - 3} more`}. Usually a partial or blocked credit, or a ledger mixing rates; hover the highlighted cell for detail.
+        </InfoBanner>
       )}
       <SheetGrid<PurchaseRow>
         label={`PL-INPUT ${meta.title}`}

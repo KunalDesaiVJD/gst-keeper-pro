@@ -4,8 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/gstr9/badge';
 import { SectionCard } from '@/components/gstr9/ui';
+import { RowMenu } from '@/components/page';
 import { WS_BTN } from '@/components/workspace/theme';
-import { cn } from '@/lib/utils';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Key, Loader2, CheckCircle2, Clock, User, X } from 'lucide-react';
@@ -249,21 +249,7 @@ const PasswordResetRequestsSection: React.FC = () => {
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleCancelRequest(request)}
-                      disabled={cancellingId === request.id}
-                      className={cn(WS_BTN, 'text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/40')}
-                    >
-                      {cancellingId === request.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <X className="h-3.5 w-3.5" />
-                      )}
-                      Cancel
-                    </Button>
+                  <div className="flex items-center gap-1">
                     <Button
                       size="sm"
                       className={WS_BTN}
@@ -272,6 +258,17 @@ const PasswordResetRequestsSection: React.FC = () => {
                       <Key className="h-3.5 w-3.5" />
                       {request.client ? 'Reset password' : 'Set New Password'}
                     </Button>
+                    {cancellingId === request.id
+                      ? <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Cancelling" />
+                      : (
+                        <RowMenu
+                          label={`More actions for the request from ${request.requested_by_name}`}
+                          items={[{
+                            key: 'cancel', label: 'Cancel request', icon: <X />, destructive: true,
+                            onSelect: () => void handleCancelRequest(request),
+                          }]}
+                        />
+                      )}
                   </div>
                 </div>
               ))}

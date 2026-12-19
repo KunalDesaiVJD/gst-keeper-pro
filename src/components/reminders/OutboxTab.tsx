@@ -2,12 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/gstr9/badge';
-import { SectionCard } from '@/components/gstr9/ui';
+import { RowMenu, TableCard } from '@/components/page';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
@@ -15,7 +14,7 @@ import { prettyPeriod } from '@/lib/gstReminders';
 import { buildEmailHtml } from '@/lib/emailTemplate';
 import { cancelQueued } from '@/lib/reminderPlans';
 import { toast } from 'sonner';
-import { AlertTriangle, Ban, BellRing, CheckCircle2, Clock, Eye, Loader2, Search, XCircle } from 'lucide-react';
+import { AlertTriangle, Ban, BellRing, CheckCircle2, Clock, Eye, Loader2, XCircle } from 'lucide-react';
 
 export type OutboxStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'skipped' | 'cancelled' | 'preview';
 
@@ -128,45 +127,46 @@ const OutboxTab: React.FC<{ rows: OutboxRow[]; names: Record<string, string>; lo
     setCancelling(false);
   };
 
+  // v3 (FrRemOutbox): status tabs with their counts, search and the kind filter all in the table card's header.
   return (
-    <SectionCard
-      title="Outbox"
-      description={`${counts.pending ?? 0} queued · ${counts.sent ?? 0} sent · ${counts.failed ?? 0} failed · ${counts.cancelled ?? 0} cancelled${counts.preview ? ` · ${counts.preview} notice-alert previews (not sent)` : ''}. The latest 400 e-mails. Queued e-mails go out every 15 minutes.`}
-      actions={
+    <TableCard
+      tabs={
         <Tabs value={status} onValueChange={(v) => { setStatus(v as StatusFilter); setPicked(new Set()); }}>
-          <TabsList className={TAB_LIST_CLASS}>
+          <TabsList className={cn(TAB_LIST_CLASS, 'p-0.5')}>
             {STATUS_FILTERS.map((f) => (
-              <TabsTrigger key={f} value={f} className={TAB_TRIGGER_CLASS}>{f === 'all' ? 'All' : STATUS_META[f].label}{f !== 'all' && counts[f] ? ` (${counts[f]})` : ''}</TabsTrigger>
+              <TabsTrigger key={f} value={f} className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3 text-[13px]')}>
+                {f === 'all' ? 'All' : STATUS_META[f].label}
+                <span className="text-xs tabular-nums text-muted-foreground">{f === 'all' ? rows.length : (counts[f] ?? 0)}</span>
+              </TabsTrigger>
             ))}
           </TabsList>
         </Tabs>
       }
-    >
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2 top-2 h-4 w-4 text-muted-foreground" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Client, e-mail, return, period" className="h-8 w-64 pl-7 text-xs" />
-        </div>
-        <select value={kind} onChange={(e) => setKind(e.target.value)} className="h-8 rounded-md border border-input bg-background px-2 text-xs" aria-label="Kind of e-mail">
-          {KIND_FILTERS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
+      search={{ value: q, onChange: setQ, placeholder: 'Client, e-mail, return or period', width: 260 }}
+      filters={
+        <select value={kind} onChange={(e) => setKind(e.target.value)} className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label="Kind of e-mail">
+          {KIND_FILTERS.map((k) => <option key={k.value} value={k.value}>Kind: {k.label}</option>)}
         </select>
-        {visiblePending.length > 0 && (
-          <>
-            <Button size="sm" variant="outline" className={WS_BTN} disabled={cancelling || !pickedPending.length || !canSend} title={canSend ? undefined : NO_SEND} onClick={() => void cancel(pickedPending.map((r) => r.id))}>
-              <Ban className="h-3.5 w-3.5" /> Stop {pickedPending.length || ''} selected
-            </Button>
-            <Button size="sm" variant="ghost" className={WS_BTN} disabled={cancelling || !canSend} title={canSend ? undefined : NO_SEND} onClick={() => void cancel(visiblePending.map((r) => r.id))}>
-              Stop all {visiblePending.length} queued shown
-            </Button>
-          </>
-        )}
-      </div>
+      }
+      actions={visiblePending.length > 0 ? (
+        <>
+          <Button size="sm" variant="outline" className={WS_BTN} disabled={cancelling || !pickedPending.length || !canSend} title={canSend ? undefined : NO_SEND} onClick={() => void cancel(pickedPending.map((r) => r.id))}>
+            <Ban className="h-3.5 w-3.5" /> Stop {pickedPending.length || ''} selected
+          </Button>
+          <Button size="sm" variant="ghost" className={WS_BTN} disabled={cancelling || !canSend} title={canSend ? undefined : NO_SEND} onClick={() => void cancel(visiblePending.map((r) => r.id))}>
+            Stop all {visiblePending.length} queued shown
+          </Button>
+        </>
+      ) : undefined}
+      footer={`The latest ${rows.length} e-mails (at most 400) · ${counts.pending ?? 0} queued · ${counts.sent ?? 0} sent · ${counts.failed ?? 0} failed · ${counts.cancelled ?? 0} cancelled${counts.preview ? ` · ${counts.preview} notice-alert previews (not sent)` : ''}. Queued e-mails go out every 15 minutes.`}
+      bodyClassName="px-0 pb-0"
+    >
       {loading ? (
         <div className="flex items-center justify-center py-12"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
       ) : visible.length === 0 ? (
         <div className="py-12 text-center text-sm text-muted-foreground">No e-mails match.</div>
       ) : (
-        <div className={cn(WS_TABLE_WRAP, 'max-h-[60vh]')}>
+        <div className={cn(WS_TABLE_WRAP, 'max-h-[60vh] rounded-none border-x-0 border-b-0')}>
           <table className={WS_TABLE}>
             <thead>
               <tr>
@@ -185,6 +185,7 @@ const OutboxTab: React.FC<{ rows: OutboxRow[]; names: Record<string, string>; lo
                 <th className={WS_TH}>Subject</th>
                 <th className={WS_TH}>Status</th>
                 <th className={WS_TH}>Queued</th>
+                <th className={cn(WS_TH, 'w-0')}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -223,6 +224,20 @@ const OutboxTab: React.FC<{ rows: OutboxRow[]; names: Record<string, string>; lo
                       {r.sent_at && <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">{fmtWhen(r.sent_at)}</div>}
                     </td>
                     <td className={cn(WS_TD, 'whitespace-nowrap text-muted-foreground tabular-nums')}>{fmtWhen(r.created_at)}</td>
+                    <td className={cn(WS_TD, 'py-0.5 text-center')}>
+                      <RowMenu
+                        label={`More actions for this e-mail to ${names[r.client_id] ?? r.to_email}`}
+                        heading={names[r.client_id] ?? r.to_email}
+                        items={[
+                          { key: 'view', label: 'View the e-mail', icon: <Eye />, onSelect: () => void openPreview(r.id) },
+                          {
+                            key: 'stop', label: 'Stop this e-mail', icon: <Ban />, destructive: true,
+                            hidden: r.status !== 'pending', disabled: cancelling || !canSend, reason: NO_SEND,
+                            onSelect: () => void cancel([r.id]),
+                          },
+                        ]}
+                      />
+                    </td>
                   </tr>
                 );
               })}
@@ -242,7 +257,7 @@ const OutboxTab: React.FC<{ rows: OutboxRow[]; names: Record<string, string>; lo
           )}
         </DialogContent>
       </Dialog>
-    </SectionCard>
+    </TableCard>
   );
 };
 

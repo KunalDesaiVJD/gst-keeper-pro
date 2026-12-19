@@ -7,14 +7,13 @@ import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader'
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
-import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
+import { Note } from '@/components/gstr9/ui';
+import { InfoBanner, KpiStrip, MoreMenu, RowMenu, TableCard, type KpiItem } from '@/components/page';
 import { WS_BTN, WS_PAGE, WS_TABLE_WRAP } from '@/components/workspace/theme';
 import { B_TABLE, B_TD, B_TD_NUM, B_TH, B_TH_NUM, B_TR, B_TR_HEAD } from '@/components/builder/theme';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -25,7 +24,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from 'sonner';
 import {
   ArrowLeft, Plus, Loader2, Pencil, Trash2, Layers, Home, AlertTriangle, Wallet, Receipt,
-  CalendarCheck, Wrench, Landmark, History,
+  CalendarCheck, Wrench, Landmark, History, Upload,
 } from 'lucide-react';
 import {
   DEFAULT_CHARGE_INCLUSIONS, RATE_CODE_LABEL, classifyUnit, formatINR, formatPct,
@@ -149,6 +148,8 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
   const [settings, setSettings] = useState<ChargeInclusionSettings>(DEFAULT_CHARGE_INCLUSIONS);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [masterView, setMasterView] = useState<'units' | 'groups'>('units');
+  const [unitSearch, setUnitSearch] = useState('');
 
   const [unitDialog, setUnitDialog] = useState(false);
   const [bulkDialog, setBulkDialog] = useState(false);
@@ -607,6 +608,55 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
 
   const label = project.grouping_label || 'Block';
 
+  const classTone = rrep.isIndeterminate ? 'neutral' : rrep.isRrep ? 'ok' : 'warn';
+  const tiles: KpiItem[] = [
+    { key: 'res', label: 'Residential carpet', value: formatSqM(rrep.residentialSqM) },
+    { key: 'com', label: 'Commercial carpet', value: formatSqM(rrep.commercialSqM) },
+    {
+      key: 'share',
+      label: 'Commercial share',
+      value: rrep.isIndeterminate ? '—' : formatPct(rrep.commercialShare),
+      tone: classTone,
+    },
+    {
+      key: 'class',
+      label: 'Classification',
+      value: rrep.isIndeterminate ? (
+        <Badge variant="outline" className="text-[10px] font-medium">No area yet</Badge>
+      ) : rrep.isRrep ? (
+        <Badge variant="success" className="text-[10px] font-medium">RREP</Badge>
+      ) : (
+        <Badge variant="warning" className="text-[10px] font-medium">REP (other than RREP)</Badge>
+      ),
+      tone: classTone,
+    },
+    { key: 'limit', label: 'Affordable carpet limit', value: project.is_metro ? '60 sq m' : '90 sq m', hint: project.is_metro ? 'Metro' : 'Non-metro' },
+  ];
+
+  const unitQuery = unitSearch.trim().toLowerCase();
+  const shownUnits = unitQuery ? units.filter((u) => u.unit_no.toLowerCase().includes(unitQuery)) : units;
+
+  const masterTabs = (
+    <div role="tablist" aria-label="Unit master" className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/[0.08] p-0.5">
+      {([['units', 'Units', units.length], ['groups', `${label}s`, groups.length]] as const).map(([key, text, n]) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={masterView === key}
+          onClick={() => setMasterView(key)}
+          className={cn(
+            'inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-sm px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            masterView === key ? 'bg-primary text-primary-foreground shadow' : 'text-foreground/80 hover:bg-card',
+          )}
+        >
+          {text}
+          <span className={cn('rounded-full px-1.5 text-[10px] font-semibold tabular-nums', masterView === key ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground')}>{n}</span>
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <div className={WS_PAGE}>
       <BuilderSectionHeader
@@ -620,239 +670,212 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
             <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/builder-projects')}>
               <ArrowLeft className="h-3.5 w-3.5" /> Back
             </Button>
-            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate(`/builder-projects/${projectId}/fsi`)}>
-              <Landmark className="h-3.5 w-3.5" /> TDR / FSI
-            </Button>
-            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate(`/builder-projects/${projectId}/adjustments`)}>
-              <Wrench className="h-3.5 w-3.5" /> Adjustments
-            </Button>
-            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate(`/builder-projects/${projectId}/bu-events`)}>
-              <CalendarCheck className="h-3.5 w-3.5" /> BU Events
-            </Button>
-            <Button size="sm" className={WS_BTN} onClick={() => navigate(`/builder-projects/${projectId}/bookings`)}>
+            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate(`/builder-projects/${projectId}/bookings`)}>
               <Receipt className="h-3.5 w-3.5" /> Bookings & Receipts
             </Button>
+            <MoreMenu
+              className="h-8 w-8"
+              heading="Project steps"
+              items={[
+                { key: 'fsi', label: 'TDR / FSI', icon: <Landmark />, onSelect: () => navigate(`/builder-projects/${projectId}/fsi`) },
+                { key: 'adj', label: 'Adjustments', icon: <Wrench />, onSelect: () => navigate(`/builder-projects/${projectId}/adjustments`) },
+                { key: 'bu', label: 'BU Events', icon: <CalendarCheck />, onSelect: () => navigate(`/builder-projects/${projectId}/bu-events`) },
+              ]}
+            />
           </>
         )}
       />
 
       {/* ── The 15% test ─────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        <KpiTile label="Residential carpet" value={formatSqM(rrep.residentialSqM)} />
-        <KpiTile label="Commercial carpet" value={formatSqM(rrep.commercialSqM)} />
-        <KpiTile
-          label="Commercial share"
-          value={rrep.isIndeterminate ? '—' : formatPct(rrep.commercialShare)}
-          tone={rrep.isIndeterminate ? 'neutral' : rrep.isRrep ? 'ok' : 'warn'}
-        />
-        <KpiTile
-          label="Classification"
-          value={
-            rrep.isIndeterminate ? (
-              <Badge variant="outline" className="text-[10px] font-medium">No area yet</Badge>
-            ) : rrep.isRrep ? (
-              <Badge variant="success" className="text-[10px] font-medium">RREP</Badge>
-            ) : (
-              <Badge variant="warning" className="text-[10px] font-medium">REP (other than RREP)</Badge>
-            )
-          }
-          tone={rrep.isIndeterminate ? 'neutral' : rrep.isRrep ? 'ok' : 'warn'}
-        />
-        <KpiTile label="Affordable carpet limit" value={project.is_metro ? '60 sq m' : '90 sq m'} />
-      </div>
+      <KpiStrip items={tiles} />
       {!rrep.isIndeterminate && !rrep.isRrep && (
-        <Note tone="warn">
-          Commercial carpet area exceeds 15%, so this is a REP other than an RREP. Commercial units
-          here are taxed at 18% on 2/3rd value with proportionate credit, and the residential share
-          of input tax is reversed by carpet area.
-        </Note>
+        <InfoBanner tone="warn" lead="Commercial carpet area exceeds 15%, so this is a REP other than an RREP.">
+          Commercial units here are taxed at 18% on 2/3rd value with proportionate credit, and the
+          residential share of input tax is reversed by carpet area.
+        </InfoBanner>
       )}
       {project.carpet_area_source === 'MANUAL' && (
-        <Note>Areas are entered manually on the project, not derived from the unit master.</Note>
+        <InfoBanner lead="Manual areas.">Areas are entered manually on the project, not derived from the unit master.</InfoBanner>
       )}
 
-      <Tabs defaultValue="units" className="space-y-3">
-        <TabsList className={TAB_LIST_CLASS}>
-          <TabsTrigger value="units" className={TAB_TRIGGER_CLASS}>Units ({units.length})</TabsTrigger>
-          <TabsTrigger value="groups" className={TAB_TRIGGER_CLASS}>{label}s ({groups.length})</TabsTrigger>
-        </TabsList>
-
-        {/* ── Units ──────────────────────────────────────────────────────── */}
-        <TabsContent value="units" className="mt-0">
-          <SectionCard
-            title="Unit master"
-            description={(
-              <>
-                Affordable status and rate are derived, never typed. Adding a charge head can push a unit
-                past ₹45 lakh and out of the 1.5% bracket — the derived columns show that immediately.
-              </>
-            )}
-            actions={canEditUnits ? (
-              <>
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setBulkDialog(true)}>
-                  <Layers className="h-3.5 w-3.5" /> Add many
-                </Button>
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setBulkOpeningDialog(true)} disabled={!units.length}>
-                  <Wallet className="h-3.5 w-3.5" /> Opening balances
-                </Button>
-                <Button size="sm" className={WS_BTN} onClick={openCreateUnit}><Plus className="h-3.5 w-3.5" /> Add unit</Button>
-              </>
-            ) : undefined}
-          >
-            {units.length === 0 ? (
-              <div className="py-6 text-center text-sm text-muted-foreground">
-                <Home className="mx-auto mb-2 h-6 w-6 opacity-40" />
-                No units yet.
-              </div>
-            ) : (
-              <Table className={B_TABLE} containerClassName={cn(WS_TABLE_WRAP, 'max-h-[70vh]')}>
-                <TableHeader>
-                  <TableRow className={B_TR_HEAD}>
-                    <TableHead className={B_TH}>Unit</TableHead>
-                    <TableHead className={B_TH}>{label}</TableHead>
-                    <TableHead className={B_TH}>Type</TableHead>
-                    <TableHead className={B_TH_NUM}>Carpet (sq m)</TableHead>
-                    <TableHead className={B_TH_NUM}>Base value</TableHead>
-                    <TableHead className={B_TH_NUM}>Charges</TableHead>
-                    <TableHead className={B_TH_NUM}>Gross</TableHead>
-                    <TableHead className={B_TH}>Affordable</TableHead>
-                    <TableHead className={B_TH}>Rate</TableHead>
-                    <TableHead className={B_TH}>Opening</TableHead>
-                    <TableHead className={B_TH}>Status</TableHead>
-                    <TableHead className={cn(B_TH, 'w-28')} />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {units.map((u) => {
-                    const cls = classifyStored(u);
-                    const opening = openings[u.id];
-                    return (
-                      <TableRow key={u.id} className={B_TR}>
-                        <TableCell className={cn(B_TD, 'font-medium')}>
+      {/* ── Unit master: Units | Blocks in the card's header ─────────────── */}
+      {masterView === 'units' ? (
+        <TableCard
+          title={<span className="flex flex-wrap items-center gap-2">Unit master {masterTabs}</span>}
+          description="Affordable status and rate are derived, never typed. A charge head can push a unit past ₹45 lakh and out of the 1.5% bracket."
+          search={units.length > 0 ? { value: unitSearch, onChange: setUnitSearch, placeholder: 'Unit number', width: 200 } : undefined}
+          actions={canEditUnits ? (
+            <>
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setBulkDialog(true)}>
+                <Upload className="h-3.5 w-3.5" /> Add many
+              </Button>
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setBulkOpeningDialog(true)} disabled={!units.length}>
+                <Wallet className="h-3.5 w-3.5" /> Opening balances
+              </Button>
+              <Button size="sm" className={WS_BTN} onClick={openCreateUnit}><Plus className="h-3.5 w-3.5" /> Add unit</Button>
+            </>
+          ) : undefined}
+          bodyClassName="px-0 pb-0"
+        >
+          {units.length === 0 ? (
+            <div className="border-t py-6 text-center text-sm text-muted-foreground">
+              <Home className="mx-auto mb-2 h-6 w-6 opacity-40" />
+              No units yet.
+            </div>
+          ) : shownUnits.length === 0 ? (
+            <div className="border-t py-6 text-center text-sm text-muted-foreground">No unit matches the search.</div>
+          ) : (
+            <Table className={B_TABLE} containerClassName={cn(WS_TABLE_WRAP, 'max-h-[70vh] rounded-none border-x-0 border-b-0')}>
+              <TableHeader>
+                <TableRow className={B_TR_HEAD}>
+                  <TableHead className={cn(B_TH, 'sticky left-0 z-20 bg-muted')}>Unit · {label.toLowerCase()}</TableHead>
+                  <TableHead className={B_TH}>Type</TableHead>
+                  <TableHead className={B_TH_NUM}>Carpet (sq m)</TableHead>
+                  <TableHead className={B_TH_NUM}>Base value</TableHead>
+                  <TableHead className={B_TH_NUM}>Charges</TableHead>
+                  <TableHead className={B_TH_NUM}>Gross</TableHead>
+                  <TableHead className={B_TH}>Affordable</TableHead>
+                  <TableHead className={B_TH}>Rate</TableHead>
+                  <TableHead className={B_TH}>Opening</TableHead>
+                  <TableHead className={B_TH}>Status</TableHead>
+                  <TableHead className={cn(B_TH, 'w-24')} />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shownUnits.map((u) => {
+                  const cls = classifyStored(u);
+                  const opening = openings[u.id];
+                  return (
+                    <TableRow key={u.id} className={B_TR}>
+                      <TableCell className={cn(B_TD, 'sticky left-0 z-10 bg-card font-medium')}>
+                        <span className="block whitespace-nowrap">
                           {u.unit_no}
                           {u.onboarding_status === 'CLOSED_PRE_ONBOARDING' && (
                             <Badge variant="outline" className="ml-1.5 text-[10px] font-medium">Closed pre-onboarding</Badge>
                           )}
-                        </TableCell>
-                        <TableCell className={cn(B_TD, 'text-muted-foreground')}>{groupName_(u.group_id)}</TableCell>
-                        <TableCell className={B_TD}>{u.unit_type}</TableCell>
-                        <TableCell className={B_TD_NUM}>{formatCarpet(u.carpet_area_sqm)}</TableCell>
-                        <TableCell className={B_TD_NUM}>{formatINR(u.base_consideration)}</TableCell>
-                        <TableCell className={B_TD_NUM}>
-                          {cls.gross.includedCharges > 0 ? formatINR(cls.gross.includedCharges) : '—'}
-                          {cls.gross.excludedCharges > 0 && (
-                            <span className="block text-[11px] text-muted-foreground">
-                              {formatINR(cls.gross.excludedCharges)} excl.
-                            </span>
+                        </span>
+                        <span className="block text-[11px] font-normal text-muted-foreground">{groupName_(u.group_id)}</span>
+                      </TableCell>
+                      <TableCell className={B_TD}>{u.unit_type}</TableCell>
+                      <TableCell className={B_TD_NUM}>{formatCarpet(u.carpet_area_sqm)}</TableCell>
+                      <TableCell className={B_TD_NUM}>{formatINR(u.base_consideration)}</TableCell>
+                      <TableCell className={B_TD_NUM}>
+                        {cls.gross.includedCharges > 0 ? formatINR(cls.gross.includedCharges) : '—'}
+                        {cls.gross.excludedCharges > 0 && (
+                          <span className="block text-[11px] text-muted-foreground">
+                            {formatINR(cls.gross.excludedCharges)} excl.
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className={cn(B_TD_NUM, 'font-medium')}>{formatINR(cls.gross.gross)}</TableCell>
+                      <TableCell className={B_TD}>
+                        {u.unit_type === 'Commercial' ? (
+                          <span className="text-muted-foreground">n/a</span>
+                        ) : cls.affordable.isAffordable ? (
+                          <Badge variant="success" className="text-[10px] font-medium">Yes</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] font-medium">No</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className={B_TD}>
+                        <span className="font-medium tabular-nums">{cls.ratePct}%</span>
+                        <span className="block text-[11px] text-muted-foreground">eff. {cls.effectiveRatePct}%</span>
+                      </TableCell>
+                      <TableCell className={B_TD}>
+                        {opening ? (
+                          <Badge variant="info" className="text-[10px] font-medium">Set</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-[10px] font-medium">—</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className={B_TD}>
+                        <Badge variant={u.status === 'Available' ? 'outline' : 'secondary'} className="text-[10px] font-medium">{u.status}</Badge>
+                      </TableCell>
+                      <TableCell className={cn(B_TD, 'py-0.5')}>
+                        <div className="flex items-center justify-end gap-0.5">
+                          <Button variant="ghost" size="icon" className="h-7 w-7" title="Classification history" aria-label={`Classification history of ${u.unit_no}`} onClick={() => openHistory(u)}>
+                            <History className="h-3.5 w-3.5" />
+                          </Button>
+                          {canEditUnits && (
+                            <>
+                              <Button variant="ghost" size="icon" className="h-7 w-7" title="Edit unit" aria-label={`Edit ${u.unit_no}`} onClick={() => openEditUnit(u)}>
+                                <Pencil className="h-3.5 w-3.5" />
+                              </Button>
+                              <RowMenu
+                                heading={u.unit_no}
+                                items={[
+                                  { key: 'opening', label: 'Opening balance', icon: <Wallet />, onSelect: () => openOpening(u) },
+                                  { key: 'delete', label: 'Delete unit', icon: <Trash2 />, destructive: true, onSelect: () => { void handleDeleteUnit(u); } },
+                                ]}
+                              />
+                            </>
                           )}
-                        </TableCell>
-                        <TableCell className={cn(B_TD_NUM, 'font-medium')}>{formatINR(cls.gross.gross)}</TableCell>
-                        <TableCell className={B_TD}>
-                          {u.unit_type === 'Commercial' ? (
-                            <span className="text-muted-foreground">n/a</span>
-                          ) : cls.affordable.isAffordable ? (
-                            <Badge variant="success" className="text-[10px] font-medium">Yes</Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[10px] font-medium">No</Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className={B_TD}>
-                          <span className="font-medium tabular-nums">{cls.ratePct}%</span>
-                          <span className="block text-[11px] text-muted-foreground">eff. {cls.effectiveRatePct}%</span>
-                        </TableCell>
-                        <TableCell className={B_TD}>
-                          {opening ? (
-                            <Badge variant="info" className="text-[10px] font-medium">Set</Badge>
-                          ) : (
-                            <Badge variant="outline" className="text-[10px] font-medium">—</Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className={B_TD}>
-                          <Badge variant={u.status === 'Available' ? 'outline' : 'secondary'} className="text-[10px] font-medium">{u.status}</Badge>
-                        </TableCell>
-                        <TableCell className={cn(B_TD, 'py-0.5')}>
-                          <div className="flex items-center gap-0.5">
-                            <Button variant="ghost" size="icon" className="h-7 w-7" title="Classification history" onClick={() => openHistory(u)}>
-                              <History className="h-3.5 w-3.5" />
-                            </Button>
-                            {canEditUnits && (
-                              <>
-                                <Button variant="ghost" size="icon" className="h-7 w-7" title="Opening balance" onClick={() => openOpening(u)}>
-                                  <Wallet className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7" title="Edit unit" onClick={() => openEditUnit(u)}>
-                                  <Pencil className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7" title="Delete unit" onClick={() => handleDeleteUnit(u)}>
-                                  <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </SectionCard>
-        </TabsContent>
-
-        {/* ── Groups ─────────────────────────────────────────────────────── */}
-        <TabsContent value="groups" className="mt-0">
-          <SectionCard
-            title={`${label}s`}
-            description={(
-              <>
-                BU permission often arrives {label.toLowerCase()} by {label.toLowerCase()}, so the
-                differential can fire in several months for one project.
-              </>
-            )}
-            actions={canEditProject ? (
-              <Button size="sm" className={WS_BTN} onClick={() => setGroupDialog(true)}><Plus className="h-3.5 w-3.5" /> Add {label.toLowerCase()}</Button>
-            ) : undefined}
-          >
-            {groups.length === 0 ? (
-              <div className="py-6 text-center text-sm text-muted-foreground">
-                <Layers className="mx-auto mb-2 h-6 w-6 opacity-40" />
-                No {label.toLowerCase()}s defined. Units can stay ungrouped.
-              </div>
-            ) : (
-              <Table className={B_TABLE} containerClassName={WS_TABLE_WRAP}>
-                <TableHeader>
-                  <TableRow className={B_TR_HEAD}>
-                    <TableHead className={B_TH}>{label}</TableHead>
-                    <TableHead className={B_TH_NUM}>Units</TableHead>
-                    <TableHead className={B_TH_NUM}>Carpet (sq m)</TableHead>
-                    <TableHead className={cn(B_TH, 'w-16')} />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {groups.map((g) => {
-                    const gu = units.filter((u) => u.group_id === g.id);
-                    const area = gu.reduce((s, u) => s + (Number(u.carpet_area_sqm) || 0), 0);
-                    return (
-                      <TableRow key={g.id} className={B_TR}>
-                        <TableCell className={cn(B_TD, 'font-medium')}>{g.name}</TableCell>
-                        <TableCell className={B_TD_NUM}>{gu.length}</TableCell>
-                        <TableCell className={B_TD_NUM}>{area.toFixed(3)}</TableCell>
-                        <TableCell className={cn(B_TD, 'py-0.5')}>
-                          {canEditProject && (
-                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDeleteGroup(g)} aria-label={`Delete ${label.toLowerCase()}`}>
-                              <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            )}
-          </SectionCard>
-        </TabsContent>
-      </Tabs>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </TableCard>
+      ) : (
+        <TableCard
+          title={<span className="flex flex-wrap items-center gap-2">Unit master {masterTabs}</span>}
+          description={(
+            <>
+              BU permission often arrives {label.toLowerCase()} by {label.toLowerCase()}, so the
+              differential can fire in several months for one project.
+            </>
+          )}
+          actions={canEditProject ? (
+            <Button size="sm" className={WS_BTN} onClick={() => setGroupDialog(true)}><Plus className="h-3.5 w-3.5" /> Add {label.toLowerCase()}</Button>
+          ) : undefined}
+          bodyClassName="px-0 pb-0"
+        >
+          {groups.length === 0 ? (
+            <div className="border-t py-6 text-center text-sm text-muted-foreground">
+              <Layers className="mx-auto mb-2 h-6 w-6 opacity-40" />
+              No {label.toLowerCase()}s defined. Units can stay ungrouped.
+            </div>
+          ) : (
+            <Table className={B_TABLE} containerClassName={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+              <TableHeader>
+                <TableRow className={B_TR_HEAD}>
+                  <TableHead className={B_TH}>{label}</TableHead>
+                  <TableHead className={B_TH_NUM}>Units</TableHead>
+                  <TableHead className={B_TH_NUM}>Carpet (sq m)</TableHead>
+                  <TableHead className={cn(B_TH, 'w-16')} />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {groups.map((g) => {
+                  const gu = units.filter((u) => u.group_id === g.id);
+                  const area = gu.reduce((s, u) => s + (Number(u.carpet_area_sqm) || 0), 0);
+                  return (
+                    <TableRow key={g.id} className={B_TR}>
+                      <TableCell className={cn(B_TD, 'font-medium')}>{g.name}</TableCell>
+                      <TableCell className={B_TD_NUM}>{gu.length}</TableCell>
+                      <TableCell className={B_TD_NUM}>{area.toFixed(3)}</TableCell>
+                      <TableCell className={cn(B_TD, 'py-0.5 text-right')}>
+                        {canEditProject && (
+                          <RowMenu
+                            heading={g.name}
+                            label={`Actions for ${g.name}`}
+                            items={[
+                              { key: 'delete', label: `Delete ${label.toLowerCase()}`, icon: <Trash2 />, destructive: true, onSelect: () => { void handleDeleteGroup(g); } },
+                            ]}
+                          />
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </TableCard>
+      )}
 
       {/* ── Unit dialog ──────────────────────────────────────────────────── */}
       {project && (

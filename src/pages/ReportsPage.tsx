@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileSpreadsheet, X } from 'lucide-react';
+import { InfoBanner } from '@/components/page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { WS_PAGE } from '@/components/workspace/theme';
 import { useAuth } from '@/contexts/AuthContext';
@@ -469,16 +470,21 @@ const ReportsPage: React.FC = () => {
       <PageHeader
         compact
         title="Reports"
-        subtitle={`${REPORTS_CATALOG.length} reports — search, browse by category, or pin the ones you run every month`}
+        subtitle={`${REPORTS_CATALOG.length} reports, pull and export`}
         icon={<FileSpreadsheet className="h-4 w-4" />}
       />
       {pullNotice && (
-        <div role="alert" className="mb-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-          <span className="flex-1">{pullNotice.title}: {pullNotice.text}</span>
-          <button type="button" aria-label="Dismiss" className="shrink-0 rounded p-0.5 hover:bg-destructive/20" onClick={() => setPullNotice(null)}>
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
+        <InfoBanner
+          tone="error"
+          lead={`${pullNotice.title}:`}
+          action={
+            <button type="button" aria-label="Dismiss" className="rounded p-0.5 hover:bg-destructive/20" onClick={() => setPullNotice(null)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          }
+        >
+          {pullNotice.text}
+        </InfoBanner>
       )}
       {liveRun && <PullLiveStatus run={liveRun} onClose={() => setLiveRun(null)} />}
       <ReportsBrowser

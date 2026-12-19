@@ -3,7 +3,7 @@
 // paper, export and e-mail. Saved only through firm_profile_save (Firm Admin,
 // session token); every save is logged (firm_profile_history).
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Upload, Trash2, History } from 'lucide-react';
+import { Check, Loader2, Upload, Trash2, History } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -16,22 +16,36 @@ import { FIRM_PROFILE_COLUMNS } from '@/lib/firmBrandLoad';
 
 type Row = Record<string, unknown>;
 
-const TEXT_FIELDS: { key: string; label: string; required?: boolean; hint?: string; wide?: boolean }[] = [
-  { key: 'name', label: 'Firm name', required: true, hint: 'As printed on working papers, e.g. "ABC & Co. LLP".' },
-  { key: 'short_name', label: 'Short name', hint: 'Used in e-mail signatures, e.g. "ABC & Co." (GST Team).' },
-  { key: 'designation', label: 'Designation', required: true },
-  { key: 'frn', label: 'Firm registration no. (FRN)', required: true },
-  { key: 'address', label: 'Address', required: true, wide: true },
-  { key: 'city', label: 'City', required: true },
-  { key: 'email', label: 'Firm e-mail', required: true, hint: 'Shown on e-mails and exports.' },
-  { key: 'phone', label: 'Phone' },
-  { key: 'website', label: 'Website' },
-  { key: 'partner_name', label: 'Signing partner', required: true },
-  { key: 'partner_membership_no', label: 'Membership no.', required: true },
-  { key: 'grievance_name', label: 'Grievance officer' },
-  { key: 'grievance_email', label: 'Grievance officer e-mail' },
-  { key: 'product_name', label: 'Product name on screens', required: true, hint: 'Shown on the login page and browser tab.' },
+type FieldGroup = 'identity' | 'contact' | 'signing' | 'product';
+
+const TEXT_FIELDS: { key: string; label: string; required?: boolean; hint?: string; wide?: boolean; group: FieldGroup }[] = [
+  { key: 'name', label: 'Firm name', required: true, hint: 'As printed on working papers, e.g. "ABC & Co. LLP".', group: 'identity' },
+  { key: 'short_name', label: 'Short name', hint: 'Used in e-mail signatures, e.g. "ABC & Co." (GST Team).', group: 'identity' },
+  { key: 'designation', label: 'Designation', required: true, group: 'identity' },
+  { key: 'frn', label: 'Firm registration no. (FRN)', required: true, group: 'identity' },
+  { key: 'address', label: 'Address', required: true, wide: true, group: 'contact' },
+  { key: 'city', label: 'City', required: true, group: 'contact' },
+  { key: 'email', label: 'Firm e-mail', required: true, hint: 'Shown on e-mails and exports.', group: 'contact' },
+  { key: 'phone', label: 'Phone', group: 'contact' },
+  { key: 'website', label: 'Website', group: 'contact' },
+  { key: 'partner_name', label: 'Signing partner', required: true, group: 'signing' },
+  { key: 'partner_membership_no', label: 'Membership no.', required: true, group: 'signing' },
+  { key: 'grievance_name', label: 'Grievance officer', group: 'signing' },
+  { key: 'grievance_email', label: 'Grievance officer e-mail', group: 'signing' },
+  { key: 'product_name', label: 'Product name on screens', required: true, hint: 'Shown on the login page and browser tab.', group: 'product' },
 ];
+
+const GROUPS: { key: FieldGroup; label: string }[] = [
+  { key: 'identity', label: 'Identity' },
+  { key: 'contact', label: 'Address and contact' },
+  { key: 'signing', label: 'Signing and grievance' },
+  { key: 'product', label: 'Product and domains' },
+];
+
+/** The small "Edited" mark beside a changed field's label. */
+const EditedMark: React.FC = () => (
+  <span className="ml-1.5 rounded bg-warning/20 px-1.5 py-px text-[10px] font-semibold text-foreground">Edited</span>
+);
 
 const MAX_LOGO_BYTES = 500 * 1024;
 const MAX_ICON_BYTES = 140 * 1024;
@@ -87,6 +101,8 @@ const FirmProfileSettings: React.FC = () => {
     return p;
   }, [form, loaded, domains]);
   const dirty = Object.keys(patch).length > 0;
+  // The logo's three columns count as one change.
+  const changedCount = Object.keys(patch).filter((k) => k !== 'logo_width' && k !== 'logo_height').length;
 
   const pickLogo = async (file: File | undefined, kind: 'logo' | 'icon') => {
     if (!file) return;
@@ -140,32 +156,32 @@ const FirmProfileSettings: React.FC = () => {
         title="Logo"
         description="Shown on the sidebar, the login page and every PDF working paper. PNG or JPEG; a wide logo on a white or clear background prints best."
       >
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-[2fr_1fr]">
           <div className="space-y-2">
-            <Label>Logo (wide)</Label>
-            <div className="flex h-24 items-center justify-center rounded-md border bg-white p-3">
+            <Label>Logo (wide){'logo_data' in patch && <EditedMark />}</Label>
+            <div className="flex h-28 items-center justify-center rounded-lg border border-dashed bg-white p-3">
               {logo ? <img src={logo} alt="Firm logo" className="max-h-full max-w-full object-contain" /> : <span className="text-sm text-muted-foreground">No logo: the firm name is printed instead</span>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" asChild>
-                <label className="cursor-pointer"><Upload className="mr-1 h-4 w-4" /> Upload<input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => void pickLogo(e.target.files?.[0], 'logo')} /></label>
+                <label className="cursor-pointer"><Upload className="mr-1 h-4 w-4" /> {logo ? 'Replace' : 'Upload'}<input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => void pickLogo(e.target.files?.[0], 'logo')} /></label>
               </Button>
               {logo && (
                 <Button variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, logo_data: null, logo_width: null, logo_height: null }))}>
                   <Trash2 className="mr-1 h-4 w-4" /> Remove
                 </Button>
               )}
-              {logo && <span className="text-xs text-muted-foreground">{String(form.logo_width)} × {String(form.logo_height)} px</span>}
+              {logo && <span className="ml-auto text-xs text-muted-foreground">{String(form.logo_width)} × {String(form.logo_height)} px</span>}
             </div>
           </div>
           <div className="space-y-2">
-            <Label>Icon (square)</Label>
-            <div className="flex h-24 items-center justify-center rounded-md border bg-white p-3">
+            <Label>Icon (square){'icon_data' in patch && <EditedMark />}</Label>
+            <div className="flex h-28 items-center justify-center rounded-lg border border-dashed bg-white p-3">
               {icon ? <img src={icon} alt="Firm icon" className="h-16 w-16 object-contain" /> : <span className="text-sm text-muted-foreground">No icon: the firm's initials are shown</span>}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" size="sm" asChild>
-                <label className="cursor-pointer"><Upload className="mr-1 h-4 w-4" /> Upload<input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => void pickLogo(e.target.files?.[0], 'icon')} /></label>
+                <label className="cursor-pointer"><Upload className="mr-1 h-4 w-4" /> {icon ? 'Replace' : 'Upload'}<input type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => void pickLogo(e.target.files?.[0], 'icon')} /></label>
               </Button>
               {icon && (
                 <Button variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, icon_data: null }))}>
@@ -178,34 +194,54 @@ const FirmProfileSettings: React.FC = () => {
         </div>
       </SectionCard>
 
-      <SectionCard title="Firm details" description="Printed on every working paper, report export and client e-mail.">
-        <div className="grid gap-3 md:grid-cols-2">
-          {TEXT_FIELDS.map((f) => (
-            <div key={f.key} className={f.wide ? 'space-y-1 md:col-span-2' : 'space-y-1'}>
-              <Label htmlFor={`fp-${f.key}`}>{f.label}{f.required ? ' *' : ''}</Label>
-              <Input id={`fp-${f.key}`} value={String(form[f.key] ?? '')} onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))} />
-              {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
-            </div>
+      <SectionCard
+        title="Firm details"
+        description="Printed on every working paper, report export and client e-mail."
+        actions={(
+          <Button variant="ghost" size="sm" onClick={() => void showHistory()}>
+            <History className="mr-1 h-4 w-4" /> Change history
+          </Button>
+        )}
+      >
+        <div className="space-y-4">
+          {GROUPS.map((g) => (
+            <fieldset key={g.key} className="space-y-2">
+              <legend className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{g.label}</legend>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                {TEXT_FIELDS.filter((f) => f.group === g.key).map((f) => (
+                  <div key={f.key} className={f.wide ? 'space-y-1 sm:col-span-2 lg:col-span-4' : 'space-y-1'}>
+                    <Label htmlFor={`fp-${f.key}`}>{f.label}{f.required ? ' *' : ''}{f.key in patch && <EditedMark />}</Label>
+                    <Input id={`fp-${f.key}`} value={String(form[f.key] ?? '')} onChange={(e) => setForm((x) => ({ ...x, [f.key]: e.target.value }))} />
+                    {f.hint && <p className="text-xs text-muted-foreground">{f.hint}</p>}
+                  </div>
+                ))}
+                {g.key === 'product' && (
+                  <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+                    <Label htmlFor="fp-domains">The firm's e-mail domains{'email_domains' in patch && <EditedMark />}</Label>
+                    <Input id="fp-domains" value={domains} placeholder="abcandco.com" onChange={(e) => setDomains(e.target.value)} />
+                    <p className="text-xs text-muted-foreground">Staff addresses on these domains may be copied on client confirmations but can never answer them. Separate several with commas. Left empty, the firm e-mail's domain is used.</p>
+                  </div>
+                )}
+              </div>
+            </fieldset>
           ))}
-          <div className="space-y-1 md:col-span-2">
-            <Label htmlFor="fp-domains">The firm's e-mail domains</Label>
-            <Input id="fp-domains" value={domains} placeholder="abcandco.com" onChange={(e) => setDomains(e.target.value)} />
-            <p className="text-xs text-muted-foreground">Staff addresses on these domains may be copied on client confirmations but can never answer them. Separate several with commas. Left empty, the firm e-mail's domain is used.</p>
-          </div>
         </div>
       </SectionCard>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button onClick={() => void save()} disabled={!dirty || saving}>
-          {saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save firm profile
-        </Button>
+      {/* Save bar: stays at the foot of the screen while the profile scrolls. */}
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card/95 px-4 py-2.5 shadow-md backdrop-blur">
+        <span className="mr-auto text-xs text-muted-foreground">
+          {dirty
+            ? <span className="font-medium text-foreground">{changedCount} unsaved change{changedCount === 1 ? '' : 's'}</span>
+            : 'No unsaved changes'}
+          {loaded.updated_by ? <> · Last saved by {String(loaded.updated_by)}</> : null}
+        </span>
         <Button variant="outline" disabled={!dirty || saving} onClick={() => { setForm(loaded); setDomains(((loaded.email_domains as string[] | null) ?? []).join(', ')); }}>
           Discard changes
         </Button>
-        <Button variant="ghost" onClick={() => void showHistory()}>
-          <History className="mr-1 h-4 w-4" /> Change history
+        <Button onClick={() => void save()} disabled={!dirty || saving}>
+          {saving ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Check className="mr-1 h-4 w-4" />} Save firm profile
         </Button>
-        {loaded.updated_by ? <span className="text-xs text-muted-foreground">Last saved by {String(loaded.updated_by)}</span> : null}
       </div>
 
       {history && (

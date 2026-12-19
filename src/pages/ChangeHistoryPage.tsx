@@ -2,11 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
-import { History, FileSpreadsheet, RefreshCw, X } from 'lucide-react';
+import { History, FileSpreadsheet, RefreshCw, X, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { InfoBanner, TableCard } from '@/components/page';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
@@ -50,6 +51,28 @@ function fyOptions() {
   for (let y = last; y >= 2017; y--) out.push(`${y}-${String((y + 1) % 100).padStart(2, '0')}`);
   return out;
 }
+
+/**
+ * Rows saved together (v3, presentation only): consecutive loaded rows of the
+ * same request, row, action, client and period show as one row of the table.
+ * Nothing is read differently; the rows are the ones already loaded.
+ */
+function groupSavedTogether(rows: HistoryRow[]): HistoryRow[][] {
+  const out: HistoryRow[][] = [];
+  const same = (a: HistoryRow, b: HistoryRow) =>
+    !!a.request_id && a.request_id === b.request_id && a.table_name === b.table_name && a.row_id === b.row_id
+    && a.row_label === b.row_label && a.op === b.op && a.client_id === b.client_id && a.period_month === b.period_month
+    && a.financial_year === b.financial_year && a.actor_id === b.actor_id && a.actor_name === b.actor_name;
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    if (last && same(last[0], r)) last.push(r); else out.push([r]);
+  }
+  return out;
+}
+
+const OP_BADGE: Record<string, 'success' | 'info' | 'destructive' | 'outline'> = {
+  INSERT: 'success', UPDATE: 'info', DELETE: 'destructive', TRUNCATE: 'destructive',
+};
 
 const source = supabase as unknown as HistorySource;
 const allowanceSource = supabase as unknown as AllowanceSource;
@@ -121,6 +144,7 @@ const ChangeHistoryPage: React.FC = () => {
     getNextPageParam: (last) => last.next ?? undefined,
   });
   const rows: HistoryRow[] = useMemo(() => (historyQ.data?.pages ?? []).flatMap((p) => p.rows), [historyQ.data]);
+  const groups = useMemo(() => groupSavedTogether(rows), [rows]);
   // The allowances these rows were entered under, for the "manual (allowed by X: reason)" badge.
   const allowanceIds = useMemo(() => allowanceIdsOf(rows), [rows]);
   const allowancesQ = useQuery({
@@ -198,7 +222,6 @@ const ChangeHistoryPage: React.FC = () => {
               Refresh
             </Button>
             <Button
-              variant="outline"
               size="sm"
               className={WS_BTN}
               onClick={handleExport}
@@ -211,24 +234,30 @@ const ChangeHistoryPage: React.FC = () => {
           </>
         }
       />
-      {whoami && (
-        <p className="text-[11px] text-muted-foreground">
-          {whoami.actor_id
-            ? <>Your changes are recorded as <span className="font-medium text-foreground">{whoami.actor_name ?? whoami.actor_id.slice(0, 8)}</span>, from the {sourceLabel(whoami.source).toLowerCase()}.</>
-            : <>Your changes reach the database without your name. Sign out and in again.</>}
-        </p>
+
+      {/* v3: the two caption lines as one notice. */}
+      {(whoami || defaulted) && (
+        <InfoBanner tone={whoami && !whoami.actor_id ? 'warn' : 'info'}>
+          {whoami && (whoami.actor_id
+            ? <>Your changes are recorded as <b className="font-semibold">{whoami.actor_name ?? whoami.actor_id.slice(0, 8)}</b>, from the {sourceLabel(whoami.source).toLowerCase()}.</>
+            : <>Your changes reach the database without your name. Sign out and in again.</>)}
+          {whoami && defaulted && ' '}
+          {defaulted && <>Showing the last {DEFAULT_DAYS} days; pick a client, a month or dates to see more.</>}
+        </InfoBanner>
       )}
 
-      {defaulted && (
-        <p className="text-[11px] text-muted-foreground">
-          Showing the last {DEFAULT_DAYS} days. Pick a client, a month or dates to see more.
-        </p>
+      {historyQ.isError && (
+        <InfoBanner tone="error" lead="Not loaded.">
+          The change history could not be loaded: {historyQ.error instanceof Error ? historyQ.error.message : String(historyQ.error)}
+        </InfoBanner>
       )}
 
-      <Card>
-        <CardContent className="px-3 py-2">
+      {/* v3: the filter card is the table card's header. */}
+      <TableCard
+        bodyClassName="px-0 pb-0"
+        tabs={
           <div className="flex flex-wrap items-end gap-2">
-            <label className="w-full min-w-0 space-y-0.5 sm:w-64">
+            <label className="w-full min-w-0 space-y-0.5 sm:w-60">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
                 options={[{ value: ALL, label: 'All clients' }, ...clients.map((c) => ({ value: c.id, label: clientLabel(c, c.id), sublabel: c.gstin ?? undefined }))]}
@@ -260,7 +289,7 @@ const ChangeHistoryPage: React.FC = () => {
                 </SelectContent>
               </Select>
             </label>
-            <label className="w-48 min-w-0 space-y-0.5">
+            <label className="w-44 min-w-0 space-y-0.5">
               <span className={WS_FILTER_LABEL}>Page</span>
               <Select value={filters.page ?? ALL} onValueChange={(v) => setFilters({ page: v === ALL ? null : (v as HistoryFilters['page']), table: null })}>
                 <SelectTrigger className={WS_CONTROL}><SelectValue /></SelectTrigger>
@@ -270,7 +299,7 @@ const ChangeHistoryPage: React.FC = () => {
                 </SelectContent>
               </Select>
             </label>
-            <label className="w-40 min-w-0 space-y-0.5">
+            <label className="w-36 min-w-0 space-y-0.5">
               <span className={WS_FILTER_LABEL}>Person</span>
               <Select value={filters.actorId ?? ALL} onValueChange={(v) => setFilters({ actorId: v === ALL ? null : v })}>
                 <SelectTrigger className={WS_CONTROL}><SelectValue /></SelectTrigger>
@@ -280,14 +309,14 @@ const ChangeHistoryPage: React.FC = () => {
                 </SelectContent>
               </Select>
             </label>
-            <label className="w-36 min-w-0 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>From</span>
-              <Input type="date" className={WS_CONTROL} value={filters.from ?? (defaulted ? queryFilters.from ?? '' : '')} onChange={(e) => setFilters({ from: e.target.value || null })} />
-            </label>
-            <label className="w-36 min-w-0 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>To</span>
-              <Input type="date" className={WS_CONTROL} value={filters.to ?? ''} onChange={(e) => setFilters({ to: e.target.value || null })} />
-            </label>
+            <div className="min-w-0 space-y-0.5">
+              <span className={WS_FILTER_LABEL}>Dates</span>
+              <div className="flex items-center gap-1">
+                <Input type="date" aria-label="From" className={cn(WS_CONTROL, 'w-36')} value={filters.from ?? (defaulted ? queryFilters.from ?? '' : '')} onChange={(e) => setFilters({ from: e.target.value || null })} />
+                <span className="text-xs text-muted-foreground">to</span>
+                <Input type="date" aria-label="To" className={cn(WS_CONTROL, 'w-36')} value={filters.to ?? ''} onChange={(e) => setFilters({ to: e.target.value || null })} />
+              </div>
+            </div>
             {hasFilters && (
               <Button variant="ghost" size="sm" className={WS_BTN} onClick={() => setParams(new URLSearchParams(), { replace: true })}>
                 <X className="h-3.5 w-3.5" />
@@ -295,23 +324,32 @@ const ChangeHistoryPage: React.FC = () => {
               </Button>
             )}
           </div>
-        </CardContent>
-      </Card>
-
-      {historyQ.isError && (
-        <p className="text-sm text-destructive">
-          The change history could not be loaded: {historyQ.error instanceof Error ? historyQ.error.message : String(historyQ.error)}
-        </p>
-      )}
-
-      <div className={cn(WS_TABLE_WRAP, 'max-h-[72vh]')}>
-        <table className={cn(WS_TABLE, '[&_tr>*:last-child]:border-r-0')}>
+        }
+        actions={rows.length > 0 ? (
+          <span className="self-end pb-2 text-xs text-muted-foreground">
+            {rows.length.toLocaleString('en-IN')} change{rows.length === 1 ? '' : 's'} shown{historyQ.hasNextPage ? ', more below' : ''} · newest first
+          </span>
+        ) : undefined}
+        footer={
+          <div className="flex flex-wrap items-center gap-2">
+            <span>Changes saved together show as one row. The record cannot be edited or deleted.</span>
+            <span className="flex-1" />
+            {historyQ.hasNextPage && (
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => historyQ.fetchNextPage()} disabled={historyQ.isFetchingNextPage}>
+                {historyQ.isFetchingNextPage ? 'Loading...' : 'Load older changes'}
+              </Button>
+            )}
+          </div>
+        }
+      >
+      <div className={cn(WS_TABLE_WRAP, 'max-h-[72vh] rounded-none border-x-0 border-b-0')}>
+        <table className={cn(WS_TABLE, 'min-w-[960px] [&_tr>*:last-child]:border-r-0')}>
           <thead>
             <tr>
               <th className={WS_TH}>When</th>
               <th className={WS_TH}>Who</th>
               <th className={WS_TH}>Client</th>
-              <th className={WS_TH}>Month</th>
+              <th className={WS_TH}>Period</th>
               <th className={WS_TH}>Page</th>
               <th className={WS_TH}>Action</th>
               <th className={cn(WS_TH, 'min-w-[22rem]')}>What changed</th>
@@ -325,53 +363,68 @@ const ChangeHistoryPage: React.FC = () => {
               <TableEmptyState colSpan={7} icon={<History className="h-5 w-5" />} title="No changes recorded"
                 description={hasFilters ? 'Nothing matches these filters.' : 'Changes appear here as soon as anyone saves.'} />
             )}
-            {rows.map((r) => {
-              const view = describeChange(r, names, allowances);
+            {groups.map((group) => {
+              const r = group[0];
+              const views = group.map((g) => describeChange(g, names, allowances));
+              const view = views[0];
+              const allLines = views.flatMap((v, gi) => v.lines.map((l) => ({ ...l, k: `${gi}:${l.field}` })));
+              const notes = [...new Set(views.map((v) => v.note).filter((n): n is string => !!n))];
+              const badges = [...new Set(views.map((v) => v.badge).filter((b): b is string => !!b))];
               const open = !!expanded[r.key];
-              const lines = open ? view.lines : view.lines.slice(0, LINES_SHOWN);
+              const lines = open ? allLines : allLines.slice(0, LINES_SHOWN);
               const note = whoNote(r);
               const pageLabel = pageOfTable(r.table_name)?.label ?? tableLabel(r.table_name);
               const sub = [tableLabel(r.table_name) !== pageLabel ? tableLabel(r.table_name) : null, r.row_label].filter(Boolean).join(' · ');
+              const [day, ...time] = formatStamp(r.at).split(', ');
               return (
                 <tr key={r.key} className={cn(WS_TR, 'align-top')}>
-                  <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>{formatStamp(r.at)}</td>
+                  <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>
+                    <div>{day}</div>
+                    {time.length > 0 && <div className="text-[11px] text-muted-foreground">{time.join(', ')}</div>}
+                  </td>
                   <td className={cn(WS_TD, 'text-xs')}>
                     <div className="font-medium">{whoLabel(r)}</div>
                     {note && <div className="text-[11px] text-muted-foreground">{note}</div>}
                   </td>
                   <td className={cn(WS_TD, 'text-xs')}>
-                    <div>{clientName(r.client_id)}</div>
+                    <div className="font-medium">{clientName(r.client_id)}</div>
                     {r.client_id && clientById.get(r.client_id)?.deleted && clientGstin(r.client_id) && (
-                      <div className="text-[11px] text-muted-foreground">{clientGstin(r.client_id)}</div>
+                      <div className="font-mono text-[11px] text-muted-foreground">{clientGstin(r.client_id)}</div>
                     )}
                   </td>
                   <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>
                     {r.period_month ? monthLabel(r.period_month) : r.financial_year ? `FY ${r.financial_year}` : ''}
                   </td>
                   <td className={cn(WS_TD, 'text-xs')}>
-                    <div>{pageLabel}</div>
+                    <div className="font-medium">{pageLabel}</div>
                     {sub && <div className="text-[11px] text-muted-foreground">{sub}</div>}
                   </td>
-                  <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>{view.action}</td>
+                  <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>
+                    <Badge variant={OP_BADGE[r.op] ?? 'outline'} className="whitespace-nowrap text-[11px] font-medium">{view.action}</Badge>
+                  </td>
                   <td className={cn(WS_TD, 'text-xs')}>
                     <ul className="space-y-0.5">
                       {lines.map((l) => (
-                        <li key={l.field}>
-                          <span className="text-muted-foreground">{l.label}: </span>
+                        <li key={l.k} className="flex flex-wrap items-baseline gap-x-1.5">
+                          <span className="text-muted-foreground">{l.label}</span>
                           {r.op === 'UPDATE'
-                            ? <><span className="line-through decoration-muted-foreground/60">{l.old}</span>{' → '}<span className="font-medium">{l.new}</span></>
-                            : <span className={r.op === 'DELETE' ? 'line-through decoration-muted-foreground/60' : 'font-medium'}>{l.old || l.new}</span>}
+                            ? <>
+                                <span className="text-muted-foreground line-through decoration-muted-foreground/60">{l.old}</span>
+                                <ArrowRight className="h-3 w-3 shrink-0 self-center text-muted-foreground" aria-label="to" />
+                                <span className="font-medium">{l.new}</span>
+                              </>
+                            : <span className={r.op === 'DELETE' ? 'text-muted-foreground line-through decoration-muted-foreground/60' : 'font-medium'}>{l.old || l.new}</span>}
                         </li>
                       ))}
                     </ul>
-                    {view.lines.length > LINES_SHOWN && (
+                    {allLines.length > LINES_SHOWN && (
                       <button type="button" className="mt-0.5 text-[11px] text-primary hover:underline"
                         onClick={() => setExpanded((e) => ({ ...e, [r.key]: !open }))}>
-                        {open ? 'Show fewer' : `Show all ${view.lines.length}`}
+                        {open ? 'Show fewer' : `Show all ${allLines.length}`}
                       </button>
                     )}
-                    {view.badge && <Badge variant="warning" className="mt-1 whitespace-normal text-[11px] font-normal">{view.badge}</Badge>}
-                    {view.note && <p className="mt-0.5 text-[11px] text-muted-foreground">{view.note}</p>}
+                    {badges.map((b) => <Badge key={b} variant="warning" className="mt-1 whitespace-normal text-[11px] font-normal">{b}</Badge>)}
+                    {notes.map((n) => <p key={n} className="mt-0.5 text-[11px] text-muted-foreground">{n}</p>)}
                   </td>
                 </tr>
               );
@@ -379,19 +432,7 @@ const ChangeHistoryPage: React.FC = () => {
           </tbody>
         </table>
       </div>
-      {historyQ.hasNextPage && (
-        <div className="flex justify-center">
-          <Button variant="outline" size="sm" className={WS_BTN} onClick={() => historyQ.fetchNextPage()} disabled={historyQ.isFetchingNextPage}>
-            {historyQ.isFetchingNextPage ? 'Loading...' : 'Load more'}
-          </Button>
-        </div>
-      )}
-      {rows.length > 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          {rows.length.toLocaleString('en-IN')} change{rows.length === 1 ? '' : 's'} shown{historyQ.hasNextPage ? ', more below' : ''}.
-          The record cannot be edited or deleted.
-        </p>
-      )}
+      </TableCard>
     </div>
   );
 };

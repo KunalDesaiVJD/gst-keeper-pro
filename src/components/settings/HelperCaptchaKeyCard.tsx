@@ -4,13 +4,15 @@
 // and when a Helper PC last read it. A Helper reads it at start and every hour.
 import React, { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { WS_BTN, WS_CONTROL } from '@/components/workspace/theme';
 import { Panel } from '@/components/notices/ui/Panel';
+import { MoreMenu } from '@/components/page';
+import { Badge } from '@/components/gstr9/badge';
 import { fmtAgo } from '@/lib/noticeFormat';
 import {
   loadHelperCaptchaKeyStatus, looksLikeCaptchaKey, removeHelperCaptchaKey, saveHelperCaptchaKey,
@@ -54,6 +56,21 @@ export const HelperCaptchaKeyCard: React.FC = () => {
     <Panel
       title="Helper CAPTCHA key"
       info="Paired GST Keeper Helper PCs use a FastCaptcha key to fill GST portal login CAPTCHAs. The key is kept encrypted in Supabase Vault and never sent back to the browser. Saving or removing it asks for your own password."
+      actions={s?.saved ? (
+        <MoreMenu
+          label="More actions for the CAPTCHA key"
+          className="h-8 w-8"
+          items={[{
+            key: 'remove',
+            label: busy === 'remove' ? 'Removing…' : 'Remove key',
+            icon: <Trash2 />,
+            destructive: true,
+            disabled: !password || !!busy,
+            reason: 'Type your password below to remove the key',
+            onSelect: () => void run('remove'),
+          }]}
+        />
+      ) : undefined}
     >
       {q.isLoading ? <Skeleton className="h-24 w-full" /> : q.error ? (
         <p className="text-sm text-destructive-strong">{(q.error as Error).message}</p>
@@ -61,7 +78,11 @@ export const HelperCaptchaKeyCard: React.FC = () => {
         <div className="space-y-3">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Saved key</dt>
-            <dd className="font-mono">{s?.saved ? s.masked : <span className="font-sans text-muted-foreground">None saved</span>}</dd>
+            <dd className="flex flex-wrap items-center gap-2">
+              {s?.saved
+                ? <><span className="font-mono">{s.masked}</span><Badge variant="success" className="text-[10px] font-normal">In use</Badge></>
+                : <span className="text-muted-foreground">None saved</span>}
+            </dd>
             {s?.saved && (<>
               <dt className="text-muted-foreground">Service</dt>
               <dd>{s.provider || <span className="text-muted-foreground">Not named</span>}</dd>
@@ -72,7 +93,8 @@ export const HelperCaptchaKeyCard: React.FC = () => {
             </>)}
           </dl>
 
-          <form className="space-y-2" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (looksLikeCaptchaKey(typed) && password) run('save'); }}>
+          <form className="space-y-2 border-t pt-3" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (looksLikeCaptchaKey(typed) && password) run('save'); }}>
+            <h3 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{s?.saved ? 'Change the key' : 'Save a key'}</h3>
             <div className="grid gap-2 sm:grid-cols-3">
               <div className="space-y-1">
                 <label htmlFor={`${uid}-svc`} className="text-xs text-muted-foreground">Service (optional)</label>
@@ -90,12 +112,7 @@ export const HelperCaptchaKeyCard: React.FC = () => {
             </div>
             {badFormat && <p className="text-xs text-destructive-strong">A key is 8 to 500 characters with no spaces.</p>}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {s?.saved && (
-                <Button type="button" size="sm" variant="ghost" className={cn(WS_BTN, 'mr-auto text-destructive-strong')} disabled={!password || !!busy}
-                  onClick={() => run('remove')} title={password ? undefined : 'Type your password to remove the key'}>
-                  {busy === 'remove' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />} Remove
-                </Button>
-              )}
+              {s?.saved && <span className="mr-auto text-xs text-muted-foreground">Your password is needed to save or to remove the key (More menu).</span>}
               <Button type="submit" size="sm" className={WS_BTN} disabled={!looksLikeCaptchaKey(typed) || !password || !!busy}>
                 {busy === 'save' && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />} Save
               </Button>

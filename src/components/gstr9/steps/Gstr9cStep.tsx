@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
-import { Note, OpenDifferences } from '../ui';
+import { OpenDifferences } from '../ui';
+import { InfoBanner } from '@/components/page';
 import { useApplicability } from '../register/useApplicability';
 import { croreText } from '@/lib/gstr9/applicability';
 import { useWorkspace } from '../WorkspaceContext';
@@ -129,16 +130,19 @@ const Gstr9cStep: React.FC = () => {
   return (
     <div className="space-y-3">
       {app && app.gstr9 !== 'unknown' && !app.file9c && (
-        <Note tone="info">
+        <InfoBanner tone="info" lead="GSTR-9C not required.">
           {app.notApplicable
             ? <>GSTR-9C does not apply to this registration ({app.notApplicable}).</>
             : <>GSTR-9C is not required for FY {financialYear}: aggregate turnover {turnover !== null ? `₹${(turnover / 1_00_00_000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} crore` : ''} is not above {croreText(app.thresholds.gstr9c)}. Prepare it only if the client wishes — choose “Preparing” for this client on All clients.</>}
-        </Note>
+        </InfoBanner>
       )}
       {openElsewhere && <OpenDifferences step="gstr9c" />}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        {KPI_LINES.map((k) => <DiffKpi key={k.key} lineKey={k.key} label={k.label} />)}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {KPI_LINES.map((k) => {
+          const table = shownTables.find((t) => t.diff === k.key);
+          return <DiffKpi key={k.key} lineKey={k.key} label={k.label} onOpen={table ? () => setTab(table.key) : undefined} />;
+        })}
       </div>
       {!workings.ctx.no9c && <FiledG9Strip />}
 
