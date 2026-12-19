@@ -979,7 +979,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           tone={file9.length && lockedN === file9.length ? 'ok' : sentBack || changedN || stuck ? 'warn' : 'neutral'}
           pressed={isFocus({ tab: 'file', stage: 'locked' })}
           onClick={() => toggleFocus({ tab: 'file', stage: 'locked' })}
-          title={`${toPrepare} to prepare · ${toVerify} to verify · ${toReview} to review${sentBack ? ` · ${sentBack} sent back` : ''}${changedN ? ` · ${changedN} changed since sign-off` : ''}${stuck ? ` · ${stuck} stuck 14 days or more` : ''}`}
+          title={`${toPrepare} to prepare · ${toVerify} to verify · ${toReview} to review${sentBack ? ` · ${sentBack} returned for changes` : ''}${changedN ? ` · ${changedN} changed since sign-off` : ''}${stuck ? ` · ${stuck} stuck 14 days or more` : ''}`}
         />
         <SummaryTile
           icon={Landmark}

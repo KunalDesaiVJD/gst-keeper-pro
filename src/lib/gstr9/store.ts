@@ -60,6 +60,15 @@ export interface AnnualReturnPeriod {
   returned_by_name: string | null;
   returned_at: string | null;
   returned_note: string | null;
+  /** Who returned it, and the named person it went to: only they edit it until they submit it again (20261219220000). */
+  returned_by: string | null;
+  returned_to_user_id: string | null;
+  returned_to_name: string | null;
+  /** A review in progress ("Start review"): who, since when, and of which step. Cleared by every later sign-off. */
+  review_started_by: string | null;
+  review_started_by_name: string | null;
+  review_started_at: string | null;
+  review_step: 'verify' | 'lock' | null;
   /** Firm Admin overrides recorded at the lock ([{kind, by, at, reason}]). */
   signoff_overrides: unknown;
   /** Workings.payables as they stood at the lock. */
@@ -71,7 +80,8 @@ export const PERIOD_COLUMNS =
   + 'reviewer_id, reviewer_name, allotted_at, allotted_by_name, prepared_by, prepared_by_name, prepared_at, prepared_note, '
   + 'verified_by, verified_by_name, verified_role, verified_at, verified_note, changes_at_verify, '
   + 'reviewed_by, reviewed_by_name, reviewed_role, reviewed_at, review_note, review_checklist, changes_at_lock, '
-  + 'returned_to, returned_by_name, returned_at, returned_note, signoff_overrides, payables_at_lock';
+  + 'returned_to, returned_by_name, returned_at, returned_note, signoff_overrides, payables_at_lock, '
+  + 'returned_by, returned_to_user_id, returned_to_name, review_started_by, review_started_by_name, review_started_at, review_step';
 
 export interface LoadedWorkspace {
   docs: AnnualReturnDocs;
@@ -118,6 +128,23 @@ export class OutdatedAppError extends Error {
     this.name = 'OutdatedAppError';
   }
 }
+
+/**
+ * The working is under review (submitted, verified, or returned to someone
+ * else for changes): nobody edits it until the reviewer returns it to them
+ * (20261219220000). The message is the database's own, in words.
+ */
+export class InReviewError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InReviewError';
+  }
+}
+
+const inReviewText = (message: string): string => {
+  const t = message.replace(/^.*ANNUAL_RETURN_IN_REVIEW:\s*/, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+};
 
 export class YearLockedError extends Error {
   /** Locked, or (ANNUAL_RETURN_FROZEN, 18 Dec 2026) verified: the database's own words when it gave them. */
@@ -200,6 +227,7 @@ export async function saveDoc<K extends DocKey>(
   if (error) {
     if (error.message?.includes('ANNUAL_RETURN_VERSION_CONFLICT')) throw new DocConflictError(key);
     if (error.message?.includes('ANNUAL_RETURN_SOURCE_LOCKED')) throw new SourceLockedError(key);
+    if (error.message?.includes('ANNUAL_RETURN_IN_REVIEW')) throw new InReviewError(inReviewText(error.message));
     if (error.message?.includes('ANNUAL_RETURN_LOCKED')) throw new YearLockedError();
     const fz = frozenMessage(error.message);
     if (fz) throw new YearLockedError(fz);
@@ -249,6 +277,7 @@ const rpcError = (message: string | undefined, code?: string): Error | null => {
   if (message.includes('ANNUAL_RETURN_NOTE_REQUIRED')) return new Error(cap(said('ANNUAL_RETURN_NOTE_REQUIRED')));
   if (message.includes('ANNUAL_RETURN_SELFCHECK')) return new NotAllowedError(cap(said('ANNUAL_RETURN_SELFCHECK')));
   if (message.includes('ANNUAL_RETURN_BAD_ACTION')) return new Error(cap(said('ANNUAL_RETURN_BAD_ACTION')));
+  if (message.includes('ANNUAL_RETURN_IN_REVIEW')) return new InReviewError(inReviewText(message));
   if (message.includes('ANNUAL_RETURN_LOCKED')) return new YearLockedError();
   const fz = frozenMessage(message);
   if (fz) return new YearLockedError(fz);
@@ -310,11 +339,11 @@ export async function setPeriodStatus(clientId: string, financialYear: string, c
   return data as unknown as SignoffRow;
 }
 
-/** Prepare / verify / send back, or withdraw a sign-off (annual_return_signoff). */
+/** Prepare / start review / verify / return for changes (send_back), or withdraw a sign-off (annual_return_signoff). */
 export async function signoffAnnualReturn(
   clientId: string,
   financialYear: string,
-  action: 'prepare' | 'withdraw_prepared' | 'verify' | 'withdraw_verified' | 'send_back',
+  action: 'prepare' | 'withdraw_prepared' | 'start_review' | 'verify' | 'withdraw_verified' | 'send_back',
   opts: { expectedRev: number; actorId: string; note?: string; returnTo?: 'preparer' | 'verifier'; changesAck?: number },
 ): Promise<SignoffRow> {
   const { data, error } = await supabase.rpc('annual_return_signoff', {

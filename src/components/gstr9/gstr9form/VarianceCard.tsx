@@ -88,7 +88,7 @@ const SummaryView: React.FC<{ s: VarianceSummary; stale: boolean; table: Varianc
 };
 
 export const VarianceCard: React.FC<{ table: VarianceTable }> = ({ table }) => {
-  const { docs, workings, update, readOnly, client, financialYear, userName } = useWorkspace();
+  const { docs, workings, update, readOnly, reviewBlock, client, financialYear, userName } = useWorkspace();
   const { cells, remarks, digest } = useVariance();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -147,7 +147,7 @@ export const VarianceCard: React.FC<{ table: VarianceTable }> = ({ table }) => {
           variant="ghost"
           className="h-7 px-2 text-xs"
           disabled={busy || readOnly}
-          title={readOnly ? 'The working is locked' : 'Summarise why the figures of every table differ, from the remarks given (GST Assistant; the rules summary when it is not available)'}
+          title={readOnly ? reviewBlock ?? 'The working is locked' : 'Summarise why the figures of every table differ, from the remarks given (GST Assistant; the rules summary when it is not available)'}
           onClick={() => { setOpen(true); void summarise(); }}
         >
           {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1 h-3.5 w-3.5" />}

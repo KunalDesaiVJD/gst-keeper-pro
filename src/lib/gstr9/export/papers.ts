@@ -457,7 +457,7 @@ function signOff(c: Ctx): WorkingPaper {
   kv('Status', c.status);
   // A client's papers read a send-back as the stage it went back to (statusText), so the row is staff-only.
   if (so.returned && !c.forClient) {
-    kv('Sent back', `To the ${so.returned.to} by ${displayName(so.returned.by)} on ${fmtDate(so.returned.at)}${so.returned.note ? `: “${so.returned.note}”` : ''}`);
+    kv('Returned for changes', `To the ${so.returned.to} by ${displayName(so.returned.by)} on ${fmtDate(so.returned.at)}${so.returned.note ? `: “${so.returned.note}”` : ''}`);
   }
   kv('Verified by', signedText(so.verified));
   kv('Locked by', locked ? `${displayName(period?.locked_by)}${period?.locked_at ? ` on ${fmtDateTime(period.locked_at)}` : ''}` : '');

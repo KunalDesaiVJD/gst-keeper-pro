@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ClipboardCheck, CornerUpLeft, Loader2, Lock, LockOpen, ShieldCheck, Undo2, XCircle,
+  AlertTriangle, ArrowUpRight, CheckCircle2, ChevronDown, ClipboardCheck, CornerUpLeft, Eye, Loader2, Lock, LockOpen, ShieldCheck, Undo2, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useStaffList } from '@/hooks/useStaffList';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '@/lib/gstr9/signoff';
 import {
-  allotBlock, can, changesSinceSignoff, clientStage, clientView, currentStep, displayName, nextSentence, SKIP_TEXT, SLOT_WORD, STAGE_META,
+  allotBlock, can, changesSinceSignoff, clientStage, clientView, currentStep, displayName, MIN_REVIEW_NOTE, nextSentence, SKIP_TEXT, SLOT_WORD, STAGE_META,
   type SignoffState, type Slot, type Step,
 } from '@/lib/gstr9/signoffFlow';
 import { allotAnnualReturn, ChangedSinceError, loadUnackedChanges } from '@/lib/gstr9/store';
@@ -24,6 +24,7 @@ import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ChangesList } from '../signoff/ChangesList';
 import { AllotChip, SignoffRail } from '../signoff/SignoffRail';
+import { ReturnedNote, UnderReview } from '../signoff/ReviewNotes';
 import { StageTrack } from '../signoff/StageTrack';
 import { StaffPicker } from '../signoff/StaffPicker';
 import { SelfCheckPanel } from '../selfcheck/SelfCheckList';
@@ -169,6 +170,14 @@ export const LockPanel: React.FC = () => {
   const spin = (k: string, icon: React.ReactNode) => (busy === k ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : icon);
   const checklist = (period?.review_checklist ?? {}) as Record<string, boolean>;
 
+  const startReview = can(s, me, 'start_review');
+  const startButton = startReview.ok && (
+    <Button size="sm" variant={s.review ? 'ghost' : 'outline'} className="h-7" disabled={!!busy}
+      onClick={() => void act('start_review', () => signoff('start_review'), 'Review started — nobody can edit it until you return it for changes or sign it.', 'start the review')}>
+      {spin('start_review', <Eye className="mr-1 h-3.5 w-3.5" />)} {s.review ? 'Take over the review' : 'Start review'}
+    </Button>
+  );
+
   const renderActions = (step: Step): React.ReactNode => {
     if (!isStaff) return null;
     if (step === 'prepare') {
@@ -181,7 +190,8 @@ export const LockPanel: React.FC = () => {
       if (s.prepared && !s.verified && s.stage !== 'locked') {
         const wd = can(s, me, 'withdraw_prepared');
         const again = changed > 0 && can(s, me, 'prepare').ok;
-        if (!wd.ok && !again) return null;
+        // Once a review has started the signer can no longer withdraw: say so to whoever could before.
+        if (!wd.ok && !again) return s.review && (s.prepared?.id === me.id || me.canAllot) ? why(wd.reason) : null;
         return row(
           <>
             {again && <Button size="sm" variant="outline" className="h-7" disabled={!!busy} onClick={() => setDialog('prepare')}>Mark prepared again</Button>}
@@ -203,17 +213,20 @@ export const LockPanel: React.FC = () => {
         // The Firm Admin may lock without a verification, with a recorded reason.
         const skip = can(s, me, 'lock');
         const override = skip.ok && !!skip.override;
-        if (!c.ok && !back.ok && !override) return why(c.reason);
+        // Return for changes only while it is submitted (a working already returned waits on its person).
+        const backOk = back.ok && s.stage !== 'sent_back';
+        if (!c.ok && !backOk && !override && !startReview.ok) return why(c.reason);
         return (
           <>
             {row(
               <>
+                {startButton}
                 {c.ok && (
                   <Button size="sm" className="h-7" disabled={!!busy || blockers.length > 0} onClick={() => setDialog('verify')}>
                     <ShieldCheck className="mr-1 h-3.5 w-3.5" /> Verify…
                   </Button>
                 )}
-                {back.ok && <Button size="sm" variant="ghost" className="h-7" disabled={!!busy} onClick={() => setDialog('send_back')}><CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Send back…</Button>}
+                {backOk && <Button size="sm" variant="ghost" className="h-7" disabled={!!busy} onClick={() => setDialog('send_back')}><CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Return for changes…</Button>}
                 {override && (
                   <Button size="sm" variant="ghost" className="h-7" disabled={!!busy || blockers.length > 0} onClick={() => setDialog('lock')}>
                     <Lock className="mr-1 h-3.5 w-3.5" /> Lock without verification…
@@ -226,6 +239,7 @@ export const LockPanel: React.FC = () => {
         );
       }
       const wv = s.verified && s.stage !== 'locked' ? can(s, me, 'withdraw_verified') : null;
+      if (wv && !wv.ok) return s.review && (s.verified?.id === me.id || me.mayWithdrawOthers) ? why(wv.reason) : null;
       if (wv?.ok) {
         return row(
           <Button size="sm" variant="ghost" className="h-7" disabled={!!busy}
@@ -264,17 +278,18 @@ export const LockPanel: React.FC = () => {
     if (cur !== 'review') return null;
     const c = can(s, me, 'lock');
     const back = can(s, me, 'send_back');
-    if (!c.ok && !back.ok) return why(c.reason);
+    if (!c.ok && !back.ok && !startReview.ok) return why(c.reason);
     return (
       <>
         {row(
           <>
+            {startButton}
             {c.ok && (
               <Button size="sm" className="h-7" disabled={!!busy || blockers.length > 0} onClick={() => setDialog('lock')}>
                 <Lock className="mr-1 h-3.5 w-3.5" /> {c.override ? 'Lock with override…' : `Review & lock FY ${financialYear}…`}
               </Button>
             )}
-            {back.ok && <Button size="sm" variant="ghost" className="h-7" disabled={!!busy} onClick={() => setDialog('send_back')}><CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Send back…</Button>}
+            {back.ok && <Button size="sm" variant="ghost" className="h-7" disabled={!!busy} onClick={() => setDialog('send_back')}><CornerUpLeft className="mr-1 h-3.5 w-3.5" /> Return for changes…</Button>}
           </>,
         )}
         {c.ok && c.override && why(`${c.override} As the Firm Admin you can still lock it, with a reason that is recorded.`)}
@@ -290,7 +305,7 @@ export const LockPanel: React.FC = () => {
   return (
     <SectionCard
       title="Sign-off & lock"
-      description="Allotted, prepared, verified, then reviewed and locked — by three different people. Once locked, the database refuses every edit until it is unlocked."
+      description="Allotted, prepared, verified, then reviewed and locked — by three different people. Once marked prepared nobody edits it until a reviewer returns it for changes to a named person; once locked, the database refuses every edit until it is unlocked."
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <StageTrack state={isStaff ? s : clientView(s)} size="md" />
@@ -300,6 +315,9 @@ export const LockPanel: React.FC = () => {
         </Badge>
         {next && <span className="text-xs text-muted-foreground">Next: {next.replace(/^With /, '')}</span>}
       </div>
+
+      {isStaff && <ReturnedNote state={s} me={me} />}
+      {isStaff && <UnderReview state={s} meId={me.id} />}
 
       <div className="rounded-md border px-3 py-2.5">
         <SignoffRail state={s} meId={me.id} forClient={!isStaff} renderChip={renderChip} renderActions={renderActions} renderExtra={renderExtra} />
@@ -342,7 +360,7 @@ export const LockPanel: React.FC = () => {
       {isStaff && (
         <>
           <PrepareDialog open={dialog === 'prepare'} onOpenChange={(o) => setDialog(o ? 'prepare' : null)} busy={busy === 'prepare'}
-            again={!!s.prepared} verifier={s.verifier ? displayName(s.verifier.name) : null}
+            again={!!s.prepared} verifier={s.verifier ? displayName(s.verifier.name) : null} needsNote={can(s, me, 'prepare').needsNote ?? null}
             onConfirm={async (note) => {
               if (await act('prepare', () => signoff('prepare', { note }), 'Marked prepared.', 'mark it prepared')) setDialog(null);
             }} />
@@ -352,7 +370,7 @@ export const LockPanel: React.FC = () => {
             state={s}
             onConfirm={async (note, to) => {
               const who = displayName((to === 'preparer' ? s.preparer?.name ?? s.prepared?.name : s.verifier?.name ?? s.verified?.name) ?? `the ${to}`);
-              if (await act('send_back', () => signoff('send_back', { note, returnTo: to }), `Sent back to ${who}.`, 'send it back')) setDialog(null);
+              if (await act('send_back', () => signoff('send_back', { note, returnTo: to }), `Returned for changes to ${who}. Only they can edit it until they submit it again.`, 'return it for changes')) setDialog(null);
             }} />
           <WithdrawOtherDialog open={dialog === 'withdraw_verified'} onOpenChange={(o) => setDialog(o ? 'withdraw_verified' : null)} busy={busy === 'withdraw_verified'}
             verifier={s.verified ? displayName(s.verified.name) : 'the verifier'}
@@ -370,8 +388,13 @@ export const LockPanel: React.FC = () => {
   );
 };
 
-const PrepareDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void; busy: boolean; again: boolean; verifier: string | null; onConfirm: (note: string) => void }> = ({
-  open, onOpenChange, busy, again, verifier, onConfirm,
+const PrepareDialog: React.FC<{
+  open: boolean; onOpenChange: (o: boolean) => void; busy: boolean; again: boolean; verifier: string | null;
+  /** Returned for changes: a note of what changed is required (can().needsNote). */
+  needsNote: string | null;
+  onConfirm: (note: string) => void;
+}> = ({
+  open, onOpenChange, busy, again, verifier, needsNote, onConfirm,
 }) => {
   const [note, setNote] = useState('');
   const { status } = useSelfCheck();
@@ -385,6 +408,7 @@ const PrepareDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const failing = status.auto.filter((a) => !a.ok);
+  const noteShort = !!needsNote && note.trim().length < MIN_REVIEW_NOTE;
   const blocked = !status.ok;
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
@@ -411,12 +435,13 @@ const PrepareDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => voi
           </p>
         )}
         <div className="space-y-1.5">
-          <Label htmlFor="prepare-note" className="text-xs">Note for the verifier (optional)</Label>
+          <Label htmlFor="prepare-note" className="text-xs">{needsNote ? `${needsNote} (required, at least ${MIN_REVIEW_NOTE} characters)` : 'Note for the verifier (optional)'}</Label>
           <Textarea id="prepare-note" value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="e.g. 3B for March pulled again after the amendment; Table 13 agreed with the client." />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button onClick={() => onConfirm(note.trim())} disabled={busy || blocked} title={blocked ? 'Answer every question and clear every check first' : undefined}>
+          <Button onClick={() => onConfirm(note.trim())} disabled={busy || blocked || noteShort}
+            title={blocked ? 'Answer every question and clear every check first' : noteShort ? `Say what you changed (at least ${MIN_REVIEW_NOTE} characters)` : undefined}>
             {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="mr-1 h-3.5 w-3.5" />} Mark prepared
           </Button>
         </DialogFooter>
@@ -450,6 +475,9 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
   const [busy, setBusy] = useState(false);
   const c = can(s, me, kind === 'verify' ? 'verify' : 'lock');
   const override = c.override;
+  /** Verify after a return for changes: a note of what changed is required. */
+  const needsNote = kind === 'verify' ? c.needsNote ?? null : null;
+  const minReason = kind === 'lock' ? MIN_REVIEW_NOTE : 5;
   const since = kind === 'verify' ? s.prepared?.at : s.verified?.at ?? s.prepared?.at;
 
   const loadUnacked = async () => {
@@ -464,7 +492,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
   }, [open]);
 
   const allTicked = kind === 'verify' ? seen : manual.every((m) => ticks[m.key]);
-  const ready = allTicked && unacked !== null && (unacked === 0 || checkedChanges) && (!override || reason.trim().length >= 5);
+  const ready = allTicked && unacked !== null && (unacked === 0 || checkedChanges) && (!override || reason.trim().length >= minReason) && (!needsNote || note.trim().length >= MIN_REVIEW_NOTE);
   const payable = sumTax(w.payables.totals.payable);
   const balance = sumTax(w.payables.totals.balance);
   const roleLabel = ROLE_LABEL[me.role] ?? me.role;
@@ -536,13 +564,16 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
         {override && (
           <div className="space-y-1.5 rounded-md border border-warning/50 bg-warning/10 p-2.5">
             <p className="flex items-start gap-1.5 text-xs"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden /> {override} {kind === 'verify' ? 'The reason is logged and printed on the sign-off page.' : 'Locking now is a Firm Admin override; the reason is printed on the sign-off page.'}</p>
-            <Label htmlFor="override-reason" className="text-xs">{kind === 'verify' ? 'Reason for verifying your own preparation (required)' : 'Override reason (required)'}</Label>
+            <Label htmlFor="override-reason" className="text-xs">{kind === 'verify' ? 'Reason for verifying your own preparation (required)' : `Override reason (required, at least ${MIN_REVIEW_NOTE} characters)`}</Label>
             <Textarea id="override-reason" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} />
           </div>
         )}
 
         <div className="space-y-1.5">
-          <Label htmlFor={`${kind}-note`} className="text-xs">{kind === 'verify' ? 'Verification note (optional — printed on the sign-off page)' : 'Review note (optional — printed on the sign-off page)'}</Label>
+          <Label htmlFor={`${kind}-note`} className="text-xs">
+            {needsNote ? `${needsNote} (required, at least ${MIN_REVIEW_NOTE} characters — printed on the sign-off page)`
+              : kind === 'verify' ? 'Verification note (optional — printed on the sign-off page)' : 'Review note (optional — printed on the sign-off page)'}
+          </Label>
           <Textarea id={`${kind}-note`} value={note} onChange={(e) => setNote(e.target.value)} rows={2} />
         </div>
         <DialogFooter>
@@ -569,13 +600,13 @@ const SendBackDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => vo
     <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Send back</DialogTitle>
+          <DialogTitle>Return for changes</DialogTitle>
           <DialogDescription>
-            {atVerified ? 'Back to the verifier undoes the verification; back to the preparer undoes both stamps.' : 'Back to the preparer undoes “Prepared”.'} The note is shown to them and kept in the revision history.
+            {atVerified ? 'Returning it to the verifier undoes the verification; to the preparer, both stamps.' : 'Returning it to the preparer undoes “Prepared”.'} Only the person you return it to can edit it until they submit it again, with a note of what they changed. Your note is shown to them and kept in the revision history.
           </DialogDescription>
         </DialogHeader>
         {atVerified && (
-          <div role="radiogroup" aria-label="Send back to" className="flex flex-wrap gap-1.5">
+          <div role="radiogroup" aria-label="Return to" className="flex flex-wrap gap-1.5">
             {(['verifier', 'preparer'] as const).map((t) => (
               <button key={t} type="button" role="radio" aria-checked={to === t} onClick={() => setTo(t)}
                 className={to === t ? 'rounded-full border border-primary bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary' : 'rounded-full border px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted'}>
@@ -585,13 +616,13 @@ const SendBackDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => vo
           </div>
         )}
         <div className="space-y-1.5">
-          <Label htmlFor="sendback-note" className="text-xs">What needs fixing? (required)</Label>
+          <Label htmlFor="sendback-note" className="text-xs">What needs changing? (required, at least {MIN_REVIEW_NOTE} characters)</Label>
           <Textarea id="sendback-note" value={note} onChange={(e) => setNote(e.target.value)} rows={3} />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button onClick={() => onConfirm(note.trim(), atVerified ? to : 'preparer')} disabled={busy || note.trim().length < 5}>
-            {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CornerUpLeft className="mr-1 h-3.5 w-3.5" />} Send back to {who(atVerified ? to : 'preparer')}
+          <Button onClick={() => onConfirm(note.trim(), atVerified ? to : 'preparer')} disabled={busy || note.trim().length < MIN_REVIEW_NOTE}>
+            {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CornerUpLeft className="mr-1 h-3.5 w-3.5" />} Return to {who(atVerified ? to : 'preparer')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -610,16 +641,16 @@ const UnlockDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void
         <DialogHeader>
           <DialogTitle>Unlock FY {financialYear}?</DialogTitle>
           <DialogDescription>
-            It returns to {backTo}. A verified working stays read-only until the person who verified it withdraws the verification; changes made after that must be checked at the next verify and lock. The revision history keeps this sign-off.
+            It returns to {backTo} and stays frozen: nobody edits it until the reviewer returns it for changes to the person who must change it, or the person who verified it withdraws the verification. Changes made after that must be checked at the next verify and lock. The revision history keeps this sign-off.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
-          <Label htmlFor="unlock-note" className="text-xs">Why is it being unlocked? (required)</Label>
+          <Label htmlFor="unlock-note" className="text-xs">Why is it being unlocked? (required, at least {MIN_REVIEW_NOTE} characters)</Label>
           <Textarea id="unlock-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="e.g. DRC-03 for the late ITC reversal found after the lock" />
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
-          <Button variant="destructive" onClick={() => onConfirm(note.trim())} disabled={busy || note.trim().length < 5}>
+          <Button variant="destructive" onClick={() => onConfirm(note.trim())} disabled={busy || note.trim().length < MIN_REVIEW_NOTE}>
             {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <LockOpen className="mr-1 h-3.5 w-3.5" />} Unlock
           </Button>
         </DialogFooter>
