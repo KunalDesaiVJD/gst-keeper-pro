@@ -18,9 +18,9 @@ import {
 } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
-import { FileSignature, Plus, Trash2, Loader2, ClipboardEdit } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { KpiTile, Money, Note, SectionCard } from '@/components/gstr9/ui';
+import { FileSignature, FileCheck2, Plus, Trash2, Loader2, ClipboardEdit } from 'lucide-react';
+import { Money, SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, InfoBanner, KpiStrip, NextStepCard, RowMenu, TableCard } from '@/components/page';
 import { CountBadge, TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import {
   WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL,
@@ -110,6 +110,8 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
   const [gstr1aRemarks, setGstr1aRemarks] = useState('');
   const [gstr1aRecordId, setGstr1aRecordId] = useState<string | null>(null);
   const [isSavingGstr1a, setIsSavingGstr1a] = useState(false);
+  // Layout only (v3): the long help under each tab's one-line banner.
+  const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
     supabase.from('clients').select('id, name, gstin').order('name').then(({ data }) => setClients((data || []) as Client[]));
@@ -259,42 +261,54 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
   const periodLabel = monthOptions.find((m) => m.value === selectedMonth)?.label;
 
   return (
-    <div className={WS_PAGE}>
+    <Tabs value={tab} onValueChange={setTab} className={WS_PAGE}>
       <PageHeader
         compact
         title="GSTR-3B Adjustments"
-        subtitle="GSTR-1A tracking and manual corrections that GSTR-1 / ITC Summary / RCM don't capture for this period"
+        subtitle="GSTR-1A and manual corrections"
         icon={<FileSignature />}
+        tabs={
+          <TabsList className={TAB_LIST_CLASS}>
+            <TabsTrigger className={TAB_TRIGGER_CLASS} value="adjustments">
+              Manual Adjustments {rows.length > 0 && <CountBadge n={rows.length} label="adjustments" />}
+            </TabsTrigger>
+            <TabsTrigger className={TAB_TRIGGER_CLASS} value="gstr1a">GSTR-1A</TabsTrigger>
+          </TabsList>
+        }
       />
 
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="w-full min-w-0 space-y-0.5 sm:w-64">
-              <span className={WS_FILTER_LABEL}>Client</span>
-              <SearchableSelect
-                options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin }))}
-                value={selectedClient}
-                onValueChange={setSelectedClient}
-                placeholder="Select Client"
-                searchPlaceholder="Type to search clients..."
-                emptyText="No clients found."
-                className={WS_CONTROL}
-              />
-            </label>
-            <label className="w-40 min-w-0 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>Month</span>
-              <SearchableMonthSelect
-                options={monthOptions}
-                value={selectedMonth}
-                onValueChange={setSelectedMonth}
-                placeholder="Select Month"
-                className={`w-full ${WS_CONTROL}`}
-              />
-            </label>
-          </div>
-        </CardContent>
-      </Card>
+      {/* One context bar (v3): client, month and the page's one primary. */}
+      <ContextBar
+        pickers={<>
+          <label className="w-full min-w-0 space-y-0.5 sm:w-64">
+            <span className={WS_FILTER_LABEL}>Client</span>
+            <SearchableSelect
+              options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin }))}
+              value={selectedClient}
+              onValueChange={setSelectedClient}
+              placeholder="Select Client"
+              searchPlaceholder="Type to search clients..."
+              emptyText="No clients found."
+              className={WS_CONTROL}
+            />
+          </label>
+          <label className="w-40 min-w-0 space-y-0.5">
+            <span className={WS_FILTER_LABEL}>Month</span>
+            <SearchableMonthSelect
+              options={monthOptions}
+              value={selectedMonth}
+              onValueChange={setSelectedMonth}
+              placeholder="Select Month"
+              className={`w-full ${WS_CONTROL}`}
+            />
+          </label>
+        </>}
+        actions={selectedClient && selectedMonth && tab === 'adjustments' ? (
+          <Button size="sm" className={WS_BTN} onClick={() => openAddDialog()}>
+            <Plus className="h-3.5 w-3.5" /> Add Adjustment
+          </Button>
+        ) : undefined}
+      />
 
       {!selectedClient || !selectedMonth ? (
         <Card>
@@ -308,123 +322,146 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
         </Card>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <TileButton active={tab === 'adjustments'} onClick={() => setTab('adjustments')} title="Show manual adjustments">
-              <KpiTile label="Manual adjustments" value={isLoading ? '…' : rows.length} hint={periodLabel} />
-            </TileButton>
-            <KpiTile label="Taxable value" value={<Money value={totals.taxable} />} />
-            <KpiTile
-              label="Tax · IGST + CGST + SGST + Cess"
-              value={<Money value={totals.igst + totals.cgst + totals.sgst + totals.cess} />}
-            />
-            <TileButton active={tab === 'gstr1a'} onClick={() => setTab('gstr1a')} title="Show GSTR-1A status">
-              <KpiTile
-                label="GSTR-1A"
-                value={gstr1aFiled ? 'Filed' : 'Not filed'}
-                hint={gstr1aFiled && gstr1aArn ? `ARN ${gstr1aArn}` : undefined}
-                tone={gstr1aFiled ? 'ok' : 'neutral'}
-              />
-            </TileButton>
-          </div>
+          {/* Tiles (v3): one row of summaries; the tabs live in the header. */}
+          <KpiStrip
+            items={[
+              { key: 'count', label: 'Manual adjustments', value: isLoading ? '…' : rows.length, hint: periodLabel },
+              { key: 'taxable', label: 'Taxable value', value: <Money value={totals.taxable} /> },
+              { key: 'tax', label: 'Tax · IGST + CGST + SGST + Cess', value: <Money value={totals.igst + totals.cgst + totals.sgst + totals.cess} /> },
+              {
+                key: 'gstr1a',
+                label: 'GSTR-1A',
+                value: gstr1aFiled ? 'Filed' : 'Not filed',
+                hint: gstr1aFiled && gstr1aArn ? `ARN ${gstr1aArn}` : undefined,
+                tone: gstr1aFiled ? 'ok' : 'neutral',
+              },
+            ]}
+          />
 
-          <Tabs value={tab} onValueChange={setTab} className="space-y-3">
-            <TabsList className={TAB_LIST_CLASS}>
-              <TabsTrigger className={TAB_TRIGGER_CLASS} value="adjustments">
-                Manual Adjustments {rows.length > 0 && <CountBadge n={rows.length} label="adjustments" />}
-              </TabsTrigger>
-              <TabsTrigger className={TAB_TRIGGER_CLASS} value="gstr1a">GSTR-1A</TabsTrigger>
-            </TabsList>
-
-            {/* ── Manual Adjustments ─────────────────────────────────────── */}
-            <TabsContent value="adjustments" className="mt-0 space-y-3">
-              <Note tone="info">
+          {/* ── Manual Adjustments ─────────────────────────────────────── */}
+          <TabsContent value="adjustments" className="mt-0 space-y-3">
+            <InfoBanner
+              lead="Not pulled into the GSTR-3B draft."
+              action={
+                <button type="button" aria-expanded={helpOpen} onClick={() => setHelpOpen((o) => !o)}>
+                  {helpOpen ? 'Hide' : 'How adjustments work'}
+                </button>
+              }
+            >
+              Add these rows on the GSTR-3B by hand before it is filed.
+            </InfoBanner>
+            {helpOpen && (
+              <p className="rounded-lg border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
                 These rows are <strong>not</strong> pulled automatically into the GSTR-3B draft on the GSTR-3B
                 page — that page is always computed live from GSTR-1, ITC Summary and RCM for this exact
                 period. Use this list as the record of what still needs to be added by hand (e.g. a GSTR-1A
                 amendment, or a prior period's output tax being trued up here) before the return is filed.
-              </Note>
+              </p>
+            )}
 
-              <SectionCard
-                title={<>{selectedClientData?.name} — {periodLabel}</>}
-                description="Adjustments recorded for this client and period"
-                actions={
-                  <Button size="sm" className={WS_BTN} onClick={() => openAddDialog()}>
-                    <Plus className="h-3.5 w-3.5" /> Add Adjustment
-                  </Button>
-                }
-              >
-                {isLoading ? (
-                  <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-                  </div>
-                ) : rows.length === 0 ? (
-                  <p className="py-4 text-sm text-muted-foreground">No adjustments recorded for this period.</p>
-                ) : (
-                  <Table className={WS_TABLE} containerClassName={`${WS_TABLE_WRAP} max-h-[70vh]`}>
-                    <TableHeader>
-                      <TableRow className="border-0 hover:bg-transparent">
-                        <TableHead className={TH}>Table</TableHead>
-                        <TableHead className={TH}>Description</TableHead>
-                        <TableHead className={TH}>Source</TableHead>
-                        <TableHead className={`${TH} text-right`}>Taxable value</TableHead>
-                        <TableHead className={`${TH} text-right`}>IGST</TableHead>
-                        <TableHead className={`${TH} text-right`}>CGST</TableHead>
-                        <TableHead className={`${TH} text-right`}>SGST</TableHead>
-                        <TableHead className={`${TH} text-right`}>Cess</TableHead>
-                        <TableHead className={`${TH} w-12`} />
+            <TableCard
+              title={<>{selectedClientData?.name} · {periodLabel}</>}
+              count={isLoading ? undefined : rows.length}
+              description="Adjustments recorded for this client and period"
+              bodyClassName={rows.length > 0 && !isLoading ? 'px-0 pb-0' : undefined}
+            >
+              {isLoading ? (
+                <div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+                </div>
+              ) : rows.length === 0 ? (
+                <p className="py-4 text-sm text-muted-foreground">No adjustments recorded for this period.</p>
+              ) : (
+                <Table className={WS_TABLE} containerClassName={`${WS_TABLE_WRAP} max-h-[70vh] rounded-none border-x-0 border-b-0`}>
+                  <TableHeader>
+                    <TableRow className="border-0 hover:bg-transparent">
+                      <TableHead className={TH}>Table</TableHead>
+                      <TableHead className={TH}>Description</TableHead>
+                      <TableHead className={TH}>Source</TableHead>
+                      <TableHead className={`${TH} text-right`}>Taxable value</TableHead>
+                      <TableHead className={`${TH} text-right`}>IGST</TableHead>
+                      <TableHead className={`${TH} text-right`}>CGST</TableHead>
+                      <TableHead className={`${TH} text-right`}>SGST</TableHead>
+                      <TableHead className={`${TH} text-right`}>Cess</TableHead>
+                      <TableHead className={`${TH} w-12`} />
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {rows.map((r) => (
+                      <TableRow key={r.id} className={`border-0 ${WS_TR}`}>
+                        <TableCell className={`${WS_TD} font-medium whitespace-nowrap`}>{r.table_ref}</TableCell>
+                        <TableCell className={WS_TD}>
+                          <div>{r.label}</div>
+                          <div className="text-[11px] text-muted-foreground">{r.reason}</div>
+                        </TableCell>
+                        <TableCell className={WS_TD}>
+                          <Badge variant="outline" className="text-[10px] font-medium">{r.source}</Badge>
+                        </TableCell>
+                        <TableCell className={WS_TD_NUM}>{inr(r.taxable_value)}</TableCell>
+                        <TableCell className={WS_TD_NUM}>{inr(r.igst)}</TableCell>
+                        <TableCell className={WS_TD_NUM}>{inr(r.cgst)}</TableCell>
+                        <TableCell className={WS_TD_NUM}>{inr(r.sgst)}</TableCell>
+                        <TableCell className={WS_TD_NUM}>{inr(r.cess)}</TableCell>
+                        <TableCell className={`${WS_TD} py-0.5 text-center`}>
+                          <RowMenu
+                            label={`More actions for ${r.label}`}
+                            items={[
+                              {
+                                key: 'remove', label: 'Remove adjustment', icon: <Trash2 />, destructive: true,
+                                hidden: r.source.startsWith('Builder ITC reversal'),
+                                onSelect: () => void handleDelete(r),
+                              },
+                            ]}
+                          />
+                        </TableCell>
                       </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {rows.map((r) => (
-                        <TableRow key={r.id} className={`border-0 ${WS_TR}`}>
-                          <TableCell className={`${WS_TD} font-medium whitespace-nowrap`}>{r.table_ref}</TableCell>
-                          <TableCell className={WS_TD}>
-                            <div>{r.label}</div>
-                            <div className="text-[11px] text-muted-foreground">{r.reason}</div>
-                          </TableCell>
-                          <TableCell className={WS_TD}>
-                            <Badge variant="outline" className="text-[10px] font-medium">{r.source}</Badge>
-                          </TableCell>
-                          <TableCell className={WS_TD_NUM}>{inr(r.taxable_value)}</TableCell>
-                          <TableCell className={WS_TD_NUM}>{inr(r.igst)}</TableCell>
-                          <TableCell className={WS_TD_NUM}>{inr(r.cgst)}</TableCell>
-                          <TableCell className={WS_TD_NUM}>{inr(r.sgst)}</TableCell>
-                          <TableCell className={WS_TD_NUM}>{inr(r.cess)}</TableCell>
-                          <TableCell className={`${WS_TD} py-0.5`}>
-                            {!r.source.startsWith('Builder ITC reversal') && (
-                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => handleDelete(r)}>
-                                <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                              </Button>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                      <TableRow className={`border-0 ${WS_TR_TOTAL} hover:bg-muted`}>
-                        <TableCell className={WS_TD} colSpan={3}>Total</TableCell>
-                        <TableCell className={WS_TD_NUM}>{inr(totals.taxable)}</TableCell>
-                        <TableCell className={WS_TD_NUM}>{inr(totals.igst)}</TableCell>
-                        <TableCell className={WS_TD_NUM}>{inr(totals.cgst)}</TableCell>
-                        <TableCell className={WS_TD_NUM}>{inr(totals.sgst)}</TableCell>
-                        <TableCell className={WS_TD_NUM}>{inr(totals.cess)}</TableCell>
-                        <TableCell className={WS_TD} />
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                )}
-              </SectionCard>
-            </TabsContent>
+                    ))}
+                    <TableRow className={`border-0 ${WS_TR_TOTAL} hover:bg-muted`}>
+                      <TableCell className={WS_TD} colSpan={3}>Total</TableCell>
+                      <TableCell className={WS_TD_NUM}>{inr(totals.taxable)}</TableCell>
+                      <TableCell className={WS_TD_NUM}>{inr(totals.igst)}</TableCell>
+                      <TableCell className={WS_TD_NUM}>{inr(totals.cgst)}</TableCell>
+                      <TableCell className={WS_TD_NUM}>{inr(totals.sgst)}</TableCell>
+                      <TableCell className={WS_TD_NUM}>{inr(totals.cess)}</TableCell>
+                      <TableCell className={WS_TD} />
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              )}
+            </TableCard>
 
-            {/* ── GSTR-1A ────────────────────────────────────────────────── */}
-            <TabsContent value="gstr1a" className="mt-0 space-y-3">
-              <Note tone="info">
+            {/* Where the work continues (v3). */}
+            <NextStepCard
+              to="/gstr3b"
+              icon={<FileCheck2 />}
+              title={`GSTR-3B for ${periodLabel ?? 'this month'}`}
+              description="Add these adjustments to the GSTR-3B by hand before the push."
+            />
+          </TabsContent>
+
+          {/* ── GSTR-1A ────────────────────────────────────────────────── */}
+          <TabsContent value="gstr1a" className="mt-0 space-y-3">
+            <InfoBanner
+              lead="GSTR-1A comes from the portal."
+              action={
+                <button type="button" aria-expanded={helpOpen} onClick={() => setHelpOpen((o) => !o)}>
+                  {helpOpen ? 'Hide' : 'How GSTR-1A works here'}
+                </button>
+              }
+            >
+              Log any change in output tax as a Manual Adjustment (source "GSTR-1A") too.
+            </InfoBanner>
+            {helpOpen && (
+              <p className="rounded-lg border bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
                 GSTR-1A amends GSTR-1 for the <strong>same</strong> period, before GSTR-3B is filed — used
                 correctly, it keeps GSTR-3B in sync rather than causing a mismatch. Whether one was filed comes
                 from the GST portal: when Filing Status pulls this period's GSTR-1, a GSTR-1A filed for it is kept
                 here, apart from the GSTR-1. If the amendment changed the output tax, log the delta as a Manual
                 Adjustment (source "GSTR-1A") as well, so it's visible when preparing GSTR-3B.
-              </Note>
+              </p>
+            )}
 
-              <SectionCard title={<>GSTR-1A — {selectedClientData?.name} — {periodLabel}</>}>
+            <SectionCard title={<>GSTR-1A — {selectedClientData?.name} — {periodLabel}</>}>
                 {gstr1aFiled ? (
                   <p className="text-sm">
                     <Badge variant="success" className="mr-2 px-1.5 text-[10px]">Filed</Badge>
@@ -461,7 +498,6 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
                 </div>
               </SectionCard>
             </TabsContent>
-          </Tabs>
         </>
       )}
 
@@ -534,24 +570,9 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   );
 };
-
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
 
 // Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
 const Gstr3bAdjustmentsPage: React.FC = () => {

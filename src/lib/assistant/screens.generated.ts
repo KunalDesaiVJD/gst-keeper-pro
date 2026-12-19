@@ -225,18 +225,15 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
-   "Discard",
-   "Import Excel",
    "Export Excel",
-   "Clear Data",
-   "View Versions",
    "Reload",
+   "Add bill",
+   "Discard",
    "History",
    "Cancel",
    "View",
    "Restore",
-   "Download",
-   "Same as filed"
+   "Download"
   ],
   "sections": []
  },
@@ -247,7 +244,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "2B and RCM",
-  "subtitle": "Import GSTR-2B, reconcile against books, track suspended & receivable items",
+  "subtitle": "Import, reconcile, suspended",
   "tabs": [
    "Import 2B",
    "2B Reconciliation",
@@ -261,18 +258,15 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": "2B Reconciliation",
     "tabs": [],
     "buttons": [
-     "Discard",
-     "Import Excel",
      "Export Excel",
-     "Clear Data",
-     "View Versions",
      "Reload",
+     "Add bill",
+     "Discard",
      "History",
      "Cancel",
      "View",
      "Restore",
-     "Download",
-     "Same as filed"
+     "Download"
     ]
    },
    {
@@ -281,10 +275,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": "Suspended Reconciliation",
     "tabs": [],
     "buttons": [
-     "Pull",
-     "Export Excel",
      "Save Changes",
-     "Clear Data",
+     "Pull from portal",
      "Not Applicable",
      "Upload",
      "Override",
@@ -297,12 +289,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    {
     "tab": "Import 2B",
     "component": "Import2BTab",
-    "title": "Import 2B",
+    "title": null,
     "tabs": [],
     "buttons": [
-     "Pull from portal",
      "Import file",
-     "Delete 2B",
+     "Pull from portal",
      "Reopen this month",
      "Bring the reconciliation up to date",
      "Apply",
@@ -315,7 +306,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Cancel",
      "Save",
      "Email bills not in books",
-     "Download the Excel"
+     "Download the Excel",
+     "Same as filed"
     ]
    }
   ]
@@ -330,16 +322,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": "Compare portal figures with books data",
   "tabs": [],
   "buttons": [
-   "Pull",
-   "Export Excel",
    "Save Changes",
-   "Clear Data",
+   "Pull from portal",
    "Not Applicable",
    "Upload",
    "Override",
    "History",
-   "Cancel",
-   "Same as filed"
+   "Cancel"
   ],
   "sections": []
  },
@@ -364,8 +353,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "tabs": [],
     "buttons": [
      "Export PDF",
-     "Clear Data",
-     "Versions",
      "Use project figures",
      "Same as filed"
     ]
@@ -377,7 +364,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "tabs": [],
     "buttons": [
      "Pull",
-     "Export Excel",
      "Not Applicable",
      "Upload",
      "Override",
@@ -401,12 +387,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "History",
-   "Export PDF",
-   "Export Excel",
-   "Clear Data",
-   "Manage Masters",
+   "Export",
    "Save changes",
-   "Same as filed",
    "Cancel",
    "Add row",
    "Save Master",
@@ -562,21 +544,17 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "GSTR-1",
-  "subtitle": "import and view GSTR-1 JSON client-wise & month-wise",
+  "subtitle": "Import and view, client and month",
   "tabs": [],
   "buttons": [
-   "Refresh errors",
-   "Import Error Report",
-   "Delete",
+   "View errors",
    "Prepare in Builder Returns",
    "Import JSON",
    "Upload to GST Portal",
    "Push NIL return",
    "Retry",
-   "View errors",
    "Copy list",
    "View error",
-   "Generate Summary",
    "Cancel",
    "Save",
    "Edit HSN Summary",
@@ -597,16 +575,14 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "GSTR-3B",
-  "subtitle": "Draft GSTR-3B assembled from GSTR-1, ITC Summary and RCM — client-wise & month-wise",
+  "subtitle": "Draft from GSTR-1, ITC Summary and RCM",
   "tabs": [],
   "buttons": [
-   "JSON",
-   "PDF",
+   "JSON / PDF",
    "Suspended Reco",
    "GST Receivable Reco",
    "Review",
-   "History",
-   "Same as filed"
+   "History"
   ],
   "sections": []
  },
@@ -617,38 +593,24 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "GSTR-3B Adjustments",
-  "subtitle": "GSTR-1A tracking and manual corrections that GSTR-1 / ITC Summary / RCM don",
+  "subtitle": "GSTR-1A and manual corrections",
   "tabs": [
    "Manual Adjustments",
    "GSTR-1A",
-   "Other"
+   "Other",
+   "Manual adjustments",
+   "Taxable value",
+   "Tax · IGST + CGST + SGST + Cess",
+   "Remove adjustment"
   ],
   "buttons": [
    "Add Adjustment",
    "Save",
    "Add adjustment for this GSTR-1A",
-   "Cancel"
+   "Cancel",
+   "Same as filed"
   ],
-  "sections": [
-   {
-    "tab": "Manual Adjustments",
-    "component": "Note",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Same as filed",
-     "Use as reason",
-     "Read the remark",
-     "Undo",
-     "Read again",
-     "Dismiss",
-     "Already in",
-     "Add to",
-     "Accept",
-     "Go to"
-    ]
-   }
-  ]
+  "sections": []
  },
  {
   "route": "/advances",
@@ -657,16 +619,27 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "Advances",
-  "subtitle": "Advance received, its set-off against invoices, and the open position month by month",
+  "subtitle": "Received, set off, open month by month",
   "tabs": [
    "Ledger",
    "Register",
    "Set-off",
    "Projects",
-   "All clients"
+   "Ageing",
+   "Amendment bridge",
+   "Exception certificate",
+   "Set-off register",
+   "Open advance",
+   "Receipt vouchers",
+   "Register vs filed returns",
+   "Table 11B to report",
+   "Pending approvals",
+   "Write Table 11A to GSTR-1 draft",
+   "Delete receipt"
   ],
   "buttons": [
-   "Write Table 11A to GSTR-1 draft",
+   "All clients",
+   "Working papers",
    "Add receipt",
    "Record set-off",
    "Write Table 11B to GSTR-1 draft",
@@ -677,24 +650,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   ],
   "sections": [
    {
-    "tab": "Ledger",
-    "component": "SectionCard",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Same as filed",
-     "Use as reason",
-     "Read the remark",
-     "Undo",
-     "Read again",
-     "Dismiss",
-     "Already in",
-     "Add to",
-     "Accept",
-     "Go to"
-    ]
-   },
-   {
     "tab": "Projects",
     "component": "ContractProjectsPanel",
     "title": null,
@@ -704,7 +659,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "New project",
      "Edit",
      "Add RA bill",
-     "Cancel"
+     "Cancel",
+     "Same as filed"
     ]
    }
   ]

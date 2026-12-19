@@ -5,7 +5,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
-import { Upload, FileJson, Loader2, Trash2, Send, CheckCircle2, XCircle, Inbox, BarChart3, Download, ChevronsDownUp, ChevronsUpDown, FileSpreadsheet, History, Lock, Pencil, Plus, Save, X, Combine } from 'lucide-react';
+import { Upload, FileJson, Loader2, Trash2, Send, CheckCircle2, XCircle, Inbox, BarChart3, Download, ChevronsDownUp, ChevronsUpDown, FileSpreadsheet, History, Pencil, Plus, Save, X, Combine, RefreshCw } from 'lucide-react';
+import { ContextBar, InfoBanner, KpiStrip, MoreMenu, TableCard } from '@/components/page';
 import {
   Dialog,
   DialogContent,
@@ -20,7 +21,7 @@ import { exportGstr1SummaryToPDF } from '@/utils/gstr1SummaryPdf';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note } from '@/components/gstr9/ui';
+import { Note } from '@/components/gstr9/ui';
 import {
   WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL,
   WS_FILTER_LABEL, WS_CONTROL, WS_CELL_INPUT,
@@ -54,7 +55,6 @@ import { diffGstr1, summariseDiff } from '@/utils/gstReturnDiff';
 import ReturnDiffTable from '@/components/dialogs/ReturnDiffTable';
 import Gstr1ManualEntryPanel from '@/components/gstr1/Gstr1ManualEntryPanel';
 import EinvoiceRecoPanel from '@/components/gstr1/EinvoiceRecoPanel';
-import { ProblemLine } from '@/components/notices/ui/ProblemLine';
 import {
   extractDocs, isPullFresh, leaveOutKept, planEinvoiceUpload, reconcileEinvoice,
   type EinvRecoRow, type EinvUploadPlan, type EinvoiceDocRow,
@@ -2650,152 +2650,39 @@ const GSTR1DataDesktop: React.FC = () => {
   const selectedClientData = clients.find(c => c.id === selectedClient);
   const selectedClientName = selectedClientData?.name || '';
 
+  // v3 layout: one primary per page, the return's real next action — Upload
+  // once a JSON is loaded, else Push NIL on a NIL period, else Import JSON
+  // (or Builder Returns). The rest sit beside it or in the More menu.
+  const canPushNil = !!(selectedClient && selectedMonth && isNilReturn && canEditFilingStatus());
+  const primaryAction: 'upload' | 'nil' | 'import' = gstr1Data && canEditFilingStatus() ? 'upload' : canPushNil ? 'nil' : 'import';
+  // Only meaningful right after a "Processed with Error" upload, while GSTN
+  // is still generating the per-invoice Error Report, or a 'failed' one whose
+  // file reached the portal with its outcome unknown (the 6-minute timeout,
+  // or its portal tab closed after the attach): from 0.8.6 Refresh reads the
+  // portal's Upload History and saves this app's processed upload 'accepted'.
+  // Never for a failure that did not send the file, nor on a Filed return. An
+  // older extension's Refresh always wrote 'partial', so a failed upload
+  // offers it only from 0.8.6.
+  const showRefreshErrors = !!gstr1Data && canEditFilingStatus() && (gstr1Data.last_upload_status === 'partial'
+    || (gstr1Data.last_upload_status === 'failed' && !isFiled && isOutcomeUnknownFailure(gstr1Data.last_upload_summary)
+      && jsonUnchangedSinceUpload(gstr1Data)
+      && !!extVersion && compareVersions(extVersion, REFRESH_HISTORY_MIN_EXTENSION) >= 0));
+  const nilPushTitle = isFiled
+    ? 'GSTR-1 already Filed — portal push is locked'
+    : extReady
+      ? 'Mark this GSTR-1 as NIL on the GST portal — no JSON needed (filing / signing stays manual)'
+      : 'GST Keeper browser extension not detected — install / enable it and reload this page';
+  const sectionsWithData = summary.tiles.reduce((n, t) => n + (t.count > 0 ? 1 : 0), 0);
+
   return (
     <div className={WS_PAGE}>
-      {/* One compact row: what this is and the return's actions (the bell is fixed top-right). */}
+      {/* One compact row: what this is (the bell is fixed top-right). The
+          return's actions sit on the context bar with the client and month. */}
       <PageHeader
         compact
         title="GSTR-1"
-        subtitle="import and view GSTR-1 JSON client-wise & month-wise"
+        subtitle="Import and view, client and month"
         icon={<FileJson />}
-        actions={isStaff ? (
-          <>
-            <ChangeHistoryButton page="gstr1" clientId={selectedClient} month={selectedMonth} />
-            {/* Version History — every Import / Upload / Refresh_Errors action
-                is recorded, so operators can audit who touched what and see
-                per-attempt error reports. Always visible when a client + month
-                are selected so the audit trail is discoverable even before
-                any post-migration actions have been recorded. */}
-            {selectedClient && selectedMonth && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={WS_BTN}
-                onClick={() => setVersionHistoryOpen(true)}
-                title={versions.length === 0
-                  ? 'No upload history yet for this return — imports and uploads from now on are tracked here'
-                  : `${versions.length} recorded action(s) for this return`}
-              >
-                <History className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Version History</span>
-                {versions.length > 0 && <span className="tabular-nums text-muted-foreground">({versions.length})</span>}
-              </Button>
-            )}
-            {/* Only meaningful right after a "Processed with Error" upload,
-                while GSTN is still generating the per-invoice Error Report, or
-                a 'failed' one whose file reached the portal with its outcome
-                unknown (the 6-minute timeout, or its portal tab closed after
-                the attach): from 0.8.6 Refresh reads the portal's Upload
-                History and saves this app's processed upload 'accepted'. Never
-                for a failure that did not send the file, nor on a Filed
-                return. An older extension's Refresh always wrote 'partial', so
-                a failed upload offers it only from 0.8.6. */}
-            {gstr1Data && canEditFilingStatus() && (gstr1Data.last_upload_status === 'partial'
-              || (gstr1Data.last_upload_status === 'failed' && !isFiled && isOutcomeUnknownFailure(gstr1Data.last_upload_summary)
-                && jsonUnchangedSinceUpload(gstr1Data)
-                && !!extVersion && compareVersions(extVersion, REFRESH_HISTORY_MIN_EXTENSION) >= 0)) && (
-              <>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={WS_BTN}
-                  onClick={handleRefreshErrors}
-                  disabled={isUploading || !extReady}
-                  title={gstr1Data.last_upload_status === 'failed'
-                    ? 'Re-open the portal and read its Upload History: an upload it processed after this page gave up is recorded as accepted, or its errors fetched'
-                    : 'Re-open the portal and fetch the per-invoice Error Report (GSTN takes up to 20 min to generate it)'}
-                >
-                  {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  Refresh errors
-                </Button>
-                {gstr1Data.last_upload_status === 'partial' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={WS_BTN}
-                    onClick={handleImportErrorReport}
-                    title="Manually import the Error Report JSON you downloaded from the portal's Download tab"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    Import Error Report
-                  </Button>
-                )}
-              </>
-            )}
-            {gstr1Data && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn(WS_BTN, 'text-destructive hover:bg-destructive/10 hover:text-destructive')}
-                onClick={handleDelete}
-                disabled={isUploading || isFiled || !canDeleteReturnData()}
-                title={isFiled ? 'GSTR-1 already Filed — delete is locked' : !canDeleteReturnData() ? 'Needs the Delete return data permission — ask a GST Manager to add it to your position' : undefined}
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Delete
-              </Button>
-            )}
-            {isBuilderClient ? (
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/builder-returns')}>
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Prepare in Builder Returns
-              </Button>
-            ) : isManualClient ? null : (
-              <Button
-                size="sm"
-                variant={gstr1Data ? 'outline' : 'default'}
-                className={WS_BTN}
-                onClick={handleImportClick}
-                disabled={isImporting || !selectedClient || !selectedMonth || isFiled || !can('import_gstr1_json')}
-                title={isFiled ? 'GSTR-1 already Filed — import locked to preserve the filed record' : undefined}
-              >
-                {isImporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                Import JSON
-              </Button>
-            )}
-            {/* Once a manual client's JSON has been generated via Prepare
-                Manually, it uploads exactly like an imported return. */}
-            {gstr1Data && canEditFilingStatus() && (
-              <Button
-                size="sm"
-                onClick={() => { setUploadResult(null); setUploadDialogOpen(true); }}
-                disabled={isUploading || !extReady || !!gstinMismatch || isFiled}
-                className={cn(WS_BTN, 'px-3 bg-success text-success-foreground hover:bg-success/90')}
-                title={
-                  isFiled
-                    ? 'GSTR-1 already Filed — portal upload is locked to preserve the filed record'
-                    : gstinMismatch
-                      ? `Cannot upload: JSON GSTIN ${gstinMismatch.jsonGstin} doesn't match client GSTIN ${gstinMismatch.clientGstin}`
-                      : extReady
-                        ? 'Upload this GSTR-1 JSON to the GST portal (filing / signing stays manual)'
-                        : 'GST Keeper browser extension not detected — install / enable it and reload this page'
-                }
-              >
-                {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Upload to GST Portal
-              </Button>
-            )}
-            {/* NIL period: marks the return NIL on the portal — no JSON needed. */}
-            {selectedClient && selectedMonth && isNilReturn && canEditFilingStatus() && (
-              <Button
-                size="sm"
-                variant={gstr1Data ? 'outline' : 'default'}
-                onClick={() => { setUploadResult(null); setNilDialogOpen(true); }}
-                disabled={isUploading || !extReady || isFiled}
-                className={cn(WS_BTN, 'px-3')}
-                title={
-                  isFiled
-                    ? 'GSTR-1 already Filed — portal push is locked'
-                    : extReady
-                      ? 'Mark this GSTR-1 as NIL on the GST portal — no JSON needed (filing / signing stays manual)'
-                      : 'GST Keeper browser extension not detected — install / enable it and reload this page'
-                }
-              >
-                {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                Push NIL return
-              </Button>
-            )}
-          </>
-        ) : undefined}
       />
       <input
         ref={fileInputRef}
@@ -2811,18 +2698,6 @@ const GSTR1DataDesktop: React.FC = () => {
         className="hidden"
         onChange={handleErrorReportChange}
       />
-      {isStaff && selectedClient && einvEvidenceFailed && (
-        <div className="flex flex-wrap items-center gap-2" data-testid="einvoice-evidence-failed">
-          <ProblemLine problems={[{
-            key: 'einv-evidence',
-            text: `Could not check whether this client issues e-invoices (${einvEvidenceFailed}): the e-invoice panel is hidden and Upload and Download JSON refuse until the check runs.`,
-          }]}
-          />
-          <Button variant="outline" size="sm" className={cn(WS_BTN, 'h-6 px-2 text-[11px]')} onClick={() => fetchEinvoiceEvidenceForClient()}>
-            Retry
-          </Button>
-        </div>
-      )}
       <input
         ref={einvExcelInputRef}
         type="file"
@@ -2832,11 +2707,12 @@ const GSTR1DataDesktop: React.FC = () => {
         onChange={handleEinvoiceExcelChange}
       />
 
-      {/* Filters: one labelled toolbar, with the loaded file's provenance and
-          last portal upload on the right. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+
+      {/* Context: Client, Month, NIL return, the loaded file's provenance and
+          last portal upload, and the return's actions — one bar. */}
+      <ContextBar
+        pickers={(
+          <div className="flex w-full flex-wrap items-end gap-x-3 gap-y-2 sm:w-auto">
             <label className="w-full min-w-0 space-y-0.5 sm:w-56">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
@@ -2877,98 +2753,227 @@ const GSTR1DataDesktop: React.FC = () => {
                 </div>
               </div>
             )}
-            {gstr1Data && (
-              <div className="ml-auto flex min-w-0 flex-col items-start gap-1 sm:items-end">
-                <div className="max-w-full truncate text-[11px] text-muted-foreground" title={gstr1Data.file_name}>
-                  File: <span className="font-medium text-foreground">{gstr1Data.file_name}</span> · Imported {new Date(gstr1Data.imported_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                </div>
-                {gstr1Data.last_uploaded_at ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge
-                      variant={gstr1Data.last_upload_status === 'accepted' ? 'success' : gstr1Data.last_upload_status === 'partial' ? 'warning' : 'destructive'}
-                      className="gap-1 px-1.5 text-[10px] font-medium"
-                    >
-                      {gstr1Data.last_upload_status === 'accepted'
-                        ? <CheckCircle2 className="h-3 w-3 text-success-strong" />
-                        : <XCircle className={cn('h-3 w-3', gstr1Data.last_upload_status === 'partial' ? 'text-warning' : 'text-destructive')} />}
-                      {gstr1Data.last_upload_summary || (gstr1Data.last_upload_status === 'accepted'
-                        ? 'Uploaded to portal'
-                        : gstr1Data.last_upload_status === 'partial'
-                          ? 'Uploaded with errors'
-                          : 'Upload failed')}
-                    </Badge>
-                    <span className="text-[11px] tabular-nums text-muted-foreground">
-                      {new Date(gstr1Data.last_uploaded_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    </span>
+          </div>
+        )}
+        stamp={(
+          <>
+          {gstr1Data && (
+            <div className="flex min-w-0 flex-col items-start gap-1 sm:items-end">
+              <div className="max-w-full truncate text-[11px] text-muted-foreground" title={gstr1Data.file_name}>
+                File: <span className="font-medium text-foreground">{gstr1Data.file_name}</span> · Imported {new Date(gstr1Data.imported_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+              </div>
+              {gstr1Data.last_uploaded_at ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge
+                    variant={gstr1Data.last_upload_status === 'accepted' ? 'success' : gstr1Data.last_upload_status === 'partial' ? 'warning' : 'destructive'}
+                    className="gap-1 px-1.5 text-[10px] font-medium"
+                  >
+                    {gstr1Data.last_upload_status === 'accepted'
+                      ? <CheckCircle2 className="h-3 w-3 text-success-strong" />
+                      : <XCircle className={cn('h-3 w-3', gstr1Data.last_upload_status === 'partial' ? 'text-warning' : 'text-destructive')} />}
+                    {gstr1Data.last_upload_summary || (gstr1Data.last_upload_status === 'accepted'
+                      ? 'Uploaded to portal'
+                      : gstr1Data.last_upload_status === 'partial'
+                        ? 'Uploaded with errors'
+                        : 'Upload failed')}
+                  </Badge>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {new Date(gstr1Data.last_uploaded_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-[11px]"
+                    onClick={() => setShowUploadReport((v) => !v)}
+                  >
+                    {showUploadReport ? 'Hide report' : 'View report'}
+                  </Button>
+                  {gstr1Data.last_upload_errors && gstr1Data.last_upload_errors.length > 0 && (
                     <Button
                       variant="ghost"
                       size="sm"
                       className="h-6 px-1.5 text-[11px]"
-                      onClick={() => setShowUploadReport((v) => !v)}
+                      onClick={() => {
+                        setUploadResult({ ok: false, message: gstr1Data.last_upload_summary || 'Upload had errors.', errors: gstr1Data.last_upload_errors || [] });
+                        setErrorsDialogOpen(true);
+                      }}
                     >
-                      {showUploadReport ? 'Hide report' : 'View report'}
+                      View errors
                     </Button>
-                    {gstr1Data.last_upload_errors && gstr1Data.last_upload_errors.length > 0 && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-6 px-1.5 text-[11px]"
-                        onClick={() => {
-                          setUploadResult({ ok: false, message: gstr1Data.last_upload_summary || 'Upload had errors.', errors: gstr1Data.last_upload_errors || [] });
-                          setErrorsDialogOpen(true);
-                        }}
-                      >
-                        View errors
-                      </Button>
-                    )}
-                  </div>
-                ) : gstr1Data.last_pushed_at && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge
-                      variant={gstr1Data.last_push_status === 'success' ? 'success' : 'destructive'}
-                      className="gap-1 px-1.5 text-[10px] font-medium"
-                    >
-                      {gstr1Data.last_push_status === 'success'
-                        ? <CheckCircle2 className="h-3 w-3 text-success-strong" />
-                        : <XCircle className="h-3 w-3 text-destructive" />}
-                      {gstr1Data.last_push_status === 'success' ? 'Pushed to GST portal (legacy)' : 'Last push failed (legacy)'}
-                    </Badge>
-                    <span className="text-[11px] tabular-nums text-muted-foreground">
-                      {new Date(gstr1Data.last_pushed_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </div>
-                )}
-              </div>
+                  )}
+                </div>
+              ) : gstr1Data.last_pushed_at && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge
+                    variant={gstr1Data.last_push_status === 'success' ? 'success' : 'destructive'}
+                    className="gap-1 px-1.5 text-[10px] font-medium"
+                  >
+                    {gstr1Data.last_push_status === 'success'
+                      ? <CheckCircle2 className="h-3 w-3 text-success-strong" />
+                      : <XCircle className="h-3 w-3 text-destructive" />}
+                    {gstr1Data.last_push_status === 'success' ? 'Pushed to GST portal (legacy)' : 'Last push failed (legacy)'}
+                  </Badge>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {new Date(gstr1Data.last_pushed_at).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          </>
+        )}
+        actions={isStaff ? (
+          <>
+            <ChangeHistoryButton page="gstr1" clientId={selectedClient} month={selectedMonth} />
+            {isBuilderClient ? (
+              <Button variant={gstr1Data ? 'outline' : 'default'} size="sm" className={WS_BTN} onClick={() => navigate('/builder-returns')}>
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                Prepare in Builder Returns
+              </Button>
+            ) : isManualClient ? null : (
+              <Button
+                size="sm"
+                variant={primaryAction === 'import' ? 'default' : 'outline'}
+                className={WS_BTN}
+                onClick={handleImportClick}
+                disabled={isImporting || !selectedClient || !selectedMonth || isFiled || !can('import_gstr1_json')}
+                title={isFiled ? 'GSTR-1 already Filed — import locked to preserve the filed record' : undefined}
+              >
+                {isImporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+                Import JSON
+              </Button>
             )}
-          </div>
-        </CardContent>
-      </Card>
+            {/* Once a manual client's JSON has been generated via Prepare
+                Manually, it uploads exactly like an imported return. */}
+            {primaryAction === 'upload' && (
+              <Button
+                size="sm"
+                onClick={() => { setUploadResult(null); setUploadDialogOpen(true); }}
+                disabled={isUploading || !extReady || !!gstinMismatch || isFiled}
+                className={cn(WS_BTN, 'px-3')}
+                title={
+                  isFiled
+                    ? 'GSTR-1 already Filed — portal upload is locked to preserve the filed record'
+                    : gstinMismatch
+                      ? `Cannot upload: JSON GSTIN ${gstinMismatch.jsonGstin} doesn't match client GSTIN ${gstinMismatch.clientGstin}`
+                      : extReady
+                        ? 'Upload this GSTR-1 JSON to the GST portal (filing / signing stays manual)'
+                        : 'GST Keeper browser extension not detected — install / enable it and reload this page'
+                }
+              >
+                {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                Upload to GST Portal
+              </Button>
+            )}
+            {/* NIL period: marks the return NIL on the portal — no JSON needed. */}
+            {primaryAction === 'nil' && (
+              <Button
+                size="sm"
+                onClick={() => { setUploadResult(null); setNilDialogOpen(true); }}
+                disabled={isUploading || !extReady || isFiled}
+                className={cn(WS_BTN, 'px-3')}
+                title={nilPushTitle}
+              >
+                {isUploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                Push NIL return
+              </Button>
+            )}
+            <MoreMenu
+              items={[
+                {
+                  // Every Import / Upload / Refresh_Errors action is recorded,
+                  // so operators can audit who touched what and see
+                  // per-attempt error reports.
+                  key: 'versions',
+                  label: `Version history${versions.length > 0 ? ` (${versions.length})` : ''}`,
+                  icon: <History />,
+                  onSelect: () => setVersionHistoryOpen(true),
+                  hidden: !(selectedClient && selectedMonth),
+                },
+                {
+                  key: 'summary',
+                  label: 'Generate summary',
+                  icon: <BarChart3 />,
+                  onSelect: () => setSummaryOpen(true),
+                  hidden: !gstr1Data,
+                },
+                {
+                  key: 'refresh-errors',
+                  label: 'Refresh errors',
+                  icon: <RefreshCw />,
+                  onSelect: handleRefreshErrors,
+                  disabled: isUploading || !extReady,
+                  reason: gstr1Data?.last_upload_status === 'failed'
+                    ? 'Re-open the portal and read its Upload History: an upload it processed after this page gave up is recorded as accepted, or its errors fetched'
+                    : 'Re-open the portal and fetch the per-invoice Error Report (GSTN takes up to 20 min to generate it)',
+                  hidden: !showRefreshErrors,
+                },
+                {
+                  key: 'import-error-report',
+                  label: 'Import Error Report',
+                  icon: <Upload />,
+                  onSelect: handleImportErrorReport,
+                  hidden: !(showRefreshErrors && gstr1Data?.last_upload_status === 'partial'),
+                },
+                {
+                  key: 'push-nil',
+                  label: 'Push NIL return',
+                  icon: <Send />,
+                  onSelect: () => { setUploadResult(null); setNilDialogOpen(true); },
+                  disabled: isUploading || !extReady || isFiled,
+                  reason: nilPushTitle,
+                  hidden: !canPushNil || primaryAction === 'nil',
+                },
+                {
+                  key: 'delete',
+                  label: 'Delete imported JSON',
+                  icon: <Trash2 />,
+                  onSelect: handleDelete,
+                  destructive: true,
+                  disabled: isUploading || isFiled || !canDeleteReturnData(),
+                  reason: isFiled ? 'GSTR-1 already Filed — delete is locked' : !canDeleteReturnData() ? 'Needs the Delete return data permission — ask a GST Manager to add it to your position' : undefined,
+                  hidden: !gstr1Data,
+                },
+              ]}
+            />
+          </>
+        ) : undefined}
+      />
+
+      {isStaff && selectedClient && einvEvidenceFailed && (
+        <div data-testid="einvoice-evidence-failed">
+          <InfoBanner
+            tone="warn"
+            lead="Could not check whether this client issues e-invoices."
+            action={(
+              <Button variant="outline" size="sm" className={cn(WS_BTN, 'h-7 px-2 text-xs')} onClick={() => fetchEinvoiceEvidenceForClient()}>
+                Retry
+              </Button>
+            )}
+          >
+            ({einvEvidenceFailed}) The e-invoice panel is hidden and Upload and Download JSON refuse until the check runs.
+          </InfoBanner>
+        </div>
+      )}
 
       {/* Return is Filed — hard lock on Import / Upload / Delete so nobody can
           alter the JSON that backs a filed return retroactively. */}
       {isFiled && (
-        <div className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 px-2.5 py-1.5 text-xs text-foreground">
-          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-strong" />
-          <div className="min-w-0 flex-1">
-            <span className="font-semibold">GSTR-1 already Filed for this period.</span>{' '}
-            Import JSON, Upload to Portal and Delete are locked to preserve the record of what was actually filed
-            with GSTN. Version History and Error Reports remain viewable.
-          </div>
-        </div>
+        <InfoBanner tone="ok" lead={`GSTR-1${selectedMonth ? ` for ${mmYyyyToShort(selectedMonth)}` : ''} is filed.`}>
+          Import JSON, Upload to Portal and Delete are locked to preserve the record of what was actually filed
+          with GSTN. Version History and Error Reports remain viewable.
+        </InfoBanner>
       )}
 
       {/* Loaded JSON is for a different taxpayer — refuse Upload and surface
           the mismatch so the operator can delete + re-import the right file. */}
       {gstinMismatch && (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs text-foreground">
-          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-          <div className="min-w-0 flex-1">
-            <span className="font-semibold text-destructive">GSTIN mismatch — this file belongs to a different taxpayer.</span>{' '}
-            File GSTIN: <span className="font-mono">{gstinMismatch.jsonGstin}</span> · Client GSTIN:{' '}
-            <span className="font-mono">{gstinMismatch.clientGstin}</span>. Upload is blocked. Delete this
-            import and re-import the correct client's JSON.
-          </div>
-        </div>
+        <InfoBanner tone="error" lead="GSTIN mismatch — this file belongs to a different taxpayer.">
+          File GSTIN: <span className="font-mono">{gstinMismatch.jsonGstin}</span> · Client GSTIN:{' '}
+          <span className="font-mono">{gstinMismatch.clientGstin}</span>. Upload is blocked. Delete this
+          import and re-import the correct client's JSON.
+        </InfoBanner>
       )}
 
       {/* Portal Upload Report — full summary of the most recent upload for this
@@ -3081,20 +3086,10 @@ const GSTR1DataDesktop: React.FC = () => {
 
       {/* Last upload result banner */}
       {uploadResult && (
-        <div
-          className={`flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs text-foreground ${
-            uploadResult.ok
-              ? 'border-success/40 bg-success/10'
-              : 'border-destructive/40 bg-destructive/10'
-          }`}
-        >
-          {uploadResult.ok ? (
-            <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-strong" />
-          ) : (
-            <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" />
-          )}
-          <span className="flex-1 break-words">{uploadResult.message}</span>
-          {uploadResult.errors && uploadResult.errors.length > 0 && (
+        <InfoBanner
+          tone={uploadResult.ok ? 'ok' : 'error'}
+          className="[&>span]:break-words"
+          action={uploadResult.errors && uploadResult.errors.length > 0 ? (
             <Button
               variant="ghost"
               size="sm"
@@ -3103,8 +3098,10 @@ const GSTR1DataDesktop: React.FC = () => {
             >
               View {uploadResult.errors.length} error{uploadResult.errors.length === 1 ? '' : 's'}
             </Button>
-          )}
-        </div>
+          ) : undefined}
+        >
+          {uploadResult.message}
+        </InfoBanner>
       )}
 
       {/* Data Display */}
@@ -3215,22 +3212,24 @@ const GSTR1DataDesktop: React.FC = () => {
           )}
 
           {/* Headline liability for the return (the summary's totals, excl. HSN & Docs). */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-            <KpiTile label="Total value (excl. HSN & Docs)" value={`₹${fmt2(summary.totals.value)}`} hint={`${summary.tiles.reduce((n, t) => n + (t.count > 0 ? 1 : 0), 0)} section(s) with data`} />
-            <KpiTile label="Integrated tax" value={`₹${fmt2(summary.totals.igst)}`} />
-            <KpiTile label="Central tax" value={`₹${fmt2(summary.totals.cgst)}`} />
-            <KpiTile label="State / UT tax" value={`₹${fmt2(summary.totals.sgst)}`} />
-            <KpiTile label="Cess" value={`₹${fmt2(summary.totals.cess)}`} />
-          </div>
+          <KpiStrip
+            className="xl:grid-cols-5"
+            items={[
+              { key: 'value', label: 'Total value (excl. HSN & Docs)', value: `₹${fmt2(summary.totals.value)}`, hint: `${sectionsWithData} section(s) with data` },
+              { key: 'igst', label: 'Integrated tax', value: `₹${fmt2(summary.totals.igst)}` },
+              { key: 'cgst', label: 'Central tax', value: `₹${fmt2(summary.totals.cgst)}` },
+              { key: 'sgst', label: 'State / UT tax', value: `₹${fmt2(summary.totals.sgst)}` },
+              { key: 'cess', label: 'Cess', value: `₹${fmt2(summary.totals.cess)}` },
+            ]}
+          />
 
-          {/* Portal-style section overview — click a tile to jump to its detail tab */}
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-semibold text-muted-foreground">Sections in this return</h3>
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setSummaryOpen(true)}>
-                <BarChart3 className="h-3.5 w-3.5" /> Generate Summary
-              </Button>
-            </div>
+          {/* Portal-style section overview — click a tile to show its rows below.
+              Generate Summary is on the More menu. */}
+          <TableCard
+            title="Sections in this return"
+            description="Pick a section to see its rows below."
+            actions={<Badge variant="secondary" className="px-1.5 text-[10px] font-medium tabular-nums">{sectionsWithData} with data</Badge>}
+          >
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-7">
               {summary.tiles.map((t) => (
                 <SectionTile
@@ -3243,76 +3242,68 @@ const GSTR1DataDesktop: React.FC = () => {
                 />
               ))}
             </div>
-          </div>
+          </TableCard>
 
-          <Card>
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-              {/* The tiles above are the section navigation; this header names the
-                  section whose table is shown and carries the collapse toggle. */}
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5 px-4 pb-2 pt-3">
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-[15px] font-semibold leading-snug text-foreground">
-                      {SECTION_LABELS[activeTab] ?? activeTab.toUpperCase()}
-                    </span>
-                    <Badge variant="secondary" className="shrink-0 px-1.5 text-[10px] font-medium tabular-nums">
-                      {(docCount[activeTab] ?? 0).toLocaleString('en-IN')}
-                    </Badge>
-                  </div>
-                  <p className="text-xs leading-snug text-muted-foreground">
-                    Counts are documents (invoices / notes) like the GST portal; the table lists each tax-rate line, so it can have more rows than the count.
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
-                  {activeTab === 'hsn' && !isFiled && (
-                    hsnEditMode ? (
-                      <>
-                        <Button variant="ghost" size="sm" className={WS_BTN} onClick={cancelHsnEdit} disabled={isSavingHsn}>
-                          <X className="h-3.5 w-3.5" /> Cancel
-                        </Button>
-                        <Button size="sm" className={WS_BTN} onClick={saveHsnEdits} disabled={isSavingHsn}>
-                          {isSavingHsn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                          Save
-                        </Button>
-                      </>
-                    ) : (
-                      <Button variant="outline" size="sm" className={WS_BTN} onClick={startHsnEdit}>
-                        <Pencil className="h-3.5 w-3.5" /> Edit HSN Summary
+          {/* The tiles above are the section navigation; this card names the
+              section whose table is shown and carries the edit and collapse toggles. */}
+          <TableCard
+            title={<span className="truncate">{SECTION_LABELS[activeTab] ?? activeTab.toUpperCase()}</span>}
+            count={(docCount[activeTab] ?? 0).toLocaleString('en-IN')}
+            description="Counts are documents (invoices / notes) like the GST portal; the table lists each tax-rate line, so it can have more rows than the count."
+            actions={(
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {activeTab === 'hsn' && !isFiled && (
+                  hsnEditMode ? (
+                    <>
+                      <Button variant="ghost" size="sm" className={WS_BTN} onClick={cancelHsnEdit} disabled={isSavingHsn}>
+                        <X className="h-3.5 w-3.5" /> Cancel
                       </Button>
-                    )
-                  )}
-                  {activeTab === 'doc' && !isFiled && (
-                    docEditMode ? (
-                      <>
-                        <Button variant="ghost" size="sm" className={WS_BTN} onClick={cancelDocEdit} disabled={isSavingDoc}>
-                          <X className="h-3.5 w-3.5" /> Cancel
-                        </Button>
-                        <Button size="sm" className={WS_BTN} onClick={saveDocEdits} disabled={isSavingDoc}>
-                          {isSavingDoc ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                          Save
-                        </Button>
-                      </>
-                    ) : (
-                      <Button variant="outline" size="sm" className={WS_BTN} onClick={startDocEdit}>
-                        <Pencil className="h-3.5 w-3.5" /> Edit Documents Issued
+                      <Button size="sm" className={WS_BTN} onClick={saveHsnEdits} disabled={isSavingHsn}>
+                        {isSavingHsn ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                        Save
                       </Button>
-                    )
+                    </>
+                  ) : (
+                    <Button variant="outline" size="sm" className={WS_BTN} onClick={startHsnEdit}>
+                      <Pencil className="h-3.5 w-3.5" /> Edit HSN Summary
+                    </Button>
+                  )
+                )}
+                {activeTab === 'doc' && !isFiled && (
+                  docEditMode ? (
+                    <>
+                      <Button variant="ghost" size="sm" className={WS_BTN} onClick={cancelDocEdit} disabled={isSavingDoc}>
+                        <X className="h-3.5 w-3.5" /> Cancel
+                      </Button>
+                      <Button size="sm" className={WS_BTN} onClick={saveDocEdits} disabled={isSavingDoc}>
+                        {isSavingDoc ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                        Save
+                      </Button>
+                    </>
+                  ) : (
+                    <Button variant="outline" size="sm" className={WS_BTN} onClick={startDocEdit}>
+                      <Pencil className="h-3.5 w-3.5" /> Edit Documents Issued
+                    </Button>
+                  )
+                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={WS_BTN}
+                  onClick={() => toggleCollapse(activeTab)}
+                >
+                  {isCollapsed(activeTab) ? (
+                    <><ChevronsUpDown className="h-3.5 w-3.5" /> Show all rows</>
+                  ) : (
+                    <><ChevronsDownUp className="h-3.5 w-3.5" /> Show only total</>
                   )}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className={WS_BTN}
-                    onClick={() => toggleCollapse(activeTab)}
-                  >
-                    {isCollapsed(activeTab) ? (
-                      <><ChevronsUpDown className="h-3.5 w-3.5" /> Show all rows</>
-                    ) : (
-                      <><ChevronsDownUp className="h-3.5 w-3.5" /> Show only total</>
-                    )}
-                  </Button>
-                </div>
+                </Button>
               </div>
-              <div className="px-4 pb-3 [&_[role=tabpanel]]:mt-0">
+            )}
+            bodyClassName="pb-3"
+          >
+            <Tabs value={activeTab} onValueChange={setActiveTab}>
+              <div className="[&_[role=tabpanel]]:mt-0">
 
               {/* B2B Tab */}
               <TabsContent value="b2b">
@@ -4166,7 +4157,7 @@ const GSTR1DataDesktop: React.FC = () => {
               </TabsContent>
               </div>
             </Tabs>
-          </Card>
+          </TableCard>
         </div>
       )}
 

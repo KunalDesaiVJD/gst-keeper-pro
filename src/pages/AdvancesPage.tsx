@@ -12,10 +12,13 @@ import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { HandCoins, Plus, Loader2, Trash2, Pencil, Wand2, Link2, FileDown, RefreshCw } from 'lucide-react';
+import { HandCoins, Plus, Loader2, Trash2, Pencil, Wand2, Link2, FileDown, RefreshCw, Download, ChevronDown, Users, FileUp, FileText } from 'lucide-react';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ContextBar, InfoBanner, KpiStrip, MoreMenu, NextStepCard, RowMenu, TableCard, type KpiItem } from '@/components/page';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import {
   WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR,
@@ -450,11 +453,20 @@ const AdvancesDesktop: React.FC = () => {
     controlSheetPdf(selectedMonth, rows);
   });
 
-  const ExportButton: React.FC<{ id: string; label: string; onClick: () => void; disabled?: boolean }> = ({ id, label, onClick, disabled }) => (
-    <Button variant="outline" size="sm" className={WS_BTN} onClick={onClick} disabled={disabled || exporting !== null}>
-      {exporting === id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileDown className="h-3.5 w-3.5" />}
-      {label}
-    </Button>
+  // The working papers, one menu (v3); each keeps its own lock.
+  const papers: { id: string; label: string; onClick: () => void; disabled?: boolean; group: 'client' | 'firm' }[] = [
+    { id: 'ledger', label: 'Ledger', onClick: exportLedger, disabled: !selectedClient, group: 'client' },
+    { id: 'ageing', label: 'Ageing', onClick: exportAgeing, disabled: !selectedClient, group: 'client' },
+    { id: 'bridge', label: 'Amendment bridge', onClick: exportBridge, disabled: !selectedClient, group: 'client' },
+    { id: 'certificate', label: 'Exception certificate', onClick: exportCertificate, disabled: !selectedClient, group: 'client' },
+    { id: 'register', label: 'Set-off register', onClick: exportRegister, disabled: !selectedClient, group: 'client' },
+    { id: 'control', label: 'Control sheet (all clients)', onClick: exportControlSheet, group: 'firm' },
+  ];
+  const paperItem = (w: (typeof papers)[number]) => (
+    <DropdownMenuItem key={w.id} className="gap-2" disabled={w.disabled || exporting !== null} onSelect={() => w.onClick()}>
+      {exporting === w.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4 text-muted-foreground" />}
+      {w.label}
+    </DropdownMenuItem>
   );
 
   const onSaveReceipt = async (values: Partial<AdvanceReceipt>) => {
@@ -496,90 +508,36 @@ const AdvancesDesktop: React.FC = () => {
   const [tab, setTab] = useState('ledger');
   const goTo = (t: string) => { setTab(t); if (t === 'board' && board.length === 0) loadBoard(); };
 
+  const tiles: KpiItem[] = ledger && !isBuilder ? [
+    {
+      key: 'open', label: 'Open advance', value: <>₹{inr(ledger.closingTotal.taxable)}</>,
+      hint: ledger.oldestOpenPeriod ? `oldest ${ledger.oldestOpenPeriod} (${ageBucket(ledger.oldestOpenPeriod, selectedMonth)})` : undefined,
+    },
+    { key: 'vouchers', label: 'Receipt vouchers', value: positions.length, hint: `${openPositions.length} with an open balance` },
+    {
+      key: 'reco', label: 'Register vs filed returns',
+      value: register.receipts.length === 0 ? '—' : reconciliation.length === 0 ? 'Agrees' : `${reconciliation.length} difference${reconciliation.length === 1 ? '' : 's'}`,
+      tone: register.receipts.length === 0 ? 'neutral' : reconciliation.length ? 'warn' : 'ok',
+    },
+    {
+      key: '11b', label: 'Table 11B to report', value: <>₹{inr(recorded11B.taxable)}</>,
+      tone: draftState?.tone ?? 'neutral',
+      hint: [draftState?.short ?? `Recorded · ${selectedMonth}`, allocTotal > 0 ? `+ ₹${inr(allocTotal)} to record` : null].filter(Boolean).join(' · '),
+    },
+    ...(canApprove ? [{ key: 'approvals', label: 'Pending approvals', value: pendingCount, tone: (pendingCount ? 'warn' : 'ok') as KpiItem['tone'], hint: 'Set-off override requests' }] : []),
+  ] : [];
+  // A tile opens the tab it counts, as before (v3 draws them as one row).
+  const TILE_TAB: Record<string, string> = { open: 'ledger', vouchers: 'register', reco: 'register', '11b': 'setoff', approvals: 'approvals' };
+  const tileActive = tab === 'ledger' ? 'open' : tab === 'register' ? 'vouchers' : tab === 'setoff' ? '11b' : tab === 'approvals' ? 'approvals' : null;
+
   return (
-    <div className={WS_PAGE}>
+    <Tabs value={tab} onValueChange={setTab} className={WS_PAGE}>
       <PageHeader
         compact
         title="Advances"
-        subtitle="Advance received, its set-off against invoices, and the open position month by month"
+        subtitle="Received, set off, open month by month"
         icon={<HandCoins />}
-      />
-
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="w-full min-w-0 space-y-0.5 sm:w-64">
-              <span className={WS_FILTER_LABEL}>Client</span>
-              <SearchableSelect
-                options={clientOptions}
-                value={selectedClient || ''}
-                onValueChange={setSelectedClient}
-                placeholder="Select client"
-                className={`w-full ${WS_CONTROL}`}
-              />
-            </label>
-            <label className="w-40 min-w-0 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>Month</span>
-              <SearchableMonthSelect
-                options={monthOptions}
-                value={selectedMonth}
-                onValueChange={setSelectedMonth}
-                className={`w-full ${WS_CONTROL}`}
-              />
-            </label>
-            {loading && <Loader2 className="mb-2 h-4 w-4 animate-spin text-muted-foreground" />}
-          </div>
-        </CardContent>
-      </Card>
-
-      {ledger && !isBuilder && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-          <TileButton active={tab === 'ledger'} onClick={() => goTo('ledger')} title="Open the ledger">
-            <KpiTile
-              label="Open advance"
-              value={<>₹{inr(ledger.closingTotal.taxable)}</>}
-              hint={ledger.oldestOpenPeriod ? `oldest ${ledger.oldestOpenPeriod} (${ageBucket(ledger.oldestOpenPeriod, selectedMonth)})` : undefined}
-            />
-          </TileButton>
-          <TileButton active={tab === 'register'} onClick={() => goTo('register')} title="Open the register">
-            <KpiTile label="Receipt vouchers" value={positions.length} hint={`${openPositions.length} with an open balance`} />
-          </TileButton>
-          <TileButton active={false} onClick={() => goTo('register')} title="Open the register">
-            <KpiTile
-              label="Register vs filed returns"
-              value={register.receipts.length === 0 ? '—' : reconciliation.length === 0 ? 'Agrees' : `${reconciliation.length} difference${reconciliation.length === 1 ? '' : 's'}`}
-              tone={register.receipts.length === 0 ? 'neutral' : reconciliation.length ? 'warn' : 'ok'}
-            />
-          </TileButton>
-          <TileButton active={tab === 'setoff'} onClick={() => goTo('setoff')} title="Open the set-off workspace">
-            <KpiTile
-              label="Table 11B to report"
-              value={<>₹{inr(recorded11B.taxable)}</>}
-              tone={draftState?.tone ?? 'neutral'}
-              hint={[draftState?.short ?? `Recorded · ${selectedMonth}`, allocTotal > 0 ? `+ ₹${inr(allocTotal)} to record` : null].filter(Boolean).join(' · ')}
-            />
-          </TileButton>
-          {canApprove && (
-            <TileButton active={tab === 'approvals'} onClick={() => goTo('approvals')} title="Open override approvals">
-              <KpiTile label="Pending approvals" value={pendingCount} tone={pendingCount ? 'warn' : 'ok'} hint="Set-off override requests" />
-            </TileButton>
-          )}
-        </div>
-      )}
-
-      {/* Builders are out of scope by construction — their advances are
-          generated and balanced by the Builder module (§1 of the doc). Saying
-          so plainly beats showing an empty ledger that looks like a bug. */}
-      {isBuilder && (
-        <Note tone="info" open>
-          <span className="font-semibold">Managed by the Builder module.</span>{' '}
-          This client&apos;s advances come from bookings and receipts in the Builder module, where Table 11A and
-          11B are generated and balanced automatically. The register here is not used for promoter clients.
-        </Note>
-      )}
-
-      {!isBuilder && (
-        <Tabs value={tab} onValueChange={setTab} className="space-y-3">
+        tabs={!isBuilder ? (
           <TabsList className={TAB_LIST_CLASS}>
             <TabsTrigger className={TAB_TRIGGER_CLASS} value="ledger">Ledger</TabsTrigger>
             <TabsTrigger className={TAB_TRIGGER_CLASS} value="register">Register</TabsTrigger>
@@ -595,22 +553,113 @@ const AdvancesDesktop: React.FC = () => {
                 )}
               </TabsTrigger>
             )}
-            <TabsTrigger className={TAB_TRIGGER_CLASS} value="board" onClick={() => { if (board.length === 0) loadBoard(); }}>All clients</TabsTrigger>
           </TabsList>
+        ) : undefined}
+      />
+
+      {/* One context bar (v3): client, month, the cross-client board, the working papers and the one primary. */}
+      <ContextBar
+        pickers={<>
+          <label className="w-full min-w-0 space-y-0.5 sm:w-64">
+            <span className={WS_FILTER_LABEL}>Client</span>
+            <SearchableSelect
+              options={clientOptions}
+              value={selectedClient || ''}
+              onValueChange={setSelectedClient}
+              placeholder="Select client"
+              className={`w-full ${WS_CONTROL}`}
+            />
+          </label>
+          <label className="w-40 min-w-0 space-y-0.5">
+            <span className={WS_FILTER_LABEL}>Month</span>
+            <SearchableMonthSelect
+              options={monthOptions}
+              value={selectedMonth}
+              onValueChange={setSelectedMonth}
+              className={`w-full ${WS_CONTROL}`}
+            />
+          </label>
+          {loading && <Loader2 className="mb-2 h-4 w-4 animate-spin self-end text-muted-foreground" />}
+        </>}
+        actions={!isBuilder ? (
+          <>
+            {/* The cross-client board, once the "All clients" tab. */}
+            <Button
+              variant={tab === 'board' ? 'secondary' : 'outline'}
+              size="sm"
+              className={WS_BTN}
+              aria-pressed={tab === 'board'}
+              onClick={() => goTo('board')}
+            >
+              <Users className="h-3.5 w-3.5" /> All clients
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className={WS_BTN}>
+                  {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  Working papers <ChevronDown className="h-3.5 w-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[230px]">
+                <DropdownMenuLabel className="text-[11px] uppercase tracking-wide text-muted-foreground">As at {selectedMonth}</DropdownMenuLabel>
+                {papers.filter((w) => w.group === 'client').map(paperItem)}
+                <DropdownMenuSeparator />
+                {papers.filter((w) => w.group === 'firm').map(paperItem)}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {canEdit && selectedClient && (tab === 'ledger' || tab === 'register') && (
+              <Button size="sm" className={WS_BTN} onClick={() => { setEditing(null); setReceiptDialogOpen(true); }}>
+                <Plus className="h-3.5 w-3.5" /> Add receipt
+              </Button>
+            )}
+            <MoreMenu
+              items={[
+                {
+                  key: 'write11a', label: 'Write Table 11A to GSTR-1 draft', icon: <FileUp />,
+                  hidden: !(canEdit && selectedClient),
+                  onSelect: () => void writeAtToGstr1(),
+                },
+              ]}
+            />
+          </>
+        ) : undefined}
+      />
+
+      {tiles.length > 0 && (
+        <KpiStrip
+          items={tiles}
+          activeKey={tileActive}
+          onSelect={(key) => { if (key) goTo(TILE_TAB[key]); }}
+        />
+      )}
+
+      {/* Builders are out of scope by construction — their advances are
+          generated and balanced by the Builder module (§1 of the doc). Saying
+          so plainly beats showing an empty ledger that looks like a bug. */}
+      {isBuilder && (
+        <InfoBanner lead="Managed by the Builder module.">
+          This client&apos;s advances come from bookings and receipts in the Builder module, where Table 11A and
+          11B are generated and balanced automatically. The register here is not used for promoter clients.
+        </InfoBanner>
+      )}
+
+      {!isBuilder && (
+        <>
 
           {/* ---------------- Ledger ---------------- */}
           <TabsContent value="ledger" className="mt-0">
-            <SectionCard
+            <TableCard
               title="Advance ledger"
-              description={<>Working papers print as at {selectedMonth}, in the firm&apos;s house style, for filing with the return.</>}
-              actions={
+              count={ledger?.months.length || undefined}
+              description={<>Working papers (the menu above) print as at {selectedMonth}, in the firm&apos;s house style, for filing with the return.</>}
+              footer={ledger?.hasAmendments ? (
                 <>
-                  <ExportButton id="ledger" label="Ledger" onClick={exportLedger} disabled={!selectedClient} />
-                  <ExportButton id="ageing" label="Ageing" onClick={exportAgeing} disabled={!selectedClient} />
-                  <ExportButton id="bridge" label="Amendment bridge" onClick={exportBridge} disabled={!selectedClient} />
-                  <ExportButton id="certificate" label="Exception certificate" onClick={exportCertificate} disabled={!selectedClient} />
+                  Amended rows lead with the <strong>restated</strong> figure, with the amount originally
+                  filed shown underneath as a memo — a Table 11(2) amendment replaces the month it corrects
+                  rather than adding to it. The differential in brackets is what belongs in GSTR-3B
+                  Adjustments for that correction.
                 </>
-              }
+              ) : undefined}
             >
               {!ledger || ledger.months.length === 0 ? (
                 <TableEmptyState title="No advance activity in the imported returns for this client." />
@@ -657,49 +706,37 @@ const AdvancesDesktop: React.FC = () => {
                   </TableBody>
                 </Table>
               )}
-              {ledger?.hasAmendments && (
-                <Note tone="info">
-                  Amended rows lead with the <strong>restated</strong> figure, with the amount originally
-                  filed shown underneath as a memo — a Table 11(2) amendment replaces the month it corrects
-                  rather than adding to it. The differential in brackets is what belongs in GSTR-3B
-                  Adjustments for that correction.
-                </Note>
-              )}
-            </SectionCard>
+            </TableCard>
+
+            {/* Where the work continues (v3). */}
+            {selectedClient && (
+              <NextStepCard
+                className="mt-3"
+                to="/gstr1-data"
+                icon={<FileText />}
+                title={`GSTR-1 for ${selectedMonth}`}
+                description="Write Table 11A (Register, More menu) and Table 11B (Set-off) to the GSTR-1 draft, then review it there."
+              />
+            )}
           </TabsContent>
 
           {/* ---------------- Register ---------------- */}
           <TabsContent value="register" className="mt-0">
-            <SectionCard
+            <TableCard
               title="Receipt register"
+              count={positions.length || undefined}
               description={<>Receipt vouchers and the invoices that absorbed them. GSTR-1 Table 11A carries only place of
                 supply and rate, so this is the only place the party and invoice behind an advance are recorded.</>}
-              actions={
-                <>
-                  <ExportButton id="register" label="Set-off register" onClick={exportRegister} disabled={!selectedClient} />
-                  {canEdit && selectedClient && (
-                    <Button variant="outline" size="sm" className={WS_BTN} onClick={writeAtToGstr1}>
-                      Write Table 11A to GSTR-1 draft
-                    </Button>
-                  )}
-                  {canEdit && selectedClient && (
-                    <Button size="sm" className={WS_BTN} onClick={() => { setEditing(null); setReceiptDialogOpen(true); }}>
-                      <Plus className="h-3.5 w-3.5" /> Add receipt
-                    </Button>
-                  )}
-                </>
-              }
-            >
-              {reconciliation.length > 0 && (
-                <Note tone="warn">
-                  <p className="font-semibold">Register does not agree with the filed returns</p>
-                  {reconciliation.map((row) => (
-                    <p key={row.key} className="mt-0.5 text-muted-foreground">
-                      {row.label}: register ₹{inr(row.register)} vs returns ₹{inr(row.filed)} — difference ₹{inr(Math.abs(row.difference))}
-                    </p>
+              banner={reconciliation.length > 0 ? (
+                <InfoBanner tone="warn" lead="Register does not agree with the filed returns.">
+                  {reconciliation.map((row, i) => (
+                    <span key={row.key} className="text-muted-foreground">
+                      {i > 0 ? '; ' : ''}{row.label}: register ₹{inr(row.register)} vs returns ₹{inr(row.filed)} — difference ₹{inr(Math.abs(row.difference))}
+                    </span>
                   ))}
-                </Note>
-              )}
+                </InfoBanner>
+              ) : undefined}
+            >
 
               {positions.length === 0 ? (
                 <TableEmptyState title="No receipt vouchers recorded for this client yet." />
@@ -715,7 +752,7 @@ const AdvancesDesktop: React.FC = () => {
                       <TableHead className={`${TH} text-right`}>Adjusted</TableHead>
                       <TableHead className={`${TH} text-right`}>Open</TableHead>
                       <TableHead className={TH}>Status</TableHead>
-                      {canEdit && <TableHead className={`${TH} w-20`} />}
+                      {canEdit && <TableHead className={`${TH} w-20`}><span className="sr-only">Actions</span></TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -734,13 +771,23 @@ const AdvancesDesktop: React.FC = () => {
                         <TableCell className={WS_TD}>{p.derivedStatus}</TableCell>
                         {canEdit && (
                           <TableCell className={`${WS_TD} py-0.5`}>
-                            <div className="flex gap-1">
-                              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setEditing(p.receipt); setReceiptDialogOpen(true); }}>
+                            <div className="flex items-center gap-0.5">
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8"
+                                title="Edit receipt"
+                                aria-label={`Edit receipt ${p.receipt.receipt_no || ''}`.trim()}
+                                onClick={() => { setEditing(p.receipt); setReceiptDialogOpen(true); }}
+                              >
                                 <Pencil className="h-3.5 w-3.5" />
                               </Button>
-                              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => removeReceipt(p)}>
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
+                              <RowMenu
+                                label={`More actions for receipt ${p.receipt.receipt_no || ''}`.trim()}
+                                items={[
+                                  { key: 'delete', label: 'Delete receipt', icon: <Trash2 />, destructive: true, onSelect: () => void removeReceipt(p) },
+                                ]}
+                              />
                             </div>
                           </TableCell>
                         )}
@@ -749,17 +796,17 @@ const AdvancesDesktop: React.FC = () => {
                   </TableBody>
                 </Table>
               )}
-            </SectionCard>
+            </TableCard>
           </TabsContent>
 
           {/* ---------------- Set-off ---------------- */}
           <TabsContent value="setoff" className="mt-0">
-            <SectionCard
+            <TableCard
               title="Set off open advances against an invoice"
               description={<>Recorded against {selectedMonth}. Legs recorded here become this period&apos;s Table 11B —
                 write them into the GSTR-1 draft once the return is ready.</>}
             >
-              <div className="flex flex-wrap items-end gap-2">
+              <div className="mb-2.5 flex flex-wrap items-end gap-2">
                 <label className="w-40 min-w-0 space-y-0.5">
                   <span className={WS_FILTER_LABEL}>Invoice no.</span>
                   <Input value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} className={WS_CONTROL} placeholder="INV-001" />
@@ -842,25 +889,26 @@ const AdvancesDesktop: React.FC = () => {
                   </div>
                 </>
               )}
-            </SectionCard>
+            </TableCard>
 
             {/* What is recorded against this period, open advances or not: it
                 reaches GSTR-1 only when written to the draft. */}
-            <SectionCard
+            <TableCard
               className="mt-3"
               title={`Recorded set-offs · ${selectedMonth}`}
+              count={legsThisMonth.length || undefined}
               description={<>
                 {legsThisMonth.length ? `Table 11B of the ${selectedMonth} GSTR-1 is built from these.` : `Nothing set off against ${selectedMonth} yet.`}
                 {draftState ? <> <span className="font-medium text-foreground">{draftState.long}</span></> : null}
               </>}
+              actions={legsThisMonth.length > 0 ? (
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={writeToGstr1} disabled={!canEdit}>
+                  <FileUp className="h-3.5 w-3.5" /> Write Table 11B to GSTR-1 draft
+                </Button>
+              ) : undefined}
             >
               {legsThisMonth.length > 0 && (
                 <div className="space-y-2.5">
-                <div className="flex justify-end">
-                  <Button variant="outline" size="sm" className={WS_BTN} onClick={writeToGstr1} disabled={!canEdit}>
-                    Write Table 11B to GSTR-1 draft
-                  </Button>
-                </div>
                 <Table className={WS_TABLE} containerClassName={TABLE_WRAP}>
                   <TableHeader>
                     <TableRow className="border-0 hover:bg-transparent">
@@ -898,7 +946,7 @@ const AdvancesDesktop: React.FC = () => {
                 </Table>
                 </div>
               )}
-            </SectionCard>
+            </TableCard>
           </TabsContent>
 
           {/* ---------------- Projects (contractors) ---------------- */}
@@ -928,12 +976,12 @@ const AdvancesDesktop: React.FC = () => {
 
           {/* ---------------- All clients ---------------- */}
           <TabsContent value="board" className="mt-0">
-            <SectionCard
+            <TableCard
               title="All clients"
-              description={<>Every client carrying an open advance as at {selectedMonth}, derived from their filed returns.</>}
+              count={board.length || undefined}
+              description={<>Every client carrying an open advance as at {selectedMonth}, derived from their filed returns. The control sheet is under Working papers.</>}
               actions={
                 <>
-                  <ExportButton id="control" label="Control sheet" onClick={exportControlSheet} />
                   <Button variant="outline" size="sm" className={WS_BTN} onClick={loadBoard} disabled={boardLoading}>
                     {boardLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh
                   </Button>
@@ -978,9 +1026,9 @@ const AdvancesDesktop: React.FC = () => {
                   </TableBody>
                 </Table>
               )}
-            </SectionCard>
+            </TableCard>
           </TabsContent>
-        </Tabs>
+        </>
       )}
 
       <ReceiptFormDialog
@@ -992,24 +1040,9 @@ const AdvancesDesktop: React.FC = () => {
         existing={editing}
         onSave={onSaveReceipt}
       />
-    </div>
+    </Tabs>
   );
 };
-
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
 
 // Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
 const AdvancesPage: React.FC = () => {

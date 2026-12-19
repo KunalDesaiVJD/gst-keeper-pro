@@ -23,6 +23,11 @@ const TABS: TabConfig[] = [
   { id: 'suspended-reco', label: 'Suspended Reco', icon: Pause },
 ];
 
+// v3 (19 Dec 2026): the three sections are a small segmented group on the
+// header row; each section's own bar and actions sit under it, with no second
+// page title.
+const SEG_TAB = cn(WS_TAB, 'h-7 gap-1.5 px-3 text-xs');
+
 const TwoBAndRCMDesktop: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('import-2b');
 
@@ -31,31 +36,31 @@ const TwoBAndRCMDesktop: React.FC = () => {
       <PageHeader
         compact
         title="2B and RCM"
-        subtitle="Import GSTR-2B, reconcile against books, track suspended & receivable items"
+        subtitle="Import, reconcile, suspended"
         icon={<FileText />}
+        tabs={
+          <div role="tablist" aria-label="2B and RCM sections" className={WS_TABS_LIST}>
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(SEG_TAB, isActive && WS_TAB_ACTIVE)}
+                >
+                  <Icon className="hidden h-3.5 w-3.5 sm:block" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        }
       />
-
-      {/* Tab Navigation */}
-      <div role="tablist" aria-label="2B and RCM sections" className={WS_TABS_LIST}>
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(WS_TAB, isActive && WS_TAB_ACTIVE)}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
 
       {/* Tab Content */}
       <div className="min-h-[calc(100vh-200px)]">
