@@ -338,22 +338,84 @@ async function removeExtra(x: ExtHost) {
 }
 
 // ---------------------------------------------------------------- updates
+// Updates come from the repository's GitHub Releases. Office and ISP networks
+// often drop a single connection to GitHub (net::ERR_CONNECTION_RESET, timeouts),
+// so a check is tried three times before it counts as failed, a failed timed
+// check is tried again after 10 minutes, and only a check the person started
+// says anything, in plain words with a link to download the Helper by hand.
+const UPDATE_RETRY_DELAYS_MS = [5_000, 20_000];
+let updateCheckRunning: Promise<string | null> | null = null;
+let updateRetryTimer: NodeJS.Timeout | null = null;
+
+function isNetworkError(e: unknown): boolean {
+  const m = String((e as Error)?.message || e || '');
+  return /net::ERR_|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|socket hang up|timed? ?out|status code (5\d\d|429)/i.test(m);
+}
+
+/** Releases page of the feed in app-update.yml (written by electron-builder), for a download by hand. */
+function releasesPageUrl(): string | null {
+  try {
+    const y = fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
+    const owner = /^owner:\s*['"]?([^'"\s]+)/m.exec(y)?.[1];
+    const repo = /^repo:\s*['"]?([^'"\s]+)/m.exec(y)?.[1];
+    return owner && repo ? `https://github.com/${owner}/${repo}/releases` : null;
+  } catch { return null; }
+}
+
+/** One check, tried again on a network error. Resolves the newest version seen, or throws the last error. */
+function runUpdateCheck(): Promise<string | null> {
+  if (updateCheckRunning) return updateCheckRunning;
+  updateCheckRunning = (async () => {
+    let last: unknown = null;
+    for (let i = 0; i <= UPDATE_RETRY_DELAYS_MS.length; i++) {
+      try {
+        const r = await autoUpdater.checkForUpdates();
+        return r?.updateInfo?.version ?? null;
+      } catch (e) {
+        last = e;
+        log.warn(`update check attempt ${i + 1} failed:`, (e as Error)?.message || e);
+        if (!isNetworkError(e) || i === UPDATE_RETRY_DELAYS_MS.length) break;
+        await new Promise((res) => setTimeout(res, UPDATE_RETRY_DELAYS_MS[i]));
+      }
+    }
+    throw last;
+  })().finally(() => { updateCheckRunning = null; });
+  return updateCheckRunning;
+}
+
 async function checkForUpdates(manual: boolean) {
   if (!app.isPackaged) {
     if (manual) void dialog.showMessageBox({ message: 'Updates work only in the installed Helper.' });
     return;
   }
   try {
-    const r = await autoUpdater.checkForUpdates();
+    const v = await runUpdateCheck();
     if (manual) {
-      const v = r?.updateInfo?.version;
       void dialog.showMessageBox({
         message: v && v !== VERSION ? `Version ${v} is downloading. It installs when the Helper restarts.` : `You have the latest Helper (${VERSION}).`,
       });
     }
   } catch (e) {
-    log.warn('update check failed:', (e as Error).message);
-    if (manual) void dialog.showMessageBox({ type: 'warning', message: 'Could not check for updates now.', detail: (e as Error).message });
+    const net = isNetworkError(e);
+    log.warn('update check failed:', (e as Error)?.message || e);
+    if (net && !updateRetryTimer) {
+      updateRetryTimer = setTimeout(() => { updateRetryTimer = null; void checkForUpdates(false); }, 10 * 60_000);
+    }
+    if (!manual) return;
+    const page = releasesPageUrl();
+    const r = await dialog.showMessageBox({
+      type: 'info',
+      message: net ? 'The Helper could not reach GitHub, where its updates are kept.' : 'Could not check for updates now.',
+      detail: (net
+        ? 'Your network dropped the connection. The Helper keeps working and tries again by itself in 10 minutes and every hour after that.'
+        : 'The Helper tries again by itself every hour.')
+        + (page ? ' To update now, download GSTKeeperHelper-Setup.exe from the releases page and run it.' : '')
+        + `\n\nThis Helper: ${VERSION}. Reason: ${(e as Error)?.message || e}`,
+      buttons: page ? ['OK', 'Open releases page'] : ['OK'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (page && r.response === 1) void shell.openExternal(page);
   }
 }
 
