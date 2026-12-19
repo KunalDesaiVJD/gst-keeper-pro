@@ -17,6 +17,7 @@ import { useFirmBrand } from '@/lib/firmBrandLoad';
 import ChangePasswordDialog from '@/components/auth/ChangePasswordDialog';
 import ForgotPasswordDialog from '@/components/auth/ForgotPasswordDialog';
 import ClientForgotPasswordDialog from '@/components/auth/ClientForgotPasswordDialog';
+import { detectDeviceClass } from '@/lib/device';
 
 const LoginPage: React.FC = () => {
   const brand = useFirmBrand();
@@ -29,13 +30,15 @@ const LoginPage: React.FC = () => {
   // After the password: the authenticator code ('totp'), or its first set-up ('enroll').
   const [codeStep, setCodeStep] = useState<{ kind: 'totp' | 'enroll'; challenge: string; secret?: string; otpauthUri?: string; canTrust?: boolean } | null>(null);
   // "Trust this device" (the days are a policy, trusted_device_days; 30 by default): no code on this device until then (never offered to the seller's login).
-  const [trustDevice, setTrustDevice] = useState(true);
+  // On a phone it starts unticked (PWA, 19 Dec 2026): phones are lost and lent.
+  const [trustDevice, setTrustDevice] = useState(() => detectDeviceClass() !== 'phone');
   const [code, setCode] = useState('');
   const [qr, setQr] = useState<string | null>(null);
   // Signed in from more than 3 IP addresses this financial year: said before going on.
   const [ipWarning, setIpWarning] = useState<{ count: number; ips: string[] } | null>(null);
 
   const { login, verifyLoginCode, completeFirstLogin } = useAuth();
+  const onPhone = detectDeviceClass() === 'phone';
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -205,9 +208,11 @@ const LoginPage: React.FC = () => {
                       className="mt-0.5"
                     />
                     <span>
-                      Trust this device
+                      {onPhone ? 'Trust this phone for 30 days' : 'Trust this device'}
                       <span className="block text-xs text-muted-foreground">
-                        No code on this computer and browser for the days the firm allows (Settings → Controls; 30 unless changed). Leave unticked on a shared or public computer.
+                        {onPhone
+                          ? 'No code on this phone for the days the firm allows (30 unless changed). Your computer stays signed in.'
+                          : 'No code on this computer and browser for the days the firm allows (Settings → Controls; 30 unless changed). Leave unticked on a shared or public computer.'}
                       </span>
                     </span>
                   </label>

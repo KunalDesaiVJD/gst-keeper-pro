@@ -8,6 +8,7 @@
 // existed) is not a sign-in any more: everyone signs in again once.
 import { supabase } from '@/integrations/supabase/client';
 import { sessionHeaders } from '@/lib/changeLogHeaders';
+import { detectDeviceClass, deviceWord } from '@/lib/device';
 
 const ENV = (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
 const SUPABASE_URL = ENV.VITE_SUPABASE_URL ?? '';
@@ -90,13 +91,18 @@ async function call<T>(action: string, body: Record<string, unknown>): Promise<T
   return json as T;
 }
 
+// deviceClass (PWA, 19 Dec 2026): 'phone' or 'desktop'. A person holds one
+// phone session and one desktop session at the same time; a new sign-in ends
+// only the older one of its own class, and a phone sign-in needs the duty
+// use_phone_app (the server decides and says why when it refuses).
+
 /** Step 1: User ID and password. */
 export const startLogin = (identifier: string, password: string) =>
-  call<LoginStep>('login', { identifier, password, deviceId: deviceId() });
+  call<LoginStep>('login', { identifier, password, deviceId: deviceId(), deviceClass: detectDeviceClass() });
 
 /** Step 2: the 6-digit code from the authenticator app (also finishes enrolment). */
 export const verifyCode = (challenge: string, code: string, trustDevice = false) =>
-  call<LoginStep>('verify', { challenge, code, deviceId: deviceId(), trustDevice });
+  call<LoginStep>('verify', { challenge, code, deviceId: deviceId(), trustDevice, deviceClass: detectDeviceClass() });
 
 /** The idle lock: the person's own password again. */
 export const unlockSession = (password: string) =>
@@ -147,7 +153,8 @@ export function sessionBelongsTo(st: SessionStatus, user: { id: string; role: st
 /** What to tell the person when their sign-in ended elsewhere. */
 export function endedMessage(reason: string | null): string {
   switch (reason) {
-    case 'replaced': return 'Your account was signed in on another device or browser. Only one sign-in is allowed at a time.';
+    // One phone and one computer sign-in run together: only a sign-in of the same kind replaces this one.
+    case 'replaced': return `You signed in on another ${deviceWord()}, so this sign-in ended. A phone and a computer can stay signed in together.`;
     case 'ended_by_admin': return 'You were logged out by an administrator.';
     case 'authenticator_reset': return 'Your authenticator was reset by an administrator. Sign in again to set it up.';
     case 'unlock_failed': return 'Too many wrong passwords on the lock screen.';

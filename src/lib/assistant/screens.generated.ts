@@ -91,6 +91,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "sections": []
  },
  {
+  "route": "/more",
+  "menu": null,
+  "component": "MorePage",
+  "staffOnly": false,
+  "redirectsTo": null,
+  "title": null,
+  "subtitle": null,
+  "tabs": [],
+  "buttons": [],
+  "sections": []
+ },
+ {
   "route": "/client-documents",
   "menu": "Documents requested",
   "component": "ClientDocumentsPage",
@@ -1010,7 +1022,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
-   "Cancel",
    "Pull",
    "Preview",
    "Excel",

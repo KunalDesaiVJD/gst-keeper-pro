@@ -18,12 +18,15 @@ import { checkForNewBuild, installBuildWatcher, newBuildAvailable } from '@/lib/
 import { LicenceBanner } from './LicenceBanner';
 import { HelperUpdateGate } from './HelperUpdateGate';
 import { licenceAllowsModule, useLicence } from '@/lib/licence';
+import { useDevice, portalAllowed } from '@/lib/device';
+import { reloadToNewBuild } from '@/lib/pwa/swUpdate';
+import { PhoneShell } from '@/components/phone/shell/PhoneShell';
 
 // A client login opens only its own screens (the client menu, Sidebar's
 // CLIENT_NAV_ITEMS); any other address goes back to its Dashboard. The
 // database refuses staff functions to a client session as well
 // (gst_client_rpc_allow, 20261217100000).
-const CLIENT_PATHS = ['/dashboard', '/2b-and-rcm', '/itc-summary', '/gstr1-data', '/client-documents', '/settings'];
+const CLIENT_PATHS = ['/dashboard', '/2b-and-rcm', '/itc-summary', '/gstr1-data', '/client-documents', '/settings', '/more'];
 
 // The GST Assistant, loaded once a staff page is up.
 // The assistant never takes the screen down with it: its own chunk reloads
@@ -60,6 +63,8 @@ const MainLayout: React.FC = () => {
   const location = useLocation();
   const [isSidebarMinimized, setIsSidebarMinimized] = useState(true);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  // Below 768 px: the phone shell (tab bar) in place of the sidebar (PWA, 19 Dec 2026).
+  const { isPhoneLayout } = useDevice();
 
   // A newer build was deployed while this tab was open: its old page files are
   // gone, so the next page change loads the new build in full (buildVersion.ts).
@@ -67,7 +72,8 @@ const MainLayout: React.FC = () => {
   const firstPath = useRef(true);
   useEffect(() => {
     if (firstPath.current) { firstPath.current = false; return; }
-    if (newBuildAvailable()) window.location.reload();
+    // Through the service worker (PWA) when there is one: a plain reload would bring the old build back.
+    if (newBuildAvailable()) void reloadToNewBuild();
     else void checkForNewBuild();
   }, [location.pathname]);
 
@@ -105,6 +111,35 @@ const MainLayout: React.FC = () => {
           </ErrorBoundary>
         </main>
       </div>
+    );
+  }
+
+  // The page itself, the same in both shells.
+  const page = (
+    <ErrorBoundary resetKey={location.pathname}>
+      {isStaffRole() && !canOpenPath(location.pathname)
+        ? <NoScreenAccess module={moduleForPath(location.pathname)} />
+        : user && !isStaffRole() && !CLIENT_PATHS.some(cp => location.pathname === cp || location.pathname.startsWith(cp + '/'))
+        ? <Navigate to="/dashboard" replace />
+        : <Suspense fallback={<PageLoading />}><Outlet /></Suspense>}
+    </ErrorBoundary>
+  );
+  const assistant = isStaffRole() && canOpenModule('module_assistant')
+    ? <AssistantBoundary><Suspense fallback={null}><AssistantPanel /></Suspense></AssistantBoundary>
+    : null;
+
+  if (isPhoneLayout) {
+    return (
+      <>
+        <PhoneShell>
+          {/* CAPTCHAs for the office agent are portal work: desktop only. */}
+          {isStaffRole() && portalAllowed() && <AutopilotBadge />}
+          {isStaffRole() && <LicenceBanner />}
+          {page}
+        </PhoneShell>
+        {assistant}
+        {isStaffRole() && <SearchPalette />}
+      </>
     );
   }
 
@@ -148,22 +183,16 @@ const MainLayout: React.FC = () => {
         </div>
 
         <main className="min-h-screen px-4 pb-24 pt-4 md:px-6 md:pb-24 md:pt-6">
-          {/* CAPTCHAs waiting for a person (portal autopilot), on every staff page. */}
-          {isStaffRole() && <AutopilotBadge />}
+          {/* CAPTCHAs waiting for a person (portal autopilot), on every staff page (never on a phone: portal work). */}
+          {isStaffRole() && portalAllowed() && <AutopilotBadge />}
           {/* The licence: grace, read-only or suspended (none on the seller's own database). */}
           {isStaffRole() && <LicenceBanner />}
           {isStaffRole() && <HelperUpdateGate />}
           {/* The sidebar stays while the next page's code loads. */}
           {/* A page that fails shows a message here; the sidebar stays (never a blank screen). */}
-          <ErrorBoundary resetKey={location.pathname}>
-            {isStaffRole() && !canOpenPath(location.pathname)
-              ? <NoScreenAccess module={moduleForPath(location.pathname)} />
-              : user && !isStaffRole() && !CLIENT_PATHS.some(cp => location.pathname === cp || location.pathname.startsWith(cp + '/'))
-              ? <Navigate to="/dashboard" replace />
-              : <Suspense fallback={<PageLoading />}><Outlet /></Suspense>}
-          </ErrorBoundary>
+          {page}
         </main>
-        {isStaffRole() && canOpenModule('module_assistant') && <AssistantBoundary><Suspense fallback={null}><AssistantPanel /></Suspense></AssistantBoundary>}
+        {assistant}
       </div>
 
       {/* Ctrl K / ⌘K search over clients and notices - only for staff */}

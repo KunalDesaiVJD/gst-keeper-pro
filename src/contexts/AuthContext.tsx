@@ -4,6 +4,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { sessionsEndedAt } from '@/lib/staffLevels';
 import { setChangeLogActor, setChangeLogSession } from '@/lib/changeLogHeaders';
 import { toast } from 'sonner';
+import { useQueryClient } from '@tanstack/react-query';
+import { deviceWord } from '@/lib/device';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
 import { levelDuties } from '@/lib/duties/catalog';
 import { licenceAllowsModule, useLicence } from '@/lib/licence';
@@ -292,15 +294,18 @@ const fetchUserPermissions = async (userId: string): Promise<UserPermissions> =>
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUserState] = useState<AppUser | null>(null);
+  const queryClient = useQueryClient();
   // Every request this tab sends names this tab's user (the change log's
   // x-gst-actor), set the moment the user changes, before any page reacts.
   const setUser = useCallback((next: AppUser | null) => {
+    // Signed out (or ended elsewhere): nothing read for this person stays in memory (a shared phone).
+    if (!next) queryClient.clear();
     setChangeLogActor(next?.id ?? null);
     // And this tab's own session token (x-gst-session), the one thing the
     // database trusts to know who is acting.
     setChangeLogSession(next?.sessionToken ?? null);
     setUserState(next);
-  }, []);
+  }, [queryClient]);
   const [isLoading, setIsLoading] = useState(true);
   const [pendingFirstLogin, setPendingFirstLogin] = useState<{ userId: string; firstName: string; identifier: string; kind: 'staff' | 'client' } | null>(null);
   // The first-login password typed at sign-in, kept only in memory: the
@@ -476,7 +481,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(appUser);
     toast.success('Login Successful', {
       description: done.replaced
-        ? `Welcome, ${appUser.firstName}. Your earlier sign-in on another device or browser was ended.`
+        ? `Welcome, ${appUser.firstName}. Your earlier sign-in on another ${deviceWord()} was ended; a phone and a computer stay signed in together.`
         : done.trustedUntil
           ? `Welcome back, ${appUser.firstName}! This device will not ask for the code until ${new Date(done.trustedUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}.`
           : `Welcome back, ${appUser.firstName}!`,
@@ -505,7 +510,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       return await handleStep(await startLogin(identifier.trim(), password), identifier.trim(), password);
     } catch (error) {
-      toast.error('Login Failed', {
+      toast.error(error instanceof AuthFnError && error.status === 403 ? 'Sign-in refused' : 'Login Failed', {
+        // The server's own words (a refusal says why, e.g. the phone app needs the duty use_phone_app).
         description: error instanceof AuthFnError ? error.message : 'An unexpected error occurred.',
       });
       return { success: false };
@@ -517,7 +523,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return await handleStep(await verifyCode(challenge, code, trustDevice), '');
     } catch (error) {
       const restart = error instanceof AuthFnError && error.restart;
-      toast.error('Code not accepted', { description: error instanceof Error ? error.message : 'Try again.' });
+      // 403: the server refused the sign-in itself (e.g. no phone sign-in without the duty use_phone_app); its words as they are.
+      const refused = error instanceof AuthFnError && error.status === 403;
+      toast.error(refused ? 'Sign-in refused' : 'Code not accepted', { description: error instanceof Error ? error.message : 'Try again.' });
       return { success: false, restart };
     }
   }, [handleStep]);

@@ -38,7 +38,9 @@ export async function checkForNewBuild(force = false): Promise<boolean> {
   if (!force && now - lastCheck < MIN_GAP_MS) return false;
   lastCheck = now;
   try {
-    const res = await fetch('/', { cache: 'no-store', headers: { Accept: 'text/html' } });
+    // The query makes the service worker (PWA) pass it to the server: its
+    // precached '/' is the build this tab already runs.
+    const res = await fetch(`/?__build=${now}`, { cache: 'no-store', headers: { Accept: 'text/html' } });
     if (!res.ok) return false;
     const live = (await res.text()).match(ENTRY_RE)?.[0];
     if (live && live !== mine) newer = true;

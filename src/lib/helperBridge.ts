@@ -17,6 +17,11 @@
 // only when no extension answers within DETECT_MS, so extension-only users
 // see no change and no local-network prompt. Read helper/README.md.
 import { toast } from 'sonner';
+import { portalAllowed } from '@/lib/device';
+import { deskOnlyKindFor, deskOnlyToast, requirePortalDevice } from '@/lib/phone/deskOnly';
+
+// Phone app (19 Dec 2026): portal pulls and pushes never start on a phone.
+export { portalAllowed, requirePortalDevice };
 
 const PORTS = [47815, 47816, 47817, 47818, 47819];
 const DETECT_MS = 1500;
@@ -59,7 +64,7 @@ function postRaw(d: unknown) {
 export function helperState(): HelperState { return state; }
 export function isHelperRequired(): boolean { return HELPER_REQUIRED; }
 /** True when portal operations can proceed: Helper connected, or Helper not required. */
-export function portalReady(): boolean { return !HELPER_REQUIRED || link.kind === 'helper'; }
+export function portalReady(): boolean { return portalAllowed() && (!HELPER_REQUIRED || link.kind === 'helper'); }
 
 /** What links this page to the GST portal: the Helper, the browser extension, or nothing yet. */
 export interface PortalLink { kind: 'helper' | 'extension' | 'none'; version: string | null; helperVersion: string | null }
@@ -221,10 +226,37 @@ function connect(i = 0) {
   sock.onerror = () => { /* onclose follows */ };
 }
 
+/**
+ * Requests a page may post on a phone without a word: "are you there?",
+ * a running pull's status question, pairing. Nothing answers them there.
+ */
+const PHONE_SILENT = /^__gstk(AppReady|ReturnPullAsk|PairDevice)$/;
+
+/**
+ * On a phone the bridge never connects (no Helper there, and no local-network
+ * prompt), and this is the one chokepoint for every request a page posts for
+ * the extension or the Helper (__gstkPull…, __gstkPushGstr3b, __gstkUploadGstr1,
+ * __gstkPortalLogin, …): it is dropped and the standard desktop-only note shown.
+ * scripts/verify-phone-portal.mjs keeps every sender going through here.
+ */
+function installPhoneGuard() {
+  rawPost = window.postMessage.bind(window) as typeof rawPost;
+  const guarded = function (this: Window, message: unknown, ...rest: unknown[]) {
+    if (isGstkMessage(message) && !message[VIA] && isRequest(message)) {
+      const key = Object.keys(message).find((k) => k.startsWith('__gstk')) ?? '';
+      if (!PHONE_SILENT.test(key)) deskOnlyToast(deskOnlyKindFor(key.replace(/^__gstk/, '')));
+      return;
+    }
+    return (rawPost as (...a: unknown[]) => void)(message, ...rest);
+  };
+  try { window.postMessage = guarded as typeof window.postMessage; } catch { /* left as it is */ }
+}
+
 /** Call once at start. */
 export function startHelperBridge() {
   if (started || typeof window === 'undefined' || typeof WebSocket === 'undefined') return;
   started = true;
+  if (!portalAllowed()) { installPhoneGuard(); return; }
   // Helper first: while the Helper is connected, the app's requests go only to it.
   rawPost = window.postMessage.bind(window) as typeof rawPost;
   const wrapped = function (this: Window, message: unknown, ...rest: unknown[]) {

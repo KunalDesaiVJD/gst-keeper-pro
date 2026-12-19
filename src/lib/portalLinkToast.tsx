@@ -3,11 +3,17 @@
 // one. Used wherever a page used to say "Install / enable the extension".
 import { toast } from 'sonner';
 import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
+import { portalAllowed } from '@/lib/device';
+import { deskOnlyKindFor, deskOnlyText, deskOnlyToast } from '@/lib/phone/deskOnly';
 
 /** Short form, for a button's tooltip. */
-export const NO_PORTAL_LINK_SHORT = 'GST Keeper Helper is needed — install it or check that it is running';
+// On a phone no Helper is ever asked for: portal work is desktop only there.
+export const NO_PORTAL_LINK_SHORT = portalAllowed()
+  ? 'GST Keeper Helper is needed — install it or check that it is running'
+  : deskOnlyText('portal');
 
 export function PortalLinkHelp() {
+  if (!portalAllowed()) return <span className="block">{deskOnlyText('portal')}</span>;
   return (
     <span className="block space-y-1">
       {HELPER_DOWNLOAD_URL ? (
@@ -23,6 +29,7 @@ export function PortalLinkHelp() {
 
 /** `what` finishes "GST Keeper Helper is needed to …". */
 export function noPortalLinkToast(what = 'reach the GST portal from here', extra?: string) {
+  if (!portalAllowed()) { deskOnlyToast(deskOnlyKindFor(what)); return; }
   toast.error(`GST Keeper Helper is needed to ${what}.${extra ? ' ' + extra : ''}`, {
     id: 'gstk-no-portal-link',
     description: <PortalLinkHelp />,

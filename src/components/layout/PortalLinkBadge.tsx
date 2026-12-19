@@ -1,18 +1,36 @@
 // The sidebar's small sign of what links this browser to the GST portal:
 // GST Keeper Helper, the browser extension, or neither (with how to get one).
 import { useEffect } from 'react';
-import { ExternalLink, MonitorDown, PlugZap, ShieldAlert, Unplug } from 'lucide-react';
+import { ExternalLink, Monitor, MonitorDown, PlugZap, ShieldAlert, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { usePortalLink } from '@/hooks/usePortalLink';
 import { useHelperUpdate } from '@/hooks/useHelperUpdate';
 import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
-import { helperSeen, isHelperRequired, portalLink } from '@/lib/helperBridge';
+import { helperSeen, isHelperRequired, portalAllowed, portalLink } from '@/lib/helperBridge';
+import { deskOnlyText } from '@/lib/phone/deskOnly';
 import { PortalLinkHelp } from '@/lib/portalLinkToast';
 
 const AUTO_DOWNLOAD_KEY = 'gstk_helper_installer_requested';
 
+/** On a phone: no Helper to find, only the desktop-only note (PWA, 19 Dec 2026). */
 export function PortalLinkBadge() {
+  if (!portalAllowed()) {
+    return (
+      <Popover>
+        <PopoverTrigger asChild>
+          <button type="button" className="p-2 rounded-lg hover:bg-sidebar-accent transition-colors" title={deskOnlyText('portal')} aria-label={deskOnlyText('portal')}>
+            <Monitor className="h-4 w-4 text-sidebar-foreground/70" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" side="top" className="w-72 text-xs">{deskOnlyText('portal')}</PopoverContent>
+      </Popover>
+    );
+  }
+  return <DesktopPortalLinkBadge />;
+}
+
+function DesktopPortalLinkBadge() {
   const link = usePortalLink();
   const helperMandatory = isHelperRequired();
   const needsHelper = helperMandatory && link.kind !== 'helper';

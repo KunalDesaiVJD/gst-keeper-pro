@@ -1,7 +1,7 @@
 // _shared/session.ts with a fake PostgREST:
 //   deno test supabase/functions/_shared/test/session.test.ts
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1';
-import { AuthError, clientInScope, isCronCall, levelOf, requireSession, sessionTokenOf } from '../session.ts';
+import { AuthError, clientInScope, isCronCall, levelOf, PHONE_PORTAL_REFUSED, requireNotPhone, requireSession, sessionTokenOf } from '../session.ts';
 
 const TOKEN = 'a'.repeat(64);
 const USER = '11111111-2222-4333-8444-555555555555';
@@ -74,6 +74,19 @@ Deno.test('wrong kind or level: 403; the seller is not staff; a failed check: 50
   // a client passes when the levels name it
   const c2 = backend({ 'rpc/auth_session_of': { body: live('client') } });
   assertEquals((await requireSession(req({ 'x-gst-session': TOKEN }), {}, { ...c2.opts, levels: ['employee', 'client'] })).level, 'client');
+});
+
+Deno.test('the device class: a phone session is the phone app, anything else the desktop; no portal work from a phone', async () => {
+  const phone = backend({ 'rpc/auth_session_of': { body: { ...live('staff'), device_class: 'phone' } }, 'user_roles': { body: [{ role: 'employee' }] } });
+  const p = await requireSession(req({ 'x-gst-session': TOKEN }), {}, { ...phone.opts, staff: true });
+  assertEquals(p.deviceClass, 'phone');
+  const e = await assertRejects(async () => requireNotPhone(p), AuthError, PHONE_PORTAL_REFUSED);
+  assertEquals(e.status, 403);
+  // a database before 20261219230500 has no device_class: the desktop
+  const old = backend({ 'rpc/auth_session_of': { body: live('staff') }, 'user_roles': { body: [{ role: 'employee' }] } });
+  const d = await requireSession(req({ 'x-gst-session': TOKEN }), {}, { ...old.opts, staff: true });
+  assertEquals(d.deviceClass, 'desktop');
+  requireNotPhone(d);
 });
 
 Deno.test('cron: the service-role bearer, or x-gst-cron the database accepts; nothing else', async () => {
