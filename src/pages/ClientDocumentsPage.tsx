@@ -16,10 +16,13 @@ import { supabase } from '@/integrations/supabase/client';
 import { plural } from '@/lib/noticeFormat';
 import { useClientDocRequests } from '@/lib/replyFactory';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { EmptyState, PhonePage, SkeletonList } from '@/components/phone';
 
 const ClientDocumentsPage: React.FC = () => {
   const { user, isStaffRole } = useAuth();
   const staff = isStaffRole();
+  const { isPhoneLayout } = useDevice();
   // For a client login, the user's id is the client's own id (as the 2B pages use it).
   const clientId = !staff ? user?.id ?? null : null;
   const client = useQuery({
@@ -40,6 +43,47 @@ const ClientDocumentsPage: React.FC = () => {
   const open = rows.filter((r) => r.status === 'requested');
   const received = rows.filter((r) => r.status === 'received');
   const me = { id: clientId ?? '', name: client.data?.name ?? user?.firstName ?? 'Client' };
+
+  // The phone (Phase 1, board PShClient 2): the Documents tab, each request with Scan / Choose file.
+  if (isPhoneLayout) {
+    return (
+      <PhonePage title="Documents"
+        subtitle={client.data ? `${client.data.name} · ${open.length ? `${plural(open.length, 'document')} asked for` : 'nothing asked for now'}` : 'What your CA team needs from you'}
+        action={(
+          <button type="button" onClick={() => q.refetch()} disabled={q.isFetching} aria-label="Refresh"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-primary disabled:opacity-50">
+            <RefreshCw className={cn('h-5 w-5', q.isFetching && 'animate-spin')} aria-hidden />
+          </button>
+        )}>
+        {q.error ? (
+          <div role="alert" className="space-y-2 rounded-xl border border-warning/40 bg-warning/10 p-3.5 text-[15px]">
+            <p>We could not load your requests just now. Please check your connection and try again.</p>
+            <button type="button" onClick={() => q.refetch()} className="h-11 rounded-xl border border-input bg-card px-4 font-semibold">Try again</button>
+          </div>
+        ) : q.isLoading || !clientId ? <SkeletonList rows={3} /> : (
+          <>
+            {open.length === 0 ? (
+              <EmptyState icon={<FileUp className="h-6 w-6" />} title="Nothing is needed from you" body="When your CA team asks for a document, it appears here with its due date. Thank you." />
+            ) : (
+              <section aria-label="Still needed" className="flex flex-col gap-1.5">
+                <h2 className="px-1 pt-1 text-[13px] font-semibold text-muted-foreground">Still needed · {open.length}</h2>
+                <ul className="flex flex-col gap-3">
+                  {open.map((r) => <ClientDocRequestCard key={r.request_id} r={r} client={me} onUploaded={() => q.refetch()} />)}
+                </ul>
+              </section>
+            )}
+            {received.length > 0 ? (
+              <section aria-label="Received" className="flex flex-col gap-1.5">
+                <h2 className="px-1 pt-2 text-[13px] font-semibold text-muted-foreground">Received · last 30 days</h2>
+                <ul className="flex flex-col gap-2">{received.map((r) => <ClientDocReceived key={r.request_id} r={r} />)}</ul>
+              </section>
+            ) : null}
+            <p className="px-1 text-xs text-muted-foreground">Upload here and your CA team gets it straight away; there is no need to e-mail it as well.</p>
+          </>
+        )}
+      </PhonePage>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">

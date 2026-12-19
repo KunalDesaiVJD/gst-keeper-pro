@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,17 @@ import { EinvoiceClientFields } from '@/components/clients/EinvoiceClientFields'
 import BulkAddClientsDialog from '@/components/clients/BulkAddClientsDialog';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { cleanPortalPassword, portalPasswordProblem } from '@/lib/portalPassword';
+import { useDevice } from '@/lib/device';
+import { cn } from '@/lib/utils';
+import { ActionBar, DeskOnlyNote, PhonePage, Stepper } from '@/components/phone';
+
+/** The phone's three steps (Phase 1, board PCoAddClient) and which errors sit on each. */
+const PHONE_STEPS = ['GSTIN', 'Returns', 'Contacts'];
+const STEP_OF_ERROR: Record<string, number> = {
+  services: 0, gstin: 0, name: 0,
+  registrationType: 1, regularSubType: 1, builderItcType: 1, commercialArea: 1, residentialArea: 1, returns: 1, assignedAccountant: 1,
+  mobile: 2, email: 2,
+};
 
 /** Consistent required-field marker used across the Add / Edit client forms. */
 const Req: React.FC = () => (
@@ -35,6 +46,10 @@ const AddClientPage: React.FC = () => {
   const navigate = useNavigate();
   const { canEditGstr1ImportMode, canAddClients } = useAuth();
   const [isSaving, setIsSaving] = useState(false);
+  const { isPhoneLayout } = useDevice();
+  const [step, setStep] = useState(0);
+  /** On the phone only the current step shows (the fields stay mounted, so nothing typed is lost). */
+  const stepCls = (n: number) => cn('space-y-6', isPhoneLayout && step !== n && 'hidden');
 
   // Service categories (20261121100000): a new client files returns unless unticked.
   const [services, setServices] = useState<ClientServices>({ returns: true, annualReturn: false, notices: true });
@@ -70,6 +85,13 @@ const AddClientPage: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [gstinWarning, setGstinWarning] = useState<string | null>(null);
   const [isCheckingGstin, setIsCheckingGstin] = useState(false);
+
+  // A save refused for errors opens the first step that holds one (phone).
+  useEffect(() => {
+    if (!isPhoneLayout) return;
+    const steps = Object.keys(errors).map((k) => STEP_OF_ERROR[k]).filter((n) => n !== undefined);
+    if (steps.length) setStep(Math.min(...steps));
+  }, [errors, isPhoneLayout]);
 
   // Check for duplicate GSTIN
   const checkDuplicateGstin = async (gstin: string) => {
@@ -342,37 +364,10 @@ const AddClientPage: React.FC = () => {
   // The Clients page hides Add without add_edit_clients; the route is guarded too.
   if (!canAddClients()) return <Navigate to="/clients" replace />;
 
-  return (
-    <div className="space-y-6 animate-fade-in max-w-3xl mx-auto">
-      {/* Header */}
-      <div className="flex items-start gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Go back"
-          className="mt-1 shrink-0"
-          onClick={() => navigate(-1)}
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <PageHeader
-          className="flex-1"
-          title="Add New Client"
-          subtitle="Fill in the client details below"
-          icon={<UserPlus className="h-6 w-6" />}
-          actions={<BulkAddClientsDialog onSuccess={() => navigate('/clients')} />}
-        />
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Client Information</CardTitle>
-          <CardDescription>
-            All fields marked with * are required
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+  const formEl = (
+          <form id="add-client-form" onSubmit={handleSubmit} className="space-y-6">
+            <div className={stepCls(0)}>
+            {isPhoneLayout ? <DeskOnlyNote kind="pull" fact="No GSTIN lookup on the phone: type the name. The GSTIN is checked as you type." /> : null}
             {/* Services: which modules list this client */}
             <div className="space-y-2">
               <Label>Services<Req /></Label>
@@ -437,6 +432,8 @@ const AddClientPage: React.FC = () => {
               </p>
             </div>
 
+            </div>
+            <div className={stepCls(1)}>
             {/* Registration Type */}
             <div className="space-y-2">
               <Label>Registration Type<Req /></Label>
@@ -812,6 +809,8 @@ const AddClientPage: React.FC = () => {
               />
             </div>
 
+            </div>
+            <div className={stepCls(2)}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Mobile */}
               <div className="space-y-2">
@@ -880,8 +879,9 @@ const AddClientPage: React.FC = () => {
               />
             )}
 
-            {/* Submit Buttons */}
-            <div className="flex gap-3 pt-4">
+            </div>
+            {/* Submit Buttons (the phone has its ActionBar) */}
+            <div className={cn('flex gap-3 pt-4', isPhoneLayout && 'hidden')}>
               <Button type="button" variant="outline" onClick={() => navigate(-1)}>
                 Cancel
               </Button>
@@ -891,6 +891,57 @@ const AddClientPage: React.FC = () => {
               </Button>
             </div>
           </form>
+  );
+
+  if (isPhoneLayout) {
+    const last = step === PHONE_STEPS.length - 1;
+    return (
+      <PhonePage title="Add client" back="/clients"
+        actionBar={(
+          <ActionBar
+            secondary={step > 0 ? { label: 'Back', onClick: () => setStep(step - 1) } : undefined}
+            primary={last
+              ? { label: isSaving ? 'Saving' : 'Save client', busy: isSaving, onClick: () => (document.getElementById('add-client-form') as HTMLFormElement | null)?.requestSubmit() }
+              : { label: 'Next', onClick: () => { setStep(step + 1); window.scrollTo({ top: 0 }); } }} />
+        )}>
+        <Stepper steps={PHONE_STEPS} current={step} />
+        {formEl}
+        <p className="px-1 text-xs text-muted-foreground">A client added by anyone but the Firm Admin waits for approval; until then only you and the Firm Admin see it.</p>
+      </PhonePage>
+    );
+  }
+
+  return (
+    <div className="space-y-6 animate-fade-in max-w-3xl mx-auto">
+      {/* Header */}
+      <div className="flex items-start gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Go back"
+          className="mt-1 shrink-0"
+          onClick={() => navigate(-1)}
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </Button>
+        <PageHeader
+          className="flex-1"
+          title="Add New Client"
+          subtitle="Fill in the client details below"
+          icon={<UserPlus className="h-6 w-6" />}
+          actions={<BulkAddClientsDialog onSuccess={() => navigate('/clients')} />}
+        />
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Client Information</CardTitle>
+          <CardDescription>
+            All fields marked with * are required
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {formEl}
         </CardContent>
       </Card>
     </div>

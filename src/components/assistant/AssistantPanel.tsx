@@ -247,9 +247,11 @@ const AssistantPanel: React.FC = () => {
         onClick={() => setOpen(true)}
         aria-label="Open the GST Assistant (Ctrl J)"
         title="GST Assistant (Ctrl J)"
-        className={cn('fixed bottom-5 right-5 z-50 flex h-12 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-lg transition-all hover:shadow-xl', open && 'hidden')}
+        // Phone shell (below 768 px): a round button above the tab bar and any ActionBar, never over them.
+        className={cn('fixed bottom-5 right-5 z-50 flex h-12 items-center gap-2 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground shadow-lg transition-all hover:shadow-xl',
+          'max-md:bottom-[calc(var(--phone-tabbar-h)+var(--phone-actionbar-h,0px)+12px)] max-md:right-4 max-md:w-12 max-md:justify-center max-md:px-0', open && 'hidden')}
       >
-        <Sparkles className="h-4 w-4" /> GST Assistant
+        <Sparkles className="h-4 w-4 max-md:h-5 max-md:w-5" /> <span className="max-md:sr-only">GST Assistant</span>
       </button>
 
       <Sheet open={open} onOpenChange={setOpen}>
@@ -398,7 +400,7 @@ const AssistantPanel: React.FC = () => {
         />
       )}
       {guide && (
-        <button type="button" data-assistant-root className="fixed bottom-5 right-5 z-[61] flex h-9 items-center gap-1 rounded-full border bg-card px-3 text-xs shadow" onClick={() => { setGuide(null); setOpen(true); }}>
+        <button type="button" data-assistant-root className="fixed bottom-5 right-5 z-[61] flex h-9 items-center gap-1 rounded-full border bg-card px-3 text-xs shadow max-md:bottom-[calc(var(--phone-tabbar-h)+var(--phone-actionbar-h,0px)+12px)] max-md:h-11" onClick={() => { setGuide(null); setOpen(true); }}>
           <X className="h-3.5 w-3.5" /> Back to the assistant
         </button>
       )}

@@ -11,7 +11,7 @@ import { NAV_GROUPS, getRoleLabel, useSidebarNavItems, type NavItem } from '@/co
 import { ListGroup, ListRow, PhonePage } from '@/components/phone';
 
 /** Staff tab destinations (PhoneShell): Home, My work, Clients, Notices. */
-const TAB_PATHS = ['/dashboard', '/approvals', '/clients', '/notices-dashboard'];
+const TAB_PATHS = ['/dashboard', '/my-work', '/clients', '/notices-dashboard'];
 
 interface Section { key: string; label?: string; items: NavItem[] }
 
