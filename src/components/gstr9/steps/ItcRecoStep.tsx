@@ -18,6 +18,7 @@ import { taxFooter, taxInCols } from '../grid/columns';
 import { fmtMoney } from '../grid/money';
 import { FigureTable, type FigColumn, type FigRow } from '../reco/FigureTable';
 import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
+import { InfoBanner } from '@/components/page';
 import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
 import BuilderCarpetCard from '../reco/BuilderCarpetCard';
@@ -99,6 +100,8 @@ interface WorkingLine {
   signed?: boolean;
   /** Figure link per head, for a line carried from another step or tab (figure/targetsReco.ts). */
   link?: (h: MatrixHead) => FigTarget | undefined;
+  /** A status in words for a line with no difference line of its own (e.g. what the balancing figure hides). */
+  status?: React.ReactNode;
 }
 
 const toFigRow = (r: WorkingLine): FigRow => {
@@ -115,7 +118,7 @@ const toFigRow = (r: WorkingLine): FigRow => {
     tones,
     links: r.link ? Object.fromEntries(WORKING_HEADS.map((h) => [h, r.link!(h)])) : undefined,
     kind: r.total ? 'total' : r.indent ? 'sub' : 'row',
-    status: r.diffKey ? <JustifyControl lineKey={r.diffKey} /> : undefined,
+    status: r.diffKey ? <JustifyControl lineKey={r.diffKey} /> : r.status,
   };
 };
 
@@ -174,6 +177,7 @@ const WorkingCard: React.FC = () => {
       label: 'Input services — balancing figure',
       value: I.inputServices,
       note: <SmallBadge title="6A2 less every other line, so 6(O) ties to 6A2 — as the sheet's row 10 does">Balancing figure</SmallBadge>,
+      status: plugFlag ? <SmallBadge variant="warning" title={`The balancing figure absorbs ${fmtHeads(plugGap)}`}>Hides a difference</SmallBadge> : undefined,
     },
     { key: 'isBooks', indent: true, label: <span className="text-muted-foreground">Books ITC on these ledgers</span>, value: I.inputServicesBooks, link: () => purchasesHeadsTab },
     {
@@ -248,9 +252,9 @@ const WorkingCard: React.FC = () => {
         </Note>
       </div>
       {plugFlag && (
-        <Note tone="warn">
-          Input services is a balancing figure, so it absorbs {fmtHeads(plugGap)} that is not in the input-service ledgers’ own ITC. Usually a P&amp;L vs Duties &amp; Taxes gap or a mis-tagged ledger — check the Purchases and Duties &amp; Taxes steps before relying on 6B.
-        </Note>
+        <InfoBanner tone="warn" className="py-1.5 text-xs" lead={`Input services is a balancing figure, so it absorbs ${fmtHeads(plugGap)}.`}>
+          Not in the input-service ledgers’ own ITC: usually a P&amp;L vs Duties &amp; Taxes gap or a mis-tagged ledger. Check the Purchases and Duties &amp; Taxes steps before relying on 6B.
+        </InfoBanner>
       )}
     </SectionCard>
   );

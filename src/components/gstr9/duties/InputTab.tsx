@@ -478,7 +478,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         </Note>
       </SectionCard>
 
-      <div className="grid items-start gap-3 2xl:grid-cols-2">
+      <div className="grid items-start gap-3 lg:grid-cols-2">
         {lyeCard}
         {suspendedCard}
       </div>

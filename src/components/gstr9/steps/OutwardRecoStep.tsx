@@ -21,6 +21,7 @@ import { G1A_T4_KEYS, G1A_T5_KEYS, PREV_FY_T4_KEYS, PREV_FY_T5_KEYS, type G1AT4K
 import { Input } from '@/components/ui/input';
 import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
 import { useAuth } from '@/contexts/AuthContext';
+import { InfoBanner } from '@/components/page';
 import { Gstr1aGuide, Gstr1aPointer } from '../reco/Gstr1aGuide';
 
 // Step 6 — GSTR 9-OUTPUT: (A) data as per books vs (B) data auto-populated in
@@ -194,20 +195,22 @@ const ComparisonCard: React.FC = () => {
       }
     >
       {!hasPortal && (
-        <div className="flex flex-col items-start gap-3 rounded-md border border-dashed bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <p className="text-sm font-medium">Column (B) is empty — the GSTR-9 auto-populated figures are not in yet.</p>
-            <p className="text-xs text-muted-foreground">
-              They come only from the GST portal: fetch the GSTR-9 system-computed JSON, upload it, or type Table 4 on the Portal data step. The app’s own GSTR-1 is never used here. Until then only the books side is shown.
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {diffKeys.has('out.portal') && <JustifyControl lineKey="out.portal" />}
-            <Button size="sm" onClick={() => goTo('portal')}>
-              Go to Portal data <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
+        <InfoBanner
+          tone="warn"
+          lead="Column (B) is empty: the GSTR-9 auto-populated figures are not in yet."
+          action={
+            <span className="flex flex-wrap items-center gap-2">
+              {diffKeys.has('out.portal') && <JustifyControl lineKey="out.portal" />}
+              <Button size="sm" onClick={() => goTo('portal')}>
+                Go to Portal data <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </span>
+          }
+        >
+          <span className="text-xs text-muted-foreground">
+            They come only from the GST portal: fetch the GSTR-9 system-computed JSON, upload it, or type Table 4 on the Portal data step. The app’s own GSTR-1 is never used here. Until then only the books side is shown.
+          </span>
+        </InfoBanner>
       )}
       <FigureTable
         label="GSTR 9-OUTPUT: books vs GSTR-9 auto-populated"

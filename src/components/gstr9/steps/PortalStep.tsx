@@ -75,13 +75,13 @@ const PortalStep: React.FC = () => {
                 <span className="font-medium text-foreground tabular-nums">{typed}</span> figure{typed === 1 ? '' : 's'} typed by hand
               </span>
               {bridge.ready ? (
-                <span className="inline-flex items-center gap-1">
+                <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/5 px-2 py-0.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-success-strong" aria-hidden="true" />
                   <span className="font-medium text-foreground">Extension connected</span>
                   {bridge.version ? `v${bridge.version}` : 'ready to pull'}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1" title="The browser extension is needed for Pull; Upload and typing work without it">
+                <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5" title="The browser extension is needed for Pull; Upload and typing work without it">
                   <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
                   <span className="font-medium text-foreground">Extension not detected</span>— needed for Pull only
                 </span>

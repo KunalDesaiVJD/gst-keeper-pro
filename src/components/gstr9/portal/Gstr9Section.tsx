@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Lock, RefreshCw, Upload } from 'lucide-react';
+import { CloudDownload, Loader2, Lock, Upload } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -31,6 +30,7 @@ import {
 import { AsFiledReturn, loadGstr9Calc, saveUploadedGstr9Calc } from '@/lib/gstr9/store';
 import type { PortalDoc, PortalMeta } from '@/lib/gstr9/types';
 import { MatrixTable, Money, Note, SectionCard, SourceChip } from '../ui';
+import { InfoBanner } from '@/components/page';
 import { StepTab, StepTabsList } from '../reco/StepTabs';
 import { useWorkspace } from '../WorkspaceContext';
 import { ImportPreviewDialog } from './ImportPreviewDialog';
@@ -374,7 +374,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge; g3b?: React.MutableRef
           <>
             <Button size="sm" onClick={pull} disabled={!!polling || busy}
               title="Pulls the portal's system-computed GSTR-9 with its HSN summary (saved into Tables 17 / 18, still editable) and the year's GSTR-3B in the same login, and fills Table 15 from this client's refund applications and demand orders. A filed GSTR-9 is saved from the portal only once the working is Reviewed & locked.">
-              <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull GSTR-9, HSN &amp; 3B
+              {polling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="mr-1 h-3.5 w-3.5" />} Pull GSTR-9, HSN &amp; 3B
             </Button>
             <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>
               {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />} Upload GSTR-9 JSON
@@ -401,13 +401,12 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge; g3b?: React.MutableRef
       </div>
 
       {polling && (
-        <Note tone="info" className="items-center">
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Waiting for the portal — a GST portal tab has opened; type the CAPTCHA there. Checking every 10 s ({polling.tries}/{POLL_MAX}).
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={stopPoll}>Stop waiting</Button>
-          </span>
-        </Note>
+        <InfoBanner
+          lead={<span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Waiting for the portal.</span>}
+          action={<Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={stopPoll}>Stop waiting</Button>}
+        >
+          A GST portal tab has opened; type the CAPTCHA there. Checking every 10 s ({polling.tries}/{POLL_MAX}).
+        </InfoBanner>
       )}
       {error && <Note tone="warn">{error}</Note>}
       {failed && !error && (
@@ -416,19 +415,29 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge; g3b?: React.MutableRef
         </Note>
       )}
       {pending && !readOnly && (
-        <Note tone="info" className="items-center">
-          <span className="inline-flex flex-wrap items-center gap-2">
-            GSTR-9 data {/^uploaded/i.test(lastRow?.status ?? '') ? 'uploaded' : 'pulled from the portal'} on {fmtWhen(lastRow?.updatedAt)} is not in the working yet.
+        <InfoBanner
+          lead="Not in the working yet."
+          action={
             <Button size="sm" className="h-7" onClick={() => lastRow && openFromRow(lastRow)}>
               {/^uploaded/i.test(lastRow?.status ?? '') ? 'Apply last uploaded data' : 'Apply last pulled data'}
             </Button>
-          </span>
-        </Note>
+          }
+        >
+          GSTR-9 data {/^uploaded/i.test(lastRow?.status ?? '') ? 'uploaded' : 'pulled from the portal'} on {fmtWhen(lastRow?.updatedAt)}.
+        </InfoBanner>
       )}
 
-      <Note tone="warn">
-        The GSTR-9 pull reads the portal&apos;s own system-computed endpoint (the one its GSTR-9 page uses); it has not been exercised live yet. If it fails, Upload the JSON saved from the portal, or {typeIt} from the portal screen.
-      </Note>
+      <InfoBanner
+        tone="warn"
+        className="py-2 text-xs"
+        action={!readOnly && (
+          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => fileRef.current?.click()} disabled={busy}>
+            Upload JSON
+          </Button>
+        )}
+      >
+        This pull reads the portal&apos;s own system-computed endpoint (the one its GSTR-9 page uses), not yet proven live. If it fails, upload the JSON saved from the portal, or {typeIt} from the portal screen.
+      </InfoBanner>
 
       {/* What the working uses, and the tables to type or correct by hand */}
       <Tabs value={tab} onValueChange={setTab}>

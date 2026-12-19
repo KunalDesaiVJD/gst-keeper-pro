@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { FY_MONTHS, type MonthKey, type Tax } from '@/lib/gstr9/types';
 import { inr } from '@/lib/gstr9/varianceStyle';
 import { useWorkspace } from '../WorkspaceContext';
-import { Note } from '../ui';
+import { InfoBanner } from '@/components/page';
 import { useGoStep } from './helpers';
 
 const LABEL: Record<MonthKey, string> = {
@@ -53,28 +53,36 @@ const SixABridgeNote: React.FC = () => {
   const ties = !big(sub(sixA, b.gross));
 
   return (
-    <Note tone="info">
-      <div className="space-y-1">
-        <div>
-          <span className="font-medium">Why GSTR-9 6A on Portal is higher than “As per 3B”.</span>{' '}
-          The portal’s 6A is the year’s GSTR-3B <span className="font-medium">4A as claimed</span>, before any reversal ({heads(b.gross)}
-          {ties ? '' : `; the pulled 6A reads ${heads(sixA)}`}). “As per 3B” here is the credit kept after 4B(1) and 4B(2), RCM left out.
-        </div>
-        <div className="tabular-nums">
-          6A {heads(b.gross)} = As per 3B {heads(b.net)} + reversed in 3B 4B(1) / 4B(2) {heads(b.rev)}
-          {big(b.rcm) ? ` + RCM 4A(2) / 4A(3) ${heads(b.rcm)}` : ''}.
-        </div>
-        {b.revMonths.length > 0 && <div className="text-muted-foreground">Reversed: {b.revMonths.join(' · ')}. These go to GSTR-9 Table 7, not off 6A.</div>}
-        {b.reclaimMonths.length > 0 && (
-          <div className="text-muted-foreground">
-            Reclaimed in 4D(1), already inside that month’s 4A(5): {b.reclaimMonths.join(' · ')}. A credit reversed and reclaimed in the same year is in 6A twice; Table 7 takes the reversal back out.
-          </div>
-        )}
+    <InfoBanner
+      tone="info"
+      className="py-1.5 text-xs"
+      lead="Why GSTR-9 6A is higher than As per 3B."
+      action={
         <Button type="button" variant="link" className="h-auto gap-1 p-0 text-xs [&_svg]:size-3" onClick={() => goStep('portal', { portaltab: 'gstr3b', g3btab: 'reco' })}>
-          See each month on Portal › As-filed 3B <ArrowRight aria-hidden="true" />
+          See each month <ArrowRight aria-hidden="true" />
         </Button>
-      </div>
-    </Note>
+      }
+    >
+      <span className="tabular-nums">
+        6A {heads(b.gross)} = As per 3B {heads(b.net)} + reversed in 3B 4B(1) / 4B(2) {heads(b.rev)}
+        {big(b.rcm) ? ` + RCM 4A(2) / 4A(3) ${heads(b.rcm)}` : ''}.
+      </span>{' '}
+      <details className="inline [&[open]]:block">
+        <summary className="inline cursor-pointer text-[11px] font-medium text-primary hover:underline">more</summary>
+        <span className="mt-1 block space-y-1">
+          <span className="block">
+            The portal’s 6A is the year’s GSTR-3B <span className="font-medium">4A as claimed</span>, before any reversal ({heads(b.gross)}
+            {ties ? '' : `; the pulled 6A reads ${heads(sixA)}`}). “As per 3B” here is the credit kept after 4B(1) and 4B(2), RCM left out.
+          </span>
+          {b.revMonths.length > 0 && <span className="block text-muted-foreground">Reversed: {b.revMonths.join(' · ')}. These go to GSTR-9 Table 7, not off 6A.</span>}
+          {b.reclaimMonths.length > 0 && (
+            <span className="block text-muted-foreground">
+              Reclaimed in 4D(1), already inside that month’s 4A(5): {b.reclaimMonths.join(' · ')}. A credit reversed and reclaimed in the same year is in 6A twice; Table 7 takes the reversal back out.
+            </span>
+          )}
+        </span>
+      </details>
+    </InfoBanner>
   );
 };
 

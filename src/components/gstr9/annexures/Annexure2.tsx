@@ -1,4 +1,5 @@
 import React from 'react';
+import { InfoBanner } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import { useWorkspace } from '../WorkspaceContext';
 import { MatrixTable, Note, SectionCard, SourceChip, type MatrixRow } from '../ui';
@@ -58,10 +59,9 @@ const Annexure2: React.FC = () => {
         <Note tone="info">Builder on the NO_ITC scheme — zero ITC is expected, so J is shown for information only.</Note>
       )}
       {src === 'none' && (
-        <Note tone="warn">
-          6A is not fetched (neither the GSTR-9 system-computed figures nor the as-filed GSTR-3B), so F is 0.{' '}
-          <StepLink step="portal">Portal data</StepLink>
-        </Note>
+        <InfoBanner tone="warn" lead="6A is not fetched" action={<StepLink step="portal">Portal data</StepLink>}>
+          (neither the GSTR-9 system-computed figures nor the as-filed GSTR-3B), so F is 0.
+        </InfoBanner>
       )}
       <MatrixTable rows={rows} heads={['i', 'c', 's', 'x']} label="Annexure-2 ITC reconciliation" />
       <p className="text-[11px] text-muted-foreground">
