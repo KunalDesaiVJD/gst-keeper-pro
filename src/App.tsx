@@ -20,6 +20,7 @@ import { UpdatePrompt } from "@/components/pwa/UpdatePrompt";
 const AgreementConfirmPage = lazy(() => import("@/pages/AgreementConfirmPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
+const MyWorkPage = lazy(() => import("@/pages/MyWorkPage"));
 const AddClientPage = lazy(() => import("@/pages/AddClientPage"));
 const EditClientPage = lazy(() => import("@/pages/EditClientPage"));
 const ClientsPage = lazy(() => import("@/pages/ClientsPage"));
@@ -115,6 +116,7 @@ const App = () => (
                 {/* Protected Routes */}
                 <Route element={<MainLayout />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/my-work" element={<StaffGuard><MyWorkPage /></StaffGuard>} />
                   {/* The phone app's More tab (a client's Profile tab): every screen, grouped like the sidebar. */}
                   <Route path="/more" element={<MorePage />} />
                   <Route path="/client-documents" element={<ClientDocumentsPage />} />

@@ -91,6 +91,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "sections": []
  },
  {
+  "route": "/my-work",
+  "menu": null,
+  "component": "MyWorkPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "My work",
+  "subtitle": "Notices assigned to you, GSTR-9 workings and approvals waiting on you, items returned to you and your tasks",
+  "tabs": [],
+  "buttons": [],
+  "sections": []
+ },
+ {
   "route": "/more",
   "menu": null,
   "component": "MorePage",

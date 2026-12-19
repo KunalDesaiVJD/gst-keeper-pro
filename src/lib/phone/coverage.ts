@@ -29,12 +29,13 @@ export const PHONE_COVERAGE: Record<string, PhoneCoverage> = {
   // The shell's own screens.
   '/more': { phase: 0, status: 'phone', title: 'More' },
   // Home, My work, Clients, Approvals, the client login.
-  '/dashboard': { phase: 1, status: 'pending', title: 'Home' },
-  '/client-documents': { phase: 1, status: 'pending', title: 'Documents' },
-  '/add-client': { phase: 1, status: 'pending', title: 'Add client' },
-  '/edit-client/:clientId': { phase: 1, status: 'pending', title: 'Edit client' },
-  '/clients': { phase: 1, status: 'pending', title: 'Clients' },
-  '/approvals': { phase: 1, status: 'pending', title: 'Approvals' },
+  '/dashboard': { phase: 1, status: 'phone', title: 'Home' },
+  '/my-work': { phase: 1, status: 'phone', title: 'My work' },
+  '/client-documents': { phase: 1, status: 'phone', title: 'Documents' },
+  '/add-client': { phase: 1, status: 'phone', title: 'Add client' },
+  '/edit-client/:clientId': { phase: 1, status: 'phone', title: 'Edit client' },
+  '/clients': { phase: 1, status: 'phone', title: 'Clients' },
+  '/approvals': { phase: 1, status: 'phone', title: 'Approvals' },
   // Notices & Litigation.
   '/notices-dashboard': { phase: 2, status: 'pending', title: 'Notices' },
   '/notices-company-list': { phase: 2, status: 'pending', title: 'Notices by GSTIN' },

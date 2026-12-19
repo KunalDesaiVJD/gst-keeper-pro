@@ -57,6 +57,8 @@ import {
   WS_FILTER_LABEL, WS_CONTROL, WS_TABS_LIST, WS_TAB, WS_TAB_ACTIVE,
 } from '@/components/workspace/theme';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import { useDevice } from '@/lib/device';
+import ClientsPhone from '@/pages/phone/ClientsPhone';
 
 interface Client {
   id: string;
@@ -109,6 +111,7 @@ const ClientsPage: React.FC = () => {
   // Firm Admin and GST Manager; other staff can still view the table on screen.
   const canExportCreds = can('export_client_credentials');
   const confirm = useConfirm();
+  const { isPhoneLayout } = useDevice();
   const [activeTab, setActiveTab] = useState<TabId>('clients');
   const [searchTerm, setSearchTerm] = useState('');
   const [clients, setClients] = useState<Client[]>([]);
@@ -301,6 +304,9 @@ const ClientsPage: React.FC = () => {
       (c.gst_user_id || '').toLowerCase().includes(q)
     );
   }, [creds, credSearch]);
+
+  // The phone (Phase 1): list and client 360 in the phone design, from the same read.
+  if (isPhoneLayout) return <ClientsPhone clients={clients} loading={isLoading} reload={() => void fetchClients()} />;
 
   if (isLoading) {
     return (
