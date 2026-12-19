@@ -1,0 +1,33 @@
+{
+  "name": "gst-keeper-helper",
+  "productName": "GST Keeper Helper",
+  "version": "0.4.9",
+  "description": "GST Keeper Helper: a tray app that runs the GST Keeper extension for GST Keeper open in your own browser.",
+  "author": "GST Keeper",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "dev": "npm run build && electron .",
+    "start": "electron .",
+    "test:e2e": "npm run build && node scripts/run-e2e.mjs",
+    "dist:win": "npm run build && electron-builder --config electron-builder.config.cjs --win zip --x64 --publish never",
+    "dist:win:all": "npm run build && electron-builder --config electron-builder.config.cjs --win nsis zip --x64 --publish never",
+    "release": "npm run build && electron-builder --config electron-builder.config.cjs --win nsis zip --x64 --publish always",
+    "dist:linux": "npm run build && electron-builder --config electron-builder.config.cjs --linux dir --publish never",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "dependencies": {
+    "electron-log": "^5.4.4",
+    "electron-updater": "^6.8.11",
+    "ws": "^8.23.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.2",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.6.3"
+  }
+}

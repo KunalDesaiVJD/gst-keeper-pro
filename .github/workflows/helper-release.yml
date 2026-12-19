@@ -1,0 +1,109 @@
+# Builds GST Keeper Helper (helper/, the Windows desktop app: a small browser
+# with the GST Keeper extension from extension/ built in, unchanged) and
+# publishes it to GitHub Releases. Runs automatically when helper/ or
+# extension/ change on main, like edge-functions.yml does for Edge Functions.
+#
+# Triggers:
+#   1. Push to main touching helper/ or extension/ — auto-bumps patch version
+#      and publishes, so a merged PR that changes those folders is released
+#      without any manual step (like edge-functions.yml for Edge Functions).
+#   2. Actions → Run workflow (Publish ticked) — publishes the current version.
+#
+# The release carries GSTKeeperHelper-Setup.exe (NSIS, per user), the portable
+# zip and latest.yml, which installed Helpers read to update themselves.
+# Unsigned unless WIN_CSC_LINK (and WIN_CSC_KEY_PASSWORD) holds a certificate.
+# The GST Keeper address comes from the bundled extension's config.js
+# (APP_ORIGINS); the repository variable HELPER_DEFAULT_APP_URL is only a
+# fallback. Read helper/README.md ("Releasing").
+name: Helper release
+
+on:
+  push:
+    branches: [main]
+    paths: ['helper/**', 'extension/**']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a GitHub Release helper-v<package.json version> (creates the tag)
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: helper-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: helper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: helper/package-lock.json
+
+      - run: npm ci
+
+      - name: Auto-bump patch version (push to main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          cur=$(node -p "require('./package.json').version")
+          IFS='.' read -r major minor _patch <<< "$cur"
+          # Find the highest existing helper-v<major>.<minor>.* tag
+          latest=$(git ls-remote --tags origin "refs/tags/helper-v${major}.${minor}.*" \
+            | sed 's|.*refs/tags/helper-v||' \
+            | sort -t. -k3 -n \
+            | tail -1)
+          if [ -n "$latest" ]; then
+            IFS='.' read -r _ _ last_patch <<< "$latest"
+            next_patch=$((last_patch + 1))
+          else
+            next_patch=$_patch
+          fi
+          next="${major}.${minor}.${next_patch}"
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json','utf8'));
+            pkg.version = '${next}';
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+          "
+          echo "Release version: ${next} (package.json was ${cur}, latest tag was ${latest:-none})"
+
+      - name: Build
+        run: npm run build
+        env:
+          HELPER_DEFAULT_APP_URL: ${{ vars.HELPER_DEFAULT_APP_URL }}
+          HELPER_EXTRA_ORIGINS: ${{ vars.HELPER_EXTRA_ORIGINS }}
+
+      - name: End-to-end check (real extension, faked portal / app / database)
+        shell: bash
+        run: node scripts/run-e2e.mjs
+
+      - name: Package and publish (NSIS + zip)
+        run: npx electron-builder --config electron-builder.config.cjs --win nsis zip --x64 --publish ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish)) && 'always' || 'never' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HELPER_EDIT_EXE: '1'
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gst-keeper-helper-windows
+          path: |
+            helper/release/*.exe
+            helper/release/*.zip
+            helper/release/latest.yml
+          if-no-files-found: error

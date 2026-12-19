@@ -90,6 +90,25 @@ is('finding swap.b2b_b2c', r2.findings.some((f) => f.id === 'swap.b2b_b2c'));
 is('no stale calc when pulled after filings', !r2.findings.some((f) => f.id === 'calc.stale'));
 is('next FY unread hint', r2.findings.some((f) => f.id === 'amend.next.unread'));
 
+// GSTR-3B 3.1 totals. Months imported before 23 Nov 2026 hold no 3.1 values: (a)+(b) tax still compared, value not.
+const ab = r.totals.find((x) => x.key === '3b.ab');
+eq('3B values missing for 12 months', r.threeBValuesMissing.length, 12);
+is('3.1(a)+(b) flagged as not fully compared', !!ab.notCompared);
+// With 3.1 values: 1 lakh taxable a month (Dec 1.5 lakh with the GSTR-1A), Nov 5 lakh zero rated, 20,000 exempt in Jan.
+const monthsT = Object.fromEntries(Object.entries(months).map(([m, v]) => [m, { ...v, turnover: { taxable: m === 'dec' ? 150000 : 100000, zero: m === 'nov' ? 500000 : 0, nilExempt: m === 'jan' ? 20000 : 0, nonGst: 0 } }]));
+const calcT = { ...calc, table5: { ...table5, exmt: 20000 } };
+const rT = B.buildPortalBridge({ financialYear: fy, calc: calcT, calcAt: '2026-01-20T10:00:00Z', g1, g1a, g1Next, months: monthsT });
+const abT = rT.totals.find((x) => x.key === '3b.ab');
+eq('3B 3.1(a)+(b) value', abT.threeB.t, 1750000);
+eq('calc 4A..4L + 5A + 5B value', abT.calc.t, 1700000);
+eq('3.1(a)+(b) value diff (GSTR-1A not in calc)', abT.diff.t, -50000);
+eq('3.1(a)+(b) tax diff (export IGST not paid, GSTR-1A tax)', abT.diff.i + abT.diff.c + abT.diff.s + abT.diff.x, 81000);
+is('3.1(a)+(b) compared with a cause', !abT.notCompared && !!abT.cause);
+is('finding totals.3b', rT.findings.some((f) => f.id === 'totals.3b'));
+const cT = rT.totals.find((x) => x.key === '3b.c');
+eq('3.1(c) ties with 5D + 5E', cT.diff.t, 0);
+is('3.1(c) has no tax', !cT.hasTax);
+
 // No calc: one warning, no row compared.
 const r3 = B.buildPortalBridge({ financialYear: fy, calc: null, calcAt: null, g1: [], g1a: [], g1Next: [], months: {} });
 is('calc.none', r3.findings.some((f) => f.id === 'calc.none'));

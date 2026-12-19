@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { CloudDownload, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { filingVerdict } from '@/lib/gstr9/filedStatus';
+import { ANNUAL_PULL_NOT_LOCKED, filingVerdict } from '@/lib/gstr9/filedStatus';
 import { loadAnnualFilings, type AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
 import { useWorkspace } from '../WorkspaceContext';
 import { useApplicability } from './useApplicability';
@@ -17,7 +17,7 @@ type Filings = Map<string, AnnualFilings>;
  * this client alone, through the same confirmation and extension run.
  */
 export const FiledStatusChip: React.FC = () => {
-  const { client, financialYear, isStaff } = useWorkspace();
+  const { client, financialYear, isStaff, locked } = useWorkspace();
   const { result } = useApplicability(client, financialYear);
   const [filings, setFilings] = useState<Filings>(new Map());
   const reload = useCallback(async () => {
@@ -48,9 +48,9 @@ export const FiledStatusChip: React.FC = () => {
       )}
       {isStaff && (
         <Button
-          type="button" variant="ghost" size="icon" className="h-6 w-6 text-primary" disabled={busy}
+          type="button" variant="ghost" size="icon" className="h-6 w-6 text-primary" disabled={busy || !locked}
           onClick={() => void pull.open([{ id: client.id, name: client.name, gstin: client.gstin, g9: f9, g9c: f9c, v9, v9c, files9c: result.file9c, blocked: null }])}
-          title="Pull this client's GSTR-9 / 9C filed status and filed PDF from the GST portal" aria-label="Pull this client's GSTR-9 / 9C filed status and filed PDF from the GST portal"
+          title={locked ? "Pull this client's GSTR-9 / 9C filed status and filed PDF from the GST portal" : ANNUAL_PULL_NOT_LOCKED} aria-label="Pull this client's GSTR-9 / 9C filed status and filed PDF from the GST portal"
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
         </Button>

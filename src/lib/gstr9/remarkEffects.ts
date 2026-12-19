@@ -13,6 +13,7 @@
 // and a ready reason for its own difference lines.
 
 import type { DiffLine } from './engine';
+import { drc03View } from './sameMoney.ts';
 import type { Gstr9ManualDoc, JustificationsDoc, RemarkEffect, RemarkEffectKind, TaxIn, ValTax } from './types';
 
 export type { RemarkEffect, RemarkEffectKind } from './types';
@@ -178,8 +179,11 @@ function amountsNamed(text: string): number[] {
 
 /** The part of the line's difference an effect carries: the difference itself, or one amount the remark names spread over its heads. */
 function amountFor(line: DiffLine, remark: string, withTaxable: boolean): { amount: ValTax; scaled: boolean } {
+  // A total line (Table 4 total, Annexure-1 G) carries only what its closed rows leave (18 Dec 2026 sweep): the
+  // rows already applied are not added again.
+  const d = line.bvp?.residual ?? line.diff;
   const base = cleanAmount(
-    { t: line.hasTaxable ? line.diff.t : 0, i: line.hasTax ? line.diff.i : 0, c: line.hasTax ? line.diff.c : 0, s: line.hasTax ? line.diff.s : 0, x: line.hasTax ? line.diff.x : 0 },
+    { t: line.hasTaxable ? d.t : 0, i: line.hasTax ? d.i : 0, c: line.hasTax ? d.c : 0, s: line.hasTax ? d.s : 0, x: line.hasTax ? d.x : 0 },
     withTaxable,
   );
   const named = amountsNamed(remark);
@@ -217,7 +221,8 @@ export function suggestFromRules(line: DiffLine, remark: string, fy: string): Ef
     };
   };
 
-  if (/\bdrc[\s-]*0?3\b/.test(t)) return draft('pay_drc03', 'The remark says the difference is paid (or to be paid) through DRC-03.', 'medium');
+  // "Reversed via DRC" is a DRC-03 payment, never Table 12 (Kunal, 18 Dec 2026): only a reversal in a GSTR-3B is Table 12.
+  if (/\bdrc[\s-]*0?3\b/.test(t) || /\bdrc\b(?![\s-]*0?[0-24-9])/.test(t)) return draft('pay_drc03', 'The remark says the difference is paid (or to be paid) through DRC-03.', 'medium');
 
   const reversed = /\brevers(ed|al|e)\b/.test(t);
   const reduced = /\bcredit\s+notes?\b|\bc\/?n\b|\breduc(ed|tion|e)\b|\bamend\w*\s+(down|to\s+reduce)/.test(t);
@@ -378,4 +383,73 @@ export function carriedReason(items: CarriedEffect[], prevFy: string): string {
     return `Includes ${what}${c.remark ? ` (FY ${prevFy} remark on "${c.lineLabel}": ${c.remark.length > 160 ? `${c.remark.slice(0, 160)}…` : c.remark})` : ''}.`;
   });
   return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// The same money applied once (18 Dec 2026 sweep, the Hatish family of bugs)
+// ---------------------------------------------------------------------------
+
+const VT_KEYS = ['t', 'i', 'c', 's', 'x'] as const;
+
+/**
+ * What the applied effects of one table stand for, each difference once: a month line and the year line of the same
+ * ITC (dti.may and itc.books), or an output month, its Table 4 row and 4N vs Table 9, are views of the same money, so
+ * the table holds the largest view, not their sum (drc03View, as Payables counts DRC-03 lines). Effects recorded as
+ * already in the table count too. `swap` replaces (or, with null, removes) one line's effect.
+ */
+export function effectsInTable(lines: JustificationsDoc['lines'], target: EffectTarget, swap?: { key: string; amount: ValTax | null }): ValTax {
+  const amounts = new Map<string, ValTax>();
+  Object.entries(lines).forEach(([key, j]) => {
+    const e = j?.effect;
+    if (e && e.status === 'applied' && KIND_META[e.kind]?.target === target) amounts.set(key, e.amount);
+  });
+  if (swap) {
+    if (swap.amount) amounts.set(swap.key, swap.amount);
+    else amounts.delete(swap.key);
+  }
+  const fam = new Map<string, Map<string, Map<string, ValTax>>>();
+  amounts.forEach((a, key) => {
+    const { family, part, view } = drc03View(key);
+    const parts = fam.get(family) ?? new Map<string, Map<string, ValTax>>();
+    const views = parts.get(part ?? family) ?? new Map<string, ValTax>();
+    const cur = views.get(view) ?? zero();
+    views.set(view, { t: cur.t + a.t, i: cur.i + a.i, c: cur.c + a.c, s: cur.s + a.s, x: cur.x + a.x });
+    parts.set(part ?? family, views);
+    fam.set(family, parts);
+  });
+  const maxOf = (views: Map<string, ValTax> | undefined, h: (typeof VT_KEYS)[number]) =>
+    views && views.size ? Math.max(...[...views.values()].map((v) => v[h])) : 0;
+  const out = zero();
+  fam.forEach((parts, family) => {
+    VT_KEYS.forEach((h) => {
+      if (family === 'out') out[h] += Math.max(maxOf(parts.get('out'), h) + maxOf(parts.get('rcm'), h), maxOf(parts.get('whole'), h));
+      else parts.forEach((views) => { out[h] += maxOf(views, h); });
+    });
+  });
+  VT_KEYS.forEach((h) => { out[h] = r2(out[h]); });
+  return out;
+}
+
+/** What applying (or undoing) one line's effect changes in its table: the change in effectsInTable, never below nil. */
+export function effectDelta(lines: JustificationsDoc['lines'], target: EffectTarget, key: string, amount: ValTax | null): ValTax {
+  const before = effectsInTable(lines, target);
+  const after = effectsInTable(lines, target, { key, amount });
+  const d = zero();
+  VT_KEYS.forEach((h) => { d[h] = r2(Math.abs(after[h] - before[h])); });
+  return d;
+}
+
+/** Σ amount per kind, the same difference once (a month line and its year line applied alike count once). */
+export function totalsByKindOnce(xs: Array<{ lineKey: string; kind: RemarkEffectKind; amount: ValTax }>): Partial<Record<RemarkEffectKind, ValTax>> {
+  const out: Partial<Record<RemarkEffectKind, ValTax>> = {};
+  const kinds = [...new Set(xs.map((x) => x.kind))];
+  kinds.forEach((kind) => {
+    const lines: JustificationsDoc['lines'] = {};
+    xs.filter((x) => x.kind === kind).forEach((x) => {
+      lines[x.lineKey] = { text: '', effect: { kind, amount: x.amount, status: 'applied' } } as unknown as JustificationsDoc['lines'][string];
+    });
+    const target = KIND_META[kind]?.target;
+    out[kind] = target ? effectsInTable(lines, target) : totalsByKind(xs.filter((x) => x.kind === kind))[kind];
+  });
+  return out;
 }

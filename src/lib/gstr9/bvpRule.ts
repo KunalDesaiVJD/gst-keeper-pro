@@ -7,15 +7,29 @@
 //   drc03       paid through DRC-03; stays out of GSTR-9, the remark names the DRC-03, and
 //               the DRC-03 must be in Payables as a set-off (else the line is "untied")
 //   t10 / t11   declared / reduced in Table 10 / 11 (that table must hold a figure)
-//   wrong_row   reported in another row of Tables 4 / 5 (the rows together must tie)
+//   wrong_row   reported in another row of Tables 4 / 5: Table 4 ties on value and tax (a move inside Table 4,
+//               e.g. an amendment the portal shows in 4K−4L), or Tables 4 + 5 tie on value with Table 4
+//               tying on tax (15 Dec 2026)
 //   value_only  a value difference with no tax (each tax head within tolerance)
 //   paid_more   the portal shows more tax than the books (no tax due)
-//   timing      a month line that evens out within the year (the year's total ties)
+//   timing      a month line that evens out within the year (the year's total ties, leaving out
+//               month lines closed on their own, e.g. March's ITC claimed next FY in Table 13; 14 Dec 2026)
 // ITC lines (7J against the books, the monthly input tax against the 3B; 12 Dec 2026):
 //   t12         ITC claimed above the books, reversed in the next FY's GSTR-3B (Table 12 must hold it)
 //   t13         ITC in the books not claimed this FY, claimed in the next FY (Table 13 must hold it)
 //   lapsed      ITC in the books not claimed and not to be claimed (lapses; no tax due)
+//   rev3b       a month's ITC reversed straight in that GSTR-3B (4B(1) Rule 38 / 42 / 43 / s.17(5), or
+//               4B(2)) and not in the books; that month's 4B must hold at least the difference (14 Dec 2026)
+//   prev6a1     a month's GSTR-3B claimed ITC of the previous FY (reported in that FY's GSTR-9 Table 8C / 13);
+//               this FY shows it in 6A1, out of 6B, 7J and 8B. 6A1 must hold the difference after earlier
+//               months' share, and only a GSTR-3B up to November (s.16(4)) may carry it (15 Dec 2026)
 // Tables 10 / 11 must hold at least this line's own difference (12 Dec 2026), not merely a figure.
+// Split (18 Dec 2026, Kunal): one line may carry two or more dispositions, each for part of the difference per
+// head (e.g. IGST reversed next FY in Table 12, CGST / SGST paid through DRC-03). Each part is checked on its own
+// amount exactly as a whole-line disposition is, the parts must add up to the whole difference on every head,
+// a reason is picked once; a "timing" part must even out within the year once the line's other parts and the months
+// closed on their own are left out (18 Dec 2026, Kunal: IGST on Table 12, CGST / SGST timing). Payables carries only
+// the DRC-03 part, Table 12 / 13 / 6A1 hold only their parts.
 // A free-text remark alone no longer closes such a line. A books error is corrected in the books
 // (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
 //
@@ -24,7 +38,7 @@
 // GSTR-9C JSON for a client filing both; Verify and Review & lock of a 9C client are never
 // stopped (the JSON is the block). Workings locked before BVP_FROM keep the earlier rule.
 
-import { FY_MONTHS, type BvpDisposition, type Justification } from './types';
+import { FY_MONTHS, type BvpDisposition, type BvpSplitPart, type Justification } from './types';
 
 /** When the rule took effect: workings locked before it keep the earlier (free-text) rule while locked. */
 export const BVP_FROM = '2026-12-11T13:00:00Z';
@@ -39,29 +53,117 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 'drc03', label: 'Paid through DRC-03', hint: 'Stays out of GSTR-9. Name the DRC-03 (ARN, date, amount) in the remark and record it in Payables as a set-off.' },
   { key: 't10', label: 'Declared in Table 10', hint: 'Books higher than the portal: the supply is shown in Table 10 (supplies declared through amendments). Table 10 must hold it.' },
   { key: 't11', label: 'Reduced in Table 11', hint: 'Portal higher than the books: the supply is reduced in Table 11. Table 11 must hold it.' },
-  { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C); allowed while the rows together tie.' },
+  { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C, or the portal shows the original invoice in 4B and its amendment in 4K−4L while the books net it in 4B); allowed while Table 4 ties on value and tax, or Tables 4 and 5 together tie on value with Table 4 tying on tax.' },
   { key: 'value_only', label: 'Value only, no tax', hint: 'A value difference with no tax effect (e.g. non-GST income not in GSTR-1). Not allowed while any tax head differs.' },
   { key: 'paid_more', label: 'Portal tax higher, nothing due', hint: 'The return shows more tax than the books; no tax is due. Not allowed while the books show more tax on any head.' },
   { key: 't12', label: 'Reversed next FY (Table 12)', hint: 'ITC claimed above the books, reversed in the next FY\'s GSTR-3B (Table 4B, up to the s.16(4) cut-off). Table 12 must hold at least this difference on every head; what is not reversed is paid by DRC-03.' },
   { key: 't13', label: 'Claimed next FY (Table 13)', hint: 'ITC in the books not claimed this year, claimed in the next FY\'s GSTR-3B. Table 13 must hold at least this difference on every head.' },
   { key: 'lapsed', label: 'Not claimed, lapsed', hint: 'ITC in the books that was not claimed and will not be (time-barred or left out). No tax is due; not allowed while the return claims more than the books on any head.' },
-  { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head. Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
+  { key: 'rev3b', label: 'Reversed in GSTR-3B (Rule 42/43)', hint: 'ITC reversed straight in this month\'s GSTR-3B (4B(1): Rules 38 / 42 / 43, s.17(5); or 4B(2)) and not in the books. That month\'s 4B must hold at least this difference on every head, and GSTR-9 Table 7 must show it (the Table 7 vs 4B(1) line checks that).' },
+  { key: 'prev6a1', label: 'Previous FY ITC claimed this year (6A1)', hint: 'This month\'s GSTR-3B claimed ITC of the previous FY (shown in that year\'s GSTR-9 Table 8C / 13). This year\'s GSTR-9 shows it in 6A1, so it stays out of 6B, 7J and 8B. 6A1 (Last Year Effect on Duties & Taxes › Input, or typed on ITC reco) must hold at least this difference on every head, after the earlier months that use it. Only a GSTR-3B up to November may carry it (s.16(4)).' },
+  { key: 'timing', label: 'Timing, evens out in the year', hint: 'A month line whose difference reverses in another month of the same FY: allowed while the year\'s total ties on every head, leaving out a month closed on its own (e.g. ITC claimed next FY, Table 13). Tax paid in a later month than due carries interest u/s 50; say in the remark whether it was paid.' },
 ];
 
 /** A remark effect the preparer recorded stands for the disposition it names, when none was picked (11 Dec 2026). */
-const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11', next_fy_t12: 't12', next_fy_t13: 't13' };
+const EFFECT_DISPOSITION: Partial<Record<string, BvpDisposition>> = { timing: 'timing', pay_drc03: 'drc03', next_fy_t10: 't10', next_fy_t11: 't11', next_fy_t12: 't12', next_fy_t13: 't13', prev_fy_itc: 'prev6a1' };
 
-export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect'> | null | undefined): BvpDisposition | undefined {
+export function dispositionOf(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined): BvpDisposition | undefined {
   if (!j) return undefined;
+  if (splitOf(j)) return undefined;
   if (j.disposition) return j.disposition;
   return j.effect && j.effect.status === 'applied' ? EFFECT_DISPOSITION[j.effect.kind] : undefined;
+}
+
+/** The line's split, when it has two or more parts (else undefined: one disposition, or none). */
+export function splitOf(j: Pick<Justification, 'split'> | null | undefined): BvpSplitPart[] | undefined {
+  return j?.split && j.split.length >= 2 ? j.split : undefined;
+}
+
+type VT = { t: number; i: number; c: number; s: number; x: number };
+const sgn = (n: number) => (n < 0 ? -1 : 1);
+
+/**
+ * The line's difference by disposition, in the reading of `diff` (whatever sign it carries): one entry with the
+ * whole difference for a single disposition, one per part for a split (the part's amount taking `diff`'s sign).
+ */
+export function partDiffs(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, diff: VT): Array<{ disposition: BvpDisposition | undefined; diff: VT }> {
+  const split = splitOf(j);
+  if (!split) return [{ disposition: dispositionOf(j), diff }];
+  return split.map((p) => ({
+    disposition: p.disposition,
+    diff: { t: sgn(diff.t) * Math.abs(p.amount.t ?? 0), i: sgn(diff.i) * Math.abs(p.amount.i ?? 0), c: sgn(diff.c) * Math.abs(p.amount.c ?? 0), s: sgn(diff.s) * Math.abs(p.amount.s ?? 0), x: sgn(diff.x) * Math.abs(p.amount.x ?? 0) },
+  }));
+}
+
+/** The line is closed (wholly or in part) with this disposition. */
+export function hasDisposition(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, key: BvpDisposition): boolean {
+  const split = splitOf(j);
+  return split ? split.some((p) => p.disposition === key) : dispositionOf(j) === key;
 }
 
 const MONTH_LINE = new RegExp(`^(rcm|dto|dti)\\.(${FY_MONTHS.join('|')})$`);
 /** A month line (RCM, output tax, input tax against the GSTR-3B): the only kind a timing disposition fits. */
 export const isMonthLine = (key: string): boolean => MONTH_LINE.test(key);
+/** ITC month lines whose GSTR-3B is filed after the s.16(4) cut-off for the previous FY's ITC (the November return;
+ *  a quarterly filer's Oct–Dec return, keyed dti.dec, still counts). */
+const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 /** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
+
+import { drc03View } from './sameMoney.ts';
+
+type T4 = { i: number; c: number; s: number; x: number };
+const T4_HEADS = ['i', 'c', 's', 'x'] as const;
+
+/**
+ * The tax a line closed as "Paid through DRC-03" holds in the direction that is owed, per head (18 Dec 2026).
+ * `residual` is the line's a − b: books − return on output, RCM and Annexure-1 lines and on 4N vs Table 9; return − books
+ * on 7J vs books and Table 7 vs 4B(1); books − return on a GSTR-3B month's input tax (dti.*), which owes when the return
+ * claimed more, so it is read the other way round. A head running the other way (the return paid more output tax, or
+ * claimed less ITC; or a payment made under the wrong head) owes nothing and is never turned into tax due.
+ */
+export function drc03Owed(key: string, residual: T4): T4 {
+  const flip = /^dti\./.test(key) ? -1 : 1;
+  const o = { i: 0, c: 0, s: 0, x: 0 };
+  T4_HEADS.forEach((h) => { o[h] = Math.max(0, flip * residual[h]); });
+  return o;
+}
+
+/**
+ * The tax of the lines closed as "Paid through DRC-03", each difference counted once (drc03View).
+ * `lessItc`: what of the ITC family's excess is not paid by DRC-03 because it was reversed in the next FY's GSTR-3B
+ * (GSTR-9 Table 12): the month and year lines carry the whole excess, but only the rest is a DRC-03 (Kunal,
+ * 18 Dec 2026: ITC paid back by DRC-03 is never Table 12, and Table 12 is never paid again by DRC-03).
+ */
+export function drc03TaxOnce(lines: Array<{ key: string; tax: T4 }>, opts: { lessItc?: T4 } = {}): T4 {
+  const fam = new Map<string, Map<string, Map<string, T4>>>();
+  lines.forEach((l) => {
+    const { family, part, view } = drc03View(l.key);
+    const parts = fam.get(family) ?? new Map<string, Map<string, T4>>();
+    const pk = part ?? family;
+    const views = parts.get(pk) ?? new Map<string, T4>();
+    const t = views.get(view) ?? { i: 0, c: 0, s: 0, x: 0 };
+    views.set(view, { i: t.i + l.tax.i, c: t.c + l.tax.c, s: t.s + l.tax.s, x: t.x + l.tax.x });
+    parts.set(pk, views);
+    fam.set(family, parts);
+  });
+  const maxOf = (views: Map<string, T4> | undefined, h: (typeof T4_HEADS)[number]) =>
+    views && views.size ? Math.max(...[...views.values()].map((v) => v[h])) : 0;
+  const out = { i: 0, c: 0, s: 0, x: 0 };
+  fam.forEach((parts, family) => {
+    T4_HEADS.forEach((h) => {
+      if (family === 'out') {
+        out[h] += Math.max(maxOf(parts.get('out'), h) + maxOf(parts.get('rcm'), h), maxOf(parts.get('whole'), h));
+      } else if (family === 'itc') {
+        out[h] += Math.max(0, maxOf(parts.get('itc'), h) - Math.max(0, opts.lessItc?.[h] ?? 0));
+      } else {
+        parts.forEach((views) => { out[h] += maxOf(views, h); });
+      }
+    });
+  });
+  T4_HEADS.forEach((h) => { out[h] = Math.round(out[h] * 100) / 100; });
+  return out;
+}
 
 /** The dispositions offered on a line (the rest cannot close it). */
 export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
@@ -72,6 +174,8 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   const month = isMonthLine(key);
   return BVP_DISPOSITIONS.filter((d) => {
     if (d.key === 'timing') return month;
+    if (d.key === 'rev3b') return itc && month;
+    if (d.key === 'prev6a1') return itc && month && !LATE_FOR_PREV_FY.test(key);
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
     if (d.key === 't10' || d.key === 't11' || d.key === 'wrong_row' || d.key === 'value_only' || d.key === 'paid_more') return !itc;
     return true;
@@ -86,6 +190,8 @@ export const namesDrc03 = (text: string | null | undefined): boolean => /\bdrc[\
 /** The line's step-by-step guide when a disposition cannot close it (null = it closes). */
 export interface BvpCheckInput {
   disposition: BvpDisposition | undefined;
+  /** The difference split across dispositions (types.ts Justification.split); `disposition` is then ignored. */
+  split?: BvpSplitPart[];
   text: string;
   /** books − portal, per head. */
   diff: { t: number; i: number; c: number; s: number; x: number };
@@ -100,13 +206,27 @@ export interface BvpCheckInput {
   t11v?: { t: number; i: number; c: number; s: number; x: number };
   t12?: { i: number; c: number; s: number; x: number };
   t13?: { i: number; c: number; s: number; x: number };
+  /** ITC month lines: that GSTR-3B's reversal, 4B(1) + 4B(2), per head (a rev3b disposition must be within it). */
+  rev3b?: { i: number; c: number; s: number; x: number };
+  /** ITC month lines: GSTR-9 6A1 per head left for this line after the earlier months disposed the same way
+   *  (a prev6a1 disposition must be within it). */
+  prev6a1?: { i: number; c: number; s: number; x: number };
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
    *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
   key?: string;
   /** Tables 4 and 5 rows together, books − portal, taxable value. */
   rowsTogether: number;
+  /** Table 4 rows together (the outward total), books − portal, value and every tax head (15 Dec 2026):
+   *  "another row" closes a line only while the rows together tie on tax too, and a move inside Table 4
+   *  (e.g. the portal's original invoice in 4B and its amendment in 4K−4L) needs Table 4 alone to tie. */
+  table4Diff?: { t: number; i: number; c: number; s: number; x: number };
   /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
   yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
+  /** Month lines with a timing disposition: the other month lines of the year closed on their own
+   *  (e.g. ITC claimed next FY, Table 13), whose differences no longer have to even out (14 Dec 2026). */
+  yearCovered?: { t: number; i: number; c: number; s: number; x: number };
+  /** The other month lines not closed on their own, with their difference (same reading as `diff`). */
+  yearCarriers?: Array<{ label: string; diff: { t: number; i: number; c: number; s: number; x: number } }>;
 }
 
 const HEADS = ['i', 'c', 's', 'x'] as const;
@@ -122,6 +242,7 @@ function shortOf(need: { t?: number; i: number; c: number; s: number; x: number 
 }
 
 export function bvpProblem(x: BvpCheckInput): string | null {
+  if (x.split && x.split.length >= 2) return splitProblem(x, x.split);
   if (x.disposition && x.key && !bvpDispositionsFor(x.key).some((d) => d.key === x.disposition)) {
     return `"${BVP_LABEL[x.disposition]}" does not fit this line. Pick one of the choices shown.`;
   }
@@ -166,21 +287,125 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       const short = shortOf(need, x.t13, false, true, tol);
       return short ? `Table 13 holds less than this difference (${short}). If the rest is not to be claimed, pick "Not claimed, lapsed".` : null;
     }
+    case 'rev3b': {
+      if (taxUp > tol) return 'The return claims more ITC than the books on this line; a reversal in GSTR-3B only explains the return claiming less.';
+      const need = { i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };
+      const short = shortOf(need, x.rev3b, false, true, tol);
+      return short ? `This month's GSTR-3B 4B(1) + 4B(2) reversed less than this difference (${short}). Check the GSTR-3B on Portal › As-filed 3B, or pick another reason.` : null;
+    }
+    case 'prev6a1': {
+      const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
+      if (taxUp <= tol) return 'The return does not claim more ITC than the books on this line; ITC of the previous FY only explains the return claiming more.';
+      if (taxDown > tol) return 'The books hold more ITC than the return on another head; dispose of that part (Table 13, Rule 42/43 or lapsed) on its own.';
+      if (x.key && LATE_FOR_PREV_FY.test(x.key)) return 'ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)); claimed later it is time-barred. Pick "Paid through DRC-03".';
+      const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
+      const short = shortOf(need, x.prev6a1, false, true, tol);
+      return short ? `GSTR-9 6A1 holds less than this difference (${short}, after earlier months on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco.` : null;
+    }
     case 'lapsed':
       return taxUp <= tol ? null : 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
-    case 'wrong_row':
-      return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${x.rowsTogether.toFixed(2)}; another row only explains a move between rows.`;
+    case 'wrong_row': {
+      const t4 = x.table4Diff;
+      if (t4) {
+        const off = HEADS.filter((h) => Math.abs(t4[h]) > tol);
+        if (off.length) return `Table 4 rows together still differ in tax (${off.map((h) => `${HEAD_NAME[h]} ${f2(t4[h])}`).join(', ')}); another row only explains a move between rows, so dispose of the tax on its own line first.`;
+        // A move inside Table 4: Table 4 ties by itself, whatever Table 5 holds.
+        if (Math.abs(t4.t) <= tol) return null;
+      }
+      return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${f2(x.rowsTogether)}; another row only explains a move between rows.`;
+    }
     case 'value_only':
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';
     case 'timing': {
       if (!x.yearDiff) return 'Only a month line can be a timing difference within the year.';
-      const y = x.yearDiff;
-      const off = Math.max(x.hasTaxable ? Math.abs(y.t) : 0, ...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(y[h])));
-      return off <= tol ? null : `The year's total still differs by ${off.toFixed(2)}, so this does not even out within the year.`;
+      const cov = x.yearCovered ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+      const y = { t: x.yearDiff.t - cov.t, i: x.yearDiff.i - cov.i, c: x.yearDiff.c - cov.c, s: x.yearDiff.s - cov.s, x: x.yearDiff.x - cov.x };
+      const off = Math.max(x.hasTaxable ? Math.abs(y.t) : 0, ...HEADS.map((h) => Math.abs(y[h])));
+      if (off <= tol) return null;
+      const heads = HEADS.filter((h) => Math.abs(y[h]) > tol);
+      const gap = heads.map((h) => `${HEAD_NAME[h]} ${f2(y[h])}`).join(', ') || `taxable value ${f2(y.t)}`;
+      // The lines that may carry the gap: a difference on a head the gap is on, the same way round.
+      const carriers = (x.yearCarriers ?? []).filter((l) => heads.some((h) => Math.sign(l.diff[h]) === Math.sign(y[h]) && Math.abs(l.diff[h]) > tol)
+        || (!heads.length && Math.sign(l.diff.t) === Math.sign(y.t) && Math.abs(l.diff.t) > tol));
+      const itc = !!x.key && isItcLine(x.key);
+      const how = itc
+        ? (heads.some((h) => y[h] < 0) ? '"Claimed next FY (Table 13)" (or "Reversed in GSTR-3B (Rule 42/43)", "Not claimed, lapsed")' : '"Previous FY ITC claimed this year (6A1)", "Reversed next FY (Table 12)" or "Paid through DRC-03"')
+        : 'its own disposition (e.g. "Paid through DRC-03")';
+      const where = carriers.length
+        ? `Close ${carriers.map((l) => l.label).join(' / ')} first with ${how}; then this timing reason stands.`
+        : `Close the month that carries it with ${how}; then this timing reason stands.`;
+      return `After the months closed on their own, the year still differs by ${gap}, so this does not even out within the year. ${where}`;
     }
     case 'paid_more':
       return taxUp <= tol ? null : 'The books show more tax than the return on this line, so tax may be due.';
     default:
       return 'Pick what happened to this difference.';
   }
+}
+
+/** A split line: the parts cover the whole difference, each closes its own part (18 Dec 2026). */
+function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
+  const tol = x.tol + 1e-9;
+  if (!x.text.trim()) return 'Give the remark for this difference.';
+  const seen = new Set<BvpDisposition>();
+  for (const p of split) {
+    if (x.key && !bvpDispositionsFor(x.key).some((d) => d.key === p.disposition)) return `"${BVP_LABEL[p.disposition] ?? p.disposition}" does not fit this line. Pick one of the choices shown.`;
+    if (seen.has(p.disposition)) return `"${BVP_LABEL[p.disposition]}" is picked twice. Pick each reason once and put its whole amount on it.`;
+    seen.add(p.disposition);
+    const any = (x.hasTaxable && Math.abs(p.amount.t ?? 0) > tol) || (x.hasTax && HEADS.some((h) => Math.abs(p.amount[h] ?? 0) > tol));
+    if (!any) return `"${BVP_LABEL[p.disposition]}" holds no amount. Enter its part of the difference, or take it out of the split.`;
+  }
+  // The parts add up to the whole difference, per head (and value).
+  const keys: Array<'t' | (typeof HEADS)[number]> = [...(x.hasTaxable ? (['t'] as const) : []), ...(x.hasTax ? HEADS : [])];
+  for (const k of keys) {
+    const placed = split.reduce((a, p) => a + Math.abs(p.amount[k] ?? 0), 0);
+    const whole = Math.abs(x.diff[k]);
+    const name = k === 't' ? 'taxable value' : HEAD_NAME[k];
+    if (placed - whole > tol) return `The parts add up to ${name} ${f2(placed)}, more than the difference of ${f2(whole)}. Reduce a part.`;
+    if (whole - placed > tol) return `${name} ${f2(whole - placed)} of the difference is in no part. Put it on one of the reasons (e.g. "Paid through DRC-03").`;
+  }
+  const parts = partDiffs({ split }, x.diff);
+  for (const p of parts) {
+    // A timing part (month lines): the year must even out once this line's other parts and the months closed on
+    // their own are left out, so the line's own other parts count as covered (18 Dec 2026, Kunal).
+    let yearCovered = x.yearCovered;
+    if (p.disposition === 'timing') {
+      const c = x.yearCovered ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+      const others = parts.filter((q) => q !== p);
+      yearCovered = { t: c.t, i: c.i, c: c.c, s: c.s, x: c.x };
+      others.forEach((q) => { (['t', ...HEADS] as const).forEach((k) => { yearCovered![k] += q.diff[k]; }); });
+    }
+    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, yearCovered });
+    if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
+  }
+  return null;
+}
+
+/**
+ * Table 4 rows that offset each other (15 Dec 2026): when Table 4 ties in total on value and every tax head,
+ * the rows that still differ hold the same supply in different rows (typically the portal's original invoice
+ * in 4B and its amendment in 4K−4L, while the books net it in 4B). They close together as "Reported in
+ * another row" with one remark naming each row; null when Table 4 does not tie or fewer than two rows differ.
+ */
+export function table4Offsets(
+  rows: Array<{ key: string; table: string; diff: { t: number; i: number; c: number; s: number; x: number } }>,
+  total: { t: number; i: number; c: number; s: number; x: number },
+  tolerance: number,
+): { keys: string[]; text: string } | null {
+  const tol = tolerance + 1e-9;
+  if (Math.abs(total.t) > tol || HEADS.some((h) => Math.abs(total[h]) > tol)) return null;
+  const off = rows.filter((r) => Math.abs(r.diff.t) > tol || HEADS.some((h) => Math.abs(r.diff[h]) > tol));
+  if (off.length < 2) return null;
+  const amd = off.some((r) => r.key === 'amd');
+  const parts = off.map((r) => {
+    const tax = HEADS.filter((h) => Math.abs(r.diff[h]) > tol).map((h) => `${HEAD_NAME[h]} ${f2(r.diff[h])}`);
+    return `${r.table} ${f2(r.diff.t)}${tax.length ? ` (${tax.join(', ')})` : ''}`;
+  });
+  const why = amd
+    ? 'The portal shows the original invoice in its own row and the amendment made through GSTR-1 in 4K−4L, while the books carry the amended figure in one row.'
+    : 'The portal shows this supply in a different row of Table 4 than the books.';
+  return {
+    keys: off.map((r) => `out.${r.key}`),
+    text: `Reported in another row. ${why} Differences, books less GSTR-9: ${parts.join('; ')}. Table 4 ties in total on value and every tax head, so no tax is due.`,
+  };
 }

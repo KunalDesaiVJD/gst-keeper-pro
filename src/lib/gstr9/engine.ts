@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, partDiffs, splitOf, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -39,6 +39,10 @@ import {
   G1AT5Key,
   G1A_T4_KEYS,
   G1A_T5_KEYS,
+  PrevFyT4Key,
+  PrevFyT5Key,
+  PREV_FY_T4_KEYS,
+  PREV_FY_T5_KEYS,
   TABLE9_HEADS,
   Table9Head,
   Tax,
@@ -52,9 +56,15 @@ import { getPath, pnum, portalPathLabel } from './portalParser';
 import { computeRule42, R42_CLASS_COUNTS, R42_NON_TAXABLE_LEGACY, type R42Tag, type Rule42Result } from './rule42';
 import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './builderAdvances';
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
+import { computeRule86B, type Rule86BResult } from './rule86b';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
+import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
+import { periodOf as periodOfMonth } from './rule42';
 import { t8bSixBOnlyForm } from './t8bRule';
+import { isAfterFyPeriod } from './payables';
+import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
+import { GSTR9C_LINKED_REASONS, reasonsDiffer } from './linkedReasons';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -218,6 +228,12 @@ export interface DiffLine {
    */
   remarkMissing?: string;
   /**
+   * GSTR-9C lines only: the justification and the form's reasons table (e.g. "12F and Table 13")
+   * say two different things (saved before they were linked, 18 Dec 2026, linkedReasons.ts). One
+   * matter has one remark, so the line stays open until one wording is kept.
+   */
+  remarkDiffers?: string;
+  /**
    * A line the GST portal checks for equality (GSTR-9C 5Q and 9Q against the GSTR-9): no
    * reason closes it, only the figure. Holds what to fix, shown instead of the reason editor.
    */
@@ -235,6 +251,13 @@ export interface DiffLine {
     residual: ValTax;
     /** The lines under it close the whole difference (Table 4 total, Annexure-1 G). */
     covered: boolean;
+    /**
+     * Table 4 rows that offset each other (19 Dec 2026, Kunal): Table 4 ties in total on value and every tax head,
+     * so a row's difference only sits in another Table 4 row (the portal's original invoice in 4B and its amendment
+     * in 4K−4L, the books netting it in 4B). The row closes by itself, whatever was picked on it; this is the remark
+     * it closes with (table4Offsets). Absent elsewhere.
+     */
+    autoOffset?: string;
   };
   /**
    * Not tied yet, though it may be closed: open, or paid through DRC-03 with the payment not set off in
@@ -297,7 +320,8 @@ export interface Table9Calc {
 
 export interface PayableSideWorking {
   /** The Annexure-3 rows that make up this side, signed. */
-  components: Array<{ key: string; label: string; value: Tax }>;
+  /** `own`: owed on its own, not netted against an excess on the side (DRC-03 lines' shortfall). */
+  components: Array<{ key: string; label: string; value: Tax; own?: boolean }>;
   net: Tax;
   /** Positive heads of net — the payable. */
   payable: Tax;
@@ -317,10 +341,16 @@ export interface Workings {
   r42: Rule42Result & { tagged: Record<R42Tag, Tax>; books: { e: number; f: number } };
   /** Rule 43 working (capital goods in common use), on the same switch as Rule 42. */
   r43: Rule43Result;
+  /** Rule 86B (rule86b.ts): month by month, the exceptions and the shortfall in cash; null for a working locked before R86B_FROM. */
+  r86b: Rule86BResult | null;
   /** Builder clients: the approved Builder ITC Reversal workings posted in this FY (7C / 7D with the working on). */
   builderRev: BuilderReversalYear;
-  /** The turnover method (E ÷ F) of the working is used (off: builder project credit only). */
+  /** The turnover method (E ÷ F) of the working is used (off: builder project credit only, or carpet mode). */
   r42Turnover: boolean;
+  /** Builder on Partial ITC: the carpet-area working (builderCarpet.ts); null when not in carpet mode. */
+  carpet: CarpetYear | null;
+  /** The carpet E ÷ F of each Rule 42 period (same order as r42.periods); empty when not in carpet mode. */
+  carpetRatios: CarpetRatio[];
   ctx: WorkspaceContext;
   tolerance: number;
 
@@ -451,6 +481,13 @@ export interface Workings {
     t5PortalTotals: { G: number; L: number; M: number };
     /** The GSTR-1A effect added to the portal's Tables 4 and 5 (t4 / t5Portal / t5PortalTotals include it). */
     g1a: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; t5: Record<G1AT5Key, number> };
+    /**
+     * Supplies of an earlier FY declared in this FY's returns, taken off the portal's Tables 4 and 5
+     * (t4 / t5Portal / t5PortalTotals are net of it; §6 position 49). Table 9 keeps their tax.
+     */
+    prevFy: { inUse: boolean; t4: Record<PrevFyT4Key, ValTax>; t5: Record<PrevFyT5Key, number>; tax: Tax };
+    /** This FY's supplies left out of GSTR-1 / 3B, declared in Table 4 and Table 9 payable (§6 position 50). */
+    addl: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
     /** 8G when not typed: 8H + 8H1. */
@@ -490,6 +527,8 @@ export interface Workings {
     /** Tables 14–19 are typed on the GSTR-9 step; passed through so exports read everything from workings. */
     t14: Gstr9ManualDoc['t14'];
     t15: Gstr9ManualDoc['t15'];
+    /** Where Table 15 was filled from the portal (t15Portal.ts), for the exports' note. */
+    t15Portal: Gstr9ManualDoc['t15Portal'] | null;
     t16: Gstr9ManualDoc['t16'];
     t17: Array<HsnRow & { tax: Tax }>;
     t18: Array<HsnRow & { tax: Tax }>;
@@ -527,6 +566,14 @@ export interface Workings {
     cg186: Tax;
     /** Rule 42 / 43 reversal still due with its interest u/s 50 (the Rule 42 working, input side). */
     rule4243: Tax;
+    /** ITC on kasar / vatav, discounts and write-offs to pay back (DRC-03 / next FY GSTR-3B) with its interest u/s 50 (writeOffItc.ts), input side. */
+    writeOff: Tax;
+    /** Books-vs-portal lines closed as "Paid through DRC-03" above what each side carries (18 Dec 2026), both sides. */
+    drc03Bvp: Tax;
+    /** GSTR-9C Tables 11 and 16: additional amount payable above clause 9 / row 3 (Payables c11 + c16), both sides. */
+    c9c: Tax;
+    /** Rule 86B shortfall in cash with its interest u/s 50 (Payables r86b + r86bInterest, output side). */
+    r86b?: Tax;
     total: Tax; // signed, as the Excel's D46: payables.output.net + payables.input.net
     payable: Tax; // = payables.totals.payable: MAX(net, 0) per side and head
     excessPaid: Tax; // MIN(net, 0) per side and head, shown positive
@@ -545,6 +592,8 @@ export interface Workings {
     notCarried: Array<{ key: string; label: string; value: Tax }>;
     /** Books-vs-portal lines closed as "Paid through DRC-03", with the tax of each (beside the payable, not added). */
     drc03Lines: Array<{ key: string; step: StepKey; label: string; tax: Tax }>;
+    /** Their tax with each difference counted once: a month line and the year line of the same ITC / output tax are one difference (bvpRule.ts drc03TaxOnce). */
+    drc03Tax: Tax;
   };
 
   gstr9c: {
@@ -612,6 +661,8 @@ export interface Workings {
   cg: CgYearSummary;
   diffs: DiffLine[];
   openCount: number;
+  /** ITC on kasar / vatav, discounts received and balances written off (writeOffItc.ts). */
+  writeOff: WriteOffSummary;
   /** Lines not tied yet (open, or DRC-03 not set off): stop the GSTR-9C JSON, and Verify / Lock of a GSTR-9-only client (bvpRule.ts). */
   untiedCount: number;
   stepOpen: Record<StepKey, number>;
@@ -723,7 +774,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // quarter whose last month has a 3B on a side and whose first two months have none is compared as
   // a quarter: books of the three months against that one 3B (the last month carries the difference).
   const quarterEnds = (present: Record<MonthKey, boolean>): MonthKey[] =>
-    !ctx.quarterly ? [] : QUARTERS.filter(([a, b, c]) => present[c] && !present[a] && !present[b]).map((q) => q[2]);
+    QUARTERS.filter(([a, b, c]) => (ctx.quarterlyEnds ? ctx.quarterlyEnds.includes(c) : !!ctx.quarterly)
+      && present[c] && !present[a] && !present[b]).map((q) => q[2]);
   const qOut = quarterEnds(outPresent);
   const qItc = quarterEnds(itcPresent);
   const inQuarter = (ends: MonthKey[], m: MonthKey) => QUARTERS.some((q) => ends.includes(q[2]) && q.includes(m));
@@ -757,7 +809,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
 
   // Capital goods sold (s.18(6), Annexure-5): a sale not in a Sales ledger is added to Table 4 (4B
   // registered buyer, 4A otherwise) and to the 9C Table 9 rate rows. POSITION (§6 item 34).
-  const cg = summariseCgYear(ctx.capitalGoods ?? [], ctx.financialYear);
+  const cg = summariseCgYear(ctx.capitalGoods ?? [], ctx.financialYear, { drc03In7H: !!ctx.cgDrc03Legacy });
   outwardBooks.b2b = addV(outwardBooks.b2b, cg.table4.b2b);
   outwardBooks.b2c = addV(outwardBooks.b2c, cg.table4.b2c);
   Object.entries(cg.byRate).forEach(([k, v]) => {
@@ -931,10 +983,30 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const g1a4 = Object.fromEntries(G1A_T4_KEYS.map((k) => [k, g1aV(G1A?.t4?.[k])])) as Record<G1AT4Key, ValTax>;
   const g1a5 = Object.fromEntries(G1A_T5_KEYS.map((k) => [k, num(G1A?.t5?.[k])])) as Record<G1AT5Key, number>;
   const g1aInUse = G1A_T4_KEYS.some((k) => isNonZeroV(g1a4[k])) || G1A_T5_KEYS.some((k) => Math.abs(g1a5[k]) > 0.004);
+  // POSITION (§6 position 49, 17 Dec 2026): Tables 4 to 7 report the year's own values only (the form's
+  // instructions). The portal's system-computed Table 4 / 5 sums this FY's GSTR-1s, so a supply of an earlier FY
+  // declared in them (e.g. March's supplies in the April return) sits there too; the preparer takes it off on
+  // Outward reco › Previous FY supplies. Its tax stays in Table 9 (tax paid in the returns filed during the FY).
+  const PY = docs.gstr9.prevFy;
+  const py4 = Object.fromEntries(PREV_FY_T4_KEYS.map((k) => [k, g1aV(PY?.t4?.[k])])) as Record<PrevFyT4Key, ValTax>;
+  const py5 = Object.fromEntries(PREV_FY_T5_KEYS.map((k) => [k, num(PY?.t5?.[k])])) as Record<PrevFyT5Key, number>;
+  const pyInUse = PREV_FY_T4_KEYS.some((k) => isNonZeroV(py4[k])) || PREV_FY_T5_KEYS.some((k) => Math.abs(py5[k]) > 0.004);
+  // Tax the earlier FY's supplies carry in Table 4 (credit notes and 4L amendments take it off).
+  const pyTax = subT(addT(...PREV_FY_T4_KEYS.filter((k) => k !== 'cr_nt' && k !== 'amd_neg').map((k) => taxOf(py4[k]))), taxOf(py4.cr_nt), taxOf(py4.amd_neg));
   const T4: Record<T4Key, ValTax> = { ...P.gstr9.table4 };
   G1A_T4_KEYS.forEach((k) => { T4[k] = addV(P.gstr9.table4[k], g1a4[k]); });
+  PREV_FY_T4_KEYS.forEach((k) => { T4[k] = subV(T4[k], py4[k]); });
+  // POSITION (§6 position 50, 17 Dec 2026, Kunal): a supply of the year the GSTR-1 / 3B never declared may be declared
+  // in GSTR-9 Table 4 (the form's note on Part II), its tax paid by DRC-03. Added to Table 4 here and to Table 9's
+  // payable below; Table 9 paid stays the 3B's, so the clause-9 difference in Payables still asks the DRC-03.
+  const AD = docs.gstr9.addl;
+  const ad4 = Object.fromEntries(G1A_T4_KEYS.map((k) => [k, g1aV(AD?.t4?.[k])])) as Record<G1AT4Key, ValTax>;
+  const adInUse = G1A_T4_KEYS.some((k) => isNonZeroV(ad4[k]));
+  const adTax = subT(addT(...G1A_T4_KEYS.filter((k) => k !== 'cr_nt').map((k) => taxOf(ad4[k]))), taxOf(ad4.cr_nt));
+  G1A_T4_KEYS.forEach((k) => { T4[k] = addV(T4[k], ad4[k]); });
   const T5P: Record<T5Key, number> = { ...P.gstr9.table5 };
   G1A_T5_KEYS.forEach((k) => { T5P[k] = num(P.gstr9.table5[k]) + g1a5[k]; });
+  PREV_FY_T5_KEYS.forEach((k) => { T5P[k] = num(T5P[k]) - py5[k]; });
   const g4 = {
     A: T4.b2c, B: T4.b2b, C: T4.exp, D: T4.sez, E: T4.deemed, F: T4.at,
     G: rcmPartA, // 4G = RCM!D22 (Part A)
@@ -1056,7 +1128,27 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (k.f) r42Books.f += v;
     if (k.e) r42Books.e += v;
   });
-  const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear);
+  const builderRev = ctx.noItcBuilder ? emptyBuilderReversal() : summariseBuilderReversal(ctx.builderReversals ?? [], ctx.financialYear, { netAcrossWorkings: !!ctx.payDrc03Legacy });
+  // ------------------------------------------------------------ Carpet area (builder on Partial ITC)
+  // POSITION (position 45, Kunal 18 Dec 2026): a Partial-ITC builder's Rules 42 / 43 go by carpet area per project
+  // (Rule 42(1) / 43(1) provisos for para 5(b)); no yearly true-up (Rule 42(2) excepts para 5(b)). The month's
+  // carpet reversal is 4(B)(1) as filed less the typed T3 (s.17(5) and other) and the completion working posted
+  // then: it reaches 7C / 7D (not 7E), and is kept out of the Rule 42 working's untyped T3. Workings locked before
+  // CARPET_FROM keep 7C / 7D / 7E as reviewed.
+  const carpetOn = !!ctx.partialItcBuilder && !ctx.noItcBuilder && !ctx.carpetLegacy && R42.carpet !== false;
+  const builderPostedBy: Partial<Record<MonthKey, Tax>> = {};
+  if (carpetOn) {
+    builderRev.workings.forEach((w) => {
+      const m = FY_MONTHS.find((k) => periodOfMonth(ctx.financialYear, k) === w.postingPeriod);
+      if (!m) return;
+      const pos0 = (t: Tax): Tax => ({ i: Math.max(0, t.i), c: Math.max(0, t.c), s: Math.max(0, t.s), x: Math.max(0, t.x) });
+      builderPostedBy[m] = addT(builderPostedBy[m] ?? tax(), pos0(w.r42), pos0(w.r43));
+    });
+  }
+  const carpetRevBy = byMonth((m) => (carpetOn
+    ? maxT0(subT(P.months[m].itc4b1, tin(R42.months?.[m]?.t3 ?? null), builderPostedBy[m] ?? tax()))
+    : tax()));
+  const carpetRevYear = sumMonths(carpetRevBy);
   const r42 = computeRule42({
     financialYear: ctx.financialYear,
     quarterly: !!ctx.quarterly,
@@ -1071,35 +1163,66 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     tagged: r42Tagged,
     books: r42Books,
     legacyBase: !!ctx.r42BaseLegacy,
-    builder4B1: addT(builderRev.r42, builderRev.r43),
+    builder4B1: addT(builderRev.r42, builderRev.r43, carpetRevYear),
   });
-  const r42On = !!R42.enabled && !ctx.noItcBuilder;
+  const carpetRatios = carpetOn
+    ? r42.periods.map((p) => carpetRatioOn(ctx.builderCarpet, lastDayOf(p.period)))
+    : [];
+  const r42On = (!!R42.enabled || carpetOn) && !ctx.noItcBuilder;
   // POSITION (Rule 42 working): 7C is the year's final figure; 7E keeps out only what the GSTR-3Bs reversed under Rule 42.
   // POSITION (position 42): a builder's approved carpet-area reversal posted in this FY's GSTR-3B adds to 7C / 7D
   // and is already in that 4(B)(1); the turnover method may be switched off when all credit is project credit.
-  const r42Turnover = R42.turnover !== false;
-  // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
-  // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
-  const t7C = r42On
-    ? (R42.final7C ? tin(R42.final7C) : addT(r42Turnover ? r42.annual.final : tax(), builderRev.r42))
-    : addT(tin(G.t7.r42), builderRev.r42);
-  const r42In4B1 = r42On ? addT(r42.reversed, builderRev.r42) : addT(tin(G.t7.r42), builderRev.r42);
+  // In carpet mode the turnover method is not used: every credit of the GSTIN is project credit unless tagged
+  // T4 (kept) or T2 (reversed in full) on the carpet working.
+  const r42Turnover = R42.turnover !== false && !carpetOn;
   // ------------------------------------------------------------ Rule 43 (capital goods in common use)
   // POSITION (position 40): the register's common assets, Tc ÷ 60 a month for 60 months from the invoice,
   // Te at the Rule 42 period's E ÷ F; 7D is Σ Te (no annual re-computation), 7E keeps out what was reversed.
+  // In carpet mode E ÷ F is the period's carpet ratio.
   const r43 = computeRule43({
     financialYear: ctx.financialYear,
     quarterly: !!ctx.quarterly,
     doc: R42,
     assets: ctx.capitalGoods ?? [],
-    periods: r42.periods.map((p) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: p.ratio })),
+    periods: r42.periods.map((p, k) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetOn ? carpetRatios[k].ratio : p.ratio })),
     postingPeriod: r42.postingPeriod,
     cgTagged: r42.annual.cg,
   });
-  const t7D = r42On
-    ? (R42.final7D ? tin(R42.final7D) : addT(r42Turnover ? r43.te : tax(), builderRev.r43))
-    : addT(tin(G.t7.r43), builderRev.r43);
-  const r43In4B1 = r42On ? addT(r43.reversed, builderRev.r43) : addT(tin(G.t7.r43), builderRev.r43);
+  const carpet: CarpetYear | null = carpetOn
+    ? computeCarpetYear({
+      postingPeriod: r42.postingPeriod,
+      ratioSource: carpetRatios.length ? carpetRatios[carpetRatios.length - 1].source : 'none',
+      periods: r42.periods.map((p, k) => {
+        const typed = (f: 'reversed' | 'reversed43') => {
+          const vals = p.months.map((m) => R42.months?.[m]?.[f]).filter((v) => v !== null && v !== undefined) as TaxIn[];
+          return vals.length ? addT(...vals.map((v) => tin(v))) : null;
+        };
+        return {
+          key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetRatios[k].ratio,
+          c2: p.c2, t2: p.t2, cg: p.cg,
+          te: r43.periods[k]?.te ?? tax(),
+          reversed: addT(...p.months.map((m) => carpetRevBy[m])),
+          reversed42Typed: typed('reversed'),
+          reversed43Typed: typed('reversed43'),
+          notUtilised: p.notUtilised,
+        };
+      }),
+    })
+    : null;
+  // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
+  // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
+  const t7C = carpet
+    ? (R42.final7C ? tin(R42.final7C) : addT(carpet.t7C, builderRev.r42))
+    : r42On
+      ? (R42.final7C ? tin(R42.final7C) : addT(r42Turnover ? r42.annual.final : tax(), builderRev.r42))
+      : addT(tin(G.t7.r42), builderRev.r42);
+  const r42In4B1 = carpet ? addT(carpet.reversed42, builderRev.r42) : r42On ? addT(r42.reversed, builderRev.r42) : addT(tin(G.t7.r42), builderRev.r42);
+  const t7D = carpet
+    ? (R42.final7D ? tin(R42.final7D) : addT(carpet.t7D, builderRev.r43))
+    : r42On
+      ? (R42.final7D ? tin(R42.final7D) : addT(r42Turnover ? r43.te : tax(), builderRev.r43))
+      : addT(tin(G.t7.r43), builderRev.r43);
+  const r43In4B1 = carpet ? addT(carpet.reversed43, builderRev.r43) : r42On ? addT(r43.reversed, builderRev.r43) : addT(tin(G.t7.r43), builderRev.r43);
 
   const monthly4B1 = sumMonths(byMonth((m) => P.months[m].itc4b1));
   // POSITION: 3B 4B(1) holds the Rule 38, 42 and 43 reversals as well as s.17(5). 7E defaults to
@@ -1189,7 +1312,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     let payable: number;
     let payableSource: Table9Calc['payableSource'];
     if (override !== null && override !== undefined) { payable = num(override); payableSource = 'override'; }
-    else if (t9Portal) { payable = num(row.payable); payableSource = 'portal'; }
+    else if (t9Portal) { payable = num(row.payable) + adTax[headOf[h]]; payableSource = 'portal'; }
     else { payable = g4NTax[headOf[h]]; payableSource = '4N'; }
     const paid = num(row.cash) + num(row.itcI) + num(row.itcC) + num(row.itcS) + num(row.itcX);
     t9[h] = { payable, payableSource, cash: num(row.cash), itcI: num(row.itcI), itcC: num(row.itcC), itcS: num(row.itcS), itcX: num(row.itcX), paid, diff: payable - paid };
@@ -1279,13 +1402,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     addT(...liveSetOffs.filter((o) => o.side === side && (!method || o.method === method)).map((o) => o.tax));
   const otherOf = (side: 'output' | 'input') => addT(...A.a3Other.filter((o) => (o.side ?? 'output') === side).map((o) => tin(o)));
   const payableSide = (side: 'output' | 'input', components: PayableSideWorking['components']): PayableSideWorking => {
-    const net = addT(...components.map((c) => c.value));
-    const payable = maxT0(net);
+    // A line marked `own` (DRC-03 lines' shortfall, 18 Dec 2026) is owed on its own: an excess elsewhere on the
+    // side does not absorb it, so it is added after the netting.
+    const netted = addT(...components.filter((c) => !c.own).map((c) => c.value));
+    const own = addT(...components.filter((c) => c.own).map((c) => c.value));
+    const net = addT(netted, own);
+    const payable = addT(maxT0(netted), own);
     const setOffDrc03 = setOffOf(side, 'drc03');
     const setOffGstr3b = setOffOf(side, 'gstr3b');
     const setOff = addT(setOffDrc03, setOffGstr3b);
     return {
-      components, net, payable, excess: negT(minT0(net)), setOffDrc03, setOffGstr3b, setOff,
+      components, net, payable, excess: negT(minT0(netted)), setOffDrc03, setOffGstr3b, setOff,
       balance: maxT0(subT(payable, setOff)), overSetOff: maxT0(subT(setOff, payable)),
     };
   };
@@ -1299,32 +1426,72 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const c16Tax = c9cOn && c16 ? tax(num(c16.C), num(c16.A), num(c16.B), num(c16.D)) : tax();
   const c11Extra = maxT0(subT(c11Tax, maxT0(ann1PayDiff)));
   const c16Extra = maxT0(subT(c16Tax, maxT0(excessItc)));
-  const payOutput = payableSide('output', [
+  const outputComponents: PayableSideWorking['components'] = [
     { key: 'clause9', label: 'Clause 9 difference — tax payable as per books less paid in GSTR-9 Table 9 (Annexure-3 row 1)', value: ann1PayDiff },
     ...(isNonZeroT(c11Extra) ? [{ key: 'c11', label: 'GSTR-9C Table 11: additional tax payable above the clause 9 difference', value: c11Extra }] : []),
     { key: 'rcm', label: 'RCM to be paid (Annexure-3 row 2)', value: rcmToPay },
     { key: 'other', label: 'Other payments — output (Annexure-3 row 4)', value: otherOf('output') },
-  ]);
+  ];
+  // Rule 86B (18 Dec 2026): a month above ₹50 lakh whose output tax was paid more than 99% from the credit
+  // ledger, with no exception, owes the shortfall in cash with interest u/s 50. Its own money: an excess paid
+  // elsewhere on the output side does not pay it (own), and no DRC-03 line of the books-vs-portal family absorbs
+  // it (sameMoney below names only clause 9, Table 11 and row 4). Locked before R86B_FROM: not checked.
+  const r86b = ctx.r86bLegacy ? null : computeRule86B({
+    financialYear: ctx.financialYear, gstin: ctx.gstin, legalName: ctx.clientName,
+    returns: ctx.r86bReturns, refunds: ctx.r86bRefunds, doc: G.r86b ?? null,
+    quarterlyEnds: ctx.quarterlyEnds ?? (ctx.quarterly ? ['jun', 'sep', 'dec', 'mar'] : []), activeMonths: ctx.activeMonths,
+  });
+  if (r86b && isNonZeroT(r86b.shortfall)) {
+    outputComponents.push(
+      { key: 'r86b', label: 'Rule 86B: output tax paid from the credit ledger above 99% in months above ₹50 lakh, to be paid in cash', value: r86b.shortfall, own: true },
+      { key: 'r86bInterest', label: `Interest u/s 50 on the Rule 86B shortfall (each month from its GSTR-3B due date to ${r86b.interestTo})`, value: r86b.interest, own: true },
+    );
+  }
+  let payOutput = payableSide('output', outputComponents);
   // POSITION (12 Dec 2026): Rule 43 runs on the capital goods register's common-use assets, so its shortfall and
   // interest reach Payables whenever the register holds one in the year, whether or not the Rule 42 switch
   // ("Use for GSTR-9 7C / 7D") is on: the switch decides what 7C / 7D report, not whether the client owes the
-  // reversal. Rule 42 stays on its switch; with the switch off a shortfall it shows is flagged, never carried.
-  // Workings locked before PAY_R43_FROM keep the earlier rule (both on the switch) while locked.
+  // reversal. POSITION (14 Dec 2026, Kunal): Rule 42 follows the same rule: its still-to-reverse and interest
+  // reach Payables with the switch off too (a liability either way; the switch decides only what 7C reports).
+  // Workings locked before PAY_R43_FROM keep both on the switch, and those locked before PAY_R42_FROM keep
+  // Rule 42 on the switch (flagged "not carried" when off), while locked.
   const r43Carried = r42Turnover && !ctx.noItcBuilder && (r42On || (!ctx.payR43Legacy && r43.commonCount > 0));
+  // With the switch off, a Rule 42 reversal typed in Table 7 (7C) above what the working's periods show as
+  // reversed in the GSTR-3Bs means the per-period reversals were never typed: the shortfall would count that
+  // reversal again, so it is flagged (type the reversals per period) and not carried.
+  const r42Typed7C = tin(G.t7.r42);
+  const r42Untyped = !r42On && totalTax(r42Typed7C) > totalTax(r42.reversed) + 0.005;
+  const r42Carried = r42Turnover && !ctx.noItcBuilder && !r42Untyped && (r42On || (!ctx.payR43Legacy && !ctx.payR42Legacy));
   const payNotCarried: Workings['payables']['notCarried'] = [];
-  if (!r42On && r42Turnover && !ctx.noItcBuilder && !ctx.payR43Legacy) {
+  if (!r42Carried && r42Turnover && !ctx.noItcBuilder && !ctx.payR43Legacy) {
     const v = addT(r42.payable, r42.interest);
     if (maxAbs(withT(0, v)) > 0.005) {
-      payNotCarried.push({ key: 'r42', label: 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
+      payNotCarried.push({ key: 'r42', label: r42Untyped
+        ? 'Rule 42 reversal still due with its interest u/s 50: Table 7C is typed but the Rule 42 working shows less reversed in the GSTR-3Bs; type each period’s reversal (ITC reco › 7C/7D · Rule 42/43) to carry it'
+        : 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
     }
   }
-  const payInput = payableSide('input', [
+  // ITC on kasar / vatav, discounts received and balances written off (18 Dec 2026, §21): what is paid back by
+  // DRC-03 or reversed in the next FY's GSTR-3B reaches Payables once, with its interest u/s 50; what was reversed
+  // in this FY's GSTR-3B is checked against 7A / Table 12 only. Other money: never absorbs the DRC-03 lines.
+  // Workings locked before WOFF_FROM keep the earlier register while locked.
+  const writeOff = summariseWriteOffs({
+    financialYear: ctx.financialYear, doc: G.writeOffs, candidates: findCandidates(docs), t7A: t7.A, t12, legacy: !!ctx.woffLegacy,
+  });
+  const woffOn = !ctx.woffLegacy && !ctx.noItcBuilder;
+  const inputComponents: PayableSideWorking['components'] = [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
     ...(isNonZeroT(c16Extra) ? [{ key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above Annexure-3 row 3', value: c16Extra }] : []),
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
-    ...(r42On && r42Turnover ? [
+    ...(r42Carried ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
       { key: 'r42Interest', label: 'Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates)', value: r42.interest },
+    ] : []),
+    ...(carpet && isNonZeroT(addT(carpet.payable42, carpet.payable43)) ? [
+      { key: 'carpet', label: 'Rule 42 / 43 by carpet area (para 5(b)): reversed short in the GSTR-3Bs, after the year\u2019s earlier excess', value: addT(carpet.payable42, carpet.payable43) },
+    ] : []),
+    ...(carpet && isNonZeroT(carpet.interest) ? [
+      { key: 'carpetInterest', label: 'Interest u/s 50 on the carpet-area short reversal (each period from its due date)', value: carpet.interest },
     ] : []),
     ...(r43Carried ? [
       { key: 'r43', label: 'Rule 43 reversal still due: Σ Te less reversed in the GSTR-3Bs', value: r43.payable },
@@ -1333,16 +1500,26 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ...(isNonZeroT(cg.notDone)
       ? [{ key: 'cg186', label: 'Capital goods sold u/s 18(6): shortfall not yet reversed (Annexure-5)', value: cg.notDone }]
       : []),
-  ]);
-  const alreadyPaid = addT(payOutput.setOff, payInput.setOff);
+    ...(isNonZeroT(cg.drc03Payable)
+      ? [{ key: 'cg186drc03', label: 'Capital goods sold u/s 18(6): shortfall paid by DRC-03, out of GSTR-9 7H (Annexure-5)', value: cg.drc03Payable }]
+      : []),
+    ...(woffOn && isNonZeroT(writeOff.payable)
+      ? [{ key: 'woff', label: 'ITC on kasar / vatav, discounts and balances written off: paid back by DRC-03 or reversed in the next FY’s GSTR-3B (ITC reco › Write-offs)', value: writeOff.payable }]
+      : []),
+    ...(woffOn && isNonZeroT(writeOff.interest)
+      ? [{ key: 'woffInterest', label: 'Interest u/s 50 on the write-off ITC (from availment to reversal or payment)', value: writeOff.interest }]
+      : []),
+  ];
+  let payInput = payableSide('input', inputComponents);
+  let alreadyPaid = addT(payOutput.setOff, payInput.setOff);
   // Annexure-3 is the same register as Payables: the same lines (Rule 42 / 43 and their interest included),
   // the same set-offs, the payable and balance side by side (no netting of output against input).
   // POSITION (§6 item 7): the total stays the sheet's signed D46, payable − excess paid.
-  const ann3Rule4243 = addT(...payInput.components.filter((c) => /^r4[23]/.test(c.key)).map((c) => c.value));
-  const ann3Total = addT(payOutput.net, payInput.net); // D46 (+ s.18(6) not yet reversed, + Rule 42 / 43 still due)
-  const ann3Payable = addT(payOutput.payable, payInput.payable);
-  const ann3Excess = addT(payOutput.excess, payInput.excess);
-  const ann3Balance = addT(payOutput.balance, payInput.balance);
+  let ann3Rule4243 = addT(...payInput.components.filter((c) => /^(r4[23]|carpet)/.test(c.key)).map((c) => c.value));
+  let ann3Total = addT(payOutput.net, payInput.net); // D46 (+ s.18(6) not yet reversed, + Rule 42 / 43 still due)
+  let ann3Payable = addT(payOutput.payable, payInput.payable);
+  let ann3Excess = addT(payOutput.excess, payInput.excess);
+  let ann3Balance = addT(payOutput.balance, payInput.balance);
 
   // ------------------------------------------------------------ GSTR-9C official tables
   const C = docs.gstr9c;
@@ -1499,10 +1676,44 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     - num(T5P.zero_rtd) - num(T5P.sez) - num(T5P.rchrg) - num(T5P.ecom_14) - num(T5P.exmt) - num(T5P.nil) - num(T5P.non_gst)
     - (g5.H.t - num(T5P.cr_nt));
   const rowsTogether = outwardDiffTotal.t + (gstr9Present ? t5RowsDiff : 0);
+  /** Table 4 rows together, value and tax (only once the portal's Table 4 is in). */
+  const table4Diff = gstr9Present ? outwardDiffTotal : undefined;
   // A DRC-03 disposition is tied only once Payables holds a DRC-03 set-off and nothing is left to set off.
   const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
   const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
-  const drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+  // Table 4 rows that offset each other close by themselves (19 Dec 2026, Kunal: no disposition to pick when the
+  // rows net to nil on value and every tax head).
+  const t4Offset = gstr9Present && !bvpLegacy ? table4Offsets(outwardRows, outwardDiffTotal, tol) : null;
+  let drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+  // A month line closed on its own by a disposition other than timing (e.g. March's ITC claimed next FY,
+  // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
+  /** ITC month lines: that GSTR-3B's 4B(1) + 4B(2), for a "Reversed in GSTR-3B" disposition (filled with the dti lines). */
+  const rev3bByKey: Record<string, Tax> = {};
+  /** ITC month lines: 6A1 left for a "Previous FY ITC claimed this year" disposition after earlier months (filled with the dti lines). */
+  const prev6a1ByKey: Record<string, Tax> = {};
+  /** The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
+   *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
+  const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => {
+    const jb = J[key] || null;
+    const disp = dispositionOf(jb);
+    const split = splitOf(jb);
+    const text = (jb?.text ?? '').trim();
+    if ((!disp && !split) || disp === 'timing' || !text) return null;
+    if (jb?.diffAt) {
+      const at = { ...val(), ...jb.diffAt };
+      if (Math.max(maxAbs(subV(diff, at)), hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9) return null;
+    }
+    const base = {
+      key, text, hasTax: true, hasTaxable, tol,
+      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, yearDiff: null,
+    };
+    if (split && split.some((p) => p.disposition === 'timing')) {
+      const own = partDiffs(jb, diff).filter((p) => p.disposition !== 'timing');
+      if (own.some((p) => bvpProblem({ ...base, disposition: p.disposition, diff: itcFlip ? negV(p.diff as ValTax) : (p.diff as ValTax) }))) return null;
+      return own.length ? addV(...own.map((p) => p.diff as ValTax)) : null;
+    }
+    return bvpProblem({ ...base, disposition: disp, split, diff: itcFlip ? negV(diff) : diff }) ? null : diff;
+  };
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
   const push = (
     key: string,
@@ -1524,6 +1735,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       yearDiff?: ValTax;
       /** An ITC line whose a − b is books − return: the disposition reads it the other way round (return − books). */
       itcFlip?: boolean;
+      /** Month lines: every month line of the same comparison, so a timing line may leave out those closed on their own. */
+      yearLines?: Array<{ key: string; label: string; diff: ValTax }>;
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1555,21 +1768,37 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         const at = { ...val(), ...jb.diffAt };
         staleB = Math.max(hasTax ? maxAbs(subV(diff, at)) : 0, hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9;
       }
+      let yearCovered: ValTax | undefined;
+      let yearCarriers: Array<{ label: string; diff: ValTax }> | undefined;
+      if (needs && opts.yearLines && hasDisposition(jb, 'timing')) {
+        const others = opts.yearLines.filter((l) => l.key !== key);
+        const cover = others.map((l) => ({ l, c: coveredOnItsOwn(l.key, l.diff, hasTaxable, !!opts.itcFlip) }));
+        const closed = cover.filter((x) => x.c).map((x) => x.l);
+        yearCovered = closed.length ? addV(...cover.filter((x) => x.c).map((x) => x.c!)) : val();
+        // A line closed only in part still carries what its timing part holds.
+        const fully = cover.filter((x) => x.c && Math.max(maxAbs(subV(x.l.diff, x.c)), hasTaxable ? Math.abs(x.l.diff.t - x.c.t) : 0) <= tol + 1e-9).map((x) => x.l);
+        yearCarriers = others
+          .filter((l) => !fully.includes(l) && Math.max(maxAbs(l.diff), hasTaxable ? Math.abs(l.diff.t) : 0) > tol + 1e-9)
+          .map((l) => ({ label: l.label, diff: opts.itcFlip ? negV(l.diff) : l.diff }));
+      }
       const problem = needs
         ? bvpProblem({
-          key, disposition: dispositionOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rowsTogether, yearDiff: opts.yearDiff ?? null,
+          yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
+          key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff,
+          yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
         : null;
-      const open = needs && (!!problem || staleB);
+      const autoOffset = needs && t4Offset && isOutRow(key) && t4Offset.keys.includes(key) ? t4Offset.text : undefined;
+      const open = !autoOffset && needs && (!!problem || staleB);
       diffs.push({
         key, step, label, a, b, diff,
         direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
         hasTaxable, hasTax, informational: false, requiresReason: needs,
-        justification: jb, stale: staleB,
+        justification: jb, stale: autoOffset ? false : staleB,
         open,
-        bvp: { problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs },
-        untied: open || (needs && dispositionOf(jb) === 'drc03' && drc03Unpaid),
+        bvp: { problem: autoOffset ? null : problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs, ...(autoOffset ? { autoOffset } : {}) },
+        untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
       });
       return;
     }
@@ -1585,13 +1814,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     const hasText = !!j && !!j.text && !!j.text.trim();
     const remarkMissing = requiresReason && opts.remark && !ctx.no9c && !(opts.remark.text ?? '').trim() ? `Table ${opts.remark.table}` : undefined;
+    // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
+    const remarkDiffers = requiresReason && opts.remark && !ctx.no9c && !bvpLegacy && hasText && reasonsDiffer(j!.text, opts.remark.text)
+      ? `${GSTR9C_LINKED_REASONS[key]?.line ?? 'Line'} and Table ${opts.remark.table}` : undefined;
     diffs.push({
       key, step, label, a, b, diff,
       direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
       hasTaxable, hasTax, informational, requiresReason,
       justification: j, stale: hasText && stale,
       ...(remarkMissing ? { remarkMissing } : {}),
-      open: requiresReason && (!hasText || stale || !!remarkMissing),
+      ...(remarkDiffers ? { remarkDiffers } : {}),
+      open: requiresReason && (!hasText || stale || !!remarkMissing || !!remarkDiffers),
     });
   };
 
@@ -1603,7 +1836,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   push('purchases.dt', 'purchases', 'Net ITC: P&L vs Duties & Taxes (PL-INPUT row 81)', withT(0, taxOf(netItc)), withT(0, dtiNet), {
     direction: 'P&L − D&T', aLabel: 'Net ITC as per P&L', bLabel: 'Duties & Taxes net',
   });
-  if (r42On) {
+  if (carpet) {
+    push('itc.carpet', 'itc', 'Rule 42 / 43 by carpet area: due vs reversed in the GSTR-3Bs (short settled in Payables, excess held for completion)',
+      withT(0, addT(carpet.due42, carpet.due43)), withT(0, addT(carpet.reversed42, carpet.reversed43)), {
+        direction: 'Due − reversed', aLabel: 'Due (E ÷ F × C2 + T2, and Te)', bLabel: 'Reversed in 4(B)(1)', informational: true,
+      });
+  }
+  if (r42On && !carpet) {
     push('itc.r42F', 'itc', 'Rule 42: total turnover F, books vs the periods', val(r42Books.f), val(r42.periodsF), {
       direction: 'Books − periods', aLabel: 'Books (Sales)', bLabel: 'Σ periods (3B / typed)', hasTaxable: true, hasTax: false,
     });
@@ -1640,7 +1879,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const q = qOut.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
     return q ? addT(...q.map((k) => dtoMonths[k].net)) : dtoMonths[m].net;
   };
+  const dtoLabelOf = (m: MonthKey) => (qOut.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m]);
   const dtoYear = withT(0, addT(...FY_MONTHS.filter((m) => outPresent[m]).map((m) => subT(dtoBooksOf(m), dtoMonths[m].asPer3B))));
+  const dtoLines = FY_MONTHS.filter((m) => outPresent[m]).map((m) => ({
+    key: `dto.${m}`, label: dtoLabelOf(m), diff: withT(0, subT(dtoBooksOf(m), dtoMonths[m].asPer3B)),
+  }));
   FY_MONTHS.forEach((m) => {
     if (!outPresent[m]) return;
     const q = qOut.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
@@ -1648,7 +1891,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dto.${m}`, 'duties', `Output tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtoMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net sales tax (books, quarter)' : 'Net sales tax (books)', bLabel: 'As per GSTR-3B',
-      bvp: true, yearDiff: dtoYear,
+      bvp: true, yearDiff: dtoYear, yearLines: dtoLines,
     });
   });
   push('dto.pl', 'duties', 'Output tax: P&L vs Duties & Taxes (annual)', withT(0, dtoAsPerPl), withT(0, dtoTotals.net), {
@@ -1674,6 +1917,28 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
   };
   const dtiYear = withT(0, addT(...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => subT(dtiBooksOf(m), dtiMonths[m].asPer3B))));
+  FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
+    const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
+    rev3bByKey[`dti.${m}`] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
+  });
+  {
+    // 6A1 is shared out month by month in FY order: each line disposed "Previous FY ITC claimed this year"
+    // takes what the earlier ones left (return − books, per head, only where the return claims more).
+    let left = t6A1;
+    FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
+      const key = `dti.${m}`;
+      prev6a1ByKey[key] = left;
+      if (!hasDisposition(J[key], 'prev6a1')) return;
+      // A split line takes only its 6A1 part (18 Dec 2026).
+      const over = negT(partDiffs(J[key], withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B))).find((p) => p.disposition === 'prev6a1')!.diff);
+      left = subT(left, { i: Math.max(0, over.i), c: Math.max(0, over.c), s: Math.max(0, over.s), x: Math.max(0, over.x) });
+    });
+  }
+  const dtiLines = FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({
+    key: `dti.${m}`,
+    label: qItc.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m],
+    diff: withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B)),
+  }));
   FY_MONTHS.forEach((m) => {
     if (!itcPresent[m]) return;
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
@@ -1681,7 +1946,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dti.${m}`, 'duties', `Input tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtiMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)', bLabel: 'As per GSTR-3B (excl. RCM)',
-      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, itcFlip: true,
+      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, yearLines: dtiLines, itcFlip: true,
     });
   });
   if (isNonZeroT(lye)) {
@@ -1693,11 +1958,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'Books − 3B', aLabel: 'RCM Part B with ITC (books)', bLabel: '3.1(d) less RCM with no ITC', informational: true,
   });
   // ITC P&L vs Duties & Taxes is one line, 'purchases.dt' (PL-INPUT row 81); the D&T input sheet's U29 is the same figure.
+  const rcmLines = partASource === 'gstr9' ? [] : FY_MONTHS
+    .filter((m) => isNonZeroV(partBMonths[m]) || isNonZeroV(partAMonths[m]))
+    .map((m) => ({ key: `rcm.${m}`, label: MONTH_LABEL[m], diff: subV(partBMonths[m], partAMonths[m]) }));
   FY_MONTHS.forEach((m) => {
     if (partASource === 'gstr9') return; // only the annual 4G figure exists — compared once, by rcm.annual
     if (!isNonZeroV(partBMonths[m]) && !isNonZeroV(partAMonths[m])) return;
     push(`rcm.${m}`, 'rcm', `RCM ${MONTH_LABEL[m]}: books vs portal`, partBMonths[m], partAMonths[m], {
-      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff,
+      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff, yearLines: rcmLines,
     });
   });
   if (partASource === 'gstr9') {
@@ -1776,12 +2044,21 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     if (t9Portal && !bvpLegacy) {
       // The tax Table 4 (with 10 and 11) declares against the tax payable in Table 9 (the GSTR-3Bs), per head
       // (11 Dec 2026): a supply left out of Table 4 whose tax was paid in a 3B shows here.
-      const declared = subT(addT(taxOf(g4.N), taxOf(t10)), taxOf(t11));
+      // Table 9 also holds the tax of an earlier FY's supplies declared in this FY's 3Bs (taken off Table 4, §6 position 49).
+      const declared = addT(subT(addT(taxOf(g4.N), taxOf(t10)), taxOf(t11)), pyTax);
       const payable9 = tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable);
-      push('g9.4n9', 'gstr9', 'Tax in Table 4N (+ 10 − 11) vs tax payable in Table 9', withT(0, declared), withT(0, payable9), {
-        direction: '4N + 10 − 11 − Table 9', aLabel: '4N + 10 − 11 (tax)', bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
+      push('g9.4n9', 'gstr9', `Tax in Table 4N (+ 10 − 11${pyInUse ? ' + previous FY supplies' : ''}) vs tax payable in Table 9`, withT(0, declared), withT(0, payable9), {
+        direction: `4N + 10 − 11${pyInUse ? ' + prev FY' : ''} − Table 9`, aLabel: `4N + 10 − 11${pyInUse ? ' + previous FY supplies' : ''} (tax)`, bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
       });
     }
+  }
+  // The earlier FY's supplies taken off Table 4 against the previous FY's GSTR-9 Tables 10 − 11 (Annexure-4), tax:
+  // what this year's returns declared for that year should be what that year's GSTR-9 reported (§6 position 49).
+  const prevT10net = subT(tin(A.a4.c10), tin(A.a4.c11));
+  if (pyInUse && (isNonZeroT(prevT10net) || isNonZeroT(pyTax))) {
+    push('ann4.prevfy', 'annexures', 'Previous FY Tables 10 − 11 vs previous FY supplies taken off Table 4 (tax)', withT(0, prevT10net), withT(0, pyTax), {
+      direction: 'Prev 10 − 11 − taken off', aLabel: 'Previous FY GSTR-9 Tables 10 − 11', bLabel: 'Taken off this year\'s Table 4', informational: true,
+    });
   }
   if (isNonZeroT(tin(A.a4.c13)) || isNonZeroT(t6A1)) {
     push('ann4.c13', 'annexures', 'Previous FY Table 13 vs this FY 6A1', withT(0, tin(A.a4.c13)), withT(0, t6A1), {
@@ -1796,8 +2073,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   }
   // Table 14 is the differential tax on Tables 10 and 11 (12 Dec 2026): its payable is the tax on 10 less 11
-  // (never below nil), all of it paid, and what is paid stands behind a DRC-03 set-off in Payables (the clause-9
+  // (never below nil), all of it paid, and what is paid stands behind a set-off in Payables (the clause-9
   // payable already carries the tax of a supply declared only in Table 10, as Table 9 does not hold it).
+  // POSITION (17 Dec 2026, Kunal): Table 10 supplies are declared in the next FY's GSTR-1 and their tax is
+  // usually paid in that year's GSTR-3B, never by DRC-03. So a GSTR-3B set-off (output side, its filed copy on
+  // record) in a return period after this FY ends backs Table 14 paid as a DRC-03 does. A GSTR-3B of this FY
+  // does not: that tax is already in Table 9.
+  let t14Backing: { paid: Tax; next3b: Tax } | null = null;
   if (!bvpLegacy) {
     const t14Payable = tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable);
     const t14PaidG = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
@@ -1809,15 +2091,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       });
       push('g9.t14.paid', 'gstr9', 'Table 14 paid vs payable', withT(0, t14PaidG), withT(0, t14Payable), {
         direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable',
-        mustTie: 'Pay the whole of Table 14 by DRC-03 before filing, and type it as paid.',
+        mustTie: 'Pay the whole of Table 14 (in a GSTR-3B of the next FY or by DRC-03) before filing, and type it as paid.',
       });
-      const notBacked = maxT0(subT(t14PaidG, payOutput.setOffDrc03));
-      if (isNonZeroT(notBacked)) {
-        push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a DRC-03 set-off in Payables', withT(0, notBacked), val(), {
-          direction: 'Paid − DRC-03', aLabel: 'Paid without a DRC-03', bLabel: 'Nil',
-          mustTie: 'Record the DRC-03 that paid Table 14 on Payables (output side) as a set-off.',
-        });
-      }
+      const fyEnd = ctx.financialYear ?? '';
+      const setOffNext3b = addT(...liveSetOffs
+        .filter((o) => o.side === 'output' && o.method === 'gstr3b' && isAfterFyPeriod(o.gstr3bPeriod, fyEnd))
+        .map((o) => o.tax));
+      // Pushed once the DRC-03 lines are known: a DRC-03 set off against output lines closed as "Paid through
+      // DRC-03" pays those lines, so it backs Table 14 only above their tax (18 Dec 2026 sweep).
+      t14Backing = { paid: t14PaidG, next3b: setOffNext3b };
     }
   }
   // A system-computed GSTR-9 figure typed over by hand (12 Dec 2026): the books are compared with the typed
@@ -1844,8 +2126,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: '8A − (8B + 8C)', aLabel: '8A', bLabel: '8B + 8C',
   });
   TABLE9_HEADS.forEach((h) => {
-    push(`g9.t9.${h}`, 'gstr9', `Table 9 ${h.toUpperCase()}: payable vs paid`, withT(0, headT(h, t9[h].payable)), withT(0, headT(h, t9[h].paid)), {
-      direction: 'Payable − Paid', aLabel: 'Tax payable', bLabel: 'Total paid',
+    // Table 9 payable carries the additional liability declared in Table 4 (§6 position 50), paid by DRC-03 outside
+    // Table 9: that much of the gap is explained (the DRC-03 itself is asked by Payables' clause-9 difference).
+    const adH = adTax[headOf[h]];
+    const adExplains = adInUse && Math.abs(adH) > 0.005 && Math.abs(t9[h].payable - t9[h].paid - adH) <= Math.max(1, tol);
+    push(`g9.t9.${h}`, 'gstr9', `Table 9 ${h.toUpperCase()}: payable vs paid${adExplains ? ' (additional liability paid by DRC-03)' : ''}`, withT(0, headT(h, t9[h].payable)), withT(0, headT(h, t9[h].paid)), {
+      direction: 'Payable − Paid', aLabel: 'Tax payable', bLabel: 'Total paid', ...(adExplains ? { informational: true } : {}),
     });
   });
   push('gstr9c.5R', 'gstr9c', 'GSTR-9C 5R: un-reconciled turnover (Q − P)', val(t5Q), val(t5P), {
@@ -1922,6 +2208,77 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 
+  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03.
+  // Each line's tax is the part owed, per head (drc03Owed, 18 Dec 2026): a head running the other way (output
+  // paid above the books, ITC claimed below them, a payment under the wrong head) is never tax due. Workings
+  // locked before PAY_DRC03_FROM keep the earlier reading (every head, either way) while locked.
+  const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
+    .filter((d) => d.bvp && !d.bvp.autoOffset && d.requiresReason && hasDisposition(d.justification, 'drc03'))
+    .map((d) => {
+      // A split line carries only its DRC-03 part (18 Dec 2026).
+      const r = partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 'drc03')!.diff;
+      const tax = ctx.payDrc03Legacy
+        ? { i: Math.abs(r.i), c: Math.abs(r.c), s: Math.abs(r.s), x: Math.abs(r.x) }
+        : drc03Owed(d.key, r);
+      return { key: d.key, step: d.step, label: d.label, tax };
+    });
+  // The ITC lines carry the whole excess over the books; what Table 12 shows reversed in the next FY's GSTR-3B is
+  // not paid by DRC-03 (and Annexure-3 row 3 already carries only the rest), so it is taken off once (18 Dec 2026):
+  // the part of Table 12 not already standing for ITC lines closed as "Reversed next FY (Table 12)".
+  const t12Used = drc03TaxOnce(diffs
+    .filter((d) => d.bvp && d.requiresReason && isItcLine(d.key) && hasDisposition(d.justification, 't12'))
+    .map((d) => ({ key: d.key, tax: drc03Owed(d.key, partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 't12')!.diff) })));
+  const drc03LessItc = ctx.payDrc03Legacy || t12Legacy ? undefined : maxT0(subT(t12, t12Used));
+  const isInputLine = (k: string) => /^(dti|itc|ann2)\./.test(k);
+  const drc03Side = (side: 'output' | 'input') =>
+    drc03TaxOnce(drc03Lines.filter((l) => isInputLine(l.key) === (side === 'input')), { lessItc: drc03LessItc });
+  // POSITION (18 Dec 2026, Kunal): a line closed as "Paid through DRC-03" is tax the client pays by DRC-03, even
+  // when the year's other differences net its side of Payables to nil (e.g. last year's tax paid in April's
+  // GSTR-3B against August's books tax not paid): an excess paid on one return is not a payment of another.
+  // So the tax such lines hold above what the side already carries for the SAME money is its own line in
+  // Payables, per head, and the voluntary DRC-03 is set off against it in the register. The same money is the
+  // clause 9 difference, GSTR-9C Table 11 and Annexure-3 row 4 on the output side, and Annexure-3 row 3 (excess
+  // ITC), GSTR-9C Table 16 and row 4 on the input side. RCM outside the books (row 2), Rule 42 / 43, their
+  // interest and s.18(6) capital goods are other money and never absorb it (18 Dec 2026 sweep). Workings locked
+  // before PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
+  if (!bvpLegacy && !ctx.payDrc03Legacy && drc03Lines.length) {
+    const sameMoney = (side: 'output' | 'input') => maxT0(addT(...(side === 'output' ? outputComponents : inputComponents)
+      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other'] : ['excessItc', 'c16', 'other']).includes(c.key))
+      .map((c) => c.value)));
+    const shortOut = maxT0(subT(drc03Side('output'), sameMoney('output')));
+    const shortIn = maxT0(subT(drc03Side('input'), sameMoney('input')));
+    const drc03Label = 'Books-vs-portal lines closed as “Paid through DRC-03”, above what this side already carries for them (voluntary DRC-03)';
+    if (isNonZeroT(shortOut)) {
+      outputComponents.push({ key: 'drc03Bvp', label: drc03Label, value: shortOut, own: true });
+      payOutput = payableSide('output', outputComponents);
+    }
+    if (isNonZeroT(shortIn)) {
+      inputComponents.push({ key: 'drc03Bvp', label: drc03Label, value: shortIn, own: true });
+      payInput = payableSide('input', inputComponents);
+    }
+    if (isNonZeroT(shortOut) || isNonZeroT(shortIn)) {
+      alreadyPaid = addT(payOutput.setOff, payInput.setOff);
+      ann3Rule4243 = addT(...payInput.components.filter((c) => /^(r4[23]|carpet)/.test(c.key)).map((c) => c.value));
+      ann3Total = addT(payOutput.net, payInput.net);
+      ann3Payable = addT(payOutput.payable, payInput.payable);
+      ann3Excess = addT(payOutput.excess, payInput.excess);
+      ann3Balance = addT(payOutput.balance, payInput.balance);
+      drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+      diffs.forEach((d) => {
+        if (d.bvp && d.requiresReason && hasDisposition(d.justification, 'drc03')) d.untied = d.open || drc03Unpaid;
+      });
+    }
+  }
+  if (t14Backing) {
+    const drc03ForT14 = ctx.payDrc03Legacy ? payOutput.setOffDrc03 : maxT0(subT(payOutput.setOffDrc03, drc03Side('output')));
+    const notBacked = maxT0(subT(t14Backing.paid, addT(drc03ForT14, t14Backing.next3b)));
+    if (isNonZeroT(notBacked)) {
+      push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a set-off in Payables (next FY GSTR-3B or DRC-03)', withT(0, notBacked), val(), {
+        direction: 'Paid − set off', aLabel: 'Paid without a set-off', bLabel: 'Nil',
+        mustTie: 'Record how Table 14 was paid on Payables (output side) as a set-off: GSTR-3B (the next FY month whose 3.1 carried the tax, with the filed copy) or DRC-03. A DRC-03 set off for lines closed as “Paid through DRC-03” backs Table 14 only above their tax.',
+      });
+    }
+  }
   if (!bvpLegacy && maxAbs(withT(0, ann3Balance)) > tol + 1e-9) {
     // Payables not yet set off (DRC-03 or a GSTR-3B effect): it does not stop Mark prepared, but it is not tied, so it
     // stops the GSTR-9C JSON, and Verify / Lock of a GSTR-9-only client (11 Dec 2026). DRC-03 stays out of GSTR-9.
@@ -1934,12 +2291,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       bvp: { problem: null, residual: withT(0, ann3Balance), covered: false }, untied: true,
     });
   }
-  // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03, so
-  // Payables shows them beside the payable it carries (they are not added: the clause 9 difference and
-  // Annexure-3 rows already hold most of them, and adding would count the tax twice).
-  const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
-    .filter((d) => d.bvp && d.requiresReason && dispositionOf(d.justification) === 'drc03')
-    .map((d) => ({ key: d.key, step: d.step, label: d.label, tax: { i: Math.abs(d.bvp!.residual.i), c: Math.abs(d.bvp!.residual.c), s: Math.abs(d.bvp!.residual.s), x: Math.abs(d.bvp!.residual.x) } }));
   // Capital goods sold that cannot be computed as typed (Annexure-5).
   cg.assets.forEach((a) => {
     const c = cg.calc[a.id];
@@ -1960,8 +2311,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ctx,
     tolerance: tol,
     r43,
+    r86b,
     builderRev,
     r42Turnover,
+    carpet,
+    carpetRatios,
     r42: { ...r42, enabled: r42On, tagged: r42Tagged, books: { e: Math.round(r42Books.e * 100) / 100, f: Math.round(r42Books.f * 100) / 100 } },
     sales: {
       rows: salesRows, partA, partATaxable: partA.t, partBTotal, partBByNature,
@@ -1994,10 +2348,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
-      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, t8Unsplit, t8GDefault, t8CDefault,
+      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
-      t14: G.t14, t15: G.t15, t16: G.t16,
+      t14: G.t14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,
       t17: (G.t17 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t18: (G.t18 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t19: G.t19,
@@ -2005,8 +2359,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ann1: { A: ann1A, nonGst: ann1NonGst, CG: ann1CG, B: ann1B, C: ann1C, D: ann1D, E: ann1E, F: ann1F, G: ann1G, payable: ann1Payable, paid: ann1Paid, payDiff: ann1PayDiff },
     ann2,
     ann3: {
-      clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: cg.notDone,
+      clause9: ann1PayDiff, rcmToPay, rcmToPaySuggested, rcmGap, excessItc, excessItcSuggested, other: a3Other, cg186: addT(cg.notDone, cg.drc03Payable),
       rule4243: ann3Rule4243,
+      writeOff: addT(...payInput.components.filter((c) => c.key === 'woff' || c.key === 'woffInterest').map((c) => c.value)),
+      drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
+      c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
+      r86b: addT(...payOutput.components.filter((c) => c.key === 'r86b' || c.key === 'r86bInterest').map((c) => c.value)),
       total: ann3Total, payable: ann3Payable, excessPaid: ann3Excess, alreadyPaid,
       balance: ann3Balance,
     },
@@ -2020,6 +2378,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       },
       notCarried: payNotCarried,
       drc03Lines,
+      drc03Tax: drc03TaxOnce(drc03Lines, { lessItc: drc03LessItc }),
     },
     gstr9c: {
       t5: { A: t5A, P: t5P, Q: t5Q, R: t5Q - t5P, rows: t5Rows, OCg: t5OCg },
@@ -2046,6 +2405,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     cg,
     diffs,
     openCount: stepOpen.review,
+    writeOff,
     untiedCount,
     stepOpen,
   };
@@ -2101,11 +2461,15 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   if (d.bvp) {
     // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".
     const disp = dispositionOf(d.justification);
-    if (d.open) return { kind: 'open', label: disp ? 'Disposition incomplete' : 'Disposition needed' };
+    const split = splitOf(d.justification);
+    if (d.bvp.autoOffset) return { kind: 'justified', label: 'Offset in Table 4' };
+    if (d.open) return { kind: 'open', label: disp || split ? 'Disposition incomplete' : 'Disposition needed' };
     if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'DRC-03 not set off' };
+    if (d.requiresReason && split) return { kind: 'justified', label: `Split: ${split.map((p) => BVP_LABEL[p.disposition]).join(' + ')}` };
     if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }
+  if (d.open && d.remarkDiffers && !d.stale) return { kind: 'open', label: `${d.remarkDiffers} differ` };
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
   if (text) return { kind: 'justified', label: 'Justified' };
   if (mag < 0.005) return { kind: 'matched', label: 'Matched' };

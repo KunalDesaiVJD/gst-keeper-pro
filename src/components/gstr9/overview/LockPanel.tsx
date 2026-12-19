@@ -37,7 +37,7 @@ const SHOW_BLOCKERS = 6;
 /** ?signoff=verify|lock — the register's "Verify in working" / "Review & lock in working" open the dialog. */
 const SIGNOFF_PARAM = 'signoff';
 
-type DialogKind = null | 'prepare' | 'verify' | 'lock' | 'send_back' | 'unlock';
+type DialogKind = null | 'prepare' | 'verify' | 'lock' | 'send_back' | 'unlock' | 'withdraw_verified';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -238,12 +238,15 @@ export const LockPanel: React.FC = () => {
           </>
         );
       }
-      if (s.verified && s.stage !== 'locked') {
-        const wv = can(s, me, 'withdraw_verified');
-        if (!wv.ok) return s.review && (s.verified.id === me.id || me.canAllot) ? why(wv.reason) : null;
+      const wv = s.verified && s.stage !== 'locked' ? can(s, me, 'withdraw_verified') : null;
+      if (wv && !wv.ok) return s.review && (s.verified?.id === me.id || me.mayWithdrawOthers) ? why(wv.reason) : null;
+      if (wv?.ok) {
         return row(
           <Button size="sm" variant="ghost" className="h-7" disabled={!!busy}
-            onClick={() => void act('withdraw_verified', () => signoff('withdraw_verified'), 'Verification withdrawn — back to Prepared.', 'withdraw the verification')}>
+            title={wv.override}
+            onClick={() => wv.override
+              ? setDialog('withdraw_verified')
+              : void act('withdraw_verified', () => signoff('withdraw_verified'), 'Verification withdrawn — back to Prepared.', 'withdraw the verification')}>
             {spin('withdraw_verified', <Undo2 className="mr-1 h-3.5 w-3.5" />)} Withdraw verification
           </Button>,
         );
@@ -368,6 +371,11 @@ export const LockPanel: React.FC = () => {
             onConfirm={async (note, to) => {
               const who = displayName((to === 'preparer' ? s.preparer?.name ?? s.prepared?.name : s.verifier?.name ?? s.verified?.name) ?? `the ${to}`);
               if (await act('send_back', () => signoff('send_back', { note, returnTo: to }), `Returned for changes to ${who}. Only they can edit it until they submit it again.`, 'return it for changes')) setDialog(null);
+            }} />
+          <WithdrawOtherDialog open={dialog === 'withdraw_verified'} onOpenChange={(o) => setDialog(o ? 'withdraw_verified' : null)} busy={busy === 'withdraw_verified'}
+            verifier={s.verified ? displayName(s.verified.name) : 'the verifier'}
+            onConfirm={async (note) => {
+              if (await act('withdraw_verified', () => signoff('withdraw_verified', { note }), 'Verification withdrawn — back to Prepared.', 'withdraw the verification')) setDialog(null);
             }} />
           <UnlockDialog open={dialog === 'unlock'} onOpenChange={(o) => setDialog(o ? 'unlock' : null)} busy={busy === 'unlock'} financialYear={financialYear}
             backTo={s.verified ? `Verified (${displayName(s.verified.name)}, ${fmtWhen(s.verified.at)})` : 'Prepared'}
@@ -633,7 +641,7 @@ const UnlockDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void
         <DialogHeader>
           <DialogTitle>Unlock FY {financialYear}?</DialogTitle>
           <DialogDescription>
-            It returns to {backTo} and stays frozen: nobody edits it until the reviewer returns it for changes to the person who must change it. Changes made after that must be checked at the next lock. The revision history keeps this sign-off.
+            It returns to {backTo} and stays frozen: nobody edits it until the reviewer returns it for changes to the person who must change it, or the person who verified it withdraws the verification. Changes made after that must be checked at the next verify and lock. The revision history keeps this sign-off.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -644,6 +652,36 @@ const UnlockDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
           <Button variant="destructive" onClick={() => onConfirm(note.trim())} disabled={busy || note.trim().length < MIN_REVIEW_NOTE}>
             {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <LockOpen className="mr-1 h-3.5 w-3.5" />} Unlock
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+/** Withdrawing a verification someone else gave: the duty Withdraw another's verification, and a reason (DB: 10+ characters). */
+const WithdrawOtherDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void; busy: boolean; verifier: string; onConfirm: (note: string) => void }> = ({
+  open, onOpenChange, busy, verifier, onConfirm,
+}) => {
+  const [note, setNote] = useState('');
+  useEffect(() => { if (open) setNote(''); }, [open]);
+  return (
+    <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Withdraw {verifier}&apos;s verification?</DialogTitle>
+          <DialogDescription>
+            Only the person who verified a working normally withdraws it. The working goes back to Prepared and becomes editable; it has to be verified again. Your name and reason are kept in the revision history.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <Label htmlFor="withdraw-other-note" className="text-xs">Why are you withdrawing it? (required, 10+ characters)</Label>
+          <Textarea id="withdraw-other-note" value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="e.g. The verifier is on leave; a missed import ledger has to be added" />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
+          <Button variant="destructive" onClick={() => onConfirm(note.trim())} disabled={busy || note.trim().length < 10}>
+            {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Undo2 className="mr-1 h-3.5 w-3.5" />} Withdraw verification
           </Button>
         </DialogFooter>
       </DialogContent>

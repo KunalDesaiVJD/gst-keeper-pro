@@ -1,0 +1,270 @@
+// Builder clients on Partial ITC: Rules 42 and 43 by carpet area, project by project, as the
+// Annual Return checks what each GSTR-3B reversed (docs/GSTR9_9C_WORKINGS.md §6 position 45,
+// docs/BUILDER_GST_POSITIONS.md §7). Pure: the store (builderCarpetStore.ts) loads the
+// projects and their dated areas, the engine (engine.ts) feeds the Rule 42 / 43 periods in.
+//
+// Law: for construction of a complex (Schedule II para 5(b)) E ÷ F is per project (Rule 42(1)
+// and 43(1) provisos): E = carpet area of exempt apartments (residential taxed at the 1% / 5%
+// rates without credit counts, Explanation 2) + taxable apartments the promoter keeps to sell
+// after completion; F = carpet area of all apartments. Rule 42(2)'s yearly true-up does not
+// apply ("Except in case of supply of services covered by clause (b) of paragraph 5"): the
+// only final figure is at completion (Rule 42(3) / 43(2), Builder › ITC Reversal).
+//
+// Per tax period, per head:
+//   due 42 = E ÷ F × C2 + T2          (C2 from the Rule 42 chain: T − T1 − T2 − T3 − T4)
+//   due 43 = Te at E ÷ F               (the Rule 43 register, run at the carpet ratio)
+//   reversed = 4(B)(1) as filed − typed other reversals (T3) − the completion working posted then
+//   reversed 43 = typed, else E ÷ F × the capital goods credit (ITC Summary reverses it upfront)
+//   reversed 42 = typed, else reversed − reversed 43
+// Positions (Kunal, 18 Dec 2026, plan A1, A3, A11): an excess reversed in a period covers a
+// later period's short in the same FY (never backwards, never across a year); what is short
+// after that is payable with interest u/s 50 from the period's due date (Rule 88B: none when
+// marked not utilised); what is left over is held for the completion working, never re-credited
+// in a year before completion. GSTR-9 7C = reversed 42 + payable 42, 7D = reversed 43 + payable 43.
+
+import type { MonthKey, Tax } from './types';
+
+export type CarpetScheme = 'NEW_REP' | 'TRANSITIONED_REP' | 'OLD_RATES' | 'RREP' | 'COMMERCIAL';
+
+export const CARPET_SCHEME_LABEL: Record<CarpetScheme, string> = {
+  NEW_REP: 'REP, new rates (started on or after 1 Apr 2019)',
+  TRANSITIONED_REP: 'REP ongoing on 1 Apr 2019, moved to the new rates',
+  OLD_RATES: 'Ongoing on 1 Apr 2019, kept the old rates (with credit)',
+  RREP: 'RREP (commercial 15% or less), no credit',
+  COMMERCIAL: 'Commercial only',
+};
+
+export interface CarpetAreas {
+  residential: number;
+  commercial: number;
+  /** Commercial carpet the promoter keeps to sell after completion (in E from the start). */
+  retained: number;
+}
+
+export interface CarpetAreaVersion extends CarpetAreas {
+  /** First day of the month the areas take effect from, YYYY-MM-01. */
+  from: string;
+  reason?: string;
+}
+
+export interface CarpetProject {
+  id: string;
+  name: string;
+  scheme: CarpetScheme | null;
+  status: string | null;
+  /** Areas of the project master now (units, or the manual areas). */
+  current: CarpetAreas;
+  /** Dated areas; the one in force on a period's last day wins over `current`. */
+  versions: CarpetAreaVersion[];
+}
+
+export interface BuilderCarpetData {
+  projects: CarpetProject[];
+  /** The client profile's Commercial / Residential Area: used only when no project has an area. */
+  profile: { residential: number; commercial: number } | null;
+}
+
+export type CarpetRatioSource = 'versions' | 'master' | 'profile' | 'none';
+
+export interface CarpetRatio {
+  ratio: number;
+  e: number;
+  f: number;
+  source: CarpetRatioSource;
+  projects: Array<{ id: string; name: string; e: number; f: number; source: 'version' | 'master' }>;
+}
+
+const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const T = (i = 0, c = 0, s = 0, x = 0): Tax => ({ i, c, s, x });
+const HEADS = ['i', 'c', 's', 'x'] as const;
+type Head = (typeof HEADS)[number];
+const map = (a: Tax, f: (v: number, h: Head) => number): Tax => T(f(a.i, 'i'), f(a.c, 'c'), f(a.s, 's'), f(a.x, 'x'));
+const add = (...xs: Tax[]): Tax => xs.reduce((a, b) => T(a.i + b.i, a.c + b.c, a.s + b.s, a.x + b.x), T());
+const sub = (a: Tax, ...bs: Tax[]): Tax => bs.reduce((p, b) => T(p.i - b.i, p.c - b.c, p.s - b.s, p.x - b.x), a);
+const scale = (a: Tax, k: number): Tax => map(a, (v) => v * k);
+const pos = (a: Tax): Tax => map(a, (v) => Math.max(v, 0));
+const round = (a: Tax): Tax => map(a, r2);
+const n0 = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+
+/** E and F of one project's areas under its scheme. */
+export const projectEF = (scheme: CarpetScheme | null, a: CarpetAreas): { e: number; f: number } => {
+  const res = Math.max(0, n0(a.residential));
+  const com = Math.max(0, n0(a.commercial));
+  const kept = Math.min(com, Math.max(0, n0(a.retained)));
+  const f = res + com;
+  switch (scheme) {
+    case 'RREP': return { e: f, f };
+    case 'OLD_RATES':
+    case 'COMMERCIAL': return { e: kept, f };
+    default: return { e: res + kept, f }; // NEW_REP, TRANSITIONED_REP, not set (a Partial-ITC client's REP)
+  }
+};
+
+/**
+ * E ÷ F on a day (a period's last day, YYYY-MM-DD). Several projects: each project's E and F are
+ * added up, which is the same as weighting each project's E ÷ F by its carpet (credit common to
+ * several projects shared by carpet area, Rule 42(6) / 43(4), plan A8).
+ */
+export function carpetRatioOn(data: BuilderCarpetData | null | undefined, day: string): CarpetRatio {
+  const projects: CarpetRatio['projects'] = [];
+  let usedVersion = false;
+  for (const p of data?.projects ?? []) {
+    const v = p.versions.filter((x) => x.from <= day).sort((a, b) => b.from.localeCompare(a.from))[0];
+    const areas = v ?? p.current;
+    const { e, f } = projectEF(p.scheme, areas);
+    if (!(f > 0)) continue;
+    if (v) usedVersion = true;
+    projects.push({ id: p.id, name: p.name, e: r2(e), f: r2(f), source: v ? 'version' : 'master' });
+  }
+  if (projects.length) {
+    const e = projects.reduce((s, p) => s + p.e, 0);
+    const f = projects.reduce((s, p) => s + p.f, 0);
+    return { ratio: f > 0 ? Math.min(1, e / f) : 0, e: r2(e), f: r2(f), source: usedVersion ? 'versions' : 'master', projects };
+  }
+  const pr = data?.profile;
+  const f = pr ? Math.max(0, n0(pr.residential)) + Math.max(0, n0(pr.commercial)) : 0;
+  if (pr && f > 0) {
+    const e = Math.max(0, n0(pr.residential));
+    return { ratio: e / f, e: r2(e), f: r2(f), source: 'profile', projects: [] };
+  }
+  return { ratio: 0, e: 0, f: 0, source: 'none', projects: [] };
+}
+
+/** Last day of a MM/YYYY period. */
+export const lastDayOf = (period: string): string => {
+  const [m, y] = period.split('/').map(Number);
+  const d = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+};
+
+// ─── The year ───────────────────────────────────────────────────────────────
+
+export interface CarpetPeriodIn {
+  key: string;
+  label: string;
+  months: MonthKey[];
+  /** MM/YYYY of the GSTR-3B (the quarter's last month for QRMP). */
+  period: string;
+  ratio: number;
+  /** Rule 42 chain of the period (rule42.ts). */
+  c2: Tax;
+  t2: Tax;
+  cg: Tax;
+  /** Rule 43 Te of the period at the carpet ratio (rule43.ts). */
+  te: Tax;
+  /** The carpet reversal inside the period's 4(B)(1): 4(B)(1) less typed T3 and the completion working posted then. */
+  reversed: Tax;
+  /** Typed parts (ITC reco › Rule 42/43): the Rule 42 and Rule 43 parts actually reversed, else derived. */
+  reversed42Typed: Tax | null;
+  reversed43Typed: Tax | null;
+  notUtilised: boolean;
+}
+
+export interface CarpetPeriod extends CarpetPeriodIn {
+  due42: Tax;
+  due43: Tax;
+  reversed42: Tax;
+  reversed43: Tax;
+  /** due − reversed (positive = short), per rule. */
+  diff42: Tax;
+  diff43: Tax;
+  /** Short covered by an earlier period's excess in the year. */
+  covered42: Tax;
+  covered43: Tax;
+  /** Short left after that: payable. */
+  payable42: Tax;
+  payable43: Tax;
+  interestDays: number;
+  interest: Tax;
+}
+
+export interface CarpetYear {
+  on: true;
+  periods: CarpetPeriod[];
+  due42: Tax; due43: Tax;
+  reversed42: Tax; reversed43: Tax;
+  payable42: Tax; payable43: Tax;
+  /** Excess left at the year end: held for the completion working (never re-credited before it). */
+  held42: Tax; held43: Tax;
+  interest: Tax;
+  /** GSTR-9 7C / 7D parts of the carpet working (before the completion working and overrides). */
+  t7C: Tax;
+  t7D: Tax;
+  postingPeriod: string;
+  warnings: string[];
+}
+
+export const CARPET_INTEREST_RATE = 0.18;
+
+const dueOf = (period: string, quarterly: boolean): number => {
+  const [m, y] = period.split('/').map(Number);
+  return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
+};
+const days = (from: number, to: number) => Math.max(0, Math.round((to - from) / 86_400_000));
+
+export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource }): CarpetYear {
+  const warnings: string[] = [];
+  if (input.ratioSource === 'none') warnings.push('No carpet area: add the project areas (Builder › Projects) or the client profile areas; nothing is reversed by carpet until then.');
+  if (input.ratioSource === 'profile') warnings.push('Carpet ratio taken from the client profile (one ratio for the whole GSTIN). Add the projects on Builder › Projects so each is apportioned on its own areas.');
+  const post = dueOf(input.postingPeriod, false);
+  let held42 = T();
+  let held43 = T();
+  const periods: CarpetPeriod[] = input.periods.map((p) => {
+    const due42 = round(add(scale(pos(p.c2), p.ratio), pos(p.t2)));
+    const due43 = round(pos(p.te));
+    const reversed43 = round(p.reversed43Typed ?? scale(pos(p.cg), p.ratio));
+    const reversed42 = round(p.reversed42Typed ?? sub(p.reversed, reversed43));
+    const diff42 = round(sub(due42, reversed42));
+    const diff43 = round(sub(due43, reversed43));
+    const covered42 = T(); const covered43 = T();
+    const payable42 = T(); const payable43 = T();
+    for (const h of HEADS) {
+      const run = (diff: number, held: Tax, covered: Tax, payable: Tax) => {
+        if (diff < 0) { held[h] = r2(held[h] - diff); return; }
+        const c = Math.min(diff, held[h]);
+        covered[h] = r2(c);
+        held[h] = r2(held[h] - c);
+        payable[h] = r2(diff - c);
+      };
+      run(diff42[h], held42, covered42, payable42);
+      run(diff43[h], held43, covered43, payable43);
+    }
+    const quarterly = p.months.length > 1;
+    const payable = add(payable42, payable43);
+    const interestDays = p.notUtilised || !HEADS.some((h) => payable[h] > 0.005) ? 0 : days(dueOf(p.period, quarterly), post);
+    const interest = round(scale(payable, (CARPET_INTEREST_RATE * interestDays) / 365));
+    return { ...p, due42, due43, reversed42, reversed43, diff42, diff43, covered42, covered43, payable42, payable43, interestDays, interest };
+  });
+  const sum = (f: (x: CarpetPeriod) => Tax) => round(add(...periods.map(f)));
+  const reversed42 = sum((x) => x.reversed42);
+  const reversed43 = sum((x) => x.reversed43);
+  const payable42 = sum((x) => x.payable42);
+  const payable43 = sum((x) => x.payable43);
+  if (HEADS.some((h) => reversed42[h] < -0.005)) warnings.push('The Rule 42 part reversed comes out below nil in some period: the capital goods share taken upfront is more than that period\'s carpet reversal. Type the Rule 42 / 43 parts reversed for that period.');
+  return {
+    on: true,
+    periods,
+    due42: sum((x) => x.due42),
+    due43: sum((x) => x.due43),
+    reversed42,
+    reversed43,
+    payable42,
+    payable43,
+    held42: round(held42),
+    held43: round(held43),
+    interest: sum((x) => x.interest),
+    t7C: round(add(reversed42, payable42)),
+    t7D: round(add(reversed43, payable43)),
+    postingPeriod: input.postingPeriod,
+    warnings,
+  };
+}
+
+/** When the carpet working took effect: workings locked before it keep 7C / 7D / 7E as reviewed. */
+export const CARPET_FROM = '2026-12-18T14:00:00Z';
+
+export function carpetLegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(CARPET_FROM).getTime();
+}

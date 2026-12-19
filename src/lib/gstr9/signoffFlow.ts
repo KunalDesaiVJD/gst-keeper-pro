@@ -18,7 +18,7 @@
 //   Unlock   — back to Verified; the Firm Admin, a GST manager or the
 //              unlock-sheets permission, with a reason.
 //
-// Under review (Kunal, 14 Dec 2026; 20261217140000): once it is marked
+// Under review (Kunal, 14 Dec 2026; 20261219220000): once it is marked
 // prepared nobody edits the working — preparer, verifier and managers alike —
 // until a reviewer returns it for changes to a named person, who alone edits
 // it and submits it again with a note of what changed. "Start review" claims
@@ -83,6 +83,8 @@ export interface SignoffActor {
   mayReturn: boolean;
   /** Holds override_annual_signoff: locks past the three-person rule, with a reason. */
   mayOverride: boolean;
+  /** Holds withdraw_annual_verification: withdraws or sends back a verification another person gave, with a reason. */
+  mayWithdrawOthers: boolean;
   canUnlock: boolean;
 }
 
@@ -195,7 +197,7 @@ export const ownerOf = (s: SignoffState): Owner => {
 export interface Can {
   ok: boolean;
   reason?: string;
-  /** Lock only: the Firm Admin may go ahead with a reason. */
+  /** Lock: the Firm Admin may go ahead with a reason; withdraw_verified: another's verification, with a reason. */
   override?: string;
   /** After a return for changes: a note of what changed is required (10+ characters). */
   needsNote?: string;
@@ -273,14 +275,20 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
       return no(s.verifier
         ? `Allotted to ${displayName(s.verifier.name)} to verify.`
         : 'No verifier is allotted — a GST manager or the Firm Admin verifies it, or allots a verifier.');
+    // 18 Dec 2026 (Kunal): a verified working changes only after the person who verified
+    // withdraws it; anyone else needs the duty Withdraw another's verification and a reason (DB: 20261219200000).
     case 'withdraw_verified':
       if (!s.verified) return no('It is not verified.');
       if (s.review) return no(`${displayName(s.review.by.name)} started reviewing it — ask them to return it for changes.`);
-      return isMe(s.verified) || me.canAllot ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) or someone with the duty Allot annual workings can withdraw the verification.`);
+      if (isMe(s.verified)) return yes;
+      return me.mayWithdrawOthers
+        ? { ok: true, override: `${displayName(s.verified.name)} verified it, so withdrawing their verification needs a reason.` }
+        : no(`Only ${displayName(s.verified.name)} (who verified it) can withdraw the verification.`);
     case 'send_back':
       if (!s.prepared) return no('It is not submitted yet, so there is nothing to return.');
       if (!s.verified) return isMe(s.verifier) || me.mayReturn ? yes : no('Only the verifier or someone with the duty Return annual workings for changes can return it.');
-      return isMe(s.reviewer) || me.mayReturn ? yes : no('Only the allotted reviewer or someone with the duty Return annual workings for changes can return a verified working.');
+      return isMe(s.verified) || me.mayWithdrawOthers || me.mayReturn ? yes
+        : no(`Only ${displayName(s.verified.name)} (who verified it) or someone with the duty Return annual workings for changes can return a verified working.`);
     case 'lock': {
       if (!me.mayReview) return no('Reviewing and locking needs the duty Review & lock annual workings.');
       if (!s.prepared) return no('It has to be prepared and verified first.');
@@ -323,7 +331,7 @@ export const isMine = (s: SignoffState, me: SignoffActor | null): boolean =>
 
 /**
  * Whether `me` may edit the working's sheets now, and why not (mirrors the
- * database's annual_return_edit_refusal, 20261217140000): preparing — the
+ * database's annual_return_edit_refusal, 20261219220000): preparing — the
  * team; submitted or verified — nobody; returned for changes — only the person
  * it was returned to; locked — nobody.
  */

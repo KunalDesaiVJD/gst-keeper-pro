@@ -4130,6 +4130,7 @@ export type Database = {
       }
       builder_itc_reversal_years: {
         Row: {
+          carpet_in_7e: Json
           capital_goods: Json
           financial_year: string
           gstr9_arn: string | null
@@ -4146,6 +4147,7 @@ export type Database = {
           working_id: string
         }
         Insert: {
+          carpet_in_7e?: Json
           capital_goods?: Json
           financial_year: string
           gstr9_arn?: string | null
@@ -4162,6 +4164,7 @@ export type Database = {
           working_id: string
         }
         Update: {
+          carpet_in_7e?: Json
           capital_goods?: Json
           financial_year?: string
           gstr9_arn?: string | null
@@ -4181,6 +4184,8 @@ export type Database = {
       }
       builder_projects: {
         Row: {
+          commenced_on: string | null
+          itc_scheme: string | null
           carpet_area_source: string
           city: string | null
           client_id: string
@@ -4202,6 +4207,8 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          commenced_on?: string | null
+          itc_scheme?: string | null
           carpet_area_source?: string
           city?: string | null
           client_id: string
@@ -4223,6 +4230,8 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          commenced_on?: string | null
+          itc_scheme?: string | null
           carpet_area_source?: string
           city?: string | null
           client_id?: string
@@ -4781,6 +4790,7 @@ export type Database = {
       }
       builder_units: {
         Row: {
+          sell_after_completion: boolean
           base_consideration: number
           bu_event_id: string | null
           carpet_area_sqm: number
@@ -4801,6 +4811,7 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
+          sell_after_completion?: boolean
           base_consideration?: number
           bu_event_id?: string | null
           carpet_area_sqm?: number
@@ -4821,6 +4832,7 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
+          sell_after_completion?: boolean
           base_consideration?: number
           bu_event_id?: string | null
           carpet_area_sqm?: number

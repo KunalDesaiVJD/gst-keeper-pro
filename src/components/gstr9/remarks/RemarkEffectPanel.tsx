@@ -11,6 +11,7 @@ import {
   type EffectDraft, type RemarkEffect,
 } from '@/lib/gstr9/remarkEffects';
 import type { ValTax } from '@/lib/gstr9/types';
+import { t8aNotComputed, t8aNotComputedReason } from '@/lib/gstr9/t8aNotComputed';
 import { useWorkspace } from '../WorkspaceContext';
 import { useCarriedEffects, useRemarkEffects } from './useRemarkEffects';
 
@@ -45,7 +46,7 @@ export const EffectChip: React.FC<{ effect: RemarkEffect | undefined; text: stri
  * previous FY's carried effects.
  */
 export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; onUseReason: (text: string) => void }> = ({ line, draftText, onUseReason }) => {
-  const { readOnly, financialYear } = useWorkspace();
+  const { readOnly, financialYear, docs } = useWorkspace();
   const { read, apply, undo, dismiss, reading } = useRemarkEffects();
   const { carried, prevFy } = useCarriedEffects();
   const j = line.justification;
@@ -73,11 +74,27 @@ export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; on
     </div>
   );
 
-  if (!saved) return prevBlock || null;
+  const no8A = line.key === 'g9.8D' && t8aNotComputed(docs.portal.gstr9Meta) && (
+    <div className="rounded-md border border-warning/50 bg-warning/5 p-2 text-[11px]">
+      <div className="font-semibold">The portal has not computed 8A for this GSTIN</div>
+      <p className="mt-0.5 text-muted-foreground">
+        The system-computed GSTR-9 came without Table 8, so 8A is nil on the portal's form as well and cannot be typed there.
+        File it as nil; this 8D (negative) lapses nothing and goes to neither 8E nor 8F. Keep the Table 8A document details Excel and any grievance number with the working.
+      </p>
+      {!readOnly && (
+        <Button size="sm" variant="outline" className="mt-1 h-6 text-[11px]" onClick={() => onUseReason(t8aNotComputedReason(line.b, financialYear))}>
+          Use as reason
+        </Button>
+      )}
+    </div>
+  );
+
+  if (!saved) return (no8A || prevBlock) ? <div className="space-y-2">{no8A}{prevBlock}</div> : null;
 
   if (!e || e.status === 'dismissed') {
     return (
       <div className="space-y-2">
+        {no8A}
         {prevBlock}
         {!readOnly && (
           <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -102,6 +119,7 @@ export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; on
 
   return (
     <div className="space-y-2">
+      {no8A}
       {prevBlock}
       <div className={cn('space-y-1.5 rounded-md border p-2 text-[11px]', applied ? 'border-info/50 bg-info/5' : 'bg-muted/40')}>
         <div className="flex items-center justify-between gap-2">

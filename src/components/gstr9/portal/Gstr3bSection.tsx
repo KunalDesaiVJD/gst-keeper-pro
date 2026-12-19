@@ -37,6 +37,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import type { PullBridge } from './Gstr9Section';
 import { ImportPreviewDialog } from './ImportPreviewDialog';
 import { PortalFieldCol, PortalFieldGrid, PortalFieldRow } from './PortalFieldGrid';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const POLL_MS = 10_000;
 const POLL_MAX = 36;
@@ -98,11 +99,12 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   // quarterly (QRMP) client also the quarter-end month of a quarter that has an active month.
   const pullMonths = useMemo(() => {
     const act = activeSpan.months;
-    const qEnd = client.registration_type === 'IFF'
-      ? ([['apr', 'may', 'jun'], ['jul', 'aug', 'sep'], ['oct', 'nov', 'dec'], ['jan', 'feb', 'mar']] as MonthKey[][]).filter((q) => q.some((m) => act.includes(m))).map((q) => q[2])
-      : [];
+    // QRMP quarters by the scheme in force that year (qrmpQuarters.ts), not today's registration type.
+    const qrmp = workings.ctx.quarterlyEnds ?? (client.registration_type === 'IFF' ? ['jun', 'sep', 'dec', 'mar'] : []);
+    const qEnd = ([['apr', 'may', 'jun'], ['jul', 'aug', 'sep'], ['oct', 'nov', 'dec'], ['jan', 'feb', 'mar']] as MonthKey[][])
+      .filter((q) => qrmp.includes(q[2]) && q.some((m) => act.includes(m))).map((q) => q[2]);
     return FY_MONTHS.filter((m) => act.includes(m) || qEnd.includes(m));
-  }, [activeSpan.months, client.registration_type]);
+  }, [activeSpan.months, client.registration_type, workings.ctx.quarterlyEnds]);
   const pullPeriods = useMemo(() => pullMonths.map((m) => periods[FY_MONTHS.indexOf(m)]), [pullMonths, periods]);
   const nPull = pullPeriods.length;
   const monthsWord = nPull === 12 ? 'all 12 months' : `the ${nPull} active month${nPull === 1 ? '' : 's'}`;
@@ -182,7 +184,7 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   const pull = () => {
     if (readOnly) return;
     if (!bridge.ready) {
-      toast.error(`The GST Keeper browser extension was not detected. Install/enable it to pull from the portal — or ${typeIt}.`);
+      noPortalLinkToast('pull from the portal', `Or ${typeIt}.`);
       return;
     }
     const before = new Map(rows.map((r) => [r.period, `${r.updatedAt ?? ''}|${r.status ?? ''}`]));

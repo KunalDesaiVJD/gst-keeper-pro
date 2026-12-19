@@ -34,6 +34,7 @@ import {
 } from '../engine';
 import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff } from '../payables';
 import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGoods';
+import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '../signoff';
@@ -984,6 +985,79 @@ function rule42Paper(c: Ctx): WorkingPaper {
   }, p);
 }
 
+/** Rule 86B: month by month, the exceptions and the cash short (rule86b.ts, §24 of the workings doc). */
+function rule86bPaper(c: Ctx): WorkingPaper {
+  const { w, heads } = c;
+  const R = w.r86b!;
+  const p = new PaperBuilder();
+  p.h1('RULE 86B — AT LEAST 1% OF THE OUTPUT TAX IN CASH');
+  p.note('Rule 86B (N/N 94/2020-CT, from 1 January 2021): where the value of taxable supply other than exempt and zero-rated supply in a month exceeds ₹50 lakh, the electronic credit ledger may pay at most 99% of the output tax, unless an exception of the first proviso applies or the Commissioner removed the restriction.');
+  p.note(R.summary);
+  p.h2('EXCEPTIONS');
+  const ex = p.table([['EXCEPTION', 'MET', 'HOW IT WAS DECIDED']], { keyCols: 1 });
+  R.exceptions.forEach((e) => ex.data(e.label, e.met === true ? 'Yes' : e.met === false ? 'No' : 'Pending', e.reason));
+  ex.data('(d) Cash above 1% of the output tax, cumulative to the month', 'Month-wise', 'Cash that paid the output tax from April to the month, over the output tax of those months (below).');
+  p.h2('MONTH BY MONTH (AS-FILED GSTR-3B PULLED FROM THE PORTAL)');
+  const t = p.table([['MONTH', '3.1(a) TAXABLE VALUE', 'OUTPUT TAX 3.1(a)+(b)', 'PAID FROM CREDIT', 'PAID IN CASH', '1% IN CASH', 'CASH TO DATE %', 'SHORT IN CASH', 'INTEREST DAYS', 'INTEREST U/S 50', 'VERDICT']], { freeze: true, keyCols: 1 });
+  const tsum = (x: Tax) => heads.reduce((a, h) => a + x[h], 0);
+  R.months.filter((m) => m.status !== 'before_rule' && m.status !== 'inactive').forEach((m) => {
+    t.data(m.label, m.value, m.outTax, m.itcUsed, m.cashUsed, m.cashRequired,
+      m.cumOut > 0 ? `${((m.cumCash / m.cumOut) * 100).toFixed(2)}%` : '', tsum(m.shortfall), m.interestDays || null, tsum(m.interest), m.explain);
+  });
+  t.total('TOTAL', null, null, null, null, null, null, tsum(R.shortfall), null, tsum(R.interest), '');
+  const q = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
+  q.total('SHORT IN CASH (PAYABLES, OUTPUT SIDE)', ...taxCells(R.shortfall, heads), 'Split over the heads in the proportion of each month’s output tax');
+  q.total('INTEREST U/S 50 (PAYABLES, OUTPUT SIDE)', ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${R.interestTo}; recompute to the day of payment on the DRC-03`);
+  R.gaps.forEach((g) => p.note(`Not judged: ${g}.`));
+  return paper(c, {
+    ref: 'C2B', title: 'RULE 86B — Output tax paid in cash, months above ₹50 lakh', sheet: 'C2B RULE 86B', phase: 'reconcile', master: '—',
+    source: 'Source: as-filed GSTR-3B 3.1 and 6.1 totals pulled from the portal; refund applications synced from the portal; the PAN in the GSTIN and the GST Assistant’s reading of the legal name; exceptions recorded on the working — GSTR-9 › Rule 86B',
+    widths: [22, 16, 16, 16, 16, 14, 12, 14, 10, 14, 60], freezeCols: 1,
+  }, p);
+}
+
+/** ITC on kasar / vatav, discounts received and balances written off (writeOffItc.ts, 18 Dec 2026). */
+function writeOffPaper(c: Ctx): WorkingPaper {
+  const { w, heads, docs } = c;
+  const S = w.writeOff;
+  const n = heads.length;
+  const p = new PaperBuilder();
+  p.h1('ITC ON KASAR / VATAV, DISCOUNTS RECEIVED AND WRITE-OFFS');
+  p.note('Rule 37 (s.16(2) second proviso): value and tax not paid to the supplier, kasar / vatav and creditors written back, take the ITC back for good with interest u/s 50 from availment. S.15(3)(b) (Finance Act 2025) and s.34(2) proviso: a GST credit note counts only once the recipient reverses the ITC (Circular 253/10/2025). Circular 92/11/2019: a financial credit note without GST needs no reversal. S.17(5)(h): goods written off.');
+  p.note('Firm rules: DRC-03 payments stay out of GSTR-9 and reach Payables once; Table 12 only for ITC reversed in the next FY\u2019s GSTR-3B; interest u/s 50 at 18%.');
+  const t = p.table([
+    [{ v: 'LEDGER', rowSpan: 2 }, { v: 'FOUND IN', rowSpan: 2 }, { v: 'BOOKS AMOUNT', rowSpan: 2 }, { v: 'WHAT IT IS', rowSpan: 2 }, { v: 'ITC DEALT WITH', rowSpan: 2 },
+      { v: 'ITC', span: n, align: 'center' }, { v: 'INTEREST U/S 50', span: n, align: 'center' }, { v: 'GSTR-9', rowSpan: 2 }, { v: 'CLIENT\u2019S PRACTICE (REMARK)', rowSpan: 2 }],
+    [null, null, null, null, null, ...headRow(heads), ...headRow(heads), null, null],
+  ], { freeze: true, keyCols: 1, groups: groupCols(2, n, 0).map((g) => g.map((x) => x + 4)) });
+  S.lines.forEach((l) => {
+    const r = l.row;
+    t.data(r.ledger || 'Ledger', r.source === 'typed' ? 'Typed' : r.source === 'sales' ? 'Sales Part B' : r.source === 'purchases' ? 'Purchases' : 'Duties & Taxes', r.amount,
+      r.kind ? WO_KIND_LABEL[r.kind] : 'Not decided', r.treatment ? WO_TREATMENT_LABEL[r.treatment] : 'Not decided',
+      ...taxCells(l.itc, heads), ...taxCells(l.interest, heads), l.gstr9,
+      [r.remark.trim(), l.interestDays ? `${l.interestDays} days, ${l.availedOn} to ${l.settledOn}${l.availedAssumed || l.settledAssumed ? ' (dates assumed)' : ''}` : '', r.ai ? `Assistant: ${r.ai.summary}` : ''].filter(Boolean).join(' | '));
+  });
+  S.undecided.forEach((u) => t.data(u.ledger, u.where, u.amount, 'NOT DECIDED', 'NOT DECIDED', ...Array(2 * n).fill(null), 'Open', ''));
+  t.total('TOTAL', null, null, null, null, ...taxCells(S.lines.reduce((a, l) => ({ i: a.i + l.itc.i, c: a.c + l.itc.c, s: a.s + l.itc.s, x: a.x + l.itc.x }), { i: 0, c: 0, s: 0, x: 0 }), heads), ...taxCells(S.interest, heads), null, null);
+  p.h2('EFFECT');
+  const e = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { keyCols: 1, cols: figCols(heads, 1) });
+  e.data('REVERSED IN THIS FY\u2019S GSTR-3B: RULE 37 (WITHIN 7A)', ...taxCells(S.t7A, heads), `GSTR-9 7A as filed: ${heads.reduce((a, h) => a + w.g9.t7.A[h], 0).toLocaleString('en-IN')}`);
+  e.data('REVERSED IN THIS FY\u2019S GSTR-3B: s.17(5)(h) (WITHIN 7E)', ...taxCells(S.t7E, heads), '7E defaults to GSTR-3B 4B(1)');
+  e.data('REVERSED IN THIS FY\u2019S GSTR-3B: OTHER (7H)', ...taxCells(S.t7H, heads), '');
+  e.data('REVERSED IN THE NEXT FY\u2019S GSTR-3B (WITHIN TABLE 12)', ...taxCells(S.t12, heads), 'Payables, set off by that GSTR-3B');
+  e.data('PAID / TO PAY BY DRC-03 (OUT OF GSTR-9)', ...taxCells(S.drc03, heads), 'Payables');
+  e.total('TO PAYABLES', ...taxCells(S.payable, heads), S.legacy ? 'Locked before 18 Dec 2026: not carried' : 'E1, input side');
+  e.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(S.interest, heads), '');
+  S.checks.forEach((x) => p.note(x));
+  const ans = docs.selfcheck?.answers?.itc_writeoff;
+  if (ans) p.note(`Preparer\u2019s self-validation: ${ans.answer === 'yes' ? 'Yes' : ans.answer === 'no' ? 'No' : 'Not applicable'}. ${ans.note?.trim() ?? ''}`);
+  return paper(c, {
+    ref: 'C2C', title: 'WRITE-OFFS — ITC on kasar / vatav, discounts received and balances written off', sheet: 'C2C WRITE-OFFS', phase: 'reconcile', master: 'ITC REVERSAL',
+    source: 'Source: books ledgers (Sales Part B, Purchases, Duties & Taxes adjustments) found by name or added by the preparer; treatment and remark by the preparer, with the GST Assistant\u2019s suggestion where asked — Write-offs & discounts of the Annual Return',
+    widths: [30, 18, 14, 26, 26, ...Array(2 * n).fill(13), 34, 50], freezeCols: 1,
+  }, p);
+}
+
 /** Builder clients: the customer-advance roll-forward behind GSTR-9C Table 5 (the firm's TURNOVER IN 9C sheet). */
 function builderAdvPaper(c: Ctx): WorkingPaper {
   const { w, docs, meta, just } = c;
@@ -1199,12 +1273,16 @@ function annexure(c: Ctx): WorkingPaper {
   const a3 = p.table([['SR NO', 'PARTICULARS', ...headRow(all)]], { keyCols: 2 });
   a3.data(sr(1), 'CLAUSE 9 DIFFERENCE OF GSTR 9', ...taxCells(A3.clause9, all));
   a3.data(sr(2), `RCM TO BE PAID (AS PER RCM SHEET)${docs.annexures.a3RcmToPay === null ? ' — suggested' : ''}`, ...(docs.annexures.a3RcmToPay === null ? taxCells(A3.rcmToPay, all) : srcTax(A3.rcmToPay, all, () => 'typed')));
-  a3.data(sr(3), `EXCESS ITC CLAIMED AS PER RECO${docs.annexures.a3ExcessItc === null ? ' — suggested (Table 12)' : ''}`, ...(docs.annexures.a3ExcessItc === null ? taxCells(A3.excessItc, all) : srcTax(A3.excessItc, all, () => 'typed')));
+  a3.data(sr(3), `EXCESS ITC CLAIMED AS PER RECO${docs.annexures.a3ExcessItc === null ? ` — suggested (${w.ctx.t12Legacy ? 'Table 12' : 'gap less Table 12'})` : ''}`, ...(docs.annexures.a3ExcessItc === null ? taxCells(A3.excessItc, all) : srcTax(A3.excessItc, all, () => 'typed')));
   a3.data(sr(4), 'ANY OTHER PAYMENT (TO BE SPECIFIED)', ...taxCells(A3.other, all));
   docs.annexures.a3Other.forEach((o) => a3.data('', `   ${o.description || 'Other'}`, ...srcTax(tin(o), all, () => 'typed')));
   let a3n = 5;
   if (nz(A3.cg186)) a3.data(sr(a3n++), 'CAPITAL GOODS SOLD u/s 18(6): SHORTFALL NOT YET REVERSED (C6 ANNEXURE-5)', ...taxCells(A3.cg186, all));
   if (nz(A3.rule4243)) a3.data(sr(a3n++), 'RULE 42 / 43 REVERSAL STILL DUE, WITH INTEREST u/s 50 (C2A)', ...taxCells(A3.rule4243, all));
+  if (A3.writeOff && nz(A3.writeOff)) a3.data(sr(a3n++), 'ITC ON KASAR / VATAV, DISCOUNTS AND WRITE-OFFS, WITH INTEREST u/s 50 (C2C)', ...taxCells(A3.writeOff, all));
+  if (A3.c9c && nz(A3.c9c)) a3.data(sr(a3n++), 'GSTR-9C TABLES 11 / 16: ADDITIONAL AMOUNT PAYABLE ABOVE ROWS 1 AND 3', ...taxCells(A3.c9c, all));
+  if (A3.r86b && nz(A3.r86b)) a3.data(sr(a3n++), 'RULE 86B: OUTPUT TAX TO BE PAID IN CASH (ABOVE 99% FROM THE CREDIT LEDGER), WITH INTEREST u/s 50', ...taxCells(A3.r86b, all));
+  if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
   a3.data('', 'DRC-03 PAYABLE (POSITIVE HEADS, OUTPUT AND INPUT SIDE APART)', ...taxCells(A3.payable, all));
   a3.data('', 'EXCESS PAID (NEGATIVE HEADS)', ...taxCells(A3.excessPaid, all));
@@ -1274,8 +1352,13 @@ function capitalGoodsSold(c: Ctx): WorkingPaper {
     g.data('Sales outside the Sales ledgers — unregistered buyers', cg.table4.b2c.t, ...taxCells(cg.table4.b2c, heads), 'GSTR-9 4A (C1), 9C Table 9');
     g.data('Shortfall reported as ITC reversal', null, ...taxCells(cg.reversal, heads), 'GSTR-9 7H (C2), Annexure-2 G2').at('C6.reversal');
     g.data('   of which reversed in GSTR-3B 4(B)(2)', null, ...taxCells(cg.reversed3b, heads), '');
-    g.data('   of which paid by DRC-03', null, ...taxCells(cg.drc03, heads), '');
-    g.data('   of which not yet dealt with', null, ...taxCells(cg.notDone, heads), 'Annexure-3 row 5, Payables input side (E1)');
+    if (nz(cg.drc03Payable)) {
+      g.data('   of which not yet dealt with', null, ...taxCells(cg.notDone, heads), 'Annexure-3 row 5, Payables input side (E1)');
+      g.data('Shortfall paid by DRC-03 (out of GSTR-9)', null, ...taxCells(cg.drc03, heads), 'Not in 7H; Annexure-3 row 5, Payables input side (E1), set off by the DRC-03');
+    } else {
+      g.data('   of which paid by DRC-03', null, ...taxCells(cg.drc03, heads), '');
+      g.data('   of which not yet dealt with', null, ...taxCells(cg.notDone, heads), 'Annexure-3 row 5, Payables input side (E1)');
+    }
     g.data('Shortfall paid as output tax on the invoice', null, ...taxCells(cg.asOutputTax, heads), 'GSTR-9 Table 4');
     g.data('Shortfall not yet in the books’ ITC ledger', null, ...taxCells(cg.notInBooks, heads), 'ITC reco (C2), Annexure-2 A3');
     g.data('Sale value outside the P&L revenue', cg.valueOutsidePl, ...heads.map(() => null), 'Annexure-1 (C4), GSTR-9C 5O (D2)').at('C6.outsidePl');
@@ -1329,7 +1412,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      j?.text?.trim() ?? '',
+      d.bvp?.autoOffset ?? j?.text?.trim() ?? '',
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
       j?.text?.trim() ? fmtDateTime(j.at) : '',
@@ -1565,7 +1648,7 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
   };
 }
 
-const REMARK_KIND: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A' };
+const REMARK_KIND: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A', prevfy: 'Previous FY', addl: 'Additional liability' };
 
 /** D1's first block: the figures that differ from the system-computed GSTR-9, the remarks on them and the summary (§12). */
 function varianceBlock(c: Ctx, p: PaperBuilder, cells: VarianceCell[]): void {
@@ -1729,6 +1812,12 @@ function gstr9c(c: Ctx): WorkingPaper {
     return [withValue ? amt(n0(x.t), s, at?.('t')) : null, amt(n0(x.c), s, at?.('c')), amt(n0(x.s), s, at?.('s')), amt(n0(x.i), s, at?.('i')), amt(n0(x.x), s, at?.('x'))];
   };
   const unset = (v: unknown) => v === null || v === undefined;
+  /** Tables 12 and 14: the row's figures plus "Total ITC" (Central + State/UT + Integrated + Cess), the one amount the portal shows (14 Dec 2026). */
+  const vtTot = (r: Partial<ValTax> | null | undefined, s?: Src, withValue = true, at?: At): Cell[] => {
+    const x = r ?? {};
+    return [...vt(r, s, withValue, at), Math.round((n0(x.c) + n0(x.s) + n0(x.i) + n0(x.x)) * 100) / 100];
+  };
+  const V_HEAD_TOT = [...V_HEAD, 'Total ITC'];
   /** The same figure of the row anchored `anchor` (the first that a paper carries). */
   const from = (...anchors: Array<string | false | undefined>): At => (h) => linkTo(c, h, ...anchors);
   const self = (anchor: string): SheetLink => ({ sheet: 'D2 GSTR-9C', anchor, col: 't' });
@@ -1806,25 +1895,25 @@ function gstr9c(c: Ctx): WorkingPaper {
 
   p.h2('Pt. IV   Reconciliation of Input Tax Credit (ITC)');
   p.h3('Reconciliation of net input tax credit (ITC)', '12');
-  const t12 = p.table([['No.', 'Description', ...V_HEAD, 'Justification']], { keyCols: 2 });
+  const t12 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });
   const over12 = (k: 'A' | 'B' | 'C'): Src | undefined => (C[`t12${k}`] === null || C[`t12${k}`] === undefined ? undefined : 'typed');
   // 12A defaults to the books' net ITC (B2), 12C to GSTR-9 Table 13; 12E is 7J. 12B (last-year effect less 6A1) is a difference, not linked.
-  t12.data('12A', T12_LABEL.A, ...vt(W.t12.A, over12('A'), false, over12('A') ? undefined : from('B2.netItc')));
-  t12.data('12B', `${T12_LABEL.B} (+)`, ...vt(W.t12.B, over12('B'), false));
-  t12.data('12C', `${T12_LABEL.C} (−)`, ...vt(W.t12.C, over12('C'), false, over12('C') ? undefined : from('D1.10–13.13')));
-  t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vt(W.t12.D, undefined, false));
-  t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vt(W.t12.E, 'portal', false) : vt(W.t12.E, undefined, false, from('D1.7.J'))));
-  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vt(W.t12.F, undefined, false), just('gstr9c.12F'));
+  t12.data('12A', T12_LABEL.A, ...vtTot(W.t12.A, over12('A'), false, over12('A') ? undefined : from('B2.netItc')));
+  t12.data('12B', `${T12_LABEL.B} (+)`, ...vtTot(W.t12.B, over12('B'), false));
+  t12.data('12C', `${T12_LABEL.C} (−)`, ...vtTot(W.t12.C, over12('C'), false, over12('C') ? undefined : from('D1.10–13.13')));
+  t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vtTot(W.t12.D, undefined, false));
+  t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t12.E, 'portal', false) : vtTot(W.t12.E, undefined, false, from('D1.7.J'))));
+  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vtTot(W.t12.F, undefined, false), just('gstr9c.12F'));
   reasons('13', 'Reasons for un-reconciled difference in ITC', C.t13Reasons, 'gstr9c.12F');
 
   p.h3('Reconciliation of ITC declared in annual return (GSTR-9) with ITC availed on expenses as per audited annual financial statement or books of account', '14');
-  const t14 = p.table([['No.', 'Description', ...V_HEAD, 'Justification']], { keyCols: 2 });
+  const t14 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });
   // Table 14 is the ITC by expense head of the GSTR 9C working (C3), row for row.
-  T14_ROWS.forEach((r) => t14.row(r.k === 'A2' ? 'subtotal' : 'data', [`14${r.k}`, r.label, ...vt(W.t14.rows[r.k], undefined, true, from(`C3.${r.k}`))]));
-  t14.total('14R', 'Total amount of eligible ITC availed', ...vt(W.t14.R, undefined, true, from('C3.R')));
-  t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vt(W.t14.S, 'portal', false) : vt(W.t14.S, undefined, false, from('D1.7.J'))));
+  T14_ROWS.forEach((r) => t14.row(r.k === 'A2' ? 'subtotal' : 'data', [`14${r.k}`, r.label, ...vtTot(W.t14.rows[r.k], undefined, true, from(`C3.${r.k}`))]));
+  t14.total('14R', 'Total amount of eligible ITC availed', ...vtTot(W.t14.R, undefined, true, from('C3.R')));
+  t14.data('14S', 'ITC claimed in annual return (GSTR-9)', ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t14.S, 'portal', false) : vtTot(W.t14.S, undefined, false, from('D1.7.J'))));
   // 14T is S − R, the sign C3's T (R − S) reverses: computed here, not linked.
-  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vt(W.t14.T, undefined, false), just('gstr9c.14T'));
+  t14.total('14T', 'Un-reconciled ITC (S − R)', ...vtTot(W.t14.T, undefined, false), just('gstr9c.14T'));
   reasons('15', 'Reasons for un-reconciled difference in ITC', C.t15Reasons, 'gstr9c.14T');
 
   p.h3('Tax payable on un-reconciled difference in ITC (due to reasons specified in Tables 13 and 15 above)', '16');
@@ -1853,7 +1942,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   return paper(c, {
     ref: 'D2', title: 'GSTR-9C — Reconciliation statement (official tables)', sheet: 'D2 GSTR-9C', phase: 'returns', master: '— (9C offline utility)',
     source: 'Source: the working (books, GSTR-9) as the GSTR-9C step prefills it, with the figures typed over there — GSTR-9C offline utility tables 5–16 and Part V',
-    widths: [8, 80, 18, 18, 18, 18, 18, 48],
+    widths: [8, 80, 18, 18, 18, 18, 18, 48, 48],
   }, p);
 }
 
@@ -1969,9 +2058,10 @@ function payables(c: Ctx): WorkingPaper {
   });
   if ((P.drc03Lines ?? []).length) {
     p.h2('BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03');
-    p.note('Shown beside the payable, not added to it: the clause 9 difference and the Annexure-3 rows already carry this tax.');
+    p.note('Each difference counted once, only the tax owed (a head running the other way owes nothing), less what Table 12 shows reversed next FY. What the clause 9 difference and Annexure-3 rows 1, 3 and 4 do not already carry for it is added as its own line (Annexure-3, voluntary DRC-03).');
     const dl = p.table(hd, { keyCols: 1 });
     P.drc03Lines.forEach((l) => line(dl, 'data', l.label, l.tax));
+    if (P.drc03Tax) line(dl, 'total', 'TO PAY BY DRC-03, EACH DIFFERENCE ONCE (A MONTH AND ITS YEAR LINE ARE THE SAME DIFFERENCE)', P.drc03Tax);
   }
 
   p.h2('SET-OFF REGISTER');
@@ -2114,7 +2204,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     cover(ctx),
     signOff(ctx),
     plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx),
-    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
+    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);
   const d2a = w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];

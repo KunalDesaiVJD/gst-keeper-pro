@@ -27,7 +27,7 @@ import {
 } from '@/lib/postImport2B';
 import {
   OPEN_MONTH, PRIOR_MONTH_MSG, PRIOR_MONTH_MANAGER_MSG, PRIOR_MONTH_DOCS_MSG, applyPriorBooks, canChangePriorBooks, describePriorPreview,
-  fetchTwobMonthState, isPriorPeriod, monthName, previewAndApplyPriorSave, refusalLines, type TwobChange, type TwobMonthState,
+  fetchReopenableReturn, fetchTwobMonthState, isPriorPeriod, monthName, periodKey, reopenFiled, previewAndApplyPriorSave, refusalLines, type TwobChange, type TwobMonthState,
 } from '@/lib/twobPriorMonth';
 import {
   bookSaveTouchesLedger, catchUpMonth, catchUpRefusalLines, catchUpSkippedLines, deleteImported2BMonth, describeCatchUp, docChangeTouchesLedger,
@@ -60,6 +60,7 @@ import { KpiTile, Note } from '@/components/gstr9/ui';
 import {
   WS_PAGE, WS_BTN, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL, WS_FILTER_LABEL, WS_CONTROL,
 } from '@/components/workspace/theme';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 // The "Import 2B" tab. Import the portal's GSTR-2B .xlsx into the
 // twob_import_docs staging table (the whole B2B family: invoices, supplier
@@ -264,6 +265,7 @@ const CREDIT_NOTE_SHEETS = ['B2B-CDNR', 'B2B-CDNRA'];
 
 const UNSAVED_MSG = 'Save or discard your row-action changes before importing.';
 /** A row (or dialog) of a (client, month) no longer selected acts on nothing (verification round 3). */
+const BOOK_ENTRY_NOT_YOURS_MSG = 'only the firm\'s staff, or this client\'s own login, record book entries for this client.';
 const OTHER_VIEW_MSG = 'That row belongs to another client or month than the one now selected. Nothing was saved; the page shows the month selected.';
 /** Why an Import 2B control is off for this row: saving it would change the 2B Reconciliation ledger, as Post did (docs §15). */
 const NEEDS_POST_MSG = 'Needs the Import 2B & post permission: saving this would change the 2B Reconciliation ledger. Ask a GST Manager to add it to your position.';
@@ -593,6 +595,11 @@ const Import2BTab: React.FC = () => {
   // Zone 4's three sub-tables can each run to dozens of rows — collapsible,
   // open by default.
   const [zone4Open, setZone4Open] = useState({ reclaim: true, bookEntry: true, booked: true, expensedOut: true });
+  // Awaiting book entry: the rows whose book entry is being saved, and why
+  // the last one was not saved, kept on screen (a toast alone was missed:
+  // "the Book Entry drop-down cannot be selected", Navratna S G Highway, Nov-26).
+  const [bookingIds, setBookingIds] = useState<ReadonlySet<string>>(new Set());
+  const [bookEntryRefusal, setBookEntryRefusal] = useState<string | null>(null);
   // Zone 1 (imported 2B) and Zone 2 (books register) are the biggest tables
   // on this page — collapsible for the same reason as Zone 4.
   const [zone1Open, setZone1Open] = useState(true);
@@ -624,6 +631,12 @@ const Import2BTab: React.FC = () => {
   // the one door (twob_prior_books_apply), with a preview first.
   const isPrior = monthState.isPrior;
   const canPriorBooks = canChangePriorBooks(can);
+  // A filed month whose own GSTR-3B was taken off Filed (no ARN left) can be
+  // reopened here by whoever holds the duty Reopen a filed month; Unlock on
+  // Filing Status alone keeps the ARN, so the month stays filed (docs §13).
+  const canReopenMonth = can('reopen_filed_month');
+  const [reopenable, setReopenable] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
   // A client's own login sets the 2B documents' Action and saves it on its
   // own GSTIN like staff (the firm, 20 Nov 2026); the database accepts that
   // client as the actor for its own rows (20261120100000). The books
@@ -652,6 +665,13 @@ const Import2BTab: React.FC = () => {
   const mayDeleteBookRows = canDelete2BRows() || isOwnClient;
   const booksWriteLocked = booksReadOnly || isImporting;
   const confirm = useConfirm();
+  useEffect(() => {
+    let live = true;
+    setReopenable(null);
+    if (!monthState.isPrior || !canReopenMonth || !selectedClient || !selectedMonth) return;
+    fetchReopenableReturn(selectedClient, selectedMonth).then((rt) => { if (live) setReopenable(rt); });
+    return () => { live = false; };
+  }, [monthState.isPrior, canReopenMonth, selectedClient, selectedMonth]);
 
   const monthOptions = useMemo(() => {
     const months: { value: string; label: string }[] = [];
@@ -730,6 +750,7 @@ const Import2BTab: React.FC = () => {
     const overtaken = () => seq !== loadSeq.current;
     setSelected(new Set());
     setBulkValue('');
+    setBookEntryRefusal(null);
     if (!selectedClient || !selectedMonth) {
       setTwoBDocs([]); setBooks([]); setRcmHidden(0); setLastImportedAt(null); setImporterName(null); setMonthState(OPEN_MONTH);
       setPendingBills2B([]); setPendingBillsBooks([]); setExpensedOutItems([]); setBookedItems([]); setLinkedEntries(new Map()); setLinkedDocEntries(new Map());
@@ -1134,7 +1155,13 @@ const Import2BTab: React.FC = () => {
     if (importingRef.current) return true;
     if (!selectedClient || !selectedMonth) return false;
     try {
-      const held = (await navigator.locks?.query?.())?.held || [];
+      // Never wait on the browser's lock list for ever: a write that hangs
+      // here does nothing and says nothing (the database still refuses a
+      // write over a running import's rows).
+      const query = navigator.locks?.query?.();
+      if (!query) return false;
+      const snapshot = await Promise.race([query, new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+      const held = snapshot?.held || [];
       return held.some((l) => l.name === importLockName(selectedClient, selectedMonth));
     } catch {
       return false;
@@ -1828,7 +1855,7 @@ const Import2BTab: React.FC = () => {
     if (!selectedClient || !selectedMonth) { toast.error('Select a client and month first'); return; }
     if (isPrior) { toast.error(PRIOR_MONTH_DOCS_MSG); return; }
     if (pendingCount > 0) { toast.error(UNSAVED_MSG); return; }
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension, then reload this page.'); return; }
+    if (!extReady) { noPortalLinkToast('do this'); return; }
     window.postMessage({ __gstkPull2B: { clientId: selectedClient, period_month: selectedMonth, actorId: user?.id ?? null } }, window.location.origin);
     toast.info('Opening the portal in a new tab — type the CAPTCHA there; the GSTR-2B will import here automatically when it finishes.');
   };
@@ -1960,6 +1987,46 @@ const Import2BTab: React.FC = () => {
       candidateLabel: 'GSTR-2B invoice or debit note',
       pendingId: row.id,
     });
+  };
+
+  // Reopen a filed month whose own GSTR-3B is no longer Filed on Filing
+  // Status (twob_reopen_filed, with a reason; the duty Reopen a filed month).
+  const reopenMonth = async () => {
+    if (!reopenable || !canReopenMonth || !user?.id || !selectedClient || !selectedMonth) return;
+    const clientId = selectedClient;
+    const period = selectedMonth;
+    let reason = '';
+    const ok = await confirm({
+      title: `Reopen ${monthName(period)} for Import 2B and 2B Reconciliation?`,
+      description: (
+        <>
+          Its {reopenable} is no longer Filed on Filing Status. Reopened, the month opens again for everyone (unless a later month is filed): the 2B actions, Pull, Import and Delete 2B work as in any open month. A pull that finds the return filed on the portal marks it Filed again, and the month is filed again.
+          <br /><br />
+          <textarea
+            className="w-full rounded-md border bg-background p-2 text-sm text-foreground"
+            rows={3}
+            placeholder="Why is the month reopened?"
+            onChange={(e) => { reason = e.target.value; }}
+          />
+        </>
+      ),
+      confirmText: 'Reopen',
+      destructive: true,
+    });
+    if (!ok) return;
+    if (!reason.trim()) { toast.error('Write why the month is reopened. Nothing was reopened.'); return; }
+    setReopening(true);
+    try {
+      const state = await reopenFiled(user.id, clientId, reopenable, period, reason.trim());
+      toast.success(state.isPrior
+        ? `${monthName(period)} is no longer recorded as filed, but a later month is filed, so it stays a filed month here.`
+        : `${monthName(period)} is open again for Import 2B and 2B Reconciliation.`, { duration: 10000 });
+      await fetchAll();
+    } catch (err) {
+      toast.error(`Nothing was reopened: ${(err as Error).message}`);
+    } finally {
+      setReopening(false);
+    }
   };
 
   const confirmReclaim = async (pendingId: string, docId: string) => {
@@ -2586,6 +2653,14 @@ const Import2BTab: React.FC = () => {
   // or the Firm Admin, through the door (its Not in Books side follows the
   // filed 2B and is named).
   const currentLabel = useMemo(() => periodMonthLabel(selectedMonth), [selectedMonth]);
+  // Why Awaiting book entry's buttons are off, said on screen (null: on).
+  const bookEntryLockReason: string | null = isPrior
+    ? PRIOR_MONTH_DOCS_MSG
+    : !(isStaff || isOwnClient)
+      ? BOOK_ENTRY_NOT_YOURS_MSG
+      : isImporting
+        ? 'this month is being imported. The buttons come back when the import ends.'
+        : null;
   const stepLine = useMemo(() => outOfStepLine(outOfStep, isPrior), [outOfStep, isPrior]);
   const canCatchUp = !!stepLine?.actionable && (isStaff || isOwnClient) && !isImporting
     && (isPrior ? canPriorBooks : (canWork2BImport() || isOwnClient));
@@ -2735,20 +2810,31 @@ const Import2BTab: React.FC = () => {
     if (row) setPendingBills2B((prev) => [{ ...row, reclaim_month: null, reclaim_subtype: null }, ...prev]);
   };
 
-  const setPendingBookEntry = async (id: string, value: 'blank' | 'current') => {
-    if (readOnly) { toast.error(PRIOR_MONTH_DOCS_MSG); return; }
+  // Records "Booked in <this month>" on an Awaiting book entry row. Every
+  // refusal is said in a toast and kept on screen above the table.
+  const setPendingBookEntry = async (id: string) => {
+    const refuse = (m: string) => { toast.error(m, { duration: 12000 }); setBookEntryRefusal(m); };
+    if (bookingIds.has(id)) return;
+    if (readOnly) { refuse(isPrior ? PRIOR_MONTH_DOCS_MSG : BOOK_ENTRY_NOT_YOURS_MSG); return; }
     const scope = pendingScope();
-    if (!scope) return;
-    if (await importRunning()) { toast.error(IMPORT_RUNNING_MSG); return; }
-    const label = periodMonthLabel(scope.period);
-    const patch = value === 'blank' ? { book_entry_month: null } : { book_entry_month: label };
-    const res = await updatePendingEntry('bills_not_in_books', id, patch, user?.id, scope, EXPECT_AWAITING_BOOK_ENTRY);
-    if (!res.ok) { toast.error(res.gone ? res.message : 'Save failed: ' + res.message, { duration: 12000 }); if (res.gone) await fetchAll(); return; }
-    if (value !== 'blank') toast.success('Book entry recorded.');
-    if (!isCurrentView(scope.clientId, scope.period)) return;
-    const row = pendingBillsBooks.find((r) => r.id === id);
-    setPendingBillsBooks((prev) => prev.filter((r) => value === 'blank' ? true : r.id !== id));
-    if (value !== 'blank' && row) setBookedItems((prev) => [{ ...row, book_entry_month: label }, ...prev]);
+    if (!scope) { setBookEntryRefusal(OTHER_VIEW_MSG); return; }
+    setBookingIds((prev) => new Set(prev).add(id));
+    try {
+      if (await importRunning()) { refuse(IMPORT_RUNNING_MSG); return; }
+      const label = periodMonthLabel(scope.period);
+      const res = await updatePendingEntry('bills_not_in_books', id, { book_entry_month: label }, user?.id, scope, EXPECT_AWAITING_BOOK_ENTRY);
+      if (!res.ok) { refuse(res.gone ? res.message : 'Save failed: ' + res.message); if (res.gone) await fetchAll(); return; }
+      toast.success('Book entry recorded.');
+      setBookEntryRefusal(null);
+      if (!isCurrentView(scope.clientId, scope.period)) return;
+      const row = pendingBillsBooks.find((r) => r.id === id);
+      setPendingBillsBooks((prev) => prev.filter((r) => r.id !== id));
+      if (row) setBookedItems((prev) => [{ ...row, book_entry_month: label }, ...prev]);
+    } catch (err) {
+      refuse('Save failed: ' + errMsg(err));
+    } finally {
+      setBookingIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
+    }
   };
 
   // Undo a book entry (Booked this period): the entry is back in Awaiting
@@ -3084,6 +3170,19 @@ const Import2BTab: React.FC = () => {
       {isPrior && selectedClient && selectedMonth && (
         <Note tone="warn">
           <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" /> {canPriorBooks ? PRIOR_MONTH_MANAGER_MSG : PRIOR_MONTH_MSG}</span>
+          {canReopenMonth && (reopenable ? (
+            <span className="mt-1.5 flex flex-wrap items-center gap-2">
+              <span>Its {reopenable} is no longer Filed on Filing Status, so you can reopen the month here.</span>
+              <Button size="sm" variant="outline" className="h-7" disabled={reopening} onClick={() => { void reopenMonth(); }}>
+                {reopening ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Lock className="mr-1 h-3.5 w-3.5" />}
+                Reopen this month
+              </Button>
+            </span>
+          ) : monthState.priorThrough && periodKey(monthState.priorThrough) > periodKey(selectedMonth) ? (
+            <span className="mt-1.5 block">It stays filed because {monthName(monthState.priorThrough)} is filed. Reopen that month first on Filing Status.</span>
+          ) : (
+            <span className="mt-1.5 block">Unlocking the GSTR-3B keeps its ARN, so the month stays filed here. To change it, take the return off Filed on Filing Status (Take off Filed); then reopen the month here.</span>
+          ))}
         </Note>
       )}
       {!isPrior && isStaff && !canWork2BImport() && selectedClient && selectedMonth && (
@@ -3707,6 +3806,11 @@ const Import2BTab: React.FC = () => {
                       </p>
                     </CollapsibleTrigger>
                     <CollapsibleContent>
+                    {(bookEntryLockReason || bookEntryRefusal) && (
+                      <Note tone="warn" className="mb-2">
+                        {bookEntryLockReason ? `Book Entry is off: ${bookEntryLockReason}` : `Book entry not saved: ${bookEntryRefusal}`}
+                      </Note>
+                    )}
                     <ScrollArea className={SCROLL_CLS}>
                       <div className="min-w-[900px]">
                         <table className={TABLE_CLS}>
@@ -3735,15 +3839,16 @@ const Import2BTab: React.FC = () => {
                                 <td className={WS_TD_NUM}>{num(r.input_sgst)}</td>
                                 <td className={WS_TD}>{r.bill_in_2b_month || '-'}</td>
                                 <td className={WS_TD}>
-                                  <select
-                                    className={rowSelectCls}
-                                    disabled={writeLocked}
-                                    value={r.book_entry_month ? 'current' : 'blank'}
-                                    onChange={(e) => setPendingBookEntry(r.id, e.target.value as 'blank' | 'current')}
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 w-full text-xs"
+                                    disabled={writeLocked || bookingIds.has(r.id)}
+                                    title={bookEntryLockReason ?? `Record that the client booked this document in ${currentLabel}`}
+                                    onClick={() => setPendingBookEntry(r.id)}
                                   >
-                                    <option value="blank">-</option>
-                                    <option value="current">Booked in {currentLabel}</option>
-                                  </select>
+                                    {bookingIds.has(r.id) ? 'Saving…' : `Booked in ${currentLabel}`}
+                                  </Button>
                                 </td>
                               </tr>
                             ))}

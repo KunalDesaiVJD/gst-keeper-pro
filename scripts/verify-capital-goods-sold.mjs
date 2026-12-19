@@ -120,6 +120,17 @@ t('year summary: routes land where they should, not-in-books and outside-P&L tra
   assert.deepEqual(s.table4.b2c, { t: 200000, i: 0, c: 18000, s: 18000, x: 0 });
   assert.equal(s.payable, 189000);
 });
+t('DRC-03 route: out of 7H, to Payables; posted in books takes back the books gap (18 Dec 2026)', () => {
+  const base = { invoiceDate: '2022-06-15', itc: T(180000), disposalDate: '2025-09-10', disposalValue: 200000, rate: 18, shortfallRoute: 'drc03' };
+  const s = C.summariseCgYear([asset({ ...base, id: 'd1', postedInBooks: true }), asset({ ...base, id: 'd2' })], '2025-26');
+  assert.deepEqual(s.reversal, T());
+  assert.deepEqual(s.drc03, T(54000));
+  assert.deepEqual(s.drc03Payable, T(54000));
+  assert.deepEqual(s.notInBooks, T(-27000));
+  const legacy = C.summariseCgYear([asset({ ...base, id: 'd1', postedInBooks: true })], '2025-26', { drc03In7H: true });
+  assert.deepEqual(legacy.reversal, T(27000));
+  assert.deepEqual(legacy.drc03Payable, T());
+});
 t('extra output tax on a sale outside the Sales ledgers goes to Table 4', () => {
   const s = C.summariseCgYear([asset({ invoiceDate: '2022-06-15', itc: T(180000), disposalDate: '2025-09-10', disposalValue: 200000, rate: 18, shortfallRoute: 'output_tax' })], '2025-26');
   assert.deepEqual(s.table4.b2b, { t: 200000, i: 27000, c: 18000, s: 18000, x: 0 });

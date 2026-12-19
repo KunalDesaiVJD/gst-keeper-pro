@@ -192,9 +192,8 @@ INSERT INTO public.gst_duties (key, module, label, risk, needs, description, sor
   ('approve_direct_filing', 'returns', 'Approve direct filing', 'critical', 'module_filing_status', 'Decide requests to file a return directly on the portal, past the app', 400),
   ('decide_pull_conflict', 'returns', 'Decide pull conflicts', 'sensitive', 'module_filing_status', 'Accept or refuse a pulled filing that differs from what the app holds', 410),
   ('module_annual_return', 'annual', 'Open Annual Return', 'routine', NULL, 'GSTR-9 / 9C workings: prepare and verify the workings allotted to them', 420),
-  ('allot_annual', 'annual', 'Allot annual workings', 'sensitive', 'module_annual_return', 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw others'' sign-offs before a review starts', 430),
+  ('allot_annual', 'annual', 'Allot annual workings', 'sensitive', 'module_annual_return', 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw or send back others'' sign-offs', 430),
   ('review_lock_annual', 'annual', 'Review & lock annual workings', 'critical', 'module_annual_return', 'Verify any working, review and lock the year', 440),
-  ('return_annual_working', 'annual', 'Return annual workings for changes', 'sensitive', 'module_annual_return', 'Return a GSTR-9 / 9C working under review to its preparer or verifier for changes; only that person can edit it until they submit it again', 445),
   ('override_annual_signoff', 'annual', 'Lock past the three-person rule', 'critical', 'module_annual_return', 'Review and lock a working the reviewer prepared or verified, with a reason', 450),
   ('edit_annual_source_figures', 'annual', 'Type over source figures', 'critical', 'module_annual_return', 'Type over a figure that comes from the portal or another working', 460),
   ('edit_annual_gstr1a_effect', 'annual', 'GSTR-1A effect', 'sensitive', 'module_annual_return', 'Type the GSTR-1A effect on GSTR-9 Tables 4 and 5', 470),
@@ -361,8 +360,6 @@ WITH seed(level, duty) AS (VALUES
   ('gst_manager', 'allot_annual'),
   ('firm_admin', 'review_lock_annual'),
   ('gst_manager', 'review_lock_annual'),
-  ('firm_admin', 'return_annual_working'),
-  ('gst_manager', 'return_annual_working'),
   ('firm_admin', 'override_annual_signoff'),
   ('firm_admin', 'edit_annual_source_figures'),
   ('firm_admin', 'edit_annual_gstr1a_effect'),
@@ -1140,8 +1137,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 10. Checks (each should return the value in its comment)
 -- ---------------------------------------------------------------------------
--- SELECT count(*) FROM public.gst_duties;                                       -- 110
--- SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin';      -- 110 less what the firm untick
--- SELECT count(*) FROM public.gst_level_duties WHERE level = 'gst_manager';     -- 87 on day one
+-- SELECT count(*) FROM public.gst_duties;                                       -- 109
+-- SELECT count(*) FROM public.gst_level_duties WHERE level = 'firm_admin';      -- 109 less what the firm untick
+-- SELECT count(*) FROM public.gst_level_duties WHERE level = 'gst_manager';     -- 86 on day one
 -- SELECT count(*) FROM public.gst_level_duties WHERE level = 'employee';        -- 10 on day one
 -- SELECT public.client_approver_level('firm_admin'), public.client_approver_level('gst_manager');  -- t, f

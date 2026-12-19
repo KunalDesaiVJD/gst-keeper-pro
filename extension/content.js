@@ -1,7 +1,8 @@
 // Runs on *.gst.gov.in pages. Driven by a small state machine kept in
 // chrome.storage (survives navigations). Steps: login -> filing -> ledger -> done.
 // Because this executes in the user's OWN browser on their normal IP, the portal
-// treats it as a normal user (no datacenter firewall block). CAPTCHA stays human.
+// treats it as a normal user (no datacenter firewall block). The Helper can
+// solve a login CAPTCHA; a person can enter it when needed.
 (async () => {
   const JOB_KEY = 'gstk_active_job';
   const store = chrome.storage.local;
@@ -169,6 +170,17 @@
     el.value = val;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function loginCaptchaImage() {
+    const image = $('#imgCaptcha');
+    if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) return null;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      return canvas.toDataURL('image/png');
+    } catch (e) { return null; }
   }
   function selectByText(sel, textStart) {
     const s = $(sel);
@@ -667,6 +679,7 @@
     // bounce and error paths above report themselves. Its page still waits.
     const failPush = pushFailer(job);
     if (failPush) { await failPush(job, 'The portal login did not complete, so nothing was pushed: ' + (bannerWords() || 'no answer from the portal') + '.'); return; }
+    if (job.mode === 'login') { await clearJob(); return; }
     if (job.periodIdx + 1 < job.periods.length) {
       job.periodIdx++;
       job.period = job.periods[job.periodIdx];
@@ -746,10 +759,21 @@
   // CAPTCHA the portal kept rejecting is 'captcha_failed' and an unexpected
   // page 'portal_error', so neither reads as a password issue anywhere.
   async function logLoginFailure(job, cur, message, reason) {
+    await reportPortalLogin(job, 'failed', message || 'The GST portal login did not complete.');
     const why = reason || 'login_failed';
     job.pqFail = 'Login did not complete: ' + (message || why); // 0.20.0: a queued Pull reports this job failed
     try { await GSTKdb.logClientSync(cur.clientId, 'login_failed', 'failed', message || null); } catch (e) { /* diagnostic only */ }
     if (ledgerJob(job)) { try { await GSTKdb.logStep(job.runId, cur.clientId, 'login', 'failed', why, message || null); } catch (e) { /* diagnostic only */ } }
+  }
+
+  async function reportPortalLogin(job, status, message) {
+    if (job.mode !== 'login') return;
+    const client = job.clients && job.clients[0];
+    try { await store.set({ gstk_portal_login_status: {
+      requestId: job.requestId || null, clientId: client && client.clientId,
+      clientName: client && client.creds && client.creds.name,
+      status, ...(message ? { message } : {}), at: Date.now(),
+    } }); } catch (e) { /* the portal job can still continue without page status */ }
   }
 
   // ── 0.8.1: a refused password ends the client, once ──────────────────────
@@ -1178,6 +1202,7 @@
         // Simple login from the Clients → Credentials "Login" button: log in and
         // stop on the portal, no return/ledger navigation.
         banner('Logged in ✓ — ' + cur.creds.name + '. You are on the GST portal; this tab is yours now.', '#16a34a');
+        await reportPortalLogin(job, 'success');
         await clearJob();
       } else if (job.mode === 'noticeopen') {
         // From a Notices Dashboard row's "Portal" icon: log in and land on
@@ -1211,6 +1236,7 @@
       + (gstr1Attached(job) ? ' The GSTR-1 JSON was already uploaded (' + istTime(job.gstr1.attached.at) + '): this login only reads its status; the JSON is not sent again.' : ''));
     if (!(await waitFor('#username'))) {
       banner('Login form did not load — reload the page.', '#dc2626');
+      if (job.mode === 'login') { await reportPortalLogin(job, 'failed', 'The GST portal login form did not load.'); await clearJob(); }
       if (job.runner) await runnerEnd(job, 'retry', 'portal_error', 'The portal login page did not load.');
       return;
     }
@@ -1234,6 +1260,7 @@
     if (!portalPass) {
       if (passProblem) banner('Could not read the GST portal password for ' + cur.creds.name + ': ' + passProblem, '#dc2626');
       else banner('No saved GST portal password for ' + cur.creds.name + ' — update it in Edit Client.', '#dc2626');
+      if (job.mode === 'login') { await reportPortalLogin(job, 'failed', passProblem || 'No saved GST portal password for this client.'); await clearJob(); }
       // Nobody is at a scheduled sync to read the banner: it goes in the run ledger, and the client fails with it.
       if (job.runner) { await logLoginFailure(job, cur, passProblem ? 'Could not read the saved portal password: ' + passProblem : 'No saved GST portal password for this client.'); await advance(job); }
       // 0.8.6: nor at a push, whose page waits for a result.
@@ -1323,6 +1350,7 @@
           settled = true;
           cap.removeEventListener('input', onInput);
           cap.removeEventListener('keydown', onKey);
+          document.documentElement.removeAttribute('data-gstk-helper-captcha');
           clearTimeout(giveUp);
           if (poll) clearInterval(poll);
           resolve(filled);
@@ -1339,6 +1367,7 @@
         const onKey = (e) => { if (e.isTrusted) keyed = true; };
         cap.addEventListener('input', onInput);
         cap.addEventListener('keydown', onKey);
+        document.documentElement.setAttribute('data-gstk-helper-captcha', 'ready');
         // The office agent waits for this before it shows the CAPTCHA on the wall.
         if (job.agent) document.documentElement.setAttribute('data-gstk-captcha', 'ready');
         // A scheduled job also takes a box the CAPTCHA extension filled before
@@ -1367,8 +1396,32 @@
       return;
     }
     if (!autoFilled) {
+      await reportPortalLogin(job, 'manual_required', 'Enter the CAPTCHA in the portal window and press Login.');
       banner('Type the CAPTCHA and press Login yourself — auto-submit only kicks in for a scripted/OCR fill.' + progress, '#2563eb');
       return; // Human takes it from here; their own click navigates the page and re-runs this script.
+    }
+    if (cap && cap.gstkSolvedImage) {
+      // The portal can replace the image after an input event. An answer for
+      // the previous image must never be submitted with the new challenge.
+      await sleep(500);
+      if (loginCaptchaImage() !== cap.gstkSolvedImage) {
+        setVal(cap, '');
+        delete cap.gstkSolvedImage;
+        job.captchaImageRefreshes = (job.captchaImageRefreshes || 0) + 1;
+        await setJob(job);
+        if (job.captchaImageRefreshes < 3) {
+          banner('The portal refreshed its CAPTCHA. Solving the new image…' + progress);
+          location.reload();
+        } else {
+          await reportPortalLogin(job, 'manual_required', 'The portal refreshed its CAPTCHA repeatedly. Enter the current CAPTCHA in the portal window.');
+          banner('The portal kept refreshing its CAPTCHA. Enter it and press Login yourself.' + progress, '#2563eb');
+        }
+        return;
+      }
+      if (job.captchaImageRefreshes) {
+        delete job.captchaImageRefreshes;
+        await setJob(job);
+      }
     }
     const btn =
       $$('button').find((b) => /login/i.test(b.textContent || '') && /btn-primary/.test(b.className || '')) ||
@@ -1392,6 +1445,9 @@
       notePress(cur);
       btn.click();
       settleAutoLogin(job, cur, progress, portalPass, before, guard).catch(() => { /* the watchdog ends a stuck client */ });
+    } else if (job.mode === 'login') {
+      await reportPortalLogin(job, 'failed', 'The GST portal Login button was not found.');
+      await clearJob();
     }
     // Page navigates; next content-script load (step still 'login') re-checks isLoggedIn().
   }
@@ -1561,22 +1617,54 @@
   // Waits for the PDF the click produces and keeps the first one that is the
   // filed return showing the ARN (GSTKFiledPdf, filedpdf.js). A System
   // generated summary, a GSTR-1A or another month's return is passed over.
+  // 0.21.9: when nothing has come by half the wait, the control is clicked
+  // once more (the portal can take the first click while still busy), and a
+  // wait that ends with nothing names what the portal showed on screen after
+  // the click (an error or alert that was not there before), so the row says
+  // why instead of only "no PDF came".
+  function visibleNotes() {
+    const sel = '.alert, .alert-danger, .alert-warning, .err, .error, .text-danger, .toast, .toast-message, .modal.in .modal-body, .modal.show .modal-body, [role="alert"]';
+    const out = new Set();
+    for (const el of $$(sel)) {
+      if (!el || el.offsetParent === null) continue;
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t && t.length > 3) out.add(t.slice(0, 220));
+    }
+    return out;
+  }
   function captureFiledPdf(clickEl, want, ms) {
     return new Promise((resolve) => {
       let done = false;
       let lastReason = null;
-      const finish = (r) => { if (done) return; done = true; window.removeEventListener('message', onMsg); clearTimeout(timer); resolve(r); };
+      let got = 0;
+      const helperNotes = new Set(); // what the Helper saw (a window the portal opened, a document it downloaded)
+      const before = visibleNotes();
+      const finish = (r) => { if (done) return; done = true; window.removeEventListener('message', onMsg); clearTimeout(timer); clearTimeout(again); resolve(r); };
       const onMsg = async (e) => {
         if (!ownPageMsg(e)) return;
+        if (e.data && typeof e.data.__gstkHelperNote === 'string') { helperNotes.add(e.data.__gstkHelperNote.slice(0, 200)); return; }
         const d = e.data && e.data.__gstkPdf;
         if (!d || done) return;
+        got++;
         let v;
         try { v = await globalThis.GSTKFiledPdf.checkDataUrl(d, want); } catch (err) { v = { ok: false, reason: 'The PDF could not be checked (' + ((err && err.message) || err) + ').' }; }
         if (v.ok) finish({ dataUrl: d, check: v });
         else lastReason = v.reason;
       };
       window.addEventListener('message', onMsg);
-      const timer = setTimeout(() => finish({ dataUrl: null, check: null, reason: lastReason || 'No PDF came from the portal\'s download.' }), ms);
+      const again = setTimeout(() => {
+        if (done || got) return;
+        try { if (clickEl && clickEl.isConnected) clickEl.click(); } catch (e) { /* the wait goes on */ }
+      }, Math.round(ms / 2));
+      const timer = setTimeout(() => {
+        if (lastReason) { finish({ dataUrl: null, check: null, reason: lastReason }); return; }
+        const shown = [...visibleNotes()].filter((t) => !before.has(t)).concat([...helperNotes]);
+        const secs = Math.round(ms / 1000);
+        const reason = shown.length
+          ? 'No PDF came from the portal\'s download in ' + secs + ' s (clicked twice). Seen: ' + shown.join(' | ').slice(0, 300)
+          : 'No PDF came from the portal\'s download in ' + secs + ' s (clicked twice; the portal showed no message). Pull again, or download it on the portal to see whether the portal gives it.';
+        finish({ dataUrl: null, check: null, reason });
+      }, ms);
       clickEl.click();
     });
   }
@@ -1716,7 +1804,7 @@
     job.pdfClicked = true;
     job.ret = r0;
     await setJob(job);
-    const captured = await captureFiledPdf(directDl, { arn, returnType: ret.return_type }, 20000);
+    const captured = await captureFiledPdf(directDl, { arn, returnType: ret.return_type }, 40000);
     await saveCheckedReturn(job, cur, r0, captured);
   }
 
@@ -1806,7 +1894,7 @@
     banner('Downloading the ' + ret.return_type + ' PDF and checking it…');
     job.viewClicked = true;
     await setJob(job);
-    const captured = await captureFiledPdf(dl, { arn, returnType: ret.return_type }, 25000);
+    const captured = await captureFiledPdf(dl, { arn, returnType: ret.return_type }, 60000);
     await saveCheckedReturn(job, cur, ret, captured);
   }
 
@@ -3636,11 +3724,11 @@
   // reverting the programmatic date set, the portal kept its default period, and we
   // happily parsed that period's opening balance. Now we verify the dates stuck AND
   // that the grid reloaded for them — otherwise we refuse to save anything.
-  async function loadLedgerPeriod(period, toOverride) {
+  async function loadLedgerPeriod(period, toOverride, fromOverride) {
     const [mm, yyyy] = String(period).split('/').map((n) => parseInt(n, 10));
     const lastDay = new Date(yyyy, mm, 0).getDate();
     const p2 = (n) => String(n).padStart(2, '0');
-    const from = '01/' + p2(mm) + '/' + yyyy;
+    const from = fromOverride || ('01/' + p2(mm) + '/' + yyyy);
     const to = toOverride || (p2(lastDay) + '/' + p2(mm) + '/' + yyyy);
 
     const [fEl, tEl] = findDateInputs();
@@ -3658,6 +3746,10 @@
 
     const go = $('button.btn-primary.mar-0') || $$('button').find((b) => /^go$/i.test((b.textContent || '').trim()));
     if (!go) return { ok: false, from, to, why: 'GO button not found' };
+    // 0.21.10: an empty range prints "No Data found for the selected period"
+    // instead of the period line (Sitaram, Nov 2026). Only words that came up
+    // after this GO count, so a message left from an earlier range does not.
+    const emptyBefore = ledgerSaysNoRecords(document.body && document.body.innerText);
     go.click();
 
     // The page prints "…details from DD/MM/YYYY To DD/MM/YYYY" — wait for OUR range.
@@ -3669,9 +3761,16 @@
     while (Date.now() - t0 < 20000) {
       const s = shown();
       if (s && s.from === from && s.to === to) return { ok: true, from, to };
+      if (!emptyBefore && Date.now() - t0 > 1500 && ledgerSaysNoRecords(document.body && document.body.innerText)) {
+        return { ok: true, empty: true, from, to };
+      }
       await sleep(400);
     }
     const s = shown();
+    // 0.21.10: the words were there before this GO (an empty range read just
+    // before) and, 20 seconds on, are still the page's only answer: this range
+    // is empty too.
+    if (!s && emptyBefore && ledgerSaysNoRecords(document.body && document.body.innerText)) return { ok: true, empty: true, from, to };
     return { ok: false, from, to, why: s ? ('page is still showing ' + s.from + ' – ' + s.to) : 'the page never confirmed the period' };
   }
 
@@ -3864,7 +3963,38 @@
   // balance row came in 25 seconds, so a page that is still drawing is not
   // read as empty; without such words nothing is saved.
   function ledgerSaysNoRecords(text) {
-    return /\bno\s+(?:records?|data|transactions?|entries|entry|details?)(?:\s+(?:found|available|to\s+display))?\b/i.test(String(text || ''));
+    const t = String(text || '');
+    // 0.21.8: also "Record(s) not found" / "Data not available", the portal's
+    // other wording for an empty range.
+    return /\bno\s+(?:records?|data|transactions?|entries|entry|details?)(?:\s+(?:found|available|to\s+display))?\b/i.test(t)
+      || /\b(?:records?(?:\(s\))?|data|transactions?|entries)\s+(?:(?:is|are)\s+)?(?:not\s+found|not\s+available|unavailable)\b/i.test(t);
+  }
+
+  // 0.21.8: what the portal page says, for a reco pull that saved nothing: its
+  // visible alerts / error lines first, else the start of the page body (at
+  // most 600 characters), so the reason reaches the app.
+  function ledgerPageMessage() {
+    const seen = new Set();
+    const msgs = [];
+    for (const el of $$('.alert, .err, .error, .text-danger, .help-block, [role="alert"], .modal-body')) {
+      if (el.offsetParent === null && !(el.closest && el.closest('.modal.in, .modal.show'))) continue;
+      const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t && !seen.has(t)) { seen.add(t); msgs.push(t); }
+    }
+    const body = ((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').trim();
+    const k = body.search(/credit\s+reversal|reversal\s+and\s+re-?claim/i);
+    const text = msgs.length ? msgs.join(' | ') : (k >= 0 ? body.slice(k) : body);
+    return text.slice(0, 600);
+  }
+
+  // 0.21.8: a Suspended Reco pull that saved nothing writes why (the banner's
+  // words and the page's) through reco_pull_failed, so the reco page shows it
+  // instead of a bare "Not pulled". Only for a pull an app user asked for.
+  async function reportRecoPullFailed(job, cur, reco, reason) {
+    if (!job || !job.actorId || !cur || !cur.clientId) return;
+    try {
+      await GSTKdb.recordRecoPullFailed({ reco, clientId: cur.clientId, period: job.period, actorId: job.actorId, reason, page: ledgerPageMessage() });
+    } catch (e) { /* a note only: the pull already saved nothing */ }
   }
 
   async function handleLedger(job, cur, progress) {
@@ -3872,6 +4002,7 @@
     banner('Reading credit-ledger opening balance…' + progress);
     if (!(await waitFor('#sumlg_frdt', 20000))) {
       banner('Ledger form did not load — moving on.' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'receivable', 'The credit ledger form did not load.');
       job.step = 'reversal';
       await setJob(job);
       location.href = 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger';
@@ -3894,6 +4025,7 @@
     }
     if (!per.ok) {
       banner('Credit ledger: could not load ' + per.from + ' – ' + per.to + ' (' + per.why + '). Skipped so a wrong period is not saved.', '#dc2626');
+      await reportRecoPullFailed(job, cur, 'receivable', 'Could not load ' + per.from + ' to ' + per.to + ': ' + per.why + '.');
       await sleep(2000);
       job.step = 'reversal';
       await setJob(job);
@@ -3958,11 +4090,13 @@
         banner('Credit ledger → opening CGST ' + inr(bal.cgst) + utilNote + drcNote + ' — saved. Now the reversal ledger…' + progress, '#16a34a');
       } catch (e) {
         banner('Credit ledger read, but NOT saved: ' + ((e && e.message) || 'unknown error') + '. Now the reversal ledger…' + progress, '#dc2626');
+        await reportRecoPullFailed(job, cur, 'receivable', 'Read, but the save was refused: ' + ((e && e.message) || 'unknown error') + '.');
         await sleep(2500);
       }
       await sleep(1200);
     } else {
       banner('No credit-ledger opening row — now the reversal ledger…' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'receivable', 'No Opening Balance row on the credit ledger for ' + per.from + ' to ' + per.to + '.');
     }
     job.step = 'reversal';
     await setJob(job);
@@ -3975,7 +4109,12 @@
   async function handleReversal(job, cur, progress) {
     if (!/revreclaimdetledger/.test(url)) { location.href = 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger'; return; }
     banner('Reading ITC-reversal ledger opening…' + progress);
-    if (!(await waitFor('input', 20000))) { banner('Reversal ledger form did not load — moving on.' + progress, '#f59e0b'); await chainOrStop(job, 'ledgers', proceedToLiabilityLedger); return; }
+    if (!(await waitFor('input', 20000))) {
+      banner('Reversal ledger form did not load — moving on.' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'suspended', 'The reversal ledger form did not load.');
+      await chainOrStop(job, 'ledgers', proceedToLiabilityLedger);
+      return;
+    }
     const per = await loadLedgerPeriod(job.period);
     if (!per.ok) {
       debugPanel([
@@ -3986,6 +4125,7 @@
         'Nothing was saved (so a wrong period cannot overwrite your figures).',
       ]);
       banner('Reversal ledger: could not load ' + per.from + ' – ' + per.to + ' (' + per.why + '). Nothing saved — see the diagnostic box.', '#dc2626');
+      await reportRecoPullFailed(job, cur, 'suspended', 'Could not load ' + per.from + ' to ' + per.to + ': ' + per.why + '.');
       await sleep(4000);
       await chainOrStop(job, 'ledgers', proceedToLiabilityLedger);
       return;
@@ -3994,14 +4134,34 @@
     if (await headerShowsOther(job, cur, progress, true)) return;
     // Suspended Reco takes the CLOSING balance of the month's range (the balance
     // after the previous month's return was filed) — confirmed by the user.
-    const bal = await readLedgerBalance('closing');
+    // 0.21.10: the month said "No Data found" (no movement in it). A balance
+    // carried from before would not show, so the 12 months up to this month's
+    // end are read: their closing is this month's closing. Only when they are
+    // empty too is the month saved as nil.
+    let bal = null;
+    let wide = null;
+    if (per.empty) {
+      const [mmW, yyW] = String(job.period).split('/').map((n) => parseInt(n, 10));
+      const startW = new Date(yyW, mmW - 12, 1);
+      const fromW = '01/' + String(startW.getMonth() + 1).padStart(2, '0') + '/' + startW.getFullYear();
+      banner('Reversal ledger: no data for the month — checking the 12 months before for a carried balance…' + progress);
+      wide = await loadLedgerPeriod(job.period, null, fromW);
+      if (wide.ok && !wide.empty) bal = await readLedgerBalance('closing');
+    } else {
+      bal = await readLedgerBalance('closing');
+    }
     // 0.16.0: the month loaded (per.ok) but has no balance row. When the page
     // says there is nothing for the range, that is the portal's answer for a
     // client with no reversals (Nil returns): saved as a pull of 0, marked so.
-    const noRows = !bal && ledgerSaysNoRecords(document.body && document.body.innerText);
+    // 0.21.10: with a "No Data found" month, only when the 12 months up to it
+    // are empty too (a wider range that did not load saves nothing).
+    const noRows = !bal && (per.empty
+      ? !!(wide && wide.ok && (wide.empty || ledgerSaysNoRecords(document.body && document.body.innerText)))
+      : ledgerSaysNoRecords(document.body && document.body.innerText));
     debugPanel([
       'STEP: ITC-Reversal ledger  (' + location.pathname + ')',
-      'requested period : ' + per.from + ' – ' + per.to,
+      'requested period : ' + per.from + ' – ' + per.to + (per.empty ? '  (portal: no data for the month)' : ''),
+      'wider range      : ' + (wide ? (wide.from + ' – ' + wide.to + (wide.ok ? (wide.empty ? '  (no data either)' : '  (loaded)') : '  (did not load: ' + wide.why + ')')) : '(not needed)'),
       'page is showing  : ' + (shownPeriod() || '(none)'),
       'CLOSING row cells: ' + (bal && bal.raw ? JSON.stringify(bal.raw) : noRows ? '(no balance row: the portal says there are no records for the month)' : '(NO Closing Balance data row found)'),
       'parsed           : IGST=' + (bal ? bal.igst : '?') + '  CGST=' + (bal ? bal.cgst : '?') + '  SGST=' + (bal ? bal.sgst : '?') + '  Cess=' + (bal ? bal.cess : '?'),
@@ -4023,11 +4183,15 @@
           : 'Reversal ledger → no balance on the portal for the month — saved as 0.' + progress, '#16a34a');
       } catch (e) {
         banner('Reversal ledger read, but NOT saved: ' + ((e && e.message) || 'unknown error') + '.' + progress, '#dc2626');
+        await reportRecoPullFailed(job, cur, 'suspended', 'Read, but the save was refused: ' + ((e && e.message) || 'unknown error') + '.');
         await sleep(2500);
       }
       await sleep(1500);
     } else {
       banner('No reversal balance row found, and the portal did not say the month is empty: nothing saved.' + progress, '#f59e0b');
+      await reportRecoPullFailed(job, cur, 'suspended', per.empty
+        ? 'The portal has no data for ' + per.from + ' to ' + per.to + ', and the 12 months before could not be checked for a carried balance' + (wide && !wide.ok ? ' (' + wide.why + ')' : '') + '.'
+        : 'No Closing Balance row on the reversal ledger for ' + per.from + ' to ' + per.to + ', and the page did not say the month is empty.');
       await sleep(2500);
     }
     // mode 'ledgers' (the reco pages' own Pull button) stops right here —

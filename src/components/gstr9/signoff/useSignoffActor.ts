@@ -11,6 +11,7 @@ export function useSignoffActor(): SignoffActor {
   const canAllot = can('allot_annual');
   const mayReturn = can('return_annual_working');
   const mayOverride = can('override_annual_signoff');
+  const mayWithdrawOthers = can('withdraw_annual_verification');
   return useMemo(() => {
     const role = user?.role ?? 'client';
     return {
@@ -22,7 +23,8 @@ export function useSignoffActor(): SignoffActor {
       canAllot: isStaff && canAllot,
       mayReturn: isStaff && mayReturn,
       mayOverride: isStaff && mayOverride,
+      mayWithdrawOthers: isStaff && mayWithdrawOthers,
       canUnlock: isStaff && canUnlock,
     };
-  }, [user?.id, user?.firstName, user?.email, user?.role, isStaff, canUnlock, mayReview, canAllot, mayReturn, mayOverride]);
+  }, [user?.id, user?.firstName, user?.email, user?.role, isStaff, canUnlock, mayReview, canAllot, mayReturn, mayOverride, mayWithdrawOthers]);
 }

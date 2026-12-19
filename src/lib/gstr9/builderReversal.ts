@@ -45,9 +45,21 @@ export const fyOfPeriod = (p: string): string | null => {
 export const emptyBuilderReversal = (): BuilderReversalYear => ({ workings: [], r42: T(), r43: T(), recredit: T(), interest: T() });
 
 /** The approved workings posted in `fy`, summed. */
-export function summariseBuilderReversal(all: BuilderReversalWorking[], fy: string): BuilderReversalYear {
+export function summariseBuilderReversal(all: BuilderReversalWorking[], fy: string, opts: { netAcrossWorkings?: boolean } = {}): BuilderReversalYear {
   const workings = all.filter((w) => fyOfPeriod(w.postingPeriod) === fy);
-  const r42 = add(...workings.map((w) => w.r42));
-  const r43 = add(...workings.map((w) => w.r43));
-  return { workings, r42: pos(r42), r43: pos(r43), recredit: add(neg(r42), neg(r43)), interest: add(...workings.map((w) => w.interest)) };
+  if (opts.netAcrossWorkings) {
+    // Workings locked before 18 Dec 2026 keep the earlier sum: one project's re-credit netted another's reversal.
+    const r42 = add(...workings.map((w) => w.r42));
+    const r43 = add(...workings.map((w) => w.r43));
+    return { workings, r42: pos(r42), r43: pos(r43), recredit: add(neg(r42), neg(r43)), interest: add(...workings.map((w) => w.interest)) };
+  }
+  // Each working (project) stands alone (18 Dec 2026 sweep): a re-credit on one project (4A(5) / 6H) never nets
+  // away a reversal on another (7C / 7D), as each was reversed or re-credited in the GSTR-3B on its own.
+  return {
+    workings,
+    r42: add(...workings.map((w) => pos(w.r42))),
+    r43: add(...workings.map((w) => pos(w.r43))),
+    recredit: add(...workings.map((w) => add(neg(w.r42), neg(w.r43)))),
+    interest: add(...workings.map((w) => w.interest)),
+  };
 }

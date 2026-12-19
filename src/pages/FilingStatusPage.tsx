@@ -74,6 +74,7 @@ import {
   isDirectFilingBlocked,
   pickApproval,
 } from '@/lib/directFilingApprovals';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 // Normalize an accountant name by stripping the trailing "/<number>" reference
 // (e.g. "PUNITBHAI/16" / "PAVANBHAI /66" / "PRIYA,MUKESHBHAI/ 28") so the same
@@ -1104,7 +1105,7 @@ const FilingStatusPage: React.FC = () => {
   }, [outcomes, pending, pendingCount, clearPending]);
 
   const startPull = (records: FilingRecord[], what: string) => {
-    if (!extReady) { toast.error('Install or enable the GST Keeper browser extension to pull from the portal.'); return; }
+    if (!extReady) { noPortalLinkToast('pull from the portal'); return; }
     // The extension runs one pull at a time (it refuses a second one).
     if (pendingCount) { toast.info('A pull is running. Wait for it to end, then pull again.'); return; }
     if (extOutdated) {
@@ -1124,7 +1125,7 @@ const FilingStatusPage: React.FC = () => {
   // Log the client in on the portal and open THIS return's filing page (current
   // tab's return + period). The human does the CAPTCHA and the OTP/DSC submit.
   const openFilingOnPortal = (record: FilingRecord) => {
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension to log in from here.'); return; }
+    if (!extReady) { noPortalLinkToast('log in from here'); return; }
     window.postMessage({ __gstkOpenFiling: { clientId: record.client_id, return_type: record.return_type, period_month: record.period_month, actorId: user?.id ?? null } }, window.location.origin);
   };
 
@@ -1257,7 +1258,24 @@ const FilingStatusPage: React.FC = () => {
           await unfileReturn(user.id, record.id, reason);
           if (filingFamily('GSTR-3B').includes(record.return_type)) await unlockMonthSheets(record.client_id, record.period_month);
           toast.success('Taken off Filed.');
-          warnStillFiled(record, 'unfile');
+          const period = record.period_month || selectedMonth;
+          if (filingFamily('GSTR-3B').includes(record.return_type) && can('reopen_filed_month') && everFiled.has(`${record.client_id}|${record.return_type}`)
+            && await confirm({
+              title: `Reopen ${monthName(period)} for Import 2B and 2B Reconciliation too?`,
+              description: 'Taken off Filed, the return no longer keeps the month filed on Filing Status, but Import 2B and 2B Reconciliation still treat it as filed until it is reopened. Reopen now, with the same reason? You can also do it later from Import 2B or the Filed by mistake button on this row.',
+              confirmText: 'Reopen the month',
+            })) {
+            try {
+              const state = await reopenFiled(user.id, record.client_id, record.return_type, period, reason);
+              toast.success(state.isPrior
+                ? `${monthName(period)} is no longer recorded as filed, but a later month is filed, so it stays a filed month for Import 2B and 2B Reconciliation.`
+                : `${monthName(period)} is open again for Import 2B and 2B Reconciliation.`, { duration: 10000 });
+            } catch (err) {
+              toast.error(`The month was not reopened: ${(err as Error).message}`);
+            }
+          } else {
+            warnStillFiled(record, 'unfile');
+          }
           refreshSoon();
         } catch (e) {
           toast.error((e as Error).message);

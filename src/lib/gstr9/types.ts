@@ -13,6 +13,7 @@
 
 /** Tax heads, in the order the Excel uses them: IGST, CGST, SGST, Cess. */
 import type { BuilderAdvanceDoc } from './builderAdvances';
+import type { WriteOffDoc } from './writeOffItc';
 
 export interface Tax {
   i: number;
@@ -345,6 +346,37 @@ export interface Gstr1AEffect {
   note?: string;
 }
 
+/** Table 4 rows that can hold a supply of an earlier FY declared in this FY's returns (amendments included). */
+export type PrevFyT4Key = G1AT4Key | 'amd_pos' | 'amd_neg';
+export const PREV_FY_T4_KEYS: PrevFyT4Key[] = [...G1A_T4_KEYS, 'amd_pos', 'amd_neg'];
+/** Table 5 rows likewise (value only). */
+export type PrevFyT5Key = G1AT5Key | 'amd_pos' | 'amd_neg';
+export const PREV_FY_T5_KEYS: PrevFyT5Key[] = [...G1A_T5_KEYS, 'amd_pos', 'amd_neg'];
+/**
+ * Supplies of an earlier FY declared in this FY's GSTR-1 / GSTR-3B (Gstr9ManualDoc.prevFy, 17 Dec 2026):
+ * the amounts the portal's system-computed Tables 4 and 5 carry for them, taken off. GSTR-9 Tables 4 to 7
+ * report the year's own values only; the earlier FY reports them in its Tables 10 / 11 and their tax in its
+ * Table 14 (or, if declared after its cut-off, not at all). Table 9 keeps the tax paid in this FY's 3Bs.
+ */
+export interface PrevFySupplies {
+  t4?: Partial<Record<PrevFyT4Key, ValTax>>;
+  t5?: Partial<Record<PrevFyT5Key, number>>;
+  /** Which earlier FY, which returns (months), and where that FY's GSTR-9 reported it. */
+  note?: string;
+}
+
+/**
+ * Additional liability declared in GSTR-9 (Gstr9ManualDoc.addl, 17 Dec 2026): this FY's own supplies the GSTR-1 /
+ * GSTR-3B never declared, declared in Table 4 (the form: "additional liability ... not declared in FORM GSTR-1 and
+ * FORM GSTR-3B may be declared in this return") with the tax paid through DRC-03. Added to the portal's Table 4 and
+ * to Table 9's tax payable; Table 9 paid stays the 3B's, and Payables (clause 9) asks the DRC-03.
+ */
+export interface AdditionalLiability {
+  t4?: Partial<Record<G1AT4Key, ValTax>>;
+  /** What was left out of the returns, and the DRC-03 (ARN, date) that pays it. */
+  note?: string;
+}
+
 export type T5Key = 'zero_rtd' | 'sez' | 'rchrg' | 'ecom_14' | 'exmt' | 'nil' | 'non_gst' | 'cr_nt' | 'dr_nt' | 'amd_pos' | 'amd_neg';
 export const T5_KEYS: T5Key[] = ['zero_rtd', 'sez', 'rchrg', 'ecom_14', 'exmt', 'nil', 'non_gst', 'cr_nt', 'dr_nt', 'amd_pos', 'amd_neg'];
 
@@ -433,6 +465,12 @@ export interface PortalMeta {
   arn?: string | null;
   filedDate?: string | null;
   status?: string | null;
+  /**
+   * The system-computed GSTR-9 the figures came from carried no Table 8 at all (17 Dec 2026): the portal has
+   * not computed 8A for this GSTIN, so 8A is nil on the portal's form too and cannot be typed there. Set on
+   * every pull or upload applied; a manual source leaves it unset.
+   */
+  t8aNotComputed?: boolean;
 }
 
 export interface PortalDoc {
@@ -523,11 +561,18 @@ export interface Rule42Doc {
   turnover?: boolean;
   /** 7D override (Firm Admin) — null/absent = the Rule 43 working's Σ Te. */
   final7D?: TaxIn | null;
+  /**
+   * Builder on Partial ITC: Rules 42 / 43 by carpet area, project by project (builderCarpet.ts, §6 position 45).
+   * Absent/true = on for such a client; false = switched off (the turnover method as for any client).
+   */
+  carpet?: boolean;
   months: Record<MonthKey, Rule42Month>;
   note: string;
 }
 
 export interface Gstr9ManualDoc {
+  /** Rule 86B (rule86b.ts): the AI's reading of the kind of body, and an exception recorded with its evidence. */
+  r86b?: import('./rule86b').R86bDoc | null;
   /** 6A1 — ITC of a preceding FY availed in this FY (other than reclaim). null = use Last Year Effect. */
   t6A1: TaxIn | null;
   /** 6G override — null = portal 6G. */
@@ -572,6 +617,8 @@ export interface Gstr9ManualDoc {
   t14: Record<'igst' | 'cgst' | 'sgst' | 'cess' | 'interest', { payable: number; paid: number }>;
   /** Rule 42 working (ITC reco › Rule 42/43). Optional: docs saved before 23 Nov 2026 have none. */
   r42?: Rule42Doc;
+  /** ITC on kasar / vatav, discounts received and balances written off (ITC reco › Write-offs & discounts, writeOffItc.ts). Optional: from 18 Dec 2026. */
+  writeOffs?: WriteOffDoc;
   t15: {
     // The form's interest / penalty / late fee columns apply to refunds too; optional for docs saved before 24 Oct 2026.
     refundClaimed: Tax & Partial<Record<'interest' | 'penalty' | 'lateFee' | 'others', number>>;
@@ -581,6 +628,20 @@ export interface Gstr9ManualDoc {
     demandTotal: Tax & { interest: number; penalty: number; lateFee: number; others: number };
     demandPaid: Tax & { interest: number; penalty: number; lateFee: number; others: number };
     demandPending: Tax & { interest: number; penalty: number; lateFee: number; others: number };
+  };
+  /**
+   * Where Table 15 was last filled from the portal's refunds and demands (18 Dec 2026, §19 of
+   * docs/GSTR9_9C_WORKINGS.md, t15Portal.ts): when, on which reading of "the FY", how many applications
+   * and orders, and the figures written then (a cell that differs now was typed over). Optional.
+   */
+  t15Portal?: {
+    appliedAt: string;
+    basis: 'in_fy' | 'of_fy';
+    refunds: number;
+    demands: number;
+    /** Last successful refunds sync of the client when filled (null = never). */
+    syncedAt: string | null;
+    applied: Record<string, Record<string, number>>;
   };
   t16: {
     compositionSupplies: number;
@@ -603,6 +664,17 @@ export interface Gstr9ManualDoc {
    * once typed, and only by the Firm Admin or a GST Manager (the duty edit_annual_gstr1a_effect, DUTY_LOCKED_FIELDS, sourceLock.ts).
    */
   g1a?: Gstr1AEffect;
+  /**
+   * Supplies of an earlier FY that this FY's returns declared (17 Dec 2026, §6 position 49): taken off the
+   * portal's Tables 4 and 5 (Table 4 = portal + GSTR-1A effect − this). Optional; only holders of the duty
+   * edit_annual_prior_fy_supplies type it (DUTY_LOCKED_FIELDS, sourceLock.ts).
+   */
+  prevFy?: PrevFySupplies;
+  /**
+   * This FY's supplies left out of GSTR-1 / 3B, declared in GSTR-9 Table 4 with the tax paid by DRC-03 (17 Dec 2026,
+   * §6 position 50): added to Table 4 and to Table 9's payable. Only holders of edit_annual_additional_liability.
+   */
+  addl?: AdditionalLiability;
   /**
    * The last summary of why the final GSTR-9 differs from the portal's system-computed one
    * (GSTR-9 step, src/lib/gstr9/variance.ts; §12 of docs/GSTR9_9C_WORKINGS.md). Optional:
@@ -849,12 +921,24 @@ export interface RemarkEffect {
 }
 
 /** What happened to a books-vs-portal difference (bvpRule.ts, 11 Dec 2026). */
-export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing' | 't12' | 't13' | 'lapsed';
+export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing' | 't12' | 't13' | 'lapsed' | 'rev3b' | 'prev6a1';
+
+export interface BvpSplitPart {
+  disposition: BvpDisposition;
+  amount: ValTax;
+}
 
 export interface Justification {
   text: string;
   /** Books-vs-portal lines only: what happened to the difference. Without it such a line stays open (bvpRule.ts). */
   disposition?: BvpDisposition;
+  /**
+   * Books-vs-portal lines only: the difference split across two or more dispositions (18 Dec 2026), e.g. IGST
+   * reversed next FY (Table 12) and CGST / SGST paid through DRC-03. Each part's `amount` is how much of the
+   * difference it covers per head (and value), as a positive figure, the sign following the line's difference;
+   * the parts add up to the whole difference. When present, `disposition` is not set (bvpRule.ts splitOf).
+   */
+  split?: BvpSplitPart[];
   /** The difference (per head) the justification was written against — reopens when it moves. */
   diffAt: ValTax;
   by: string | null;
@@ -901,6 +985,8 @@ export interface SelfCheckSubmitted {
   jsonErrors: number;
   /** Table 17 check (hsnCheck.ts): what its taxable value must tie to (5N − 5F) and the tolerance; the database sums the rows itself. Absent before 1 Dec 2026. */
   hsn?: { expected: number; tolerance: number; ok: boolean };
+  /** Write-off ledgers (kasar / vatav, discounts, creditors written back) not yet decided, and rows or checks still open (writeOffItc.ts); the database refuses Mark prepared above nil. Absent before 18 Dec 2026. */
+  writeoffOpen?: number;
 }
 
 export interface SelfCheckDoc {
@@ -963,13 +1049,16 @@ export interface WorkspaceContext {
   noItcBuilder: boolean;
   /** QRMP client (registration type IFF): GSTR-3B is filed quarterly. */
   quarterly?: boolean;
+  /** Quarter-end months of the FY whose GSTR-3B is quarterly, from the scheme in force then
+   *  (client_scheme_history, qrmpQuarters.ts). Given, it decides per quarter in place of `quarterly`. */
+  quarterlyEnds?: MonthKey[];
   /**
    * GSTR-9C is not being filed for this FY (applicability.ts says so): its form reasons
    * (Tables 6, 8, 10, 13, 15) are then not required. Unknown or omitted = required.
    */
   no9c?: boolean;
   /** Live set-offs from the payable register (payables.ts); none when omitted. */
-  setOffs?: Array<{ side: 'output' | 'input'; method: 'drc03' | 'gstr3b'; tax: Tax }>;  /**
+  setOffs?: Array<{ side: 'output' | 'input'; method: 'drc03' | 'gstr3b'; tax: Tax; gstr3bPeriod?: string | null }>;  /**
    * The client's capital goods register (capital_goods_register, all years); the engine takes the
    * assets disposed of in this FY (s.18(6), capitalGoods.ts). None when omitted.
    */
@@ -1009,4 +1098,30 @@ export interface WorkspaceContext {
    * 12 Dec 2026): both stay on the switch, as when it was reviewed. Unlocked workings follow the rule.
    */
   payR43Legacy?: boolean;
+  /**
+   * The working was locked before Rule 42's still-to-reverse reached Payables without its switch (payables.ts,
+   * 14 Dec 2026): with the switch off it stays flagged "not carried", as when it was reviewed.
+   */
+  payR42Legacy?: boolean;
+  /**
+   * The working was locked before books-vs-portal lines closed as "Paid through DRC-03" reached Payables as their
+   * own line (payables.ts, 18 Dec 2026): it keeps them listed beside the payable only, as when it was reviewed.
+   */
+  payDrc03Legacy?: boolean;
+  /** Locked before CG_DRC03_FROM (payables.ts): a capital goods shortfall paid by DRC-03 stays in 7H, not in Payables. */
+  cgDrc03Legacy?: boolean;
+  /** Rule 86B (rule86b.ts): the FY's GSTR-3Bs pulled from the portal; undefined = not read yet. */
+  r86bReturns?: import('./rule86b').R86bReturn[];
+  /** Rule 86B exceptions (b) / (c): the client's refund applications synced from the portal. */
+  r86bRefunds?: import('./rule86b').R86bRefund[];
+  /** Locked before R86B_FROM (payables.ts): no Rule 86B check, as when it was reviewed. */
+  r86bLegacy?: boolean;
+  /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */
+  woffLegacy?: boolean;
+  /** Builder on the PARTIAL_ITC scheme: Rules 42 / 43 go by carpet area (builderCarpet.ts). */
+  partialItcBuilder?: boolean;
+  /** Its projects, dated areas and profile areas (builderCarpetStore.ts). */
+  builderCarpet?: import('./builderCarpet').BuilderCarpetData | null;
+  /** Locked before CARPET_FROM (builderCarpet.ts): 7C / 7D / 7E stay as reviewed, no carpet working. */
+  carpetLegacy?: boolean;
 }

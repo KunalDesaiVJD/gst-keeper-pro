@@ -7,8 +7,10 @@ import { compareVersions, fmtWhen, timeOf } from '@/lib/gstr9/portalImport';
 import { gstr9Fp } from '@/lib/gstr9/portalParser';
 import { loadFiledGstr9 } from '@/lib/gstr9/store';
 import { filedG9PullFailed } from '@/lib/gstr9/filedG9Ties';
+import { ANNUAL_PULL_NOT_LOCKED } from '@/lib/gstr9/filedStatus';
 import { useWorkspace } from '../WorkspaceContext';
 import { useExtensionBridge } from '../portal/useExtensionBridge';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** The first extension that reads the filed GSTR-9's Tables 4, 5, 9, 10 and 14 for GSTR-9C. */
 export const FILED_G9_MIN_VERSION = '0.21.2';
@@ -22,7 +24,7 @@ const POLL_MAX = 36;
  * the JSON is refused).
  */
 export const FiledG9Strip: React.FC = () => {
-  const { client, financialYear, workings, filedG9Loaded, reloadFiledG9 } = useWorkspace();
+  const { client, financialYear, workings, filedG9Loaded, reloadFiledG9, locked } = useWorkspace();
   const T = workings.gstr9c.g9Tie;
   const bridge = useExtensionBridge(client.id);
   const [polling, setPolling] = useState(false);
@@ -36,8 +38,12 @@ export const FiledG9Strip: React.FC = () => {
   };
 
   const pull = () => {
+    if (!locked) {
+      toast.error(ANNUAL_PULL_NOT_LOCKED);
+      return;
+    }
     if (!bridge.ready) {
-      toast.error('The GST Keeper browser extension was not detected in this Chrome. Install or enable it, then Pull again.');
+      noPortalLinkToast('pull from the portal');
       return;
     }
     if (!bridge.version || compareVersions(bridge.version, FILED_G9_MIN_VERSION) < 0) {
@@ -88,7 +94,8 @@ export const FiledG9Strip: React.FC = () => {
   const pulled = T.pull;
   const complete = !T.missing;
   const button = (
-    <Button type="button" size="sm" variant={complete ? 'outline' : 'default'} className="h-7 shrink-0 px-2.5 text-xs" onClick={pull} disabled={polling}>
+    <Button type="button" size="sm" variant={complete ? 'outline' : 'default'} className="h-7 shrink-0 px-2.5 text-xs" onClick={pull} disabled={polling || !locked}
+      title={locked ? undefined : ANNUAL_PULL_NOT_LOCKED}>
       {polling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="mr-1 h-3.5 w-3.5" />}
       {polling ? 'Waiting for the portal…' : complete ? 'Pull again' : 'Pull filed GSTR-9'}
     </Button>
@@ -108,7 +115,9 @@ export const FiledG9Strip: React.FC = () => {
           ? <span className="text-muted-foreground">Pulled {fmtWhen(pulled.pulledAt)}{pulled.arn ? ` · ARN ${pulled.arn}` : ''}.</span>
           : pulled
             ? <span>Pulled {fmtWhen(pulled.pulledAt)}, but {pulled.unread.join(', ') || 'some tables'} did not come back: the cells marked “Not pulled” show the working’s GSTR-9.</span>
-            : <span>GSTR-9 not filed yet? The cells show the working’s GSTR-9 as <span className="font-semibold">provisional</span>: Mark prepared, Verify and Review &amp; lock go ahead on it. Once the GSTR-9 is filed, pull it; only the portal JSON waits for the pull.</span>}
+            : !locked
+              ? <span>Until the working is <span className="font-semibold">Reviewed &amp; locked</span> the cells show the working’s GSTR-9 as <span className="font-semibold">provisional</span>, and the filed GSTR-9 cannot be pulled. Lock the working, file the GSTR-9, then pull it; only the portal JSON waits for the pull.</span>
+              : <span>The cells show the working’s GSTR-9 as <span className="font-semibold">provisional</span>. Once the GSTR-9 is filed, pull it; only the portal JSON waits for the pull.</span>}
       </span>
       {button}
     </div>

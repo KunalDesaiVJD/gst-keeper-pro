@@ -60,7 +60,7 @@ export interface AnnualReturnPeriod {
   returned_by_name: string | null;
   returned_at: string | null;
   returned_note: string | null;
-  /** Who returned it, and the named person it went to: only they edit it until they submit it again (20261217140000). */
+  /** Who returned it, and the named person it went to: only they edit it until they submit it again (20261219220000). */
   returned_by: string | null;
   returned_to_user_id: string | null;
   returned_to_name: string | null;
@@ -132,7 +132,7 @@ export class OutdatedAppError extends Error {
 /**
  * The working is under review (submitted, verified, or returned to someone
  * else for changes): nobody edits it until the reviewer returns it to them
- * (20261217140000). The message is the database's own, in words.
+ * (20261219220000). The message is the database's own, in words.
  */
 export class InReviewError extends Error {
   constructor(message: string) {
@@ -147,11 +147,17 @@ const inReviewText = (message: string): string => {
 };
 
 export class YearLockedError extends Error {
-  constructor() {
-    super('This year is locked. Unlock it before editing.');
+  /** Locked, or (ANNUAL_RETURN_FROZEN, 18 Dec 2026) verified: the database's own words when it gave them. */
+  constructor(message?: string) {
+    super(message || 'This year is locked. Unlock it before editing.');
     this.name = 'YearLockedError';
   }
 }
+
+const frozenMessage = (message: string | undefined): string | null => {
+  const m = /ANNUAL_RETURN_FROZEN:\s*(.*)$/.exec(message ?? '');
+  return m ? m[1] : null;
+};
 
 export async function loadWorkspace(clientId: string, financialYear: string): Promise<LoadedWorkspace> {
   const { data, error } = await supabase
@@ -223,6 +229,8 @@ export async function saveDoc<K extends DocKey>(
     if (error.message?.includes('ANNUAL_RETURN_SOURCE_LOCKED')) throw new SourceLockedError(key);
     if (error.message?.includes('ANNUAL_RETURN_IN_REVIEW')) throw new InReviewError(inReviewText(error.message));
     if (error.message?.includes('ANNUAL_RETURN_LOCKED')) throw new YearLockedError();
+    const fz = frozenMessage(error.message);
+    if (fz) throw new YearLockedError(fz);
     const b = /BUILDER_ADV_[A-Z_]+:\s*(.*)$/.exec(error.message ?? '');
     if (b) throw new Error(b[1]);
     throw error;
@@ -271,6 +279,8 @@ const rpcError = (message: string | undefined, code?: string): Error | null => {
   if (message.includes('ANNUAL_RETURN_BAD_ACTION')) return new Error(cap(said('ANNUAL_RETURN_BAD_ACTION')));
   if (message.includes('ANNUAL_RETURN_IN_REVIEW')) return new InReviewError(inReviewText(message));
   if (message.includes('ANNUAL_RETURN_LOCKED')) return new YearLockedError();
+  const fz = frozenMessage(message);
+  if (fz) return new YearLockedError(fz);
   const s = /ANNUAL_RETURN_SETOFF_INVALID:\s*(.*)$/.exec(message);
   if (s) return new Error(s[1]);
   if (code === 'PGRST202' || message.includes('Could not find the function')) return new OutdatedAppError();

@@ -32,7 +32,9 @@ import {
   extensionCanPull, fetchRecoLog, fmtDateTime, needsExtensionMessage, openingManualState, openingSourceText, pulledLabel, recordManualOpening,
   recordOverride, recoLogActionLabel, recoScope, suspendedSavePayload, type OpeningSource, type RecoLogEntry,
 } from '@/lib/recoSources';
+import RecoPullFailedNote from '@/components/reco/RecoPullFailedNote';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
+import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /** Dense workspace table; the last column drops its right rule (the wrapper draws it). */
 const TABLE_CLS = cn(WS_TABLE, '[&_tr>*:last-child]:border-r-0');
@@ -724,7 +726,7 @@ const SuspendedRecoPage: React.FC = () => {
   useEffect(() => { checkGate(); }, [checkGate]);
   const pullLedgers = () => {
     if (!selectedClientId || !selectedMonth) { toast.error('Select a client and month first'); return; }
-    if (!extReady) { toast.error('Install/enable the GST Keeper browser extension to pull from the portal.'); return; }
+    if (!extReady) { noPortalLinkToast('pull from the portal'); return; }
     // 0.16.0 saves the pull through reco_record_pull, stamped with who asked.
     if (!extensionCanPull(extVersion)) { toast.error(needsExtensionMessage(extVersion)); return; }
     pulledRef.current = true;
@@ -1056,9 +1058,10 @@ const SuspendedRecoPage: React.FC = () => {
                       )}
                       {useNewFlow && !isPulled && !manualLabel && (
                         <p className="text-[11px] font-normal text-muted-foreground">
-                          Pull this from the portal. Upload and Not Applicable need the Firm Admin to allow a manual entry.
+                          Pull this from the portal. If the pull cannot read it (a Nil month included), someone holding Allow a manual upload can allow a manual entry here; then use Not Applicable or Upload.
                         </p>
                       )}
+                      {useNewFlow && !isPulled && <RecoPullFailedNote log={recoLog} names={names} />}
                     </div>
                   </td>
                   {useNewFlow ? (
@@ -1147,7 +1150,7 @@ const SuspendedRecoPage: React.FC = () => {
           <Note>
             Difference = opening balance as per portal + current total − closing balance as per books.
             {useNewFlow && ' From the Jun-26 return period, a difference of ₹10 or less in a tax head reads as 0.'}
-            {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; the Firm Admin may allow a manual entry when a pull cannot be done.'}
+            {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; anyone holding Allow a manual upload (Roles & Responsibilities) may allow a manual entry when a pull cannot be done.'}
             {noItc && ' No-ITC builder: the current total is read from ITC Summary, the books closing may be typed, and a difference does not block the GSTR-3B push (the pull is still needed).'}
           </Note>
         </>

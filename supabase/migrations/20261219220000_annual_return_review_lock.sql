@@ -26,7 +26,8 @@
 -- 3. Return for changes (action send_back): a reason of at least 10
 --    characters, given to a named person (returned_to_user_id / _name), logged
 --    in the working's history. Duty return_annual_working (or the allotted
---    verifier at Prepared, the allotted reviewer at Verified).
+--    verifier at Prepared; at Verified the verifier or a holder of
+--    withdraw_annual_verification, as 20261219200000 has it).
 -- 4. Stricter checks at each step:
 --      Mark prepared   after a return, only the person it went to, with a
 --                      note of what they changed (10+ characters);
@@ -41,10 +42,17 @@
 --      Unlock          back to Verified, still frozen: the reviewer returns it
 --                      to the person who must change it.
 -- 5. No role is hard-coded: verify any working and review & lock =
---    review_lock_annual; withdraw another person's sign-off = allot_annual;
+--    review_lock_annual; withdraw another person's preparation = allot_annual;
+--    withdraw another person's verification = withdraw_annual_verification;
 --    return for changes = return_annual_working (new); lock past the
 --    three-person rule = override_annual_signoff; unlock = unlock_sheets.
 --    All ticked in Settings → User Control → Roles & Responsibilities.
+--
+-- Sits on top of 20261219200000 (18 Dec 2026, verified freeze): its trigger
+-- annual_return_docs_verified_freeze and its verifier-only withdrawal stay;
+-- this file redefines annual_return_signoff, capital_goods_year_locked and
+-- set_annual_return_status with both sets of rules. Written 14 Dec 2026 as
+-- 20261217140000, never applied under that name.
 --
 -- Keeps every rule of 20261124120000 (a reviewer-duty holder may verify their
 -- own preparation with a reason) and 20261125100000 (self-validation at
@@ -74,16 +82,13 @@ COMMENT ON COLUMN public.annual_return_periods.returned_to_user_id IS
   'The person a working was returned to for changes (only they edit it until they submit it again).';
 
 -- ---------------------------------------------------------------------------
--- 2. The duty (also in 20261217110000's seed and src/lib/duties/catalog.ts)
+-- 2. The duty (also in src/lib/duties/catalog.ts)
 -- ---------------------------------------------------------------------------
 INSERT INTO public.gst_duties (key, module, label, risk, needs, description, sort) VALUES
   ('return_annual_working', 'annual', 'Return annual workings for changes', 'sensitive', 'module_annual_return', 'Return a GSTR-9 / 9C working under review to its preparer or verifier for changes; only that person can edit it until they submit it again', 445)
 ON CONFLICT (key) DO UPDATE
   SET module = excluded.module, label = excluded.label, risk = excluded.risk,
       needs = excluded.needs, description = excluded.description, sort = excluded.sort;
-UPDATE public.gst_duties
-   SET description = 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw others'' sign-offs before a review starts'
- WHERE key = 'allot_annual';
 -- Ticked once for the levels that held it before (a re-run never puts back a tick the firm took off).
 WITH seed(level, duty) AS (VALUES ('firm_admin', 'return_annual_working'), ('gst_manager', 'return_annual_working'))
 INSERT INTO public.gst_level_duties (level, duty)
@@ -206,7 +211,7 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
-  -- Under review: nobody edits, except the person it was returned to (20261217140000).
+  -- Under review: nobody edits, except the person it was returned to (20261219220000).
   v_refusal := public.annual_return_edit_refusal(v_client, v_fy, public.gst_verified_actor());
   IF v_refusal IS NOT NULL THEN
     -- The signer's own Table 17 / books-vs-portal stamps, written just before
@@ -294,6 +299,8 @@ DECLARE
   v_review boolean;     -- review_lock_annual: verify any working, review & lock
   v_return boolean;     -- return_annual_working
   v_withdraw boolean;   -- allot_annual: withdraw another person's sign-off
+  v_withdraw_ver boolean; -- withdraw_annual_verification (20261219200000)
+  v_other boolean := false;
   v_note text := NULLIF(btrim(COALESCE(p_note, '')), '');
   v_unacked integer;
   v_action text;
@@ -317,6 +324,7 @@ BEGIN
   v_review := public.gst_user_can(p_actor_id, 'review_lock_annual', p_client_id);
   v_return := public.gst_user_can(p_actor_id, 'return_annual_working', p_client_id);
   v_withdraw := public.gst_user_can(p_actor_id, 'allot_annual', p_client_id);
+  v_withdraw_ver := public.gst_user_can(p_actor_id, 'withdraw_annual_verification', p_client_id);
 
   INSERT INTO public.annual_return_periods (client_id, financial_year, status)
   VALUES (p_client_id, p_financial_year, 'not_started')
@@ -518,15 +526,21 @@ BEGIN
     IF v_p.review_started_at IS NOT NULL THEN
       RAISE EXCEPTION 'ANNUAL_RETURN_IN_REVIEW: % started reviewing it — ask them to return it for changes.', v_p.review_started_by_name USING ERRCODE = 'P0001';
     END IF;
-    IF v_p.verified_by IS DISTINCT FROM p_actor_id AND NOT v_withdraw THEN
-      RAISE EXCEPTION 'ANNUAL_RETURN_NOT_ALLOWED: only % (who verified it) or someone with the duty Allot annual workings can withdraw the verification.', v_p.verified_by_name USING ERRCODE = 'P0001';
+    -- 18 Dec 2026 (20261219200000, kept): only the person who verified withdraws the
+    -- verification, or a holder of the duty Withdraw another's verification, with a reason.
+    v_other := v_p.verified_by IS DISTINCT FROM p_actor_id;
+    IF v_other AND NOT v_withdraw_ver THEN
+      RAISE EXCEPTION 'ANNUAL_RETURN_NOT_ALLOWED: only % (who verified it) can withdraw the verification.', v_p.verified_by_name USING ERRCODE = 'P0001';
+    END IF;
+    IF v_other AND (v_note IS NULL OR length(v_note) < 10) THEN
+      RAISE EXCEPTION 'ANNUAL_RETURN_NOTE_REQUIRED: % verified it — say why you are withdrawing their verification.', v_p.verified_by_name USING ERRCODE = 'P0001';
     END IF;
     UPDATE public.annual_return_periods
        SET verified_by = NULL, verified_by_name = NULL, verified_role = NULL, verified_at = NULL,
            verified_note = NULL, changes_at_verify = NULL,
            signoff_rev = signoff_rev + 1, updated_at = now()
      WHERE id = v_p.id;
-    v_action := 'Withdrew verification';
+    v_action := CASE WHEN v_other THEN 'Withdrew ' || v_p.verified_by_name || '''s verification' ELSE 'Withdrew verification' END;
     v_path := 'verified';
 
   ELSE -- send_back: Return for changes
@@ -549,8 +563,11 @@ BEGIN
       IF COALESCE(p_return_to, '') NOT IN ('preparer', 'verifier') THEN
         RAISE EXCEPTION 'ANNUAL_RETURN_BAD_ACTION: return it to the preparer or the verifier.' USING ERRCODE = 'P0001';
       END IF;
-      IF NOT v_return AND v_p.reviewer_id IS DISTINCT FROM p_actor_id THEN
-        RAISE EXCEPTION 'ANNUAL_RETURN_NOT_ALLOWED: only the allotted reviewer or someone with the duty Return annual workings for changes can return a verified working.' USING ERRCODE = 'P0001';
+      -- Returning a verified working takes the verification off. Allowed to the verifier and
+      -- a holder of Withdraw another's verification (20261219200000), and to the reviewer
+      -- through the duty Return annual workings for changes (14 Dec 2026), always with a reason.
+      IF v_p.verified_by IS DISTINCT FROM p_actor_id AND NOT v_withdraw_ver AND NOT v_return THEN
+        RAISE EXCEPTION 'ANNUAL_RETURN_NOT_ALLOWED: only % (who verified it) or someone with the duty Return annual workings for changes can return a verified working.', v_p.verified_by_name USING ERRCODE = 'P0001';
       END IF;
     END IF;
     v_to := COALESCE(p_return_to, 'preparer');

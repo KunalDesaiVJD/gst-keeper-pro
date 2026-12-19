@@ -65,6 +65,8 @@ export interface YearRow {
   gstr9_filed_on: string | null;
   gstr9_match: Gstr9Match;
   remarks: string | null;
+  /** Carpet reversal reported in 7E / 7H of that year's GSTR-9 (position A13); typed, never locked by a pull. */
+  carpet_in_7e?: Tax | null;
 }
 
 /** The columns a portal fetch can lock. */
@@ -88,7 +90,12 @@ export const toYearInput = (y: YearRow): YearInput => ({
   filed7i: y.portal?.t7i ? tax(y.portal.t7i) : null,
   gstr9Arn: y.gstr9_arn,
   gstr9Match: y.gstr9_match,
+  carpetIn7E: y.carpet_in_7e ? tax(y.carpet_in_7e) : null,
 });
+
+/** Carpet rules (A2 / A13) apply to every working not approved before they came in. */
+export const CARPET_RULE_FROM = '2026-12-18T14:00:00Z';
+export const carpetRuleFor = (w: { approved_at: string | null }): boolean => !w.approved_at || w.approved_at >= CARPET_RULE_FROM;
 
 export async function fetchBuEvents(projectId: string): Promise<BuEventOption[]> {
   const { data, error } = await supabase.from('builder_bu_events')
@@ -146,9 +153,11 @@ export async function fetchWorking(projectId: string, buEventId: string): Promis
 export async function createWorking(params: {
   clientId: string; projectId: string; event: BuEventOption; basis: CarpetBasis;
   registrationDate: string | null; actorId: string | null;
+  /** Project scheme (builder_projects.itc_scheme): a transitioned REP starts from 1 July 2017 at the earliest. */
+  transitioned?: boolean;
 }): Promise<string> {
   const buFy = fyOfDate(params.event.buDate);
-  const startFy = defaultStartFy(params.registrationDate);
+  const startFy = defaultStartFy(params.registrationDate, !!params.transitioned);
   const { data, error } = await supabase.from('builder_itc_reversal_workings').insert({
     client_id: params.clientId,
     project_id: params.projectId,

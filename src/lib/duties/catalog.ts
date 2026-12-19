@@ -8,8 +8,9 @@
 // (SQL), never `role === 'firm_admin'`.
 //
 // This list is mirrored row for row by the seed of
-// supabase/migrations/20261217110000_duties.sql (table gst_duties, and
-// gst_level_duties from `levels`): `node scripts/verify-duties.mjs` (run by
+// supabase/migrations/20261217110000_duties.sql and the later migrations that
+// add duties (20261218100000_helper_captcha_key.sql), in file order (table
+// gst_duties, and gst_level_duties from `levels`): `node scripts/verify-duties.mjs` (run by
 // `npm run typecheck`) fails when the two differ. Adding a duty: add it here,
 // add the same row to the migration's seed (a new migration once that one is
 // applied), then check `can('<key>')` where the action happens.
@@ -29,7 +30,7 @@ export type DutyLevel = 'firm_admin' | 'gst_manager' | 'employee';
 
 export type DutyModule =
   | 'clients' | 'reco' | 'returns' | 'annual' | 'advances' | 'builder' | 'notices'
-  | 'reports' | 'emails' | 'assistant' | 'history' | 'staff' | 'security' | 'firm' | 'approvals';
+  | 'reports' | 'emails' | 'assistant' | 'history' | 'staff' | 'security' | 'firm' | 'approvals' | 'helper';
 
 export const DUTY_MODULES: { key: DutyModule; label: string }[] = [
   { key: 'clients', label: 'Clients' },
@@ -47,6 +48,7 @@ export const DUTY_MODULES: { key: DutyModule; label: string }[] = [
   { key: 'security', label: 'Sign-in security' },
   { key: 'firm', label: 'Firm settings & policies' },
   { key: 'approvals', label: 'Approvals' },
+  { key: 'helper', label: 'GST Keeper Helper' },
 ];
 
 export interface DutyDef {
@@ -117,9 +119,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
 
   // Annual Return
   ['module_annual_return', 'annual', 'routine', 'Open Annual Return', null, FA_GM, 'GSTR-9 / 9C workings: prepare and verify the workings allotted to them'],
-  ['allot_annual', 'annual', 'sensitive', 'Allot annual workings', 'module_annual_return', FA_GM, 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw others\' sign-offs before a review starts'],
+  ['allot_annual', 'annual', 'sensitive', 'Allot annual workings', 'module_annual_return', FA_GM, 'Allot the preparer, verifier and reviewer of a GSTR-9 / 9C working; withdraw or send back others\' sign-offs'],
   ['review_lock_annual', 'annual', 'critical', 'Review & lock annual workings', 'module_annual_return', FA_GM, 'Verify any working, review and lock the year'],
-  ['return_annual_working', 'annual', 'sensitive', 'Return annual workings for changes', 'module_annual_return', FA_GM, 'Return a GSTR-9 / 9C working under review to its preparer or verifier for changes; only that person can edit it until they submit it again'],
   ['override_annual_signoff', 'annual', 'critical', 'Lock past the three-person rule', 'module_annual_return', FA, 'Review and lock a working the reviewer prepared or verified, with a reason'],
   ['edit_annual_source_figures', 'annual', 'critical', 'Type over source figures', 'module_annual_return', FA, 'Type over a figure that comes from the portal or another working'],
   ['edit_annual_gstr1a_effect', 'annual', 'sensitive', 'GSTR-1A effect', 'module_annual_return', FA_GM, 'Type the GSTR-1A effect on GSTR-9 Tables 4 and 5'],
@@ -207,6 +208,16 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['approve_notices', 'approvals', 'critical', 'Approve notices requests', null, FA_GM, 'Approve requests on notices and litigation'],
   ['approve_builder', 'approvals', 'critical', 'Approve builder requests', null, FA_GM, 'Approve requests on the Builder module'],
   ['approve_any', 'approvals', 'critical', 'Approve any request', null, FA, 'Approve any request, and the escalated ones'],
+
+  // GST Keeper Helper: seeded by 20261218100000_helper_captcha_key.sql
+  ['helper_captcha_key_manage', 'helper', 'critical', 'Manage the Helper CAPTCHA key', null, FA, "Save or remove the CAPTCHA service key that paired GST Keeper Helper PCs put into the firm's CAPTCHA extension"],
+  // Annual return: seeded by 20261219110000_annual_return_prior_fy_supplies.sql
+  ['edit_annual_prior_fy_supplies', 'annual', 'sensitive', 'Previous FY supplies in GSTR-9', 'module_annual_return', FA_GM, "Take an earlier FY's supplies declared in this FY's returns off GSTR-9 Tables 4 and 5"],
+  // Annual return: seeded by 20261219120000_annual_return_additional_liability.sql
+  ['edit_annual_additional_liability', 'annual', 'sensitive', 'Additional liability in GSTR-9', 'module_annual_return', FA_GM, "Declare in GSTR-9 Table 4 a supply the GSTR-1 / 3B left out, its tax paid by DRC-03"],
+  // Annual return: seeded by 20261219200000_annual_return_verified_freeze.sql
+  ['withdraw_annual_verification', 'annual', 'critical', "Withdraw another's verification", 'module_annual_return', FA, 'Withdraw, or send back, a GSTR-9 / 9C verification another person gave, with a reason (otherwise only the verifier can)'],
+  ['return_annual_working', 'annual', 'sensitive', 'Return annual workings for changes', 'module_annual_return', FA_GM, 'Return a GSTR-9 / 9C working under review to its preparer or verifier for changes; only that person can edit it until they submit it again'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

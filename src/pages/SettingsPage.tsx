@@ -10,11 +10,12 @@ import { Badge } from '@/components/gstr9/badge';
 import { SectionCard } from '@/components/gstr9/ui';
 import AssistantSettings from '@/components/assistant/AssistantSettings';
 import FirmProfileSettings from '@/components/settings/FirmProfileSettings';
+import { HelperCaptchaKeyCard } from '@/components/settings/HelperCaptchaKeyCard';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import { WS_PAGE } from '@/components/workspace/theme';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2, SlidersHorizontal } from 'lucide-react';
+import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2, SlidersHorizontal, MonitorDown } from 'lucide-react';
 import ManageMastersPage from '@/pages/ManageMastersPage';
 import UserControlPage from '@/pages/UserControlPage';
 import RemindersPage from '@/pages/RemindersPage';
@@ -311,9 +312,15 @@ const SettingsPage: React.FC = () => {
               AI Assistant
             </TabsTrigger>
           )}
+          {can('helper_captcha_key_manage') && (
+            <TabsTrigger value="helper" className={TAB_TRIGGER_CLASS}>
+              <MonitorDown className="h-4 w-4" />
+              Helper
+            </TabsTrigger>
+          )}
           {isStaffRole() && (
             // Controls is its own page (/controls); the tab opens it.
-            <button type="button" className={TAB_TRIGGER_CLASS} onClick={() => navigate('/controls')}>
+            <button type="button" className={cn('inline-flex items-center justify-center whitespace-nowrap rounded-sm', TAB_TRIGGER_CLASS)} onClick={() => navigate('/controls')}>
               <SlidersHorizontal className="h-4 w-4" />
               Controls
             </button>
@@ -323,6 +330,12 @@ const SettingsPage: React.FC = () => {
         {can('manage_firm_settings') && (
           <TabsContent value="firm">
             <FirmProfileSettings />
+          </TabsContent>
+        )}
+
+        {can('helper_captcha_key_manage') && (
+          <TabsContent value="helper">
+            <HelperCaptchaKeyCard />
           </TabsContent>
         )}
 

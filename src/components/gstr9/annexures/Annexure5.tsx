@@ -81,8 +81,19 @@ const Annexure5: React.FC = () => {
               <dd className="tabular-nums">4B {fmtMoney(cg.table4.b2b.t)} · tax {fmtMoney(totalTax(cg.table4.b2b))}; 4A {fmtMoney(cg.table4.b2c.t)} · tax {fmtMoney(totalTax(cg.table4.b2c))}</dd>
               <dt className="text-muted-foreground">Table 7H (shortfall reversed)</dt>
               <dd className="tabular-nums">{byHead(cg.reversal)}</dd>
-              <dt className="text-muted-foreground">of which in GSTR-3B 4(B)(2) / by DRC-03 / not yet</dt>
-              <dd className="tabular-nums">{fmtMoney(totalTax(cg.reversed3b))} / {fmtMoney(totalTax(cg.drc03))} / {fmtMoney(totalTax(cg.notDone))}</dd>
+              {totalTax(cg.drc03Payable ?? { i: 0, c: 0, s: 0, x: 0 }) > 0.005 ? (
+                <>
+                  <dt className="text-muted-foreground">of which in GSTR-3B 4(B)(2) / not yet</dt>
+                  <dd className="tabular-nums">{fmtMoney(totalTax(cg.reversed3b))} / {fmtMoney(totalTax(cg.notDone))}</dd>
+                  <dt className="text-muted-foreground">Paid by DRC-03 (out of GSTR-9; Payables, input side)</dt>
+                  <dd className="tabular-nums">{byHead(cg.drc03)}</dd>
+                </>
+              ) : (
+                <>
+                  <dt className="text-muted-foreground">of which in GSTR-3B 4(B)(2) / by DRC-03 / not yet</dt>
+                  <dd className="tabular-nums">{fmtMoney(totalTax(cg.reversed3b))} / {fmtMoney(totalTax(cg.drc03))} / {fmtMoney(totalTax(cg.notDone))}</dd>
+                </>
+              )}
               <dt className="text-muted-foreground">Paid as output tax on the invoice (Table 4)</dt>
               <dd className="tabular-nums">{byHead(cg.asOutputTax)}</dd>
               <dt className="text-muted-foreground">Not in the books' ITC ledger (ITC reco, Annexure-2 A3)</dt>

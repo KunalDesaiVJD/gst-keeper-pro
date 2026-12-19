@@ -3,7 +3,7 @@ import { CornerUpLeft, ShieldCheck } from 'lucide-react';
 import { displayName, type SignoffActor, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { fmtWhen } from '../overview/steps';
 
-/** "Under review by Mehul since 14 Dec 2026, 10:05" (20261217140000), or nothing. */
+/** "Under review by Mehul since 14 Dec 2026, 10:05" (20261219220000), or nothing. */
 export const UnderReview: React.FC<{ state: SignoffState; meId?: string }> = ({ state: s, meId }) => {
   if (!s.review || s.stage === 'locked') return null;
   const who = s.review.by.id === meId ? 'you' : displayName(s.review.by.name);

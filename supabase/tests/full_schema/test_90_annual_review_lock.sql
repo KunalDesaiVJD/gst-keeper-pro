@@ -1,4 +1,4 @@
--- Annual Return review lock (20261217140000): a working under review is frozen
+-- Annual Return review lock (20261219220000): a working under review is frozen
 -- for everyone; only the person it is returned to edits it; start_review,
 -- send_back and the stricter sign-off checks; duties, never roles.
 BEGIN;
@@ -61,7 +61,7 @@ SELECT t.passes($$INSERT INTO public.annual_return_docs (client_id, financial_ye
 SELECT t.passes($$INSERT INTO public.annual_return_docs (client_id, financial_year, doc_key, data, updated_by)
                   VALUES (t.id('cla'), '2025-26', 'selfcheck',
                           '{"submitted":{"open":0,"jsonErrors":0,"hsn":{"expected":0}},
-                            "answers":{"books_agree":{"answer":"yes"},"itc_ineligible":{"answer":"yes"},"hsn":{"answer":"yes"}}}', 'Emp')$$,
+                            "answers":{"books_agree":{"answer":"yes"},"itc_ineligible":{"answer":"yes"},"hsn":{"answer":"yes"},"itc_writeoff":{"answer":"no","note":"No write-offs this year"}}}', 'Emp')$$,
                 'preparer saves the self-validation');
 SELECT pg_temp.as_('emp2');
 SELECT t.passes($$UPDATE public.annual_return_docs SET data = '{"x":2}', updated_by = 'Emp2'

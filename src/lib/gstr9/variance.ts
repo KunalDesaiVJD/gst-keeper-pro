@@ -16,7 +16,7 @@ import { inr } from './varianceStyle';
 import { gstr9PortalPresent } from './engine';
 import { amountText, KIND_META } from './remarkEffects';
 import { SELF_CHECK_QUESTIONS } from './selfCheck';
-import { TABLE9_HEADS, type AnnualReturnDocs, type G1AT4Key, type G1AT5Key, type T4Key, type RemarkEffect, type T5Key, type Table9Head, type Tax, type ValTax, type VarianceSummary } from './types';
+import { TABLE9_HEADS, type AnnualReturnDocs, type G1AT4Key, type G1AT5Key, type PrevFyT4Key, type PrevFyT5Key, type T4Key, type RemarkEffect, type T5Key, type Table9Head, type Tax, type ValTax, type VarianceSummary } from './types';
 
 export type { VarianceSummary } from './types';
 
@@ -51,7 +51,7 @@ export interface VarianceCell {
   related: string[];
 }
 
-export type RemarkKind = 'reason' | 'gstr9c' | 'selfcheck' | 'gstr1a';
+export type RemarkKind = 'reason' | 'gstr9c' | 'selfcheck' | 'gstr1a' | 'prevfy' | 'addl';
 
 export interface VarianceRemark {
   /** Stable id: "reason:<line key>", "gstr9c:t6Reasons", "selfcheck:<question key>". */
@@ -122,6 +122,9 @@ const T5_ROWS: Array<{ code: T5Code; label: string; portal?: T5Key; total?: 'G' 
 /** GSTR-1A effect rows (Gstr9ManualDoc.g1a) → the form row they change. */
 const G1A_T4_ROW: Array<[G1AT4Key, string]> = [['b2c', '4A'], ['b2b', '4B'], ['exp', '4C'], ['sez', '4D'], ['deemed', '4E'], ['at', '4F'], ['cr_nt', '4I'], ['dr_nt', '4J']];
 const G1A_T5_ROW: Array<[G1AT5Key, string]> = [['zero_rtd', '5A'], ['sez', '5B'], ['exmt', '5D'], ['nil', '5E'], ['non_gst', '5F'], ['cr_nt', '5H']];
+/** Previous FY supplies rows (Gstr9ManualDoc.prevFy) → the form row they change. */
+const PY_T4_ROW: Array<[PrevFyT4Key, string]> = [...G1A_T4_ROW, ['amd_pos', '4K'], ['amd_neg', '4L']];
+const PY_T5_ROW: Array<[PrevFyT5Key, string]> = [...G1A_T5_ROW, ['amd_pos', '5J'], ['amd_neg', '5K']];
 
 const T9_ROWS: Array<{ head: Table9Head; code: string; label: string }> = [
   { head: 'igst', code: 'A', label: 'Integrated tax' },
@@ -265,7 +268,7 @@ export function effectText(e: RemarkEffect): string {
 export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRemark[] {
   const out: VarianceRemark[] = [];
   w.diffs.forEach((d) => {
-    const text = d.justification?.text?.trim();
+    const text = d.bvp?.autoOffset ?? d.justification?.text?.trim();
     if (!text) return;
     const e = d.justification?.effect;
     out.push({ id: `reason:${d.key}`, kind: 'reason', label: d.label, text, lineKey: d.key, tables: lineTables(d.key), ...(e ? { effect: effectText(e) } : {}) });
@@ -288,6 +291,37 @@ export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRema
       text: `${note ? `${note}. ` : ''}The system-computed GSTR-9 leaves out the GSTR-1A; added to it: ${figs.join(', ') || 'tax only'}.`,
     });
   }
+  // An earlier FY's supplies taken off Tables 4 and 5 on Outward reco (§6 position 49).
+  const py = w.g9.prevFy;
+  if (py?.inUse) {
+    const rows = new Set<string>();
+    PY_T4_ROW.forEach(([k, code]) => { if (VAL_COLS.some((h) => Math.abs(num(py.t4[k]?.[h])) > 0.004)) rows.add(code); });
+    PY_T5_ROW.forEach(([k, code]) => { if (Math.abs(num(py.t5[k])) > 0.004) rows.add(code); });
+    if ([...rows].some((r) => r.startsWith('4'))) ['4H', '4M', '4N', '5N'].forEach((r) => rows.add(r));
+    if ([...rows].some((r) => r.startsWith('5'))) ['5G', '5L', '5M', '5N'].forEach((r) => rows.add(r));
+    const figs = [
+      ...PY_T4_ROW.filter(([k]) => Math.abs(num(py.t4[k]?.t)) > 0.004).map(([k, code]) => `${code} ${inr(num(py.t4[k].t))}`),
+      ...PY_T5_ROW.filter(([k]) => Math.abs(num(py.t5[k])) > 0.004).map(([k, code]) => `${code} ${inr(num(py.t5[k]))}`),
+    ];
+    const note = docs.gstr9.prevFy?.note?.trim();
+    out.push({
+      id: 'prevfy', kind: 'prevfy', label: 'Previous FY supplies (Outward reco)', tables: ['4', '5'], rows: [...rows],
+      text: `${note ? `${note}. ` : ''}Supplies of an earlier FY declared in this FY's returns, taken off the system-computed GSTR-9 (Tables 4 to 7 report the year's own values): ${figs.join(', ') || 'tax only'}.`,
+    });
+  }
+  // This FY's supplies left out of GSTR-1 / 3B, declared in Table 4 and paid by DRC-03 (§6 position 50).
+  const ad = w.g9.addl;
+  if (ad?.inUse) {
+    const rows = new Set<string>();
+    G1A_T4_ROW.forEach(([k, code]) => { if (VAL_COLS.some((h) => Math.abs(num(ad.t4[k]?.[h])) > 0.004)) rows.add(code); });
+    ['4H', '4M', '4N', '5N', '9A', '9B', '9C', '9D'].forEach((r) => rows.add(r));
+    const figs = G1A_T4_ROW.filter(([k]) => Math.abs(num(ad.t4[k]?.t)) > 0.004).map(([k, code]) => `${code} ${inr(num(ad.t4[k].t))}`);
+    const note = docs.gstr9.addl?.note?.trim();
+    out.push({
+      id: 'addl', kind: 'addl', label: 'Additional liability (Outward reco)', tables: ['4', '9'], rows: [...rows],
+      text: `${note ? `${note}. ` : ''}Supplies of this FY not declared in GSTR-1 / GSTR-3B, declared here with the tax paid through DRC-03: ${figs.join(', ') || 'tax only'}.`,
+    });
+  }
   const C = docs.gstr9c as unknown as Record<string, unknown>;
   GSTR9C_REASONS.forEach((r) => {
     const text = typeof C[r.key] === 'string' ? (C[r.key] as string).trim() : '';
@@ -305,13 +339,13 @@ export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRema
 /** The remarks that bear on one differing cell: its lines' reasons first, then 9C and self-check remarks on its table. */
 export function remarksForCell(cell: VarianceCell, remarks: VarianceRemark[]): VarianceRemark[] {
   const reasons = remarks.filter((r) => r.kind === 'reason' && r.lineKey && matches(r.lineKey, cell.related));
-  const others = remarks.filter((r) => r.kind !== 'reason' && (r.kind === 'gstr1a' ? !!r.rows?.includes(cell.row) : r.tables.includes(cell.table)));
+  const others = remarks.filter((r) => r.kind !== 'reason' && (r.kind === 'gstr1a' || r.kind === 'prevfy' || r.kind === 'addl' ? !!r.rows?.includes(cell.row) : r.tables.includes(cell.table)));
   return [...reasons, ...others];
 }
 
 /** A cell is explained when a reason on one of its difference lines says why. */
 export const isExplained = (cell: VarianceCell, remarks: VarianceRemark[]): boolean =>
-  remarks.some((r) => (r.kind === 'reason' && r.lineKey && matches(r.lineKey, cell.related)) || (r.kind === 'gstr1a' && !!r.rows?.includes(cell.row)));
+  remarks.some((r) => (r.kind === 'reason' && r.lineKey && matches(r.lineKey, cell.related)) || ((r.kind === 'gstr1a' || r.kind === 'prevfy' || r.kind === 'addl') && !!r.rows?.includes(cell.row)));
 
 // ---------------------------------------------------------------------------
 // Digest, rules summary, the assistant's request

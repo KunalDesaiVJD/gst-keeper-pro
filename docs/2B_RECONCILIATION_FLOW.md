@@ -934,6 +934,15 @@ and why. Filing Status says so whenever a GSTR-3B is moved away from Filed
 superadmin's, do that: Filed itself comes only from the portal pull or an
 attach the superadmin allowed, `docs/FILING_STATUS_PULL_ONLY.md`).
 
+Since 18 Dec 2026 (`20261219170000`) both steps are duties, not levels:
+Take off Filed asks `unfile_returns` and reopening asks `reopen_filed_month`
+(Settings, User Control, Roles & Responsibilities; ticked as before). Take off
+Filed on a GSTR-3B row offers to reopen the month at once with the same
+reason, and Import 2B's filed-month banner shows "Reopen this month" to a
+holder of the duty once the month's own GSTR-3B is no longer Filed and holds
+no ARN or filing source; otherwise the banner says why it stays filed (Unlock
+keeps the ARN, or a later month is filed).
+
 A return filed on the portal is never "Filed by mistake". Unlock leaves the
 row's ARN and filing source (`filed_source`) on it, because the return is
 still filed there, so the month stays prior: `twob_reopen_filed` refuses while
@@ -1412,6 +1421,23 @@ recos with a push already agreed with it; that one alone differed.
 | Clear Data (Suspended Reco) | `reco_clear` | Staff; the log names who cleared | A direct delete still works but is logged with nobody named |
 | Books closing (GST Receivable Reco), the current-total snapshot (Suspended Reco) | Typed / computed, Save | Staff, as before | — |
 
+- A Pull that saves nothing says why (18 Dec 2026, extension 0.21.8,
+  `20261219160000`): every path of the credit / reversal ledger read that
+  saves nothing (form or month would not load, no balance row and no "no
+  records" / "record(s) not found" / "data not available" words, save
+  refused) calls `reco_pull_failed`, a `pull_failed` line in
+  `reco_opening_log` with the reason and the portal page's own words
+  (`after.page`, 600 characters); the reco pages show the latest one under
+  "Not pulled" until a pull or manual entry comes after it
+  (`latestPullFailure`, `RecoPullFailedNote`). It changes no figure or
+  source. Why: NCP's Nov 2026 Suspended Reco pull saved nothing nine times
+  and only "Not pulled" showed.
+- A reversal ledger month the portal answers "No Data found for the
+  selected period" is a loaded, empty month (extension 0.21.10): the 12
+  months up to its end are read, their Closing Balance saved as the
+  month's (a balance carried from before); only when they are empty too
+  is the month a nil pull (`p_no_rows`). Why: 0.21.8's reason on Sitaram,
+  Nov 2026 ("the page never confirmed the period"), and NCP's lock.
 - A reco row stays with its client and month: an update that changes either
   is refused, for every period (a row moved from an old month, or between
   months or clients, would carry a pull, an override or a cleared difference

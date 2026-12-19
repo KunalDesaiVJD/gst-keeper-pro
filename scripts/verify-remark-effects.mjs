@@ -18,6 +18,9 @@ assert.equal(kind(line('out.b2b', { t: 1000, i: 180 }, { hasTaxable: true }), 'C
 // Previous FY ITC, DRC-03, timing.
 assert.equal(kind(line('dti.04', { c: -50, s: -50 }), 'ITC of last year claimed this year'), 'prev_fy_itc');
 assert.equal(kind(line('dto.05', { c: 50, s: 50 }), 'Short paid, paid via DRC-03'), 'pay_drc03');
+// Reversed via DRC is a DRC-03 payment, never Table 12 (Kunal, 18 Dec 2026); a DRC-01 is not a payment.
+assert.equal(kind(line('itc.books', { c: 100, s: 100 }), 'ITC Reversed in FY 2026-27 via DRC'), 'pay_drc03');
+assert.notEqual(kind(line('itc.books', { c: 100, s: 100 }), 'Reply to DRC-01 filed in FY 2026-27'), 'pay_drc03');
 assert.equal(kind(line('dto.05', { c: 50, s: 50 }), 'Booked in May 2025, shown in June 2025 3B'), 'timing');
 assert.equal(kind(line('dto.05', { c: 50, s: 50 }), 'Rounding'), 'no_effect');
 
@@ -51,3 +54,19 @@ assert.equal(m.carriedFor('dti.04', carried).length, 1);
 assert.equal(m.carriedFor('dto.04', carried).length, 0);
 assert.match(m.carriedReason(carried, '2025-26'), /6A1/);
 console.log('verify-remark-effects: ok');
+
+// The same money applied once (18 Dec 2026 sweep): Hatish-style month line + year line both applied to Table 12.
+{
+  const eff = (kind, c) => ({ text: 'x', effect: { kind, amount: { t: 0, i: 0, c, s: c, x: 0 }, status: 'applied' } });
+  const lines = { 'dti.may': eff('next_fy_t12', 10058.47) };
+  const d1 = m.effectDelta(lines, 't12', 'itc.books', { t: 0, i: 0, c: 10058.47, s: 10058.47, x: 0 });
+  assert.equal(d1.c, 0, 'year line of the same ITC adds nothing to Table 12');
+  const d2 = m.effectDelta(lines, 't12', 'dti.jun', { t: 0, i: 0, c: 500, s: 500, x: 0 });
+  assert.equal(d2.c, 500, 'another month adds its own');
+  const both = { ...lines, 'itc.books': eff('next_fy_t12', 10058.47) };
+  assert.equal(m.effectDelta(both, 't12', 'dti.may', null).c, 0, 'undo of one leaves what the other still holds');
+  assert.equal(m.effectsInTable(both, 't12').c, 10058.47, 'Table 12 holds the difference once');
+  const t10 = { 'out.b2b': eff('next_fy_t10', 900), 'g9.4n9': eff('next_fy_t10', 900) };
+  assert.equal(m.effectsInTable(t10, 't10').c, 900, 'Table 4 row and 4N vs Table 9 count once in Table 10');
+}
+console.log('remark effects: same money applied once ok');

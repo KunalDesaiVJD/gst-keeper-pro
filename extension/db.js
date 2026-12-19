@@ -28,6 +28,8 @@
     einvoiceExcelLatest: (clientId, period) => call('einvoiceExcelLatest', clientId, period),
     // 0.16.0: a reco pull goes through reco_record_pull (see background.js).
     recordRecoPull: (info) => call('recordRecoPull', info),
+    // 0.21.8: why a reco pull saved nothing (reco_pull_failed).
+    recordRecoPullFailed: (info) => call('recordRecoPullFailed', info),
     replaceTwob: (clientId, period, rows) => call('replaceTwob', clientId, period, rows),
     replaceCreditLedgerTxns: (clientId, period, rows) => call('replaceCreditLedgerTxns', clientId, period, rows),
     replaceLiabilityLedgerEntries: (clientId, period, rows) => call('replaceLiabilityLedgerEntries', clientId, period, rows),
