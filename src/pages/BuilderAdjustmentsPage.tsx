@@ -4,10 +4,10 @@ import { useBuilderEmbedded, useBuilderProjectId } from '@/contexts/BuilderWorks
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { Note } from '@/components/gstr9/ui';
+import { InfoBanner, RowMenu, TableCard } from '@/components/page';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import {
   WS_BTN, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR,
@@ -26,7 +26,7 @@ import {
 import { toast } from 'sonner';
 import {
   ArrowLeft, Loader2, AlertTriangle, Wrench, Send, ArrowLeftRight, Undo2,
-  ReceiptText, Coins,
+  ReceiptText, Coins, Download, FileCheck2, RefreshCw,
 } from 'lucide-react';
 import {
   DEFAULT_CHARGE_INCLUSIONS, classifyUnit, computeTax, formatINR, testRrep,
@@ -958,11 +958,11 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
         )}
       />
 
-      <Note tone="position">
-        The rule that decides every case here: a change in the flow of <strong>money</strong> is not a
-        change in the <strong>supply</strong>. GST adjusts only when the consideration or the supply
-        itself changes — not when a cheque bounces, and not when a member refinances.
-      </Note>
+      <InfoBanner lead="Firm position:">
+        a change in the flow of <strong>money</strong> is not a change in the <strong>supply</strong>. GST
+        adjusts only when the consideration or the supply itself changes — not when a cheque bounces, and
+        not when a member refinances.
+      </InfoBanner>
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className={TAB_LIST_CLASS}>
@@ -980,49 +980,46 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
 
         {/* ── Re-rating ─────────────────────────────────────────────────── */}
         <TabsContent value="reclass" className="mt-3 space-y-3">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1.5 space-y-0 px-4 pb-2 pt-3">
-              <div>
-                <CardTitle className="text-[15px] leading-snug">Historical (pre-onboarding) receipts</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  A unit's history before this firm's onboarding sits only in a single opening-balance
-                  snapshot — invisible to the detection below. Enter its real date-wise receipts here only
-                  when a re-rating case actually needs them; the amounts must tally with the unit's opening
-                  balance for the interest computed to be reliable. Only receipts on/after 01/04/2019 are
-                  accepted — earlier is outside the affordable-housing scheme this module models.
-                </CardDescription>
-              </div>
-              {canEdit && (
-                <Select value={histUnitId} onValueChange={handleOpenHistDialog}>
-                  <SelectTrigger className="h-8 w-56 text-xs" aria-label="Historical receipts for unit"><SelectValue placeholder="Select a unit…" /></SelectTrigger>
-                  <SelectContent>
-                    {units.map((u) => (
-                      <SelectItem key={u.id} value={u.id}>{u.unit_no}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </CardHeader>
-          </Card>
+          <section className="flex flex-wrap items-center gap-3 rounded-xl border bg-card px-4 py-3 shadow-sm">
+            <div className="mr-auto min-w-0">
+              <h2 className="text-sm font-bold text-foreground">Historical (pre-onboarding) receipts</h2>
+              <p
+                className="text-xs text-muted-foreground"
+                title="A unit's history before this firm's onboarding sits only in a single opening-balance snapshot — invisible to the detection below. The amounts must tally with the unit's opening balance for the interest computed to be reliable. Earlier than 01/04/2019 is outside the affordable-housing scheme this module models."
+              >
+                Only when a re-rating case needs a unit&apos;s date-wise receipts; they must tally with its opening balance. From 01/04/2019.
+              </p>
+            </div>
+            {canEdit && (
+              <Select value={histUnitId} onValueChange={handleOpenHistDialog}>
+                <SelectTrigger className="h-9 w-56 text-xs" aria-label="Historical receipts for unit"><SelectValue placeholder="Select a unit…" /></SelectTrigger>
+                <SelectContent>
+                  {units.map((u) => (
+                    <SelectItem key={u.id} value={u.id}>{u.unit_no}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </section>
 
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1.5 space-y-0 px-4 pb-2 pt-3">
-              <div>
-                <CardTitle className="text-[15px] leading-snug">Units needing re-rating</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  A unit taxed at 1.5% whose gross consideration has since crossed ₹45 lakh was never
-                  affordable. The concession never applied, so the higher rate is due on everything already
-                  offered to tax — with interest u/s 50 running from each original period's due date, paid
-                  by DRC-03. This is posted automatically the moment it's detected (no staff selection); the
-                  table below only shows a candidate here if that automatic post failed and needs a manual
-                  retry.
-                </CardDescription>
-              </div>
+          <TableCard
+            title="Units needing re-rating"
+            count={candidates.length > 0 ? candidates.length : undefined}
+            description="A unit taxed at 1.5% whose gross consideration has since crossed ₹45 lakh was never affordable."
+            actions={(
               <Button size="sm" variant="outline" className={WS_BTN} onClick={() => void runReclassSweep()}>
-                Re-check for re-rating
+                <RefreshCw className="h-3.5 w-3.5" /> Re-check for re-rating
               </Button>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+            )}
+            footer={(
+              <>
+                The concession never applied, so the higher rate is due on everything already offered to tax — with
+                interest u/s 50 running from each original period&apos;s due date, paid by DRC-03. This is posted
+                automatically the moment it&apos;s detected (no staff selection); a candidate shows here only if that
+                automatic post failed and needs a manual retry.
+              </>
+            )}
+          >
               {candidates.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">
                   No units are waiting on re-rating — anything detected posts automatically.
@@ -1061,20 +1058,15 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                   </table>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </TableCard>
 
           {reclasses.length > 0 && (
-            <Card>
-              <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-                <CardTitle className="text-[15px] leading-snug">DRC-03 workpaper</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  Differential tax and s.50 interest for each re-rating, discharged by voluntary DRC-03 on
-                  the GST portal — not reported in GSTR-1 or 3B. Total tax + interest below is the figure
-                  to key into the DRC-03 form; mark it filed once done, for the record.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 pb-3">
+            <TableCard
+              title="DRC-03 workpaper"
+              count={reclasses.length}
+              description="Differential tax and s.50 interest for each re-rating, discharged by voluntary DRC-03 on the GST portal — not reported in GSTR-1 or 3B."
+              footer="Total tax + interest is the figure to key into the DRC-03 form; mark it filed once done, for the record."
+            >
                 <div className={WS_TABLE_WRAP}>
                   <table className={WS_TABLE}>
                     <thead>
@@ -1125,65 +1117,64 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                             )}
                           </td>
                           <td className={WS_TD}>
+                            <div className="flex items-center justify-end gap-1">
                             {canEdit && r.status === 'DRAFT' && (
                               <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => handlePostReclass(r)}>
                                 <Send className="h-3 w-3" /> Post
                               </Button>
                             )}
-                            {r.status === 'POSTED' && (
-                              <>
-                                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void exportDrc03(r, 'pdf')}>PDF</Button>
-                                <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => void exportDrc03(r, 'xlsx')}>Excel</Button>
-                              </>
-                            )}
                             {canMarkDrc03Filed && r.status === 'POSTED' && r.discharge_mode !== 'GSTR1_AMENDMENT'
                               && r.drc03_status !== 'FILED' && (
                               <Button
-                                size="sm" variant="outline" className="h-7 px-2 text-xs"
+                                size="sm" variant="outline" className="h-7 gap-1 px-2 text-xs"
                                 onClick={() => { setFiledDialog(r); setFiledForm({ arn: '', filed_date: today() }); }}
                               >
-                                Mark filed
+                                <FileCheck2 className="h-3 w-3" /> Mark filed
                               </Button>
                             )}
-                            {canReverse && r.status === 'POSTED' && (
-                              <Button
-                                size="sm" variant="outline"
-                                className="ml-1 h-7 gap-1 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => { setReverseDialog(r); setReverseReason(''); }}
-                              >
-                                <Undo2 className="h-3 w-3" /> Reverse
-                              </Button>
-                            )}
+                            <RowMenu
+                              label={`More for ${unitNo(r.unit_id)}`}
+                              heading={`${unitNo(r.unit_id)} · ${prettyPeriodLabel(r.posting_period)}`}
+                              items={[
+                                {
+                                  key: 'pdf', label: 'DRC-03 working (PDF)', icon: <Download />,
+                                  hidden: r.status !== 'POSTED', onSelect: () => void exportDrc03(r, 'pdf'),
+                                },
+                                {
+                                  key: 'xlsx', label: 'DRC-03 working (Excel)', icon: <Download />,
+                                  hidden: r.status !== 'POSTED', onSelect: () => void exportDrc03(r, 'xlsx'),
+                                },
+                                {
+                                  key: 'reverse', label: 'Reverse…', icon: <Undo2 />, destructive: true,
+                                  hidden: !(canReverse && r.status === 'POSTED'),
+                                  onSelect: () => { setReverseDialog(r); setReverseReason(''); },
+                                },
+                              ]}
+                            />
+                            </div>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              </CardContent>
-            </Card>
+              </TableCard>
           )}
         </TabsContent>
 
         {/* ── Conversions ───────────────────────────────────────────────── */}
         <TabsContent value="conversions" className="mt-3">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1.5 space-y-0 px-4 pb-2 pt-3">
-              <div>
-                <CardTitle className="text-[15px] leading-snug">Unit conversions</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  A member moving between units is a cancellation plus a fresh booking, not a ledger entry.
-                  Where the rates differ the carried value is re-taxed; where the old unit's credit-note
-                  window has closed, its tax cannot be recovered but the new tax is still due.
-                </CardDescription>
-              </div>
-              {canEdit && (
-                <Button size="sm" className={WS_BTN} onClick={() => setConvDialog(true)}>
-                  <ArrowLeftRight className="h-3.5 w-3.5" /> Record conversion
-                </Button>
-              )}
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+          <TableCard
+            title="Unit conversions"
+            count={conversions.length}
+            description="A member moving between units is a cancellation plus a fresh booking, not a ledger entry."
+            actions={canEdit ? (
+              <Button size="sm" className={WS_BTN} onClick={() => setConvDialog(true)}>
+                <ArrowLeftRight className="h-3.5 w-3.5" /> Record conversion
+              </Button>
+            ) : undefined}
+            footer="Where the rates differ the carried value is re-taxed; where the old unit's credit-note window has closed, its tax cannot be recovered but the new tax is still due."
+          >
               {conversions.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">No conversions recorded.</p>
               ) : (
@@ -1218,28 +1209,22 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                   </table>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </TableCard>
         </TabsContent>
 
         {/* ── Credit notes ──────────────────────────────────────────────── */}
         <TabsContent value="notes" className="mt-3">
-          <Card>
-            <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-x-3 gap-y-1.5 space-y-0 px-4 pb-2 pt-3">
-              <div>
-                <CardTitle className="text-[15px] leading-snug">Credit notes</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  s.34 allows the tax adjustment only until 30 November following the financial year of the
-                  original document. Intra-state B2C notes net inside Table 7 — CDNUR cannot arise here.
-                </CardDescription>
-              </div>
-              {canEdit && (
-                <Button size="sm" className={WS_BTN} onClick={() => setCnDialog(true)}>
-                  <ReceiptText className="h-3.5 w-3.5" /> Raise credit note
-                </Button>
-              )}
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+          <TableCard
+            title="Credit notes"
+            count={notes.length}
+            description="s.34 allows the tax adjustment only until 30 November following the financial year of the original document."
+            actions={canEdit ? (
+              <Button size="sm" className={WS_BTN} onClick={() => setCnDialog(true)}>
+                <ReceiptText className="h-3.5 w-3.5" /> Raise credit note
+              </Button>
+            ) : undefined}
+            footer="Intra-state B2C notes net inside Table 7 — CDNUR cannot arise here."
+          >
               {notes.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">No credit notes raised.</p>
               ) : (
@@ -1280,30 +1265,28 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                   </table>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </TableCard>
         </TabsContent>
 
         {/* ── Bounce register ───────────────────────────────────────────── */}
         <TabsContent value="bounce" className="mt-3 space-y-3">
           {bounceFocusUnitId && (
-            <div className="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1 text-xs">
-              <span>Showing only unit {unitNo(bounceFocusUnitId)}.</span>
-              <Button variant="ghost" size="sm" className="ml-auto h-7 px-2 text-xs" onClick={() => setBounceFocusUnitId(null)}>
-                Show all units
-              </Button>
-            </div>
+            <InfoBanner
+              action={(
+                <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setBounceFocusUnitId(null)}>
+                  Show all units
+                </Button>
+              )}
+            >
+              Showing only unit {unitNo(bounceFocusUnitId)}.
+            </InfoBanner>
           )}
           {bouncedNeedingReversalFiltered.length > 0 && (
-            <Card>
-              <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-                <CardTitle className="text-[15px] leading-snug">Bounced advances without a reversal</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  Raise a reversal only where the return for the original period is already filed. If it is
-                  still open, simply deleting the receipt is cleaner.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 pb-3">
+            <TableCard
+              title="Bounced advances without a reversal"
+              count={bouncedNeedingReversalFiltered.length}
+              description="Raise a reversal only where the return for the original period is already filed. If it is still open, simply deleting the receipt is cleaner."
+            >
                 <div className={WS_TABLE_WRAP}>
                   <table className={WS_TABLE}>
                     <thead>
@@ -1336,20 +1319,15 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                     </tbody>
                   </table>
                 </div>
-              </CardContent>
-            </Card>
+              </TableCard>
           )}
 
-          <Card>
-            <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-              <CardTitle className="text-[15px] leading-snug">Reversal register</CardTitle>
-              <CardDescription className="text-xs leading-snug">
-                Offsets go against later months at the <strong>same rate</strong> in the <strong>same
-                project</strong>. The portal rejects a negative Table 11A, so anything that will not fit
-                carries forward rather than being lost.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+          <TableCard
+            title="Reversal register"
+            count={bouncesFiltered.length}
+            description={<>Offsets go against later months at the <strong>same rate</strong> in the <strong>same project</strong>.</>}
+            footer="The portal rejects a negative Table 11A, so anything that will not fit carries forward rather than being lost."
+          >
               {bouncesFiltered.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">
                   {bounceFocusUnitId ? 'No reversals raised for this unit.' : 'No reversals raised.'}
@@ -1399,22 +1377,17 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                   </table>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </TableCard>
         </TabsContent>
 
         {/* ── Excess tax ────────────────────────────────────────────────── */}
         <TabsContent value="excess" className="mt-3 space-y-3">
-          <Card>
-            <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-              <CardTitle className="text-[15px] leading-snug">Excess tax register</CardTitle>
-              <CardDescription className="text-xs leading-snug">
-                Where a receipt was inclusive of GST but tax was computed on the whole figure, tax was paid
-                on the tax. Restating it books the excess <em>and</em> raises the unit's BU differential,
-                because the overstated consideration had inflated its value taxed.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+          <TableCard
+            title="Excess tax register"
+            count={excess.length}
+            description="Where a receipt was inclusive of GST but tax was computed on the whole figure, tax was paid on the tax."
+            footer={<>Restating it books the excess <em>and</em> raises the unit&apos;s BU differential, because the overstated consideration had inflated its value taxed.</>}
+          >
               {excess.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">No restatements recorded.</p>
               ) : (
@@ -1445,20 +1418,15 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                   </table>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </TableCard>
 
           {canEdit && restatable.length > 0 && (
-            <Card>
-              <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-                <CardTitle className="text-[15px] leading-snug">Receipts recorded as GST-exclusive</CardTitle>
-                <CardDescription className="text-xs leading-snug">
-                  If any of these were actually inclusive of GST, restate it here. The per-unit tie-out on
-                  the bookings page is the usual way these surface — value taxed overshoots the agreement
-                  value by exactly the grossed-up portion.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="px-4 pb-3">
+            <TableCard
+              title="Receipts recorded as GST-exclusive"
+              count={restatable.length}
+              description="If any of these were actually inclusive of GST, restate it here."
+              footer="The per-unit tie-out on the bookings page is the usual way these surface — value taxed overshoots the agreement value by exactly the grossed-up portion."
+            >
                 <div className={WS_TABLE_WRAP}>
                   <table className={WS_TABLE}>
                     <thead>
@@ -1487,25 +1455,25 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                     </tbody>
                   </table>
                 </div>
-              </CardContent>
-            </Card>
+              </TableCard>
           )}
         </TabsContent>
 
         {/* ── Cancellations ─────────────────────────────────────────────── */}
         <TabsContent value="cancellations" className="mt-3">
-          <Card>
-            <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-              <CardTitle className="text-[15px] leading-snug">Cancelled bookings</CardTitle>
-              <CardDescription className="text-xs leading-snug">
-                A <strong>credit note</strong> cancellation reverses the tax already charged in full,
-                immediately. A <strong>set-off</strong> cancellation raises no credit note — each refund
-                payment instead nets against that payment's own month's Table 11A collections at the
-                cancelled rate, and anything that doesn't fit is forfeited permanently, not carried
-                forward. Use "Cancel booking" on a unit's row menu on the Bookings page to start one.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+          <TableCard
+            title="Cancelled bookings"
+            count={cancellations.length}
+            description={<>Use &quot;Cancel booking&quot; on a unit&apos;s row menu on the Bookings page to start one.</>}
+            footer={(
+              <>
+                A <strong>credit note</strong> cancellation reverses the tax already charged in full, immediately. A{' '}
+                <strong>set-off</strong> cancellation raises no credit note — each refund payment instead nets against
+                that payment&apos;s own month&apos;s Table 11A collections at the cancelled rate, and anything that
+                doesn&apos;t fit is forfeited permanently, not carried forward.
+              </>
+            )}
+          >
               {cancellations.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">No bookings cancelled.</p>
               ) : (
@@ -1577,8 +1545,7 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
                   </table>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </TableCard>
         </TabsContent>
       </Tabs>
 

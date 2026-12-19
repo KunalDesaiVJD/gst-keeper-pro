@@ -7,9 +7,11 @@ import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader'
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, InfoBanner, KpiStrip, KpiTileV3, MoreMenu, NextStepCard, type KpiItem } from '@/components/page';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import {
-  WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE_WRAP, WS_TR_HEADING, WS_TR_TOTAL,
+  WS_BTN, WS_CONTROL, WS_PAGE, WS_TABLE_WRAP, WS_TR_HEADING, WS_TR_TOTAL,
 } from '@/components/workspace/theme';
 import { B_TABLE, B_TD, B_TD_NUM, B_TH, B_TH_NUM, B_TR, B_TR_HEAD } from '@/components/builder/theme';
 import { useBuilderEmbedded } from '@/contexts/BuilderWorkspaceContext';
@@ -22,7 +24,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from 'sonner';
 import {
-  FileSpreadsheet, Loader2, Info, CheckCircle2, AlertTriangle, ShieldAlert, Send, ExternalLink, Wallet,
+  FileSpreadsheet, Loader2, Info, ShieldAlert, Send, ExternalLink, Wallet, Download, FileText, FileUp,
   ChevronDown, ChevronRight,
 } from 'lucide-react';
 import {
@@ -526,13 +528,12 @@ const BuilderReturnsPageDesktop: React.FC = () => {
         icon={<FileSpreadsheet />}
       />
 
-      <Card>
-        <CardContent className="px-3 py-2">
-          {/* One row: filters left, exports right (the house layout of every Builder step). */}
-          <div className="flex flex-wrap items-end gap-2">
+      {/* v3: one context bar: client, period, project and block; Open GSTR-1 and the unit-wise exports (More) on its right. */}
+      <ContextBar
+        pickers={
+          <>
             {!embedded && (
-              <label className="w-full min-w-0 space-y-0.5 sm:w-72">
-                <span className={WS_FILTER_LABEL}>Builder client</span>
+              <div className="w-full min-w-0 sm:w-72" aria-label="Builder client">
                 <SearchableSelect
                   options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
                   value={selectedClientId || ''}
@@ -542,11 +543,10 @@ const BuilderReturnsPageDesktop: React.FC = () => {
                   emptyText="No builder clients found."
                   className={WS_CONTROL}
                 />
-              </label>
+              </div>
             )}
             {!embedded && (
-              <label className="w-full min-w-0 space-y-0.5 sm:w-44">
-                <span className={WS_FILTER_LABEL}>Period</span>
+              <div className="w-full min-w-0 sm:w-44" aria-label="Period">
                 <SearchableMonthSelect
                   options={monthOptions}
                   value={selectedMonth}
@@ -554,67 +554,53 @@ const BuilderReturnsPageDesktop: React.FC = () => {
                   placeholder="Select period"
                   className={WS_CONTROL}
                 />
-              </label>
+              </div>
             )}
-            <label className="w-full min-w-0 space-y-0.5 sm:w-56">
-              <span className={WS_FILTER_LABEL}>Project</span>
-              <Select value={projectFilter} onValueChange={setProjectFilter}>
-                <SelectTrigger className={WS_CONTROL} aria-label="Project"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All projects</SelectItem>
-                  {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="w-full min-w-0 space-y-0.5 sm:w-40">
-              <span className={WS_FILTER_LABEL}>Block</span>
-              <Select value={blockFilter} onValueChange={setBlockFilter}>
-                <SelectTrigger className={WS_CONTROL} aria-label="Block"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All blocks</SelectItem>
-                  {blockOptions.map((b) => (
-                    <SelectItem key={b} value={b}>{b === NO_BLOCK ? 'No block' : `Block ${b}`}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-          {selectedClientId && rows.length > 0 && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" className={WS_BTN} disabled={isExporting} onClick={() => void handleExport('xlsx')}>
-                <FileSpreadsheet className="h-3.5 w-3.5" /> Export Excel (unit-wise)
-              </Button>
-              <Button variant="outline" size="sm" className={WS_BTN} disabled={isExporting} onClick={() => void handleExport('pdf')}>
-                <FileSpreadsheet className="h-3.5 w-3.5" /> Export PDF (unit-wise)
-              </Button>
-            </div>
-          )}
-          </div>
-          {selectedClientId && rows.length > 0 && (
-            <p className="mt-1.5 text-[11px] text-muted-foreground">Click a rate line in any table to see its units, block by block.</p>
-          )}
-        </CardContent>
-      </Card>
+            <Select value={projectFilter} onValueChange={setProjectFilter}>
+              <SelectTrigger className={cn(WS_CONTROL, 'w-full sm:w-56')} aria-label="Project">
+                <span className="mr-1 text-muted-foreground">Project</span><SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All projects</SelectItem>
+                {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={blockFilter} onValueChange={setBlockFilter}>
+              <SelectTrigger className={cn(WS_CONTROL, 'w-full sm:w-40')} aria-label="Block">
+                <span className="mr-1 text-muted-foreground">Block</span><SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All blocks</SelectItem>
+                {blockOptions.map((b) => (
+                  <SelectItem key={b} value={b}>{b === NO_BLOCK ? 'No block' : `Block ${b}`}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
+        }
+        actions={selectedClientId ? (
+          <>
+            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/gstr1-data')}>
+              <ExternalLink className="h-3.5 w-3.5" /> Open GSTR-1
+            </Button>
+            <MoreMenu
+              items={[
+                { key: 'xlsx', label: 'Export Excel (unit-wise)', icon: <Download />, hidden: rows.length === 0, disabled: isExporting, onSelect: () => void handleExport('xlsx') },
+                { key: 'pdf', label: 'Export PDF (unit-wise)', icon: <FileText />, hidden: rows.length === 0, disabled: isExporting, onSelect: () => void handleExport('pdf') },
+              ]}
+            />
+          </>
+        ) : undefined}
+      />
 
       {/* ── Prepare and hand off to GSTR-1 ─────────────────────────────────── */}
       {selectedClientId && (
         <SectionCard
           className="border-primary/30"
           title={`Prepare GSTR-1 for ${prettyPeriodLabel(selectedMonth)}`}
-          description={(
-            <>
-              Figures come from bookings, receipts, BU events and adjustments — nothing is
-              keyed here. Generating writes the return into GSTR-1, where it is reviewed and
-              pushed to the portal. ITC is untouched: that stays in GST Working.
-            </>
-          )}
+          description="From bookings, receipts, BU events and adjustments; nothing is keyed here. Generating writes the return into GSTR-1, where it is reviewed and pushed. ITC stays in GST Working."
           actions={(
             <>
-              <Button
-                variant="outline" size="sm" className={WS_BTN}
-                onClick={() => navigate('/gstr1-data')}
-              >
-                Open GSTR-1 <ExternalLink className="h-3.5 w-3.5" />
-              </Button>
               <Button
                 size="sm" className={WS_BTN}
                 onClick={handleGenerate}
@@ -630,22 +616,22 @@ const BuilderReturnsPageDesktop: React.FC = () => {
         >
           {/* What the return would carry. */}
           {preview && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
-              {[
-                { label: 'Table 7 — B2CS', a: tableAmounts.t7, n: preview.counts.b2cs },
-                { label: 'Table 11A — advances', a: tableAmounts.t11a, n: preview.counts.at },
-                { label: 'Table 11B — adjusted', a: tableAmounts.t11b, n: preview.counts.txpd },
-                { label: 'Table 10 — amendments', a: tableAmounts.t10, n: preview.counts.b2csa },
-                { label: 'Table 11B(2) — adjusted, amended', a: tableAmounts.t11b2, n: preview.counts.txpda },
-              ].map((t) => (
-                <KpiTile
-                  key={t.label} label={t.label} value={formatINR(t.a.tax)}
-                  hint={`Taxable ${formatINR(t.a.taxable)} · ${t.n} rate line${t.n === 1 ? '' : 's'}`}
-                />
-              ))}
-              <KpiTile label="Table 8 — Non-GST (land)" value={formatINR(preview.nonGstTotal)} hint="1/3rd deemed land value" />
-              <KpiTile label="Tax in the return" value={formatINR(preview.totalTax)} hint="CGST + SGST" />
-            </div>
+            <KpiStrip
+              items={[
+                ...[
+                  { key: 't7', label: 'Table 7 · B2CS', a: tableAmounts.t7, n: preview.counts.b2cs },
+                  { key: 't11a', label: 'Table 11A · advances', a: tableAmounts.t11a, n: preview.counts.at },
+                  { key: 't11b', label: 'Table 11B · adjusted', a: tableAmounts.t11b, n: preview.counts.txpd },
+                  { key: 't10', label: 'Table 10 · amendments', a: tableAmounts.t10, n: preview.counts.b2csa },
+                  { key: 't11b2', label: 'Table 11B(2) · adjusted, amended', a: tableAmounts.t11b2, n: preview.counts.txpda },
+                ].map((t): KpiItem => ({
+                  key: t.key, label: t.label, value: formatINR(t.a.tax),
+                  hint: `Taxable ${formatINR(t.a.taxable)} · ${t.n} rate line${t.n === 1 ? '' : 's'}`,
+                })),
+                { key: 't8', label: 'Table 8 · Non-GST (land)', value: formatINR(preview.nonGstTotal), hint: '1/3rd deemed land value' },
+                { key: 'tax', label: 'Tax in the return', value: formatINR(preview.totalTax), hint: 'CGST + SGST', tone: 'info' },
+              ]}
+            />
           )}
 
           {/* Table 13 — the series actually issued this period, with the SAC
@@ -692,48 +678,33 @@ const BuilderReturnsPageDesktop: React.FC = () => {
             </div>
           )}
           {cautions.length > 0 && blockers.length === 0 && (
-            <Note tone="warn">
-              <p className="font-medium">Worth checking first</p>
-              <ul className="mt-0.5 list-disc space-y-0.5 pl-4 text-muted-foreground">
-                {cautions.map((c) => <li key={c}>{c}</li>)}
-              </ul>
-            </Note>
+            <InfoBanner tone="warn" lead="Worth checking first:">
+              {cautions.join(' ')}
+            </InfoBanner>
           )}
 
           {/* Where GSTR-1 currently stands for this period. */}
-          <div className="flex items-start gap-1.5 text-xs text-muted-foreground">
-            {gstr1Status?.fromBuilder ? (
-              <>
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-strong" />
-                <span>
-                  GSTR-1 holds a return generated here
-                  {gstr1Status.importedAt
-                    ? ` on ${new Date(gstr1Status.importedAt).toLocaleString('en-IN')}`
-                    : ''}. Regenerating replaces it.
-                </span>
-              </>
-            ) : gstr1Status ? (
-              <>
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
-                <span>
-                  GSTR-1 already holds an uploaded file for this period
-                  {gstr1Status.fileName ? ` (${gstr1Status.fileName})` : ''}. Generating replaces it
-                  with the figures computed here.
-                </span>
-              </>
-            ) : (
-              <>
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>Nothing in GSTR-1 for this period yet.</span>
-              </>
-            )}
-          </div>
+          {gstr1Status?.fromBuilder ? (
+            <InfoBanner tone="ok">
+              GSTR-1 holds a return generated here
+              {gstr1Status.importedAt
+                ? ` on ${new Date(gstr1Status.importedAt).toLocaleString('en-IN')}`
+                : ''}. Regenerating replaces it.
+            </InfoBanner>
+          ) : gstr1Status ? (
+            <InfoBanner tone="warn">
+              GSTR-1 already holds an uploaded file for this period
+              {gstr1Status.fileName ? ` (${gstr1Status.fileName})` : ''}. Generating replaces it
+              with the figures computed here.
+            </InfoBanner>
+          ) : (
+            <InfoBanner tone="info">Nothing in GSTR-1 for this period yet.</InfoBanner>
+          )}
 
           {projectFilter !== 'ALL' && (
-            <Note>
-              The workpaper below is filtered to one project, but the return covers every project
-              under this GSTIN — a GSTR-1 is filed per registration, not per project.
-            </Note>
+            <InfoBanner lead="One project shown.">
+              The return covers every project under this GSTIN: a GSTR-1 is filed per registration, not per project.
+            </InfoBanner>
           )}
         </SectionCard>
       )}
@@ -752,10 +723,30 @@ const BuilderReturnsPageDesktop: React.FC = () => {
           <SectionCard
             title="GSTR-3B Table 3.1(a) — outward taxable supplies"
             description={(
-              <>
-                All three legs netted. An invoice that absorbs an earlier advance reports its full value in
-                Table 7 and reverses the advance in Table 11B, so only the incremental liability lands here.
-              </>
+              <span className="inline-flex flex-wrap items-center gap-1">
+                All three legs netted: an invoice that absorbs an advance shows in Table 7 and reverses it in 11B.
+                {rows.length > 0 && ' Open a rate for its units, block by block.'}
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button type="button" className="inline-flex items-center text-muted-foreground hover:text-foreground" aria-label="How these figures are worked">
+                      <Info className="h-3.5 w-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent align="start" className="w-96 space-y-2 text-xs leading-relaxed">
+                    <p>
+                      All three legs netted. An invoice that absorbs an earlier advance reports its full value in
+                      Table 7 and reverses the advance in Table 11B, so only the incremental liability lands here.
+                    </p>
+                    <p>
+                      Taxable value is shown after the 1/3rd deemed land deduction, at the notified rate
+                      (1.5% / 7.5% / 18%). Tax is always CGST + SGST in equal halves. HSN for Table 12 is SAC 9954.
+                      BU differentials, credit notes, re-ratings and bounce reversals all post into these same
+                      tables. TDR/FSI reverse charge is not here by design — the credit is blocked under the
+                      1%/5% scheme, so it is paid in cash through 3B Table 3.1(d) and never reaches GSTR-1.
+                    </p>
+                  </PopoverContent>
+                </Popover>
+              </span>
             )}
           >
             <BucketTable buckets={summary.outward} emptyText="Nothing posted for this period." postings={postingsOf('outward')} />
@@ -774,7 +765,15 @@ const BuilderReturnsPageDesktop: React.FC = () => {
               className="border-primary/30"
               title={<span className="flex items-center gap-1.5"><Wallet className="h-3.5 w-3.5" /> ITC &amp; cash working paper — firm policy</span>}
               description={(
-                <>
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  <strong>Not portal mechanics.</strong> The firm sets off credit only against commercial output tax and pays residential tax in cash every period.
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button type="button" className="inline-flex items-center text-muted-foreground hover:text-foreground" aria-label="About this policy">
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" className="w-96 text-xs leading-relaxed">
                   <strong>Not portal mechanics.</strong> The GST portal nets all available credit against
                   the aggregate CGST/SGST liability regardless of which supply generated either side — it
                   does not know or care that this project has a residential and a commercial leg. The firm
@@ -782,7 +781,9 @@ const BuilderReturnsPageDesktop: React.FC = () => {
                   commercial output tax and to pay residential output tax in cash every period, even where
                   surplus credit remains. This table shows what that policy calls for; it changes nothing
                   in ITC Working or GSTR-3B on its own.
-                </>
+                    </PopoverContent>
+                  </Popover>
+                </span>
               )}
             >
               <Table className={B_TABLE} containerClassName={WS_TABLE_WRAP}>
@@ -817,17 +818,19 @@ const BuilderReturnsPageDesktop: React.FC = () => {
                 </TableBody>
               </Table>
               <div className="max-w-md">
-                <KpiTile
+                <KpiTileV3
+                  key="cash"
                   label="Total cash to arrange this period, under this policy"
                   value={formatINR(itcCashPaper.totalCashRequired)}
+                  tone="info"
                 />
               </div>
               {itcCashPaper.itcCarriedForward > 0 && (
-                <Note>
+                <InfoBanner>
                   {formatINR(itcCashPaper.itcCarriedForward)} of credit is left after commercial is fully
                   set off. Under this policy it is carried forward for a future month's commercial
                   liability — not applied against residential, even though the portal would allow it.
-                </Note>
+                </InfoBanner>
               )}
             </SectionCard>
           )}
@@ -918,13 +921,12 @@ const BuilderReturnsPageDesktop: React.FC = () => {
             )}
           </SectionCard>
 
-          <Note>
-            Taxable value is shown after the 1/3rd deemed land deduction, at the notified rate
-            (1.5% / 7.5% / 18%). Tax is always CGST + SGST in equal halves. HSN for Table 12 is SAC 9954.
-            BU differentials, credit notes, re-ratings and bounce reversals all post into these same
-            tables. TDR/FSI reverse charge is not here by design — the credit is blocked under the
-            1%/5% scheme, so it is paid in cash through 3B Table 3.1(d) and never reaches GSTR-1.
-          </Note>
+          <NextStepCard
+            to="/gstr1-data"
+            icon={<FileUp />}
+            title={`review and push GSTR-1 for ${prettyPeriodLabel(selectedMonth)}`}
+            description={preview ? `The generated return waits on the GSTR-1 page with ${formatINR(preview.totalTax)} tax.` : 'The generated return waits on the GSTR-1 page.'}
+          />
         </>
       )}
 

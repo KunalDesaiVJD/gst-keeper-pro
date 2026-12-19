@@ -13,7 +13,8 @@
 import React from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { FileSpreadsheet, FileText, Loader2, AlertCircle, Upload, CloudDownload } from 'lucide-react';
+import { Download, FileText, Loader2, AlertCircle, Upload, CloudDownload } from 'lucide-react';
+import { InfoBanner } from '@/components/page';
 import { WS_BTN } from '@/components/workspace/theme';
 import type { ReportTable } from '@/utils/allClientsReports';
 import type { ReportDefinition, ReportUpload } from '@/lib/reportRegistry';
@@ -118,20 +119,53 @@ export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-[96vw] w-full h-[90vh] flex flex-col p-0 gap-0 sm:max-w-[96vw]">
-        <DialogHeader className="shrink-0 border-b px-4 pb-2.5 pt-4">
-          <div className="flex items-start justify-between gap-4 pr-8">
-            <div className="min-w-0">
-              <DialogTitle className="text-base leading-snug">{report?.title || ''}</DialogTitle>
-              <DialogDescription className="mt-0.5 text-xs">
-                {report?.description || 'Fetching from the database…'}
-              </DialogDescription>
+        {/* v3 (FrReportPreview): title, Pull, upload and the Excel / PDF exports on one header row. */}
+        <DialogHeader className="shrink-0 border-b px-4 pb-2.5 pt-3.5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pr-8">
+            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+              {report?.icon && (() => {
+                const Icon = report.icon;
+                return (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                    <Icon className="h-4 w-4" />
+                  </span>
+                );
+              })()}
+              <div className="min-w-0">
+                <DialogTitle className="text-base leading-snug">{report?.title || ''}</DialogTitle>
+                <DialogDescription className="mt-0.5 line-clamp-2 text-xs">
+                  {report?.description || 'Fetching from the database…'}
+                </DialogDescription>
+              </div>
             </div>
+            {!loading && !error && table && report && (
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {onPull && report.pull?.actions?.map((a) => (
+                  <Button key={a.key} variant="outline" size="sm" className={WS_BTN} onClick={() => onPull(a.key)} disabled={pullBusy} title={a.hint}>
+                    {pullBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
+                    {a.label}
+                  </Button>
+                ))}
+                {onUpload && uploads.map((u) => <UploadButton key={u.label} upload={u} onUpload={onUpload} busy={uploadBusy} />)}
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => onExport('xlsx')} disabled={exportBusy !== null}>
+                  {exportBusy === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                  Excel
+                </Button>
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => onExport('pdf')} disabled={exportBusy !== null}>
+                  {exportBusy === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                  PDF
+                </Button>
+              </div>
+            )}
           </div>
+          {!loading && !error && table && report && uploads.length === 1 && onUpload && (
+            <p className="mt-1 truncate text-[11px] text-muted-foreground" title={uploads[0].hint}>{uploads[0].hint}</p>
+          )}
         </DialogHeader>
 
         {notice && (
-          <div role="alert" className="shrink-0 border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-xs font-medium text-destructive">
-            {notice}
+          <div className="shrink-0 border-b px-4 py-2">
+            <InfoBanner tone="error" className="py-1.5 text-xs">{notice}</InfoBanner>
           </div>
         )}
 
@@ -157,28 +191,6 @@ export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
 
         {!loading && !error && table && report && (
           <>
-            <div className="flex shrink-0 items-center gap-2 border-b px-4 py-2">
-              {uploads.length === 1 && onUpload && (
-                <span className="min-w-0 truncate text-[11px] text-muted-foreground" title={uploads[0].hint}>{uploads[0].hint}</span>
-              )}
-              <div className="flex-1" />
-              {onPull && report.pull?.actions?.map((a) => (
-                <Button key={a.key} variant="outline" size="sm" className={WS_BTN} onClick={() => onPull(a.key)} disabled={pullBusy} title={a.hint}>
-                  {pullBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
-                  {a.label}
-                </Button>
-              ))}
-              {onUpload && uploads.map((u) => <UploadButton key={u.label} upload={u} onUpload={onUpload} busy={uploadBusy} />)}
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => onExport('xlsx')} disabled={exportBusy !== null}>
-                {exportBusy === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
-                Excel
-              </Button>
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => onExport('pdf')} disabled={exportBusy !== null}>
-                {exportBusy === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                PDF
-              </Button>
-            </div>
-
             {table.pulls?.length ? <PullStampsStrip pulls={table.pulls} /> : null}
 
             <div className="flex-1 overflow-auto p-3">

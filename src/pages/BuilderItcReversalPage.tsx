@@ -15,7 +15,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { Note, SectionCard } from '@/components/gstr9/ui';
+import { InfoBanner, KpiStrip } from '@/components/page';
 import {
   WS_BTN, WS_CONTROL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR, WS_TR_TOTAL,
 } from '@/components/workspace/theme';
@@ -69,6 +70,14 @@ const POLL_MAX = 36;
 const isBlank = (y: YearRow) => y.gstr9_match === 'UNVERIFIED'
   && [y.inputs_services, y.capital_goods, y.reversed_r42, y.reversed_r43].every((t) => total(tax(t)) === 0)
   && total(Object.values(t7(y.t7_other)).reduce(add, ZERO)) === 0;
+
+/** A numbered section title (v3): the step's number in a navy tint disc. */
+const Numbered: React.FC<{ n: number; children: React.ReactNode }> = ({ n, children }) => (
+  <span className="flex flex-wrap items-center gap-2">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{n}</span>
+    {children}
+  </span>
+);
 
 const BuilderItcReversalPage: React.FC = () => {
   const projectId = useBuilderProjectId();
@@ -321,10 +330,10 @@ const BuilderItcReversalPage: React.FC = () => {
       />
 
       {!events.length ? (
-        <Note tone="warn">This project has no BU event yet. Record the BU on the BU Working tab first.</Note>
+        <InfoBanner tone="warn" lead="No BU event yet.">Record the BU on the BU Working tab first.</InfoBanner>
       ) : (
         <SectionCard
-          title="Basis"
+          title={<Numbered n={1}>Basis</Numbered>}
           description="Te / Tt by carpet area, from the BU event's frozen unit snapshot"
           actions={(
             <Select value={eventId} onValueChange={setEventId}>
@@ -338,15 +347,17 @@ const BuilderItcReversalPage: React.FC = () => {
           )}
         >
           {basis && (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <KpiTile label="Total carpet (Tt)" value={`${inr(Number(working?.total_carpet_sqm ?? basis.totalCarpet))} sq m`} hint={`${basis.units} units`} />
-              <KpiTile label="Exempt carpet (Te)" value={`${inr(Number(working?.exempt_carpet_sqm ?? basis.exemptCarpet))} sq m`} hint={`${basis.unbookedUnits} unbooked at completion`} />
-              <KpiTile label="Exempt share" value={`${((result?.ratio ?? (basis.totalCarpet ? basis.exemptCarpet / basis.totalCarpet : 0)) * 100).toFixed(4)}%`} tone="warn" />
-              <KpiTile label="ITC type" value={basis.itcType === 'PARTIAL_ITC' ? 'Partial ITC' : basis.itcType === 'CLAIM_ITC' ? 'Full ITC' : basis.itcType === 'NO_ITC' ? 'No ITC' : '—'} />
-            </div>
+            <KpiStrip
+              items={[
+                { key: 'tt', label: 'Total carpet (Tt)', value: `${inr(Number(working?.total_carpet_sqm ?? basis.totalCarpet))} sq m`, hint: `${basis.units} units` },
+                { key: 'te', label: 'Exempt carpet (Te)', value: `${inr(Number(working?.exempt_carpet_sqm ?? basis.exemptCarpet))} sq m`, hint: `${basis.unbookedUnits} unbooked at completion` },
+                { key: 'share', label: 'Exempt share', value: `${((result?.ratio ?? (basis.totalCarpet ? basis.exemptCarpet / basis.totalCarpet : 0)) * 100).toFixed(4)}%`, hint: 'Te ÷ Tt', tone: 'warn' },
+                { key: 'itc', label: 'ITC type', value: basis.itcType === 'PARTIAL_ITC' ? 'Partial ITC' : basis.itcType === 'CLAIM_ITC' ? 'Full ITC' : basis.itcType === 'NO_ITC' ? 'No ITC' : '—' },
+              ]}
+            />
           )}
           {basis?.itcType === 'NO_ITC' && (
-            <Note tone="warn">This client takes no ITC — every month's credit is already reversed in full, so there is nothing to reverse at completion.</Note>
+            <InfoBanner tone="warn" lead="This client takes no ITC.">Every month's credit is already reversed in full, so there is nothing to reverse at completion.</InfoBanner>
           )}
           {basis && <p className="text-xs text-muted-foreground">{working?.basis_note || basis.note}</p>}
           {!working && event && (
@@ -363,7 +374,7 @@ const BuilderItcReversalPage: React.FC = () => {
       {working && result && (
         <>
           <SectionCard
-            title="Settings"
+            title={<Numbered n={2}>Settings</Numbered>}
             description={`Completion ${working.completion_date} · BU year ${fyLabel(working.bu_fy)}`}
           >
             <div className="grid gap-3 sm:grid-cols-3">
@@ -403,7 +414,7 @@ const BuilderItcReversalPage: React.FC = () => {
           </SectionCard>
 
           <SectionCard
-            title="Credit by financial year"
+            title={<Numbered n={3}>Credit by financial year</Numbered>}
             description="Figures fetched from a filed GSTR-9 are locked (a Firm Admin can correct them); a year whose GSTR-9 is not filed, and the BU year (April to the BU month), are entered here"
             actions={editable ? (
               <>
@@ -411,7 +422,7 @@ const BuilderItcReversalPage: React.FC = () => {
                   {polling !== null ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
                   {polling !== null ? 'Waiting for the portal…' : 'Fetch past years from portal'}
                 </Button>
-                <Button size="sm" className={WS_BTN} onClick={() => void saveAll()} disabled={busy || !dirty.size}>
+                <Button size="sm" variant={dirty.size ? 'default' : 'outline'} className={WS_BTN} onClick={() => void saveAll()} disabled={busy || !dirty.size}>
                   <Save className="h-3.5 w-3.5" /> Save{dirty.size ? ` (${dirty.size})` : ''}
                 </Button>
               </>
@@ -580,7 +591,7 @@ const BuilderItcReversalPage: React.FC = () => {
           </SectionCard>
 
           <SectionCard
-            title="Working"
+            title={<Numbered n={4}>Working</Numbered>}
             description="Per year: common credit (GSTR-9 7J + 7C + 7D) × exempt share, less what 7C/7D already reversed"
             actions={(
               <label className="flex items-center gap-2 text-xs">
@@ -635,7 +646,7 @@ const BuilderItcReversalPage: React.FC = () => {
                 </p>
               ))}
               {result.lines.some((l) => l.amount.x > 0) && (
-                <Note tone="warn">The GSTR-3B draft carries no cess on ITC lines yet — pay any cess shown here by hand.</Note>
+                <InfoBanner tone="warn" lead="No cess on ITC lines yet.">The GSTR-3B draft carries none: pay any cess shown here by hand.</InfoBanner>
               )}
             </div>
 
@@ -651,7 +662,9 @@ const BuilderItcReversalPage: React.FC = () => {
               </Note>
             )}
 
-            <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+            {/* Save bar: where the working stands and its next action. */}
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+              <Badge variant={STATUS_VARIANT[working.status]} className="text-[11px]">{working.status}</Badge>
               {working.status === 'DRAFT' && canEdit && (
                 <Button size="sm" className={WS_BTN} disabled={busy || result.problems.length > 0 || dirty.size > 0} onClick={() => void submit()}>
                   <Send className="h-3.5 w-3.5" /> Submit for approval

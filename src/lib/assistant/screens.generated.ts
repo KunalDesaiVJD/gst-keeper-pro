@@ -424,15 +424,25 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "Filing Status",
-  "subtitle": "GST return filing status for all clients",
-  "tabs": [],
+  "subtitle": "Every client, by return",
+  "tabs": [
+   "Filed",
+   "Pending",
+   "Data pending",
+   "Mismatch in data"
+  ],
   "buttons": [
    "Export PDF",
-   "Same as filed",
+   "Clear filters",
    "History",
    "Send to Firm Admin",
    "Approve",
-   "Reject"
+   "Reject",
+   "Cancel",
+   "Attach and mark Filed",
+   "Accept",
+   "Keep",
+   "Take back"
   ],
   "sections": []
  },
@@ -453,10 +463,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   ],
   "buttons": [
    "Send queued now",
-   "Refresh",
    "Stop selected",
-   "Stop all queued shown",
-   "Save template"
+   "Stop all queued shown"
   ],
   "sections": [
    {
@@ -465,8 +473,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": null,
     "tabs": [],
     "buttons": [
-     "Change",
-     "E-mail",
      "Move several returns' reminders",
      "Don't send",
      "Earlier",
@@ -474,7 +480,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Cancel",
      "Save for",
      "Save return",
-     "Same as filed",
      "Save standard dates",
      "Write my own for",
      "Use the template",
@@ -492,7 +497,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Show who gets it",
      "Queue for client",
      "Check today",
-     "Queue today's now"
+     "Queue today's now",
+     "Same as filed"
     ]
    },
    {
@@ -501,8 +507,17 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": null,
     "tabs": [],
     "buttons": [
-     "Turn on",
-     "Turn off"
+     "Turn off",
+     "Turn on"
+    ]
+   },
+   {
+    "tab": "E-mail wording",
+    "component": "EmailTemplatesEditor",
+    "title": null,
+    "tabs": [],
+    "buttons": [
+     "Save template"
     ]
    },
    {
@@ -522,12 +537,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "component": "GSTRunningUpdatePage",
   "staffOnly": false,
   "redirectsTo": null,
-  "title": null,
-  "subtitle": null,
+  "title": "GST Update Sheet",
+  "subtitle": "Corrections to carry into returns",
   "tabs": [],
   "buttons": [
    "History",
-   "Export PDF",
    "Add row",
    "Save changes",
    "Same as filed",
@@ -696,12 +710,17 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "BU Working",
    "TDR / FSI",
    "ITC Reversal",
-   "Returns"
+   "Returns",
+   "Units",
+   "Agreement value",
+   "Value taxed to date",
+   "Open advance",
+   "Balance to tax",
+   "Closed / flags"
   ],
   "buttons": [
-   "Record receipts",
-   "Opening balances",
    "Client setup",
+   "Record receipts",
    "Open",
    "Edit",
    "Send confirmation",
@@ -713,7 +732,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Project",
    "View in Adjustments",
    "Delete selected",
-   "More actions for unit",
    "Add joint holder",
    "Clear dastavej date",
    "Cancel",
@@ -744,7 +762,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "tab": "Returns",
     "component": "BuilderReturnsPage",
     "title": "Builder Returns Workpaper",
-    "tabs": [],
+    "tabs": [
+     "Table 7 · B2CS",
+     "Table 11A · advances",
+     "Table 11B · adjusted",
+     "Table 10 · amendments",
+     "Tax in the return"
+    ],
     "buttons": [
      "Open GSTR-1",
      "Same as filed"
@@ -781,7 +805,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "buttons": [
    "Client setup",
    "New project",
-   "Same as filed"
+   "Delete project"
   ],
   "sections": []
  },
@@ -793,12 +817,20 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "redirectsTo": null,
   "title": null,
   "subtitle": null,
-  "tabs": [],
-  "buttons": [
-   "Back",
+  "tabs": [
+   "Residential carpet",
+   "Commercial carpet",
+   "Commercial share",
+   "Classification",
+   "Affordable carpet limit",
    "TDR / FSI",
    "Adjustments",
    "BU Events",
+   "Opening balance",
+   "Delete unit"
+  ],
+  "buttons": [
+   "Back",
    "Bookings & Receipts",
    "Add many",
    "Opening balances",
@@ -806,7 +838,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Add",
    "Cancel",
    "Save",
-   "Same as filed"
+   "Same as filed",
+   "Download template",
+   "Choose file",
+   "Save opening balance"
   ],
   "sections": []
  },
@@ -826,7 +861,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Record receipts",
    "View in Adjustments",
    "Delete selected",
-   "More actions for unit",
    "Add joint holder",
    "Clear dastavej date",
    "Cancel",
@@ -835,11 +869,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Update unit value now",
    "Record receipt",
    "Raise invoice",
-   "Same as filed",
    "Back",
-   "TDR / FSI",
-   "Adjustments",
-   "BU Events",
    "Bookings & Receipts",
    "Add many",
    "Opening balances",
@@ -848,20 +878,37 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Re-check for re-rating",
    "Schedule",
    "Post",
-   "PDF",
-   "Excel",
    "Mark filed",
-   "Reverse",
    "Record conversion",
    "Raise credit note",
    "Show all units",
+   "Reverse",
    "Offset",
    "Restate",
    "Record payment",
    "Confirm cancellation",
-   "Save schedule"
+   "Save schedule",
+   "Close",
+   "Raise note",
+   "Record"
   ],
-  "sections": []
+  "sections": [
+   {
+    "tab": "Record dastavej",
+    "component": "BuilderDastavejPage",
+    "title": "Dastavej Reconciliation",
+    "tabs": [],
+    "buttons": [
+     "Clear date",
+     "Cancel",
+     "Save",
+     "Save working paper",
+     "Mark as paid",
+     "Close",
+     "Same as filed"
+    ]
+   }
+  ]
  },
  {
   "route": "/builder-projects/:projectId/bu-events",
@@ -871,7 +918,14 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "redirectsTo": null,
   "title": "The whole balance on every unit booked before its cut-off becomes taxable in the BU month",
   "subtitle": "The whole balance on every unit booked before its cut-off becomes taxable in the BU month",
-  "tabs": [],
+  "tabs": [
+   "Delete event",
+   "Taxable units",
+   "Differential value",
+   "Taxable value",
+   "CGST + SGST",
+   "Interest u/s 50"
+  ],
   "buttons": [
    "Project",
    "New BU event",
@@ -891,19 +945,19 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "redirectsTo": null,
   "title": "Re-rating, conversions, credit notes, bounce reversals and excess tax",
   "subtitle": "Re-rating, conversions, credit notes, bounce reversals and excess tax",
-  "tabs": [],
+  "tabs": [
+   "Reverse…"
+  ],
   "buttons": [
    "Project",
    "Re-check for re-rating",
    "Schedule",
    "Post",
-   "PDF",
-   "Excel",
    "Mark filed",
-   "Reverse",
    "Record conversion",
    "Raise credit note",
    "Show all units",
+   "Reverse",
    "Offset",
    "Restate",
    "Record payment",
@@ -914,8 +968,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Add",
    "Close",
    "Raise note",
-   "Record",
-   "Same as filed"
+   "Record"
   ],
   "sections": []
  },
@@ -951,7 +1004,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "redirectsTo": null,
   "title": "Builder Returns Workpaper",
   "subtitle": "What the builder",
-  "tabs": [],
+  "tabs": [
+   "Table 7 · B2CS",
+   "Table 11A · advances",
+   "Table 11B · adjusted",
+   "Table 10 · amendments",
+   "Tax in the return"
+  ],
   "buttons": [
    "Open GSTR-1",
    "Same as filed"
@@ -977,14 +1036,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": false,
   "redirectsTo": null,
   "title": "Builder Reports",
-  "subtitle": "Audit-style working papers and client statements",
+  "subtitle": "Audit-style working papers",
   "tabs": [
    "All units"
   ],
   "buttons": [
    "Excel",
-   "PDF",
-   "Same as filed"
+   "Export PDF"
   ],
   "sections": []
  },
@@ -1000,11 +1058,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "buttons": [
    "Pull",
    "Preview",
-   "Excel",
-   "PDF",
    "This FY",
    "Last FY",
-   "Clear filters"
+   "Clear filters",
+   "Excel",
+   "PDF"
   ],
   "sections": []
  },
@@ -2137,9 +2195,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     ],
     "buttons": [
      "Send queued now",
-     "Refresh",
-     "Change",
-     "E-mail",
      "Move several returns' reminders",
      "Don't send",
      "Earlier",
@@ -2155,8 +2210,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Queue today's now",
      "Stop selected",
      "Stop all queued shown",
-     "Turn on",
      "Turn off",
+     "Turn on",
      "Run notice alerts",
      "Save template"
     ]

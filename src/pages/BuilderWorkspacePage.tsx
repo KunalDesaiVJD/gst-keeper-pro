@@ -28,10 +28,14 @@ import { useMonth } from '@/contexts/MonthContext';
 import { BuilderWorkspaceProvider } from '@/contexts/BuilderWorkspaceContext';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile } from '@/components/gstr9/ui';
+import {
+  ContextBar, KpiStrip, MoreMenu, TableCard, type KpiItem, type MenuAction,
+} from '@/components/page';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE } from '@/components/workspace/theme';
+import {
+  WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR,
+} from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
@@ -102,6 +106,7 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
   const [showSetup, setShowSetup] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [projectSettingsOpen, setProjectSettingsOpen] = useState(false);
+  const [clientSearch, setClientSearch] = useState('');
 
   // Client-wide bulk runs — every project the client has, in one grid.
   const [clientReceiptsOpen, setClientReceiptsOpen] = useState(false);
@@ -274,22 +279,21 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
   // A step that works on one project offers the client's projects right here,
   // rather than sending the eye back up to the selector.
   const needsProject = (
-    <Card>
-      <CardContent className="px-4 py-8 text-center">
-        <p className="text-sm text-muted-foreground">This step works on one project. Which one?</p>
-        {projects.length > 0 ? (
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            {projects.map((p) => (
-              <Button key={p.id} variant="outline" size="sm" className={WS_BTN} onClick={() => patch({ project: p.id })}>
-                <Building className="h-3.5 w-3.5" /> {p.name}
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-1 text-xs text-muted-foreground">This client has no projects yet: add one on the Ledger step.</p>
-        )}
-      </CardContent>
-    </Card>
+    <section className="rounded-xl border bg-card px-4 py-8 text-center shadow-sm">
+      <Building className="mx-auto mb-2 h-6 w-6 text-muted-foreground/50" />
+      <p className="text-sm font-semibold text-foreground">This step works on one project. Which one?</p>
+      {projects.length > 0 ? (
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          {projects.map((p) => (
+            <Button key={p.id} variant="outline" size="sm" className={WS_BTN} onClick={() => patch({ project: p.id })}>
+              <Building className="h-3.5 w-3.5" /> {p.name}
+            </Button>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-1 text-xs text-muted-foreground">This client has no projects yet: add one on the Ledger step.</p>
+      )}
+    </section>
   );
 
   const tabIdx = Math.max(0, TABS.findIndex((t) => t.key === tab));
@@ -302,65 +306,68 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
   const activeClient = clients.find((c) => c.id === selectedClientId);
   const itcType = activeClient?.builder_itc_type ? ITC_TYPE[activeClient.builder_itc_type] : null;
 
+  // The client list shown before a client is chosen (v3 BdEmpty): the same
+  // builder clients the picker offers, searchable, one click to open.
+  const clientQuery = clientSearch.trim().toLowerCase();
+  const listedClients = clientQuery
+    ? clients.filter((c) => c.name.toLowerCase().includes(clientQuery) || (c.gstin || '').toLowerCase().includes(clientQuery))
+    : clients;
+
+  const snapshotTiles: KpiItem[] = snapshot ? [
+    { key: 'units', label: 'Units', value: snapshot.units, hint: `${snapshot.booked} booked · ${snapshot.units - snapshot.booked} unbooked` },
+    { key: 'agreement', label: 'Agreement value', value: formatINR(snapshot.agreement) },
+    { key: 'taxed', label: 'Value taxed to date', value: formatINR(snapshot.valueTaxed) },
+    { key: 'advance', label: 'Open advance', value: formatINR(snapshot.openAdvance), hint: 'Taxed, not yet invoiced' },
+    { key: 'balance', label: 'Balance to tax', value: formatINR(snapshot.balanceToTax), hint: 'Falls due at BU' },
+    {
+      key: 'flags',
+      label: 'Closed / flags',
+      value: `${snapshot.closed} closed`,
+      hint: snapshot.overTaxed ? `${snapshot.overTaxed} taxed above agreement` : 'No unit taxed above agreement',
+      tone: snapshot.overTaxed ? 'error' : 'neutral',
+    },
+  ] : [];
+
+  const moreActions: MenuAction[] = [
+    {
+      key: 'openings',
+      label: bulkLoading === 'openings' ? 'Opening balances (loading…)' : 'Opening balances',
+      icon: <Layers />,
+      onSelect: () => { void openClientOpenings(); },
+      disabled: !selectedClientId || bulkLoading !== '',
+      reason: !selectedClientId ? 'Choose a builder client first' : undefined,
+      hidden: !canManageBuilderUnits(),
+    },
+  ];
+
   return (
     <BuilderWorkspaceProvider projectId={projectId || undefined} selectProject={selectProject}>
       <div className={WS_PAGE}>
-        {/* ── Context, chosen once and inherited by every tab ─────────────── */}
+        {/* ── One header row ──────────────────────────────────────────────── */}
         <PageHeader
           compact
           title="Builder"
           subtitle="GST on real estate projects"
           icon={<Building />}
           actions={(
-            <>
-              {fsiBlocked && (
-                <Badge variant="warning" className="gap-1 text-[10px] font-medium">
-                  <AlertTriangle className="h-3 w-3 text-warning" /> FSI consent pending
-                </Badge>
-              )}
-              {canEnterBuilderReceipts() && (
-                <Button
-                  variant="outline" size="sm" className={WS_BTN}
-                  onClick={openClientReceipts}
-                  disabled={!selectedClientId || bulkLoading !== ''}
-                  title="Record this month's receipts across every project this client has, block by block"
-                >
-                  {bulkLoading === 'receipts'
-                    ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    : <Wallet className="h-3.5 w-3.5" />}
-                  Record receipts
-                </Button>
-              )}
-              {canManageBuilderUnits() && (
-                <Button
-                  variant="outline" size="sm" className={WS_BTN}
-                  onClick={openClientOpenings}
-                  disabled={!selectedClientId || bulkLoading !== ''}
-                  title="Set opening balances across every project this client has, block by block"
-                >
-                  {bulkLoading === 'openings'
-                    ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    : <Layers className="h-3.5 w-3.5" />}
-                  Opening balances
-                </Button>
-              )}
-              <Button
-                variant={showSetup ? 'default' : 'outline'} size="sm" className={WS_BTN}
-                onClick={() => setShowSetup((v) => !v)}
-                disabled={!selectedClientId}
-              >
-                <Settings2 className="h-3.5 w-3.5" />
-                Client setup
-              </Button>
-            </>
+            <Button
+              variant={showSetup ? 'secondary' : 'outline'} size="sm" className={cn(WS_BTN, showSetup && 'ring-2 ring-primary/30')}
+              onClick={() => setShowSetup((v) => !v)}
+              disabled={!selectedClientId}
+              aria-pressed={showSetup}
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              Client setup
+            </Button>
           )}
         />
 
-        <Card>
-          <CardContent className="px-3 py-2">
-            <div className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1fr)] lg:max-w-4xl">
-              <label className="min-w-0 space-y-0.5">
-                <span className={WS_FILTER_LABEL}>Client</span>
+        {/* ── Context, chosen once and inherited by every step ─────────────── */}
+        <ContextBar
+          pickers={(
+            <>
+              <label className="w-full min-w-0 space-y-0.5 sm:w-64">
+                <span className={WS_FILTER_LABEL}>Builder client</span>
                 <SearchableSelect
                   options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
                   value={selectedClientId || ''}
@@ -371,7 +378,7 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
                   className={WS_CONTROL}
                 />
               </label>
-              <label className="min-w-0 space-y-0.5">
+              <label className="w-full min-w-0 space-y-0.5 sm:w-48">
                 <span className={WS_FILTER_LABEL}>Project</span>
                 <Select
                   value={projectId || 'NONE'}
@@ -381,13 +388,13 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
                   <SelectTrigger className={WS_CONTROL} aria-label="Project"><SelectValue placeholder="Select" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="NONE">
-                      {projects.length ? 'All projects' : 'No projects yet'}
+                      {!selectedClientId ? 'No client chosen' : projects.length ? 'All projects' : 'No projects yet'}
                     </SelectItem>
                     {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </label>
-              <label className="min-w-0 space-y-0.5">
+              <label className="w-full min-w-0 space-y-0.5 sm:w-40">
                 <span className={WS_FILTER_LABEL}>Period</span>
                 <SearchableMonthSelect
                   options={monthOptions}
@@ -397,43 +404,63 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
                   className={WS_CONTROL}
                 />
               </label>
-            </div>
-            {activeClient && (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2 text-[11px]">
-                {activeClient.gstin && (
-                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-muted-foreground">{activeClient.gstin}</span>
-                )}
-                {itcType ? (
-                  <Badge variant="outline" className="text-[11px] font-medium" title={itcType.hint}>{itcType.label}</Badge>
-                ) : (
-                  <Badge variant="warning" className="text-[11px] font-medium" title="Set it on the client master: it decides GSTR-3B Table 4">
-                    ITC treatment not set
-                  </Badge>
-                )}
-                <span className="text-muted-foreground">
-                  {projects.length} project{projects.length === 1 ? '' : 's'}
+            </>
+          )}
+          chips={activeClient ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] sm:mt-4">
+              {activeClient.gstin && (
+                <span className="rounded-full border bg-muted/60 px-2 py-0.5 font-mono text-muted-foreground">{activeClient.gstin}</span>
+              )}
+              {itcType ? (
+                <Badge variant="outline" className="text-[11px] font-medium" title={itcType.hint}>{itcType.label}</Badge>
+              ) : (
+                <Badge variant="warning" className="text-[11px] font-medium" title="Set it on the client master: it decides GSTR-3B Table 4">
+                  ITC treatment not set
+                </Badge>
+              )}
+              <span className="rounded-full border px-2 py-0.5 text-muted-foreground">
+                {projects.length} project{projects.length === 1 ? '' : 's'}
+              </span>
+              {activeProject && (
+                <span className="flex items-center gap-1 rounded-full border px-2 py-0.5 text-muted-foreground">
+                  <MapPin className="h-3 w-3" />
+                  {activeProject.is_metro ? 'Metro (60 sq m limit)' : 'Non-metro (90 sq m limit)'}
                 </span>
-                {activeProject && (
-                  <>
-                    <span className="text-muted-foreground/50">·</span>
-                    <span className="flex items-center gap-1 text-muted-foreground">
-                      <MapPin className="h-3 w-3" />
-                      {activeProject.is_metro ? 'Metro (60 sq m limit)' : 'Non-metro (90 sq m limit)'}
-                    </span>
-                    {activeProject.rera_number && (
-                      <span className="text-muted-foreground">RERA {activeProject.rera_number}</span>
-                    )}
-                  </>
-                )}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+              )}
+              {activeProject?.rera_number && (
+                <span className="rounded-full border px-2 py-0.5 text-muted-foreground">RERA {activeProject.rera_number}</span>
+              )}
+              {fsiBlocked && (
+                <Badge variant="warning" className="gap-1 text-[11px] font-medium">
+                  <AlertTriangle className="h-3 w-3 text-warning" /> FSI consent pending
+                </Badge>
+              )}
+            </div>
+          ) : undefined}
+          actions={(canEnterBuilderReceipts() || canManageBuilderUnits()) ? (
+            <div className="flex items-center gap-2 sm:mt-4">
+              {canEnterBuilderReceipts() && (
+                <Button
+                  size="sm" className={WS_BTN}
+                  onClick={openClientReceipts}
+                  disabled={!selectedClientId || bulkLoading !== ''}
+                  title="Record this month's receipts across every project this client has, block by block"
+                >
+                  {bulkLoading === 'receipts'
+                    ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    : <Wallet className="h-3.5 w-3.5" />}
+                  Record receipts
+                </Button>
+              )}
+              <MoreMenu items={moreActions} className="h-8 w-8" />
+            </div>
+          ) : undefined}
+        />
 
         {/* Setup is a panel, not a step — opened when something changes, which
             for most clients is once, at onboarding. */}
         {showSetup && selectedClientId && (
-          <div className="space-y-3 rounded-lg border border-primary/20 bg-primary/[0.03] p-3">
+          <div className="space-y-3 rounded-xl border border-primary/20 bg-primary/[0.03] p-3">
             {/* Project masters belong here rather than on the ledger toolbar:
                 importing units, naming phases and keying opening balances are
                 onboarding jobs done once, and a button for them sat on screen
@@ -442,7 +469,7 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
                 which is where it is actually needed — a charge added later is
                 what pushes a unit past ₹45 lakh. */}
             {projectId && (
-              <Card className="divide-y">
+              <section className="divide-y rounded-xl border bg-card shadow-sm">
                 <div className="flex flex-wrap items-center gap-2 px-3 py-2">
                   <Layers className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <div className="min-w-0 flex-1">
@@ -472,107 +499,150 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
                     Edit
                   </Button>
                 </div>
-              </Card>
+              </section>
             )}
             <BuilderSettingsPage />
           </div>
         )}
 
         {!selectedClientId ? (
-          <Card>
-            <CardContent className="px-4 py-8 text-center text-sm text-muted-foreground">
-              <Building className="mx-auto mb-2 h-6 w-6 opacity-40" />
-              Choose a builder client above to begin.
-            </CardContent>
-          </Card>
+          <TableCard
+            title="Builder clients"
+            count={clients.length}
+            description="Clients marked Builder in Edit client."
+            search={{ value: clientSearch, onChange: setClientSearch, placeholder: 'Client or GSTIN', width: 240 }}
+            bodyClassName="px-0 pb-0"
+          >
+            <div className="border-t px-4 py-6 text-center">
+              <Building className="mx-auto mb-2 h-6 w-6 text-muted-foreground/50" />
+              <p className="text-sm font-semibold text-foreground">Choose a builder client to open the workspace</p>
+              <p className="text-xs text-muted-foreground">The steps open once a client is chosen: pick one above or below.</p>
+            </div>
+            {listedClients.length > 0 && (
+              <div className={cn(WS_TABLE_WRAP, 'max-h-[60vh] rounded-none border-x-0 border-b-0')}>
+                <table className={WS_TABLE}>
+                  <thead>
+                    <tr>
+                      <th className={WS_TH}>Client</th>
+                      <th className={WS_TH}>GSTIN</th>
+                      <th className={WS_TH}>ITC treatment</th>
+                      <th className={cn(WS_TH, 'w-12 border-r-0')}><span className="sr-only">Open</span></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {listedClients.map((c) => {
+                      const itc = c.builder_itc_type ? ITC_TYPE[c.builder_itc_type] : null;
+                      return (
+                        <tr key={c.id} className={cn(WS_TR, 'cursor-pointer')} onClick={() => setSelectedClientId(c.id)}>
+                          <td className={cn(WS_TD, 'font-medium text-foreground')}>
+                            <span className="flex items-center gap-1.5">
+                              <Building className="h-3.5 w-3.5 shrink-0 text-primary" />
+                              {c.name}
+                            </span>
+                          </td>
+                          <td className={cn(WS_TD, 'font-mono text-xs text-muted-foreground')}>{c.gstin || '—'}</td>
+                          <td className={WS_TD}>
+                            {itc
+                              ? <Badge variant="outline" className="text-[11px] font-medium" title={itc.hint}>{itc.label}</Badge>
+                              : <Badge variant="warning" className="text-[11px] font-medium">Not set</Badge>}
+                          </td>
+                          <td className={cn(WS_TD, 'border-r-0 py-0.5 text-right')}>
+                            <Button
+                              variant="ghost" size="icon" className="h-7 w-7"
+                              aria-label={`Open ${c.name}`}
+                              onClick={(e) => { e.stopPropagation(); setSelectedClientId(c.id); }}
+                            >
+                              <ChevronRight className="h-4 w-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </TableCard>
         ) : (
           <>
             {/* Step bar: pinned while scrolling, so every step is one click away. */}
-            <div className="sticky top-0 z-30 -mx-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:-mx-6 md:px-6">
-              <div className="flex items-center gap-1.5 py-1.5 md:pr-12">
+            <div className="sticky top-0 z-30 -mx-1 bg-background/95 px-1 py-1 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+              <nav aria-label="Builder steps" className="flex items-center gap-1 rounded-xl border bg-card p-1.5 shadow-sm md:mr-12">
                 <Button
-                  variant="ghost" size="icon" className="h-9 w-9 shrink-0"
+                  variant="ghost" size="icon" className="h-8 w-8 shrink-0"
                   disabled={tabIdx === 0}
                   onClick={() => patch({ tab: TABS[tabIdx - 1].key })}
                   aria-label={tabIdx > 0 ? `Previous: ${TABS[tabIdx - 1].label}` : 'Previous'}
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
-                <nav aria-label="Builder" className="min-w-0 flex-1 overflow-x-auto">
+                <div className="min-w-0 flex-1 overflow-x-auto">
                   <ol className="flex min-w-max items-center gap-1" role="tablist">
                     {TABS.map((t, i) => {
                       const on = t.key === tab;
                       const done = i < tabIdx;
                       return (
-                        <li key={t.key} className="flex items-center gap-1">
-                          {i > 0 && <span aria-hidden className={cn('h-px w-3 lg:w-6', done || on ? 'bg-primary/60' : 'bg-border')} />}
+                        <li key={t.key} className="flex flex-1 items-center gap-1">
+                          {i > 0 && <span aria-hidden className={cn('h-px w-3 shrink-0', done || on ? 'bg-primary/60' : 'bg-border')} />}
                           <button
                             type="button" role="tab" aria-selected={on} data-builder-step={t.key}
+                            aria-current={on ? 'step' : undefined}
                             onClick={() => patch({ tab: t.key })}
                             className={cn(
-                              'flex items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              'flex flex-1 items-center gap-2.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                               on ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground hover:bg-muted',
                             )}
                           >
                             <span
                               className={cn(
-                                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold',
-                                on ? 'bg-primary-foreground/20' : done ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground',
+                                'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold',
+                                on ? 'bg-primary-foreground/20' : done ? 'border border-primary/30 bg-primary/10 text-primary' : 'border bg-muted text-muted-foreground',
                               )}
                             >
                               {i + 1}
                             </span>
-                            <span className="flex flex-col leading-tight">
-                              <span className="flex items-center gap-1.5 text-sm font-medium">
+                            <span className="flex min-w-0 flex-col leading-tight">
+                              <span className="flex items-center gap-1.5 text-sm font-semibold">
                                 {t.icon}{t.label}
-                                {t.key === 'returns' && postingCount > 0 && (
-                                  <Badge variant="secondary" className="ml-0.5 h-4 px-1.5 text-[10px] font-medium leading-none">{formatINR(periodTax)}</Badge>
-                                )}
                                 {(t.key === 'returns' || t.key === 'fsi') && fsiBlocked && (
                                   <AlertTriangle className={cn('h-3.5 w-3.5', on ? 'text-primary-foreground' : 'text-warning')} aria-label="FSI consent pending" />
                                 )}
                               </span>
-                              <span className={cn('hidden text-[10.5px] xl:block', on ? 'text-primary-foreground/80' : 'text-muted-foreground')}>
+                              <span className={cn('hidden text-[11px] xl:block', on ? 'text-primary-foreground/75' : 'text-muted-foreground')}>
                                 {t.caption}
                               </span>
                             </span>
+                            {t.key === 'returns' && postingCount > 0 && (
+                              <span
+                                className={cn(
+                                  'ml-auto rounded-full px-2 text-[11px] font-semibold leading-5 tabular-nums',
+                                  on ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-foreground/80',
+                                )}
+                              >
+                                {formatINR(periodTax)}
+                              </span>
+                            )}
                           </button>
                         </li>
                       );
                     })}
                   </ol>
-                </nav>
+                </div>
                 <Button
-                  variant="ghost" size="icon" className="h-9 w-9 shrink-0"
+                  variant="ghost" size="icon" className="h-8 w-8 shrink-0"
                   disabled={tabIdx === TABS.length - 1}
                   onClick={() => patch({ tab: TABS[tabIdx + 1].key })}
                   aria-label={tabIdx < TABS.length - 1 ? `Next: ${TABS[tabIdx + 1].label}` : 'Next'}
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>
-              </div>
+              </nav>
             </div>
 
             {/* The project at a glance: the figures every step works from. The
                 Ledger shows its own, as of the chosen period, so not twice there. */}
             {selectedClientId && projectId && tab !== 'ledger' && snapshot && snapshot.units > 0 && (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-                <KpiTile
-                  label="Units"
-                  value={snapshot.units}
-                  hint={`${snapshot.booked} booked · ${snapshot.units - snapshot.booked} unbooked`}
-                />
-                <KpiTile label="Agreement value" value={formatINR(snapshot.agreement)} />
-                <KpiTile label="Value taxed to date" value={formatINR(snapshot.valueTaxed)} />
-                <KpiTile label="Open advance" value={formatINR(snapshot.openAdvance)} hint="Taxed, not yet invoiced" />
-                <KpiTile label="Balance to tax" value={formatINR(snapshot.balanceToTax)} hint="Falls due at BU" />
-                <KpiTile
-                  label="Closed / flags"
-                  value={`${snapshot.closed} closed`}
-                  hint={snapshot.overTaxed ? `${snapshot.overTaxed} taxed above agreement` : 'No unit taxed above agreement'}
-                  tone={snapshot.overTaxed ? 'error' : 'neutral'}
-                />
-              </div>
+              <KpiStrip items={snapshotTiles} />
             )}
 
             <div>
@@ -584,7 +654,6 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
             </div>
           </>
         )}
-
         <BuilderProjectSettingsDialog
           open={projectSettingsOpen}
           onOpenChange={setProjectSettingsOpen}

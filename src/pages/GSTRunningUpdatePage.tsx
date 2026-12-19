@@ -1,15 +1,17 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useDevice } from '@/lib/device';
 import RunningUpdatePhone from '@/pages/phone/monthly/RunningUpdatePhone';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
-import { AlertCircle, Check, CheckCircle2, CircleDot, ClipboardList, Plus, Save, Loader2, Trash2, FileText, History, Clock, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, CircleDot, ClipboardList, Download, Filter, Info, Plus, Save, Loader2, Trash2, History, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Money, Note } from '@/components/gstr9/ui';
+import { Money } from '@/components/gstr9/ui';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { InfoBanner, KpiTileV3, MoreMenu, RowMenu, TableCard } from '@/components/page';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { fmtMoney } from '@/components/gstr9/grid/money';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
@@ -570,7 +572,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
     };
   }, [filteredUpdates]);
 
-  const colSpan = 17 + (canDeleteGSTRows ? 1 : 0);
+  const colSpan = 17;
   const TH = 'sticky top-0 z-10 border-b border-r bg-muted px-2 py-1.5 text-left text-[13px] font-semibold text-muted-foreground whitespace-nowrap';
   const CELL_INPUT = 'h-9 rounded-none border-0 bg-transparent px-2 text-sm md:text-sm shadow-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary focus-visible:ring-offset-0';
   const CELL_SELECT = 'h-9 rounded-none border-0 bg-transparent px-2 text-sm shadow-none';
@@ -578,144 +580,99 @@ const GSTRunningUpdateDesktop: React.FC = () => {
 
   return (
     <div className="space-y-3 animate-fade-in">
-      {/* One compact row: what this is, save state, and the sheet's actions (the bell is fixed top-right). */}
-      <div className="flex flex-wrap items-center gap-2 md:pr-12">
-        <div className="mr-auto flex min-w-0 items-center gap-2">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><ClipboardList className="h-4 w-4" /></div>
-          <h1 className="truncate font-heading text-lg font-bold leading-tight">
-            GST Update Sheet <span className="font-semibold text-muted-foreground">· corrections to carry into returns</span>
-          </h1>
-        </div>
-        <SaveState isSaving={isSaving} hasChanges={hasChanges} lastSavedBy={lastSavedBy} />
-        {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
-            {canViewVersions && (
-              <Button variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs" onClick={() => setShowVersionHistory(true)} aria-label="Version history">
-                <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">History</span>
-              </Button>
+      {/* v3: one header row with the save state; Save changes is the one primary. */}
+      <PageHeader
+        compact
+        title="GST Update Sheet"
+        subtitle="Corrections to carry into returns"
+        icon={<ClipboardList />}
+        actions={
+          <>
+            <SaveState isSaving={isSaving} hasChanges={hasChanges} lastSavedBy={lastSavedBy} />
+            {canEdit && (
+              <>
+                {canViewVersions && (
+                  <Button variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs" onClick={() => setShowVersionHistory(true)} aria-label="Version history">
+                    <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">History</span>
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs" onClick={handleAddRow}>
+                  <Plus className="h-3.5 w-3.5" /> Add row
+                </Button>
+                <Button size="sm" className="h-8 gap-1 px-3 text-xs" onClick={handleSave} disabled={isSaving || !hasChanges}>
+                  {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                  Save changes
+                </Button>
+                <MoreMenu
+                  items={[
+                    {
+                      key: 'export-pdf',
+                      label: 'Export PDF',
+                      icon: <Download />,
+                      disabled: !canExportData(),
+                      reason: 'Needs the Export data permission — ask a GST Manager to add it to your position',
+                      onSelect: () => {
+                        if (!canExportData()) { toast.error('Needs the Export data permission — ask a GST Manager to add it to your position'); return; }
+                        exportGSTUpdateToPDF(filteredUpdates, {
+                          client: filterClient ? clients.find(c => c.id === filterClient)?.name : undefined,
+                          updateEffectMonth: filterUpdateEffectMonth || undefined,
+                          effectMonth: filterEffectMonth || undefined,
+                        });
+                        toast.success('PDF exported successfully');
+                      },
+                    },
+                  ]}
+                />
+              </>
             )}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1 px-2.5 text-xs"
-              disabled={!canExportData()}
-              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-              onClick={() => {
-                if (!canExportData()) { toast.error('Needs the Export data permission — ask a GST Manager to add it to your position'); return; }
-                exportGSTUpdateToPDF(filteredUpdates, {
-                  client: filterClient ? clients.find(c => c.id === filterClient)?.name : undefined,
-                  updateEffectMonth: filterUpdateEffectMonth || undefined,
-                  effectMonth: filterEffectMonth || undefined,
-                });
-                toast.success('PDF exported successfully');
-              }}
-            >
-              <FileText className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Export PDF</span>
-            </Button>
-            <Button variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs" onClick={handleAddRow}>
-              <Plus className="h-3.5 w-3.5" /> Add row
-            </Button>
-            <Button size="sm" className="h-8 gap-1 px-3 text-xs" onClick={handleSave} disabled={isSaving || !hasChanges}>
-              {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-              Save changes
-            </Button>
-          </div>
-        )}
-      </div>
+          </>
+        }
+      />
 
-      {/* Headline tiles for the rows in view; the status tiles double as the status filter. */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        <TileButton active={!filterStatus} onClick={() => setFilterStatus('')} title="Show all rows">
-          <KpiTile label="Rows in view" value={stats.total} hint={activeFilterCount ? `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} on` : 'No filters'} />
-        </TileButton>
-        <TileButton active={filterStatus === 'pending'} onClick={() => setFilterStatus(filterStatus === 'pending' ? '' : 'pending')} title="Show pending rows only">
-          <KpiTile label="Pending" value={stats.pending} hint="Effect not yet given" tone={stats.pending ? 'warn' : 'ok'} />
-        </TileButton>
-        <TileButton active={filterStatus === 'given'} onClick={() => setFilterStatus(filterStatus === 'given' ? '' : 'given')} title="Show given rows only">
-          <KpiTile label="Effect given" value={stats.given} hint="Remarks written and ticked" tone={stats.given ? 'ok' : 'neutral'} />
-        </TileButton>
-        <KpiTile label="ITC Sr No. not picked" value={stats.missingSrNo} hint="Claim / reversal / reclaim rows with remarks — required when such a row is edited" tone={stats.missingSrNo ? 'warn' : 'ok'} />
-        <KpiTile
-          label="Tax effect · CGST + SGST + IGST"
+      {/* Headline tiles for the rows in view (one row); the status tiles double as the status filter. */}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+        <KpiTileV3
+          key="all" label="Rows in view" value={stats.total}
+          hint={activeFilterCount ? `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} on` : 'No filters'}
+          active={!filterStatus} onSelect={() => setFilterStatus('')}
+        />
+        <KpiTileV3
+          key="pending" label="Pending" value={stats.pending} hint="Effect not yet given" tone={stats.pending ? 'warn' : 'ok'}
+          active={filterStatus === 'pending'} onSelect={() => setFilterStatus(filterStatus === 'pending' ? '' : 'pending')}
+        />
+        <KpiTileV3
+          key="given" label="Effect given" value={stats.given} hint="Remarks written and ticked" tone={stats.given ? 'ok' : 'neutral'}
+          active={filterStatus === 'given'} onSelect={() => setFilterStatus(filterStatus === 'given' ? '' : 'given')}
+        />
+        <KpiTileV3
+          key="srno" label="ITC Sr No. not picked" value={stats.missingSrNo}
+          hint={<span title="Claim / reversal / reclaim rows with remarks — required when such a row is edited">Claim, reversal, reclaim rows</span>}
+          tone={stats.missingSrNo ? 'warn' : 'ok'}
+        />
+        <KpiTileV3
+          key="tax" label="Tax effect · CGST + SGST + IGST"
           value={<Money value={stats.cgst + stats.sgst + stats.igst} />}
           hint={`Taxable ${fmtMoney(stats.taxable)} · Interest ${fmtMoney(stats.interest)}`}
         />
       </div>
 
-      {/* Filters: one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-[repeat(7,minmax(0,1fr))_auto]">
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Client</span>
-              <SearchableSelect
-                options={[{ value: '', label: 'All clients' }, ...clients.map(c => ({ value: c.id, label: c.name, sublabel: c.gstin }))]}
-                value={filterClient}
-                onValueChange={setFilterClient}
-                placeholder="All clients"
-                searchPlaceholder="Search client or GSTIN…"
-                className="h-8 text-xs"
-              />
-            </label>
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Update effect month</span>
-              <SearchableMonthSelect options={monthOptions} value={filterUpdateEffectMonth} onValueChange={setFilterUpdateEffectMonth} placeholder="All" className="h-8 text-xs" />
-            </label>
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Mistake month</span>
-              <SearchableMonthSelect options={monthOptions} value={filterEffectMonth} onValueChange={setFilterEffectMonth} placeholder="All" className="h-8 text-xs" />
-            </label>
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Return</span>
-              <Select value={filterReturn || '__all__'} onValueChange={(val) => setFilterReturn(val === '__all__' ? '' : val)}>
-                <SelectTrigger className="h-8 text-xs" aria-label="Return"><SelectValue placeholder="All" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All</SelectItem>
-                  {RETURN_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Correction type</span>
-              <Select value={filterUpdateType || '__all__'} onValueChange={(val) => setFilterUpdateType(val === '__all__' ? '' : val)}>
-                <SelectTrigger className="h-8 text-xs" aria-label="Correction type"><SelectValue placeholder="All" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All</SelectItem>
-                  {UPDATE_TYPE_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </label>
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Instructions by</span>
-              <SearchableSelect
-                options={[{ value: '', label: 'All' }, ...staffUsers.map(u => ({ value: u.id, label: u.name, sublabel: u.role }))]}
-                value={filterInstructionsBy}
-                onValueChange={setFilterInstructionsBy}
-                placeholder="All"
-                className="h-8 text-xs"
-              />
-            </label>
-            <label className="min-w-0 space-y-0.5">
-              <span className={FILTER_LABEL}>Status</span>
-              <Select value={filterStatus || '__all__'} onValueChange={(val) => setFilterStatus(val === '__all__' ? '' : (val as 'pending' | 'given'))}>
-                <SelectTrigger className="h-8 text-xs" aria-label="Status"><SelectValue placeholder="All" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">All</SelectItem>
-                  <SelectItem value="pending">Pending</SelectItem>
-                  <SelectItem value="given">Given</SelectItem>
-                </SelectContent>
-              </Select>
-            </label>
-            <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs" onClick={clearFilters} disabled={!activeFilterCount}>
-              <X className="h-3.5 w-3.5" /> Clear
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Note>
-        Pending rows float to the top. Tick <span className="font-medium">Given</span> once the remarks say how the effect was carried into the return. Claim, reversal and reclaim rows also need the ITC Summary section and row (ITC Sr No.) once remarks are written — that cell is tinted red until it is picked, and a new or edited row can't be saved without it.
-      </Note>
+      <InfoBanner
+        lead="Pending rows float to the top."
+        action={
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" className="inline-flex items-center gap-1 underline">
+                <Info className="h-3.5 w-3.5" /> How rows close
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-96 text-xs leading-relaxed">
+              Pending rows float to the top. Tick <span className="font-medium">Given</span> once the remarks say how the effect was carried into the return. Claim, reversal and reclaim rows also need the ITC Summary section and row (ITC Sr No.) once remarks are written — that cell is tinted red until it is picked, and a new or edited row can't be saved without it.
+            </PopoverContent>
+          </Popover>
+        }
+      >
+        Tick <span className="font-medium">Given</span> once the remarks say how the effect went into the return.
+      </InfoBanner>
 
       {/* Version History Dialog */}
       <GenericVersionHistoryDialog
@@ -771,15 +728,84 @@ const GSTRunningUpdateDesktop: React.FC = () => {
         tableName="gst_update_versions"
       />
 
-      {/* Data table */}
+      {/* Data table (v3): filters on the table card, the rest behind More filters. */}
+      <TableCard
+        title="Corrections"
+        count={`${filteredUpdates.length} of ${updates.length}`}
+        bodyClassName="px-0 pb-0"
+        filters={
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-52 min-w-0">
+              <SearchableSelect
+                options={[{ value: '', label: 'All clients' }, ...clients.map(c => ({ value: c.id, label: c.name, sublabel: c.gstin }))]}
+                value={filterClient}
+                onValueChange={setFilterClient}
+                placeholder="All clients"
+                searchPlaceholder="Search client or GSTIN…"
+                className="h-8 text-xs"
+              />
+            </div>
+            <div className="w-40 min-w-0" title="Update effect month">
+              <SearchableMonthSelect options={monthOptions} value={filterUpdateEffectMonth} onValueChange={setFilterUpdateEffectMonth} placeholder="Effect month: All" className="h-8 text-xs" />
+            </div>
+            <Select value={filterReturn || '__all__'} onValueChange={(val) => setFilterReturn(val === '__all__' ? '' : val)}>
+              <SelectTrigger className="h-8 w-36 text-xs" aria-label="Return"><span className="mr-1 text-muted-foreground">Return:</span><SelectValue placeholder="All" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All</SelectItem>
+                {RETURN_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={filterUpdateType || '__all__'} onValueChange={(val) => setFilterUpdateType(val === '__all__' ? '' : val)}>
+              <SelectTrigger className="h-8 w-44 text-xs" aria-label="Correction type"><span className="mr-1 text-muted-foreground">Type:</span><SelectValue placeholder="All" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All</SelectItem>
+                {UPDATE_TYPE_OPTIONS.map(opt => <SelectItem key={opt} value={opt}>{opt}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={filterStatus || '__all__'} onValueChange={(val) => setFilterStatus(val === '__all__' ? '' : (val as 'pending' | 'given'))}>
+              <SelectTrigger className="h-8 w-32 text-xs" aria-label="Status"><span className="mr-1 text-muted-foreground">Status:</span><SelectValue placeholder="All" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All</SelectItem>
+                <SelectItem value="pending">Pending</SelectItem>
+                <SelectItem value="given">Given</SelectItem>
+              </SelectContent>
+            </Select>
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs">
+                  <Filter className="h-3.5 w-3.5" /> More filters
+                  {(filterEffectMonth || filterInstructionsBy) ? <span className="tabular-nums text-muted-foreground">({[filterEffectMonth, filterInstructionsBy].filter(Boolean).length})</span> : null}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 space-y-2">
+                <label className="block min-w-0 space-y-0.5">
+                  <span className={FILTER_LABEL}>Mistake month</span>
+                  <SearchableMonthSelect options={monthOptions} value={filterEffectMonth} onValueChange={setFilterEffectMonth} placeholder="All" className="h-8 text-xs" />
+                </label>
+                <label className="block min-w-0 space-y-0.5">
+                  <span className={FILTER_LABEL}>Instructions by</span>
+                  <SearchableSelect
+                    options={[{ value: '', label: 'All' }, ...staffUsers.map(u => ({ value: u.id, label: u.name, sublabel: u.role }))]}
+                    value={filterInstructionsBy}
+                    onValueChange={setFilterInstructionsBy}
+                    placeholder="All"
+                    className="h-8 text-xs"
+                  />
+                </label>
+              </PopoverContent>
+            </Popover>
+            <Button variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs" onClick={clearFilters} disabled={!activeFilterCount}>
+              <X className="h-3.5 w-3.5" /> Clear
+            </Button>
+          </div>
+        }
+      >
       {isLoading ? (
-        <Card>
-          <CardContent className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading updates…
-          </CardContent>
-        </Card>
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading updates…
+        </div>
       ) : (
-        <div className="relative max-h-[70vh] overflow-auto rounded-md border bg-card">
+        <div className="relative max-h-[70vh] overflow-auto border-t bg-card">
           <table className="w-full min-w-[1650px] table-fixed border-separate border-spacing-0 text-sm" aria-label="GST update sheet">
             <colgroup>
               <col style={{ width: columnWidths['sr'] || 48 }} />
@@ -798,13 +824,12 @@ const GSTRunningUpdateDesktop: React.FC = () => {
               <col style={{ width: columnWidths['remarks'] || 220 }} />
               <col style={{ width: columnWidths['itcsr'] || 180 }} />
               <col style={{ width: columnWidths['check'] || 104 }} />
-              {canDeleteGSTRows && <col style={{ width: 36 }} />}
-              <col style={{ width: 36 }} />
+              <col style={{ width: 80 }} />
             </colgroup>
             <thead>
               <tr>
                 <th className={cn(TH, 'text-center')}>No.<ResizeHandle colKey="sr" /></th>
-                <th className={TH}>Client<ResizeHandle colKey="client" /></th>
+                <th className={cn(TH, 'left-0 z-20')}>Client<ResizeHandle colKey="client" /></th>
                 <th className={TH}>Mistake month<ResizeHandle colKey="mistake" /></th>
                 <th className={TH}>Update effect month<ResizeHandle colKey="effect" /></th>
                 <th className={TH}>Update in GSTR<ResizeHandle colKey="return" /></th>
@@ -819,8 +844,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
                 <th className={TH}>Remarks<ResizeHandle colKey="remarks" /></th>
                 <th className={TH}>ITC Sr No.<ResizeHandle colKey="itcsr" /></th>
                 <th className={cn(TH, 'text-center')}>Status<ResizeHandle colKey="check" /></th>
-                {canDeleteGSTRows && <th className={TH} aria-label="Delete row" />}
-                <th className={cn(TH, 'border-r-0 text-center')} aria-label="Row history"><Clock className="mx-auto h-3.5 w-3.5" /></th>
+                <th className={cn(TH, 'border-r-0 text-center')}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -836,7 +860,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
                     )}
                   >
                     <td className="border-b border-r px-2 text-center tabular-nums text-muted-foreground">{index + 1}</td>
-                    <td className="border-b border-r p-0">
+                    <td className={cn('sticky left-0 z-[5] border-b border-r p-0', update.isNew ? 'bg-card shadow-[inset_3px_0_0_hsl(var(--info))]' : 'bg-card')}>
                       {canEdit ? (
                         <SearchableSelect
                           options={clients.map(c => ({ value: c.id, label: c.name, sublabel: c.gstin }))}
@@ -989,34 +1013,29 @@ const GSTRunningUpdateDesktop: React.FC = () => {
                         </Badge>
                       </label>
                     </td>
-                    {canDeleteGSTRows && (
-                      <td className="border-b border-r px-1 text-center">
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRow(originalIndex)}
-                          aria-label="Delete row"
-                          title="Delete row"
-                          className="rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive-strong focus:opacity-100 group-hover:opacity-100"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
-                    )}
                     <td className="border-b px-1 text-center">
-                      {update.id && !update.isNew && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRowHistoryId(update.id!);
-                            setRowHistoryLabel(update.client_name || '');
-                          }}
-                          aria-label="View row change history"
-                          title="View row change history"
-                          className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        >
-                          <Clock className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <div className="flex items-center justify-center gap-0.5">
+                        {update.id && !update.isNew && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRowHistoryId(update.id!);
+                              setRowHistoryLabel(update.client_name || '');
+                            }}
+                            aria-label="View row change history"
+                            title="View row change history"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <RowMenu
+                          label={`More actions for row ${index + 1}`}
+                          items={[
+                            { key: 'delete', label: 'Delete row', icon: <Trash2 />, destructive: true, hidden: !canDeleteGSTRows, onSelect: () => handleDeleteRow(originalIndex) },
+                          ]}
+                        />
+                      </div>
                     </td>
                   </tr>
                 );
@@ -1045,6 +1064,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
           </table>
         </div>
       )}
+      </TableCard>
 
       {/* Row Version History Dialog */}
       <RowVersionHistoryDialog
@@ -1056,22 +1076,6 @@ const GSTRunningUpdateDesktop: React.FC = () => {
     </div>
   );
 };
-
-/** A KPI tile that also acts as a filter toggle. */
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
 
 /** Save state, in the Annual Return workspace's words: unsaved edits outrank the last save. */
 const SaveState: React.FC<{

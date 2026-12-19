@@ -6,10 +6,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader';
 import { BuilderGettingStarted } from '@/components/builder/BuilderGettingStarted';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile } from '@/components/gstr9/ui';
+import { InfoBanner, KpiStrip, RowMenu, TableCard, type KpiItem, type MenuAction } from '@/components/page';
 import {
   WS_BTN, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR, WS_TR_TOTAL,
 } from '@/components/workspace/theme';
@@ -29,10 +29,6 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toast } from 'sonner';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
-  DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import BuilderProjectDetailPage from './BuilderProjectDetailPage';
 import BuilderAdjustmentsPage from './BuilderAdjustmentsPage';
 import BuilderDastavejPage from './BuilderDastavejPage';
@@ -40,7 +36,7 @@ import { AFFORDABLE_VALUE_LIMIT, formatCarpet } from '@/utils/builderRates';
 import BulkReceiptsDialog, { type BulkReceiptUnit } from '@/components/builder/BulkReceiptsDialog';
 import {
   ArrowLeft, Loader2, ChevronDown, ChevronRight, Plus, Receipt, FileText,
-  AlertTriangle, UserPlus, Trash2, Users, Pencil, Wallet, CheckSquare, MoreHorizontal, Layers, ArrowUpDown,
+  AlertTriangle, UserPlus, Trash2, Users, Pencil, Wallet, CheckSquare, Layers, ArrowUpDown,
   History, ListChecks,
 } from 'lucide-react';
 import {
@@ -1530,6 +1526,54 @@ const BuilderBookingsPageDesktop: React.FC = () => {
   }
   if (!project) return null;
 
+  const viewSwitch = (
+    <div className="flex rounded-md border border-primary/20 bg-primary/[0.08] p-0.5" role="group" aria-label="View">
+      <Button
+        variant={viewMode === 'upto' ? 'default' : 'ghost'} size="sm" className="h-8 gap-1.5 px-3 text-xs"
+        aria-pressed={viewMode === 'upto'}
+        onClick={() => setViewMode('upto')}
+        title="Cumulative position as of the end of the selected period"
+      >
+        <History className="h-3.5 w-3.5" /> Up to {prettyPeriodLabel(selectedMonth)}
+      </Button>
+      <Button
+        variant={viewMode === 'month' ? 'default' : 'ghost'} size="sm" className="h-8 gap-1.5 px-3 text-xs"
+        aria-pressed={viewMode === 'month'}
+        onClick={() => setViewMode('month')}
+        title="Every receipt and invoice dated in this period, across all units — tally against your bank statement or Tally"
+      >
+        <ListChecks className="h-3.5 w-3.5" /> {prettyPeriodLabel(selectedMonth)} register
+      </Button>
+    </div>
+  );
+
+  const uptoTiles: KpiItem[] = [
+    {
+      key: 'units', label: 'Units in view', value: filteredUnits.length,
+      hint: filteredUnits.length === units.length ? 'No filters' : `of ${units.length} units`,
+    },
+    { key: 'agreement', label: 'Agreement value', value: formatINR(unitTotals.agreement) },
+    {
+      key: 'taxed', label: `Value taxed · up to ${prettyPeriodLabel(selectedMonth)}`,
+      value: formatINR(unitTotals.closing), hint: `Opening ${formatINR(unitTotals.opening)}`,
+    },
+    { key: 'period', label: `Taxed in ${prettyPeriodLabel(selectedMonth)}`, value: formatINR(unitTotals.received), hint: 'Advances and invoices of the period' },
+    { key: 'advance', label: 'Open advance', value: unitTotals.openAdvance > 0 ? formatINR(unitTotals.openAdvance) : '—', hint: 'Taxed, not yet invoiced' },
+    {
+      key: 'balance', label: 'Balance to tax',
+      value: formatINR(Math.max(0, unitTotals.agreement - unitTotals.closing)), hint: 'Agreement less value taxed',
+    },
+  ];
+  const monthTiles: KpiItem[] = [
+    { key: 'units', label: 'Units with postings', value: monthRegisterGroups.length },
+    { key: 'bank', label: 'Bank amount', value: formatINR(registerTotals.bank), hint: 'Tally against the statement' },
+    { key: 'taxable', label: 'Taxable', value: formatINR(registerTotals.taxable) },
+    {
+      key: 'tax', label: 'GST tax posted', value: formatINR(registerTotals.cgst + registerTotals.sgst),
+      hint: `CGST ${formatINR(registerTotals.cgst)} · SGST ${formatINR(registerTotals.sgst)}`,
+    },
+  ];
+
   return (
     <div className={WS_PAGE}>
       <BuilderSectionHeader
@@ -1540,39 +1584,6 @@ const BuilderBookingsPageDesktop: React.FC = () => {
         icon={<Receipt />}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex rounded-md border border-primary/20 bg-primary/[0.08] p-0.5" role="group" aria-label="View">
-              <Button
-                variant={viewMode === 'upto' ? 'default' : 'ghost'} size="sm" className="h-8 gap-1.5 px-3 text-xs"
-                aria-pressed={viewMode === 'upto'}
-                onClick={() => setViewMode('upto')}
-                title="Cumulative position as of the end of the selected period"
-              >
-                <History className="h-3.5 w-3.5" /> Up to {prettyPeriodLabel(selectedMonth)}
-              </Button>
-              <Button
-                variant={viewMode === 'month' ? 'default' : 'ghost'} size="sm" className="h-8 gap-1.5 px-3 text-xs"
-                aria-pressed={viewMode === 'month'}
-                onClick={() => setViewMode('month')}
-                title="Every receipt and invoice dated in this period, across all units — tally against your bank statement or Tally"
-              >
-                <ListChecks className="h-3.5 w-3.5" /> {prettyPeriodLabel(selectedMonth)} register
-              </Button>
-            </div>
-            {viewMode === 'upto' && (
-              <Button
-                variant={byHeadroom ? 'secondary' : 'outline'} size="sm" className={WS_BTN}
-                aria-pressed={byHeadroom}
-                onClick={() => setByHeadroom((v) => !v)}
-                title="Put the units closest to the ₹45 lakh limit first"
-              >
-                <ArrowUpDown className="h-3.5 w-3.5" />
-                ₹45L headroom
-                {atRisk > 0 && (
-                  <Badge variant="warning" className="ml-1 h-4 px-1 text-[10px]" title="Units within ₹1 lakh of ₹45 lakh">{atRisk}</Badge>
-                )}
-              </Button>
-            )}
-            
             {!embedded && (
               <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate(`/builder-projects/${projectId}`)}>
                 <ArrowLeft className="h-3.5 w-3.5" /> Project
@@ -1592,128 +1603,95 @@ const BuilderBookingsPageDesktop: React.FC = () => {
           is only visible in the brief window before that finishes, or if it
           failed and needs a manual look on the Adjustments tab. */}
       {canEdit && reRatingDue.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-foreground">
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-warning" />
-          <span className="text-xs">
-            <strong>{reRatingDue.length} unit{reRatingDue.length === 1 ? '' : 's'}</strong>
-            {' '}crossed ₹45,00,000 while taxed as affordable
-            {' '}({reRatingDue.map((u) => u.unit_no).join(', ')}). The concession never applied — everything
-            already taxed at 1.5% is being re-rated to 7.5% automatically. If this doesn't clear on its own,
-            check the Adjustments tab.
-          </span>
-          <Button
-            variant="outline" size="sm" className="ml-auto h-7 px-2 text-xs"
-            onClick={() => setSurface({ type: 'corrections', unitId: reRatingDue[0].id, action: 'reRate' })}
-          >
-            View in Adjustments
-          </Button>
-        </div>
-      )}
-
-      {/* Appears only once something is selected, so it never occupies space
-          during ordinary entry. */}
-      {selected.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-2.5 py-1">
-          <CheckSquare className="h-3.5 w-3.5 text-primary" />
-          <span className="text-xs font-medium">
-            {selected.size} receipt{selected.size === 1 ? '' : 's'} selected
-          </span>
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setSelected(new Set())}>Clear</Button>
-          <Button variant="destructive" size="sm" className="ml-auto h-7 gap-1 px-2.5 text-xs" onClick={handleDeleteSelected}>
-            <Trash2 className="h-3.5 w-3.5" /> Delete selected
-          </Button>
-        </div>
-      )}
-
-      {viewMode === 'upto' && units.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-          <KpiTile
-            label="Units in view"
-            value={filteredUnits.length}
-            hint={filteredUnits.length === units.length ? 'No filters' : `of ${units.length} units`}
-          />
-          <KpiTile label="Agreement value" value={formatINR(unitTotals.agreement)} />
-          <KpiTile
-            label={`Value taxed · up to ${prettyPeriodLabel(selectedMonth)}`}
-            value={formatINR(unitTotals.closing)}
-            hint={`Opening ${formatINR(unitTotals.opening)}`}
-          />
-          <KpiTile label={`Taxed in ${prettyPeriodLabel(selectedMonth)}`} value={formatINR(unitTotals.received)} hint="Advances and invoices of the period" />
-          <KpiTile label="Open advance" value={unitTotals.openAdvance > 0 ? formatINR(unitTotals.openAdvance) : '—'} hint="Taxed, not yet invoiced" />
-          <KpiTile
-            label="Balance to tax"
-            value={formatINR(Math.max(0, unitTotals.agreement - unitTotals.closing))}
-            hint="Agreement less value taxed"
-          />
-        </div>
-      )}
-      {viewMode === 'month' && monthRegisterGroups.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <KpiTile label="Units with postings" value={monthRegisterGroups.length} />
-          <KpiTile label="Bank amount" value={formatINR(registerTotals.bank)} hint="Tally against the statement" />
-          <KpiTile label="Taxable" value={formatINR(registerTotals.taxable)} />
-          <KpiTile
-            label="GST tax posted"
-            value={formatINR(registerTotals.cgst + registerTotals.sgst)}
-            hint={`CGST ${formatINR(registerTotals.cgst)} · SGST ${formatINR(registerTotals.sgst)}`}
-          />
-        </div>
-      )}
-
-      <Card>
-        <CardHeader className="space-y-0.5 px-4 pb-2 pt-3">
-          <CardTitle className="text-[15px] leading-snug">{viewMode === 'upto' ? 'Units' : `${prettyPeriodLabel(selectedMonth)} register`}</CardTitle>
-          <CardDescription className="text-xs leading-snug">
-            {viewMode === 'upto' ? (
-              <>
-                "Value taxed" is what a BU event will deduct from — the value offered to tax, not the
-                money received, as of the end of {prettyPeriodLabel(selectedMonth)}. Expand a unit to see
-                its month-wise ledger.
-              </>
-            ) : (
-              <>
-                Every receipt and invoice dated in {prettyPeriodLabel(selectedMonth)}, across every unit,
-                oldest first — tally "Bank amount" against your bank statement or Tally, and "GST tax"
-                against this period's return.
-              </>
-            )}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="px-4 pb-3">
-          {units.length > 0 && (
-            <div className="mb-2 flex flex-wrap items-end gap-2">
-              <label className="space-y-0.5">
-                <span className="block text-[11px] font-medium text-muted-foreground">Block</span>
-                <Select value={ledgerBlock} onValueChange={setLedgerBlock}>
-                  <SelectTrigger className="h-8 w-36 text-xs" aria-label="Block"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ALL">All blocks</SelectItem>
-                    {ledgerBlocks.map((b) => (
-                      <SelectItem key={b} value={b}>{b === '—' ? 'No block' : `Block ${b}`}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </label>
-              <label className="space-y-0.5">
-                <span className="block text-[11px] font-medium text-muted-foreground">Search</span>
-                <Input
-                  value={ledgerSearch}
-                  onChange={(e) => setLedgerSearch(e.target.value)}
-                  placeholder="Unit number or member name"
-                  className="h-8 w-64 text-xs"
-                  aria-label="Search by unit number or member name"
-                />
-              </label>
-              {(ledgerBlock !== 'ALL' || ledgerSearch.trim()) && (
-                <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setLedgerBlock('ALL'); setLedgerSearch(''); }}>
-                  Clear
-                </Button>
-              )}
-              {viewMode === 'upto' && (
-                <span className="pb-1.5 text-xs text-muted-foreground">{filteredUnits.length} of {units.length} units</span>
-              )}
-            </div>
+        <InfoBanner
+          tone="warn"
+          lead={`${reRatingDue.length} unit${reRatingDue.length === 1 ? '' : 's'} crossed ₹45,00,000 while taxed as affordable`}
+          action={(
+            <Button
+              variant="outline" size="sm" className="h-7 px-2 text-xs"
+              onClick={() => setSurface({ type: 'corrections', unitId: reRatingDue[0].id, action: 'reRate' })}
+            >
+              View in Adjustments
+            </Button>
           )}
+        >
+          <span title="The concession never applied. If this doesn't clear on its own, check the Adjustments tab.">
+            ({reRatingDue.map((u) => u.unit_no).join(', ')}): everything already taxed at 1.5% is being re-rated to 7.5% automatically.
+          </span>
+        </InfoBanner>
+      )}
+
+      {viewMode === 'upto' && units.length > 0 && <KpiStrip items={uptoTiles} />}
+      {viewMode === 'month' && monthRegisterGroups.length > 0 && <KpiStrip items={monthTiles} />}
+
+      <TableCard
+        title={viewMode === 'upto' ? 'Units' : `${prettyPeriodLabel(selectedMonth)} register`}
+        count={viewMode === 'upto'
+          ? (units.length > 0 ? filteredUnits.length : undefined)
+          : (monthRegisterGroups.length > 0 ? monthRegisterGroups.length : undefined)}
+        description={viewMode === 'upto'
+          ? 'Expand a unit to see its month-wise ledger.'
+          : `Every receipt and invoice dated in ${prettyPeriodLabel(selectedMonth)}, across every unit, oldest first.`}
+        filters={units.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={ledgerBlock} onValueChange={setLedgerBlock}>
+              <SelectTrigger className="h-9 w-36 text-xs" aria-label="Block"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All blocks</SelectItem>
+                {ledgerBlocks.map((b) => (
+                  <SelectItem key={b} value={b}>{b === '—' ? 'No block' : `Block ${b}`}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {(ledgerBlock !== 'ALL' || ledgerSearch.trim()) && (
+              <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => { setLedgerBlock('ALL'); setLedgerSearch(''); }}>
+                Clear
+              </Button>
+            )}
+            {viewMode === 'upto' && (
+              <span className="text-xs text-muted-foreground">{filteredUnits.length} of {units.length} units</span>
+            )}
+          </div>
+        ) : undefined}
+        search={units.length > 0 ? { value: ledgerSearch, onChange: setLedgerSearch, placeholder: 'Unit number or member name', width: 240 } : undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {viewMode === 'upto' && (
+              <Button
+                variant={byHeadroom ? 'secondary' : 'outline'} size="sm" className={WS_BTN}
+                aria-pressed={byHeadroom}
+                onClick={() => setByHeadroom((v) => !v)}
+                title="Put the units closest to the ₹45 lakh limit first"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+                ₹45L headroom
+                {atRisk > 0 && (
+                  <Badge variant="warning" className="ml-1 h-4 px-1 text-[10px]" title="Units within ₹1 lakh of ₹45 lakh">{atRisk}</Badge>
+                )}
+              </Button>
+            )}
+            {viewSwitch}
+          </div>
+        }
+        banner={selected.size > 0 ? (
+          /* Appears only once something is selected, so it never occupies
+             space during ordinary entry. */
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/40 bg-primary/5 px-2.5 py-1">
+            <CheckSquare className="h-3.5 w-3.5 text-primary" />
+            <span className="text-xs font-medium">
+              {selected.size} receipt{selected.size === 1 ? '' : 's'} selected
+            </span>
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setSelected(new Set())}>Clear</Button>
+            <Button variant="destructive" size="sm" className="ml-auto h-7 gap-1 px-2.5 text-xs" onClick={handleDeleteSelected}>
+              <Trash2 className="h-3.5 w-3.5" /> Delete selected
+            </Button>
+          </div>
+        ) : undefined}
+        footer={viewMode === 'upto'
+          ? <>&quot;Value taxed&quot; is what a BU event will deduct from — the value offered to tax, not the money received, as of the end of {prettyPeriodLabel(selectedMonth)}.</>
+          : <>Tally &quot;Bank amount&quot; against your bank statement or Tally, and &quot;GST tax&quot; against this period&apos;s return.</>}
+        bodyClassName="px-0 pb-0"
+      >
           {viewMode === 'month' ? (
             monthRegisterGroups.length === 0 ? (
               <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
@@ -1721,7 +1699,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                 <p>No receipts or invoices dated in {prettyPeriodLabel(selectedMonth)}.</p>
               </div>
             ) : (
-              <div className={cn(WS_TABLE_WRAP, 'max-h-[calc(100vh-13rem)] min-h-[20rem]')}>
+              <div className={cn(WS_TABLE_WRAP, 'max-h-[calc(100vh-13rem)] min-h-[20rem] rounded-none border-x-0 border-b-0')}>
                 <table className={WS_TABLE}>
                   <thead>
                     <tr>
@@ -1751,12 +1729,14 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                             </Button>
                           )}
                           {canEdit && r.receipt && (
-                            <Button
-                              variant="ghost" size="icon" className="h-6 w-6" title="Delete receipt"
-                              onClick={() => handleDeleteReceipt(r.receipt as ReceiptRow)}
-                            >
-                              <Trash2 className="h-3 w-3 text-destructive" />
-                            </Button>
+                            <RowMenu
+                              label={`More actions for ${r.ref || r.docType}`}
+                              heading={`${r.unitNo} · ${r.docType}`}
+                              items={[{
+                                key: 'delete', label: 'Delete receipt', icon: <Trash2 />, destructive: true,
+                                onSelect: () => { void handleDeleteReceipt(r.receipt as ReceiptRow); },
+                              }]}
+                            />
                           )}
                         </div>
                       );
@@ -1881,17 +1861,18 @@ const BuilderBookingsPageDesktop: React.FC = () => {
               </div>
             )
           ) : units.length === 0 ? (
-            <BuilderGettingStarted
-              canEdit={canEdit}
-              onImportUnits={() => setSurface({ type: 'masters' })}
-            />
+            <div className="p-4">
+              <BuilderGettingStarted
+                canEdit={canEdit}
+                onImportUnits={() => setSurface({ type: 'masters' })}
+              />
+            </div>
           ) : (
-            <div className={cn(WS_TABLE_WRAP, 'max-h-[calc(100vh-13rem)] min-h-[20rem]')}>
+            <div className={cn(WS_TABLE_WRAP, 'max-h-[calc(100vh-13rem)] min-h-[20rem] rounded-none border-x-0 border-b-0')}>
               <table className={WS_TABLE}>
                 <thead>
                   <tr>
-                    <th className={cn(WS_TH, 'w-8')} />
-                    <th className={WS_TH}>
+                    <th className={cn(WS_TH, 'left-0 z-20 pl-9')}>
                       <Popover onOpenChange={(open) => { if (!open) setUnitNoSearch(''); }}>
                         <PopoverTrigger asChild>
                           <Button variant="ghost" className="flex h-auto items-center gap-1 p-0 text-xs font-semibold text-muted-foreground hover:bg-transparent hover:text-foreground">
@@ -2059,14 +2040,19 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                     return (
                       <React.Fragment key={u.id}>
                         <tr className={WS_TR}>
-                          <td className={WS_TD}>
-                            <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => toggle(u.id)}>
+                          <td className={cn(WS_TD, 'sticky left-0 z-[5] bg-card font-medium')}>
+                            <div className="flex items-start gap-1">
+                            <Button
+                              variant="ghost" size="icon" className="h-6 w-6 shrink-0"
+                              aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${u.unit_no}`}
+                              aria-expanded={isOpen}
+                              onClick={() => toggle(u.id)}
+                            >
                               {isOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                             </Button>
-                          </td>
-                          <td className={cn(WS_TD, 'font-medium')}>
+                            <div className="min-w-0">
                             {u.unit_no}
-                            <span className="block text-xs text-muted-foreground">{u.unit_type}</span>
+                            <span className="block text-xs font-normal text-muted-foreground">{u.unit_type}</span>
                             {u.onboarding_status === 'CLOSED_PRE_ONBOARDING' && (
                               <Badge variant="outline" className="mt-1 text-[10px]" title="Resolved before this project was onboarded here — no BU/dastavej working is computed for it">
                                 Closed pre-onboarding
@@ -2086,6 +2072,8 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                                 {formatINR(openCancellationTotal(u.id))} refund pending
                               </Badge>
                             )}
+                            </div>
+                            </div>
                           </td>
                           <td className={WS_TD}>
                             {mem.length === 0 ? (
@@ -2160,80 +2148,51 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                                 </>
                               )}
                               {canEdit && (
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7">
-                                      <MoreHorizontal className="h-3.5 w-3.5" />
-                                      <span className="sr-only">More actions for unit {u.unit_no}</span>
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end" className="w-64">
-                                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                                      This month
-                                    </DropdownMenuLabel>
-                                    <DropdownMenuItem
-                                      onSelect={() => setSurface({ type: 'dastavej', unitId: u.id, action: 'recordDastavej' })}
-                                    >
-                                      Record dastavej
-                                    </DropdownMenuItem>
-                                    {booking && (
-                                      <DropdownMenuItem onSelect={() => openEditMembers(u, booking)}>
-                                        Edit member{mem.length > 1 ? 's' : ''}
-                                        {(mem.length === 0 || mem[0].name === 'To be named') ? ' (name not set)' : ''}
-                                      </DropdownMenuItem>
-                                    )}
-                                    {booking && u.status === 'Booked' && !u.bu_event_id && bookingIsEmpty(u.id, booking.id) && (
-                                      <DropdownMenuItem
-                                        className="text-destructive focus:text-destructive"
-                                        onSelect={() => { void handleDeleteEmptyBooking(u, booking); }}
-                                      >
-                                        <Trash2 className="mr-2 h-3.5 w-3.5" />
-                                        Delete booking (nothing recorded)
-                                      </DropdownMenuItem>
-                                    )}
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                                      Rare — occasional corrections
-                                    </DropdownMenuLabel>
-                                    <DropdownMenuItem
-                                      onSelect={() => setSurface({ type: 'corrections', unitId: u.id, action: 'creditNote' })}
-                                    >
-                                      Credit note
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onSelect={() => setSurface({ type: 'corrections', unitId: u.id, action: 'bounceReversal' })}
-                                    >
-                                      Bounce reversal
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onSelect={() => setSurface({ type: 'corrections', unitId: u.id, action: 'convert' })}
-                                    >
-                                      Convert to another unit
-                                    </DropdownMenuItem>
-                                    {activeBookingFor(u.id) && (
-                                      <DropdownMenuItem
-                                        className="text-destructive focus:text-destructive"
-                                        onSelect={() => setSurface({ type: 'corrections', unitId: u.id, action: 'cancelBooking' })}
-                                      >
-                                        Cancel booking
-                                      </DropdownMenuItem>
-                                    )}
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                                      Setup
-                                    </DropdownMenuLabel>
-                                    <DropdownMenuItem
-                                      onSelect={() => setSurface({ type: 'masters', unitId: u.id, action: 'editUnit' })}
-                                    >
-                                      Edit unit &amp; charge heads
-                                    </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                      onSelect={() => setSurface({ type: 'masters', unitId: u.id, action: 'openingBalance' })}
-                                    >
-                                      Opening balance
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
+                                <RowMenu
+                                  label={`More actions for unit ${u.unit_no}`}
+                                  heading={mem.length > 0 ? `${u.unit_no} · ${mem[0].name}` : u.unit_no}
+                                  items={[
+                                    {
+                                      key: 'dastavej', label: 'Record dastavej',
+                                      onSelect: () => setSurface({ type: 'dastavej', unitId: u.id, action: 'recordDastavej' }),
+                                    },
+                                    {
+                                      key: 'members', hidden: !booking,
+                                      label: `Edit member${mem.length > 1 ? 's' : ''}${(mem.length === 0 || mem[0]?.name === 'To be named') ? ' (name not set)' : ''}`,
+                                      onSelect: () => { if (booking) openEditMembers(u, booking); },
+                                    },
+                                    {
+                                      key: 'creditNote', label: 'Credit note',
+                                      onSelect: () => setSurface({ type: 'corrections', unitId: u.id, action: 'creditNote' }),
+                                    },
+                                    {
+                                      key: 'bounce', label: 'Bounce reversal',
+                                      onSelect: () => setSurface({ type: 'corrections', unitId: u.id, action: 'bounceReversal' }),
+                                    },
+                                    {
+                                      key: 'convert', label: 'Convert to another unit',
+                                      onSelect: () => setSurface({ type: 'corrections', unitId: u.id, action: 'convert' }),
+                                    },
+                                    {
+                                      key: 'editUnit', label: 'Edit unit & charge heads',
+                                      onSelect: () => setSurface({ type: 'masters', unitId: u.id, action: 'editUnit' }),
+                                    },
+                                    {
+                                      key: 'opening', label: 'Opening balance',
+                                      onSelect: () => setSurface({ type: 'masters', unitId: u.id, action: 'openingBalance' }),
+                                    },
+                                    {
+                                      key: 'deleteBooking', label: 'Delete booking (nothing recorded)', icon: <Trash2 />, destructive: true,
+                                      hidden: !(booking && u.status === 'Booked' && !u.bu_event_id && bookingIsEmpty(u.id, booking.id)),
+                                      onSelect: () => { if (booking) void handleDeleteEmptyBooking(u, booking); },
+                                    },
+                                    {
+                                      key: 'cancelBooking', label: 'Cancel booking', destructive: true,
+                                      hidden: !activeBookingFor(u.id),
+                                      onSelect: () => setSurface({ type: 'corrections', unitId: u.id, action: 'cancelBooking' }),
+                                    },
+                                  ] satisfies MenuAction[]}
+                                />
                               )}
                             </div>
                           </td>
@@ -2241,7 +2200,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
 
                         {isOpen && (
                           <tr className={WS_TR}>
-                            <td className={cn(WS_TD, 'bg-muted/30 p-3')} colSpan={13}>
+                            <td className={cn(WS_TD, 'bg-muted/30 p-3')} colSpan={11}>
                               {months.length === 0 ? (
                                 <p className="text-sm text-muted-foreground">
                                   No receipts or invoices for this unit yet.
@@ -2349,13 +2308,14 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                                                         >
                                                           <Pencil className="h-3 w-3" />
                                                         </Button>
-                                                        <Button
-                                                          variant="ghost" size="icon" className="h-6 w-6"
-                                                          title="Delete receipt"
-                                                          onClick={() => handleDeleteReceipt(r)}
-                                                        >
-                                                          <Trash2 className="h-3 w-3 text-destructive" />
-                                                        </Button>
+                                                        <RowMenu
+                                                          label={`More actions for receipt ${r.doc_no || ''}`.trim()}
+                                                          heading={`Receipt ${r.doc_no || ''}`.trim()}
+                                                          items={[{
+                                                            key: 'delete', label: 'Delete receipt', icon: <Trash2 />, destructive: true,
+                                                            onSelect: () => { void handleDeleteReceipt(r); },
+                                                          }]}
+                                                        />
                                                       </div>
                                                     )}
                                                   </td>
@@ -2455,7 +2415,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
                 {filteredUnits.length > 0 && (
                   <tfoot className={WS_TR_TOTAL}>
                     <tr>
-                      <td className={cn(WS_TD, 'font-semibold')} colSpan={5}>
+                      <td className={cn(WS_TD, 'sticky left-0 z-[5] bg-muted font-semibold')} colSpan={4}>
                         Total ({filteredUnits.length} unit{filteredUnits.length === 1 ? '' : 's'})
                       </td>
                       <td className={cn(WS_TD_NUM, 'font-semibold')}>{formatINR(unitTotals.agreement)}</td>
@@ -2472,8 +2432,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
               </table>
             </div>
           )}
-        </CardContent>
-      </Card>
+      </TableCard>
 
       {/* ── Booking dialog ───────────────────────────────────────────────── */}
       <Dialog open={bookingDialog} onOpenChange={setBookingDialog}>

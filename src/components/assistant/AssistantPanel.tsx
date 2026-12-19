@@ -257,9 +257,21 @@ const AssistantPanel: React.FC = () => {
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" data-assistant-root className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b px-4 py-3 text-left">
-            <SheetTitle className="flex items-center gap-2 text-base"><Bot className="h-5 w-5 text-primary" /> GST Assistant</SheetTitle>
-            <SheetDescription className="text-xs">
-              {location.pathname}{clientName ? ` · ${clientName}` : ''}{selectedMonth ? ` · ${selectedMonth}` : ''}
+            {/* v3 (FrAssistant): the title with its shortcut, and what it is looking at as chips. */}
+            <SheetTitle className="flex items-center gap-2 text-base">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Bot className="h-4 w-4" /></span>
+              <span className="min-w-0">
+                <span className="block leading-tight">GST Assistant</span>
+                <span className="block text-[11px] font-normal text-muted-foreground">Ctrl J · your data and the firm's docs</span>
+              </span>
+            </SheetTitle>
+            <SheetDescription asChild>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+                <span className="text-muted-foreground">Looking at</span>
+                <span className="inline-flex max-w-full items-center gap-1 truncate rounded-full border bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-foreground/80"><MapPin className="h-3 w-3 shrink-0" />{location.pathname}</span>
+                {clientName && <span className="inline-flex max-w-full items-center truncate rounded-full border bg-muted/40 px-2 py-0.5 text-[11px] text-foreground/80">{clientName}</span>}
+                {selectedMonth && <span className="inline-flex items-center rounded-full border bg-muted/40 px-2 py-0.5 text-[11px] tabular-nums text-foreground/80">{selectedMonth}</span>}
+              </div>
             </SheetDescription>
           </SheetHeader>
 
@@ -385,7 +397,10 @@ const AssistantPanel: React.FC = () => {
                 <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-muted-foreground" onClick={reset} disabled={busy}><RotateCcw className="h-3.5 w-3.5" />New chat</Button>
                 <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-2 text-xs text-muted-foreground" onClick={() => fileInput.current?.click()} disabled={busy || reading || files.length >= MAX_FILES} title="Attach images, PDF, Excel, CSV, Word or text files, up to 10 MB"><Paperclip className="h-3.5 w-3.5" />Attach</Button>
               </div>
-              <Button type="submit" size="sm" className="h-8 gap-1 px-3 text-xs" disabled={busy || reading || (!input.trim() && !files.length)}><Send className="h-3.5 w-3.5" />Ask</Button>
+              <div className="flex items-center gap-2">
+                <span className="hidden text-[11px] text-muted-foreground sm:inline">Fills only after you approve</span>
+                <Button type="submit" size="sm" className="h-8 gap-1 px-3 text-xs" disabled={busy || reading || (!input.trim() && !files.length)}><Send className="h-3.5 w-3.5" />Ask</Button>
+              </div>
             </div>
           </form>
         </SheetContent>

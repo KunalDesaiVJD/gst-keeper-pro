@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils';
 
 interface Props {
   title: string;
-  /** One line on what the section does, printed under the title rather than run into it. */
+  /** One line on what the section does, after the title ("Title · subtitle"). */
   subtitle?: string;
   icon?: React.ReactNode;
   actions?: React.ReactNode;
@@ -14,27 +14,30 @@ interface Props {
 }
 
 /**
- * The heading of a Builder step or page.
- *
- * PageHeader's compact form runs the subtitle into the title after a "·", which
- * on these pages made one sentence-long heading ("Project — Bookings & Receipts ·
- * Advances bear tax on receipt …"). Here the title stays short and the
- * explanation sits under it in small type, so the eye lands on the step name
- * and the actions, and the explanation is there when wanted.
+ * The heading of a Builder step or page (v3, 19 Dec 2026): one row, a tinted
+ * icon tile, "Title · subtitle" and the actions on the right, as PageHeader's
+ * compact form. The title stays bold and short; the subtitle follows in a
+ * lighter, smaller grey so the eye lands on the step name and the actions, and
+ * wraps under the title on a narrow screen rather than being cut off.
  */
 export const BuilderSectionHeader: React.FC<Props> = ({ title, subtitle, icon, actions, embedded = false, className }) => (
   // Standalone, it is the page's top line: leave room for the fixed notification bell.
-  <div className={cn('flex flex-wrap items-start gap-x-3 gap-y-2 border-b pb-2.5', !embedded && 'md:pr-12', className)}>
-    <div className="mr-auto flex min-w-0 items-start gap-2.5">
+  <div className={cn('flex flex-wrap items-center gap-x-3 gap-y-2', !embedded && 'md:pr-12', className)}>
+    <div className="mr-auto flex min-w-0 items-center gap-2.5">
       {icon && (
-        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary [&>svg]:h-4 [&>svg]:w-4">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary [&>svg]:h-4 [&>svg]:w-4">
           {icon}
         </div>
       )}
-      <div className="min-w-0">
-        <h2 className="font-heading text-base font-bold leading-tight text-foreground">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{subtitle}</p>}
-      </div>
+      <h2 className={cn('min-w-0 font-heading font-bold leading-tight text-foreground', embedded ? 'text-base' : 'text-lg')}>
+        {title}
+        {subtitle && (
+          <span className="text-sm font-medium text-muted-foreground">
+            <span aria-hidden> · </span>
+            {subtitle}
+          </span>
+        )}
+      </h2>
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>

@@ -7,8 +7,9 @@ import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader'
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
-import { WS_BTN, WS_PAGE } from '@/components/workspace/theme';
+import { Note, SectionCard } from '@/components/gstr9/ui';
+import { InfoBanner, KpiStrip, TableCard } from '@/components/page';
+import { WS_BTN, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -22,7 +23,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { toast } from 'sonner';
 import {
   ArrowLeft, Loader2, Landmark, Send, Mail, CheckCircle2, ShieldCheck,
-  Paperclip,
+  Paperclip, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { formatINR, formatSqM } from '@/utils/builderRates';
 import {
@@ -341,20 +342,20 @@ const BuilderFsiPageDesktop: React.FC = () => {
         )}
       />
 
-      <Note>
-        Two legs. The <strong>residential</strong> portion attributable to units <em>unbooked</em> at the
-        cut-off is taxed at {FSI_RCM_RATE_PCT}% but capped at 1%/5% of those units' value; units booked
-        before the permission are exempt. The <strong>commercial</strong> portion is taxed at{' '}
-        {FSI_RCM_RATE_PCT}% in full — no exemption, no cap. Both are paid in cash through 3B Table
-        3.1(d); the credit is blocked under the 1%/5% scheme.
-      </Note>
+      <InfoBanner lead="Two legs.">
+        <strong>Residential</strong> share of units <em>unbooked</em> at the cut-off: {FSI_RCM_RATE_PCT}%,
+        capped at 1%/5% of those units&apos; value; units booked before the permission are exempt.{' '}
+        <strong>Commercial</strong> share: {FSI_RCM_RATE_PCT}% in full, no exemption, no cap.{' '}
+        <span className="text-muted-foreground">Both paid in cash through 3B Table 3.1(d); the credit is blocked under the 1%/5% scheme.</span>
+      </InfoBanner>
 
       {blockedCount > 0 && (
-        <Note tone="warn" className="border-destructive/40 bg-destructive/5">
-          {blockedCount} FSI liability{blockedCount > 1 ? ' items are' : ' is'} being held back without a
-          complete consent. Those periods will not file until the client's written instruction is
-          attached and a GST Manager has approved it.
-        </Note>
+        <InfoBanner
+          tone="error"
+          lead={`${blockedCount} FSI liability${blockedCount > 1 ? ' items are' : ' is'} being held back without a complete consent.`}
+        >
+          Those periods will not file until the client&apos;s written instruction is attached and a GST Manager has approved it.
+        </InfoBanner>
       )}
 
       {events.length === 0 ? (
@@ -371,31 +372,49 @@ const BuilderFsiPageDesktop: React.FC = () => {
           const deedRows = events.filter((ev) => deedUnit[ev.id] !== undefined && !workings[ev.id]);
           if (!deedRows.length) return null;
           return (
-            <SectionCard
-              title={`Dastavej postings (${deedRows.length})`}
+            <TableCard
+              title="Dastavej postings"
+              count={deedRows.length}
               description="Units taxed at their own dastavej before the BU. Each is booked, so its unbooked share is nil; prepare a working only where the commercial leg applies."
               actions={(
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowDeeds((v) => !v)}>
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowDeeds((v) => !v)} aria-expanded={showDeeds}>
+                  {showDeeds ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
                   {showDeeds ? 'Hide' : 'Show'}
                 </Button>
               )}
+              bodyClassName={showDeeds ? undefined : 'hidden'}
             >
               {showDeeds && (
-                <div className="divide-y rounded-md border">
-                  {deedRows.map((ev) => (
-                    <div key={ev.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-sm">
-                      <span className="w-28 font-medium">{deedUnit[ev.id]}</span>
-                      <span className="text-muted-foreground">Dastavej {ev.bu_date} · posts to {prettyPeriodLabel(ev.posting_period)}</span>
-                      {canPost && (
-                        <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs" onClick={() => openDialog(ev)}>
-                          Prepare working
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+                <div className={cn(WS_TABLE_WRAP, 'max-h-[50vh]')}>
+                  <table className={WS_TABLE}>
+                    <thead>
+                      <tr>
+                        <th className={WS_TH}>Unit</th>
+                        <th className={WS_TH}>Dastavej date</th>
+                        <th className={WS_TH}>Posts to</th>
+                        <th className={cn(WS_TH, 'w-36')} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {deedRows.map((ev) => (
+                        <tr className={WS_TR} key={ev.id}>
+                          <td className={cn(WS_TD, 'font-medium')}>{deedUnit[ev.id]}</td>
+                          <td className={WS_TD}>{ev.bu_date}</td>
+                          <td className={WS_TD}>{prettyPeriodLabel(ev.posting_period)}</td>
+                          <td className={cn(WS_TD, 'text-right')}>
+                            {canPost && (
+                              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => openDialog(ev)}>
+                                Prepare working
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
-            </SectionCard>
+            </TableCard>
           );
         })()}
         {events.filter((ev) => deedUnit[ev.id] === undefined || !!workings[ev.id]).map((ev) => {
@@ -445,38 +464,36 @@ const BuilderFsiPageDesktop: React.FC = () => {
             >
               {w && (
                 <>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-                    <KpiTile
-                      label="Allocated to this BU"
-                      value={formatINR(w.allocated_value)}
-                      hint={`${formatSqM(w.event_carpet_sqm)} of ${formatSqM(w.project_carpet_sqm)}`}
-                    />
-                    <KpiTile
-                      label="Unbooked residential"
-                      value={formatSqM(w.unbooked_residential_carpet_sqm)}
-                      hint={formatINR(w.unbooked_residential_value)}
-                    />
-                    <KpiTile
-                      label="Residential RCM"
-                      value={formatINR(w.residential_rcm)}
-                      hint={w.cap_applied ? `capped from ${formatINR(w.residential_rcm_uncapped)}` : undefined}
-                      tone={w.cap_applied ? 'warn' : 'neutral'}
-                    />
-                    <KpiTile label="Commercial RCM" value={formatINR(w.commercial_rcm)} hint="no cap" />
-                    <KpiTile
-                      label="Total → 3.1(d)"
-                      value={formatINR(w.total_rcm)}
-                      hint={`${formatINR(w.cgst)} + ${formatINR(w.sgst)}`}
-                    />
-                  </div>
+                  <KpiStrip
+                    items={[
+                      {
+                        key: 'allocated', label: 'Allocated to this BU', value: formatINR(w.allocated_value),
+                        hint: `${formatSqM(w.event_carpet_sqm)} of ${formatSqM(w.project_carpet_sqm)}`,
+                      },
+                      {
+                        key: 'unbooked', label: 'Unbooked residential', value: formatSqM(w.unbooked_residential_carpet_sqm),
+                        hint: formatINR(w.unbooked_residential_value),
+                      },
+                      {
+                        key: 'residential', label: 'Residential RCM', value: formatINR(w.residential_rcm),
+                        hint: w.cap_applied ? `capped from ${formatINR(w.residential_rcm_uncapped)}` : undefined,
+                        tone: w.cap_applied ? 'warn' : 'neutral',
+                      },
+                      { key: 'commercial', label: 'Commercial RCM', value: formatINR(w.commercial_rcm), hint: 'no cap' },
+                      {
+                        key: 'total', label: 'Total → 3.1(d)', value: formatINR(w.total_rcm),
+                        hint: `${formatINR(w.cgst)} + ${formatINR(w.sgst)}`,
+                      },
+                    ]}
+                  />
 
                   {w.cap_applied && (
-                    <Note open>
-                      The statutory cap bites: {FSI_RCM_RATE_PCT}% on the attributable portion would be{' '}
+                    <InfoBanner tone="warn" lead="The statutory cap bites:">
+                      {FSI_RCM_RATE_PCT}% on the attributable portion would be{' '}
                       {formatINR(w.residential_rcm_uncapped)}, but the liability is limited to{' '}
                       {formatINR(w.cap_amount)} — 1%/5% of the value of the unbooked residential units,
-                      summed per unit at each one's own rate.
-                    </Note>
+                      summed per unit at each one&apos;s own rate.
+                    </InfoBanner>
                   )}
 
                   {/* ── Consent trail ─────────────────────────────────── */}

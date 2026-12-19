@@ -18,6 +18,7 @@ import { BRAND } from '@/lib/firmBrand';
 import { sendQueuedNow } from '@/lib/reminderPlans';
 import { useDevice } from '@/lib/device';
 import RemindersPhone from '@/pages/phone/monthly/RemindersPhone';
+import { cn } from '@/lib/utils';
 
 // GST Reminders: one tab per job, so the page stays short.
 //   Dates      when each reminder goes out, per return period (any date, e.g.
@@ -96,14 +97,27 @@ const RemindersDesktop: React.FC<RemindersPageProps> = ({ embedded = false }) =>
     return <div className="py-12 text-center text-muted-foreground">This page is for staff only.</div>;
   }
 
+  const TAB_CLS = cn(TAB_TRIGGER_CLASS, 'h-8 gap-1.5 px-3 text-[13px]');
+
   return (
-    <div className={embedded ? 'space-y-3' : WS_PAGE}>
+    <Tabs value={tab} onValueChange={changeTab} className={embedded ? 'space-y-3' : WS_PAGE}>
+      {/* v3 (FrRemDates…FrRemAlerts): one header row with the page's tabs; Send queued now is the one primary. */}
       <PageHeader
         compact
         embedded={embedded}
         title="GST Reminders"
-        subtitle={embedded ? undefined : 'Data-request reminders and filing confirmations'}
+        subtitle={embedded ? undefined : 'Data requests and filing confirmations'}
         icon={<BellRing />}
+        tabs={
+          <TabsList className={cn(TAB_LIST_CLASS, 'p-0.5')}>
+            <TabsTrigger value="dates" className={TAB_CLS}><CalendarRange className="h-3.5 w-3.5" /> Reminder dates</TabsTrigger>
+            <TabsTrigger value="send" className={TAB_CLS}><Send className="h-3.5 w-3.5" /> Send now</TabsTrigger>
+            <TabsTrigger value="outbox" className={TAB_CLS}><Inbox className="h-3.5 w-3.5" /> Outbox{queued ? ` (${queued})` : ''}</TabsTrigger>
+            <TabsTrigger value="clients" className={TAB_CLS}><Users className="h-3.5 w-3.5" /> Clients</TabsTrigger>
+            <TabsTrigger value="templates" className={TAB_CLS}><FileText className="h-3.5 w-3.5" /> E-mail wording</TabsTrigger>
+            <TabsTrigger value="alerts" className={TAB_CLS}><Shield className="h-3.5 w-3.5" /> Notice alerts</TabsTrigger>
+          </TabsList>
+        }
         actions={
           <>
             <Button
@@ -115,45 +129,40 @@ const RemindersDesktop: React.FC<RemindersPageProps> = ({ embedded = false }) =>
             >
               {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send {queued || ''} queued now
             </Button>
-            <Button variant="outline" size="sm" onClick={refreshAll} disabled={loading} className={WS_BTN}>
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={refreshAll}
+              disabled={loading}
+              className="h-8 w-8"
+              title="Refresh"
+              aria-label="Refresh"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             </Button>
           </>
         }
       />
 
-      <div className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-foreground">
-        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-success-strong" />
+      {/* The old always-on green banner, now one line (v3: "Sending live" beside the tabs). */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-success/40 bg-success/10 px-2 py-0.5 font-medium text-success-strong">
+          <Mail className="h-3.5 w-3.5" /> Sending live
+        </span>
         <span>
-          Sending is <strong>live</strong> from <strong>{BRAND.email}</strong>. Reminders are queued at 9:30 am IST on their dates;
-          filing confirmations when a return is marked <em>Filed</em>. Queued e-mails go out every 15 minutes
-          {queued ? <> · <button type="button" className="font-medium underline" onClick={() => changeTab('outbox')}>{queued} queued now</button></> : null}.
+          from <strong className="text-foreground">{BRAND.email}</strong> · reminders queued at 9:30 am IST on their dates;
+          filing confirmations when a return is marked <em>Filed</em>; queued e-mails go out every 15 minutes
+          {queued ? <> · <button type="button" className="font-medium text-foreground underline" onClick={() => changeTab('outbox')}>{queued} queued now</button></> : null}
         </span>
       </div>
 
-      <Tabs value={tab} onValueChange={changeTab}>
-        <TabsList className={TAB_LIST_CLASS}>
-          <TabsTrigger value="dates" className={TAB_TRIGGER_CLASS}><CalendarRange className="h-4 w-4" /> Reminder dates</TabsTrigger>
-          <TabsTrigger value="send" className={TAB_TRIGGER_CLASS}><Send className="h-4 w-4" /> Send now</TabsTrigger>
-          <TabsTrigger value="outbox" className={TAB_TRIGGER_CLASS}><Inbox className="h-4 w-4" /> Outbox{queued ? ` (${queued})` : ''}</TabsTrigger>
-          <TabsTrigger value="clients" className={TAB_TRIGGER_CLASS}><Users className="h-4 w-4" /> Clients</TabsTrigger>
-          <TabsTrigger value="templates" className={TAB_TRIGGER_CLASS}><FileText className="h-4 w-4" /> E-mail wording</TabsTrigger>
-          <TabsTrigger value="alerts" className={TAB_TRIGGER_CLASS}><Shield className="h-4 w-4" /> Notice alerts</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="dates" className="mt-3"><ReminderDatesTab key={refreshKey} /></TabsContent>
-        <TabsContent value="send" className="mt-3"><SendNowTab key={refreshKey} onQueued={() => void load()} /></TabsContent>
-        <TabsContent value="outbox" className="mt-3"><OutboxTab rows={rows} names={names} loading={loading} onChanged={() => void load()} /></TabsContent>
-        <TabsContent value="clients" className="mt-3"><ReminderClientsTab key={refreshKey} /></TabsContent>
-        <TabsContent value="templates" className="mt-3">
-          <p className="mb-2 text-sm text-muted-foreground">
-            The wording of each reminder, confirmation and notice alert. The letterhead, details box and signature are added automatically.
-          </p>
-          <EmailTemplatesEditor />
-        </TabsContent>
-        <TabsContent value="alerts" className="mt-3"><NoticeAlertsTab key={refreshKey} onRan={() => void load()} /></TabsContent>
-      </Tabs>
-    </div>
+      <TabsContent value="dates" className="mt-0"><ReminderDatesTab key={refreshKey} /></TabsContent>
+      <TabsContent value="send" className="mt-0"><SendNowTab key={refreshKey} onQueued={() => void load()} /></TabsContent>
+      <TabsContent value="outbox" className="mt-0"><OutboxTab rows={rows} names={names} loading={loading} onChanged={() => void load()} /></TabsContent>
+      <TabsContent value="clients" className="mt-0"><ReminderClientsTab key={refreshKey} /></TabsContent>
+      <TabsContent value="templates" className="mt-0"><EmailTemplatesEditor /></TabsContent>
+      <TabsContent value="alerts" className="mt-0"><NoticeAlertsTab key={refreshKey} onRan={() => void load()} /></TabsContent>
+    </Tabs>
   );
 };
 
