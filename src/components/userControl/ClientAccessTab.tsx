@@ -12,6 +12,8 @@ import { Badge } from '@/components/gstr9/badge';
 import {
   WS_BTN, WS_CONTROL, WS_TAB, WS_TABLE, WS_TABLE_WRAP, WS_TAB_ACTIVE, WS_TABS_LIST, WS_TD, WS_TH, WS_TR,
 } from '@/components/workspace/theme';
+import { useDevice } from '@/lib/device';
+import ClientAccessPhone from '@/pages/phone/admin/ClientAccessPhone';
 
 /**
  * Settings → User Control → Client access.
@@ -41,6 +43,7 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string; nameOf: (id: string | null) => string }> = ({ people, actorId, nameOf }) => {
+  const { isPhoneLayout } = useDevice();
   const [loading, setLoading] = useState(true);
   const [ready, setReady] = useState(true);
   const [clients, setClients] = useState<ClientRow[]>([]);
@@ -139,6 +142,16 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
 
   if (!ready) {
     return <Note tone="warn">Client allotment is not switched on in the database yet (migration 20261125140000). Every employee sees every client, as before.</Note>;
+  }
+
+  if (isPhoneLayout) {
+    return (
+      <ClientAccessPhone
+        people={people} clients={clients} limited={limited} allotted={allotted}
+        person={person} onPick={pick} draftOn={draftOn} onDraftOn={setDraftOn}
+        draft={draft} onToggle={toggle} dirty={dirty} saving={saving} onSave={() => void save()}
+      />
+    );
   }
 
   const shownTicked = shown.filter((c) => draft.has(c.id)).length;

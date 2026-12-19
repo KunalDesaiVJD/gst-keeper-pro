@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import IdleLock from "@/components/auth/IdleLock";
+import PasskeySetupPrompt from "@/components/auth/PasskeySetupPrompt";
 import ExtensionPairing from "@/components/auth/ExtensionPairing";
 import { MonthProvider } from "@/contexts/MonthContext";
 import { ClientProvider } from "@/contexts/ClientContext";
@@ -20,6 +21,7 @@ import { UpdatePrompt } from "@/components/pwa/UpdatePrompt";
 const AgreementConfirmPage = lazy(() => import("@/pages/AgreementConfirmPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
+const MyWorkPage = lazy(() => import("@/pages/MyWorkPage"));
 const AddClientPage = lazy(() => import("@/pages/AddClientPage"));
 const EditClientPage = lazy(() => import("@/pages/EditClientPage"));
 const ClientsPage = lazy(() => import("@/pages/ClientsPage"));
@@ -115,6 +117,7 @@ const App = () => (
                 {/* Protected Routes */}
                 <Route element={<MainLayout />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
+                  <Route path="/my-work" element={<StaffGuard><MyWorkPage /></StaffGuard>} />
                   {/* The phone app's More tab (a client's Profile tab): every screen, grouped like the sidebar. */}
                   <Route path="/more" element={<MorePage />} />
                   <Route path="/client-documents" element={<ClientDocumentsPage />} />
@@ -186,6 +189,7 @@ const App = () => (
               </Routes>
               </Suspense>
               <IdleLock />
+              <PasskeySetupPrompt />
               <ExtensionPairing />
             </ClientProvider>
           </MonthProvider>

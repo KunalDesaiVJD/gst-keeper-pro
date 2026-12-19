@@ -49,6 +49,9 @@ export default defineConfig(({ mode }) => ({
         globPatterns: ["index.html", "assets/index-*.{js,css}", "icons/*.png", "favicon.png"],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         cleanupOutdatedCaches: true,
+        // Phone notifications (Web Push, Phase 6): public/push-sw.js shows each
+        // one and opens its link in the app when tapped (docs/LOGIN_SECURITY.md §12).
+        importScripts: ["push-sw.js"],
         // A deep link (/notices/:id, /d/:id, /engagement/:token) opens the app's
         // own page; /d/:id is a page of the app that asks doc-open itself.
         navigateFallback: "/index.html",

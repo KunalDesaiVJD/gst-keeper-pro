@@ -40,6 +40,8 @@ import {
   type ChargeInclusionSettings,
 } from '@/utils/builderRates';
 import { BRAND } from '@/lib/firmBrand';
+import { useDevice } from '@/lib/device';
+import { BuilderSetupPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 interface BuilderClientRow {
   id: string;
@@ -61,7 +63,7 @@ const fmtWhen = (iso: string | null): string => {
  * page does two jobs: capture the elections, and get them confirmed by the
  * client in writing before the projects are worked.
  */
-const BuilderSettingsPage: React.FC = () => {
+const BuilderSettingsPageDesktop: React.FC = () => {
   const { canManageBuilderProjects, user } = useAuth();
   const { selectedClientId, setSelectedClientId } = useClient();
 
@@ -546,6 +548,12 @@ const BuilderSettingsPage: React.FC = () => {
       )}
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderSettingsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <BuilderSetupPhone /> : <BuilderSettingsPageDesktop />;
 };
 
 export default BuilderSettingsPage;

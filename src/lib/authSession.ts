@@ -91,6 +91,9 @@ async function call<T>(action: string, body: Record<string, unknown>): Promise<T
   return json as T;
 }
 
+/** One auth-session call (passkeys, src/lib/passkeys.ts); throws AuthFnError. */
+export const authSessionCall = <T>(action: string, body: Record<string, unknown>) => call<T>(action, body);
+
 // deviceClass (PWA, 19 Dec 2026): 'phone' or 'desktop'. A person holds one
 // phone session and one desktop session at the same time; a new sign-in ends
 // only the older one of its own class, and a phone sign-in needs the duty
@@ -177,10 +180,14 @@ export type SecurityOverviewRow = {
   totp_enabled_at: string | null; totp_pending: boolean;
   session_started_at: string | null; session_last_seen_at: string | null; session_ip: string | null; session_user_agent: string | null;
   last_login_at: string | null; last_login_ip: string | null; failed_24h: number;
+  /** The latest live session's class ('phone' / 'desktop'), and how many sessions are live (19 Dec 2026: one of each class). */
+  session_device_class?: 'phone' | 'desktop' | null; live_sessions?: number | null;
 };
 export type ActivityRow = {
   id: number; at: string; user_kind: 'staff' | 'client' | null; user_id: string | null; identifier: string | null;
   display_name: string | null; event: string; ip: string | null; user_agent: string | null; session_id: string | null; detail: string | null;
+  /** 'phone' / 'desktop' (null before 19 Dec 2026). */
+  device_class?: 'phone' | 'desktop' | null;
 };
 export type ActivityFilter = { userId?: string | null; event?: string | null; ip?: string | null; from?: string | null; to?: string | null };
 
@@ -229,6 +236,15 @@ export const ACTIVITY_EVENT_LABEL: Record<string, string> = {
   trusted_device_added: 'Device trusted for 30 days',
   trusted_device_used: 'Signed in on a trusted device (no code)',
   trusted_device_revoked: 'Trusted device revoked',
+  passkey_added: 'Face ID / fingerprint set up',
+  passkey_unlock: 'Unlocked with Face ID / fingerprint',
+  passkey_confirm: 'Confirmed with Face ID / fingerprint',
+  password_confirm: 'Confirmed with password',
+  passkey_confirm_used: 'Confirmation used in place of the password',
+  passkey_failed: 'Face ID / fingerprint check failed',
+  passkey_password_failed: 'Wrong password (Face ID set-up or confirm)',
+  passkey_revoked: 'Face ID / fingerprint removed',
+  phone_refused: 'Phone sign-in refused (no duty)',
 };
 
 // ── Trusted devices (no code for 30 days on a device that passed it) ──

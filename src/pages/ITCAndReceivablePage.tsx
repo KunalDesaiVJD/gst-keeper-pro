@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useDevice } from '@/lib/device';
+import ItcPhone from '@/pages/phone/monthly/ItcPhone';
 import { Receipt, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { WS_PAGE, WS_TAB, WS_TAB_ACTIVE, WS_TABS_LIST } from '@/components/workspace/theme';
@@ -23,7 +25,7 @@ const TABS: TabConfig[] = [
  * (PageHeader `tabs`), so the page carries one title, never a second one under
  * a separate tab strip.
  */
-const ITCAndReceivablePage: React.FC = () => {
+const ITCAndReceivableDesktop: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('itc-summary');
 
   const headerTabs = (
@@ -55,6 +57,12 @@ const ITCAndReceivablePage: React.FC = () => {
       {activeTab === 'gst-receivable-reco' && <GstReceivableRecoPage headerTabs={headerTabs} />}
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const ITCAndReceivablePage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <ItcPhone /> : <ITCAndReceivableDesktop />;
 };
 
 export default ITCAndReceivablePage;

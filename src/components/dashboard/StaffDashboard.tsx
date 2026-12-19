@@ -11,6 +11,8 @@ import { WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_T
 import { cn } from '@/lib/utils';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { useDevice } from '@/lib/device';
+import { StaffHomePhone } from '@/pages/phone/StaffHomePhone';
 import {
   Building2,
   ChevronDown,
@@ -90,6 +92,7 @@ const StaffDashboard: React.FC = () => {
   const [showAllEinv, setShowAllEinv] = useState(false);
   const navigate = useNavigate();
   const { selectedMonth, setSelectedMonth } = useMonth();
+  const { isPhoneLayout } = useDevice();
   const [metrics, setMetrics] = useState<DashboardMetrics>({
     totalClients: 0,
     pendingFilings: 0,
@@ -368,6 +371,14 @@ const StaffDashboard: React.FC = () => {
   const periodLabel = months.find((m) => m.value === selectedMonth)?.label ?? selectedMonth;
   const EINV_SHOWN = 6;
   const einvShown = showAllEinv ? einvWatch : einvWatch.slice(0, EINV_SHOWN);
+
+  // The phone (Phase 1): the same figures in the phone design; no pop-up alert.
+  if (isPhoneLayout) {
+    return (
+      <StaffHomePhone loading={isLoading} months={months} selectedMonth={selectedMonth} onMonth={setSelectedMonth}
+        metrics={metrics} returns={returnMetrics} einvoiceCount={einvWatch.length} />
+    );
+  }
 
   return (
     <div className={WS_PAGE}>

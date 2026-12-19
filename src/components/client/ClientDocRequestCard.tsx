@@ -4,7 +4,7 @@
 // upload — a file of up to 20 MB (PDF, photos and scans, Excel, Word or zip)
 // with an optional note. Plain words; built for a phone first.
 import React, { useId, useRef, useState } from 'react';
-import { CalendarClock, CheckCircle2, FileText, Loader2, Upload } from 'lucide-react';
+import { Camera, CalendarClock, CheckCircle2, FileText, FolderOpen, Loader2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -12,6 +12,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { fmtDate } from '@/lib/noticeFormat';
 import { UPLOAD_ACCEPT, neededByWords, uploadClientDocument, uploadProblem, type ClientDocRequest } from '@/lib/replyFactory';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+
+/** The camera input on the phone: a photo or a scan straight from the camera (needs Permissions-Policy camera=(self)). */
+const CAMERA_ACCEPT = 'image/*,application/pdf';
 
 const sizeWords = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
@@ -22,6 +26,8 @@ export const ClientDocRequestCard: React.FC<{
 }> = ({ r, client, onUploaded }) => {
   const uid = useId();
   const input = useRef<HTMLInputElement | null>(null);
+  const camera = useRef<HTMLInputElement | null>(null);
+  const { isPhoneLayout } = useDevice();
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -43,6 +49,7 @@ export const ClientDocRequestCard: React.FC<{
       setFile(null);
       setNote('');
       if (input.current) input.current.value = '';
+      if (camera.current) camera.current.value = '';
       onUploaded();
     } catch (e) {
       toast.error(`The upload did not go through: ${e instanceof Error ? e.message : String(e)} Please try again.`);
@@ -66,11 +73,26 @@ export const ClientDocRequestCard: React.FC<{
 
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <div className="space-y-1">
-          <Label htmlFor={`${uid}-file`} className="text-sm">Choose the file</Label>
+          <Label htmlFor={`${uid}-file`} className={cn('text-sm', isPhoneLayout && 'sr-only')}>Choose the file</Label>
+          {/* The phone (Phase 1): scan with the camera, or choose a file; one primary-sized pair of buttons. */}
+          {isPhoneLayout ? (
+            <div className="flex gap-2.5">
+              <input ref={camera} type="file" accept={CAMERA_ACCEPT} capture="environment" disabled={sending} className="sr-only" tabIndex={-1}
+                aria-label={`Scan or take a photo for ${r.item}`} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+              <button type="button" disabled={sending} onClick={() => camera.current?.click()}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-input bg-card text-base font-semibold disabled:opacity-50">
+                <Camera className="h-5 w-5" aria-hidden /> Scan / take photo
+              </button>
+              <button type="button" disabled={sending} onClick={() => input.current?.click()}
+                className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-input bg-card text-base font-semibold disabled:opacity-50">
+                <FolderOpen className="h-5 w-5" aria-hidden /> Choose file
+              </button>
+            </div>
+          ) : null}
           <input ref={input} id={`${uid}-file`} type="file" accept={UPLOAD_ACCEPT} disabled={sending}
             onChange={(e) => pick(e.target.files?.[0] ?? null)}
             aria-describedby={`${uid}-hint${problem ? ` ${uid}-problem` : ''}`}
-            className="block w-full max-w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-2 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted" />
+            className={cn('block w-full max-w-full text-sm file:mr-3 file:rounded-md file:border file:border-input file:bg-background file:px-3 file:py-2 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted', isPhoneLayout && 'sr-only')} />
           <p id={`${uid}-hint`} className="text-xs text-muted-foreground">PDF, a photo or scan, Excel, Word or a zip file — up to 20 MB.</p>
           {file && !problem && <p className="flex items-center gap-1.5 text-xs"><FileText className="h-3.5 w-3.5" aria-hidden /> {file.name} · {sizeWords(file.size)}</p>}
           {problem && <p id={`${uid}-problem`} className="text-xs font-medium text-destructive-strong" role="alert">{problem}</p>}
@@ -82,7 +104,7 @@ export const ClientDocRequestCard: React.FC<{
               placeholder="For example: pages 3 to 7 are the March statements" className="text-sm" />
           </div>
         )}
-        <Button type="submit" className="h-10 w-full gap-2 sm:w-auto" disabled={!file || !!problem || sending}>
+        <Button type="submit" className="h-12 w-full gap-2 text-base sm:h-10 sm:w-auto sm:text-sm" disabled={!file || !!problem || sending}>
           {sending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Upload className="h-4 w-4" aria-hidden />}
           {sending ? 'Uploading…' : 'Upload'}<span className="sr-only"> {r.item}</span>
         </Button>

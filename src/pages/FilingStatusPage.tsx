@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useDevice } from '@/lib/device';
+import FilingStatusPhone from '@/pages/phone/monthly/FilingStatusPhone';
 import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
@@ -141,7 +143,7 @@ interface Client {
 /** One return the extension is asked to pull. */
 interface PullItem { clientId: string; return_type: string; period_month: string }
 
-const FilingStatusPage: React.FC = () => {
+const FilingStatusDesktop: React.FC = () => {
   const { canUnlockSheets, isStaffRole, user, can, canEditFilingStatus, canExportData } = useAuth();
   const confirm = useConfirm();
   const { selectedMonth: contextMonth, setSelectedMonth: setContextMonth } = useMonth();
@@ -1735,6 +1737,12 @@ const FilingStatusPage: React.FC = () => {
       <ReasonDialog spec={reasonSpec} onClose={() => setReasonSpec(null)} />
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const FilingStatusPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <FilingStatusPhone /> : <FilingStatusDesktop />;
 };
 
 export default FilingStatusPage;

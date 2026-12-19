@@ -33,6 +33,8 @@ import { noticesListHref, type NoticeListParams } from '@/lib/noticeQueries';
 import { istToday } from '@/lib/noticeFacts';
 import { fmtDateTime, fmtFy, fmtInrShort, plural } from '@/lib/noticeFormat';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
+import { useDevice } from '@/lib/device';
+import { SummaryReportPhone } from '@/pages/phone/notices/MorePhone';
 
 const TABS: { key: SummaryTab; label: string; title: string }[] = [
   { key: 'category', label: 'By category', title: 'Notices by category' },
@@ -40,7 +42,7 @@ const TABS: { key: SummaryTab; label: string; title: string }[] = [
 ];
 const SORTS: SummarySort[] = ['default', 'name', 'open', 'overdue', 'due7', 'unassigned', 'exposure', 'oldest', 'replied', 'closed', 'total'];
 
-const NoticeSummaryReportPage: React.FC = () => {
+const NoticeSummaryReportDesktop: React.FC = () => {
   const { isStaffRole, user, canExportData } = useAuth();
   const [sp, setSp] = useSearchParams();
   const meId = user?.id ?? null;
@@ -194,6 +196,13 @@ const NoticeSummaryReportPage: React.FC = () => {
       <LedgerSummary filtered={filtered} />
     </NoticesShell>
   );
+};
+
+const NoticeSummaryReportPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <SummaryReportPhone /> : <NoticeSummaryReportDesktop />;
 };
 
 export default NoticeSummaryReportPage;

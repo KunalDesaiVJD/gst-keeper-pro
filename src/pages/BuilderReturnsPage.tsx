@@ -47,6 +47,8 @@ import { isFsiConsentBlocked } from '@/lib/builderFsiData';
 import { runAutoReclassSweep } from '@/lib/builderAdjustmentsData';
 import { fetchBuilderOutputTaxSplit, fetchNetItcAvailable } from '@/lib/builderItcCashData';
 import { computeItcCashWorkingPaper, type ItcCashWorkingPaper } from '@/utils/builderItcCash';
+import { useDevice } from '@/lib/device';
+import { BuilderReturnsPhone } from '@/components/phone/views/builder/BuilderPhoneReturns';
 
 type PostingSource =
   | 'ADVANCE_11A' | 'ADVANCE_11B' | 'OPENING_11B' | 'INVOICE_B2CS'
@@ -202,7 +204,7 @@ const BucketTable: React.FC<{
  * a Gujarat GSTIN and Gujarat property every supply is intra-state — Table 5
  * (B2CL), CDNUR and 3B Table 3.2 are all unreachable.
  */
-const BuilderReturnsPage: React.FC = () => {
+const BuilderReturnsPageDesktop: React.FC = () => {
   const { canViewBuilderReports, user } = useAuth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const { selectedMonth, setSelectedMonth } = useMonth();
@@ -938,6 +940,12 @@ const BuilderReturnsPage: React.FC = () => {
       )}
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderReturnsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <BuilderReturnsPhone /> : <BuilderReturnsPageDesktop />;
 };
 
 export default BuilderReturnsPage;

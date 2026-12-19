@@ -54,6 +54,8 @@ import { autoReclassifyProject } from '@/lib/builderAdjustmentsData';
 import { periodKey } from '@/utils/builderBuEvent';
 import { fetchBuilderSettings } from '@/lib/builderSettings';
 import { clearDastavejDate, recheckStaleScheduleIII, redoClosedUnitsForReceipts, syncClosedUnitPostings } from '@/lib/builderBuPosting';
+import { useDevice } from '@/lib/device';
+import { BuilderBookingsPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
 
 interface ProjectRow {
   id: string; client_id: string; name: string; is_metro: boolean;
@@ -146,7 +148,7 @@ const emptyInvoice = {
   milestone_label: '', consideration: '', doc_no: '',
 };
 
-const BuilderBookingsPage: React.FC = () => {
+const BuilderBookingsPageDesktop: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
@@ -3077,6 +3079,14 @@ const BuilderBookingsPage: React.FC = () => {
       </Dialog>
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderBookingsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { projectId } = useParams<{ projectId: string }>();
+  if (isPhoneLayout && projectId) return <BuilderBookingsPhone projectId={projectId} />;
+  return <BuilderBookingsPageDesktop />;
 };
 
 export default BuilderBookingsPage;

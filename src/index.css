@@ -9,6 +9,8 @@
   :root {
     /* Phone app (PWA): the bottom tab bar, 50 px plus the home indicator (84 on an iPhone). */
     --phone-tabbar-h: calc(50px + env(safe-area-inset-bottom, 0px));
+    /* The screen's bottom ActionBar, when one is up (set by ActionBar; 0 otherwise). Toasts sit above both. */
+    --phone-actionbar-h: 0px;
     /* Primary Brand - Dark Blue (Sidebar) */
     --primary: 220 60% 25%;
     --primary-foreground: 0 0% 100%;
@@ -234,4 +236,15 @@
   .gstr9-fig-flash > td {
     animation: gstr9-fig-flash 2.4s ease-out 1;
   }
+}
+
+/* Phone app (Phase 1): .phone-hide hides an element in the phone shell (below
+   768 px), .phone-only shows it only there. For a page's own client / period
+   selector, prefer useShellPicksClientPeriod() (src/lib/phone/shellScope.ts),
+   which hides it only where the shell's chips stand in for it. */
+@media (max-width: 767px) {
+  .phone-hide { display: none !important; }
+}
+@media (min-width: 768px) {
+  .phone-only { display: none !important; }
 }

@@ -13,6 +13,7 @@ import { useMonth } from '@/contexts/MonthContext';
 import NotificationBell from '@/components/notices/NotificationBell';
 import { NOTICES_PATHS, onPath } from '@/components/layout/Sidebar';
 import { phoneCoverageFor } from '@/lib/phone/coverage';
+import { shellShowsClientPeriod } from '@/lib/phone/shellScope';
 import { cn } from '@/lib/utils';
 import { OfflineBanner } from '../OfflineBanner';
 import { ClientPeriodSheet, periodLabel, useShellClients } from './ClientPeriodSheet';
@@ -23,10 +24,8 @@ const ic = 'h-6 w-6';
 // Screens of More: every path a staff tab does not own (More stays marked on them).
 const STAFF_TABS: Tab[] = [
   { key: 'home', label: 'Home', to: '/dashboard', icon: <Home className={ic} />, active: (p) => onPath(p, '/dashboard') },
-  // TODO(Phase 1): a real My work screen (tasks allotted to me, reviews, the
-  // desktop Helper jobs I watch). Until then Approvals (what I decide and what
-  // I asked for) stands in.
-  { key: 'work', label: 'My work', to: '/approvals', icon: <Inbox className={ic} />, active: (p) => onPath(p, '/approvals') },
+  // What is on me (Phase 1): notices, GSTR-9 workings, approvals, returned items, my tasks.
+  { key: 'work', label: 'My work', to: '/my-work', icon: <Inbox className={ic} />, active: (p) => onPath(p, '/my-work') },
   { key: 'clients', label: 'Clients', to: '/clients', icon: <Users className={ic} />,
     active: (p) => ['/clients', '/add-client', '/edit-client'].some((x) => onPath(p, x)) },
   { key: 'notices', label: 'Notices', to: '/notices-dashboard', icon: <Scale className={ic} />, active: (p) => NOTICES_PATHS.some((x) => onPath(p, x)) },
@@ -37,8 +36,6 @@ const CLIENT_TABS: Tab[] = [
   { key: 'returns', label: 'Returns', to: '/gstr1-data', icon: <FileCheck2 className={ic} />, active: (p) => onPath(p, '/gstr1-data') },
 ];
 
-/** Screens that work on one client and one period: the chips open the switcher. */
-const CLIENT_SCOPED = ['/2b-and-rcm', '/2b-reconciliation', '/suspended-reco', '/itc-summary', '/rcm-summary', '/gstr1-data', '/gstr3b', '/gstr3b-adjustments', '/advances'];
 
 export const PhoneShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isStaffRole, canOpenPath } = useAuth();
@@ -47,7 +44,7 @@ export const PhoneShell: React.FC<{ children: React.ReactNode }> = ({ children }
   const { selectedClientId } = useClient();
   const { selectedMonth } = useMonth();
   const [sheet, setSheet] = useState(false);
-  const scoped = staff && CLIENT_SCOPED.some((p) => onPath(pathname, p));
+  const scoped = staff && shellShowsClientPeriod(pathname);
   const { clients } = useShellClients(scoped);
   const client = clients?.find((c) => c.id === selectedClientId) ?? null;
 

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useDevice } from '@/lib/device';
+import RcmPhone from '@/pages/phone/monthly/RcmPhone';
 import { Badge } from '@/components/gstr9/badge';
 import { ContextBar, KpiStrip, MoreMenu, NextStepCard, SaveStamp, TableCard } from '@/components/page';
 import {
@@ -112,7 +114,7 @@ const convertToFilingMonth = (month: string): string => {
   return `${monthNum}/${fullYear}`;
 };
 
-const RCMSummaryPage: React.FC = () => {
+const RCMSummaryDesktop: React.FC = () => {
   const { user, can, isStaffRole, canUnlockSheets, canExportData, canClearData, canViewVersionHistory } = useAuth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const navigate = useNavigate();
@@ -966,6 +968,12 @@ const RCMSummaryPage: React.FC = () => {
       )}
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const RCMSummaryPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <RcmPhone /> : <RCMSummaryDesktop />;
 };
 
 export default RCMSummaryPage;

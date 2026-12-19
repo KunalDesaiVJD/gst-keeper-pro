@@ -3,15 +3,19 @@
 // employee sees only the screens their role opens and a duty-gated entry only
 // with its duty; Settings and Sign out at the bottom. A client login reaches
 // it as its Profile tab: its own screens, profile and password, Sign out.
+// This device (Phase 6, PStAccount board 3): Face ID / fingerprint passkeys
+// (everyone) and phone notifications (staff: what is sent is staff work).
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { LogOut, Settings, UserRound } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { NAV_GROUPS, getRoleLabel, useSidebarNavItems, type NavItem } from '@/components/layout/Sidebar';
 import { ListGroup, ListRow, PhonePage } from '@/components/phone';
+import { PushToggle } from '@/components/auth/PushToggle';
+import { PasskeyManager } from '@/components/auth/PasskeyManager';
 
 /** Staff tab destinations (PhoneShell): Home, My work, Clients, Notices. */
-const TAB_PATHS = ['/dashboard', '/approvals', '/clients', '/notices-dashboard'];
+const TAB_PATHS = ['/dashboard', '/my-work', '/clients', '/notices-dashboard'];
 
 interface Section { key: string; label?: string; items: NavItem[] }
 
@@ -57,6 +61,17 @@ const MorePage: React.FC = () => {
           {s.items.map((i) => <ListRow key={i.path} to={i.path} leading={icon(i.icon)} title={i.label} />)}
         </ListGroup>
       ))}
+      <section className="flex flex-col gap-1.5">
+        <h2 className="px-1 pt-2 text-[13px] font-semibold text-muted-foreground">Face ID / fingerprint</h2>
+        <PasskeyManager compact />
+        <p className="px-1 text-[13px] text-muted-foreground">Unlocks the screen after 15 minutes idle and confirms sign-offs. Your password always works too.</p>
+      </section>
+      {staff ? (
+        <section className="flex flex-col gap-1.5">
+          <h2 className="px-1 pt-2 text-[13px] font-semibold text-muted-foreground">Notify me</h2>
+          <PushToggle />
+        </section>
+      ) : null}
       <ListGroup label="Account">
         <ListRow to="/settings" leading={icon(<Settings />)} title={staff ? 'Settings' : 'Profile and password'} />
         <ListRow onClick={() => void signOut()} leading={icon(<LogOut />)} title={<span className="text-destructive">Sign out</span>} chevron={false} />

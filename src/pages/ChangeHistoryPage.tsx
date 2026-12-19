@@ -17,6 +17,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import ChangeHistoryPhone from '@/pages/phone/admin/ChangeHistoryPhone';
 import {
   WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR,
 } from '@/components/workspace/theme';
@@ -85,6 +87,7 @@ const ChangeHistoryPage: React.FC = () => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [exporting, setExporting] = useState(false);
   const allowed = canViewChangeHistory();
+  const { isPhoneLayout } = useDevice();
 
   const setFilters = (patch: Partial<HistoryFilters>) => {
     const next = { ...filters, ...patch };
@@ -193,6 +196,21 @@ const ChangeHistoryPage: React.FC = () => {
       setExporting(false);
     }
   };
+
+  if (isPhoneLayout) {
+    return (
+      <ChangeHistoryPhone
+        allowed={allowed} rows={rows} loading={historyQ.isLoading}
+        error={historyQ.isError ? (historyQ.error instanceof Error ? historyQ.error.message : String(historyQ.error)) : null}
+        hasNext={!!historyQ.hasNextPage} fetchingNext={historyQ.isFetchingNextPage} onNext={() => void historyQ.fetchNextPage()}
+        view={(r) => describeChange(r, names, allowances)}
+        clientName={clientName} clients={clients} staff={staffQ.data ?? []}
+        months={monthOptions().filter((m) => m.value !== ALL)}
+        filters={filters} onFilters={setFilters} onClear={() => setParams(new URLSearchParams(), { replace: true })}
+        defaulted={!!defaulted} canExport={canExportData()} exporting={exporting} onExport={() => void handleExport()}
+      />
+    );
+  }
 
   if (!allowed) {
     return (
