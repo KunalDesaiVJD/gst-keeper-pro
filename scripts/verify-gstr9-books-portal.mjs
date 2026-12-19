@@ -394,5 +394,28 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('split: Table 12 part is IGST alone', [B.drc03Owed('dti.mar', t12Part).i, B.drc03Owed('dti.mar', t12Part).c].join(), '6104.2,0');
 }
 
+// Table 4 rows that offset each other close by themselves (19 Dec 2026, Kunal: V J Desai, 4B −1,80,000 against
+// 4K−4L +1,80,000, Table 4 tying): no disposition to pick, a stale DRC-03 pick on one row is ignored, no payable.
+{
+  const d2 = D.emptyDocs();
+  const P4 = d2.portal.gstr9.table4;
+  P4.b2b = v(200000, 0, 18000, 18000);
+  P4.amd_neg = v(20000, 0, 1800, 1800);
+  d2.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T14:23:00Z', arn: null, filedDate: null };
+  d2.sales.partA = [{ id: 'a', ledger: 'Fees 18%', taxable: 180000, rate: 18, igst: 0, cgst: 16200, sgst: 16200, cess: 0, category: 'b2b', supplyType: 'intra' }];
+  d2.justifications.lines['out.amd'] = { text: 'reported in another row', disposition: 'drc03', by: 'x', at: '2026-12-15T00:00:00Z' };
+  const wo = E.computeWorkings(d2, ctx);
+  is('offset: 4B differs by -20,000', line(wo, 'out.b2b')?.diff.t, -20000);
+  is('offset: 4B closes by itself', line(wo, 'out.b2b').open, false);
+  is('offset: 4K−4L closes by itself despite the DRC-03 pick', line(wo, 'out.amd').open, false);
+  is('offset: 4K−4L is not untied', !!line(wo, 'out.amd').untied, false);
+  is('offset: status reads Offset in Table 4', E.diffStatus(line(wo, 'out.b2b'), wo.tolerance).label, 'Offset in Table 4');
+  is('offset: Table 4 total closed', line(wo, 'out.total').open, false);
+  is('offset: no DRC-03 payable from it', wo.payables.drc03Lines.length, 0);
+  P4.amd_neg = v(20000, 0, 1700, 1700);
+  const wn = E.computeWorkings(d2, ctx);
+  is('offset: not closed while Table 4 tax differs', line(wn, 'out.b2b').open, true);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');

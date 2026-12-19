@@ -420,6 +420,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           <div className="space-y-1.5">
             {d.bvp.covered && !d.requiresReason ? (
               <Note tone="info">The rows under this line close it: their differences are tied or disposed, and what is left is within tolerance.</Note>
+            ) : d.bvp.autoOffset ? (
+              <Note tone="info">Closed by itself: {d.bvp.autoOffset} Nothing to pick here.</Note>
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
