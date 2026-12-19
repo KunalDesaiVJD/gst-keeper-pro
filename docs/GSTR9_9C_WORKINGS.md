@@ -67,7 +67,7 @@ follow the tab shown. Prepare, send back, withdraw and
 unlock can be done from the register; verify and review & lock happen
 only inside the working, which saves everything and checks the open
 differences first — the register links straight to the sign-off dialog
-there. The register exports to Excel. Inside a working, a chip next to
+there. The register exports to Excel (the clients shown, Big4 working paper). Layout (19 Dec 2026): a title strip with the year's due date and days left, the rules behind "How it is decided"; six summary tiles (To file, Turnover needed, Waiting on me, Not allotted, Locked, Filed on GST portal) and a sign-off pipeline bar, each of which sets the grid's filter when pressed (again to take it off); one toolbar (tabs, search, Whose work, Pull filed status, Excel, reload, More: show inactive, bulk allot); the GST portal filter bar; and a "Filtered by" line naming every filter in force, each removable, with Clear all. Inside a working, a chip next to
 Save shows the client's applicability, and the 9C step says when 9C is not
 required.
 
@@ -267,6 +267,16 @@ sign-off covers GSTR-9 and GSTR-9C together.
   the form's own reasons table (Tables 6, 8, 10, 13, 15) are typed
   (`DiffLine.remarkMissing`), because the filed statement carries those
   reasons; not when GSTR-9C is not filed for the year (`ctx.no9c`).
+- **One matter, one remark (18 Dec 2026, Kunal).** The justification on 5R,
+  7G, 9R, 12F and 14T and the text of Tables 6, 8, 10, 13 and 15 are one
+  remark (`src/lib/gstr9/linkedReasons.ts`): saving the justification writes
+  the table, typing in the table writes the justification (its disposition and
+  read effect kept). A pair saved before the link that says two different
+  things keeps the line open ("12F and Table 13 differ", `DiffLine.remarkDiffers`)
+  and the table box shows both wordings with Keep one / Join both; a verified
+  or locked working shows them read-only until it is reopened. Workings locked
+  before 11 Dec 2026 (`ctx.bvpLegacy`) are not flagged.
+  `node scripts/verify-gstr9c-linked-reasons.mjs`.
 - **Verify.** The allotted verifier, or a GST manager or the superadmin —
   never the allotted reviewer, nor whoever prepared it or is allotted to
   prepare it, except that a GST manager or the superadmin may verify their
@@ -955,6 +965,29 @@ interest/FD income is Non-GST (5F).
 
 
 
+51. **Carpet-area Rule 42 / 43 for a Partial ITC builder** (Kunal, 18 Dec
+    2026, positions A1 to A13 of the plan doc; `src/lib/gstr9/builderCarpet.ts`,
+    card ITC reco › Rule 42/43 › Carpet area method, `node scripts/verify-builder-carpet.mjs`).
+    For a client with sub-type Builder and ITC type Partial ITC the turnover
+    method is replaced by carpet area (Rule 42(1) provisos): E/F per period
+    from the projects' carpet (scheme per project, dated versions, units kept
+    to sell after completion in E), else the client profile areas. Due = C2 ×
+    E/F + T2 (Rule 42) and Te (Rule 43, same ratio); the carpet reversal
+    actually made is 3B 4(B)(1) less typed T3 and the completion working posted
+    that period. No annual true-up (Rule 42(2) excludes 5(b)): an excess
+    carries forward inside the FY only and is otherwise held to completion; a
+    short goes to Payables with interest from the period's due date to the
+    posting period's (none when Not utilised). 7C = reversed + payable (Rule
+    42), 7D the same for Rule 43; never 7E and never Table 12, even when paid
+    in the next FY (flagged to Kunal against his Table 12 rule, consistent with
+    position 39). Duties & Taxes › Input shows the carpet due / reversed /
+    short per 3B period. Workings locked before 18 Dec 2026 14:00 UTC
+    (`CARPET_FROM`) keep the old rule. The completion working (Builder › ITC
+    Reversal) takes the carpet reversal reported in a year's 7E / 7H as
+    reversed under Rule 42 (A13) and runs interest from 1 April after the
+    completion FY for every year (A2); workings approved before then keep
+    their frozen figures. SQL `20261219210000_builder_carpet_rule42.sql`.
+
 ## 7. Portal fetch (browser extension)
 
 Extension 0.3.3 or later is needed for the GSTR-9 pull; the Portal step
@@ -1216,7 +1249,7 @@ Such a line closes only when its figures tie (within the working's tolerance) or
 | --- | --- |
 | Paid through DRC-03 | the remark names the DRC-03 (`DRC-03` / `DRC 03`); **DRC-03 stays out of GSTR-9** (the firm, 11 Dec 2026). The line is "untied" until Payables holds a DRC-03 set-off and nothing is left to set off |
 | Declared in Table 10 / Reduced in Table 11 | books higher (10) / lower (11) and that table holds a figure |
-| Reported in another row | Table 4 ties on value and every tax head (a move inside Table 4), or Tables 4 and 5 together tie on value while Table 4 ties on tax (a supply in the wrong row). Since 15 Dec 2026 a tax difference left in Table 4 keeps it open. When Table 4 ties in total, the rows that still differ offset each other (typically the portal's original invoice in 4B and its GSTR-1 amendment in 4K−4L, while the books net it in 4B): picking "Reported in another row" on one of them fills a remark naming each row and Save reason closes them all together (`table4Offsets`; no separate button, Kunal 15 Dec 2026) |
+| Reported in another row | Table 4 ties on value and every tax head (a move inside Table 4), or Tables 4 and 5 together tie on value while Table 4 ties on tax (a supply in the wrong row). Since 15 Dec 2026 a tax difference left in Table 4 keeps it open. When Table 4 ties in total, the rows that still differ offset each other (typically the portal's original invoice in 4B and its GSTR-1 amendment in 4K−4L, while the books net it in 4B): picking "Reported in another row" on one of them fills a remark naming each row and Save reason closes them all together (`table4Offsets`; no separate button, Kunal 15 Dec 2026). Since 19 Dec 2026 (Kunal, V J Desai 4B −1,80,000 against 4K−4L +1,80,000) those offsetting rows close by themselves with that remark, status "Offset in Table 4", whatever was picked on them (a DRC-03 picked there is ignored and never reaches Payables); nothing to pick (`DiffLine.bvp.autoOffset`) |
 | Value only, no tax | every tax head within tolerance |
 | Portal tax higher, nothing due | no head shows more tax in the books |
 | Timing, evens out in the year | a month line (RCM by month) whose year total ties on every head; interest u/s 50 on tax paid in a later month is for the remark (added 11 Dec 2026) |
@@ -1279,8 +1312,10 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   **Split across reasons** (18 Dec 2026, Kunal: Jan–Mar quarterly 3B claimed IGST 6,104.20 reversed in the June 2026
   3B, and CGST / SGST 2,790 each that was not): one line may carry two or more dispositions, each for its own part
   of the difference per head (and value), saved as `Justification.split` (`disposition` is then unset). The parts
-  must add up to the whole difference on every head; each reason is picked once; "Timing" is never a part (a
-  timing line evens out whole). Each part is checked on its own amount exactly as a whole-line disposition is
+  must add up to the whole difference on every head; each reason is picked once. A "Timing" part must even out within the year once
+  this line's other parts and the months closed on their own are left out (Kunal, same day: IGST on Table 12, CGST /
+  SGST 2,790 as timing against Aug 405 + Dec 2,385); a month split this way counts only its other parts as closed
+  on its own for the other months' timing check. Each part is checked on its own amount exactly as a whole-line disposition is
   (Table 12 must hold the Table 12 part, a DRC-03 part needs the DRC-03 named, and so on). Payables carries only the
   DRC-03 part, the Table 12 credit taken off the ITC family's DRC-03 counts only the Table 12 part, and 6A1 is shared
   out by the 6A1 part. The status reads "Split: A + B". In the reason pop-over: "Split across reasons", pick the
@@ -1501,7 +1536,32 @@ paper **C2C** (C2B is Rule 86B), rows in `docs.gstr9.writeOffs`. Check: `node --
   the GSTR-9 place with its reasoning and a question to confirm; Apply writes it, nothing before.
 * Workings locked before `WOFF_FROM` (18 Dec 2026) keep the earlier register: nothing reaches Payables.
 
-## 22. Rule 86B: at least 1% of the output tax in cash (18 Dec 2026)
+## 22. Nothing changes after verification until the verifier withdraws it (18 Dec 2026)
+
+Kunal: after a working is verified, no one changes anything unless the person who verified it withdraws the verification. Before this only a locked year refused edits, so a verified working kept taking saves (ten figure changes on the Purchases ledger grid and the GSTR-9C Table 15 reasons after one verification).
+
+- **The database holds it** (`20261219200000_annual_return_verified_freeze.sql`): the trigger `annual_return_docs_verified_freeze` refuses every insert, update and delete of `annual_return_docs` (every sheet: ledgers, tables, reasons, heads, dispositions, settings, restores), `annual_return_carry_forward` and `annual_return_bs_pl_uploads` while the year is verified or locked, for everyone, the verifier and the Firm Admin included (`ANNUAL_RETURN_FROZEN`). The one write let through is Review & lock's own stamp of the Table 17 / ties check (`selfcheck.hsnCheck` / `tieCheck`, nothing else). The capital goods register refuses a change touching a verified or locked year (`capital_goods_year_locked`). Internal calls (SQL editor, service role) pass.
+- **Who reopens it**: the person who verified (Withdraw verification, or Send back, which also takes the verification off). Anyone else needs the duty *Withdraw another's verification* (`withdraw_annual_verification`, ticked on day one for the Firm Admin only; untick it to make it the verifier's alone) and a reason of 10+ characters, logged as "Withdrew <name>'s verification". The reviewer no longer sends a verified working back on the review duty alone.
+- **Left open on purpose**: Payables set-offs (they record a payment made after the working, as after the lock) and the applicability override. Unlock already returns to Verified, so an unlocked year stays frozen.
+- **App**: `frozen` in the workspace makes every step read-only with a line naming the verifier; the sign-off rules mirror the database (`signoffFlow.ts`, `mayWithdrawOthers`).
+
+## 23. Table 15 from the portal refunds and demand orders (18 Dec 2026)
+
+Kunal: "in this pull from portal button, also pull refund data directly from portal into our GSTR-09 so team should not handle the entire things". Table 15 is now filled from what the Notices & Litigation sync already keeps for the client; no new portal call and no extension change.
+
+- **Where**: the Portal step's **Pull from portal** reads Table 15 as well (it is local data, so it runs even when the portal pull cannot start); the GSTR-9 step's Table 15 card has **Fill from portal**. A blank Table 15 is filled straight away when nothing needs checking and the refunds were synced in the last 7 days; otherwise the comparison opens (portal figures by column, what the working holds, each application and order counted or left out with the reason) and nothing is written until **Apply**. Every cell stays editable; the card says when it was filled, on which basis, and how many cells were typed over since (`t15Portal` on the GSTR-9 doc). The dialog's **Sync this client from the portal** runs the Helper's `notices_bundle` for that one client.
+- **Sources** (`src/lib/gstr9/t15Portal.ts`, loader `t15PortalLoad.ts`): `gst_refund_applications` with their case folder (`gst_case_folder_items.raw_json`: RFD-01 `refClaim`, RFD-04 `proordervo.proamtdtl`, RFD-06 `sancordervo.sancamtdtl`, PMT-03 `pmtordervo.rejamtdtl`); DRC-07 orders from `notice_facts` with their head-wise `gst_notices.demand`; payments from `notice_payments` (DRC-03 heads from `gst_drc03_filings`) and the APL-01 `orddtl.paidamt` of an appeal naming the order.
+- **Positions (engineering judgement, not a firm sign-off)**:
+  1. **Which year**: by default refunds **filed** in the FY (ARN date) and DRC-07 orders **issued** in the FY, whatever period they are for (the form's instruction: "refund claims filed in the financial year"). The other reading, refunds for a tax period of the FY and demands for the FY's disputes, is one click in the dialog and is remembered on the working.
+  2. **15A** = each application's RFD-01 head-wise claim. A withdrawn application is no claim; one met by a deficiency memo (RFD-03) with no order is treated as not filed (rule 90(3)); a NIL refund application claims nothing.
+  3. **15B** = RFD-06 gross plus the provisional refund it states (the RFD-06's gross is only what it adds to the RFD-04: a live order reads claimed 81,449, provisional 73,304.10, gross 8,144.90); with no RFD-06 yet, the RFD-04 provisional amount.
+  4. **15C** = RFD-06 inadmissible amount (else a PMT-03 re-credit of a rejected amount). **15D** = claimed less sanctioned and rejected, only while no RFD-06 has issued, so it excludes the provisional refund received.
+  5. **15E** = DRC-07 head-wise tax, interest, penalty, late fee and others. **15F** = the appeal pre-deposit (APL-01 paid amount) plus DRC-03s and pre-deposits recorded on the notices of the order's case (a recorded pre-deposit is not counted again when the APL-01 is on record; one recorded as a single amount is spread over the order's tax heads), never above E per column. **15G** = E − F.
+  6. Flagged for a person, never guessed: an application with no head-wise RFD-01, a sanction status with no RFD-06 on record, an RFD-06 that does not account for the whole claim, an order whose heads were not read, an APL-04 or rectification order on the case.
+- **Exports**: Table 15 in the GSTR-9 PDF / Excel carries a note naming the source when it was filled from the portal.
+- Check: `node scripts/verify-gstr9-t15-portal.mjs`.
+
+## 24. Rule 86B: at least 1% of the output tax in cash (18 Dec 2026)
 
 Kunal (18 Dec 2026): Rule 86B is checked with no human effort, and any shortfall goes to Payables by itself.
 

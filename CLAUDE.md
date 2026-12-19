@@ -351,7 +351,7 @@ client's wish below). Workings are one JSONB doc per (client, FY, sheet) in
 `annual_return_docs` (version-checked saves, DB-enforced lock, history);
 every figure comes from the pure engine `src/lib/gstr9/engine.ts`. Every
 saved change is logged per figure by a DB trigger (`annual_return_change_log`,
-select-only); each working is allotted, then prepared → verified → reviewed &
+select-only); a verified working is frozen for everyone until the person who verified withdraws it (or a holder of the duty `withdraw_annual_verification`, with a reason; trigger `annual_return_docs_verified_freeze`, `20261219200000`); each working is allotted, then prepared → verified → reviewed &
 locked by three different people (review & lock: GST manager / superadmin;
 verify and lock only inside the working — `src/lib/gstr9/signoffFlow.ts`); figures from a
 source (portal data, filled-in overrides — `src/lib/gstr9/sourceLock.ts`) can be

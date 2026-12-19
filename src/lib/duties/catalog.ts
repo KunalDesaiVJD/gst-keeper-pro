@@ -215,6 +215,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['edit_annual_prior_fy_supplies', 'annual', 'sensitive', 'Previous FY supplies in GSTR-9', 'module_annual_return', FA_GM, "Take an earlier FY's supplies declared in this FY's returns off GSTR-9 Tables 4 and 5"],
   // Annual return: seeded by 20261219120000_annual_return_additional_liability.sql
   ['edit_annual_additional_liability', 'annual', 'sensitive', 'Additional liability in GSTR-9', 'module_annual_return', FA_GM, "Declare in GSTR-9 Table 4 a supply the GSTR-1 / 3B left out, its tax paid by DRC-03"],
+  // Annual return: seeded by 20261219200000_annual_return_verified_freeze.sql
+  ['withdraw_annual_verification', 'annual', 'critical', "Withdraw another's verification", 'module_annual_return', FA, 'Withdraw, or send back, a GSTR-9 / 9C verification another person gave, with a reason (otherwise only the verifier can)'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

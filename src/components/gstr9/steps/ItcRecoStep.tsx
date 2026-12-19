@@ -20,6 +20,7 @@ import { FigureTable, type FigColumn, type FigRow } from '../reco/FigureTable';
 import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
 import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
+import BuilderCarpetCard from '../reco/BuilderCarpetCard';
 import WriteOffCard from '../reco/WriteOffCard';
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { ann3Top, itcNextYear } from '../figure/targetsFinish';
@@ -734,7 +735,8 @@ const ItcRecoStep: React.FC = () => {
         </TabsContent>
         <TabsContent value="rule42" className="mt-0">
           <div className="space-y-4">
-            <Rule42Card />
+            {workings.ctx.partialItcBuilder && <BuilderCarpetCard />}
+            {!workings.carpet && <Rule42Card />}
             <Rule43Card />
           </div>
         </TabsContent>

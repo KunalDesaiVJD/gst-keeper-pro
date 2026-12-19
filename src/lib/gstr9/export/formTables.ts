@@ -265,6 +265,9 @@ export function gstr9FormTables(w: Workings): FormTable[] {
       { code: 'F', label: 'Total taxes paid in respect of E above', cells: demand(T15.demandPaid) },
       { code: 'G', label: 'Total demands pending out of E above', cells: demand(T15.demandPending) },
     ],
+    ...(g.t15Portal ? {
+      note: `From the GST portal: ${g.t15Portal.refunds} refund application(s) (RFD-01 / RFD-04 / RFD-06) and ${g.t15Portal.demands} demand order(s) (DRC-07), ${g.t15Portal.basis === 'in_fy' ? 'filed / issued in the FY' : 'for the FY'}, filled ${g.t15Portal.appliedAt.slice(0, 10)}.`,
+    } : {}),
   });
 
   tables.push({

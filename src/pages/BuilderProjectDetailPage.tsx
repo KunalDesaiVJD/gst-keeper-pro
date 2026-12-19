@@ -69,6 +69,8 @@ interface UnitRow {
   status: string;
   sort_order: number;
   onboarding_status: OnboardingStatus;
+  /** Rule 42(1): a commercial unit the promoter keeps to sell after completion counts in exempt carpet (E). */
+  sell_after_completion?: boolean;
 }
 
 interface UnitHistoryRow {
@@ -114,6 +116,7 @@ const emptyUnitForm = {
   base_consideration: '',
   status: 'Available',
   onboarding_status: 'LIVE' as OnboardingStatus,
+  sell_after_completion: false,
 };
 
 const emptyOpeningForm = {
@@ -332,6 +335,7 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
       base_consideration: String(u.base_consideration ?? ''),
       status: u.status,
       onboarding_status: u.onboarding_status || 'LIVE',
+      sell_after_completion: !!u.sell_after_completion,
     });
     setUnitCharges((charges[u.id] || []).map((c) => ({
       charge_head: c.charge_head, amount: Number(c.amount) || 0, include_override: c.include_override,
@@ -443,6 +447,7 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
         base_consideration: parseFloat(unitForm.base_consideration) || 0,
         status: unitForm.status,
         onboarding_status: unitForm.onboarding_status,
+        sell_after_completion: unitForm.unit_type === 'Commercial' && unitForm.sell_after_completion,
         updated_by: user?.id ?? null,
       };
 
@@ -954,6 +959,19 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
                 onChange={(e) => setUnitForm({ ...unitForm, carpet_area_sqm: e.target.value })}
               />
             </div>
+            {unitForm.unit_type === 'Commercial' && (
+              <label className="sm:col-span-2 flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox" className="mt-1"
+                  checked={unitForm.sell_after_completion}
+                  onChange={(e) => setUnitForm({ ...unitForm, sell_after_completion: e.target.checked })}
+                />
+                <span>
+                  Kept to sell after completion
+                  <span className="block text-xs text-muted-foreground">Rule 42(1): its carpet counts in the exempt carpet (E) for a Partial ITC builder.</span>
+                </span>
+              </label>
+            )}
             <div>
               <Label htmlFor="u-base">Base consideration (excl. GST)</Label>
               <Input

@@ -985,7 +985,7 @@ function rule42Paper(c: Ctx): WorkingPaper {
   }, p);
 }
 
-/** Rule 86B: month by month, the exceptions and the cash short (rule86b.ts, §22 of the workings doc). */
+/** Rule 86B: month by month, the exceptions and the cash short (rule86b.ts, §24 of the workings doc). */
 function rule86bPaper(c: Ctx): WorkingPaper {
   const { w, heads } = c;
   const R = w.r86b!;
@@ -1412,7 +1412,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      j?.text?.trim() ?? '',
+      d.bvp?.autoOffset ?? j?.text?.trim() ?? '',
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
       j?.text?.trim() ? fmtDateTime(j.at) : '',

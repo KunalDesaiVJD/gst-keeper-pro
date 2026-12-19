@@ -1432,6 +1432,12 @@ recos with a push already agreed with it; that one alone differed.
   (`latestPullFailure`, `RecoPullFailedNote`). It changes no figure or
   source. Why: NCP's Nov 2026 Suspended Reco pull saved nothing nine times
   and only "Not pulled" showed.
+- A reversal ledger month the portal answers "No Data found for the
+  selected period" is a loaded, empty month (extension 0.21.10): the 12
+  months up to its end are read, their Closing Balance saved as the
+  month's (a balance carried from before); only when they are empty too
+  is the month a nil pull (`p_no_rows`). Why: 0.21.8's reason on Sitaram,
+  Nov 2026 ("the page never confirmed the period"), and NCP's lock.
 - A reco row stays with its client and month: an update that changes either
   is refused, for every period (a row moved from an old month, or between
   months or clients, would carry a pull, an override or a cleared difference

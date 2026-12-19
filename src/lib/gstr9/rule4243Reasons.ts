@@ -24,6 +24,8 @@ export interface Rule4243ReasonInput {
   postingPeriod: string;
   builderR42: Tax;
   builderR43: Tax;
+  /** Builder, Partial ITC: worked on carpet area per Rule 42(1) provisos, no annual rule 42(2) determination. */
+  carpet?: boolean;
 }
 
 export interface Rule4243Reason {
@@ -44,7 +46,9 @@ export function rule4243Reason(x: Rule4243ReasonInput): Rule4243Reason {
       c > 0.005 ? `Rule 42 ${amt(c)} (GSTR-9 Table 7C)` : '',
       d > 0.005 ? `Rule 43 ${amt(d)} (GSTR-9 Table 7D)` : '',
     ].filter(Boolean).join(' and ');
-    lines.push(`ITC on common inputs, input services and capital goods attributable to exempt supplies reversed under ${parts} for FY ${x.financialYear}, worked on the turnover ratio E/F of each tax period with the annual determination under rule 42(2).`);
+    lines.push(x.carpet
+      ? `ITC on common inputs, input services and capital goods attributable to exempt supplies reversed under ${parts} for FY ${x.financialYear}, worked on the carpet area ratio E/F of each tax period under the provisos to rule 42(1) for construction services, final at completion under rule 42(3).`
+      : `ITC on common inputs, input services and capital goods attributable to exempt supplies reversed under ${parts} for FY ${x.financialYear}, worked on the turnover ratio E/F of each tax period with the annual determination under rule 42(2).`);
   }
   const b = tot(x.builderR42) + tot(x.builderR43);
   if (b > 0.005) {

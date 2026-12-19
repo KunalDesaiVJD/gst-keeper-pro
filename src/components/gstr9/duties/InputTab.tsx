@@ -159,6 +159,13 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
   );
 
   const lineKeys = useMemo(() => new Set(workings.diffs.map((d) => d.key)), [workings.diffs]);
+  const carpetByMonth = useMemo(() => {
+    const c = workings.carpet;
+    if (!c) return null;
+    const m = new Map<string, (typeof c.periods)[number]>();
+    c.periods.forEach((p) => { const last = p.months[p.months.length - 1]; if (last) m.set(last, p); });
+    return m;
+  }, [workings.carpet]);
   const rcmNoItc = Object.values(workings.rcm.byItcTable.none).some((v) => Math.abs(Number(v) || 0) > 0.004);
   const rcmAnnual = workings.rcm.partASource === 'gstr9';
 
@@ -225,11 +232,22 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       }),
       ...diffCols<DtiRow>((r) => dti.months[r.id].diff, { cess, tolerance: tol, group: 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dti.${m}`) }),
     );
+    // Builder, Partial ITC: the carpet-area Rule 42/43 reversal of the 3B period, shown on its last month (read-only).
+    if (carpetByMonth) {
+      const Z = { i: 0, c: 0, s: 0, x: 0 };
+      const sum = (a: { i: number; c: number; s: number; x: number }, b: { i: number; c: number; s: number; x: number }) => ({ i: a.i + b.i, c: a.c + b.c, s: a.s + b.s, x: a.x + b.x });
+      cols.push(
+        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.due42, p.due43) : Z; }, { group: 'Carpet area: due (Rule 42 + 43)', prefix: 'carpetDue', cess }),
+        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.reversed42, p.reversed43) : Z; }, { group: 'Carpet area: reversed in 3B 4(B)(1)', prefix: 'carpetRev', cess }),
+        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.payable42, p.payable43) : Z; }, { group: 'Carpet area: short → Payables', prefix: 'carpetShort', cess }),
+      );
+    }
     return cols;
-  }, [compact, recon, cess, dti, docs.portal, tol, lineKeys]);
+  }, [compact, recon, cess, dti, docs.portal, tol, lineKeys, carpetByMonth]);
 
   const footer = useMemo<GridFooterRow[]>(() => {
     const t = dti.totals;
+    const carpetY = workings.carpet;
     const booksCells = compact
       ? { ...taxFooter('purchase', t.purchase, cess), ...taxFooter('debitNote', t.dn, cess), ...taxFooter('susp', t.suspNet, cess) }
       : {
@@ -250,6 +268,13 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           ...taxFooter('net', t.net, cess),
           ...linkCells(taxFooter('itcExclRcm', t.asPer3B, cess), (h) => portal3b('itcExclRcm', 'total', h)),
           ...diffCells('diff', t.diff, cess, tol),
+          ...(carpetY
+            ? {
+                ...taxFooter('carpetDue', { i: carpetY.due42.i + carpetY.due43.i, c: carpetY.due42.c + carpetY.due43.c, s: carpetY.due42.s + carpetY.due43.s, x: carpetY.due42.x + carpetY.due43.x }, cess),
+                ...taxFooter('carpetRev', { i: carpetY.reversed42.i + carpetY.reversed43.i, c: carpetY.reversed42.c + carpetY.reversed43.c, s: carpetY.reversed42.s + carpetY.reversed43.s, x: carpetY.reversed42.x + carpetY.reversed43.x }, cess),
+                ...taxFooter('carpetShort', { i: carpetY.payable42.i + carpetY.payable43.i, c: carpetY.payable42.c + carpetY.payable43.c, s: carpetY.payable42.s + carpetY.payable43.s, x: carpetY.payable42.x + carpetY.payable43.x }, cess),
+              }
+            : {}),
         },
       },
       {
@@ -325,7 +350,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {},
       },
     ];
-  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual]);
+  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, workings.carpet]);
 
   // ------------------------------------------------------------------ Suspended ITC strip
   const heads: MatrixHead[] = headsFor(cess).map(([h]) => h);
@@ -406,6 +431,13 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       >
         <PortalNote what={WHAT_3B} missingKey="dti.no3b" />
         <SixABridgeNote />
+        {workings.carpet && (
+          <p className="text-xs text-muted-foreground">
+            Builder, Partial ITC: the carpet-area reversal columns come from ITC reco › Rule 42/43 (carpet area method). The reversal sits in
+            3B 4(B)(1), so &quot;As per 3B&quot; is already net of it; a monthly difference caused by it is closed with the disposition
+            &quot;Reversed in GSTR-3B&quot;. Short reversal goes to Payables with interest; excess is held to the completion working.
+          </p>
+        )}
         <SheetGrid<DtiRow>
           label="Input tax credit by month"
           rows={rows}

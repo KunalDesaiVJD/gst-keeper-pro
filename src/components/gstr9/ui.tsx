@@ -18,6 +18,7 @@ import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { BVP_DISPOSITIONS, BVP_LABEL, bvpDispositionsFor, dispositionOf, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
+import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
 import { G9TieGuideView } from './gstr9c/G9TieGuide';
@@ -274,7 +275,7 @@ const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (
  * after it was justified), and opens a small editor for the reason.
  */
 export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; className?: string }> = ({ lineKey, compact, className }) => {
-  const { justify, readOnly, locked, canUnlock, workings, update } = useWorkspace();
+  const { justify, readOnly, locked, frozen, period, canUnlock, workings, update, docs } = useWorkspace();
   const { read: readRemark } = useRemarkEffects();
   const goStep = useGoStep();
   const d = useDiffLine(lineKey);
@@ -285,6 +286,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const [split, setSplit] = useState<BvpSplitPart[] | null>(null);
   if (!d) return null;
   const text = d.justification?.text?.trim() ?? '';
+  /** A GSTR-9C line's own form reasons table (18 Dec 2026): one remark with this justification. */
+  const linked = GSTR9C_LINKED_REASONS[d.key] ?? null;
   const mag = Math.max(d.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(d.diff[h]))) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
 
   const st = diffStatus(d, workings.tolerance);
@@ -367,7 +370,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   }
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? ''); setDisp(dispositionOf(d.justification) ?? null); setSplit(splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } })) ?? null); } }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? (linked ? docs.gstr9c[linked.field] ?? '' : '')); setDisp(dispositionOf(d.justification) ?? null); setSplit(splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } })) ?? null); } }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -392,6 +395,11 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
           </Note>
         )}
+        {frozen && (
+          <Note tone="info">
+            Verified by {period?.verified_by_name ?? 'the verifier'}, so its reasons cannot be changed until {period?.verified_by_name ?? 'the verifier'} withdraws the verification on Review.
+          </Note>
+        )}
         {locked && (
           <Note tone="info">
             This year is locked (reviewed), so its reasons cannot be changed.{' '}
@@ -412,6 +420,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           <div className="space-y-1.5">
             {d.bvp.covered && !d.requiresReason ? (
               <Note tone="info">The rows under this line close it: their differences are tied or disposed, and what is left is within tolerance.</Note>
+            ) : d.bvp.autoOffset ? (
+              <Note tone="info">Closed by itself: {d.bvp.autoOffset} Nothing to pick here.</Note>
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
@@ -424,7 +434,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                       onClick={() => {
                         if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
                         // Start the split with the reason picked so far holding the whole difference.
-                        setSplit(disp && disp !== 'timing' ? [{ disposition: disp, amount: splitWhole(d.bvp!.residual, d) }] : []);
+                        setSplit(disp ? [{ disposition: disp, amount: splitWhole(d.bvp!.residual, d) }] : []);
                       }}
                     >
                       {split ? 'One reason only' : 'Split across reasons'}
@@ -437,7 +447,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-1">
-                  {bvpDispositionsFor(d.key).filter((o) => !split || o.key !== 'timing').map((o) => {
+                  {bvpDispositionsFor(d.key).map((o) => {
                     const on = split ? split.some((p) => p.disposition === o.key) : disp === o.key;
                     return (
                       <button
@@ -489,6 +499,13 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             )}
           </div>
         )}
+        {linked && (d.remarkDiffers ? (
+          <Note tone="warn">
+            Table {linked.table} says something else: &ldquo;{(docs.gstr9c[linked.field] ?? '').trim()}&rdquo;. One matter has one remark, so saving here makes Table {linked.table} read this reason too (or choose on the Table {linked.table} box).
+          </Note>
+        ) : (
+          <div className="text-[11px] text-muted-foreground">Linked to Table {linked.table}: this reason is also the Table {linked.table} text in the filed GSTR-9C.</div>
+        ))}
         <Textarea
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -496,7 +513,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           rows={4}
           readOnly={readOnly}
           className={readOnly ? 'bg-muted/40 text-foreground' : undefined}
-          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : 'Read only') : undefined}
+          title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : frozen ? 'Verified: the verifier withdraws the verification on Review before a reason changes' : 'Read only') : undefined}
           aria-label="Justification"
         />
         {!readOnly && (

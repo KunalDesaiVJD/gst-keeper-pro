@@ -222,7 +222,7 @@ ok(/if \(bal && !job\.actorId\) \{[\s\S]{0,400}?not saved: this sync has no app 
   && /if \(\(bal \|\| noRows\) && !job\.actorId\) \{[\s\S]{0,400}?not saved: this sync has no app user/.test(content),
   'without an app user (popup full sync) neither ledger is saved, and the banner says so');
 // The reversal ledger with no balance row: saved as 0 only when the page says the month is empty.
-ok(/const noRows = !bal && ledgerSaysNoRecords\(document\.body && document\.body\.innerText\);/.test(content)
+ok(/const noRows = !bal && \(per\.empty[\s\S]{0,200}?: ledgerSaysNoRecords\(document\.body && document\.body\.innerText\)\);/.test(content)
   && /opening: bal \? \{ igst: bal\.igst, cgst: bal\.cgst, sgst: bal\.sgst \} : null, noRows: !bal,/.test(content),
   'an empty reversal month is saved as a pull with noRows, only when the portal says there are no records');
 ok(/gate: \(job\.gstr3b && job\.gstr3b\.gate\) \|\| null/.test(content), 'finishGstr3b passes the gate to the Push History row');
@@ -297,6 +297,61 @@ ok(cx.classifyLedgerRows([]).utilised === null, 'no ledger row read: ITC utilise
   ok(r1.saved.length === 0 && r1.failed.length === 1 && r1.failed[0].reco === 'suspended' && r1.failed[0].clientId === 'c1'
     && r1.failed[0].actorId === 'u-1' && /No Closing Balance row/.test(r1.failed[0].reason)
     && /^Credit Reversal and Re-claimed Statement Something unexpected$/.test(r1.failed[0].page), '0.21.8: no balance row, page not empty: nothing saved, the reason and the page\'s words are written');
+  // 0.21.10: Sitaram, Nov 2026: the month printed "No Data found for the
+  // selected period" and no period line. The 12 months up to it are read; a
+  // closing there is this month's, an empty wider range saves nil, a wider
+  // range that does not load saves nothing and says why.
+  const runEmpty = async (wideAns, wideBal) => {
+    const saved = []; const failed = []; const loads = [];
+    const ctx = vm.createContext({
+      url: 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger',
+      location: { pathname: '/returns/auth/ledger/revreclaimdetledger', href: '' },
+      document: { body: { innerText: 'No Data found for the selected period' } },
+      $$: () => [],
+      waitFor: async () => true,
+      loadLedgerPeriod: async (period, to, from) => {
+        loads.push([period, to, from || null]);
+        return from ? { from, to: '30/11/2026', ...wideAns } : { ok: true, empty: true, from: '01/11/2026', to: '30/11/2026' };
+      },
+      readLedgerBalance: async () => wideBal,
+      shownPeriod: () => '', debugPanel: () => {}, banner: () => {},
+      sleep: async () => {}, inr: (n) => String(n), chainOrStop: async () => {}, proceedToLiabilityLedger: async () => {},
+      headerShowsOther: async () => false,
+      GSTKdb: { recordRecoPull: async (x) => { saved.push(x); }, recordRecoPullFailed: async (x) => { failed.push(x); } },
+    });
+    vm.runInContext(src2 + '\n' + cut('ledgerPageMessage', 'function') + '\n' + cut('reportRecoPullFailed') + '\n' + cut('handleReversal') + '\nthis.fn = handleReversal;', ctx);
+    await ctx.fn({ period: '11/2026', actorId: 'u-1', mode: 'ledgers' }, { clientId: 'c1' }, '');
+    return { saved, failed, loads };
+  };
+  const e1 = await runEmpty({ ok: true, empty: true }, null);
+  ok(e1.loads.length === 2 && e1.loads[1][2] === '01/12/2025', '0.21.10: a "No Data found" month reads the 12 months up to it (from 01/12/2025)');
+  ok(e1.saved.length === 1 && e1.saved[0].noRows === true && e1.saved[0].opening === null && e1.failed.length === 0,
+    '0.21.10: both empty: saved as a nil pull (noRows)');
+  const e2 = await runEmpty({ ok: true }, { igst: 0, cgst: 1500, sgst: 1500, cess: 0, raw: [] });
+  ok(e2.saved.length === 1 && e2.saved[0].noRows === false && e2.saved[0].opening.cgst === 1500,
+    '0.21.10: a balance carried from before: the wider range\'s closing is saved, not 0');
+  const e3 = await runEmpty({ ok: false, why: 'dates would not take' }, null);
+  ok(e3.saved.length === 0 && e3.failed.length === 1 && /could not be checked for a carried balance \(dates would not take\)/.test(e3.failed[0].reason),
+    '0.21.10: the wider range did not load: nothing saved, and the reason says so');
+  // loadLedgerPeriod itself: "No Data found" that comes up after GO is a loaded, empty month.
+  {
+    const body = { innerText: 'Electronic Credit Reversal and Re-claimed Statement' };
+    const inp = () => ({ value: '', hasAttribute: () => false });
+    const fEl = inp(); const tEl = inp();
+    const ctxL = vm.createContext({
+      document: { body },
+      findDateInputs: () => [fEl, tEl],
+      setDateInput: (el, v) => { el.value = v; },
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      $: () => ({ click: () => { setTimeout(() => { body.innerText = 'No Data found for the selected period'; }, 200); } }),
+      $$: () => [],
+      Date,
+    });
+    vm.runInContext(src2 + '\n' + cut('loadLedgerPeriod') + '\nthis.fn = loadLedgerPeriod;', ctxL);
+    const got = await ctxL.fn('11/2026');
+    ok(got.ok === true && got.empty === true && got.from === '01/11/2026' && got.to === '30/11/2026',
+      '0.21.10: loadLedgerPeriod: "No Data found" after GO is the month loaded and empty');
+  }
   const r2 = await runNoRow(null);
   ok(r2.failed.length === 0, '0.21.8: without an app user nothing is written');
   ok(/'recordRecoPullFailed'/.test(read('background.js')) && /rpc\('reco_pull_failed'/.test(read('background.js')),

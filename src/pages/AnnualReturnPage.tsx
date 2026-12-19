@@ -225,7 +225,7 @@ const HistoryButton: React.FC = () => (
 );
 
 const Workspace: React.FC = () => {
-  const { workings, client, financialYear, period, activeSpan, periodChange } = useWorkspace();
+  const { workings, client, financialYear, period, activeSpan, periodChange, frozen } = useWorkspace();
   const [params, setParams] = useSearchParams();
   // A folded step (?step=expense) opens where it now lives, in place of the old link.
   const alias = STEP_ALIASES[params.get('step') ?? ''];
@@ -298,6 +298,12 @@ const Workspace: React.FC = () => {
         </p>
       )}
 
+      {frozen && period && step.key !== 'review' && step.key !== 'payables' && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Lock className="h-3 w-3" /> Verified by {period.verified_by_name ?? 'the verifier'} — {client.name} FY {financialYear} is read-only for everyone until {period.verified_by_name ?? 'the verifier'} withdraws the verification (Review › Sign-off &amp; lock).
+        </p>
+      )}
+
       {activeSpan.partial && activeSpan.months.length > 0 && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <CalendarRange className="h-3 w-3" /> Part-year working: {activeSpan.label}. Months after it are not active and are not asked for.
@@ -305,11 +311,11 @@ const Workspace: React.FC = () => {
       )}
       {periodChange && (
         <p className="flex items-center gap-1.5 text-xs text-warning-strong">
-          <CalendarRange className="h-3 w-3" /> The client&apos;s dates changed the period covered from {periodChange.was} to {periodChange.now}. Unlock the working to bring it up to date, then review it again.
+          <CalendarRange className="h-3 w-3" /> The client&apos;s dates changed the period covered from {periodChange.was} to {periodChange.now}. {frozen ? 'Have the verifier withdraw the verification' : 'Unlock the working'} to bring it up to date, then review it again.
         </p>
       )}
 
-      {step.key !== 'overview' && step.key !== 'review' && <CellLegend readOnly={period?.status === 'locked'} variance={step.key === 'gstr9'} />}
+      {step.key !== 'overview' && step.key !== 'review' && <CellLegend readOnly={period?.status === 'locked' || frozen} variance={step.key === 'gstr9'} />}
       <StepComponent />
       <FigureFocus />
       <StepSelfCheck step={step.key} />

@@ -3,7 +3,7 @@
 // from the portal (gst_filed_returns, GSTR3B), the client's refund applications (gst_refund_applications),
 // the PAN inside the GSTIN, the AI's reading of what kind of body the client is, and anything recorded on
 // the working; computeWorkings() carries the shortfall and its interest into Payables (output side).
-// Positions: docs/GSTR9_9C_WORKINGS.md §22.
+// Positions: docs/GSTR9_9C_WORKINGS.md §24.
 //
 // The rule (inserted by N/N 94/2020-CT, in force from 1 January 2021; not amended since):
 //   Where the value of taxable supply, other than exempt and zero-rated supply, in a month exceeds

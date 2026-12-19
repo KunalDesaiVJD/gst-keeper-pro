@@ -80,7 +80,7 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
   const s = r.s;
   const [checking, setChecking] = useState(true);
   const [picking, setPicking] = useState<Slot | null>(null);
-  const [form, setForm] = useState<null | 'prepare' | 'send_back' | 'unlock'>(null);
+  const [form, setForm] = useState<null | 'prepare' | 'send_back' | 'unlock' | 'withdraw_verified'>(null);
   const [returnTo, setReturnTo] = useState<'preparer' | 'verifier'>('verifier');
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -319,10 +319,21 @@ export const SignoffPanel: React.FC<{ row: SignoffRowInfo }> = ({ row: r }) => {
           </>
         );
       }
-      if (s.verified && s.stage !== 'locked' && can(s, me, 'withdraw_verified').ok) {
+      const wv = s.verified && s.stage !== 'locked' ? can(s, me, 'withdraw_verified') : null;
+      if (wv?.ok && wv.override && form === 'withdraw_verified') {
+        return (
+          <NoteForm id={`withdraw-${r.id}`} label={`${wv.override} It goes back to Prepared and must be verified again.`}
+            min={10} confirm="Withdraw verification" busy={busy === 'withdraw_verified'}
+            onCancel={() => setForm(null)}
+            onConfirm={(note) => void signoff('withdraw_verified', note, 'withdraw the verification', () => 'Verification withdrawn — back to Prepared.')} />
+        );
+      }
+      if (wv?.ok) {
         return row(
-          <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!!busy}
-            onClick={() => void signoff('withdraw_verified', undefined, 'withdraw the verification', () => 'Verification withdrawn — back to Prepared.')}>
+          <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={!!busy} title={wv.override}
+            onClick={() => wv.override
+              ? setForm('withdraw_verified')
+              : void signoff('withdraw_verified', undefined, 'withdraw the verification', () => 'Verification withdrawn — back to Prepared.')}>
             {busy === 'withdraw_verified' ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Undo2 className="mr-1 h-3.5 w-3.5" />} Withdraw verification
           </Button>,
         );

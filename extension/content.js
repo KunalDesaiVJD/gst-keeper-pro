@@ -3724,11 +3724,11 @@
   // reverting the programmatic date set, the portal kept its default period, and we
   // happily parsed that period's opening balance. Now we verify the dates stuck AND
   // that the grid reloaded for them — otherwise we refuse to save anything.
-  async function loadLedgerPeriod(period, toOverride) {
+  async function loadLedgerPeriod(period, toOverride, fromOverride) {
     const [mm, yyyy] = String(period).split('/').map((n) => parseInt(n, 10));
     const lastDay = new Date(yyyy, mm, 0).getDate();
     const p2 = (n) => String(n).padStart(2, '0');
-    const from = '01/' + p2(mm) + '/' + yyyy;
+    const from = fromOverride || ('01/' + p2(mm) + '/' + yyyy);
     const to = toOverride || (p2(lastDay) + '/' + p2(mm) + '/' + yyyy);
 
     const [fEl, tEl] = findDateInputs();
@@ -3746,6 +3746,10 @@
 
     const go = $('button.btn-primary.mar-0') || $$('button').find((b) => /^go$/i.test((b.textContent || '').trim()));
     if (!go) return { ok: false, from, to, why: 'GO button not found' };
+    // 0.21.10: an empty range prints "No Data found for the selected period"
+    // instead of the period line (Sitaram, Nov 2026). Only words that came up
+    // after this GO count, so a message left from an earlier range does not.
+    const emptyBefore = ledgerSaysNoRecords(document.body && document.body.innerText);
     go.click();
 
     // The page prints "…details from DD/MM/YYYY To DD/MM/YYYY" — wait for OUR range.
@@ -3757,9 +3761,16 @@
     while (Date.now() - t0 < 20000) {
       const s = shown();
       if (s && s.from === from && s.to === to) return { ok: true, from, to };
+      if (!emptyBefore && Date.now() - t0 > 1500 && ledgerSaysNoRecords(document.body && document.body.innerText)) {
+        return { ok: true, empty: true, from, to };
+      }
       await sleep(400);
     }
     const s = shown();
+    // 0.21.10: the words were there before this GO (an empty range read just
+    // before) and, 20 seconds on, are still the page's only answer: this range
+    // is empty too.
+    if (!s && emptyBefore && ledgerSaysNoRecords(document.body && document.body.innerText)) return { ok: true, empty: true, from, to };
     return { ok: false, from, to, why: s ? ('page is still showing ' + s.from + ' – ' + s.to) : 'the page never confirmed the period' };
   }
 
@@ -4123,14 +4134,34 @@
     if (await headerShowsOther(job, cur, progress, true)) return;
     // Suspended Reco takes the CLOSING balance of the month's range (the balance
     // after the previous month's return was filed) — confirmed by the user.
-    const bal = await readLedgerBalance('closing');
+    // 0.21.10: the month said "No Data found" (no movement in it). A balance
+    // carried from before would not show, so the 12 months up to this month's
+    // end are read: their closing is this month's closing. Only when they are
+    // empty too is the month saved as nil.
+    let bal = null;
+    let wide = null;
+    if (per.empty) {
+      const [mmW, yyW] = String(job.period).split('/').map((n) => parseInt(n, 10));
+      const startW = new Date(yyW, mmW - 12, 1);
+      const fromW = '01/' + String(startW.getMonth() + 1).padStart(2, '0') + '/' + startW.getFullYear();
+      banner('Reversal ledger: no data for the month — checking the 12 months before for a carried balance…' + progress);
+      wide = await loadLedgerPeriod(job.period, null, fromW);
+      if (wide.ok && !wide.empty) bal = await readLedgerBalance('closing');
+    } else {
+      bal = await readLedgerBalance('closing');
+    }
     // 0.16.0: the month loaded (per.ok) but has no balance row. When the page
     // says there is nothing for the range, that is the portal's answer for a
     // client with no reversals (Nil returns): saved as a pull of 0, marked so.
-    const noRows = !bal && ledgerSaysNoRecords(document.body && document.body.innerText);
+    // 0.21.10: with a "No Data found" month, only when the 12 months up to it
+    // are empty too (a wider range that did not load saves nothing).
+    const noRows = !bal && (per.empty
+      ? !!(wide && wide.ok && (wide.empty || ledgerSaysNoRecords(document.body && document.body.innerText)))
+      : ledgerSaysNoRecords(document.body && document.body.innerText));
     debugPanel([
       'STEP: ITC-Reversal ledger  (' + location.pathname + ')',
-      'requested period : ' + per.from + ' – ' + per.to,
+      'requested period : ' + per.from + ' – ' + per.to + (per.empty ? '  (portal: no data for the month)' : ''),
+      'wider range      : ' + (wide ? (wide.from + ' – ' + wide.to + (wide.ok ? (wide.empty ? '  (no data either)' : '  (loaded)') : '  (did not load: ' + wide.why + ')')) : '(not needed)'),
       'page is showing  : ' + (shownPeriod() || '(none)'),
       'CLOSING row cells: ' + (bal && bal.raw ? JSON.stringify(bal.raw) : noRows ? '(no balance row: the portal says there are no records for the month)' : '(NO Closing Balance data row found)'),
       'parsed           : IGST=' + (bal ? bal.igst : '?') + '  CGST=' + (bal ? bal.cgst : '?') + '  SGST=' + (bal ? bal.sgst : '?') + '  Cess=' + (bal ? bal.cess : '?'),
@@ -4158,7 +4189,9 @@
       await sleep(1500);
     } else {
       banner('No reversal balance row found, and the portal did not say the month is empty: nothing saved.' + progress, '#f59e0b');
-      await reportRecoPullFailed(job, cur, 'suspended', 'No Closing Balance row on the reversal ledger for ' + per.from + ' to ' + per.to + ', and the page did not say the month is empty.');
+      await reportRecoPullFailed(job, cur, 'suspended', per.empty
+        ? 'The portal has no data for ' + per.from + ' to ' + per.to + ', and the 12 months before could not be checked for a carried balance' + (wide && !wide.ok ? ' (' + wide.why + ')' : '') + '.'
+        : 'No Closing Balance row on the reversal ledger for ' + per.from + ' to ' + per.to + ', and the page did not say the month is empty.');
       await sleep(2500);
     }
     // mode 'ledgers' (the reco pages' own Pull button) stops right here —

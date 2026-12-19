@@ -555,7 +555,7 @@ const AddClientPage: React.FC = () => {
                           {errors.residentialArea && <p className="text-sm text-destructive">{errors.residentialArea}</p>}
                         </div>
                         <p className="text-xs text-muted-foreground md:col-span-2">
-                          These values will appear in the ITC Summary for ineligible ITC calculation under Rule 38, 42 & 43.
+                          Used for the carpet-area reversal under Rule 42 &amp; 43 (ITC Summary and GSTR-9). Once Builder projects exist, their carpet areas are used and these are only a fallback.
                         </p>
                       </div>
                     )}

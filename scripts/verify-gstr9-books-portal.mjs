@@ -164,6 +164,28 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   is('engine: Oct timing closes', line(w2, 'dti.oct').open, false);
   is('engine: Nov timing closes', line(w2, 'dti.nov').open, false);
 }
+// 18 Dec 2026 (Kunal): Mar split, IGST 6,104.20 on Table 12 and CGST / SGST 2,790 as timing against Aug 405 + Dec 2,385.
+{
+  const d4 = D.emptyDocs();
+  for (const m of Object.keys(d4.portal.monthMeta)) d4.portal.monthMeta[m] = { source: 'extension' };
+  d4.duties_input.months.aug.purchase = { i: 0, c: 405, s: 405, x: 0 };
+  d4.duties_input.months.dec.purchase = { i: 0, c: 2385, s: 2385, x: 0 };
+  d4.portal.months.mar.itcExclRcm = { i: 6104.2, c: 2790, s: 2790, x: 0 };
+  d4.gstr9.t12 = { i: 6104.2, c: 0, s: 0, x: 0 };
+  const c4 = { ...ctx, financialYear: '2025-26' };
+  const w0 = E.computeWorkings(d4, c4);
+  const put = (k, text, extra) => { d4.justifications.lines[k] = { text, diffAt: line(w0, k).diff, by: 'x', at: '2026-12-18T00:00:00Z', ...extra }; };
+  put('dti.aug', 'Aug ITC claimed in Mar 3B', { disposition: 'timing' });
+  put('dti.dec', 'Dec ITC claimed in Mar 3B', { disposition: 'timing' });
+  put('dti.mar', 'IGST reversed in June 2026 3B; CGST/SGST of Aug and Dec', { split: [{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }] });
+  const w4 = E.computeWorkings(d4, c4);
+  is('engine split: Mar (Table 12 + timing) closes', line(w4, 'dti.mar').open, false);
+  is('engine split: Aug timing closes (Mar IGST covered by Table 12)', line(w4, 'dti.aug').open, false);
+  is('engine split: Dec timing closes', line(w4, 'dti.dec').open, false);
+  is('engine split: status names both reasons', E.diffStatus(line(w4, 'dti.mar'), 1).label, 'Split: Reversed next FY (Table 12) + Timing, evens out in the year');
+  d4.gstr9.t12 = { i: 0, c: 0, s: 0, x: 0 };
+  is('engine split: Table 12 nil reopens Mar', line(E.computeWorkings(d4, c4), 'dti.mar').open, true);
+}
 // 14 Dec 2026: Mar's ITC reversed straight in GSTR-3B 4B(1) under Rule 43, books silent (IGST 1,640, CGST / SGST 2,805).
 {
   const d3 = D.emptyDocs();
@@ -353,7 +375,12 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('split: a head left in no part is refused', /SGST 2,790.00 of the difference is in no part/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 0) }]) ?? ''), true);
   is('split: parts above the difference are refused', /more than the difference/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 100, 2790, 2790) }]) ?? ''), true);
   is('split: each part checked on its own (Table 12 part too big)', /^Reversed next FY \(Table 12\) part: Table 12 holds less/.test(S([{ disposition: 't12', amount: v(0, 6104.2, 2790) }, { disposition: 'drc03', amount: v(0, 0, 0, 2790) }]) ?? ''), true);
-  is('split: timing is never a part', /cannot be one part/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }]) ?? ''), true);
+  // Timing as one part (Kunal 18 Dec 2026): Mar CGST/SGST −2,790 evened by Aug 405 + Dec 2,385; IGST only in Mar, on Table 12.
+  // Readings return − books: year = IGST 6,104.20 (Mar only), CGST / SGST 0.
+  const yearDiff = v(0, 6104.2, 0, 0);
+  const TS = (yearCovered) => S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }], 'IGST reversed in June 2026 3B; CGST/SGST claimed in Aug and Dec', { yearDiff, yearCovered });
+  is('split: timing part evens out once the Table 12 part is left out', TS(undefined), null);
+  is('split: timing part refused while the year still differs', /year still differs/.test(S([{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'timing', amount: v(0, 0, 2790, 2790) }], 'r', { yearDiff: v(0, 6104.2, 500, 500) }) ?? ''), true);
   is('split: a reason picked twice is refused', /picked twice/.test(S([{ disposition: 'drc03', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }]) ?? ''), true);
   const j = { text: 'x', split: [{ disposition: 't12', amount: v(0, 6104.2) }, { disposition: 'drc03', amount: v(0, 0, 2790, 2790) }] };
   is('split: dispositionOf is none (no single reason)', B.dispositionOf(j), undefined);
@@ -365,6 +392,29 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('split: Payables carries only the DRC-03 part (CGST 2,790)', owed.c, 2790);
   const t12Part = B.partDiffs(j, v(0, -6104.2, -2790, -2790)).find((p) => p.disposition === 't12').diff;
   is('split: Table 12 part is IGST alone', [B.drc03Owed('dti.mar', t12Part).i, B.drc03Owed('dti.mar', t12Part).c].join(), '6104.2,0');
+}
+
+// Table 4 rows that offset each other close by themselves (19 Dec 2026, Kunal: V J Desai, 4B −1,80,000 against
+// 4K−4L +1,80,000, Table 4 tying): no disposition to pick, a stale DRC-03 pick on one row is ignored, no payable.
+{
+  const d2 = D.emptyDocs();
+  const P4 = d2.portal.gstr9.table4;
+  P4.b2b = v(200000, 0, 18000, 18000);
+  P4.amd_neg = v(20000, 0, 1800, 1800);
+  d2.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T14:23:00Z', arn: null, filedDate: null };
+  d2.sales.partA = [{ id: 'a', ledger: 'Fees 18%', taxable: 180000, rate: 18, igst: 0, cgst: 16200, sgst: 16200, cess: 0, category: 'b2b', supplyType: 'intra' }];
+  d2.justifications.lines['out.amd'] = { text: 'reported in another row', disposition: 'drc03', by: 'x', at: '2026-12-15T00:00:00Z' };
+  const wo = E.computeWorkings(d2, ctx);
+  is('offset: 4B differs by -20,000', line(wo, 'out.b2b')?.diff.t, -20000);
+  is('offset: 4B closes by itself', line(wo, 'out.b2b').open, false);
+  is('offset: 4K−4L closes by itself despite the DRC-03 pick', line(wo, 'out.amd').open, false);
+  is('offset: 4K−4L is not untied', !!line(wo, 'out.amd').untied, false);
+  is('offset: status reads Offset in Table 4', E.diffStatus(line(wo, 'out.b2b'), wo.tolerance).label, 'Offset in Table 4');
+  is('offset: Table 4 total closed', line(wo, 'out.total').open, false);
+  is('offset: no DRC-03 payable from it', wo.payables.drc03Lines.length, 0);
+  P4.amd_neg = v(20000, 0, 1700, 1700);
+  const wn = E.computeWorkings(d2, ctx);
+  is('offset: not closed while Table 4 tax differs', line(wn, 'out.b2b').open, true);
 }
 
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }

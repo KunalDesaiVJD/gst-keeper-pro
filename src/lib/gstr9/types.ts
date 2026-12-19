@@ -561,6 +561,11 @@ export interface Rule42Doc {
   turnover?: boolean;
   /** 7D override (Firm Admin) — null/absent = the Rule 43 working's Σ Te. */
   final7D?: TaxIn | null;
+  /**
+   * Builder on Partial ITC: Rules 42 / 43 by carpet area, project by project (builderCarpet.ts, §6 position 45).
+   * Absent/true = on for such a client; false = switched off (the turnover method as for any client).
+   */
+  carpet?: boolean;
   months: Record<MonthKey, Rule42Month>;
   note: string;
 }
@@ -623,6 +628,20 @@ export interface Gstr9ManualDoc {
     demandTotal: Tax & { interest: number; penalty: number; lateFee: number; others: number };
     demandPaid: Tax & { interest: number; penalty: number; lateFee: number; others: number };
     demandPending: Tax & { interest: number; penalty: number; lateFee: number; others: number };
+  };
+  /**
+   * Where Table 15 was last filled from the portal's refunds and demands (18 Dec 2026, §19 of
+   * docs/GSTR9_9C_WORKINGS.md, t15Portal.ts): when, on which reading of "the FY", how many applications
+   * and orders, and the figures written then (a cell that differs now was typed over). Optional.
+   */
+  t15Portal?: {
+    appliedAt: string;
+    basis: 'in_fy' | 'of_fy';
+    refunds: number;
+    demands: number;
+    /** Last successful refunds sync of the client when filled (null = never). */
+    syncedAt: string | null;
+    applied: Record<string, Record<string, number>>;
   };
   t16: {
     compositionSupplies: number;
@@ -1099,4 +1118,10 @@ export interface WorkspaceContext {
   r86bLegacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */
   woffLegacy?: boolean;
+  /** Builder on the PARTIAL_ITC scheme: Rules 42 / 43 go by carpet area (builderCarpet.ts). */
+  partialItcBuilder?: boolean;
+  /** Its projects, dated areas and profile areas (builderCarpetStore.ts). */
+  builderCarpet?: import('./builderCarpet').BuilderCarpetData | null;
+  /** Locked before CARPET_FROM (builderCarpet.ts): 7C / 7D / 7E stay as reviewed, no carpet working. */
+  carpetLegacy?: boolean;
 }
