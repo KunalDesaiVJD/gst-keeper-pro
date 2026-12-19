@@ -1,4 +1,5 @@
 import React from 'react';
+import { InfoBanner } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import { cn } from '@/lib/utils';
 import { totalTax } from '@/lib/gstr9/engine';
@@ -172,10 +173,9 @@ const Annexure1: React.FC = () => {
         excelRef="ANNEXURE B5:G15"
       >
         {!gstr9Fetched && (
-          <Note tone="warn">
-            The GSTR-9 system-computed figures are not fetched yet, so F holds only RCM Part A.{' '}
-            <StepLink step="portal">Fetch them on Portal data</StepLink>
-          </Note>
+          <InfoBanner tone="warn" lead="GSTR-9 system-computed figures not fetched yet:" action={<StepLink step="portal">Fetch them on Portal data</StepLink>}>
+            F holds only RCM Part A.
+          </InfoBanner>
         )}
         {gstr9Fetched && rcmPartASource === 'none' && (
           <Note tone="info">RCM Part A (3.1(d) of the as-filed GSTR-3B) is not fetched; F has no RCM component.</Note>
@@ -190,7 +190,7 @@ const Annexure1: React.FC = () => {
         />
 
         <div className="space-y-1.5">
-          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Lines you enter</h4>
+          <h4 className="text-sm font-semibold text-foreground">Lines you enter</h4>
           <SheetGrid<EntryRow>
             rows={entryRows}
             columns={entryCols}
@@ -213,10 +213,9 @@ const Annexure1: React.FC = () => {
         excelRef="ANNEXURE C17:G21"
       >
         {!gstr9Fetched && (
-          <Note tone="warn">
-            Table 9 (tax paid) comes from the GSTR-9 system-computed figures, which are not fetched yet.{' '}
-            <StepLink step="portal">Portal data</StepLink>
-          </Note>
+          <InfoBanner tone="warn" lead="Table 9 (tax paid) not fetched yet:" action={<StepLink step="portal">Portal data</StepLink>}>
+            it comes from the GSTR-9 system-computed figures.
+          </InfoBanner>
         )}
         <div className="grid gap-2.5 xl:grid-cols-[minmax(0,1fr)_15rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
           <MatrixTable

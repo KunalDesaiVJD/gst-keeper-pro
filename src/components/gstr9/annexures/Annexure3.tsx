@@ -4,17 +4,20 @@ import { newId, zIn } from '@/lib/gstr9/defaults';
 import type { AnnexureOtherPayment } from '@/lib/gstr9/types';
 import { PAYABLE_EPS } from '@/lib/gstr9/payables';
 import { useWorkspace } from '../WorkspaceContext';
-import { KpiTile, Note, SectionCard } from '../ui';
+import { Wallet } from 'lucide-react';
+import { KpiStrip, NextStepCard } from '@/components/page';
+import { Note, SectionCard } from '../ui';
 import { SheetGrid, type GridColumn } from '../grid/SheetGrid';
 import { displayCol, taxFooter, taxInCols } from '../grid/columns';
 import { FixedTaxGrid, type FixedTaxRow } from './FixedTaxGrid';
-import { StepLink } from './StepLink';
+import { StepLink, useStepHref } from './StepLink';
 import { ANNEX_TAB_PARAM, rupees } from './taxRows';
 import { ann1PaidDiff, itcNextYear, payablesRegister, salesCg } from '../figure/targetsFinish';
 import { itcWorkingRow } from '../figure/targetsReco';
 
 const Annexure3: React.FC = () => {
   const { docs, workings, update, readOnly, canEditSource } = useWorkspace();
+  const payablesHref = useStepHref('payables');
   const w = workings.ann3;
   const A = docs.annexures;
   const tol = workings.tolerance;
@@ -107,12 +110,14 @@ const Annexure3: React.FC = () => {
       excelRef="ANNEXURE B39:G46"
       actions={<StepLink step="payables" className="text-xs">Set-off register</StepLink>}
     >
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <KpiTile label="DRC-03 payable" value={rupees(payable)} />
-        <KpiTile label="Set off (DRC-03 / GSTR-3B)" value={rupees(already)} />
-        <KpiTile label="Balance to pay" value={rupees(balance)} tone={balance > tol ? 'error' : 'ok'} />
-        <KpiTile label="Excess paid" value={rupees(excess)} hint="not payable by DRC-03" tone={excess > tol ? 'warn' : 'neutral'} />
-      </div>
+      <KpiStrip
+        items={[
+          { key: 'payable', label: 'DRC-03 payable', value: rupees(payable) },
+          { key: 'already', label: 'Set off (DRC-03 / GSTR-3B)', value: rupees(already), tone: already > tol ? 'ok' : 'neutral' },
+          { key: 'balance', label: 'Balance to pay', value: rupees(balance), tone: balance > tol ? 'error' : 'ok' },
+          { key: 'excess', label: 'Excess paid', value: rupees(excess), hint: 'not payable by DRC-03', tone: excess > tol ? 'warn' : 'neutral' },
+        ]}
+      />
 
       <FixedTaxGrid rows={topRows} label="Annexure-3 rows 1 to 3" readOnly={readOnly} labelWidth={380} />
       <p className="text-[11px] text-muted-foreground">
@@ -123,7 +128,10 @@ const Annexure3: React.FC = () => {
       </p>
 
       <div className="space-y-1.5">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">4 · Any other payment (to be specified)</h4>
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded bg-primary/10 px-1 text-xs tabular-nums text-primary">4</span>
+          Any other payment, to be specified
+        </h4>
         <SheetGrid<Other>
           rows={A.a3Other}
           columns={otherCols}
@@ -143,6 +151,7 @@ const Annexure3: React.FC = () => {
         />
       </div>
 
+      <h4 className="text-sm font-semibold text-foreground">Total and DRC-03 balance</h4>
       <FixedTaxGrid rows={sumRows} label="Annexure-3 total and DRC-03 balance" readOnly={readOnly} showNo={false} labelWidth={432} />
 
       <Note tone="position">
@@ -151,6 +160,15 @@ const Annexure3: React.FC = () => {
         <StepLink step="payables">set-off register</StepLink> are one register: the same lines, the same set-offs, the same balance.
         Row 2 defaults to nil and row 3 to Table 12 — the sheet types them (§6 item 7).
       </Note>
+
+      {balance > tol && (
+        <NextStepCard
+          to={payablesHref}
+          icon={<Wallet />}
+          title="Pay the balance on Payables & set-off"
+          description={`${rupees(balance)} still to pay; record the DRC-03 or a GSTR-3B effect with its copy`}
+        />
+      )}
     </SectionCard>
   );
 };
