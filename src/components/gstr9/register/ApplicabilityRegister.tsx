@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs } from '@/components/ui/tabs';
@@ -20,7 +20,6 @@ import { accentClass, FiledPdfLink, FilingStatusCell, filingTitle } from './Fili
 import { FilingPullDialog, type FilingPullRow } from './FilingPullDialog';
 import { useAnnualStatusPull } from './useAnnualStatusPull';
 import { applicability, croreText, panOf, thresholdsFor, type Applicability, type ApplicabilityInput, type Override, type SchemeChange } from '@/lib/gstr9/applicability';
-import { dmyOf } from '@/lib/gstr9/activePeriod';
 import { annualDueDate } from '@/lib/gstr9/selfCheck';
 import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/allClientsReports';
 import { useStaffList } from '@/hooks/useStaffList';
@@ -64,9 +63,6 @@ interface Row extends Entry, SignoffRowInfo {
   a: Applicability;
   /** What the engine was given (without changes), for the override dialog. */
   input: ApplicabilityInput;
-  inactive: boolean;
-  /** Deactivated during this FY: the working covers the months before the date. */
-  inactivePart: boolean;
   /** What the GST portal last said about the year's GSTR-9 / 9C (filedStatus.ts), and its verdict. */
   f9: PortalFiling | null;
   f9c: PortalFiling | null;
@@ -223,9 +219,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
-  // Every client ticked for GSTR-9 / 9C is listed (the tick is the firm's choice), inactive ones marked and muted;
-  // "Hide inactive clients" takes those with Inactive at hand and no date in this FY's period off the grid.
-  const [hideInactive, setHideInactive] = useState(false);
   const [filings, setFilings] = useState<Map<string, AnnualFilings>>(new Map());
   const [filingFilter, setFilingFilter] = useState<PortalFilter | null>(null);
   const seq = useRef(0);
@@ -293,7 +286,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       registrationDate: c.registration_date,
       cancellationDate: c.cancellation_date || c.registration_cancellation_date,
       registrationCancellationDate: c.registration_cancellation_date,
-      inactiveFrom: c.inactive_from,
       turnover: e.turnover,
       gstr9OptIn: e.opt9,
       gstr9cOptIn: e.opt9c,
@@ -325,14 +317,10 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       s: st,
       returns: returnsText(a),
       inScope: a.file9 || a.gstr9 === 'unknown' || st.sheets > 0 || (st.stage !== 'not_started' && st.stage !== 'preparing'),
-      // Inactive with a date: only the years after it count as inactive; the year it falls in is a
-      // part-year working (activePeriod.ts), and earlier years are full years.
-      inactive: !!c.inactive_at_hand && (!c.inactive_from || a.period.months.length === 0),
-      inactivePart: !!c.inactive_at_hand && !!c.inactive_from && a.period.months.length > 0 && !!a.period.endReason,
     };
   }), [clients, entries, working, schemes, byPan, financialYear, filings]);
 
-  const visible = useMemo(() => allRows.filter((r) => !hideInactive || !r.inactive || r.a.file9), [allRows, hideInactive]);
+  const visible = useMemo(() => allRows, [allRows]);
   const counts = useMemo(() => {
     const n = (f: Filter) => visible.filter((r) => inFilter(r, f)).length;
     return { all: visible.length, file: n('file'), needed: n('needed'), exempt: n('exempt'), na: n('na') };
@@ -600,8 +588,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       render: (r) => (
         <span className="inline-flex items-center gap-1.5">
           <span>{r.type}</span>
-          {r.inactive && <span className="text-[10px] text-muted-foreground">· inactive</span>}
-          {r.inactivePart && <span className="text-[10px] text-muted-foreground">· inactive from {dmyOf(r.c.inactive_from)}</span>}
         </span>
       ),
     },
@@ -785,7 +771,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       Client: r.c.name,
       GSTIN: r.c.gstin ?? '',
       PAN: r.pan ?? '',
-      Registration: r.type + (r.inactive ? ' (inactive)' : ''),
+      Registration: r.type,
       Period: r.a.period.partial ? r.a.period.label : '',
       'Aggregate turnover (₹)': r.turnover ?? '',
       'GSTR-9': g9Label(r),
@@ -873,8 +859,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   ];
   const pipelineActive = filter === 'file' && view === 'all' && !personFilter && !filingFilter && stageFilter && pipeline.some((s) => s.key === stageFilter) ? stageFilter : null;
 
-  const anyFilter = filter !== 'all' || view !== 'all' || !!stageFilter || !!personFilter || !!filingFilter || !!needle || hideInactive;
-  const clearAll = () => { focusOn({}); setQ(''); setHideInactive(false); };
+  const anyFilter = filter !== 'all' || view !== 'all' || !!stageFilter || !!personFilter || !!filingFilter || !!needle;
+  const clearAll = () => { focusOn({}); setQ(''); };
   const VIEW_LABEL: Record<View, string> = { turn: 'Waiting on me', pool: 'Any manager can sign', mine: 'Allotted to me', all: 'Everyone' };
   const TAB_LABEL: Record<Filter, string> = { all: 'All', file: 'To file', needed: 'Turnover needed', exempt: 'Exempt — not filing', na: 'Not applicable' };
 
@@ -979,7 +965,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           tone={file9.length && lockedN === file9.length ? 'ok' : sentBack || changedN || stuck ? 'warn' : 'neutral'}
           pressed={isFocus({ tab: 'file', stage: 'locked' })}
           onClick={() => toggleFocus({ tab: 'file', stage: 'locked' })}
-          title={`${toPrepare} to prepare · ${toVerify} to verify · ${toReview} to review${sentBack ? ` · ${sentBack} sent back` : ''}${changedN ? ` · ${changedN} changed since sign-off` : ''}${stuck ? ` · ${stuck} stuck 14 days or more` : ''}`}
+          title={`${toPrepare} to prepare · ${toVerify} to verify · ${toReview} to review${sentBack ? ` · ${sentBack} returned for changes` : ''}${changedN ? ` · ${changedN} changed since sign-off` : ''}${stuck ? ` · ${stuck} stuck 14 days or more` : ''}`}
         />
         <SummaryTile
           icon={Landmark}
@@ -1045,6 +1031,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
               <Button type="button" size="sm" variant="outline" className="h-8 w-8 p-0" onClick={() => { void load(); void loadFilings(); }} disabled={loading} aria-label="Reload" title="Reload">
                 {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
               </Button>
+              {me.canAllot && !readOnly && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" size="sm" variant="outline" className="h-8 w-8 p-0" aria-label="More actions" title="More">
@@ -1052,13 +1039,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
-                  <DropdownMenuLabel className="text-xs text-muted-foreground">View</DropdownMenuLabel>
-                  <DropdownMenuCheckboxItem className="text-xs" checked={hideInactive} onCheckedChange={(v) => setHideInactive(!!v)}>
-                    Hide inactive clients
-                  </DropdownMenuCheckboxItem>
-                  {me.canAllot && !readOnly && (
-                    <>
-                      <DropdownMenuSeparator />
                       <DropdownMenuLabel className="text-xs text-muted-foreground">Work</DropdownMenuLabel>
                       <DropdownMenuItem className="text-xs" disabled={!allotScope.length} onSelect={() => setBulkOpen(true)}>
                         <Users className="mr-2 h-3.5 w-3.5" /> Allot the {allotScope.length} shown…
@@ -1068,10 +1048,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                           <Users className="mr-2 h-3.5 w-3.5" /> Allot the {unallottedN} without a preparer…
                         </DropdownMenuItem>
                       )}
-                    </>
-                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
+              )}
             </>
           }
         >
@@ -1125,7 +1104,6 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           )}
           {filingFilter && <FilterPill label={PORTAL_FILTER_LABEL[filingFilter]} onRemove={() => setFilingFilter(null)}>Portal: {PORTAL_FILTER_LABEL[filingFilter]}</FilterPill>}
           {needle && <FilterPill label="search" onRemove={() => setQ('')}>“{q.trim()}”</FilterPill>}
-          {hideInactive && <FilterPill label="inactive hidden" onRemove={() => setHideInactive(false)}>Inactive hidden</FilterPill>}
           {anyFilter && (
             <button type="button" onClick={clearAll}
               className="inline-flex h-7 items-center rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -1142,7 +1120,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           getRowId={(r) => r.id}
           onRowsChange={readOnly ? undefined : onRowsChange}
           readOnly={readOnly}
-          rowTone={(r) => (r.inactive || r.a.gstr9 === 'not_applicable' ? 'muted' : undefined)}
+          rowTone={(r) => (r.a.gstr9 === 'not_applicable' ? 'muted' : undefined)}
           pasteOrder={['turnover', 'g9', 'g9c', 'note']}
           maxHeight="max(360px, calc(100vh - 300px))"
           emptyText={loading ? 'Loading clients…' : needle ? 'No client matches the search.' : filingFilter ? `No client matches “${PORTAL_FILTER_LABEL[filingFilter]}” in this view.` : stageFilter || personFilter ? 'No working matches these sign-off filters.' : view !== 'all' ? (filter !== 'all' ? `Nothing ${VIEW_EMPTY[view]} on this tab — see All.` : `Nothing is ${VIEW_EMPTY[view]}.`) : 'No client in this view.'}

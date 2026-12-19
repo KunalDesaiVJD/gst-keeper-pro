@@ -68,7 +68,8 @@ export const FetchReportTab: React.FC<{ runner: RunnerMode; onQueued: () => void
   const periods = def.period === 'month' ? monthRange(from, to) : def.period === 'fy' ? [fyValue] : [];
   const tooMany = def.period === 'month' && periods.length > MAX_MONTHS;
   const isBundle = mode === 'notices_bundle';
-  const allActive = (clients.data ?? []).filter((c) => c.hasLogin && !c.inactive && !(isBundle && c.excluded)).length;
+  // As autopilot_enqueue counts them: an inactive client is still synced for notices.
+  const allActive = (clients.data ?? []).filter((c) => c.hasLogin && (isBundle ? !c.excluded : !c.inactive)).length;
   const count = who === 'all' ? allActive : picked.length;
   const reports = reportsFor(mode);
   const canQueue = canEditNoticeStatus() && count > 0 && !tooMany && !busy;

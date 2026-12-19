@@ -67,7 +67,7 @@ follow the tab shown. Prepare, send back, withdraw and
 unlock can be done from the register; verify and review & lock happen
 only inside the working, which saves everything and checks the open
 differences first — the register links straight to the sign-off dialog
-there. The register exports to Excel (the clients shown, Big4 working paper). Layout (19 Dec 2026): a title strip with the year's due date and days left, the rules behind "How it is decided"; six summary tiles (To file, Turnover needed, Waiting on me, Not allotted, Locked, Filed on GST portal) and a sign-off pipeline bar, each of which sets the grid's filter when pressed (again to take it off); one toolbar (tabs, search, Whose work, Pull filed status, Excel, reload, More: hide inactive, bulk allot); the GST portal filter bar; and a "Filtered by" line naming every filter in force, each removable, with Clear all. Inside a working, a chip next to
+there. The register exports to Excel (the clients shown, Big4 working paper). Layout (19 Dec 2026): a title strip with the year's due date and days left, the rules behind "How it is decided"; six summary tiles (To file, Turnover needed, Waiting on me, Not allotted, Locked, Filed on GST portal) and a sign-off pipeline bar, each of which sets the grid's filter when pressed (again to take it off); one toolbar (tabs, search, Whose work, Pull filed status, Excel, reload, More: bulk allot); the GST portal filter bar; and a "Filtered by" line naming every filter in force, each removable, with Clear all. Inside a working, a chip next to
 Save shows the client's applicability, and the 9C step says when 9C is not
 required.
 
@@ -1135,12 +1135,13 @@ date to the day before the earlier of Inactive from and the registration's
 Cancellation Date (`registration_cancellation_date`). A month with one active day
 is an active month.
 
-- **Register:** the client stays listed (part year, "inactive from dd/mm/yyyy") in
-  every FY its active period touches; an FY that starts after the date is "Inactive
-  before FY". Since 19 Dec 2026 every client ticked for GSTR-9 / 9C (Clients ›
-  Services) is listed whether active or not, so the register's count equals the
-  Services tick count; an inactive one is marked "inactive" and muted, and More ›
-  Hide inactive clients takes those off (a tick without a date, or an FY wholly after it).
+- **Superseded 19 Dec 2026 (the firm):** "Inactive at hand" and its Inactive from date
+  are about **return filing only** and have no effect on GSTR-9 / 9C. The Services tick
+  for GSTR-9 / 9C overrides them: every ticked client is listed on the register as an
+  active client (no inactive tag, no greying, no hide switch; the count equals the
+  Services tick count), and the year's working runs to the registration's cancellation
+  date only (`activePeriod` is no longer given `inactiveFrom`). A row is greyed only when
+  GSTR-9 is Not applicable for the year.
 - **Applicability (position):** the ₹2 crore / ₹5 crore limits still read the FY's
   aggregate turnover, never pro-rated.
 - **Working:** `computeWorkings` takes `ctx.activeMonths`; months outside are never
@@ -1300,6 +1301,10 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   2,202.58 claimed in the next FY is its own line, closed by **Claimed next FY (Table 13)**). While a gap is left, the
   timing warning names the months that may carry it (a difference on the gap's head, the same way round) and the
   disposition that fits. Interest u/s 50 on tax paid late still goes in the timing remark.
+  Input months whose GSTR-3B is not fetched (the "not fetched" line `dti.no3b`) are outside the compared year; when the
+  pulled GSTR-9's 6A (not typed over) equals the fetched months' 4A on every head, those GSTR-3Bs claimed no ITC and
+  join the year at nil (16 Dec 2026, Kunal: Aug 405 booked, Dec 2,385 booked, both claimed in Mar's GSTR-3B). Otherwise
+  a gap they would fill is named with "fetch it on Portal data".
   **Reversed in GSTR-3B (Rule 42/43)** (`rev3b`, 14 Dec 2026, Kunal) fits an input month line where the return claims
   less than the books because that month's GSTR-3B reversed ITC straight in 4B(1) (Rules 38 / 42 / 43, s.17(5)) or
   4B(2) and the books did not: that month's (quarter's) 4B(1) + 4B(2) must hold at least the difference on every head.
@@ -1606,3 +1611,50 @@ Kunal (18 Dec 2026): Rule 86B is checked with no human effort, and any shortfall
   line on Overview and Review.
 - Workings locked before `R86B_FROM` (`payables.ts`) keep no Rule 86B line while locked.
 - Check: `node scripts/verify-gstr9-rule86b.mjs`.
+
+## 25. Under review nobody edits; Return for changes (14 Dec 2026, applied 19 Dec 2026)
+
+Kunal: "when any GST manager reviews, no one can make any changes unless it
+gives back to the respective person; each stage shall have stricter
+validation controls." Migration `20261219220000_annual_return_review_lock.sql` (written 14 Dec as 20261217140000, applied 19 Dec on top of §22),
+tests `supabase/tests/full_schema/test_90_annual_review_lock.sql`.
+
+**Who edits the sheets** (`annual_return_edit_refusal` in the database, read by
+the save trigger `annual_return_docs_guard` and the capital goods register;
+`editAccess` in `signoffFlow.ts`, `reviewBlock` in the workspace):
+
+| Stage | Who may edit |
+|---|---|
+| Not started / Preparing | the GST team (team prepare, as before) |
+| Prepared / Verified | nobody: preparer, verifier and Firm Admin alike |
+| Returned for changes | only the person it went to (the allotted preparer or verifier; follows a re-allotment) |
+| Locked | nobody; Unlock puts it back to Verified, still frozen, so it must then be returned |
+
+The one write let through under review: the Table 17 / books-vs-portal stamps
+(`selfcheck.hsnCheck`, `.tieCheck`) that Verify and Lock write just before they
+land, only by someone who may sign that step, the answers and submission
+untouched. Payment set-offs stay open, as after the lock.
+
+**Steps**
+
+- *Start review* (`start_review`): the verifier (or a Review & lock holder) at
+  Prepared, a Review & lock holder at Verified. Records `review_started_*` /
+  `review_step`; from then the signer can no longer withdraw.
+- *Return for changes* (`send_back`): reason of 10+ characters, to the
+  preparer (or, from Verified, the verifier), recorded as
+  `returned_to_user_id` / `returned_to_name` / `returned_by` and in the
+  working's history. Duty `return_annual_working`, or the allotted verifier at
+  Prepared; at Verified also the person who verified it or a holder of
+  `withdraw_annual_verification` (§22).
+- *Mark prepared* again after a return: only the person it went to, with a
+  note of what changed (10+). *Verify* again after a return to the verifier:
+  only them, with a note.
+- *Verify* and *Review & lock* also need the preparer's self-validation on
+  record with nothing open (`annual_return_submitted_problem`); a working
+  prepared before the self-validation existed must be returned.
+- *Review & lock* is refused while the working is returned (no override); an
+  override reason and an unlock reason need 10+ characters.
+
+Duties, never roles: `review_lock_annual`, `return_annual_working`,
+`allot_annual` (withdraw another person's sign-off before review starts),
+`override_annual_signoff`, `unlock_sheets`.

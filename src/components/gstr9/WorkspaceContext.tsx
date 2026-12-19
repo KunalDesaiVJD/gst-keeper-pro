@@ -45,8 +45,9 @@ import {
   type SignoffRow,
   SourceLockedError,
   YearLockedError,
+  InReviewError,
 } from '@/lib/gstr9/store';
-import { toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
+import { editAccess, toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
 import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
@@ -99,6 +100,11 @@ export interface WorkspaceValue {
    * Change a sheet; it autosaves. `action` labels the change in the revision
    * log (default "Edited"); `archive` keeps the replaced version as a snapshot.
    */
+  /**
+   * `stamp`: the Table 17 / books-vs-portal stamps on the self-validation sheet that
+   * Verify and Lock write just before they land; the only write allowed while the
+   * working is verified or under review (the database lets it through alone).
+   */
   update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string; stamp?: boolean }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
   /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
@@ -112,8 +118,14 @@ export interface WorkspaceValue {
    * person who verified withdraws the verification (DB: ANNUAL_RETURN_FROZEN).
    */
   frozen: boolean;
-  /** Locked, verified, or a client login: nothing is editable. */
+  /** Locked, verified, under review (not returned to me), or a client login: nothing is editable. */
   readOnly: boolean;
+  /**
+   * Why a staff user cannot edit the open working now (20261219220000): it is
+   * submitted / verified and under review, or returned to someone else for
+   * changes. Null when they can, or when it is locked (`locked` says that).
+   */
+  reviewBlock: string | null;
   /** A staff login (clients get a read-only view). Staff can record set-offs even after the lock. */
   isStaff: boolean;
   canUnlock: boolean;
@@ -128,7 +140,7 @@ export interface WorkspaceValue {
    * save everything first; verify also refuses with an open difference.
    */
   signoff: (
-    action: 'prepare' | 'withdraw_prepared' | 'verify' | 'withdraw_verified' | 'send_back',
+    action: 'prepare' | 'withdraw_prepared' | 'start_review' | 'verify' | 'withdraw_verified' | 'send_back',
     opts?: { note?: string; returnTo?: 'preparer' | 'verifier'; changesAck?: number },
   ) => Promise<void>;
   /** The signed-in user as the sign-off rules see them. */
@@ -254,8 +266,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     financialYear,
     registrationDate: client.registration_date,
     registrationCancellationDate: client.registration_cancellation_date,
-    inactiveFrom: client.inactive_from,
-  }), [financialYear, client.registration_date, client.registration_cancellation_date, client.inactive_from]);
+    // Inactive at hand is about return filing only, never GSTR-9 / 9C (the firm, 19 Dec 2026).
+  }), [financialYear, client.registration_date, client.registration_cancellation_date]);
   const activeMonths = activeSpan.months;
   // A locked (reviewed) working keeps Table 12 on the rule it was reviewed under (engine: t12Legacy).
   const t12Legacy = t12LegacyFor(period);
@@ -374,7 +386,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         return true;
       } catch (e) {
         toast.error(e instanceof YearLockedError
-          ? 'The capital goods register was not saved: the year of that sale or purchase is verified or locked.'
+          ? 'The capital goods register was not saved: the year of that sale or purchase is locked, verified or under review (it must be returned for changes first).'
           : 'The capital goods register was not saved: ' + (e instanceof Error ? e.message : String(e)));
         await reloadCapitalGoods();
         return false;
@@ -490,6 +502,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
             await reload();
             return false;
           }
+          if (e instanceof InReviewError) {
+            toast.error(`Your unsaved changes could not be saved. ${e.message}`);
+            await reload();
+            return false;
+          }
           dirty.current.add(key);
           if (labels) pendingActions.current.set(key, labels);
           setSaveState('error');
@@ -567,13 +584,16 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
 
   const locked = period?.status === 'locked';
   const frozen = !locked && !!period?.verified_at;
-  const readOnly = locked || frozen || !isStaff;
+  // Under review nobody edits until the reviewer returns it to them (signoffFlow.editAccess; the database holds the same).
+  const access = useMemo(() => editAccess(toSignoffState(period), me), [period, me]);
+  const reviewBlock = !locked && !frozen && isStaff && !access.ok ? access.reason ?? 'Under review.' : null;
+  const readOnly = locked || frozen || !isStaff || !!reviewBlock;
   const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
     if (!docsRef.current) return;
-    // Review & lock's own check stamp may land on a verified working (the database lets that alone through).
-    if (readOnly && !(opts?.stamp && frozen && isStaff)) return;
+    // Verify's and Review & lock's own check stamps may land on a working under review (the database lets that alone through).
+    if (readOnly && !(opts?.stamp && key === 'selfcheck' && isStaff && !locked)) return;
     const changed = updater(docsRef.current[key]);
     // The grids already keep these cells read-only; this catches any other way in (paste, a reset, a restore).
     if (!canEditSource && lockedChanges(key, docsRef.current[key], changed).length) {
@@ -595,7 +615,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, frozen, isStaff, canEditSource, can, schedule]);
+  }, [readOnly, isStaff, locked, canEditSource, can, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -822,6 +842,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     locked,
     frozen,
     readOnly,
+    reviewBlock,
     isStaff,
     canUnlock: canUnlockSheets(),
     setStatus,

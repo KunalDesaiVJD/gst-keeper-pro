@@ -17,18 +17,27 @@
 //              verification, or one they signed), and only with a reason.
 //   Unlock   — back to Verified; the Firm Admin, a GST manager or the
 //              unlock-sheets permission, with a reason.
+//
+// Under review (Kunal, 14 Dec 2026; 20261219220000): once it is marked
+// prepared nobody edits the working — preparer, verifier and managers alike —
+// until a reviewer returns it for changes to a named person, who alone edits
+// it and submits it again with a note of what changed. "Start review" claims
+// the review; from then the signer can no longer withdraw. Duties, never
+// roles: review_lock_annual, return_annual_working, allot_annual,
+// override_annual_signoff, unlock_sheets.
 
 import type { AllotSkip, AnnualReturnPeriod, PeriodStatus } from './store';
 
 export type Stage = 'not_started' | 'preparing' | 'sent_back' | 'prepared' | 'verified' | 'locked';
 export type Slot = 'preparer' | 'verifier' | 'reviewer';
 export type Step = 'prepare' | 'verify' | 'review';
-export type SignoffAction = 'prepare' | 'withdraw_prepared' | 'verify' | 'withdraw_verified' | 'send_back';
+export type SignoffAction = 'prepare' | 'withdraw_prepared' | 'start_review' | 'verify' | 'withdraw_verified' | 'send_back';
 
 export interface Person { id: string; name: string }
 export interface Stamp { id: string | null; name: string; at: string; note: string | null; role: string | null }
 export interface Override { kind: 'legacy' | 'skip_verify' | 'same_person'; by?: string; at?: string; reason: string }
-export interface Returned { to: 'preparer' | 'verifier'; by: string; at: string; note: string | null }
+export interface Returned { to: 'preparer' | 'verifier'; by: string; at: string; note: string | null; /** The named person it went to (follows a re-allotment). */ person: Person | null }
+export interface Review { by: Person; at: string; step: 'verify' | 'lock' }
 export interface SignoffChanges { sincePrepared: number; sinceVerified: number; lastAt: string | null; lastBy: string | null }
 
 /** Everything the screens need about one working's allotment and sign-off. */
@@ -51,6 +60,8 @@ export interface SignoffState {
   /** The review & lock. */
   locked: Stamp | null;
   returned: Returned | null;
+  /** A review in progress (Start review), or null. */
+  review: Review | null;
   overrides: Override[];
   changesAtVerify: number | null;
   changesAtLock: number | null;
@@ -66,8 +77,10 @@ export interface SignoffActor {
   isStaff: boolean;
   /** Holds review_lock_annual: verifies any working, reviews & locks, withdraws or sends back others' sign-offs. */
   mayReview: boolean;
-  /** Holds allot_annual: allots the preparer, verifier and reviewer. */
+  /** Holds allot_annual: allots the preparer, verifier and reviewer; withdraws others' sign-offs before a review starts. */
   canAllot: boolean;
+  /** Holds return_annual_working: returns a working under review to its preparer or verifier for changes. */
+  mayReturn: boolean;
   /** Holds override_annual_signoff: locks past the three-person rule, with a reason. */
   mayOverride: boolean;
   /** Holds withdraw_annual_verification: withdraws or sends back a verification another person gave, with a reason. */
@@ -84,6 +97,8 @@ export type SignoffPeriod = Pick<AnnualReturnPeriod,
   | 'preparer_id' | 'preparer_name' | 'preparer_allotted_at' | 'verifier_id' | 'verifier_name' | 'reviewer_id' | 'reviewer_name'
   | 'allotted_at' | 'allotted_by_name'
   | 'returned_to' | 'returned_by_name' | 'returned_at' | 'returned_note'
+  | 'returned_to_user_id' | 'returned_to_name'
+  | 'review_started_by' | 'review_started_by_name' | 'review_started_at' | 'review_step'
   | 'signoff_overrides' | 'changes_at_verify' | 'changes_at_lock'>;
 
 export const stageOf = (
@@ -131,7 +146,17 @@ export function toSignoffState(
     locked: status === 'locked'
       ? stamp(p?.reviewed_by, p?.reviewed_by_name ?? p?.locked_by, p?.reviewed_at ?? p?.locked_at, p?.review_note, p?.reviewed_role)
       : null,
-    returned: returnedTo && p?.returned_at ? { to: returnedTo, by: p.returned_by_name || '—', at: p.returned_at, note: p.returned_note ?? null } : null,
+    returned: returnedTo && p?.returned_at
+      ? {
+          to: returnedTo, by: p.returned_by_name || '—', at: p.returned_at, note: p.returned_note ?? null,
+          person: returnedTo === 'verifier'
+            ? person(p.verifier_id, p.verifier_name) ?? person(p.returned_to_user_id, p.returned_to_name)
+            : person(p.preparer_id, p.preparer_name) ?? person(p.returned_to_user_id, p.returned_to_name),
+        }
+      : null,
+    review: status !== 'locked' && p?.review_started_at && p.review_started_by && (p.review_step === 'verify' || p.review_step === 'lock')
+      ? { by: { id: p.review_started_by, name: p.review_started_by_name || '—' }, at: p.review_started_at, step: p.review_step }
+      : null,
     overrides: overridesOf(p?.signoff_overrides),
     changesAtVerify: p?.changes_at_verify ?? null,
     changesAtLock: p?.changes_at_lock ?? null,
@@ -169,7 +194,17 @@ export const ownerOf = (s: SignoffState): Owner => {
   return slot === 'preparer' ? { kind: 'unallotted' } : { kind: 'managers', slot };
 };
 
-export interface Can { ok: boolean; reason?: string; /** Lock: the Firm Admin may go ahead with a reason; withdraw_verified: another's verification, with a reason. */ override?: string }
+export interface Can {
+  ok: boolean;
+  reason?: string;
+  /** Lock: the Firm Admin may go ahead with a reason; withdraw_verified: another's verification, with a reason. */
+  override?: string;
+  /** After a return for changes: a note of what changed is required (10+ characters). */
+  needsNote?: string;
+}
+
+/** The least a reason has to say (return for changes, a resubmission, unlock, override): as the database. */
+export const MIN_REVIEW_NOTE = 10;
 
 const yes: Can = { ok: true };
 const no = (reason: string): Can => ({ ok: false, reason });
@@ -189,20 +224,46 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
     case 'allot':
       return me.canAllot ? yes : no('Allotting needs the duty Allot annual workings.');
     case 'prepare':
-      if (s.verified) return no('It is verified — withdraw the verification first.');
+      if (s.verified) return no('It is verified — it can only come back by a return for changes.');
+      if (s.prepared) return no('It is already submitted for verification.');
       if (!s.sheets) return no('Nothing has been saved in the working yet.');
       if (isMe(s.verifier)) return no('You are allotted to verify this — someone else must prepare it.');
       if (isMe(s.reviewer)) return no('You are allotted to review this — someone else must prepare it.');
+      if (s.returned?.to === 'preparer') {
+        if (s.returned.person && !isMe(s.returned.person)) return no(`It was returned to ${displayName(s.returned.person.name)} for changes; only they can submit it again.`);
+        return { ok: true, needsNote: 'It was returned for changes — say what you changed.' };
+      }
       // Anyone on the GST team may mark it prepared, also for the allotted preparer (DB: 20261124100000).
       return yes;
     case 'withdraw_prepared':
-      if (!s.prepared) return no('It is not marked prepared.');
-      if (s.verified) return no('It is verified — withdraw the verification first.');
-      return isMe(s.prepared) || me.mayReview ? yes : no(`Only ${displayName(s.prepared.name)} (who marked it prepared) or a GST manager can withdraw it.`);
+      if (!s.prepared || s.returned) return no('It is not marked prepared.');
+      if (s.verified) return no('It is verified — it can only come back by a return for changes.');
+      if (s.review) return no(`${displayName(s.review.by.name)} started reviewing it — ask them to return it for changes.`);
+      return isMe(s.prepared) || me.canAllot ? yes : no(`Only ${displayName(s.prepared.name)} (who marked it prepared) or someone with the duty Allot annual workings can withdraw it.`);
+    case 'start_review': {
+      if (!s.prepared || s.returned) return no('It is not submitted for review.');
+      const step = s.verified ? 'lock' : 'verify';
+      if (s.review && s.review.step === step && isMe(s.review.by)) return no('You are already reviewing it.');
+      if (step === 'lock') {
+        if (!me.mayReview) return no('Reviewing and locking needs the duty Review & lock annual workings.');
+      } else {
+        if (isMe(s.reviewer)) return no('You are allotted to review it — someone else must verify it.');
+        if ((isMe(s.prepared) || isMe(s.preparer)) && !me.mayReview) return no('You prepared it — someone else must review it.');
+        if (!isMe(s.verifier) && !me.mayReview) {
+          return no(s.verifier ? `Allotted to ${displayName(s.verifier.name)} to verify.` : 'No verifier is allotted — someone with the duty Review & lock annual workings reviews it.');
+        }
+      }
+      return yes;
+    }
     case 'verify':
       if (!s.prepared) return no('It has to be prepared first.');
       if (s.verified) return no('It is already verified.');
       if (isMe(s.reviewer)) return no('You are allotted to review it — someone else must verify it.');
+      if (s.returned) {
+        if (s.returned.person && !isMe(s.returned.person)) return no(`It was returned to ${displayName(s.returned.person.name)} for changes; only they can verify it again.`);
+        if (isMe(s.prepared) || isMe(s.preparer)) return no('You prepared it — someone else must verify it.');
+        return { ok: true, needsNote: 'It was returned for changes — say what you changed or checked.' };
+      }
       if (isMe(s.prepared) || isMe(s.preparer)) {
         const self = isMe(s.prepared) ? 'You prepared it' : 'You are allotted to prepare it';
         // A GST manager / the Firm Admin may verify their own preparation, with a reason (DB: 20261124120000).
@@ -218,17 +279,20 @@ export function can(s: SignoffState, me: SignoffActor, action: SignoffAction | '
     // withdraws it; anyone else needs the duty Withdraw another's verification and a reason (DB: 20261219200000).
     case 'withdraw_verified':
       if (!s.verified) return no('It is not verified.');
+      if (s.review) return no(`${displayName(s.review.by.name)} started reviewing it — ask them to return it for changes.`);
       if (isMe(s.verified)) return yes;
       return me.mayWithdrawOthers
         ? { ok: true, override: `${displayName(s.verified.name)} verified it, so withdrawing their verification needs a reason.` }
         : no(`Only ${displayName(s.verified.name)} (who verified it) can withdraw the verification.`);
     case 'send_back':
-      if (!s.prepared) return no('It is not prepared yet, so there is nothing to send back.');
-      if (!s.verified) return isMe(s.verifier) || me.mayReview ? yes : no('Only the verifier or a GST manager can send it back.');
-      return isMe(s.verified) || me.mayWithdrawOthers ? yes : no(`Only ${displayName(s.verified.name)} (who verified it) can send it back; ask them to withdraw the verification.`);
+      if (!s.prepared) return no('It is not submitted yet, so there is nothing to return.');
+      if (!s.verified) return isMe(s.verifier) || me.mayReturn ? yes : no('Only the verifier or someone with the duty Return annual workings for changes can return it.');
+      return isMe(s.verified) || me.mayWithdrawOthers || me.mayReturn ? yes
+        : no(`Only ${displayName(s.verified.name)} (who verified it) or someone with the duty Return annual workings for changes can return a verified working.`);
     case 'lock': {
-      if (!me.mayReview) return no('Only a GST manager or the Firm Admin can review and lock the year.');
+      if (!me.mayReview) return no('Reviewing and locking needs the duty Review & lock annual workings.');
       if (!s.prepared) return no('It has to be prepared and verified first.');
+      if (s.returned) return no(`It is returned to ${displayName(s.returned.person?.name ?? `the ${s.returned.to}`)} for changes — it can be locked only after it is submitted and verified again.`);
       const problem = !s.verified ? 'It has not been verified.'
         : isMe(s.verified) || isMe(s.verifier) ? 'You verified it — a third person must review it.'
           : isMe(s.prepared) || isMe(s.preparer) ? 'You prepared it — a third person must review it.'
@@ -264,6 +328,30 @@ export const isMyTurn = (s: SignoffState, me: SignoffActor | null): boolean => i
 /** Allotted to me in any slot, and not locked. */
 export const isMine = (s: SignoffState, me: SignoffActor | null): boolean =>
   !!me && s.stage !== 'locked' && [s.preparer, s.verifier, s.reviewer].some((p) => p?.id === me.id);
+
+/**
+ * Whether `me` may edit the working's sheets now, and why not (mirrors the
+ * database's annual_return_edit_refusal, 20261219220000): preparing — the
+ * team; submitted or verified — nobody; returned for changes — only the person
+ * it was returned to; locked — nobody.
+ */
+export const editAccess = (s: SignoffState, me: Pick<SignoffActor, 'id' | 'isStaff'> | null): { ok: boolean; reason?: string } => {
+  if (!me?.isStaff) return { ok: false, reason: 'Read only.' };
+  if (s.stage === 'locked') return { ok: false, reason: 'Reviewed & locked: unlock it, then return it for changes to edit.' };
+  if (s.returned) {
+    const p = s.returned.person;
+    if (!p || p.id === me.id) return { ok: true };
+    return { ok: false, reason: `Returned to ${displayName(p.name)} for changes: only they can edit it until they submit it again.` };
+  }
+  if (s.prepared) {
+    const who = s.review ? ` ${displayName(s.review.by.name)} is reviewing it.` : '';
+    return {
+      ok: false,
+      reason: `${s.verified ? 'Verified and waiting for review & lock' : 'Submitted for verification'}: nobody can edit it until the reviewer returns it for changes.${who}`,
+    };
+  }
+  return { ok: true };
+};
 
 /** When the current stage began (for "days in stage"). */
 export const stageStartedAt = (s: SignoffState): string | null => {
@@ -311,7 +399,7 @@ export type StageTone = 'outline' | 'warning' | 'destructive' | 'info' | 'defaul
 export const STAGE_META: Record<Stage, { label: string; tone: StageTone }> = {
   not_started: { label: 'Not started', tone: 'outline' },
   preparing: { label: 'Preparing', tone: 'warning' },
-  sent_back: { label: 'Sent back', tone: 'destructive' },
+  sent_back: { label: 'Returned for changes', tone: 'destructive' },
   prepared: { label: 'Prepared', tone: 'info' },
   verified: { label: 'Verified', tone: 'default' },
   locked: { label: 'Locked', tone: 'success' },
@@ -353,10 +441,12 @@ export const stageSentence = (s: SignoffState, opts: { notes?: boolean } = {}): 
       const role = l?.role ? ` (${ROLE_WORD[l.role] ?? l.role})` : '';
       return l ? `Reviewed & locked by ${displayName(l.name)}${role} · ${fmtDay(l.at)}` : 'Reviewed & locked';
     }
-    case 'verified': return `Verified by ${displayName(s.verified?.name)}${selfVerified(s) ? ' (who also prepared it)' : ''} · ${fmtDay(s.verified?.at)}`;
-    case 'prepared': return `Prepared by ${displayName(s.prepared?.name)} · ${fmtDay(s.prepared?.at)}`;
-    case 'sent_back':
-      return `Sent back to the ${s.returned?.to === 'verifier' ? 'verifier' : 'preparer'} by ${displayName(s.returned?.by)} · ${fmtDay(s.returned?.at)}${q(s.returned?.note)}`;
+    case 'verified': return `Verified by ${displayName(s.verified?.name)}${selfVerified(s) ? ' (who also prepared it)' : ''} · ${fmtDay(s.verified?.at)}${s.review ? ` · under review by ${displayName(s.review.by.name)}` : ''}`;
+    case 'prepared': return `Prepared by ${displayName(s.prepared?.name)} · ${fmtDay(s.prepared?.at)}${s.review ? ` · under review by ${displayName(s.review.by.name)}` : ''}`;
+    case 'sent_back': {
+      const to = s.returned?.person ? displayName(s.returned.person.name) : `the ${s.returned?.to === 'verifier' ? 'verifier' : 'preparer'}`;
+      return `Returned for changes to ${to} by ${displayName(s.returned?.by)} · ${fmtDay(s.returned?.at)}${q(s.returned?.note)}`;
+    }
     case 'preparing': return s.preparer ? `Being prepared by ${displayName(s.preparer.name)}` : 'Being prepared';
     default: return 'Not started';
   }

@@ -117,27 +117,28 @@ own Settings as in step 3.
 
 ## Updates: how they reach every PC
 
-- **Who publishes:** whoever maintains GST Keeper pushes a tag
-  `helper-v<version>` (the version in `helper/package.json`, e.g.
-  `helper-v0.3.0`). The GitHub Action **Helper release**
-  (`.github/workflows/helper-release.yml`) builds the installer on Windows,
-  runs the end-to-end check, and publishes a GitHub Release with
-  `GSTKeeperHelper-Setup.exe`, the zip and `latest.yml`.
-- **How PCs pick it up:** every installed Helper checks GitHub 20 seconds after
-  it starts and then every 4 hours, downloads a newer version in the
-  background, and installs it the next time the Helper quits or restarts. When
-  one is ready the tray shows **Restart to update** and Windows shows a notice.
-  GST Keeper pages reconnect by themselves after the restart.
-- **A new extension version:** change `extension/` as always, bump
-  `helper/package.json`'s version, and push the tag. The Helper carries the
-  repository's `extension/` at that tag. The app's `MIN_EXTENSION_VERSION`
-  check sees the built-in extension's version, as it does for Chrome.
-- The install link in GST Keeper is the build setting `VITE_HELPER_DOWNLOAD_URL`
-  (Vercel → Settings → Environment Variables), e.g.
-  `https://github.com/<owner>/<repo>/releases/latest/download/GSTKeeperHelper-Setup.exe`.
-  Unset = no button.
-- electron-updater reads the repository's **latest** GitHub release, so the
-  newest release of this repository must stay a Helper release.
+- **Who publishes:** nobody by hand. A merged change to `helper/` or
+  `extension/` on main runs the GitHub Action **Helper release**
+  (`.github/workflows/helper-release.yml`): it bumps the patch version, builds
+  the installer on Windows, runs the end-to-end check, publishes a GitHub
+  Release (`GSTKeeperHelper-Setup.exe`, the zip, `latest.yml`) and copies the
+  installer, its blockmap and `latest.yml` into the firm's own Supabase Storage
+  (public bucket `helper-releases`, `latest.yml` last).
+- **Where PCs update from:** the firm's own storage first (office networks
+  often drop GitHub with `net::ERR_CONNECTION_RESET`), GitHub second, each tried
+  three rounds. A check runs 20 seconds after start and every hour; a failed
+  one again after 10 minutes. The update downloads in the background and
+  installs when no portal window is open.
+- **On screen in GST Keeper:** as soon as a newer Helper is out, a window
+  offers **Update now** (Helper 0.4.16 on: it downloads and restarts),
+  **Download installer** (from the firm's storage) and the GitHub release page.
+  Each PC may skip it twice; after that it cannot be closed until the Helper is
+  updated (`src/components/layout/HelperUpdateGate.tsx`).
+- The installer link in GST Keeper is the firm's storage
+  (`<VITE_SUPABASE_URL>/storage/v1/object/public/helper-releases/GSTKeeperHelper-Setup.exe`);
+  `VITE_HELPER_DOWNLOAD_URL` (the GitHub address) is the second route.
+- The project's storage upload limit must hold the installer (~125 MB); the
+  release raises it to 500 MB through the management API when lower.
 
 ## How it works (for developers)
 

@@ -123,7 +123,8 @@ export function applicability(i: ApplicabilityInput): Applicability {
     financialYear: i.financialYear,
     registrationDate: i.registrationDate,
     registrationCancellationDate: i.registrationCancellationDate,
-    inactiveFrom: i.inactiveFrom,
+    // "Inactive at hand" (and its Inactive from date) is about return filing only, never GSTR-9 / 9C
+    // (the firm, 19 Dec 2026): the year's period ends only at the registration's cancellation.
   });
   const none = (why: string): Applicability => ({ gstr9: 'not_applicable', gstr9c: 'not_applicable', file9: false, file9c: false, notApplicable: why, period, thresholds });
 

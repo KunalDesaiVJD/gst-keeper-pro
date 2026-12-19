@@ -217,6 +217,7 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['edit_annual_additional_liability', 'annual', 'sensitive', 'Additional liability in GSTR-9', 'module_annual_return', FA_GM, "Declare in GSTR-9 Table 4 a supply the GSTR-1 / 3B left out, its tax paid by DRC-03"],
   // Annual return: seeded by 20261219200000_annual_return_verified_freeze.sql
   ['withdraw_annual_verification', 'annual', 'critical', "Withdraw another's verification", 'module_annual_return', FA, 'Withdraw, or send back, a GSTR-9 / 9C verification another person gave, with a reason (otherwise only the verifier can)'],
+  ['return_annual_working', 'annual', 'sensitive', 'Return annual workings for changes', 'module_annual_return', FA_GM, 'Return a GSTR-9 / 9C working under review to its preparer or verifier for changes; only that person can edit it until they submit it again'],
   // Sign-in security: seeded by 20261219230500_phone_app_foundations.sql (checked by auth-session at a phone sign-in)
   ['use_phone_app', 'security', 'routine', 'Use the phone app', null, ALL, 'Sign in to GST Keeper on a phone; pulling from and pushing to the GST portal stays on the desktop'],
 ];
