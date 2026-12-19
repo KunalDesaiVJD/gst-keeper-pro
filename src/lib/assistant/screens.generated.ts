@@ -91,18 +91,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "sections": []
  },
  {
-  "route": "/my-work",
-  "menu": null,
-  "component": "MyWorkPage",
-  "staffOnly": true,
-  "redirectsTo": null,
-  "title": "My work",
-  "subtitle": "Notices assigned to you, GSTR-9 workings and approvals waiting on you, items returned to you and your tasks",
-  "tabs": [],
-  "buttons": [],
-  "sections": []
- },
- {
   "route": "/more",
   "menu": null,
   "component": "MorePage",
@@ -111,7 +99,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "title": null,
   "subtitle": null,
   "tabs": [],
-  "buttons": [],
+  "buttons": [
+   "Cancel",
+   "Continue"
+  ],
   "sections": []
  },
  {
@@ -172,18 +163,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": true,
   "redirectsTo": null,
   "title": "Clients",
-  "subtitle": "Your client database",
+  "subtitle": "Manage your client database",
   "tabs": [
    "Clients",
    "Services",
-   "Credentials",
-   "GST portal login saved",
-   "No GST portal login",
-   "E-invoice clients",
-   "Approaching threshold",
-   "Should be e-invoice",
-   "Reset app password",
-   "Delete client"
+   "Credentials"
   ],
   "buttons": [
    "Add Client",
@@ -447,7 +431,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "History",
    "Send to Firm Admin",
    "Approve",
-   "Reject"
+   "Reject",
+   "Cancel",
+   "Attach and mark Filed"
   ],
   "sections": []
  },
@@ -2025,7 +2011,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "Add Employee",
-   "Cancel"
+   "Cancel",
+   "with"
   ],
   "sections": []
  },
@@ -2039,10 +2026,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": "Each employee gets a role, any extra permissions you give them, and, if you choose, only the clients allotted to them",
   "tabs": [],
   "buttons": [
-   "Cancel",
-   "Save",
    "Add",
    "Delete",
+   "Save",
+   "Cancel",
+   "with",
    "Same as filed"
   ],
   "sections": []
@@ -2132,10 +2120,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": "User Control",
     "tabs": [],
     "buttons": [
-     "Cancel",
-     "Save",
      "Add",
      "Delete",
+     "Save",
+     "Cancel",
+     "with",
      "Untick",
      "Refresh",
      "Reset authenticator",

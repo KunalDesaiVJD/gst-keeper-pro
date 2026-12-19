@@ -4,5 +4,5 @@
 export const EDGE_FUNCTIONS = [
   'ai-key', 'auth-session', 'bu-confirm-code', 'client-password-reset', 'doc-open',
   'engagement-letter', 'gst-assistant', 'gst-push', 'notice-ai', 'notice-appeal-ai',
-  'notice-link-ai', 'queue-gst-reminders', 'send-gst-email',
+  'notice-link-ai', 'push-notify', 'queue-gst-reminders', 'send-gst-email',
 ];

@@ -1,5 +1,6 @@
 {
   "imports": {
-    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.76.1"
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.76.1",
+    "@simplewebauthn/server": "npm:@simplewebauthn/server@14.2.1"
   }
 }

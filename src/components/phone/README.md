@@ -64,3 +64,9 @@ feature is not done until it works, and looks right, on the phone too.
   `vercel.json` allows the camera to the app itself (`camera=(self)`).
 - **My work** (`/my-work`, `src/lib/myWork.ts`) is the phone's second tab:
   what is on the signed-in person, read from the places that own it.
+- **Face ID (Phase 6)**: a sign-off or approval sheet confirms with Face ID /
+  fingerprint by giving `DecisionSheet` a `confirmIdentity` (what is
+  confirmed); elsewhere use `useIdentityConfirm()` from
+  `src/components/auth/IdentityConfirm.tsx`. The password is always the
+  fallback. Phone notifications: `PushToggle` (on More). See §11 and §12 of
+  `docs/LOGIN_SECURITY.md`.

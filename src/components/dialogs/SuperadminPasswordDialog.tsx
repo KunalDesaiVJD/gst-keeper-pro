@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
+import { Fingerprint, ShieldCheck } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { biometricName, confirmWithPasskey, isPasskeyCancel, passkeyErrorMessage, passkeyReadyHere } from '@/lib/passkeys';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -21,15 +23,42 @@ interface SuperadminPasswordDialogProps {
 /**
  * Asks the Firm Admin for their own password before a change only they may
  * make (giving or taking away the GST Manager level). The database checks
- * the password; this only collects it.
+ * the password; this only collects it. With a passkey on this device the
+ * Firm Admin may confirm with Face ID / fingerprint instead (19 Dec 2026):
+ * onConfirm then gets a one-time confirmation token, which the database's
+ * password check accepts in place of the password (auth_passkey_confirm_take,
+ * docs/LOGIN_SECURITY.md §11).
  */
 const SuperadminPasswordDialog: React.FC<SuperadminPasswordDialogProps> = ({
   open, title, description, confirmText = 'Confirm', onOpenChange, onConfirm,
 }) => {
+  const { user } = useAuth();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [passkeyHere, setPasskeyHere] = useState(false);
+  const [bioError, setBioError] = useState<string | null>(null);
 
-  useEffect(() => { if (!open) { setPassword(''); setBusy(false); } }, [open]);
+  useEffect(() => { if (!open) { setPassword(''); setBusy(false); setBioError(null); } }, [open]);
+  useEffect(() => {
+    if (!open || !user) return;
+    let live = true;
+    void passkeyReadyHere(user.id).then((v) => { if (live) setPasskeyHere(v); });
+    return () => { live = false; };
+  }, [open, user]);
+
+  const withPasskey = async () => {
+    if (busy) return;
+    setBusy(true);
+    setBioError(null);
+    try {
+      const token = await confirmWithPasskey(title);
+      if (await onConfirm(token)) onOpenChange(false);
+    } catch (e) {
+      setBioError(isPasskeyCancel(e) ? null : passkeyErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,12 +84,21 @@ const SuperadminPasswordDialog: React.FC<SuperadminPasswordDialogProps> = ({
               {description || 'Only the Firm Admin can give or take away the GST Manager level. Enter your password to confirm.'}
             </DialogDescription>
           </DialogHeader>
+          {passkeyHere ? (
+            <div className="pt-4">
+              <Button type="button" className="w-full gap-2" onClick={() => void withPasskey()} disabled={busy}>
+                <Fingerprint className="h-4 w-4" /> {confirmText} with {biometricName()}
+              </Button>
+              {bioError ? <p className="mt-2 text-xs text-destructive">{bioError}</p> : null}
+              <p className="mt-3 text-center text-xs text-muted-foreground">or with your password</p>
+            </div>
+          ) : null}
           <div className="space-y-2 py-4">
             <Label htmlFor="superadmin-password">Your password</Label>
             <PasswordInput
               id="superadmin-password"
               autoComplete="current-password"
-              autoFocus
+              autoFocus={!passkeyHere}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
