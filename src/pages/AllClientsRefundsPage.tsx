@@ -42,10 +42,12 @@ import { istToday } from '@/lib/noticeFacts';
 import { fmtDate, plural } from '@/lib/noticeFormat';
 import { stageLabel } from '@/lib/noticeStages';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { RefundsPhone } from '@/pages/phone/notices/RefundsPhone';
 
 const LEGEND: Tone[] = ['full', 'part', 'won', 'appeal', 'rejected', 'action', 'open', 'withdrawn'];
 
-const AllClientsRefundsPage: React.FC = () => {
+const AllClientsRefundsDesktop: React.FC = () => {
   const { isStaffRole, canExportData, canEditNoticeStatus } = useAuth();
   const navigate = useNavigate();
   const [sp, setSp] = useSearchParams();
@@ -265,6 +267,13 @@ const AllClientsRefundsPage: React.FC = () => {
       )}
     </NoticesShell>
   );
+};
+
+const AllClientsRefundsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <RefundsPhone /> : <AllClientsRefundsDesktop />;
 };
 
 export default AllClientsRefundsPage;

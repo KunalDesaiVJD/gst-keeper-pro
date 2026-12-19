@@ -47,6 +47,8 @@ import { cn } from '@/lib/utils';
 import { refundIndexKey, useRefundIndex } from '@/components/notices/reports/ledgerData';
 import { RefundWhenChip } from '@/components/notices/reports/RefundBits';
 import { appealOfPaper, appealViewHref, appealsShown, useCaseAppeals } from '@/lib/noticeAppeals';
+import { useDevice } from '@/lib/device';
+import { NoticeCasePhone } from '@/pages/phone/notices/NoticeCasePhone';
 
 type LitField = { key: OverviewKey; label: string; fmt?: (v: string) => string; mono?: boolean; big?: boolean };
 /** The facts in three groups (27 October 2026): what is disputed, the money, who is dealing with it. */
@@ -113,7 +115,7 @@ export const CaseFactsGrid: React.FC<{ ov: CaseOverview | undefined; exposure?: 
   );
 };
 
-const NoticeCasePage: React.FC = () => {
+const NoticeCaseDesktop: React.FC = () => {
   const { clientId = '', caseKey: rawKey = '' } = useParams();
   const caseKey = decodeURIComponent(rawKey);
   const { isStaffRole, user } = useAuth();
@@ -370,5 +372,12 @@ function Toggle<T extends string>({ label, value, onChange, options }: { label: 
     </div>
   );
 }
+
+const NoticeCasePage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <NoticeCasePhone /> : <NoticeCaseDesktop />;
+};
 
 export default NoticeCasePage;

@@ -27,8 +27,10 @@ import { AttentionTiles, HomeFooter, MyWork, isWhen, isWho, sumCounts, useWhoCou
 import { useCaseCounts } from '@/lib/noticeCases';
 import { AutopilotLine } from '@/components/notices/command/CommandCards';
 import { masterForRpc, useMaster } from '@/lib/masterFilters';
+import { useDevice } from '@/lib/device';
+import { NoticesHomePhone } from '@/pages/phone/notices/NoticesHomePhone';
 
-const NoticesDashboardPage: React.FC = () => {
+const NoticesDashboardDesktop: React.FC = () => {
   const { isStaffRole, user, can, canEditNoticeStatus } = useAuth();
   const qc = useQueryClient();
   const [sp, setSp] = useSearchParams();
@@ -91,6 +93,13 @@ const NoticesDashboardPage: React.FC = () => {
       <HomeFooter counts={counts.data} master={m} />
     </NoticesShell>
   );
+};
+
+const NoticesDashboardPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <NoticesHomePhone /> : <NoticesDashboardDesktop />;
 };
 
 export default NoticesDashboardPage;

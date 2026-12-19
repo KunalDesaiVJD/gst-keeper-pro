@@ -33,11 +33,13 @@ import { clockWhen } from '@/components/litigation/matters/ClockCell';
 import { exportClientMattersPdf } from '@/components/litigation/matters/clientReport';
 import type { ClientOption } from '@/components/litigation/matters/ClientPicker';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { MattersPhone } from '@/pages/phone/notices/LitigationPhone';
 
 const PAGE_SIZE = 50;
 const TITLES: Record<MatterListParams['status'], string> = { open: 'Open matters', closed: 'Closed matters', all: 'All matters' };
 
-const LitigationMattersPage: React.FC = () => {
+const LitigationMattersDesktop: React.FC = () => {
   const { isStaffRole, user, canEditNoticeStatus, canExportData } = useAuth();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -197,6 +199,13 @@ const LitigationMattersPage: React.FC = () => {
         defaultClientId={params.client ?? null} suggestion={suggestion} onCreated={refresh} />
     </NoticesShell>
   );
+};
+
+const LitigationMattersPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <MattersPhone /> : <LitigationMattersDesktop />;
 };
 
 export default LitigationMattersPage;

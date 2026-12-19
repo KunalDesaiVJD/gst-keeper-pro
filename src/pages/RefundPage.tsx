@@ -48,6 +48,8 @@ import { istToday } from '@/lib/noticeFacts';
 import { dueWords, fmtAiTokens, fmtDate, fmtInr, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
 import { safeHref } from '@/lib/safeHref';
+import { useDevice } from '@/lib/device';
+import { RefundPhone } from '@/pages/phone/notices/RefundsPhone';
 
 const TAB_LABEL: Record<string, string> = {
   APPLICATIONS: 'Application', ORDERS: 'Orders', 'NOTICE/ ACKNOWLEDGEMENT': 'Notices and acknowledgements', REPLIES: 'Replies',
@@ -542,7 +544,7 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
   );
 };
 
-const RefundPage: React.FC = () => {
+const RefundDesktop: React.FC = () => {
   const { clientId = '', arn = '' } = useParams<{ clientId: string; arn: string }>();
   const { isStaffRole, canExportData } = useAuth();
   const ledger = useRefundLedger(clientId);
@@ -558,6 +560,13 @@ const RefundPage: React.FC = () => {
     );
   }
   return <RefundBody r={row} today={istToday()} canExport={canExportData()} />;
+};
+
+const RefundPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <RefundPhone /> : <RefundDesktop />;
 };
 
 export default RefundPage;

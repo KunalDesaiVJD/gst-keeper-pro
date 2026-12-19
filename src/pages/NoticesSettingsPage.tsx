@@ -27,6 +27,8 @@ import { WS_BTN, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR } from 
 import { useAuth } from '@/contexts/AuthContext';
 import { fmtAgo } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { NoticesSettingsPhone } from '@/pages/phone/notices/MorePhone';
 
 export interface ClientSetting {
   id: string;
@@ -51,7 +53,7 @@ export const LOGIN_ISSUE: Record<string, string> = {
 
 const TRACK_SHORT: Record<Track, string> = { litigation: 'Demands', refund: 'Refunds', registration: 'Regn.', other: 'Other' };
 
-function useClientSettings() {
+export function useClientSettings() {
   return useQuery({
     queryKey: ['notices-client-settings'],
     queryFn: async () => {
@@ -74,7 +76,7 @@ function useTracksOff() {
   });
 }
 
-const NoticesSettingsPage: React.FC = () => {
+const NoticesSettingsDesktop: React.FC = () => {
   const { canAddEditClients } = useAuth();
   const canEdit = canAddEditClients();
   const qc = useQueryClient();
@@ -278,6 +280,11 @@ const NoticesSettingsPage: React.FC = () => {
       </div>
     </NoticesShell>
   );
+};
+
+const NoticesSettingsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <NoticesSettingsPhone /> : <NoticesSettingsDesktop />;
 };
 
 export default NoticesSettingsPage;
