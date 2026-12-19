@@ -5,10 +5,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, KpiStrip, TableCard, type KpiItem } from '@/components/page';
 import { WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE_WRAP } from '@/components/workspace/theme';
 import { B_TABLE, B_TD, B_TD_NUM, B_TH, B_TH_NUM, B_TR, B_TR_HEAD } from '@/components/builder/theme';
 import { cn } from '@/lib/utils';
@@ -50,6 +49,7 @@ const BuilderProjectsPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ProjectRow | null>(null);
+  const [search, setSearch] = useState('');
 
   const readOnly = !canManageBuilderProjects();
 
@@ -111,6 +111,25 @@ const BuilderProjectsPage: React.FC = () => {
     { units: 0, rrep: 0, rep: 0, noArea: 0 },
   );
 
+  const q = search.trim().toLowerCase();
+  const shown = q
+    ? projects.filter((p) => [p.name, p.city, p.rera_number].some((v) => (v || '').toLowerCase().includes(q)))
+    : projects;
+  const activeClient = clients.find((c) => c.id === selectedClientId);
+
+  const tiles: KpiItem[] = [
+    { key: 'projects', label: 'Projects', value: projects.length },
+    { key: 'units', label: 'Units', value: stats.units },
+    { key: 'rrep', label: 'RREP', value: stats.rrep, hint: `Commercial at or under ${formatPct(RREP_COMMERCIAL_THRESHOLD)}`, tone: stats.rrep ? 'ok' : 'neutral' },
+    {
+      key: 'rep',
+      label: 'REP (other than RREP)',
+      value: stats.rep,
+      hint: stats.noArea ? `${stats.noArea} with no area yet` : `Commercial over ${formatPct(RREP_COMMERCIAL_THRESHOLD)}`,
+      tone: stats.rep ? 'warn' : 'neutral',
+    },
+  ];
+
   return (
     <div className={WS_PAGE}>
       <BuilderSectionHeader
@@ -134,9 +153,9 @@ const BuilderProjectsPage: React.FC = () => {
       />
 
       {!embedded && (
-        <Card>
-          <CardContent className="px-3 py-2">
-            <label className="block max-w-md space-y-0.5">
+        <ContextBar
+          pickers={(
+            <label className="w-full min-w-0 space-y-0.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Builder client</span>
               <SearchableSelect
                 options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
@@ -148,53 +167,46 @@ const BuilderProjectsPage: React.FC = () => {
                 className={WS_CONTROL}
               />
             </label>
-          </CardContent>
-        </Card>
+          )}
+          chips={activeClient?.gstin ? (
+            <span className="rounded-full border bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground sm:mt-4">{activeClient.gstin}</span>
+          ) : undefined}
+        />
       )}
 
       {isLoading && (
-        <Card>
-          <CardContent className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading projects…
-          </CardContent>
-        </Card>
+        <section className="flex items-center gap-2 rounded-xl border bg-card px-4 py-6 text-sm text-muted-foreground shadow-sm">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading projects…
+        </section>
       )}
 
-      {selectedClientId && !isLoading && projects.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <KpiTile label="Projects" value={projects.length} />
-          <KpiTile label="Units" value={stats.units} />
-          <KpiTile label="RREP" value={stats.rrep} tone={stats.rrep ? 'ok' : 'neutral'} />
-          <KpiTile
-            label="REP (other than RREP)"
-            value={stats.rep}
-            hint={stats.noArea ? `${stats.noArea} with no area yet` : undefined}
-            tone={stats.rep ? 'warn' : 'neutral'}
-          />
-        </div>
-      )}
+      {selectedClientId && !isLoading && projects.length > 0 && <KpiStrip items={tiles} />}
 
       {selectedClientId && !isLoading && (
-        <SectionCard
+        <TableCard
           title="Projects"
+          count={projects.length}
           description={(
             <>
-              A project is an RREP while commercial carpet area stays at or under{' '}
-              {formatPct(RREP_COMMERCIAL_THRESHOLD)} of total carpet area. Cross that line and commercial
-              units move from 7.5% with no credit to 18% with proportionate credit.
+              RREP while commercial carpet stays at or under {formatPct(RREP_COMMERCIAL_THRESHOLD)} of the total.
+              Over it, commercial units move from 7.5% with no credit to 18% with proportionate credit.
             </>
           )}
+          search={projects.length > 0 ? { value: search, onChange: setSearch, placeholder: 'Project, city or RERA number', width: 260 } : undefined}
+          bodyClassName="px-0 pb-0"
         >
           {projects.length === 0 ? (
-            <div className="py-6 text-center text-sm text-muted-foreground">
+            <div className="border-t py-6 text-center text-sm text-muted-foreground">
               <Building className="mx-auto mb-2 h-6 w-6 opacity-40" />
               No projects yet for this client.
             </div>
+          ) : shown.length === 0 ? (
+            <div className="border-t py-6 text-center text-sm text-muted-foreground">No project matches the search.</div>
           ) : (
-            <Table className={B_TABLE} containerClassName={WS_TABLE_WRAP}>
+            <Table className={B_TABLE} containerClassName={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
               <TableHeader>
                 <TableRow className={B_TR_HEAD}>
-                  <TableHead className={B_TH}>Project</TableHead>
+                  <TableHead className={cn(B_TH, 'sticky left-0 z-20 bg-muted')}>Project</TableHead>
                   <TableHead className={B_TH}>RERA no.</TableHead>
                   <TableHead className={B_TH_NUM}>Units</TableHead>
                   <TableHead className={B_TH_NUM}>Residential</TableHead>
@@ -207,20 +219,20 @@ const BuilderProjectsPage: React.FC = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {projects.map((p) => {
+                {shown.map((p) => {
                   const a = areas[p.id];
                   const rrep = testRrep(a?.residential_sqm || 0, a?.commercial_sqm || 0);
                   return (
                     <TableRow key={p.id} className={cn(B_TR, 'cursor-pointer')} onClick={() => openProject(p.id)}>
-                      <TableCell className={cn(B_TD, 'font-medium')}>
+                      <TableCell className={cn(B_TD, 'sticky left-0 z-10 bg-card font-medium')}>
                         {p.name}
                         {p.city && <span className="block text-[11px] font-normal text-muted-foreground">{p.city}</span>}
                       </TableCell>
-                      <TableCell className={cn(B_TD, 'text-muted-foreground')}>{p.rera_number || '—'}</TableCell>
+                      <TableCell className={cn(B_TD, 'font-mono text-xs text-muted-foreground')}>{p.rera_number || '—'}</TableCell>
                       <TableCell className={B_TD_NUM}>{a?.unit_count ?? 0}</TableCell>
                       <TableCell className={B_TD_NUM}>{formatSqM(rrep.residentialSqM)}</TableCell>
                       <TableCell className={B_TD_NUM}>{formatSqM(rrep.commercialSqM)}</TableCell>
-                      <TableCell className={cn(B_TD_NUM, 'font-medium')}>
+                      <TableCell className={cn(B_TD_NUM, 'font-medium', !rrep.isIndeterminate && !rrep.isRrep && 'text-warning-strong')}>
                         {rrep.isIndeterminate ? '—' : formatPct(rrep.commercialShare)}
                       </TableCell>
                       <TableCell className={B_TD}>
@@ -239,13 +251,13 @@ const BuilderProjectsPage: React.FC = () => {
                         <Badge variant={p.status === 'Active' ? 'info' : 'outline'} className="text-[10px] font-medium">{p.status}</Badge>
                       </TableCell>
                       <TableCell className={cn(B_TD, 'py-0.5')}>
-                        <div className="flex items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
                           {!readOnly && (
-                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(p)} aria-label="Edit project">
+                            <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(p)} aria-label={`Edit ${p.name}`} title="Edit project">
                               <Pencil className="h-3.5 w-3.5" />
                             </Button>
                           )}
-                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openProject(p.id)} aria-label="Open project">
+                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openProject(p.id)} aria-label={`Open ${p.name}`} title="Open project">
                             <ChevronRight className="h-3.5 w-3.5" />
                           </Button>
                         </div>
@@ -256,7 +268,7 @@ const BuilderProjectsPage: React.FC = () => {
               </TableBody>
             </Table>
           )}
-        </SectionCard>
+        </TableCard>
       )}
 
       <BuilderProjectSettingsDialog

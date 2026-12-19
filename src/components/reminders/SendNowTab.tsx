@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SectionCard } from '@/components/gstr9/ui';
+import { TableCard } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
@@ -147,9 +148,15 @@ const SendNowTab: React.FC<{ onQueued: () => void }> = ({ onQueued }) => {
           </div>
           <div className="space-y-1">
             <span className="block text-xs font-medium text-muted-foreground">Returns</span>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            <div className="flex flex-wrap gap-1.5">
               {[...PLAN_RETURN_TYPES, ...OTHER_RETURNS].map((rt) => (
-                <label key={rt} className="flex items-center gap-1.5 text-sm">
+                <label
+                  key={rt}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-sm transition-colors',
+                    types.has(rt) ? 'border-primary/50 bg-primary/10 font-medium text-foreground' : 'bg-card text-foreground/80 hover:bg-muted/40',
+                  )}
+                >
                   <Checkbox checked={types.has(rt)} onCheckedChange={() => { toggleType(rt); setPreview(null); }} /> {rt}
                 </label>
               ))}
@@ -177,12 +184,28 @@ const SendNowTab: React.FC<{ onQueued: () => void }> = ({ onQueued }) => {
             </Button>
           </div>
 
-          {preview && (
-            <div className="space-y-2">
+        </div>
+      </SectionCard>
+
+      {/* v3 (FrRemSendNow): the list is its own card; Queue is its one primary, so nothing is queued before the list is seen. */}
+      {preview && (
+        <TableCard
+          title="Who gets it"
+          count={ready.length}
+          description={`${STEP_LABEL[step]} for ${prettyPeriod(period)} · ${[...types].join(', ') || 'no return picked'}. Untick a client to leave them out of this send.`}
+          actions={ready.length > 0 ? (
+            <Button size="sm" className={WS_BTN} onClick={() => void send()} disabled={busy !== null || !chosen.size || !canSend || !ownOk} title={canSend ? undefined : NO_SEND}>
+              {busy === 'send' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              Queue for {chosen.size} client{chosen.size === 1 ? '' : 's'}
+            </Button>
+          ) : undefined}
+          footer={skippedByReason.length > 0 ? <>Not included: {skippedByReason.map(([r, n]) => `${n} ${r}`).join(' · ')}.</> : undefined}
+          bodyClassName={ready.length === 0 ? undefined : 'px-0 pb-0'}
+        >
               {ready.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Nobody to remind for {prettyPeriod(period)}.</p>
               ) : (
-                <div className={cn(WS_TABLE_WRAP, 'max-h-[50vh]')}>
+                <div className={cn(WS_TABLE_WRAP, 'max-h-[50vh] rounded-none border-x-0 border-b-0')}>
                   <table className={WS_TABLE}>
                     <thead>
                       <tr>
@@ -223,21 +246,8 @@ const SendNowTab: React.FC<{ onQueued: () => void }> = ({ onQueued }) => {
                   </table>
                 </div>
               )}
-              {skippedByReason.length > 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Not included: {skippedByReason.map(([r, n]) => `${n} ${r}`).join(' · ')}.
-                </p>
-              )}
-              {ready.length > 0 && (
-                <Button size="sm" className={WS_BTN} onClick={() => void send()} disabled={busy !== null || !chosen.size || !canSend || !ownOk} title={canSend ? undefined : NO_SEND}>
-                  {busy === 'send' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  Queue for {chosen.size} client{chosen.size === 1 ? '' : 's'}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      </SectionCard>
+        </TableCard>
+      )}
 
       <SectionCard
         title={<span className="flex items-center gap-2"><CalendarCheck className="h-4 w-4" /> Today's scheduled reminders</span>}
