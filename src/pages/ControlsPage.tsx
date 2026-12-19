@@ -10,22 +10,21 @@
  * working paper through the Reports Hub's Big4 export.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, FileText, Info, Loader2, Lock, Plus, SlidersHorizontal, Trash2, Users } from 'lucide-react';
+import { Download, FileText, History, Info, Loader2, Lock, Pencil, Plus, SlidersHorizontal, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectPopover } from '@/components/ui/multi-select-popover';
 import { Badge } from '@/components/gstr9/badge';
-import { SectionCard } from '@/components/gstr9/ui';
-import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
+import { ContextBar, InfoBanner, KpiStrip, MoreMenu, RowMenu, SaveStamp, TableCard, type KpiItem } from '@/components/page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { WS_BTN, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR, WS_TR_HEADING } from '@/components/workspace/theme';
+import { WS_BTN, WS_PAGE, WS_TAB, WS_TAB_ACTIVE, WS_TABS_LIST, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR, WS_TR_HEADING } from '@/components/workspace/theme';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { useDevice } from '@/lib/device';
@@ -65,6 +64,20 @@ function resolve(def: PolicyDef, values: PolicyValueRow[], groupOf: Map<string, 
 }
 
 const FROM_LABEL = { client: "client's own", group: 'group', firm: 'firm default', default: 'product default' };
+
+type ControlsTab = 'firm' | 'groups' | 'client' | 'history';
+const TABS: { id: ControlsTab; label: string }[] = [
+  { id: 'firm', label: 'Firm defaults' },
+  { id: 'groups', label: 'Client groups' },
+  { id: 'client', label: 'Per client' },
+  { id: 'history', label: 'History' },
+];
+const LEVEL_LABEL: Record<PolicyScope, string> = { firm: 'Firm', group: 'Group', client: 'Client' };
+const RANGE_DAYS: Record<string, number> = { '30': 30, '90': 90, '365': 365 };
+const MEMBER_CHIPS = 12;
+
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('');
+const fmtWhen = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 // ── One control's value editor: the three-state switch, a number, a per-item map ──
 const Segmented: React.FC<{ options: string[]; value: string | null; disabled: boolean; onPick: (v: string) => void }> = ({ options, value, disabled, onPick }) => (
@@ -216,6 +229,16 @@ const ControlsPage: React.FC = () => {
   const [groupDelete, setGroupDelete] = useState<{ group: ClientGroup; reason: string } | null>(null);
   const invalidatePolicies = useInvalidatePolicies();
   const { isPhoneLayout } = useDevice();
+  // Layout state only (v3): the tab in the header, the tiles and the table cards' filters.
+  const [tab, setTab] = useState<ControlsTab>('firm');
+  const [firmTile, setFirmTile] = useState<string | null>(null);
+  const [firmSearch, setFirmSearch] = useState('');
+  const [firmModule, setFirmModule] = useState('all');
+  const [allMembers, setAllMembers] = useState(false);
+  const [histSearch, setHistSearch] = useState('');
+  const [histLevel, setHistLevel] = useState('all');
+  const [histBy, setHistBy] = useState('all');
+  const [histRange, setHistRange] = useState('all');
 
   const reload = useCallback(async () => {
     setLoadError(null);
@@ -331,64 +354,72 @@ const ControlsPage: React.FC = () => {
     fileNameBase: 'Controls_History',
     columnWidths: [20, 34, 26, 22, 22, 36, 16, 12],
   });
-  const exportButtons = (t: () => ReportTable, empty: boolean) => (
-    <div className="flex gap-1.5">
-      <Button variant="outline" size="sm" className={WS_BTN} disabled={empty}
-        onClick={() => void renderReportToExcel(t()).catch((e) => toast.error('Excel not written: ' + (e instanceof Error ? e.message : String(e))))}>
-        <Download className="h-3.5 w-3.5" />Excel
-      </Button>
-      <Button variant="outline" size="sm" className={WS_BTN} disabled={empty}
-        onClick={() => void downloadReportPdf(t()).catch((e) => toast.error('PDF not written: ' + (e instanceof Error ? e.message : String(e))))}>
-        <FileText className="h-3.5 w-3.5" />PDF
-      </Button>
-    </div>
-  );
 
-  // A table of per-client controls for one group or one client.
-  const scopedTable = (scope: 'group' | 'client', id: string, name: string) => (
-    <div className={WS_TABLE_WRAP}>
-      <table className={WS_TABLE}>
-        <thead>
-          <tr>
-            <th className={WS_TH}>Control</th>
-            <th className={WS_TH}>Now</th>
-            <th className={WS_TH}>{scope === 'group' ? "Group's value" : "Client's own value"}</th>
-            <th className={WS_TH}>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {perClient.map((d) => {
-            const own = values.find((v) => v.policy === d.key && v.scope === scope && v.scope_id === id);
-            const eff = scope === 'client' ? resolve(d, values, groupOf, id) : (own ? { value: own.value, from: 'group' as const } : resolve(d, values, new Map(), null));
-            return (
-              <tr key={d.key} className={WS_TR}>
-                <td className={WS_TD}><ControlName def={d} /><p className="mt-0.5 text-xs text-muted-foreground">{d.risk}</p></td>
-                <td className={WS_TD}>
-                  <div className="text-xs">{describePolicyValue(d, eff.value)}</div>
-                  <div className="text-[11px] text-muted-foreground">from the {FROM_LABEL[eff.from]}</div>
-                </td>
-                <td className={WS_TD}>
-                  <PolicyEditor def={d} value={own ? own.value : eff.value} disabled={!canEdit} formItems={formItems}
-                    onPick={(v) => ask(d, scope, id, name, v)} />
-                  {own && (
-                    <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground">
-                      <span>Set by {own.set_by_name ?? 'someone'}: {own.reason}</span>
-                      {canEdit && (
-                        <button type="button" className="underline" onClick={() => ask(d, scope, id, name, null)}>
-                          {scope === 'client' ? 'Follow the group / firm' : 'Follow the firm'}
-                        </button>
-                      )}
-                    </div>
+  // A table of per-client controls for one group or one client: the firm's value, the group's,
+  // the scope's own (editable) and the value that applies, so the order of precedence reads across.
+  const scopedTable = (scope: 'group' | 'client', id: string, name: string) => {
+    const gid = scope === 'client' ? groupOf.get(id) : undefined;
+    return (
+      <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+        <table className={cn(WS_TABLE, 'min-w-[960px]')}>
+          <thead>
+            <tr>
+              <th className={cn(WS_TH, 'sticky left-0 z-20 bg-muted')}>Control</th>
+              <th className={WS_TH}>Firm</th>
+              {scope === 'client' && <th className={WS_TH}>Group</th>}
+              <th className={WS_TH}>{scope === 'group' ? 'This group' : 'This client'}</th>
+              <th className={WS_TH}>Applies</th>
+              <th className={WS_TH}>Reason</th>
+              <th className={WS_TH}>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {perClient.map((d) => {
+              const own = values.find((v) => v.policy === d.key && v.scope === scope && v.scope_id === id);
+              const firm = resolve(d, values, new Map(), null);
+              const grp = gid ? values.find((v) => v.policy === d.key && v.scope === 'group' && v.scope_id === gid) : undefined;
+              const eff = scope === 'client' ? resolve(d, values, groupOf, id) : (own ? { value: own.value, from: 'group' as const } : firm);
+              return (
+                <tr key={d.key} className={cn(WS_TR, own && 'bg-primary/[0.04]')}>
+                  <td className={cn(WS_TD, 'sticky left-0 z-10 bg-card')}>
+                    <ControlName def={d} />
+                    <p className="mt-0.5 max-w-xs text-xs text-muted-foreground">{d.risk}</p>
+                  </td>
+                  <td className={cn(WS_TD, 'text-xs')}>{describePolicyValue(d, firm.value)}</td>
+                  {scope === 'client' && (
+                    <td className={cn(WS_TD, 'text-xs')}>{grp ? describePolicyValue(d, grp.value) : <span className="text-muted-foreground">—</span>}</td>
                   )}
-                </td>
-                <td className={WS_TD}><StatusBadges def={d} /></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
+                  <td className={WS_TD}>
+                    <PolicyEditor def={d} value={own ? own.value : eff.value} disabled={!canEdit} formItems={formItems}
+                      onPick={(v) => ask(d, scope, id, name, v)} />
+                    {!own && <div className="mt-1 text-[11px] text-muted-foreground">Follows the {scope === 'client' && grp ? 'group' : 'firm'}</div>}
+                  </td>
+                  <td className={WS_TD}>
+                    <div className="text-xs font-medium">{describePolicyValue(d, eff.value)}</div>
+                    <div className="text-[11px] text-muted-foreground">from the {FROM_LABEL[eff.from]}</div>
+                  </td>
+                  <td className={cn(WS_TD, 'max-w-[16rem] text-xs')}>
+                    {own ? (
+                      <div className="space-y-0.5">
+                        <div>{own.reason}</div>
+                        <div className="text-[11px] text-muted-foreground">Set by {own.set_by_name ?? 'someone'}</div>
+                        {canEdit && (
+                          <button type="button" className="text-[11px] text-primary underline" onClick={() => ask(d, scope, id, name, null)}>
+                            {scope === 'client' ? 'Follow the group / firm' : 'Follow the firm'}
+                          </button>
+                        )}
+                      </div>
+                    ) : <span className="text-muted-foreground">—</span>}
+                  </td>
+                  <td className={WS_TD}><StatusBadges def={d} /></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
 
   if (isPhoneLayout) {
     return (
@@ -409,29 +440,107 @@ const ControlsPage: React.FC = () => {
   }
 
   const group = groups.find((g) => g.id === groupId) ?? null;
+  const lockedDefs = defs.filter((d) => d.locked);
+
+  // ── Firm defaults: tiles filter the table; product rules sit in their own card ──
+  const firmTiles: KpiItem[] = [
+    { key: 'all', label: 'All controls', value: defs.length, hint: `${switchable.length} firm values · ${lockedDefs.length} product rules` },
+    { key: 'enforced', label: 'Enforced', value: switchable.filter((d) => d.enforced).length, hint: 'The app holds them today', tone: 'ok' },
+    { key: 'notyet', label: 'Not yet enforced', value: switchable.filter((d) => !d.enforced).length, hint: 'Recorded, changes nothing yet', tone: 'warn' },
+    { key: 'perclient', label: 'Per client', value: perClient.length, hint: 'A group or client may differ', tone: 'info' },
+  ];
+  const fq = firmSearch.trim().toLowerCase();
+  const firmMatch = (d: PolicyDef) =>
+    (firmModule === 'all' || d.module === firmModule)
+    && (!fq || `${d.label} ${d.risk} ${d.help ?? ''} ${d.module}`.toLowerCase().includes(fq));
+  const firmRows = switchable.filter((d) => firmMatch(d)
+    && (firmTile === 'enforced' ? d.enforced : firmTile === 'notyet' ? !d.enforced : firmTile === 'perclient' ? d.per_client : true));
+  const lockedRows = firmTile && firmTile !== 'all' ? [] : lockedDefs.filter(firmMatch);
+
+  // ── History filters (on the loaded history only) ──
+  const people = [...new Set(log.map((l) => l.set_by_name ?? 'System'))].sort();
+  const hq = histSearch.trim().toLowerCase();
+  const since = RANGE_DAYS[histRange] ? Date.now() - RANGE_DAYS[histRange] * 86_400_000 : null;
+  const histRows = log.filter((l) => {
+    const d = l.policy ? defByKey.get(l.policy) : undefined;
+    if (histLevel !== 'all' && l.scope !== histLevel) return false;
+    if (histBy !== 'all' && (l.set_by_name ?? 'System') !== histBy) return false;
+    if (since !== null && new Date(l.at).getTime() < since) return false;
+    if (hq && !`${d?.label ?? l.policy ?? 'Client group'} ${l.reason} ${l.scope_name ?? ''}`.toLowerCase().includes(hq)) return false;
+    return true;
+  });
+
+  // ── Per client: its group and its last change ──
+  const clientGroup = clientId ? groups.find((g) => g.id === groupOf.get(clientId)) : undefined;
+  const clientLast = clientId ? log.find((l) => l.scope === 'client' && l.scope_id === clientId) : undefined;
+  const clientOwnCount = clientId ? values.filter((v) => v.scope === 'client' && v.scope_id === clientId).length : 0;
+  const groupDiffer = (gid: string) => values.filter((v) => v.scope === 'group' && v.scope_id === gid).length;
+
+  const exportExcel = (t: () => ReportTable) => void renderReportToExcel(t()).catch((e) => toast.error('Excel not written: ' + (e instanceof Error ? e.message : String(e))));
+  const exportPdf = (t: () => ReportTable) => void downloadReportPdf(t()).catch((e) => toast.error('PDF not written: ' + (e instanceof Error ? e.message : String(e))));
+
+  const headerActions = tab === 'firm' ? (
+    <MoreMenu items={[
+      { key: 'reg-xl', label: 'Export register (Excel)', icon: <Download />, disabled: !defs.length, onSelect: () => exportExcel(registerTable) },
+      { key: 'reg-pdf', label: 'Export register (PDF)', icon: <FileText />, disabled: !defs.length, onSelect: () => exportPdf(registerTable) },
+    ]} />
+  ) : tab === 'groups' ? (canEdit ? (
+    <Button size="sm" className={WS_BTN} onClick={() => setGroupDialog({ id: null, name: '', members: [], reason: '' })}>
+      <Plus className="h-3.5 w-3.5" />New group
+    </Button>
+  ) : undefined) : tab === 'history' ? (
+    <>
+      <Button size="sm" className={WS_BTN} disabled={!log.length} onClick={() => exportExcel(historyTable)}>
+        <Download className="h-3.5 w-3.5" />Export Excel
+      </Button>
+      <MoreMenu items={[
+        { key: 'hist-pdf', label: 'Export PDF', icon: <FileText />, disabled: !log.length, onSelect: () => exportPdf(historyTable) },
+      ]} />
+    </>
+  ) : undefined;
 
   return (
     <div className={WS_PAGE}>
       <PageHeader compact title="Controls" icon={<SlidersHorizontal />}
-        subtitle="Strict, needs approval or liberal: the firm's rules, per client group and per client" />
-      {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+        subtitle="Strict, approval or liberal, by level"
+        tabs={
+          <div role="tablist" aria-label="Controls" className={WS_TABS_LIST}>
+            {TABS.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)} className={cn(WS_TAB, 'h-8 px-3', tab === t.id && WS_TAB_ACTIVE)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        }
+        actions={headerActions}
+      />
+      {loadError && <InfoBanner tone="error" lead="Not read.">{loadError}</InfoBanner>}
       {!canEdit && (
-        <p className="text-xs text-muted-foreground">You can read the controls. Changing them needs the duty "Manage policies" (Roles & Responsibilities).</p>
+        <InfoBanner lead="Read only.">Changing a control needs the duty "Manage policies" (Roles &amp; Responsibilities).</InfoBanner>
       )}
 
-      <Tabs defaultValue="firm" className="space-y-3">
-        <TabsList className={TAB_LIST_CLASS}>
-          <TabsTrigger value="firm" className={TAB_TRIGGER_CLASS}>Firm defaults</TabsTrigger>
-          <TabsTrigger value="groups" className={TAB_TRIGGER_CLASS}>Client groups</TabsTrigger>
-          <TabsTrigger value="client" className={TAB_TRIGGER_CLASS}>Per client</TabsTrigger>
-          <TabsTrigger value="history" className={TAB_TRIGGER_CLASS}>History</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="firm">
-          <SectionCard title="Firm defaults" description="Every default is how the app has always worked. A client group or a client may differ where the control is per client."
-            actions={exportButtons(registerTable, !defs.length)}>
-            <div className={WS_TABLE_WRAP}>
-              <table className={WS_TABLE}>
+      {tab === 'firm' && (
+        <>
+          <KpiStrip items={firmTiles} activeKey={firmTile} onSelect={(k) => setFirmTile(k === 'all' ? null : k)} />
+          <TableCard
+            title="Firm defaults"
+            count={firmRows.length}
+            description="How the app has always worked; a group or client may differ where marked Per client"
+            search={{ value: firmSearch, onChange: setFirmSearch, placeholder: 'Find a control', width: 220 }}
+            filters={
+              <Select value={firmModule} onValueChange={setFirmModule}>
+                <SelectTrigger className="h-9 w-[200px] text-sm" aria-label="Section"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Section: All</SelectItem>
+                  {modules.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            }
+            bodyClassName="px-0 pb-0"
+          >
+            <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+              <table className={cn(WS_TABLE, 'min-w-[860px]')}>
                 <thead>
                   <tr>
                     <th className={WS_TH}>Control</th>
@@ -441,20 +550,21 @@ const ControlsPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {modules.map((m) => (
+                  {firmRows.length === 0 && (
+                    <tr><td className={WS_TD} colSpan={4}><span className="text-sm text-muted-foreground">No control matches.</span></td></tr>
+                  )}
+                  {modules.filter((m) => firmRows.some((d) => d.module === m)).map((m) => (
                     <React.Fragment key={m}>
-                      <tr className={WS_TR_HEADING}><td className={WS_TD} colSpan={4}>{m}</td></tr>
-                      {defs.filter((d) => d.module === m).map((d) => {
+                      <tr className={WS_TR_HEADING}><td className={cn(WS_TD, 'text-xs uppercase tracking-wide')} colSpan={4}>{m}</td></tr>
+                      {firmRows.filter((d) => d.module === m).map((d) => {
                         const r = resolve(d, values, groupOf, null);
                         return (
                           <tr key={d.key} className={WS_TR}>
                             <td className={WS_TD}><ControlName def={d} /></td>
                             <td className={cn(WS_TD, 'max-w-xs text-xs text-muted-foreground')}>{d.risk}</td>
                             <td className={WS_TD}>
-                              {d.locked
-                                ? <span className="text-xs text-muted-foreground">{d.help}</span>
-                                : <PolicyEditor def={d} value={r.value} disabled={!canEdit} formItems={formItems}
-                                    onPick={(v) => !sameValue(v, r.value) && ask(d, 'firm', null, 'Firm default', v)} />}
+                              <PolicyEditor def={d} value={r.value} disabled={!canEdit} formItems={formItems}
+                                onPick={(v) => !sameValue(v, r.value) && ask(d, 'firm', null, 'Firm default', v)} />
                               {r.row && <div className="mt-1 text-[11px] text-muted-foreground">Set by {r.row.set_by_name ?? 'someone'} on {new Date(r.row.set_at).toLocaleDateString('en-IN')}: {r.row.reason}</div>}
                             </td>
                             <td className={WS_TD}><StatusBadges def={d} /></td>
@@ -466,98 +576,240 @@ const ControlsPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </SectionCard>
-        </TabsContent>
+          </TableCard>
 
-        <TabsContent value="groups">
-          <SectionCard title="Client groups" description="A client sits in one group at most. A group's value applies to its clients unless a client has its own."
-            actions={canEdit ? (
-              <Button size="sm" className={WS_BTN} onClick={() => setGroupDialog({ id: null, name: '', members: [], reason: '' })}>
-                <Plus className="h-3.5 w-3.5" />New group
-              </Button>
-            ) : undefined}>
-            {groups.length === 0 && <p className="text-sm text-muted-foreground">No client groups yet.</p>}
-            <div className="mb-3 flex flex-wrap gap-1.5">
-              {groups.map((g) => (
-                <Button key={g.id} size="sm" variant={g.id === groupId ? 'default' : 'outline'} className={WS_BTN} onClick={() => setGroupId(g.id)}>
-                  <Users className="h-3.5 w-3.5" />{g.name} <span className="opacity-70">({g.members.length})</span>
-                </Button>
-              ))}
+          {lockedRows.length > 0 && (
+            <TableCard
+              title={<span className="flex items-center gap-1.5"><Lock className="h-4 w-4 text-muted-foreground" />Product rules</span>}
+              count={`${lockedRows.length} locked`}
+              description="Built into the app; not a setting anyone can loosen"
+              bodyClassName="px-0 pb-0"
+            >
+              <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+                <table className={cn(WS_TABLE, 'min-w-[760px]')}>
+                  <thead>
+                    <tr>
+                      <th className={WS_TH}>Control</th>
+                      <th className={WS_TH}>Risk if loosened</th>
+                      <th className={WS_TH}>How it holds</th>
+                      <th className={WS_TH}>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lockedRows.map((d) => (
+                      <tr key={d.key} className={WS_TR}>
+                        <td className={WS_TD}>
+                          <div className="font-medium">{d.label}</div>
+                          <div className="text-[11px] text-muted-foreground">{d.module}</div>
+                        </td>
+                        <td className={cn(WS_TD, 'max-w-xs text-xs text-muted-foreground')}>{d.risk}</td>
+                        <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>{d.help}</td>
+                        <td className={WS_TD}><StatusBadges def={d} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </TableCard>
+          )}
+        </>
+      )}
+
+      {tab === 'groups' && (
+        <div className="grid gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
+          <section className="h-fit rounded-xl border bg-card shadow-sm">
+            <div className="flex items-center gap-2 px-4 pb-2 pt-3.5">
+              <h2 className="text-base font-bold text-foreground">Groups</h2>
+              <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground tabular-nums">{groups.length}</span>
             </div>
-            {group && (
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span>{group.members.length ? group.members.map((c) => clientName(c)).join(', ') : 'No clients in this group.'}</span>
-                  {canEdit && (
-                    <>
-                      <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setGroupDialog({ id: group.id, name: group.name, members: group.members, reason: '' })}>Edit</Button>
-                      <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setGroupDelete({ group, reason: '' })}><Trash2 className="h-3.5 w-3.5" />Remove</Button>
-                    </>
+            <p className="px-4 pb-2 text-xs text-muted-foreground">A client sits in one group at most</p>
+            <div className="space-y-1 px-2 pb-2">
+              {groups.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">No client groups yet.</p>}
+              {groups.map((g) => {
+                const n = groupDiffer(g.id);
+                return (
+                  <button key={g.id} type="button" onClick={() => { setGroupId(g.id); setAllMembers(false); }}
+                    aria-pressed={g.id === groupId}
+                    className={cn('flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-muted/50',
+                      g.id === groupId && 'bg-primary/10 ring-1 ring-primary/30')}>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-xs font-bold text-primary">{initials(g.name) || <Users className="h-4 w-4" />}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{g.name}</span>
+                      <span className="block text-xs text-muted-foreground">{g.members.length} client{g.members.length === 1 ? '' : 's'} · {n} differ{n === 1 ? 's' : ''}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {group ? (
+            <TableCard
+              title={group.name}
+              description={`${group.members.length} client${group.members.length === 1 ? '' : 's'} · ${groupDiffer(group.id)} control${groupDiffer(group.id) === 1 ? '' : 's'} differ from the firm`}
+              actions={canEdit ? (
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setGroupDialog({ id: group.id, name: group.name, members: group.members, reason: '' })}>
+                    <Users className="h-3.5 w-3.5" />Add clients
+                  </Button>
+                  <RowMenu label={`More actions for ${group.name}`} heading={group.name} items={[
+                    { key: 'edit', label: 'Edit group (name, clients)', icon: <Pencil />, onSelect: () => setGroupDialog({ id: group.id, name: group.name, members: group.members, reason: '' }) },
+                    { key: 'remove', label: 'Remove group…', icon: <Trash2 />, destructive: true, onSelect: () => setGroupDelete({ group, reason: '' }) },
+                  ]} />
+                </div>
+              ) : undefined}
+              banner={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {group.members.length === 0 && <span className="text-xs text-muted-foreground">No clients in this group.</span>}
+                  {(allMembers ? group.members : group.members.slice(0, MEMBER_CHIPS)).map((c) => (
+                    <span key={c} className="rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs">{clientName(c)}</span>
+                  ))}
+                  {group.members.length > MEMBER_CHIPS && (
+                    <button type="button" className="text-xs font-medium text-primary underline" onClick={() => setAllMembers((v) => !v)}>
+                      {allMembers ? 'Show fewer' : `+ ${group.members.length - MEMBER_CHIPS} more`}
+                    </button>
                   )}
                 </div>
-                {scopedTable('group', group.id, `group ${group.name}`)}
+              }
+              footer="A group's value applies to its clients unless a client has its own."
+              bodyClassName="px-0 pb-0"
+            >
+              {scopedTable('group', group.id, `group ${group.name}`)}
+            </TableCard>
+          ) : (
+            <section className="flex min-h-[160px] items-center justify-center rounded-xl border border-dashed bg-card p-6 text-sm text-muted-foreground">
+              {groups.length ? 'Choose a group to see its clients and its values.' : canEdit ? 'Make a group with New group.' : 'No client groups yet.'}
+            </section>
+          )}
+        </div>
+      )}
+
+      {tab === 'client' && (
+        <>
+          <ContextBar
+            pickers={
+              <div className="w-full sm:w-80">
+                <SearchableSelect
+                  options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin ?? undefined }))}
+                  value={clientId}
+                  onValueChange={setClientId}
+                  placeholder="Choose a client"
+                  searchPlaceholder="Search clients…"
+                />
               </div>
-            )}
-          </SectionCard>
-        </TabsContent>
+            }
+            chips={clientId ? <Badge variant="outline">Group: {clientGroup?.name ?? 'none'}</Badge> : undefined}
+            stamp={clientLast ? (
+              <SaveStamp icon={<History className="h-3.5 w-3.5" />}>Last changed by {clientLast.set_by_name ?? 'System'}, {fmtWhen(clientLast.at)}</SaveStamp>
+            ) : undefined}
+            actions={clientId ? (
+              <Button size="sm" variant="outline" className={WS_BTN}
+                onClick={() => { setHistSearch(clientName(clientId)); setHistLevel('all'); setTab('history'); }}>
+                <History className="h-3.5 w-3.5" />History
+              </Button>
+            ) : undefined}
+          />
+          {clientId ? (
+            <TableCard
+              title={clientName(clientId)}
+              count={`${clientOwnCount} own value${clientOwnCount === 1 ? '' : 's'}`}
+              description="A client's own value comes before its group's and the firm's"
+              footer="Firm-only controls are not listed here; they apply to every client."
+              bodyClassName="px-0 pb-0"
+            >
+              {scopedTable('client', clientId, clientName(clientId))}
+            </TableCard>
+          ) : (
+            <section className="flex min-h-[160px] items-center justify-center rounded-xl border border-dashed bg-card p-6 text-sm text-muted-foreground">
+              Choose a client to see its own values beside its group's and the firm's.
+            </section>
+          )}
+        </>
+      )}
 
-        <TabsContent value="client">
-          <SectionCard title="Per client" description="A client's own value comes before its group's and the firm's.">
-            <div className="mb-3 max-w-md">
-              <SearchableSelect
-                options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin ?? undefined }))}
-                value={clientId}
-                onValueChange={setClientId}
-                placeholder="Choose a client"
-                searchPlaceholder="Search clients…"
-              />
-            </div>
-            {clientId && (
-              <>
-                <p className="mb-2 text-xs text-muted-foreground">
-                  Group: {groupOf.get(clientId) ? groups.find((g) => g.id === groupOf.get(clientId))?.name : 'none'}
-                </p>
-                {scopedTable('client', clientId, clientName(clientId))}
-              </>
-            )}
-          </SectionCard>
-        </TabsContent>
-
-        <TabsContent value="history">
-          <SectionCard title="History" description="Every change, with who made it, why and where (Controls, an older screen that holds the same switch, or carried over when Controls was set up)."
-            actions={exportButtons(historyTable, !log.length)}>
-            <div className={WS_TABLE_WRAP}>
-              <table className={WS_TABLE}>
-                <thead>
-                  <tr>
-                    <th className={WS_TH}>When</th><th className={WS_TH}>Control</th><th className={WS_TH}>Level</th>
-                    <th className={WS_TH}>Old</th><th className={WS_TH}>New</th><th className={WS_TH}>Reason</th>
-                    <th className={WS_TH}>By</th><th className={WS_TH}>Where</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {log.length === 0 && <tr><td className={WS_TD} colSpan={8}><span className="text-sm text-muted-foreground">No changes yet.</span></td></tr>}
-                  {log.map((l) => {
-                    const d = l.policy ? defByKey.get(l.policy) : undefined;
-                    return (
-                      <tr key={l.id} className={WS_TR}>
-                        <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>{new Date(l.at).toLocaleString('en-IN')}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{d?.label ?? (l.policy ?? 'Client group')}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{l.scope}{l.scope_name ? `: ${l.scope_name}` : ''}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{describePolicyValue(d, l.old_value)}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{describePolicyValue(d, l.new_value)}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{l.reason}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{l.set_by_name ?? ''}</td>
-                        <td className={cn(WS_TD, 'text-xs')}>{l.source}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </SectionCard>
-        </TabsContent>
-      </Tabs>
+      {tab === 'history' && (
+        <TableCard
+          title="History"
+          count={histRows.length === log.length ? `${log.length} changes` : `${histRows.length} of ${log.length}`}
+          description="Every change, with who made it, why and where: Controls, an older screen holding the same switch, or carried over at set-up"
+          search={{ value: histSearch, onChange: setHistSearch, placeholder: 'Control or reason', width: 200 }}
+          filters={
+            <>
+              <Select value={histLevel} onValueChange={setHistLevel}>
+                <SelectTrigger className="h-9 w-[130px] text-sm" aria-label="Level"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Level: All</SelectItem>
+                  <SelectItem value="firm">Firm</SelectItem>
+                  <SelectItem value="group">Group</SelectItem>
+                  <SelectItem value="client">Client</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={histBy} onValueChange={setHistBy}>
+                <SelectTrigger className="h-9 w-[160px] text-sm" aria-label="By"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">By: Anyone</SelectItem>
+                  {people.map((p) => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={histRange} onValueChange={setHistRange}>
+                <SelectTrigger className="h-9 w-[140px] text-sm" aria-label="When"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All time</SelectItem>
+                  <SelectItem value="30">Last 30 days</SelectItem>
+                  <SelectItem value="90">Last 90 days</SelectItem>
+                  <SelectItem value="365">Last 12 months</SelectItem>
+                </SelectContent>
+              </Select>
+            </>
+          }
+          bodyClassName="px-0 pb-0"
+        >
+          <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh] rounded-none border-x-0 border-b-0')}>
+            <table className={cn(WS_TABLE, 'min-w-[980px]')}>
+              <thead>
+                <tr>
+                  <th className={WS_TH}>When</th><th className={WS_TH}>Control</th><th className={WS_TH}>Level</th>
+                  <th className={WS_TH}>Old to new</th><th className={WS_TH}>Reason</th>
+                  <th className={WS_TH}>By</th><th className={WS_TH}>Where</th>
+                </tr>
+              </thead>
+              <tbody>
+                {histRows.length === 0 && (
+                  <tr><td className={WS_TD} colSpan={7}><span className="text-sm text-muted-foreground">{log.length ? 'No change matches the filters.' : 'No changes yet.'}</span></td></tr>
+                )}
+                {histRows.map((l) => {
+                  const d = l.policy ? defByKey.get(l.policy) : undefined;
+                  const by = l.set_by_name ?? 'System';
+                  return (
+                    <tr key={l.id} className={WS_TR}>
+                      <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>{fmtWhen(l.at)}</td>
+                      <td className={cn(WS_TD, 'text-xs font-medium')}>{d?.label ?? (l.policy ?? 'Client group')}</td>
+                      <td className={WS_TD}>
+                        <Badge variant={l.scope === 'firm' ? 'secondary' : 'outline'} className="whitespace-nowrap text-[11px]">
+                          {LEVEL_LABEL[l.scope] ?? l.scope}{l.scope_name ? `: ${l.scope_name}` : ''}
+                        </Badge>
+                      </td>
+                      <td className={cn(WS_TD, 'text-xs')}>
+                        <span className="text-muted-foreground line-through">{describePolicyValue(d, l.old_value)}</span>
+                        <span className="mx-1 text-muted-foreground">→</span>
+                        <span className="font-medium">{describePolicyValue(d, l.new_value)}</span>
+                      </td>
+                      <td className={cn(WS_TD, 'max-w-[18rem] text-xs')}>{l.reason}</td>
+                      <td className={cn(WS_TD, 'text-xs')}>
+                        <span className="flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-bold text-primary">{l.set_by_name ? initials(l.set_by_name) : 'S'}</span>
+                          {by}
+                        </span>
+                      </td>
+                      <td className={cn(WS_TD, 'text-xs')}>{l.source}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </TableCard>
+      )}
 
       {/* The reason prompt for every change */}
       <Dialog open={!!pending} onOpenChange={(o) => !o && !saving && setPending(null)}>

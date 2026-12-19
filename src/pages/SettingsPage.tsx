@@ -14,13 +14,12 @@ import { SectionCard } from '@/components/gstr9/ui';
 import AssistantSettings from '@/components/assistant/AssistantSettings';
 import FirmProfileSettings from '@/components/settings/FirmProfileSettings';
 import { HelperCaptchaKeyCard } from '@/components/settings/HelperCaptchaKeyCard';
-import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import { WS_PAGE } from '@/components/workspace/theme';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { InfoBanner } from '@/components/page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2, SlidersHorizontal, MonitorDown } from 'lucide-react';
+import { Settings, Lock, Users, AlertCircle, Check, X, Loader2, Database, Shield, Mail, Sparkles, Building2, SlidersHorizontal, MonitorDown, ChevronRight } from 'lucide-react';
 import ManageMastersPage from '@/pages/ManageMastersPage';
-import UserControlPage from '@/pages/UserControlPage';
+import UserControlPage, { USER_CONTROL_TABS, type UserControlTab } from '@/pages/UserControlPage';
 import RemindersPage from '@/pages/RemindersPage';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -52,8 +51,8 @@ const RequiredMark: React.FC = () => (
 const SettingsPage: React.FC = () => {
   const { user, can, canManageEmployees, canManagePositions, isStaffRole } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { isPhoneLayout } = useDevice();
-  const [params, setParams] = useSearchParams();
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -267,12 +266,12 @@ const SettingsPage: React.FC = () => {
     employeeNewPassword.length > 0 && employeeNewPassword.length < 8;
 
   if (isPhoneLayout) {
-    const v = params.get('view');
+    const v = searchParams.get('view');
     const view: SettingsView = v === 'account' || v === 'passwords' || v === 'firm' || v === 'assistant' || v === 'helper' ? v : 'home';
     return (
       <SettingsPhone
         view={view}
-        onView={(next) => setParams(next && next !== 'home' ? { view: next } : {})}
+        onView={(next) => setSearchParams(next && next !== 'home' ? { view: next } : {})}
         staff={isStaffRole()}
         user={user ? { firstName: user.firstName, email: user.email, roleLabel: getRoleLabel(user.role) } : null}
         show={{
@@ -298,323 +297,398 @@ const SettingsPage: React.FC = () => {
     );
   }
 
+  // One left section list (v3): User control's sub-tabs nest under it, so
+  // there are no tabs inside tabs. Every item keeps the check its tab had.
+  const showEmployees = canManageEmployees();
+  const showUserControl = canManagePositions();
+  const staff = isStaffRole();
+  const showFirm = can('manage_firm_settings');
+  const showHelper = can('helper_captcha_key_manage');
+  const ucItems = USER_CONTROL_TABS.filter((t) => t.key !== 'security' || can('view_signin_security'));
+  const groups: NavGroup[] = [
+    { label: 'Your account', items: [{ key: 'password' as const, label: 'My password', icon: <Lock /> }] },
+    {
+      label: 'Staff',
+      items: [
+        ...(showEmployees ? [{ key: 'employees' as const, label: 'Employee passwords', icon: <Users /> }] : []),
+        ...(showUserControl ? [{ key: 'user-control' as const, label: 'User control', icon: <Shield /> }] : []),
+      ],
+    },
+    {
+      label: 'Working data',
+      items: staff ? [
+        { key: 'masters' as const, label: 'Masters', icon: <Database /> },
+        { key: 'templates' as const, label: 'GST reminders', icon: <Mail /> },
+      ] : [],
+    },
+    {
+      label: 'Firm',
+      items: [
+        ...(showFirm ? [{ key: 'firm' as const, label: 'Firm profile', icon: <Building2 /> }] : []),
+        ...(staff ? [{ key: 'assistant' as const, label: 'AI assistant', icon: <Sparkles /> }] : []),
+        ...(showHelper ? [{ key: 'helper' as const, label: 'Helper', icon: <MonitorDown /> }] : []),
+      ],
+    },
+  ].filter((g) => g.items.length > 0);
+  const visible = new Set<Section>(groups.flatMap((g) => g.items.map((it) => it.key)));
+
+  // ?tab=<section> (and &uc=<sub-tab> under User control) opens a section;
+  // anything not shown to this user falls back to My password.
+  const asked = searchParams.get('tab') as Section | null;
+  const section: Section = asked && visible.has(asked) ? asked : 'password';
+  const askedUc = searchParams.get('uc') as UserControlTab | null;
+  const ucTab: UserControlTab = askedUc && ucItems.some((t) => t.key === askedUc) ? askedUc : 'people';
+  const open = (next: Section, uc?: UserControlTab) => {
+    const p = new URLSearchParams();
+    if (next !== 'password') p.set('tab', next);
+    if (next === 'user-control' && uc && uc !== 'people') p.set('uc', uc);
+    setSearchParams(p, { replace: true });
+  };
+  const sectionLabel = groups.flatMap((g) => g.items).find((it) => it.key === section)?.label ?? 'My password';
+  const showNav = visible.size > 1 || staff;
+
+  const body = (
+    <>
+      {section === 'firm' && showFirm && <FirmProfileSettings />}
+
+      {section === 'helper' && showHelper && <HelperCaptchaKeyCard />}
+
+      {section === 'assistant' && staff && <AssistantSettings />}
+
+      {section === 'password' && (
+        <SectionCard
+          className="max-w-3xl"
+          title="Change my password"
+          description="You will use it at your next sign-in."
+        >
+          <form onSubmit={handleChangeOwnPassword} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2 sm:col-span-2 sm:max-w-[calc(50%-0.5rem)]">
+                <Label htmlFor="currentPassword">
+                  Current Password
+                  <RequiredMark />
+                </Label>
+                <PasswordInput
+                  id="currentPassword"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Enter current password"
+                  autoComplete="current-password"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="newPassword">
+                  New Password
+                  <RequiredMark />
+                </Label>
+                <PasswordInput
+                  id="newPassword"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="At least 8 characters"
+                  autoComplete="new-password"
+                  aria-invalid={newPasswordTooShort}
+                  aria-describedby={newPasswordTooShort ? 'newPassword-error' : undefined}
+                  className={cn(
+                    newPasswordTooShort && 'border-destructive focus-visible:ring-destructive'
+                  )}
+                />
+                {newPasswordTooShort && (
+                  <p id="newPassword-error" className="text-xs text-destructive">
+                    Password must be at least 8 characters long.
+                  </p>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="confirmPassword">
+                  Confirm New Password
+                  <RequiredMark />
+                </Label>
+                <PasswordInput
+                  id="confirmPassword"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  autoComplete="new-password"
+                  aria-invalid={confirmMismatch}
+                  aria-describedby={confirmMismatch ? 'confirmPassword-error' : undefined}
+                  className={cn(
+                    confirmMismatch && 'border-destructive focus-visible:ring-destructive'
+                  )}
+                />
+                {confirmMismatch && (
+                  <p id="confirmPassword-error" className="text-xs text-destructive">
+                    Passwords do not match.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <Button type="submit" disabled={isChangingPassword}>
+              {isChangingPassword ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Changing…
+                </>
+              ) : (
+                <>
+                  <Lock className="mr-2 h-4 w-4" />
+                  Change Password
+                </>
+              )}
+            </Button>
+          </form>
+        </SectionCard>
+      )}
+
+      {section === 'employees' && showEmployees && (
+        <div className="max-w-3xl space-y-3">
+          <InfoBanner lead="Client passwords">are reset from Clients, on the client's row menu.</InfoBanner>
+
+          {/* Password Reset Requests */}
+          {resetRequests.length > 0 && (
+            <SectionCard
+              className="border-warning/50"
+              title={
+                <span className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 text-warning" />
+                  Pending Password Reset Requests
+                  <Badge variant="warning">{resetRequests.length}</Badge>
+                </span>
+              }
+              description="Employees who have requested password resets"
+            >
+              <div className="space-y-2">
+                {resetRequests.map((request) => (
+                  <div
+                    key={request.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2"
+                  >
+                    <div>
+                      <p className="font-medium">{request.requested_by_name}</p>
+                      <p className="text-sm text-muted-foreground">
+                        Requested: {new Date(request.requested_at).toLocaleString()}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleResolveRequest(request, 'approve')}
+                      >
+                        <Check className="h-4 w-4 mr-1" />
+                        Reset
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Reject password reset request from ${request.requested_by_name}`}
+                        onClick={() => handleResolveRequest(request, 'reject')}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+
+          {/* Reset Employee Password */}
+          <SectionCard
+            title="Reset an employee's password"
+            description="Sets a new password for one staff member. They use it at their next sign-in."
+          >
+            <div className="space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="employeeSelect">
+                    Employee
+                    <RequiredMark />
+                  </Label>
+                  <Select value={selectedEmployee} onValueChange={setSelectedEmployee}>
+                    <SelectTrigger id="employeeSelect">
+                      <SelectValue placeholder="Choose an employee..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {employees.map((emp) => (
+                        <SelectItem key={emp.user_id} value={emp.user_id}>
+                          <div className="flex items-center gap-2">
+                            <span>{emp.first_name}</span>
+                            <Badge variant="secondary" className="text-xs">
+                              {isGstManagerLevel(emp.role) ? 'GST Manager' : 'Employee'}
+                            </Badge>
+                          </div>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="employeeNewPassword">
+                    New Password
+                    <RequiredMark />
+                  </Label>
+                  <PasswordInput
+                    id="employeeNewPassword"
+                    value={employeeNewPassword}
+                    onChange={(e) => setEmployeeNewPassword(e.target.value)}
+                    placeholder="At least 8 characters"
+                    autoComplete="new-password"
+                    aria-invalid={employeePasswordTooShort}
+                    aria-describedby={
+                      employeePasswordTooShort ? 'employeeNewPassword-error' : undefined
+                    }
+                    className={cn(
+                      employeePasswordTooShort &&
+                        'border-destructive focus-visible:ring-destructive'
+                    )}
+                  />
+                  {employeePasswordTooShort && (
+                    <p id="employeeNewPassword-error" className="text-xs text-destructive">
+                      Password must be at least 8 characters long.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <Button onClick={handleResetEmployeePassword} disabled={isResettingEmployee}>
+                {isResettingEmployee ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Resetting…
+                  </>
+                ) : (
+                  <>
+                    <Lock className="mr-2 h-4 w-4" />
+                    Reset Password
+                  </>
+                )}
+              </Button>
+            </div>
+          </SectionCard>
+        </div>
+      )}
+
+      {section === 'user-control' && showUserControl && (
+        <UserControlPage embedded tab={ucTab} onTabChange={(t) => open('user-control', t)} />
+      )}
+
+      {section === 'masters' && staff && <ManageMastersPage embedded />}
+
+      {section === 'templates' && staff && <RemindersPage embedded />}
+    </>
+  );
+
   return (
     <div className={WS_PAGE}>
       <PageHeader
         compact
         title="Settings"
-        subtitle="Manage your account and system settings"
+        subtitle={showNav ? sectionLabel : 'Manage your account'}
         icon={<Settings />}
       />
 
-      <Tabs defaultValue="password" className="space-y-3">
-        <TabsList className={TAB_LIST_CLASS}>
-          <TabsTrigger value="password" className={TAB_TRIGGER_CLASS}>
-            <Lock className="h-4 w-4" />
-            My Password
-          </TabsTrigger>
-          {canManageEmployees() && (
-            <TabsTrigger value="employees" className={TAB_TRIGGER_CLASS}>
-              <Users className="h-4 w-4" />
-              Employee Passwords
-            </TabsTrigger>
-          )}
-          {canManagePositions() && (
-            <TabsTrigger value="user-control" className={TAB_TRIGGER_CLASS}>
-              <Shield className="h-4 w-4" />
-              User Control
-            </TabsTrigger>
-          )}
-          {isStaffRole() && (
-            <TabsTrigger value="masters" className={TAB_TRIGGER_CLASS}>
-              <Database className="h-4 w-4" />
-              Masters
-            </TabsTrigger>
-          )}
-          {isStaffRole() && (
-            <TabsTrigger value="templates" className={TAB_TRIGGER_CLASS}>
-              <Mail className="h-4 w-4" />
-              GST Reminders
-            </TabsTrigger>
-          )}
-          {can('manage_firm_settings') && (
-            <TabsTrigger value="firm" className={TAB_TRIGGER_CLASS}>
-              <Building2 className="h-4 w-4" />
-              Firm profile
-            </TabsTrigger>
-          )}
-          {isStaffRole() && (
-            <TabsTrigger value="assistant" className={TAB_TRIGGER_CLASS}>
-              <Sparkles className="h-4 w-4" />
-              AI Assistant
-            </TabsTrigger>
-          )}
-          {can('helper_captcha_key_manage') && (
-            <TabsTrigger value="helper" className={TAB_TRIGGER_CLASS}>
-              <MonitorDown className="h-4 w-4" />
-              Helper
-            </TabsTrigger>
-          )}
-          {isStaffRole() && (
-            // Controls is its own page (/controls); the tab opens it.
-            <button type="button" className={cn('inline-flex items-center justify-center whitespace-nowrap rounded-sm', TAB_TRIGGER_CLASS)} onClick={() => navigate('/controls')}>
-              <SlidersHorizontal className="h-4 w-4" />
-              Controls
-            </button>
-          )}
-        </TabsList>
-
-        {can('manage_firm_settings') && (
-          <TabsContent value="firm">
-            <FirmProfileSettings />
-          </TabsContent>
-        )}
-
-        {can('helper_captcha_key_manage') && (
-          <TabsContent value="helper">
-            <HelperCaptchaKeyCard />
-          </TabsContent>
-        )}
-
-        {isStaffRole() && (
-          <TabsContent value="assistant">
-            <AssistantSettings />
-          </TabsContent>
-        )}
-
-        <TabsContent value="password">
-          <SectionCard
-            className="max-w-2xl"
-            title="Change My Password"
-            description="Update your account password"
-          >
-              <form onSubmit={handleChangeOwnPassword} className="space-y-4 max-w-md">
-                <div className="space-y-2">
-                  <Label htmlFor="currentPassword">
-                    Current Password
-                    <RequiredMark />
-                  </Label>
-                  <PasswordInput
-                    id="currentPassword"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter current password"
-                    autoComplete="current-password"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="newPassword">
-                    New Password
-                    <RequiredMark />
-                  </Label>
-                  <PasswordInput
-                    id="newPassword"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="At least 8 characters"
-                    autoComplete="new-password"
-                    aria-invalid={newPasswordTooShort}
-                    aria-describedby={newPasswordTooShort ? 'newPassword-error' : undefined}
-                    className={cn(
-                      newPasswordTooShort && 'border-destructive focus-visible:ring-destructive'
-                    )}
-                  />
-                  {newPasswordTooShort && (
-                    <p id="newPassword-error" className="text-xs text-destructive">
-                      Password must be at least 8 characters long.
-                    </p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="confirmPassword">
-                    Confirm New Password
-                    <RequiredMark />
-                  </Label>
-                  <PasswordInput
-                    id="confirmPassword"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    autoComplete="new-password"
-                    aria-invalid={confirmMismatch}
-                    aria-describedby={confirmMismatch ? 'confirmPassword-error' : undefined}
-                    className={cn(
-                      confirmMismatch && 'border-destructive focus-visible:ring-destructive'
-                    )}
-                  />
-                  {confirmMismatch && (
-                    <p id="confirmPassword-error" className="text-xs text-destructive">
-                      Passwords do not match.
-                    </p>
-                  )}
-                </div>
-
-                <Button type="submit" disabled={isChangingPassword}>
-                  {isChangingPassword ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Changing…
-                    </>
-                  ) : (
-                    <>
-                      <Lock className="mr-2 h-4 w-4" />
-                      Change Password
-                    </>
-                  )}
-                </Button>
-              </form>
-          </SectionCard>
-        </TabsContent>
-
-        {canManageEmployees() && (
-          <TabsContent value="employees" className="space-y-3">
-            {/* Password Reset Requests */}
-            {resetRequests.length > 0 && (
-              <SectionCard
-                className="max-w-2xl border-warning/50"
-                title={
-                  <span className="flex items-center gap-2">
-                    <AlertCircle className="h-4 w-4 text-warning" />
-                    Pending Password Reset Requests
-                    <Badge variant="warning">{resetRequests.length}</Badge>
-                  </span>
-                }
-                description="Employees who have requested password resets"
-              >
-                  <div className="space-y-2">
-                    {resetRequests.map((request) => (
-                      <div
-                        key={request.id}
-                        className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2"
-                      >
-                        <div>
-                          <p className="font-medium">{request.requested_by_name}</p>
-                          <p className="text-sm text-muted-foreground">
-                            Requested: {new Date(request.requested_at).toLocaleString()}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleResolveRequest(request, 'approve')}
-                          >
-                            <Check className="h-4 w-4 mr-1" />
-                            Reset
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            aria-label={`Reject password reset request from ${request.requested_by_name}`}
-                            onClick={() => handleResolveRequest(request, 'reject')}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+      {showNav ? (
+        <div className="grid items-start gap-4 lg:grid-cols-[228px_minmax(0,1fr)] lg:gap-5">
+          <nav aria-label="Settings sections" className="rounded-xl border bg-card p-2 shadow-sm lg:sticky lg:top-4">
+            <div className="flex flex-wrap gap-1 lg:flex-col lg:flex-nowrap lg:gap-0">
+              {groups.map((g) => (
+                <React.Fragment key={g.label}>
+                  <div className="hidden px-2.5 pb-1 pt-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground lg:block">
+                    {g.label}
                   </div>
-              </SectionCard>
-            )}
-
-            {/* Reset Employee Password */}
-            <SectionCard
-              className="max-w-2xl"
-              title="Reset Employee Password"
-              description="Select an employee and set a new password for them"
-            >
-                <div className="space-y-4 max-w-md">
-                  <div className="space-y-2">
-                    <Label htmlFor="employeeSelect">
-                      Select Employee
-                      <RequiredMark />
-                    </Label>
-                    <Select value={selectedEmployee} onValueChange={setSelectedEmployee}>
-                      <SelectTrigger id="employeeSelect">
-                        <SelectValue placeholder="Choose an employee..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {employees.map((emp) => (
-                          <SelectItem key={emp.user_id} value={emp.user_id}>
-                            <div className="flex items-center gap-2">
-                              <span>{emp.first_name}</span>
-                              <Badge variant="secondary" className="text-xs">
-                                {isGstManagerLevel(emp.role) ? 'GST Manager' : 'Employee'}
-                              </Badge>
-                            </div>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-2">
-                    <Label htmlFor="employeeNewPassword">
-                      New Password
-                      <RequiredMark />
-                    </Label>
-                    <PasswordInput
-                      id="employeeNewPassword"
-                      value={employeeNewPassword}
-                      onChange={(e) => setEmployeeNewPassword(e.target.value)}
-                      placeholder="At least 8 characters"
-                      autoComplete="new-password"
-                      aria-invalid={employeePasswordTooShort}
-                      aria-describedby={
-                        employeePasswordTooShort ? 'employeeNewPassword-error' : undefined
-                      }
-                      className={cn(
-                        employeePasswordTooShort &&
-                          'border-destructive focus-visible:ring-destructive'
+                  {g.items.map((it) => (
+                    <React.Fragment key={it.key}>
+                      <NavButton active={section === it.key} icon={it.icon} onClick={() => open(it.key)}>
+                        {it.label}
+                      </NavButton>
+                      {it.key === 'user-control' && section === 'user-control' && (
+                        <div className="my-1 hidden flex-col gap-px border-l pl-2 lg:ml-[18px] lg:flex">
+                          {ucItems.map((t) => (
+                            <button
+                              key={t.key}
+                              type="button"
+                              aria-current={ucTab === t.key ? 'page' : undefined}
+                              onClick={() => open('user-control', t.key)}
+                              className={cn(
+                                'flex h-[30px] items-center rounded-md px-2.5 text-left text-[13px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground',
+                                ucTab === t.key && 'bg-primary/10 font-semibold text-primary hover:bg-primary/10 hover:text-primary',
+                              )}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
                       )}
-                    />
-                    {employeePasswordTooShort && (
-                      <p id="employeeNewPassword-error" className="text-xs text-destructive">
-                        Password must be at least 8 characters long.
-                      </p>
+                    </React.Fragment>
+                  ))}
+                  {g.label === 'Firm' && staff && (
+                    // Controls is its own page (/controls); the item opens it.
+                    <NavButton icon={<SlidersHorizontal />} onClick={() => navigate('/controls')} trailing={<ChevronRight className="ml-auto h-3.5 w-3.5 opacity-60" />}>
+                      Controls
+                    </NavButton>
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
+            {/* Narrow screens: User control's sub-tabs as a wrapped row under the list. */}
+            {section === 'user-control' && (
+              <div className="mt-2 flex flex-wrap gap-1 border-t pt-2 lg:hidden">
+                {ucItems.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    aria-current={ucTab === t.key ? 'page' : undefined}
+                    onClick={() => open('user-control', t.key)}
+                    className={cn(
+                      'flex h-8 items-center rounded-md px-2.5 text-[13px] font-medium text-muted-foreground hover:bg-muted',
+                      ucTab === t.key && 'bg-primary/10 font-semibold text-primary',
                     )}
-                  </div>
-
-                  <Button onClick={handleResetEmployeePassword} disabled={isResettingEmployee}>
-                    {isResettingEmployee ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        Resetting…
-                      </>
-                    ) : (
-                      <>
-                        <Lock className="mr-2 h-4 w-4" />
-                        Reset Password
-                      </>
-                    )}
-                  </Button>
-                </div>
-            </SectionCard>
-          </TabsContent>
-        )}
-
-        {canManagePositions() && (
-          <TabsContent value="user-control">
-            <UserControlPage embedded />
-          </TabsContent>
-        )}
-
-        {isStaffRole() && (
-          <TabsContent value="masters">
-            <ManageMastersPage embedded />
-          </TabsContent>
-        )}
-
-        {isStaffRole() && (
-          <TabsContent value="templates">
-            <RemindersPage embedded />
-          </TabsContent>
-        )}
-      </Tabs>
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </nav>
+          <div className="min-w-0 space-y-3">{body}</div>
+        </div>
+      ) : (
+        body
+      )}
     </div>
   );
 };
+
+type Section = 'password' | 'employees' | 'user-control' | 'masters' | 'templates' | 'firm' | 'assistant' | 'helper';
+interface NavGroup { label: string; items: { key: Section; label: string; icon: React.ReactNode }[] }
+
+/** One item of the Settings section list (navy when open). */
+const NavButton: React.FC<{
+  active?: boolean;
+  icon: React.ReactNode;
+  onClick: () => void;
+  trailing?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ active, icon, onClick, trailing, children }) => (
+  <button
+    type="button"
+    aria-current={active ? 'page' : undefined}
+    onClick={onClick}
+    className={cn(
+      'flex h-9 items-center gap-2.5 whitespace-nowrap rounded-lg px-2.5 text-left text-[13.5px] font-medium text-foreground/80 transition-colors hover:bg-muted hover:text-foreground',
+      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      active && 'bg-primary text-primary-foreground shadow-sm hover:bg-primary hover:text-primary-foreground',
+    )}
+  >
+    <span className="flex shrink-0 [&>svg]:h-4 [&>svg]:w-4">{icon}</span>
+    {children}
+    {trailing}
+  </button>
+);
 
 export default SettingsPage;

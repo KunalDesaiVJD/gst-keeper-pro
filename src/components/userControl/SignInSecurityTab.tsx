@@ -9,7 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { Note, SectionCard } from '@/components/gstr9/ui';
+import { KpiStrip, TableCard } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import {
   WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR,
@@ -116,6 +117,11 @@ const SignInSecurityTab: React.FC = () => {
   const [activity, setActivity] = useState<ActivityRow[]>([]);
   const [actLoading, setActLoading] = useState(false);
   const [more, setMore] = useState(false);
+  // Staff table: search, Level / Authenticator filters and the tile in force.
+  const [staffQ, setStaffQ] = useState('');
+  const [levelF, setLevelF] = useState(ALL);
+  const [totpF, setTotpF] = useState<'all' | 'on' | 'off'>('all');
+  const [tile, setTile] = useState<string | null>(null);
 
   const filter = useMemo<ActivityFilter>(() => ({
     userId: personF === ALL ? null : personF,
@@ -333,52 +339,92 @@ const SignInSecurityTab: React.FC = () => {
     );
   }
 
+  const sq = staffQ.trim().toLowerCase();
+  const shownPeople = people.filter((p) => {
+    if (tile === 'nototp' && p.totp_enabled_at) return false;
+    if (tile === 'live' && !p.session_started_at) return false;
+    if (tile === 'failed' && !(Number(p.failed_24h) > 0)) return false;
+    if (levelF !== ALL && p.level !== levelF) return false;
+    if (totpF === 'on' && !p.totp_enabled_at) return false;
+    if (totpF === 'off' && p.totp_enabled_at) return false;
+    return !sq || [p.first_name, p.email, p.session_ip, p.last_login_ip].some((v) => (v || '').toLowerCase().includes(sq));
+  });
+
   const filtersOn = personF !== ALL || eventF !== ALL || !!ipF.trim() || !!fromF || !!toF;
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <KpiTile label="Staff" value={people.length} />
-        <KpiTile
-          label="Authenticator set up" value={`${withTotp} of ${people.length}`}
-          tone={withTotp === people.length ? 'ok' : 'warn'}
-          hint={withTotp < people.length ? 'the rest set it up at their next sign-in' : undefined}
-        />
-        <KpiTile label="Signed in now" value={live.length} hint="one phone and one desktop a person" />
-        <KpiTile label="Failed attempts (24 h)" value={failed24} tone={failed24 ? 'error' : 'ok'} hint="wrong password, code or unlock" />
-      </div>
+      {/* The tiles filter the staff table. */}
+      <KpiStrip
+        items={[
+          { key: 'staff', label: 'Staff', value: people.length, hint: 'everyone who signs in' },
+          {
+            key: 'nototp', label: 'Authenticator set up', value: `${withTotp} of ${people.length}`,
+            tone: withTotp === people.length ? 'ok' : 'warn',
+            hint: withTotp < people.length ? 'the rest set it up at their next sign-in' : 'everyone',
+          },
+          { key: 'live', label: 'Signed in now', value: live.length, hint: 'one phone and one desktop a person' },
+          { key: 'failed', label: 'Failed attempts (24 h)', value: failed24, tone: failed24 ? 'error' : 'ok', hint: 'wrong password, code or unlock' },
+        ]}
+        activeKey={tile}
+        onSelect={(k) => setTile(k === 'staff' ? null : k)}
+      />
 
-      <SectionCard
+      <TableCard
         title="Staff"
-        description="Each person signs in with their password and a code from the authenticator app, and holds one sign-in on a phone and one on a desktop at a time. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
+        count={shownPeople.length === people.length ? people.length : `${shownPeople.length} of ${people.length}`}
+        description="Password, then an authenticator code; one sign-in on a phone and one on a desktop at a time. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
+        search={{ value: staffQ, onChange: setStaffQ, placeholder: 'Search name or IP', width: 200 }}
+        filters={(
+          <>
+            <Select value={levelF} onValueChange={setLevelF}>
+              <SelectTrigger className="h-9 w-[150px] text-sm" aria-label="Filter by level"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>Level: All</SelectItem>
+                {Object.entries(LEVEL_LABEL).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Select value={totpF} onValueChange={(v) => setTotpF(v as typeof totpF)}>
+              <SelectTrigger className="h-9 w-[180px] text-sm" aria-label="Filter by authenticator"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Authenticator: All</SelectItem>
+                <SelectItem value="on">Set up</SelectItem>
+                <SelectItem value="off">Not set up</SelectItem>
+              </SelectContent>
+            </Select>
+          </>
+        )}
         actions={(
-          <Button variant="outline" size="sm" className={WS_BTN} onClick={() => void refresh()} disabled={actLoading}>
+          <Button variant="outline" size="sm" className="h-9 gap-1.5" onClick={() => void refresh()} disabled={actLoading}>
             <RefreshCw className={cn('h-3.5 w-3.5', actLoading && 'animate-spin')} /> Refresh
           </Button>
         )}
+        bodyClassName="px-0 pb-0"
       >
-        <div className={WS_TABLE_WRAP}>
-          <table className={WS_TABLE} aria-label="Staff sign-in security">
+        <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+          <table className={cn(WS_TABLE, 'min-w-[900px]')} aria-label="Staff sign-in security">
             <thead>
               <tr>
-                <th className={WS_TH}>Name</th>
+                <th className={cn(WS_TH, 'sticky left-0 z-20')}>Name</th>
                 <th className={WS_TH}>Level</th>
                 <th className={WS_TH}>Authenticator</th>
                 <th className={WS_TH}>Signed in now</th>
                 <th className={WS_TH}>Last sign-in</th>
                 <th className={cn(WS_TH, 'text-right')}>Failed 24 h</th>
-                <th className={cn(WS_TH, 'border-r-0')}>Actions</th>
+                <th className={cn(WS_TH, 'border-r-0 text-center')}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {people.length === 0 && (
-                <tr className={WS_TR}><td className={cn(WS_TD, 'border-r-0 text-muted-foreground')} colSpan={7}>No staff found.</td></tr>
+              {shownPeople.length === 0 && (
+                <tr className={WS_TR}><td className={cn(WS_TD, 'border-r-0 text-muted-foreground')} colSpan={7}>{people.length ? 'No one matches.' : 'No staff found.'}</td></tr>
               )}
-              {people.map((p) => {
+              {shownPeople.map((p) => {
                 const self = p.user_id === user?.id;
+                const canReset = !busy && (!!p.totp_enabled_at || !!p.totp_pending);
+                const canEnd = !busy && !!p.session_started_at && !self;
                 return (
                   <tr key={p.user_id} className={WS_TR}>
-                    <td className={WS_TD}>
+                    <td className={cn(WS_TD, 'sticky left-0 z-10 bg-card')}>
                       <span className="font-medium">{p.first_name}</span>
                       {self && <span className="ml-1 text-xs text-muted-foreground">(you)</span>}
                       {p.email && <span className="block text-xs text-muted-foreground">{p.email}</span>}
@@ -403,7 +449,7 @@ const SignInSecurityTab: React.FC = () => {
                             {[p.session_ip, browserLabel(p.session_user_agent)].filter(Boolean).join(' · ')}
                           </span>
                         </>
-                      ) : <span className="text-muted-foreground">No</span>}
+                      ) : <span className="text-muted-foreground">Not signed in</span>}
                     </td>
                     <td className={cn(WS_TD, 'text-xs')}>
                       {p.last_login_at ? (
@@ -414,24 +460,25 @@ const SignInSecurityTab: React.FC = () => {
                       ) : <span className="text-muted-foreground">Never</span>}
                     </td>
                     <td className={cn(WS_TD_NUM, Number(p.failed_24h) > 0 && 'font-semibold text-destructive')}>{Number(p.failed_24h || 0)}</td>
-                    <td className={cn(WS_TD, 'border-r-0 whitespace-nowrap')}>
-                      <div className="flex gap-1.5">
+                    <td className={cn(WS_TD, 'border-r-0 whitespace-nowrap py-0.5 text-center')}>
+                      <div className="flex justify-center gap-0.5">
                         <Button
-                          variant="outline" size="sm" className={WS_BTN}
-                          disabled={!!busy || (!p.totp_enabled_at && !p.totp_pending)}
+                          variant="ghost" size="icon" className="h-8 w-8"
+                          disabled={!canReset}
+                          title={!p.totp_enabled_at && !p.totp_pending ? 'No authenticator to reset' : 'Reset authenticator'}
+                          aria-label={`Reset authenticator of ${p.first_name}`}
                           onClick={() => void onReset(p)}
                         >
-                          {busy === p.user_id + ':reset' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
-                          Reset authenticator
+                          {busy === p.user_id + ':reset' ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
                         </Button>
                         <Button
-                          variant="outline" size="sm" className={WS_BTN}
-                          disabled={!!busy || !p.session_started_at || self}
-                          title={self ? 'Use Sign out for your own sign-in' : !p.session_started_at ? 'Not signed in now' : undefined}
+                          variant="ghost" size="icon" className="h-8 w-8"
+                          disabled={!canEnd}
+                          title={self ? 'Use Sign out for your own sign-in' : !p.session_started_at ? 'Not signed in now' : 'End sign-in'}
+                          aria-label={`End sign-in of ${p.first_name}`}
                           onClick={() => void onEnd(p)}
                         >
-                          {busy === p.user_id + ':end' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
-                          End sign-in
+                          {busy === p.user_id + ':end' ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}
                         </Button>
                       </div>
                     </td>
@@ -441,7 +488,14 @@ const SignInSecurityTab: React.FC = () => {
             </tbody>
           </table>
         </div>
-      </SectionCard>
+      </TableCard>
+
+      <PasskeyManager all />
+
+      <div className="grid items-start gap-3 xl:grid-cols-2">
+        <TrustedDevicesCard />
+        <ExtensionDevicesCard />
+      </div>
 
       <SectionCard
         title="Sign-in activity"
@@ -551,12 +605,6 @@ const SignInSecurityTab: React.FC = () => {
           )}
         </div>
       </SectionCard>
-
-      {/* Passkeys: the PasskeyManager list (src/components/auth/PasskeyManager.tsx) mounts here. */}
-      <PasskeyManager all />
-
-      <TrustedDevicesCard />
-      <ExtensionDevicesCard />
 
       <SectionCard title="Clients and screen lock" description="Clients sign in to their portal with their GSTIN or User ID and password.">
         <label className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">

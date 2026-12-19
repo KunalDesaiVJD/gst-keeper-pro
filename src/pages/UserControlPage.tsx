@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  BriefcaseBusiness, Building2, Copy, History, ListChecks, Loader2, LockKeyhole, Plus, PlusCircle, Save, Search, Shield, Sparkles,
-  Trash2, Users,
+  Archive, BriefcaseBusiness, Building2, ChevronLeft, ChevronRight, Copy, History, ListChecks, Loader2, LockKeyhole, Plus, PlusCircle,
+  RotateCcw, Save, Search, Shield, Sparkles, Trash2, UserCog, Users,
 } from 'lucide-react';
 import { isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
@@ -20,7 +20,8 @@ import {
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import SuperadminPasswordDialog from '@/components/dialogs/SuperadminPasswordDialog';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { Note, SectionCard } from '@/components/gstr9/ui';
+import { KpiStrip, MoreMenu, RowMenu, TableCard, type KpiItem } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import {
   WS_BTN, WS_CONTROL, WS_PAGE, WS_TAB, WS_TABLE, WS_TABLE_WRAP, WS_TAB_ACTIVE, WS_TABS_LIST,
@@ -77,7 +78,28 @@ interface LogRow {
   actor_id: string | null;
 }
 
-type Tab = 'people' | 'positions' | 'duties' | 'clients' | 'security' | 'catalog' | 'log';
+export type UserControlTab = 'people' | 'positions' | 'duties' | 'clients' | 'security' | 'catalog' | 'log';
+type Tab = UserControlTab;
+
+/** User Control's sub-tabs in order (Sign-in security shows only to holders of view_signin_security). */
+export const USER_CONTROL_TABS: { key: UserControlTab; label: string }[] = [
+  { key: 'people', label: 'People' },
+  { key: 'positions', label: 'Roles' },
+  { key: 'duties', label: 'Roles & Responsibilities' },
+  { key: 'clients', label: 'Client access' },
+  { key: 'security', label: 'Sign-in security' },
+  { key: 'catalog', label: 'Permission list' },
+  { key: 'log', label: 'Change log' },
+];
+const TAB_ICON: Record<UserControlTab, React.ReactNode> = {
+  people: <Users className="h-4 w-4" />,
+  positions: <BriefcaseBusiness className="h-4 w-4" />,
+  duties: <Sparkles className="h-4 w-4" />,
+  clients: <Building2 className="h-4 w-4" />,
+  security: <LockKeyhole className="h-4 w-4" />,
+  catalog: <ListChecks className="h-4 w-4" />,
+  log: <History className="h-4 w-4" />,
+};
 
 const ROLE_LABEL: Record<Staff['role'], string> = { gst_manager: 'GST Manager', employee: 'Employee' };
 const NONE = '__none__';
@@ -96,6 +118,22 @@ const LOG_LABEL: Record<string, string> = {
   reactivate: 'Role reactivated',
   delete: 'Role deleted',
 };
+
+/** The change log's badge tone per change: added / given green, taken off red, moved / renamed blue. */
+const LOG_TONE: Record<string, 'success' | 'destructive' | 'info' | 'warning' | 'outline'> = {
+  grant: 'success',
+  'grant extra': 'success',
+  assign: 'info',
+  create: 'success',
+  reactivate: 'success',
+  revoke: 'destructive',
+  'revoke extra': 'destructive',
+  unassign: 'warning',
+  retire: 'warning',
+  delete: 'destructive',
+  rename: 'info',
+};
+const LOG_PAGE = 25;
 
 /** "Opens 9 of 14 screens · 12 actions", or every screen for a set that names none. */
 const accessSummary = (keys: Set<string>): string => {
@@ -117,24 +155,45 @@ const labelOf = (k: string) => PERMISSION_LABEL[k] || `${k} (no longer used)`;
 interface UserControlPageProps {
   /** Rendered inside the Settings "User Control" tab: smaller heading, no page chrome. */
   embedded?: boolean;
+  /**
+   * The open sub-tab, when the host (Settings' section list) shows the
+   * sub-tabs itself: then this page draws neither its header nor its tab strip.
+   * Left out (standalone /user-control), the page keeps its own tabs.
+   */
+  tab?: UserControlTab;
+  onTabChange?: (tab: UserControlTab) => void;
 }
 
-const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) => {
+const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab: hostTab, onTabChange }) => {
   const { user, can, canManagePositions, canChangeStaffLevel } = useAuth();
   const confirm = useConfirm();
   const { isPhoneLayout } = useDevice();
   const [params, setParams] = useSearchParams();
   // A level change waiting for the Firm Admin's password (staff_set_level).
   const [levelAsk, setLevelAsk] = useState<{ person: Staff; level: StaffLevel } | null>(null);
-  // Set while the level list closes to make way for the password prompt, so
-  // the list does not take focus back from the password box.
-  const passwordNext = useRef(false);
 
   // ?tab=security opens Sign-in security (the Dashboard's alerts link there).
-  const [tab, setTab] = useState<Tab>(() => {
+  const [ownTab, setOwnTab] = useState<Tab>(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
     return t === 'security' || t === 'clients' || t === 'positions' || t === 'duties' ? t : 'people';
   });
+  const hosted = hostTab !== undefined;
+  const tab: Tab = hostTab ?? ownTab;
+  const setTab = (t: Tab) => { if (onTabChange) onTabChange(t); if (!hosted) setOwnTab(t); };
+  // People table: search, Level / Role filters and the tile in force.
+  const [peopleQ, setPeopleQ] = useState('');
+  const [levelFilter, setLevelFilter] = useState<'all' | Staff['role']>('all');
+  const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [tile, setTile] = useState<string | null>(null);
+  // Permission list filters.
+  const [permQ, setPermQ] = useState('');
+  const [permKind, setPermKind] = useState<'all' | 'screen' | 'action'>('all');
+  const [permArea, setPermArea] = useState('all');
+  // Change log filters and page.
+  const [logQ, setLogQ] = useState('');
+  const [logAction, setLogAction] = useState('all');
+  const [logBy, setLogBy] = useState('all');
+  const [logPage, setLogPage] = useState(0);
   const [positions, setPositions] = useState<Position[]>([]);
   const [grants, setGrants] = useState<Record<string, Set<string>>>({});
   const [extras, setExtras] = useState<Record<string, Set<string>>>({});
@@ -432,68 +491,68 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
 
   const dialogs = (
     <>
-      <Dialog open={!!extraFor} onOpenChange={(open) => { if (!open) setExtraFor(null); }}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{extraFor?.first_name}: extra permissions</DialogTitle>
-            <DialogDescription>
-              {dlgRoleName
-                ? <>Ticked and greyed out comes with the role <b>{dlgRoleName}</b>. Tick anything else {extraFor?.first_name} needs.</>
-                : <>{extraFor?.first_name} has no role. Tick what they need, or give them a role on the People tab.</>}
-            </DialogDescription>
-          </DialogHeader>
-          <PermissionPicker
-            isOn={(k) => dlgRole.has(k) || extraDraft.has(k)}
-            isLocked={(k) => dlgRole.has(k)}
-            isExtra={(k) => !dlgRole.has(k) && extraDraft.has(k)}
-            onChange={(keys, on) => {
-              // Linked against everything the person holds; only what the role does not give is an extra.
-              // A person whose role names no screen opens every screen, so an extra never limits them to one.
-              const all = new Set([...dlgRole, ...extraDraft]);
-              const r = applyKeyChange(all, keys.filter((k) => !dlgRole.has(k)), on, !opensEveryScreen(dlgRole) || [...extraDraft].some(isScreenKey));
-              setExtraDraft(new Set([...r.next].filter((k) => !dlgRole.has(k))));
-              announceLinks(r.alsoOn, r.alsoOff.filter((k) => !dlgRole.has(k)));
-            }}
-          />
-          {opensEveryScreen(dlgRole) && [...extraDraft].some(isScreenKey) && (
-            <Note tone="warn">
-              {dlgRoleName ? `The role ${dlgRoleName} names no screen` : `${extraFor?.first_name} has no role`}, so the screens ticked
-              here are the only ones {extraFor?.first_name} will open. Untick them to let {extraFor?.first_name} open every screen.
-            </Note>
-          )}
-          {dlgUnknown.length > 0 && (
-            <Note tone="warn">
-              Also held, but no longer checked anywhere in the app: {dlgUnknown.join(', ')}.{' '}
-              <button
-                type="button" className="text-primary hover:underline"
-                onClick={() => setExtraDraft(new Set([...extraDraft].filter((k) => KNOWN.has(k))))}
-              >
-                Remove
-              </button>
-            </Note>
-          )}
-          <DialogFooter className="items-center gap-2 sm:justify-between">
-            <span className="text-xs text-muted-foreground">
-              {dlgTotal} permission{dlgTotal === 1 ? '' : 's'} in all
-              {' '}({dlgRole.size} from the role, {[...extraDraft].filter((k) => !dlgRole.has(k)).length} extra)
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setExtraFor(null)}>Cancel</Button>
-              <Button size="sm" className={WS_BTN} onClick={() => void saveExtras()} disabled={extraSaving}>
-                {extraSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        <Dialog open={!!extraFor} onOpenChange={(open) => { if (!open) setExtraFor(null); }}>
+          <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{extraFor?.first_name}: extra permissions</DialogTitle>
+              <DialogDescription>
+                {dlgRoleName
+                  ? <>Ticked and greyed out comes with the role <b>{dlgRoleName}</b>. Tick anything else {extraFor?.first_name} needs.</>
+                  : <>{extraFor?.first_name} has no role. Tick what they need, or give them a role on the People tab.</>}
+              </DialogDescription>
+            </DialogHeader>
+            <PermissionPicker
+              isOn={(k) => dlgRole.has(k) || extraDraft.has(k)}
+              isLocked={(k) => dlgRole.has(k)}
+              isExtra={(k) => !dlgRole.has(k) && extraDraft.has(k)}
+              onChange={(keys, on) => {
+                // Linked against everything the person holds; only what the role does not give is an extra.
+                // A person whose role names no screen opens every screen, so an extra never limits them to one.
+                const all = new Set([...dlgRole, ...extraDraft]);
+                const r = applyKeyChange(all, keys.filter((k) => !dlgRole.has(k)), on, !opensEveryScreen(dlgRole) || [...extraDraft].some(isScreenKey));
+                setExtraDraft(new Set([...r.next].filter((k) => !dlgRole.has(k))));
+                announceLinks(r.alsoOn, r.alsoOff.filter((k) => !dlgRole.has(k)));
+              }}
+            />
+            {opensEveryScreen(dlgRole) && [...extraDraft].some(isScreenKey) && (
+              <Note tone="warn">
+                {dlgRoleName ? `The role ${dlgRoleName} names no screen` : `${extraFor?.first_name} has no role`}, so the screens ticked
+                here are the only ones {extraFor?.first_name} will open. Untick them to let {extraFor?.first_name} open every screen.
+              </Note>
+            )}
+            {dlgUnknown.length > 0 && (
+              <Note tone="warn">
+                Also held, but no longer checked anywhere in the app: {dlgUnknown.join(', ')}.{' '}
+                <button
+                  type="button" className="text-primary hover:underline"
+                  onClick={() => setExtraDraft(new Set([...extraDraft].filter((k) => KNOWN.has(k))))}
+                >
+                  Remove
+                </button>
+              </Note>
+            )}
+            <DialogFooter className="items-center gap-2 sm:justify-between">
+              <span className="text-xs text-muted-foreground">
+                {dlgTotal} permission{dlgTotal === 1 ? '' : 's'} in all
+                {' '}({dlgRole.size} from the role, {[...extraDraft].filter((k) => !dlgRole.has(k)).length} extra)
+              </span>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setExtraFor(null)}>Cancel</Button>
+                <Button size="sm" className={WS_BTN} onClick={() => void saveExtras()} disabled={extraSaving}>
+                  {extraSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save
+                </Button>
+              </div>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
-      <SuperadminPasswordDialog
-        open={!!levelAsk}
-        title={levelAsk ? `Make ${levelAsk.person.first_name} ${isGstManagerLevel(levelAsk.level) ? 'a GST Manager' : 'an Employee'}` : ''}
-        confirmText="Change level"
-        onOpenChange={(open) => { if (!open) setLevelAsk(null); }}
-        onConfirm={changeLevel}
-      />
+        <SuperadminPasswordDialog
+          open={!!levelAsk}
+          title={levelAsk ? `Make ${levelAsk.person.first_name} ${isGstManagerLevel(levelAsk.level) ? 'a GST Manager' : 'an Employee'}` : ''}
+          confirmText="Change level"
+          onOpenChange={(open) => { if (!open) setLevelAsk(null); }}
+          onConfirm={changeLevel}
+        />
     </>
   );
 
@@ -536,103 +595,125 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
     );
   }
 
+  // People table rows after the tile, Level / Role filters and search.
+  const pq = peopleQ.trim().toLowerCase();
+  const shownStaff = staff.filter((s) => {
+    if (tile === 'employees' && s.role !== 'employee') return false;
+    if (tile === 'extras' && !(s.role === 'employee' && (extras[s.user_id]?.size || 0) > 0)) return false;
+    if (tile === 'norole' && !(s.role === 'employee' && !s.position_id)) return false;
+    if (tile === 'managers' && s.role === 'employee') return false;
+    if (levelFilter !== 'all' && s.role !== levelFilter) return false;
+    if (roleFilter !== 'all' && !(s.role === 'employee' && (roleFilter === NONE ? !s.position_id : s.position_id === roleFilter))) return false;
+    return !pq || s.first_name.toLowerCase().includes(pq) || (s.email || '').toLowerCase().includes(pq);
+  });
+  const retiredCount = positions.filter((p) => !p.is_active && !p.is_legacy).length;
+  const tiles: KpiItem[] = [
+    { key: 'employees', label: 'Employees', value: employees.length, hint: 'All employees' },
+    { key: 'roles', label: 'Roles', value: activePositions.length, hint: retiredCount ? `${retiredCount} retired` : 'Usual sets of rights' },
+    { key: 'extras', label: 'With extra permissions', value: withExtras, hint: 'on top of their role' },
+    { key: 'norole', label: 'Without a role', value: unassigned, tone: unassigned ? 'warn' : 'ok', hint: unassigned ? 'only their extras' : 'everyone has one' },
+    { key: 'managers', label: 'GST Managers', value: staff.length - employees.length, hint: 'every permission, by level' },
+  ];
+
   return (
     <div className={embedded ? 'space-y-3' : WS_PAGE}>
-      <PageHeader
-        compact
-        embedded={embedded}
-        title="User Control"
-        subtitle="Each employee gets a role, any extra permissions you give them, and, if you choose, only the clients allotted to them"
-        icon={<Shield />}
-      />
+      {!hosted && (
+        <PageHeader
+          compact
+          embedded={embedded}
+          title="User Control"
+          subtitle="Roles, extra permissions and allotted clients for each employee"
+          icon={<Shield />}
+        />
+      )}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <KpiTile label="Employees" value={employees.length} />
-        <KpiTile label="Roles" value={activePositions.length} hint={positions.some((p) => !p.is_active && !p.is_legacy) ? `${positions.filter((p) => !p.is_active && !p.is_legacy).length} retired` : undefined} />
-        <KpiTile label="With extra permissions" value={withExtras} hint="on top of their role" />
-        <KpiTile label="Without a role" value={unassigned} tone={unassigned ? 'warn' : 'ok'} hint={unassigned ? 'only their extras' : undefined} />
-        <KpiTile label="GST Managers" value={staff.length - employees.length} hint="every permission, by level" />
-      </div>
-
-      <div className={WS_TABS_LIST} role="tablist">
-        {([
-          ['people', 'People', <Users key="i" className="h-4 w-4" />],
-          ['positions', 'Roles', <BriefcaseBusiness key="i" className="h-4 w-4" />],
-          ['duties', 'Roles & Responsibilities', <Sparkles key="i" className="h-4 w-4" />],
-          ['clients', 'Client access', <Building2 key="i" className="h-4 w-4" />],
-          ...(canSeeSecurity ? [['security', 'Sign-in security', <LockKeyhole key="i" className="h-4 w-4" />] as const] : []),
-          ['catalog', 'Permission list', <ListChecks key="i" className="h-4 w-4" />],
-          ['log', 'Change log', <History key="i" className="h-4 w-4" />],
-        ] as const).map(([k, label, icon]) => (
-          <button
-            key={k} type="button" role="tab" aria-selected={tab === k}
-            className={cn(WS_TAB, tab === k && WS_TAB_ACTIVE)}
-            onClick={() => setTab(k)}
-          >
-            {icon}{label}
-          </button>
-        ))}
-      </div>
+      {!hosted && (
+        <div className={WS_TABS_LIST} role="tablist">
+          {USER_CONTROL_TABS.filter((t) => t.key !== 'security' || canSeeSecurity).map(({ key: k, label }) => (
+            <button
+              key={k} type="button" role="tab" aria-selected={tab === k}
+              className={cn(WS_TAB, tab === k && WS_TAB_ACTIVE)}
+              onClick={() => setTab(k)}
+            >
+              {TAB_ICON[k]}{label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading ? (
         <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
       ) : tab === 'people' ? (
-        <SectionCard
-          title="People"
-          description={`Pick a role for each employee; use "Give extra" for anything one person needs beyond their role. GST Managers and the Firm Admin have every permission by level. ${canChangeStaffLevel() ? 'Changing a level asks for your password.' : 'Only the Firm Admin changes a level.'}`}
-        >
-          {!extrasReady && (
-            <Note tone="warn">Extra permissions are not switched on in the database yet. Roles work as before.</Note>
-          )}
-          <div className={WS_TABLE_WRAP}>
-            <table className={WS_TABLE} aria-label="Staff access">
+        <>
+          {/* The tiles filter the table; Roles opens the Roles tab. */}
+          <KpiStrip
+            items={tiles}
+            activeKey={tile}
+            onSelect={(k) => { if (k === 'roles') { setTab('positions'); return; } setTile(k); }}
+          />
+          <TableCard
+            title="People"
+            count={shownStaff.length === staff.length ? staff.length : `${shownStaff.length} of ${staff.length}`}
+            description={`Pick a role for each employee; use "Give extra" for anything one person needs beyond their role. ${canChangeStaffLevel() ? 'Level changes (row menu) ask for your password.' : 'Only the Firm Admin changes a level.'}`}
+            search={{ value: peopleQ, onChange: setPeopleQ, placeholder: 'Search name or e-mail', width: 220 }}
+            filters={(
+              <>
+                <Select value={levelFilter} onValueChange={(v) => setLevelFilter(v as typeof levelFilter)}>
+                  <SelectTrigger className="h-9 w-[150px] text-sm" aria-label="Filter by level"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Level: All</SelectItem>
+                    <SelectItem value="employee">{STAFF_LEVEL_LABEL.employee}</SelectItem>
+                    <SelectItem value="gst_manager">{STAFF_LEVEL_LABEL.gst_manager}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={roleFilter} onValueChange={setRoleFilter}>
+                  <SelectTrigger className="h-9 w-[170px] text-sm" aria-label="Filter by role"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Role: All</SelectItem>
+                    <SelectItem value={NONE}>No role</SelectItem>
+                    {shownPositions.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
+            banner={!extrasReady ? (
+              <Note tone="warn">Extra permissions are not switched on in the database yet. Roles work as before.</Note>
+            ) : undefined}
+            bodyClassName="px-0 pb-0"
+          >
+          <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+            <table className={cn(WS_TABLE, 'min-w-[860px]')} aria-label="Staff access">
               <thead>
                 <tr>
-                  <th className={WS_TH}>Name</th>
-                  <th className={WS_TH}>Level</th>
+                  <th className={cn(WS_TH, 'sticky left-0 z-20')}>Name and level</th>
                   <th className={WS_TH}>Role</th>
                   <th className={WS_TH}>Extra permissions</th>
-                  <th className={cn(WS_TH, 'border-r-0')}>Can do</th>
+                  <th className={WS_TH}>Can do</th>
+                  <th className={cn(WS_TH, 'w-12 border-r-0 text-center')}><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
-                {staff.map((s) => {
+                {shownStaff.length === 0 && (
+                  <tr><td colSpan={5} className={cn(WS_TD, 'border-r-0 py-6 text-center text-muted-foreground')}>No one matches.</td></tr>
+                )}
+                {shownStaff.map((s) => {
                   const pos = s.position_id ? positionById.get(s.position_id) : undefined;
                   const mine = [...(extras[s.user_id] || [])];
                   const total = new Set([...roleKeys(s), ...mine]).size;
+                  const other: StaffLevel = isGstManagerLevel(s.role) ? 'employee' : 'gst_manager';
                   return (
                     <tr key={s.user_id} className={WS_TR}>
-                      <td className={WS_TD}>
-                        <span className="font-medium">{s.first_name}</span>
-                        {s.email && <span className="block text-xs text-muted-foreground">{s.email}</span>}
-                      </td>
-                      <td className={cn(WS_TD, canChangeStaffLevel() && 'min-w-[150px]')}>
-                        {canChangeStaffLevel() ? (
-                          <Select
-                            value={s.role}
-                            onValueChange={(v) => {
-                              if (v === s.role) return;
-                              passwordNext.current = true;
-                              setLevelAsk({ person: s, level: v as StaffLevel });
-                            }}
-                          >
-                            <SelectTrigger className={WS_CONTROL} aria-label={`Level of ${s.first_name}`}><SelectValue /></SelectTrigger>
-                            <SelectContent onCloseAutoFocus={(e) => { if (passwordNext.current) { e.preventDefault(); passwordNext.current = false; } }}>
-                              <SelectItem value="employee">{STAFF_LEVEL_LABEL.employee}</SelectItem>
-                              <SelectItem value="gst_manager">{STAFF_LEVEL_LABEL.gst_manager}</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        ) : (
-                          <span title="Only the Firm Admin changes a level">
-                            <Badge variant={isGstManagerLevel(s.role) ? 'default' : 'secondary'} className="text-[10px]">{ROLE_LABEL[s.role]}</Badge>
-                          </span>
-                        )}
+                      <td className={cn(WS_TD, 'sticky left-0 z-10 bg-card')}>
+                        <span className="block font-medium">{s.first_name}</span>
+                        <span className="block text-xs text-muted-foreground" title={canChangeStaffLevel() ? undefined : 'Only the Firm Admin changes a level'}>
+                          {ROLE_LABEL[s.role]}{s.email ? ` · ${s.email}` : ''}
+                        </span>
                       </td>
                       {isGstManagerLevel(s.role) ? (
                         <>
+                          <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>Not needed · every permission</td>
                           <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>Not needed</td>
-                          <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>Not needed</td>
-                          <td className={cn(WS_TD, 'border-r-0 text-xs text-muted-foreground')}>Everything</td>
+                          <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>Everything</td>
                         </>
                       ) : (
                         <>
@@ -641,7 +722,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                               value={s.position_id || NONE}
                               onValueChange={(v) => void assign(s, v === NONE ? null : v)}
                             >
-                              <SelectTrigger className={WS_CONTROL} aria-label={`Role of ${s.first_name}`}><SelectValue /></SelectTrigger>
+                              <SelectTrigger className={cn(WS_CONTROL, !s.position_id && 'border-warning/60 text-warning')} aria-label={`Role of ${s.first_name}`}><SelectValue /></SelectTrigger>
                               <SelectContent>
                                 <SelectItem value={NONE}>No role</SelectItem>
                                 {positions.filter((p) => (p.is_active && !p.is_legacy) || p.id === s.position_id).map((p) => (
@@ -657,9 +738,14 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                           </td>
                           <td className={cn(WS_TD, 'min-w-[220px]')}>
                             <div className="flex flex-wrap items-center gap-1">
-                              {mine.map((k) => (
+                              {mine.slice(0, 1).map((k) => (
                                 <Badge key={k} variant="outline" className="text-[11px] font-normal">{labelOf(k)}</Badge>
                               ))}
+                              {mine.length > 1 && (
+                                <span title={mine.slice(1).map(labelOf).join(', ')}>
+                                  <Badge variant="secondary" className="text-[11px] font-normal">+{mine.length - 1}</Badge>
+                                </span>
+                              )}
                               <Button
                                 variant="ghost" size="sm" className="h-6 px-1.5 text-xs text-primary"
                                 disabled={!extrasReady}
@@ -669,20 +755,45 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                               </Button>
                             </div>
                           </td>
-                          <td className={cn(WS_TD, 'border-r-0 whitespace-nowrap text-xs')}>
+                          <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>
                             {total === 0
                               ? <span className="text-warning">Nothing: choose a role</span>
                               : <span className="tabular-nums">{accessSummary(new Set([...roleKeys(s), ...mine]))}</span>}
                           </td>
                         </>
                       )}
+                      <td className={cn(WS_TD, 'border-r-0 py-0.5 text-center')}>
+                        <RowMenu
+                          label={`More actions for ${s.first_name}`}
+                          heading={s.first_name}
+                          items={[
+                            {
+                              key: 'level',
+                              label: `Make ${isGstManagerLevel(other) ? 'a GST Manager' : 'an Employee'}`,
+                              icon: <UserCog />,
+                              hidden: !canChangeStaffLevel(),
+                              onSelect: () => setLevelAsk({ person: s, level: other }),
+                            },
+                            {
+                              key: 'extras',
+                              label: mine.length ? 'Change extra permissions' : 'Give extra permissions',
+                              icon: <PlusCircle />,
+                              hidden: isGstManagerLevel(s.role),
+                              disabled: !extrasReady,
+                              reason: 'Extra permissions are not switched on in the database yet',
+                              onSelect: () => openExtras(s),
+                            },
+                          ]}
+                        />
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        </SectionCard>
+          </TableCard>
+        </>
       ) : tab === 'positions' ? (
         <div className="grid gap-3 lg:grid-cols-3">
           <SectionCard
@@ -697,7 +808,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                   value={newName} onChange={(e) => setNewName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') void createPosition(); }}
                 />
-                <Button size="sm" className={WS_BTN} onClick={() => void createPosition()}>
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => void createPosition()}>
                   <Plus className="h-3.5 w-3.5" /> Add
                 </Button>
               </div>
@@ -756,19 +867,27 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
             className="lg:col-span-2"
             title={draft ? draft.name || 'Role' : 'Permissions'}
             description={selected
-              ? `${holders(selected.id).map((s) => s.first_name).join(', ') || 'Nobody holds this role yet'}`
+              ? `${holders(selected.id).map((s) => s.first_name).join(', ') || 'Nobody holds this role yet'} · a change applies to everyone in it`
               : 'Select a role on the left'}
             actions={selected && draft && !selected.is_legacy ? (
               <>
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => void toggleActive()}>
-                  {selected.is_active ? 'Retire' : 'Reactivate'}
-                </Button>
-                <Button variant="outline" size="sm" className={cn(WS_BTN, 'text-destructive')} onClick={() => void deletePosition()}>
-                  <Trash2 className="h-3.5 w-3.5" /> Delete
-                </Button>
+                {dirty && <span className="text-xs font-medium text-warning">Unsaved changes</span>}
                 <Button size="sm" className={WS_BTN} onClick={() => void savePosition()} disabled={!dirty || saving}>
-                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save
+                  {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save role
                 </Button>
+                <MoreMenu
+                  label={`More actions for ${selected.name}`}
+                  className="h-8 w-8"
+                  items={[
+                    {
+                      key: 'retire',
+                      label: selected.is_active ? 'Retire role' : 'Reactivate role',
+                      icon: selected.is_active ? <Archive /> : <RotateCcw />,
+                      onSelect: () => void toggleActive(),
+                    },
+                    { key: 'delete', label: 'Delete role', icon: <Trash2 />, destructive: true, onSelect: () => void deletePosition() },
+                  ]}
+                />
               </>
             ) : undefined}
           >
@@ -900,12 +1019,39 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
       ) : tab === 'security' && canSeeSecurity ? (
         <SignInSecurityTab />
       ) : tab === 'catalog' ? (
-        <SectionCard
+        <TableCard
           title="Permission list"
           description="Every permission an employee can hold, what it allows, and who has it."
+          search={{ value: permQ, onChange: setPermQ, placeholder: 'Find a permission', width: 220 }}
+          filters={(
+            <>
+              <div className={WS_TABS_LIST} role="group" aria-label="Screens or actions">
+                {([['all', `All ${PERMISSIONS.length}`], ['screen', `Screens ${SCREEN_KEYS.length}`], ['action', `Actions ${ACTION_KEYS.length}`]] as const).map(([k, label]) => (
+                  <button
+                    key={k} type="button" aria-pressed={permKind === k}
+                    className={cn(WS_TAB, 'h-7 px-2.5 text-xs', permKind === k && WS_TAB_ACTIVE)}
+                    onClick={() => setPermKind(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <Select value={permArea} onValueChange={setPermArea}>
+                <SelectTrigger className="h-9 w-[190px] text-sm" aria-label="Filter by area"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Area: All</SelectItem>
+                  {PERMISSION_GROUPS.filter((g) => permissionsInGroup(g.key).length).map((g) => (
+                    <SelectItem key={g.key} value={g.key}>{g.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </>
+          )}
+          footer={<>Never given to an employee, by role or as an extra; GST Managers and the Firm Admin only: {ROLE_ONLY_CONTROLS.join('; ')}.</>}
+          bodyClassName="px-0 pb-0"
         >
-          <div className={WS_TABLE_WRAP}>
-            <table className={WS_TABLE} aria-label="Permission list">
+          <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+            <table className={cn(WS_TABLE, 'min-w-[760px]')} aria-label="Permission list">
               <thead>
                 <tr>
                   <th className={WS_TH}>Permission</th>
@@ -915,10 +1061,20 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                 </tr>
               </thead>
               <tbody>
-                {PERMISSION_GROUPS.map((g) => {
-                  const items = permissionsInGroup(g.key);
-                  if (!items.length) return null;
-                  return (
+                {(() => {
+                  const nq = permQ.trim().toLowerCase();
+                  const rows = PERMISSION_GROUPS.filter((g) => permArea === 'all' || g.key === permArea).map((g) => ({
+                    g,
+                    items: permissionsInGroup(g.key).filter((p) => (permKind === 'all' || (permKind === 'screen') === !!p.screen)
+                      && (!nq || p.label.toLowerCase().includes(nq) || p.description.toLowerCase().includes(nq))),
+                  })).filter((x) => x.items.length);
+                  if (!rows.length) {
+                    return <tr><td colSpan={4} className={cn(WS_TD, 'border-r-0 py-6 text-center text-muted-foreground')}>Nothing matches.</td></tr>;
+                  }
+                  const names = (list: string[], none: string) => list.length
+                    ? <>{list.slice(0, 2).join(', ')}{list.length > 2 && <span className="text-muted-foreground" title={list.slice(2).join(', ')}>, +{list.length - 2}</span>}</>
+                    : <span className="text-muted-foreground">{none}</span>;
+                  return rows.map(({ g, items }) => (
                     <React.Fragment key={g.key}>
                       <tr>
                         <td colSpan={4} className={cn(WS_TD, 'border-r-0 bg-muted/50 text-xs font-semibold uppercase tracking-wide')}>{g.label}</td>
@@ -928,35 +1084,92 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                         const asExtra = employees.filter((s) => extras[s.user_id]?.has(p.key));
                         return (
                           <tr key={p.key} className={WS_TR}>
-                            <td className={cn(WS_TD, 'font-medium')}>
+                            <td className={cn(WS_TD, 'whitespace-nowrap font-medium')}>
                               {p.label}
                               {p.screen && <Badge variant="secondary" className="ml-1.5 text-[9px] font-normal">Screen</Badge>}
                             </td>
                             <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>{p.description}</td>
                             <td className={cn(WS_TD, 'text-xs')}>
-                              {inRoles.length ? inRoles.map((r) => r.name).join(', ') : <span className="text-muted-foreground">None</span>}
+                              {inRoles.length > 0 && (
+                                <span className="block tabular-nums text-muted-foreground">
+                                  {inRoles.length === activePositions.length ? 'Every role' : `${inRoles.length} of ${activePositions.length} roles`}
+                                </span>
+                              )}
+                              {inRoles.length !== activePositions.length || !inRoles.length ? names(inRoles.map((r) => r.name), 'None') : null}
                             </td>
                             <td className={cn(WS_TD, 'border-r-0 text-xs')}>
-                              {asExtra.length ? asExtra.map((s) => s.first_name).join(', ') : <span className="text-muted-foreground">Nobody</span>}
+                              {names(asExtra.map((s) => s.first_name), 'Nobody')}
                             </td>
                           </tr>
                         );
                       })}
                     </React.Fragment>
-                  );
-                })}
+                  ));
+                })()}
               </tbody>
             </table>
           </div>
-          <Note tone="position">
-            Never given to an employee, by role or as an extra; GST Managers and the Firm Admin only:{' '}
-            {ROLE_ONLY_CONTROLS.join('; ')}.
-          </Note>
-        </SectionCard>
-      ) : (
-        <SectionCard title="Change log" description="Every role created, renamed or retired, permission added or removed, extra given or taken, and person moved (latest 200).">
-          <div className={cn(WS_TABLE_WRAP, 'max-h-[60vh]')}>
-            <table className={WS_TABLE} aria-label="Role change log">
+        </TableCard>
+      ) : (() => {
+        // Change log: search, change and person filters, pages of 25 (the latest 200 are loaded).
+        const byOf = (l: LogRow) => (l.actor_id ? nameOf.get(l.actor_id) || (l.actor_id === user?.id ? 'You' : 'Firm Admin') : '—');
+        const subjectOf = (l: LogRow) => [l.user_id ? nameOf.get(l.user_id) || l.user_id.slice(0, 8) : '', l.permission_key ? labelOf(l.permission_key) : '']
+          .filter(Boolean).join(': ');
+        const lq = logQ.trim().toLowerCase();
+        const filtered = log.filter((l) => (logAction === 'all' || l.action === logAction)
+          && (logBy === 'all' || (l.actor_id || '') === logBy)
+          && (!lq || [LOG_LABEL[l.action] || l.action, l.position_name || '', subjectOf(l), byOf(l)].join(' ').toLowerCase().includes(lq)));
+        const pages = Math.max(1, Math.ceil(filtered.length / LOG_PAGE));
+        const page = Math.min(logPage, pages - 1);
+        const rows = filtered.slice(page * LOG_PAGE, page * LOG_PAGE + LOG_PAGE);
+        const actions = [...new Set(log.map((l) => l.action))];
+        const actors = [...new Set(log.map((l) => l.actor_id || ''))];
+        return (
+          <TableCard
+            title="Change log"
+            description="Every role created, renamed or retired, permission added or removed, extra given or taken, and person moved (latest 200)."
+            search={{ value: logQ, onChange: (v) => { setLogQ(v); setLogPage(0); }, placeholder: 'Search changes', width: 200 }}
+            filters={(
+              <>
+                <Select value={logAction} onValueChange={(v) => { setLogAction(v); setLogPage(0); }}>
+                  <SelectTrigger className="h-9 w-[170px] text-sm" aria-label="Filter by change"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Change: All</SelectItem>
+                    {actions.map((a) => <SelectItem key={a} value={a}>{LOG_LABEL[a] || a}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={logBy} onValueChange={(v) => { setLogBy(v); setLogPage(0); }}>
+                  <SelectTrigger className="h-9 w-[160px] text-sm" aria-label="Filter by who made the change"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">By: Anyone</SelectItem>
+                    {actors.map((id) => (
+                      <SelectItem key={id || 'none'} value={id}>
+                        {id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : 'Not recorded'}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
+            footer={filtered.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="tabular-nums">
+                  Showing {page * LOG_PAGE + 1} to {Math.min(filtered.length, (page + 1) * LOG_PAGE)} of {filtered.length}
+                </span>
+                <div className="ml-auto flex gap-2">
+                  <Button variant="outline" size="sm" className={WS_BTN} disabled={page === 0} onClick={() => setLogPage(page - 1)}>
+                    <ChevronLeft className="h-3.5 w-3.5" /> Previous
+                  </Button>
+                  <Button variant="outline" size="sm" className={WS_BTN} disabled={page >= pages - 1} onClick={() => setLogPage(page + 1)}>
+                    Next <ChevronRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </div>
+            ) : undefined}
+            bodyClassName="px-0 pb-0"
+          >
+          <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+            <table className={cn(WS_TABLE, 'min-w-[720px]')} aria-label="Role change log">
               <thead>
                 <tr>
                   <th className={WS_TH}>When</th>
@@ -967,26 +1180,26 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
                 </tr>
               </thead>
               <tbody>
-                {log.length === 0 && (
-                  <tr><td colSpan={5} className={cn(WS_TD, 'border-r-0 py-6 text-center text-muted-foreground')}>No changes yet.</td></tr>
+                {rows.length === 0 && (
+                  <tr><td colSpan={5} className={cn(WS_TD, 'border-r-0 py-6 text-center text-muted-foreground')}>{log.length ? 'Nothing matches.' : 'No changes yet.'}</td></tr>
                 )}
-                {log.map((l) => (
-                  <tr key={l.id} className={WS_TR}>
+                {rows.map((l) => (
+                  <tr key={l.id} className={cn(WS_TR, !l.actor_id && 'text-muted-foreground')}>
                     <td className={cn(WS_TD, 'whitespace-nowrap tabular-nums')}>{new Date(l.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
-                    <td className={WS_TD}>{LOG_LABEL[l.action] || l.action}</td>
-                    <td className={WS_TD}>{l.position_name || '—'}</td>
                     <td className={WS_TD}>
-                      {[l.user_id ? nameOf.get(l.user_id) || l.user_id.slice(0, 8) : '', l.permission_key ? labelOf(l.permission_key) : '']
-                        .filter(Boolean).join(': ')}
+                      <Badge variant={LOG_TONE[l.action] ?? 'outline'} className="whitespace-nowrap text-[11px] font-medium">{LOG_LABEL[l.action] || l.action}</Badge>
                     </td>
-                    <td className={cn(WS_TD, 'border-r-0')}>{l.actor_id ? nameOf.get(l.actor_id) || (l.actor_id === user?.id ? 'You' : 'Firm Admin') : '—'}</td>
+                    <td className={WS_TD}>{l.position_name || '—'}</td>
+                    <td className={WS_TD}>{subjectOf(l)}</td>
+                    <td className={cn(WS_TD, 'border-r-0')}>{byOf(l)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </SectionCard>
-      )}
+          </TableCard>
+        );
+      })()}
 
       {dialogs}
     </div>

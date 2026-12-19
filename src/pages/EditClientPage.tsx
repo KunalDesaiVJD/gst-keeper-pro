@@ -46,6 +46,7 @@ const GROUP_TITLE: Record<PhoneGroup, string> = {
   app: 'Client app login', einvoice: 'E-invoicing', status: 'Status & visibility', reminders: 'GST reminders', turnover: 'Annual turnover',
 };
 
+
 /** Consistent required-field marker used across the Add / Edit client forms. */
 const Req: React.FC = () => (
   <>
@@ -153,11 +154,15 @@ const EditClientPage: React.FC = () => {
     if (first) setGroup(first);
   }, [errors, isPhoneLayout]);
 
+
   const services: ClientServices = {
     returns: formData.serviceReturns,
     annualReturn: formData.serviceAnnualReturn,
     notices: formData.serviceNotices,
   };
+
+  // The approval state of the row already loaded (shown in the header only).
+  const savedApproval = useRef<string | null>(null);
 
   const schemeChanged = formData.registrationType !== '' && originalRegType.current !== '' && formData.registrationType !== originalRegType.current;
 
@@ -187,6 +192,7 @@ const EditClientPage: React.FC = () => {
 
       const regType = data.registration_type as RegistrationType;
       originalRegType.current = regType;
+      savedApproval.current = data.approval_status ?? null;
 
       setFormData({
         gstin: (savedGstin.current = data.gstin),
@@ -503,6 +509,19 @@ const EditClientPage: React.FC = () => {
     }
   };
 
+  // The section index (presentation only): the cards on the page, in order.
+  const sectionIndex: { id: string; label: string }[] = [
+    { id: 'sec-services', label: 'Services' },
+    { id: 'sec-identity', label: 'Identity' },
+    ...(formData.registrationType === 'Regular' ? [{ id: 'sec-subtype', label: 'Regular sub-type' }] : []),
+    { id: 'sec-returns', label: 'Returns & filing' },
+    { id: 'sec-contact', label: 'Contact & portal' },
+    ...(clientId ? [{ id: 'sec-applogin', label: 'Client app login' }] : []),
+    { id: 'sec-einvoice', label: 'E-invoicing' },
+    { id: 'sec-flags', label: 'Status & visibility' },
+    ...(clientId ? [{ id: 'sec-reminders', label: 'GST data reminders' }, { id: 'sec-turnover', label: 'Annual turnover' }] : []),
+  ];
+
   // The Clients page hides Edit without add_edit_clients; the route is guarded too.
   if (!canAddEditClients()) return <Navigate to="/clients" replace />;
 
@@ -542,7 +561,7 @@ const EditClientPage: React.FC = () => {
   ) : null;
 
   return (
-    <div className={cn(WS_PAGE, 'mx-auto max-w-5xl')}>
+    <div className={cn(WS_PAGE, 'mx-auto max-w-6xl')}>
       {isPhoneLayout ? (
         <PhonePage title={group ? GROUP_TITLE[group] : formData.name || 'Edit client'}
           back={group ? true : `/clients?client=${clientId ?? ''}`}>
@@ -557,29 +576,65 @@ const EditClientPage: React.FC = () => {
         </PhonePage>
       ) : null}
       {/* Header (the phone has its own bar) */}
-      <div className="phone-hide flex items-center gap-1">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Go back"
-          className="h-8 w-8 shrink-0"
-          onClick={() => navigate(-1)}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </Button>
-        <PageHeader
-          className="flex-1"
-          compact
-          title="Edit Client"
-          subtitle={formData.name || 'Update client details'}
-          icon={<UserCog />}
-          actions={formData.gstin ? <Badge variant="outline" className="font-mono text-xs">{formData.gstin}</Badge> : undefined}
-        />
-      </div>
+      <PageHeader
+        className="phone-hide"
+        compact
+        title="Edit client"
+        subtitle={formData.name || 'Update client details'}
+        icon={<UserCog />}
+        back={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Go back"
+            className="h-8 w-8 shrink-0"
+            onClick={() => navigate(-1)}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+        }
+        actions={
+          <>
+            {formData.gstin && <Badge variant="outline" className="font-mono text-xs">{formData.gstin}</Badge>}
+            {savedApproval.current === 'approved' && (
+              <Badge variant="outline" className="border-success text-xs text-success-strong">Approved</Badge>
+            )}
+            {savedApproval.current === 'pending' && (
+              <Badge variant="outline" className="border-warning text-xs text-warning"
+                title="Only the person who added it and the Firm Admin can see this client until the Firm Admin approves it">
+                Waiting for approval
+              </Badge>
+            )}
+            {savedApproval.current === 'rejected' && (
+              <Badge variant="outline" className="border-destructive text-xs text-destructive">Rejected</Badge>
+            )}
+          </>
+        }
+      />
 
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
+        {/* Section index (v3): jumps to each card; the form and its saves are unchanged. */}
+        <nav aria-label="Sections" className="hidden lg:block">
+          <ol className="sticky top-4 space-y-0.5 rounded-xl border bg-card p-2 shadow-sm">
+            {sectionIndex.map((sec, i) => (
+              <li key={sec.id}>
+                <a
+                  href={`#${sec.id}`}
+                  onClick={(e) => { e.preventDefault(); document.getElementById(sec.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
+                  className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{i + 1}</span>
+                  <span className="truncate">{sec.label}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+        </nav>
+
+        <div className="min-w-0 space-y-3">
       <form id="edit-client-form" onSubmit={handleSubmit} className="space-y-3">
         <SectionCard className={grp('services')}
-          title="Services"
+          title={<SecTitle id="sec-services" index={sectionIndex}>Services</SecTitle>}
           description="What the firm does for this client, in any combination. Each module lists only the clients ticked for it."
         >
           <ClientServiceCategories
@@ -599,7 +654,7 @@ const EditClientPage: React.FC = () => {
         </SectionCard>
 
         <SectionCard className={grp('identity')}
-          title="Identity & registration"
+          title={<SecTitle id="sec-identity" index={sectionIndex}>Identity & registration</SecTitle>}
           description="Fields marked * are required. Changing the registration type asks for the date the new scheme applies from."
         >
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
@@ -747,7 +802,7 @@ const EditClientPage: React.FC = () => {
         {/* Builder/Normal Sub-Type for Regular Registration */}
         {formData.registrationType === 'Regular' && (
           <SectionCard className={grp('identity')}
-            title="Regular sub-type"
+            title={<SecTitle id="sec-subtype" index={sectionIndex}>Regular sub-type</SecTitle>}
             description="Builder, Contractor or Normal. Builders also choose how ITC is taken."
           >
             <div className="space-y-1.5">
@@ -854,7 +909,7 @@ const EditClientPage: React.FC = () => {
         )}
 
         <SectionCard className={grp('returns')}
-          title="Returns & filing"
+          title={<SecTitle id="sec-returns" index={sectionIndex}>Returns & filing</SecTitle>}
         >
           {/* Return Types */}
           {formData.registrationType && (
@@ -1040,7 +1095,7 @@ const EditClientPage: React.FC = () => {
         </SectionCard>
 
         <SectionCard className={grp('contact')}
-          title="Contact & portal login"
+          title={<SecTitle id="sec-contact" index={sectionIndex}>Contact & portal login</SecTitle>}
           description="Portal login is optional. Changing the GST password here also sets it as this client's app login password."
         >
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
@@ -1095,7 +1150,7 @@ const EditClientPage: React.FC = () => {
         </SectionCard>
 
         {clientId && (
-          <div className={grp('app')}>
+          <div id="sec-applogin" className={cn('scroll-mt-4', grp('app'))}>
           <ClientAppLoginCard
             clientId={clientId}
             name={savedName.current}
@@ -1108,7 +1163,7 @@ const EditClientPage: React.FC = () => {
         )}
 
         <SectionCard className={grp('einvoice')}
-          title="E-invoicing"
+          title={<SecTitle id="sec-einvoice" index={sectionIndex}>E-invoicing</SecTitle>}
         >
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
             <EinvoiceClientFields
@@ -1122,7 +1177,7 @@ const EditClientPage: React.FC = () => {
         </SectionCard>
 
         <SectionCard className={grp('status')}
-          title="Status & visibility"
+          title={<SecTitle id="sec-flags" index={sectionIndex}>Status & visibility</SecTitle>}
           description="Dates and switches that take this client out of Filing Status or the notices sync."
         >
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
@@ -1220,6 +1275,9 @@ const EditClientPage: React.FC = () => {
 
         {/* Submit Buttons (the phone has its ActionBar) */}
         <div className="phone-hide sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 rounded-md border bg-card/95 px-3 py-2 shadow-md backdrop-blur supports-[backdrop-filter]:bg-card/80">
+          <span className="mr-auto text-xs text-muted-foreground">
+            Saves the client. GST data reminders and annual turnover below save on their own.
+          </span>
           <Button type="button" variant="outline" onClick={() => navigate(-1)}>
             Cancel
           </Button>
@@ -1231,11 +1289,13 @@ const EditClientPage: React.FC = () => {
       </form>
 
 
-      {clientId && <div className={grp('reminders')}><ReminderSettingsCard clientId={clientId} /></div>}
+      {clientId && <div id="sec-reminders" className={cn('scroll-mt-4', grp('reminders'))}><ReminderSettingsCard clientId={clientId} /></div>}
 
-      {clientId && <div className={grp('turnover')}><AnnualTurnoverCard clientId={clientId} /></div>}
+      {clientId && <div id="sec-turnover" className={cn('scroll-mt-4', grp('turnover'))}><AnnualTurnoverCard clientId={clientId} /></div>}
       {/* Room for the phone's ActionBar under the last field. */}
       <div className="phone-only h-24" aria-hidden />
+        </div>
+      </div>
 
       {/* Scheme Change Confirmation Dialog */}
       <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
@@ -1282,6 +1342,19 @@ const EditClientPage: React.FC = () => {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+};
+
+/** A numbered section title (v3) that is also the section index's scroll target. */
+const SecTitle: React.FC<{ id: string; index: { id: string }[]; children: React.ReactNode }> = ({ id, index, children }) => {
+  const n = index.findIndex((s) => s.id === id) + 1;
+  return (
+    <span id={id} className="flex scroll-mt-4 items-center gap-2">
+      {n > 0 && (
+        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{n}</span>
+      )}
+      {children}
+    </span>
   );
 };
 

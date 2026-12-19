@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Copy, Loader2, Pencil, Plus, Search, Trash2, UserCheck, Users, X } from 'lucide-react';
+import { Copy, Loader2, Lock, Pencil, Plus, Search, Trash2, UserCheck, Users, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { isGstManagerLevel } from '@/lib/staffLevels';
+import { isFirmAdminLevel, isGstManagerLevel } from '@/lib/staffLevels';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -14,7 +14,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { Note, SectionCard } from '@/components/gstr9/ui';
+import { KpiStrip, TableCard } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import {
   WS_BTN, WS_CONTROL, WS_TAB, WS_TABLE, WS_TABLE_WRAP, WS_TAB_ACTIVE, WS_TABS_LIST, WS_TD, WS_TH, WS_TR,
@@ -375,12 +376,21 @@ const RolesDutiesTab: React.FC<{
           nothing can be changed here until the duties migration is applied.
         </Note>
       )}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <KpiTile label="Duties" value={DUTIES.length} hint={`${DUTY_MODULES.length} areas`} />
-        <KpiTile label="Critical duties" value={criticalCount} hint="asked again before a level gets one" />
-        <KpiTile label="Live grants" value={liveGrantCount} hint="to one person, on top of level and role" />
-        <KpiTile label="Ending within 7 days" value={expiringSoon} tone={expiringSoon ? 'warn' : 'ok'} />
-      </div>
+      {/* Tiles: Duties / Critical filter the matrix; the grant tiles open Grants to one person. */}
+      <KpiStrip
+        items={[
+          { key: 'duties', label: 'Duties', value: DUTIES.length, hint: `${DUTY_MODULES.length} areas` },
+          { key: 'critical', label: 'Critical duties', value: criticalCount, tone: 'error', hint: 'asked again before a level gets one' },
+          { key: 'grants', label: 'Live grants', value: liveGrantCount, hint: 'to one person, on top of level and role' },
+          { key: 'ending', label: 'Ending within 7 days', value: expiringSoon, tone: expiringSoon ? 'warn' : 'ok', hint: expiringSoon ? 'grants running out this week' : 'no grant runs out this week' },
+        ]}
+        activeKey={view === 'matrix' && riskFilter === 'critical' ? 'critical' : view === 'grants' ? 'grants' : null}
+        onSelect={(k) => {
+          if (k === 'grants' || k === 'ending') { setView('grants'); return; }
+          setView('matrix');
+          setRiskFilter(k === 'critical' ? 'critical' : 'all');
+        }}
+      />
 
       <div className={WS_TABS_LIST} role="tablist">
         {([
@@ -397,38 +407,52 @@ const RolesDutiesTab: React.FC<{
       </div>
 
       {view === 'matrix' ? (
-        <SectionCard
+        <TableCard
           title="Who holds what"
+          count={`${shownDuties.length} of ${DUTIES.length}`}
           description="Each row is a duty; tick the levels and roles that hold it. You can hand on only a duty you hold yourself, and only the Firm Admin changes the Firm Admin column."
-        >
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input className={cn(WS_CONTROL, 'w-64 pl-8')} placeholder="Find a duty" value={query} onChange={(e) => setQuery(e.target.value)} />
-            </div>
+          search={{ value: query, onChange: setQuery, placeholder: 'Find a duty', width: 200 }}
+          filters={(
+          <>
             <Select value={moduleFilter} onValueChange={(v) => setModuleFilter(v as typeof moduleFilter)}>
-              <SelectTrigger className={cn(WS_CONTROL, 'w-56')}><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-9 w-48 text-sm" aria-label="Filter by area"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Every area</SelectItem>
                 {DUTY_MODULES.map((m) => <SelectItem key={m.key} value={m.key}>{m.label}</SelectItem>)}
               </SelectContent>
             </Select>
             <Select value={riskFilter} onValueChange={(v) => setRiskFilter(v as typeof riskFilter)}>
-              <SelectTrigger className={cn(WS_CONTROL, 'w-40')}><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-9 w-36 text-sm" aria-label="Filter by risk"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Every risk</SelectItem>
                 {(Object.keys(RISK_LABEL) as DutyRisk[]).map((r) => <SelectItem key={r} value={r}>{RISK_LABEL[r]}</SelectItem>)}
               </SelectContent>
             </Select>
-            <span className="text-xs text-muted-foreground">{shownDuties.length} of {DUTIES.length}</span>
-          </div>
-          <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh] overflow-auto')}>
+          </>
+          )}
+          footer={(
+            <>
+              "Every employee" is every employee whatever their role. A GST Manager holds a duty only by the GST Manager column or a grant;
+              a role's ticks apply to employees in that role.
+            </>
+          )}
+          bodyClassName="px-0 pb-0"
+        >
+          <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh] overflow-auto rounded-none border-x-0 border-b-0')}>
             <table className={WS_TABLE} aria-label="Duties by level and role">
               <thead className="sticky top-0 z-10 bg-card">
                 <tr>
                   <th className={cn(WS_TH, 'min-w-[260px]')}>Duty</th>
                   <th className={WS_TH}>Risk</th>
-                  {LEVEL_COLUMNS.map((c) => <th key={c.level} className={cn(WS_TH, 'text-center')}>{c.label}</th>)}
+                  {LEVEL_COLUMNS.map((c) => (
+                    <th key={c.level} className={cn(WS_TH, 'text-center')}>
+                      {isFirmAdminLevel(c.level) ? (
+                        <span className="inline-flex items-center gap-1" title="Only the Firm Admin changes the Firm Admin column">
+                          <Lock className="h-3 w-3" aria-hidden="true" />{c.label}
+                        </span>
+                      ) : c.label}
+                    </th>
+                  ))}
                   {positions.map((p, i) => (
                     <th key={p.id} className={cn(WS_TH, 'text-center', i === positions.length - 1 && 'border-r-0')}>
                       <span className="text-[11px] font-normal text-muted-foreground">Role</span><br />{p.name}
@@ -460,7 +484,7 @@ const RolesDutiesTab: React.FC<{
                               const fixed = c.level === 'firm_admin' && FIRM_ADMIN_FIXED.includes(d.key);
                               const disabled = !ready || !mine || fixed || busy === `${c.level}:${d.key}`;
                               return (
-                                <td key={c.level} className={cn(WS_TD, 'text-center')}>
+                                <td key={c.level} className={cn(WS_TD, 'text-center', isFirmAdminLevel(c.level) && 'bg-muted/30')}>
                                   <Checkbox
                                     checked={on} disabled={disabled}
                                     aria-label={`${d.label}: ${c.label}`}
@@ -492,11 +516,7 @@ const RolesDutiesTab: React.FC<{
               </tbody>
             </table>
           </div>
-          <Note className="mt-3">
-            "Every employee" is every employee whatever their role. A GST Manager holds a duty only by the GST Manager column or a grant;
-            a role's ticks apply to employees in that role.
-          </Note>
-        </SectionCard>
+        </TableCard>
       ) : view === 'grants' ? (
         <SectionCard
           title="Grants to one person"
