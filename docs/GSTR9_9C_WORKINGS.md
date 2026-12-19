@@ -1682,3 +1682,30 @@ portal auto-populates in GSTR-9 is pulled and saved in the working, where it sta
   source figures; Kunal asked for them editable), and every save, the pull's own included, is logged per figure in
   `annual_return_change_log` like any edit. The Table 17 tie (§15) is unchanged.
 - Check: `node --experimental-strip-types scripts/verify-gstr9-portal-hsn.mjs`.
+
+## 27. Interest u/s 50: the working line by line, and the date it runs to (19 Dec 2026)
+
+Kunal (Shyam Girdhar FY 2025-26, Rule 42 interest 4,999.19): every interest figure must show how it is
+worked, and run up to a date he can enter.
+
+- **One module** (`src/lib/gstr9/interest50.ts`): interest = amount × 18% × days ÷ 365 per head, to the
+  paisa; days = the "to" date less the "from" date (the from date is not counted). Rule 42 (short periods
+  and the true-up), Rule 43, the carpet-area working, Rule 86B and write-offs each return `interestLines`
+  (what it runs on, amount, from with what it is, to, days, rate, interest); the figures are unchanged
+  when no date is entered.
+- **From**: a period's GSTR-3B due date (20th of the next month, 22nd for a quarterly return); the Rule 42
+  true-up from 1 April after the year (rule 42(2)); a write-off from the date the ITC was availed.
+- **To**: the date entered for the client and FY ("Interest u/s 50 up to", `annual_return_interest_dates`),
+  else each working's default: the due date of the GSTR-3B the true-up goes into (Rules 42 / 43, carpet),
+  31 December after the year (Rule 86B), the assumed settlement date (write-offs). For write-offs the date
+  entered replaces only the assumed payment date of a row paid by DRC-03 with no date typed; a typed date,
+  or a reversal in a GSTR-3B, stays (interest stops when the credit was reversed).
+- **Not a figure of the return.** The date lives outside `annual_return_docs`, so a verified, under-review
+  or locked working keeps it open: interest runs to the day of payment, and the GSTR-9 / 9C figures do not
+  move. Only Payables' interest lines follow it. Written only by `annual_return_interest_date_set`
+  (duty `set_annual_interest_date`, ticked for every staff level; every change in
+  `annual_return_interest_date_log`). Migration `20261220100000`.
+- **Where it shows**: ITC reco › 7C/7D Rule 42/43 (date beside "True-up in GSTR-3B of", the working under
+  the final-for-the-year table, and under Rule 43 and the carpet card), GSTR-9 › Rule 86B, ITC reco ›
+  Write-offs, Payables › Disclosure (the date on top, each interest line opens its working). The C2A,
+  C2B and C2C papers carry a "line by line" table under each interest figure, with the date it runs to.

@@ -57,6 +57,7 @@ import { computeRule42, R42_CLASS_COUNTS, R42_NON_TAXABLE_LEGACY, type R42Tag, t
 import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './builderAdvances';
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule86B, type Rule86BResult } from './rule86b';
+import { fmtDay, type InterestLine } from './interest50';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
@@ -321,7 +322,7 @@ export interface Table9Calc {
 export interface PayableSideWorking {
   /** The Annexure-3 rows that make up this side, signed. */
   /** `own`: owed on its own, not netted against an excess on the side (DRC-03 lines' shortfall). */
-  components: Array<{ key: string; label: string; value: Tax; own?: boolean }>;
+  components: Array<{ key: string; label: string; value: Tax; own?: boolean; lines?: InterestLine[] }>;
   net: Tax;
   /** Positive heads of net — the payable. */
   payable: Tax;
@@ -1164,6 +1165,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     books: r42Books,
     legacyBase: !!ctx.r42BaseLegacy,
     builder4B1: addT(builderRev.r42, builderRev.r43, carpetRevYear),
+    interestTo: ctx.interestTo,
   });
   const carpetRatios = carpetOn
     ? r42.periods.map((p) => carpetRatioOn(ctx.builderCarpet, lastDayOf(p.period)))
@@ -1187,10 +1189,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     periods: r42.periods.map((p, k) => ({ key: p.key, label: p.label, months: p.months, period: p.period, ratio: carpetOn ? carpetRatios[k].ratio : p.ratio })),
     postingPeriod: r42.postingPeriod,
     cgTagged: r42.annual.cg,
+    interestTo: ctx.interestTo,
   });
   const carpet: CarpetYear | null = carpetOn
     ? computeCarpetYear({
       postingPeriod: r42.postingPeriod,
+      interestTo: ctx.interestTo,
       ratioSource: carpetRatios.length ? carpetRatios[carpetRatios.length - 1].source : 'none',
       periods: r42.periods.map((p, k) => {
         const typed = (f: 'reversed' | 'reversed43') => {
@@ -1440,11 +1444,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     financialYear: ctx.financialYear, gstin: ctx.gstin, legalName: ctx.clientName,
     returns: ctx.r86bReturns, refunds: ctx.r86bRefunds, doc: G.r86b ?? null,
     quarterlyEnds: ctx.quarterlyEnds ?? (ctx.quarterly ? ['jun', 'sep', 'dec', 'mar'] : []), activeMonths: ctx.activeMonths,
+    interestTo: ctx.interestTo,
   });
   if (r86b && isNonZeroT(r86b.shortfall)) {
     outputComponents.push(
       { key: 'r86b', label: 'Rule 86B: output tax paid from the credit ledger above 99% in months above ₹50 lakh, to be paid in cash', value: r86b.shortfall, own: true },
-      { key: 'r86bInterest', label: `Interest u/s 50 on the Rule 86B shortfall (each month from its GSTR-3B due date to ${r86b.interestTo})`, value: r86b.interest, own: true },
+      { key: 'r86bInterest', label: `Interest u/s 50 on the Rule 86B shortfall (each month from its GSTR-3B due date to ${fmtDay(r86b.interestTo)})`, value: r86b.interest, own: true, lines: r86b.interestLines },
     );
   }
   let payOutput = payableSide('output', outputComponents);
@@ -1476,7 +1481,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // in this FY's GSTR-3B is checked against 7A / Table 12 only. Other money: never absorbs the DRC-03 lines.
   // Workings locked before WOFF_FROM keep the earlier register while locked.
   const writeOff = summariseWriteOffs({
-    financialYear: ctx.financialYear, doc: G.writeOffs, candidates: findCandidates(docs), t7A: t7.A, t12, legacy: !!ctx.woffLegacy,
+    financialYear: ctx.financialYear, doc: G.writeOffs, candidates: findCandidates(docs), t7A: t7.A, t12, legacy: !!ctx.woffLegacy, interestTo: ctx.interestTo,
   });
   const woffOn = !ctx.woffLegacy && !ctx.noItcBuilder;
   const inputComponents: PayableSideWorking['components'] = [
@@ -1485,17 +1490,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
     ...(r42Carried ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
-      { key: 'r42Interest', label: 'Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates)', value: r42.interest },
+      { key: 'r42Interest', label: `Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates) to ${fmtDay(r42.interestTo)}`, value: r42.interest, lines: r42.interestLines },
     ] : []),
     ...(carpet && isNonZeroT(addT(carpet.payable42, carpet.payable43)) ? [
       { key: 'carpet', label: 'Rule 42 / 43 by carpet area (para 5(b)): reversed short in the GSTR-3Bs, after the year\u2019s earlier excess', value: addT(carpet.payable42, carpet.payable43) },
     ] : []),
     ...(carpet && isNonZeroT(carpet.interest) ? [
-      { key: 'carpetInterest', label: 'Interest u/s 50 on the carpet-area short reversal (each period from its due date)', value: carpet.interest },
+      { key: 'carpetInterest', label: `Interest u/s 50 on the carpet-area short reversal (each period from its due date) to ${fmtDay(carpet.interestTo)}`, value: carpet.interest, lines: carpet.interestLines },
     ] : []),
     ...(r43Carried ? [
       { key: 'r43', label: 'Rule 43 reversal still due: Σ Te less reversed in the GSTR-3Bs', value: r43.payable },
-      { key: 'r43Interest', label: 'Interest u/s 50 on Rule 43 (each period from its due date)', value: r43.interest },
+      { key: 'r43Interest', label: `Interest u/s 50 on Rule 43 (each period from its due date) to ${fmtDay(r43.interestTo)}`, value: r43.interest, lines: r43.interestLines },
     ] : []),
     ...(isNonZeroT(cg.notDone)
       ? [{ key: 'cg186', label: 'Capital goods sold u/s 18(6): shortfall not yet reversed (Annexure-5)', value: cg.notDone }]
@@ -1507,7 +1512,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ? [{ key: 'woff', label: 'ITC on kasar / vatav, discounts and balances written off: paid back by DRC-03 or reversed in the next FY’s GSTR-3B (ITC reco › Write-offs)', value: writeOff.payable }]
       : []),
     ...(woffOn && isNonZeroT(writeOff.interest)
-      ? [{ key: 'woffInterest', label: 'Interest u/s 50 on the write-off ITC (from availment to reversal or payment)', value: writeOff.interest }]
+      ? [{ key: 'woffInterest', label: 'Interest u/s 50 on the write-off ITC (from availment to reversal or payment)', value: writeOff.interest, lines: writeOff.interestLines }]
       : []),
   ];
   let payInput = payableSide('input', inputComponents);

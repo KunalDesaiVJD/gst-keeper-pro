@@ -35,6 +35,9 @@ import {
   loadFiledGstr9,
   loadPeriod,
   loadSetOffs,
+  loadInterestDate,
+  saveInterestDate,
+  type InterestDateRow,
   loadSignoffRow,
   loadWorkspace,
   ChangedSinceError,
@@ -188,6 +191,15 @@ export interface WorkspaceValue {
    */
   flush: () => Promise<FlushResult>;
   userName: string;
+  /**
+   * Interest u/s 50 up to this date (interest50.ts): entered for the client and FY, else null (each working's
+   * default). Not a figure of the return, so it stays open on a verified or locked working.
+   */
+  interestDate: InterestDateRow | null;
+  /** May enter it (duty set_annual_interest_date). */
+  canSetInterestDate: boolean;
+  /** Enter (or clear with null) the date; every interest line and Payables follow. */
+  setInterestDate: (iso: string | null) => Promise<boolean>;
 }
 
 const Ctx = createContext<WorkspaceValue | null>(null);
@@ -225,6 +237,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [r86bReturns, setR86bReturns] = useState<R86bReturn[] | undefined>(undefined);
   const [r86bRefunds, setR86bRefunds] = useState<R86bRefund[] | undefined>(undefined);
   const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
+  const [interestDate, setInterestDateRow] = useState<InterestDateRow | null>(null);
   const cgRef = useRef<CapitalGoodsAsset[]>([]);
   /** The register as last saved (id → JSON), to save only what changed. */
   const cgSaved = useRef<Map<string, string>>(new Map());
@@ -283,9 +296,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const cgDrc03Legacy = cgDrc03LegacyFor(period);
   const r86bLegacy = r86bLegacyFor(period);
   const woffLegacy = woffLegacyFor(period);
+  const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -348,6 +362,32 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     setR86bRefunds(undefined);
     void reloadRule86b();
   }, [reloadRule86b]);
+  /** The interest date entered for the client and FY (none = each working's default). A failure keeps the defaults. */
+  const reloadInterestDate = useCallback(async () => {
+    const want = `${client.id}|${financialYear}`;
+    try {
+      const row = await loadInterestDate(client.id, financialYear);
+      if (scope.current === want) setInterestDateRow(row);
+    } catch (e) {
+      toast.error('Could not read the interest date: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }, [client.id, financialYear]);
+  useEffect(() => {
+    setInterestDateRow(null);
+    void reloadInterestDate();
+  }, [reloadInterestDate]);
+  const canSetInterestDate = isStaff && can('set_annual_interest_date', client.id);
+  const setInterestDate = useCallback(async (iso: string | null): Promise<boolean> => {
+    try {
+      await saveInterestDate(client.id, financialYear, iso);
+      await reloadInterestDate();
+      toast.success(iso ? `Interest u/s 50 now runs to ${iso.split('-').reverse().join('-')}.` : 'Interest date cleared: each line runs to its own default date.');
+      return true;
+    } catch (e) {
+      toast.error('Could not save the interest date: ' + (e instanceof Error ? e.message : String(e)));
+      return false;
+    }
+  }, [client.id, financialYear, reloadInterestDate]);
 
   /** The capital goods register. A failure here never blocks the working itself. */
   const reloadCapitalGoods = useCallback(async () => {
@@ -549,9 +589,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const refreshLive = useCallback(async () => {
     if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
     const cgOk = await saveCapitalGoodsNow();
-    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b()]);
+    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b(), reloadInterestDate()]);
     setLiveReadAt(new Date());
-  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b]);
+  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b, reloadInterestDate]);
 
   // Save whatever is pending when switching client/FY or leaving the page.
   useEffect(() => () => { if (dirty.current.size) void saveDirty(); }, [saveDirty]);
@@ -867,6 +907,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     reload,
     flush,
     userName,
+    interestDate,
+    canSetInterestDate,
+    setInterestDate,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

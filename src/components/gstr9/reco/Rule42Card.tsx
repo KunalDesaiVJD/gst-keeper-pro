@@ -13,6 +13,8 @@ import { FigureTable, type FigColumn, type FigRow } from './FigureTable';
 import { taxToIn, withFormulas } from './helpers';
 import { FigLink } from '../figure/FigLink';
 import { portal3bMonth, portal3bTotal } from '../figure/targetsReco';
+import { InterestDateField, InterestWorking } from './InterestWorking';
+import { fmtDay } from '@/lib/gstr9/interest50';
 
 // ITC reco › Rule 42/43 — the Rule 42 working (src/lib/gstr9/rule42.ts):
 // month by month (quarter by quarter for QRMP) the provisional reversal
@@ -193,9 +195,9 @@ const Rule42Card: React.FC = () => {
     { key: 'rev', label: 'Reversed in the GSTR-3Bs (Rule 42 part of 4(B)(1))', values: { v: H(W.reversed) } },
     { key: 'pay', label: `Still to reverse by ${W.postingPeriod} → Payables`, values: { v: H(W.payable) }, kind: 'total' },
     { key: 'rc', label: `Credit to take back by ${W.latestPeriod}`, values: { v: H(W.recredit) } },
-    { key: 'itu', label: `Interest on the true-up, ${W.trueUpInterestDays} days from 1 April at 18%`, values: { v: H(W.interestTrueUp) } },
-    { key: 'ish', label: 'Interest on short periods, from each return’s due date', values: { v: H(W.interestShort) } },
-    { key: 'int', label: 'Interest u/s 50 → Payables', values: { v: H(W.interest) }, kind: 'total' },
+    { key: 'itu', label: `Interest on the true-up, ${W.trueUpInterestDays} days from 1 April to ${fmtDay(W.interestTo)} at 18%`, values: { v: H(W.interestTrueUp) } },
+    { key: 'ish', label: `Interest on short periods, from each return’s due date to ${fmtDay(W.interestTo)} (working below)`, values: { v: H(W.interestShort) } },
+    { key: 'int', label: `Interest u/s 50 to ${fmtDay(W.interestTo)}${W.interestToEntered ? ' (date entered)' : ` (due date of the ${W.postingPeriod} GSTR-3B)`} → Payables`, values: { v: H(W.interest) }, kind: 'total' },
   ];
 
   const postingOk = validPeriod(R.postingPeriod ?? '') || !R.postingPeriod;
@@ -273,6 +275,7 @@ const Rule42Card: React.FC = () => {
           <Input className="h-8 w-72 text-xs" disabled={readOnly} placeholder="Why D2 applies" defaultValue={R.d2Reason}
             onBlur={(e) => { const v = e.target.value; if (v !== R.d2Reason) setR((r) => ({ ...r, d2Reason: v })); }} />
         )}
+        <InterestDateField defaultNote={`Not entered: interest runs to ${fmtDay(W.interestTo)}, the due date of the ${W.postingPeriod} GSTR-3B.`} />
         <label className="flex items-center gap-2">
           True-up in GSTR-3B of
           <Input className={`h-8 w-24 text-xs ${postingOk ? '' : 'border-destructive'}`} disabled={readOnly} placeholder={latestTrueUpPeriod(workings.ctx.financialYear)} defaultValue={R.postingPeriod ?? ''}
@@ -291,6 +294,8 @@ const Rule42Card: React.FC = () => {
       <SheetGrid<PRow> label="Rule 42 by tax period" rows={rows} columns={columns} getRowId={(r) => r.id} readOnly={readOnly} onRowsChange={onRowsChange} footer={footer} maxHeight="calc(100vh - 320px)" />
 
       <FigureTable label="Rule 42 — final for the year" columns={annualCols} rows={annualRows} />
+
+      <InterestWorking lines={W.interestLines} head={head} label="Rule 42: how the interest u/s 50 is worked" withDate={false} defaultOpen />
     </SectionCard>
   );
 };

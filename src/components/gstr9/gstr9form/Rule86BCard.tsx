@@ -10,6 +10,8 @@ import { fmtMoney } from '../grid/money';
 import { rupees, sumTax, useGoToStep } from '../overview/steps';
 import { KpiTile, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
+import { InterestWorking } from '../reco/InterestWorking';
+import { fmtDay } from '@/lib/gstr9/interest50';
 
 // GSTR-9 › Table 9 › Rule 86B (src/lib/gstr9/rule86b.ts, §24 of docs/GSTR9_9C_WORKINGS.md): month by month,
 // whether the rule applied, which exception lifted it, the cash it asked and the cash paid, and the
@@ -176,7 +178,7 @@ export const Rule86BCard: React.FC = () => {
           <KpiTile label="Months above ₹50 lakh" value={R.months.filter((m) => m.value > 5_000_000).length} />
           <KpiTile label="Months short in cash" value={R.months.filter((m) => m.status === 'short').length} tone={shortT > 0.005 ? 'error' : 'neutral'} />
           <KpiTile label="Short in cash" value={rupees(shortT)} tone={shortT > 0.005 ? 'error' : 'ok'} />
-          <KpiTile label={`Interest u/s 50 to ${R.interestTo}`} value={rupees(intT)} tone={intT > 0.005 ? 'error' : 'neutral'} />
+          <KpiTile label={`Interest u/s 50 to ${fmtDay(R.interestTo)}`} value={rupees(intT)} tone={intT > 0.005 ? 'error' : 'neutral'} />
         </div>
 
         <div>
@@ -245,8 +247,9 @@ export const Rule86BCard: React.FC = () => {
             )}
           </table>
         </div>
+        <InterestWorking lines={R.interestLines} label="Rule 86B: how the interest u/s 50 is worked" defaultNote="Not entered: interest runs to 31 December after the year (the GSTR-9 due date)." />
         <p className="text-[11px] text-muted-foreground">
-          Cash that paid the output tax = cash paid in the return (6.1) less RCM, interest and late fee, which credit cannot pay; credit = the rest of the output tax. The shortfall of a month is its own (cash paid in excess later does not pay it) and is split over the heads in proportion to the month’s output tax. Interest is at 18% from the month’s GSTR-3B due date to {R.interestTo} (the GSTR-9 due date); the DRC-03 recomputes it to the day of payment. Paying the shortfall by DRC-03 in cash is recorded on Payables as usual.
+          Cash that paid the output tax = cash paid in the return (6.1) less RCM, interest and late fee, which credit cannot pay; credit = the rest of the output tax. The shortfall of a month is its own (cash paid in excess later does not pay it) and is split over the heads in proportion to the month’s output tax. Interest is at 18% from the month’s GSTR-3B due date to {fmtDay(R.interestTo)} ({R.interestToEntered ? 'the date entered' : 'the GSTR-9 due date, unless a date is entered'}); the DRC-03 recomputes it to the day of payment. Paying the shortfall by DRC-03 in cash is recorded on Payables as usual.
         </p>
       </div>
     </SectionCard>

@@ -765,3 +765,33 @@ export async function loadBridgeReturns(clientId: string, financialYear: string)
     g1Next: rows.filter((r) => r.type === 'GSTR1' && nextPeriods.includes(r.period)).map(strip),
   };
 }
+
+// ─── Interest u/s 50: the date it runs to (interest50.ts, 20261220100000) ────
+
+export interface InterestDateRow {
+  interestTo: string;
+  setByName: string | null;
+  setAt: string;
+}
+
+/** The date entered for the client and FY; null = none (each working's default). */
+export async function loadInterestDate(clientId: string, financialYear: string): Promise<InterestDateRow | null> {
+  const { data, error } = await supabase
+    .from('annual_return_interest_dates')
+    .select('interest_to, set_by_name, set_at')
+    .eq('client_id', clientId)
+    .eq('financial_year', financialYear)
+    .maybeSingle();
+  // Before 20261220100000 is applied the table is not there: every line keeps its default date.
+  if (error && (error.code === 'PGRST205' || error.code === '42P01' || /does not exist|schema cache/i.test(error.message))) return null;
+  if (error) throw error;
+  return data ? { interestTo: data.interest_to, setByName: data.set_by_name, setAt: data.set_at } : null;
+}
+
+/** Enter (or, with null, clear) the date; duty set_annual_interest_date. Open on a verified or locked working. */
+export async function saveInterestDate(clientId: string, financialYear: string, interestTo: string | null): Promise<void> {
+  const { error } = await supabase.rpc('annual_return_interest_date_set', {
+    p_client_id: clientId, p_financial_year: financialYear, p_interest_to: interestTo,
+  });
+  if (error) throw new Error(error.message.replace(/^ANNUAL_RETURN_[A-Z_]+:\s*/, ''));
+}

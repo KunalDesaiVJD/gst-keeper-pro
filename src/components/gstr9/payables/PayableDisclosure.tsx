@@ -7,6 +7,7 @@ import { fmtMoney } from '../grid/money';
 import { sumTax } from '../overview/steps';
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { payableComponent, payablesRegister } from '../figure/targetsFinish';
+import { InterestWorking } from '../reco/InterestWorking';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST / UTGST'], ['x', 'Cess']];
 
@@ -65,7 +66,16 @@ export const PayableDisclosure: React.FC<{ side: PayableSide; data: PayableSideW
         </thead>
         <tbody>
           {data.components.map((c) => (
-            <Row key={c.key} label={c.label} value={c.value} tolerance={tolerance} tone="muted" link={(h) => payableComponent(side, c.key, h)} />
+            <React.Fragment key={c.key}>
+              <Row label={c.label} value={c.value} tolerance={tolerance} tone="muted" link={(h) => payableComponent(side, c.key, h)} />
+              {c.lines && c.lines.length > 0 && (
+                <tr>
+                  <td colSpan={HEADS.length + 2} className="border-b px-2 py-1">
+                    <InterestWorking lines={c.lines} withDate={false} label="How this interest is worked" />
+                  </td>
+                </tr>
+              )}
+            </React.Fragment>
           ))}
           <Row label="Net" value={data.net} tolerance={tolerance} />
           <Row label="Payable" note="Heads that come out positive; a negative head is not netted against another head." value={data.payable} tone="total" tolerance={tolerance} />
