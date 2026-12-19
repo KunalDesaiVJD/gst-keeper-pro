@@ -1380,7 +1380,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      j?.text?.trim() ?? '',
+      d.bvp?.autoOffset ?? j?.text?.trim() ?? '',
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
       j?.text?.trim() ? fmtDateTime(j.at) : '',

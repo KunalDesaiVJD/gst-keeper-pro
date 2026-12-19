@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, partDiffs, splitOf } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, partDiffs, splitOf, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -250,6 +250,13 @@ export interface DiffLine {
     residual: ValTax;
     /** The lines under it close the whole difference (Table 4 total, Annexure-1 G). */
     covered: boolean;
+    /**
+     * Table 4 rows that offset each other (19 Dec 2026, Kunal): Table 4 ties in total on value and every tax head,
+     * so a row's difference only sits in another Table 4 row (the portal's original invoice in 4B and its amendment
+     * in 4K−4L, the books netting it in 4B). The row closes by itself, whatever was picked on it; this is the remark
+     * it closes with (table4Offsets). Absent elsewhere.
+     */
+    autoOffset?: string;
   };
   /**
    * Not tied yet, though it may be closed: open, or paid through DRC-03 with the payment not set off in
@@ -1654,6 +1661,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // A DRC-03 disposition is tied only once Payables holds a DRC-03 set-off and nothing is left to set off.
   const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
   const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
+  // Table 4 rows that offset each other close by themselves (19 Dec 2026, Kunal: no disposition to pick when the
+  // rows net to nil on value and every tax head).
+  const t4Offset = gstr9Present && !bvpLegacy ? table4Offsets(outwardRows, outwardDiffTotal, tol) : null;
   let drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
   // A month line closed on its own by a disposition other than timing (e.g. March's ITC claimed next FY,
   // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
@@ -1759,15 +1769,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
         : null;
-      const open = needs && (!!problem || staleB);
+      const autoOffset = needs && t4Offset && isOutRow(key) && t4Offset.keys.includes(key) ? t4Offset.text : undefined;
+      const open = !autoOffset && needs && (!!problem || staleB);
       diffs.push({
         key, step, label, a, b, diff,
         direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
         hasTaxable, hasTax, informational: false, requiresReason: needs,
-        justification: jb, stale: staleB,
+        justification: jb, stale: autoOffset ? false : staleB,
         open,
-        bvp: { problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs },
-        untied: open || (needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
+        bvp: { problem: autoOffset ? null : problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs, ...(autoOffset ? { autoOffset } : {}) },
+        untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
       });
       return;
     }
@@ -2182,7 +2193,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // paid above the books, ITC claimed below them, a payment under the wrong head) is never tax due. Workings
   // locked before PAY_DRC03_FROM keep the earlier reading (every head, either way) while locked.
   const drc03Lines: Workings['payables']['drc03Lines'] = bvpLegacy ? [] : diffs
-    .filter((d) => d.bvp && d.requiresReason && hasDisposition(d.justification, 'drc03'))
+    .filter((d) => d.bvp && !d.bvp.autoOffset && d.requiresReason && hasDisposition(d.justification, 'drc03'))
     .map((d) => {
       // A split line carries only its DRC-03 part (18 Dec 2026).
       const r = partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 'drc03')!.diff;
@@ -2429,6 +2440,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".
     const disp = dispositionOf(d.justification);
     const split = splitOf(d.justification);
+    if (d.bvp.autoOffset) return { kind: 'justified', label: 'Offset in Table 4' };
     if (d.open) return { kind: 'open', label: disp || split ? 'Disposition incomplete' : 'Disposition needed' };
     if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'DRC-03 not set off' };
     if (d.requiresReason && split) return { kind: 'justified', label: `Split: ${split.map((p) => BVP_LABEL[p.disposition]).join(' + ')}` };
