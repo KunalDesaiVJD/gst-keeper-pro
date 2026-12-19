@@ -197,6 +197,8 @@ export class LocalBridge {
       if (!data || typeof data !== 'object' || Array.isArray(data)) return;
       const key = Object.keys(data).find((k) => k.startsWith('__gstk'));
       if (!key || key === '__gstkHelperIn') return;
+      // Controls for the Helper itself, never relayed to the extension.
+      if (key === '__gstkHelperUpdateNow') { this.onUpdateNow?.(); return; }
       if (!c.ready) { if (c.queue.length < 200) c.queue.push(data); return; }
       this.toRelay(c, data);
     });
@@ -210,6 +212,9 @@ export class LocalBridge {
     ws.on('error', (e) => log.warn('local bridge socket:', e.message));
     this.onChange?.();
   }
+
+  /** GST Keeper asked the Helper to update now (its update prompt's Update now button). */
+  onUpdateNow?: () => void;
 
   /** Send a message to every connected GST Keeper tab (update notifications, etc.). */
   broadcast(data: Record<string, unknown>) {

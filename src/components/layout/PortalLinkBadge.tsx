@@ -1,10 +1,11 @@
 // The sidebar's small sign of what links this browser to the GST portal:
 // GST Keeper Helper, the browser extension, or neither (with how to get one).
 import { useEffect } from 'react';
-import { MonitorDown, PlugZap, ShieldAlert, Unplug } from 'lucide-react';
+import { ExternalLink, MonitorDown, PlugZap, ShieldAlert, Unplug } from 'lucide-react';
 import { toast } from 'sonner';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { usePortalLink } from '@/hooks/usePortalLink';
+import { useHelperUpdate } from '@/hooks/useHelperUpdate';
 import { HELPER_DOWNLOAD_URL } from '@/lib/helperDownload';
 import { helperSeen, isHelperRequired, portalLink } from '@/lib/helperBridge';
 import { PortalLinkHelp } from '@/lib/portalLinkToast';
@@ -15,6 +16,8 @@ export function PortalLinkBadge() {
   const link = usePortalLink();
   const helperMandatory = isHelperRequired();
   const needsHelper = helperMandatory && link.kind !== 'helper';
+  const upd = useHelperUpdate();
+  const update = link.kind === 'helper' ? upd?.latest ?? null : null;
   useEffect(() => {
     if (link.kind === 'helper' || !HELPER_DOWNLOAD_URL || !/Windows/i.test(navigator.userAgent)) return;
     window.postMessage({ __gstkAppReady: true }, window.location.origin);
@@ -40,11 +43,11 @@ export function PortalLinkBadge() {
   }, [link.kind]);
 
   const hv = link.helperVersion ? ` v${link.helperVersion}` : '';
-  const label = link.kind === 'helper' ? `Helper${hv} connected`
+  const label = link.kind === 'helper' ? (update ? `Helper${hv} connected — v${update.version} available` : `Helper${hv} connected`)
     : link.kind === 'extension' ? 'Helper required — extension alone cannot sync'
     : 'GST Keeper Helper not found — install it';
   const Icon = link.kind === 'helper' ? PlugZap : needsHelper ? ShieldAlert : Unplug;
-  const tone = link.kind === 'helper' ? 'text-emerald-500' : 'text-amber-500';
+  const tone = link.kind === 'helper' && !update ? 'text-emerald-500' : 'text-amber-500';
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -54,12 +57,31 @@ export function PortalLinkBadge() {
           title={label}
           aria-label={label}
         >
-          <Icon className={`h-4 w-4 ${tone}`} />
+          <span className="relative inline-flex">
+            <Icon className={`h-4 w-4 ${tone}`} />
+            {update && <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-red-500" />}
+          </span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" side="top" className="w-80 space-y-2 text-xs">
         <div className="text-sm font-semibold">{label}</div>
         {link.kind === 'helper' && <p>The GST Keeper Helper on this PC opens the portal and runs pulls.</p>}
+        {update && (
+          <div className="space-y-1.5 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-800">
+            <p className="font-semibold">Version {update.version} is available</p>
+            <p>Use Update now in the update window, or download the installer and run it. Settings and pairing stay.</p>
+            <div className="flex flex-wrap gap-1.5">
+              <a href={update.installerUrl} className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2 py-1 font-semibold hover:bg-amber-100">
+                <MonitorDown className="h-3.5 w-3.5" /> Download v{update.version}
+              </a>
+              {update.pageUrl && (
+                <a href={update.pageUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2 py-1 font-semibold hover:bg-amber-100">
+                  <ExternalLink className="h-3.5 w-3.5" /> GitHub release page
+                </a>
+              )}
+            </div>
+          </div>
+        )}
         {link.kind === 'extension' && (
           <p className="text-amber-600">The browser extension is connected but portal operations (sync, pull, login) require the GST Keeper Helper. Download and install it to continue.</p>
         )}
