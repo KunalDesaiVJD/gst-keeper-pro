@@ -118,16 +118,26 @@ jobs:
             | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const k=JSON.parse(s).find(x=>x.name==='service_role'||x.type==='secret');process.stdout.write(k?k.api_key:'')})")
           if [ -z "$KEY" ]; then echo "::error::No service key returned for $PROJECT"; exit 1; fi
           echo "::add-mask::$KEY"
+          # The project's own upload limit must hold the installer (~125 MB);
+          # the bucket allows 500 MB. Raised here if lower (paid plans only).
+          CFG=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "https://api.supabase.com/v1/projects/$PROJECT/config/storage")
+          LIMIT=$(node -e "process.stdout.write(String(JSON.parse(process.argv[1]).fileSizeLimit||0))" "$CFG")
+          echo "project upload limit: $LIMIT bytes"
+          if [ "$LIMIT" -lt 524288000 ]; then
+            curl -sS -X PATCH -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+              "https://api.supabase.com/v1/projects/$PROJECT/config/storage" -d '{"fileSizeLimit":524288000}' -w "\nraise limit: HTTP %{http_code}\n"
+          fi
           BASE="https://$PROJECT.supabase.co/storage/v1/object/helper-releases"
           up() {
             local file="$1" type="$2"
             echo "uploading $(basename "$file") ($(stat -c %s "$file" 2>/dev/null || wc -c < "$file") bytes)"
             for i in 1 2 3; do
-              if curl -fsS -X POST "$BASE/$(basename "$file")" \
+              code=$(curl -sS -X POST "$BASE/$(basename "$file")" \
                 -H "Authorization: Bearer $KEY" -H "apikey: $KEY" \
                 -H "x-upsert: true" -H "cache-control: max-age=60" -H "Content-Type: $type" \
-                --data-binary "@$file" -o /dev/null; then return 0; fi
-              echo "retry $i"; sleep $((i * 10))
+                --data-binary "@$file" -o /tmp/up.out -w "%{http_code}") || code=000
+              if [ "$code" -lt 300 ] 2>/dev/null; then return 0; fi
+              echo "HTTP $code: $(head -c 400 /tmp/up.out)"; echo "retry $i"; sleep $((i * 10))
             done
             echo "::error::upload of $(basename "$file") failed"; return 1
           }
