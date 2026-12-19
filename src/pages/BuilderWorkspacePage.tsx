@@ -62,6 +62,8 @@ import BuilderProjectSettingsDialog, {
 } from '@/components/builder/BuilderProjectSettingsDialog';
 import BulkReceiptsDialog, { type BulkReceiptUnit } from '@/components/builder/BulkReceiptsDialog';
 import BulkOpeningBalancesDialog, { type BulkOpeningUnit } from '@/components/builder/BulkOpeningBalancesDialog';
+import { useDevice } from '@/lib/device';
+import { BuilderHubPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 const TABS = [
   { key: 'ledger', label: 'Ledger', caption: 'Units, receipts, invoices', icon: <Layers className="h-3.5 w-3.5" /> },
@@ -86,7 +88,7 @@ interface Snapshot {
 }
 type ProjectRow = BuilderProjectFormRow;
 
-const BuilderWorkspacePage: React.FC = () => {
+const BuilderWorkspacePageDesktop: React.FC = () => {
   const { canViewBuilderReports, canManageBuilderProjects, canEnterBuilderReceipts, canManageBuilderUnits } = useAuth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const { selectedMonth, setSelectedMonth } = useMonth();
@@ -630,6 +632,12 @@ const BuilderWorkspacePage: React.FC = () => {
       </div>
     </BuilderWorkspaceProvider>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderWorkspacePage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <BuilderHubPhone /> : <BuilderWorkspacePageDesktop />;
 };
 
 export default BuilderWorkspacePage;
