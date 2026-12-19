@@ -76,6 +76,26 @@ export function subscribePortalLink(cb: () => void): () => void {
   return () => { linkListeners.delete(cb); };
 }
 
+/** What the Helper last said about its own update (__gstkHelperUpdateStatus). */
+export interface HelperUpdateStatus { state: 'checking' | 'downloading' | 'ready' | 'current' | 'failed'; version?: string | null; percent?: number; reason?: string; at: number }
+let updateStatusValue: HelperUpdateStatus | null = null;
+const updateListeners = new Set<() => void>();
+export function helperUpdateStatus(): HelperUpdateStatus | null { return updateStatusValue; }
+export function subscribeHelperUpdateStatus(cb: () => void): () => void {
+  updateListeners.add(cb);
+  return () => { updateListeners.delete(cb); };
+}
+function setUpdateStatus(next: HelperUpdateStatus) {
+  updateStatusValue = next;
+  for (const l of updateListeners) { try { l(); } catch { /* a listener failed */ } }
+}
+/** Ask the connected Helper to download its update and restart into it now (Helper 0.4.16 on). */
+export function requestHelperUpdate(): boolean {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  send({ __gstkHelperUpdateNow: true });
+  return true;
+}
+
 function isGstkMessage(d: unknown): d is Record<string, unknown> {
   return !!d && typeof d === 'object' && !Array.isArray(d) && Object.keys(d as object).some((k) => k.startsWith('__gstk'));
 }
@@ -156,6 +176,20 @@ function connect(i = 0) {
       }
       if (newVer) previousHelperVersion = newVer;
       helperAppVersion = newVer;
+      return;
+    }
+    if (rec.__gstkHelperUpdateStatus) {
+      const st = rec.__gstkHelperUpdateStatus as Record<string, unknown>;
+      const ok = ['checking', 'downloading', 'ready', 'current', 'failed'];
+      if (ok.includes(String(st.state))) {
+        setUpdateStatus({
+          state: st.state as HelperUpdateStatus['state'],
+          version: typeof st.version === 'string' ? st.version : updateStatusValue?.version ?? null,
+          percent: typeof st.percent === 'number' ? st.percent : undefined,
+          reason: typeof st.reason === 'string' ? st.reason : undefined,
+          at: Date.now(),
+        });
+      }
       return;
     }
     if (rec.__gstkHelperUpdateReady) {
