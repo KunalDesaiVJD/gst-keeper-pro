@@ -327,6 +327,33 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('table4Offsets: none while Table 4 does not tie', B.table4Offsets(rows, v(0, 0, 10, 10), 1), null);
 }
 
+// 16 Dec 2026: Aug's GSTR-3B not fetched (books CGST / SGST 405), Dec books 2,385 claimed in Mar's GSTR-3B
+// (Mar books 30,642.84, 3B 33,432.84). Fetched months alone differ by 405, yet the year ties: the pulled
+// GSTR-9's 6A equals the fetched months' 4A, so Aug's GSTR-3B claimed nil and joins the year at nil.
+{
+  const d5 = D.emptyDocs();
+  for (const m of ['jun', 'sep', 'dec', 'mar']) d5.portal.monthMeta[m] = { source: 'as_filed_3b' };
+  d5.duties_input.months.aug.purchase = { i: 0, c: 405, s: null, x: 0 };
+  d5.duties_input.months.dec.purchase = { i: 0, c: 2385, s: null, x: 0 };
+  d5.duties_input.months.mar.purchase = { i: 6104.2, c: 30642.84, s: null, x: 0 };
+  const m3b = { i: 6104.2, c: 33432.84, s: 33432.84, x: 0 };
+  Object.assign(d5.portal.months.mar, { itcExclRcm: m3b, itc4aTotal: m3b, itc4a5: m3b });
+  d5.portal.gstr9.t6A = { ...m3b };
+  d5.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T07:28:39Z', arn: null, filedDate: null };
+  const w1 = E.computeWorkings(d5, ctx);
+  d5.justifications.lines['dti.dec'] = { text: '2025-26/321 ITC claimed in Mar-26', diffAt: line(w1, 'dti.dec').diff, by: 'x', at: '2026-12-16T00:00:00Z', disposition: 'timing' };
+  d5.justifications.lines['dti.mar'] = { text: 'Invoices 2025-26/135 and 321 claimed in Mar-26', diffAt: line(w1, 'dti.mar').diff, by: 'x', at: '2026-12-16T00:00:00Z', disposition: 'timing' };
+  let w2 = E.computeWorkings(d5, ctx);
+  is('unfetched: Dec timing closes (6A shows Aug claimed nil)', line(w2, 'dti.dec').open, false);
+  is('unfetched: Mar timing closes', line(w2, 'dti.mar').open, false);
+  d5.portal.gstr9.t6A = { i: 6104.2, c: 33837.84, s: 33837.84, x: 0 };
+  w2 = E.computeWorkings(d5, ctx);
+  is('unfetched: open when 6A says Aug claimed ITC', line(w2, 'dti.dec').open, true);
+  d5.portal.gstr9.t6A = { i: 0, c: 0, s: 0, x: 0 };
+  d5.portal.gstr9Meta = { source: null };
+  w2 = E.computeWorkings(d5, ctx);
+  is('unfetched: without GSTR-9 the warning says to fetch Aug', /GSTR-3B for Aug is not fetched/.test(line(w2, 'dti.dec').bvp.problem ?? ''), true);
+}
 // "Paid through DRC-03" counted once (18 Dec 2026, Hatish FY 2025-26): the same excess ITC closed as DRC-03 on its
 // GSTR-3B month (dti.may) and on the year's 7J vs books (itc.books) is one DRC-03 of 40,233.90, not 80,467.80.
 {
