@@ -91,6 +91,9 @@ async function call<T>(action: string, body: Record<string, unknown>): Promise<T
   return json as T;
 }
 
+/** One auth-session call (passkeys, src/lib/passkeys.ts); throws AuthFnError. */
+export const authSessionCall = <T>(action: string, body: Record<string, unknown>) => call<T>(action, body);
+
 // deviceClass (PWA, 19 Dec 2026): 'phone' or 'desktop'. A person holds one
 // phone session and one desktop session at the same time; a new sign-in ends
 // only the older one of its own class, and a phone sign-in needs the duty
@@ -229,6 +232,15 @@ export const ACTIVITY_EVENT_LABEL: Record<string, string> = {
   trusted_device_added: 'Device trusted for 30 days',
   trusted_device_used: 'Signed in on a trusted device (no code)',
   trusted_device_revoked: 'Trusted device revoked',
+  passkey_added: 'Face ID / fingerprint set up',
+  passkey_unlock: 'Unlocked with Face ID / fingerprint',
+  passkey_confirm: 'Confirmed with Face ID / fingerprint',
+  password_confirm: 'Confirmed with password',
+  passkey_confirm_used: 'Confirmation used in place of the password',
+  passkey_failed: 'Face ID / fingerprint check failed',
+  passkey_password_failed: 'Wrong password (Face ID set-up or confirm)',
+  passkey_revoked: 'Face ID / fingerprint removed',
+  phone_refused: 'Phone sign-in refused (no duty)',
 };
 
 // ── Trusted devices (no code for 30 days on a device that passed it) ──

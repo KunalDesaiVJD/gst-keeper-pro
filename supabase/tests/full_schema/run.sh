@@ -4,7 +4,7 @@
 # throwaway local PostgreSQL 16 with stubs of what Supabase adds (setup.sql),
 # applies the security migrations of 16 Dec 2026 (and the identity cache of
 # 17 Dec 2026, which rewrites four of their functions, and the phone app of
-# 19 Dec 2026) a second time (they must be
+# 19 Dec 2026, and its passkeys and notifications) a second time (they must be
 # safe to re-run), and runs the behaviour tests here (test_*.sql).
 #   PGHOST=/tmp/fs_pgsock PGPORT=55440 PGUSER=postgres supabase/tests/full_schema/run.sh
 # Never point it at a real project: it creates and drops its own database.
@@ -31,7 +31,7 @@ rm -f "/tmp/$db.schema.sql"
 psql_q -f "$base/seed.sql" >/dev/null || { echo "FAILED loading baseline/seed.sql"; exit 1; }
 echo "ok   baseline"
 
-ours="20261217100000_trusted_identity.sql 20261217110000_duties.sql 20261217120000_approvals.sql 20261217130000_policies.sql 20261218100000_helper_captcha_key.sql 20261219150000_session_identity_cache.sql 20261219200000_annual_return_verified_freeze.sql 20261219220000_annual_return_review_lock.sql 20261219230500_phone_app_foundations.sql"
+ours="20261217100000_trusted_identity.sql 20261217110000_duties.sql 20261217120000_approvals.sql 20261217130000_policies.sql 20261218100000_helper_captcha_key.sql 20261219150000_session_identity_cache.sql 20261219200000_annual_return_verified_freeze.sql 20261219220000_annual_return_review_lock.sql 20261219230500_phone_app_foundations.sql 20261220060000_passkeys_and_push.sql"
 for f in $(ls "$migs" | grep '\.sql$' | sort); do
   grep -qxF "$f" "$base/manifest.txt" && continue
   psql_q -f "$migs/$f" >/dev/null 2>"/tmp/$db.err" || { echo "FAIL $f"; cat "/tmp/$db.err"; exit 1; }

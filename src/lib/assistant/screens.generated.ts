@@ -99,7 +99,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "title": null,
   "subtitle": null,
   "tabs": [],
-  "buttons": [],
+  "buttons": [
+   "Cancel",
+   "Continue"
+  ],
   "sections": []
  },
  {
@@ -2008,7 +2011,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "Add Employee",
-   "Cancel"
+   "Cancel",
+   "with"
   ],
   "sections": []
  },
@@ -2026,6 +2030,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Delete",
    "Save",
    "Cancel",
+   "with",
    "Same as filed"
   ],
   "sections": []
@@ -2119,6 +2124,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Delete",
      "Save",
      "Cancel",
+     "with",
      "Untick",
      "Refresh",
      "Reset authenticator",

@@ -40,7 +40,7 @@ jobs:
       FUNCTIONS: >-
         ai-key auth-session bu-confirm-code client-password-reset doc-open
         engagement-letter gst-push notice-ai notice-appeal-ai notice-link-ai
-        queue-gst-reminders send-gst-email
+        push-notify queue-gst-reminders send-gst-email
     steps:
       - uses: actions/checkout@v4
         with:

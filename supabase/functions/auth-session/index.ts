@@ -27,20 +27,26 @@
 // checked right after the password; 403 otherwise); clients always may. The
 // "more than 3 IP addresses this financial year" alert and ipWarning count
 // desktop sign-ins only. The 'done' answer carries deviceClass.
+// Passkeys (1.3.0, 19 Dec 2026, 20261220060000_passkeys_and_push.sql, passkey.ts):
+// Face ID / fingerprint unlocks the idle lock and confirms a password
+// re-prompt inside a live session (passkey_* actions, password_confirm); it
+// never signs anyone in, the code is still asked at every sign-in.
 // Each step is logged with the caller's IP address, browser and device class
 // in auth_login_activity. No Supabase JWT (custom sign-in): the
 // function holds the service role and checks everything itself.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { driftOf, matchStep, newSecret, otpauthUri } from './totp.ts';
+import { handlePasskey } from './passkey.ts';
 
-export const VERSION = 'auth-session 1.2.0';
+export const VERSION = 'auth-session 1.3.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-gst-session',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
-const MAX_BODY = 4096;
+// A passkey's set-up answer (WebAuthn attestation) is a few KB.
+const MAX_BODY = 16384;
 const CHALLENGE_MINUTES = 10;
 const MAX_CODE_TRIES = 5;
 const MAX_UNLOCK_TRIES = 5;
@@ -117,6 +123,16 @@ Deno.serve(async (req) => {
       case 'verify': return await verify(sb, str('challenge'), str('code').replace(/\s/g, ''), await deviceHash(str('deviceId')),
         body.trustDevice === true, ip, ua, log, answer);
       case 'unlock': return await unlock(sb, str('sessionToken'), str('password'), log, answer);
+      case 'passkey_register_options': case 'passkey_register': case 'passkey_status': case 'passkey_auth_options':
+      case 'passkey_unlock': case 'passkey_confirm': case 'passkey_list': case 'passkey_revoke': case 'password_confirm': {
+        const token = (req.headers.get('x-gst-session') ?? '').trim() || str('sessionToken');
+        const s = await liveSession(sb, token);
+        if (!s) return answer(401, { error: 'Your sign-in has ended. Please log in again.', ended: true });
+        return await handlePasskey(str('action'), {
+          sb, req, body, session: s, deviceHash: await deviceHash(str('deviceId')), ua, sha256, randomToken,
+          passwordOk: (sess, pw) => passwordOk(sb, sess, pw), log, answer, maxUnlockTries: MAX_UNLOCK_TRIES,
+        });
+      }
       case 'lock': {
         const s = await liveSession(sb, str('sessionToken'));
         if (s) await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'idle_lock', session: s.id, deviceClass: s.device_class ?? null });
@@ -392,20 +408,22 @@ async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: s
   });
 }
 
+/** The session's own person's password (the idle lock's check; also passkey set-up and password_confirm). */
+async function passwordOk(sb: SupabaseClient, s: { user_kind: Kind; user_id: string }, password: string): Promise<boolean> {
+  const who = await whoOf(sb, s.user_kind, s.user_id);
+  if (!who || !password) return false;
+  if (who.kind === 'staff') {
+    const { data } = await sb.rpc('authenticate_staff', { identifier: who.email || who.firstName, pass: password });
+    return Array.isArray(data) && data.some((r: { user_id: string }) => r.user_id === who.id);
+  }
+  const { data } = await sb.rpc('authenticate_client', { identifier: who.userId, pass: password });
+  return Array.isArray(data) && data.some((r: { client_id: string }) => r.client_id === who.id);
+}
+
 async function unlock(sb: SupabaseClient, token: string, password: string, log: Log, answer: Answer) {
   const s = await liveSession(sb, token);
   if (!s) return answer(401, { error: 'Your sign-in has ended. Please log in again.', ended: true });
-  const who = await whoOf(sb, s.user_kind, s.user_id);
-  let ok = false;
-  if (who && password) {
-    if (who.kind === 'staff') {
-      const { data } = await sb.rpc('authenticate_staff', { identifier: who.email || who.firstName, pass: password });
-      ok = Array.isArray(data) && data.some((r: { user_id: string }) => r.user_id === who.id);
-    } else {
-      const { data } = await sb.rpc('authenticate_client', { identifier: who.userId, pass: password });
-      ok = Array.isArray(data) && data.some((r: { client_id: string }) => r.client_id === who.id);
-    }
-  }
+  const ok = await passwordOk(sb, s, password);
   if (ok) {
     await sb.from('auth_sessions').update({ unlock_failures: 0, last_seen_at: new Date().toISOString() }).eq('id', s.id);
     await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'unlock', session: s.id, deviceClass: s.device_class ?? null });

@@ -8,6 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import IdleLock from "@/components/auth/IdleLock";
+import PasskeySetupPrompt from "@/components/auth/PasskeySetupPrompt";
 import ExtensionPairing from "@/components/auth/ExtensionPairing";
 import { MonthProvider } from "@/contexts/MonthContext";
 import { ClientProvider } from "@/contexts/ClientContext";
@@ -186,6 +187,7 @@ const App = () => (
               </Routes>
               </Suspense>
               <IdleLock />
+              <PasskeySetupPrompt />
               <ExtensionPairing />
             </ClientProvider>
           </MonthProvider>
