@@ -271,10 +271,11 @@ the desktop, with the password always available as the fallback.
   10 failures; at most 10 devices a person.
 - **Keys.** Secrets `PUSH_VAPID_PUBLIC` (base64url, uncompressed P-256 public
   key), `PUSH_VAPID_PRIVATE` (base64url, 32 bytes) and `PUSH_VAPID_SUBJECT`
-  (`mailto:` or `https:`), set per firm in the Edge Function secrets (for
-  example from `npx web-push generate-vapid-keys`). None set: `public_key`
-  answers `{ enabled: false }`, the app says notifications are not set up yet,
-  and the job sends nothing.
+  (`mailto:` or `https:`) win when set. Otherwise push-notify 1.1.0 makes this
+  database's own pair on first use and keeps it in the private
+  `push_vapid_keys` (one row, service role only, `20261220060100`; subject =
+  `tenant_app_origin()`), so a firm needs no hand step. Deleting that row (or
+  changing the secrets) makes every phone turn notifications on again.
 - **Tables.** `push_subscriptions` (endpoint, p256dh / auth keys, person,
   device class, last success, failures) and `push_sent_log`: RLS on, no
   policies, service role only.

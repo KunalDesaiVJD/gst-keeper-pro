@@ -9,6 +9,7 @@ import { KeyRound, LogOut, AlertTriangle, Download, FileText } from 'lucide-reac
 import { ActionSheet, ChipRow, EmptyState, KeyValueCard, ListGroup, ListRow, SkeletonList, type SheetGroup } from '@/components/phone';
 import { ACTIVITY_EVENT_LABEL, browserLabel, type ActivityRow, type SecurityOverviewRow } from '@/lib/authSession';
 import { Hint, Initials, SwitchRow, ToneWord, dateIst, whenIst } from './parts';
+import { PasskeyManager } from '@/components/auth/PasskeyManager';
 
 type Person = SecurityOverviewRow & { level: string };
 
@@ -102,7 +103,7 @@ export const SignInSecurityPhone: React.FC<SignInSecurityPhoneProps> = (p) => {
       </ListGroup>
 
       {/* Passkeys: the PasskeyManager list (src/components/auth/PasskeyManager.tsx) mounts here. */}
-      {/* PASSKEYS_SLOT */}
+      <PasskeyManager all />
 
       <section className="flex flex-col gap-2">
         <div className="flex items-center justify-between px-1 pt-2 text-[13px] font-semibold text-muted-foreground">

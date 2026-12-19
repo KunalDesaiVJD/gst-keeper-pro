@@ -24,6 +24,7 @@ import ExtensionDevicesCard from './ExtensionDevicesCard';
 import TrustedDevicesCard from './TrustedDevicesCard';
 import { useDevice } from '@/lib/device';
 import SignInSecurityPhone from '@/pages/phone/admin/SignInSecurityPhone';
+import { PasskeyManager } from '@/components/auth/PasskeyManager';
 
 /**
  * Settings → User Control → Sign-in security (GST Manager / Firm Admin).
@@ -552,7 +553,7 @@ const SignInSecurityTab: React.FC = () => {
       </SectionCard>
 
       {/* Passkeys: the PasskeyManager list (src/components/auth/PasskeyManager.tsx) mounts here. */}
-      {/* PASSKEYS_SLOT */}
+      <PasskeyManager all />
 
       <TrustedDevicesCard />
       <ExtensionDevicesCard />

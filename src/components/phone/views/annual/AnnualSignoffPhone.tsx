@@ -9,6 +9,7 @@ import { CheckCircle2, Circle, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActionBar, KeyValueCard, ListGroup, ListRow, PhonePage, Stepper, type BarAction } from '@/components/phone';
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
+import { useIdentityConfirm } from '@/components/auth/IdentityConfirm';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '@/lib/gstr9/signoff';
 import { signoffBlockers } from '@/lib/gstr9/engine';
@@ -190,6 +191,7 @@ const QuestionSheet: React.FC<{ item: SelfCheckItem | null; editable: boolean; o
 
 /** One sign-off action on a sheet: what it does, the checks the desktop dialog asks, and its confirm. */
 const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: string }> = ({ kind, onClose, meName }) => {
+  const { confirmIdentity, identitySheet } = useIdentityConfirm();
   const { signoffState: s, me, signoff, setStatus, client, financialYear, workings: w } = useWorkspace();
   const { status } = useSelfCheck();
   const [note, setNote] = useState('');
@@ -333,6 +335,11 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
   }
 
   const run = async () => {
+    if (kind === 'verify' || kind === 'lock') {
+      // Face ID / fingerprint confirms a sign-off (the owner, 19 Dec 2026); no passkey here: goes ahead as before.
+      const t = await confirmIdentity({ purpose: kind === 'verify' ? `Verify GSTR-9 FY ${financialYear}` : `Review & lock FY ${financialYear}`, optional: true });
+      if (t === null) return;
+    }
     setBusy(true);
     try {
       switch (kind) {
@@ -361,11 +368,14 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
   };
 
   return (
+    <>
+    {identitySheet}
     <PhoneSheet open onOpenChange={(o) => { if (!o) onClose(); }} title={title} busy={busy}
       footer={<SheetButtons onCancel={onClose} confirmLabel={confirm} onConfirm={() => void run()} disabled={!ready || !c.ok} busy={busy} destructive={destructive} />}>
       {body}
       {!c.ok && c.reason ? <p className="text-[13px] text-destructive">{c.reason}</p> : null}
       {(kind === 'verify' || kind === 'lock') && blockers > 0 ? <p className="text-[13px] text-destructive">{blockers} line{blockers === 1 ? '' : 's'} not tied yet: see Differences.</p> : null}
     </PhoneSheet>
+    </>
   );
 };

@@ -13,12 +13,13 @@
 //                                   workings returned to them; each item once a day (push_sent_log)
 // VAPID keys come from the secrets PUSH_VAPID_PUBLIC / PUSH_VAPID_PRIVATE (base64url, the
 // uncompressed P-256 public key and the 32-byte private key) and PUSH_VAPID_SUBJECT (mailto: or
-// https:). None set: public_key answers { enabled: false } and nothing is sent. No firm name or
+// https:); when they are not set, the function makes this database's own pair once and keeps it
+// in the private push_vapid_keys (20261220060100). No firm name or
 // address here: a notification names the client and the form, never a figure or a GSTIN.
 import { ALLOW_HEADERS, AuthError, authFailure, isCronCall, requireSession } from '../_shared/session.ts';
 import { sendWebPush, vapidLooksRight, type Vapid } from './webpush.ts';
 
-export const VERSION = 'push-notify 1.0.0';
+export const VERSION = 'push-notify 1.1.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -33,9 +34,37 @@ const env = (k: string) => Deno.env.get(k) ?? '';
 const SB_URL = env('SUPABASE_URL').replace(/\/+$/, '');
 const SB_KEY = env('SUPABASE_SERVICE_ROLE_KEY');
 
-function vapid(): Vapid | null {
-  const v = { publicKey: env('PUSH_VAPID_PUBLIC').trim(), privateKey: env('PUSH_VAPID_PRIVATE').trim(), subject: env('PUSH_VAPID_SUBJECT').trim() };
-  return vapidLooksRight(v) ? v : null;
+let vapidCache: Vapid | null = null;
+
+/** The keys: the secrets when set; otherwise this database's own pair in the private
+ *  push_vapid_keys (20261220060100), made here once on first use (no hand step for a firm). */
+async function vapid(): Promise<Vapid | null> {
+  const fromEnv = { publicKey: env('PUSH_VAPID_PUBLIC').trim(), privateKey: env('PUSH_VAPID_PRIVATE').trim(), subject: env('PUSH_VAPID_SUBJECT').trim() };
+  if (vapidLooksRight(fromEnv)) return fromEnv;
+  if (vapidCache) return vapidCache;
+  try {
+    const rows = await rest('push_vapid_keys?select=public_key,private_key,subject&limit=1') as { public_key: string; private_key: string; subject: string }[];
+    let row = rows?.[0];
+    if (!row) {
+      const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']) as CryptoKeyPair;
+      const pubJwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+      const privJwk = await crypto.subtle.exportKey('jwk', pair.privateKey);
+      const dec = (x: string) => Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - x.length % 4) % 4)), (ch) => ch.charCodeAt(0));
+      const enc64 = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      const raw = new Uint8Array(65); raw[0] = 4; raw.set(dec(pubJwk.x!), 1); raw.set(dec(pubJwk.y!), 33);
+      let subject = '';
+      try { subject = String(await rest('rpc/tenant_app_origin', { method: 'POST', body: {} }) ?? ''); } catch { /* none set */ }
+      if (!/^https:\/\//.test(subject)) subject = SB_URL;
+      // One row only (singleton key); a racing first call keeps the row that landed first.
+      await rest('push_vapid_keys?on_conflict=singleton', { method: 'POST', body: { singleton: true, public_key: enc64(raw), private_key: privJwk.d, subject }, prefer: 'resolution=ignore-duplicates' });
+      row = ((await rest('push_vapid_keys?select=public_key,private_key,subject&limit=1')) as typeof rows)[0];
+    }
+    const v = row ? { publicKey: row.public_key, privateKey: row.private_key, subject: row.subject } : null;
+    vapidCache = v && vapidLooksRight(v) ? v : null;
+    return vapidCache;
+  } catch {
+    return null;
+  }
 }
 
 async function rest(path: string, init: { method?: string; body?: unknown; prefer?: string } = {}): Promise<unknown> {
@@ -98,7 +127,7 @@ Deno.serve(async (req) => {
     return answer(400, { error: 'The request could not be read.' });
   }
   const action = typeof body.action === 'string' ? body.action : '';
-  const v = vapid();
+  const v = await vapid();
 
   try {
     if (action === 'send') {

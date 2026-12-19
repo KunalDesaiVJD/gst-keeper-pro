@@ -91,6 +91,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "sections": []
  },
  {
+  "route": "/my-work",
+  "menu": null,
+  "component": "MyWorkPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "My work",
+  "subtitle": "Notices assigned to you, GSTR-9 workings and approvals waiting on you, items returned to you and your tasks",
+  "tabs": [],
+  "buttons": [],
+  "sections": []
+ },
+ {
   "route": "/more",
   "menu": null,
   "component": "MorePage",
@@ -163,11 +175,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": true,
   "redirectsTo": null,
   "title": "Clients",
-  "subtitle": "Manage your client database",
+  "subtitle": "Your client database",
   "tabs": [
    "Clients",
    "Services",
-   "Credentials"
+   "Credentials",
+   "GST portal login saved",
+   "No GST portal login",
+   "E-invoice clients",
+   "Approaching threshold",
+   "Should be e-invoice",
+   "Reset app password",
+   "Delete client"
   ],
   "buttons": [
    "Add Client",
@@ -431,9 +450,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "History",
    "Send to Firm Admin",
    "Approve",
-   "Reject",
-   "Cancel",
-   "Attach and mark Filed"
+   "Reject"
   ],
   "sections": []
  },
@@ -2026,10 +2043,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": "Each employee gets a role, any extra permissions you give them, and, if you choose, only the clients allotted to them",
   "tabs": [],
   "buttons": [
+   "Cancel",
+   "Save",
    "Add",
    "Delete",
-   "Save",
-   "Cancel",
    "with",
    "Same as filed"
   ],
@@ -2120,10 +2137,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": "User Control",
     "tabs": [],
     "buttons": [
+     "Cancel",
+     "Save",
      "Add",
      "Delete",
-     "Save",
-     "Cancel",
      "with",
      "Untick",
      "Refresh",

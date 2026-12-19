@@ -32,6 +32,7 @@ import { useSelfCheck } from '../selfcheck/useSelfCheck';
 import { useGoFigure } from '../figure/FigLink';
 import { diffTarget } from '../figure/targetsFinish';
 import { fmtWhen, REVIEW_TAB_PARAM, rupees, rupeesShort, stepMeta, sumTax } from './steps';
+import { useIdentityConfirm } from '@/components/auth/IdentityConfirm';
 
 const SHOW_BLOCKERS = 6;
 /** ?signoff=verify|lock — the register's "Verify in working" / "Review & lock in working" open the dialog. */
@@ -497,7 +498,11 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
   const balance = sumTax(w.payables.totals.balance);
   const roleLabel = ROLE_LABEL[me.role] ?? me.role;
 
+  const { confirmIdentity, identitySheet } = useIdentityConfirm();
   const confirm = async () => {
+    // Face ID / fingerprint / Windows Hello confirms a sign-off (the owner, 19 Dec 2026); no passkey here: goes ahead as before.
+    const idToken = await confirmIdentity({ purpose: kind === 'verify' ? `Verify GSTR-9 FY ${financialYear}` : `Review & lock FY ${financialYear}`, optional: true });
+    if (idToken === null) return;
     setBusy(true);
     try {
       if (kind === 'verify') await signoff('verify', { note: override ? [reason.trim(), note.trim()].filter(Boolean).join(' — ') : note.trim(), changesAck: unacked ?? 0 });
@@ -513,6 +518,8 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
   };
 
   return (
+    <>
+    {identitySheet}
     <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
       <DialogContent className={kind === 'verify' ? 'max-w-lg' : 'max-w-xl'}>
         <DialogHeader>
@@ -585,6 +592,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 };
 
