@@ -160,11 +160,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "staffOnly": true,
   "redirectsTo": null,
   "title": "Clients",
-  "subtitle": "Manage your client database",
+  "subtitle": "Your client database",
   "tabs": [
    "Clients",
    "Services",
-   "Credentials"
+   "Credentials",
+   "GST portal login saved",
+   "No GST portal login",
+   "E-invoice clients",
+   "Approaching threshold",
+   "Should be e-invoice",
+   "Reset app password",
+   "Delete client"
   ],
   "buttons": [
    "Add Client",

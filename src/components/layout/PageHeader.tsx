@@ -16,6 +16,13 @@ interface PageHeaderProps {
    * same line. Leaves room on the right for the fixed notification bell.
    */
   compact?: boolean;
+  /**
+   * v3 (19 Dec 2026): the page's own tabs (a small segmented group) on the
+   * header row, so no second title sits under them.
+   */
+  tabs?: React.ReactNode;
+  /** v3: a back link before the icon (record pages). */
+  back?: React.ReactNode;
   className?: string;
 }
 
@@ -31,10 +38,13 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   actions,
   embedded = false,
   compact = false,
+  tabs,
+  back,
   className,
 }) => compact ? (
   <div className={cn('flex flex-wrap items-center gap-2', !embedded && 'md:pr-12', className)}>
     <div className="mr-auto flex min-w-0 items-center gap-2">
+      {back}
       {icon && (
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary [&>svg]:h-4 [&>svg]:w-4">
           {icon}
@@ -44,12 +54,14 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         {title}
         {subtitle && <span className="font-semibold text-muted-foreground"> · {subtitle}</span>}
       </h1>
+      {tabs && <div className="ml-2 shrink-0">{tabs}</div>}
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>
 ) : (
   <div className={cn('flex flex-wrap items-start justify-between gap-3', className)}>
     <div className="flex items-center gap-3 min-w-0">
+      {back}
       {icon && (
         <div className="p-2 bg-primary/10 rounded-lg text-primary shrink-0 flex items-center justify-center">
           {icon}
@@ -61,6 +73,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
         </h1>
         {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
       </div>
+      {tabs && <div className="ml-2 shrink-0">{tabs}</div>}
     </div>
     {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
   </div>
