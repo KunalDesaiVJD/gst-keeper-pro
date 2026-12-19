@@ -28,7 +28,7 @@ export const InterestDateField: React.FC<{ defaultNote?: string; className?: str
   return (
     <div className={`flex flex-wrap items-center gap-2 text-xs ${className ?? ''}`}>
       <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
-      <span>Interest u/s 50 up to</span>
+      <span className="font-semibold">Calculate interest up to</span>
       <Input
         key={interestDate?.interestTo ?? 'none'}
         type="date"
@@ -112,7 +112,7 @@ export const InterestWorking: React.FC<{
             />
           ) : <div className="text-xs text-muted-foreground">Nothing short: no interest u/s 50.</div>}
           <div className="text-[11px] text-muted-foreground">
-            Interest = amount × 18% × days ÷ 365, per head, to the paisa. Days = the “To” date less the “From” date (the “From” date itself is not counted; s.50(1), and for the Rule 42 true-up rule 42(2), from 1 April after the year). Recompute to the day of payment on the DRC-03.
+            Simple interest: amount × 18% × days ÷ 365. Days run from the day after “From” up to the date above. Each line starts on the date the law sets: a month reversed short from that month’s GSTR-3B due date (s.50), the Rule 42 year-end true-up from 1 April after the year (rule 42(2)).
           </div>
         </>
       )}
