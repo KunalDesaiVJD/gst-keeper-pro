@@ -18,38 +18,41 @@ const TABS: TabConfig[] = [
   { id: 'gst-receivable-reco', label: 'GST Receivable Reco', icon: Wallet },
 ];
 
+/**
+ * /itc-summary (v3): the two tabs sit on the active tab's own header row
+ * (PageHeader `tabs`), so the page carries one title, never a second one under
+ * a separate tab strip.
+ */
 const ITCAndReceivablePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('itc-summary');
 
+  const headerTabs = (
+    <div role="tablist" aria-label="ITC Summary and GST Receivable Reco" className={WS_TABS_LIST}>
+      {TABS.map((tab) => {
+        const Icon = tab.icon;
+        const isActive = activeTab === tab.id;
+
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => setActiveTab(tab.id)}
+            className={cn(WS_TAB, 'h-8 px-3', isActive && WS_TAB_ACTIVE)}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className={WS_PAGE}>
-      {/* Tab strip (each tab carries its own compact header). */}
-      <div role="tablist" aria-label="ITC Summary and GST Receivable Reco" className={WS_TABS_LIST}>
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(WS_TAB, isActive && WS_TAB_ACTIVE)}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Tab Content */}
-      <div>
-        {activeTab === 'itc-summary' && <ITCSummaryPage />}
-        {activeTab === 'gst-receivable-reco' && <GstReceivableRecoPage />}
-      </div>
+      {activeTab === 'itc-summary' && <ITCSummaryPage headerTabs={headerTabs} />}
+      {activeTab === 'gst-receivable-reco' && <GstReceivableRecoPage headerTabs={headerTabs} />}
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
 import { Input } from '@/components/ui/input';
@@ -13,14 +13,17 @@ import {
   FileSpreadsheet,
   History,
   AlertCircle,
-  Lock,
   Trash2,
   Plus,
   Save,
   Filter,
   Inbox,
+  Download,
+  ArrowRight,
 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ContextBar, SaveStamp, KpiTileV3, MoreMenu, RowMenu, InfoBanner, TableCard, NextStepCard, type MenuAction } from '@/components/page';
+import { useLocation } from 'react-router-dom';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
 import ClearDataDialog from '@/components/dialogs/ClearDataDialog';
@@ -35,7 +38,6 @@ import { TwoBVersion, BillNotIn2B, BillNotInBooks, isQuarterEndMonth } from '@/t
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { cn } from '@/lib/utils';
-import { KpiTile, Note } from '@/components/gstr9/ui';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { nextVersionNumber, writePostVersion } from '@/lib/postImport2B';
 import { checkRowsUnchanged, holdsDecision, OpenMonthSaveError, writeOpenMonthSave } from '@/lib/twobPendingWrites';
@@ -54,21 +56,35 @@ import {
 const TABLE_CLS = cn(WS_TABLE, '[&_tr>*:last-child]:border-r-0');
 const fmtINR = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
-/** A KPI tile that also acts as a filter toggle. */
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
+/**
+ * A one-line banner whose full explanation opens under it (v3: long help
+ * behind a link, every word of it kept).
+ */
+const HelpBanner: React.FC<{
+  tone?: 'info' | 'warn';
+  lead: React.ReactNode;
+  summary: React.ReactNode;
+  linkLabel?: string;
+  children: React.ReactNode;
+}> = ({ tone = 'info', lead, summary, linkLabel = 'Why', children }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-1">
+      <InfoBanner
+        tone={tone}
+        lead={lead}
+        action={
+          <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+            {open ? 'Hide' : linkLabel}
+          </button>
+        }
+      >
+        {summary}
+      </InfoBanner>
+      {open && <p className="rounded-lg border bg-muted/30 px-3.5 py-2 text-xs leading-relaxed text-muted-foreground">{children}</p>}
+    </div>
+  );
+};
 
 interface Client {
   id: string;
@@ -121,6 +137,8 @@ interface LastSavedInfo {
 
 const TwoBReconciliationPage: React.FC = () => {
   const { canViewVersionHistory, canUnlockSheets, canDelete2BRows, canImportExcel, user, can, isStaffRole, canExportData, canClearData } = useAuth();
+  // A tab of the 2B and RCM page (its header row is the wrapper's), or its own route.
+  const embeddedInTabs = useLocation().pathname !== '/2b-reconciliation';
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const [showVersionHistory, setShowVersionHistory] = useState(false);
@@ -1587,82 +1605,60 @@ const TwoBReconciliationPage: React.FC = () => {
   const cf2BCount = localBills2B.filter(r => r.is_carried_forward).length;
   const cfBooksCount = localBillsBooks.filter(r => r.is_carried_forward).length;
 
+  const moreActions: MenuAction[] = [
+    {
+      key: 'versions',
+      label: 'View versions',
+      icon: <History />,
+      onSelect: () => setShowVersionHistory(true),
+      hidden: !(canViewVersionHistory() && selectedClientId),
+    },
+    {
+      key: 'import',
+      label: 'Import Excel',
+      icon: <Upload />,
+      onSelect: handleImportClick,
+      hidden: !canImportExcel(),
+      disabled: readOnly || isPrior,
+      reason: isPrior
+        ? `${PRIOR_MONTH_DOCS_MSG} Import Excel adds to open months only.`
+        : isLocked ? 'Cannot import - sheet is locked' : 'Cannot import - this client is in Strict mode, use Import 2B instead',
+    },
+    {
+      key: 'clear',
+      label: 'Clear Data',
+      icon: <Trash2 />,
+      onSelect: () => setShowClearData(true),
+      destructive: true,
+      hidden: !(canClearData() && selectedClientId),
+    },
+  ];
+
   return (
     <div className={WS_PAGE}>
-      {/* Header */}
-      <PageHeader
-        compact
-        embedded
-        title="2B Reconciliation"
-        subtitle={isLiberalClient ? 'Manage bills not available in 2B or Books' : 'Read-only ledger — managed via Import 2B'}
-        icon={<FileSpreadsheet />}
-        actions={
-          <>
-            {selectedClientId && canSaveHere && dirty && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void reloadMonth()}
-                disabled={isSaving}
-                title="Discard your unsaved changes here and load the month as it is now"
-                className={WS_BTN}
-              >
-                Discard
-              </Button>
-            )}
-            {selectedClientId && canSaveHere && (
-              <Button
-                size="sm"
-                onClick={handleSaveAll}
-                disabled={isSaving || !dirty || hasMandatoryFieldErrors}
-                variant={dirty ? "default" : "outline"}
-                title={hasMandatoryFieldErrors ? 'Fix mandatory field errors before saving' : ''}
-                className={WS_BTN}
-              >
-                <Save className="h-3.5 w-3.5" />
-                {isSaving ? 'Saving...' : 'Save Changes'}
-              </Button>
-            )}
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={handleFileChange}
-              accept=".xlsx,.xls"
-              className="hidden"
-            />
-            {canImportExcel() && (
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={handleImportClick} disabled={readOnly || isPrior}
-                title={isPrior ? `${PRIOR_MONTH_DOCS_MSG} Import Excel adds to open months only.` : undefined}>
-                <Upload className="h-3.5 w-3.5" />
-                Import Excel
-              </Button>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={handleExportExcel}
-              disabled={!canExportData()}
-              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-            >
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              Export Excel
-            </Button>
-            {canClearData() && selectedClientId && (
-              <Button variant="destructive" size="sm" onClick={() => setShowClearData(true)} className={WS_BTN}>
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear Data
-              </Button>
-            )}
-          </>
-        }
+      {/* Header: on the 2B and RCM page this is a tab, whose header row is the wrapper's. */}
+      {!embeddedInTabs && (
+        <PageHeader
+          compact
+          title="2B Reconciliation"
+          subtitle={isLiberalClient ? 'Manage bills not available in 2B or Books' : 'Read-only ledger — managed via Import 2B'}
+          icon={<FileSpreadsheet />}
+        />
+      )}
+
+      <input
+        type="file"
+        ref={fileInputRef}
+        onChange={handleFileChange}
+        accept=".xlsx,.xls"
+        className="hidden"
       />
 
-      {/* Filters: one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="w-full min-w-0 space-y-0.5 sm:w-72">
+      {/* One context bar: Client, Month, the save stamp and the page's actions. */}
+      <ContextBar
+        pickers={
+          <>
+            <label className="flex w-full min-w-0 items-center gap-1.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
                 options={clients.map(c => ({ value: c.id, label: c.name, sublabel: c.gstin }))}
@@ -1672,45 +1668,47 @@ const TwoBReconciliationPage: React.FC = () => {
                 searchPlaceholder="Type to search clients..."
                 emptyText="No clients found."
                 disabled={!isStaffRole() && clients.length <= 1}
-                className={WS_CONTROL}
+                className={cn(WS_CONTROL, 'min-w-0 flex-1')}
               />
             </label>
-            <label className="w-40 min-w-0 space-y-0.5">
+            <label className="flex w-48 min-w-0 items-center gap-1.5">
               <span className={WS_FILTER_LABEL}>Month</span>
               <SearchableMonthSelect
                 options={monthOptions}
                 value={selectedMonth}
                 onValueChange={setSelectedMonth}
                 placeholder="Select Month"
-                className={WS_CONTROL}
+                className={cn(WS_CONTROL, 'min-w-0 flex-1')}
               />
             </label>
-            {canViewVersionHistory() && selectedClientId && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={WS_BTN}
-                onClick={() => setShowVersionHistory(true)}
-              >
-                <History className="h-3.5 w-3.5" />
-                View Versions
-              </Button>
-            )}
+          </>
+        }
+        stamp={lastSavedInfo && selectedClientId ? (
+          <SaveStamp>
+            Last {lastSavedInfo.actionType === 'RESTORE' ? 'restored' : 'saved'} by{' '}
+            <span className="font-medium text-foreground">{lastSavedInfo.savedBy}</span>
+            {lastSavedInfo.savedByRole && <span> ({lastSavedInfo.savedByRole})</span>}
+            {' '}on {format(lastSavedInfo.savedAt, 'dd-MMM-yyyy HH:mm')} · v{lastSavedInfo.versionNumber}
+          </SaveStamp>
+        ) : undefined}
+        actions={
+          <>
             <ChangeHistoryButton page="twob_reco" clientId={selectedClientId} month={selectedMonth} />
-            {/* Last saved audit label */}
-            {lastSavedInfo && selectedClientId && (
-              <p className="ml-auto self-center text-[11px] text-muted-foreground">
-                Last {lastSavedInfo.actionType === 'RESTORE' ? 'restored' : 'saved'} by{' '}
-                <span className="font-medium text-foreground">{lastSavedInfo.savedBy}</span>
-                {lastSavedInfo.savedByRole && (
-                  <span className="text-muted-foreground"> ({lastSavedInfo.savedByRole})</span>
-                )}
-                {' '}on {format(lastSavedInfo.savedAt, 'dd-MMM-yyyy HH:mm')} • v{lastSavedInfo.versionNumber}
-              </p>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+            <Button
+              variant="outline"
+              size="sm"
+              className={WS_BTN}
+              onClick={handleExportExcel}
+              disabled={!canExportData()}
+              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Excel
+            </Button>
+            <MoreMenu items={moreActions} />
+          </>
+        }
+      />
 
       {!selectedClientId ? (
         <Card>
@@ -1724,31 +1722,42 @@ const TwoBReconciliationPage: React.FC = () => {
         </Card>
       ) : (
         <>
-          {/* Headline tiles; the carried-forward tiles double as the "Show CF only" toggles. */}
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-            <TileButton active={!showOnlyCF2B} onClick={() => setShowOnlyCF2B(false)} title="Show every bill not in 2B">
-              <KpiTile
-                label="Not in 2B"
-                value={filteredBills2B.length === localBills2B.length ? localBills2B.length : `${filteredBills2B.length} / ${localBills2B.length}`}
-                hint={`ITC ${fmtINR(totals2B.igst + totals2B.cgst + totals2B.sgst)} · rev ${totals2B.reversalCount} · rec ${totals2B.reclaimCount}`}
-                tone={localBills2B.length ? 'warn' : 'ok'}
-              />
-            </TileButton>
-            <TileButton active={showOnlyCF2B} onClick={() => setShowOnlyCF2B(!showOnlyCF2B)} title={showOnlyCF2B ? 'Show all bills not in 2B' : 'Show carried-forward bills only'}>
-              <KpiTile label="Not in 2B · carried forward" value={cf2BCount} hint="From earlier periods" />
-            </TileButton>
-            <TileButton active={!showOnlyCFBooks} onClick={() => setShowOnlyCFBooks(false)} title="Show every bill not in books">
-              <KpiTile
-                label="Not in Books"
-                value={filteredBillsBooks.length === localBillsBooks.length ? localBillsBooks.length : `${filteredBillsBooks.length} / ${localBillsBooks.length}`}
-                hint={`ITC ${fmtINR(totalsBooks.igst + totalsBooks.cgst + totalsBooks.sgst)} · booked ${totalsBooks.bookEntryCount} · in 2B ${totalsBooks.in2BCount}`}
-                tone={localBillsBooks.length ? 'warn' : 'ok'}
-              />
-            </TileButton>
-            <TileButton active={showOnlyCFBooks} onClick={() => setShowOnlyCFBooks(!showOnlyCFBooks)} title={showOnlyCFBooks ? 'Show all bills not in books' : 'Show carried-forward bills only'}>
-              <KpiTile label="Not in Books · carried forward" value={cfBooksCount} hint="From earlier periods" />
-            </TileButton>
-            <KpiTile
+          {/* Headline tiles; the carried-forward tiles double as the "Show CF only" filters of their table. */}
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+            <KpiTileV3
+              key="nin2b"
+              label="Not in 2B"
+              value={filteredBills2B.length === localBills2B.length ? localBills2B.length : `${filteredBills2B.length} / ${localBills2B.length}`}
+              hint={`ITC ${fmtINR(totals2B.igst + totals2B.cgst + totals2B.sgst)} · rev ${totals2B.reversalCount} · rec ${totals2B.reclaimCount}`}
+              tone={localBills2B.length ? 'warn' : 'ok'}
+              onSelect={() => setShowOnlyCF2B(false)}
+            />
+            <KpiTileV3
+              key="nin2bcf"
+              label="Not in 2B · carried forward"
+              value={cf2BCount}
+              hint="From earlier periods"
+              active={showOnlyCF2B}
+              onSelect={() => setShowOnlyCF2B(!showOnlyCF2B)}
+            />
+            <KpiTileV3
+              key="ninbooks"
+              label="Not in Books"
+              value={filteredBillsBooks.length === localBillsBooks.length ? localBillsBooks.length : `${filteredBillsBooks.length} / ${localBillsBooks.length}`}
+              hint={`ITC ${fmtINR(totalsBooks.igst + totalsBooks.cgst + totalsBooks.sgst)} · booked ${totalsBooks.bookEntryCount} · in 2B ${totalsBooks.in2BCount}`}
+              tone={localBillsBooks.length ? 'warn' : 'ok'}
+              onSelect={() => setShowOnlyCFBooks(false)}
+            />
+            <KpiTileV3
+              key="ninbookscf"
+              label="Not in Books · carried forward"
+              value={cfBooksCount}
+              hint="From earlier periods"
+              active={showOnlyCFBooks}
+              onSelect={() => setShowOnlyCFBooks(!showOnlyCFBooks)}
+            />
+            <KpiTileV3
+              key="sheet"
               label="Sheet"
               value={isPrior ? 'Filed' : isLocked ? 'Locked' : isLiberalClient ? 'Liberal' : 'Strict'}
               hint={isPrior ? (canPriorBooks ? 'Books entries only · previewed' : 'Read-only') : isLocked ? 'Return filed — read-only' : isLiberalClient ? 'Directly editable' : 'Read-only · edit via Import 2B'}
@@ -1759,99 +1768,110 @@ const TwoBReconciliationPage: React.FC = () => {
           {/* The ledger changed elsewhere while this page holds unsaved
               edits: they stay until saved or discarded (verification round 3). */}
           {ledgerChanged && (
-            <Note tone="warn">
-              <span>{LEDGER_CHANGED_BANNER}</span>
-              <Button size="sm" variant="outline" className={cn(WS_BTN, 'ml-2 align-middle')} onClick={() => void reloadMonth()} disabled={isSaving}>
-                Reload
-              </Button>
-            </Note>
+            <InfoBanner
+              tone="warn"
+              action={
+                <Button size="sm" variant="outline" className={WS_BTN} onClick={() => void reloadMonth()} disabled={isSaving}>
+                  Reload
+                </Button>
+              }
+            >
+              {LEDGER_CHANGED_BANNER}
+            </InfoBanner>
           )}
 
           {/* Negative value error message */}
           {negativeValueError && (
-            <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-1.5 text-xs text-foreground">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0 text-destructive" />
-              <span>{negativeValueError}</span>
-            </div>
+            <InfoBanner tone="error">{negativeValueError}</InfoBanner>
           )}
 
           {/* Strict mode — this client's entries only go through Import 2B */}
           {!isLiberalClient && (
-            <Note>
+            <HelpBanner
+              lead="Read-only (Strict)."
+              summary={<>Work on the <span className="font-medium">Import 2B</span> tab; changes post here by themselves.</>}
+            >
               This sheet is read-only for {selectedClientData?.name}. Add invoices, classify 2B documents, and
               record reversals / reclaims / book entries on the <span className="font-medium">Import 2B</span> tab
               — changes post through here automatically. A Firm Admin or GST manager can switch this client to
               Liberal mode (directly editable) from Edit Client.
-            </Note>
+            </HelpBanner>
           )}
 
           {/* Prior month (docs §13) */}
           {isPrior && (
-            <Note tone="warn">
-              <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" />
-                {!canPriorBooks
-                  ? PRIOR_MONTH_MSG
-                  : isLiberalClient
-                    ? 'This month is filed. You can change its books entries here: the date, supplier, number, GSTIN and amounts, add entries and delete them. Each change also reaches the later months that hold the entry, and you see what it changes before it is saved. The reversal, reclaim, book entry and in-2B months stay as filed, and so do Not in Books entries from 2B documents. A carried Not in Books entry changes in the month that holds it as its own entry, which reaches this copy.'
-                    : 'This month is filed. You can delete its entries here; add or correct them through Import 2B\'s books register, whose saves reach this list by themselves. Each change also reaches the later months that hold the entry, and you see what it changes before it is saved.'}
-              </span>
-            </Note>
+            !canPriorBooks ? (
+              <InfoBanner tone="warn" lead="Filed.">{PRIOR_MONTH_MSG}</InfoBanner>
+            ) : (
+              <HelpBanner
+                tone="warn"
+                lead="This month is filed."
+                summary={isLiberalClient
+                  ? 'Books entries can still change and reach later months, with a preview first.'
+                  : 'Entries can be deleted here, and corrected through Import 2B, with a preview first.'}
+                linkLabel="What can change"
+              >
+                {isLiberalClient
+                  ? 'This month is filed. You can change its books entries here: the date, supplier, number, GSTIN and amounts, add entries and delete them. Each change also reaches the later months that hold the entry, and you see what it changes before it is saved. The reversal, reclaim, book entry and in-2B months stay as filed, and so do Not in Books entries from 2B documents. A carried Not in Books entry changes in the month that holds it as its own entry, which reaches this copy.'
+                  : 'This month is filed. You can delete its entries here; add or correct them through Import 2B\'s books register, whose saves reach this list by themselves. Each change also reaches the later months that hold the entry, and you see what it changes before it is saved.'}
+              </HelpBanner>
+            )
           )}
 
           {/* Lock indicator - No unlock button here, only on Filing Status page */}
           {!isPrior && isLocked && (
-            <Note tone="warn">
-              <span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" />
-                {canEditLocked
-                  ? 'The return for this period has been filed. You can still edit (Edit locked months) — changes do not reach the filed return.'
-                  : 'This sheet is locked because the return has been filed.'}
-              </span>
-            </Note>
+            <InfoBanner tone="warn" lead={canEditLocked ? 'Filed.' : 'Locked.'}>
+              {canEditLocked
+                ? 'The return for this period has been filed. You can still edit (Edit locked months) — changes do not reach the filed return.'
+                : 'This sheet is locked because the return has been filed.'}
+            </InfoBanner>
           )}
 
           {/* Table 1: Bills Not Available in 2B */}
-          <Card>
-            <CardHeader className="px-4 pb-2 pt-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-0.5">
-                  <CardTitle className="text-[15px] leading-snug">Bills Not Available in 2B</CardTitle>
-                  <p className="text-xs text-muted-foreground">
-                    Client: {selectedClientData?.name} | Edit cells directly to modify data
-                  </p>
+          <TableCard
+            title={<><span className="mr-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-xs text-primary">1</span>Bills Not Available in 2B</>}
+            count={filteredBills2B.length === localBills2B.length ? localBills2B.length : `${filteredBills2B.length} / ${localBills2B.length}`}
+            description="Edit cells directly to modify data"
+            filters={
+              <>
+                <div role="group" aria-label="Carried forward filter" className="inline-flex h-8 items-center rounded-md border bg-muted/40 p-0.5 text-xs">
+                  <button type="button" aria-pressed={!showOnlyCF2B} onClick={() => setShowOnlyCF2B(false)} className={cn('rounded px-2.5 py-1 font-medium', !showOnlyCF2B ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}>All</button>
+                  <button type="button" aria-pressed={showOnlyCF2B} onClick={() => setShowOnlyCF2B(true)} className={cn('inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium', showOnlyCF2B ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}><Filter className="h-3 w-3" />Carried forward</button>
                 </div>
-                <Button
-                  variant={showOnlyCF2B ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setShowOnlyCF2B(!showOnlyCF2B)}
-                  className={WS_BTN}
-                >
-                  <Filter className="h-3.5 w-3.5" />
-                  {showOnlyCF2B ? "Show All" : "Show CF Only"}
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+                <MultiSelectPopover
+                  options={reversalReclaimMonths}
+                  selectedValues={selectedReversalMonths}
+                  onSelectionChange={setSelectedReversalMonths}
+                  placeholder="Reversal"
+                  className="w-28"
+                />
+                <MultiSelectPopover
+                  options={reversalReclaimMonths}
+                  selectedValues={selectedReclaimMonths}
+                  onSelectionChange={setSelectedReclaimMonths}
+                  placeholder="Reclaim"
+                  className="w-28"
+                />
+              </>
+            }
+            actions={!readOnly && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleAddRow2B}
+                className={WS_BTN}
+                aria-label="Add row to Bills Not Available in 2B"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add bill
+              </Button>
+            )}
+          >
               <div className="relative max-h-[75vh] overflow-auto rounded-md border bg-card">
                 <table className={TABLE_CLS}>
                   <thead>
                     <tr>
-                      <th className={cn(WS_TH, 'w-28')}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>Date</span>
-                          {!readOnly && (
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              onClick={handleAddRow2B}
-                              className="h-6 w-6"
-                              aria-label="Add row to Bills Not Available in 2B"
-                              title="Add row"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </Button>
-                          )}
-                        </div>
-                      </th>
+                      <th className={cn(WS_TH, 'w-28')}>Date</th>
                       <th className={WS_TH}>Supplier Name</th>
                       <th className={cn(WS_TH, 'w-28')}>Invoice No.</th>
                       <th className={cn(WS_TH, 'w-36')}>GSTIN</th>
@@ -1859,31 +1879,9 @@ const TwoBReconciliationPage: React.FC = () => {
                       <th className={cn(WS_TH, 'text-right w-28')}>IGST</th>
                       <th className={cn(WS_TH, 'text-right w-28')}>CGST</th>
                       <th className={cn(WS_TH, 'text-right w-28')}>SGST</th>
-                      <th className={cn(WS_TH, 'w-32')}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>Reversal</span>
-                          <MultiSelectPopover
-                            options={reversalReclaimMonths}
-                            selectedValues={selectedReversalMonths}
-                            onSelectionChange={setSelectedReversalMonths}
-                            placeholder="Filter"
-                            className="w-24"
-                          />
-                        </div>
-                      </th>
-                      <th className={cn(WS_TH, 'w-28')}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>Reclaim</span>
-                          <MultiSelectPopover
-                            options={reversalReclaimMonths}
-                            selectedValues={selectedReclaimMonths}
-                            onSelectionChange={setSelectedReclaimMonths}
-                            placeholder="Filter"
-                            className="w-24"
-                          />
-                        </div>
-                      </th>
-                      {canDeleteHere && <th className={cn(WS_TH, 'w-12')}></th>}
+                      <th className={cn(WS_TH, 'w-32')}>Reversal</th>
+                      <th className={cn(WS_TH, 'w-28')}>Reclaim</th>
+                      {canDeleteHere && <th className={cn(WS_TH, 'w-12')}><span className="sr-only">Row actions</span></th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1995,16 +1993,15 @@ const TwoBReconciliationPage: React.FC = () => {
                         </td>
                         {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || canDeleteCarried) && (
                           <td className={tdCls}>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleDeleteRow2B(row.id)}
-                              className="h-7 w-7 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive-strong focus-visible:opacity-100 group-hover:opacity-100"
-                              aria-label={row.is_carried_forward ? 'Delete carried forward row' : 'Delete row'}
-                              title={row.is_carried_forward ? 'Delete carried forward row' : 'Delete row'}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <RowMenu
+                              items={[{
+                                key: 'delete',
+                                label: row.is_carried_forward ? 'Delete carried forward row' : 'Delete row',
+                                icon: <Trash2 />,
+                                destructive: true,
+                                onSelect: () => handleDeleteRow2B(row.id),
+                              }]}
+                            />
                           </td>
                         )}
                         {canDeleteHere && (!canDelete2BRows() || (row.is_carried_forward && !canDeleteCarried)) && <td className={WS_TD}></td>}
@@ -2016,7 +2013,7 @@ const TwoBReconciliationPage: React.FC = () => {
                         icon={<Inbox className="h-5 w-5" />}
                         title={localBills2B.length === 0 ? 'No records found' : 'No matching records'}
                         description={localBills2B.length === 0
-                          ? 'Click the + button below Date or use "Import Excel" to add data.'
+                          ? (readOnly ? 'Nothing here for this month.' : 'Use Add bill, or Import Excel in the More menu, to add data.')
                           : 'No records match the selected filters.'}
                       />
                     )}
@@ -2034,50 +2031,53 @@ const TwoBReconciliationPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
-            </CardContent>
-          </Card>
+          </TableCard>
 
           {/* Table 2: Bills Not Available in Books */}
-          <Card>
-            <CardHeader className="px-4 pb-2 pt-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="space-y-0.5">
-                  <CardTitle className="text-[15px] leading-snug">Bills Not Available in Books</CardTitle>
-                  <p className="text-xs text-muted-foreground">Edit cells directly to modify data</p>
+          <TableCard
+            title={<><span className="mr-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-xs text-primary">2</span>Bills Not Available in Books</>}
+            count={filteredBillsBooks.length === localBillsBooks.length ? localBillsBooks.length : `${filteredBillsBooks.length} / ${localBillsBooks.length}`}
+            description="Edit cells directly to modify data"
+            filters={
+              <>
+                <div role="group" aria-label="Carried forward filter" className="inline-flex h-8 items-center rounded-md border bg-muted/40 p-0.5 text-xs">
+                  <button type="button" aria-pressed={!showOnlyCFBooks} onClick={() => setShowOnlyCFBooks(false)} className={cn('rounded px-2.5 py-1 font-medium', !showOnlyCFBooks ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}>All</button>
+                  <button type="button" aria-pressed={showOnlyCFBooks} onClick={() => setShowOnlyCFBooks(true)} className={cn('inline-flex items-center gap-1 rounded px-2.5 py-1 font-medium', showOnlyCFBooks ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground')}><Filter className="h-3 w-3" />Carried forward</button>
                 </div>
-                <Button
-                  variant={showOnlyCFBooks ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setShowOnlyCFBooks(!showOnlyCFBooks)}
-                  className={WS_BTN}
-                >
-                  <Filter className="h-3.5 w-3.5" />
-                  {showOnlyCFBooks ? "Show All" : "Show CF Only"}
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="px-4 pb-3">
+                <MultiSelectPopover
+                  options={reversalReclaimMonths}
+                  selectedValues={selectedBookEntryMonths}
+                  onSelectionChange={setSelectedBookEntryMonths}
+                  placeholder="Book Entry"
+                  className="w-28"
+                />
+                <MultiSelectPopover
+                  options={reversalReclaimMonths}
+                  selectedValues={selectedIn2BMonths}
+                  onSelectionChange={setSelectedIn2BMonths}
+                  placeholder="In 2B"
+                  className="w-28"
+                />
+              </>
+            }
+            actions={!readOnly && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleAddRowBooks}
+                className={WS_BTN}
+                aria-label="Add row to Bills Not Available in Books"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add bill
+              </Button>
+            )}
+          >
               <div className="relative max-h-[75vh] overflow-auto rounded-md border bg-card">
                 <table className={TABLE_CLS}>
                   <thead>
                     <tr>
-                      <th className={cn(WS_TH, 'w-28')}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>Date</span>
-                          {!readOnly && (
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              onClick={handleAddRowBooks}
-                              className="h-6 w-6"
-                              aria-label="Add row to Bills Not Available in Books"
-                              title="Add row"
-                            >
-                              <Plus className="h-3 w-3" />
-                            </Button>
-                          )}
-                        </div>
-                      </th>
+                      <th className={cn(WS_TH, 'w-28')}>Date</th>
                       <th className={WS_TH}>Supplier Name</th>
                       <th className={cn(WS_TH, 'w-28')}>Invoice No.</th>
                       <th className={cn(WS_TH, 'w-36')}>GSTIN</th>
@@ -2085,31 +2085,9 @@ const TwoBReconciliationPage: React.FC = () => {
                       <th className={cn(WS_TH, 'text-right w-28')}>IGST</th>
                       <th className={cn(WS_TH, 'text-right w-28')}>CGST</th>
                       <th className={cn(WS_TH, 'text-right w-28')}>SGST</th>
-                      <th className={cn(WS_TH, 'w-32')}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>Book Entry</span>
-                          <MultiSelectPopover
-                            options={reversalReclaimMonths}
-                            selectedValues={selectedBookEntryMonths}
-                            onSelectionChange={setSelectedBookEntryMonths}
-                            placeholder="Filter"
-                            className="w-24"
-                          />
-                        </div>
-                      </th>
-                      <th className={cn(WS_TH, 'w-28')}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>In 2B</span>
-                          <MultiSelectPopover
-                            options={reversalReclaimMonths}
-                            selectedValues={selectedIn2BMonths}
-                            onSelectionChange={setSelectedIn2BMonths}
-                            placeholder="Filter"
-                            className="w-24"
-                          />
-                        </div>
-                      </th>
-                      {canDeleteHere && <th className={cn(WS_TH, 'w-12')}></th>}
+                      <th className={cn(WS_TH, 'w-32')}>Book Entry</th>
+                      <th className={cn(WS_TH, 'w-28')}>In 2B</th>
+                      {canDeleteHere && <th className={cn(WS_TH, 'w-12')}><span className="sr-only">Row actions</span></th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -2240,16 +2218,15 @@ const TwoBReconciliationPage: React.FC = () => {
                         </td>
                         {canDeleteHere && canDelete2BRows() && (!row.is_carried_forward || canDeleteCarried) && !priorNibLockReason(isPrior, row, nibFollows2B) && (
                           <td className={tdCls}>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleDeleteRowBooks(row.id)}
-                              className="h-7 w-7 text-muted-foreground opacity-0 transition-opacity hover:bg-destructive/10 hover:text-destructive-strong focus-visible:opacity-100 group-hover:opacity-100"
-                              aria-label={row.is_carried_forward ? 'Delete carried forward row' : 'Delete row'}
-                              title={row.is_carried_forward ? 'Delete carried forward row' : 'Delete row'}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <RowMenu
+                              items={[{
+                                key: 'delete',
+                                label: row.is_carried_forward ? 'Delete carried forward row' : 'Delete row',
+                                icon: <Trash2 />,
+                                destructive: true,
+                                onSelect: () => handleDeleteRowBooks(row.id),
+                              }]}
+                            />
                           </td>
                         )}
                         {canDeleteHere && (!canDelete2BRows() || (row.is_carried_forward && !canDeleteCarried)) && <td className={WS_TD}></td>}
@@ -2264,7 +2241,7 @@ const TwoBReconciliationPage: React.FC = () => {
                         icon={<Inbox className="h-5 w-5" />}
                         title={localBillsBooks.length === 0 ? 'No records found' : 'No matching records'}
                         description={localBillsBooks.length === 0
-                          ? 'Click the + button below Date or use "Import Excel" to add data.'
+                          ? (readOnly ? 'Nothing here for this month.' : 'Use Add bill, or Import Excel in the More menu, to add data.')
                           : 'No records match the selected filters.'}
                       />
                     )}
@@ -2282,9 +2259,50 @@ const TwoBReconciliationPage: React.FC = () => {
                   </tbody>
                 </table>
               </div>
-            </CardContent>
-          </Card>
+          </TableCard>
 
+          {/* One save bar holds Discard and Save (the page's one primary). */}
+          {canSaveHere && (
+            <div className="sticky bottom-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2.5 shadow-md">
+              <span className="mr-auto text-sm text-muted-foreground">
+                {dirty
+                  ? (isPrior
+                    ? 'Unsaved changes · later months that hold these entries change too; you see the preview before it saves'
+                    : 'Unsaved changes')
+                  : 'No unsaved changes'}
+              </span>
+              {dirty && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void reloadMonth()}
+                  disabled={isSaving}
+                  title="Discard your unsaved changes here and load the month as it is now"
+                  className={WS_BTN}
+                >
+                  Discard
+                </Button>
+              )}
+              <Button
+                size="sm"
+                onClick={handleSaveAll}
+                disabled={isSaving || !dirty || hasMandatoryFieldErrors}
+                variant={dirty ? "default" : "outline"}
+                title={hasMandatoryFieldErrors ? 'Fix mandatory field errors before saving' : ''}
+                className={WS_BTN}
+              >
+                <Save className="h-3.5 w-3.5" />
+                {isSaving ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          )}
+
+          <NextStepCard
+            to="/suspended-reco"
+            icon={<ArrowRight />}
+            title={`Suspended Reco${selectedMonth ? ` for ${selectedMonth}` : ''}`}
+            description="This ledger feeds 4B(2) reversal and 5.4 reclaim in the ITC Summary."
+          />
         </>
       )}
 

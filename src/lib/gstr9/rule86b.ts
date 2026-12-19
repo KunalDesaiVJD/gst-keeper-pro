@@ -30,6 +30,7 @@
 
 import { FY_MONTHS } from './types';
 import type { MonthKey, Tax } from './types';
+import { fmtDay, interestLine, resolveInterestTo, type InterestLine } from './interest50';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const n0 = (v: unknown) => {
@@ -75,7 +76,6 @@ const dueOf = (period: string, quarterly: boolean): number => {
   return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
 };
 const isoOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const days = (from: number, to: number) => Math.max(0, Math.round((to - from) / 86_400_000));
 /** The GSTR-9 due date (31 December after the FY): interest is shown to it, the DRC-03 recomputes to the day paid. */
 export const r86bInterestTo = (fy: string) => `${fyStart(fy) + 1}-12-31`;
 
@@ -171,6 +171,8 @@ export interface R86bInput {
   quarterlyEnds?: MonthKey[];
   /** Months the client was active; all when omitted. */
   activeMonths?: MonthKey[];
+  /** Interest u/s 50 up to this ISO date (interest50.ts); absent = 31 December after the year. */
+  interestTo?: string | null;
 }
 
 // ─── Exceptions ─────────────────────────────────────────────────────────────
@@ -301,6 +303,9 @@ export interface Rule86BResult {
   shortfall: Tax;
   interest: Tax;
   interestTo: string;
+  interestToEntered: boolean;
+  /** The working behind `interest`, line by line. */
+  interestLines: InterestLine[];
   /** The entity has to be read by the AI before the result is final. */
   needsEntityAi: boolean;
   /** A month above ₹50 lakh whose return is not pulled, or a quarter that cannot be split: what to fetch. */
@@ -314,8 +319,9 @@ const rupee = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDi
 
 export function computeRule86B(input: R86bInput): Rule86BResult {
   const { financialYear: fy } = input;
-  const interestTo = r86bInterestTo(fy);
-  const toMs = Date.parse(`${interestTo}T00:00:00Z`);
+  const to = resolveInterestTo(input.interestTo, Date.parse(`${r86bInterestTo(fy)}T00:00:00Z`));
+  const interestTo = to.iso;
+  const interestLines: InterestLine[] = [];
   const ent = entityException(input.gstin, input.legalName, input.doc?.entity);
   const exceptions: R86bException[] = [...recordedExceptions(input.doc), refundException(fy, input.refunds), ent];
   const byPeriod = new Map((input.returns ?? []).map((r) => [r.period, r]));
@@ -389,10 +395,13 @@ export function computeRule86B(input: R86bInput): Rule86BResult {
     // over the heads in the proportion of their output tax.
     const k1 = short / outTax;
     const shortfall = roundT(T(r.outTax.i * k1, r.outTax.c * k1, r.outTax.s * k1, r.outTax.x * k1));
-    const dueMs = dueOf(period, quarterEnd);
-    const interestDays = days(dueMs, toMs);
-    const f = (R86B_INTEREST_RATE * interestDays) / 365;
-    const interest = roundT(T(shortfall.i * f, shortfall.c * f, shortfall.s * f, shortfall.x * f));
+    const line = interestLine({
+      key: `r86b-${m}`, label: `${base.label}: Rule 86B shortfall in cash`, base: shortfall, fromMs: dueOf(period, quarterEnd),
+      fromNote: `${period} GSTR-3B due date`, to,
+    });
+    interestLines.push(line);
+    const interestDays = line.days;
+    const interest = line.interest;
     months.push({
       ...row, status: 'short', shortfall, interestDays, interest,
       explain: `Taxable value ${rupee(r.value)} above ₹50 lakh; ${rupee(itcUsed)} of ${rupee(outTax)} output tax paid from the credit ledger, cash ${rupee(cashUsed)} below the 1% (${rupee(outTax * 0.01)}); cash to April only ${pct.toFixed(2)}%. Short in cash: ${rupee(short)}.`,
@@ -407,10 +416,10 @@ export function computeRule86B(input: R86bInput): Rule86BResult {
     : !crossed ? 'No month’s taxable value was above ₹50 lakh: Rule 86B did not apply in the year.'
     : yearException ? `Rule 86B does not apply in the year: ${yearException.label.replace(/^\([a-e/ ]+\) /, '')}.`
     : shortMonths.length
-      ? `${shortMonths.length === 1 ? '1 month' : `${shortMonths.length} months`} above ₹50 lakh paid less than 1% of the output tax in cash: ${rupee(total(shortfall))} short in cash, with ${rupee(total(interest))} interest u/s 50 to ${interestTo}.`
+      ? `${shortMonths.length === 1 ? '1 month' : `${shortMonths.length} months`} above ₹50 lakh paid less than 1% of the output tax in cash: ${rupee(total(shortfall))} short in cash, with ${rupee(total(interest))} interest u/s 50 to ${fmtDay(interestTo)}.`
       : 'Every month above ₹50 lakh paid at least 1% of its output tax in cash, or was covered by an exception.';
   return {
-    months, exceptions, yearException, crossed, shortfall, interest, interestTo,
+    months, exceptions, yearException, crossed, shortfall, interest, interestTo, interestToEntered: to.entered, interestLines,
     needsEntityAi: ent.needsAi && crossed && !yearException && shortMonths.length > 0,
     gaps, summary, loaded,
   };

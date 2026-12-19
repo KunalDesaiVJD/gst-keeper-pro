@@ -4,6 +4,7 @@ import { ITC_ROUTE_LABEL, newCgAsset, type CapitalGoodsAsset, type UseClass } fr
 import { USE_CLASS_LABEL, type Rule43Asset, type Rule43Period } from '@/lib/gstr9/rule43';
 import type { MonthKey, Rule42Doc, Rule42Month, Tax, TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
+import { InterestWorking } from './InterestWorking';
 import { KpiTile, Note, SectionCard } from '../ui';
 import { SheetGrid, type GridColumn, type GridFooterRow } from '../grid/SheetGrid';
 import { displayCol, lockSgst, moneyCol } from '../grid/columns';
@@ -170,7 +171,7 @@ const Rule43Card: React.FC = () => {
       return { ...r, doc: { ...r.doc, reversed43: base } };
     }, { nullable: true, width: 116, group: 'In the GSTR-3B', title: () => 'The Rule 43 part of the 4(B)(1) of this return' }),
     displayCol<PRow>('short', 'Short (excess)', (r) => r.p.short[head], { group: 'In the GSTR-3B', width: 116, tone: (r) => (r.p.short[head] > 0.5 ? 'warn' : undefined) }),
-    { key: 'days', header: 'Days', type: 'display', width: 64, align: 'right', group: 'Interest u/s 50', value: (r) => (r.p.notUtilised ? null : r.p.interestDays), title: (r) => (r.p.notUtilised ? 'Not utilised (set on the Rule 42 grid)' : 'From the return’s due date to the posting return') },
+    { key: 'days', header: 'Days', type: 'display', width: 64, align: 'right', group: 'Interest u/s 50', value: (r) => (r.p.notUtilised ? null : r.p.interestDays), title: (r) => (r.p.notUtilised ? 'Not utilised (set on the Rule 42 grid)' : 'From the return’s due date to the interest date (Rule 42 card), else the posting return’s due date') },
     displayCol<PRow>('int', 'Amount', (r) => r.p.interest[head], { group: 'Interest u/s 50', width: 100 }),
   ];
   const onPeriods = (next: PRow[]) => setR((r) => {
@@ -240,6 +241,7 @@ const Rule43Card: React.FC = () => {
         ))}
       </div>
       <SheetGrid<PRow> label="Rule 43 by tax period" rows={pRows} columns={pCols} getRowId={(r) => r.id} readOnly={readOnly} onRowsChange={onPeriods} footer={pFooter} maxHeight="calc(100vh - 320px)" />
+      <InterestWorking lines={W.interestLines} head={head} label="Rule 43: how the interest u/s 50 is worked" />
     </SectionCard>
   );
 };

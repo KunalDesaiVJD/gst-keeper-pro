@@ -16,6 +16,7 @@ import {
 import { readWriteOffWithAi } from '@/lib/gstr9/writeOffAiApi';
 import type { Tax } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
+import { InterestWorking } from './InterestWorking';
 import { KpiTile, Note, SectionCard } from '../ui';
 import { fmtMoney } from '../grid/money';
 
@@ -276,6 +277,9 @@ const WriteOffCard: React.FC = () => {
         <p className="text-xs text-muted-foreground">No ledger in the books looks like kasar / vatav, a discount received or a write-off. Ask the client: if it has such a practice under another ledger name, add the ledger.</p>
       ) : null}
 
+      {s.interestLines.length > 0 && (
+        <InterestWorking lines={s.interestLines} label="Write-offs: how the interest u/s 50 is worked" defaultNote="Not entered: a row paid by DRC-03 with no date typed runs to 31 December after the year." />
+      )}
       <div className="grid gap-2 lg:grid-cols-2">
         <Note tone="position">
           Kasar / vatav and creditors written back are value and tax never paid to the supplier: Rule 37 (s.16(2) second proviso) takes the ITC back for good, with interest u/s 50 from availment. Reversed in this FY’s GSTR-3B: Table 7A. Paid back by DRC-03: out of GSTR-9, to Payables once. Reversed in the next FY’s GSTR-3B: Table 12, and to Payables (set off by that GSTR-3B).
