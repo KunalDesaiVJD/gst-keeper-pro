@@ -177,10 +177,14 @@ export type SecurityOverviewRow = {
   totp_enabled_at: string | null; totp_pending: boolean;
   session_started_at: string | null; session_last_seen_at: string | null; session_ip: string | null; session_user_agent: string | null;
   last_login_at: string | null; last_login_ip: string | null; failed_24h: number;
+  /** The latest live session's class ('phone' / 'desktop'), and how many sessions are live (19 Dec 2026: one of each class). */
+  session_device_class?: 'phone' | 'desktop' | null; live_sessions?: number | null;
 };
 export type ActivityRow = {
   id: number; at: string; user_kind: 'staff' | 'client' | null; user_id: string | null; identifier: string | null;
   display_name: string | null; event: string; ip: string | null; user_agent: string | null; session_id: string | null; detail: string | null;
+  /** 'phone' / 'desktop' (null before 19 Dec 2026). */
+  device_class?: 'phone' | 'desktop' | null;
 };
 export type ActivityFilter = { userId?: string | null; event?: string | null; ip?: string | null; from?: string | null; to?: string | null };
 

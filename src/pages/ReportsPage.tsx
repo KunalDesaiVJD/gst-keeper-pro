@@ -7,7 +7,9 @@ import { useMonth } from '@/contexts/MonthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
+import { useDevice } from '@/lib/device';
+import ReportsPhone from '@/pages/phone/admin/ReportsPhone';
 import { renderReportToExcel } from '@/utils/allClientsReports';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 import type { PullJob, PullPlan, PullRun, ReportDefinition, ReportUpload } from '@/lib/reportRegistry';
@@ -41,6 +43,8 @@ const ReportsPage: React.FC = () => {
     return true;
   };
   const { selectedMonth } = useMonth();
+  const { isPhoneLayout } = useDevice();
+  const [params, setParams] = useSearchParams();
   const { selectedClientId, setSelectedClientId } = useClient();
   const [clients, setClients] = useState<ClientLite[]>([]);
   const [busy, setBusy] = useState<{ key: string; format: 'xlsx' | 'pdf' } | null>(null);
@@ -463,6 +467,22 @@ const ReportsPage: React.FC = () => {
   };
 
   if (!isStaffRole()) return <Navigate to="/dashboard" replace />;
+
+  if (isPhoneLayout) {
+    return (
+      <ReportsPhone
+        reports={REPORTS_CATALOG}
+        openKey={params.get('report')}
+        onOpen={(key) => setParams(key ? { report: key } : {})}
+        clients={clients} clientId={selectedClientId} onClient={(id) => setSelectedClientId(id || null)}
+        months={monthOptions} periods={selectedPeriods} onPeriods={setSelectedPeriods}
+        onView={(r) => void handlePreview(r)}
+        table={previewTable} tableKey={previewReport?.key ?? null}
+        loading={previewLoading} error={previewError}
+        exportBusy={previewExportBusy} onExport={(f) => void handleExportFromPreview(f)}
+      />
+    );
+  }
 
   return (
     <div className={WS_PAGE}>

@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, Building2, Copy, KeyRound, Loader2, Plus, RefreshCw, Rocket, UserPlus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSearchParams } from 'react-router-dom';
+import { useDevice } from '@/lib/device';
+import SubscriptionsPhone from '@/pages/phone/admin/SubscriptionsPhone';
 import { supabase } from '@/integrations/supabase/client';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { WS_BTN, WS_PAGE, WS_TABLE_WRAP } from '@/components/workspace/theme';
@@ -360,6 +363,8 @@ const SubscriptionsPage: React.FC = () => {
   const [adminFor, setAdminFor] = useState<Subscription | null>(null);
   const [releaseFor, setReleaseFor] = useState<Subscription | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const { isPhoneLayout } = useDevice();
+  const [params, setParams] = useSearchParams();
 
   const load = useCallback(async () => {
     if (!actorId) return;
@@ -383,6 +388,28 @@ const SubscriptionsPage: React.FC = () => {
 
   if (user?.role !== 'superadmin') {
     return <p className="p-6 text-sm text-muted-foreground">Subscriptions are managed by the superadmin (seller) login only.</p>;
+  }
+
+  const dialogs = (
+    <>
+      <SubscriptionDialog open={showEdit} editing={editing} actorId={actorId} onClose={() => setShowEdit(false)} onSaved={() => void load()} />
+      <FirmAdminDialog sub={adminFor} actorId={actorId} onClose={() => setAdminFor(null)} onSaved={() => void load()} />
+      <ReleaseDialog sub={releaseFor} actorId={actorId} onClose={() => setReleaseFor(null)} onSaved={() => void load()} />
+      <ChangePasswordDialog open={showPassword} actorId={actorId} onClose={() => setShowPassword(false)} />
+    </>
+  );
+
+  if (isPhoneLayout) {
+    return (
+      <SubscriptionsPhone
+        rows={rows} error={error}
+        openId={params.get('sub')} onOpen={(id) => setParams(id ? { sub: id } : {})}
+        onNew={() => { setEditing(null); setShowEdit(true); }}
+        onEdit={(s) => { setEditing(s); setShowEdit(true); }}
+        onFirmAdmin={setAdminFor} onRelease={setReleaseFor} onPassword={() => setShowPassword(true)}
+        dialogs={dialogs}
+      />
+    );
   }
 
   return (
@@ -470,10 +497,7 @@ const SubscriptionsPage: React.FC = () => {
           </Table>
         </div>
       )}
-      <SubscriptionDialog open={showEdit} editing={editing} actorId={actorId} onClose={() => setShowEdit(false)} onSaved={() => void load()} />
-      <FirmAdminDialog sub={adminFor} actorId={actorId} onClose={() => setAdminFor(null)} onSaved={() => void load()} />
-      <ReleaseDialog sub={releaseFor} actorId={actorId} onClose={() => setReleaseFor(null)} onSaved={() => void load()} />
-      <ChangePasswordDialog open={showPassword} actorId={actorId} onClose={() => setShowPassword(false)} />
+      {dialogs}
     </div>
   );
 };
