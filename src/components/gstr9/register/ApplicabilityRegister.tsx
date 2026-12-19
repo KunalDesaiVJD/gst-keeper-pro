@@ -223,7 +223,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
-  const [showInactive, setShowInactive] = useState(false);
+  // Every client ticked for GSTR-9 / 9C is listed (the tick is the firm's choice), inactive ones marked and muted;
+  // "Hide inactive clients" takes those with Inactive at hand and no date in this FY's period off the grid.
+  const [hideInactive, setHideInactive] = useState(false);
   const [filings, setFilings] = useState<Map<string, AnnualFilings>>(new Map());
   const [filingFilter, setFilingFilter] = useState<PortalFilter | null>(null);
   const seq = useRef(0);
@@ -330,7 +332,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     };
   }), [clients, entries, working, schemes, byPan, financialYear, filings]);
 
-  const visible = useMemo(() => allRows.filter((r) => showInactive || !r.inactive || r.a.file9), [allRows, showInactive]);
+  const visible = useMemo(() => allRows.filter((r) => !hideInactive || !r.inactive || r.a.file9), [allRows, hideInactive]);
   const counts = useMemo(() => {
     const n = (f: Filter) => visible.filter((r) => inFilter(r, f)).length;
     return { all: visible.length, file: n('file'), needed: n('needed'), exempt: n('exempt'), na: n('na') };
@@ -871,8 +873,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   ];
   const pipelineActive = filter === 'file' && view === 'all' && !personFilter && !filingFilter && stageFilter && pipeline.some((s) => s.key === stageFilter) ? stageFilter : null;
 
-  const anyFilter = filter !== 'all' || view !== 'all' || !!stageFilter || !!personFilter || !!filingFilter || !!needle || showInactive;
-  const clearAll = () => { focusOn({}); setQ(''); setShowInactive(false); };
+  const anyFilter = filter !== 'all' || view !== 'all' || !!stageFilter || !!personFilter || !!filingFilter || !!needle || hideInactive;
+  const clearAll = () => { focusOn({}); setQ(''); setHideInactive(false); };
   const VIEW_LABEL: Record<View, string> = { turn: 'Waiting on me', pool: 'Any manager can sign', mine: 'Allotted to me', all: 'Everyone' };
   const TAB_LABEL: Record<Filter, string> = { all: 'All', file: 'To file', needed: 'Turnover needed', exempt: 'Exempt — not filing', na: 'Not applicable' };
 
@@ -1051,8 +1053,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
                   <DropdownMenuLabel className="text-xs text-muted-foreground">View</DropdownMenuLabel>
-                  <DropdownMenuCheckboxItem className="text-xs" checked={showInactive} onCheckedChange={(v) => setShowInactive(!!v)}>
-                    Show inactive clients
+                  <DropdownMenuCheckboxItem className="text-xs" checked={hideInactive} onCheckedChange={(v) => setHideInactive(!!v)}>
+                    Hide inactive clients
                   </DropdownMenuCheckboxItem>
                   {me.canAllot && !readOnly && (
                     <>
@@ -1123,7 +1125,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
           )}
           {filingFilter && <FilterPill label={PORTAL_FILTER_LABEL[filingFilter]} onRemove={() => setFilingFilter(null)}>Portal: {PORTAL_FILTER_LABEL[filingFilter]}</FilterPill>}
           {needle && <FilterPill label="search" onRemove={() => setQ('')}>“{q.trim()}”</FilterPill>}
-          {showInactive && <FilterPill label="inactive shown" onRemove={() => setShowInactive(false)}>Inactive shown</FilterPill>}
+          {hideInactive && <FilterPill label="inactive hidden" onRemove={() => setHideInactive(false)}>Inactive hidden</FilterPill>}
           {anyFilter && (
             <button type="button" onClick={clearAll}
               className="inline-flex h-7 items-center rounded-full px-2 font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
