@@ -676,7 +676,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "All clients",
-   "History",
    "Retry",
    "Load older changes",
    "Excel"

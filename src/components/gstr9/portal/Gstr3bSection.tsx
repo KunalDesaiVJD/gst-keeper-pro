@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronDown, ClipboardCheck, Loader2, RefreshCw } from 'lucide-react';
+import { ChevronDown, ClipboardCheck, CloudDownload, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -32,6 +32,7 @@ import { FY_MONTHS } from '@/lib/gstr9/types';
 import type { MonthKey, PortalDoc, PortalMeta, PortalMonth } from '@/lib/gstr9/types';
 import type { GridFooterRow } from '../grid/SheetGrid';
 import { Note, SectionCard, SourceChip } from '../ui';
+import { InfoBanner } from '@/components/page';
 import { StepTab, StepTabsList, TabSub } from '../reco/StepTabs';
 import { useWorkspace } from '../WorkspaceContext';
 import type { PullBridge } from './Gstr9Section';
@@ -329,7 +330,7 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
           <>
             <Button size="sm" variant="outline" onClick={pull} disabled={!!polling}
               title="The GSTR-9 system computed tab's Pull already brings these months with the GSTR-9. Use this to pull the GSTR-3B again on its own.">
-              <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull GSTR-3B only
+              {polling ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="mr-1 h-3.5 w-3.5" />} Pull GSTR-3B only
             </Button>
             <Button size="sm" variant={pendingCount ? 'default' : 'outline'} onClick={() => openPreview(rows)} disabled={!usableCount}
               title={usableCount ? undefined : 'Nothing pulled yet'}>
@@ -340,13 +341,12 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
       }
     >
       {polling && (
-        <Note tone="info" className="items-center">
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Waiting for the portal — type the CAPTCHA in the portal tab. {polling.fresh}/{nPull} months received; checking every 10 s ({polling.tries}/{POLL_MAX * 2}).
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={stopPoll}>Stop waiting</Button>
-          </span>
-        </Note>
+        <InfoBanner
+          lead={<span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Waiting for the portal.</span>}
+          action={<Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={stopPoll}>Stop waiting</Button>}
+        >
+          Type the CAPTCHA in the portal tab. {polling.fresh}/{nPull} months received; checking every 10 s ({polling.tries}/{POLL_MAX * 2}).
+        </InfoBanner>
       )}
       {loadError && <Note tone="warn">Could not read the pulled GSTR-3B: {loadError}</Note>}
       {activeSpan.endReason && (
@@ -355,9 +355,9 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
         </Note>
       )}
       {pendingCount > 0 && !polling && !readOnly && (
-        <Note tone="info">
-          {pendingCount} month{pendingCount === 1 ? ' has' : 's have'} as-filed GSTR-3B from the portal that {pendingCount === 1 ? 'is' : 'are'} not in the working yet — use <span className="font-medium">Apply as-filed GSTR-3B</span> to review and bring {pendingCount === 1 ? 'it' : 'them'} in.
-        </Note>
+        <InfoBanner lead={`${pendingCount} month${pendingCount === 1 ? '' : 's'} not in the working yet.`}>
+          As-filed GSTR-3B from the portal waits to be applied: use <span className="font-medium">Apply as-filed GSTR-3B</span> to review and bring {pendingCount === 1 ? 'it' : 'them'} in.
+        </InfoBanner>
       )}
 
       {/* 12-month status: one compact strip; ARN and dates one click away (toggle on the row below) */}
@@ -403,6 +403,7 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
               >
                 <div className="truncate text-[11px] font-semibold">{monthTitle(r.m, financialYear)}</div>
                 <div className="flex flex-wrap gap-0.5"><PortalStatus row={r.row} /></div>
+                {r.row?.filedDate && <div className="truncate text-[10px] tabular-nums text-muted-foreground">Filed {fmtDate(r.row.filedDate)}</div>}
                 {r.notActive && !r.usable ? <NotActive /> : <InWorking r={r} />}
               </li>
             ))}

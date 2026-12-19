@@ -1,5 +1,5 @@
 import React from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { StepKey } from '@/lib/gstr9/engine';
@@ -29,6 +29,16 @@ export const StepLink: React.FC<{
       <ArrowRight className="h-3 w-3" />
     </button>
   );
+};
+
+/** The address of another step (same client / FY), for a link card such as NextStepCard. */
+export const useStepHref = (step: StepKey, extra?: Record<string, string>): string => {
+  const [params] = useSearchParams();
+  const { pathname } = useLocation();
+  const next = new URLSearchParams(params);
+  next.set('step', step);
+  Object.entries(extra ?? {}).forEach(([k, v]) => next.set(k, v));
+  return `${pathname}?${next.toString()}`;
 };
 
 export default StepLink;

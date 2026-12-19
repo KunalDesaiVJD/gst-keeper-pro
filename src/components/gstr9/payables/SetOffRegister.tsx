@@ -13,6 +13,7 @@ import { fmtMoney } from '../grid/money';
 import { fmtWhen, sumTax } from '../overview/steps';
 import { useWorkspace } from '../WorkspaceContext';
 import { safeHref } from '@/lib/safeHref';
+import { RowMenu } from '@/components/page';
 
 const HEADS: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']];
 
@@ -84,9 +85,11 @@ export const SetOffRegister: React.FC = () => {
                   {canRemove && (
                     <td className="border-b px-1 py-1 text-right">
                       {!gone && (
-                        <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => setRemoving(o)} aria-label={`Remove the ${METHOD_LABEL[o.method]} set-off of ${fmtMoney(sumTax(o.tax))}`}>
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        <RowMenu
+                          label={`Actions for the ${METHOD_LABEL[o.method]} set-off of ${fmtMoney(sumTax(o.tax))}`}
+                          heading={`${METHOD_LABEL[o.method]}${o.docDate ? ` · ${fmtDate(o.docDate)}` : ''}`}
+                          items={[{ key: 'remove', label: 'Remove set-off…', icon: <Trash2 />, destructive: true, onSelect: () => setRemoving(o) }]}
+                        />
                       )}
                     </td>
                   )}

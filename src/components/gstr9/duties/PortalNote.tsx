@@ -3,7 +3,8 @@ import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { FY_MONTHS } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
-import { JustifyControl, Note, useDiffLine } from '../ui';
+import { InfoBanner } from '@/components/page';
+import { JustifyControl, useDiffLine } from '../ui';
 import { useGoStep } from './helpers';
 
 /**
@@ -37,24 +38,26 @@ const PortalNote: React.FC<{ what: string; missingKey: 'dto.no3b' | 'dti.no3b' }
   ].filter(Boolean);
 
   return (
-    <Note tone={counts.missing || missingLine ? 'warn' : 'info'}>
-      <div className="space-y-1.5">
-        <div>
-          <span className="font-medium">As per 3B</span> is {what} of the <span className="font-medium">as-filed GSTR-3B</span> from the
-          GST portal — never the app’s own GSTR-3B. <span className="tabular-nums">{parts.join(' · ')}.</span> Read-only here.{' '}
+    <div className="space-y-1.5">
+      <InfoBanner
+        tone={counts.missing || missingLine ? 'warn' : 'info'}
+        className="py-1.5 text-xs"
+        lead="As per 3B"
+        action={
           <Button type="button" variant="link" className="h-auto gap-1 p-0 text-xs [&_svg]:size-3" onClick={() => goStep('portal', { portaltab: 'gstr3b', g3btab: 'reco' })}>
             Edit on Portal › As-filed 3B <ArrowRight aria-hidden="true" />
           </Button>
-        </div>
-        {missingLine && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">{missingLine.label}</span>
-            <span className="text-muted-foreground">— months with book figures but no 3B to compare; their differences are shown muted.</span>
-            <JustifyControl lineKey={missingKey} />
-          </div>
-        )}
-      </div>
-    </Note>
+        }
+      >
+        is {what} of the <span className="font-medium">as-filed GSTR-3B</span> from the GST portal, never the app’s own GSTR-3B.{' '}
+        <span className="tabular-nums">{parts.join(' · ')}.</span> Read-only here.
+      </InfoBanner>
+      {missingLine && (
+        <InfoBanner tone="warn" className="py-1.5 text-xs" lead={missingLine.label} action={<JustifyControl lineKey={missingKey} />}>
+          <span className="text-muted-foreground">Months with book figures but no 3B to compare; their differences are shown muted.</span>
+        </InfoBanner>
+      )}
+    </div>
   );
 };
 

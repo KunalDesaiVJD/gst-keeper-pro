@@ -8,7 +8,8 @@ import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { maxAbs, totalTax, type StepKey } from '@/lib/gstr9/engine';
 import type { InputSection } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
-import { KpiTile, Note, OpenDifferences, useDiffLine } from '../ui';
+import { Note, OpenDifferences, useDiffLine } from '../ui';
+import { KpiStrip } from '@/components/page';
 import { useWorkspace } from '../WorkspaceContext';
 import { PurchaseSectionGrid } from '../purchases/PurchaseSectionGrid';
 import { PurchasesSummary } from '../purchases/PurchasesSummary';
@@ -97,18 +98,21 @@ const PurchasesStep: React.FC = () => {
     <div className="space-y-3">
       <OpenDifferences step="purchases" />
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
-        <KpiTile label="ITC as per P&L (row 71)" value={<FigLink to={purchasesSummaryRow('71')}>{fmtMoney(totalTax(p.totalPl))}</FigLink>} hint={`${rows.length} ledger${rows.length === 1 ? '' : 's'} · value ${fmtMoney(p.totalPl.t)}`} />
-        <KpiTile label="Net ITC for the year (row 79)" value={<FigLink to={purchasesSummaryRow('79')}>{fmtMoney(totalTax(p.netItc))}</FigLink>} hint="After suspended ITC and RCM" />
-        <KpiTile label="As per Duties & Taxes (row 80)" value={<FigLink to={dutiesInputFooter('netItc')}>{fmtMoney(totalTax(p.dtNet))}</FigLink>} hint="Net, after last-year effect" />
-        <KpiTile label="Difference P&L − D&T (row 81)" value={<FigLink to={purchasesSummaryRow('81')}>{fmtMoney(totalTax(diff))}</FigLink>} hint={diffHint} tone={diffTone} />
-        <KpiTile
-          label="Rate checks"
-          value={flagged.length}
-          hint={flagged.length ? `Implied rate ≠ GST rate · in ${flaggedWhere}` : rows.length ? 'Every implied rate is a GST rate' : 'No ledgers yet'}
-          tone={flagged.length ? 'warn' : rows.length ? 'ok' : 'neutral'}
-        />
-      </div>
+      <KpiStrip
+        items={[
+          { key: '71', label: 'ITC as per P&L · row 71', value: <FigLink to={purchasesSummaryRow('71')}>{fmtMoney(totalTax(p.totalPl))}</FigLink>, hint: `${rows.length} ledger${rows.length === 1 ? '' : 's'} · value ${fmtMoney(p.totalPl.t)}` },
+          { key: '79', label: 'Net ITC for the year · row 79', value: <FigLink to={purchasesSummaryRow('79')}>{fmtMoney(totalTax(p.netItc))}</FigLink>, hint: 'After suspended ITC and RCM' },
+          { key: '80', label: 'As per Duties & Taxes · row 80', value: <FigLink to={dutiesInputFooter('netItc')}>{fmtMoney(totalTax(p.dtNet))}</FigLink>, hint: 'Net, after last-year effect' },
+          { key: '81', label: 'Difference P&L − D&T · row 81', value: <FigLink to={purchasesSummaryRow('81')}>{fmtMoney(totalTax(diff))}</FigLink>, hint: diffHint, tone: diffTone },
+          {
+            key: 'rate',
+            label: 'Rate checks',
+            value: flagged.length,
+            hint: flagged.length ? `Implied rate ≠ GST rate · in ${flaggedWhere}` : rows.length ? 'Every implied rate is a GST rate' : 'No ledgers yet',
+            tone: flagged.length ? 'warn' : rows.length ? 'ok' : 'neutral',
+          },
+        ]}
+      />
 
       {empty && (
         <Note>

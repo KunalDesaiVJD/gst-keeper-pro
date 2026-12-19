@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { History, Loader2 } from 'lucide-react';
+import { CalendarClock, History, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -9,7 +9,9 @@ import { gstr9PortalPresent, tin, totalTax } from '@/lib/gstr9/engine';
 import { loadPreviousYear } from '@/lib/gstr9/store';
 import { FY_MONTHS, type NoticeDoc, type Tax, type TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
-import { KpiTile, Note, OpenDifferences, SectionCard } from '../ui';
+import { Note, OpenDifferences, SectionCard } from '../ui';
+import { InfoBanner, KpiStrip } from '@/components/page';
+import { Badge } from '@/components/gstr9/badge';
 import type { CellTone } from '../grid/SheetGrid';
 import ExportMenu from '../ExportMenu';
 import { FixedTaxGrid, type FixedTaxRow } from '../annexures/FixedTaxGrid';
@@ -173,34 +175,35 @@ const NoticeStep: React.FC = () => {
         excelRef="NOTICE FORMATE B5:I31"
         actions={<ExportMenu only={['noticepdf']} />}
       >
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-          <KpiTile label="Output tax liability (outward 6)" value={rupees(totalTax(o.r6))} />
-          <KpiTile
-            label="Net tax payable (outward 11)"
-            value={rupees(netPayable)}
-            hint={netPayable > tol ? 'short paid' : netPayable < -tol ? 'paid in excess' : 'matched'}
-            tone={netPayable > tol ? 'error' : netPayable < -tol ? 'warn' : 'ok'}
-          />
-          <KpiTile label="ITC available (inward 6)" value={rupees(totalTax(inw.r6))} />
-          <KpiTile
-            label="Net excess ITC used (inward 9)"
-            value={rupees(netExcess)}
-            hint={netExcess > tol ? 'used in excess' : 'within availability'}
-            tone={netExcess > tol ? 'error' : 'ok'}
-          />
-        </div>
+        {/* The tiles pick the part they read from: outward 6 and 11, inward 6 and 9. */}
+        <KpiStrip
+          activeKey={tab === 'inward' ? 'inAvail' : 'outLiab'}
+          onSelect={(k) => { if (k) setTab(k.startsWith('in') ? 'inward' : 'outward'); }}
+          items={[
+            { key: 'outLiab', label: 'Output tax liability · outward 6', value: rupees(totalTax(o.r6)) },
+            {
+              key: 'outNet', label: 'Net tax payable · outward 11', value: rupees(netPayable),
+              hint: netPayable > tol ? 'short paid' : netPayable < -tol ? 'paid in excess' : 'matched',
+              tone: netPayable > tol ? 'error' : netPayable < -tol ? 'warn' : 'ok',
+            },
+            { key: 'inAvail', label: 'ITC available · inward 6', value: rupees(totalTax(inw.r6)) },
+            {
+              key: 'inExcess', label: 'Net excess ITC used · inward 9', value: rupees(netExcess),
+              hint: netExcess > tol ? 'used in excess' : 'within availability',
+              tone: netExcess > tol ? 'error' : 'ok',
+            },
+          ]}
+        />
 
         {!gstr9Fetched && (
-          <Note tone="warn">
-            The GSTR-9 system-computed figures are not fetched: outward rows 1, 7, 8 and inward row 1 read them.{' '}
-            <StepLink step="portal">Portal data</StepLink>
-          </Note>
+          <InfoBanner tone="warn" lead="GSTR-9 system-computed figures not fetched:" action={<StepLink step="portal">Portal data</StepLink>}>
+            outward rows 1, 7, 8 and inward row 1 read them.
+          </InfoBanner>
         )}
         {!threeBFetched && inwardFromThreeB && (
-          <Note tone="warn">
-            The as-filed GSTR-3B is not fetched: inward rows 4, 7 and 8 read it, so they show 0 until it is — fetch it or type the
-            figures. <StepLink step="portal">Portal data</StepLink>
-          </Note>
+          <InfoBanner tone="warn" lead="As-filed GSTR-3B not fetched:" action={<StepLink step="portal">Portal data</StepLink>}>
+            inward rows 4, 7 and 8 show 0 until it is fetched or the figures are typed.
+          </InfoBanner>
         )}
 
         <Tabs value={tab} onValueChange={setTab} className="space-y-2">
@@ -208,12 +211,19 @@ const NoticeStep: React.FC = () => {
             label="Notice format parts"
             value={tab}
             surface="card"
-            actions={tab === 'outward' && !readOnly ? (
-              <Button size="sm" variant="outline" onClick={fillRow10} disabled={busy}>
-                {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <History className="mr-1 h-3.5 w-3.5" />}
-                Fill row 10 from FY {pfy}
-              </Button>
-            ) : undefined}
+            actions={tab === 'outward' ? (
+              readOnly ? undefined : (
+                <Button size="sm" variant="outline" onClick={fillRow10} disabled={busy}>
+                  {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <History className="mr-1 h-3.5 w-3.5" />}
+                  Fill row 10 from FY {pfy}
+                </Button>
+              )
+            ) : (
+              <Badge variant="outline" className="gap-1 whitespace-nowrap border-warning/50 bg-warning/10 text-xs font-medium text-foreground">
+                <CalendarClock className="h-3.5 w-3.5" />
+                s.16(4) cut-off for FY {financialYear}: {cutoff}
+              </Badge>
+            )}
           >
             <StepTab value="outward">
               Outward <TabSub>tax liability against tax paid</TabSub>
