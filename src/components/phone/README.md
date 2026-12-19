@@ -38,3 +38,35 @@ feature is not done until it works, and looks right, on the phone too.
 - **Coverage**: every route is listed in `src/lib/phone/coverage.ts` with its
   phase and status; `scripts/verify-phone-coverage.mjs` fails when a route is
   added to `src/App.tsx` without it.
+
+## Shell helpers (Phase 1)
+
+- **The page's own client / period selector**: on the screens in
+  `SHELL_SCOPED_PATHS` (`src/lib/phone/shellScope.ts`) the shell's top bar
+  carries the client and period chips, which set the same `ClientContext` /
+  `MonthContext`. Hide the page's own selector there with
+  `const hide = useShellPicksClientPeriod();` (true only on the phone shell and
+  only on those paths), or for plain markup with the CSS class `phone-hide`.
+  `phone-only` is the opposite (shown only below 768 px). Both live in
+  `src/index.css`. A screen that should get the chips goes in
+  `SHELL_SCOPED_PATHS`, nowhere else.
+- **Toasts** (sonner and the shadcn toaster) sit above the tab bar on the
+  phone, and above the screen's `ActionBar` while one is up: `ActionBar` sets
+  `--phone-actionbar-h` to its height and clears it when it goes. Nothing to do
+  in a page.
+- **A form page on the phone** keeps its desktop form and its rules: wrap the
+  form's parts in groups or steps that hide with `hidden` (the fields stay
+  mounted, so nothing typed is lost), give the `<form>` an id and submit it
+  from the `ActionBar` with `requestSubmit()`, and open the group / step that
+  holds the first error when a save is refused (Add client, Edit client).
+- **Camera uploads**: `<input type="file" accept="image/*,application/pdf"
+  capture="environment">` beside a plain Choose file (Client documents);
+  `vercel.json` allows the camera to the app itself (`camera=(self)`).
+- **My work** (`/my-work`, `src/lib/myWork.ts`) is the phone's second tab:
+  what is on the signed-in person, read from the places that own it.
+- **Face ID (Phase 6)**: a sign-off or approval sheet confirms with Face ID /
+  fingerprint by giving `DecisionSheet` a `confirmIdentity` (what is
+  confirmed); elsewhere use `useIdentityConfirm()` from
+  `src/components/auth/IdentityConfirm.tsx`. The password is always the
+  fallback. Phone notifications: `PushToggle` (on More). See §11 and §12 of
+  `docs/LOGIN_SECURITY.md`.

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, LogOut } from 'lucide-react';
+import { Fingerprint, Lock, LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -7,6 +7,7 @@ import {
   AuthFnError, DEFAULT_IDLE_MINUTES, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, idleLockMinutes, noteIdleLock, unlockSession,
 } from '@/lib/authSession';
 import { FirmLogo } from '@/components/brand/FirmLogo';
+import { biometricName, isPasskeyCancel, passkeyErrorMessage, passkeyHintHere, passkeyReadyHere, unlockWithPasskey } from '@/lib/passkeys';
 
 /**
  * The idle lock (login security, 6 Dec 2026): after 15 minutes with no key,
@@ -15,6 +16,9 @@ import { FirmLogo } from '@/components/brand/FirmLogo';
  * Function auth-session, which logs it with the IP address). The lock is
  * kept in localStorage, so a reload or a new tab is locked too; five wrong
  * passwords end the sign-in. The page underneath keeps its state.
+ * Face ID / fingerprint (passkeys, 19 Dec 2026, docs/LOGIN_SECURITY.md §11):
+ * when the person has a passkey on this device, "Unlock with Face ID" comes
+ * first; the password is always there.
  */
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel'] as const;
 const WRITE_EVERY_MS = 10_000;
@@ -35,6 +39,8 @@ const IdleLock: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lastWrite = useRef(0);
+  // The local hint first (no keyboard popping up over Face ID), then the server's answer.
+  const [passkeyHere, setPasskeyHere] = useState(() => passkeyHintHere(user?.id));
 
   useEffect(() => {
     if (!user) return;
@@ -84,6 +90,41 @@ const IdleLock: React.FC = () => {
 
   useEffect(() => { if (!user) { setLocked(false); setPassword(''); setError(null); } }, [user]);
 
+  // When locked: is there a passkey of this person on this device?
+  useEffect(() => {
+    if (!user || !locked) return;
+    let live = true;
+    void passkeyReadyHere(user.id).then((v) => { if (live) setPasskeyHere(v); });
+    return () => { live = false; };
+  }, [user, locked]);
+
+  const opened = () => {
+    try {
+      localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+      localStorage.removeItem(IDLE_LOCKED_KEY);
+    } catch { /* storage unavailable */ }
+    setPassword('');
+    setLocked(false);
+  };
+
+  const unlockPasskey = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await unlockWithPasskey();
+      opened();
+    } catch (err) {
+      if (err instanceof AuthFnError && err.ended) {
+        await logout(err.message);
+        return;
+      }
+      setError(isPasskeyCancel(err) ? null : passkeyErrorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const unlock = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!password || busy) return;
@@ -91,12 +132,7 @@ const IdleLock: React.FC = () => {
     setError(null);
     try {
       await unlockSession(password);
-      try {
-        localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
-        localStorage.removeItem(IDLE_LOCKED_KEY);
-      } catch { /* storage unavailable */ }
-      setPassword('');
-      setLocked(false);
+      opened();
     } catch (err) {
       if (err instanceof AuthFnError && err.ended) {
         await logout(err.message);
@@ -127,13 +163,18 @@ const IdleLock: React.FC = () => {
           <div>
             <h2 id="idle-lock-title" className="text-lg font-heading font-semibold text-primary">Screen locked</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              No activity for {minutes} minutes. Enter your password to carry on, {user.firstName}.
+              No activity for {minutes} minutes. {passkeyHere ? `Use ${biometricName()} or your password` : 'Enter your password'} to carry on, {user.firstName}.
             </p>
           </div>
         </div>
+        {passkeyHere ? (
+          <Button type="button" className="w-full h-12 gap-2 text-base" onClick={() => void unlockPasskey()} disabled={busy}>
+            <Fingerprint className="h-5 w-5" /> Unlock with {biometricName()}
+          </Button>
+        ) : null}
         <form onSubmit={unlock} className="space-y-3">
           <PasswordInput
-            autoFocus
+            autoFocus={!passkeyHere}
             placeholder="Your password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -141,8 +182,8 @@ const IdleLock: React.FC = () => {
             className="h-11"
           />
           {error && <p className="text-xs text-destructive">{error}</p>}
-          <Button type="submit" className="w-full h-11" disabled={busy || !password}>
-            {busy ? 'Checking...' : 'Unlock'}
+          <Button type="submit" variant={passkeyHere ? 'outline' : 'default'} className="w-full h-11" disabled={busy || !password}>
+            {busy ? 'Checking...' : passkeyHere ? 'Unlock with password' : 'Unlock'}
           </Button>
         </form>
         <button

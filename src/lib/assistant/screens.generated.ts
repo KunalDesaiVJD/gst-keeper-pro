@@ -92,6 +92,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "sections": []
  },
  {
+  "route": "/my-work",
+  "menu": null,
+  "component": "MyWorkPage",
+  "staffOnly": true,
+  "redirectsTo": null,
+  "title": "My work",
+  "subtitle": "Notices assigned to you, GSTR-9 workings and approvals waiting on you, items returned to you and your tasks",
+  "tabs": [],
+  "buttons": [],
+  "sections": []
+ },
+ {
   "route": "/more",
   "menu": null,
   "component": "MorePage",
@@ -100,7 +112,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "title": null,
   "subtitle": null,
   "tabs": [],
-  "buttons": [],
+  "buttons": [
+   "Cancel",
+   "Continue"
+  ],
   "sections": []
  },
  {
@@ -580,8 +595,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Suspended Reco",
    "GST Receivable Reco",
    "Review",
-   "History",
-   "Check again"
+   "History"
   ],
   "sections": []
  },
@@ -2025,7 +2039,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "Add Employee",
-   "Cancel"
+   "Cancel",
+   "with"
   ],
   "sections": []
  },
@@ -2052,12 +2067,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Delete role"
   ],
   "buttons": [
+   "Cancel",
+   "Save",
    "Add",
    "Save role",
    "Previous",
    "Next",
-   "Cancel",
-   "Save",
+   "with",
    "Same as filed"
   ],
   "sections": []

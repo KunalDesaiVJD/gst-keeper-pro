@@ -31,6 +31,8 @@ import { daysBetween, istToday } from '@/lib/noticeFacts';
 import { dueWords, fmtAgo, fmtDate, fmtDateTime, fmtDay, fmtInrShort, plural } from '@/lib/noticeFormat';
 import { useMaster } from '@/lib/masterFilters';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { NoticeClientsPhone } from '@/pages/phone/notices/MorePhone';
 
 type SortKey = 'attention' | 'client' | 'open' | 'overdue' | 'due7' | 'unassigned' | 'exposure' | 'next' | 'matters' | 'pull';
 type Show = 'all' | 'open' | 'overdue' | 'nosync';
@@ -62,7 +64,7 @@ function sortValue(r: ClientReportRow, k: SortKey): number | string | null {
   }
 }
 
-const GstinWiseNoticeCountPage: React.FC = () => {
+const GstinWiseNoticeCountDesktop: React.FC = () => {
   const { isStaffRole, user, canExportData } = useAuth();
   const [sp, setSp] = useSearchParams();
   const meId = user?.id ?? null;
@@ -331,6 +333,13 @@ const GstinWiseNoticeCountPage: React.FC = () => {
       )}
     </NoticesShell>
   );
+};
+
+const GstinWiseNoticeCountPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <NoticeClientsPhone /> : <GstinWiseNoticeCountDesktop />;
 };
 
 export default GstinWiseNoticeCountPage;

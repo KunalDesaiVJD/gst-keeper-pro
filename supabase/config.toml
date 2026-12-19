@@ -18,6 +18,10 @@ verify_jwt = false
 # sign-in, no Supabase JWT; auth-session checks everything itself.
 [functions.auth-session]
 verify_jwt = false
+# Phone notifications (Web Push, 20261220060000): the app (x-gst-session) and
+# pg_cron (x-gst-cron) call it without a Supabase JWT; it checks both itself.
+[functions.push-notify]
+verify_jwt = false
 # The daily reminder job, called by pg_cron (deployed with verify_jwt off).
 [functions.queue-gst-reminders]
 verify_jwt = false

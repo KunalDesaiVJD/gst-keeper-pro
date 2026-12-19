@@ -24,6 +24,8 @@ import {
 } from '@/lib/approvals';
 import { renderReportToExcel, type ReportTable } from '@/utils/allClientsReports';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
+import { useDevice } from '@/lib/device';
+import ApprovalsPhone from '@/pages/phone/ApprovalsPhone';
 
 const fmtIst = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
@@ -45,7 +47,7 @@ const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'info' | 'destructi
  * may decide, the requests they asked for, and what was decided. Nothing is
  * decided by e-mail link; the daily digest only points here.
  */
-const ApprovalsPage: React.FC = () => {
+const ApprovalsDesktop: React.FC = () => {
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [box, setBox] = useState<ApprovalBox>('to_decide');
@@ -465,6 +467,12 @@ const ApprovalsPage: React.FC = () => {
       </Dialog>
     </div>
   );
+};
+
+/** The phone shows its own view (Phase 1, src/pages/phone/ApprovalsPhone.tsx). */
+const ApprovalsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <ApprovalsPhone /> : <ApprovalsDesktop />;
 };
 
 export default ApprovalsPage;

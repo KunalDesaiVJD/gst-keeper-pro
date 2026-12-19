@@ -23,6 +23,9 @@ import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/all
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 import ExtensionDevicesCard from './ExtensionDevicesCard';
 import TrustedDevicesCard from './TrustedDevicesCard';
+import { useDevice } from '@/lib/device';
+import SignInSecurityPhone from '@/pages/phone/admin/SignInSecurityPhone';
+import { PasskeyManager } from '@/components/auth/PasskeyManager';
 
 /**
  * Settings → User Control → Sign-in security (GST Manager / Firm Admin).
@@ -74,13 +77,30 @@ const istDayStart = (ymd: string, days = 0): string | null => {
 
 type Person = SecurityOverviewRow & { level: string };
 
-const authenticatorText = (r: SecurityOverviewRow): string =>
+/** 'Phone' / 'Desktop' for a session's or an event's device class (19 Dec 2026), '' when unknown. */
+export const deviceClassLabel = (cls: string | null | undefined): string =>
+  cls === 'phone' ? 'Phone' : cls === 'desktop' ? 'Desktop' : '';
+
+/** "Phone" / "Desktop", and that the other class is signed in too when two sessions are live. */
+export const liveSessionText = (r: SecurityOverviewRow): string => {
+  const cls = deviceClassLabel(r.session_device_class);
+  const n = Number(r.live_sessions || 0);
+  if (n > 1) return cls ? `${cls}, and ${cls === 'Phone' ? 'desktop' : 'phone'} too` : `${n} sessions`;
+  return cls;
+};
+
+/** A browser label with the device class: "Chrome on Android · Phone". */
+const browserWithClass = (ua: string | null | undefined, cls: string | null | undefined): string =>
+  [browserLabel(ua), deviceClassLabel(cls)].filter(Boolean).join(' · ');
+
+export const authenticatorText = (r: SecurityOverviewRow): string =>
   r.totp_enabled_at ? `Set up on ${fmtDate(r.totp_enabled_at)}` : r.totp_pending ? 'Waiting for first code' : 'Not set up';
 
 const SignInSecurityTab: React.FC = () => {
   const { user, can, canExportData } = useAuth();
   const confirm = useConfirm();
   const mayRequireTotp = can('require_client_totp');
+  const { isPhoneLayout } = useDevice();
 
   const [loading, setLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -244,7 +264,7 @@ const SignInSecurityTab: React.FC = () => {
       fmtDateTime(p.session_started_at),
       fmtDateTime(p.session_last_seen_at),
       p.session_ip || '',
-      browserLabel(p.session_user_agent),
+      browserWithClass(p.session_user_agent, p.session_device_class) + (Number(p.live_sessions || 0) > 1 ? ` (${liveSessionText(p)})` : ''),
       fmtDateTime(p.last_login_at),
       p.last_login_ip || '',
       Number(p.failed_24h || 0),
@@ -253,10 +273,10 @@ const SignInSecurityTab: React.FC = () => {
     return {
       title: 'Sign-in security: activity log',
       subtitle: parts.join(' | '),
-      headers: ['Time (IST)', 'Person', 'Kind', 'Event', 'IP address', 'Browser', 'Detail', 'User agent'],
+      headers: ['Time (IST)', 'Person', 'Kind', 'Event', 'IP address', 'Browser · device', 'Detail', 'User agent'],
       rows: activity.map((r) => [
         fmtDateTime(r.at), personName(r), r.user_kind === 'client' ? 'Client' : r.user_kind === 'staff' ? 'Staff' : '',
-        eventLabel(r.event), r.ip || '', browserLabel(r.user_agent), r.detail || '', r.user_agent || '',
+        eventLabel(r.event), r.ip || '', browserWithClass(r.user_agent, r.device_class), r.detail || '', r.user_agent || '',
       ]),
       rowTones: activity.map((r) => (BAD_EVENTS.has(r.event) ? 'bad' : null)),
       toneColumn: 3,
@@ -275,7 +295,7 @@ const SignInSecurityTab: React.FC = () => {
       extraSheets: [{
         name: 'Staff',
         title: 'Staff: authenticator and sign-in',
-        headers: ['Name', 'E-mail', 'Level', 'Authenticator', 'Signed in now', 'Since (IST)', 'Last seen (IST)', 'IP address', 'Browser', 'Last sign-in (IST)', 'Last sign-in IP', 'Failed 24 h'],
+        headers: ['Name', 'E-mail', 'Level', 'Authenticator', 'Signed in now', 'Since (IST)', 'Last seen (IST)', 'IP address', 'Browser · device', 'Last sign-in (IST)', 'Last sign-in IP', 'Failed 24 h'],
         rows: staffRows,
         rowTones: staffTones,
         toneColumn: 3,
@@ -304,6 +324,21 @@ const SignInSecurityTab: React.FC = () => {
     );
   }
 
+  if (isPhoneLayout) {
+    return (
+      <SignInSecurityPhone
+        people={people} selfId={user?.id ?? null}
+        activity={activity} actLoading={actLoading} more={more}
+        onMore={() => void loadLog(filter, activity[activity.length - 1])}
+        idleMinutes={idleMinutes} clientTotp={clientTotp} mayRequireTotp={mayRequireTotp}
+        onClientTotp={(v) => void onClientTotp(v)}
+        onReset={(p) => void onReset(p)} onEnd={(p) => void onEnd(p)} busy={busy}
+        canExport={canExportData()} onExport={doExport}
+        devices={<><TrustedDevicesCard /><ExtensionDevicesCard /></>}
+      />
+    );
+  }
+
   const sq = staffQ.trim().toLowerCase();
   const shownPeople = people.filter((p) => {
     if (tile === 'nototp' && p.totp_enabled_at) return false;
@@ -328,7 +363,7 @@ const SignInSecurityTab: React.FC = () => {
             tone: withTotp === people.length ? 'ok' : 'warn',
             hint: withTotp < people.length ? 'the rest set it up at their next sign-in' : 'everyone',
           },
-          { key: 'live', label: 'Signed in now', value: live.length, hint: 'one sign-in a person' },
+          { key: 'live', label: 'Signed in now', value: live.length, hint: 'one phone and one desktop a person' },
           { key: 'failed', label: 'Failed attempts (24 h)', value: failed24, tone: failed24 ? 'error' : 'ok', hint: 'wrong password, code or unlock' },
         ]}
         activeKey={tile}
@@ -338,7 +373,7 @@ const SignInSecurityTab: React.FC = () => {
       <TableCard
         title="Staff"
         count={shownPeople.length === people.length ? people.length : `${shownPeople.length} of ${people.length}`}
-        description="Password, then an authenticator code; one sign-in at a time. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
+        description="Password, then an authenticator code; one sign-in on a phone and one on a desktop at a time. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
         search={{ value: staffQ, onChange: setStaffQ, placeholder: 'Search name or IP', width: 200 }}
         filters={(
           <>
@@ -408,6 +443,7 @@ const SignInSecurityTab: React.FC = () => {
                     <td className={cn(WS_TD, 'text-xs')}>
                       {p.session_started_at ? (
                         <>
+                          {liveSessionText(p) && <span className="block font-medium">{liveSessionText(p)}</span>}
                           <span className="block whitespace-nowrap">Since {fmtWhen(p.session_started_at)}, last seen {fmtWhen(p.session_last_seen_at)}</span>
                           <span className="block text-muted-foreground" title={p.session_user_agent || undefined}>
                             {[p.session_ip, browserLabel(p.session_user_agent)].filter(Boolean).join(' · ')}
@@ -453,6 +489,8 @@ const SignInSecurityTab: React.FC = () => {
           </table>
         </div>
       </TableCard>
+
+      <PasskeyManager all />
 
       <div className="grid items-start gap-3 xl:grid-cols-2">
         <TrustedDevicesCard />
@@ -550,7 +588,7 @@ const SignInSecurityTab: React.FC = () => {
                         </button>
                       ) : ''}
                     </td>
-                    <td className={cn(WS_TD, 'whitespace-nowrap text-xs')} title={r.user_agent || undefined}>{browserLabel(r.user_agent)}</td>
+                    <td className={cn(WS_TD, 'whitespace-nowrap text-xs')} title={r.user_agent || undefined}>{browserWithClass(r.user_agent, r.device_class)}</td>
                     <td className={cn(WS_TD, 'border-r-0 text-xs text-muted-foreground')}>{r.detail || ''}</td>
                   </tr>
                 );

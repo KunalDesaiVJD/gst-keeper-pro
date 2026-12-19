@@ -31,6 +31,8 @@ import { masterForRpc, useMaster } from '@/lib/masterFilters';
 import {
   CASE_SHOWS, CASE_TRACKS, chainsOf, isCaseView, isTrack, loadCases, loadChainLinks, useCaseCounts, useReviewQueue, type CaseShow, type CaseView, type Track,
 } from '@/lib/noticeCases';
+import { useDevice } from '@/lib/device';
+import { NoticeCasesPhone } from '@/pages/phone/notices/NoticeCasesPhone';
 
 const PAGE = 50;
 type Kind = Track | 'work';
@@ -39,7 +41,7 @@ const SEG = 'inline-flex rounded-md border bg-card p-0.5';
 const segBtn = (on: boolean) => cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors',
   on ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground');
 
-const NoticeCasesPage: React.FC = () => {
+const NoticeCasesDesktop: React.FC = () => {
   const { isStaffRole, user } = useAuth();
   const [sp, setSp] = useSearchParams();
   const { m } = useMaster();
@@ -179,6 +181,13 @@ const NoticeCasesPage: React.FC = () => {
       </TableCard>
     </NoticesShell>
   );
+};
+
+const NoticeCasesPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <NoticeCasesPhone /> : <NoticeCasesDesktop />;
 };
 
 export default NoticeCasesPage;

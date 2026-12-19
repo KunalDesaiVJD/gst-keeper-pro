@@ -25,6 +25,8 @@ import ClientPasswordResetRequest from '@/components/clients/ClientPasswordReset
 import { loadEinvoiceData, einvoiceAttention, type EinvoiceAttention } from '@/lib/einvoice/thresholdAlerts';
 import type { EinvoiceAssessment } from '@/lib/einvoice/threshold';
 import { CLIENT_COLUMNS } from '@/lib/clientColumns';
+import { useDevice } from '@/lib/device';
+import { ClientHomePhone } from '@/pages/phone/ClientHomePhone';
 
 /** What an e-invoice position means for the client, in plain words. */
 const EINV_MEANING: Record<EinvoiceAttention, string> = {
@@ -55,6 +57,7 @@ interface FilingStatus {
 
 const ClientDashboard: React.FC = () => {
   const { user } = useAuth();
+  const { isPhoneLayout } = useDevice();
   const [client, setClient] = useState<ClientData | null>(null);
   const [filingStatuses, setFilingStatuses] = useState<FilingStatus[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -199,6 +202,13 @@ const ClientDashboard: React.FC = () => {
   const isFiledStatus = (status: string) => {
     return status === 'Filed';
   };
+
+  if (isPhoneLayout) {
+    return (
+      <ClientHomePhone client={client} returns={selectedReturns} months={months} statusOf={getFilingStatusForMonth}
+        einvoiceNote={einv ? `${einv.assessment.message} ${EINV_MEANING[einv.attention]}` : null} />
+    );
+  }
 
   return (
     <div className={WS_PAGE}>

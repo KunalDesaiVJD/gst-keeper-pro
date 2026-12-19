@@ -39,6 +39,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { useDevice } from '@/lib/device';
+import MastersPhone from '@/pages/phone/admin/MastersPhone';
 import { cn } from '@/lib/utils';
 
 interface RCMMaster {
@@ -73,6 +75,7 @@ interface ManageMastersPageProps {
 const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false }) => {
   const navigate = useNavigate();
   const { user, canManageRCMMasters } = useAuth();
+  const { isPhoneLayout } = useDevice();
   const [masters, setMasters] = useState<RCMMaster[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -315,6 +318,23 @@ const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false 
       </tr>
     </thead>
   );
+
+  if (isPhoneLayout && !embedded) {
+    return (
+      <MastersPhone
+        loading={isLoading} masters={masters} canEdit={hasPermission}
+        name={expenseName} onName={setExpenseName} rate={rate} onRate={setRate} supply={supplyType} onSupply={setSupplyType}
+        submitting={isSubmitting}
+        onOpenAdd={() => { resetForm(); setShowAddDialog(true); }}
+        onOpenEdit={openEditDialog}
+        onAdd={handleAdd} onEdit={handleEdit}
+        onRetire={async () => { await handleDelete(); setShowEditDialog(false); }}
+        editing={selectedMaster}
+        sheet={showAddDialog ? 'add' : showEditDialog ? 'edit' : null}
+        onCloseSheet={() => { setShowAddDialog(false); setShowEditDialog(false); resetForm(); }}
+      />
+    );
+  }
 
   return (
     <div className={embedded ? 'space-y-3' : WS_PAGE}>

@@ -84,6 +84,8 @@ import { useRefundLedger } from '@/components/notices/reports/ledgerData';
 import { refundHref } from '@/components/notices/reports/refundModel';
 import { safeHref } from '@/lib/safeHref';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import { useDevice } from '@/lib/device';
+import { NoticePhone } from '@/pages/phone/notices/NoticePhone';
 
 const TABS: { key: WorkspaceTab; label: string }[] = [
   { key: 'issues', label: 'Issues' },
@@ -211,7 +213,7 @@ function DraftingNote({ phase, replyDate, appealHref, underAppeal, letters = tru
   return null;
 }
 
-const NoticeWorkspacePage: React.FC = () => {
+const NoticeWorkspaceDesktop: React.FC = () => {
   const { id = '' } = useParams();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -592,6 +594,13 @@ const NoticeWorkspacePage: React.FC = () => {
       <ReadCloseDialog open={dialog === 'close'} onOpenChange={(o) => setDialog(o ? 'close' : null)} onClose={(reason) => changeStage('closed', reason)} />
     </NoticesShell>
   );
+};
+
+const NoticeWorkspacePage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <NoticePhone /> : <NoticeWorkspaceDesktop />;
 };
 
 export default NoticeWorkspacePage;

@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDevice } from '@/lib/device';
+import Gstr3bAdjustmentsPhone from '@/pages/phone/monthly/Gstr3bAdjustmentsPhone';
 import { Navigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -29,6 +31,7 @@ import { useClient } from '@/contexts/ClientContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { addGstr3bAdjustment, adjustmentFormProblem, BUILDER_REVERSAL_ROW_MSG, deleteGstr3bAdjustment, isBuilderReversalRow } from '@/lib/gstr3bAdjustmentWrites';
 
 interface Client { id: string; name: string; gstin: string; }
 
@@ -80,7 +83,7 @@ const emptyForm = {
   reason: '',
 };
 
-const Gstr3bAdjustmentsPage: React.FC = () => {
+const Gstr3bAdjustmentsDesktop: React.FC = () => {
   const { user, can } = useAuth();
   const isAllowed = can('gstr3b_adjustments');
 
@@ -197,25 +200,11 @@ const Gstr3bAdjustmentsPage: React.FC = () => {
 
   const handleSaveAdjustment = async () => {
     if (!selectedClient || !selectedMonth) return;
-    if (!form.label.trim()) { toast.error('Enter a description for this adjustment.'); return; }
-    if (!form.reason.trim()) { toast.error('A reason is required — it goes into the audit trail.'); return; }
+    const problem = adjustmentFormProblem(form);
+    if (problem) { toast.error(problem); return; }
     setIsSaving(true);
     try {
-      const { error } = await supabase.from('gstr3b_adjustments').insert({
-        client_id: selectedClient,
-        period_month: selectedMonth,
-        table_ref: form.table_ref,
-        label: form.label.trim(),
-        source: form.source,
-        taxable_value: parseFloat(form.taxable_value) || 0,
-        igst: parseFloat(form.igst) || 0,
-        cgst: parseFloat(form.cgst) || 0,
-        sgst: parseFloat(form.sgst) || 0,
-        cess: parseFloat(form.cess) || 0,
-        reason: form.reason.trim(),
-        created_by: user?.id ?? null,
-      });
-      if (error) throw error;
+      await addGstr3bAdjustment(selectedClient, selectedMonth, form, user?.id ?? null);
       toast.success('Adjustment recorded.');
       setDialogOpen(false);
       await fetchRows();
@@ -227,13 +216,12 @@ const Gstr3bAdjustmentsPage: React.FC = () => {
   };
 
   const handleDelete = async (row: AdjustmentRow) => {
-    if (row.source.startsWith('Builder ITC reversal')) {
-      toast.error('This row comes from an approved Builder ITC reversal — withdraw the approval on Builder › ITC Reversal instead.');
+    if (isBuilderReversalRow(row)) {
+      toast.error(BUILDER_REVERSAL_ROW_MSG);
       return;
     }
     if (!window.confirm(`Remove this adjustment ("${row.label}")? This does not undo anything already pushed or filed.`)) return;
-    const { error } = await supabase.from('gstr3b_adjustments').delete().eq('id', row.id);
-    if (error) { toast.error('Could not delete: ' + error.message); return; }
+    try { await deleteGstr3bAdjustment(row); } catch (e) { toast.error('Could not delete: ' + (e as Error).message); return; }
     toast.success('Adjustment removed.');
     await fetchRows();
   };
@@ -584,6 +572,12 @@ const Gstr3bAdjustmentsPage: React.FC = () => {
       </Dialog>
     </Tabs>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const Gstr3bAdjustmentsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <Gstr3bAdjustmentsPhone /> : <Gstr3bAdjustmentsDesktop />;
 };
 
 export default Gstr3bAdjustmentsPage;

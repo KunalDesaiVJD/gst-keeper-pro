@@ -1,4 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useDevice } from '@/lib/device';
+import TwoBPhone from '@/pages/phone/monthly/TwoBPhone';
 import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -135,7 +137,7 @@ interface LastSavedInfo {
   actionType: 'SAVE' | 'RESTORE';
 }
 
-const TwoBReconciliationPage: React.FC = () => {
+const TwoBReconciliationDesktop: React.FC = () => {
   const { canViewVersionHistory, canUnlockSheets, canDelete2BRows, canImportExcel, user, can, isStaffRole, canExportData, canClearData } = useAuth();
   // A tab of the 2B and RCM page (its header row is the wrapper's), or its own route.
   const embeddedInTabs = useLocation().pathname !== '/2b-reconciliation';
@@ -2331,6 +2333,12 @@ const TwoBReconciliationPage: React.FC = () => {
       )}
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const TwoBReconciliationPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <TwoBPhone initial="reco" /> : <TwoBReconciliationDesktop />;
 };
 
 export default TwoBReconciliationPage;

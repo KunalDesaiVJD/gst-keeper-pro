@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useDevice } from '@/lib/device';
+import Gstr1Phone from '@/pages/phone/monthly/Gstr1Phone';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -393,7 +395,7 @@ interface B2BInvoice {
   }>;
 }
 
-const GSTR1DataPage: React.FC = () => {
+const GSTR1DataDesktop: React.FC = () => {
   const { user, can, isStaffRole, canEditFilingStatus, canDeleteReturnData, canExportData } = useAuth();
   const confirm = useConfirm();
   // Shared selections so opening this page after picking a client/month on
@@ -4753,5 +4755,11 @@ const SectionTile: React.FC<{ label: string; count: number; value?: string; acti
     <span className="truncate text-[11px] leading-tight tabular-nums text-muted-foreground">{value ?? '\u00A0'}</span>
   </button>
 );
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const GSTR1DataPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <Gstr1Phone /> : <GSTR1DataDesktop />;
+};
 
 export default GSTR1DataPage;

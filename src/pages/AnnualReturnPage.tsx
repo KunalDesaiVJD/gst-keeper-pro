@@ -24,6 +24,10 @@ import ApplicabilityRegister from '@/components/gstr9/register/ApplicabilityRegi
 import ApplicabilityChip from '@/components/gstr9/register/ApplicabilityChip';
 import FiledStatusChip from '@/components/gstr9/register/FiledStatusChip';
 import { PAGE_ROOT_ATTR, STEPBAR_H_VAR } from '@/components/gstr9/reco/StepTabs';
+import { useDevice } from '@/lib/device';
+import { PhonePage, SkeletonList } from '@/components/phone';
+import { AnnualRegisterPhone } from '@/components/phone/views/annual/AnnualRegisterPhone';
+import { AnnualWorkingPhone } from '@/components/phone/views/annual/AnnualWorkingPhone';
 import { InfoBanner } from '@/components/page';
 
 const FY_STORAGE_KEY = 'gstk_annual_return_fy';
@@ -133,6 +137,26 @@ const AnnualReturnPage: React.FC = () => {
   const showingRegister = isStaff && !urlClient;
   const client = (isStaff ? clients.find((c) => c.id === urlClient) : clients.find((c) => c.id === selectedClientId)) || null;
   const clientOptions = useMemo(() => clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin })), [clients]);
+  const { isPhoneLayout } = useDevice();
+
+  // The phone view (Phase 4, 19 Dec 2026): the same year, clients and working, laid out for a phone.
+  if (isPhoneLayout) {
+    if (showingRegister) {
+      return <AnnualRegisterPhone financialYear={financialYear} fyChoices={fyChoices()} dueFY={dueFY()} onFY={setFinancialYear} onOpen={(id) => openClient(id)} />;
+    }
+    if (!client) {
+      return (
+        <PhonePage title="Annual return" back={isStaff ? `/annual-return?fy=${financialYear}` : undefined}>
+          {clients.length ? <p className="text-sm text-muted-foreground">This client is not in the list.</p> : <SkeletonList rows={5} />}
+        </PhonePage>
+      );
+    }
+    return (
+      <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
+        <AnnualWorkingPhone backTo={isStaff ? `/annual-return?fy=${financialYear}` : undefined} />
+      </WorkspaceProvider>
+    );
+  }
 
   const clientPicker = (
     <div className="w-full min-w-0 sm:w-[18rem] xl:w-[20rem]">

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useDevice } from '@/lib/device';
+import RunningUpdatePhone from '@/pages/phone/monthly/RunningUpdatePhone';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -20,6 +22,7 @@ import { exportGSTUpdateToPDF } from '@/utils/gstUpdatePdfExport';
 import GenericVersionHistoryDialog, { GenericVersion } from '@/components/dialogs/GenericVersionHistoryDialog';
 import * as XLSX from 'xlsx';
 import RowVersionHistoryDialog from '@/components/dialogs/RowVersionHistoryDialog';
+import { ITC_SR_NO_REQUIRED_TYPES, needsItcSrNo } from '@/lib/gstRunningUpdateWrites';
 
 interface Client {
   id: string;
@@ -89,12 +92,9 @@ const ITC_SR_NO_BY_SECTION: Record<string, { value: string; label: string }[]> =
     { value: '(2)', label: '(2) Ineligible ITC u/s 16(4) & PoS' },
   ],
 };
-// ITC Sr No is mandatory (once remarks are written) for these correction types.
-const ITC_SR_NO_REQUIRED_TYPES = ['Reversal ITC', 'Claim ITC', 'Reclaim', 'Reclaim (Expense out)'];
-const needsItcSrNo = (u: { update_type: string; remarks: string; itc_section: string; itc_sr_no: string }) =>
-  ITC_SR_NO_REQUIRED_TYPES.includes(u.update_type) && !!u.remarks?.trim() && (!u.itc_section || !u.itc_sr_no);
+// ITC Sr No is mandatory (once remarks are written) for some correction types (shared with the phone).
 
-const GSTRunningUpdatePage: React.FC = () => {
+const GSTRunningUpdateDesktop: React.FC = () => {
   const { user, isStaffRole, canEditUpdateSheet, canDeleteReturnData, canViewVersionHistory, canExportData } = useAuth();
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
@@ -1095,6 +1095,12 @@ const SaveState: React.FC<{
       <span className="truncate">Saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span> · {when} · v{lastSavedBy.version}</span>
     </span>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const GSTRunningUpdatePage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <RunningUpdatePhone /> : <GSTRunningUpdateDesktop />;
 };
 
 export default GSTRunningUpdatePage;

@@ -37,6 +37,8 @@ import { recheckStaleScheduleIII } from '@/lib/builderBuPosting';
 import { CHARGE_HEAD_LABEL, formatCarpet } from '@/utils/builderRates';
 import BulkAddUnitsDialog from '@/components/builder/BulkAddUnitsDialog';
 import BulkOpeningBalancesDialog, { type BulkOpeningUnit } from '@/components/builder/BulkOpeningBalancesDialog';
+import { useDevice } from '@/lib/device';
+import { BuilderProjectPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 interface ProjectRow {
   id: string;
@@ -134,7 +136,7 @@ interface Props {
   focusAction?: 'editUnit' | 'openingBalance';
 }
 
-const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction }) => {
+const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAction }) => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
@@ -1239,6 +1241,14 @@ const BuilderProjectDetailPage: React.FC<Props> = ({ focusUnitId, focusAction })
       </Dialog>
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderProjectDetailPage: React.FC<Props> = (props) => {
+  const { isPhoneLayout } = useDevice();
+  const { projectId } = useParams<{ projectId: string }>();
+  if (isPhoneLayout && projectId) return <BuilderProjectPhone projectId={projectId} />;
+  return <BuilderProjectDetailPageDesktop {...props} />;
 };
 
 export default BuilderProjectDetailPage;

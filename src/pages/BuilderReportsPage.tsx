@@ -54,6 +54,8 @@ import {
 import type { ReportSheet, ReportTable } from '@/utils/allClientsReports';
 import { downloadReportXlsx } from '@/lib/reportExport/excel';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
+import { useDevice } from '@/lib/device';
+import { BuilderReportsPhone } from '@/components/phone/views/builder/BuilderPhoneReturns';
 
 type Client = { id: string; name: string; gstin: string | null };
 type Project = { id: string; name: string; rera_number: string | null };
@@ -90,7 +92,7 @@ const cellText = (v: string | number, header = ''): string => (
 const kpiText = (label: string, v: string | number): string => (
   isNum(v) ? (NOT_MONEY.test(label) || (Number.isInteger(v) && Math.abs(v) < 10000) ? PLAIN.format(v) : formatINR(v)) : v);
 
-const BuilderReportsPage: React.FC = () => {
+const BuilderReportsPageDesktop: React.FC = () => {
   const { canViewBuilderReports, user } = useAuth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const { selectedMonth, setSelectedMonth } = useMonth();
@@ -541,5 +543,11 @@ const EventPicker: React.FC<{
     {options.length === 0 && empty && <span className="block text-[11px] text-muted-foreground">{empty}</span>}
   </label>
 );
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderReportsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <BuilderReportsPhone /> : <BuilderReportsPageDesktop />;
+};
 
 export default BuilderReportsPage;

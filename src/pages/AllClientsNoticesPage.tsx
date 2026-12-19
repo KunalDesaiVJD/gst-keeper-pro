@@ -35,8 +35,10 @@ import { stageLabel } from '@/lib/noticeStages';
 import { closeReasonText, fmtDate, fmtFy, noticeTitle } from '@/lib/noticeFormat';
 import { responseNeedDef } from '@/lib/noticeTypes';
 import { disputeYearText, loadNoticeDisputeYears } from '@/lib/noticeDisputeYears';
+import { useDevice } from '@/lib/device';
+import { AllNoticesPhone } from '@/pages/phone/notices/NoticesListPhone';
 
-const AllClientsNoticesPage: React.FC = () => {
+const AllClientsNoticesDesktop: React.FC = () => {
   const { isStaffRole, user, canEditNoticeStatus, canExportData } = useAuth();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -182,6 +184,13 @@ const AllClientsNoticesPage: React.FC = () => {
       </TableCard>
     </NoticesShell>
   );
+};
+
+const AllClientsNoticesPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <AllNoticesPhone /> : <AllClientsNoticesDesktop />;
 };
 
 export default AllClientsNoticesPage;

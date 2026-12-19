@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,16 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { InfoBanner } from '@/components/page';
 import { cn } from '@/lib/utils';
 import { cleanPortalPassword, portalPasswordProblem } from '@/lib/portalPassword';
+import { useDevice } from '@/lib/device';
+import { ActionBar, DeskOnlyNote, PhonePage, Stepper } from '@/components/phone';
+
+/** The phone's three steps (Phase 1, board PCoAddClient) and which errors sit on each. */
+const PHONE_STEPS = ['GSTIN', 'Returns', 'Contacts'];
+const STEP_OF_ERROR: Record<string, number> = {
+  services: 0, gstin: 0, name: 0,
+  registrationType: 1, regularSubType: 1, builderItcType: 1, commercialArea: 1, residentialArea: 1, returns: 1, assignedAccountant: 1,
+  mobile: 2, email: 2,
+};
 
 /** Consistent required-field marker used across the Add / Edit client forms. */
 const Req: React.FC = () => (
@@ -37,6 +47,10 @@ const AddClientPage: React.FC = () => {
   const navigate = useNavigate();
   const { canEditGstr1ImportMode, canAddClients } = useAuth();
   const [isSaving, setIsSaving] = useState(false);
+  const { isPhoneLayout } = useDevice();
+  const [step, setStep] = useState(0);
+  /** On the phone only the current step's parts show (the fields stay mounted, so nothing typed is lost); undefined on the desktop. */
+  const phoneHide = (n: number) => (isPhoneLayout && step !== n ? 'hidden' : undefined);
 
   // Service categories (20261121100000): a new client files returns unless unticked.
   const [services, setServices] = useState<ClientServices>({ returns: true, annualReturn: false, notices: true });
@@ -72,6 +86,13 @@ const AddClientPage: React.FC = () => {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [gstinWarning, setGstinWarning] = useState<string | null>(null);
   const [isCheckingGstin, setIsCheckingGstin] = useState(false);
+
+  // A save refused for errors opens the first step that holds one (phone).
+  useEffect(() => {
+    if (!isPhoneLayout) return;
+    const steps = Object.keys(errors).map((k) => STEP_OF_ERROR[k]).filter((n) => n !== undefined);
+    if (steps.length) setStep(Math.min(...steps));
+  }, [errors, isPhoneLayout]);
 
   // Check for duplicate GSTIN
   const checkDuplicateGstin = async (gstin: string) => {
@@ -370,29 +391,12 @@ const AddClientPage: React.FC = () => {
   // The Clients page hides Add without add_edit_clients; the route is guarded too.
   if (!canAddClients()) return <Navigate to="/clients" replace />;
 
-  return (
-    <div className="mx-auto max-w-6xl space-y-4 animate-fade-in">
-      <PageHeader
-        compact
-        title="Add client"
-        subtitle="New client record"
-        icon={<UserPlus />}
-        back={
-          <Button variant="ghost" size="icon" aria-label="Go back" className="h-8 w-8 shrink-0" onClick={() => navigate(-1)}>
-            <ArrowLeft className="h-4 w-4" />
-          </Button>
-        }
-        actions={<BulkAddClientsDialog onSuccess={() => navigate('/clients')} />}
-      />
-
-      <InfoBanner lead="New clients wait for approval.">
-        A client added by anyone but the Firm Admin is saved as pending; until the Firm Admin approves it, only you and the Firm Admin can see it or work on it.
-      </InfoBanner>
-
-      <form onSubmit={handleSubmit} className="space-y-4">
+  const formEl = (
+      <form id="add-client-form" onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="min-w-0 space-y-4">
-            <FormSection n={1} title="Services" description="What the firm does for this client, in any combination">
+            <FormSection n={1} title="Services" description="What the firm does for this client, in any combination" className={phoneHide(0)}>
+          {isPhoneLayout ? <DeskOnlyNote kind="pull" fact="No GSTIN lookup on the phone: type the name. The GSTIN is checked as you type." /> : null}
           <div className="space-y-2">
             <Label>Services<Req /></Label>
             <ClientServiceCategories value={services} onChange={setServices} error={errors.services} />
@@ -401,7 +405,7 @@ const AddClientPage: React.FC = () => {
 
             <FormSection n={2} title="Identity & registration" description="GSTIN and name as on the registration certificate">
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="space-y-2">
+          <div className={cn('space-y-2', phoneHide(0))}>
             <Label htmlFor="gstin">GSTIN<Req /></Label>
             <div className="relative">
               <Input
@@ -431,7 +435,7 @@ const AddClientPage: React.FC = () => {
             )}
           </div>
 
-          <div className="space-y-2">
+          <div className={cn('space-y-2', phoneHide(0))}>
             <Label htmlFor="name">Client Name<Req /></Label>
             <Input
               id="name"
@@ -443,7 +447,7 @@ const AddClientPage: React.FC = () => {
             {errors.name && <p className="text-sm text-destructive">{errors.name}</p>}
           </div>
 
-          <div className="space-y-2">
+          <div className={cn('space-y-2', phoneHide(0))}>
             <Label htmlFor="registrationDate">Registration Date</Label>
             <Input
               id="registrationDate"
@@ -456,7 +460,7 @@ const AddClientPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="space-y-2">
+          <div className={cn('space-y-2', phoneHide(1))}>
             <Label>Registration Type<Req /></Label>
             <Select
               value={formData.registrationType}
@@ -478,7 +482,7 @@ const AddClientPage: React.FC = () => {
               </div>
 
           {formData.registrationType === 'Regular' && (
-            <div className="space-y-4 border rounded-lg p-4 bg-muted/30">
+            <div className={cn('space-y-4 border rounded-lg p-4 bg-muted/30', phoneHide(1))}>
               <div className="space-y-2">
                 <Label>Regular Type<Req /></Label>
                 <RadioGroup
@@ -583,7 +587,7 @@ const AddClientPage: React.FC = () => {
           )}
             </FormSection>
 
-            <FormSection n={3} title="Returns & filing" description="Which returns the firm files, its own target days and when filing stops">
+            <FormSection n={3} title="Returns & filing" description="Which returns the firm files, its own target days and when filing stops" className={phoneHide(1)}>
           {formData.registrationType && (
             <div className="space-y-3">
               <Label>Select Return Types<Req /></Label>
@@ -813,7 +817,7 @@ const AddClientPage: React.FC = () => {
               </div>
             </FormSection>
 
-            <FormSection n={4} title="E-invoicing" description="IRN on B2B invoices, notes and exports">
+            <FormSection n={4} title="E-invoicing" description="IRN on B2B invoices, notes and exports" className={phoneHide(1)}>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <EinvoiceClientFields
                 applicable={formData.einvoiceApplicable}
@@ -824,7 +828,7 @@ const AddClientPage: React.FC = () => {
               </div>
             </FormSection>
 
-            <FormSection n={5} title="Contact & portal login" description="Portal login is optional">
+            <FormSection n={5} title="Contact & portal login" description="Portal login is optional" className={phoneHide(2)}>
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="mobile">Mobile Number<Req /></Label>
@@ -891,7 +895,7 @@ const AddClientPage: React.FC = () => {
           </div>
 
           {/* Checklist rail: what is still missing, read from the form as typed (the same rules Add client checks). */}
-          <aside className="lg:sticky lg:top-4 lg:self-start">
+          <aside className={cn('lg:sticky lg:top-4 lg:self-start', isPhoneLayout && 'hidden')}>
             <Card>
               <CardContent className="space-y-3 p-4">
                 <div>
@@ -923,8 +927,8 @@ const AddClientPage: React.FC = () => {
           </aside>
         </div>
 
-        {/* Save bar */}
-        <div className="sticky bottom-0 z-30 flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2.5 shadow-md">
+        {/* Save bar (the phone has its ActionBar) */}
+        <div className={cn('sticky bottom-0 z-30 flex flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-2.5 shadow-md', isPhoneLayout && 'hidden')}>
           <span className="mr-auto text-sm text-muted-foreground">
             New client · {checklistDone} of {checklist.length} required fields filled
           </span>
@@ -937,13 +941,53 @@ const AddClientPage: React.FC = () => {
           </Button>
         </div>
       </form>
+  );
+
+  if (isPhoneLayout) {
+    const last = step === PHONE_STEPS.length - 1;
+    return (
+      <PhonePage title="Add client" back="/clients"
+        actionBar={(
+          <ActionBar
+            secondary={step > 0 ? { label: 'Back', onClick: () => setStep(step - 1) } : undefined}
+            primary={last
+              ? { label: isSaving ? 'Saving' : 'Save client', busy: isSaving, onClick: () => (document.getElementById('add-client-form') as HTMLFormElement | null)?.requestSubmit() }
+              : { label: 'Next', onClick: () => { setStep(step + 1); window.scrollTo({ top: 0 }); } }} />
+        )}>
+        <Stepper steps={PHONE_STEPS} current={step} />
+        {formEl}
+        <p className="px-1 text-xs text-muted-foreground">A client added by anyone but the Firm Admin waits for approval; until then only you and the Firm Admin see it.</p>
+      </PhonePage>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 animate-fade-in">
+      <PageHeader
+        compact
+        title="Add client"
+        subtitle="New client record"
+        icon={<UserPlus />}
+        back={
+          <Button variant="ghost" size="icon" aria-label="Go back" className="h-8 w-8 shrink-0" onClick={() => navigate(-1)}>
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+        }
+        actions={<BulkAddClientsDialog onSuccess={() => navigate('/clients')} />}
+      />
+
+      <InfoBanner lead="New clients wait for approval.">
+        A client added by anyone but the Firm Admin is saved as pending; until the Firm Admin approves it, only you and the Firm Admin can see it or work on it.
+      </InfoBanner>
+
+      {formEl}
     </div>
   );
 };
 
 /** One numbered section card of the Add client form (v3). */
-const FormSection: React.FC<{ n: number; title: string; description?: string; children: React.ReactNode }> = ({ n, title, description, children }) => (
-  <Card>
+const FormSection: React.FC<{ n: number; title: string; description?: string; className?: string; children: React.ReactNode }> = ({ n, title, description, className, children }) => (
+  <Card className={className}>
     <CardHeader className="flex flex-row items-start gap-3 space-y-0 pb-4">
       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">{n}</span>
       <div className="min-w-0">

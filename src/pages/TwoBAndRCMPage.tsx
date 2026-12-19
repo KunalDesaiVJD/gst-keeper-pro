@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { useDevice } from '@/lib/device';
+import TwoBPhone from '@/pages/phone/monthly/TwoBPhone';
 import { FileText, Pause, FileSpreadsheet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -26,7 +28,7 @@ const TABS: TabConfig[] = [
 // page title.
 const SEG_TAB = cn(WS_TAB, 'h-7 gap-1.5 px-3 text-xs');
 
-const TwoBAndRCMPage: React.FC = () => {
+const TwoBAndRCMDesktop: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabType>('import-2b');
 
   return (
@@ -68,6 +70,12 @@ const TwoBAndRCMPage: React.FC = () => {
       </div>
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const TwoBAndRCMPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <TwoBPhone initial="import" /> : <TwoBAndRCMDesktop />;
 };
 
 export default TwoBAndRCMPage;

@@ -192,3 +192,95 @@ pushed to from a phone.
   people in as before (one live session per person, no class written); a phone
   sign-in of staff is then refused, since `auth_phone_allowed` is missing.
   Tests: `supabase/tests/full_schema/test_96_phone_sessions.sql`.
+
+## 11. Face ID / fingerprint passkeys (19 Dec 2026, `20261220060000`)
+
+The firm decided that a passkey (WebAuthn platform authenticator: Face ID or
+Touch ID on Apple devices, fingerprint on Android, Windows Hello) unlocks the
+idle lock and confirms sign-offs and password re-prompts, on the phone and on
+the desktop, with the password always available as the fallback.
+
+- **Never a sign-in.** The password and the authenticator code (TOTP) are
+  still asked at every sign-in; "Trust this phone for 30 days" stays unticked
+  by default on the phone (§10). A passkey works only inside a live session.
+- **Tables.** `auth_passkeys` (one row a passkey: credential id, public key,
+  sign count, transports, relying party id, device label and class, the
+  browser's device-id hash, created / last used, revoked), the one-time
+  `auth_passkey_challenges` (5 minutes, spent once) and
+  `auth_passkey_confirmations` (SHA-256 of a token, 2 minutes, spent once).
+  RLS on, no policies, no grants: only `auth-session` (service role) and the
+  SECURITY DEFINER function below reach them.
+- **auth-session 1.3.0** (`supabase/functions/auth-session/passkey.ts`,
+  `@simplewebauthn/server` 14). Every action needs the live session
+  (`x-gst-session` or `sessionToken`):
+  `passkey_register_options` (the person's password once; wrong passwords
+  count with the idle lock's five) then `passkey_register`;
+  `passkey_status` (how many, and whether one was made on this device);
+  `passkey_auth_options` then `passkey_unlock` (unlocks this session's idle
+  lock only) or `passkey_confirm` (returns `gstk-pk1.<64 hex>`);
+  `password_confirm` (the password fallback of a confirmation sheet: the same
+  token); `passkey_list` / `passkey_revoke` (one's own; everyone's for a
+  holder of the duty `view_signin_security`). User verification is required.
+  The relying party id is the hostname of the request's `Origin` (the app's
+  own address; no domain is written anywhere), stored with each passkey and
+  checked on every use. Every step is in `auth_login_activity`
+  (`passkey_added`, `passkey_unlock`, `passkey_confirm`, `password_confirm`,
+  `passkey_confirm_used`, `passkey_failed`, `passkey_password_failed`,
+  `passkey_revoked`).
+- **The token in place of a password.** `auth_passkey_confirm_take(secret,
+  hash)` is true only for a live, unspent token whose person's own password
+  hash is the one the calling function compares (so it stands for that very
+  account), whose session is still live, and whose person is the signed-in
+  caller when the request carries a session; it spends the token. Section 3
+  of the migration writes it beside the password comparison of
+  `staff_require_superadmin` (the Firm Admin's password for GST Manager levels
+  and ending sessions), `ai_api_key_admin` (Claude API key) and
+  `helper_captcha_key_actor` (Helper CAPTCHA key), so a password works exactly
+  as before. Changing one's own password and the seller's login take the
+  password only. A later migration that re-creates one of those functions
+  from its text keeps the call (or runs section 3 again).
+- **App.** `src/lib/passkeys.ts` (`@simplewebauthn/browser`);
+  `PasskeyManager` (list, "Set up Face ID / fingerprint", Remove; `all` for
+  the managers' view, mounted by Settings later) and on More;
+  `PasskeySetupPrompt` asks once per person per phone after a phone sign-in;
+  `IdleLock` shows "Unlock with Face ID" when the person has a passkey on this
+  device; `SuperadminPasswordDialog` offers "Confirm with Face ID";
+  `useIdentityConfirm()` (`src/components/auth/IdentityConfirm.tsx`) and the
+  phone kit's `DecisionSheet` (`confirmIdentity`) confirm a sign-off with Face
+  ID, the password as fallback, and hand back the token (a step that asks
+  nothing today goes ahead when there is no passkey on the device).
+
+## 12. Phone notifications (Web Push, 19 Dec 2026, `20261220060000`)
+
+- **What is sent.** `push_due_items()` (service role only): notices assigned
+  to the person, open, due within 2 days or overdue (`notice_facts`);
+  approvals waiting on them (pending `approval_requests` and the screens' own
+  waiting items, decided by a duty they hold, not asked by themselves);
+  annual return workings returned to them for changes. Each item once a day
+  a person (`push_sent_log`, unique per person, item and IST day). A
+  notification names the client and the form, never a figure or a GSTIN;
+  tapping it opens the item in the app. Staff only.
+- **Edge Function `push-notify`** (`verify_jwt = false`, in
+  `scripts/lib/edgeFunctions.mjs`): `public_key`, `subscribe`, `unsubscribe`,
+  `test` with the session (`_shared/session.ts`), `send` only for pg_cron
+  (`x-gst-cron`). The job `push-notify-due` runs every 15 minutes. Web Push is
+  written on WebCrypto (`push-notify/webpush.ts`, RFC 8291 aes128gcm and RFC
+  8292 VAPID; `node --experimental-strip-types
+  supabase/functions/push-notify/test/webpush.test.mjs <path to http_ece>`).
+  A subscription is deleted when its push service answers 404 / 410 or after
+  10 failures; at most 10 devices a person.
+- **Keys.** Secrets `PUSH_VAPID_PUBLIC` (base64url, uncompressed P-256 public
+  key), `PUSH_VAPID_PRIVATE` (base64url, 32 bytes) and `PUSH_VAPID_SUBJECT`
+  (`mailto:` or `https:`) win when set. Otherwise push-notify 1.1.0 makes this
+  database's own pair on first use and keeps it in the private
+  `push_vapid_keys` (one row, service role only, `20261220060100`; subject =
+  `tenant_app_origin()`), so a firm needs no hand step. Deleting that row (or
+  changing the secrets) makes every phone turn notifications on again.
+- **Tables.** `push_subscriptions` (endpoint, p256dh / auth keys, person,
+  device class, last success, failures) and `push_sent_log`: RLS on, no
+  policies, service role only.
+- **App.** `src/lib/pushNotifications.ts`, `PushToggle` on More (staff),
+  `public/push-sw.js` imported by the PWA's service worker
+  (`workbox.importScripts`). On iPhone notifications work only in the app
+  added to the Home Screen (iOS 16.4 or later); the toggle says so. Signing
+  out turns them off for that browser.

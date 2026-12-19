@@ -558,6 +558,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [pendingFirstLogin, login]);
 
   const logout = useCallback(async (message?: string) => {
+    // Phone notifications are the person's: this browser stops getting them (at most 3 s).
+    await Promise.race([
+      import('@/lib/pushNotifications').then((m) => m.disablePush()).catch(() => undefined),
+      new Promise((r) => setTimeout(r, 3000)),
+    ]);
     await endSession();
     clearStoredSignIn();
     // The tab's chosen client and period (ClientContext, MonthContext) go with the session.

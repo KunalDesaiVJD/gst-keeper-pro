@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDevice } from '@/lib/device';
+import Gstr3bPhone from '@/pages/phone/monthly/Gstr3bPhone';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -222,7 +224,7 @@ const THead: React.FC<{ first: string; taxable?: boolean }> = ({ first, taxable 
   </thead>
 );
 
-const Gstr3bPage: React.FC = () => {
+const Gstr3bDesktop: React.FC = () => {
   const navigate = useNavigate();
   const { selectedClientId: selectedClient, setSelectedClientId: setSelectedClient } = useClient();
   const { selectedMonth, setSelectedMonth } = useMonth();
@@ -1318,6 +1320,12 @@ const Gstr3bPage: React.FC = () => {
       <AdvanceSetoffGateDialog {...advanceGate.dialogProps} />
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const Gstr3bPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <Gstr3bPhone /> : <Gstr3bDesktop />;
 };
 
 export default Gstr3bPage;

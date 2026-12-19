@@ -32,6 +32,8 @@ import { LearningTab } from '@/components/notices/reply/factory/LearningTab';
 import { NoticeTypesSettings } from '@/components/notices/types/NoticeTypesSettings';
 import { useReplyFactoryStatus, type FactoryTab } from '@/lib/replyFactory';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { ReplyFactoryPhone } from '@/pages/phone/notices/MorePhone';
 
 const TABS: { key: FactoryTab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -51,7 +53,7 @@ const Count: React.FC<{ n: number | null | undefined; label: string }> = ({ n, l
   </span>
 ));
 
-const NoticesReplyFactoryPage: React.FC = () => {
+const NoticesReplyFactoryDesktop: React.FC = () => {
   const { isStaffRole } = useAuth();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -110,6 +112,13 @@ const NoticesReplyFactoryPage: React.FC = () => {
       </Tabs>
     </NoticesShell>
   );
+};
+
+const NoticesReplyFactoryPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <ReplyFactoryPhone /> : <NoticesReplyFactoryDesktop />;
 };
 
 export default NoticesReplyFactoryPage;

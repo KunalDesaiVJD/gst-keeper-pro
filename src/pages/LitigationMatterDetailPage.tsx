@@ -49,6 +49,8 @@ import {
   CloseMatterDialog, EditDemandDialog, EditMatterDialog, RecordOrderDialog, RecordReplyDialog, ReopenDialog,
 } from '@/components/litigation/matters/MatterDialogs';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { MatterPhone } from '@/pages/phone/notices/LitigationPhone';
 
 type Tab = 'notices' | 'hearings' | 'payments' | 'documents' | 'activity' | 'deadlines';
 const TABS: { key: Tab; label: string }[] = [
@@ -65,7 +67,7 @@ function visited(ws: MatterWorkspace): Set<string> | null {
   return s;
 }
 
-const LitigationMatterDetailPage: React.FC = () => {
+const LitigationMatterDetailDesktop: React.FC = () => {
   const { id = '' } = useParams();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -319,6 +321,13 @@ const LitigationMatterDetailPage: React.FC = () => {
       <LinkNoticesDialog open={dialog === 'link'} onOpenChange={(o) => setDialog(o ? 'link' : null)} ws={ws} onDone={reload} />
     </NoticesShell>
   );
+};
+
+const LitigationMatterDetailPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <MatterPhone /> : <LitigationMatterDetailDesktop />;
 };
 
 export default LitigationMatterDetailPage;

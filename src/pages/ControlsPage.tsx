@@ -27,6 +27,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { WS_BTN, WS_PAGE, WS_TAB, WS_TAB_ACTIVE, WS_TABS_LIST, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR, WS_TR_HEADING } from '@/components/workspace/theme';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import ControlsPhone from '@/pages/phone/admin/ControlsPhone';
 import { renderReportToExcel, type ReportTable } from '@/utils/allClientsReports';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
 import {
@@ -226,6 +228,7 @@ const ControlsPage: React.FC = () => {
   const [groupDialog, setGroupDialog] = useState<{ id: string | null; name: string; members: string[]; reason: string } | null>(null);
   const [groupDelete, setGroupDelete] = useState<{ group: ClientGroup; reason: string } | null>(null);
   const invalidatePolicies = useInvalidatePolicies();
+  const { isPhoneLayout } = useDevice();
   // Layout state only (v3): the tab in the header, the tiles and the table cards' filters.
   const [tab, setTab] = useState<ControlsTab>('firm');
   const [firmTile, setFirmTile] = useState<string | null>(null);
@@ -417,6 +420,20 @@ const ControlsPage: React.FC = () => {
       </div>
     );
   };
+
+  if (isPhoneLayout) {
+    return (
+      <ControlsPhone
+        loading={loading} loadError={loadError} canEdit={canEdit}
+        defs={defs} values={values} log={log} clients={clients}
+        resolveFor={(d, cid) => resolve(d, values, groupOf, cid)}
+        renderEditor={(d, v, onPick) => <PolicyEditor def={d} value={v} disabled={!canEdit} formItems={formItems} onPick={onPick} />}
+        onAsk={ask}
+        pending={pending} reason={reason} onReason={setReason} reasonMin={REASON_MIN}
+        saving={saving} onConfirm={() => void confirm()} onCancel={() => setPending(null)}
+      />
+    );
+  }
 
   if (loading) {
     return <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Loading the controls…</div>;

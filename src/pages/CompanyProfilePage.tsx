@@ -38,6 +38,8 @@ import { daysBetween, istToday, type NoticeFact } from '@/lib/noticeFacts';
 import { fmtAgo, fmtDay, fmtInrShort, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
 import { caseHref, loadCases, noticeCaseHref } from '@/lib/noticeCases';
+import { useDevice } from '@/lib/device';
+import { ClientNoticesPhone } from '@/pages/phone/notices/MorePhone';
 
 /** ['a', 'b', 'c'] → 'a, b or c'. */
 const orList = (w: string[]) => (w.length < 2 ? w.join('') : `${w.slice(0, -1).join(', ')} or ${w[w.length - 1]}`);
@@ -172,7 +174,7 @@ const ClientTiles: React.FC<{ d: ClientProfileData; clientId: string; today: str
   );
 };
 
-const CompanyProfilePage: React.FC = () => {
+const CompanyProfileDesktop: React.FC = () => {
   const { clientId = '' } = useParams<{ clientId: string }>();
   const { isStaffRole, canEditNoticeStatus, canAddEditClients } = useAuth();
   const [sp, setSp] = useSearchParams();
@@ -344,6 +346,13 @@ const CompanyProfilePage: React.FC = () => {
       </div>
     </NoticesShell>
   );
+};
+
+const CompanyProfilePage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <ClientNoticesPhone /> : <CompanyProfileDesktop />;
 };
 
 export default CompanyProfilePage;

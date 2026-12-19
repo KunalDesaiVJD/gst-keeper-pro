@@ -33,12 +33,14 @@ import { linkPayment } from '@/lib/noticeWorkspace';
 import { istToday } from '@/lib/noticeFacts';
 import { fmtDate, fmtFy, fmtInr, fmtInrShort, plural } from '@/lib/noticeFormat';
 import { docHrefAbsolute } from '@/lib/docLinks';
+import { useDevice } from '@/lib/device';
+import { Drc03Phone } from '@/pages/phone/notices/RefundsPhone';
 
 const SORTS: Drc03Sort[] = ['filed', 'client', 'total'];
 const TONE: Record<string, KpiTone> = { pending: 'info', acknowledged: 'ok', nodetails: 'warn' };
 const linked = (r: Drc03Row) => r.against.notices.length > 0 || r.against.matters.length > 0;
 
-const AllClientsDrc03Page: React.FC = () => {
+const AllClientsDrc03Desktop: React.FC = () => {
   const { isStaffRole, user, canExportData, canEditNoticeStatus } = useAuth();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -264,6 +266,13 @@ const AllClientsDrc03Page: React.FC = () => {
       )}
     </NoticesShell>
   );
+};
+
+const AllClientsDrc03Page: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <Drc03Phone /> : <AllClientsDrc03Desktop />;
 };
 
 export default AllClientsDrc03Page;

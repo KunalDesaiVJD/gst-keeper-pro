@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -31,6 +31,21 @@ import { staffSetClientPassword } from '@/lib/clientPasswordReset';
 import ClientAppLoginCard from '@/components/clients/ClientAppLoginCard';
 import { clientEmailList } from '@/lib/clientResetLink';
 import { CLIENT_COLUMNS } from '@/lib/clientColumns';
+import { useDevice } from '@/lib/device';
+import { ActionBar, ListGroup, ListRow, PhonePage } from '@/components/phone';
+
+/** The phone's settings groups (Phase 1, board PCoEditClient): each opens its own part of the one form. */
+type PhoneGroup = 'services' | 'identity' | 'returns' | 'contact' | 'app' | 'einvoice' | 'status' | 'reminders' | 'turnover';
+const GROUP_OF_ERROR: Record<string, PhoneGroup> = {
+  services: 'services', gstin: 'identity', name: 'identity', registrationType: 'identity', registrationDate: 'identity',
+  effectiveFromDate: 'identity', regularSubType: 'identity', builderItcType: 'identity', commercialArea: 'identity', residentialArea: 'identity',
+  returns: 'returns', mobile: 'contact', email: 'contact', cancellationDate: 'status', inactiveFrom: 'status',
+};
+const GROUP_TITLE: Record<PhoneGroup, string> = {
+  services: 'Services', identity: 'Identity & registration', returns: 'Returns & filing', contact: 'Contact & portal login',
+  app: 'Client app login', einvoice: 'E-invoicing', status: 'Status & visibility', reminders: 'GST reminders', turnover: 'Annual turnover',
+};
+
 
 /** Consistent required-field marker used across the Add / Edit client forms. */
 const Req: React.FC = () => (
@@ -121,6 +136,24 @@ const EditClientPage: React.FC = () => {
   const [showHistory, setShowHistory] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const { isPhoneLayout } = useDevice();
+  // The open group lives in the URL (?group=), so the phone's Back closes it.
+  const [params, setParams] = useSearchParams();
+  const group = (params.get('group') as PhoneGroup | null) && GROUP_TITLE[params.get('group') as PhoneGroup] ? params.get('group') as PhoneGroup : null;
+  const setGroup = (k: PhoneGroup | null) => {
+    const n = new URLSearchParams(params);
+    if (k) n.set('group', k); else n.delete('group');
+    setParams(n, { replace: !k });
+  };
+  /** On the phone only the open group shows; every field stays mounted, so changes across groups are saved together. */
+  const grp = (k: PhoneGroup) => (isPhoneLayout && group !== k ? 'hidden' : undefined);
+  // A save refused for errors opens the first group that holds one (phone).
+  useEffect(() => {
+    if (!isPhoneLayout) return;
+    const first = Object.keys(errors).map((k) => GROUP_OF_ERROR[k]).find(Boolean);
+    if (first) setGroup(first);
+  }, [errors, isPhoneLayout]);
+
 
   const services: ClientServices = {
     returns: formData.serviceReturns,
@@ -500,9 +533,51 @@ const EditClientPage: React.FC = () => {
     );
   }
 
+  // The phone: the groups as a settings list, each row showing its value; a group opens its own form part.
+  const errorCount = Object.keys(errors).length;
+  const phoneList = isPhoneLayout && !group ? (
+    <>
+      <ListGroup>
+        {([
+          ['services', [formData.serviceReturns && 'Returns', formData.serviceAnnualReturn && '9/9C', formData.serviceNotices && 'Notices'].filter(Boolean).join(', ') || 'None'],
+          ['identity', [formData.registrationType, formData.regularSubType].filter(Boolean).join(' · ') || 'Not set'],
+          ['returns', formData.selectedReturns.length ? formData.selectedReturns.join(', ') : 'None'],
+          ['contact', formData.mobile || formData.email || 'Not set'],
+          ['app', 'Login and password reset'],
+          ['einvoice', formData.einvoiceExemption ? 'Exempt' : formData.einvoiceApplicable ? 'E-invoice client' : 'Off'],
+          ['status', formData.inactiveAtHand ? 'Inactive at hand' : formData.noticesSyncExcluded ? 'Out of notices sync' : 'Active'],
+          ['reminders', 'Per-client reminder settings'],
+          ['turnover', 'By financial year'],
+        ] as [PhoneGroup, string][]).map(([k, v]) => {
+          const bad = Object.keys(errors).some((e) => GROUP_OF_ERROR[e] === k);
+          return (
+            <ListRow key={k} onClick={() => { setGroup(k); window.scrollTo({ top: 0 }); }} title={GROUP_TITLE[k]}
+              sub={<span className={bad ? 'text-destructive' : undefined}>{bad ? 'Needs a fix' : v}</span>} />
+          );
+        })}
+      </ListGroup>
+      <p className="px-1 text-xs text-muted-foreground">Changes in every group are saved together by Save.</p>
+    </>
+  ) : null;
+
   return (
     <div className={cn(WS_PAGE, 'mx-auto max-w-6xl')}>
+      {isPhoneLayout ? (
+        <PhonePage title={group ? GROUP_TITLE[group] : formData.name || 'Edit client'}
+          back={group ? true : `/clients?client=${clientId ?? ''}`}>
+          {phoneList}
+          {/* The bar sits outside PhonePage's own padding: the form below the frame leaves room for it. */}
+          {(
+            <ActionBar
+              secondary={group ? { label: 'Done', onClick: () => navigate(-1) } : { label: 'Cancel', onClick: () => navigate(-1) }}
+              primary={{ label: isSaving ? 'Saving' : errorCount ? `Save · ${errorCount} to fix` : 'Save', busy: isSaving,
+                onClick: () => (document.getElementById('edit-client-form') as HTMLFormElement | null)?.requestSubmit() }} />
+          )}
+        </PhonePage>
+      ) : null}
+      {/* Header (the phone has its own bar) */}
       <PageHeader
+        className="phone-hide"
         compact
         title="Edit client"
         subtitle={formData.name || 'Update client details'}
@@ -557,8 +632,8 @@ const EditClientPage: React.FC = () => {
         </nav>
 
         <div className="min-w-0 space-y-3">
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <SectionCard
+      <form id="edit-client-form" onSubmit={handleSubmit} className="space-y-3">
+        <SectionCard className={grp('services')}
           title={<SecTitle id="sec-services" index={sectionIndex}>Services</SecTitle>}
           description="What the firm does for this client, in any combination. Each module lists only the clients ticked for it."
         >
@@ -578,7 +653,7 @@ const EditClientPage: React.FC = () => {
           />
         </SectionCard>
 
-        <SectionCard
+        <SectionCard className={grp('identity')}
           title={<SecTitle id="sec-identity" index={sectionIndex}>Identity & registration</SecTitle>}
           description="Fields marked * are required. Changing the registration type asks for the date the new scheme applies from."
         >
@@ -726,7 +801,7 @@ const EditClientPage: React.FC = () => {
 
         {/* Builder/Normal Sub-Type for Regular Registration */}
         {formData.registrationType === 'Regular' && (
-          <SectionCard
+          <SectionCard className={grp('identity')}
             title={<SecTitle id="sec-subtype" index={sectionIndex}>Regular sub-type</SecTitle>}
             description="Builder, Contractor or Normal. Builders also choose how ITC is taken."
           >
@@ -833,7 +908,7 @@ const EditClientPage: React.FC = () => {
           </SectionCard>
         )}
 
-        <SectionCard
+        <SectionCard className={grp('returns')}
           title={<SecTitle id="sec-returns" index={sectionIndex}>Returns & filing</SecTitle>}
         >
           {/* Return Types */}
@@ -1019,7 +1094,7 @@ const EditClientPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        <SectionCard
+        <SectionCard className={grp('contact')}
           title={<SecTitle id="sec-contact" index={sectionIndex}>Contact & portal login</SecTitle>}
           description="Portal login is optional. Changing the GST password here also sets it as this client's app login password."
         >
@@ -1075,7 +1150,7 @@ const EditClientPage: React.FC = () => {
         </SectionCard>
 
         {clientId && (
-          <div id="sec-applogin" className="scroll-mt-4">
+          <div id="sec-applogin" className={cn('scroll-mt-4', grp('app'))}>
           <ClientAppLoginCard
             clientId={clientId}
             name={savedName.current}
@@ -1087,7 +1162,7 @@ const EditClientPage: React.FC = () => {
           </div>
         )}
 
-        <SectionCard
+        <SectionCard className={grp('einvoice')}
           title={<SecTitle id="sec-einvoice" index={sectionIndex}>E-invoicing</SecTitle>}
         >
           <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
@@ -1101,7 +1176,7 @@ const EditClientPage: React.FC = () => {
           {clientId && <div className="mt-3"><EinvoiceAlertCard clientId={clientId} /></div>}
         </SectionCard>
 
-        <SectionCard
+        <SectionCard className={grp('status')}
           title={<SecTitle id="sec-flags" index={sectionIndex}>Status & visibility</SecTitle>}
           description="Dates and switches that take this client out of Filing Status or the notices sync."
         >
@@ -1198,8 +1273,8 @@ const EditClientPage: React.FC = () => {
           </div>
         </SectionCard>
 
-        {/* Submit Buttons */}
-        <div className="sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 rounded-md border bg-card/95 px-3 py-2 shadow-md backdrop-blur supports-[backdrop-filter]:bg-card/80">
+        {/* Submit Buttons (the phone has its ActionBar) */}
+        <div className="phone-hide sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 rounded-md border bg-card/95 px-3 py-2 shadow-md backdrop-blur supports-[backdrop-filter]:bg-card/80">
           <span className="mr-auto text-xs text-muted-foreground">
             Saves the client. GST data reminders and annual turnover below save on their own.
           </span>
@@ -1214,9 +1289,11 @@ const EditClientPage: React.FC = () => {
       </form>
 
 
-      {clientId && <div id="sec-reminders" className="scroll-mt-4"><ReminderSettingsCard clientId={clientId} /></div>}
+      {clientId && <div id="sec-reminders" className={cn('scroll-mt-4', grp('reminders'))}><ReminderSettingsCard clientId={clientId} /></div>}
 
-      {clientId && <div id="sec-turnover" className="scroll-mt-4"><AnnualTurnoverCard clientId={clientId} /></div>}
+      {clientId && <div id="sec-turnover" className={cn('scroll-mt-4', grp('turnover'))}><AnnualTurnoverCard clientId={clientId} /></div>}
+      {/* Room for the phone's ActionBar under the last field. */}
+      <div className="phone-only h-24" aria-hidden />
         </div>
       </div>
 
