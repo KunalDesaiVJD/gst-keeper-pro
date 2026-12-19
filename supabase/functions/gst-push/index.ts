@@ -22,7 +22,7 @@
 // -----------------------------------------------------------------------------
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { ALLOW_HEADERS, AuthError, clientInScope, OPERATIONAL_STAFF, requireSession, type Session } from '../_shared/session.ts';
+import { ALLOW_HEADERS, AuthError, clientInScope, OPERATIONAL_STAFF, requireNotPhone, requireSession, type Session } from '../_shared/session.ts';
 
 const HUMONEX_URL = 'https://app.humonex.com/api/v1/gst-push/run';
 
@@ -93,6 +93,8 @@ Deno.serve(async (req: Request) => {
     let session: Session;
     try {
       session = await requireSession(req, payload, { staff: true, forbidden: 'Not authorized to push returns to the GST portal.' });
+      // Never from the phone app (20261219230500): portal work is the desktop's.
+      requireNotPhone(session);
     } catch (e) {
       const status = e instanceof AuthError ? e.status : 500;
       return json({ ok: false, error: e instanceof AuthError ? e.message : 'Who is signed in could not be checked. Try again.' }, status);

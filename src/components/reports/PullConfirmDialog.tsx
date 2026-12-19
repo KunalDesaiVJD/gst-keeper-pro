@@ -19,6 +19,8 @@ import {
 } from '@/lib/pullCoverage';
 import { formatPulledAt } from '@/lib/pullStamp';
 import { describeJob } from '@/utils/gstr2aVs2bReports';
+import { portalAllowed } from '@/lib/device';
+import { DeskOnlyNote } from '@/components/phone/DeskOnlyNote';
 
 export interface PullConfirmState {
   report: ReportDefinition;
@@ -251,16 +253,18 @@ export const PullConfirmDialog: React.FC<PullConfirmDialogProps> = ({ state, loa
           </>
         ) : null}
 
+        {/* Phone app: what is held may be read; a Pull never starts here (the owner, 19 Dec 2026). */}
+        {!portalAllowed() ? <DeskOnlyNote kind="pull" /> : null}
         <DialogFooter className="gap-2">
-          <Button variant="outline" size="sm" onClick={onCancel}>Cancel</Button>
-          <Button
+          <Button variant="outline" size="sm" onClick={onCancel}>{portalAllowed() ? 'Cancel' : 'Close'}</Button>
+          {portalAllowed() && <Button
             size="sm"
             disabled={!state || !plan || !jobs.length || (kind === 'pick' && !pickedCount)}
             onClick={() => { if (state && plan) onConfirm(plan, kind === 'pick' ? { kind, months: months.filter((m) => picked.has(m)) } : { kind } as PullChoice); }}
           >
             <CloudDownload className="mr-1.5 h-3.5 w-3.5" />
             Start pull{jobs.length ? ` (${runsNow} job${runsNow === 1 ? '' : 's'})` : ''}
-          </Button>
+          </Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

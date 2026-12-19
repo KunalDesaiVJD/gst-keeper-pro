@@ -69,6 +69,16 @@ process.stdout.write(law.stdout ?? '');
 process.stderr.write(law.stderr ?? '');
 if (law.status !== 0) { console.error('typecheck: FAILED — the GST law library seed (docs/GST_LAW_LIBRARY.md).'); process.exit(1); }
 
+const phoneCov = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-coverage.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(phoneCov.stdout ?? '');
+process.stderr.write(phoneCov.stderr ?? '');
+if (phoneCov.status !== 0) { console.error('typecheck: FAILED — a route has no phone plan; add it to src/lib/phone/coverage.ts (src/components/phone/README.md).'); process.exit(1); }
+
+const phonePortal = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-portal.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(phonePortal.stdout ?? '');
+process.stderr.write(phonePortal.stderr ?? '');
+if (phonePortal.status !== 0) { console.error('typecheck: FAILED — portal work could start on a phone; send it through the phone guard (src/components/phone/README.md).'); process.exit(1); }
+
 const tsc = spawnSync('npx', ['tsc', '--noEmit', '-p', 'tsconfig.app.json', '--pretty', 'false'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const out = `${tsc.stdout ?? ''}${tsc.stderr ?? ''}`;
 const errors = out.split('\n').filter((l) => /\): error TS\d+:/.test(l)).map((l) => ({ file: l.slice(0, l.indexOf('(')).replace(/\\/g, '/'), line: l }));

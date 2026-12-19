@@ -14,6 +14,7 @@ import {
   helperUpdateStatus, portalLink, requestHelperUpdate, subscribeHelperUpdateStatus, subscribePortalLink,
 } from '@/lib/helperBridge';
 import { compareVersions } from '@/lib/helperLatest';
+import { portalAllowed } from '@/lib/device';
 
 export const HELPER_MAX_SKIPS = 2;
 const SKIPS_KEY = 'gstk_helper_update_skips';
@@ -26,7 +27,12 @@ function writeSkips(n: number) {
   try { if (n > 0) localStorage.setItem(SKIPS_KEY, String(n)); else localStorage.removeItem(SKIPS_KEY); } catch { /* ignore */ }
 }
 
+/** Never on a phone: the Helper is a desktop app, and portal work is desktop only there. */
 export function HelperUpdateGate() {
+  return portalAllowed() ? <HelperUpdateGateDesktop /> : null;
+}
+
+function HelperUpdateGateDesktop() {
   const update = useHelperUpdate();
   const link = useSyncExternalStore(subscribePortalLink, portalLink, portalLink);
   const status = useSyncExternalStore(subscribeHelperUpdateStatus, helperUpdateStatus, helperUpdateStatus);

@@ -33,7 +33,7 @@ import { FirmLogo } from '@/components/brand/FirmLogo';
 import { PortalLinkBadge } from './PortalLinkBadge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
-interface NavItem {
+export interface NavItem {
   label: string;
   path: string;
   icon: React.ReactNode;
@@ -202,7 +202,7 @@ const STAFF_NAV_ITEMS: NavItem[] = [
 // "GST Working" holds the working sheets (and Advances, whose set-offs feed the
 // working). "Returns" holds the return pages themselves. "Builder" holds the
 // /builder workspace and its Reports.
-interface NavGroup {
+export interface NavGroup {
   key: string;
   label: string;
   icon: React.ReactNode;
@@ -211,7 +211,7 @@ interface NavGroup {
   also?: string[];
 }
 
-const NAV_GROUPS: NavGroup[] = [
+export const NAV_GROUPS: NavGroup[] = [
   {
     key: 'gst-working',
     label: 'GST Working',
@@ -236,16 +236,16 @@ const GROUPED_PATHS = new Set(NAV_GROUPS.flatMap((g) => g.paths));
 
 // Every page of the Notices & Litigation module (and its nested routes, such as
 // /notices/:id and /litigation/:id): its one entry is marked on all of them (U-130-3).
-const NOTICES_PATHS = ['/notices-dashboard', '/notices-queue', '/notices-all', '/notices', '/notices-hearings', '/notices-calendar', '/notices-cases', '/notices-case', '/notices-open', '/notices-portal-sync', '/notices-settings', '/refunds',
+export const NOTICES_PATHS = ['/notices-dashboard', '/notices-queue', '/notices-all', '/notices', '/notices-hearings', '/notices-calendar', '/notices-cases', '/notices-case', '/notices-open', '/notices-portal-sync', '/notices-settings', '/refunds',
   '/notices-company-list', '/notices-company', '/notices-case-folder', '/notices-autopilot', '/notices-reply-factory', '/notices-report',
   '/notices-gstin-wise-count', '/refunds-all', '/drc03-all', '/litigation', '/litigation-mis'];
-const onPath = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
+export const onPath = (pathname: string, p: string) => pathname === p || pathname.startsWith(`${p}/`);
 /** A top-level entry is marked on its own page and below it; Notices & Litigation on every page of the module. */
-const isItemActive = (pathname: string, item: NavItem) => (item.path === '/notices-dashboard'
+export const isItemActive = (pathname: string, item: NavItem) => (item.path === '/notices-dashboard'
   ? NOTICES_PATHS.some((p) => onPath(pathname, p))
   : onPath(pathname, item.path));
 
-const getRoleLabel = (role: string) => {
+export const getRoleLabel = (role: string) => {
   switch (role) {
     case 'firm_admin': return 'Firm Admin';
     case 'superadmin': return 'Superadmin (seller)';

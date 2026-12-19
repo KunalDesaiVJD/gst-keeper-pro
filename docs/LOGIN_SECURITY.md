@@ -19,8 +19,9 @@ app `src/lib/authSession.ts`, `src/contexts/AuthContext.tsx`, `src/pages/LoginPa
    right for a nearby time = the phone's clock is off by N minutes; right for no
    time near now = another entry in the app (set-up: delete old entries, scan
    again). The reason is shown to the person and kept in the `totp_failed` detail.
-2. **One sign-in per person.** A new sign-in ends the older one (`auth_sessions`,
-   unique live row per person); the old browser hears it within a minute
+2. **One sign-in per person and device class** (since 19 Dec 2026, §10: one
+   phone and one desktop). A new sign-in ends the older one of the same class (`auth_sessions`,
+   unique live row per person and class); the old browser hears it within a minute
    (`auth_session_status`, every minute and on focus) and says why.
    Ending sessions from User Management (`staff_end_sessions`) still works:
    `auth_session_of` ends a session that began before `profiles.sessions_ended_at`.
@@ -130,3 +131,64 @@ anyone holding the key could set a known hash on an account.
 - Writes: the trigger `a_login_password_guard` refuses any change of a password
   column made directly with the public key (only the password functions may),
   and hashes plain text a new row brings (Add client, bulk add).
+
+## 10. Phone and desktop sessions (19 Dec 2026, `20261219230500`)
+
+The firm decided that the phone app (the PWA) and the desktop app work at the
+same time for the same person, and that the GST portal is never pulled from or
+pushed to from a phone.
+
+- **Two live sessions a person.** `auth_sessions.device_class` is `desktop` or
+  `phone` (every session before this is `desktop`); the unique index
+  `auth_sessions_one_live_per_class_uq` holds one live session per person and
+  class (it replaces `auth_sessions_one_live_uq`). A new sign-in ends only the
+  older session of the same class (`session_replaced`). Ending sessions is
+  unchanged and ends both: Log out everywhere (`staff_end_sessions`), End
+  session (`auth_admin_end_session`) and an authenticator reset.
+- **The request.** `auth-session` 1.2.0 takes `deviceClass: 'phone' | 'desktop'`
+  on `login` (anything else, or none, is `desktop`); the class is kept on the
+  challenge (`auth_login_challenges.device_class`), so `verify` opens a session
+  of the class `login` was given. The `done` answer carries `deviceClass`.
+  Every activity row records it (`auth_login_activity.device_class`, NULL for
+  rows before this and for steps with no person).
+- **Who may use a phone.** The duty "Use the phone app" (`use_phone_app`,
+  Sign-in security group), ticked for every level on day one. After the
+  password, a staff phone sign-in without it is refused (403, event
+  `phone_refused`): "Your role does not include the phone app. Ask the Firm
+  Admin to tick "Use the phone app" for you." Checked by
+  `auth_phone_allowed(kind, user)` (service role only; `gst_user_can`, so a
+  role, an extra or a grant counts). Clients always may. The seller's login
+  holds no duty, so it never signs in on a phone.
+- **No portal work from a phone.** `gst_session_device_class()` answers `phone`
+  / `desktop` for the caller's `x-gst-session` (`desktop` for a paired device's
+  `x-gst-device`, NULL with no session and for internal calls; remembered for
+  one statement like the identity functions). `gst_require_not_phone()`
+  refuses a phone session (42501, hint `phone_portal_refused`): "Pulling from
+  and pushing to the GST portal works only on the desktop with the GST Keeper
+  Helper." It opens every function that queues, runs or records portal work
+  (`autopilot_enqueue`, `portal_job_retry`, `portal_job_answer`,
+  `autopilot_wall_ping`, `mark_filing_pushed`, `filing_record_pull`,
+  `filing_pull_report`, `reco_record_pull`, `reco_pull_failed`, `sync_ingest`,
+  `sync_ingest_applications`, `sync_notice_details`, `portal_email_ingest`,
+  `portal_job_claim`, `portal_job_finish`, `portal_jobs_release`,
+  `autopilot_heartbeat`), and a BEFORE INSERT statement trigger
+  (`a0_phone_portal_guard`) holds `portal_jobs`, `sync_runs`, `sync_run_items`,
+  `vendor_lookup_runs`, `gstr3b_push_versions` and `einvoice_pulls`. The Edge
+  Function `gst-push` refuses a phone session too (`requireNotPhone`,
+  `_shared/session.ts`). A migration that re-creates one of those functions
+  from its text keeps the line `PERFORM public.gst_require_not_phone();` (or
+  runs section 5 of `20261219230500` again).
+- **The IP alert counts desktops.** `ipWarning` and the `many_ips` alert count
+  only desktop sign-ins (`auth_ips_this_year(kind, user, extra_ip,
+  device_class)`; rows before this count as desktop); a phone changes IP
+  address all day. A phone sign-in is never warned or alerted.
+- **Trust this device** is allowed on a phone as on a desktop; the phone app's
+  login page leaves the box unticked by default.
+- **Sign-in security.** `auth_security_overview` gives one row a person: the
+  latest live session, its `session_device_class`, and `live_sessions` (0, 1
+  or 2); `auth_activity_list` returns `device_class`.
+- **Release.** Run the migration before (or with) the merge that deploys
+  `auth-session` 1.2.0. On a database without it the function still signs
+  people in as before (one live session per person, no class written); a phone
+  sign-in of staff is then refused, since `auth_phone_allowed` is missing.
+  Tests: `supabase/tests/full_schema/test_96_phone_sessions.sql`.

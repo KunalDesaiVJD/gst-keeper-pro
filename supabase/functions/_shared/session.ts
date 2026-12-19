@@ -43,6 +43,8 @@ export interface Session {
   sessionId: string;
   /** The raw token, to forward as x-gst-session on the caller's own reads. */
   token: string;
+  /** The device the session was opened on (auth_sessions.device_class, 20261219230500): the phone app or the desktop. */
+  deviceClass?: 'desktop' | 'phone';
 }
 
 /** A refused call: status and a message safe to show the caller. */
@@ -138,12 +140,21 @@ export async function requireSession(req: Request, body?: unknown, opts: Session
   const s: Session = {
     userId: String(row.user_id), kind, level: kind === 'client' ? 'client' : level,
     name: typeof row.display_name === 'string' ? row.display_name : null, sessionId: String(row.id), token,
+    deviceClass: row.device_class === 'phone' ? 'phone' : 'desktop',
   };
   const levels = opts.levels ?? (opts.staff ? OPERATIONAL_STAFF : null);
   if (levels && !(s.level && levels.includes(s.level) && (s.kind === 'staff' || s.level === 'client'))) {
     throw new AuthError(403, opts.forbidden ?? 'You are not allowed to do this.');
   }
   return s;
+}
+
+/** Portal work (pull or push) never starts from the phone app (the firm, 19 Dec 2026). */
+export const PHONE_PORTAL_REFUSED = 'Pulling from and pushing to the GST portal works only on the desktop with the GST Keeper Helper.';
+
+/** Refuses a phone session (403) for portal work; any other session passes. */
+export function requireNotPhone(s: Session): void {
+  if (s.deviceClass === 'phone') throw new AuthError(403, PHONE_PORTAL_REFUSED);
 }
 
 /** The answer for a refused call, in the function's own shape; null for any other error. */

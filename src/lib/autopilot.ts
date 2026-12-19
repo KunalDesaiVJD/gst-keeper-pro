@@ -14,6 +14,8 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { addDays, istToday } from '@/lib/noticeFacts';
 import { fmtDate, fmtDateTime, plural } from '@/lib/noticeFormat';
+import { portalAllowed } from '@/lib/device';
+import { deskOnlyText } from '@/lib/phone/deskOnly';
 
 type Tables = Database['public']['Tables'];
 export type AutopilotSettings = Tables['autopilot_settings']['Row'];
@@ -728,6 +730,8 @@ export async function enqueueJobs(args: {
   origin: 'manual' | 'report' | 'evidence';
   actor: Actor | null;
 }): Promise<EnqueueOutcome> {
+  // Phone app: portal jobs are never queued from a phone (the owner, 19 Dec 2026).
+  if (!portalAllowed()) return failed(deskOnlyText('pull'));
   const { data, error } = await supabase.rpc('autopilot_enqueue', {
     p_client_ids: args.clientIds,
     p_job_type: args.jobType,
@@ -773,6 +777,7 @@ export async function cancelJob(jobId: string, actor: Actor | null): Promise<{ o
 }
 
 export async function retryJob(jobId: string, actor: Actor | null): Promise<EnqueueOutcome> {
+  if (!portalAllowed()) return failed(deskOnlyText('pull'));
   const { data, error } = await supabase.rpc('portal_job_retry', {
     p_job_id: jobId, p_by: uuidOrNull(actor?.id), p_by_name: actor?.firstName ?? null,
   });

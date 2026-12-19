@@ -16,6 +16,7 @@ import { PageLoading } from "@/components/layout/PageLoading";
 import { installDocLinkRewriter } from "@/lib/docLinks";
 import { StaffGuard } from "@/components/guards/StaffGuard";
 import LoginPage from "@/pages/LoginPage";
+import { UpdatePrompt } from "@/components/pwa/UpdatePrompt";
 const AgreementConfirmPage = lazy(() => import("@/pages/AgreementConfirmPage"));
 const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
@@ -82,6 +83,7 @@ const ControlsPage = lazy(() => import("@/pages/ControlsPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const DocumentOpenPage = lazy(() => import("@/pages/DocumentOpenPage"));
 const EngagementLetterPage = lazy(() => import("@/pages/EngagementLetterPage"));
+const MorePage = lazy(() => import("@/pages/MorePage"));
 
 // Every stored file is linked as /d/<id>, never by its storage address.
 installDocLinkRewriter();
@@ -94,6 +96,8 @@ const App = () => (
     <TooltipProvider>
       <ConfirmProvider>
       <Sonner offset={96} />
+      {/* PWA: "New version ready · Reload" when the service worker has a newer build. */}
+      <UpdatePrompt />
       <BrowserRouter>
         <AuthProvider>
           <MonthProvider>
@@ -111,6 +115,8 @@ const App = () => (
                 {/* Protected Routes */}
                 <Route element={<MainLayout />}>
                   <Route path="/dashboard" element={<DashboardPage />} />
+                  {/* The phone app's More tab (a client's Profile tab): every screen, grouped like the sidebar. */}
+                  <Route path="/more" element={<MorePage />} />
                   <Route path="/client-documents" element={<ClientDocumentsPage />} />
                   <Route path="/add-client" element={<StaffGuard><AddClientPage /></StaffGuard>} />
                   <Route path="/edit-client/:clientId" element={<StaffGuard><EditClientPage /></StaffGuard>} />

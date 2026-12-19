@@ -7,6 +7,8 @@
 
 @layer base {
   :root {
+    /* Phone app (PWA): the bottom tab bar, 50 px plus the home indicator (84 on an iPhone). */
+    --phone-tabbar-h: calc(50px + env(safe-area-inset-bottom, 0px));
     /* Primary Brand - Dark Blue (Sidebar) */
     --primary: 220 60% 25%;
     --primary-foreground: 0 0% 100%;

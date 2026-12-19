@@ -1,4 +1,5 @@
 import { lazy, type ComponentType } from "react";
+import { reloadToNewBuild } from "@/lib/pwa/swUpdate";
 
 /**
  * Stale page chunks after a deploy.
@@ -40,7 +41,9 @@ export function reloadOnceForNewBuild(): boolean {
     if ((window as unknown as { __gstkReloaded?: boolean }).__gstkReloaded) return false;
     (window as unknown as { __gstkReloaded?: boolean }).__gstkReloaded = true;
   }
-  window.location.reload();
+  // With the service worker (PWA), a waiting newer build takes over first;
+  // otherwise, or with nothing newer, a plain reload.
+  void reloadToNewBuild().then((ok) => { if (!ok) window.location.reload(); });
   return true;
 }
 

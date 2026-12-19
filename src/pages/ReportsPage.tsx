@@ -12,6 +12,7 @@ import { renderReportToExcel } from '@/utils/allClientsReports';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 import type { PullJob, PullPlan, PullRun, ReportDefinition, ReportUpload } from '@/lib/reportRegistry';
 import { PullConfirmDialog, type PullConfirmState } from '@/components/reports/PullConfirmDialog';
+import { requirePortalDevice } from '@/lib/phone/deskOnly';
 import { coverageStamps, loadPullCoverage, modeWords, monthsRange, runsQueue } from '@/lib/pullCoverage';
 import { REPORTS_CATALOG } from '@/lib/reportsCatalog';
 import { ReportsBrowser } from '@/components/reports/ReportsBrowser';
@@ -189,6 +190,8 @@ const ReportsPage: React.FC = () => {
   // picked months. Nothing is sent to the extension until Start pull.
   const handlePullSection = useCallback(async (report: ReportDefinition, action?: string) => {
     if (!report.pull) return;
+    // Phone app: a Pull never starts on a phone (the owner, 19 Dec 2026).
+    if (!requirePortalDevice('pull')) return;
     if (!selectedClientId && !report.pull.allClients) { toast.error('Select a client first'); return; }
     if (report.pull.needsMonth && selectedPeriods.length === 0) { toast.error('Select a period first'); return; }
     const actorId = user?.id ?? null;
@@ -241,6 +244,7 @@ const ReportsPage: React.FC = () => {
   // the dialog said the next click fetches the rest.
   const startConfirmedPull = useCallback(async (report: ReportDefinition, plan: PullPlan) => {
     setConfirmState(null);
+    if (!requirePortalDevice('pull')) return;
     const actorId = user?.id ?? null;
     setPullingKey(report.key);
     setPullNotice((cur) => (plan.blocked ? { key: report.key, title: report.title, text: plan.blocked } : cur?.key === report.key ? null : cur));

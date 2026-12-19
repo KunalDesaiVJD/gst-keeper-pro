@@ -2,7 +2,7 @@
 // 20261206100000_login_security.sql; read docs/LOGIN_SECURITY.md).
 //
 // Request (POST, JSON) { action, ... }:
-//   login   { identifier, password, deviceId? }  the password (authenticate_staff /
+//   login   { identifier, password, deviceId?, deviceClass? }  the password (authenticate_staff /
 //           authenticate_client, unchanged); then the authenticator code is
 //           asked ({ step: 'totp' }), or set up the first time ({ step:
 //           'enroll', secret, otpauthUri }); a first sign-in still changes
@@ -10,6 +10,7 @@
 //           the authenticator setting is signed in at once ({ step: 'done' })
 //   verify  { challenge, code, deviceId?, trustDevice? }  the 6-digit code:
 //           opens the session; with trustDevice the device is trusted 30 days
+//           (the device class is the one login was given, kept on the challenge)
 // Trusted devices (20261206130000): a device whose id passed the code in the
 // last 30 days skips it (step 'done' straight after the password); the
 // seller's login never does (auth_trust_allowed). The answers 'totp' and
@@ -17,14 +18,22 @@
 //   unlock  { sessionToken, password } the idle lock (5 wrong = signed out)
 //   lock    { sessionToken }           records that the screen locked
 //   logout  { sessionToken }           ends the session
-// One live session per person: a new one ends the old (the old browser hears
-// it within a minute). Each step is logged with the caller's IP address and
-// browser in auth_login_activity. No Supabase JWT (custom sign-in): the
+// Phone and desktop (19 Dec 2026, 20261219230500_phone_app_foundations.sql):
+// deviceClass is 'phone' (the phone app) or 'desktop' (anything else, and
+// when absent). One live session per person AND device class: a new sign-in
+// ends only the older session of the same class (the old browser hears it
+// within a minute), so the phone app and the desktop work side by side. A
+// staff phone sign-in needs the duty "Use the phone app" (auth_phone_allowed,
+// checked right after the password; 403 otherwise); clients always may. The
+// "more than 3 IP addresses this financial year" alert and ipWarning count
+// desktop sign-ins only. The 'done' answer carries deviceClass.
+// Each step is logged with the caller's IP address, browser and device class
+// in auth_login_activity. No Supabase JWT (custom sign-in): the
 // function holds the service role and checks everything itself.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { driftOf, matchStep, newSecret, otpauthUri } from './totp.ts';
 
-export const VERSION = 'auth-session 1.1.0';
+export const VERSION = 'auth-session 1.2.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -43,6 +52,12 @@ const ISSUER = Deno.env.get('AUTH_TOTP_ISSUER') || 'GST Keeper';
 const FIRST_STAFF_PASSWORD = '2026';
 
 type Kind = 'staff' | 'client';
+type DeviceClass = 'desktop' | 'phone';
+/** 'phone' only when the request says so; anything else is the desktop. */
+const deviceClassOf = (v: unknown): DeviceClass => (v === 'phone' ? 'phone' : 'desktop');
+const PHONE_REFUSED = 'Your role does not include the phone app. Ask the Firm Admin to tick "Use the phone app" for you.';
+/** A write naming device_class refused because the database has not had 20261219230500 yet. */
+const noClassColumn = (e: { message?: string } | null) => !!e && /device_class/.test(e.message ?? '');
 type Who = { kind: Kind; id: string; firstName: string; email: string; role: string; userId: string };
 
 const hex = (buf: ArrayBuffer) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -81,28 +96,37 @@ Deno.serve(async (req) => {
   const sb = createClient(Deno.env.get('SUPABASE_URL') ?? '', Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
     { auth: { persistSession: false, autoRefreshToken: false } });
 
-  const log = (e: { kind?: Kind | null; id?: string | null; identifier?: string | null; name?: string | null; event: string; session?: string | null; detail?: string | null }) =>
-    sb.from('auth_login_activity').insert({
+  const log = async (e: { kind?: Kind | null; id?: string | null; identifier?: string | null; name?: string | null; event: string; session?: string | null; detail?: string | null; deviceClass?: DeviceClass | null }) => {
+    const row: Record<string, unknown> = {
       user_kind: e.kind ?? null, user_id: e.id ?? null, identifier: e.identifier ?? null, display_name: e.name ?? null,
       event: e.event, ip, user_agent: ua, session_id: e.session ?? null, detail: e.detail ?? null,
-    }).then(({ error }) => { if (error) console.error('activity log', error.message); });
+      device_class: e.deviceClass ?? null,
+    };
+    let { error } = await sb.from('auth_login_activity').insert(row);
+    if (noClassColumn(error)) {
+      delete row.device_class;
+      ({ error } = await sb.from('auth_login_activity').insert(row));
+    }
+    if (error) console.error('activity log', error.message);
+  };
 
   try {
     switch (str('action')) {
-      case 'login': return await login(sb, str('identifier').trim(), str('password'), await deviceHash(str('deviceId')), ip, ua, log, answer);
+      case 'login': return await login(sb, str('identifier').trim(), str('password'), await deviceHash(str('deviceId')),
+        deviceClassOf(body.deviceClass), ip, ua, log, answer);
       case 'verify': return await verify(sb, str('challenge'), str('code').replace(/\s/g, ''), await deviceHash(str('deviceId')),
         body.trustDevice === true, ip, ua, log, answer);
       case 'unlock': return await unlock(sb, str('sessionToken'), str('password'), log, answer);
       case 'lock': {
         const s = await liveSession(sb, str('sessionToken'));
-        if (s) await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'idle_lock', session: s.id });
+        if (s) await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'idle_lock', session: s.id, deviceClass: s.device_class ?? null });
         return answer(200, { ok: true });
       }
       case 'logout': {
         const s = await liveSession(sb, str('sessionToken'));
         if (s) {
           await sb.from('auth_sessions').update({ ended_at: new Date().toISOString(), ended_reason: 'logout' }).eq('id', s.id).is('ended_at', null);
-          await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'logout', session: s.id });
+          await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'logout', session: s.id, deviceClass: s.device_class ?? null });
         }
         return answer(200, { ok: true });
       }
@@ -114,9 +138,9 @@ Deno.serve(async (req) => {
   }
 });
 
-type Log = (e: { kind?: Kind | null; id?: string | null; identifier?: string | null; name?: string | null; event: string; session?: string | null; detail?: string | null }) => Promise<void>;
+type Log = (e: { kind?: Kind | null; id?: string | null; identifier?: string | null; name?: string | null; event: string; session?: string | null; detail?: string | null; deviceClass?: DeviceClass | null }) => Promise<void>;
 type Answer = (status: number, body: Record<string, unknown>) => Response;
-type SessionRow = { id: string; user_kind: Kind; user_id: string; display_name: string | null; ended_at: string | null; created_at: string; unlock_failures: number };
+type SessionRow = { id: string; user_kind: Kind; user_id: string; display_name: string | null; ended_at: string | null; created_at: string; unlock_failures: number; device_class?: DeviceClass | null };
 
 async function liveSession(sb: SupabaseClient, token: string): Promise<SessionRow | null> {
   if (!token || token.length < 32) return null;
@@ -157,7 +181,7 @@ async function passwordWho(sb: SupabaseClient, identifier: string, password: str
   return null;
 }
 
-async function login(sb: SupabaseClient, identifier: string, password: string, device: string | null, ip: string | null, ua: string | null, log: Log, answer: Answer) {
+async function login(sb: SupabaseClient, identifier: string, password: string, device: string | null, cls: DeviceClass, ip: string | null, ua: string | null, log: Log, answer: Answer) {
   if (!identifier || !password) return answer(400, { error: 'Enter your User ID and password.' });
   const idKey = identifier.slice(0, 120);
   if (await recentFails(sb, 'ip', ip) >= MAX_FAILS_PER_IP || await recentFails(sb, 'identifier', idKey) >= MAX_FAILS_PER_ID) {
@@ -170,6 +194,16 @@ async function login(sb: SupabaseClient, identifier: string, password: string, d
     return answer(401, { error: 'Invalid credentials. Please check your User ID and password.' });
   }
   const { who, firstLogin } = found;
+  // A phone sign-in: staff need the duty "Use the phone app"; clients always may.
+  if (cls === 'phone' && who.kind === 'staff') {
+    const { data: allowed, error: pErr } = await sb.rpc('auth_phone_allowed', { p_user_kind: who.kind, p_user_id: who.id });
+    if (pErr) console.error('phone allowed', pErr.message);
+    if (allowed !== true) {
+      await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'phone_refused', deviceClass: cls,
+        detail: pErr ? 'The phone check failed on the server' : 'No duty: Use the phone app' });
+      return answer(403, { error: PHONE_REFUSED });
+    }
+  }
   if (firstLogin) {
     await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'first_login' });
     return answer(200, { step: 'first_login', kind: who.kind, userId: who.id, firstName: who.firstName });
@@ -180,7 +214,7 @@ async function login(sb: SupabaseClient, identifier: string, password: string, d
     const { data: set } = await sb.from('auth_security_settings').select('client_totp_required').eq('id', 1).maybeSingle();
     needsCode = !!set?.client_totp_required;
   }
-  if (!needsCode) return await openSession(sb, who, ip, ua, log, answer);
+  if (!needsCode) return await openSession(sb, who, cls, ip, ua, log, answer);
 
   const { data: totp } = await sb.from('auth_totp').select('secret, enabled_at, pending_secret, pending_at')
     .eq('user_kind', who.kind).eq('user_id', who.id).maybeSingle();
@@ -192,17 +226,22 @@ async function login(sb: SupabaseClient, identifier: string, password: string, d
       { p_user_kind: who.kind, p_user_id: who.id, p_device_hash: device, p_ip: ip });
     if (tErr) console.error('trusted device', tErr.message);
     if (trusted) {
-      await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'trusted_device_used' });
-      return await openSession(sb, who, ip, ua, log, answer);
+      await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'trusted_device_used', deviceClass: cls });
+      return await openSession(sb, who, cls, ip, ua, log, answer);
     }
   }
   const { data: canTrust } = await sb.rpc('auth_trust_allowed', { p_user_kind: who.kind, p_user_id: who.id });
   const token = randomToken();
-  await sb.from('auth_login_challenges').insert({
+  const challengeRow: Record<string, unknown> = {
     token_hash: await sha256(token), user_kind: who.kind, user_id: who.id, enrol: !enrolled,
-    expires_at: new Date(Date.now() + CHALLENGE_MINUTES * 60_000).toISOString(), ip, user_agent: ua,
-  });
-  await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'password_ok' });
+    expires_at: new Date(Date.now() + CHALLENGE_MINUTES * 60_000).toISOString(), ip, user_agent: ua, device_class: cls,
+  };
+  const { error: chErr } = await sb.from('auth_login_challenges').insert(challengeRow);
+  if (noClassColumn(chErr)) {
+    delete challengeRow.device_class;
+    await sb.from('auth_login_challenges').insert(challengeRow);
+  }
+  await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'password_ok', deviceClass: cls });
   if (enrolled) return answer(200, { step: 'totp', challenge: token, firstName: who.firstName, canTrust: canTrust === true });
 
   // First time: one secret, kept until its first code is checked (a second try shows the same QR).
@@ -228,6 +267,7 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, devic
   }
   const who = await whoOf(sb, ch.user_kind, ch.user_id);
   if (!who) return answer(401, { error: 'Sign in again.', restart: true });
+  const cls = deviceClassOf(ch.device_class);
 
   const { data: totp } = await sb.from('auth_totp').select('secret, enabled_at, pending_secret, last_step')
     .eq('user_kind', ch.user_kind).eq('user_id', ch.user_id).maybeSingle();
@@ -244,7 +284,7 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, devic
     const why = !/^\d{6}$/.test(code) ? 'not six digits'
       : drift !== null ? `phone clock ${drift > 0 ? 'ahead' : 'behind'} about ${minutes} min`
       : 'matches no time near now';
-    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'totp_failed', detail: `Try ${tries} of ${MAX_CODE_TRIES}: ${why}` });
+    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'totp_failed', deviceClass: cls, detail: `Try ${tries} of ${MAX_CODE_TRIES}: ${why}` });
     const left = MAX_CODE_TRIES - tries;
     const hint = drift !== null
       ? `The phone's clock is about ${minutes} minute${minutes === 1 ? '' : 's'} ${drift > 0 ? 'ahead' : 'behind'}. Turn on automatic date and time on the phone, then type the new code.`
@@ -263,7 +303,7 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, devic
   if (ch.enrol) {
     await sb.from('auth_totp').update({ secret, enabled_at: new Date().toISOString(), pending_secret: null, pending_at: null, last_step: step })
       .eq('user_kind', ch.user_kind).eq('user_id', ch.user_id);
-    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'totp_enrolled' });
+    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'totp_enrolled', deviceClass: cls });
   } else {
     await sb.from('auth_totp').update({ last_step: step }).eq('user_kind', ch.user_kind).eq('user_id', ch.user_id);
   }
@@ -275,10 +315,10 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, devic
     if (tErr) console.error('trust device', tErr.message);
     if (typeof until === 'string') {
       trustedUntil = until;
-      await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'trusted_device_added', detail: `Until ${until.slice(0, 10)}` });
+      await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'trusted_device_added', deviceClass: cls, detail: `Until ${until.slice(0, 10)}` });
     }
   }
-  return await openSession(sb, who, ip, ua, log, answer, { trustedUntil });
+  return await openSession(sb, who, cls, ip, ua, log, answer, { trustedUntil });
 }
 
 async function whoOf(sb: SupabaseClient, kind: Kind, id: string): Promise<Who | null> {
@@ -291,32 +331,50 @@ async function whoOf(sb: SupabaseClient, kind: Kind, id: string): Promise<Who | 
   return c ? { kind, id, firstName: c.name, email: c.email || '', role: 'client', userId: c.gstin } : null;
 }
 
-async function openSession(sb: SupabaseClient, who: Who, ip: string | null, ua: string | null, log: Log, answer: Answer,
+async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: string | null, ua: string | null, log: Log, answer: Answer,
   extra: Record<string, unknown> = {}) {
-  // The person's distinct IP addresses this financial year, this one counted.
-  const { data: before } = await sb.rpc('auth_ips_this_year', { p_user_kind: who.kind, p_user_id: who.id, p_extra_ip: null });
-  const prior: string[] = Array.isArray(before) ? before : [];
-  const ips = ip && !prior.includes(ip) ? [...prior, ip] : prior;
+  // The person's distinct desktop IP addresses this financial year, this one
+  // counted (a phone changes IP address all day: never counted, never alerted).
+  let prior: string[] = [];
+  if (cls === 'desktop') {
+    let { data: before, error: ipErr } = await sb.rpc('auth_ips_this_year',
+      { p_user_kind: who.kind, p_user_id: who.id, p_extra_ip: null, p_device_class: 'desktop' });
+    if (ipErr) ({ data: before } = await sb.rpc('auth_ips_this_year', { p_user_kind: who.kind, p_user_id: who.id, p_extra_ip: null }));
+    prior = Array.isArray(before) ? before : [];
+  }
+  const ips = cls === 'desktop' && ip && !prior.includes(ip) ? [...prior, ip] : prior;
 
-  // One sign-in at a time: the older ones end now.
+  // One sign-in at a time on each kind of device: the older one of this class ends now.
   const now = new Date().toISOString();
-  const { data: old } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
-    .eq('user_kind', who.kind).eq('user_id', who.id).is('ended_at', null).select('id, ip');
+  let { data: old, error: endErr } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
+    .eq('user_kind', who.kind).eq('user_id', who.id).eq('device_class', cls).is('ended_at', null).select('id, ip');
+  if (noClassColumn(endErr)) {
+    // A database without 20261219230500: one live session per person, as before.
+    ({ data: old } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
+      .eq('user_kind', who.kind).eq('user_id', who.id).is('ended_at', null).select('id, ip'));
+  }
   for (const o of old ?? []) {
-    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'session_replaced', session: o.id, detail: o.ip ? `Earlier sign-in from ${o.ip}` : null });
+    await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'session_replaced', session: o.id, deviceClass: cls,
+      detail: o.ip ? `Earlier sign-in from ${o.ip}` : null });
   }
   const token = randomToken();
-  const { data: s, error } = await sb.from('auth_sessions').insert({
+  const sessionRow: Record<string, unknown> = {
     token_hash: await sha256(token), user_kind: who.kind, user_id: who.id, display_name: who.firstName, ip, user_agent: ua,
-  }).select('id').single();
+    device_class: cls,
+  };
+  let { data: s, error } = await sb.from('auth_sessions').insert(sessionRow).select('id').single();
+  if (noClassColumn(error)) {
+    delete sessionRow.device_class;
+    ({ data: s, error } = await sb.from('auth_sessions').insert(sessionRow).select('id').single());
+  }
   if (error || !s) {
     console.error('open session', error?.message);
     return answer(409, { error: 'Another sign-in to this account happened at the same moment. Try again.' });
   }
-  await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'login', session: s.id });
+  await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'login', session: s.id, deviceClass: cls });
 
   let ipWarning: { count: number; ips: string[] } | null = null;
-  if (ips.length > IP_ALERT_OVER) {
+  if (cls === 'desktop' && ips.length > IP_ALERT_OVER) {
     ipWarning = { count: ips.length, ips };
     if (ip && !prior.includes(ip)) {
       await sb.from('admin_alerts').insert({
@@ -329,7 +387,7 @@ async function openSession(sb: SupabaseClient, who: Who, ip: string | null, ua: 
   }
 
   return answer(200, {
-    ...extra, step: 'done', sessionToken: token, replaced: (old ?? []).length > 0, ipWarning,
+    ...extra, step: 'done', sessionToken: token, replaced: (old ?? []).length > 0, ipWarning, deviceClass: cls,
     user: { kind: who.kind, id: who.id, firstName: who.firstName, email: who.email, role: who.role, userId: who.userId },
   });
 }
@@ -350,11 +408,11 @@ async function unlock(sb: SupabaseClient, token: string, password: string, log: 
   }
   if (ok) {
     await sb.from('auth_sessions').update({ unlock_failures: 0, last_seen_at: new Date().toISOString() }).eq('id', s.id);
-    await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'unlock', session: s.id });
+    await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'unlock', session: s.id, deviceClass: s.device_class ?? null });
     return answer(200, { ok: true });
   }
   const tries = (s.unlock_failures ?? 0) + 1;
-  await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'unlock_failed', session: s.id, detail: `Try ${tries} of ${MAX_UNLOCK_TRIES}` });
+  await log({ kind: s.user_kind, id: s.user_id, name: s.display_name, event: 'unlock_failed', session: s.id, deviceClass: s.device_class ?? null, detail: `Try ${tries} of ${MAX_UNLOCK_TRIES}` });
   if (tries >= MAX_UNLOCK_TRIES) {
     await sb.from('auth_sessions').update({ unlock_failures: tries, ended_at: new Date().toISOString(), ended_reason: 'unlock_failed' }).eq('id', s.id);
     return answer(401, { error: 'Too many wrong passwords. You have been signed out.', ended: true });

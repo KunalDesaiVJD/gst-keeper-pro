@@ -12,6 +12,8 @@ import type { FetchPlanItem } from './types';
 import type { EvidenceCard } from './evidence';
 import { loadEvidence, type SavedAnnexure } from './load';
 import { fyOfPeriod, isPeriod, periodEndIso, periodStartIso, sortPeriods } from './periods';
+import { portalAllowed } from '@/lib/device';
+import { deskOnlyText } from '@/lib/phone/deskOnly';
 
 export interface SaveOutcome { id: string | null; version: number | null; unchanged: boolean; error?: string }
 
@@ -154,6 +156,8 @@ export interface QueueOutcome { ok: boolean; tone: 'success' | 'info' | 'warning
 /** Queues FETCH_REPORT jobs for one client, one per pull mode with its periods (origin 'evidence'). */
 export async function queueMissing(clientId: string, plan: FetchPlanItem[], actor: { id?: string | null; firstName?: string | null } | null): Promise<QueueOutcome> {
   if (!plan.length) return { ok: true, tone: 'info', text: 'Nothing is missing.' };
+  // Phone app: portal jobs are never queued from a phone (the owner, 19 Dec 2026).
+  if (!portalAllowed()) return { ok: false, tone: 'warning', text: deskOnlyText('pull') };
   const uuid = actor?.id && /^[0-9a-f-]{36}$/i.test(actor.id) ? actor.id : null;
   const total: EnqueueResult = { queued: 0, already: 0, run_id: null, eligible: 0, out_of_scope: 0, skipped: { no_credentials: 0, excluded: 0, inactive: 0 } };
   for (const item of plan) {
