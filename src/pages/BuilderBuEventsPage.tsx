@@ -45,6 +45,8 @@ import {
 import { failedMailWords, mailOutcome, requestsNotOut, unitAsk, valueFromNote } from '@/lib/builderConfirmRules';
 import ApproveClientValuesDialog, { type ApproveRow } from '@/components/builder/ApproveClientValuesDialog';
 import SendAgreementConfirmDialog, { type ConfirmCandidate } from '@/components/builder/SendAgreementConfirmDialog';
+import { useDevice } from '@/lib/device';
+import { BuilderBuEventsPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
 
 interface ProjectRow {
   id: string; client_id: string; name: string; is_metro: boolean; grouping_label: string;
@@ -117,7 +119,7 @@ const emptyEvent = {
 const completionDate = (buDate: string, firstOccupation?: string | null): string =>
   (firstOccupation && firstOccupation < buDate ? firstOccupation : buDate);
 
-const BuilderBuEventsPage: React.FC = () => {
+const BuilderBuEventsPageDesktop: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
@@ -1328,6 +1330,14 @@ const BuilderBuEventsPage: React.FC = () => {
       </Dialog>
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderBuEventsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { projectId } = useParams<{ projectId: string }>();
+  if (isPhoneLayout && projectId) return <BuilderBuEventsPhone projectId={projectId} />;
+  return <BuilderBuEventsPageDesktop />;
 };
 
 export default BuilderBuEventsPage;

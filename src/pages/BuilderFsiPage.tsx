@@ -36,6 +36,8 @@ import {
 } from '@/lib/builderFsiData';
 import { fetchBuilderSettings } from '@/lib/builderSettings';
 import { BRAND } from '@/lib/firmBrand';
+import { useDevice } from '@/lib/device';
+import { BuilderFsiPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
 
 interface ProjectRow {
   id: string; client_id: string; name: string;
@@ -70,7 +72,7 @@ const fmtWhen = (iso: string | null): string => {
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
 };
 
-const BuilderFsiPage: React.FC = () => {
+const BuilderFsiPageDesktop: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
@@ -712,6 +714,14 @@ const BuilderFsiPage: React.FC = () => {
       </Dialog>
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderFsiPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { projectId } = useParams<{ projectId: string }>();
+  if (isPhoneLayout && projectId) return <BuilderFsiPhone projectId={projectId} />;
+  return <BuilderFsiPageDesktop />;
 };
 
 export default BuilderFsiPage;

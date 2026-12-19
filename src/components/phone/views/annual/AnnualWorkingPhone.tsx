@@ -1,0 +1,418 @@
+// Annual return on the phone: one client's working (PArRegister phone 4,
+// PArOverview, PArTables, PArPayables, PArSignoff boards). It lives inside the
+// desktop's own WorkspaceProvider, so every figure is the engine's and every
+// write goes through the same versioned save (update / justify) and the same
+// sign-off functions (signoff / setStatus), which the database checks again.
+// Views, by ?pv=: the working (default), diffs, tables, payables, signoff and
+// step (?ps=<step>). Bulk grids stay on the desktop; pulls and the GSTR-9C
+// JSON for the portal never start here.
+import React, { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { AlertTriangle, CheckCircle2, Lock, MoreHorizontal, ShieldCheck } from 'lucide-react';
+import {
+  ActionBar, ActionSheet, ChipRow, DeskOnlyNote, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, SkeletonList,
+  Stepper, TableCard, type BarAction, type SheetGroup,
+} from '@/components/phone';
+import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
+import ExportMenu from '@/components/gstr9/ExportMenu';
+import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
+import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
+import { useApplicability } from '@/components/gstr9/register/useApplicability';
+import { STEP_META, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
+import { diffStatus, signoffBlockers, T4_ROWS, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
+import { bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
+import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
+import type { BvpDisposition, Tax, ValTax } from '@/lib/gstr9/types';
+import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
+import { STAGE_TONE } from './AnnualRegisterPhone';
+import { inr, NoteField, PhoneSheet, SheetButtons, ToneBadge, type Tone } from '../phase4Ui';
+
+const sumTax = (t: Tax): number => t.i + t.c + t.s + t.x;
+const BADGE_TONE: Record<BadgeTone, Tone> = { success: 'ok', warning: 'warn', destructive: 'bad', info: 'info', secondary: 'muted', outline: 'muted' };
+const DIFF_TONE: Record<DiffStatusKind, Tone> = { recheck: 'warn', open: 'bad', justified: 'info', matched: 'ok', info: 'muted', within: 'muted' };
+
+/** The biggest gap of a line, on the heads that count for it. */
+const gapOf = (d: DiffLine): number => {
+  const heads = d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [];
+  const all = [...heads, ...(d.hasTaxable ? [d.diff.t] : [])];
+  return all.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m), 0);
+};
+
+type View = 'home' | 'diffs' | 'tables' | 'payables' | 'signoff' | 'step';
+
+export const AnnualWorkingPhone: React.FC<{ backTo?: string }> = ({ backTo }) => {
+  const ws = useWorkspace();
+  const [params, setParams] = useSearchParams();
+  const view = (params.get('pv') as View | null) ?? 'home';
+  const go = (v: View, extra?: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    if (v === 'home') { next.delete('pv'); next.delete('ps'); } else next.set('pv', v);
+    Object.entries(extra ?? {}).forEach(([k, val]) => next.set(k, val));
+    setParams(next, { replace: false });
+    window.scrollTo({ top: 0 });
+  };
+
+  if (ws.loading) {
+    return (
+      <PhonePage title={ws.client.name} back={backTo}>
+        <SkeletonList rows={6} />
+      </PhonePage>
+    );
+  }
+  if (view === 'signoff') return <AnnualSignoffView />;
+  if (view === 'diffs') return <DiffsView />;
+  if (view === 'tables') return <TablesView />;
+  if (view === 'payables') return <PayablesView />;
+  if (view === 'step') return <StepView step={(params.get('ps') as StepKey) ?? 'overview'} onGo={go} />;
+  return <HomeView onGo={go} backTo={backTo} />;
+};
+
+// ── The working ──────────────────────────────────────────────────────────
+const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => void; backTo?: string }> = ({ onGo, backTo }) => {
+  const { client, financialYear, workings: w, docs, period, signoffState: s, isStaff, locked, frozen, reviewBlock, saveState, lastSavedAt } = useWorkspace();
+  const { result: app } = useApplicability(client, financialYear);
+  const [more, setMore] = useState(false);
+  const statuses = useMemo(() => stepStatuses(docs, w, period), [docs, w, period]);
+  const open = w.diffs.filter((d) => d.open);
+  const primary = useSignoffPrimary();
+  const step = s.stage === 'locked' ? 3 : s.verified ? 2 : s.prepared ? 1 : 0;
+  const steps = STEP_META.filter((m) => m.key !== 'overview');
+
+  const openStep = (k: StepKey) => {
+    if (k === 'review') onGo('signoff');
+    else if (k === 'payables') onGo('payables');
+    else if (k === 'gstr9' || k === 'gstr9c') onGo('tables', { pt: k });
+    else onGo('step', { ps: k });
+  };
+
+  const sheet: SheetGroup[] = [
+    { key: 'go', label: 'The working', items: [
+      { key: 'signoff', label: 'Sign-off & lock', onSelect: () => onGo('signoff') },
+      { key: 'diffs', label: 'Every difference', onSelect: () => onGo('diffs') },
+      { key: 'tables', label: 'GSTR-9 and 9C tables', onSelect: () => onGo('tables') },
+      { key: 'pay', label: 'Payables & set-off', onSelect: () => onGo('payables') },
+    ] },
+  ];
+
+  const bar: BarAction = primary
+    ? { label: primary.label, onClick: () => onGo('signoff') }
+    : { label: 'Sign-off & lock', onClick: () => onGo('signoff') };
+
+  return (
+    <PhonePage title={client.name} back={backTo}
+      action={<button type="button" onClick={() => setMore(true)} aria-label="More" className="flex h-11 w-11 items-center justify-center"><MoreHorizontal className="h-5 w-5" /></button>}
+      actionBar={isStaff ? <ActionBar primary={bar} secondary={open.length ? { label: `${open.length} open`, onClick: () => onGo('diffs') } : undefined} /> : undefined}
+    >
+      <p className="-mt-1 text-[13px] text-muted-foreground">
+        {client.gstin} · FY {financialYear} · {saveState === 'error' ? 'Not saved' : lastSavedAt ? `Saved ${lastSavedAt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Autosave on'}
+      </p>
+
+      <section className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <ToneBadge tone={STAGE_TONE[s.stage]}>{STAGE_META[s.stage].label}</ToneBadge>
+          {app ? <span className="text-[13px] text-muted-foreground">{app.file9 ? (app.file9c ? 'GSTR-9 + 9C' : 'GSTR-9 only') : 'Not filing'}</span> : null}
+        </div>
+        <p className="mt-2 text-[15px] font-medium">{stageSentence(s, { notes: false })}</p>
+        {isStaff && nextSentence(s) ? <p className="text-[13px] text-muted-foreground">Next: {nextSentence(s)}</p> : null}
+        <Stepper className="mt-3" steps={['Prepare', 'Verify', 'Review & lock']} current={step} />
+      </section>
+
+      {locked ? <Banner icon={<Lock className="h-4 w-4" />}>Locked. Nothing changes until it is unlocked.</Banner>
+        : frozen ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>Verified by {displayName(period?.verified_by_name)}. Frozen for everyone until the verification is withdrawn or it is returned for changes.</Banner>
+          : reviewBlock ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>{reviewBlock}</Banner> : null}
+
+      <KpiTile label="Turnover, Table 5N" value={inr(w.g9.t5.N.t)} sub={`9C 5R unreconciled ${inr(w.gstr9c.t5.R)}`} />
+      <div className="grid grid-cols-2 gap-2">
+        <KpiTile label="Net ITC, 7J" value={inr(sumTax(w.g9.t7J))} />
+        <KpiTile label="Still payable" value={inr(sumTax(w.payables.totals.balance))} onClick={() => onGo('payables')} />
+      </div>
+
+      <ListGroup label={`Open differences · ${open.length}`} aside={<button type="button" className="text-primary" onClick={() => onGo('diffs')}>All {w.diffs.filter((d) => d.requiresReason || d.open).length}</button>}>
+        {open.length ? open.slice(0, 4).map((d) => (
+          <ListRow key={d.key} onClick={() => onGo('diffs', { dk: d.key })} title={d.label}
+            sub={`${STEP_META.find((m) => m.key === d.step)?.label ?? ''} · ${diffStatus(d, w.tolerance).label}`}
+            trailing={<span className="font-semibold">{inr(gapOf(d))}</span>} />
+        )) : <ListRow leading={<CheckCircle2 className="h-5 w-5 text-success" aria-hidden />} title="No open difference" sub="Every line ties, is within tolerance or has its reason" />}
+      </ListGroup>
+
+      <ListGroup label="Steps">
+        {steps.map((m) => {
+          const st = statuses[m.key];
+          const n = w.stepOpen[m.key] ?? 0;
+          return (
+            <ListRow key={m.key} onClick={() => openStep(m.key)} title={`${m.n}. ${m.label}`} sub={st?.detail}
+              trailing={n > 0 ? <ToneBadge tone="bad">{n} open</ToneBadge> : st ? <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> : undefined} />
+          );
+        })}
+      </ListGroup>
+
+      <section className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card px-4 py-3.5">
+        <h2 className="text-[15px] font-semibold">Working papers</h2>
+        <p className="text-xs text-muted-foreground">The same Big4 files as the desktop: W/P refs, preparer and the sign-off sheet.</p>
+        <ExportMenu only={['excel', 'wppdf', 'gstr9pdf', 'noticepdf']} size="default" />
+      </section>
+
+      <ActionSheet open={more} onOpenChange={setMore} title={client.name} groups={sheet} />
+    </PhonePage>
+  );
+};
+
+const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
+  <div role="status" className="flex items-start gap-2 rounded-xl bg-muted px-3.5 py-3 text-[13px] leading-snug">
+    <span className="mt-0.5 flex-none">{icon}</span><span>{children}</span>
+  </div>
+);
+
+// ── One step: what it holds and its differences ──────────────────────────
+const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string, string>) => void }> = ({ step, onGo }) => {
+  const { docs, workings: w, period } = useWorkspace();
+  const meta = STEP_META.find((m) => m.key === step) ?? STEP_META[0];
+  const st = stepStatuses(docs, w, period)[step];
+  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.open || d.mustTie));
+  const [pick, setPick] = useState<DiffLine | null>(null);
+  return (
+    <PhonePage title={`${meta.n}. ${meta.label}`} back>
+      {st ? <KeyValueCard rows={[{ label: 'Status', value: <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> }, { label: 'Holds', value: st.detail }]} /> : null}
+      {step === 'portal' ? <DeskOnlyNote kind="pull" fact="Seeing what was pulled is fine; a Pull starts only on the desktop." /> : null}
+      <ListGroup label={`Differences · ${lines.length}`}>
+        {lines.length ? lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)
+          : <ListRow title="Nothing needs a reason here" sub="Every line ties or is within tolerance" />}
+      </ListGroup>
+      <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">
+        This step&apos;s ledgers and month grids are edited on the desktop. A reason for a difference can be written here.
+      </div>
+      <button type="button" className="text-left text-sm font-medium text-primary" onClick={() => onGo('home')}>Back to the working</button>
+      <RemarkSheet line={pick} onClose={() => setPick(null)} />
+    </PhonePage>
+  );
+};
+
+// ── Differences ──────────────────────────────────────────────────────────
+const DiffRow: React.FC<{ d: DiffLine; onOpen: () => void }> = ({ d, onOpen }) => {
+  const { workings: w } = useWorkspace();
+  const st = diffStatus(d, w.tolerance);
+  const text = d.justification?.text?.trim();
+  return (
+    <ListRow onClick={onOpen} title={d.label}
+      sub={text ? `“${text}”` : `${d.aLabel} − ${d.bLabel}`}
+      trailing={<span className="flex flex-col items-end gap-1"><span className="font-semibold">{inr(gapOf(d))}</span><ToneBadge tone={DIFF_TONE[st.kind]}>{st.label}</ToneBadge></span>} />
+  );
+};
+
+type DiffFilter = 'open' | 'reason' | 'all';
+
+const DiffsView: React.FC = () => {
+  const { workings: w } = useWorkspace();
+  const [params] = useSearchParams();
+  const [filter, setFilter] = useState<DiffFilter>('open');
+  const initial = params.get('dk');
+  const [pick, setPick] = useState<DiffLine | null>(() => (initial ? w.diffs.find((d) => d.key === initial) ?? null : null));
+  const open = w.diffs.filter((d) => d.open);
+  const reasoned = w.diffs.filter((d) => d.requiresReason && !d.open);
+  const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie);
+  const byStep = STEP_META.map((m) => ({ m, lines: shown.filter((d) => d.step === m.key) })).filter((g) => g.lines.length);
+  const blockers = signoffBlockers(w);
+  return (
+    <PhonePage title="Differences" back>
+      <ChipRow label="Show" value={filter} onChange={(k) => setFilter(k as DiffFilter)}
+        chips={[{ key: 'open', label: 'Open', count: open.length }, { key: 'reason', label: 'With a reason', count: reasoned.length }, { key: 'all', label: 'All', count: w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie).length }]} />
+      <p className="px-1 text-xs text-muted-foreground">A books-vs-portal line closes by a tie or a disposition, never by a remark alone.{blockers.length ? ` ${blockers.length} line${blockers.length === 1 ? '' : 's'} hold Verify and Lock.` : ''}</p>
+      {byStep.length ? byStep.map(({ m, lines }) => (
+        <ListGroup key={m.key} label={`${m.n}. ${m.label}`}>
+          {lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)}
+        </ListGroup>
+      )) : <EmptyState title={filter === 'open' ? 'No open difference' : 'Nothing to show'} body="Every line ties, is within tolerance or has its reason." />}
+      <RemarkSheet line={pick} onClose={() => setPick(null)} />
+    </PhonePage>
+  );
+};
+
+/**
+ * A difference's reason (and, for a books-vs-portal line, its one disposition),
+ * saved through the working's own justify (the versioned save the desktop
+ * uses), then read for its GSTR-9 effect as the desktop does. A split across
+ * reasons, a 9C line linked to its form table, a Table 4 pair closed together
+ * and a must-tie line are done on the desktop.
+ */
+const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({ line, onClose }) => {
+  const { justify, readOnly, workings: w } = useWorkspace();
+  const { read } = useRemarkEffects();
+  const d = line ? w.diffs.find((x) => x.key === line.key) ?? line : null;
+  const [draft, setDraft] = useState('');
+  const [disp, setDisp] = useState<BvpDisposition | null>(null);
+  const [seen, setSeen] = useState<string | null>(null);
+  if (d && seen !== d.key) {
+    setSeen(d.key);
+    setDraft(d.justification?.text ?? '');
+    setDisp(dispositionOf(d.justification) ?? null);
+  }
+  if (!d) return <PhoneSheet open={false} onOpenChange={() => onClose()} title="">{null}</PhoneSheet>;
+  const st = diffStatus(d, w.tolerance);
+  const split = !!d.justification?.split?.length;
+  const linked = !!GSTR9C_LINKED_REASONS[d.key];
+  const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
+    ? table4Offsets(w.outward.rows, w.outward.diffTotal, w.tolerance) : null;
+  const paired = !!offsets && offsets.keys.includes(d.key);
+  const desk = d.mustTie ? `It must tie: ${d.mustTie}`
+    : d.key === 'pay.balance' ? 'Record the DRC-03 or GSTR-3B effect on Payables, on the desktop.'
+      : split ? 'This reason is split across dispositions; change it on the desktop.'
+        : linked ? 'This reason is also a GSTR-9C form table text; change it on the desktop.'
+          : null;
+  const options = d.bvp ? bvpDispositionsFor(d.key).filter((o) => !(paired && o.key === 'wrong_row')) : [];
+  const canWrite = !readOnly && !desk;
+  const needDisp = !!d.bvp && d.requiresReason && !disp;
+  const save = () => {
+    justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
+    if (draft.trim() && draft.trim() !== (d.justification?.text ?? '').trim()) void read(d, draft);
+    onClose();
+  };
+  const figure = (v: ValTax) => (d.hasTax ? inr(sumTax(v)) : inr(v.t));
+  return (
+    <PhoneSheet open={!!line} onOpenChange={(o) => { if (!o) { onClose(); setSeen(null); } }} title={d.label}
+      description={<ToneBadge tone={DIFF_TONE[st.kind]}>{st.label}</ToneBadge>}
+      footer={canWrite ? (
+        <>
+          {d.justification?.text ? (
+            <button type="button" disabled={d.justification?.effect?.status === 'applied'} onClick={() => { justify(d.key, '', d.diff); onClose(); }}
+              className="h-12 flex-1 rounded-xl border border-destructive/50 bg-card text-base font-semibold text-destructive disabled:opacity-50">Clear</button>
+          ) : null}
+          <button type="button" onClick={save} disabled={!draft.trim() || needDisp}
+            className="h-12 flex-1 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">Save reason</button>
+        </>
+      ) : undefined}>
+      <KeyValueCard rows={[
+        { label: d.aLabel, value: figure(d.a), numeric: true },
+        { label: d.bLabel, value: figure(d.b), numeric: true },
+        { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
+      ]} />
+      {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
+      {d.bvp && !desk ? (
+        <div role="radiogroup" aria-label="What happened to the difference" className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-medium">What happened to the difference</span>
+          {options.map((o) => (
+            <button key={o.key} type="button" role="radio" aria-checked={disp === o.key} disabled={!canWrite} onClick={() => setDisp(o.key)}
+              className={`flex min-h-[48px] flex-col rounded-xl border px-3 py-2 text-left ${disp === o.key ? 'border-primary bg-primary/10' : 'border-border bg-card'}`}>
+              <span className="text-[15px] font-medium">{o.label}</span>
+              <span className="text-xs text-muted-foreground">{o.hint}</span>
+            </button>
+          ))}
+          {d.bvp.problem && d.requiresReason ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
+          {paired ? <p className="text-xs text-muted-foreground">Closing it with the row that offsets it is done on the desktop.</p> : null}
+        </div>
+      ) : null}
+      {canWrite ? (
+        <NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} />
+      ) : d.justification?.text ? (
+        <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
+      ) : null}
+      {d.justification?.effect ? (
+        <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.</p>
+      ) : null}
+      {readOnly ? <p className="text-xs text-muted-foreground">Read only: the working is locked, verified, under review or with someone else.</p> : null}
+    </PhoneSheet>
+  );
+};
+
+// ── GSTR-9 and 9C tables (read only) ─────────────────────────────────────
+const T4_LETTER: Record<string, string> = Object.fromEntries(T4_ROWS.map((r) => [r.table.slice(1), r.label]));
+
+const TablesView: React.FC = () => {
+  const { workings: w, client, financialYear, filedG9 } = useWorkspace();
+  const { result: app } = useApplicability(client, financialYear);
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<'gstr9' | 'gstr9c'>(params.get('pt') === 'gstr9c' ? 'gstr9c' : 'gstr9');
+  const t4 = (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'G1', 'H', 'I', 'J', 'K', 'L', 'M', 'N'] as const).map((k) => ({ k, v: w.g9.t4[k] }));
+  const t7 = (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const).map((k) => ({ k, v: w.g9.t7[k] }));
+  const hsn = w.g9.t17;
+  const hsnTotal = hsn.reduce((s, r) => s + (Number(r.taxable) || 0), 0);
+  const target = w.g9.t5.N.t - w.g9.t5.F.t;
+  const c5 = w.gstr9c.t5;
+  const n = (x: number) => x.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  return (
+    <PhonePage title={tab === 'gstr9' ? 'GSTR-9' : 'GSTR-9C'} back>
+      <ChipRow label="Return" value={tab} onChange={(k) => setTab(k as 'gstr9' | 'gstr9c')} chips={[{ key: 'gstr9', label: 'GSTR-9' }, ...(app?.file9c !== false ? [{ key: 'gstr9c' as const, label: 'GSTR-9C' }] : [])]} />
+      {tab === 'gstr9' ? (
+        <>
+          <TableCard title="Table 4 · outward, tax payable" rowKey={(r) => r.k} rows={t4}
+            columns={[
+              { key: 'row', header: 'Row', cell: (r) => `4${r.k}` },
+              { key: 't', header: 'Taxable', numeric: true, cell: (r) => n(r.v.t) },
+              { key: 'i', header: 'IGST', numeric: true, cell: (r) => n(r.v.i) },
+              { key: 'c', header: 'CGST', numeric: true, cell: (r) => n(r.v.c) },
+              { key: 's', header: 'SGST', numeric: true, cell: (r) => n(r.v.s) },
+            ]}
+            footer={`4A: ${T4_LETTER.A ?? ''}. Scroll sideways for the tax heads.`} />
+          <KeyValueCard title="Table 5 · turnover" rows={[
+            { label: '5F Non-GST supply', value: inr(w.g9.t5.F.t), numeric: true },
+            { label: '5N Turnover', value: inr(w.g9.t5.N.t), numeric: true },
+          ]} />
+          <TableCard title="Table 7 · ITC reversed" rowKey={(r) => r.k} rows={t7}
+            columns={[
+              { key: 'row', header: 'Row', cell: (r) => `7${r.k}` },
+              { key: 'i', header: 'IGST', numeric: true, cell: (r) => n(r.v.i) },
+              { key: 'c', header: 'CGST', numeric: true, cell: (r) => n(r.v.c) },
+              { key: 's', header: 'SGST', numeric: true, cell: (r) => n(r.v.s) },
+            ]}
+            footer={`7I total ${inr(sumTax(w.g9.t7I))} · 7J net ITC ${inr(sumTax(w.g9.t7J))}`} />
+          <TableCard title={`Table 17 · HSN, outward · ${hsn.length} rows`} rowKey={(r) => r.id} rows={hsn}
+            columns={[
+              { key: 'hsn', header: 'HSN', cell: (r) => r.hsn || 'No code' },
+              { key: 'rate', header: 'Rate', numeric: true, cell: (r) => (r.rate === null ? '' : `${r.rate}%`) },
+              { key: 't', header: 'Taxable', numeric: true, cell: (r) => n(Number(r.taxable) || 0) },
+            ]}
+            footer={`HSN total ${inr(hsnTotal)} against 5N less 5F ${inr(target)}${Math.abs(hsnTotal - target) >= 1 ? `: gap ${inr(target - hsnTotal)}` : ': ties'}. Mark prepared, Verify and Lock wait for this tie.`} />
+          <p className="px-1 text-xs text-muted-foreground">Tables are filled from the steps; the few typed cells and many HSN rows are edited on the desktop.</p>
+        </>
+      ) : (
+        <>
+          <KeyValueCard title="Table 5 · turnover" rows={[
+            { label: '5P Turnover, books', value: inr(c5.P), numeric: true },
+            { label: '5Q As per GSTR-9', value: inr(c5.Q), numeric: true },
+            { label: '5R Unreconciled', value: <span className="font-semibold">{inr(c5.R)}</span>, numeric: true },
+          ]} note={filedG9 ? 'Ties are read from the filed GSTR-9 pulled from the portal.' : 'Provisional: the filed GSTR-9 is not pulled yet; 5Q shows this working’s GSTR-9.'} />
+          <DeskOnlyNote kind="push" fact="The GSTR-9C JSON for the portal is made on the desktop, from the GSTR-9C step’s Portal JSON tab." />
+          <DeskOnlyNote kind="pull" fact={filedG9 ? 'Filed GSTR-9 pulled.' : 'Filed GSTR-9 not pulled yet.'} />
+        </>
+      )}
+    </PhonePage>
+  );
+};
+
+// ── Payables & set-off (read only) ───────────────────────────────────────
+const PayablesView: React.FC = () => {
+  const { workings: w, setOffs } = useWorkspace();
+  const p = w.payables;
+  const payable = sumTax(p.totals.payable);
+  const set = sumTax(p.totals.setOff);
+  const balance = sumTax(p.totals.balance);
+  const lines = (['output', 'input'] as const).flatMap((side) => p[side].components.filter((c) => Math.abs(sumTax(c.value)) >= 0.5).map((c) => ({ side, ...c })));
+  const live = setOffs.filter((x) => !x.deletedAt);
+  return (
+    <PhonePage title="Payables" back>
+      <KpiTile label={balance > 0.5 ? 'Still payable · holds Review & lock' : 'Still payable'} value={<span className={balance > 0.5 ? 'text-destructive' : undefined}>{inr(balance)}</span>}
+        sub={`${inr(set)} of ${inr(payable)} set off`} />
+      <ListGroup label={`What makes it up · ${lines.length}`}>
+        {lines.length ? lines.map((l) => (
+          <ListRow key={`${l.side}.${l.key}`} title={`${l.side === 'output' ? 'Output' : 'Input'} · ${l.label}`} trailing={<span className="font-semibold">{inr(sumTax(l.value))}</span>} />
+        )) : <ListRow title="Nothing payable" sub="Output and input both net to nil or excess" />}
+      </ListGroup>
+      <ListGroup label={`Set off · ${live.length}`}>
+        {live.length ? live.map((x) => (
+          <ListRow key={x.id} title={`${x.method === 'drc03' ? 'DRC-03' : 'GSTR-3B effect'}${x.reference ? ` · ${x.reference}` : ''}`}
+            sub={[x.side === 'output' ? 'Output' : 'Input', x.gstr3bPeriod, x.docDate].filter(Boolean).join(' · ')}
+            trailing={<span className="font-semibold">{inr(sumTax(x.tax))}</span>} />
+        )) : <ListRow title="No set-off recorded yet" />}
+      </ListGroup>
+      {p.notCarried.length ? (
+        <div role="note" className="flex items-start gap-2 rounded-xl bg-warning/15 px-3.5 py-3 text-[13px]">
+          <AlertTriangle className="mt-0.5 h-4 w-4 flex-none" aria-hidden />
+          <span>{p.notCarried.map((x) => x.label).join(', ')}: computed but not carried to Payables.</span>
+        </div>
+      ) : null}
+      <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">
+        A set-off is recorded on the desktop, against a DRC-03 pulled from the portal or a GSTR-3B effect with its copy.
+      </div>
+    </PhonePage>
+  );
+};

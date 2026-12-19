@@ -20,6 +20,8 @@ import { RREP_COMMERCIAL_THRESHOLD, formatPct, formatSqM, testRrep } from '@/uti
 import BuilderProjectSettingsDialog, {
   type BuilderProjectFormRow,
 } from '@/components/builder/BuilderProjectSettingsDialog';
+import { useDevice } from '@/lib/device';
+import { BuilderProjectsPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 type ProjectRow = BuilderProjectFormRow;
 
@@ -37,7 +39,7 @@ interface AreaRow {
  * commercial units are taxed at 7.5% with no credit or at 18% with proportionate
  * credit, so it is surfaced on the list rather than buried in the detail page.
  */
-const BuilderProjectsPage: React.FC = () => {
+const BuilderProjectsPageDesktop: React.FC = () => {
   const navigate = useNavigate();
   const openProject = useOpenBuilderProject();
   const embedded = useBuilderEmbedded();
@@ -269,6 +271,12 @@ const BuilderProjectsPage: React.FC = () => {
       />
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderProjectsPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <BuilderProjectsPhone /> : <BuilderProjectsPageDesktop />;
 };
 
 export default BuilderProjectsPage;

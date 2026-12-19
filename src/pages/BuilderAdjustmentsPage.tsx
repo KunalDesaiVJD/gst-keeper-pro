@@ -51,6 +51,8 @@ import { drc03Table } from '@/utils/builderReportTables';
 import { downloadReportXlsx } from '@/lib/reportExport/excel';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
 import type { Drc03Report } from '@/lib/builderReportData';
+import { useDevice } from '@/lib/device';
+import { BuilderAdjustmentsPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
 
 interface ProjectRow {
   id: string; client_id: string; name: string; is_metro: boolean;
@@ -124,7 +126,7 @@ interface Props {
   focusAction?: 'creditNote' | 'reRate' | 'bounceReversal' | 'convert' | 'cancelBooking';
 }
 
-const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) => {
+const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusAction }) => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
   const navigate = useNavigate();
@@ -2214,6 +2216,14 @@ const BuilderAdjustmentsPage: React.FC<Props> = ({ focusUnitId, focusAction }) =
       </Dialog>
     </div>
   );
+};
+
+/** Below 768 px the phone view (phone app, phase 4); the desktop page otherwise. */
+const BuilderAdjustmentsPage: React.FC<Props> = (props) => {
+  const { isPhoneLayout } = useDevice();
+  const { projectId } = useParams<{ projectId: string }>();
+  if (isPhoneLayout && projectId) return <BuilderAdjustmentsPhone projectId={projectId} />;
+  return <BuilderAdjustmentsPageDesktop {...props} />;
 };
 
 export default BuilderAdjustmentsPage;
