@@ -2022,10 +2022,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": "Each employee gets a role, any extra permissions you give them, and, if you choose, only the clients allotted to them",
   "tabs": [],
   "buttons": [
+   "Cancel",
+   "Save",
    "Add",
    "Delete",
-   "Save",
-   "Cancel",
    "Same as filed"
   ],
   "sections": []
@@ -2115,10 +2115,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": "User Control",
     "tabs": [],
     "buttons": [
+     "Cancel",
+     "Save",
      "Add",
      "Delete",
-     "Save",
-     "Cancel",
      "Untick",
      "Refresh",
      "Reset authenticator",

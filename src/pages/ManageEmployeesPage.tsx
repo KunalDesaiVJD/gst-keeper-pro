@@ -32,6 +32,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import SuperadminPasswordDialog from '@/components/dialogs/SuperadminPasswordDialog';
 import { addStaffLevel, removeStaff, STAFF_LEVEL_LABEL } from '@/lib/staffLevels';
+import { useDevice } from '@/lib/device';
+import EmployeesPhone from '@/pages/phone/admin/EmployeesPhone';
 
 
 interface Employee {
@@ -62,6 +64,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
   // the closing dialog does not hand focus back to its trigger behind it.
   const passwordNext = useRef(false);
   const confirm = useConfirm();
+  const { isPhoneLayout } = useDevice();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -244,6 +247,41 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
   // Kept after all hook declarations so hook order stays stable (Rules of Hooks).
   if (!canManageEmployees()) {
     return <Navigate to="/dashboard" replace />;
+  }
+
+  const passwordDialog = (
+    <>
+      <SuperadminPasswordDialog
+        open={!!passwordAsk}
+        title={passwordAsk?.title ?? ''}
+        confirmText={passwordAsk?.confirmText}
+        onOpenChange={(open) => { if (!open) setPasswordAsk(null); }}
+        onConfirm={async (password) => {
+          if (!passwordAsk) return false;
+          try {
+            await passwordAsk.run(password);
+            return true;
+          } catch (error) {
+            toast.error('Not done: ' + (error instanceof Error ? error.message : String(error)));
+            return false;
+          }
+        }}
+      />
+    </>
+  );
+
+  if (isPhoneLayout && !embedded) {
+    return (
+      <EmployeesPhone
+        loading={isLoading} employees={employees} positions={positions}
+        canChangeLevel={canChangeStaffLevel()} canPickRole={canManagePositions()}
+        addOpen={showAddDialog} onAddOpen={setShowAddDialog}
+        draft={newEmployee} onDraft={setNewEmployee}
+        submitting={isSubmitting} onAdd={() => void handleAddEmployee()}
+        onRemove={(e) => void handleDeleteEmployee(e)}
+        passwordDialog={passwordDialog}
+      />
+    );
   }
 
   const content = (
@@ -434,22 +472,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
           )}
         </CardContent>
       </Card>
-      <SuperadminPasswordDialog
-        open={!!passwordAsk}
-        title={passwordAsk?.title ?? ''}
-        confirmText={passwordAsk?.confirmText}
-        onOpenChange={(open) => { if (!open) setPasswordAsk(null); }}
-        onConfirm={async (password) => {
-          if (!passwordAsk) return false;
-          try {
-            await passwordAsk.run(password);
-            return true;
-          } catch (error) {
-            toast.error('Not done: ' + (error instanceof Error ? error.message : String(error)));
-            return false;
-          }
-        }}
-      />
+      {passwordDialog}
     </>
   );
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   BriefcaseBusiness, Building2, Copy, History, ListChecks, Loader2, LockKeyhole, Plus, PlusCircle, Save, Search, Shield, Sparkles,
@@ -34,6 +34,8 @@ import { setStaffLevel, STAFF_LEVEL_LABEL, type StaffLevel } from '@/lib/staffLe
 import ClientAccessTab from '@/components/userControl/ClientAccessTab';
 import SignInSecurityTab from '@/components/userControl/SignInSecurityTab';
 import RolesDutiesTab from '@/components/userControl/RolesDutiesTab';
+import { useDevice } from '@/lib/device';
+import UserControlPhone from '@/pages/phone/admin/UserControlPhone';
 
 /**
  * User Control — roles plus extra permissions.
@@ -120,6 +122,8 @@ interface UserControlPageProps {
 const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) => {
   const { user, can, canManagePositions, canChangeStaffLevel } = useAuth();
   const confirm = useConfirm();
+  const { isPhoneLayout } = useDevice();
+  const [params, setParams] = useSearchParams();
   // A level change waiting for the Firm Admin's password (staff_set_level).
   const [levelAsk, setLevelAsk] = useState<{ person: Staff; level: StaffLevel } | null>(null);
   // Set while the level list closes to make way for the password prompt, so
@@ -201,6 +205,9 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  // Phone: the role open is the one ?role= names (the phone's back closes it).
+  const roleParam = isPhoneLayout ? params.get('role') : null;
+  useEffect(() => { if (isPhoneLayout) setSelectedId(roleParam ?? ''); }, [isPhoneLayout, roleParam]);
 
   const selected = positions.find((p) => p.id === selectedId) || null;
 
@@ -422,6 +429,112 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
   const dlgRoleName = extraFor?.position_id ? positionById.get(extraFor.position_id)?.name : undefined;
   const dlgUnknown = [...extraDraft].filter((k) => !KNOWN.has(k));
   const dlgTotal = new Set([...dlgRole, ...extraDraft]).size;
+
+  const dialogs = (
+    <>
+      <Dialog open={!!extraFor} onOpenChange={(open) => { if (!open) setExtraFor(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{extraFor?.first_name}: extra permissions</DialogTitle>
+            <DialogDescription>
+              {dlgRoleName
+                ? <>Ticked and greyed out comes with the role <b>{dlgRoleName}</b>. Tick anything else {extraFor?.first_name} needs.</>
+                : <>{extraFor?.first_name} has no role. Tick what they need, or give them a role on the People tab.</>}
+            </DialogDescription>
+          </DialogHeader>
+          <PermissionPicker
+            isOn={(k) => dlgRole.has(k) || extraDraft.has(k)}
+            isLocked={(k) => dlgRole.has(k)}
+            isExtra={(k) => !dlgRole.has(k) && extraDraft.has(k)}
+            onChange={(keys, on) => {
+              // Linked against everything the person holds; only what the role does not give is an extra.
+              // A person whose role names no screen opens every screen, so an extra never limits them to one.
+              const all = new Set([...dlgRole, ...extraDraft]);
+              const r = applyKeyChange(all, keys.filter((k) => !dlgRole.has(k)), on, !opensEveryScreen(dlgRole) || [...extraDraft].some(isScreenKey));
+              setExtraDraft(new Set([...r.next].filter((k) => !dlgRole.has(k))));
+              announceLinks(r.alsoOn, r.alsoOff.filter((k) => !dlgRole.has(k)));
+            }}
+          />
+          {opensEveryScreen(dlgRole) && [...extraDraft].some(isScreenKey) && (
+            <Note tone="warn">
+              {dlgRoleName ? `The role ${dlgRoleName} names no screen` : `${extraFor?.first_name} has no role`}, so the screens ticked
+              here are the only ones {extraFor?.first_name} will open. Untick them to let {extraFor?.first_name} open every screen.
+            </Note>
+          )}
+          {dlgUnknown.length > 0 && (
+            <Note tone="warn">
+              Also held, but no longer checked anywhere in the app: {dlgUnknown.join(', ')}.{' '}
+              <button
+                type="button" className="text-primary hover:underline"
+                onClick={() => setExtraDraft(new Set([...extraDraft].filter((k) => KNOWN.has(k))))}
+              >
+                Remove
+              </button>
+            </Note>
+          )}
+          <DialogFooter className="items-center gap-2 sm:justify-between">
+            <span className="text-xs text-muted-foreground">
+              {dlgTotal} permission{dlgTotal === 1 ? '' : 's'} in all
+              {' '}({dlgRole.size} from the role, {[...extraDraft].filter((k) => !dlgRole.has(k)).length} extra)
+            </span>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setExtraFor(null)}>Cancel</Button>
+              <Button size="sm" className={WS_BTN} onClick={() => void saveExtras()} disabled={extraSaving}>
+                {extraSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <SuperadminPasswordDialog
+        open={!!levelAsk}
+        title={levelAsk ? `Make ${levelAsk.person.first_name} ${isGstManagerLevel(levelAsk.level) ? 'a GST Manager' : 'an Employee'}` : ''}
+        confirmText="Change level"
+        onOpenChange={(open) => { if (!open) setLevelAsk(null); }}
+        onConfirm={changeLevel}
+      />
+    </>
+  );
+
+  if (isPhoneLayout) {
+    const nameFor = (id: string | null) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : '—');
+    const setParam = (k: string, v: string | null) => {
+      const next = new URLSearchParams(params);
+      if (v) next.set(k, v); else next.delete(k);
+      setParams(next, { replace: !v });
+      if (!v && k === 'role') setSelectedId('');
+    };
+    return (
+      <>
+        <UserControlPhone
+          loading={loading}
+          tab={(tab === 'people' || tab === 'positions' || tab === 'clients' || (tab === 'security' && canSeeSecurity)) ? tab : 'people'}
+          onTab={(t) => setTab(t)}
+          canSeeSecurity={canSeeSecurity}
+          staff={staff} positions={positions} grants={grants} extras={extras} extrasReady={extrasReady}
+          holders={holders} canChangeLevel={canChangeStaffLevel()} can={(d) => can(d)}
+          personId={params.get('person')} onPerson={(id) => setParam('person', id)}
+          roleId={params.get('role')} onRole={(id) => { if (id) setSelectedId(id); setParam('role', id); }}
+          onAssign={(s, pos) => void assign(s, pos)}
+          onAskLevel={(s, level) => setLevelAsk({ person: s, level })}
+          onExtras={openExtras}
+          draftKeys={draft && selected && selected.id === params.get('role') ? draft.keys : null}
+          onDraftKeys={(keys) => { if (draft) setDraft({ ...draft, keys }); }}
+          saving={saving}
+          onSaveRole={() => void savePosition()}
+          onDiscardRole={() => { if (selected) setDraft({ name: selected.name, description: selected.description || '', keys: new Set(grants[selected.id] || []) }); }}
+          onRetireRole={() => void toggleActive()}
+          onDeleteRole={() => void deletePosition()}
+          newName={newName} onNewName={setNewName} startFrom={startFrom} onStartFrom={setStartFrom}
+          onCreateRole={() => void createPosition()}
+          clientsTab={<ClientAccessTab people={employees} actorId={user?.id || ''} nameOf={nameFor} />}
+          securityTab={canSeeSecurity ? <SignInSecurityTab /> : null}
+        />
+        {dialogs}
+      </>
+    );
+  }
 
   return (
     <div className={embedded ? 'space-y-3' : WS_PAGE}>
@@ -875,68 +988,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false }) =
         </SectionCard>
       )}
 
-      <Dialog open={!!extraFor} onOpenChange={(open) => { if (!open) setExtraFor(null); }}>
-        <DialogContent className="max-h-[90vh] max-w-3xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{extraFor?.first_name}: extra permissions</DialogTitle>
-            <DialogDescription>
-              {dlgRoleName
-                ? <>Ticked and greyed out comes with the role <b>{dlgRoleName}</b>. Tick anything else {extraFor?.first_name} needs.</>
-                : <>{extraFor?.first_name} has no role. Tick what they need, or give them a role on the People tab.</>}
-            </DialogDescription>
-          </DialogHeader>
-          <PermissionPicker
-            isOn={(k) => dlgRole.has(k) || extraDraft.has(k)}
-            isLocked={(k) => dlgRole.has(k)}
-            isExtra={(k) => !dlgRole.has(k) && extraDraft.has(k)}
-            onChange={(keys, on) => {
-              // Linked against everything the person holds; only what the role does not give is an extra.
-              // A person whose role names no screen opens every screen, so an extra never limits them to one.
-              const all = new Set([...dlgRole, ...extraDraft]);
-              const r = applyKeyChange(all, keys.filter((k) => !dlgRole.has(k)), on, !opensEveryScreen(dlgRole) || [...extraDraft].some(isScreenKey));
-              setExtraDraft(new Set([...r.next].filter((k) => !dlgRole.has(k))));
-              announceLinks(r.alsoOn, r.alsoOff.filter((k) => !dlgRole.has(k)));
-            }}
-          />
-          {opensEveryScreen(dlgRole) && [...extraDraft].some(isScreenKey) && (
-            <Note tone="warn">
-              {dlgRoleName ? `The role ${dlgRoleName} names no screen` : `${extraFor?.first_name} has no role`}, so the screens ticked
-              here are the only ones {extraFor?.first_name} will open. Untick them to let {extraFor?.first_name} open every screen.
-            </Note>
-          )}
-          {dlgUnknown.length > 0 && (
-            <Note tone="warn">
-              Also held, but no longer checked anywhere in the app: {dlgUnknown.join(', ')}.{' '}
-              <button
-                type="button" className="text-primary hover:underline"
-                onClick={() => setExtraDraft(new Set([...extraDraft].filter((k) => KNOWN.has(k))))}
-              >
-                Remove
-              </button>
-            </Note>
-          )}
-          <DialogFooter className="items-center gap-2 sm:justify-between">
-            <span className="text-xs text-muted-foreground">
-              {dlgTotal} permission{dlgTotal === 1 ? '' : 's'} in all
-              {' '}({dlgRole.size} from the role, {[...extraDraft].filter((k) => !dlgRole.has(k)).length} extra)
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setExtraFor(null)}>Cancel</Button>
-              <Button size="sm" className={WS_BTN} onClick={() => void saveExtras()} disabled={extraSaving}>
-                {extraSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save
-              </Button>
-            </div>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <SuperadminPasswordDialog
-        open={!!levelAsk}
-        title={levelAsk ? `Make ${levelAsk.person.first_name} ${isGstManagerLevel(levelAsk.level) ? 'a GST Manager' : 'an Employee'}` : ''}
-        confirmText="Change level"
-        onOpenChange={(open) => { if (!open) setLevelAsk(null); }}
-        onConfirm={changeLevel}
-      />
+      {dialogs}
     </div>
   );
 };

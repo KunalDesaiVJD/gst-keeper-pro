@@ -87,14 +87,14 @@ export const PHONE_COVERAGE: Record<string, PhoneCoverage> = {
   '/builder-dastavej': { phase: 4, status: 'pending', title: 'Builder' },
   '/builder-reports': { phase: 4, status: 'pending', title: 'Builder reports' },
   // Reports, Settings and the administrator's screens.
-  '/reports': { phase: 5, status: 'pending', title: 'Reports' },
-  '/manage-masters': { phase: 5, status: 'pending', title: 'Masters' },
-  '/manage-employees': { phase: 5, status: 'pending', title: 'Employees' },
-  '/user-control': { phase: 5, status: 'pending', title: 'User control' },
-  '/subscriptions': { phase: 5, status: 'pending', title: 'Subscriptions' },
-  '/settings': { phase: 5, status: 'pending', title: 'Settings' },
-  '/change-history': { phase: 5, status: 'pending', title: 'Change history' },
-  '/controls': { phase: 5, status: 'pending', title: 'Controls' },
+  '/reports': { phase: 5, status: 'phone', title: 'Reports' },
+  '/manage-masters': { phase: 5, status: 'phone', title: 'Masters' },
+  '/manage-employees': { phase: 5, status: 'phone', title: 'Employees' },
+  '/user-control': { phase: 5, status: 'phone', title: 'User control' },
+  '/subscriptions': { phase: 5, status: 'phone', title: 'Subscriptions' },
+  '/settings': { phase: 5, status: 'phone', title: 'Settings' },
+  '/change-history': { phase: 5, status: 'phone', title: 'Change history' },
+  '/controls': { phase: 5, status: 'phone', title: 'Controls' },
 };
 
 /** The registry's entry for an address (its route pattern matched), or null. */

@@ -1,7 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { isFirmAdminLevel, isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useDevice } from '@/lib/device';
+import { getRoleLabel } from '@/components/layout/Sidebar';
+import SettingsPhone, { type SettingsView } from '@/pages/phone/admin/SettingsPhone';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -49,6 +52,8 @@ const RequiredMark: React.FC = () => (
 const SettingsPage: React.FC = () => {
   const { user, can, canManageEmployees, canManagePositions, isStaffRole } = useAuth();
   const navigate = useNavigate();
+  const { isPhoneLayout } = useDevice();
+  const [params, setParams] = useSearchParams();
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -260,6 +265,38 @@ const SettingsPage: React.FC = () => {
   const confirmMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
   const employeePasswordTooShort =
     employeeNewPassword.length > 0 && employeeNewPassword.length < 8;
+
+  if (isPhoneLayout) {
+    const v = params.get('view');
+    const view: SettingsView = v === 'account' || v === 'passwords' || v === 'firm' || v === 'assistant' || v === 'helper' ? v : 'home';
+    return (
+      <SettingsPhone
+        view={view}
+        onView={(next) => setParams(next && next !== 'home' ? { view: next } : {})}
+        staff={isStaffRole()}
+        user={user ? { firstName: user.firstName, email: user.email, roleLabel: getRoleLabel(user.role) } : null}
+        show={{
+          passwords: canManageEmployees(), employees: canManageEmployees(), userControl: canManagePositions(),
+          masters: isStaffRole(), reminders: isStaffRole(), controls: isStaffRole(), assistant: isStaffRole(),
+          firm: can('manage_firm_settings'), helper: can('helper_captcha_key_manage'),
+          security: canManagePositions() && can('view_signin_security'),
+        }}
+        current={currentPassword} onCurrent={setCurrentPassword}
+        next={newPassword} onNext={setNewPassword}
+        again={confirmPassword} onAgain={setConfirmPassword}
+        changing={isChangingPassword}
+        onChangePassword={() => void handleChangeOwnPassword({ preventDefault: () => undefined } as unknown as React.FormEvent)}
+        employees={employees} requests={resetRequests}
+        onResolve={(r, a) => void handleResolveRequest(r, a)}
+        resetFor={selectedEmployee} onResetFor={setSelectedEmployee}
+        resetPassword={employeeNewPassword} onResetPassword={setEmployeeNewPassword}
+        resetting={isResettingEmployee} onReset={() => void handleResetEmployeePassword()}
+        firmCard={<FirmProfileSettings />}
+        assistantCard={<AssistantSettings />}
+        helperCard={<HelperCaptchaKeyCard />}
+      />
+    );
+  }
 
   return (
     <div className={WS_PAGE}>
