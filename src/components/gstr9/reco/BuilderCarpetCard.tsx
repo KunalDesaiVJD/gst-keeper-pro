@@ -5,6 +5,7 @@ import type { Rule42Period } from '@/lib/gstr9/rule42';
 import type { CarpetPeriod, CarpetRatio } from '@/lib/gstr9/builderCarpet';
 import type { MonthKey, Rule42Doc, Rule42Month, Tax, TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
+import { InterestWorking } from './InterestWorking';
 import { KpiTile, Note, SectionCard } from '../ui';
 import { SheetGrid, type GridColumn, type GridFooterRow } from '../grid/SheetGrid';
 import { displayCol, moneyCol } from '../grid/columns';
@@ -193,6 +194,7 @@ const BuilderCarpetCard: React.FC = () => {
             ))}
           </div>
           <SheetGrid<Row> label="Carpet area by tax period" rows={rows} columns={columns} getRowId={(r) => r.id} readOnly={readOnly} onRowsChange={onRowsChange} footer={footer} maxHeight="calc(100vh - 320px)" />
+          <InterestWorking lines={W.interestLines} head={head} label="Carpet area: how the interest u/s 50 is worked" />
         </>
       )}
     </SectionCard>

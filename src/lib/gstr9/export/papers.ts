@@ -35,6 +35,7 @@ import {
 import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff } from '../payables';
 import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGoods';
 import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
+import { fmtDay, type InterestLine } from '../interest50';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '../signoff';
@@ -632,6 +633,25 @@ function rateWiseBlock(c: Ctx, p: PaperBuilder, title: string, sides: Array<[str
 }
 
 /** Column groups of a "MONTH | group × heads … | JUSTIFICATION" table. */
+/**
+ * Interest u/s 50, line by line (interest50.ts): amount, from, to, days, rate, interest; the heads shown are summed.
+ * Every interest figure the working carries to Payables gets this table under it.
+ */
+function interestWorkingTable(p: PaperBuilder, title: string, lines: InterestLine[], heads: Array<keyof Tax>, entered: boolean): void {
+  if (!lines.length) return;
+  const sumH = (x: Tax) => heads.reduce((a, h) => a + x[h], 0);
+  p.h2(title);
+  const t = p.table([['INTEREST RUNS ON', 'AMOUNT', 'FROM', 'FROM (WHAT)', 'TO', 'DAYS', 'RATE', 'INTEREST U/S 50']], { keyCols: 1 });
+  lines.forEach((l) => t.data(
+    l.label + (l.notUtilised ? ' (credit not utilised, rule 88B(3))' : l.typed ? ' (interest typed over)' : ''),
+    sumH(l.base), fmtDay(l.from), l.fromNote, fmtDay(l.to), l.days, `${(l.rate * 100).toFixed(0)}%`, sumH(l.interest),
+  ));
+  t.total('TOTAL', null, null, null, null, null, null, lines.reduce((a, l) => a + sumH(l.interest), 0));
+  p.note(`Interest = amount × 18% × days ÷ 365, per head, to the paisa; days = the “to” date less the “from” date. ${entered
+    ? `Runs to ${fmtDay(lines[lines.length - 1].to)}, the date entered on the working.`
+    : 'No interest date entered: each line runs to its default date (the due date of the GSTR-3B the true-up goes into; 31 December after the year for Rule 86B).'} Recompute to the day of payment on the DRC-03.`);
+}
+
 const groupCols = (groups: number, n: number, trailing: number): number[][] => {
   const out: number[][] = [];
   for (let g = 0; g < groups; g++) out.push(Array.from({ length: n }, (_, i) => 1 + g * n + i));
@@ -942,10 +962,11 @@ function rule42Paper(c: Ctx): WorkingPaper {
   f.data('REVERSED IN THE GSTR-3Bs', ...taxCells(R.reversed, heads), '');
   f.total('STILL TO REVERSE (PAYABLES)', ...taxCells(R.payable, heads), just('itc.r42Net'));
   f.data('CREDIT TO TAKE BACK', ...taxCells(R.recredit, heads), `By ${R.latestPeriod}`);
-  f.data(`INTEREST ON TRUE-UP (${R.trueUpInterestDays} DAYS FROM 1 APRIL)`, ...taxCells(R.interestTrueUp, heads), '');
-  f.data('INTEREST ON SHORT PERIODS', ...taxCells(R.interestShort, heads), '');
-  f.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(R.interest, heads), '');
+  f.data(`INTEREST ON TRUE-UP (${R.trueUpInterestDays} DAYS FROM 1 APRIL TO ${fmtDay(R.interestTo)})`, ...taxCells(R.interestTrueUp, heads), '');
+  f.data(`INTEREST ON SHORT PERIODS (TO ${fmtDay(R.interestTo)})`, ...taxCells(R.interestShort, heads), 'Line by line below');
+  f.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(R.interest, heads), R.interestToEntered ? `To ${fmtDay(R.interestTo)}, the date entered` : `To ${fmtDay(R.interestTo)}, due date of the ${R.postingPeriod} GSTR-3B`);
   R.warnings.forEach((x) => p.note(x));
+  interestWorkingTable(p, 'RULE 42 — INTEREST U/S 50, LINE BY LINE', R.interestLines, heads, R.interestToEntered);
 
   // Rule 43: capital goods in common use (same switch, same E ÷ F).
   const Q = w.r43;
@@ -976,8 +997,10 @@ function rule42Paper(c: Ctx): WorkingPaper {
   q.data('REVERSED IN THE GSTR-3Bs', ...taxCells(Q.reversed, heads), '');
   q.total('STILL TO REVERSE (PAYABLES)', ...taxCells(Q.payable, heads), just('itc.r43Net'));
   q.data('REVERSED MORE THAN TE', ...taxCells(Q.recredit, heads), '');
-  q.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(Q.interest, heads), `To the GSTR-3B of ${R.postingPeriod}`);
+  q.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(Q.interest, heads), Q.interestToEntered ? `To ${fmtDay(Q.interestTo)}, the date entered` : `To ${fmtDay(Q.interestTo)}, due date of the ${R.postingPeriod} GSTR-3B`);
   Q.warnings.forEach((x) => p.note(x));
+  interestWorkingTable(p, 'RULE 43 — INTEREST U/S 50, LINE BY LINE', Q.interestLines, heads, Q.interestToEntered);
+  if (w.carpet) interestWorkingTable(p, 'CARPET-AREA WORKING — INTEREST U/S 50, LINE BY LINE', w.carpet.interestLines, heads, w.carpet.interestToEntered);
   return paper(c, {
     ref: 'C2A', title: 'RULE 42 / 43 — Common credit and capital goods for exempt supplies', sheet: 'C2A RULE 42-43', phase: 'reconcile', master: 'RULE 42',
     source: 'Source: as-filed GSTR-3B 4A and 3.1 by period; T1 to T4 from the Purchases / RCM credit-use tags; E and F for the year from Sales Part A and B; Rule 43 from the client’s capital goods register — Rule 42/43 working of the Annual Return',
@@ -1007,8 +1030,9 @@ function rule86bPaper(c: Ctx): WorkingPaper {
   t.total('TOTAL', null, null, null, null, null, null, tsum(R.shortfall), null, tsum(R.interest), '');
   const q = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
   q.total('SHORT IN CASH (PAYABLES, OUTPUT SIDE)', ...taxCells(R.shortfall, heads), 'Split over the heads in the proportion of each month’s output tax');
-  q.total('INTEREST U/S 50 (PAYABLES, OUTPUT SIDE)', ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${R.interestTo}; recompute to the day of payment on the DRC-03`);
+  q.total('INTEREST U/S 50 (PAYABLES, OUTPUT SIDE)', ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${fmtDay(R.interestTo)}${R.interestToEntered ? ' (date entered)' : ''}; recompute to the day of payment on the DRC-03`);
   R.gaps.forEach((g) => p.note(`Not judged: ${g}.`));
+  interestWorkingTable(p, 'RULE 86B — INTEREST U/S 50, LINE BY LINE', R.interestLines, heads, R.interestToEntered);
   return paper(c, {
     ref: 'C2B', title: 'RULE 86B — Output tax paid in cash, months above ₹50 lakh', sheet: 'C2B RULE 86B', phase: 'reconcile', master: '—',
     source: 'Source: as-filed GSTR-3B 3.1 and 6.1 totals pulled from the portal; refund applications synced from the portal; the PAN in the GSTIN and the GST Assistant’s reading of the legal name; exceptions recorded on the working — GSTR-9 › Rule 86B',
@@ -1035,7 +1059,7 @@ function writeOffPaper(c: Ctx): WorkingPaper {
     t.data(r.ledger || 'Ledger', r.source === 'typed' ? 'Typed' : r.source === 'sales' ? 'Sales Part B' : r.source === 'purchases' ? 'Purchases' : 'Duties & Taxes', r.amount,
       r.kind ? WO_KIND_LABEL[r.kind] : 'Not decided', r.treatment ? WO_TREATMENT_LABEL[r.treatment] : 'Not decided',
       ...taxCells(l.itc, heads), ...taxCells(l.interest, heads), l.gstr9,
-      [r.remark.trim(), l.interestDays ? `${l.interestDays} days, ${l.availedOn} to ${l.settledOn}${l.availedAssumed || l.settledAssumed ? ' (dates assumed)' : ''}` : '', r.ai ? `Assistant: ${r.ai.summary}` : ''].filter(Boolean).join(' | '));
+      [r.remark.trim(), l.interestDays ? `${l.interestDays} days, ${fmtDay(l.availedOn)} to ${fmtDay(l.settledOn)}${l.availedAssumed || l.settledAssumed ? ' (dates assumed)' : ''}` : '', r.ai ? `Assistant: ${r.ai.summary}` : ''].filter(Boolean).join(' | '));
   });
   S.undecided.forEach((u) => t.data(u.ledger, u.where, u.amount, 'NOT DECIDED', 'NOT DECIDED', ...Array(2 * n).fill(null), 'Open', ''));
   t.total('TOTAL', null, null, null, null, ...taxCells(S.lines.reduce((a, l) => ({ i: a.i + l.itc.i, c: a.c + l.itc.c, s: a.s + l.itc.s, x: a.x + l.itc.x }), { i: 0, c: 0, s: 0, x: 0 }), heads), ...taxCells(S.interest, heads), null, null);
@@ -1047,8 +1071,9 @@ function writeOffPaper(c: Ctx): WorkingPaper {
   e.data('REVERSED IN THE NEXT FY\u2019S GSTR-3B (WITHIN TABLE 12)', ...taxCells(S.t12, heads), 'Payables, set off by that GSTR-3B');
   e.data('PAID / TO PAY BY DRC-03 (OUT OF GSTR-9)', ...taxCells(S.drc03, heads), 'Payables');
   e.total('TO PAYABLES', ...taxCells(S.payable, heads), S.legacy ? 'Locked before 18 Dec 2026: not carried' : 'E1, input side');
-  e.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(S.interest, heads), '');
+  e.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(S.interest, heads), 'Line by line below');
   S.checks.forEach((x) => p.note(x));
+  interestWorkingTable(p, 'WRITE-OFFS — INTEREST U/S 50, LINE BY LINE', S.interestLines, heads, !!w.ctx.interestTo);
   const ans = docs.selfcheck?.answers?.itc_writeoff;
   if (ans) p.note(`Preparer\u2019s self-validation: ${ans.answer === 'yes' ? 'Yes' : ans.answer === 'no' ? 'No' : 'Not applicable'}. ${ans.note?.trim() ?? ''}`);
   return paper(c, {

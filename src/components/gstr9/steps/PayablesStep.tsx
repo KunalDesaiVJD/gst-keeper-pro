@@ -13,6 +13,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { fmtWhen, rupees, sumTax, useGoToStep } from '../overview/steps';
 import PayableAlert from '../payables/PayableAlert';
 import PayableDisclosure from '../payables/PayableDisclosure';
+import { InterestDateField } from '../reco/InterestWorking';
 import SetOffDialog from '../payables/SetOffDialog';
 import SetOffRegister from '../payables/SetOffRegister';
 import { StepTab, StepTabsList, TabSub } from '../reco/StepTabs';
@@ -111,6 +112,7 @@ const PayablesStep: React.FC = () => {
         </StepTabsList>
 
         <TabsContent value="disclosure" className="mt-0 space-y-2">
+          <InterestDateField className="rounded-md border border-border bg-muted/30 px-3 py-1.5" defaultNote="Not entered: Rules 42 / 43 run to the due date of the true-up return, Rule 86B to 31 December after the year." />
           {/* Side by side on a wide screen; each table keeps its own horizontal scroll. */}
           <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
             {(['output', 'input'] as PayableSide[]).map((side) => (

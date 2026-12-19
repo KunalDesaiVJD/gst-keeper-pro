@@ -26,6 +26,7 @@ import { FY_MONTHS } from './types';
 import type { MonthKey, Rule42Doc, Tax, TaxIn } from './types';
 import type { CapitalGoodsAsset, UseClass } from './capitalGoods';
 import { parseIsoDate, quartersOrPart, reduceByQuarters } from './quarters';
+import { hasTax, interestLine, resolveInterestTo, type InterestLine } from './interest50';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const n0 = (v: unknown) => { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : 0; };
@@ -46,7 +47,6 @@ const tin = (t: Partial<TaxIn> | null | undefined): Tax => {
 const clean = (t: Partial<Tax> | null | undefined): Tax => T(n0(t?.i), n0(t?.c), n0(t?.s ?? t?.c), n0(t?.x));
 
 export const USEFUL_LIFE_MONTHS = 60;
-const INTEREST_RATE_50 = 0.18;
 
 export const USE_CLASS_LABEL: Record<UseClass, string> = {
   taxable: 'Taxable only',
@@ -77,7 +77,6 @@ const dueOf = (period: string, quarterly: boolean): number => {
   const [m, y] = period.split('/').map(Number);
   return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
 };
-const days = (from: number, to: number) => Math.max(0, Math.round((to - from) / 86_400_000));
 
 /** The use history in date order; empty when the register has none (the asset's class throughout). */
 const historyOf = (a: CapitalGoodsAsset) =>
@@ -133,6 +132,8 @@ export interface Rule43Input {
   periods: Rule43PeriodIn[];
   /** MM/YYYY of the return that settles what is still due (the Rule 42 posting period). */
   postingPeriod: string;
+  /** Interest u/s 50 up to this ISO date (interest50.ts); absent = the due date of the posting period's GSTR-3B. */
+  interestTo?: string | null;
   /** The year's capital goods credit tagged on Purchases / RCM (the Rule 42 working's CG). */
   cgTagged: Tax;
 }
@@ -188,6 +189,10 @@ export interface Rule43Result {
   /** Reversed more than Σ Te: may be taken back. */
   recredit: Tax;
   interest: Tax;
+  interestTo: string;
+  interestToEntered: boolean;
+  /** The working behind `interest`, line by line. */
+  interestLines: InterestLine[];
   /** What GSTR-9 7D takes: the override, else Σ Te. */
   t7D: Tax;
   t7DSource: 'working' | 'override';
@@ -274,11 +279,18 @@ export function computeRule43(input: Rule43Input): Rule43Result {
     a.te = round(add(...periods.map((p) => scale(add(...p.months.map((m) => perMonth[a.id][FY_MONTHS.indexOf(m)])), p.ratio))));
   });
 
-  const postingDue = dueOf(input.postingPeriod, false);
+  const to = resolveInterestTo(input.interestTo, dueOf(input.postingPeriod, false));
+  const interestLines: InterestLine[] = [];
   periods.forEach((p) => {
+    const base = pos(p.short);
+    const line = interestLine({
+      key: `r43-${p.key}`, label: `${p.label} (${p.period}): Rule 43 short reversal`, base, fromMs: dueOf(p.period, quarterly),
+      fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
+    });
+    if (hasTax(base)) interestLines.push(line);
     if (p.notUtilised) return;
-    p.interestDays = days(dueOf(p.period, quarterly), postingDue);
-    p.interest = round(scale(pos(p.short), (INTEREST_RATE_50 * p.interestDays) / 365));
+    p.interestDays = line.days;
+    p.interest = line.interest;
   });
 
   const tr = round(add(...periods.map((p) => p.tr)));
@@ -307,6 +319,9 @@ export function computeRule43(input: Rule43Input): Rule43Result {
     payable: pos(net),
     recredit: pos(map(net, (v) => -v)),
     interest: round(add(...periods.map((p) => p.interest))),
+    interestTo: to.iso,
+    interestToEntered: to.entered,
+    interestLines,
     t7D: override ?? te,
     t7DSource: override ? 'override' : 'working',
     warnings,

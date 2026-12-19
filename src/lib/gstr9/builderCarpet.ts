@@ -23,6 +23,7 @@
 // in a year before completion. GSTR-9 7C = reversed 42 + payable 42, 7D = reversed 43 + payable 43.
 
 import type { MonthKey, Tax } from './types';
+import { hasTax, interestLine, resolveInterestTo, type InterestLine } from './interest50';
 
 export type CarpetScheme = 'NEW_REP' | 'TRANSITIONED_REP' | 'OLD_RATES' | 'RREP' | 'COMMERCIAL';
 
@@ -187,6 +188,10 @@ export interface CarpetYear {
   /** Excess left at the year end: held for the completion working (never re-credited before it). */
   held42: Tax; held43: Tax;
   interest: Tax;
+  interestTo: string;
+  interestToEntered: boolean;
+  /** The working behind `interest`, line by line. */
+  interestLines: InterestLine[];
   /** GSTR-9 7C / 7D parts of the carpet working (before the completion working and overrides). */
   t7C: Tax;
   t7D: Tax;
@@ -200,13 +205,13 @@ const dueOf = (period: string, quarterly: boolean): number => {
   const [m, y] = period.split('/').map(Number);
   return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
 };
-const days = (from: number, to: number) => Math.max(0, Math.round((to - from) / 86_400_000));
 
-export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource }): CarpetYear {
+export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource; interestTo?: string | null }): CarpetYear {
   const warnings: string[] = [];
   if (input.ratioSource === 'none') warnings.push('No carpet area: add the project areas (Builder › Projects) or the client profile areas; nothing is reversed by carpet until then.');
   if (input.ratioSource === 'profile') warnings.push('Carpet ratio taken from the client profile (one ratio for the whole GSTIN). Add the projects on Builder › Projects so each is apportioned on its own areas.');
-  const post = dueOf(input.postingPeriod, false);
+  const to = resolveInterestTo(input.interestTo, dueOf(input.postingPeriod, false));
+  const interestLines: InterestLine[] = [];
   let held42 = T();
   let held43 = T();
   const periods: CarpetPeriod[] = input.periods.map((p) => {
@@ -231,8 +236,13 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
     }
     const quarterly = p.months.length > 1;
     const payable = add(payable42, payable43);
-    const interestDays = p.notUtilised || !HEADS.some((h) => payable[h] > 0.005) ? 0 : days(dueOf(p.period, quarterly), post);
-    const interest = round(scale(payable, (CARPET_INTEREST_RATE * interestDays) / 365));
+    const line = interestLine({
+      key: `carpet-${p.key}`, label: `${p.label} (${p.period}): carpet-area reversal short`, base: payable, fromMs: dueOf(p.period, quarterly),
+      fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
+    });
+    if (hasTax(payable)) interestLines.push(line);
+    const interestDays = hasTax(payable) ? line.days : 0;
+    const interest = hasTax(payable) ? line.interest : T();
     return { ...p, due42, due43, reversed42, reversed43, diff42, diff43, covered42, covered43, payable42, payable43, interestDays, interest };
   });
   const sum = (f: (x: CarpetPeriod) => Tax) => round(add(...periods.map(f)));
@@ -253,6 +263,9 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
     held42: round(held42),
     held43: round(held43),
     interest: sum((x) => x.interest),
+    interestTo: to.iso,
+    interestToEntered: to.entered,
+    interestLines,
     t7C: round(add(reversed42, payable42)),
     t7D: round(add(reversed43, payable43)),
     postingPeriod: input.postingPeriod,

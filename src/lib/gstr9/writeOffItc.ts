@@ -28,6 +28,11 @@
 // Pure; no I/O. Workings locked before WOFF_FROM keep the earlier register (no lines here).
 
 import type { Tax } from './types';
+// Type only: scripts/verify-gstr9-writeoffs.mjs runs this file under node with no module resolution.
+import type { InterestLine } from './interest50';
+
+const INTEREST_RATE_50 = 0.18;
+const isoDate = (s: string | null | undefined): s is string => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(`${s}T00:00:00Z`));
 
 export type WriteOffKind =
   | 'kasar_vatav' // short settlement of a supplier's bill (Rule 37, for good)
@@ -298,6 +303,8 @@ export interface WriteOffSummary {
   /** Tax to Payables (t12 + drc03) and interest u/s 50. */
   payable: Tax;
   interest: Tax;
+  /** The working behind `interest`, line by line. */
+  interestLines: InterestLine[];
   /** Checks against the GSTR-9 figures (7A, Table 12). */
   checks: string[];
   /** Undecided candidates + rows with problems + failed checks. */
@@ -313,6 +320,11 @@ export interface WriteOffInput {
   t7A: Tax;
   t12: Tax;
   legacy?: boolean;
+  /**
+   * Interest u/s 50 up to this ISO date (interest50.ts): replaces the assumed payment date (the GSTR-9 due
+   * date) of a row paid by DRC-03 whose date is not typed. A typed date, and a reversal in a GSTR-3B, stay.
+   */
+  interestTo?: string | null;
 }
 
 const tableFor = (r: WriteOffRow): string => {
@@ -341,7 +353,8 @@ export function summariseWriteOffs(input: WriteOffInput): WriteOffSummary {
     const itc = r.kind === 'no_itc' ? T0() : itcOf(r);
     const ass = assumedDates(input.financialYear, r.treatment);
     const availedOn = r.availedOn && Number.isFinite(dayMs(r.availedOn)) ? r.availedOn : ass.availed;
-    const settledOn = r.settledOn && Number.isFinite(dayMs(r.settledOn)) ? r.settledOn : ass.settled;
+    const settledOn = r.settledOn && Number.isFinite(dayMs(r.settledOn)) ? r.settledOn
+      : r.treatment === 'drc03' && isoDate(input.interestTo) ? input.interestTo : ass.settled;
     const days = Math.max(0, Math.round((dayMs(settledOn) - dayMs(availedOn)) / 86_400_000));
     const withInterest = interestApplies(r) && nz(itc);
     const interest = !withInterest ? T0() : r.interest ? round(r.interest) : round({ i: itc.i * 0.18 * days / 365, c: itc.c * 0.18 * days / 365, s: itc.s * 0.18 * days / 365, x: itc.x * 0.18 * days / 365 });
@@ -354,7 +367,7 @@ export function summariseWriteOffs(input: WriteOffInput): WriteOffSummary {
     if (r.kind && RULE37.includes(r.kind) && r.treatment === 'no_reversal') problems.push('Rule 37 leaves no room for “no reversal” on an unpaid bill: choose how it is reversed');
     return {
       row: r, itc, interest, interestDays: withInterest ? days : 0, availedOn, settledOn,
-      availedAssumed: availedOn !== r.availedOn, settledAssumed: settledOn !== r.settledOn,
+      availedAssumed: availedOn !== r.availedOn, settledAssumed: settledOn !== r.settledOn && settledOn !== input.interestTo,
       gstr9: tableFor(r), payable, problems, law: r.kind ? KIND_LAW[r.kind] : '',
     };
   });
@@ -367,13 +380,25 @@ export function summariseWriteOffs(input: WriteOffInput): WriteOffSummary {
   const drc03 = pick((l) => decided(l) && l.row.treatment === 'drc03');
   const payable = round(add(t12, drc03));
   const interest = round(add(...lines.map((l) => l.interest)));
+  const interestLines: InterestLine[] = lines.filter((l) => nz(l.interest) || l.interestDays > 0).map((l) => ({
+    key: `woff-${l.row.id}`,
+    label: `${l.row.ledger || 'Write-off'}: ITC ${l.row.treatment === 'drc03' ? 'paid by DRC-03' : 'reversed'}`,
+    base: l.itc,
+    from: l.availedOn,
+    fromNote: l.availedAssumed ? 'availed (assumed: September return)' : 'availed',
+    to: l.settledOn,
+    days: l.interestDays,
+    rate: INTEREST_RATE_50,
+    interest: l.interest,
+    typed: !!l.row.interest,
+  }));
   const checks: string[] = [];
   const short = (have: Tax, need: Tax) => (['i', 'c', 's', 'x'] as const).some((h) => need[h] - have[h] > 0.5);
   const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
   if (nz(t7A) && short(input.t7A, t7A)) checks.push(`GSTR-9 Table 7A (${inr(total(input.t7A))}) is below the Rule 37 reversals this working says were made in this FY’s GSTR-3B (${inr(total(t7A))}): type them in 7A (Table 7 entries).`);
   if (nz(t12) && short(input.t12, t12)) checks.push(`GSTR-9 Table 12 (${inr(total(input.t12))}) is below what this working says was reversed in the next FY’s GSTR-3B (${inr(total(t12))}): type it in Table 12 (Tables 8, 12 & 13).`);
   const open = undecided.length + lines.filter((l) => l.problems.length).length + checks.length;
-  return { lines, candidates: input.candidates, undecided, t7A, t7E, t7H, t12, drc03, payable, interest, checks, open, legacy: !!input.legacy };
+  return { lines, candidates: input.candidates, undecided, t7A, t7E, t7H, t12, drc03, payable, interest, interestLines, checks, open, legacy: !!input.legacy };
 }
 
 /** A blank row typed by hand. */
