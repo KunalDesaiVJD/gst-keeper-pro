@@ -8,6 +8,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { RowMenu } from '@/components/page';
 import { toast } from 'sonner';
 import { Note } from '@/components/gstr9/ui';
 import { Badge } from '@/components/gstr9/badge';
@@ -198,7 +199,7 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
               {canEdit && (
                 <div className="mt-1.5 flex justify-end gap-1">
                   <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => setEditing(toEditing(i))}><Pencil className="mr-1 h-3.5 w-3.5" /> Edit<span className="sr-only"> issue {n + 1}</span></Button>
-                  <Button size="sm" variant="ghost" className="h-8 text-xs" onClick={() => remove(i)}><Trash2 className="mr-1 h-3.5 w-3.5" /> Remove<span className="sr-only"> issue {n + 1}</span></Button>
+                  <RowMenu label={`More for issue ${n + 1}`} items={[{ key: 'remove', label: 'Remove issue', icon: <Trash2 />, destructive: true, onSelect: () => { void remove(i); } }]} />
                 </div>
               )}
             </li>
@@ -245,7 +246,7 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
                     {canEdit && (
                       <td className={cn(WS_TD, 'whitespace-nowrap align-top')}>
                         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Edit issue ${n + 1}`} onClick={() => setEditing(toEditing(i))}><Pencil className="h-3.5 w-3.5" /></Button>
-                        <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Remove issue ${n + 1}`} onClick={() => remove(i)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                        <RowMenu label={`More for issue ${n + 1}`} items={[{ key: 'remove', label: 'Remove issue', icon: <Trash2 />, destructive: true, onSelect: () => { void remove(i); } }]} />
                       </td>
                     )}
                   </tr>

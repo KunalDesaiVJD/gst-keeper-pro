@@ -66,9 +66,10 @@ export const FilterChips: React.FC<{ chips: Chip[]; onClear: () => void }> = ({ 
   );
 
 type Accent = 'destructive' | 'warning' | 'info' | 'success' | 'primary' | 'muted';
+// v3 (19 Dec 2026): the kit's tile look (KpiTileV3), a tone border rather than a left bar.
 const ACCENT: Record<Accent, string> = {
-  destructive: 'border-l-destructive', warning: 'border-l-warning', info: 'border-l-info',
-  success: 'border-l-success', primary: 'border-l-primary', muted: 'border-l-muted-foreground/40',
+  destructive: 'border-destructive/40', warning: 'border-warning/50', info: 'border-info/40',
+  success: 'border-success/40', primary: '', muted: '',
 };
 
 /** A headline number that is a saved filter: the whole tile links to the view it counts. */
@@ -76,10 +77,10 @@ export const FilterTile: React.FC<{
   to: string; label: string; value: React.ReactNode; hint?: React.ReactNode; accent: Accent; active?: boolean; alarm?: boolean;
 }> = ({ to, label, value, hint, accent, active, alarm }) => (
   <Link to={to} aria-current={active ? 'true' : undefined}
-    className={cn('block min-w-0 rounded-lg border border-l-4 bg-card px-3 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-      ACCENT[accent], active && 'ring-2 ring-primary/60')}>
+    className={cn('block min-w-0 rounded-xl border bg-card px-4 py-3 shadow-sm transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      ACCENT[accent], active && 'border-primary ring-2 ring-primary/30')}>
     <div className="truncate text-xs font-medium text-muted-foreground">{label}{active && <span className="sr-only"> (showing)</span>}</div>
-    <div className={cn('text-xl font-semibold leading-tight tabular-nums', alarm && 'text-destructive-strong')}>{value}</div>
+    <div className={cn('text-2xl font-bold leading-tight tabular-nums', alarm && 'text-destructive-strong')}>{value}</div>
     {hint && <div className="truncate text-xs text-muted-foreground">{hint}</div>}
   </Link>
 );

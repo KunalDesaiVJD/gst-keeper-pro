@@ -1050,7 +1050,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "Retry",
-   "Same as filed",
    "Connect extension",
    "Check again",
    "Update extension",
@@ -1071,8 +1070,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "Export to Excel",
-   "Retry",
-   "Same as filed"
+   "Retry"
   ],
   "sections": []
  },
@@ -1087,11 +1085,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [
    "By client",
    "Sync log",
+   "Synced clients",
+   "Synced in 24 h",
+   "Not synced in 24 h",
+   "Never synced",
+   "Failing",
+   "Not synced by the app",
+   "Refresh the list",
    "Nobody"
   ],
   "buttons": [
-   "Refresh",
    "Retry",
+   "Same as filed",
    "Connect extension",
    "Check again",
    "Update extension",
@@ -1102,24 +1107,14 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Sync",
    "Fetch profile",
    "Sync setting…",
+   "Export to Excel",
    "Cancel",
    "Apply to",
    "Delete client",
    "Import portal IDs",
    "Update"
   ],
-  "sections": [
-   {
-    "tab": "Sync log",
-    "component": "SyncLogTab",
-    "title": null,
-    "tabs": [],
-    "buttons": [
-     "Export to Excel",
-     "Same as filed"
-    ]
-   }
-  ]
+  "sections": []
  },
  {
   "route": "/notices-company/:clientId",
@@ -1137,10 +1132,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Sync this client",
    "Same as filed",
    "Select",
-   "Close…",
-   "Stage",
+   "Assign owner",
+   "Set stage",
    "Priority",
-   "Assign",
+   "Close…",
    "Cancel",
    "Save"
   ],
@@ -1161,8 +1156,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "buttons": [
    "Export to Excel",
    "Export to PDF",
-   "Retry",
-   "Same as filed"
+   "Retry"
   ],
   "sections": []
  },
@@ -1202,12 +1196,11 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "buttons": [
    "Export to Excel",
    "Retry",
-   "Same as filed",
    "Select",
-   "Close…",
-   "Stage",
+   "Assign owner",
+   "Set stage",
    "Priority",
-   "Assign",
+   "Close…",
    "Add notice",
    "Cancel"
   ],
@@ -1230,7 +1223,13 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Activity",
    "Payments",
    "Hearings",
-   "Deadlines"
+   "Deadlines",
+   "Log reply",
+   "Log order",
+   "Read and close",
+   "Reopen",
+   "Notice PDF",
+   "Portal case folder"
   ],
   "buttons": [
    "Retry",
@@ -1251,7 +1250,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Create appeal matter",
    "Ask client",
    "Extension",
-   "More",
    "Cancel",
    "Hide notice",
    "Back",
@@ -1272,7 +1270,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Confirm issue",
      "Add the first issue",
      "Edit issue",
-     "Remove issue",
      "Add issue",
      "Cancel",
      "Save",
@@ -1552,7 +1549,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "component": "NoticesReplyFactoryPage",
   "staffOnly": false,
   "redirectsTo": null,
-  "title": null,
+  "title": "Refresh",
   "subtitle": null,
   "tabs": [
    "Overview",
@@ -1564,9 +1561,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Learning",
    "Client consent"
   ],
-  "buttons": [
-   "Refresh"
-  ],
+  "buttons": [],
   "sections": [
    {
     "tab": "Overview",
@@ -1691,7 +1686,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "tabs": [],
   "buttons": [
    "Change password",
-   "Fixed",
    "Handle",
    "Switch off",
    "Bring back",
@@ -1730,9 +1724,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Retry",
    "Log the portal reply",
    "Open on the portal",
-   "Close case",
-   "Reopen",
-   "Cancel",
    "Link a case",
    "Work on the appeal",
    "Work on it",
@@ -1764,8 +1755,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
-   "New matter",
    "Export to Excel",
+   "New matter",
    "Retry",
    "Same as filed",
    "Cancel",
@@ -1788,7 +1779,18 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Payments",
    "Documents",
    "Activity",
-   "Deadlines"
+   "Deadlines",
+   "Record reply filed",
+   "Record order",
+   "Edit details and dates",
+   "Edit demand",
+   "Upload documents",
+   "Reopen",
+   "Close the matter",
+   "Demand",
+   "Paid",
+   "Pre-deposit",
+   "Outstanding"
   ],
   "buttons": [
    "Retry",
@@ -1797,7 +1799,6 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Work on the reply",
    "Fix a hearing",
    "Record payment",
-   "More",
    "Reopen",
    "Back",
    "Close",
@@ -1884,10 +1885,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "By forum & stage",
    "Clocks & ageing",
    "Per staff",
-   "Hearings"
+   "Hearings",
+   "Excel: all"
   ],
   "buttons": [
-   "Refresh",
    "Retry"
   ],
   "sections": [
@@ -1947,11 +1948,10 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
-   "Export to Excel",
-   "Retry",
-   "Fetch applications ·",
+   "Export",
    "Fetch case folders ·",
-   "Same as filed"
+   "Fetch applications ·",
+   "Retry"
   ],
   "sections": []
  },
@@ -1996,10 +1996,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
   "subtitle": null,
   "tabs": [],
   "buttons": [
-   "Export to Excel",
-   "Retry",
+   "Export",
    "Fetch DRC-03 details ·",
-   "Same as filed",
+   "Retry",
    "Link to"
   ],
   "sections": []

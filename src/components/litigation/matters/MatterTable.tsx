@@ -26,8 +26,8 @@ const Money: React.FC<{ r: MatterListRow }> = ({ r }) => {
   if (!m.recorded) return <span className="text-xs text-muted-foreground">demand not recorded</span>;
   return (
     <span className="block leading-tight">
-      <span className={cn('block font-semibold', r.open && m.outstanding > 0 && 'text-foreground')} title={fmtInr(r.open ? m.outstanding : m.demand)}>
-        {r.open ? fmtInrShort(m.outstanding) : <span className="font-normal text-muted-foreground">closed</span>}
+      <span className={cn('block font-semibold', r.open && m.outstanding > 0 && 'text-foreground')} title={fmtInrShort(r.open ? m.outstanding : m.demand)}>
+        {r.open ? fmtInr(m.outstanding) : <span className="font-normal text-muted-foreground">closed</span>}
       </span>
       <span className="block text-[11px] text-muted-foreground">of {fmtInrShort(m.demand)}{m.preDeposit > 0 ? ` · pre-dep. ${fmtInrShort(m.preDeposit)}` : ''}</span>
     </span>
@@ -45,7 +45,7 @@ export const MatterTable: React.FC<{
   total: { count: number; exposure: number };
 }> = ({ rows, sort, dir, onSort, ownerName, showClient, total }) => (
   <>
-    <ul className="space-y-2 md:hidden" aria-label="Matters">
+    <ul className="space-y-2 px-3 md:hidden" aria-label="Matters">
       {rows.map((r) => (
         <li key={r.id} className={cn('rounded-lg border bg-card p-3', r.next && r.next.days < 0 && 'border-destructive/50')}>
           <div className="flex items-start justify-between gap-2">
@@ -64,11 +64,11 @@ export const MatterTable: React.FC<{
       ))}
     </ul>
 
-    <div className={cn(WS_TABLE_WRAP, 'hidden md:block')}>
+    <div className={cn(WS_TABLE_WRAP, 'hidden rounded-none border-x-0 border-b-0 md:block')}>
       <table className={WS_TABLE}>
         <thead>
           <tr>
-            <SortHead label="Matter" k="matter" sort={sort} dir={dir} onSort={onSort} />
+            <SortHead label="Matter" k="matter" sort={sort} dir={dir} onSort={onSort} className="left-0 z-20" />
             {showClient && <SortHead label="Client" k="client" sort={sort} dir={dir} onSort={onSort} />}
             <th scope="col" className={WS_TH}>Type · forum</th>
             <SortHead label="Stage" k="stage" sort={sort} dir={dir} onSort={onSort} />
@@ -80,7 +80,7 @@ export const MatterTable: React.FC<{
         <tbody>
           {rows.map((r) => (
             <tr key={r.id} className={cn(WS_TR, r.next && r.next.days < 0 && 'bg-destructive/[0.03]')}>
-              <td className={cn(WS_TD, 'min-w-[14rem] max-w-[22rem]')}>
+              <td className={cn(WS_TD, 'sticky left-0 z-[1] min-w-[14rem] max-w-[22rem] bg-card')}>
                 <Link to={`/litigation/${r.id}`} className="font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {r.title || lifecycleLabel(r.lifecycle)}
                 </Link>
@@ -118,7 +118,7 @@ export const MatterTable: React.FC<{
         <tfoot>
           <tr className={WS_TR_TOTAL}>
             <td className={WS_TD} colSpan={showClient ? 5 : 4}>Outstanding on the {total.count.toLocaleString('en-IN')} open matter{total.count === 1 ? '' : 's'} in this list</td>
-            <td className={WS_TD_NUM} title={fmtInr(total.exposure)}>{fmtInrShort(total.exposure)}</td>
+            <td className={WS_TD_NUM} title={fmtInrShort(total.exposure)}>{fmtInr(total.exposure)}</td>
             <td className={WS_TD} />
           </tr>
         </tfoot>

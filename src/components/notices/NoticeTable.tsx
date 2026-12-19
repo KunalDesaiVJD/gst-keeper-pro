@@ -6,6 +6,8 @@
 // Since 9 October 2026 (the firm's request): a Select menu takes the page, every
 // notice matching the filters (all pages), only the open or overdue ones, or one
 // form; and the bar closes them in one go with a reason.
+// v3 (19 Dec 2026): the bulk bar sits on the table card, beside Select, not
+// floating over the page.
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowRight, ArrowUp, CheckSquare, ChevronDown, FileText, Flag, Loader2, Lock, UserPlus, X } from 'lucide-react';
@@ -195,9 +197,37 @@ export const NoticeTable: React.FC<{
     </div>
   );
 
+  const bulkBar = canEdit && targets.length > 0 && (
+    <div role="toolbar" aria-label="Bulk actions" className="flex flex-wrap items-center gap-2">
+      <span className="text-xs font-semibold">{targets.length} selected</span>
+      <AssignPopover align="start" onAssign={(o) => apply(targets, { assign_to_user_id: o?.userId ?? null, assign_to: o?.name ?? null }, o ? `Assigned to ${o.name}` : 'Unassigned')}>
+        <Button size="sm" variant="outline" className="h-8 gap-1 text-xs"><UserPlus className="h-3.5 w-3.5" /> Assign owner</Button>
+      </AssignPopover>
+      <StagePicker value={null} onChange={setStageFor(targets)} align="start"
+        trigger={<Button size="sm" variant="outline" className="h-8 gap-1 text-xs">Set stage <ChevronDown className="h-3 w-3" /></Button>} />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-8 gap-1 text-xs"><Flag className="h-3.5 w-3.5" /> Priority <ChevronDown className="h-3 w-3" /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {(['High', 'Medium', 'Low'] as const).map((p) => (
+            <DropdownMenuItem key={p} onSelect={() => apply(targets, { priority: p }, `Priority ${p}`)}>{p}</DropdownMenuItem>
+          ))}
+          <DropdownMenuItem onSelect={() => apply(targets, { priority: null }, 'Priority from the form')}>Form's default</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Button size="sm" variant="outline" className="h-8 gap-1 text-xs" onClick={() => setCloseOpen(true)}><Lock className="h-3.5 w-3.5" aria-hidden /> Close…</Button>
+      <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">changes can be undone</Badge>
+      <Button size="sm" variant="ghost" className="ml-auto h-8 gap-1 text-xs" onClick={() => { setSelected(new Set()); setScope('page'); }}><X className="h-3.5 w-3.5" /> Clear</Button>
+    </div>
+  );
+
   return (
     <>
-      {selectMenu}
+      {(selectMenu || bulkBar) && (
+        <div className={cn('mb-2 flex flex-wrap items-center gap-x-3 gap-y-2', bulkBar && 'rounded-lg border border-primary/20 bg-primary/5 px-3 py-2')}>
+          {selectMenu}
+          {bulkBar}
+        </div>
+      )}
       {/* Phones: cards (U-20-6). */}
       <ul className="space-y-2 lg:hidden">
         {rows.map((r) => (
@@ -314,29 +344,6 @@ export const NoticeTable: React.FC<{
         </table>
       </div>
 
-      {canEdit && targets.length > 0 && (
-        <div role="toolbar" aria-label="Bulk actions"
-          className="fixed inset-x-0 bottom-4 z-40 mx-auto flex w-fit max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2 rounded-full border bg-card px-4 py-2 shadow-lg">
-          <span className="text-xs font-semibold">{targets.length} selected</span>
-          <Button size="sm" className="h-8 gap-1 rounded-full text-xs" onClick={() => setCloseOpen(true)}><Lock className="h-3.5 w-3.5" aria-hidden /> Close…</Button>
-          <StagePicker value={null} onChange={setStageFor(targets)} align="center"
-            trigger={<Button size="sm" variant="outline" className="h-8 gap-1 rounded-full text-xs">Stage <ChevronDown className="h-3 w-3" /></Button>} />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className="h-8 gap-1 rounded-full text-xs"><Flag className="h-3.5 w-3.5" /> Priority</Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="center">
-              {(['High', 'Medium', 'Low'] as const).map((p) => (
-                <DropdownMenuItem key={p} onSelect={() => apply(targets, { priority: p }, `Priority ${p}`)}>{p}</DropdownMenuItem>
-              ))}
-              <DropdownMenuItem onSelect={() => apply(targets, { priority: null }, 'Priority from the form')}>Form's default</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <AssignPopover align="center" onAssign={(o) => apply(targets, { assign_to_user_id: o?.userId ?? null, assign_to: o?.name ?? null }, o ? `Assigned to ${o.name}` : 'Unassigned')}>
-            <Button size="sm" variant="outline" className="h-8 gap-1 rounded-full text-xs"><UserPlus className="h-3.5 w-3.5" /> Assign</Button>
-          </AssignPopover>
-          <Button size="sm" variant="ghost" className="h-8 gap-1 rounded-full text-xs" onClick={() => { setSelected(new Set()); setScope('page'); }}><X className="h-3.5 w-3.5" /> Clear</Button>
-          <Badge variant="secondary" className="hidden text-[10px] sm:inline-flex">changes can be undone</Badge>
-        </div>
-      )}
       <ReadCloseDialog open={closeOpen} onOpenChange={setCloseOpen} count={targets.length}
         onClose={(reason) => setStageFor(targets)('closed', reason)} />
     </>
