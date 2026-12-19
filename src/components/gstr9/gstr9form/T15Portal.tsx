@@ -237,11 +237,11 @@ const T15PortalDialog: React.FC<{
               empty="No refund application in this FY."
               rows={refundsIn.map((r) => ({
                 key: r.arn,
-                head: <>{r.arn} <span className="text-muted-foreground">· {r.type ?? 'refund'} · filed {r.filedOn ?? '?'}{r.order ? ` · ${r.order}` : ''}</span></>,
-                body: <>Claimed {fmtMoney(cellTotal(r.claimed))} · sanctioned {fmtMoney(cellTotal(r.sanctioned))} · rejected {fmtMoney(cellTotal(r.rejected))} · pending {fmtMoney(cellTotal(r.pending))}</>,
+                head: <>{r.arn} {r.outcome && <Badge variant="outline" className="px-1.5 py-0 text-[10px] font-normal">{r.outcome}</Badge>} <span className="text-muted-foreground">· {r.type ?? 'refund'} · filed {r.filedOn ?? '?'}{r.order ? ` · ${r.order}` : ''}</span></>,
+                body: <>Claimed {fmtMoney(cellTotal(r.claimed))} · sanctioned {fmtMoney(cellTotal(r.sanctioned))} · rejected {fmtMoney(cellTotal(r.rejected))} · pending {fmtMoney(cellTotal(r.pending))}{r.appealed > 0 ? ` · of the sanctioned, ${fmtMoney(r.appealed)} allowed on appeal` : ''}</>,
                 note: r.note,
               }))}
-              out={refundsOut.map((r) => ({ key: r.arn, text: `${r.arn} (${r.status ?? ''}): ${r.note ?? ''}` }))}
+              out={refundsOut.map((r) => ({ key: r.arn, text: `${r.arn} (${r.outcome ?? r.status ?? ''}): ${r.note ?? ''}` }))}
             />
             <SourceList
               title={`Demand orders, DRC-07 (${demandsIn.length})`}
