@@ -428,9 +428,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "History",
    "Send to Firm Admin",
    "Approve",
-   "Reject",
-   "Cancel",
-   "Attach and mark Filed"
+   "Reject"
   ],
   "sections": []
  },

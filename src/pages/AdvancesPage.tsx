@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDevice } from '@/lib/device';
+import AdvancesPhone from '@/pages/phone/monthly/AdvancesPhone';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -88,7 +90,7 @@ const ageBucket = (since: string | null, now: string): string => {
   return '> 12 m';
 };
 
-const AdvancesPage: React.FC = () => {
+const AdvancesDesktop: React.FC = () => {
   const { user, canManageAdvanceRegister, canApproveAdvanceOverride } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId: selectedClient, setSelectedClientId: setSelectedClient } = useClient();
@@ -1008,5 +1010,11 @@ const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string
     {children}
   </button>
 );
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const AdvancesPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <AdvancesPhone /> : <AdvancesDesktop />;
+};
 
 export default AdvancesPage;

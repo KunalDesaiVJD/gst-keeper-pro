@@ -185,3 +185,11 @@ function friendlyCheck(msg: string): string {
   }
   return msg;
 }
+
+/** Sends the queued e-mails now instead of waiting up to 15 minutes (send-gst-email). */
+export async function sendQueuedNow(): Promise<{ sent: number; failed: number }> {
+  const { data, error } = await supabase.functions.invoke('send-gst-email', { body: {} });
+  if (error) throw new Error(error.message);
+  const r = (data ?? {}) as { sent?: number; failed?: number };
+  return { sent: r.sent ?? 0, failed: r.failed ?? 0 };
+}
