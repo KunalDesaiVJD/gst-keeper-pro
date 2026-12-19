@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { OutwardCategory, SalesRow, SupplyType } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { Note, SectionCard } from '../ui';
+import { InfoBanner } from '@/components/page';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
 import { moneyCol, taxFooter, lockSgst } from '../grid/columns';
 import { fmtRate } from '../grid/money';
@@ -182,10 +183,9 @@ const PartAGrid: React.FC = () => {
         advance adjusted against an invoice is a negative 4F row, which nets 4F rather than counting as a credit note.
       </Note>
       {mismatches > 0 && (
-        <Note tone="warn">
-          {mismatches} ledger{mismatches === 1 ? '’s' : 's’'} tax does not match the rate entered (highlighted in Implied rate).
-          Check the tax or the rate.
-        </Note>
+        <InfoBanner tone="warn" className="py-2 text-xs" lead={`${mismatches} ledger${mismatches === 1 ? '' : 's'} where tax does not match the rate:`}>
+          highlighted in Implied rate. Check the tax or the rate.
+        </InfoBanner>
       )}
       <SheetGrid<SalesRow>
         label="PL-OUTPUT Part A — taxable income"
