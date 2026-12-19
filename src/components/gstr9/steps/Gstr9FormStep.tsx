@@ -6,7 +6,8 @@ import type { DiffLine } from '@/lib/gstr9/engine';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { ExportMenu } from '../ExportMenu';
 import { fmtMoney } from '../grid/money';
-import { Note, OpenDifferences } from '../ui';
+import { OpenDifferences } from '../ui';
+import { InfoBanner } from '@/components/page';
 import { useWorkspace } from '../WorkspaceContext';
 import { Table4, Table5 } from '../gstr9form/PartII';
 import { Table6, Table7, Table8 } from '../gstr9form/PartIII';
@@ -104,9 +105,9 @@ const TABLES = PARTS.flatMap((p) => p.tables);
 const TAB_PARAM = 'gstr9tab';
 
 const Figure: React.FC<{ label: string; value: string; hint?: string }> = ({ label, value, hint }) => (
-  <span className="whitespace-nowrap" title={hint}>
-    <span className="text-muted-foreground">{label} </span>
-    <span className="font-semibold tabular-nums text-foreground">{value}</span>
+  <span className="flex flex-col items-end whitespace-nowrap leading-tight" title={hint}>
+    <span className="text-[11px] text-muted-foreground">{label}</span>
+    <span className="text-sm font-semibold tabular-nums text-foreground">{value}</span>
   </span>
 );
 
@@ -119,8 +120,9 @@ const VarianceBadge: React.FC<{ n: number }> = ({ n }) =>
       title={`${n} figure${n === 1 ? '' : 's'} differ from the system-computed GSTR-9`}
     >
       {n}
-      <span className="hidden 2xl:inline"> differ from portal</span>
-      <span className="sr-only 2xl:hidden"> differ from portal</span>
+      <span className="hidden lg:inline"> differ</span>
+      <span className="sr-only lg:hidden"> differ</span>
+      <span className="sr-only"> from portal</span>
     </Badge>
   ) : null;
 
@@ -147,10 +149,9 @@ const Gstr9FormStep: React.FC = () => {
       <BridgeHints tab="gstr9" />
 
       {!portalFetched && (
-        <Note tone="warn">
-          The GSTR-9 system-computed figures (4A–4L, 6A, 6G, 8A and Table 9) aren&apos;t fetched yet, so those rows are blank or fall back to the as-filed GSTR-3B / 4N.
-          Fetch or upload them on <StepLink step="portal">Portal data</StepLink>.
-        </Note>
+        <InfoBanner tone="warn" lead="GSTR-9 system-computed figures not fetched yet:" action={<StepLink step="portal">Fetch or upload on Portal data</StepLink>}>
+          4A–4L, 6A, 6G, 8A and Table 9 are blank or fall back to the as-filed GSTR-3B / 4N.
+        </InfoBanner>
       )}
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
@@ -160,7 +161,7 @@ const Gstr9FormStep: React.FC = () => {
           actions={
             <>
               {/* The form's headline figures, on a wide screen (each is also on its table). */}
-              <span className="hidden items-center gap-x-4 text-xs 2xl:flex">
+              <span className="hidden items-center gap-x-4 text-xs xl:flex">
                 <Figure label="Turnover (5N + 10 − 11)" value={fmtMoney(g.totalTurnover.t)} />
                 <Figure label="Tax on 4N" value={fmtMoney(totalTax(taxOf(g.t4.N)))} hint="All heads" />
                 <Figure label="Net ITC (7J)" value={fmtMoney(totalTax(g.t7J))} hint={`Availed 6O ${fmtMoney(totalTax(g.t6.O))}`} />

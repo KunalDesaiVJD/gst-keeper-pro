@@ -15,6 +15,7 @@ import VersionHistory from '../overview/VersionHistory';
 import { clientStage, displayName, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import { fmtWhen, REVIEW_TAB_PARAM, type ReviewTab } from '../overview/steps';
 import { StepTab, StepTabsList } from '../reco/StepTabs';
+import { InfoTip } from '@/components/notices/ui/Panel';
 
 const TABS: ReviewTab[] = ['differences', 'signoff', 'history'];
 
@@ -53,8 +54,11 @@ const ReviewStep: React.FC = () => {
             </span>
           </p>
         ) : (
-          <p className="text-[11px] leading-snug text-muted-foreground">
-            Give every open difference a reason (or fix the figure), answer the self-validation and mark it prepared; a second person verifies it, and a GST manager or the Firm Admin who neither prepared nor verified it reviews and locks it.
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span>Give every open difference a reason, then sign off.</span>
+            <InfoTip label="How sign-off works">
+              Give every open difference a reason (or fix the figure), answer the self-validation and mark it prepared; a second person verifies it, and a GST manager or the Firm Admin who neither prepared nor verified it reviews and locks it.
+            </InfoTip>
           </p>
         )}
       >

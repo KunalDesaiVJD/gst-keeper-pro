@@ -12,7 +12,8 @@ import RcmPartACard from '../rcm/RcmPartACard';
 import RcmPartBCard from '../rcm/RcmPartBCard';
 import { useRcmTab } from '../rcm/rcmShared';
 import { CountBadge, OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
-import { KpiTile, Money, OpenDifferences } from '../ui';
+import { KpiStrip } from '@/components/page';
+import { Money, OpenDifferences } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { FigLink } from '../figure/FigLink';
 import { portalG9T4, rcmDiffTotal, rcmPartA, rcmPartB } from '../figure/targetsData';
@@ -30,21 +31,30 @@ const RcmSummary: React.FC = () => {
   const tol = workings.tolerance;
   const diffMag = maxAbs(W.diff, true);
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-      <KpiTile label="Part B — books (value)" value={<FigLink to={rcmPartB('total', 'b.t')}><Money value={W.partB.t} /></FigLink>} hint={`Tax ${fmtMoney(totalTax(W.partB))}`} />
-      <KpiTile
-        label="Part A — portal (value)"
-        value={<FigLink to={W.partASource === 'gstr9' ? portalG9T4('rchrg', 't') : rcmPartA('total', 't')}><Money value={W.partA.t} /></FigLink>}
-        hint={`Tax ${fmtMoney(totalTax(W.partA))} · ${PART_A_SOURCE[W.partASource]}`}
-        tone={W.partASource === 'none' ? 'warn' : 'neutral'}
-      />
-      <KpiTile
-        label="Difference (Books − Portal)"
-        value={<FigLink to={rcmDiffTotal}><Money value={totalTax(W.diff)} /></FigLink>}
-        hint={`Tax · value ${fmtMoney(W.diff.t)}`}
-        tone={diffMag < 0.005 ? 'ok' : diffMag > tol ? 'error' : 'neutral'}
-      />
-    </div>
+    <KpiStrip
+      items={[
+        {
+          key: 'books',
+          label: 'Part B · books (value)',
+          value: <FigLink to={rcmPartB('total', 'b.t')}><Money value={W.partB.t} /></FigLink>,
+          hint: `Tax ${fmtMoney(totalTax(W.partB))}`,
+        },
+        {
+          key: 'portal',
+          label: 'Part A · portal (value)',
+          value: <FigLink to={W.partASource === 'gstr9' ? portalG9T4('rchrg', 't') : rcmPartA('total', 't')}><Money value={W.partA.t} /></FigLink>,
+          hint: `Tax ${fmtMoney(totalTax(W.partA))} · ${PART_A_SOURCE[W.partASource]}`,
+          tone: W.partASource === 'none' ? 'warn' : 'neutral',
+        },
+        {
+          key: 'diff',
+          label: 'Difference (Books less Portal)',
+          value: <FigLink to={rcmDiffTotal}><Money value={totalTax(W.diff)} /></FigLink>,
+          hint: `Tax · value ${fmtMoney(W.diff.t)}`,
+          tone: diffMag < 0.005 ? 'ok' : diffMag > tol ? 'error' : 'neutral',
+        },
+      ]}
+    />
   );
 };
 

@@ -114,7 +114,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
  * difference and, beside it, its justification status / reason editor. The
  * split by head (or the direction) is the value's tooltip.
  */
-export const DiffKpi: React.FC<{ lineKey: string; label: string }> = ({ lineKey, label }) => {
+export const DiffKpi: React.FC<{ lineKey: string; label: string; onOpen?: () => void }> = ({ lineKey, label, onOpen }) => {
   const d = useDiffLine(lineKey);
   if (!d) return null;
   const taxOnly = d.hasTax;
@@ -124,14 +124,25 @@ export const DiffKpi: React.FC<{ lineKey: string; label: string }> = ({ lineKey,
   return (
     <div
       className={cn(
-        'min-w-0 rounded-lg border bg-card px-3 py-1.5',
+        'min-w-0 rounded-xl border bg-card px-4 py-3 shadow-sm',
         tone === 'ok' && 'border-success/40',
         tone === 'error' && 'border-destructive/40',
       )}
     >
-      <div className="truncate text-[11px] font-medium text-muted-foreground" title={label}>{label}</div>
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="block max-w-full truncate rounded-sm text-left text-xs font-medium text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={`${label}: open the table`}
+        >
+          {label}
+        </button>
+      ) : (
+        <div className="truncate text-xs font-medium text-muted-foreground" title={label}>{label}</div>
+      )}
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className={cn('truncate text-[15px] font-semibold leading-tight tabular-nums', tone === 'error' && 'text-destructive-strong', tone === 'ok' && 'text-success-strong')} title={detail}>
+        <span className={cn('truncate text-xl font-bold leading-tight tabular-nums', tone === 'error' && 'text-destructive-strong', tone === 'ok' && 'text-success-strong')} title={detail}>
           {fmtMoney(taxOnly ? totalTax(d.diff) : d.diff.t)}
         </span>
         <JustifyControl lineKey={lineKey} className="shrink-0" />
