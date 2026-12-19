@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useDevice } from '@/lib/device';
+import TwoBPhone from '@/pages/phone/monthly/TwoBPhone';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,7 +50,7 @@ interface Client {
   registration_date?: string;
 }
 
-const SuspendedRecoPage: React.FC = () => {
+const SuspendedRecoDesktop: React.FC = () => {
   const { user, can, isStaffRole, canManualOverride, canExportData, canClearData } = useAuth();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
@@ -1180,6 +1182,12 @@ const SuspendedRecoPage: React.FC = () => {
       />
     </div>
   );
+};
+
+// Below 768 px the phone view (Phase 3 of the phone app, src/pages/phone/monthly/).
+const SuspendedRecoPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout ? <TwoBPhone initial="suspended" /> : <SuspendedRecoDesktop />;
 };
 
 export default SuspendedRecoPage;

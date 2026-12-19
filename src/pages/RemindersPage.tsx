@@ -15,6 +15,9 @@ import ReminderClientsTab from '@/components/reminders/ReminderClientsTab';
 import NoticeAlertsTab from '@/components/reminders/NoticeAlertsTab';
 import EmailTemplatesEditor from '@/components/reminders/EmailTemplatesEditor';
 import { BRAND } from '@/lib/firmBrand';
+import { sendQueuedNow } from '@/lib/reminderPlans';
+import { useDevice } from '@/lib/device';
+import RemindersPhone from '@/pages/phone/monthly/RemindersPhone';
 
 // GST Reminders: one tab per job, so the page stays short.
 //   Dates      when each reminder goes out, per return period (any date, e.g.
@@ -45,7 +48,7 @@ interface RemindersPageProps {
   embedded?: boolean;
 }
 
-const RemindersPage: React.FC<RemindersPageProps> = ({ embedded = false }) => {
+const RemindersDesktop: React.FC<RemindersPageProps> = ({ embedded = false }) => {
   const { isStaffRole, canSendClientEmails } = useAuth();
   const [tab, setTab] = useState<TabKey>(readTab);
   const [rows, setRows] = useState<OutboxRow[]>([]);
@@ -79,12 +82,11 @@ const RemindersPage: React.FC<RemindersPageProps> = ({ embedded = false }) => {
   const sendNow = async () => {
     if (!canSendClientEmails()) { toast.error(NO_SEND); return; }
     setSending(true);
-    const { data, error } = await supabase.functions.invoke('send-gst-email', { body: {} });
+    let r: { sent: number; failed: number };
+    try { r = await sendQueuedNow(); } catch (e) { setSending(false); toast.error(`Send failed: ${(e as Error).message}`); return; }
     setSending(false);
-    if (error) { toast.error(`Send failed: ${error.message}`); return; }
-    const r = (data ?? {}) as { sent?: number; failed?: number };
-    if ((r.sent ?? 0) === 0 && (r.failed ?? 0) === 0) toast.info('Nothing queued to send.');
-    else toast.success(`Sent ${r.sent ?? 0}${r.failed ? ` · ${r.failed} failed` : ''}.`);
+    if (r.sent === 0 && r.failed === 0) toast.info('Nothing queued to send.');
+    else toast.success(`Sent ${r.sent}${r.failed ? ` · ${r.failed} failed` : ''}.`);
     void load();
   };
 
@@ -153,6 +155,12 @@ const RemindersPage: React.FC<RemindersPageProps> = ({ embedded = false }) => {
       </Tabs>
     </div>
   );
+};
+
+// Below 768 px the route's phone view (Phase 3); inside Settings it stays as it is.
+const RemindersPage: React.FC<RemindersPageProps> = ({ embedded = false }) => {
+  const { isPhoneLayout } = useDevice();
+  return isPhoneLayout && !embedded ? <RemindersPhone /> : <RemindersDesktop embedded={embedded} />;
 };
 
 export default RemindersPage;
