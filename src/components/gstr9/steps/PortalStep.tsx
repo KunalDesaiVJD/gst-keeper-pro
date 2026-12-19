@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ShieldCheck, ShieldOff } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -10,6 +10,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { Gstr9Section } from '../portal/Gstr9Section';
 import { useExtensionBridge } from '../portal/useExtensionBridge';
 import { Gstr3bSection } from '../portal/Gstr3bSection';
+import type { Gstr3bPullLink } from '../portal/Gstr3bSection';
 import { PortalBridgeSection } from '../portal/PortalBridgeSection';
 import { StepTab, StepTabsList } from '../reco/StepTabs';
 
@@ -35,6 +36,8 @@ type TabKey = (typeof TABS)[number];
 const PortalStep: React.FC = () => {
   const { client, docs } = useWorkspace();
   const bridge = useExtensionBridge(client.id);
+  // The GSTR-9 Pull queues the year's GSTR-3B behind it and lets the 3B section wait for them (19 Dec 2026).
+  const g3bLink = useRef<Gstr3bPullLink | null>(null);
   const portal = docs.portal;
   const [params, setParams] = useSearchParams();
   const fromUrl = params.get(TAB_PARAM);
@@ -104,10 +107,10 @@ const PortalStep: React.FC = () => {
         </StepTabsList>
 
         <TabsContent value="gstr9" forceMount className="data-[state=inactive]:hidden">
-          <Gstr9Section bridge={bridge} />
+          <Gstr9Section bridge={bridge} g3b={g3bLink} />
         </TabsContent>
         <TabsContent value="gstr3b" forceMount className="data-[state=inactive]:hidden">
-          <Gstr3bSection bridge={bridge} />
+          <Gstr3bSection bridge={bridge} linkRef={g3bLink} />
         </TabsContent>
         <TabsContent value="bridge">
           <PortalBridgeSection bridge={bridge} />

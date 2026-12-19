@@ -510,6 +510,22 @@ export interface HsnRow {
   cgst: number;
   sgst: number | null;
   cess: number;
+  /**
+   * The row as the portal auto-populated it (GSTR-9 Tables 17 / 18, pulled with the system-computed
+   * figures; portalHsn.ts). Set only on rows brought in from the portal; a cell that now differs is
+   * shown as typed over the portal. Absent on typed, pasted or imported rows.
+   */
+  portal?: Omit<HsnRow, 'id' | 'portal'>;
+}
+
+/** Where a working's Table 17 / 18 rows last came from the portal (portalHsn.ts). */
+export interface HsnPortalMeta {
+  /** When the extension saved the portal's HSN summary (gst_filed_returns.updated_at of GSTR9_CALC). */
+  pulledAt: string | null;
+  /** When the rows were written into the working. */
+  appliedAt: string;
+  rows: number;
+  taxable: number;
 }
 
 export interface OtherReversalRow {
@@ -650,6 +666,8 @@ export interface Gstr9ManualDoc {
   };
   t17: HsnRow[];
   t18: HsnRow[];
+  /** Tables 17 / 18 brought in from the portal's auto-populated HSN summary (19 Dec 2026); absent until then. */
+  hsnPortal?: Partial<Record<'t17' | 't18', HsnPortalMeta>>;
   /** Table 19 — late fee payable and paid (Central / State). */
   t19: Record<'cgst' | 'sgst', { payable: number; paid: number }>;
   /** 5I/5J/5K books-side debit notes & amendments to Table 5 (rare; default 0). */

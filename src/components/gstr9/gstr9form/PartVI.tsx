@@ -11,6 +11,8 @@ import { fmtMoney, fmtRate } from '../grid/money';
 import { SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { HsnExcelActions } from './HsnExcel';
+import { HsnPortalLine } from './HsnPortalLine';
+import { hsnEdited } from '@/lib/gstr9/portalHsn';
 import { FORM_GRID_MAX_H, FORM_HEAD_LABELS, particularsCol } from './helpers';
 import { FixedRow, FixedRowDef, lockFollowerRows, useFixedRows } from './hooks';
 import { T15SourceLine, useT15Portal } from './T15Portal';
@@ -273,13 +275,34 @@ const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, lab
     ),
   ];
 
+  // A row from the portal's HSN summary (portalHsn.ts) marks each cell typed over since, with the portal's figure.
+  const FIELD_OF: Record<string, keyof Omit<HsnRow, 'id' | 'portal'>> = {
+    hsn: 'hsn', description: 'description', uqc: 'uqc', qty: 'qty', taxable: 'taxable', rate: 'rate', concessional: 'concessional',
+    'tax.i': 'igst', 'tax.c': 'cgst', 'tax.s': 'sgst', 'tax.x': 'cess',
+  };
+  const portalShown = (r: HsnRow, f: keyof Omit<HsnRow, 'id' | 'portal'>) => {
+    const v = r.portal?.[f];
+    if (typeof v === 'number') return fmtMoney(v);
+    if (typeof v === 'boolean') return v ? 'Y' : 'N';
+    return v === null || v === undefined || v === '' ? 'blank' : String(v);
+  };
+  const marked = columns.map((c) => {
+    const f = FIELD_OF[c.key];
+    if (!f) return c;
+    return {
+      ...c,
+      tone: (r: HsnRow) => c.tone?.(r) ?? (hsnEdited(r).includes(f) ? 'variance' : undefined),
+      title: (r: HsnRow) => c.title?.(r) ?? (hsnEdited(r).includes(f) ? `Typed over the portal's figure (portal: ${portalShown(r, f)})` : undefined),
+    } as GridColumn<HsnRow>;
+  });
+
   const totalTaxable = rows.reduce((s, r) => s + (Number(r.taxable) || 0), 0);
   const totalTax = addT(...rows.map((r) => rowTax(r)));
 
   return (
     <SheetGrid<HsnRow>
       rows={rows}
-      columns={columns}
+      columns={marked}
       getRowId={(r) => r.id}
       onRowsChange={(next) => update('gstr9', (d) => ({ ...d, [field]: next }))}
       readOnly={readOnly}
@@ -345,9 +368,10 @@ const HsnTieLine: React.FC = () => {
 export const Table17: React.FC = () => (
   <SectionCard
     title="17 · HSN wise summary of outward supplies"
-    description="Compulsory. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F), so exempt and nil rated supplies (5D, 5E, exempt interest included) need rows too, as in GSTR-1 Table 12. Export template gives an Excel in this table's column order with the rows already in it; Import template reads it back and checks every row. Pasting a block still works, in this order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
+    description="Compulsory. The GSTR-9 Pull saves the portal's auto-populated HSN summary here; the rows stay editable, and a cell typed over the portal's figure is marked. Its taxable value must equal outward supplies, 5N less non-GST supplies (5F), so exempt and nil rated supplies (5D, 5E, exempt interest included) need rows too, as in GSTR-1 Table 12. Export template gives an Excel in this table's column order with the rows already in it; Import template reads it back and checks every row. Pasting a block still works, in this order: HSN, Description, UQC, Quantity, Concessional (Y/N), Rate %, Taxable value, IGST, CGST, SGST, Cess. SGST left blank mirrors CGST."
     actions={<HsnExcelActions table="t17" />}
   >
+    <HsnPortalLine table="t17" />
     <HsnGrid field="t17" label="GSTR-9 Table 17 HSN outward" />
     <HsnTieLine />
   </SectionCard>
@@ -355,6 +379,7 @@ export const Table17: React.FC = () => (
 
 export const Table18: React.FC = () => (
   <SectionCard title="18 · HSN wise summary of inward supplies" description="Same column order as Table 17." actions={<HsnExcelActions table="t18" />}>
+    <HsnPortalLine table="t18" />
     <HsnGrid field="t18" label="GSTR-9 Table 18 HSN inward" />
   </SectionCard>
 );
