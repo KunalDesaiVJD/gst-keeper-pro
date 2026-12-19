@@ -150,7 +150,35 @@ const normFy = (v: unknown): string | null => {
 };
 
 // ── inputs ────────────────────────────────────────────────────────────────
-export interface T15RefundApp { arn: string; refund_type: string | null; status: string | null; claimed_amount: number | null; filed_date: string | null }
+/**
+ * How the Notices & Litigation refund pages read one refund (refundModel.ts: outcomeOf / moneyOf over
+ * loadRefundLedger), so Table 15 calls a refund sanctioned, part rejected, rejected, pending, withdrawn or
+ * re-filed exactly as that tab does, with the same amounts. Its parts add up to `claimed`.
+ */
+export interface T15Ledger {
+  /** The tab's word: Sanctioned, Part rejected, Rejected, With the officer, Needs action, Under appeal, Allowed on appeal, Withdrawn, Re-filed, Nil application, Closed. */
+  outcome: string;
+  /** The tab's status line (the portal status, or e.g. "Deficiency memo (RFD-03) · re-filed as …"). */
+  stateLabel: string | null;
+  claimed: number;
+  sanctioned: number;
+  /** Rejected by the order, then allowed on appeal. */
+  appealed: number;
+  rejected: number;
+  /** Claimed on a refund still open with no order. */
+  awaiting: number;
+  withdrawn: number;
+  /** Decided, but the order's figures are not read. */
+  unread: number;
+  refiledAs: string | null;
+  /** This refund was filed on an appeal order against that refund (counted there). */
+  onAppealOf: string | null;
+  nil: boolean;
+}
+export interface T15RefundApp {
+  arn: string; refund_type: string | null; status: string | null; claimed_amount: number | null; filed_date: string | null;
+  ledger?: T15Ledger | null;
+}
 export interface T15FolderItem { case_id: string; folder_section: string | null; reference_number?: string | null; raw_json: unknown }
 export interface T15DemandOrder {
   id: string;
@@ -200,6 +228,10 @@ export interface T15RefundLine {
   pending: T15Cell;
   /** Where the sanction / rejection figures came from. */
   order: 'RFD-06' | 'RFD-04' | 'PMT-03' | null;
+  /** Where the refund stands, in the Notices & Litigation tab's words. */
+  outcome: string | null;
+  /** The part of 15B allowed on appeal after the order rejected it. */
+  appealed: number;
   included: boolean;
   /** Why it is left out, or what to check. */
   note: string | null;
@@ -244,6 +276,75 @@ function refundDocs(items: T15FolderItem[], arn: string) {
   return { rfd01, rfd06, rfd04, pmt03, anyDoc, sdtls };
 }
 
+/** A total spread over the tax heads in the proportion of `ratio` (the claim's own split); the rounding goes to the largest head. */
+export function allocHeads(total: number, ratio: T15Cell): T15Cell {
+  const o = zCell();
+  const heads = ['i', 'c', 's', 'x'] as const;
+  const base = heads.reduce((t, h) => t + Math.max(0, ratio[h]), 0);
+  if (!(total > 0) || base <= 0) return o;
+  heads.forEach((h) => { o[h] = r2((total * Math.max(0, ratio[h])) / base); });
+  const big = heads.reduce((a, h) => (ratio[h] > ratio[a] ? h : a), heads[0]);
+  o[big] = r2(o[big] + total - heads.reduce((t, h) => t + o[h], 0));
+  return o;
+}
+const near = (a: number, b: number) => Math.abs(a - b) < 1;
+
+/**
+ * One refund as the Notices & Litigation tab reads it (T15Ledger): which row its money goes to and how much,
+ * and the portal's own head-wise figures (RFD-01 claim, RFD-06 order) to split it by head.
+ */
+function fromLedger(
+  line: T15RefundLine, app: T15RefundApp, L: T15Ledger,
+  docs: { claimed: T15Cell | null; r06: Obj | null; r04: Obj | null },
+): T15RefundLine {
+  if (L.onAppealOf) {
+    line.note = `Filed on the appeal order against ${L.onAppealOf}: counted on that refund (allowed on appeal), as the Notices tab does.`;
+    return line;
+  }
+  if (L.nil) { line.note = 'Nil refund application: nothing claimed.'; return line; }
+  if (L.refiledAs) { line.note = `Deficiency memo (RFD-03), re-filed as ${L.refiledAs}: the claim counts on ${L.refiledAs}.`; return line; }
+  if (L.withdrawn > 0 && near(L.withdrawn, L.claimed)) { line.note = 'Withdrawn (RFD-01W): not a claim.'; return line; }
+  const status = `${app.status ?? ''} ${L.stateLabel ?? ''}`;
+  if (/deficien|rfd-?03/i.test(status) && L.sanctioned + L.rejected + L.appealed === 0) {
+    line.note = 'Deficiency memo (RFD-03) and no fresh RFD-01 on record yet (Notices: Needs action): not a claim until it is re-filed, rule 90(3).';
+    return line;
+  }
+  // The claim's head split: RFD-01, else what an order states, else an export with payment of IGST is IGST.
+  let ratio = docs.claimed;
+  if (!ratio && /^EXPWP$/i.test(app.refund_type ?? '')) ratio = { ...zCell(), i: 1 };
+  if (!ratio || cellIsZero(ratio)) {
+    line.note = `${L.outcome}, claimed ${fmt(L.claimed)}, but the head-wise claim (RFD-01) is not on record: sync this client's refunds, or type it.`;
+    return line;
+  }
+  line.included = true;
+  const sanctionedT = L.sanctioned + L.appealed;
+  line.claimed = docs.claimed && near(cellTotal(taxOnly(docs.claimed)), L.claimed) ? docs.claimed : allocHeads(L.claimed, ratio);
+  // The RFD-06's own head-wise figures when they are the amounts the tab reads; else the tab's amounts split by the claim.
+  if (docs.r06) {
+    const amt = obj(docs.r06.sancamtdtl);
+    const grs = cellOfHeads(amt, undefined, 'grsamt') ?? zCell();
+    const prov = cellOfHeads(amt, undefined, 'provamt') ?? zCell();
+    const inadm = cellOfHeads(amt, undefined, 'inadmamt') ?? zCell();
+    line.order = 'RFD-06';
+    const s06 = addCell(grs, prov);
+    line.sanctioned = near(cellTotal(taxOnly(s06)), sanctionedT) ? s06 : allocHeads(sanctionedT, ratio);
+    line.rejected = near(cellTotal(taxOnly(inadm)), L.rejected) ? inadm : allocHeads(L.rejected, ratio);
+  } else {
+    if (docs.r04) line.order = 'RFD-04';
+    line.sanctioned = allocHeads(sanctionedT, ratio);
+    line.rejected = allocHeads(L.rejected, ratio);
+  }
+  line.pending = allocHeads(L.awaiting, ratio);
+  line.appealed = L.appealed;
+  const notes: string[] = [];
+  if (L.appealed > 0) notes.push(`${fmt(L.appealed)} rejected by the order and allowed on appeal: shown as sanctioned.`);
+  if (L.unread > 0) notes.push(`${fmt(L.unread)} decided but the order's figures are not read: sync this client's refunds, or type it.`);
+  if (L.withdrawn > 0) notes.push(`${fmt(L.withdrawn)} withdrawn.`);
+  line.note = notes.join(' ') || null;
+  return line;
+}
+const taxOnly = (c: T15Cell): T15Cell => ({ ...zCell(), i: c.i, c: c.c, s: c.s, x: c.x });
+
 function refundLine(app: T15RefundApp, items: T15FolderItem[], fy: string, basis: T15Basis): T15RefundLine {
   const d = refundDocs(items, app.arn);
   const r01 = d.rfd01 ? obj(d.rfd01.raw_json) : {};
@@ -253,6 +354,7 @@ function refundLine(app: T15RefundApp, items: T15FolderItem[], fy: string, basis
   const line: T15RefundLine = {
     arn: app.arn, type: app.refund_type, status: app.status, filedOn, periodFy,
     claimed: zCell(), sanctioned: zCell(), rejected: zCell(), pending: zCell(), order: null, included: false, note: null,
+    outcome: app.ledger?.outcome ?? null, appealed: 0,
   };
   const inBasis = basis === 'in_fy' ? inFy(filedOn, fy) : (periodFy ?? (filedOn ? fyOfPeriod(filedOn.slice(0, 7)) : null)) === fy;
   if (!inBasis) {
@@ -266,6 +368,7 @@ function refundLine(app: T15RefundApp, items: T15FolderItem[], fy: string, basis
   const claimed = cellOfHeads(r01.refClaim, ['igrfclm', 'cgrfclm', 'sgrfclm', 'csrfclm'])
     ?? (r06 ? cellOfHeads(r06.sancamtdtl, undefined, 'clmamt') : null)
     ?? (r04 ? cellOfHeads(obj(r04.proamtdtl).clmamt) : null);
+  if (app.ledger) return fromLedger(line, app, app.ledger, { claimed, r06, r04 });
   if ((r01.nilFile === true || /NIL Refund/i.test(str(r01.formDesc) ?? '')) && !num(r01.ttlRfdAmt) && !r06 && !r04) {
     line.note = 'Nil refund application: nothing claimed.';
     return line;
@@ -308,6 +411,9 @@ function refundLine(app: T15RefundApp, items: T15FolderItem[], fy: string, basis
     if (/reject/i.test(status) && d.pmt03.length) {
       line.order = line.order ?? 'PMT-03';
       line.rejected = d.pmt03.reduce((t, f) => addCell(t, cellOfHeads(obj(d.sdtls(f).pmtordervo).rejamtdtl) ?? zCell()), zCell());
+    } else if (/reject/i.test(status) && !/partial/i.test(status) && cellIsZero(line.sanctioned)) {
+      // Rejected in full on the portal, no order figures read: the whole claim is rejected (as the Notices tab reads it).
+      line.rejected = claimed;
     }
     line.pending = subCell(claimed, addCell(line.sanctioned, line.rejected));
     if (/sanction|reject|disburs/i.test(status)) line.note = `The portal says "${status}" but no RFD-06 is on record: sync this client's refunds to read the order.`;
@@ -412,7 +518,7 @@ export function computeT15(inp: T15Input): T15Result {
   });
   const outOfBasis = /^Not (filed|for|issued|a demand)/;
   const warnings = [
-    ...refunds.filter((l) => l.note && !outOfBasis.test(l.note) && !/^(Withdrawn|Deficiency|Nil refund)/.test(l.note)).map((l) => `Refund ${l.arn}: ${l.note}`),
+    ...refunds.filter((l) => l.note && !outOfBasis.test(l.note) && /not read|not on record|not a claim until|check the order|no RFD-06/.test(l.note)).map((l) => `Refund ${l.arn}: ${l.note}`),
     ...demands.filter((l) => l.note && !outOfBasis.test(l.note) && !/^No amount/.test(l.note)).map((l) => `Order ${l.ref ?? l.caseId ?? ''}: ${l.note}`),
   ];
   return { figures: f, refunds, demands, warnings };

@@ -108,6 +108,45 @@ const big = T.computeT15({ ...base, appeals: [{ ...base.appeals[0], paid: { cgst
 eq('15F capped at E per head', big.figures.demandPaid.c, 254865);
 eq('15G not negative', big.figures.demandPending.c, 0);
 
+// Statuses and amounts as the Notices & Litigation tab reads them (ledger from loadRefundLedger / moneyOf).
+const L = (p) => ({ outcome: 'Sanctioned', stateLabel: null, claimed: 0, sanctioned: 0, appealed: 0, rejected: 0, awaiting: 0, withdrawn: 0, unread: 0, refiledAs: null, onAppealOf: null, nil: false, ...p });
+const ledgerRun = (refunds, folder = base.folder) => T.computeT15({ ...base, refunds, folder });
+const lg = ledgerRun([
+  // Part rejected: tab's amounts equal the RFD-06's, so its own heads are used.
+  { ...base.refunds[0], ledger: L({ outcome: 'Part rejected', claimed: 2277612, sanctioned: 2049850, rejected: 227762 }) },
+  // With the officer: whole claim awaiting (the tab reads no provisional on this one).
+  { ...base.refunds[1], ledger: L({ outcome: 'With the officer', claimed: 200000, awaiting: 200000 }) },
+  // Rejected then allowed on appeal: 15B, split by the claim.
+  { ...base.refunds[4], filed_date: '2026-04-30', ledger: L({ outcome: 'Allowed on appeal', claimed: 9000, appealed: 9000 }) },
+  // EXPWP with no RFD-01: IGST.
+  { arn: 'AB1', refund_type: 'EXPWP', status: 'Refund Sanctioned', claimed_amount: 3000, filed_date: '2026-05-01', ledger: L({ claimed: 3000, sanctioned: 3000 }) },
+  // Deficiency memo re-filed, deficiency not re-filed, refund on an appeal order, nil, withdrawn.
+  { arn: 'AB2', refund_type: 'EXPWOP', status: 'Deficiency Memo Issued', claimed_amount: 7000, filed_date: '2026-06-01', ledger: L({ outcome: 'Re-filed', claimed: 7000, refiledAs: 'AB9' }) },
+  { arn: 'AB3', refund_type: 'EXPWOP', status: 'Deficiency Memo Issued', claimed_amount: 7000, filed_date: '2026-06-01', ledger: L({ outcome: 'Needs action', claimed: 7000, awaiting: 7000 }) },
+  { arn: 'AB4', refund_type: 'EXPWOP', status: 'Refund Sanctioned', claimed_amount: 9000, filed_date: '2026-07-01', ledger: L({ claimed: 9000, sanctioned: 9000, onAppealOf: 'AA5' }) },
+  { arn: 'AB5', refund_type: 'EXPWP', status: 'Refund Application filed', claimed_amount: 0, filed_date: '2026-07-01', ledger: L({ outcome: 'Nil application', nil: true }) },
+  { arn: 'AB6', refund_type: 'EXPWP', status: 'Refund Application Withdrawn', claimed_amount: 500, filed_date: '2026-07-01', ledger: L({ outcome: 'Withdrawn', claimed: 500, withdrawn: 500 }) },
+  // Decided, order not read: claimed counted, unread flagged.
+  { arn: 'AB7', refund_type: 'EXPWP', status: 'Refund Sanctioned', claimed_amount: 1000, filed_date: '2026-07-01', ledger: L({ claimed: 1000, unread: 1000 }) },
+], [...base.folder, rfd01('AA5b', 4500, '30/04/2026 10:00:00')].map((f) => (f.case_id === 'AA5b' ? { ...f, case_id: 'AA5' } : f)).filter((f) => !(f.case_id === 'AA5' && f.raw_json.toRetPrd === '202603')));
+const inc = lg.refunds.filter((l) => l.included).map((l) => l.arn);
+eq('ledger: counted refunds', inc, ['AA1', 'AA2', 'AA5', 'AB1', 'AB7']);
+eq('ledger: 15A claimed', lg.figures.refundClaimed, cell({ i: 3000 + 1000, c: 1138806 + 100000 + 4500, s: 1138806 + 100000 + 4500 }));
+eq('ledger: 15B sanctioned = RFD-06 heads + allowed on appeal + EXPWP IGST', lg.figures.refundSanctioned, cell({ i: 3000, c: 1024925 + 4500, s: 1024925 + 4500 }));
+eq('ledger: 15C rejected = RFD-06 inadmissible', lg.figures.refundRejected, cell({ c: 113881, s: 113881 }));
+eq('ledger: 15D pending = awaiting with the officer', lg.figures.refundPending, cell({ c: 100000, s: 100000 }));
+eq('ledger: outcome word carried', lg.refunds.find((l) => l.arn === 'AA1').outcome, 'Part rejected');
+eq('ledger: AB2 re-filed, AB3 deficiency, AB4 on appeal, AB5 nil, AB6 withdrawn left out',
+  ['AB2', 'AB3', 'AB4', 'AB5', 'AB6'].map((a) => lg.refunds.find((l) => l.arn === a)?.included), [false, false, false, false, false]);
+eq('ledger: AB3 flagged as not a claim until re-filed', lg.warnings.some((w) => /AB3/.test(w) && /not a claim until/.test(w)), true);
+eq('ledger: AB7 unread flagged', lg.warnings.some((w) => /AB7/.test(w) && /not read/.test(w)), true);
+eq('allocHeads splits by the claim, rounding to the largest head', T.allocHeads(100, cell({ c: 1, s: 2 })), cell({ c: 33.33, s: 66.67 }));
+
+// Fallback (no ledger): a rejected refund with no order figures is all rejected.
+const rj = T.computeT15({ ...base, refunds: [{ arn: 'AC1', refund_type: 'EXPWOP', status: 'Refund Rejected', claimed_amount: 4000, filed_date: '2026-06-01' }],
+  folder: [rfd01('AC1', 2000, '01/06/2026 10:00:00')] });
+eq('fallback: rejected status, no order = all rejected', rj.figures.refundRejected, cell({ c: 2000, s: 2000 }));
+
 // Stored figures round to the rupee; typed-over cells are counted.
 const doc = T.t15ForDoc(r.figures);
 eq('typed over: none when the doc holds what was applied', T.typedOverCount(doc, doc), 0);

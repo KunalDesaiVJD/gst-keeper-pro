@@ -2,9 +2,25 @@
 // their case folders, the demand orders, payments and appeals the Notices &
 // Litigation sync has saved for one client, and when that sync last ran.
 import { supabase } from '@/integrations/supabase/client';
+import { loadRefundLedger, type RefundRow } from '@/components/notices/reports/ledgerData';
+import { moneyOf, outcomeOf, TONE_LABEL } from '@/components/notices/reports/refundModel';
 import {
-  computeT15, T15Appeal, T15Basis, T15CaseNotice, T15DemandOrder, T15Drc03, T15FolderItem, T15NoticePayment, T15RefundApp, T15Result,
+  computeT15, T15Appeal, T15Basis, T15CaseNotice, T15DemandOrder, T15Drc03, T15FolderItem, T15Ledger, T15NoticePayment, T15RefundApp, T15Result,
 } from './t15Portal';
+
+/** One refund as the Notices & Litigation refund pages read it (their status word and their money). */
+export function ledgerOf(r: RefundRow): T15Ledger {
+  const m = moneyOf(r);
+  return {
+    outcome: TONE_LABEL[outcomeOf(r)],
+    stateLabel: r.state.label ?? null,
+    claimed: m.claimed, sanctioned: m.sanctioned, appealed: m.appealed, rejected: m.rejected,
+    awaiting: m.awaiting, withdrawn: m.withdrawn, unread: m.unread,
+    refiledAs: r.state.refiledAs ?? null,
+    onAppealOf: r.onAppeal ? (r.onAppeal.originalArn ?? r.onAppeal.appealArn) : null,
+    nil: r.state.group === 'nil' && !r.state.refiledAs,
+  };
+}
 
 export interface T15Sync {
   /** Last successful read of the client's refunds / notices from the portal (null = never). */
@@ -31,7 +47,19 @@ export async function loadT15Sources(clientId: string): Promise<T15Loaded> {
     supabase.from('client_sync_status').select('step, last_success_at').eq('client_id', clientId).in('step', ['refunds', 'notices']),
     supabase.from('gst_portal_applications').select('arn, status, raw_json').eq('client_id', clientId).eq('case_type_cd', 'APPEL').is('deleted_at', null),
   ]);
-  const refunds = must(apps, 'the refund applications') as T15RefundApp[];
+  // The Notices & Litigation reading of every refund (status, sanctioned, rejected, pending, appeals, re-filings).
+  const ledgerRows = await loadRefundLedger(clientId);
+  const ledgerByArn = new Map(ledgerRows.filter((r) => r.fact.arn).map((r) => [(r.fact.arn as string).toUpperCase(), r]));
+  const appRows = must(apps, 'the refund applications') as T15RefundApp[];
+  const known = new Set(appRows.map((a) => a.arn.toUpperCase()));
+  const refunds: T15RefundApp[] = [
+    ...appRows.map((a) => { const r = ledgerByArn.get(a.arn.toUpperCase()); return { ...a, ledger: r ? ledgerOf(r) : null }; }),
+    // A refund the tab knows only from a notice (no application record): counted the same way.
+    ...ledgerRows.filter((r) => r.fact.arn && !known.has((r.fact.arn as string).toUpperCase())).map((r) => ({
+      arn: r.fact.arn as string, refund_type: r.fact.refund_type, status: r.fact.status, claimed_amount: r.claimed,
+      filed_date: r.fact.filed_date, ledger: ledgerOf(r),
+    })),
+  ];
   const noticeRows = must(notices, 'the notices') as Array<T15CaseNotice & Omit<T15DemandOrder, 'demand'>>;
   const orderIds = noticeRows.filter((n) => n.form_code === 'DRC-07').map((n) => n.id);
   const arns = refunds.map((r) => r.arn).filter(Boolean);
