@@ -6,7 +6,7 @@ import {
   autopilotState, chromeRunners, latestAgent, pausedUntilWords, autopilotQueueHref, runnerMode, type AutopilotStatus,
 } from '@/lib/autopilot';
 import { fmtAgo, plural } from '@/lib/noticeFormat';
-import { ProblemLine } from '@/components/notices/ui/ProblemLine';
+import { ProblemBanner } from '@/components/notices/v3/D/ProblemBanner';
 
 /** "Scheduled Chrome online · Reception PC, seen 20 s ago" and the dot's colour. */
 function chromeWords(s: AutopilotStatus): { text: string; detail: string | null; ok: boolean } {
@@ -25,7 +25,7 @@ export const AutopilotStatusLine: React.FC<{ s: AutopilotStatus | undefined }> =
   const c = chrome ? chromeWords(s) : null;
   const waiting = s.queue.waiting_captcha + s.queue.needs_human;
   return (
-    <ProblemLine problems={[
+    <ProblemBanner problems={[
       state === 'paused' && { key: 'paused', text: `Autopilot is paused ${pausedUntilWords(s.settings?.paused_until)}` },
       state === 'on' && chrome && c && !c.ok && { key: 'runner', text: c.detail ? `${c.text} (${c.detail})` : c.text, to: '/notices-autopilot?tab=settings' },
       state === 'on' && !chrome && !s.agent_online && { key: 'agent', text: latestAgent(s) ? 'The office agent is offline' : 'No office agent has reported yet', to: '/notices-autopilot?tab=settings' },

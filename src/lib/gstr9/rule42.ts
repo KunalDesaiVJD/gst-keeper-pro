@@ -31,6 +31,7 @@
 // of T, unless typed for a month.
 
 import { FY_MONTHS } from './types';
+import { interestLine, resolveInterestTo, hasTax, type InterestLine } from './interest50';
 import type { MonthKey, PortalTurnover, Rule42Doc, Rule42Month, Tax, TaxIn } from './types';
 
 // ─── Small arithmetic (local: engine.ts imports this module) ────────────────
@@ -54,7 +55,7 @@ const tin = (t: Partial<TaxIn> | null | undefined): Tax => {
   return T(n0(t.i), c, t.s === null || t.s === undefined ? c : n0(t.s), n0(t.x));
 };
 
-export const INTEREST_RATE_50 = 0.18;
+export { INTEREST_RATE_50 } from './interest50';
 export const D2_RATE = 0.05;
 const QUARTERS: MonthKey[][] = [['apr', 'may', 'jun'], ['jul', 'aug', 'sep'], ['oct', 'nov', 'dec'], ['jan', 'feb', 'mar']];
 const MONTH_NAME: Record<MonthKey, string> = {
@@ -83,7 +84,6 @@ const dueOf = (period: string, quarterly: boolean): number => {
   const [m, y] = period.split('/').map(Number);
   return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
 };
-const days = (from: number, to: number) => Math.max(0, Math.round((to - from) / 86_400_000));
 
 // ─── Inputs and result ──────────────────────────────────────────────────────
 
@@ -116,6 +116,8 @@ export interface Rule42Input {
   legacyBase?: boolean;
   /** The builder's Rule 42 + 43 reversal posted in this FY, inside 4B(1): kept out of T3's default. */
   builder4B1?: Tax;
+  /** Interest u/s 50 up to this ISO date (interest50.ts); absent = the due date of the posting period's GSTR-3B. */
+  interestTo?: string | null;
 }
 
 export type RatioSource = 'typed' | 'portal' | 'carried' | 'annual' | 'none';
@@ -186,6 +188,11 @@ export interface Rule42Result {
   interestTrueUp: Tax;
   interestShort: Tax;
   interest: Tax;
+  /** ISO date the interest runs to, and whether a person entered it. */
+  interestTo: string;
+  interestToEntered: boolean;
+  /** The working behind `interest`, line by line. */
+  interestLines: InterestLine[];
   /** What GSTR-9 7C takes: the override, else the final figure. */
   t7C: Tax;
   t7CSource: 'working' | 'override';
@@ -361,14 +368,27 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   const postingLate = periodKey(postingPeriod) > periodKey(latestPeriod);
   if (postingLate) warnings.push(`The true-up is posted in ${postingPeriod}, after ${latestPeriod}: rule 42(2) wants it by the September return after the year.`);
   const postingDue = dueOf(postingPeriod, false);
+  const to = resolveInterestTo(input.interestTo, postingDue);
+  const interestLines: InterestLine[] = [];
   periods.forEach((p) => {
+    const base = pos(p.short);
+    const line = interestLine({
+      key: `short-${p.key}`, label: `${p.label} (${p.period}): short reversal`, base, fromMs: dueOf(p.period, quarterly),
+      fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
+    });
+    if (hasTax(base)) interestLines.push(line);
     if (p.notUtilised) return;
-    p.interestDays = days(dueOf(p.period, quarterly), postingDue);
-    p.interest = round(scale(pos(p.short), (INTEREST_RATE_50 * p.interestDays) / 365));
+    p.interestDays = line.days;
+    p.interest = line.interest;
   });
-  const trueUpInterestDays = days(Date.UTC(fyStart(fy) + 1, 3, 1), postingDue);
+  const tu = interestLine({
+    key: 'trueup', label: 'True-up: final for the year less provisional', base: pos(trueUp),
+    fromMs: Date.UTC(fyStart(fy) + 1, 3, 1), fromNote: '1 April after the year (rule 42(2))', to,
+  });
+  const trueUpInterestDays = tu.days;
   // Interest on the true-up runs on what the final adds over the provisional; a short month already carries its own.
-  const interestTrueUp = round(scale(pos(trueUp), (INTEREST_RATE_50 * trueUpInterestDays) / 365));
+  const interestTrueUp = tu.interest;
+  if (hasTax(tu.base)) interestLines.push(tu);
   const interestShort = round(add(...periods.map((p) => p.interest)));
 
   if (!legacy) {
@@ -416,6 +436,9 @@ export function computeRule42(input: Rule42Input): Rule42Result {
     interestTrueUp,
     interestShort,
     interest: round(add(interestTrueUp, interestShort)),
+    interestTo: to.iso,
+    interestToEntered: to.entered,
+    interestLines,
     t7C: override ?? annual.final,
     t7CSource: override ? 'override' : 'working',
     periodsE: r2(periodsE),

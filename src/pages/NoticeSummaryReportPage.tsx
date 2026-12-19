@@ -17,11 +17,10 @@ import { FileDown, FileSpreadsheet } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Note } from '@/components/gstr9/ui';
-import { Panel } from '@/components/notices/ui/Panel';
-import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
-import { WS_BTN } from '@/components/workspace/theme';
+import { InfoTip } from '@/components/notices/ui/Panel';
+import { InfoBanner, TableCard } from '@/components/page';
+import { WS_BTN, WS_TAB, WS_TAB_ACTIVE, WS_TABS_LIST } from '@/components/workspace/theme';
+import { cn } from '@/lib/utils';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { FilterPill } from '@/components/notices/FilterPill';
 import { useNoticeFilterOptions } from '@/components/notices/NoticeFilterBar';
@@ -129,7 +128,7 @@ const NoticeSummaryReportPage: React.FC = () => {
 
   return (
     <NoticesShell
-      section="Notice summary"
+      section={q.data ? `Notice summary · ${plural(total.total, 'notice')}` : 'Notice summary'}
       master
       actions={canExportData() && (
         <>
@@ -142,14 +141,11 @@ const NoticeSummaryReportPage: React.FC = () => {
         </>
       )}
     >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <FilterPill label="Category" allLabel="Any" value={base.category ?? 'all'} onChange={(v) => set({ category: v === 'all' ? undefined : v })} options={opts?.categories ?? []} />
-        <FilterChips chips={chips} onClear={() => set({ category: undefined })} />
-      </div>
-
       {q.error ? (
-        <Note tone="warn">Couldn't count the notices: {q.error instanceof Error ? q.error.message : String(q.error)}{' '}
-          <Button variant="link" className="h-auto p-0 text-xs" onClick={() => q.refetch()}>Retry</Button></Note>
+        <InfoBanner tone="warn" lead="Couldn't count the notices."
+          action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => q.refetch()}>Retry</Button>}>
+          {q.error instanceof Error ? q.error.message : String(q.error)}
+        </InfoBanner>
       ) : !q.data ? (
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-[68px]" />)}</div>
@@ -157,7 +153,7 @@ const NoticeSummaryReportPage: React.FC = () => {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <FilterTile to={href({ filter: 'open' })} label="Open" accent="primary" value={total.open.toLocaleString('en-IN')} hint={`of ${plural(total.total, 'notice')}`} />
             <FilterTile to={href({ filter: 'overdue' })} label="Overdue and still open" accent="destructive" alarm={total.overdue > 0}
               value={total.overdue.toLocaleString('en-IN')} hint={total.overdue ? 'reply date passed, no reply logged' : 'nothing overdue'} />
@@ -167,20 +163,31 @@ const NoticeSummaryReportPage: React.FC = () => {
               hint={`${plural(total.exposureCount, 'dispute')} · matters not included`} />
           </div>
 
-          <Tabs value={tab} onValueChange={(v) => set({ tab: v === 'category' ? undefined : v, sort: undefined, dir: undefined })} className="space-y-3">
-            <TabsList className={TAB_LIST_CLASS} aria-label="Break the notices down">
-              {TABS.map((t) => <TabsTrigger key={t.key} value={t.key} className={`${TAB_TRIGGER_CLASS} h-8 px-3`}>{t.label}</TabsTrigger>)}
-            </TabsList>
-            {TABS.map((t) => (
-              <TabsContent key={t.key} value={t.key} className="mt-0">
-                <Panel title={t.title} info={t.key === 'stage' ? 'In the order work moves. Each number opens the list it counts.' : 'Most open first. Each number opens the list it counts.'}>
-                  <SummaryTable tab={t.key} rows={rows} total={total} base={base} today={today} sort={sort} dir={dir}
-                    onSort={(k) => set(k === sort ? { sort: k, dir: dir === 'asc' ? 'desc' : 'asc' } : { sort: k === 'default' ? undefined : k, dir: k === 'name' ? 'asc' : undefined })}
-                    showUntracked={t.key === 'category' && !filtered} />
-                </Panel>
-              </TabsContent>
-            ))}
-          </Tabs>
+          <TableCard
+            title={<span className="inline-flex items-center gap-1.5">{tabDef.title}
+              <InfoTip>{tab === 'stage' ? 'In the order work moves. Each number opens the list it counts.' : 'Most open first. Each number opens the list it counts.'}</InfoTip></span>}
+            description="Every number opens the list it counts"
+            filters={(
+              <>
+                <FilterPill label="Category" allLabel="Any" value={base.category ?? 'all'} onChange={(v) => set({ category: v === 'all' ? undefined : v })} options={opts?.categories ?? []} />
+                <div role="tablist" aria-label="Break the notices down" className={WS_TABS_LIST}>
+                  {TABS.map((t) => (
+                    <button key={t.key} type="button" role="tab" aria-selected={tab === t.key}
+                      onClick={() => set({ tab: t.key === 'category' ? undefined : t.key, sort: undefined, dir: undefined })}
+                      className={cn(WS_TAB, 'h-8 px-3', tab === t.key && WS_TAB_ACTIVE)}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            banner={chips.length ? <FilterChips chips={chips} onClear={() => set({ category: undefined })} /> : undefined}>
+            <div role="tabpanel" aria-label={tabDef.title}>
+              <SummaryTable tab={tab} rows={rows} total={total} base={base} today={today} sort={sort} dir={dir}
+                onSort={(k) => set(k === sort ? { sort: k, dir: dir === 'asc' ? 'desc' : 'asc' } : { sort: k === 'default' ? undefined : k, dir: k === 'name' ? 'asc' : undefined })}
+                showUntracked={tab === 'category' && !filtered} />
+            </div>
+          </TableCard>
         </>
       )}
 

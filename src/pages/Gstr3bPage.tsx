@@ -13,11 +13,14 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { FileCheck2, Download, FileText, Loader2, FileJson, Send, CheckCircle2, XCircle, X, Lock, History, Info, AlertTriangle } from 'lucide-react';
+import { FileCheck2, Download, Loader2, FileJson, Send, CheckCircle2, XCircle, X, History, AlertTriangle, ChevronDown, ListChecks } from 'lucide-react';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { ContextBar, InfoBanner, KpiStrip, NextStepCard, SaveStamp, TableCard } from '@/components/page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import { TableEmptyState } from '@/components/ui/table-empty-state';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
 import { Badge } from '@/components/gstr9/badge';
 import { WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_HEADING, WS_TR_TOTAL, WS_FILTER_LABEL, WS_CONTROL } from '@/components/workspace/theme';
 import { useMonth } from '@/contexts/MonthContext';
@@ -747,43 +750,64 @@ const Gstr3bPage: React.FC = () => {
     toast.info('Opening the GST portal in a new tab — clear the CAPTCHA and let the fill run. It stops before Confirm/Offset/File; review and submit yourself.');
   };
 
+  // Layout only (v3): the review notes open under their one-line banner.
+  const [notesOpen, setNotesOpen] = useState(false);
+
+  const jsonTitle = !canExportData()
+    ? 'Needs the Export data permission — ask a GST Manager to add it to your position'
+    : isLoading
+      ? 'Building GSTR-3B…'
+      : gateBlocks
+      ? `JSON download is locked. ${gateReasonsText(gateLoading ? null : gate)}`
+      : 'Download the GSTR-3B JSON';
+  const jsonDisabled = !canExportData() || gateBlocks || isLoading;
+
   return (
     <div className={WS_PAGE}>
       <PageHeader
         compact
         title="GSTR-3B"
-        subtitle="Draft GSTR-3B assembled from GSTR-1, ITC Summary and RCM — client-wise & month-wise"
+        subtitle="Draft from GSTR-1, ITC Summary and RCM"
         icon={<FileCheck2 />}
         actions={<>
           <ChangeHistoryButton page="gstr3b" clientId={selectedClient} month={selectedMonth} />
           {result ? (
           <>
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={handleDownloadJson}
-              disabled={!canExportData() || gateBlocks || isLoading}
-              title={!canExportData()
-                ? 'Needs the Export data permission — ask a GST Manager to add it to your position'
-                : isLoading
-                  ? 'Building GSTR-3B…'
-                  : gateBlocks
-                  ? `JSON download is locked. ${gateReasonsText(gateLoading ? null : gate)}`
-                  : 'Download the GSTR-3B JSON'}
-            >
-              <FileJson className="h-3.5 w-3.5" /> JSON
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={handleDownloadPdf}
-              disabled={!canExportData()}
-              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-            >
-              <Download className="h-3.5 w-3.5" /> PDF
-            </Button>
+            {/* JSON and PDF share one download menu (v3); each keeps its own lock and reason. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" className={WS_BTN}>
+                  <Download className="h-3.5 w-3.5" /> JSON / PDF <ChevronDown className="h-3.5 w-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[220px]">
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={jsonDisabled}
+                  title={jsonTitle}
+                  onSelect={() => void handleDownloadJson()}
+                >
+                  <FileJson className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="block">GSTR-3B JSON</span>
+                    {/* A disabled item shows no tooltip: its reason is written under it. */}
+                    {jsonDisabled && <span className="block max-w-[280px] whitespace-normal text-xs text-muted-foreground">{jsonTitle}</span>}
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="gap-2"
+                  disabled={!canExportData()}
+                  title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
+                  onSelect={handleDownloadPdf}
+                >
+                  <Download className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0">
+                    <span className="block">PDF</span>
+                    {!canExportData() && <span className="block max-w-[280px] whitespace-normal text-xs text-muted-foreground">Needs the Export data permission — ask a GST Manager to add it to your position</span>}
+                  </span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {isStaff && (
               <Button
                 onClick={handlePush}
@@ -815,9 +839,9 @@ const Gstr3bPage: React.FC = () => {
         </>}
       />
 
-      {/* Filters — client / period, NIL flag and push history in one compact row */}
-      <Card className="px-3 py-2">
-        <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+      {/* One context bar (v3): client, return period, NIL flag, the last push and Push History. */}
+      <ContextBar
+        pickers={<>
           <div className="w-full space-y-0.5 sm:w-60">
             <div className={WS_FILTER_LABEL}>Client</div>
             <SearchableSelect
@@ -840,67 +864,66 @@ const Gstr3bPage: React.FC = () => {
               className={WS_CONTROL}
             />
           </div>
-          {isStaff && selectedClient && selectedMonth && filingKnown && gstr1IsNil && (
-            <div className="flex h-8 items-center gap-2" title="This period had zero activity for GSTR-3B.">
-              <Checkbox
-                id="gstr3b-nil-return"
-                checked={isNilReturn}
-                disabled={!canEditFilingStatus() || isFiled || isTogglingNil}
-                onCheckedChange={(v) => handleToggleNilReturn(!!v)}
-              />
-              <label htmlFor="gstr3b-nil-return" className="cursor-pointer select-none text-xs font-medium">
-                NIL Return
-              </label>
-            </div>
-          )}
-          {selectedClient && selectedMonth && (
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={() => setVersionHistoryOpen(true)}
-              title={versions.length === 0
-                ? 'No push history yet for this return'
-                : `${versions.length} recorded push(es) for this return`}
-            >
-              <History className="h-3.5 w-3.5" />
-              Push History{versions.length > 0 ? ` (${versions.length})` : ''}
-            </Button>
-          )}
-          {versions.length > 0 && (
-            <p className="flex h-8 items-center gap-1.5 text-xs text-muted-foreground sm:ml-auto">
-              <span>
-                Last pushed by <span className="font-medium text-foreground">{versions[0].actor_name || '—'}</span> on{' '}
-                {new Date(versions[0].action_at).toLocaleString('en-IN', {
-                  day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-                })}
-              </span>
-              {versions[0].status && (
-                <Badge variant={versions[0].status === 'ok' ? 'success' : versions[0].status === 'partial' ? 'warning' : 'destructive'} className="text-[10px] font-medium">
-                  {versions[0].status === 'ok' ? 'succeeded' : versions[0].status === 'partial' ? 'partly filled' : 'failed'}
-                </Badge>
-              )}
-              {pushedWithoutGate(versions[0]) && (
-                <Badge variant="destructive" className="text-[10px] font-medium" title={gateReasonsOf(versions[0])}>
-                  without a passing reco check, not marked Pushed
-                </Badge>
-              )}
-            </p>
-          )}
-        </div>
-      </Card>
+        </>}
+        chips={isStaff && selectedClient && selectedMonth && filingKnown && gstr1IsNil ? (
+          <div className="flex h-8 items-center gap-2 self-end" title="This period had zero activity for GSTR-3B.">
+            <Checkbox
+              id="gstr3b-nil-return"
+              checked={isNilReturn}
+              disabled={!canEditFilingStatus() || isFiled || isTogglingNil}
+              onCheckedChange={(v) => handleToggleNilReturn(!!v)}
+            />
+            <label htmlFor="gstr3b-nil-return" className="cursor-pointer select-none text-xs font-medium">
+              NIL Return
+            </label>
+          </div>
+        ) : undefined}
+        stamp={versions.length > 0 ? (
+          <SaveStamp icon={<Send className="h-3.5 w-3.5" />} className="flex-wrap whitespace-normal">
+            <span>
+              Last pushed by <span className="font-medium text-foreground">{versions[0].actor_name || '—'}</span> on{' '}
+              {new Date(versions[0].action_at).toLocaleString('en-IN', {
+                day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+              })}
+            </span>
+            {versions[0].status && (
+              <Badge variant={versions[0].status === 'ok' ? 'success' : versions[0].status === 'partial' ? 'warning' : 'destructive'} className="text-[10px] font-medium">
+                {versions[0].status === 'ok' ? 'succeeded' : versions[0].status === 'partial' ? 'partly filled' : 'failed'}
+              </Badge>
+            )}
+            {pushedWithoutGate(versions[0]) && (
+              <Badge variant="destructive" className="text-[10px] font-medium" title={gateReasonsOf(versions[0])}>
+                without a passing reco check, not marked Pushed
+              </Badge>
+            )}
+          </SaveStamp>
+        ) : undefined}
+        actions={selectedClient && selectedMonth ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            className={WS_BTN}
+            onClick={() => setVersionHistoryOpen(true)}
+            title={versions.length === 0
+              ? 'No push history yet for this return'
+              : `${versions.length} recorded push(es) for this return`}
+          >
+            <History className="h-3.5 w-3.5" />
+            Push History{versions.length > 0 ? ` (${versions.length})` : ''}
+          </Button>
+        ) : undefined}
+      />
 
       {/* Return is Filed — matches GSTR-1's lock: don't let the tool push a
           draft behind what was already submitted to GSTN. */}
       {isFiled && (
-        <div className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 px-2.5 py-1.5 text-xs text-foreground">
-          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
-          <div className="min-w-0 flex-1">
-            <span className="font-semibold">GSTR-3B already Filed for this period.</span>{' '}
-            <span className="text-muted-foreground">Push to GST Portal is locked to preserve the record of what was actually filed.</span>
-          </div>
-          <Badge variant="success" className="shrink-0 text-[10px] font-medium">Filed</Badge>
-        </div>
+        <InfoBanner
+          tone="ok"
+          lead="GSTR-3B already Filed for this period."
+          action={<Badge variant="success" className="text-[10px] font-medium">Filed</Badge>}
+        >
+          <span className="text-muted-foreground">Push to GST Portal is locked to preserve the record of what was actually filed.</span>
+        </InfoBanner>
       )}
 
       {/* The GSTR-3B push gate: ready, or locked with the reasons. */}
@@ -924,53 +947,61 @@ const Gstr3bPage: React.FC = () => {
           rows (a GSTR-1A amendment, a prior-period true-up, etc.); flag it
           plainly rather than let it blend in silently. */}
       {result && (result.adjustmentsApplied > 0 || result.adjustmentsUnmapped > 0) && (
-        <div className="flex items-start gap-2 rounded-md border border-info/30 bg-info/5 px-2.5 py-1.5 text-xs">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" />
-          <div className="min-w-0 flex-1">
-            {result.adjustmentsApplied > 0 && (
-              <p className="text-foreground">
-                {result.adjustmentsApplied} manual adjustment{result.adjustmentsApplied === 1 ? '' : 's'} from GSTR-3B
-                Adjustments {result.adjustmentsApplied === 1 ? 'is' : 'are'} included in the totals below.
-              </p>
-            )}
-            {result.adjustmentsUnmapped > 0 && (
-              <p className="mt-0.5 font-medium text-destructive">
-                {result.adjustmentsUnmapped} more, tagged "Other", could NOT be mapped into a table and are excluded — review them.
-              </p>
-            )}
-          </div>
-          <Button variant="outline" size="sm" className={`${WS_BTN} shrink-0`} onClick={() => navigate('/gstr3b-adjustments')}>
-            Review
-          </Button>
-        </div>
+        <InfoBanner
+          tone={result.adjustmentsUnmapped > 0 ? 'warn' : 'info'}
+          lead="GSTR-3B Adjustments."
+          action={
+            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/gstr3b-adjustments')}>
+              Review
+            </Button>
+          }
+        >
+          {result.adjustmentsApplied > 0 && (
+            <span>
+              {result.adjustmentsApplied} manual adjustment{result.adjustmentsApplied === 1 ? '' : 's'} from GSTR-3B
+              Adjustments {result.adjustmentsApplied === 1 ? 'is' : 'are'} included in the totals below.{' '}
+            </span>
+          )}
+          {result.adjustmentsUnmapped > 0 && (
+            <span className="font-medium text-destructive">
+              {result.adjustmentsUnmapped} more, tagged "Other", could NOT be mapped into a table and are excluded — review them.
+            </span>
+          )}
+        </InfoBanner>
       )}
 
       {/* Draft-quality flags from buildGstr3bJson() — e.g. "No GSTR-1 data",
-          "No ITC Summary". These already exist and are already shown on the
-          client-facing preview dialog (Gstr3bPreviewDialog.tsx); they were
-          never surfaced here, so a client with a Filed GSTR-1 but no
-          gstr1_data row silently drafted a ₹0 GSTR-3B with nothing to explain
-          why. Data-gap flags (the ones that only fire when something is
-          actually missing) lead the list, ahead of the two routine
-          boilerplate notes (4D itc_inelg mapping, Table 5 not computed) that
-          buildGstr3bJson() pushes on every single computation regardless of
-          data completeness. */}
+          "No ITC Summary". Data-gap flags (the ones that only fire when
+          something is actually missing) stay in the one-line banner; the two
+          routine notes (4D itc_inelg mapping, Table 5 not computed) that
+          buildGstr3bJson() pushes on every computation open under it. */}
       {result && result.flags.length > 0 && (() => {
         const isDataGapFlag = (f: string) => f.startsWith('No GSTR-1 data') || f.startsWith('No ITC Summary');
         const dataGapFlags = result.flags.filter(isDataGapFlag);
         const routineFlags = result.flags.filter((f) => !isDataGapFlag(f));
         return (
-          <Note tone="warn">
-            <div className="space-y-0.5">
-              <p className="font-semibold">Review before filing</p>
-              {dataGapFlags.map((f, i) => (
-                <p key={`gap-${i}`} className="font-medium">• {f}</p>
-              ))}
-              {routineFlags.map((f, i) => (
-                <p key={`routine-${i}`} className="text-muted-foreground">• {f}</p>
-              ))}
-            </div>
-          </Note>
+          <div className="space-y-1.5">
+            <InfoBanner
+              tone="warn"
+              lead={`Review before filing · ${result.flags.length} note${result.flags.length === 1 ? '' : 's'}.`}
+              action={routineFlags.length > 0 ? (
+                <button type="button" className="underline" aria-expanded={notesOpen} onClick={() => setNotesOpen((o) => !o)}>
+                  {notesOpen ? 'Hide notes' : 'See notes'}
+                </button>
+              ) : undefined}
+            >
+              {dataGapFlags.length > 0
+                ? <span className="font-medium">{dataGapFlags.join(' · ')}</span>
+                : <span className="text-muted-foreground">{routineFlags.length} routine note{routineFlags.length === 1 ? '' : 's'} on how the draft is mapped.</span>}
+            </InfoBanner>
+            {notesOpen && routineFlags.length > 0 && (
+              <ul className="ml-9 list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                {routineFlags.map((f, i) => (
+                  <li key={`routine-${i}`}>{f}</li>
+                ))}
+              </ul>
+            )}
+          </div>
         );
       })()}
 
@@ -1056,16 +1087,18 @@ const Gstr3bPage: React.FC = () => {
         </Card>
       ) : (
         <>
-          {/* Summary tiles */}
-          <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-            <KpiTile label="Output Tax (3.1 a + b)" value={`₹${inr(sum3(s.outward) + s.zeroRated.igst)}`} hint="IGST + CGST + SGST, zero rated IGST included" />
-            <KpiTile label="RCM Liability (3.1d)" value={`₹${inr(sum3(s.rcmLiability))}`} hint="Inward supplies under reverse charge" />
-            <KpiTile label="Total Tax Liability" value={`₹${inr(sum3(s.totalLiability))}`} hint="3.1 (a) + (b) + (d)" />
-            <KpiTile label="Net ITC (4C)" value={`₹${inr(sum3(s.itcNet))}`} hint="ITC available − reversed" tone="ok" />
-          </div>
+          {/* Summary tiles (v3): one row, plain (they do not count table rows). */}
+          <KpiStrip
+            items={[
+              { key: 'output', label: 'Output Tax (3.1 a + b)', value: `₹${inr(sum3(s.outward) + s.zeroRated.igst)}`, hint: 'IGST + CGST + SGST, zero rated IGST included' },
+              { key: 'rcm', label: 'RCM Liability (3.1d)', value: `₹${inr(sum3(s.rcmLiability))}`, hint: 'Inward supplies under reverse charge' },
+              { key: 'total', label: 'Total Tax Liability', value: `₹${inr(sum3(s.totalLiability))}`, hint: '3.1 (a) + (b) + (d)' },
+              { key: 'itc', label: 'Net ITC (4C)', value: `₹${inr(sum3(s.itcNet))}`, hint: 'ITC available − reversed', tone: 'ok' },
+            ]}
+          />
 
           {/* 3.1 Outward + inward RCM */}
-          <SectionCard title="3.1 Details of outward supplies and inward supplies liable to reverse charge">
+          <TableCard title="3.1 Details of outward supplies and inward supplies liable to reverse charge">
             <div className={WS_TABLE_WRAP}>
               <table className={`${WS_TABLE} min-w-[720px]`}>
                 <THead first="Nature of supplies" />
@@ -1079,10 +1112,10 @@ const Gstr3bPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </SectionCard>
+          </TableCard>
 
           {/* 4. Eligible ITC */}
-          <SectionCard title="4. Eligible ITC">
+          <TableCard title="4. Eligible ITC">
             {/* Option 3 (14 Oct 2026): ITC typed in ITC Summary, not taken from 2B.
                 Row 5.3 reduces 4A(5), so it is set against the 2B credit notes. */}
             {(result?.itcTyped?.length ?? 0) > 0 && (
@@ -1146,7 +1179,15 @@ const Gstr3bPage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </SectionCard>
+          </TableCard>
+
+          {/* Where the work continues (v3). */}
+          <NextStepCard
+            to="/filing-status"
+            icon={<ListChecks />}
+            title={`Filing status for ${toShort(selectedMonth)}`}
+            description="After filing on the portal, the GSTR-3B's Filed, ARN, date and PDF are pulled there."
+          />
         </>
       )}
 

@@ -9,19 +9,24 @@
 // Cases. Every figure is read with the master filters under the tabs. A
 // Firm Admin or GST manager chooses the notice types the figures count under
 // Reply Factory → Notice types (?types=1 still opens it from an old link).
+// v3 (19 Dec 2026, board NtHome): the sync problem is a one-line banner; five
+// tiles on one row (three filter My work); My work beside a side column of
+// the next 14 days and the demands with no work recorded; Sync now is the
+// page's one primary.
 import React from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCommandCentre } from '@/lib/noticeCommandCentre';
-import { Note } from '@/components/gstr9/ui';
 import { Button } from '@/components/ui/button';
+import { InfoBanner } from '@/components/page';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { SyncNowButton } from '@/components/notices/SyncNowButton';
 import { AddNoticeDialog } from '@/components/notices/AddNoticeDialog';
 import { Upcoming } from '@/components/notices/cases/HomeParts';
 import { StaleDemands } from '@/components/notices/cases/StaleDemands';
+import { staleSummary, useStaleDemands } from '@/components/notices/v3/A/staleDemands';
 import { canManageNoticeTypes } from '@/lib/noticeTypes';
 import { AttentionTiles, HomeFooter, MyWork, isWhen, isWho, sumCounts, useWhoCounts, type When, type Who } from '@/components/notices/cases/HomeWork';
 import { useCaseCounts } from '@/lib/noticeCases';
@@ -38,6 +43,8 @@ const NoticesDashboardPage: React.FC = () => {
   const counts = useCaseCounts(masterForRpc(m, meId));
   const who$ = useWhoCounts(m, meId);
   const total = sumCounts(counts.data);
+  const showStale = canManageNoticeTypes(can);
+  const stale = useStaleDemands(showStale);
   // Whose work and how urgent live in the URL (?work=mine|team|unassigned|review, ?when=overdue|due7).
   const workParam = sp.get('work');
   const who: Who = isWho(workParam) ? workParam : (who$.data?.mine ?? 0) > 0 ? 'mine' : 'team';
@@ -75,20 +82,22 @@ const NoticesDashboardPage: React.FC = () => {
       </>}
     >
       {loadError && (
-        <Note tone="warn">
-          Couldn't load the figures: {loadError instanceof Error ? loadError.message : String(loadError)}{' '}
-          <Button variant="link" className="h-auto p-0 text-xs" onClick={() => { cc.refetch(); counts.refetch(); }}><RefreshCw className="mr-1 h-3 w-3" /> Retry</Button>
-        </Note>
+        <InfoBanner tone="warn" lead="Couldn't load the figures:"
+          action={<Button variant="link" className="h-auto p-0 text-sm" onClick={() => { cc.refetch(); counts.refetch(); }}><RefreshCw className="mr-1 h-3.5 w-3.5" /> Retry</Button>}>
+          {loadError instanceof Error ? loadError.message : String(loadError)}
+        </InfoBanner>
       )}
 
-      {canManageNoticeTypes(can) && <StaleDemands />}
-      <AttentionTiles c={total} mine={who$.data?.mine} who={who} when={when} onPick={pick} />
-      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_17rem]">
+      <AttentionTiles c={total} who={who} when={when} onPick={pick} showStale={showStale} stale={staleSummary(stale.data)} />
+      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <MyWork who={who} when={when} master={m} meId={meId} onPick={pick}
-          counts={{ mine: who$.data?.mine, review: who$.data?.review, team: total?.open, unassigned: total?.unassigned }} />
-        <Upcoming cc={data} master={m} />
+          counts={{ mine: who$.data?.mine, review: who$.data?.review, team: total?.open, unassigned: total?.unassigned }}
+          footer={<HomeFooter counts={counts.data} master={m} />} />
+        <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-3">
+          <Upcoming cc={data} master={m} />
+          {showStale && <StaleDemands />}
+        </aside>
       </div>
-      <HomeFooter counts={counts.data} master={m} />
     </NoticesShell>
   );
 };

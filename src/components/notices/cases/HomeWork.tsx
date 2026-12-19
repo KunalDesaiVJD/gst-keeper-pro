@@ -5,11 +5,14 @@
 // the six figures and the work list's own pills, which said the same numbers
 // three times, and the separate Work queue page. Since 25 October 2026 (Meet)
 // the list runs newest notice first, with the notice's form and its year in
-// their own columns.
+// their own columns. v3 (19 Dec 2026): five tiles on one row (Overdue, Due in
+// 7 days and Unassigned filter the list; Mine is the card's own tab beside
+// Team and Review), the form and issue date in the case cell, and the quiet
+// footer inside the card.
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlarmClock, CalendarClock, ChevronRight, UserRound, UserX, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/gstr9/badge';
 import { Panel } from '@/components/notices/ui/Panel';
@@ -23,7 +26,8 @@ import { caseYearKey, useCaseDisputeYears } from '@/lib/noticeDisputeYears';
 import { supabase } from '@/integrations/supabase/client';
 import { applyMasterToQuery, hrefWithMaster, type Master } from '@/lib/masterFilters';
 import { caseHref, loadCases, trackDef, type CaseRow, type CaseShow, type Track, type TrackCounts } from '@/lib/noticeCases';
-import { fmtDate, fmtInrShort, noticeTitle, plural } from '@/lib/noticeFormat';
+import { fmtDate, fmtInr, fmtInrShort, noticeTitle, plural } from '@/lib/noticeFormat';
+import { KpiRow, type KpiRowItem } from '@/components/notices/v3/A/KpiRow';
 import { cn } from '@/lib/utils';
 
 /** The kinds the firm acts on; Other (LUT, approvals) is kept for the record only. */
@@ -78,40 +82,31 @@ export function useWhoCounts(m: Master, meId: string | null) {
   });
 }
 
-// ── Four figures, each a filter on the list ─────────────────────────────────
-interface Tile { key: string; label: string; value: number | undefined; sub: string; icon: LucideIcon; tone: string; on: boolean; pick: () => void; hot?: boolean }
-
+// ── Five figures on one row (v3, 19 Dec 2026) ──────────────────────────────
+// Overdue, Due in 7 days and Unassigned filter My work; the demands with no
+// work recorded and the open exposure are figures. Mine is My work's own tab.
 export const AttentionTiles: React.FC<{
-  c: TrackCounts | undefined; mine: number | undefined; who: Who; when: When; onPick: (who: Who, when: When) => void;
-}> = ({ c, mine, who, when, onPick }) => {
-  const tiles: Tile[] = [
-    { key: 'overdue', label: 'Overdue', value: c?.overdue, icon: AlarmClock, tone: 'bg-destructive/10 text-destructive-strong',
-      sub: c?.oldest_overdue_days ? `oldest ${c.oldest_overdue_days > 365 ? `${Math.floor(c.oldest_overdue_days / 365)} y` : `${c.oldest_overdue_days} d`}` : 'nothing late',
-      on: when === 'overdue' && who === 'team', pick: () => onPick('team', 'overdue'), hot: (c?.overdue ?? 0) > 0 },
-    { key: 'due7', label: 'Due in 7 days', value: c?.due7, icon: CalendarClock, tone: 'bg-warning/15 text-warning',
-      sub: c?.next_due ? `next ${fmtDate(c.next_due)}` : 'nothing this week', on: when === 'due7' && who === 'team', pick: () => onPick('team', 'due7') },
-    { key: 'mine', label: 'Mine', value: mine, icon: UserRound, tone: 'bg-primary/10 text-primary',
-      sub: 'open cases you own', on: who === 'mine' && when === 'all', pick: () => onPick('mine', 'all') },
-    { key: 'unassigned', label: 'Unassigned', value: c?.unassigned, icon: UserX, tone: 'bg-muted text-foreground/70',
-      sub: c?.unassigned ? 'open cases with no owner' : 'every case has an owner', on: who === 'unassigned' && when === 'all', pick: () => onPick('unassigned', 'all') },
+  c: TrackCounts | undefined; who: Who; when: When; onPick: (who: Who, when: When) => void;
+  /** Demands with no work recorded (shown to those who see that list). */
+  stale?: { count: number; amount: number } | undefined; showStale?: boolean;
+}> = ({ c, who, when, onPick, stale, showStale }) => {
+  const oldest = c?.oldest_overdue_days;
+  const items: KpiRowItem[] = [
+    { key: 'overdue', label: 'Overdue', value: c?.overdue ?? 0, loading: !c, tone: (c?.overdue ?? 0) > 0 ? 'error' : 'neutral',
+      hint: oldest ? `Oldest ${oldest > 365 ? plural(Math.floor(oldest / 365), 'year') : plural(oldest, 'day')}` : 'Nothing late',
+      active: when === 'overdue' && who === 'team', onSelect: () => onPick('team', when === 'overdue' && who === 'team' ? 'all' : 'overdue') },
+    { key: 'due7', label: 'Due in 7 days', value: c?.due7 ?? 0, loading: !c, tone: (c?.due7 ?? 0) > 0 ? 'warn' : 'neutral',
+      hint: c?.next_due ? `Next on ${fmtDate(c.next_due)}` : 'Nothing this week',
+      active: when === 'due7' && who === 'team', onSelect: () => onPick('team', when === 'due7' && who === 'team' ? 'all' : 'due7') },
+    { key: 'unassigned', label: 'Unassigned', value: c?.unassigned ?? 0, loading: !c,
+      hint: c?.unassigned ? 'Open cases with no owner' : 'Every case has an owner',
+      active: who === 'unassigned' && when === 'all', onSelect: () => onPick(who === 'unassigned' && when === 'all' ? 'team' : 'unassigned', 'all') },
+    { key: 'stale', label: 'Demands, no work recorded', value: stale?.count ?? 0, loading: !stale, hidden: !showStale,
+      tone: (stale?.count ?? 0) > 0 ? 'warn' : 'neutral', hint: stale?.count ? `${fmtInr(stale.amount)} at stake` : 'None' },
+    { key: 'exposure', label: 'Open exposure', value: fmtInrShort(c?.exposure ?? 0), loading: !c,
+      hint: c ? plural(c.open, 'open case') : undefined },
   ];
-  return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="group" aria-label="Filter the work list">
-      {tiles.map((t) => (
-        <button key={t.key} type="button" onClick={t.pick} aria-pressed={t.on}
-          className={cn('group rounded-xl border bg-card p-3 text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            t.on && 'border-primary ring-1 ring-primary/30')}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium text-muted-foreground">{t.label}</span>
-            <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-md', t.tone)}><t.icon className="h-4 w-4" aria-hidden /></span>
-          </div>
-          {t.value === undefined ? <Skeleton className="mt-1 h-7 w-12" />
-            : <div className={cn('mt-1 text-2xl font-bold tabular-nums leading-none', t.hot && 'text-destructive-strong')}>{t.value}</div>}
-          <div className="mt-1.5 truncate text-[11px] text-muted-foreground">{t.sub}</div>
-        </button>
-      ))}
-    </div>
-  );
+  return <KpiRow items={items} label="Filter the work list" />;
 };
 
 // ── My work ────────────────────────────────────────────────────────────────
@@ -142,30 +137,32 @@ const WHO: { key: Who; label: string; empty: string }[] = [
 
 interface ReviewRow { id: string; client_id: string; client_name: string | null; case_id: string | null; category: string | null; form_code: string | null; form_label: string | null; notice_type: string | null; financial_year: string | null; assign_to: string | null; effective_due: string | null; issue_date: string | null }
 
-/** The form a notice is on (DRC-07, ASMT-10), else its category. */
-function TypeCell({ form, fallback }: { form: string | null | undefined; fallback?: string | null }) {
-  if (form) return <span className="whitespace-nowrap text-xs font-semibold text-foreground/90">{form}</span>;
-  return <span className="truncate text-xs text-muted-foreground">{fallback || '—'}</span>;
-}
-
 const COL = {
-  type: 'w-24 shrink-0',
   fy: 'hidden w-24 shrink-0 sm:block',
-  owner: 'hidden w-8 shrink-0 md:flex md:justify-center',
   stage: 'hidden w-24 shrink-0 lg:block',
-  amount: 'hidden w-16 shrink-0 text-right sm:block',
-  date: 'hidden w-20 shrink-0 text-right md:block',
+  owner: 'hidden w-10 shrink-0 md:flex md:justify-center',
+  amount: 'hidden w-20 shrink-0 text-right sm:block',
   due: 'w-20 shrink-0 text-right',
 };
 
-function NoticeDate({ d }: { d: string | null | undefined }) {
-  return <span className="text-xs tabular-nums text-foreground/80">{d ? fmtDate(d) : '—'}</span>;
+/** The form in mono, then the title and when it was issued, on one grey line. */
+function CaseLine({ form, fallback, title, issued }: { form: string | null | undefined; fallback?: string | null; title: React.ReactNode; issued: string | null | undefined }) {
+  return (
+    <div className="truncate text-xs text-muted-foreground">
+      {form ? <span className="font-mono text-[11px] font-semibold text-foreground/90">{form}</span> : fallback ? <span>{fallback}</span> : null}
+      {(form || fallback) && ' · '}{title}{issued ? ` · issued ${fmtDate(issued)}` : ''}
+    </div>
+  );
 }
+
+const TAB_WHO: Who[] = ['mine', 'team', 'review'];
 
 export const MyWork: React.FC<{
   who: Who; when: When; master: Master; meId: string | null; counts: { mine?: number; review?: number; team?: number; unassigned?: number };
   onPick: (who: Who, when: When) => void; limit?: number;
-}> = ({ who, when, master, meId, counts, onPick, limit = 12 }) => {
+  /** A quiet line at the foot of the card (Home's exposure, closed and records on file). */
+  footer?: React.ReactNode;
+}> = ({ who, when, master, meId, counts, onPick, limit = 12, footer }) => {
   const m = masterFor(who, master);
   const cases = useQuery({
     queryKey: ['notice-cases', { track: 'work', show: showOf(when), q: '', master: m, meId, sort: 'newest' }, 1, limit],
@@ -191,34 +188,49 @@ export const MyWork: React.FC<{
   const allHref = hrefWithMaster(`/notices-cases?${new URLSearchParams({ ...(when === 'all' ? {} : { show: when }), ...(who === 'mine' ? { owner: 'me' } : who === 'unassigned' ? { owner: 'none' } : {}) })}`, master);
   const q = who === 'review' ? review : cases;
   const label = WHO.find((w) => w.key === who);
+  const chips: { key: string; text: string; clear: () => void }[] = [];
+  if (who === 'unassigned') chips.push({ key: 'who', text: 'Unassigned only', clear: () => onPick('team', when) });
+  if (when !== 'all' && who !== 'review') chips.push({ key: 'when', text: when === 'overdue' ? 'Overdue only' : 'Due in 7 days only', clear: () => onPick(who, 'all') });
+  const allLink = who !== 'review' && total > limit
+    ? <Link to={allHref} className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">All {total.toLocaleString('en-IN')} on Cases <ArrowRight className="h-3.5 w-3.5" aria-hidden /></Link>
+    : null;
   return (
-    <Panel title="My work" bodyClassName="px-0 pb-0"
+    <Panel bodyClassName="px-0 pb-0"
+      title={<span className="flex flex-col"><span>My work</span><span className="text-xs font-normal text-muted-foreground">Newest notice first</span></span>}
       info="One row per case over notices and demands and registration (Other, which needs no action, stays on Cases; refunds are on the Refunds tab), newest notice first. The figures above filter this list."
-      actions={who !== 'review' && total > limit && <Link to={allHref} className="text-xs font-medium text-primary hover:underline">All {total} on Cases →</Link>}>
-      <div className="flex flex-wrap items-center gap-1 border-b px-3.5 pb-2">
-        {WHO.map((w) => (
-          <button key={w.key} type="button" onClick={() => onPick(w.key, w.key === 'review' ? 'all' : when)} aria-pressed={who === w.key}
-            className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors',
-              who === w.key ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
-            {w.label}
-            {counts[w.key] !== undefined && <span className={cn('rounded-full px-1.5 text-[10px] tabular-nums', who === w.key ? 'bg-primary-foreground/20' : 'bg-muted')}>{counts[w.key]}</span>}
-          </button>
-        ))}
-        {when !== 'all' && who !== 'review' && (
-          <button type="button" onClick={() => onPick(who, 'all')} className="ml-auto rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10">
-            {when === 'overdue' ? 'Overdue only' : 'Due in 7 days only'} ✕
-          </button>
-        )}
-      </div>
+      actions={
+        <div className="inline-flex rounded-md border bg-card p-0.5" role="group" aria-label="Whose work">
+          {TAB_WHO.map((k) => {
+            const w = WHO.find((x) => x.key === k)!;
+            const on = who === k;
+            return (
+              <button key={k} type="button" onClick={() => onPick(k, k === 'review' ? 'all' : when)} aria-pressed={on}
+                className={cn('inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                  on ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                {w.label}
+                {counts[k] !== undefined && <span className={cn('rounded-full px-1.5 text-[10px] tabular-nums', on ? 'bg-primary-foreground/20' : 'bg-muted')}>{counts[k]}</span>}
+              </button>
+            );
+          })}
+        </div>
+      }>
+      {chips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-3.5 pb-2" aria-label="Active filters">
+          {chips.map((c) => (
+            <button key={c.key} type="button" onClick={c.clear} aria-label={`Remove filter ${c.text}`}
+              className="rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10">
+              {c.text} ✕
+            </button>
+          ))}
+        </div>
+      )}
       {!q.error && !q.isLoading && (
-        <div className="hidden items-center gap-3 border-b bg-muted/30 py-1.5 pl-4 pr-3.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground md:flex" aria-hidden>
+        <div className="hidden items-center gap-3 border-y bg-muted/30 py-1.5 pl-4 pr-3.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground md:flex" aria-hidden>
           <span className="min-w-0 flex-1">{who === 'review' ? 'Client and notice' : 'Client and case'}</span>
-          <span className={COL.type}>Type</span>
           <span className={COL.fy}>FY</span>
-          <span className={COL.owner}>Owner</span>
           {who !== 'review' && <span className={COL.stage}>Stage</span>}
+          <span className={COL.owner}>Owner</span>
           {who !== 'review' && <span className={COL.amount}>Amount</span>}
-          <span className={COL.date}>Notice date</span>
           <span className={COL.due}>Due</span>
           {who === 'review' && <span className="w-4 shrink-0" />}
         </div>
@@ -233,12 +245,10 @@ export const MyWork: React.FC<{
                   <Link to={`/notices/${r.id}?tab=draft`} className="flex items-center gap-3 px-3.5 py-2.5 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold">{r.client_name}</div>
-                      <div className="truncate text-xs text-muted-foreground">{noticeTitle(r)} · draft waiting for a partner</div>
+                      <CaseLine form={r.form_code} fallback={r.category} title={<>{noticeTitle(r)} · draft waiting for a partner</>} issued={r.issue_date} />
                     </div>
-                    <span className={COL.type}><TypeCell form={r.form_code} fallback={r.category} /></span>
                     <span className={cn(COL.fy, 'text-sm font-semibold tabular-nums')}>{r.financial_year ? `FY ${r.financial_year}` : <span className="text-xs font-normal text-muted-foreground">—</span>}</span>
                     <span className={COL.owner}><OwnerChip name={r.assign_to} /></span>
-                    <span className={COL.date}><NoticeDate d={r.issue_date} /></span>
                     <span className="w-20 shrink-0 text-right text-xs tabular-nums">{r.effective_due ? fmtDate(r.effective_due) : ''}</span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   </Link>
@@ -262,15 +272,13 @@ export const MyWork: React.FC<{
                         {track !== 'litigation' && <Badge variant="secondary" className="shrink-0 text-[10px]">{trackDef(track).short}</Badge>}
                         {(r.new_items ?? 0) > 0 && <Badge variant="info" className="shrink-0 text-[10px]">{r.new_items} new</Badge>}
                       </div>
-                      <div className="truncate text-xs text-muted-foreground">{r.title}</div>
+                      <CaseLine form={r.form_code} fallback={r.category} title={r.title} issued={r.last_issue_date} />
                       <NextStepLine r={r} advice={adviceOf(advice.data, r.client_id as string, r.case_key as string)} className="mt-0.5" />
                     </div>
-                    <span className={COL.type}><TypeCell form={r.form_code} fallback={r.category} /></span>
                     <span className={COL.fy}><DisputeYearCell d={years.data?.get(caseYearKey(r.client_id as string, r.case_key as string))} loading={years.isLoading} /></span>
-                    <span className={COL.owner}>{who !== 'mine' && <OwnerChip name={r.assign_to} />}</span>
                     <span className={COL.stage}>{track === 'litigation' && <StageBadge stage={r.stage} />}</span>
-                    <span className={cn(COL.amount, 'text-xs tabular-nums text-foreground/80')}>{Number(r.exposure) > 0 ? fmtInrShort(r.exposure) : ''}</span>
-                    <span className={COL.date}><NoticeDate d={r.last_issue_date} /></span>
+                    <span className={COL.owner}>{who !== 'mine' && <OwnerChip name={r.assign_to} />}</span>
+                    <span className={cn(COL.amount, 'text-xs tabular-nums text-foreground/80')}>{Number(r.exposure) > 0 ? fmtInrShort(r.exposure) : <span className="text-muted-foreground">—</span>}</span>
                     <span className={COL.due}><DueText r={r} /></span>
                   </Link>
                 </li>
@@ -278,6 +286,12 @@ export const MyWork: React.FC<{
             })}
           </ul>
         )}
+      {(footer || allLink) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-3.5 py-2.5">
+          <div className="min-w-0 flex-1">{footer}</div>
+          {allLink}
+        </div>
+      )}
     </Panel>
   );
 };
@@ -289,10 +303,10 @@ export const HomeFooter: React.FC<{ counts: Record<Track, TrackCounts> | undefin
   const other = counts.other;
   const closed = WORK_TRACKS.reduce((s, t) => s + (counts[t]?.closed ?? 0), 0);
   return (
-    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-muted-foreground">
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       {lit && Number(lit.exposure) > 0 && <span><span className="font-semibold tabular-nums text-foreground">{fmtInrShort(lit.exposure)}</span> open exposure on notices and demands</span>}
       <span><span className="font-semibold tabular-nums text-foreground">{closed.toLocaleString('en-IN')}</span> cases closed</span>
-      {other && <Link to={hrefWithMaster('/notices-cases?kind=other', master)} className="hover:text-foreground hover:underline">{plural(other.cases, 'record')} on file (LUT, approvals, payments) →</Link>}
+      {other && <Link to={hrefWithMaster('/notices-cases?kind=other', master)} className="font-semibold text-primary hover:underline">{plural(other.cases, 'record')} on file (LUT, approvals, payments)</Link>}
     </p>
   );
 };

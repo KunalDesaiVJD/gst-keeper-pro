@@ -2,9 +2,10 @@
 // rejected, still open), the same for one client and for all, the refunds
 // that need the firm under them, and, for all clients, one line per client
 // with the same numbers (the firm's choice of 25 October 2026).
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AlertTriangle, ChevronRight } from 'lucide-react';
 import { InfoTip } from '@/components/notices/ui/Panel';
+import { KpiStrip, type KpiItem } from '@/components/page';
 import { WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR } from '@/components/workspace/theme';
 import { dueWords, fmtDate, fmtInr, fmtInrShort, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
@@ -13,57 +14,62 @@ import { daysTo } from './ledgerStatus';
 import { MoneyBar } from './RefundBits';
 import { fyLabel, placeOf, refundPeriod, sumMoney, typeCode, typeShort } from './refundModel';
 
-const Num: React.FC<{ label: string; value: string; sub: React.ReactNode; tone?: string; info?: string }> = ({ label, value, sub, tone, info }) => (
-  <div className="min-w-0 border-b px-4 py-3 sm:border-b-0 sm:border-r last:border-r-0">
-    <div className="flex items-center gap-1 text-xs text-muted-foreground">{label}{info && <InfoTip>{info}</InfoTip>}</div>
-    <div className={cn('text-2xl font-semibold leading-tight tabular-nums', tone)}>{value}</div>
-    <div className="truncate text-xs text-muted-foreground">{sub}</div>
-  </div>
-);
-
-export const RefundNumbers: React.FC<{ rows: RefundRow[] }> = ({ rows }) => {
+/**
+ * The five numbers (v3, 19 Dec 2026): claimed, sanctioned, rejected, still
+ * open and needs action on one KpiStrip. With `onSelect` a tile sets the
+ * register's Show filter (the page's own ?status).
+ */
+export const RefundNumbers: React.FC<{ rows: RefundRow[]; activeKey?: string | null; onSelect?: (key: string | null) => void }> = ({ rows, activeKey, onSelect }) => {
   const m = sumMoney(rows);
   const decided = m.sanctioned + m.appealed + m.rejected;
   const open = rows.filter((r) => r.state.open);
   const action = rows.filter((r) => r.state.group === 'action').length;
+  const items: KpiItem[] = [
+    { key: 'all', label: 'Claimed', value: fmtInrShort(m.claimed - m.withdrawn),
+      hint: `${plural(rows.length, 'application')}${m.withdrawn ? ` · ${fmtInrShort(m.withdrawn)} withdrawn left out` : ''}` },
+    { key: 'paid', label: 'Sanctioned', value: fmtInrShort(m.sanctioned + m.appealed), tone: 'ok',
+      hint: <span className="inline-flex items-center gap-1">{decided ? `${Math.round(((m.sanctioned + m.appealed) / decided) * 100)}% of what was decided${m.appealed ? ` · ${fmtInrShort(m.appealed)} on appeal` : ''}` : 'nothing decided yet'}
+        <InfoTip>From the portal, else read by the AI from the refund's own orders (RFD-04, RFD-06, RFD-05); each refund's page says which order.</InfoTip></span> },
+    { key: 'rejected', label: 'Rejected', value: fmtInrShort(m.rejected), tone: m.rejected ? 'error' : 'neutral',
+      hint: <span className="inline-flex items-center gap-1">{decided ? `${Math.round((m.rejected / decided) * 100)}% of what was decided` : '—'}
+        <InfoTip>Read from the orders, never from a notice (a notice only proposes a rejection); else the claim less the sanction. What an appeal won back is left out (it is under Sanctioned, on appeal).</InfoTip></span> },
+    { key: 'open', label: 'Still open', value: fmtInrShort(m.awaiting), tone: open.length ? 'info' : 'neutral',
+      hint: open.length ? `${plural(open.length, 'refund')} with the officer or needing action` : 'none open' },
+    { key: 'action', label: 'Needs action', value: action.toLocaleString('en-IN'), tone: action ? 'error' : 'neutral',
+      hint: action ? 'Re-file or reply, oldest first' : 'nothing waiting on the firm' },
+  ];
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
-        <Num label="Claimed" value={fmtInrShort(m.claimed - m.withdrawn)}
-          sub={`${plural(rows.length, 'application')}${m.withdrawn ? ` · ${fmtInrShort(m.withdrawn)} withdrawn left out` : ''}`} />
-        <Num label="Sanctioned" value={fmtInrShort(m.sanctioned + m.appealed)} tone="text-success-strong"
-          sub={decided ? `${Math.round(((m.sanctioned + m.appealed) / decided) * 100)}% of what was decided${m.appealed ? ` · ${fmtInrShort(m.appealed)} on appeal` : ''}` : 'nothing decided yet'}
-          info="From the portal, else read by the AI from the refund's own orders (RFD-04, RFD-06, RFD-05); each refund's page says which order." />
-        <Num label="Rejected" value={fmtInrShort(m.rejected)} tone={m.rejected ? 'text-destructive-strong' : undefined}
-          sub={decided ? `${Math.round((m.rejected / decided) * 100)}% of what was decided` : '—'}
-          info="Read from the orders, never from a notice (a notice only proposes a rejection); else the claim less the sanction. What an appeal won back is left out (it is under Sanctioned, on appeal)." />
-        <Num label="Still open" value={fmtInrShort(m.awaiting)} tone={open.length ? 'text-info' : undefined}
-          sub={open.length ? `${plural(open.length, 'refund')}${action ? ` · ${action} need${action === 1 ? 's' : ''} action` : ' with the officer'}` : 'none open'} />
-      </div>
-      <MoneyBar m={m} className="h-1.5 rounded-none" />
+    <div className="space-y-1.5">
+      <KpiStrip items={items} activeKey={activeKey} onSelect={onSelect} />
+      <MoneyBar m={m} className="h-1.5 rounded-full" />
     </div>
   );
 };
 
-export const NeedsAction: React.FC<{ rows: RefundRow[]; today: string; showClient: boolean; onOpen: (r: RefundRow) => void }> = ({ rows, today, showClient, onOpen }) => {
+export const NeedsAction: React.FC<{ rows: RefundRow[]; today: string; showClient: boolean; onOpen: (r: RefundRow) => void; className?: string }> = ({ rows, today, showClient, onOpen, className }) => {
+  const [all, setAll] = useState(false);
   const list = rows.filter((r) => r.state.group === 'action').sort((a, b) => (a.state.due ?? '9999').localeCompare(b.state.due ?? '9999'));
   if (!list.length) return null;
+  const shown = all ? list : list.slice(0, 4);
   return (
-    <section className="rounded-lg border border-destructive/50 bg-destructive/[0.04] px-3 py-2" aria-label="Refunds that need action">
-      <h2 className="flex items-center gap-1.5 text-sm font-semibold text-destructive-strong">
-        <AlertTriangle className="h-4 w-4" aria-hidden /> Needs action · {list.length}
-      </h2>
-      <ul className="mt-1 divide-y divide-destructive/15">
-        {list.map((r) => {
+    <section className={cn('rounded-xl border bg-card shadow-sm', className)} aria-label="Refunds that need action">
+      <div className="flex items-center gap-2 px-4 pb-2 pt-3.5">
+        <AlertTriangle className="h-4 w-4 text-destructive-strong" aria-hidden />
+        <h2 className="text-base font-bold">Needs action</h2>
+        <span className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive-strong tabular-nums">{list.length}</span>
+      </div>
+      <p className="px-4 text-xs text-muted-foreground">Oldest first; each opens its refund</p>
+      <ul className="mt-1 divide-y px-2 pb-2">
+        {shown.map((r) => {
           const d = daysTo(r.state.due, today);
           const p = placeOf(r);
           return (
             <li key={r.key}>
-              <button type="button" onClick={() => onOpen(r)} className="flex w-full items-center gap-3 py-1.5 text-left hover:bg-destructive/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={() => onOpen(r)} className="flex w-full items-center gap-3 rounded px-2 py-1.5 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{r.state.next}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {showClient ? `${r.fact.client_name} · ` : ''}{typeShort(typeCode(r))}{p ? ` · ${fyLabel(p.fy)} Q${p.q}` : ''}{refundPeriod(r) ? ` (${refundPeriod(r)})` : ''} · {r.claimed ? fmtInrShort(r.claimed) : '—'}
+                    {showClient ? `${r.fact.client_name} · ` : ''}{typeShort(typeCode(r))}{p ? ` · ${fyLabel(p.fy)} Q${p.q}` : ''}{refundPeriod(r) ? ` (${refundPeriod(r)})` : ''} · {r.claimed ? fmtInr(r.claimed) : '—'}
                   </span>
                 </span>
                 <span className={cn('shrink-0 text-right text-xs tabular-nums', d !== null && d < 0 ? 'font-semibold text-destructive-strong' : 'text-muted-foreground')}>
@@ -75,6 +81,13 @@ export const NeedsAction: React.FC<{ rows: RefundRow[]; today: string; showClien
           );
         })}
       </ul>
+      {list.length > 4 && (
+        <div className="border-t px-4 py-2">
+          <button type="button" onClick={() => setAll((v) => !v)} className="text-xs font-medium text-primary hover:underline">
+            {all ? 'Show fewer' : `Show all ${list.length}`}
+          </button>
+        </div>
+      )}
     </section>
   );
 };

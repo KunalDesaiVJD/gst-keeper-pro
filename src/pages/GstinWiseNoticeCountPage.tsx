@@ -13,13 +13,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileSpreadsheet, Search } from 'lucide-react';
+import { FileSpreadsheet } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Note } from '@/components/gstr9/ui';
-import { SectionCard } from '@/components/notices/ui/Panel';
+import { InfoTip } from '@/components/notices/ui/Panel';
+import { InfoBanner, KpiTileV3, TableCard, type KpiItem } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import { WS_BTN, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL } from '@/components/workspace/theme';
 import { NoticesShell } from '@/components/notices/NoticesShell';
@@ -194,33 +193,57 @@ const GstinWiseNoticeCountPage: React.FC = () => {
     </>
   );
 
+  // v3 tiles (19 Dec 2026): the columns summed over the clients in scope; three of them are the Show filter.
+  const scoped = master.client ? all.filter((r) => r.clientId === master.client) : all;
+  const sum = (k: keyof Counts) => scoped.reduce((n, r) => n + (r.counts[k] as number), 0);
+  const withOpen = scoped.filter((r) => r.counts.open > 0).length;
+  const withOverdue = scoped.filter((r) => r.counts.overdue > 0).length;
+  const notSynced = scoped.filter((r) => r.excluded || r.inactive || r.stale).length;
+  const unassignedClients = scoped.filter((r) => r.counts.unassigned > 0).length;
+  const due7Clients = scoped.filter((r) => r.counts.due7 > 0).length;
+  const tiles: (KpiItem & { filter?: Show })[] = [
+    { key: 'open', filter: 'open', label: 'Clients with notices', value: withOpen.toLocaleString('en-IN'), hint: `Of ${plural(scoped.length, 'client')} listed` },
+    { key: 'overdue', filter: 'overdue', label: 'With overdue replies', value: withOverdue.toLocaleString('en-IN'), tone: withOverdue ? 'error' : 'neutral',
+      hint: sum('overdue') ? `${plural(sum('overdue'), 'notice')} past the reply date` : 'Nothing overdue' },
+    { key: 'due7', label: 'Due in the next 7 days', value: sum('due7').toLocaleString('en-IN'), tone: sum('due7') ? 'warn' : 'neutral',
+      hint: sum('due7') ? `Across ${plural(due7Clients, 'client')}` : 'Nothing due this week' },
+    { key: 'unassigned', label: 'Unassigned notices', value: sum('unassigned').toLocaleString('en-IN'), hint: `Across ${plural(unassignedClients, 'client')}` },
+    { key: 'exposure', label: 'Exposure under dispute', value: sum('exposure') ? fmtInrShort(sum('exposure')) : '—', hint: plural(sum('exposureCount'), 'dispute') },
+    { key: 'nosync', filter: 'nosync', label: 'Not synced in 24 h', value: notSynced.toLocaleString('en-IN'), tone: notSynced ? 'warn' : 'neutral', hint: 'Stale, inactive or left out' },
+  ];
+
   return (
-    <NoticesShell section="Clients" master
+    <NoticesShell section={loading ? 'Clients' : `Clients · ${plural(visible.length, 'client')}${sort === 'attention' ? ', most overdue first' : ''}`} master
       actions={canExportData() && (
         <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={loading || !visible.length}>
           <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden /> Export to Excel
         </Button>
       )}>
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Client name or GSTIN" aria-label="Search clients" className="h-8 pl-7 text-xs" />
-          </div>
-          <FilterPill label="Show" allLabel="All clients" value={show} onChange={(v) => set({ show: v === 'all' ? undefined : v })} options={[]}
-            extraOptions={SHOWS.map((s) => ({ value: s.key, label: s.label }))} />
+      {!loading && !error && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          {tiles.map(({ filter, ...t }) => (
+            <KpiTileV3 key={t.key} {...t} active={!!filter && show === filter}
+              onSelect={filter ? () => set({ show: show === filter ? undefined : filter }) : undefined} />
+          ))}
         </div>
-        <FilterChips chips={chips} onClear={() => { setQ(''); set({ q: undefined, show: undefined }); }} />
-      </div>
+      )}
 
       {error ? (
-        <Note tone="warn">Couldn't load the clients: {error instanceof Error ? error.message : String(error)}{' '}
-          <Button variant="link" className="h-auto p-0 text-xs" onClick={() => { notices.refetch(); context.refetch(); }}>Retry</Button></Note>
+        <InfoBanner tone="warn" lead="Couldn't load the clients."
+          action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => { notices.refetch(); context.refetch(); }}>Retry</Button>}>
+          {error instanceof Error ? error.message : String(error)}
+        </InfoBanner>
       ) : loading ? (
         <Skeleton className="h-96 w-full" />
       ) : (
-        <SectionCard title={`${plural(visible.length, 'client')}${sort === 'attention' ? ' · most overdue first' : ''}`}
-          description="Each number opens that client's notices with the same filter · exposure is open notices' demand, each dispute once">
+        <TableCard title={plural(visible.length, 'client')}
+          description={<span className="inline-flex items-center gap-1">{sort === 'attention' ? 'Most overdue first' : 'Sorted by the column chosen'}
+            <InfoTip>Each number opens that client's notices with the same filter. Exposure is open notices' demand, each dispute once.</InfoTip></span>}
+          search={{ value: q, onChange: setQ, placeholder: 'Client name or GSTIN', width: 220 }}
+          filters={<FilterPill label="Show" allLabel="All clients" value={show} onChange={(v) => set({ show: v === 'all' ? undefined : v })} options={[]}
+            extraOptions={SHOWS.map((s) => ({ value: s.key, label: s.label }))} />}
+          banner={chips.length ? <FilterChips chips={chips} onClear={() => { setQ(''); set({ q: undefined, show: undefined }); }} /> : undefined}
+          footer={visible.length ? 'Last good pull turns red after 24 hours without a successful portal sync. Matters\' outstanding is demand less paid and pre-deposit; the command centre\'s exposure adds it to the notices\' figure.' : undefined}>
           {visible.length === 0 ? (
             <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">No client matches.</p>
           ) : (
@@ -302,13 +325,9 @@ const GstinWiseNoticeCountPage: React.FC = () => {
                   </tfoot>
                 </table>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Last good pull turns red after 24 hours without a successful portal sync. Matters' outstanding is demand less paid and pre-deposit;
-                the command centre's exposure adds it to the notices' figure.
-              </p>
             </>
           )}
-        </SectionCard>
+        </TableCard>
       )}
     </NoticesShell>
   );

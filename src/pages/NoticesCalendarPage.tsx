@@ -9,6 +9,9 @@
 // appeal, pre-deposit, pay to close: notice_case_key_dates_range), and an
 // Agenda view (?view=agenda) lists the next 60 days by day; the old Hearings
 // page lands there.
+// v3 (19 Dec 2026, board NtCalendar): Month / Agenda and the .ics download
+// (the page's one primary) in the header row; tiles split the dates shown by
+// kind; day cells name their dates in words.
 import React, { useMemo } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -17,6 +20,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Note } from '@/components/gstr9/ui';
+import { KpiRow, type KpiRowItem } from '@/components/notices/v3/A/KpiRow';
 import { SectionCard } from '@/components/notices/ui/Panel';
 import { Badge } from '@/components/gstr9/badge';
 import { WS_BTN } from '@/components/workspace/theme';
@@ -131,6 +135,21 @@ const NoticesCalendarPage: React.FC = () => {
   const monthItems = all.filter((it) => it.day.startsWith(monthKey));
   const monthGroups = (['reply', 'hearing', 'clock', 'case'] as const).filter((g) => monthItems.some((it) => it.group === g));
   const icsItems = agenda ? all : monthItems;
+  // What the tiles count: the month on the grid, or the agenda's 60 days.
+  const shown = agenda ? all : monthItems;
+  const nOf = (g: Entry['group']) => shown.filter((it) => it.group === g).length;
+  const lateReplies = shown.filter((it) => it.group === 'reply' && it.day < today).length;
+  const nextHearing = shown.find((it) => it.group === 'hearing' && it.day >= today)?.day;
+  const loadingTiles = q.isLoading || (!dashOnly && cd.isLoading);
+  const tiles: KpiRowItem[] = [
+    { key: 'all', label: agenda ? 'All dates, next 60 days' : `All dates in ${MONTHS[m - 1]}`, value: shown.length, loading: loadingTiles,
+      hint: `Across ${plural(new Set(shown.map((it) => it.href)).size, 'case')}` },
+    { key: 'reply', label: 'Replies due', value: nOf('reply'), loading: loadingTiles, tone: lateReplies > 0 ? 'warn' : 'neutral',
+      hint: lateReplies > 0 ? `${lateReplies} already late` : 'None late' },
+    { key: 'hearing', label: 'Hearings', value: nOf('hearing'), loading: loadingTiles, hint: nextHearing ? `Next on ${fmtDate(nextHearing)}` : 'None ahead' },
+    { key: 'clock', label: 'Statutory clocks', value: nOf('clock'), loading: loadingTiles, tone: nOf('clock') > 0 ? 'error' : 'neutral', hint: 'Appeal and attachment dates' },
+    { key: 'case', label: 'Case dates', value: nOf('case'), loading: loadingTiles, hidden: dashOnly, hint: 'Time to appeal, pre-deposit, pay to close' },
+  ];
   const icsName = agenda ? 'the next 60 days' : `${MONTHS[m - 1]} ${y}`;
   const entryRow = (it: Entry) => (
     <li key={it.key} className="flex items-start gap-2 py-2 text-sm">
@@ -164,11 +183,11 @@ const NoticesCalendarPage: React.FC = () => {
       actions={<>
         {viewToggle}
         {icsItems.length > 0 && (
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={() => downloadIcs(icsItems.map((it) => ({
+          <Button size="sm" className={WS_BTN} onClick={() => downloadIcs(icsItems.map((it) => ({
             uid: `${it.key}-${it.day}`, date: it.day, title: `${it.badge} — ${it.head}`,
             description: [it.sub, it.owner ? `Owner: ${it.owner}` : ''].filter(Boolean).join('\n'),
           })), agenda ? `notices-agenda-${today}` : `notices-${monthKey}`, `GST Keeper ${icsName}`)}>
-            <CalendarPlus className="h-3.5 w-3.5" /> {agenda ? 'Agenda' : MONTHS[m - 1]} to calendar (.ics)
+            <CalendarPlus className="h-3.5 w-3.5" /> Add {agenda ? 'the agenda' : MONTHS[m - 1]} to my calendar (.ics)
           </Button>
         )}
       </>}>
@@ -180,6 +199,7 @@ const NoticesCalendarPage: React.FC = () => {
           </button>
         </div>
       )}
+      <KpiRow items={tiles} label="Dates by kind" />
       {agenda ? (
         <SectionCard title="The next 60 days" description={all.length ? `${plural(all.length, 'date')} from today` : 'Nothing due'}>
           {q.isLoading || cd.isLoading ? <Skeleton className="h-64 w-full" /> : q.error || cd.error ? <Note tone="warn">Couldn't load the agenda.</Note>
@@ -197,7 +217,7 @@ const NoticesCalendarPage: React.FC = () => {
           )}
         </SectionCard>
       ) : (
-      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <SectionCard title={`${MONTHS[m - 1]} ${y}`} description={monthGroups.length ? monthGroups.map((g) => `${monthItems.filter((it) => it.group === g).length} ${GROUP_LABEL[g]}`).join(' · ') : 'Nothing due this month'}
           actions={<div className="flex items-center gap-1">
             <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => shiftMonth(-1)} aria-label="Previous month"><ChevronLeft className="h-4 w-4" /></Button>
@@ -215,12 +235,12 @@ const NoticesCalendarPage: React.FC = () => {
                 list.forEach((it) => { counts[it.group]++; });
                 return (
                   <button key={d} type="button" aria-pressed={d === day} aria-current={d === today ? 'date' : undefined} onClick={() => set({ date: d })}
-                    className={cn('flex min-h-[4.25rem] flex-col items-start gap-0.5 rounded-md border p-1 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      !inMonth && 'border-dashed text-muted-foreground', weekend && 'bg-muted/40', d === day && 'border-primary ring-1 ring-primary', d === today && 'font-semibold', list.length > 0 && 'hover:bg-muted')}>
+                    className={cn('flex min-h-[4.75rem] flex-col items-start gap-0.5 rounded-md border p-1 text-left text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      !inMonth && 'border-dashed text-muted-foreground', weekend && 'bg-muted/40', d === day && 'border-primary ring-1 ring-primary', d === today && 'font-semibold ring-2 ring-primary/60', list.length > 0 && 'hover:bg-muted')}>
                     <span className="sr-only">{fmtDate(d)}{list.length ? '' : ', nothing due'}</span>
                     <span aria-hidden className={cn('tabular-nums', d.endsWith('-01') && inMonth && 'text-primary')}>{d.endsWith('-01') ? `1 ${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)}` : Number(d.slice(8))}</span>
                     {counts.reply > 0 && <span className="rounded bg-warning/25 px-1 text-[10px] text-foreground">{counts.reply} due</span>}
-                    {counts.hearing > 0 && <span className="rounded bg-info/20 px-1 text-[10px] text-foreground">{counts.hearing} <abbr title="personal hearing" className="no-underline">PH</abbr></span>}
+                    {counts.hearing > 0 && <span className="rounded bg-info/20 px-1 text-[10px] text-foreground">{counts.hearing === 1 ? 'hearing' : `${counts.hearing} hearings`}</span>}
                     {counts.clock > 0 && <span className="rounded bg-destructive/15 px-1 text-[10px] text-foreground">{counts.clock} clock</span>}
                     {counts.case > 0 && <span className="rounded border px-1 text-[10px] text-foreground">{counts.case} case</span>}
                   </button>
