@@ -125,7 +125,7 @@ BEGIN
       to_char(v_start, 'DD-MM-YYYY'), to_char((v_start + interval '8 years')::date, 'DD-MM-YYYY'), p_financial_year
       USING ERRCODE = 'P0001';
   END IF;
-  SELECT NULLIF(btrim(COALESCE(first_name, '') || ' ' || COALESCE(last_name, '')), '') INTO v_name
+  SELECT NULLIF(btrim(COALESCE(first_name, '')), '') INTO v_name
     FROM public.profiles WHERE user_id = v_uid LIMIT 1;
 
   SELECT interest_to INTO v_old FROM public.annual_return_interest_dates
