@@ -3,10 +3,10 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { BuilderSectionHeader } from '@/components/builder/BuilderSectionHeader';
-import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { Note } from '@/components/gstr9/ui';
+import { ContextBar, KpiStrip, TableCard } from '@/components/page';
 import {
   WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR,
 } from '@/components/workspace/theme';
@@ -153,6 +153,7 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
   const [clients, setClients] = useState<{ id: string; name: string; gstin: string | null }[]>([]);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [projectFilter, setProjectFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
   const [rows, setRows] = useState<RecoRow[]>([]);
   const [legs, setLegs] = useState<Record<string, PostedLeg>>({});
   // Units waiting in a prepared BU event (the BU came before the deed): the BU's date.
@@ -470,6 +471,11 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
     };
   }, { deed: 0, taxed: 0, gst: 0, excess: 0 }), [rows, legs]);
 
+  const rowQuery = search.trim().toLowerCase();
+  const shownRows = rowQuery
+    ? rows.filter((r) => r.unit_no.toLowerCase().includes(rowQuery) || (!section && (r.project_name || '').toLowerCase().includes(rowQuery)))
+    : rows;
+
   return (
     <div className={WS_PAGE}>
       {!section && <BuilderSectionHeader
@@ -480,34 +486,36 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
         icon={<FileSignature />}
       />}
 
-      {!section && <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="min-w-[220px] max-w-xs flex-1 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>Builder client</span>
-              <SearchableSelect
-                options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
-                value={selectedClientId || ''}
-                onValueChange={setSelectedClientId}
-                placeholder="Search builder client..."
-                searchPlaceholder="Type to search..."
-                emptyText="No builder clients found."
-                className={WS_CONTROL}
-              />
-            </label>
-            <label className="w-56 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>Project</span>
-              <Select value={projectFilter} onValueChange={setProjectFilter}>
-                <SelectTrigger className={WS_CONTROL} aria-label="Project"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="ALL">All projects</SelectItem>
-                  {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </label>
-          </div>
-        </CardContent>
-      </Card>}
+      {!section && (
+        <ContextBar
+          pickers={(
+            <>
+              <label className="w-full min-w-0 space-y-0.5 sm:w-64">
+                <span className={WS_FILTER_LABEL}>Builder client</span>
+                <SearchableSelect
+                  options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
+                  value={selectedClientId || ''}
+                  onValueChange={setSelectedClientId}
+                  placeholder="Search builder client..."
+                  searchPlaceholder="Type to search..."
+                  emptyText="No builder clients found."
+                  className={WS_CONTROL}
+                />
+              </label>
+              <label className="w-full min-w-0 space-y-0.5 sm:w-56">
+                <span className={WS_FILTER_LABEL}>Project</span>
+                <Select value={projectFilter} onValueChange={setProjectFilter}>
+                  <SelectTrigger className={WS_CONTROL} aria-label="Project"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All projects</SelectItem>
+                    {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </label>
+            </>
+          )}
+        />
+      )}
 
       {section && (
         <Note>
@@ -526,52 +534,53 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
       </Note>}
 
       {isLoading && (
-        <Card>
-          <CardContent className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-          </CardContent>
-        </Card>
+        <section className="flex items-center justify-center gap-2 rounded-xl border bg-card py-10 text-sm text-muted-foreground shadow-sm">
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        </section>
       )}
 
       {!isLoading && selectedClientId && (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-            <KpiTile label="Units with a deed" value={rows.length} hint={`${summary.autoTaxed} taxed at the deed · ${summary.reconciled} reconciled`} />
-            <KpiTile label="Deed value" value={formatINR(amounts.deed)} />
-            <KpiTile label="Value taxed" value={formatINR(amounts.taxed)} hint="Ledger, to date" />
-            <KpiTile label="GST at the deed" value={formatINR(amounts.gst)} hint="Deeds before the BU" />
-            <KpiTile
-              label="Excess advance" value={formatINR(amounts.excess)}
-              hint="Taxed beyond the deed: refund or credit" tone={amounts.excess > 0 ? 'warn' : 'neutral'}
-            />
-            <KpiTile
-              label="Needs attention"
-              value={summary.supplementary + summary.creditNote + summary.pending}
-              hint={`${summary.supplementary} supplementary · ${summary.creditNote} credit · ${summary.pending} value missing · ${summary.scheduleIII} Sch. III`}
-              tone={summary.supplementary + summary.creditNote + summary.pending ? 'warn' : 'neutral'}
-            />
-          </div>
+          <KpiStrip
+            items={[
+              { key: 'units', label: 'Units with a deed', value: rows.length, hint: `${summary.autoTaxed} taxed at the deed · ${summary.reconciled} reconciled` },
+              { key: 'deed', label: 'Deed value', value: formatINR(amounts.deed) },
+              { key: 'taxed', label: 'Value taxed', value: formatINR(amounts.taxed), hint: 'Ledger, to date' },
+              { key: 'gst', label: 'GST at the deed', value: formatINR(amounts.gst), hint: 'Deeds before the BU' },
+              {
+                key: 'excess', label: 'Excess advance', value: formatINR(amounts.excess),
+                hint: 'Taxed beyond the deed: refund or credit', tone: amounts.excess > 0 ? 'warn' : 'neutral',
+              },
+              {
+                key: 'attention',
+                label: 'Needs attention',
+                value: summary.supplementary + summary.creditNote + summary.pending,
+                hint: `${summary.supplementary} supplementary · ${summary.creditNote} credit · ${summary.pending} value missing · ${summary.scheduleIII} Sch. III`,
+                tone: summary.supplementary + summary.creditNote + summary.pending ? 'warn' : 'neutral',
+              },
+            ]}
+          />
 
-          <SectionCard
-            title={`Units with a dastavej (${rows.length})`}
-            description={(
-              <>
-                A unit unbooked at its BU cut-off falls under Schedule III — its later sale is not a supply,
-                so the deed carries no GST and appears in no return.
-              </>
-            )}
+          <TableCard
+            title="Units with a dastavej"
+            count={rows.length}
+            description="A unit unbooked at its BU cut-off falls under Schedule III: its later sale is not a supply, so the deed carries no GST and appears in no return."
+            search={rows.length > 0 ? { value: search, onChange: setSearch, placeholder: section ? 'Unit number' : 'Unit or project', width: 220 } : undefined}
+            bodyClassName="px-0 pb-0"
           >
             {rows.length === 0 ? (
-              <p className="py-4 text-sm text-muted-foreground">
+              <p className="border-t px-4 py-4 text-sm text-muted-foreground">
                 No units with dastavej details recorded yet.
               </p>
+            ) : shownRows.length === 0 ? (
+              <p className="border-t px-4 py-4 text-sm text-muted-foreground">No unit matches the search.</p>
             ) : (
-              <div className={WS_TABLE_WRAP}>
+              <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
                 <table className={WS_TABLE}>
                   <thead>
                     <tr>
                       {!section && <th className={WS_TH}>Project</th>}
-                      <th className={WS_TH}>Unit</th>
+                      <th className={cn(WS_TH, section && 'sticky left-0 z-20 bg-muted')}>Unit</th>
                       <th className={WS_TH}>Dastavej date</th>
                       <th className={cn(WS_TH, 'text-right')}>Deed value</th>
                       <th className={cn(WS_TH, 'text-right')}>Value taxed</th>
@@ -586,7 +595,7 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map((r) => {
+                    {shownRows.map((r) => {
                       const action = resolveAction(r);
                       const l = legs[r.unit_id];
                       return (
@@ -597,7 +606,7 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                           title={l && onOpenEvent ? 'Open the posting below (unpost, invoice and 11B legs)' : undefined}
                         >
                           {!section && <td className={cn(WS_TD, 'text-muted-foreground')}>{r.project_name}</td>}
-                          <td className={cn(WS_TD, 'font-medium')}>
+                          <td className={cn(WS_TD, 'font-medium', section && 'sticky left-0 z-10 bg-card')}>
                             {r.unit_no}
                             <span className="block text-[11px] font-normal text-muted-foreground">{r.unit_type}</span>
                           </td>
@@ -634,10 +643,10 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                             )}
                           </td>
                           <td className={cn(WS_TD, 'py-0.5')} onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center">
+                            <div className="flex items-center justify-end">
                               {canEdit && (
                                 <Button
-                                  variant="ghost" size="icon" className="h-7 w-7" title="Edit dastavej"
+                                  variant="ghost" size="icon" className="h-7 w-7" title="Edit dastavej" aria-label={`Edit dastavej of ${r.unit_no}`}
                                   onClick={() => openEdit(r.unit_id, r.unit_no, r.dastavej_date, r.dastavej_value)}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
@@ -645,7 +654,7 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                               )}
                               {canEdit && r.dastavej_date && (
                                 <Button
-                                  variant="ghost" size="icon" className="h-7 w-7" title="Late-discovery interest"
+                                  variant="ghost" size="icon" className="h-7 w-7" title="Late-discovery interest" aria-label={`Late-discovery interest for ${r.unit_no}`}
                                   onClick={() => openLateInterest(r.unit_id, r.unit_no, r.dastavej_date!, r.project_id)}
                                 >
                                   <Percent className="h-3.5 w-3.5" />
@@ -660,19 +669,17 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                 </table>
               </div>
             )}
-          </SectionCard>
+          </TableCard>
 
           {!section && pending.length > 0 && (
-            <SectionCard
-              title={`Awaiting registration (${pending.length})`}
-              description={(
-                <>
-                  Units with no deed recorded. A dastavej dated before the BU permission pulls that unit's
-                  cut-off earlier, so capturing it matters before a BU event is prepared.
-                </>
-              )}
+            <TableCard
+              title="Awaiting registration"
+              count={pending.length}
+              description="Units with no deed recorded. A dastavej dated before the BU permission pulls that unit's cut-off earlier, so capture it before a BU event is prepared."
+              bodyClassName="px-0 pb-0"
+              footer={pending.length > 50 ? `Showing the first 50 of ${pending.length}.` : undefined}
             >
-              <div className={WS_TABLE_WRAP}>
+              <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
                 <table className={WS_TABLE}>
                   <thead>
                     <tr>
@@ -684,10 +691,10 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                     {pending.slice(0, 50).map((u) => (
                       <tr key={u.id} className={WS_TR}>
                         <td className={cn(WS_TD, 'font-medium')}>{u.unit_no}</td>
-                        <td className={cn(WS_TD, 'py-0.5')}>
+                        <td className={cn(WS_TD, 'py-0.5 text-right')}>
                           {canEdit && (
                             <Button
-                              variant="ghost" size="icon" className="h-7 w-7" title="Record dastavej"
+                              variant="ghost" size="icon" className="h-7 w-7" title="Record dastavej" aria-label={`Record dastavej for ${u.unit_no}`}
                               onClick={() => openEdit(u.id, u.unit_no, u.dastavej_date, u.dastavej_value)}
                             >
                               <Pencil className="h-3.5 w-3.5" />
@@ -699,22 +706,15 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
                   </tbody>
                 </table>
               </div>
-              {pending.length > 50 && (
-                <p className="text-xs text-muted-foreground">
-                  Showing the first 50 of {pending.length}.
-                </p>
-              )}
-            </SectionCard>
+            </TableCard>
           )}
         </>
       )}
 
       {!selectedClientId && !isLoading && (
-        <Card>
-          <CardContent className="flex items-center justify-center gap-2 py-10 text-sm text-muted-foreground">
-            <FileSignature className="h-4 w-4 opacity-60" /> Select a builder client.
-          </CardContent>
-        </Card>
+        <section className="flex items-center justify-center gap-2 rounded-xl border bg-card py-10 text-sm text-muted-foreground shadow-sm">
+          <FileSignature className="h-4 w-4 opacity-60" /> Select a builder client.
+        </section>
       )}
 
       <Dialog open={dialog} onOpenChange={setDialog}>

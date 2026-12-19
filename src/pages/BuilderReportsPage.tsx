@@ -22,7 +22,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note, SectionCard } from '@/components/gstr9/ui';
+import { ContextBar, KpiStrip, TableCard, type KpiItem } from '@/components/page';
 import {
   WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TAB, WS_TAB_ACTIVE, WS_TABLE_WRAP, WS_TABS_LIST, WS_TR_TOTAL,
 } from '@/components/workspace/theme';
@@ -36,7 +36,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { toast } from 'sonner';
 import {
-  CalendarCheck, FileSpreadsheet, FileText, FolderDown, Layers, Loader2, ScrollText, UserRound, Wallet,
+  CalendarCheck, Download, FileText, FolderDown, Layers, Loader2, ScrollText, UserRound, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 import { formatINR } from '@/utils/builderRates';
@@ -262,62 +262,41 @@ const BuilderReportsPage: React.FC = () => {
       <PageHeader
         compact
         title="Builder Reports"
-        subtitle="Audit-style working papers and client statements"
+        subtitle="Audit-style working papers"
         icon={<FolderDown />}
-        actions={(
-          <>
-            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => exportAs('xlsx')} disabled={!table || !!isExporting}>
-              {isExporting === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
-              Excel
-            </Button>
-            <Button size="sm" className={WS_BTN} onClick={() => exportAs('pdf')} disabled={!table || !!isExporting}>
-              {isExporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-              PDF
-            </Button>
-          </>
+        tabs={(
+          <nav aria-label="Working papers" className="max-w-full overflow-x-auto">
+            <div className={WS_TABS_LIST} role="tablist">
+              {TABS.map(({ kind: k, icon: Icon }) => {
+                const on = tab === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setTab(k)}
+                    className={cn(WS_TAB, on && WS_TAB_ACTIVE)}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {REPORT_LABEL[k]}
+                    <span className={cn('rounded px-1.5 py-0.5 font-mono text-[10px]', on ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground')}>
+                      {WP_REF[k]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
         )}
       />
 
       <div className="min-w-0 space-y-3">
-        {/* ── The papers ───────────────────────────────────────────────── */}
-        <nav aria-label="Working papers" className="overflow-x-auto">
-          <div className={WS_TABS_LIST} role="tablist">
-            {TABS.map(({ kind: k, icon: Icon }) => {
-              const on = tab === k;
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setTab(k)}
-                  className={cn(WS_TAB, on && WS_TAB_ACTIVE)}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {REPORT_LABEL[k]}
-                  <span className={cn('rounded px-1.5 py-0.5 font-mono text-[10px]', on ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground')}>
-                    {WP_REF[k]}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
-
-        <Card>
-          <CardContent className="space-y-2 px-3 py-2.5">
-            <div className="flex items-start gap-2">
-              <ScrollText className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold leading-tight">
-                  {REPORT_LABEL[kind]} <span className="font-mono text-xs font-normal text-muted-foreground">W/P {WP_REF[kind]}</span>
-                </p>
-                <p className="text-xs text-muted-foreground">{REPORT_DESCRIPTION[kind]}</p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-end gap-2">
-              <label className="min-w-[220px] max-w-xs flex-1 space-y-0.5">
-                <span className={WS_FILTER_LABEL}>Builder client</span>
+        {/* v3: the pickers in one context bar with Excel and Export PDF (the one primary). */}
+        <ContextBar
+          pickers={(
+            <>
+              <div className="w-full min-w-0 sm:w-72" aria-label="Builder client">
                 <SearchableSelect
                   options={clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin || undefined }))}
                   value={selectedClientId || ''}
@@ -327,25 +306,24 @@ const BuilderReportsPage: React.FC = () => {
                   emptyText="No builder clients found."
                   className={WS_CONTROL}
                 />
-              </label>
+              </div>
 
-              <label className="w-56 space-y-0.5">
-                <span className={WS_FILTER_LABEL}>Project{projectOptional ? ' (optional)' : ''}</span>
-                <Select
-                  value={projectId || (projectOptional ? 'ALL' : '')}
-                  onValueChange={(v) => setProjectId(v === 'ALL' ? '' : v)}
-                >
-                  <SelectTrigger className={WS_CONTROL} aria-label="Project"><SelectValue placeholder="Select project" /></SelectTrigger>
-                  <SelectContent>
-                    {projectOptional && <SelectItem value="ALL">All projects</SelectItem>}
-                    {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </label>
+              <Select
+                value={projectId || (projectOptional ? 'ALL' : '')}
+                onValueChange={(v) => setProjectId(v === 'ALL' ? '' : v)}
+              >
+                <SelectTrigger className={cn(WS_CONTROL, 'w-full sm:w-64')} aria-label={`Project${projectOptional ? ' (optional)' : ''}`}>
+                  <span className="mr-1 whitespace-nowrap text-muted-foreground">Project{projectOptional ? ' (optional)' : ''}</span>
+                  <SelectValue placeholder="Select project" />
+                </SelectTrigger>
+                <SelectContent>
+                  {projectOptional && <SelectItem value="ALL">All projects</SelectItem>}
+                  {projects.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
 
               {tab === 'MONTHLY_RETURN' && (
-                <label className="w-48 space-y-0.5">
-                  <span className={WS_FILTER_LABEL}>Period</span>
+                <div className="w-full min-w-0 sm:w-44" aria-label="Period">
                   <SearchableMonthSelect
                     options={monthOptions}
                     value={selectedMonth}
@@ -353,36 +331,25 @@ const BuilderReportsPage: React.FC = () => {
                     placeholder="Select period"
                     className={WS_CONTROL}
                   />
-                </label>
+                </div>
               )}
 
               {tab === 'ADVANCES' && (
-                <label className="w-36 space-y-0.5">
-                  <span className={WS_FILTER_LABEL}>Financial year</span>
-                  <Select value={fy} onValueChange={setFy}>
-                    <SelectTrigger className={WS_CONTROL} aria-label="Financial year"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {fys.map((f) => <SelectItem key={f} value={f}>FY {f}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </label>
+                <Select value={fy} onValueChange={setFy}>
+                  <SelectTrigger className={cn(WS_CONTROL, 'w-full sm:w-36')} aria-label="Financial year"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {fys.map((f) => <SelectItem key={f} value={f}>FY {f}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               )}
 
               {tab === 'COMPLETION' && (
-                <>
                 <EventPicker label="BU event" value={eventId} onChange={setEventId} options={events}
                   empty={projectId ? 'No posted BU events in this project.' : ''} />
-                {deedPostings > 0 && (
-                  <p className="self-end pb-1.5 text-[11px] text-muted-foreground">
-                    {deedPostings} unit{deedPostings === 1 ? '' : 's'} taxed at their own dastavej: see BU Working → Dastavej and each unit's papers.
-                  </p>
-                )}
-                </>
               )}
 
               {tab === 'UNITS' && (
-                <label className="w-52 space-y-0.5">
-                  <span className={WS_FILTER_LABEL}>Unit (optional)</span>
+                <div className="w-full min-w-0 sm:w-52" aria-label="Unit (optional)">
                   <SearchableSelect
                     options={[
                       { value: 'ALL', label: 'All units', sublabel: 'register' },
@@ -395,29 +362,43 @@ const BuilderReportsPage: React.FC = () => {
                     emptyText="No units."
                     className={WS_CONTROL}
                   />
-                </label>
+                </div>
               )}
 
               {tab === 'UNITS' && unitId && (
-                <div className="space-y-0.5">
-                  <span className={WS_FILTER_LABEL}>Paper</span>
-                  <div className={cn(WS_TABS_LIST, 'flex')} role="tablist" aria-label="Unit paper">
-                    {[
-                      { on: !statement, label: 'Unit ledger', icon: Layers, set: false },
-                      { on: statement, label: 'Member statement (C-1)', icon: UserRound, set: true },
-                    ].map((o) => (
-                      <button key={o.label} type="button" role="tab" aria-selected={o.on}
-                        onClick={() => setStatement(o.set)}
-                        className={cn(WS_TAB, 'h-7 px-3 text-xs', o.on && WS_TAB_ACTIVE)}>
-                        <o.icon className="h-3.5 w-3.5" />{o.label}
-                      </button>
-                    ))}
-                  </div>
+                <div className={cn(WS_TABS_LIST, 'flex')} role="tablist" aria-label="Unit paper">
+                  {[
+                    { on: !statement, label: 'Unit ledger', icon: Layers, set: false },
+                    { on: statement, label: 'Member statement (C-1)', icon: UserRound, set: true },
+                  ].map((o) => (
+                    <button key={o.label} type="button" role="tab" aria-selected={o.on}
+                      onClick={() => setStatement(o.set)}
+                      className={cn(WS_TAB, 'h-7 px-3 text-xs', o.on && WS_TAB_ACTIVE)}>
+                      <o.icon className="h-3.5 w-3.5" />{o.label}
+                    </button>
+                  ))}
                 </div>
               )}
-            </div>
-          </CardContent>
-        </Card>
+            </>
+          )}
+          chips={tab === 'COMPLETION' && deedPostings > 0 ? (
+            <span className="text-[11px] text-muted-foreground">
+              {deedPostings} unit{deedPostings === 1 ? '' : 's'} taxed at their own dastavej: see BU Working → Dastavej and each unit's papers.
+            </span>
+          ) : undefined}
+          actions={(
+            <>
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => exportAs('xlsx')} disabled={!table || !!isExporting}>
+                {isExporting === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                Excel
+              </Button>
+              <Button size="sm" className={WS_BTN} onClick={() => exportAs('pdf')} disabled={!table || !!isExporting}>
+                {isExporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+                Export PDF
+              </Button>
+            </>
+          )}
+        />
 
         {!ready && (
           <Card>
@@ -445,7 +426,24 @@ const BuilderReportsPage: React.FC = () => {
         )}
 
         {ready && !isLoading && table && view && (
-          <>
+          <TableCard
+            title={(
+              <span className="flex flex-wrap items-center gap-1.5">
+                <ScrollText className="h-4 w-4 shrink-0 text-primary" />
+                {REPORT_LABEL[kind]}
+                <span className="font-mono text-xs font-normal text-muted-foreground">W/P {WP_REF[kind]}</span>
+              </span>
+            )}
+            description={REPORT_DESCRIPTION[kind]}
+            footer={(
+              <>
+                Every figure is read back from what the engines already computed and stored, so a working paper cannot
+                disagree with the return it supports. Each export carries every sheet above, its W/P reference, preparer
+                and a sign-off sheet for the reviewer and partner.
+              </>
+            )}
+            bodyClassName="space-y-3"
+          >
             {/* Identification strip, as the exported paper prints it. */}
             {table.meta && (
               <div className="flex flex-wrap gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-1.5 text-xs">
@@ -456,17 +454,15 @@ const BuilderReportsPage: React.FC = () => {
             )}
 
             {table.kpis && table.kpis.length > 0 && (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-                {table.kpis.map((k) => (
-                  <KpiTile
-                    key={k.label}
-                    label={k.label}
-                    value={kpiText(k.label, k.value)}
-                    hint={k.note}
-                    tone={k.tone === 'bad' ? 'error' : k.tone === 'warn' ? 'warn' : k.tone === 'good' ? 'ok' : 'neutral'}
-                  />
-                ))}
-              </div>
+              <KpiStrip
+                items={table.kpis.map((k): KpiItem => ({
+                  key: k.label,
+                  label: k.label,
+                  value: kpiText(k.label, k.value),
+                  hint: k.note,
+                  tone: k.tone === 'bad' ? 'error' : k.tone === 'warn' ? 'warn' : k.tone === 'good' ? 'ok' : 'neutral',
+                }))}
+              />
             )}
 
             {/* The sheets of the file, as the Excel copy names them. */}
@@ -484,17 +480,16 @@ const BuilderReportsPage: React.FC = () => {
               </div>
             )}
 
-            <SectionCard
-              title={(
-                <span className="flex flex-wrap items-center gap-1.5">
-                  {view.title}
-                  <Badge variant="outline" className="text-[10px] font-medium">Preview</Badge>
+            <div className="space-y-1.5">
+              <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                {view.title}
+                <Badge variant="outline" className="text-[10px] font-medium">Preview</Badge>
+                <span className="text-xs font-normal text-muted-foreground">
+                  {view.rows.length > PREVIEW_ROWS
+                    ? `First ${PREVIEW_ROWS} of ${view.rows.length} rows. The export carries every row and column.`
+                    : 'Exactly the figures the export carries. The Excel copy keeps numbers as numbers, so it foots and pivots.'}
                 </span>
-              )}
-              description={view.rows.length > PREVIEW_ROWS
-                ? `First ${PREVIEW_ROWS} of ${view.rows.length} rows. The export carries every row and column.`
-                : 'Exactly the figures the export carries. The Excel copy keeps numbers as numbers, so it foots and pivots.'}
-            >
+              </p>
               {shownRows.length === 0 ? (
                 <p className="py-4 text-center text-sm text-muted-foreground">Nothing to report for this selection.</p>
               ) : (
@@ -502,7 +497,7 @@ const BuilderReportsPage: React.FC = () => {
                   <TableHeader>
                     <TableRow className={B_TR_HEAD}>
                       {view.headers.map((h, ci) => (
-                        <TableHead key={`${h}-${ci}`} className={numericCols[ci] ? B_TH_NUM : B_TH}>{h}</TableHead>
+                        <TableHead key={`${h}-${ci}`} className={cn(numericCols[ci] ? B_TH_NUM : B_TH, ci === 0 && 'sticky left-0 z-20 bg-muted')}>{h}</TableHead>
                       ))}
                     </TableRow>
                   </TableHeader>
@@ -510,7 +505,7 @@ const BuilderReportsPage: React.FC = () => {
                     {shownRows.map((row, ri) => (
                       <TableRow key={ri} className={cn(B_TR, isTotalRow(row, ri) && WS_TR_TOTAL)}>
                         {row.map((cell, ci) => (
-                          <TableCell key={ci} className={cn(numericCols[ci] ? B_TD_NUM : B_TD, view.headers.length > 1 && 'whitespace-nowrap')}>
+                          <TableCell key={ci} className={cn(numericCols[ci] ? B_TD_NUM : B_TD, view.headers.length > 1 && 'whitespace-nowrap', ci === 0 && view.headers.length > 6 && 'sticky left-0 z-10 bg-card')}>
                             {cellText(cell, view.headers[ci])}
                           </TableCell>
                         ))}
@@ -524,14 +519,8 @@ const BuilderReportsPage: React.FC = () => {
                   {view.notes.map((n) => <li key={n}>{n}</li>)}
                 </ul>
               )}
-            </SectionCard>
-
-            <Note>
-              Every figure is read back from what the engines already computed and stored, so a working paper cannot
-              disagree with the return it supports. Each export carries every sheet above, its W/P reference, preparer
-              and a sign-off sheet for the reviewer and partner.
-            </Note>
-          </>
+            </div>
+          </TableCard>
         )}
       </div>
     </div>

@@ -204,11 +204,12 @@ const EmailTemplatesEditor: React.FC = () => {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>GST email templates</CardTitle>
+      {/* v3 (FrRemWording): one compact card header, no second page title. */}
+      <CardHeader className="pb-3 pt-3.5">
+        <CardTitle className="text-base">E-mail templates</CardTitle>
         <CardDescription>
-          The copy used for data reminders and filing confirmations, sent from {BRAND.email}.
-          Edit the wording freely — <code className="text-xs">{'{{variables}}'}</code> are filled in automatically per client and return.
+          The wording of each reminder, confirmation and notice alert, sent from {BRAND.email}. The letterhead, details box and signature are added automatically;
+          {' '}<code className="text-xs">{'{{variables}}'}</code> are filled in per client and return.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -268,6 +269,20 @@ const EmailTemplatesEditor: React.FC = () => {
                 </div>
               </div>
 
+              <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-lg border bg-card/95 px-3 py-2 shadow-sm backdrop-blur">
+                {!canEdit && <span className="text-xs text-muted-foreground">Read only</span>}
+                {dirty && <span className="text-xs text-amber-600">Unsaved changes</span>}
+                <Button
+                  onClick={save}
+                  disabled={saving || !dirty || !canEdit}
+                  title={canEdit ? undefined : 'Needs the E-mail templates & reminder rules permission — ask a GST Manager to add it to your position'}
+                  className="gap-1.5"
+                >
+                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  Save template
+                </Button>
+              </div>
+
               {/* Live preview — rendered HTML in a sandboxed iframe */}
               <div className="rounded-lg border bg-muted/30 p-4">
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Preview (sample data)</p>
@@ -282,19 +297,6 @@ const EmailTemplatesEditor: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2">
-                {!canEdit && <span className="text-xs text-muted-foreground">Read only</span>}
-                {dirty && <span className="text-xs text-amber-600">Unsaved changes</span>}
-                <Button
-                  onClick={save}
-                  disabled={saving || !dirty || !canEdit}
-                  title={canEdit ? undefined : 'Needs the E-mail templates & reminder rules permission — ask a GST Manager to add it to your position'}
-                  className="gap-1.5"
-                >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Save template
-                </Button>
-              </div>
             </div>
           )}
         </div>

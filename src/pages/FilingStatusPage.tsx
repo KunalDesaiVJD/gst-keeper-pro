@@ -4,15 +4,14 @@ import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note } from '@/components/gstr9/ui';
+import { ContextBar, InfoBanner, KpiStrip, TableCard, type KpiItem } from '@/components/page';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
-import { WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE } from '@/components/workspace/theme';
+import { WS_BTN, WS_CONTROL, WS_PAGE } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Download, ClipboardCheck, Search, X, Loader2 } from 'lucide-react';
+import { CloudDownload, Download, ClipboardCheck, Info, X, Loader2 } from 'lucide-react';
 import { FilingStatusType, ReturnType, PENDING_FILING_STATUSES } from '@/types';
 import { exportFilingStatusToPDF } from '@/utils/pdfExport';
 import { toast } from 'sonner';
@@ -1449,108 +1448,64 @@ const FilingStatusPage: React.FC = () => {
     startPull(rows, 'the returns in view');
   };
 
+  const clearAllFilters = () => {
+    setClientNameFilter('');
+    setSelectedAccountants([]);
+    setSelectedTargetDates([]);
+    setSelectedStatuses([]);
+    setSelectedFrequencies([]);
+    setSelectedRemarks([]);
+  };
+
+  // v3 tiles: the status tiles double as the status filter.
+  const tiles: KpiItem[] = [
+    {
+      key: 'all', label: `${currentTabLabel} returns in view`, value: stats.total,
+      hint: [
+        activeFilterCount ? `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} on` : 'No filters',
+        stats.locked ? `${stats.locked} locked` : null,
+      ].filter(Boolean).join(' · '),
+    },
+    { key: 'filed', label: 'Filed', value: stats.filed, hint: stats.total ? `${Math.round((stats.filed / stats.total) * 100)}% of returns in view` : '—', tone: stats.filed ? 'ok' : 'neutral' },
+    { key: 'pending', label: 'Pending', value: stats.pending, hint: 'Every status short of Filed', tone: stats.pending ? 'warn' : 'ok' },
+    { key: 'data_pending', label: 'Data pending', value: stats.dataPending, hint: 'Waiting on the client', tone: stats.dataPending ? 'warn' : 'neutral' },
+    { key: 'mismatch', label: 'Mismatch in data', value: stats.mismatch, hint: 'Needs a look before filing', tone: stats.mismatch ? 'error' : 'neutral' },
+  ];
+  const TILE_STATUSES: Record<string, readonly FilingStatusType[]> = {
+    filed: FILED_STATUSES, pending: PENDING_FILING_STATUSES, data_pending: DATA_PENDING_STATUSES, mismatch: MISMATCH_STATUSES,
+  };
+  const activeTile = selectedStatuses.length === 0
+    ? 'all'
+    : (Object.keys(TILE_STATUSES).find((k) => statusFilterIs(TILE_STATUSES[k])) ?? null);
+
   return (
     <div className={WS_PAGE}>
       <PageHeader
         compact
         title="Filing Status"
-        subtitle="GST return filing status for all clients"
+        subtitle="Every client, by return"
         icon={<ClipboardCheck />}
-        actions={
-          <div className="flex items-center gap-2">
-            <ChangeHistoryButton page="filing" month={selectedMonth} />
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={pullInView}
-              disabled={!canEditFilingStatus() || pendingCount > 0 || !tabHasPull}
-              title={!tabHasPull
-                ? noPullTabText(currentTabLabel)
-                : extOutdated
-                  ? `Update the GST Keeper extension to ${MIN_EXTENSION_VERSION} or later to pull filed returns`
-                  : 'Pull from the GST portal every return in view that is not Filed, was Filed by hand before 21 Oct 2026 and never pulled, or was pulled without a checked PDF or the portal\'s filing date. Returns attached by hand are left out; Pull on a row checks one.'}
-            >
-              {pendingCount ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
-              Pull filed returns{pendingCount ? ` (${pendingCount} running)` : ''}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className={WS_BTN}
-              onClick={handleExportPDF}
-              disabled={!canExportData()}
-              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export PDF
-            </Button>
-          </div>
-        }
       />
 
-      {/* Headline tiles for the open tab; the status tiles double as the status filter. */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
-        <TileButton active={selectedStatuses.length === 0} onClick={() => setSelectedStatuses([])} title="Show every status">
-          <KpiTile
-            label={`${currentTabLabel} returns in view`}
-            value={stats.total}
-            hint={[
-              activeFilterCount ? `${activeFilterCount} filter${activeFilterCount === 1 ? '' : 's'} on` : 'No filters',
-              stats.locked ? `${stats.locked} locked` : null,
-            ].filter(Boolean).join(' · ')}
-          />
-        </TileButton>
-        <TileButton active={statusFilterIs(FILED_STATUSES)} onClick={() => toggleStatusTile(FILED_STATUSES)} title="Show filed returns only">
-          <KpiTile label="Filed" value={stats.filed} hint={stats.total ? `${Math.round((stats.filed / stats.total) * 100)}% of returns in view` : '—'} tone={stats.filed ? 'ok' : 'neutral'} />
-        </TileButton>
-        <TileButton active={statusFilterIs(PENDING_FILING_STATUSES)} onClick={() => toggleStatusTile(PENDING_FILING_STATUSES)} title="Show every status short of Filed">
-          <KpiTile label="Pending" value={stats.pending} hint="Every status short of Filed" tone={stats.pending ? 'warn' : 'ok'} />
-        </TileButton>
-        <TileButton active={statusFilterIs(DATA_PENDING_STATUSES)} onClick={() => toggleStatusTile(DATA_PENDING_STATUSES)} title="Show Data Pending only">
-          <KpiTile label="Data pending" value={stats.dataPending} hint="Waiting on the client" tone={stats.dataPending ? 'warn' : 'neutral'} />
-        </TileButton>
-        <TileButton active={statusFilterIs(MISMATCH_STATUSES)} onClick={() => toggleStatusTile(MISMATCH_STATUSES)} title="Show Mismatch in Data only">
-          <KpiTile label="Mismatch in data" value={stats.mismatch} hint="Needs a look before filing" tone={stats.mismatch ? 'error' : 'neutral'} />
-        </TileButton>
-      </div>
-
-      {/* Filters: one labelled toolbar. Status, frequency, target and remarks filter from the column headers. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-3 lg:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,1fr)_auto]">
-            <label className="min-w-0 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>Return period</span>
-              <Select value={selectedMonth} onValueChange={setSelectedMonth}>
-                <SelectTrigger className={WS_CONTROL} aria-label="Return period">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {months.map((month) => (
-                    <SelectItem key={month.value} value={month.value}>
-                      {month.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </label>
-
-            <label className="min-w-0 space-y-0.5">
-              <span className={WS_FILTER_LABEL}>Client</span>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  placeholder="Search client…"
-                  value={clientNameFilter}
-                  onChange={(e) => setClientNameFilter(e.target.value)}
-                  className={cn(WS_CONTROL, 'pl-8 md:text-xs')}
-                />
-              </div>
-            </label>
-
+      {/* v3: period and accountant share one bar with the page's actions (Pull filed returns is the one primary). */}
+      <ContextBar
+        pickers={
+          <>
+            <Select value={selectedMonth} onValueChange={setSelectedMonth}>
+              <SelectTrigger className={cn(WS_CONTROL, 'w-[9.5rem]')} aria-label="Return period">
+                <span className="mr-1 text-muted-foreground">Period</span>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {months.map((month) => (
+                  <SelectItem key={month.value} value={month.value}>
+                    {month.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {/* Accountant filter — Excel-style multi-select with search + Select All */}
-            <div className="col-span-2 min-w-0 space-y-0.5 sm:col-span-1">
-              <span className={WS_FILTER_LABEL}>Accountant</span>
+            <div className="w-56 min-w-0" aria-label="Accountant">
               <MultiSelectPopover
                 options={accountantOptions.map(opt => ({ value: opt.name, label: `${opt.name} (${opt.count})` }))}
                 selectedValues={selectedAccountants}
@@ -1563,130 +1518,186 @@ const FilingStatusPage: React.FC = () => {
                 searchPlaceholder="Search accountant..."
               />
             </div>
+          </>
+        }
+        chips={lateFilingsFilter ? (
+          <Badge variant="warning" className="gap-1 px-1.5 text-[10px] font-medium">
+            Late filings only — filed after the due date
+            <button
+              type="button"
+              onClick={() => setLateFilingsFilter(false)}
+              className="-mr-0.5 rounded-sm hover:bg-foreground/10"
+              aria-label="Show all filings"
+              title="Show all filings"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </Badge>
+        ) : undefined}
+        actions={
+          <>
+            <ChangeHistoryButton page="filing" month={selectedMonth} />
+            <Button
+              variant="outline"
+              size="sm"
+              className={WS_BTN}
+              onClick={handleExportPDF}
+              disabled={!canExportData()}
+              title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export PDF
+            </Button>
+            <Button
+              size="sm"
+              className={WS_BTN}
+              onClick={pullInView}
+              disabled={!canEditFilingStatus() || pendingCount > 0 || !tabHasPull}
+              title={!tabHasPull
+                ? noPullTabText(currentTabLabel)
+                : extOutdated
+                  ? `Update the GST Keeper extension to ${MIN_EXTENSION_VERSION} or later to pull filed returns`
+                  : 'Pull from the GST portal every return in view that is not Filed, was Filed by hand before 21 Oct 2026 and never pulled, or was pulled without a checked PDF or the portal\'s filing date. Returns attached by hand are left out; Pull on a row checks one.'}
+            >
+              {pendingCount ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
+              Pull filed returns{pendingCount ? ` (${pendingCount} running)` : ''}
+            </Button>
+          </>
+        }
+      />
 
+      {/* Headline tiles for the open tab; the status tiles double as the status filter. */}
+      <KpiStrip
+        items={tiles}
+        activeKey={activeTile}
+        onSelect={(key) => {
+          if (!key || key === 'all') { setSelectedStatuses([]); return; }
+          toggleStatusTile(TILE_STATUSES[key]);
+        }}
+      />
+
+      <InfoBanner
+        lead="Filed comes only from the portal pull."
+        action={
+          <Popover>
+            <PopoverTrigger asChild>
+              <button type="button" className="inline-flex items-center gap-1 underline">
+                <Info className="h-3.5 w-3.5" /> How filing is recorded
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-96 text-xs leading-relaxed">
+              GSTR-1 and GSTR-3B are marked Filed only from the GST portal: Pull reads the ARN, the filing date and the return PDF through the extension (one return, all of a client's, or every return in view with Pull filed returns). The PDF is kept only when it is the filed return showing its ARN. When a pull cannot be done, the Firm Admin can allow one manual upload for that return, with a reason; it shows as manual. GSTR-1 (IFF), GSTR-3B (Q), GSTR-6 and GSTR-7 can be pulled, and can still be attached by hand until their pull is proven; CMP-08 and ITC-04 have no pull yet. A PDF or date no pull checked says so. Remarks save when you leave the box.
+            </PopoverContent>
+          </Popover>
+        }
+      >
+        Pull reads the ARN, filing date and PDF through the extension.
+      </InfoBanner>
+
+      {/* The two exception panels side by side (v3). */}
+      {((canAllowManual || conflicts.length > 0 || allowances.length > 0) || canDecideDirect) && (
+        <div className="grid items-start gap-3 lg:grid-cols-2 [&>*]:min-w-0">
+          {(canAllowManual || conflicts.length > 0 || allowances.length > 0) && (
+            <FilingExceptionsPanel
+              periodMonth={selectedMonth}
+              canDecideConflicts={canDecideConflicts}
+              canAllowManual={canAllowManual}
+              userId={user?.id ?? null}
+              clientNames={clientNameMap}
+              userNames={userNames}
+              allowances={allowances}
+              conflicts={conflicts}
+              onChanged={refreshSoon}
+            />
+          )}
+
+          {canDecideDirect && (
+            <DirectFilingApprovalsPanel
+              userId={user?.id ?? null}
+              clientNames={clientNameMap}
+              refreshKey={approvalsPanelKey}
+              onDecided={() => { void fetchDirectApprovals(); }}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Return type tabs, search and the clear button on the table card (v3). Status, frequency, target and remarks filter from the column headers. */}
+      <Tabs value={selectedTab} onValueChange={setSelectedTab}>
+        <TableCard
+          tabs={
+            <TabsList className={TAB_LIST_CLASS} aria-label="Return type">
+              {FILING_TABS.map(t => (
+                <TabsTrigger key={t.value} value={t.value} className={TAB_TRIGGER_CLASS}>
+                  {t.type}
+                  <span className="tabular-nums text-muted-foreground">{recordsByTab[t.value].length}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          }
+          search={{ value: clientNameFilter, onChange: setClientNameFilter, placeholder: 'Search client', width: 220 }}
+          filters={
             <Button
               variant="ghost"
               size="sm"
               className="h-8 gap-1 px-2 text-xs"
               disabled={!activeFilterCount}
-              onClick={() => {
-                setClientNameFilter('');
-                setSelectedAccountants([]);
-                setSelectedTargetDates([]);
-                setSelectedStatuses([]);
-                setSelectedFrequencies([]);
-                setSelectedRemarks([]);
-              }}
+              onClick={clearAllFilters}
             >
-              <X className="h-3.5 w-3.5" /> Clear
+              <X className="h-3.5 w-3.5" /> Clear filters
             </Button>
-          </div>
-          {lateFilingsFilter && (
-            <div className="mt-2 flex items-center gap-1.5">
-              <Badge variant="warning" className="gap-1 px-1.5 text-[10px] font-medium">
-                Late filings only — filed after the due date
-                <button
-                  type="button"
-                  onClick={() => setLateFilingsFilter(false)}
-                  className="-mr-0.5 rounded-sm hover:bg-foreground/10"
-                  aria-label="Show all filings"
-                  title="Show all filings"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </Badge>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Note>
-        GSTR-1 and GSTR-3B are marked Filed only from the GST portal: Pull reads the ARN, the filing date and the return PDF through the extension (one return, all of a client's, or every return in view with Pull filed returns). The PDF is kept only when it is the filed return showing its ARN. When a pull cannot be done, the Firm Admin can allow one manual upload for that return, with a reason; it shows as manual. GSTR-1 (IFF), GSTR-3B (Q), GSTR-6 and GSTR-7 can be pulled, and can still be attached by hand until their pull is proven; CMP-08 and ITC-04 have no pull yet. A PDF or date no pull checked says so. Remarks save when you leave the box.
-      </Note>
-
-      {(canAllowManual || conflicts.length > 0 || allowances.length > 0) && (
-        <FilingExceptionsPanel
-          periodMonth={selectedMonth}
-          canDecideConflicts={canDecideConflicts}
-          canAllowManual={canAllowManual}
-          userId={user?.id ?? null}
-          clientNames={clientNameMap}
-          userNames={userNames}
-          allowances={allowances}
-          conflicts={conflicts}
-          onChanged={refreshSoon}
-        />
-      )}
-
-      {canDecideDirect && (
-        <DirectFilingApprovalsPanel
-          userId={user?.id ?? null}
-          clientNames={clientNameMap}
-          refreshKey={approvalsPanelKey}
-          onDecided={() => { void fetchDirectApprovals(); }}
-        />
-      )}
-
-      {/* Return type tabs */}
-      <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-2">
-        <TabsList className={TAB_LIST_CLASS} aria-label="Return type">
+          }
+        >
           {FILING_TABS.map(t => (
-            <TabsTrigger key={t.value} value={t.value} className={TAB_TRIGGER_CLASS}>
-              {t.type}
-              <span className="tabular-nums text-muted-foreground">{recordsByTab[t.value].length}</span>
-            </TabsTrigger>
+            <TabsContent key={t.value} value={t.value} className="mt-0">
+              <FilingTable
+                records={recordsByTab[t.value]}
+                rows={applyFilters(recordsByTab[t.value])}
+                returnType={t.type}
+                contextFor={contextFor}
+                userNames={userNames}
+                allStatuses={allStatuses}
+                selectedStatuses={selectedStatuses}
+                toggleStatus={toggleStatus}
+                clearStatuses={() => setSelectedStatuses([])}
+                selectedFrequencies={selectedFrequencies}
+                toggleFrequency={toggleFrequency}
+                clearFrequencies={() => setSelectedFrequencies([])}
+                selectedTargetDates={selectedTargetDates}
+                toggleTargetDate={toggleTargetDate}
+                clearTargetDates={() => setSelectedTargetDates([])}
+                selectedRemarks={selectedRemarks}
+                toggleRemark={toggleRemark}
+                clearRemarks={() => setSelectedRemarks([])}
+                canUnlockSheets={canUnlockSheets()}
+                canEditFilingStatus={canEditFilingStatus()}
+                canAllowManual={canAllowManual}
+                canUnfile={canUnfile}
+                extReady={extReady}
+                extOutdated={extOutdated}
+                pullRunning={pendingCount > 0}
+                gstr1DataClientIds={gstr1DataClientIds}
+                gstr1IsNilByClient={gstr1IsNilByClient}
+                retryingCarryForwardId={retryingCarryForwardId}
+                everFiled={everFiled}
+                carryGaps={carryGaps}
+                canChangePriorBooks={can('carry_rerun') && can('reopen_filed_month')}
+                directFilingBadge={renderDirectFilingBadge}
+                onStatusChange={(r, s) => { void handleStatusChange(r, s); }}
+                onRemarksChange={(r, rem) => { void handleRemarksChange(r, rem); }}
+                onRetryCarryForward={(r) => { void handleRetryCarryForward(r); }}
+                onReopenFiled={(r) => { void handleReopenFiled(r); }}
+                onUnlock={(r) => { void handleUnlock(r); }}
+                onPull={pullOne}
+                onPullClient={pullClient}
+                onAttach={openAttach}
+                onAllowManual={allowManual}
+                onUnfile={unfile}
+                onOpenFiling={openFilingOnPortal}
+              />
+            </TabsContent>
           ))}
-        </TabsList>
-
-        {FILING_TABS.map(t => (
-          <TabsContent key={t.value} value={t.value} className="mt-0">
-            <FilingTable
-              records={recordsByTab[t.value]}
-              rows={applyFilters(recordsByTab[t.value])}
-              returnType={t.type}
-              contextFor={contextFor}
-              userNames={userNames}
-              allStatuses={allStatuses}
-              selectedStatuses={selectedStatuses}
-              toggleStatus={toggleStatus}
-              clearStatuses={() => setSelectedStatuses([])}
-              selectedFrequencies={selectedFrequencies}
-              toggleFrequency={toggleFrequency}
-              clearFrequencies={() => setSelectedFrequencies([])}
-              selectedTargetDates={selectedTargetDates}
-              toggleTargetDate={toggleTargetDate}
-              clearTargetDates={() => setSelectedTargetDates([])}
-              selectedRemarks={selectedRemarks}
-              toggleRemark={toggleRemark}
-              clearRemarks={() => setSelectedRemarks([])}
-              canUnlockSheets={canUnlockSheets()}
-              canEditFilingStatus={canEditFilingStatus()}
-              canAllowManual={canAllowManual}
-              canUnfile={canUnfile}
-              extReady={extReady}
-              extOutdated={extOutdated}
-              pullRunning={pendingCount > 0}
-              gstr1DataClientIds={gstr1DataClientIds}
-              gstr1IsNilByClient={gstr1IsNilByClient}
-              retryingCarryForwardId={retryingCarryForwardId}
-              everFiled={everFiled}
-              carryGaps={carryGaps}
-              canChangePriorBooks={can('carry_rerun') && can('reopen_filed_month')}
-              directFilingBadge={renderDirectFilingBadge}
-              onStatusChange={(r, s) => { void handleStatusChange(r, s); }}
-              onRemarksChange={(r, rem) => { void handleRemarksChange(r, rem); }}
-              onRetryCarryForward={(r) => { void handleRetryCarryForward(r); }}
-              onReopenFiled={(r) => { void handleReopenFiled(r); }}
-              onUnlock={(r) => { void handleUnlock(r); }}
-              onPull={pullOne}
-              onPullClient={pullClient}
-              onAttach={openAttach}
-              onAllowManual={allowManual}
-              onUnfile={unfile}
-              onOpenFiling={openFilingOnPortal}
-            />
-          </TabsContent>
-        ))}
+        </TableCard>
       </Tabs>
 
       <RequestDirectFilingDialog
@@ -1725,21 +1736,5 @@ const FilingStatusPage: React.FC = () => {
     </div>
   );
 };
-
-/** A KPI tile that also acts as a filter toggle. */
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
 
 export default FilingStatusPage;
