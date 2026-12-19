@@ -28,6 +28,8 @@ import { SettingsTab } from '@/components/notices/autopilot/SettingsTab';
 import { LoadError } from '@/components/notices/autopilot/parts';
 import { runnerMode, useAutopilotStatus, useRegistrationAlerts } from '@/lib/autopilot';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { AutopilotPhone } from '@/pages/phone/notices/MorePhone';
 
 const TABS = [
   { key: 'chrome', label: 'Scheduled Chrome', mode: 'chrome' },
@@ -51,7 +53,7 @@ const Count: React.FC<{ n: number | null | undefined; strong?: boolean }> = ({ n
   </span>
 ));
 
-const NoticesAutopilotPage: React.FC = () => {
+const NoticesAutopilotDesktop: React.FC = () => {
   const { isStaffRole, canEditNoticeStatus, canManageNoticeAlerts } = useAuth();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -116,6 +118,13 @@ const NoticesAutopilotPage: React.FC = () => {
       </Tabs>
     </NoticesShell>
   );
+};
+
+const NoticesAutopilotPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <AutopilotPhone /> : <NoticesAutopilotDesktop />;
 };
 
 export default NoticesAutopilotPage;

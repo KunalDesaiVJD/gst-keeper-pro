@@ -35,6 +35,8 @@ import {
 } from '@/components/notices/clients/syncHealth';
 import { fmtAgo, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
+import { useDevice } from '@/lib/device';
+import { PortalSyncPhone } from '@/pages/phone/notices/MorePhone';
 
 const PAGE = 50;
 const STATUSES: StatusFilter[] = ['all', 'fresh', 'stale', 'never', 'failed', 'off'];
@@ -65,7 +67,7 @@ const SyncLine: React.FC<{ c: HealthCounts; run: SyncRun | undefined; polling: b
   );
 };
 
-const CompanyListPage: React.FC = () => {
+const CompanyListDesktop: React.FC = () => {
   const { isStaffRole, canAddEditClients, canDeleteClients, canEditNoticeStatus, canExportData } = useAuth();
   const [sp, setSp] = useSearchParams();
   const qc = useQueryClient();
@@ -290,6 +292,13 @@ const CompanyListPage: React.FC = () => {
       <DeleteClientDialog client={deleting?.client ?? null} onOpenChange={(o) => { if (!o) setDeleting(null); }} onDone={refresh} />
     </NoticesShell>
   );
+};
+
+const CompanyListPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <PortalSyncPhone /> : <CompanyListDesktop />;
 };
 
 export default CompanyListPage;

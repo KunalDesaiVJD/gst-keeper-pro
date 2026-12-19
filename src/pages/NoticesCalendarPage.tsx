@@ -31,15 +31,17 @@ import { useMaster } from '@/lib/masterFilters';
 import { inScope, useMasterScope } from '@/lib/masterScope';
 import { cn } from '@/lib/utils';
 import { caseHref, noticeCaseHref } from '@/lib/noticeCases';
+import { useDevice } from '@/lib/device';
+import { CalendarPhone } from '@/pages/phone/notices/NoticesListPhone';
 
-const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const KIND_TONE: Record<CalendarItem['kind'], 'warning' | 'info' | 'destructive' | 'secondary'> = {
   reply: 'warning', hearing: 'info', appeal: 'destructive', attachment: 'secondary',
 };
 
 /** One line on the calendar: a notice's date (notice_calendar) or a case's key date. */
-interface Entry {
+export interface Entry {
   key: string; day: string; group: 'reply' | 'hearing' | 'clock' | 'case';
   badge: string; tone: 'warning' | 'info' | 'destructive' | 'secondary' | 'outline';
   href: string; head: string; sub: string; stage?: string; owner?: string | null;
@@ -74,12 +76,12 @@ function fromCase(k: CaseDateItem): Entry {
 }
 
 /** Both sources as one list; a case's appeal date on a day the matter's appeal clock already shows is left out. */
-function merge(cal: CalendarItem[], cases: CaseDateItem[]): Entry[] {
+export function mergeCalendar(cal: CalendarItem[], cases: CaseDateItem[]): Entry[] {
   const clocks = new Set(cal.filter((it) => it.kind === 'appeal').map((it) => `${it.client_id}:${it.day}`));
   return [...cal.map(fromCalendar), ...cases.filter((k) => !(k.kind === 'appeal_window' && clocks.has(`${k.client_id}:${k.day}`))).map(fromCase)];
 }
 
-function monthGrid(year: number, month: number): string[] {
+export function monthGrid(year: number, month: number): string[] {
   const first = new Date(Date.UTC(year, month, 1));
   const offset = (first.getUTCDay() + 6) % 7;            // Monday first
   const start = new Date(Date.UTC(year, month, 1 - offset));
@@ -88,7 +90,7 @@ function monthGrid(year: number, month: number): string[] {
   return days;
 }
 
-const NoticesCalendarPage: React.FC = () => {
+const NoticesCalendarDesktop: React.FC = () => {
   const { isStaffRole, user } = useAuth();
   const [sp, setSp] = useSearchParams();
   const { m: master } = useMaster();
@@ -113,7 +115,7 @@ const NoticesCalendarPage: React.FC = () => {
   // The master filters keep an item when its notice is kept (a matter's item, by its client).
   const cal = (q.data ?? []).filter((it) => (it.notice_id ? inScope(scope, it) : !master.client || it.client_id === master.client));
   const caseDates = (dashOnly ? [] : cd.data ?? []).filter((k) => !master.client || k.client_id === master.client);
-  const all = merge(cal, caseDates).sort((a, b) => a.day.localeCompare(b.day) || a.group.localeCompare(b.group));
+  const all = mergeCalendar(cal, caseDates).sort((a, b) => a.day.localeCompare(b.day) || a.group.localeCompare(b.group));
   const byDay = new Map<string, Entry[]>();
   all.forEach((it) => byDay.set(it.day, [...(byDay.get(it.day) ?? []), it]));
   const set = (patch: { date?: string; month?: string; view?: string | null }) => {
@@ -243,6 +245,13 @@ const NoticesCalendarPage: React.FC = () => {
       )}
     </NoticesShell>
   );
+};
+
+const NoticesCalendarPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <CalendarPhone /> : <NoticesCalendarDesktop />;
 };
 
 export default NoticesCalendarPage;

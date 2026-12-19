@@ -35,6 +35,8 @@ import { MisAgeing } from '@/components/litigation/mis/MisAgeing';
 import { MisStaff } from '@/components/litigation/mis/MisStaff';
 import { MisHearings } from '@/components/litigation/mis/MisHearings';
 import { EmptyBox } from '@/components/litigation/mis/ui';
+import { useDevice } from '@/lib/device';
+import { LitigationMisPhone } from '@/pages/phone/notices/LitigationPhone';
 
 const TABS: { key: MisTab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
@@ -50,7 +52,7 @@ const ALIASES: Record<string, { tab: MisTab; by?: BreakdownBy }> = {
   'by-lifecycle': { tab: 'breakdown', by: 'lifecycle' }, 'per-staff': { tab: 'staff' },
 };
 
-const LitigationMISPage: React.FC = () => {
+const LitigationMISDesktop: React.FC = () => {
   const { isStaffRole, canExportData } = useAuth();
   const [sp, setSp] = useSearchParams();
   // The Matters list's own rows and cache key, so both screens count the same matters.
@@ -187,6 +189,13 @@ const LitigationMISPage: React.FC = () => {
       )}
     </NoticesShell>
   );
+};
+
+const LitigationMISPage: React.FC = () => {
+  const { isPhoneLayout } = useDevice();
+  const { isStaffRole } = useAuth();
+  if (isPhoneLayout && !isStaffRole()) return <Navigate to="/dashboard" replace />;
+  return isPhoneLayout ? <LitigationMisPhone /> : <LitigationMISDesktop />;
 };
 
 export default LitigationMISPage;
