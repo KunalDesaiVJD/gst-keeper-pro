@@ -13,18 +13,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileSpreadsheet, FolderDown, Loader2, RefreshCw, Search, Wallet } from 'lucide-react';
+import { CloudDownload, Download, FileSpreadsheet, FolderDown, Loader2, Wallet } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Note, SectionCard } from '@/components/gstr9/ui';
+import { InfoTip } from '@/components/notices/ui/Panel';
+import { InfoBanner, KpiStrip, MoreMenu, TableCard, type KpiItem, type KpiTone } from '@/components/page';
 import { WS_BTN } from '@/components/workspace/theme';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { FilterPill } from '@/components/notices/FilterPill';
 import { useExtensionBridge } from '@/hooks/useExtensionBridge';
-import { FilterChips, FilterTile, type Chip } from '@/components/notices/reports/ReportBits';
+import { FilterChips, type Chip } from '@/components/notices/reports/ReportBits';
 import { Drc03Table, type Drc03Sort } from '@/components/notices/reports/Drc03Table';
 import { periodText, useDrc03Ledger, type Drc03Row, type NoticeRef } from '@/components/notices/reports/ledgerData';
 import { DRC03_GROUPS, DRC03_SHOW, drc03ShowLabel, matchesDrc03Show, parseDrc03Show } from '@/components/notices/reports/ledgerStatus';
@@ -37,7 +37,7 @@ import { useDevice } from '@/lib/device';
 import { Drc03Phone } from '@/pages/phone/notices/RefundsPhone';
 
 const SORTS: Drc03Sort[] = ['filed', 'client', 'total'];
-const ACCENT = { pending: 'info', acknowledged: 'success', nodetails: 'warning' } as const;
+const TONE: Record<string, KpiTone> = { pending: 'info', acknowledged: 'ok', nodetails: 'warn' };
 const linked = (r: Drc03Row) => r.against.notices.length > 0 || r.against.matters.length > 0;
 
 const AllClientsDrc03Desktop: React.FC = () => {
@@ -113,12 +113,6 @@ const AllClientsDrc03Desktop: React.FC = () => {
   if (!isStaffRole()) return <Navigate to="/dashboard" replace />;
 
   const clientName = clientId ? client.data?.name ?? ledger.data?.[0]?.fact.client_name ?? null : null;
-  const hrefWith = (patch: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(sp);
-    Object.entries(patch).forEach(([k, v]) => { if (v) next.set(k, v); else next.delete(k); });
-    const s = next.toString();
-    return `/drc03-all${s ? `?${s}` : ''}`;
-  };
   const chips: Chip[] = [];
   if (clientId) chips.push({ key: 'client', label: `Client: ${clientName ?? 'one client'}`, onRemove: () => set({ client: undefined }) });
   if (show !== 'all') chips.push({ key: 'status', label: `Show: ${drc03ShowLabel(show)}`, onRemove: () => set({ status: undefined }) });
@@ -178,89 +172,97 @@ const AllClientsDrc03Desktop: React.FC = () => {
     toast.success(`Exported ${plural(rows.length, 'payment')}`);
   };
 
+  const allPaid = byStatus.reduce((s, r) => s + (r.total ?? 0), 0);
+  const tileKey = against === 'none' ? 'unlinked' : show === 'all' ? 'all' : show;
+  const onTile = (k: string | null) => {
+    if (k === 'unlinked') set({ against: 'none' });
+    else if (k === null && tileKey === 'unlinked') set({ against: undefined });
+    else set({ status: !k || k === 'all' ? undefined : k });
+  };
+  const tiles: KpiItem[] = ledger.data ? [
+    { key: 'all', label: 'All payments', value: byStatus.length.toLocaleString('en-IN'),
+      hint: `${fmtInrShort(allPaid)}${byStatus.some((r) => r.total === null) ? ` · ${byStatus.filter((r) => r.total === null).length} without amounts` : ''}` },
+    ...DRC03_GROUPS.filter((g) => g.key !== 'nodetails' || byStatus.some((r) => r.state.group === 'nodetails')).map((g) => {
+      const list = byStatus.filter((r) => r.state.group === g.key);
+      const amount = list.reduce((s, r) => s + (r.total ?? 0), 0);
+      return { key: g.key, label: g.label, value: list.length.toLocaleString('en-IN'), tone: TONE[g.key],
+        hint: amount ? `${fmtInrShort(amount)} · ${g.hint}` : g.hint } as KpiItem;
+    }),
+    { key: 'unlinked', label: 'Not linked to a notice', value: unlinked.toLocaleString('en-IN'), tone: unlinked ? 'warn' : 'neutral', hint: 'Link each to what it settles' },
+  ] : [];
+
   return (
-    <NoticesShell section="DRC-03 payments"
-      actions={canExportData() && (
+    <NoticesShell section={`DRC-03 payments${ledger.data ? ` · ${rows.length.toLocaleString('en-IN')} paid, ${fmtInrShort(total)}` : ''}${clientName ? `, ${clientName}` : ''}`}
+      actions={(
         <>
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={!rows.length}>
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden /> Export to Excel
-          </Button>
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={zip} disabled={!pdfs.length || zipping}>
-            {zipping ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <FolderDown className="h-3.5 w-3.5" aria-hidden />}
-            Download {plural(pdfs.length, 'PDF')} (.zip)
-          </Button>
+          {canExportData() && (
+            <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={!rows.length}>
+              <Download className="h-3.5 w-3.5" aria-hidden /> Export
+            </Button>
+          )}
+          {canFetch && noDetails.length > 0 && (
+            <Button size="sm" className={WS_BTN} disabled={bridge.busy} onClick={fetchDetails}>
+              <CloudDownload className="h-3.5 w-3.5" aria-hidden /> Fetch DRC-03 details · {noDetails.length}
+            </Button>
+          )}
+          <MoreMenu items={[
+            { key: 'xlsx', label: 'Export to Excel', icon: <FileSpreadsheet />, onSelect: exportXlsx, disabled: !rows.length, hidden: !canExportData() },
+            { key: 'zip', label: zipping ? 'Downloading PDFs…' : `Download ${plural(pdfs.length, 'PDF')} (.zip)`, icon: zipping ? <Loader2 className="animate-spin" /> : <FolderDown />,
+              onSelect: zip, disabled: !pdfs.length || zipping, hidden: !canExportData() },
+          ]} />
         </>
       )}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="flex items-center gap-1.5 text-base font-semibold" aria-live="polite">
-          <Wallet className="h-4 w-4 text-primary" aria-hidden />
-          <span>{show === 'all' ? 'DRC-03 payments' : drc03ShowLabel(show)}{clientName ? ` · ${clientName}` : ''}
-            <span className="text-muted-foreground"> · {ledger.data ? rows.length.toLocaleString('en-IN') : '…'}</span></span>
-        </h2>
-        {clientId && (
-          <span className="text-xs text-muted-foreground">
-            <Link to={`/notices-company/${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Client profile</Link>
-            {' · '}<Link to={`/notices-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Notices</Link>
-            {' · '}<Link to={`/refunds-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Refunds</Link>
-          </span>
-        )}
-      </div>
-
-      {ledger.data && (
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {DRC03_GROUPS.filter((g) => g.key !== 'nodetails' || byStatus.some((r) => r.state.group === 'nodetails')).map((g) => {
-            const list = byStatus.filter((r) => r.state.group === g.key);
-            const amount = list.reduce((s, r) => s + (r.total ?? 0), 0);
-            return (
-              <FilterTile key={g.key} to={hrefWith({ status: show === g.key ? undefined : g.key })} label={g.label} accent={ACCENT[g.key]}
-                active={show === g.key} value={list.length.toLocaleString('en-IN')} hint={amount ? `${fmtInrShort(amount)} · ${g.hint}` : g.hint} />
-            );
-          })}
-          <FilterTile to={hrefWith({ against: against === 'none' ? undefined : 'none' })} label="Not linked to a notice" accent="warning"
-            active={against === 'none'} value={unlinked.toLocaleString('en-IN')} hint="link each to what it settles" />
-        </div>
+      {clientId && (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          <span className="font-medium text-foreground">{clientName ?? 'One client'}</span>
+          {' · '}<Link to={`/notices-company/${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Client profile</Link>
+          {' · '}<Link to={`/notices-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Notices</Link>
+          {' · '}<Link to={`/refunds-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Refunds</Link>
+        </p>
       )}
 
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ARN, client, GSTIN, cause…" aria-label="Search DRC-03 payments" className="h-8 pl-7 text-xs" />
-          </div>
-          <FilterPill label="Show" allLabel="All" value={show} onChange={(v) => set({ status: v === 'all' ? undefined : v })} options={[]}
-            extraOptions={DRC03_SHOW.map((o) => ({ value: o.key, label: o.label }))} />
-          <FilterPill label="FY" allLabel="Any" value={fy || 'all'} onChange={(v) => set({ fy: v === 'all' ? undefined : v })} options={[]}
-            extraOptions={fys.map((y) => ({ value: y, label: fmtFy(y) }))} />
-          <FilterPill label="Against" allLabel="Any" value={against || 'all'} onChange={(v) => set({ against: v === 'all' ? undefined : v })} options={[]}
-            extraOptions={[{ value: 'none', label: 'Not linked to a notice' }, { value: 'linked', label: 'Linked to a notice or matter' }]} />
-        </div>
-        <FilterChips chips={chips} onClear={() => { setQ(''); set({ client: undefined, status: undefined, fy: undefined, against: undefined, q: undefined }); }} />
-      </div>
+      {ledger.data && <KpiStrip items={tiles} activeKey={tileKey} onSelect={onTile} />}
 
       {ledger.error ? (
-        <Note tone="warn">Couldn't load the DRC-03 payments: {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}{' '}
-          <Button variant="link" className="h-auto p-0 text-xs" onClick={() => ledger.refetch()}>Retry</Button></Note>
-      ) : !ledger.data ? (
-        <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
-      ) : rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {ledger.data.length === 0 ? `No DRC-03 payment on record${clientName ? ` for ${clientName}` : ''} yet. They arrive with the portal sync.` : 'No payment matches these filters.'}
-        </div>
+        <InfoBanner tone="warn" lead="Couldn't load the DRC-03 payments."
+          action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => ledger.refetch()}>Retry</Button>}>
+          {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}
+        </InfoBanner>
       ) : (
-        <SectionCard title={plural(rows.length, 'payment')}
-          description={<>Paid {fmtInr(total)}{noAmount ? ` · ${noAmount} without amounts (left out)` : ''} · newest first · open a total for its tax heads</>}
-          actions={canFetch && noDetails.length > 0 ? (
-            <Button size="sm" variant="outline" className={WS_BTN} disabled={bridge.busy} onClick={fetchDetails}>
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Fetch DRC-03 details · {plural(noDetails.length, 'client')}
-            </Button>
+        <TableCard
+          title={<span className="inline-flex items-center gap-1.5"><Wallet className="h-4 w-4 text-primary" aria-hidden />{show === 'all' ? 'DRC-03 payments' : drc03ShowLabel(show)}</span>}
+          count={ledger.data ? rows.length.toLocaleString('en-IN') : undefined}
+          description={ledger.data && rows.length ? <>Paid {fmtInr(total)}{noAmount ? ` · ${noAmount} without amounts (left out)` : ''} · newest first · open a total for its tax heads</> : undefined}
+          search={{ value: q, onChange: setQ, placeholder: 'ARN, client, GSTIN, cause…', width: 240 }}
+          filters={(
+            <>
+              <FilterPill label="Show" allLabel="All" value={show} onChange={(v) => set({ status: v === 'all' ? undefined : v })} options={[]}
+                extraOptions={DRC03_SHOW.map((o) => ({ value: o.key, label: o.label }))} />
+              <FilterPill label="FY" allLabel="Any" value={fy || 'all'} onChange={(v) => set({ fy: v === 'all' ? undefined : v })} options={[]}
+                extraOptions={fys.map((y) => ({ value: y, label: fmtFy(y) }))} />
+              <FilterPill label="Against" allLabel="Any" value={against || 'all'} onChange={(v) => set({ against: v === 'all' ? undefined : v })} options={[]}
+                extraOptions={[{ value: 'none', label: 'Not linked to a notice' }, { value: 'linked', label: 'Linked to a notice or matter' }]} />
+            </>
+          )}
+          banner={chips.length ? <FilterChips chips={chips} onClear={() => { setQ(''); set({ client: undefined, status: undefined, fy: undefined, against: undefined, q: undefined }); }} /> : undefined}
+          footer={ledger.data && rows.length ? (
+            <span className="inline-flex items-center gap-1">
+              Paid in all <b className="tabular-nums text-foreground">{fmtInr(total)}</b>
+              <InfoTip>A DRC-03 is a payment already made: "with the officer" waits only for the acknowledgement (DRC-04). "Likely" pairs a payment with an
+                open notice of the same client, a form that fits the cause and the same financial year; Link records it on the notice's Payments tab.</InfoTip>
+            </span>
           ) : undefined}>
-          <Drc03Table rows={rows} showClient={!clientId} sort={sort} dir={dir} onSort={onSort} total={total}
-            onLink={canEdit ? link : undefined} linking={linking} />
-          <p className="text-xs text-muted-foreground">
-            A DRC-03 is a payment already made: "with the officer" waits only for the acknowledgement (DRC-04). "Likely" pairs a payment with an
-            open notice of the same client, a form that fits the cause and the same financial year; Link records it on the notice's Payments tab.
-          </p>
-        </SectionCard>
+          {!ledger.data ? (
+            <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
+          ) : rows.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+              {ledger.data.length === 0 ? `No DRC-03 payment on record${clientName ? ` for ${clientName}` : ''} yet. They arrive with the portal sync.` : 'No payment matches these filters.'}
+            </div>
+          ) : (
+            <Drc03Table rows={rows} showClient={!clientId} sort={sort} dir={dir} onSort={onSort} total={total}
+              onLink={canEdit ? link : undefined} linking={linking} />
+          )}
+        </TableCard>
       )}
     </NoticesShell>
   );

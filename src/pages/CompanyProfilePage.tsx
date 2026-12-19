@@ -9,13 +9,13 @@
 import React, { useMemo } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DownloadCloud, Pencil, RefreshCw } from 'lucide-react';
+import { ArrowLeft, DownloadCloud, Pencil, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/gstr9/badge';
 import { Note } from '@/components/gstr9/ui';
-import { SectionCard } from '@/components/notices/ui/Panel';
+import { InfoBanner, TableCard } from '@/components/page';
 import { WS_BTN } from '@/components/workspace/theme';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { NoticeTable } from '@/components/notices/NoticeTable';
@@ -89,7 +89,9 @@ const SyncStrip: React.FC<{
   const dot = h.state === 'fresh' ? 'bg-success' : h.state === 'failed' ? 'bg-destructive' : h.state === 'off' ? 'bg-muted-foreground' : 'bg-warning';
   const login = (label: string) => canEditClients && <PortalLoginPopover client={h.client} label={label} align="start" onSaved={({ retry }) => onSaved(retry)} />;
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground" aria-live="polite">
+    <div aria-live="polite"
+      className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3.5 py-2 text-xs text-muted-foreground',
+        h.state === 'failed' ? 'border-destructive/30 bg-destructive/5' : h.state === 'fresh' ? 'bg-card' : 'border-warning/40 bg-warning/10')}>
       <span className={cn('inline-block h-2 w-2 rounded-full', dot)} aria-hidden />
       {h.state === 'off' && h.off ? (
         <span className="font-medium text-foreground">Not synced by the app: {OFF_LABEL[h.off].toLowerCase()}</span>
@@ -125,13 +127,13 @@ const ClientOpenCases: React.FC<{ clientId: string }> = ({ clientId }) => {
   });
   const rows = q.data?.rows ?? [];
   return (
-    <SectionCard title={`Open cases${q.data ? ` · ${q.data.total}` : ''}`} description="Notices and demands, refunds and registration; each opens its case"
+    <TableCard title="Open cases" count={q.data ? q.data.total : undefined} description="Notices and demands, refunds and registration; each opens its case"
       actions={<Link to={`/notices-cases?client=${clientId}&show=all`} className="text-xs font-medium text-primary hover:underline">Every case →</Link>}>
       {q.isLoading ? <Skeleton className="h-32 w-full" />
         : q.error ? <Note tone="warn">Couldn't load the cases.</Note>
         : rows.length === 0 ? <p className="text-sm text-muted-foreground">No open case.</p>
         : <CasesTable rows={rows} track="all" compact showKind />}
-    </SectionCard>
+    </TableCard>
   );
 };
 
@@ -232,7 +234,7 @@ const CompanyProfileDesktop: React.FC = () => {
   if (q.error || !d) {
     return (
       <NoticesShell section="Clients">
-        <Note tone="warn">Couldn't load the client: {q.error instanceof Error ? q.error.message : String(q.error)}</Note>
+        <InfoBanner tone="warn" lead="Couldn't load the client.">{q.error instanceof Error ? q.error.message : String(q.error)}</InfoBanner>
         <Button size="sm" variant="outline" className={WS_BTN} onClick={() => q.refetch()}><RefreshCw className="h-3.5 w-3.5" aria-hidden /> Retry</Button>
       </NoticesShell>
     );
@@ -241,7 +243,7 @@ const CompanyProfileDesktop: React.FC = () => {
     return (
       <NoticesShell section="Clients">
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          This client is not on record — it may have been deleted. <Link to="/notices-company-list" className="text-primary underline underline-offset-2">All clients</Link>
+          This client is not on record; it may have been deleted. <Link to="/notices-company-list" className="text-primary underline underline-offset-2">All clients</Link>
         </div>
       </NoticesShell>
     );
@@ -264,9 +266,12 @@ const CompanyProfileDesktop: React.FC = () => {
         onSync={syncNow} onSaved={(retry) => { reload(); if (retry) syncNow(); }} />}
     >
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h2 className="min-w-0 break-words font-heading text-lg font-bold leading-tight sm:text-xl">{c.name}</h2>
+      <div className="flex min-w-0 flex-1 items-start gap-2.5">
+        <Button asChild size="icon" variant="ghost" className="h-8 w-8 shrink-0" aria-label="Back to clients">
+          <Link to="/notices-company-list"><ArrowLeft className="h-4 w-4" aria-hidden /></Link>
+        </Button>
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="min-w-0 break-words font-heading text-xl font-bold leading-tight">{c.name}</h1>
           <span className="font-mono text-xs text-muted-foreground">{c.gstin}</span>
           {c.assigned_accountant && <span className="text-xs text-muted-foreground">Owner {c.assigned_accountant}</span>}
           {c.inactive_at_hand && <Badge variant="secondary" className="text-[11px]">Inactive at hand</Badge>}
@@ -296,17 +301,19 @@ const CompanyProfileDesktop: React.FC = () => {
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-3">
           <ClientOpenCases clientId={clientId} />
-          <SectionCard title={`${filterDef(show).title} · ${total}`}
+          <TableCard title={filterDef(show).title} count={total}
             description="Each opens its workspace; the stage and owner change in place"
+            filters={(
+              <>
+                <FilterPill label="Show" allLabel="All" value={show === 'all' ? 'all' : show}
+                  onChange={(v) => set({ show: v === 'open' ? null : v, sort: null, dir: null })}
+                  options={[]} extraOptions={LIST_FILTERS.filter((x) => x.key !== 'all').map((x) => ({ value: x.key, label: x.label }))} />
+                {categories.length > 0 && (
+                  <FilterPill label="Category" allLabel="Any" value={cat ?? 'all'} onChange={(v) => set({ cat: v === 'all' ? null : v })} options={categories} />
+                )}
+              </>
+            )}
             actions={<Link to={listHref} className="text-xs font-medium text-primary hover:underline">Open in All notices →</Link>}>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <FilterPill label="Show" allLabel="All" value={show === 'all' ? 'all' : show}
-                onChange={(v) => set({ show: v === 'open' ? null : v, sort: null, dir: null })}
-                options={[]} extraOptions={LIST_FILTERS.filter((x) => x.key !== 'all').map((x) => ({ value: x.key, label: x.label }))} />
-              {categories.length > 0 && (
-                <FilterPill label="Category" allLabel="Any" value={cat ?? 'all'} onChange={(v) => set({ cat: v === 'all' ? null : v })} options={categories} />
-              )}
-            </div>
             {total === 0 ? (
               <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
                 No {filterDef(show).label.toLowerCase()} notices{cat ? ` in ${cat}` : ''}.{' '}
@@ -318,7 +325,7 @@ const CompanyProfileDesktop: React.FC = () => {
                 <Pager page={page} pageSize={PAGE} total={total} onPage={(p) => set({ page: String(p) }, true)} />
               </>
             )}
-          </SectionCard>
+          </TableCard>
 
           {d.refunds.length > 0 || d.drc03.length > 0 ? (
             <div className={cn('grid grid-cols-1 items-stretch gap-3', d.refunds.length > 0 && d.drc03.length > 0 && '2xl:grid-cols-2')}>

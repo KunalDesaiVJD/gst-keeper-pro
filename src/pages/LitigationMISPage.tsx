@@ -8,7 +8,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileText, Loader2, RefreshCw } from 'lucide-react';
+import { Download, FileText, Info, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Note } from '@/components/gstr9/ui';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import { WS_BTN } from '@/components/workspace/theme';
+import { MoreMenu, SaveStamp, type MenuAction } from '@/components/page';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { fmtDateTime, fmtFy, plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
@@ -121,26 +122,35 @@ const LitigationMISDesktop: React.FC = () => {
       setBusy(null);
     }
   };
-  const exportButton = (kind: 'tab' | 'all' | 'pdf', label: string, Icon: typeof Download) => (
-    <Button key={kind} size="sm" variant="outline" className={WS_BTN} disabled={!report || busy !== null} onClick={() => runExport(kind)}>
+  const exportButton = (kind: 'tab' | 'all' | 'pdf', label: string, Icon: typeof Download, primary = false) => (
+    <Button key={kind} size="sm" variant={primary ? 'default' : 'outline'} className={WS_BTN} disabled={!report || busy !== null} onClick={() => runExport(kind)}>
       {busy === kind ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Icon className="h-3.5 w-3.5" aria-hidden />} {label}
     </Button>
   );
-  const exports = canExportData() ? [
-    exportButton('tab', 'Excel: this tab', Download),
-    exportButton('all', 'Excel: all', Download),
-    exportButton('pdf', 'PDF pack', FileText),
-  ] : null;
-
-  const refreshButton = (
-    <Button key="refresh" size="sm" variant="outline" className={WS_BTN} onClick={refetch} disabled={fetching} title={`Open matters as at ${asAt} IST`}>
-      <RefreshCw className={cn('h-3.5 w-3.5', fetching && 'animate-spin')} aria-hidden /> Refresh
-    </Button>
+  // v3: Refresh as an icon, Excel: this tab beside the PDF pack (the one primary), Excel: all in More.
+  const moreItems: MenuAction[] = [
+    {
+      key: 'all', label: 'Excel: all', icon: busy === 'all' ? <Loader2 className="animate-spin" /> : <Download />, hidden: !canExportData(),
+      disabled: !report || busy !== null, onSelect: () => { void runExport('all'); },
+    },
+  ];
+  const headerActions = (
+    <>
+      <Button size="icon" variant="outline" className="h-8 w-8" onClick={refetch} disabled={fetching} aria-label="Refresh" title={`Open matters as at ${asAt} IST`}>
+        <RefreshCw className={cn('h-4 w-4', fetching && 'animate-spin')} aria-hidden />
+      </Button>
+      {canExportData() && exportButton('tab', 'Excel: this tab', Download)}
+      {canExportData() && exportButton('pdf', 'PDF pack', FileText, true)}
+      <MoreMenu items={moreItems} className="h-8 w-8" />
+    </>
   );
+  const filterBar = <MisFilterBar master data={data} filters={filters} onChange={onFilters} />;
+  const stamp = asAt ? <SaveStamp icon={<Info className="h-3.5 w-3.5" aria-hidden />}>Open matters as at {asAt} IST</SaveStamp> : null;
+  const hasTabs = !loadError && !!report && !!data && data.matters.length > 0;
 
   return (
-    <NoticesShell section="Litigation MIS" master>
-      <MisFilterBar master data={data} filters={filters} onChange={onFilters} actions={[refreshButton, ...(exports ?? [])]} />
+    <NoticesShell section="Litigation MIS" master actions={headerActions}>
+      {!hasTabs && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">{filterBar}<div className="ml-auto">{stamp}</div></div>}
 
       {loadError ? (
         <Note tone="warn">
@@ -161,17 +171,22 @@ const LitigationMISDesktop: React.FC = () => {
         </EmptyBox>
       ) : (
         <Tabs value={tab} onValueChange={onTab} className="space-y-3">
-          <div className="sm:hidden">
-            <Select value={tab} onValueChange={onTab}>
-              <SelectTrigger className="h-9 text-sm" aria-label="MIS view"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {TABS.map((t) => <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>)}
-              </SelectContent>
-            </Select>
+          {/* v3: the six MIS tabs on one small row with the lifecycle filter and the as-at stamp. */}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="w-full sm:hidden">
+              <Select value={tab} onValueChange={onTab}>
+                <SelectTrigger className="h-9 text-sm" aria-label="MIS view"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {TABS.map((t) => <SelectItem key={t.key} value={t.key}>{t.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <TabsList className={cn(TAB_LIST_CLASS, 'hidden sm:flex')} aria-label="MIS view">
+              {TABS.map((t) => <TabsTrigger key={t.key} value={t.key} className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>{t.label}</TabsTrigger>)}
+            </TabsList>
+            {filterBar}
+            <div className="ml-auto">{stamp}</div>
           </div>
-          <TabsList className={cn(TAB_LIST_CLASS, 'hidden sm:flex')} aria-label="MIS view">
-            {TABS.map((t) => <TabsTrigger key={t.key} value={t.key} className={TAB_TRIGGER_CLASS}>{t.label}</TabsTrigger>)}
-          </TabsList>
 
           {show && (drill
             ? <MatterDrill view={drill} closeTo={links.drill('')} />

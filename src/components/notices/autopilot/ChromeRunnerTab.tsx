@@ -19,17 +19,36 @@ import {
 } from '@/lib/autopilot';
 import { fmtAgo, plural } from '@/lib/noticeFormat';
 import { MasterSwitch } from './MasterSwitch';
-import { INLINE_LINK, ToneBadge } from './parts';
+import { ToneBadge } from './parts';
 import { cn } from '@/lib/utils';
 
 const Step: React.FC<{ n: number; done: boolean; children: React.ReactNode }> = ({ n, done, children }) => (
-  <li className="flex gap-2.5">
-    <span className={cn('mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold',
-      done ? 'bg-success/15 text-success-strong' : 'bg-primary/10 text-primary')} aria-hidden>
-      {done ? <Check className="h-3 w-3" /> : n}
+  <li className="flex items-start gap-3 border-t py-2.5 first:border-t-0 first:pt-0">
+    <span className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-bold',
+      done ? 'border-success/40 bg-success/15 text-success-strong' : 'border-primary/20 bg-primary/10 text-primary')} aria-hidden>
+      {done ? <Check className="h-3.5 w-3.5" /> : n}
     </span>
-    <span className="min-w-0 text-sm">{children}{done && <span className="sr-only"> (done)</span>}</span>
+    <span className="min-w-0 flex-1 text-sm">{children}</span>
+    <ToneBadge tone={done ? 'success' : 'warning'}>{done ? 'Done' : 'To do'}</ToneBadge>
   </li>
+);
+
+/** One label and its value, as the board's schedule list. */
+const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <li className="flex flex-wrap gap-x-3 border-t py-2 text-sm first:border-t-0 first:pt-0">
+    <span className="w-36 shrink-0 text-muted-foreground">{label}</span>
+    <span className="min-w-0 flex-1">{children}</span>
+  </li>
+);
+
+/** A count that opens its list (the board's Today boxes). */
+const CountBox: React.FC<{ to: string; label: string; n: number; tone?: 'ok' | 'error' }> = ({ to, label, n, tone }) => (
+  <Link to={to} className="min-w-0 flex-1 rounded-lg border px-3 py-2 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <span className="block text-xs text-muted-foreground">{label}</span>
+    <span className={cn('block text-xl font-bold tabular-nums', tone === 'ok' && n > 0 && 'text-success-strong', tone === 'error' && n > 0 && 'text-destructive-strong')}>
+      {n.toLocaleString('en-IN')}
+    </span>
+  </Link>
 );
 
 const slotWords = (slot: SlotRun | undefined) => (slot
@@ -52,33 +71,71 @@ export const ChromeRunnerTab: React.FC<{ status: AutopilotStatus | undefined; lo
   const failures = [...(status?.failures ?? [])].sort((a, b) => b.count - a.count);
   const failing = failures.reduce((n, g) => n + g.count, 0);
 
+  const stepsLeft = [current, runners.length > 0, state === 'on'].filter((d) => !d).length;
+
   return (
     <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-2">
       <div className="min-w-0 space-y-3">
         <SectionCard title="Scheduled syncs in your Chrome"
-          description="The Chrome that has your CAPTCHA extension runs the schedule: no CAPTCHA wall, nobody at the screen.">
-          <ol className="space-y-2" aria-label="Set up">
+          info="The Chrome that has your CAPTCHA extension runs the schedule: no CAPTCHA wall, nobody at the screen."
+          description={stepsLeft ? `${stepsLeft} of 3 steps left` : 'Set up'}
+          actions={<ToneBadge tone={stepsLeft ? 'warning' : 'success'}>{stepsLeft ? 'Not ready' : 'Ready'}</ToneBadge>}>
+          <ol aria-label="Set up">
             <Step n={1} done={current}>
-              Load GST Keeper extension {RECOMMENDED_EXTENSION_VERSION} in the Chrome that has your CAPTCHA extension.
+              <span className="block font-semibold">Load GST Keeper extension {RECOMMENDED_EXTENSION_VERSION}</span>
+              <span className="block text-xs text-muted-foreground">In the Chrome that has your CAPTCHA extension.</span>
             </Step>
             <Step n={2} done={runners.length > 0}>
-              In its popup, tick “Run scheduled syncs in this Chrome”.
+              <span className="block font-semibold">Tick “Run scheduled syncs in this Chrome”</span>
+              <span className="block text-xs text-muted-foreground">In the extension’s popup on that PC.</span>
             </Step>
             <Step n={3} done={state === 'on'}>
-              Switch on Autopilot below. Keep that PC and Chrome on at {morning}{afternoon ? ` and ${afternoon}` : ''}; a slot that finds Chrome
-              closed runs when it opens within 3 hours.
+              <span className="block font-semibold">Switch on Autopilot</span>
+              <span className="block text-xs text-muted-foreground">
+                Keep that PC and Chrome on at {morning}{afternoon ? ` and ${afternoon}` : ''}; a slot that finds Chrome closed runs when it opens within 3 hours.
+              </span>
             </Step>
           </ol>
-          <p className="text-xs text-muted-foreground">
+          <p className="border-t pt-2.5 text-xs text-muted-foreground">
             The CAPTCHA is filled by the CAPTCHA extension in that Chrome; GST Keeper never reads it. If it is not filled within {wait} seconds,
             the client is tried again later. A sync someone starts in that Chrome goes first.
           </p>
         </SectionCard>
-        <MasterSwitch status={status} />
+
+        <SectionCard title="Today" description="Every count opens its list.">
+          {q && today ? (
+            <div className="flex flex-wrap gap-2">
+              <CountBox to={autopilotQueueHref('queued')} label="Queued" n={q.queued + q.retrying} />
+              <CountBox to={autopilotQueueHref('running')} label="Running" n={q.running} />
+              <CountBox to={autopilotQueueHref('succeeded')} label="Done" n={today.succeeded} tone="ok" />
+              <CountBox to={autopilotQueueHref('failed')} label="Failed" n={today.failed} tone="error" />
+            </div>
+          ) : <p className="text-xs text-muted-foreground">Loading…</p>}
+          <div className="space-y-1">
+            <h4 className="text-xs font-semibold">Clients not read, by reason</h4>
+            {failing === 0 ? (
+              <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Circle className="h-2.5 w-2.5 fill-success text-success" aria-hidden /> None: every active client is fresh, queued or not due yet.</p>
+            ) : (
+              <ul className="text-sm">
+                {failures.slice(0, 6).map((g) => (
+                  <li key={`${g.reason}-${g.fix ?? ''}`} className="border-t first:border-t-0">
+                    <Link to="/notices-autopilot?tab=attention"
+                      className="flex items-center justify-between gap-2 rounded px-1 py-1.5 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      <span className="min-w-0 truncate underline underline-offset-2">{reasonLabel(g.reason, g.fix)}</span>
+                      <span className="shrink-0 font-semibold tabular-nums">{g.count.toLocaleString('en-IN')}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </SectionCard>
       </div>
 
       <div className="min-w-0 space-y-3">
-        <SectionCard title="Chrome runners" description="Each Chrome with scheduled syncs switched on, as it last reported (about once a minute).">
+        <MasterSwitch status={status} />
+
+        <SectionCard title="Chrome runners" info="Each Chrome with scheduled syncs switched on, as it last reported (about once a minute).">
           {runners.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               No Chrome has reported yet. Follow the steps on the PC that has the CAPTCHA extension; it appears here within a minute.
@@ -90,7 +147,7 @@ export const ChromeRunnerTab: React.FC<{ status: AutopilotStatus | undefined; lo
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{r.label || 'Chrome'}</span>
                     <ToneBadge tone={r.online ? 'success' : 'warning'}>{r.online ? 'Online' : 'Offline'}</ToneBadge>
-                    {r.version && <span className="text-muted-foreground">extension v{r.version}</span>}
+                    {r.version && <span className="font-mono text-muted-foreground">extension v{r.version}</span>}
                   </div>
                   <p className="text-muted-foreground">{r.online ? 'seen' : 'last seen'} {fmtAgo(r.last_seen)}</p>
                   <p className={cn(r.busy && 'font-medium')}>{runnerWords(r, runnerWaiting(status, r.agent_id))}</p>
@@ -108,57 +165,24 @@ export const ChromeRunnerTab: React.FC<{ status: AutopilotStatus | undefined; lo
 
         <SectionCard title="Schedule" description="Times are India time (IST)."
           actions={<Button size="sm" variant="outline" className={WS_BTN} onClick={() => onOpenTab('settings')}><Settings className="h-3.5 w-3.5" aria-hidden /> Change</Button>}>
-          {!s?.schedule_enabled ? (
-            <p className="text-sm">The schedule is off: only Sync now, Fetch a report and portal e-mails put clients on the queue.</p>
-          ) : (
-            <ul className="space-y-1 text-sm">
-              <li className="flex flex-wrap gap-x-2"><span className="font-medium">{morning} every active client</span>
-                <span className="text-muted-foreground">{slotWords(status?.slots?.morning)}</span></li>
-              {afternoon && (
-                <li className="flex flex-wrap gap-x-2">
-                  <span className="font-medium">{afternoon} {s.afternoon_scope === 'all' ? 'every active client' : 'clients that need it'}</span>
-                  <span className="text-muted-foreground">{slotWords(status?.slots?.afternoon)}</span>
-                </li>
-              )}
-              {next && <li className="text-xs text-muted-foreground">Next run {next}.</li>}
-            </ul>
-          )}
-          <p className="text-xs text-muted-foreground">
-            CAPTCHA wait {wait} seconds · {plural(s?.max_attempts ?? 3, 'try', 'tries')} per client, 5, 10, 20 minutes apart · the day closes at {hhmm(s?.close_at) || '23:30'}.
-          </p>
-        </SectionCard>
-
-        <SectionCard title="Today" description="Every count opens its list.">
-          {q && today ? (
-            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-              <li><Link to={autopilotQueueHref('queued')} className={INLINE_LINK}>{q.queued + q.retrying} queued</Link></li>
-              <li><Link to={autopilotQueueHref('running')} className={INLINE_LINK}>{q.running} running</Link></li>
-              <li><Link to={autopilotQueueHref('succeeded')} className={INLINE_LINK}>{today.succeeded} done</Link></li>
-              <li>
-                <Link to={autopilotQueueHref('failed')} className={cn(INLINE_LINK, today.failed > 0 && 'text-destructive-strong hover:text-destructive-strong')}>
-                  {today.failed} failed
-                </Link>
-              </li>
-            </ul>
-          ) : <p className="text-xs text-muted-foreground">Loading…</p>}
-          <div className="space-y-1">
-            <h4 className="text-xs font-semibold">Clients not read, by reason</h4>
-            {failing === 0 ? (
-              <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Circle className="h-2.5 w-2.5 fill-success text-success" aria-hidden /> None: every active client is fresh, queued or not due yet.</p>
+          <ul>
+            {!s?.schedule_enabled ? (
+              <Row label="Schedule">Off: only Sync now, Fetch a report and portal e-mails put clients on the queue.</Row>
             ) : (
-              <ul className="space-y-0.5 text-xs">
-                {failures.slice(0, 6).map((g) => (
-                  <li key={`${g.reason}-${g.fix ?? ''}`}>
-                    <Link to="/notices-autopilot?tab=attention"
-                      className="flex items-center justify-between gap-2 rounded px-1 py-0.5 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      <span className="min-w-0 truncate underline underline-offset-2">{reasonLabel(g.reason, g.fix)}</span>
-                      <span className="shrink-0 font-semibold tabular-nums">{g.count}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <Row label="Morning run">{morning} every active client <span className="text-muted-foreground">· {slotWords(status?.slots?.morning)}</span></Row>
+                {afternoon && (
+                  <Row label="Afternoon run">
+                    {afternoon} {s.afternoon_scope === 'all' ? 'every active client' : 'clients that need it'}{' '}
+                    <span className="text-muted-foreground">· {slotWords(status?.slots?.afternoon)}</span>
+                  </Row>
+                )}
+                {next && <Row label="Next run">{next}</Row>}
+              </>
             )}
-          </div>
+            <Row label="CAPTCHA wait">{wait} seconds · {plural(s?.max_attempts ?? 3, 'try', 'tries')} per client, 5, 10, 20 minutes apart</Row>
+            <Row label="Day closes">{hhmm(s?.close_at) || '23:30'}</Row>
+          </ul>
         </SectionCard>
       </div>
     </div>

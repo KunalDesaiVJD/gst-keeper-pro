@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Note } from '@/components/gstr9/ui';
 import { WS_BTN } from '@/components/workspace/theme';
+import { KpiStrip, MoreMenu, TableCard, type KpiItem, type MenuAction } from '@/components/page';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { Pager } from '@/components/notices/Pager';
 import { stageLabel } from '@/lib/noticeStages';
@@ -32,7 +33,6 @@ import { ClientSummary } from '@/components/litigation/matters/ClientSummary';
 import { clockWhen } from '@/components/litigation/matters/ClockCell';
 import { exportClientMattersPdf } from '@/components/litigation/matters/clientReport';
 import type { ClientOption } from '@/components/litigation/matters/ClientPicker';
-import { cn } from '@/lib/utils';
 import { useDevice } from '@/lib/device';
 import { MattersPhone } from '@/pages/phone/notices/LitigationPhone';
 
@@ -113,62 +113,79 @@ const LitigationMattersDesktop: React.FC = () => {
     toast.success(`Exported ${plural(data.length, 'matter')}`);
   };
 
+  // v3: the title tile and the quick counts as one row of tiles that filter the list.
+  const anyQuick = quick.some((c) => c.on);
+  const tiles: KpiItem[] = [
+    {
+      key: 'list', label: TITLES[params.status], value: list.isLoading ? '…' : total.toLocaleString('en-IN'),
+      hint: !list.isLoading && openRows.length > 0 ? `${fmtInrShort(exposure)} outstanding` : plural(total, 'matter'),
+    },
+    ...quick.map((c): KpiItem => ({
+      key: c.key, label: c.label, value: list.isLoading ? '…' : c.n.toLocaleString('en-IN'),
+      tone: c.n > 0 ? (c.key === 'overdue' ? 'error' : 'warn') : 'neutral',
+      hint: c.key === 'none' ? 'Nobody owns it' : c.key === 'overdue' ? 'Next clock already past' : undefined,
+    })),
+  ];
+  const onTile = (k: string | null) => {
+    if (k === null || k === 'list') { if (anyQuick) update({ clock: undefined, owner: params.owner === 'none' ? undefined : params.owner, page: 1 }); return; }
+    quick.find((c) => c.key === k)?.apply();
+  };
+  const moreItems: MenuAction[] = [
+    {
+      key: 'pdf', label: 'Client report (PDF)', icon: <FileDown />, hidden: !(canExportData() && client && clientRows.length > 0),
+      onSelect: () => { if (client) exportClientMattersPdf(client, clientRows, ownerName); },
+    },
+    { key: 'refresh', label: 'Refresh the list', icon: <RefreshCw />, onSelect: () => list.refetch() },
+  ];
+
   return (
     <NoticesShell section="Matters" master
-      actions={canEdit && (
-        <Button size="sm" className={WS_BTN} onClick={() => { setSuggestion(null); setCreating(true); }}>
-          <Plus className="h-3.5 w-3.5" aria-hidden /> New matter
-        </Button>
-      )}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="text-base font-semibold" aria-live="polite">
-          {TITLES[params.status]}{client ? ` · ${client.name}` : ''}{' '}
-          <span className="text-muted-foreground">· {list.isLoading ? '…' : plural(total, 'matter')}</span>
-          {!list.isLoading && openRows.length > 0 && (
-            <span className="font-normal text-muted-foreground"> · <span className="font-semibold text-foreground" title={fmtInr(exposure)}>{fmtInrShort(exposure)}</span> outstanding</span>
-          )}
-        </h2>
-        {client && (
-          <span className="text-xs text-muted-foreground">
-            <Link to={`/notices-company/${client.id}`} className="text-primary underline underline-offset-2">Client profile</Link>
-            {' · '}<Link to={`/notices-all?client=${client.id}`} className="text-primary underline underline-offset-2">Notices</Link>
-          </span>
+      actions={<>
+        {canExportData() && (
+          <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={!total}>
+            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden /> Export to Excel
+          </Button>
         )}
-      </div>
-
-      {client && !list.isLoading && !list.error && <ClientSummary clientId={client.id} rows={clientRows} />}
-
+        {canEdit && (
+          <Button size="sm" className={WS_BTN} onClick={() => { setSuggestion(null); setCreating(true); }}>
+            <Plus className="h-3.5 w-3.5" aria-hidden /> New matter
+          </Button>
+        )}
+        <MoreMenu items={moreItems} />
+      </>}>
       {canEdit && !list.isLoading && <SuggestedMatters clientId={params.client} clientName={clientName}
         onCreate={(s) => { setSuggestion(s); setCreating(true); }} />}
 
-      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Quick filters">
-        {quick.map((c) => (
-          <button key={c.key} type="button" aria-pressed={c.on} onClick={c.apply}
-            className={cn('inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              c.on ? 'border-primary bg-primary text-primary-foreground' : 'bg-card text-foreground hover:bg-muted')}>
-            {c.label}
-            <span className={cn('rounded-full px-1.5 text-[11px] font-semibold tabular-nums', c.on ? 'bg-primary-foreground/20' : c.key === 'overdue' && c.n > 0 ? 'bg-destructive/15 text-destructive-strong' : 'bg-muted')}>
-              {list.isLoading ? '…' : c.n}
-            </span>
-          </button>
-        ))}
-      </div>
+      <KpiStrip items={tiles} activeKey={quick.find((c) => c.on)?.key ?? 'list'} onSelect={onTile} />
 
-      <MatterFilterBar master params={params} onChange={update} clients={clients} meId={meId}
-        actions={<>
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={() => list.refetch()} aria-label="Refresh the list"><RefreshCw className="h-3.5 w-3.5" aria-hidden /></Button>
-          {canExportData() && client && clientRows.length > 0 && (
-            <Button size="sm" variant="outline" className={WS_BTN} onClick={() => exportClientMattersPdf(client, clientRows, ownerName)}>
-              <FileDown className="h-3.5 w-3.5" aria-hidden /> Client report (PDF)
-            </Button>
-          )}
-          {canExportData() && (
-            <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={!total}>
-              <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden /> Export to Excel
-            </Button>
-          )}
-        </>} />
+      {client && !list.isLoading && !list.error && <ClientSummary clientId={client.id} rows={clientRows} />}
 
+      <TableCard
+        title={<span aria-live="polite">{TITLES[params.status]}{client ? ` · ${client.name}` : ''}</span>}
+        count={list.isLoading ? '…' : total.toLocaleString('en-IN')}
+        description={(!list.isLoading && openRows.length > 0) || client ? (
+          <>
+            {!list.isLoading && openRows.length > 0 && <><span className="font-semibold text-foreground" title={fmtInrShort(exposure)}>{fmtInr(exposure)}</span> outstanding</>}
+            {client && (
+              <>
+                {!list.isLoading && openRows.length > 0 ? ' · ' : ''}
+                <Link to={`/notices-company/${client.id}`} className="text-primary underline underline-offset-2">Client profile</Link>
+                {' · '}<Link to={`/notices-all?client=${client.id}`} className="text-primary underline underline-offset-2">Notices</Link>
+              </>
+            )}
+          </>
+        ) : undefined}
+        actions={(
+          <Button size="icon" variant="outline" className="h-9 w-9" onClick={() => list.refetch()} aria-label="Refresh the list" title="Refresh">
+            <RefreshCw className="h-4 w-4" aria-hidden />
+          </Button>
+        )}
+        banner={<MatterFilterBar master params={params} onChange={update} clients={clients} meId={meId} />}
+        bodyClassName={!list.error && !list.isLoading && total > 0 ? 'px-0 pb-0' : undefined}
+        footer={!list.error && !list.isLoading && total > 0 ? (
+          <>Outstanding is demand less paid less pre-deposit, on open matters, the same figure the command centre adds to notices' exposure. Clocks are calendar days in IST.</>
+        ) : undefined}
+      >
       {list.error ? (
         <Note tone="warn">Couldn't load the matters: {list.error instanceof Error ? list.error.message : String(list.error)}{' '}
           <Button variant="link" className="h-auto p-0 text-xs" onClick={() => list.refetch()}>Retry</Button></Note>
@@ -187,13 +204,10 @@ const LitigationMattersDesktop: React.FC = () => {
         <>
           <MatterTable rows={rows} sort={sortKey} dir={sortDir} onSort={onSort} ownerName={ownerName} showClient={!params.client}
             total={{ count: openRows.length, exposure }} />
-          <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={(p) => update({ page: p })} />
-          <p className="text-xs text-muted-foreground">
-            Outstanding is demand less paid less pre-deposit, on open matters — the same figure the command centre adds to notices' exposure.
-            Clocks are calendar days in IST.
-          </p>
+          <div className="px-4 py-2"><Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={(p) => update({ page: p })} /></div>
         </>
       )}
+      </TableCard>
 
       <CreateMatterDialog open={creating} onOpenChange={(o) => { setCreating(o); if (!o) setSuggestion(null); }} clients={clients}
         defaultClientId={params.client ?? null} suggestion={suggestion} onCreated={refresh} />

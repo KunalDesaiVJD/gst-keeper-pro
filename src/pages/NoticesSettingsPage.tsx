@@ -9,15 +9,16 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { KeyRound, Search } from 'lucide-react';
+import { Check, KeyRound } from 'lucide-react';
 import { excludeCase, loadExcludedCases, TRACKS, trackDef, type ExcludedCase, type Track } from '@/lib/noticeCases';
 import { canManageNoticeTypes } from '@/lib/noticeTypes';
 import { OfficersPanel } from '@/components/notices/OfficersPanel';
 import { HolidaysPanel, LawRulesPanel } from '@/components/notices/LawRulesPanels';
 import { supabase } from '@/integrations/supabase/client';
 import { NoticesShell } from '@/components/notices/NoticesShell';
-import { Panel } from '@/components/notices/ui/Panel';
-import { Input } from '@/components/ui/input';
+import { InfoTip, Panel } from '@/components/notices/ui/Panel';
+import { TableCard } from '@/components/page';
+import { Badge } from '@/components/gstr9/badge';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
@@ -75,6 +76,11 @@ function useTracksOff() {
     },
   });
 }
+
+/** The board's section number before a card title. */
+const SectionNo: React.FC<{ n: number }> = ({ n }) => (
+  <span aria-hidden className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">{n}</span>
+);
 
 const NoticesSettingsDesktop: React.FC = () => {
   const { canAddEditClients } = useAuth();
@@ -146,32 +152,41 @@ const NoticesSettingsDesktop: React.FC = () => {
   return (
     <NoticesShell section="Settings">
       <div className="space-y-3">
-        <Panel
-          title={<span className="inline-flex items-center gap-1.5"><KeyRound className="h-4 w-4" aria-hidden /> Portal password issues · {issues.length}</span>}
-          info="The GST portal refused these clients' saved login. Every sync skips them until the password is fixed: change it in Edit Client (that clears the issue by itself), or press Fixed once it is corrected on the portal."
+        {/* 1 · v3: a numbered table card; the issue as a red badge, Change password and a Mark fixed icon per row. */}
+        <TableCard
+          title={<><SectionNo n={1} />Portal password issues<InfoTip>The GST portal refused these clients' saved login. Every sync skips them until the password is fixed: change it in Edit Client (that clears the issue by itself), or press Fixed once it is corrected on the portal.</InfoTip></>}
+          count={issues.length}
+          description={issues.length ? `${issues.length === 1 ? '1 client' : `${issues.length} clients`} · syncs skip them until the password is changed` : undefined}
+          bodyClassName={issues.length ? 'px-0 pb-0' : undefined}
         >
           {q.isLoading ? <Skeleton className="h-16 w-full" />
             : issues.length === 0 ? <p className="text-sm text-muted-foreground">No client has a password issue. Every client with credentials is synced.</p>
             : (
-              <div className={WS_TABLE_WRAP}>
+              <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
                 <table className={WS_TABLE}>
                   <thead><tr>
-                    <th scope="col" className={WS_TH}>Client</th>
+                    <th scope="col" className={cn(WS_TH, 'left-0 z-20')}>Client</th>
                     <th scope="col" className={WS_TH}>Issue</th>
                     <th scope="col" className={WS_TH}>The portal said</th>
                     <th scope="col" className={WS_TH}>Since</th>
-                    <th scope="col" className={WS_TH}><span className="sr-only">Actions</span></th>
+                    <th scope="col" className={cn(WS_TH, 'text-right')}><span className="sr-only">Actions</span></th>
                   </tr></thead>
                   <tbody>
                     {issues.map((r) => (
                       <tr key={r.id} className={WS_TR}>
-                        <td className={WS_TD}><div className="text-sm font-medium">{r.name}</div><div className="font-mono text-[11px] text-muted-foreground">{r.gstin} · {r.gst_user_id ?? 'no user ID'}</div></td>
-                        <td className={cn(WS_TD, 'text-sm font-medium text-destructive-strong')}>{LOGIN_ISSUE[r.portal_login_issue ?? ''] ?? r.portal_login_issue}</td>
+                        <td className={cn(WS_TD, 'sticky left-0 z-[1] bg-card')}><div className="text-sm font-medium">{r.name}</div><div className="font-mono text-[11px] text-muted-foreground">{r.gstin} · {r.gst_user_id ?? 'no user ID'}</div></td>
+                        <td className={WS_TD}><Badge variant="destructive" className="whitespace-nowrap text-[11px]">{LOGIN_ISSUE[r.portal_login_issue ?? ''] ?? r.portal_login_issue}</Badge></td>
                         <td className={cn(WS_TD, 'max-w-[26rem] text-xs')}>{r.portal_login_issue_message ?? '—'}</td>
                         <td className={cn(WS_TD, 'whitespace-nowrap text-xs')}>{fmtAgo(r.portal_login_issue_at)}</td>
-                        <td className={cn(WS_TD, 'whitespace-nowrap text-right')}>
-                          {canEdit && <Button asChild size="sm" variant="outline" className={WS_BTN}><Link to={`/edit-client/${r.id}`}>Change password</Link></Button>}{' '}
-                          {canEdit && <Button size="sm" variant="ghost" className={WS_BTN} onClick={() => markFixed(r)}>Fixed</Button>}
+                        <td className={cn(WS_TD, 'whitespace-nowrap')}>
+                          {canEdit && (
+                            <div className="flex items-center justify-end gap-1">
+                              <Button asChild size="sm" variant="outline" className={WS_BTN}><Link to={`/edit-client/${r.id}`}><KeyRound className="h-3.5 w-3.5" aria-hidden /> Change password</Link></Button>
+                              <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => markFixed(r)} aria-label={`Mark ${r.name} fixed`} title="Fixed: corrected on the portal">
+                                <Check className="h-4 w-4" aria-hidden />
+                              </Button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -179,11 +194,15 @@ const NoticesSettingsDesktop: React.FC = () => {
                 </table>
               </div>
             )}
-        </Panel>
+        </TableCard>
 
-        <Panel
-          title={`Applicability · clients we handle · ${handledCount} of ${rows.length}`}
-          info="The same switch as Notices & Litigation under Clients → Services and Edit Client → Services: a change here shows there and the other way round. Switched off: the client's notices leave the command centre, the work queue, every list, report and alert, and the notices sync skips the client. Switch it back on and everything returns, with nothing lost."
+        {/* 2 · v3: search, filter and the selection's actions in the card header. */}
+        <TableCard
+          title={<><SectionNo n={2} />Applicability<InfoTip>The same switch as Notices &amp; Litigation under Clients → Services and Edit Client → Services: a change here shows there and the other way round. Switched off: the client's notices leave the command centre, the work queue, every list, report and alert, and the notices sync skips the client. Switch it back on and everything returns, with nothing lost.</InfoTip></>}
+          description={`Clients we handle and which kinds · ${handledCount} of ${rows.length}`}
+          search={{ value: search, onChange: setSearch, placeholder: 'Client or GSTIN', width: 240 }}
+          filters={<FilterPill label="Show" allLabel="All" value={show} onChange={(v) => setShow((v as 'on' | 'off') || 'all')} options={[]}
+            extraOptions={[{ value: 'on', label: 'Handled' }, { value: 'off', label: 'Not handled' }]} />}
           actions={canEdit && picked.size > 0 ? (
             <>
               <span className="text-xs text-muted-foreground">{picked.size} selected</span>
@@ -191,17 +210,14 @@ const NoticesSettingsDesktop: React.FC = () => {
               <Button size="sm" variant="outline" className={WS_BTN} disabled={busy} onClick={() => setHandled([...picked], false)}>Switch off</Button>
             </>
           ) : undefined}
+          bodyClassName="px-0 pb-0"
+          footer={!q.isLoading && !q.error ? (
+            <>Showing {shown.length.toLocaleString('en-IN')} of {rows.length.toLocaleString('en-IN')} · a client we do not handle leaves every notice list and tile.
+              {!canEdit && ' Changing these needs the permission to add and edit clients.'}</>
+          ) : undefined}
         >
-          <div className="flex flex-wrap items-center gap-2 pb-2">
-            <div className="relative w-full max-w-xs">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Client or GSTIN" className="h-9 pl-8 text-sm" aria-label="Search clients" />
-            </div>
-            <FilterPill label="Show" allLabel="All" value={show} onChange={(v) => setShow((v as 'on' | 'off') || 'all')} options={[]}
-              extraOptions={[{ value: 'on', label: 'Handled' }, { value: 'off', label: 'Not handled' }]} />
-          </div>
-          {q.isLoading ? <Skeleton className="h-64 w-full" /> : q.error ? <p className="text-sm text-destructive-strong">Could not load the clients: {(q.error as Error).message}</p> : (
-            <div className={WS_TABLE_WRAP}>
+          {q.isLoading ? <div className="px-4 pb-4"><Skeleton className="h-64 w-full" /></div> : q.error ? <p className="px-4 pb-4 text-sm text-destructive-strong">Could not load the clients: {(q.error as Error).message}</p> : (
+            <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh] rounded-none border-x-0 border-b-0')}>
               <table className={WS_TABLE}>
                 <thead><tr>
                   {canEdit && <th scope="col" className={cn(WS_TH, 'w-8')}><Checkbox checked={allShownPicked} onCheckedChange={toggleAll} aria-label="Select every client shown" /></th>}
@@ -218,8 +234,8 @@ const NoticesSettingsDesktop: React.FC = () => {
                       <td className={WS_TD}><div className="text-sm font-medium">{r.name}</div><div className="font-mono text-[11px] text-muted-foreground">{r.gstin}</div></td>
                       <td className={WS_TD_NUM}>
                         {r.notices_handled && r.open_notices > 0
-                          ? <Link to={`/notices-all?client=${r.id}`} className="text-primary underline underline-offset-2">{r.open_notices}</Link>
-                          : r.open_notices}
+                          ? <Link to={`/notices-all?client=${r.id}`} className="text-primary underline underline-offset-2">{r.open_notices.toLocaleString('en-IN')}</Link>
+                          : r.open_notices.toLocaleString('en-IN')}
                       </td>
                       <td className={cn(WS_TD, 'text-xs text-muted-foreground')}>
                         {[!r.gst_user_id && 'no portal user ID', r.inactive_at_hand && 'inactive', r.portal_login_issue && (LOGIN_ISSUE[r.portal_login_issue] ?? 'password issue'),
@@ -229,12 +245,13 @@ const NoticesSettingsDesktop: React.FC = () => {
                         <div className="flex flex-nowrap gap-1">
                           {TRACKS.map((t) => {
                             const on = !(tracks.data?.get(r.id) ?? []).includes(t.key);
+                            const lit = on && r.notices_handled;
                             return (
                               <button key={t.key} type="button" disabled={!canEdit || busy || !r.notices_handled} aria-pressed={on}
                                 onClick={() => setTrack([r.id], t.key, !on)} title={`${t.label}: ${on ? 'handled by the firm; click if someone else handles them' : 'not handled, left out of every list'}`}
-                                className={cn('rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-50',
-                                  on && r.notices_handled ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground line-through')}>
-                                {TRACK_SHORT[t.key]}
+                                className={cn('inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:opacity-50',
+                                  lit ? 'border-primary/40 bg-primary/10 font-semibold text-primary' : 'text-muted-foreground line-through')}>
+                                {lit && <Check className="h-3 w-3" aria-hidden />}{TRACK_SHORT[t.key]}
                               </button>
                             );
                           })}
@@ -251,8 +268,7 @@ const NoticesSettingsDesktop: React.FC = () => {
               </table>
             </div>
           )}
-          {!canEdit && <p className="pt-2 text-[11px] text-muted-foreground">Changing these needs the permission to add and edit clients.</p>}
-        </Panel>
+        </TableCard>
 
         <OfficersPanel canEdit={canEdit || canManageNoticeTypes(can)} />
 

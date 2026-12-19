@@ -8,21 +8,18 @@
 import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RefreshCw, Search, X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Note } from '@/components/gstr9/ui';
-import { InfoTip } from '@/components/notices/ui/Panel';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
-import { WS_BTN } from '@/components/workspace/theme';
+import { InfoBanner, KpiStrip, MoreMenu, TableCard, type KpiItem, type MenuAction } from '@/components/page';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { SyncNowButton } from '@/components/notices/SyncNowButton';
 import { FilterPill } from '@/components/notices/FilterPill';
 import { Pager } from '@/components/notices/Pager';
-import { FilterTile } from '@/components/notices/clients/FilterTile';
 import { ClientSyncTable, type ClientSort, type RowHandlers } from '@/components/notices/clients/ClientSyncTable';
 import { SyncLogTab } from '@/components/notices/clients/SyncLogTab';
 import { SyncSettingDialog } from '@/components/notices/clients/SyncSettingDialog';
@@ -33,7 +30,7 @@ import {
   REASONS, countHealth, isRetryable, loadClientHealth, loadFailureRuns, loadOpenCounts, loadRuns, matchesStatus, reasonDef, tsCmp,
   type ClientHealth, type HealthCounts, type StatusFilter, type SyncRun, type SyncState,
 } from '@/components/notices/clients/syncHealth';
-import { fmtAgo, plural } from '@/lib/noticeFormat';
+import { plural } from '@/lib/noticeFormat';
 import { cn } from '@/lib/utils';
 import { useDevice } from '@/lib/device';
 import { PortalSyncPhone } from '@/pages/phone/notices/MorePhone';
@@ -52,18 +49,26 @@ function parseStatus(v: string | null): StatusFilter {
   return STATUSES.includes(v as StatusFilter) ? (v as StatusFilter) : 'all';
 }
 
-/** "8 of 12 GSTINs synced in 24 h · last run …" — the command centre's line, for this page (U-50-2). */
-/** Under the title: only while a sync runs, or when clients are failing. */
-const SyncLine: React.FC<{ c: HealthCounts; run: SyncRun | undefined; polling: boolean }> = ({ c, run }) => {
+/**
+ * Under the module tabs (v3): one banner, only while a sync runs or when
+ * clients are failing, with a link to the failing ones.
+ */
+const SyncLine: React.FC<{ c: HealthCounts; run: SyncRun | undefined; polling: boolean; loginFails: number }> = ({ c, run, loginFails }) => {
   const running = run?.status === 'running';
   if (!running && c.failed === 0) return null;
+  const runText = running ? `Sync running${run?.clients_total ? `: ${run.clients_done} of ${plural(run.clients_total, 'client')}` : ''}.` : '';
+  if (c.failed === 0) return <div aria-live="polite"><InfoBanner tone="info" lead={runText} /></div>;
+  const allLogin = loginFails === c.failed;
   return (
-    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground" aria-live="polite">
-      {running && <span className="font-medium text-foreground">Sync running{run?.clients_total ? `: ${run.clients_done} of ${plural(run.clients_total, 'client')}` : ''}</span>}
-      {c.failed > 0 && (
-        <Link to="/notices-portal-sync?status=failed" className="font-medium text-destructive-strong underline-offset-2 hover:underline">{plural(c.failed, 'client')} failing →</Link>
-      )}
-    </p>
+    <div aria-live="polite">
+      <InfoBanner
+        tone="error"
+        lead={`${plural(c.failed, 'client')} failing${allLogin ? ', all at login' : ''}.`}
+        action={<Link to="/notices-portal-sync?status=failed" className="text-destructive-strong">Show the {c.failed}</Link>}
+      >
+        {runText}{runText ? ' ' : ''}{loginFails > 0 ? 'Update each password, then sync again.' : 'Open each one for its fix.'}
+      </InfoBanner>
+    </div>
   );
 };
 
@@ -176,7 +181,6 @@ const CompanyListDesktop: React.FC = () => {
   const total = list.length;
   const pageRows = list.slice((page - 1) * PAGE, page * PAGE);
   const loginFails = c.reasons.login_failed ?? 0;
-  const tileHref = (s: StatusFilter) => (s === 'all' ? '/notices-portal-sync' : `/notices-portal-sync?status=${s}`);
   const reasonHint = Object.entries(c.reasons).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([r, n]) => `${n} ${reasonDef(r).short}`).join(' · ');
 
   const chips: { key: string; label: string; clear: Record<string, null> }[] = [];
@@ -185,52 +189,57 @@ const CompanyListDesktop: React.FC = () => {
   if (owner) chips.push({ key: 'owner', label: `Owner: ${owner === 'none' ? 'nobody' : owner}`, clear: { owner: null } });
   if (q) chips.push({ key: 'q', label: `Search: ${q}`, clear: { q: null } });
 
+  const tiles: KpiItem[] = [
+    { key: 'all', label: 'Synced clients', value: c.all.toLocaleString('en-IN'), hint: 'With a portal user ID, active' },
+    { key: 'fresh', label: 'Synced in 24 h', value: <>{c.fresh}<span className="text-base font-medium text-muted-foreground"> / {c.all}</span></>, hint: 'Good pull in the last 24 h', tone: 'ok' },
+    { key: 'stale', label: 'Not synced in 24 h', value: c.stale, hint: c.never ? `${c.never} of them never synced` : 'Oldest first', tone: 'warn' },
+    { key: 'never', label: 'Never synced', value: c.never, hint: 'No attempt on record', tone: 'warn' },
+    { key: 'failed', label: 'Failing', value: c.failed, hint: reasonHint || 'Nothing failing', tone: c.failed > 0 ? 'error' : 'neutral' },
+    { key: 'off', label: 'Not synced by the app', value: c.off, hint: 'No user ID, inactive or excluded' },
+  ];
+  // A tile opens its list afresh, as its link did (every other filter cleared).
+  const onTile = (k: string | null) => {
+    const s = (k ?? 'all') as StatusFilter;
+    setSp(s === 'all' ? new URLSearchParams() : new URLSearchParams({ status: s }));
+  };
+  const moreItems: MenuAction[] = [
+    {
+      key: 'retry', label: `Retry failed (${retryIds.length})`, icon: <RefreshCw />,
+      hidden: !(canSync && retryIds.length > 0), disabled: sync.busy,
+      reason: loginFails ? `Leaves out ${plural(loginFails, 'failed login')}: update those passwords first.` : undefined,
+      onSelect: () => handlers.onSync(retryIds),
+    },
+    { key: 'refresh', label: 'Refresh the list', icon: <RefreshCw />, onSelect: refresh, disabled: health.isFetching },
+  ];
+  const viewTabs = (
+    <TabsList className={TAB_LIST_CLASS} aria-label="Clients view">
+      <TabsTrigger value="clients" className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>By client</TabsTrigger>
+      <TabsTrigger value="log" className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>Sync log</TabsTrigger>
+    </TabsList>
+  );
+
   return (
     <NoticesShell
       section="Portal sync"
-      status={health.data ? <SyncLine c={c} run={runs.data?.[0]} polling={pollMs !== false} /> : <Skeleton className="h-4 w-96 max-w-full" />}
+      status={health.data ? <SyncLine c={c} run={runs.data?.[0]} polling={pollMs !== false} loginFails={loginFails} /> : <Skeleton className="h-4 w-96 max-w-full" />}
       actions={<>
-        {canSync && retryIds.length > 0 && (
-          <Button size="sm" variant="outline" className={WS_BTN} disabled={sync.busy} onClick={() => handlers.onSync(retryIds)}
-            title={loginFails ? `Leaves out ${plural(loginFails, 'failed login')}: update those passwords first.` : undefined}>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Retry failed ({retryIds.length})
-          </Button>
-        )}
         {canAddEditClients() && <ImportPortalIdsDialog clients={all.map((h) => h.client)} onDone={refresh} />}
         {canSync && <SyncNowButton onStarted={() => { setPollFrom(Date.now()); refresh(); }} />}
+        <MoreMenu items={moreItems} />
       </>}
     >
-      <Tabs value={tab} onValueChange={(v) => set({ tab: v === 'log' ? 'log' : null })} className="space-y-3">
-        <TabsList className={TAB_LIST_CLASS} aria-label="Clients view">
-          <TabsTrigger value="clients" className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>By client</TabsTrigger>
-          <TabsTrigger value="log" className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>Sync log</TabsTrigger>
-        </TabsList>
+      {health.data ? (
+        <KpiStrip items={tiles} activeKey={tab === 'clients' ? status : null} onSelect={onTile} />
+      ) : (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[78px]" />)}</div>
+      )}
 
-        <TabsContent value="clients" className="mt-0 space-y-3">
-          {health.data ? (
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-              <FilterTile to={tileHref('all')} label="Synced clients" accent="primary" active={status === 'all'} value={c.all.toLocaleString('en-IN')}
-                hint="with a portal user ID, active" />
-              <FilterTile to={tileHref('fresh')} label="Synced in 24 h" accent="success" active={status === 'fresh'}
-                value={<>{c.fresh}<span className="text-base font-medium text-muted-foreground"> / {c.all}</span></>} hint="good pull in the last 24 h" />
-              <FilterTile to={tileHref('stale')} label="Not synced in 24 h" accent="warning" active={status === 'stale'} value={c.stale}
-                hint={c.never ? `${c.never} of them never synced` : 'oldest first'} />
-              <FilterTile to={tileHref('never')} label="Never synced" accent="warning" active={status === 'never'} value={c.never} hint="no attempt on record" />
-              <FilterTile to={tileHref('failed')} label="Failing" accent="destructive" active={status === 'failed'} value={c.failed} strong={c.failed > 0}
-                hint={reasonHint || 'nothing failing'} />
-              <FilterTile to={tileHref('off')} label="Not synced by the app" accent="muted" active={status === 'off'} value={c.off}
-                hint="no user ID, inactive or excluded" />
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-[70px]" />)}</div>
-          )}
-
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="relative w-full sm:w-64">
-                <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Client, GSTIN or portal user ID" aria-label="Search clients" className="h-8 pl-7 text-xs" />
-              </div>
+      <Tabs value={tab} onValueChange={(v) => set({ tab: v === 'log' ? 'log' : null })}>
+        <TabsContent value="clients" className="mt-0">
+          <TableCard
+            tabs={viewTabs}
+            search={{ value: search, onChange: setSearch, placeholder: 'Client, GSTIN or portal user ID', width: 260 }}
+            filters={<>
               <FilterPill label="Status" allLabel={STATUS_LABEL.all} value={status} onChange={(v) => set({ status: v === 'all' ? null : v, reason: null })}
                 options={[]} extraOptions={STATUSES.filter((s) => s !== 'all').map((s) => ({ value: s, label: STATUS_LABEL[s] }))} />
               <FilterPill label="Reason" allLabel="Any" value={reason ?? 'all'}
@@ -240,13 +249,13 @@ const CompanyListDesktop: React.FC = () => {
                 <FilterPill label="Owner" allLabel="Anyone" value={owner ?? 'all'} onChange={(v) => set({ owner: v === 'all' ? null : v })}
                   options={[]} extraOptions={[...owners.map((o) => ({ value: o, label: o })), { value: 'none', label: 'Nobody' }]} />
               )}
-              <div className="ml-auto flex items-center gap-1.5">
-                <Button size="sm" variant="outline" className={WS_BTN} onClick={refresh} disabled={health.isFetching}>
-                  <RefreshCw className={cn('h-3.5 w-3.5', health.isFetching && 'animate-spin')} aria-hidden /> Refresh
-                </Button>
-              </div>
-            </div>
-            {chips.length > 0 && (
+            </>}
+            actions={
+              <Button size="icon" variant="outline" className="h-9 w-9" onClick={refresh} disabled={health.isFetching} aria-label="Refresh" title="Refresh">
+                <RefreshCw className={cn('h-4 w-4', health.isFetching && 'animate-spin')} aria-hidden />
+              </Button>
+            }
+            banner={chips.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
                 {chips.map((ch) => (
                   <button key={ch.key} type="button" onClick={() => set(ch.clear)}
@@ -259,31 +268,33 @@ const CompanyListDesktop: React.FC = () => {
                   Clear all
                 </button>
               </div>
+            ) : undefined}
+          >
+            {health.error ? (
+              <Note tone="warn">Couldn't load the clients: {health.error instanceof Error ? health.error.message : String(health.error)}{' '}
+                <Button variant="link" className="h-auto p-0 text-xs" onClick={() => health.refetch()}>Retry</Button></Note>
+            ) : health.isLoading ? (
+              <div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+            ) : total === 0 ? (
+              <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+                {status === 'failed' ? 'Nothing is failing.' : status === 'never' ? 'Every synced client has been tried at least once.' : 'No client matches these filters.'}{' '}
+                {chips.length > 0 && <button type="button" className="text-primary underline underline-offset-2" onClick={() => set({ status: null, reason: null, owner: null, q: null })}>Show every synced client</button>}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <h2 className="sr-only" aria-live="polite">{STATUS_LABEL[status]} · {plural(total, 'client')}</h2>
+                <ClientSyncTable rows={pageRows} counts={counts.data ?? new Map()} failRuns={failRuns.data ?? new Map()} started={sync.started}
+                  busy={sync.busy} sort={sort} dir={dir} onSort={onSort} handlers={handlers} />
+                <Pager page={page} pageSize={PAGE} total={total} onPage={(p) => set({ page: String(p) }, true)} />
+              </div>
             )}
-          </div>
-
-          {health.error ? (
-            <Note tone="warn">Couldn't load the clients: {health.error instanceof Error ? health.error.message : String(health.error)}{' '}
-              <Button variant="link" className="h-auto p-0 text-xs" onClick={() => health.refetch()}>Retry</Button></Note>
-          ) : health.isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-          ) : total === 0 ? (
-            <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-              {status === 'failed' ? 'Nothing is failing.' : status === 'never' ? 'Every synced client has been tried at least once.' : 'No client matches these filters.'}{' '}
-              {chips.length > 0 && <button type="button" className="text-primary underline underline-offset-2" onClick={() => set({ status: null, reason: null, owner: null, q: null })}>Show every synced client</button>}
-            </div>
-          ) : (
-            <>
-              <h2 className="sr-only" aria-live="polite">{STATUS_LABEL[status]} · {plural(total, 'client')}</h2>
-              <ClientSyncTable rows={pageRows} counts={counts.data ?? new Map()} failRuns={failRuns.data ?? new Map()} started={sync.started}
-                busy={sync.busy} sort={sort} dir={dir} onSort={onSort} handlers={handlers} />
-              <Pager page={page} pageSize={PAGE} total={total} onPage={(p) => set({ page: String(p) }, true)} />
-            </>
-          )}
+          </TableCard>
         </TabsContent>
 
         <TabsContent value="log" className="mt-0">
-          <SyncLogTab runs={runs.data ?? []} runsLoading={runs.isLoading} names={names} canExport={canExportData()} />
+          <TableCard tabs={viewTabs}>
+            <SyncLogTab runs={runs.data ?? []} runsLoading={runs.isLoading} names={names} canExport={canExportData()} />
+          </TableCard>
         </TabsContent>
       </Tabs>
 

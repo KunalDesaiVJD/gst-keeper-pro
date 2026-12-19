@@ -2,7 +2,7 @@
 // today's spending cap reached); nothing on a normal day (the firm's request of
 // 9 October 2026). The figures it used to repeat are on the AI and Overview tabs.
 import React from 'react';
-import { ProblemLine } from '@/components/notices/ui/ProblemLine';
+import { ProblemBanner } from '@/components/notices/v3/D/ProblemBanner';
 import { factoryHref, type ReplyFactoryStatus } from '@/lib/replyFactory';
 import { runnerWords } from '@/lib/noticeAi';
 
@@ -16,7 +16,7 @@ export const FactoryStatusLine: React.FC<{ s: ReplyFactoryStatus | undefined }> 
   const reader = edge ? runnerWords(ai.runner, on) : null;
   const readerOk = edge ? reader?.tone === 'success' : ai.agent_online;
   return (
-    <ProblemLine problems={[
+    <ProblemBanner problems={[
       on && !readerOk && { key: 'reader', text: edge ? `The AI reader is not running: ${reader?.text.toLowerCase()}` : 'The office agent that reads notices is offline', to: factoryHref('ai') },
       capped && { key: 'cap', text: 'Today\'s AI spending cap is reached; reading resumes tomorrow', to: factoryHref('ai') },
     ]} />

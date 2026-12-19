@@ -16,7 +16,8 @@ import { RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
-import { WS_BTN } from '@/components/workspace/theme';
+import { SaveStamp } from '@/components/page';
+import { fmtDateTime } from '@/lib/noticeFormat';
 import { useAuth } from '@/contexts/AuthContext';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { LoadError } from '@/components/notices/autopilot/parts';
@@ -80,20 +81,26 @@ const NoticesReplyFactoryDesktop: React.FC = () => {
       section="Reply Factory"
       status={<FactoryStatusLine s={s} />}
       actions={(
-        <Button size="sm" variant="outline" className={WS_BTN} onClick={refresh} disabled={status.isFetching}>
-          <RefreshCw className={cn('h-3.5 w-3.5', status.isFetching && 'animate-spin')} aria-hidden /> Refresh
+        <Button size="icon" variant="outline" className="h-9 w-9" onClick={refresh} disabled={status.isFetching} aria-label="Refresh" title="Refresh">
+          <RefreshCw className={cn('h-4 w-4', status.isFetching && 'animate-spin')} aria-hidden />
         </Button>
       )}
     >
       {status.error && <LoadError what="the Reply Factory numbers" error={status.error} onRetry={() => status.refetch()} />}
       <Tabs value={tab} onValueChange={setTab} className="space-y-3">
-        <TabsList className={cn(TAB_LIST_CLASS, 'w-full sm:w-auto')} aria-label="Reply Factory">
-          {TABS.map((t) => (
-            <TabsTrigger key={t.key} value={t.key} className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>
-              {t.label}<Count n={counts[t.key]?.n} label={counts[t.key]?.label ?? ''} />
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        {/* v3: the sub-tabs on one small row with the figures-as-of stamp. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <TabsList className={cn(TAB_LIST_CLASS, 'w-full sm:w-auto')} aria-label="Reply Factory">
+            {TABS.map((t) => (
+              <TabsTrigger key={t.key} value={t.key} className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>
+                {t.label}<Count n={counts[t.key]?.n} label={counts[t.key]?.label ?? ''} />
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {s && status.dataUpdatedAt > 0 && (
+            <SaveStamp className="ml-auto">Figures as of {fmtDateTime(new Date(status.dataUpdatedAt).toISOString())}</SaveStamp>
+          )}
+        </div>
         <TabsContent value="overview" className="mt-0"><OverviewTab s={s} loading={status.isLoading} /></TabsContent>
         <TabsContent value="types" className="mt-0"><NoticeTypesSettings urlState /></TabsContent>
         <TabsContent value="templates" className="mt-0"><TemplatesTab /></TabsContent>

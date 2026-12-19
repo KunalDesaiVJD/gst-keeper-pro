@@ -75,9 +75,14 @@ export const NoticesShell: React.FC<{
         icon={<Scale />}
         actions={<><SearchButton />{actions}</>}
       />
+      {/* v3 (19 Dec 2026): the module's tabs and the master filters share one row. */}
+      {(!hideNav || master) && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {!hideNav && <div className="min-w-0"><NoticesTopNav /></div>}
+          {master && <MasterFilterBar className="lg:ml-auto" keys={master === true ? undefined : master} />}
+        </div>
+      )}
       {status}
-      {!hideNav && <NoticesTopNav />}
-      {master && <MasterFilterBar keys={master === true ? undefined : master} />}
       {crumbs?.length ? <Breadcrumbs crumbs={crumbs} /> : null}
       {children}
     </div>

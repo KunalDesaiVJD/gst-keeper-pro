@@ -16,7 +16,7 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Loader2, Sparkles } from 'lucide-react';
+import { ArrowRight, FileText, Gavel, Loader2, Scale, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/gstr9/badge';
@@ -30,7 +30,9 @@ import { OwnerChip } from '@/components/notices/OwnerChip';
 import { CaseTimeline } from '@/components/notices/cases/CaseTimeline';
 import { KindFacts } from '@/components/notices/cases/KindFacts';
 import { NextStepCard } from '@/components/notices/cases/NextStepCard';
-import { CaseAdminActions } from '@/components/notices/cases/CaseAdminActions';
+import { useCaseAdminActions } from '@/components/notices/cases/CaseAdminActions';
+import { MoreMenu } from '@/components/page';
+import { HeaderSeg, RecordHeader } from '@/components/notices/v3/B/RecordHeader';
 import { CaseFilePdfButton } from '@/components/notices/cases/CaseFilePdfButton';
 import { CaseChainPanel } from '@/components/notices/cases/CaseChainPanel';
 import { WaitingChip } from '@/components/notices/cases/WaitingChip';
@@ -127,6 +129,8 @@ const NoticeCaseDesktop: React.FC = () => {
   const refunds = useRefundIndex(clientId, c.data?.track === 'refund');
   const chain = useCaseChain(clientId, c.data?.case_key ?? null);
   const marked = useRef(false);
+  // The case's admin doors (Reopen; Hide, handled elsewhere; Close for good) go in the header's More menu.
+  const admin = useCaseAdminActions(clientId, (c.data?.case_key as string | undefined) ?? caseKey, !!c.data?.is_open);
   // A chain of linked cases is seen whole, or one case alone (?part=<its case>).
   const [sp, setSp] = useSearchParams();
   const members = useMemo(() => chain.data?.members ?? [], [chain.data]);
@@ -239,22 +243,22 @@ const NoticeCaseDesktop: React.FC = () => {
 
   return (
     <NoticesShell section="Case" record crumbs={crumbsFor(track, r.form_code ?? (r.case_key === 'REG' ? 'Registration' : 'Case'))}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <h1 className="font-heading text-xl font-bold leading-tight sm:text-2xl">{r.form_code ? `${r.form_code} · ` : ''}{r.title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {r.case_id ? <>Case <span className="font-mono">{r.case_id}</span> · </> : r.case_key === 'REG' ? 'All registration correspondence · ' : null}
-            {track === 'litigation' && fys ? `FY ${fys} · ` : ''}
-            {plural(r.notices ?? 0, 'notice')}{r.documents ? `, ${plural(r.documents, 'document')}` : ''}
-            {r.first_issue_date ? ` · since ${fmtDate(r.first_issue_date)}` : ''}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {appeals.length > 0 && (
-            <Toggle label="The case or its appeal" value={side} onChange={setSide}
-              options={[['case', 'Case'], ['appeal', appeals.some((a) => a.status === 'filed') ? 'Appeal' : 'Prepare appeal']]} />
-          )}
-          <CaseAdminActions clientId={clientId} caseKey={r.case_key as string} open={!!r.is_open} />
+      {/* v3 (19 Dec 2026, boards NtCase / NtCaseAppeal): Case | Appeal are the page's own tabs on the header row, so
+          the old Work on the appeal button left; one primary (the latest notice, on the Case side); the admin doors
+          sit in More, Close for good last in red. */}
+      <RecordHeader icon={<Scale />}
+        title={<>{r.form_code ? `${r.form_code} · ` : ''}{r.title}</>}
+        sub={<>
+          {r.case_id ? <>Case <span className="font-mono">{r.case_id}</span> · </> : r.case_key === 'REG' ? 'All registration correspondence · ' : null}
+          {track === 'litigation' && fys ? `FY ${fys} · ` : ''}
+          {plural(r.notices ?? 0, 'notice')}{r.documents ? `, ${plural(r.documents, 'document')}` : ''}
+          {r.first_issue_date ? ` · since ${fmtDate(r.first_issue_date)}` : ''}
+        </>}
+        tabs={appeals.length > 0 ? (
+          <HeaderSeg label="The case or its appeal" value={side} onChange={(v) => setSide(v)}
+            options={[['case', 'Case'], ['appeal', <><Gavel className="h-3.5 w-3.5" aria-hidden /> {appeals.some((a) => a.status === 'filed') ? 'Appeal' : 'Prepare appeal'}</>]]} />
+        ) : undefined}
+        actions={<>
           {track !== 'refund' && (
             <CaseFilePdfButton clientId={clientId} caseKey={r.case_key as string}
               appealKey={side === 'appeal' ? (sp.get('appeal') ?? appeals[0]?.appeal_key ?? null) : null} />
@@ -264,20 +268,15 @@ const NoticeCaseDesktop: React.FC = () => {
               <Link to={`/refunds/${clientId}/${encodeURIComponent(r.case_id)}`}>Refund page</Link>
             </Button>
           )}
-          {/* A case with an appeal is worked on its Appeal view (28 October 2026: one place, not the order's or the
-              APL-02's notice page); the latest notice stays a click away. Without one, Work on it opens the notice. */}
+          <MoreMenu items={admin.items} label="More case actions" className="h-8 w-8" />
+          {/* The latest notice stays a click away; without an appeal, Work on it opens the notice (an open case). */}
           {r.lead_notice_id && side === 'case' && (
-            <Button size="sm" variant={appeals.length > 0 ? 'outline' : 'default'} className={WS_BTN} asChild>
-              <Link to={`/notices/${r.lead_notice_id}`}>{appeals.length > 0 ? 'Open the latest notice' : r.is_open ? 'Work on it' : 'Open the latest notice'}{appeals.length > 0 ? null : <ArrowRight className="h-3.5 w-3.5" aria-hidden />}</Link>
+            <Button size="sm" className={WS_BTN} asChild>
+              <Link to={`/notices/${r.lead_notice_id}`}><FileText className="h-3.5 w-3.5" aria-hidden />{appeals.length === 0 && r.is_open ? 'Work on it' : 'Open the latest notice'}{appeals.length > 0 ? null : <ArrowRight className="h-3.5 w-3.5" aria-hidden />}</Link>
             </Button>
           )}
-          {appeals.length > 0 && side === 'case' && (
-            <Button size="sm" className={WS_BTN} onClick={() => setSide('appeal')}>
-              {appeals.some((a) => a.status === 'filed') ? 'Work on the appeal' : 'Prepare the appeal'} <ArrowRight className="h-3.5 w-3.5" aria-hidden />
-            </Button>
-          )}
-        </div>
-      </header>
+        </>} />
+      {admin.dialog}
 
       <StatusStrip cells={[
         { label: 'Where it stands', children: <>

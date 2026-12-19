@@ -30,6 +30,9 @@ import { runnerMode, useAutopilotStatus, useRegistrationAlerts } from '@/lib/aut
 import { cn } from '@/lib/utils';
 import { useDevice } from '@/lib/device';
 import { AutopilotPhone } from '@/pages/phone/notices/MorePhone';
+import { History } from 'lucide-react';
+import { SaveStamp } from '@/components/page';
+import { fmtAgo } from '@/lib/noticeFormat';
 
 const TABS = [
   { key: 'chrome', label: 'Scheduled Chrome', mode: 'chrome' },
@@ -89,13 +92,21 @@ const NoticesAutopilotDesktop: React.FC = () => {
     >
       {status.error && <LoadError what="the autopilot" error={status.error} onRetry={() => status.refetch()} />}
       <Tabs value={tab} onValueChange={setTab} className="space-y-3">
-        <TabsList className={cn(TAB_LIST_CLASS, 'w-full sm:w-auto')} aria-label="Portal autopilot">
-          {tabs.map((t) => (
-            <TabsTrigger key={t.key} value={t.key} className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>
-              {t.label}<Count n={counts[t.key]} strong={t.key === 'wall' && !!counts.wall} />
-            </TabsTrigger>
-          ))}
-        </TabsList>
+        {/* v3: the sub-tabs on one small row with the last-changed stamp. */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <TabsList className={cn(TAB_LIST_CLASS, 'w-full sm:w-auto')} aria-label="Portal autopilot">
+            {tabs.map((t) => (
+              <TabsTrigger key={t.key} value={t.key} className={cn(TAB_TRIGGER_CLASS, 'h-8 px-3')}>
+                {t.label}<Count n={counts[t.key]} strong={t.key === 'wall' && !!counts.wall} />
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {s?.settings?.updated_at && (
+            <SaveStamp className="ml-auto" icon={<History className="h-3.5 w-3.5" aria-hidden />}>
+              Last changed {fmtAgo(s.settings.updated_at)}{s.settings.updated_by_name ? ` by ${s.settings.updated_by_name}` : ''}
+            </SaveStamp>
+          )}
+        </div>
         {mode === 'chrome' ? (
           <TabsContent value="chrome" className="mt-0">
             <ChromeRunnerTab status={s} loading={status.isLoading} onOpenTab={setTab} />

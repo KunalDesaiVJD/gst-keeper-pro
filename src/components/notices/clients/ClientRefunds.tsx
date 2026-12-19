@@ -30,7 +30,7 @@ export const ClientRefunds: React.FC<{ clientId: string }> = ({ clientId }) => {
         : (
           <div className="space-y-2">
             <RefundNumbers rows={rows} />
-            <NeedsAction rows={rows} today={istToday()} showClient={false} onOpen={(r) => nav(refundHref(clientId, r.fact.arn as string))} />
+            <NeedsAction rows={rows} today={istToday()} showClient={false} className="shadow-none" onOpen={(r) => nav(refundHref(clientId, r.fact.arn as string))} />
             {!rows.some((r) => r.state.group === 'action') && (
               <p className="text-xs text-muted-foreground">Nothing needs action on {plural(rows.length, 'refund')}.</p>
             )}

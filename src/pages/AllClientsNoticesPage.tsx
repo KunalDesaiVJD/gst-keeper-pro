@@ -6,6 +6,9 @@
 // old ?noticeId= links (e-mails, the bell) go there too. Opened from the
 // command centre the list carries dash=1 (the dashboard's notice types only,
 // shown as a removable chip); every row shows its type's reply need.
+// v3 (19 Dec 2026, board NtAll): Add notice is the one primary, Export beside
+// it; five Show tiles filter the list; search and filters sit on the table
+// card's header, the pages at its foot.
 import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,7 +18,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Note } from '@/components/gstr9/ui';
+import { InfoBanner, TableCard } from '@/components/page';
+import { KpiRow, type KpiRowItem } from '@/components/notices/v3/A/KpiRow';
+import { useNoticeShowCounts, type ShowTile } from '@/components/notices/v3/A/useNoticeShowCounts';
 import { WS_BTN } from '@/components/workspace/theme';
 import { NoticesShell } from '@/components/notices/NoticesShell';
 import { NoticeFilterBar } from '@/components/notices/NoticeFilterBar';
@@ -51,6 +56,7 @@ const AllClientsNoticesDesktop: React.FC = () => {
     enabled: params.filter === 'exposure',
     queryFn: () => fetchNoticeSum(params, meId, 'exposure_amount'),
   });
+  const showCounts = useNoticeShowCounts(params, meId);
   const client = useQuery({
     queryKey: ['client-name', params.client],
     enabled: !!params.client,
@@ -105,60 +111,77 @@ const AllClientsNoticesDesktop: React.FC = () => {
 
   const total = list.data?.total ?? 0;
   const heading = `${filterDef(params.filter).title}${client.data?.name ? ` · ${client.data.name}` : ''}`;
+  const sc = showCounts.data;
+  const tile = (key: ShowTile, label: string, hint: string, tone?: KpiRowItem['tone']): KpiRowItem => ({
+    key, label, hint, value: (sc?.[key] ?? 0).toLocaleString('en-IN'), loading: !sc && !showCounts.error,
+    tone: tone && (sc?.[key] ?? 0) > 0 ? tone : 'neutral',
+    active: params.filter === key,
+    // Picking the tile in force again shows every notice (Open) or goes back to Open.
+    onSelect: () => update({ filter: params.filter === key ? (key === 'open' ? 'all' : 'open') : key, page: 1 }),
+  });
+  const tiles: KpiRowItem[] = [
+    tile('open', 'Open notices', 'Not yet closed'),
+    tile('overdue', 'Overdue', 'Reply date passed', 'error'),
+    tile('due7', 'Due in 7 days', 'Not yet replied', 'warn'),
+    tile('unassigned', 'Unassigned', 'No owner yet'),
+    tile('exposure', 'With demand', 'Each dispute counted once'),
+  ];
 
   return (
     <NoticesShell
       section="All notices"
       master
-      actions={canEditNoticeStatus() ? <AddNoticeDialog onSuccess={refresh} /> : undefined}
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold" aria-live="polite">
-          {heading} <span className="text-muted-foreground">· {list.isLoading ? '…' : total.toLocaleString('en-IN')}</span>
-        </h2>
-        {params.client && (
-          <span className="text-xs text-muted-foreground">
-            <Link to={`/notices-company/${params.client}`} className="text-primary hover:underline">Client profile</Link>
-            {' · '}<Link to={`/refunds-all?client=${params.client}`} className="text-primary hover:underline">Refunds</Link>
-            {' · '}<Link to={`/drc03-all?client=${params.client}`} className="text-primary hover:underline">DRC-03</Link>
-          </span>
+      actions={<>
+        {canExportData() && (
+          <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={exporting || !total}>
+            {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />} Export to Excel
+          </Button>
         )}
-      </div>
-      <NoticeFilterBar master params={params} onChange={update} clientName={client.data?.name ?? null}
-        actions={<>
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={() => list.refetch()} aria-label="Refresh"><RefreshCw className="h-3.5 w-3.5" /></Button>
-          {canExportData() && (
-            <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={exporting || !total}>
-              {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />} Export to Excel
-            </Button>
-          )}
-        </>} />
-
-      {list.error ? (
-        <Note tone="warn">Couldn't load the notices: {list.error instanceof Error ? list.error.message : String(list.error)}{' '}
-          <Button variant="link" className="h-auto p-0 text-xs" onClick={() => list.refetch()}>Retry</Button></Note>
-      ) : list.isLoading ? (
-        <div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-      ) : total === 0 ? (
-        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          No notices match. {params.filter !== 'all' && <button type="button" className="text-primary hover:underline" onClick={() => update({ filter: 'all', page: 1 })}>Show all notices</button>}
-        </div>
-      ) : (
-        <>
+        {canEditNoticeStatus() && <AddNoticeDialog onSuccess={refresh} primary />}
+      </>}
+    >
+      <KpiRow items={tiles} label="Show" />
+      <TableCard
+        tabs={<NoticeFilterBar master params={params} onChange={update} clientName={client.data?.name ?? null} />}
+        description={
+          <span className="flex flex-wrap items-baseline gap-x-2" aria-live="polite">
+            <span>{heading} · <span className="font-semibold tabular-nums text-foreground">{list.isLoading ? '…' : total.toLocaleString('en-IN')}</span></span>
+            {params.client && (
+              <span className="text-xs">
+                <Link to={`/notices-company/${params.client}`} className="text-primary hover:underline">Client profile</Link>
+                {' · '}<Link to={`/refunds-all?client=${params.client}`} className="text-primary hover:underline">Refunds</Link>
+                {' · '}<Link to={`/drc03-all?client=${params.client}`} className="text-primary hover:underline">DRC-03</Link>
+              </span>
+            )}
+          </span>
+        }
+        actions={<Button size="icon" variant="outline" className="h-8 w-8" onClick={() => list.refetch()} aria-label="Refresh"><RefreshCw className="h-3.5 w-3.5" /></Button>}
+        banner={params.filter === 'exposure' && total > 0 ? (
+          <InfoBanner lead="Each open dispute is counted once:" action={<Link to="/litigation">See Matters</Link>}>
+            its latest notice carries the demand. The dashboard's exposure also adds open matters' outstanding.
+          </InfoBanner>
+        ) : undefined}
+        footer={total > PAGE_SIZE ? <Pager page={params.page} pageSize={PAGE_SIZE} total={total} onPage={(p) => update({ page: p })} /> : undefined}
+      >
+        {list.error ? (
+          <InfoBanner tone="warn" lead="Couldn't load the notices:"
+            action={<Button variant="link" className="h-auto p-0 text-sm" onClick={() => list.refetch()}>Retry</Button>}>
+            {list.error instanceof Error ? list.error.message : String(list.error)}
+          </InfoBanner>
+        ) : list.isLoading ? (
+          <div className="space-y-2">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
+        ) : total === 0 ? (
+          <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+            No notices match. {params.filter !== 'all' && <button type="button" className="text-primary hover:underline" onClick={() => update({ filter: 'all', page: 1 })}>Show all notices</button>}
+          </div>
+        ) : (
           <NoticeTable rows={list.data?.rows ?? []} canEdit={canEditNoticeStatus()} sort={sortKey} dir={sortDir} onSort={onSort}
             onChanged={refresh} showClient={!params.client}
             loadAll={() => fetchNoticeSelectable(params, meId)} total={total} filterKey={`${listSearch({ ...params, page: 1 })}|${meId}`}
             footerTotal={params.filter === 'exposure' && exposureTotal.data !== undefined
               ? { label: `Total exposure across ${total.toLocaleString('en-IN')} notice${total === 1 ? '' : 's'}`, amount: exposureTotal.data } : null} />
-          {params.filter === 'exposure' && (
-            <p className="text-xs text-muted-foreground">
-              Each open dispute is counted once (its latest notice carries the demand). The dashboard's exposure also adds open
-              matters' outstanding — <Link to="/litigation" className="text-primary underline underline-offset-2">see Matters</Link>.
-            </p>
-          )}
-          <Pager page={params.page} pageSize={PAGE_SIZE} total={total} onPage={(p) => update({ page: p })} />
-        </>
-      )}
+        )}
+      </TableCard>
     </NoticesShell>
   );
 };

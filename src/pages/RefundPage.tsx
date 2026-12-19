@@ -17,7 +17,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ChevronDown, FileText, FolderDown, GitBranch, Info, Loader2, Scale, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, FileText, FolderDown, GitBranch, Info, Loader2, Scale, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -187,7 +187,7 @@ const RefundTimeLimits: React.FC<{ r: RefundRow; today: string; no: number }> = 
     <Part id="limits" no={no} title="Time limits" aside={c.relevantDate ? <>Relevant date about <span className="font-medium text-foreground">{fmtDate(c.relevantDate)}</span></> : undefined}
       info="Estimated from the refund's type and period. Confirm the relevant date on the papers before relying on it.">
       {c.lines.length > 0 && (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {c.lines.map((l) => (
             <li key={l.label} className={cn('rounded-lg border border-l-4 bg-background px-3.5 py-3', EDGE[l.tone])}>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{l.label}</div>
@@ -351,24 +351,29 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
       { label: arn, mono: true },
     ]}>
 
-      {/* 1. What the refund is */}
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="text-sm font-medium text-muted-foreground">{r.fact.client_name ?? 'Client'}</div>
-          <h1 className="font-heading text-xl font-bold leading-tight sm:text-2xl">{typeLong(code)}{period ? <span className="text-muted-foreground"> · {period}</span> : ''}</h1>
-          <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-            <div><dt className="inline text-muted-foreground">Refund </dt><dd className="inline font-mono font-medium">{arn}</dd></div>
-            <div><dt className="inline text-muted-foreground">Filed </dt><dd className="inline font-medium">{fmtDate(r.fact.filed_date)}</dd></div>
-            {place && !place.byFiling && <div><dt className="inline text-muted-foreground">Quarter </dt><dd className="inline font-medium">{fyLabel(place.fy)} Q{place.q}</dd></div>}
-            {r.period?.source === 'ai' && <div className="text-muted-foreground">period read by the AI</div>}
-          </dl>
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <RefundWhenChip r={r} className="px-2 py-1 text-xs" />
-            <TonePill tone={outcome} className="px-2.5 py-1 text-xs" />
-            <span className="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-1 text-xs">
-              <span className="text-muted-foreground">Portal status:</span> <span className="font-semibold">{r.fact.status ?? 'not captured'}</span>
-            </span>
-            {r.caseLink && <StageBadge stage={r.caseLink.stage} since={r.caseLink.stage_changed_at} by={r.caseLink.stage_changed_by} />}
+      {/* 1. What the refund is (v3: back, title and meta on one header) */}
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <Button asChild size="icon" variant="ghost" className="mt-0.5 h-8 w-8 shrink-0" aria-label="Back to the client's refunds">
+            <Link to={`/refunds-all?client=${clientId}`}><ArrowLeft className="h-4 w-4" aria-hidden /></Link>
+          </Button>
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <h1 className="font-heading text-xl font-bold leading-tight">{typeLong(code)}{period ? <span className="text-muted-foreground"> · {period}</span> : ''}</h1>
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{r.fact.client_name ?? 'Client'}</span>
+              <span aria-hidden>·</span><span><span className="inline">Refund </span><span className="inline font-mono font-medium text-foreground">{arn}</span></span>
+              <span aria-hidden>·</span><span><span className="inline">Filed </span><span className="inline font-medium text-foreground">{fmtDate(r.fact.filed_date)}</span></span>
+              {place && !place.byFiling && <><span aria-hidden>·</span><span><span className="sr-only">Quarter </span><span className="inline font-medium text-foreground">{fyLabel(place.fy)} Q{place.q}</span></span></>}
+              {r.period?.source === 'ai' && <><span aria-hidden>·</span><span>period read by the AI</span></>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <RefundWhenChip r={r} className="px-2 py-1 text-xs" />
+              <TonePill tone={outcome} className="px-2.5 py-1 text-xs" />
+              <span className="inline-flex items-center gap-1 rounded-md border bg-muted/40 px-2 py-1 text-xs">
+                <span className="text-muted-foreground">Portal:</span> <span className="font-semibold">{r.fact.status ?? 'not captured'}</span>
+              </span>
+              {r.caseLink && <StageBadge stage={r.caseLink.stage} since={r.caseLink.stage_changed_at} by={r.caseLink.stage_changed_by} />}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -403,7 +408,7 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
 
       {/* 2. Where it stands and what to do, with the money at a glance */}
       <section aria-label={s.open ? 'Next step' : 'Where it stands'}
-        className={cn('grid gap-4 rounded-xl border-2 px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center',
+        className={cn('grid gap-4 rounded-xl border px-4 py-4 sm:px-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center',
           tone === 'action' ? 'border-destructive/50 bg-destructive/[0.04]' : s.open ? 'border-info/40 bg-info/[0.05]' : 'border-border bg-muted/30')}>
         <div className="min-w-0 space-y-1.5">
           <div className={cn('text-xs font-bold uppercase tracking-wider', tone === 'action' ? 'text-destructive-strong' : 'text-muted-foreground')}>{s.open ? 'Next step' : 'Where it stands'}</div>
@@ -434,15 +439,15 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
             <div className={cn('text-sm font-medium', d !== null && d < 0 ? 'text-destructive-strong' : d !== null && d <= 7 ? 'text-warning' : 'text-muted-foreground')}>{dueWords(d).replace('due ', '')}</div>
           </div>
         )}
+        <nav aria-label="On this page" className="flex flex-wrap gap-1.5 border-t pt-3 lg:col-span-2">
+          {parts.map((p, i) => (
+            <a key={p.id} href={`#${p.id}`} className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-[13px] font-medium text-foreground/80 hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span className="text-xs font-bold text-primary">{i + 1}</span>{p.label}
+            </a>
+          ))}
+        </nav>
       </section>
 
-      <nav aria-label="On this page" className="-mt-1 flex flex-wrap gap-1.5">
-        {parts.map((p, i) => (
-          <a key={p.id} href={`#${p.id}`} className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-[13px] font-medium text-foreground/80 hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="text-xs font-bold text-primary">{i + 1}</span>{p.label}
-          </a>
-        ))}
-      </nav>
 
       {r.appeal && <AppealOutcome r={r} clientId={clientId} />}
 
@@ -469,9 +474,10 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
         </div>
       </Part>
 
-      <Part id="steps" no={noOf('steps')} title="Steps"><StepRoad steps={refundSteps(r)} large /></Part>
-
-      <RefundTimeLimits r={r} today={today} no={noOf('limits')} />
+      <div className={cn('grid gap-4', hasLimits && 'xl:grid-cols-2')}>
+        <Part id="steps" no={noOf('steps')} title="Steps" aside="On the portal, oldest first"><StepRoad steps={refundSteps(r)} large /></Part>
+        <RefundTimeLimits r={r} today={today} no={noOf('limits')} />
+      </div>
 
       {/* A refund is not a case (27 October 2026), so its links are kept here: with
           a notice on record the refund has a portal case, and the chain panel links,

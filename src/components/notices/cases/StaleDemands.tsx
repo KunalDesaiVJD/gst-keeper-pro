@@ -5,43 +5,36 @@
 // day; nothing is e-mailed.
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
+import { useStaleDemands } from '@/components/notices/v3/A/staleDemands';
 import { Panel } from '@/components/notices/ui/Panel';
 import { noticeCaseHref } from '@/lib/noticeCases';
 import { fmtDate, fmtInr } from '@/lib/noticeFormat';
 
-interface Stale {
-  id: string; client_name: string | null; form_code: string | null; reference_number: string | null; financial_year: string | null;
-  amount_of_demand: number | null; effective_due: string | null; days_overdue: number | null; due_basis_note: string | null;
-}
 
 export const StaleDemands: React.FC = () => {
-  const q = useQuery({
-    queryKey: ['notice-stale-demands'],
-    staleTime: 5 * 60_000,
-    queryFn: async (): Promise<Stale[]> => {
-      const { data, error } = await supabase.rpc('notice_stale_demands');
-      // Before 20261027100000: nothing to show.
-      if (error) return [];
-      return (data ?? []) as Stale[];
-    },
-  });
+  const q = useStaleDemands();
   const rows = q.data ?? [];
   if (!rows.length) return null;
   return (
-    <Panel title={`Demands with no work recorded · ${rows.length}`}
+    <Panel
+      title={<span className="inline-flex items-center gap-1.5">Demands with no work recorded <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums text-muted-foreground">{rows.length}</span></span>}
       info="Open demands still at New after their date has passed, of at least the amount set in Notices · Settings → Law rules (escalate_demand_rs). Either the work is happening outside the system, or it has been missed: move each to its stage, or reply.">
+      <p className="-mt-1 pb-1 text-xs text-muted-foreground">Orders with tax due and nothing logged</p>
       <ul className="divide-y">
         {rows.slice(0, 10).map((r) => (
-          <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 py-1.5 text-sm">
-            <Link to={noticeCaseHref({ id: r.id })} className="min-w-0 flex-1 font-medium hover:underline">
-              {r.client_name ?? 'Client'} · {r.form_code ?? 'Notice'}{r.financial_year ? ` · FY ${r.financial_year}` : ''}
-              {r.reference_number && <span className="ml-1 font-mono text-[11px] font-normal text-muted-foreground">{r.reference_number}</span>}
+          <li key={r.id}>
+            <Link to={noticeCaseHref({ id: r.id })} className="flex flex-col gap-0.5 py-2 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="truncate text-sm font-semibold">{r.client_name ?? 'Client'}</span>
+                <span className="shrink-0 text-sm font-semibold tabular-nums">{r.amount_of_demand ? fmtInr(r.amount_of_demand) : ''}</span>
+              </span>
+              <span className="truncate text-xs text-muted-foreground">
+                {r.form_code ?? 'Notice'}{r.financial_year ? ` · FY ${r.financial_year}` : ''}
+                {r.reference_number && <> · <span className="font-mono text-[11px]">{r.reference_number}</span></>}
+              </span>
+              <span className="text-xs text-destructive-strong">Due {r.effective_due ? fmtDate(r.effective_due) : '?'}, {r.days_overdue} days ago</span>
+              {r.due_basis_note && <span className="text-[11px] text-muted-foreground">{r.due_basis_note}</span>}
             </Link>
-            <span className="font-semibold">{r.amount_of_demand ? fmtInr(r.amount_of_demand) : ''}</span>
-            <span className="text-xs text-destructive">due {r.effective_due ? fmtDate(r.effective_due) : '?'}, {r.days_overdue} days ago</span>
-            {r.due_basis_note && <span className="basis-full text-[11px] text-muted-foreground">{r.due_basis_note}</span>}
           </li>
         ))}
       </ul>
@@ -49,3 +42,5 @@ export const StaleDemands: React.FC = () => {
     </Panel>
   );
 };
+
+export default StaleDemands;

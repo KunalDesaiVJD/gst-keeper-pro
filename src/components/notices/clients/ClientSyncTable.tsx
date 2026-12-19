@@ -3,15 +3,13 @@
 // the steps of the last run, open notices that link to their list, and a row
 // menu; a card list on phones and a bulk bar that appears only with a selection.
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowUp, Check, Copy, DownloadCloud, MoreHorizontal, RefreshCw, Settings2, Trash2, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowDown, ArrowUp, Building2, Check, Copy, DownloadCloud, List as ListIcon, Pencil, RefreshCw, Settings2, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { RowMenu, type MenuAction } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import { WS_BTN, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR } from '@/components/workspace/theme';
 import { noticesListHref } from '@/lib/noticeQueries';
@@ -199,34 +197,20 @@ export const NextStep: React.FC<{ h: ClientHealth; handlers: RowHandlers; busy: 
   return <span className="text-xs text-muted-foreground">nothing to do</span>;
 };
 
-// Not modal: a modal menu hides the rest of the page from screen readers while its links stay focusable (axe aria-hidden-focus).
-const RowMenu: React.FC<{ h: ClientHealth; handlers: RowHandlers }> = ({ h, handlers }) => (
-  <DropdownMenu modal={false}>
-    <DropdownMenuTrigger asChild>
-      <Button size="icon" variant="ghost" className="h-8 w-8" aria-label={`More for ${h.client.name}`}><MoreHorizontal className="h-4 w-4" /></Button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="end">
-      {handlers.canSync && h.client.gst_user_id && !h.client.notices_sync_excluded && (
-        <DropdownMenuItem onSelect={() => handlers.onSync([h.client.id])}><RefreshCw className="mr-2 h-4 w-4" aria-hidden /> Sync now</DropdownMenuItem>
-      )}
-      {handlers.canSync && h.client.gst_user_id && (
-        <DropdownMenuItem onSelect={() => handlers.onFetchProfile([h.client.id])}><DownloadCloud className="mr-2 h-4 w-4" aria-hidden /> Fetch portal profile</DropdownMenuItem>
-      )}
-      <DropdownMenuItem asChild><Link to={`/notices-portal-sync?tab=log&client=${h.client.id}`}>Sync log for this client</Link></DropdownMenuItem>
-      <DropdownMenuItem asChild><Link to={`/notices-company/${h.client.id}`}>Client profile</Link></DropdownMenuItem>
-      {handlers.canEditClients && <DropdownMenuItem onSelect={() => handlers.onSetting([h])}><Settings2 className="mr-2 h-4 w-4" aria-hidden /> Sync setting…</DropdownMenuItem>}
-      {handlers.canEditClients && <DropdownMenuItem asChild><Link to={`/edit-client/${h.client.id}`}>Edit client</Link></DropdownMenuItem>}
-      {handlers.canDelete && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className="text-destructive-strong focus:text-destructive-strong" onSelect={() => handlers.onDelete(h)}>
-            <Trash2 className="mr-2 h-4 w-4" aria-hidden /> Delete client…
-          </DropdownMenuItem>
-        </>
-      )}
-    </DropdownMenuContent>
-  </DropdownMenu>
-);
+/** The row's menu (v3 kit): everything past the next step; Delete last, in red. */
+const ClientRowMenu: React.FC<{ h: ClientHealth; handlers: RowHandlers }> = ({ h, handlers }) => {
+  const navigate = useNavigate();
+  const items: MenuAction[] = [
+    { key: 'sync', label: 'Sync now', icon: <RefreshCw />, hidden: !(handlers.canSync && h.client.gst_user_id && !h.client.notices_sync_excluded), onSelect: () => handlers.onSync([h.client.id]) },
+    { key: 'profile', label: 'Fetch portal profile', icon: <DownloadCloud />, hidden: !(handlers.canSync && h.client.gst_user_id), onSelect: () => handlers.onFetchProfile([h.client.id]) },
+    { key: 'log', label: 'Sync log for this client', icon: <ListIcon />, onSelect: () => navigate(`/notices-portal-sync?tab=log&client=${h.client.id}`) },
+    { key: 'client', label: 'Client profile', icon: <Building2 />, onSelect: () => navigate(`/notices-company/${h.client.id}`) },
+    { key: 'setting', label: 'Sync setting…', icon: <Settings2 />, hidden: !handlers.canEditClients, onSelect: () => handlers.onSetting([h]) },
+    { key: 'edit', label: 'Edit client', icon: <Pencil />, hidden: !handlers.canEditClients, onSelect: () => navigate(`/edit-client/${h.client.id}`) },
+    { key: 'delete', label: 'Delete client…', icon: <Trash2 />, destructive: true, hidden: !handlers.canDelete, onSelect: () => handlers.onDelete(h) },
+  ];
+  return <RowMenu items={items} heading={h.client.name} label={`More for ${h.client.name}`} />;
+};
 
 /** GSTIN and owner under the name; the owner changes in place (U-50-6). */
 const ClientSub: React.FC<{ h: ClientHealth; handlers: RowHandlers }> = ({ h, handlers }) => (
@@ -280,7 +264,7 @@ export const ClientSyncTable: React.FC<{
                 <Link to={`/notices-company/${h.client.id}`} className="block break-words text-sm font-semibold hover:underline">{h.client.name}</Link>
                 <ClientSub h={h} handlers={handlers} />
               </div>
-              <RowMenu h={h} handlers={handlers} />
+              <ClientRowMenu h={h} handlers={handlers} />
             </div>
             <div className="mt-2 space-y-1.5">
               <StatusCell h={h} run={failRuns.get(h.client.id)} started={started} />
@@ -303,7 +287,7 @@ export const ClientSyncTable: React.FC<{
                   <Checkbox checked={allOn} onCheckedChange={(v) => setSelected(v ? new Set(ids) : new Set())} aria-label="Select every client on this page" />
                 </th>
               )}
-              <SortHead label="Client" k="client" sort={sort} dir={dir} onSort={onSort} />
+              <SortHead label="Client" k="client" sort={sort} dir={dir} onSort={onSort} className="left-0 z-20" />
               <SortHead label="Last good pull" k="pull" sort={sort} dir={dir} onSort={onSort} />
               <th scope="col" className={WS_TH}>Status</th>
               <th scope="col" className={WS_TH}>Steps</th>
@@ -318,7 +302,7 @@ export const ClientSyncTable: React.FC<{
                 {canSelect && (
                   <td className={WS_TD}><Checkbox checked={selected.has(h.client.id)} onCheckedChange={(v) => toggle(h.client.id, !!v)} aria-label={`Select ${h.client.name}`} /></td>
                 )}
-                <td className={cn(WS_TD, 'max-w-[15rem]')}>
+                <td className={cn(WS_TD, 'sticky left-0 z-[1] max-w-[15rem] bg-card')}>
                   <Link to={`/notices-company/${h.client.id}`} className="block truncate font-medium hover:underline">{h.client.name}</Link>
                   <ClientSub h={h} handlers={handlers} />
                 </td>
@@ -327,7 +311,7 @@ export const ClientSyncTable: React.FC<{
                 <td className={WS_TD}><StepChips h={h} /></td>
                 <td className={cn(WS_TD, 'whitespace-nowrap')}><OpenCell h={h} c={counts.get(h.client.id)} /></td>
                 <td className={cn(WS_TD, 'whitespace-nowrap')}><NextStep h={h} handlers={handlers} busy={busy} /></td>
-                <td className={WS_TD}><RowMenu h={h} handlers={handlers} /></td>
+                <td className={WS_TD}><ClientRowMenu h={h} handlers={handlers} /></td>
               </tr>
             ))}
           </tbody>

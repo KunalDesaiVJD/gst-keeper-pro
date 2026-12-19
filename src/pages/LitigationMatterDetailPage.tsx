@@ -10,15 +10,16 @@ import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CalendarClock, ChevronDown, FileText, Gavel, IndianRupee, MoreHorizontal, Pencil, RefreshCw, RotateCcw, Scale, Upload, UserPlus, XCircle,
+  CalendarClock, ChevronDown, FileText, Gavel, IndianRupee, Pencil, RefreshCw, RotateCcw, Scale, Upload, UserPlus, XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note } from '@/components/gstr9/ui';
+import { Note } from '@/components/gstr9/ui';
+import { InfoBanner, KpiStrip, MoreMenu, type KpiItem, type MenuAction } from '@/components/page';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import { WS_BTN, WS_PAGE } from '@/components/workspace/theme';
 import { NoticesShell } from '@/components/notices/NoticesShell';
@@ -171,6 +172,35 @@ const LitigationMatterDetailDesktop: React.FC = () => {
     return upcoming ? { hint: `Prepare for ${fmtDateTime(upcoming.scheduled_at)}.`, button: b('Prepare hearing', () => setTab('hearings'), CalendarClock) } : { hint: 'Record the appeal order when it comes.', button: b('Record order', () => setDialog('order'), Gavel) };
   })();
 
+  // v3: past Fix a hearing and Record payment, the rest in More; Close the matter last, in red.
+  const moreItems: MenuAction[] = [
+    { key: 'reply', label: 'Record reply filed', icon: <FileText />, hidden: closed, onSelect: () => setDialog('reply') },
+    { key: 'order', label: 'Record order', icon: <Gavel />, hidden: closed, onSelect: () => setDialog('order') },
+    { key: 'edit', label: 'Edit details and dates', icon: <Pencil />, hidden: closed, onSelect: () => setDialog('edit') },
+    { key: 'demand', label: 'Edit demand', icon: <IndianRupee />, hidden: closed, onSelect: () => setDialog('demand') },
+    { key: 'docs', label: 'Upload documents', icon: <Upload />, hidden: closed, onSelect: () => setTab('documents') },
+    { key: 'reopen', label: 'Reopen', icon: <RotateCcw />, hidden: !closed, onSelect: () => setDialog('reopen') },
+    { key: 'close', label: 'Close the matter', icon: <XCircle />, hidden: closed, destructive: true, onSelect: () => setDialog('close') },
+  ];
+  const moneyTiles: KpiItem[] = [
+    {
+      key: 'demand', label: 'Demand', value: money.recorded ? fmtInr(money.demand) : 'Not recorded',
+      hint: money.recorded ? `tax ${fmtInr(money.tax)} · interest ${fmtInr(money.interest)} · penalty ${fmtInr(money.penalty)}${money.cess ? ` · cess ${fmtInr(money.cess)}` : ''}`
+        : edit ? <button type="button" className="text-primary underline underline-offset-2" onClick={() => setDialog('demand')}>Add it from the notice or order</button> : 'no amount entered',
+    },
+    { key: 'paid', label: 'Paid', value: fmtInr(money.paid), hint: money.refunded ? `refunded ${fmtInr(money.refunded)}` : plural(ws.payments.filter((p) => p.kind !== 'pre_deposit').length, 'payment') },
+    {
+      key: 'pre', label: 'Pre-deposit', value: fmtInr(money.preDeposit),
+      hint: need && need.tax > 0 ? `${fmtInr(need.required)} required (${need.p107}% of tax)` : 'needed only to appeal',
+      tone: need && need.tax > 0 ? (money.preDeposit >= need.required ? 'ok' : 'warn') : 'neutral',
+    },
+    {
+      key: 'out', label: 'Outstanding', value: money.recorded ? fmtInr(money.outstanding) : '—',
+      tone: !money.recorded ? 'neutral' : closed || money.outstanding === 0 ? 'ok' : 'error',
+      hint: money.recorded ? `${fmtInr(money.demand)} less ${fmtInr(money.paid)} paid less ${fmtInr(money.preDeposit)} pre-deposit` : 'demand not recorded',
+    },
+  ];
+
   const counts: Record<Tab, number> = {
     notices: ws.notices.length, hearings: ws.hearings.length, payments: ws.payments.length,
     documents: ws.documents.length + ws.notices.filter((n) => n.pdf_url).length + ws.folder.reduce((s, f) => s + (Array.isArray(f.attachments) ? f.attachments.length : 0), 0),
@@ -185,6 +215,9 @@ const LitigationMatterDetailDesktop: React.FC = () => {
       { label: m.matter_no, mono: true },
     ]}>
       <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary" aria-hidden>
+          <Gavel className="h-4 w-4" />
+        </div>
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="break-words font-heading text-lg font-bold leading-tight sm:text-xl">{m.title || lifecycleLabel(m.lifecycle)}</h1>
           <p className="text-xs text-muted-foreground">
@@ -231,55 +264,27 @@ const LitigationMatterDetailDesktop: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           {edit && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => { setHearing(null); setDialog('hearing'); }}><CalendarClock className="h-3.5 w-3.5" aria-hidden /> Fix a hearing</Button>}
           {edit && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setDialog('payment')}><IndianRupee className="h-3.5 w-3.5" aria-hidden /> Record payment</Button>}
-          {canEdit && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className={WS_BTN}><MoreHorizontal className="h-3.5 w-3.5" aria-hidden /> More</Button></DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {!closed && <DropdownMenuItem onSelect={() => setDialog('reply')}><FileText className="mr-2 h-4 w-4" aria-hidden /> Record reply filed</DropdownMenuItem>}
-                {!closed && <DropdownMenuItem onSelect={() => setDialog('order')}><Gavel className="mr-2 h-4 w-4" aria-hidden /> Record order</DropdownMenuItem>}
-                {!closed && <DropdownMenuItem onSelect={() => setDialog('edit')}><Pencil className="mr-2 h-4 w-4" aria-hidden /> Edit details and dates</DropdownMenuItem>}
-                {!closed && <DropdownMenuItem onSelect={() => setDialog('demand')}><IndianRupee className="mr-2 h-4 w-4" aria-hidden /> Edit demand</DropdownMenuItem>}
-                {!closed && <DropdownMenuItem onSelect={() => setTab('documents')}><Upload className="mr-2 h-4 w-4" aria-hidden /> Upload documents</DropdownMenuItem>}
-                <DropdownMenuSeparator />
-                {closed
-                  ? <DropdownMenuItem onSelect={() => setDialog('reopen')}><RotateCcw className="mr-2 h-4 w-4" aria-hidden /> Reopen</DropdownMenuItem>
-                  : <DropdownMenuItem onSelect={() => setDialog('close')}><XCircle className="mr-2 h-4 w-4" aria-hidden /> Close the matter</DropdownMenuItem>}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
+          {canEdit && <MoreMenu items={moreItems} label="More for this matter" className="h-8 w-8" />}
           {step.button}
         </div>
       </header>
 
       {closed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-          <span>
-            <span className="font-semibold">Closed {fmtDate(istDate(m.closed_at ?? last?.changed_at ?? null))}</span>
-            {closedEvent?.actor_name ? ` by ${closedEvent.actor_name}` : ''}
-            {m.closed_reason ? ` · ${matterCloseText(m.closed_reason)}` : ''}
-            <span className="block text-xs text-foreground/70">Read-only while closed — reopen it to change anything.</span>
-          </span>
-          {canEdit && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setDialog('reopen')}><RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reopen</Button>}
-        </div>
+        <InfoBanner
+          lead={`Closed ${fmtDate(istDate(m.closed_at ?? last?.changed_at ?? null))}${closedEvent?.actor_name ? ` by ${closedEvent.actor_name}` : ''}${m.closed_reason ? ` · ${matterCloseText(m.closed_reason)}` : ''}.`}
+          action={canEdit ? <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setDialog('reopen')}><RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reopen</Button> : undefined}
+        >
+          Read-only while closed: reopen it to change anything.
+        </InfoBanner>
       )}
-      {!canEdit && <Note tone="info">You can read this matter. Changing it needs the "Edit notice status" permission — ask a GST manager.</Note>}
+      {!canEdit && <InfoBanner lead="You can read this matter.">Changing it needs the "Edit notice status" permission; ask a GST manager.</InfoBanner>}
 
       <StageRail stage={stage} visited={rail} since={last?.changed_at ?? m.created_at} by={nameOf(last?.changed_by ?? null)} closeReason={m.closed_reason ? matterCloseText(m.closed_reason) : null}
         replyDate={ws.notices.map((n) => n.reply_date).filter(Boolean).sort().pop() ?? null}
         hearingDate={ws.hearings.filter((h) => h.outcome).map((h) => istDate(h.scheduled_at)).pop() ?? null}
         orderDate={ws.notices.map((n) => n.order_date).filter(Boolean).sort().pop() ?? null} />
 
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <KpiTile label="Demand" value={money.recorded ? fmtInr(money.demand) : 'Not recorded'}
-          hint={money.recorded ? `tax ${fmtInr(money.tax)} · interest ${fmtInr(money.interest)} · penalty ${fmtInr(money.penalty)}${money.cess ? ` · cess ${fmtInr(money.cess)}` : ''}`
-            : edit ? <button type="button" className="text-primary underline underline-offset-2" onClick={() => setDialog('demand')}>Add it from the notice or order</button> : 'no amount entered'} />
-        <KpiTile label="Paid" value={fmtInr(money.paid)} hint={money.refunded ? `refunded ${fmtInr(money.refunded)}` : plural(ws.payments.filter((p) => p.kind !== 'pre_deposit').length, 'payment')} />
-        <KpiTile label="Pre-deposit" value={fmtInr(money.preDeposit)}
-          hint={need && need.tax > 0 ? `${fmtInr(need.required)} required (${need.p107}% of tax)` : 'needed only to appeal'} tone={need && need.tax > 0 ? (money.preDeposit >= need.required ? 'ok' : 'warn') : 'neutral'} />
-        <KpiTile label="Outstanding" value={money.recorded ? fmtInr(money.outstanding) : '—'}
-          tone={!money.recorded ? 'neutral' : closed || money.outstanding === 0 ? 'ok' : 'error'}
-          hint={money.recorded ? `${fmtInr(money.demand)} − ${fmtInr(money.paid)} paid − ${fmtInr(money.preDeposit)} pre-deposit` : 'demand not recorded'} />
-      </div>
+      <KpiStrip items={moneyTiles} />
 
       <MatterFacts ws={ws} hint={step.hint} canEdit={edit} onChanged={reload} />
 
