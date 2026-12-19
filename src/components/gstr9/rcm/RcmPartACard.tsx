@@ -5,6 +5,7 @@ import { FY_MONTHS, type Formulas, type MonthKey, type ValTax } from '@/lib/gstr
 import { SheetGrid, type GridColumn } from '../grid/SheetGrid';
 import { moneyCol } from '../grid/columns';
 import { fmtMoney } from '../grid/money';
+import { InfoBanner } from '@/components/page';
 import { Note, SectionCard, SourceChip } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { monthLabel, RCM_GRID_MAX_HEIGHT, useGoToStep } from './rcmShared';
@@ -107,13 +108,19 @@ const RcmPartACard: React.FC = () => {
         </Note>
       )}
       {W.partASource === 'none' && (
-        <Note tone="warn">
-          No RCM figure from the portal yet. Fetch the as-filed GSTR-3B (or the GSTR-9 system-computed figures) in{' '}
-          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => goTo('portal', { portaltab: 'gstr3b' })}>
-            Portal data
-          </Button>
+        <InfoBanner
+          tone="warn"
+          className="py-1.5 text-xs"
+          lead="No RCM figure from the portal yet."
+          action={
+            <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => goTo('portal', { portaltab: 'gstr3b' })}>
+              Portal data
+            </Button>
+          }
+        >
+          Fetch the as-filed GSTR-3B (or the GSTR-9 system-computed figures) in Portal data
           {canEditSource ? ', or type 3.1(d) month by month on its As-filed GSTR-3B tab.' : '.'}
-        </Note>
+        </InfoBanner>
       )}
       <SheetGrid<PartARow>
         label="RCM Part A — as per GST portal"
