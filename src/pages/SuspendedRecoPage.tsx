@@ -2,8 +2,10 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FileText, Save, Loader2, FileSpreadsheet, Trash2, Upload, Info, Edit3, RefreshCw } from 'lucide-react';
+import { FileText, Save, Loader2, Trash2, Upload, Info, Edit3, CloudDownload, Download, ArrowRight } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ContextBar, SaveStamp, KpiStrip, MoreMenu, InfoBanner, TableCard, NextStepCard, type MenuAction } from '@/components/page';
+import { useLocation } from 'react-router-dom';
 import { ChangeHistoryButton } from '@/components/history/ChangeHistoryButton';
 import ClearDataDialog from '@/components/dialogs/ClearDataDialog';
 import SuspendedRecoOverrideDialog from '@/components/dialogs/SuspendedRecoOverrideDialog';
@@ -21,7 +23,6 @@ import { toast } from 'sonner';
 import { parseElectronicCreditCsv, previousPeriodMonthKey, formatPeriodLabel } from '@/utils/parseElectronicCreditCsv';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, Note } from '@/components/gstr9/ui';
 import {
   WS_PAGE, WS_BTN, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL, WS_FILTER_LABEL, WS_CONTROL, WS_CELL_INPUT,
 } from '@/components/workspace/theme';
@@ -39,6 +40,28 @@ import { noPortalLinkToast } from '@/lib/portalLinkToast';
 /** Dense workspace table; the last column drops its right rule (the wrapper draws it). */
 const TABLE_CLS = cn(WS_TABLE, '[&_tr>*:last-child]:border-r-0');
 
+/** A one-line banner whose full explanation opens under it (v3: long help behind a link, every word kept). */
+const HelpBanner: React.FC<{ lead: React.ReactNode; summary: React.ReactNode; linkLabel?: string; children: React.ReactNode }> = ({
+  lead, summary, linkLabel = 'Why', children,
+}) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-1">
+      <InfoBanner
+        lead={lead}
+        action={
+          <button type="button" className="underline" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+            {open ? 'Hide' : linkLabel}
+          </button>
+        }
+      >
+        {summary}
+      </InfoBanner>
+      {open && <p className="rounded-lg border bg-muted/30 px-3.5 py-2 text-xs leading-relaxed text-muted-foreground">{children}</p>}
+    </div>
+  );
+};
+
 const SCOPE = recoScope('suspended');
 
 interface Client {
@@ -50,6 +73,8 @@ interface Client {
 
 const SuspendedRecoPage: React.FC = () => {
   const { user, can, isStaffRole, canManualOverride, canExportData, canClearData } = useAuth();
+  // A tab of the 2B and RCM page (its header row is the wrapper's), or its own route.
+  const embeddedInTabs = useLocation().pathname !== '/suspended-reco';
   const { selectedMonth, setSelectedMonth } = useMonth();
   const { selectedClientId, setSelectedClientId } = useClient();
   const [clients, setClients] = useState<Client[]>([]);
@@ -761,83 +786,59 @@ const SuspendedRecoPage: React.FC = () => {
     </>
   );
 
+  const handleExportExcel = () => {
+    if (!canExportData()) { toast.error('Needs the Export data permission — ask a GST Manager to add it to your position'); return; }
+    if (!selectedClientData) return;
+    exportSuspendedRecoToExcel({
+      clientName: selectedClientData.name,
+      clientGstin: selectedClientData.gstin,
+      month: selectedMonth,
+      openingCgst, openingSgst, openingIgst,
+      portalCgst, portalSgst, portalIgst,
+      booksCgst, booksSgst, booksIgst,
+      diffCgst, diffSgst, diffIgst,
+      openingSource: exportOpeningSource(),
+    });
+    toast.success('Excel exported successfully');
+  };
+
+  const moreActions: MenuAction[] = [
+    {
+      key: 'export',
+      label: 'Export Excel',
+      icon: <Download />,
+      onSelect: handleExportExcel,
+      hidden: !selectedClientId,
+      disabled: !canExportData(),
+      reason: 'Needs the Export data permission — ask a GST Manager to add it to your position',
+    },
+    {
+      key: 'clear',
+      label: 'Clear Data',
+      icon: <Trash2 />,
+      onSelect: () => setShowClearData(true),
+      destructive: true,
+      hidden: !(canClearData() && selectedClientId),
+    },
+  ];
+
   return (
     <div className={WS_PAGE}>
-      {/* Header */}
-      <PageHeader
-        compact
-        embedded
-        title="Suspended Reconciliation"
-        subtitle="Compare portal figures with books data"
-        icon={<FileText />}
-        actions={
+      {/* Header: on the 2B and RCM page this is a tab, whose header row is the wrapper's. */}
+      {!embeddedInTabs && (
+        <PageHeader
+          compact
+          title="Suspended Reconciliation"
+          subtitle="Compare portal figures with books data"
+          icon={<FileText />}
+        />
+      )}
+
+      {/* One context bar: Client, Month, the save stamp and the page's actions (Pull is the primary). */}
+      <ContextBar
+        pickers={
           <>
-            <ChangeHistoryButton page="suspended" clientId={selectedClientId} month={selectedMonth} />
-            {selectedClientId && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={pullLedgers}
-                disabled={!selectedClientId || !selectedMonth}
-                className={cn(WS_BTN, !extReady && 'text-muted-foreground')}
-                title={extReady
-                  ? 'Pull the opening balance from the portal ledgers (via the browser extension)'
-                  : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Pull
-              </Button>
-            )}
-
-            {selectedClientId && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={WS_BTN}
-                disabled={!canExportData()}
-                title={canExportData() ? undefined : 'Needs the Export data permission — ask a GST Manager to add it to your position'}
-                onClick={() => {
-                if (!canExportData()) { toast.error('Needs the Export data permission — ask a GST Manager to add it to your position'); return; }
-                if (!selectedClientData) return;
-                exportSuspendedRecoToExcel({
-                  clientName: selectedClientData.name,
-                  clientGstin: selectedClientData.gstin,
-                  month: selectedMonth,
-                  openingCgst, openingSgst, openingIgst,
-                  portalCgst, portalSgst, portalIgst,
-                  booksCgst, booksSgst, booksIgst,
-                  diffCgst, diffSgst, diffIgst,
-                  openingSource: exportOpeningSource(),
-                });
-                toast.success('Excel exported successfully');
-              }}>
-                <FileSpreadsheet className="h-3.5 w-3.5" />
-                Export Excel
-              </Button>
-            )}
-
-            {isStaff && (
-              <Button size="sm" className={WS_BTN} onClick={handleSave} disabled={isSaving || !selectedClientId || isLoading || !!loadError}>
-                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                Save Changes
-              </Button>
-            )}
-
-            {canClearData() && selectedClientId && (
-              <Button variant="destructive" size="sm" className={WS_BTN} onClick={() => setShowClearData(true)}>
-                <Trash2 className="h-3.5 w-3.5" />
-                Clear Data
-              </Button>
-            )}
-          </>
-        }
-      />
-
-      {/* Controls: one labelled toolbar. */}
-      <Card>
-        <CardContent className="px-3 py-2">
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="w-full min-w-0 space-y-0.5 sm:w-72">
+            <label className="flex w-full min-w-0 items-center gap-1.5 sm:w-72">
               <span className={WS_FILTER_LABEL}>Client</span>
               <SearchableSelect
                 options={clients.map(c => ({
@@ -851,31 +852,57 @@ const SuspendedRecoPage: React.FC = () => {
                 searchPlaceholder="Type to search clients..."
                 emptyText="No clients found."
                 disabled={!isStaff && clients.length <= 1}
-                className={WS_CONTROL}
+                className={cn(WS_CONTROL, 'min-w-0 flex-1')}
               />
             </label>
-            <label className="w-40 min-w-0 space-y-0.5">
+            <label className="flex w-48 min-w-0 items-center gap-1.5">
               <span className={WS_FILTER_LABEL}>Month</span>
               <SearchableMonthSelect
                 options={generateMonthOptions}
                 value={selectedMonth}
                 onValueChange={setSelectedMonth}
                 placeholder="Select Month"
-                className={WS_CONTROL}
+                className={cn(WS_CONTROL, 'min-w-0 flex-1')}
               />
             </label>
-            {lastSavedBy && (
-              <p className="ml-auto self-center text-[11px] text-muted-foreground">
-                Last saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
-                {lastSavedBy.role && <span className="text-muted-foreground"> ({lastSavedBy.role})</span>}
-                {lastSavedBy.time && (
-                  <> on {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</>
-                )}
-              </p>
+          </>
+        }
+        stamp={lastSavedBy ? (
+          <SaveStamp>
+            Last saved by <span className="font-medium text-foreground">{lastSavedBy.name}</span>
+            {lastSavedBy.role && <span> ({lastSavedBy.role})</span>}
+            {lastSavedBy.time && (
+              <> on {new Date(lastSavedBy.time).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} {new Date(lastSavedBy.time).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</>
             )}
-          </div>
-        </CardContent>
-      </Card>
+          </SaveStamp>
+        ) : undefined}
+        actions={
+          <>
+            <ChangeHistoryButton page="suspended" clientId={selectedClientId} month={selectedMonth} />
+            {isStaff && (
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={handleSave} disabled={isSaving || !selectedClientId || isLoading || !!loadError}>
+                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save Changes
+              </Button>
+            )}
+            {selectedClientId && (
+              <Button
+                size="sm"
+                onClick={pullLedgers}
+                disabled={!selectedClientId || !selectedMonth}
+                className={cn(WS_BTN, !extReady && 'opacity-80')}
+                title={extReady
+                  ? 'Pull the opening balance from the portal ledgers (via the browser extension)'
+                  : 'GST Keeper extension not detected yet — install/enable it and reload this page'}
+              >
+                <CloudDownload className="h-3.5 w-3.5" />
+                Pull from portal
+              </Button>
+            )}
+            <MoreMenu items={moreActions} />
+          </>
+        }
+      />
 
       {!selectedClientId ? (
         <Card>
@@ -892,24 +919,47 @@ const SuspendedRecoPage: React.FC = () => {
       ) : (
         <>
           {loadError && (
-            <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-              The figures of this month could not be read ({loadError}). Reload the page; until then nothing here can be saved.
-            </div>
+            <InfoBanner tone="error" lead="The figures of this month could not be read.">
+              ({loadError}) Reload the page; until then nothing here can be saved.
+            </InfoBanner>
           )}
           {/* Headline tiles: the four totals from the table below. */}
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <KpiTile label="Opening balance · portal" value={formatNumber(openingTotal)} hint={`CGST ${formatNumber(openingCgst)} · SGST ${formatNumber(openingSgst)} · IGST ${formatNumber(openingIgst)}`} />
-            <KpiTile label="Current total · suspended reco" value={formatNumber(portalTotal)} hint={`CGST ${formatNumber(portalCgst)} · SGST ${formatNumber(portalSgst)} · IGST ${formatNumber(portalIgst)}`} />
-            <KpiTile label="Closing balance · books" value={formatNumber(booksTotal)} hint={`CGST ${formatNumber(booksCgst)} · SGST ${formatNumber(booksSgst)} · IGST ${formatNumber(booksIgst)}`} />
-            <KpiTile
-              label="Difference"
-              value={formatNumber(diffTotal)}
-              hint={diffTallies ? 'Reconciled' : diffTotal === 0 ? 'Heads differ: each must tally' : 'Opening + current − books'}
-              tone={diffTallies ? 'ok' : 'error'}
-            />
-          </div>
+          <KpiStrip
+            items={[
+              { key: 'opening', label: 'Opening balance · portal', value: formatNumber(openingTotal), hint: `CGST ${formatNumber(openingCgst)} · SGST ${formatNumber(openingSgst)} · IGST ${formatNumber(openingIgst)}` },
+              { key: 'current', label: 'Current total · suspended reco', value: formatNumber(portalTotal), hint: `CGST ${formatNumber(portalCgst)} · SGST ${formatNumber(portalSgst)} · IGST ${formatNumber(portalIgst)}` },
+              { key: 'books', label: 'Closing balance · books', value: formatNumber(booksTotal), hint: `CGST ${formatNumber(booksCgst)} · SGST ${formatNumber(booksSgst)} · IGST ${formatNumber(booksIgst)}` },
+              {
+                key: 'diff',
+                label: 'Difference',
+                value: formatNumber(diffTotal),
+                hint: diffTallies ? 'Reconciled' : diffTotal === 0 ? 'Heads differ: each must tally' : 'Opening + current − books',
+                tone: diffTallies ? 'ok' : 'error',
+              },
+            ]}
+          />
 
           {/* Suspended Reconciliation Table */}
+          <TableCard
+            title={
+              <>
+                Suspended reconciliation
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <button type="button" className="inline-flex items-center text-muted-foreground hover:text-foreground" aria-label="How the difference is worked">
+                      <Info className="h-3.5 w-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent className="max-w-xs text-xs font-normal" align="start">
+                    Opening balance as per portal + current total − closing balance as per books, per head.
+                  </PopoverContent>
+                </Popover>
+              </>
+            }
+            filters={selectedClientData?.gstin ? (
+              <span className="text-xs text-muted-foreground">GSTIN <span className="font-mono text-foreground">{selectedClientData.gstin}</span></span>
+            ) : undefined}
+          >
           <div className="overflow-x-auto rounded-md border bg-card">
             <table className={cn(TABLE_CLS, 'min-w-[640px]')} aria-label="Suspended reconciliation">
               <thead>
@@ -1066,9 +1116,9 @@ const SuspendedRecoPage: React.FC = () => {
                   </td>
                   {useNewFlow ? (
                     <>
-                      <td className={cn(WS_TD_NUM, 'bg-accent/30')}>{formatNumber(openingCgst)}</td>
-                      <td className={cn(WS_TD_NUM, 'bg-accent/30')}>{formatNumber(openingSgst)}</td>
-                      <td className={cn(WS_TD_NUM, 'bg-accent/30')}>{formatNumber(openingIgst)}</td>
+                      <td className={WS_TD_NUM}>{formatNumber(openingCgst)}</td>
+                      <td className={WS_TD_NUM}>{formatNumber(openingSgst)}</td>
+                      <td className={WS_TD_NUM}>{formatNumber(openingIgst)}</td>
                     </>
                   ) : (
                     <>
@@ -1092,9 +1142,9 @@ const SuspendedRecoPage: React.FC = () => {
                         : '(4B(2)(i) + 4B(2)(ii)) − (5.4 + 5.5 + 4(D) 1.2)'}
                     </p>
                   </td>
-                  <td className={cn(WS_TD_NUM, 'bg-accent/50')}>{formatNumber(portalCgst)}</td>
-                  <td className={cn(WS_TD_NUM, 'bg-accent/50')}>{formatNumber(portalSgst)}</td>
-                  <td className={cn(WS_TD_NUM, 'bg-accent/50')}>{formatNumber(portalIgst)}</td>
+                  <td className={WS_TD_NUM}>{formatNumber(portalCgst)}</td>
+                  <td className={WS_TD_NUM}>{formatNumber(portalSgst)}</td>
+                  <td className={WS_TD_NUM}>{formatNumber(portalIgst)}</td>
                   <td className={cn(WS_TD_NUM, 'bg-muted/30 font-medium')}>
                     {formatNumber(portalTotal)}
                   </td>
@@ -1123,9 +1173,9 @@ const SuspendedRecoPage: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <td className={cn(WS_TD_NUM, 'bg-accent/50')}>{formatNumber(booksCgst)}</td>
-                      <td className={cn(WS_TD_NUM, 'bg-accent/50')}>{formatNumber(booksSgst)}</td>
-                      <td className={cn(WS_TD_NUM, 'bg-accent/50')}>{formatNumber(booksIgst)}</td>
+                      <td className={WS_TD_NUM}>{formatNumber(booksCgst)}</td>
+                      <td className={WS_TD_NUM}>{formatNumber(booksSgst)}</td>
+                      <td className={WS_TD_NUM}>{formatNumber(booksIgst)}</td>
                     </>
                   )}
                   <td className={cn(WS_TD_NUM, 'bg-muted/30 font-medium')}>
@@ -1135,7 +1185,14 @@ const SuspendedRecoPage: React.FC = () => {
 
                 {/* Difference Row: Opening + Current - Books */}
                 <tr className={WS_TR_TOTAL}>
-                  <td className={cn(WS_TD, 'border-b-0')}>Difference</td>
+                  <td className={cn(WS_TD, 'border-b-0')}>
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      Difference
+                      <Badge variant={diffTallies ? 'success' : 'destructive'} className="px-1.5 text-[10px] font-medium">
+                        {diffTallies ? 'Reconciled' : 'Difference'}
+                      </Badge>
+                    </span>
+                  </td>
                   <td className={cn(WS_TD_NUM, 'border-b-0', diffCgst !== 0 && 'text-destructive-strong')}>{formatNumber(diffCgst)}</td>
                   <td className={cn(WS_TD_NUM, 'border-b-0', diffSgst !== 0 && 'text-destructive-strong')}>{formatNumber(diffSgst)}</td>
                   <td className={cn(WS_TD_NUM, 'border-b-0', diffIgst !== 0 && 'text-destructive-strong')}>{formatNumber(diffIgst)}</td>
@@ -1144,15 +1201,29 @@ const SuspendedRecoPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          </TableCard>
 
           {useNewFlow && <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} />}
 
-          <Note>
+          <HelpBanner
+            lead={useNewFlow ? 'Manual entry rules.' : 'How it is worked.'}
+            summary={useNewFlow
+              ? 'From Jun-26 a difference of ₹10 or less in a head reads as 0, and the opening comes only from the portal pull.'
+              : 'Difference = opening balance as per portal + current total − closing balance as per books.'}
+            linkLabel="More"
+          >
             Difference = opening balance as per portal + current total − closing balance as per books.
             {useNewFlow && ' From the Jun-26 return period, a difference of ₹10 or less in a tax head reads as 0.'}
             {useNewFlow && ' From Jun-26 the opening comes only from the portal pull; anyone holding Allow a manual upload (Roles & Responsibilities) may allow a manual entry when a pull cannot be done.'}
             {noItc && ' No-ITC builder: the current total is read from ITC Summary, the books closing may be typed, and a difference does not block the GSTR-3B push (the pull is still needed).'}
-          </Note>
+          </HelpBanner>
+
+          <NextStepCard
+            to="/itc-summary"
+            icon={<ArrowRight />}
+            title={`ITC Summary${selectedMonth ? ` for ${selectedMonth}` : ''}`}
+            description="Reversal and reclaim from the 2B reconciliation are linked into 4B(2) and 5.4."
+          />
         </>
       )}
 
