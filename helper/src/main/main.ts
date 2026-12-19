@@ -338,34 +338,160 @@ async function removeExtra(x: ExtHost) {
 }
 
 // ---------------------------------------------------------------- updates
+// Updates come first from this firm's own Supabase Storage (public bucket
+// helper-releases, filled by .github/workflows/helper-release.yml next to the
+// GitHub Release): the Helper reaches that address already for the CAPTCHA key,
+// and office networks often drop GitHub (net::ERR_CONNECTION_RESET). GitHub
+// Releases (app-update.yml) is the second source. Each source is tried in turn,
+// three rounds, before a check counts as failed; a failed timed check is tried
+// again after 10 minutes; nothing pops up unless the person asked, and GST Keeper
+// hears every step (__gstkHelperUpdateStatus) to show it on screen.
+const UPDATE_BUCKET = 'helper-releases';
+const UPDATE_ROUND_DELAYS_MS = [0, 5_000, 20_000];
+let updateCheckRunning: Promise<string | null> | null = null;
+let updateRetryTimer: NodeJS.Timeout | null = null;
+let installWhenReady = false;
+
+function isNetworkError(e: unknown): boolean {
+  const m = String((e as Error)?.message || e || '');
+  return /net::ERR_|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|socket hang up|timed? ?out|status code (5\d\d|429)|HttpError: (5\d\d|429)/i.test(m);
+}
+
+function updateStatus(state: string, extra: Record<string, unknown> = {}) {
+  bridge?.broadcast({ __gstkHelperUpdateStatus: { state, currentVersion: VERSION, ...extra } });
+}
+
+/** The firm's Supabase address from the bundled extension's config.js. */
+function supabaseUrl(): string | null {
+  try {
+    const src = fs.readFileSync(path.join(ext.extDir, 'config.js'), 'utf8');
+    const u = (/SUPABASE_URL\s*:\s*'([^']+)'/.exec(src) || [])[1];
+    return u ? u.replace(/\/+$/, '') : null;
+  } catch { return null; }
+}
+
+/** GitHub owner/repo from app-update.yml (written by electron-builder). */
+function githubFeed(): { owner: string; repo: string } | null {
+  try {
+    const y = fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
+    const owner = /^owner:\s*['"]?([^'"\s]+)/m.exec(y)?.[1];
+    const repo = /^repo:\s*['"]?([^'"\s]+)/m.exec(y)?.[1];
+    return owner && repo ? { owner, repo } : null;
+  } catch { return null; }
+}
+
+function releasesPageUrl(): string | null {
+  const g = githubFeed();
+  return g ? `https://github.com/${g.owner}/${g.repo}/releases` : null;
+}
+
+type Feed = { name: string; apply: () => void };
+function updateFeeds(): Feed[] {
+  const feeds: Feed[] = [];
+  const sb = supabaseUrl();
+  if (sb) {
+    const url = `${sb}/storage/v1/object/public/${UPDATE_BUCKET}/`;
+    feeds.push({ name: 'firm storage', apply: () => autoUpdater.setFeedURL({ provider: 'generic', url, useMultipleRangeRequest: false }) });
+  }
+  const gh = githubFeed();
+  if (gh) {
+    feeds.push({ name: 'GitHub', apply: () => autoUpdater.setFeedURL({ provider: 'github', owner: gh.owner, repo: gh.repo, releaseType: 'release' } as any) });
+  }
+  return feeds;
+}
+
+/** One check over every source, three rounds. Resolves the newest version seen, or throws the last error. */
+function runUpdateCheck(): Promise<string | null> {
+  if (updateCheckRunning) return updateCheckRunning;
+  updateCheckRunning = (async () => {
+    const feeds = updateFeeds();
+    let last: unknown = new Error('No update source is set in this Helper.');
+    for (const delay of UPDATE_ROUND_DELAYS_MS) {
+      if (delay) await new Promise((res) => setTimeout(res, delay));
+      for (const f of feeds) {
+        try {
+          f.apply();
+          const r = await autoUpdater.checkForUpdates();
+          log.info(`update check via ${f.name}: ${r?.updateInfo?.version ?? 'no answer'}`);
+          return r?.updateInfo?.version ?? null;
+        } catch (e) {
+          last = e;
+          log.warn(`update check via ${f.name} failed:`, (e as Error)?.message || e);
+        }
+      }
+      if (!isNetworkError(last)) break;
+    }
+    throw last;
+  })().finally(() => { updateCheckRunning = null; });
+  return updateCheckRunning;
+}
+
 async function checkForUpdates(manual: boolean) {
   if (!app.isPackaged) {
     if (manual) void dialog.showMessageBox({ message: 'Updates work only in the installed Helper.' });
     return;
   }
+  updateStatus('checking');
   try {
-    const r = await autoUpdater.checkForUpdates();
+    const v = await runUpdateCheck();
+    const newer = !!v && v !== VERSION;
+    updateStatus(newer ? 'downloading' : 'current', { version: v });
     if (manual) {
-      const v = r?.updateInfo?.version;
       void dialog.showMessageBox({
-        message: v && v !== VERSION ? `Version ${v} is downloading. It installs when the Helper restarts.` : `You have the latest Helper (${VERSION}).`,
+        message: newer ? `Version ${v} is downloading. It installs when the Helper restarts.` : `You have the latest Helper (${VERSION}).`,
       });
     }
   } catch (e) {
-    log.warn('update check failed:', (e as Error).message);
-    if (manual) void dialog.showMessageBox({ type: 'warning', message: 'Could not check for updates now.', detail: (e as Error).message });
+    const net = isNetworkError(e);
+    const reason = String((e as Error)?.message || e);
+    log.warn('update check failed:', reason);
+    updateStatus('failed', { reason, releasesPage: releasesPageUrl() });
+    if (net && !updateRetryTimer) {
+      updateRetryTimer = setTimeout(() => { updateRetryTimer = null; void checkForUpdates(false); }, 10 * 60_000);
+    }
+    if (!manual) return;
+    const page = releasesPageUrl();
+    const r = await dialog.showMessageBox({
+      type: 'info',
+      message: 'The Helper could not reach its update server just now.',
+      detail: 'The Helper keeps working and tries again by itself in 10 minutes and every hour after that. GST Keeper also offers the installer on screen.'
+        + `\n\nThis Helper: ${VERSION}. Reason: ${reason}`,
+      buttons: page ? ['OK', 'Open releases page'] : ['OK'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (page && r.response === 1) void shell.openExternal(page);
   }
+}
+
+/** GST Keeper's Update now: check, download and restart into the new version straight away. */
+function updateNow() {
+  if (!app.isPackaged) { updateStatus('failed', { reason: 'This Helper is not installed (development build).' }); return; }
+  installWhenReady = true;
+  if (updateReady) { quitting = true; autoUpdater.quitAndInstall(true, true); return; }
+  void checkForUpdates(false);
 }
 
 function setupUpdater() {
   autoUpdater.logger = log;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('error', (e) => log.warn('updater:', e?.message || e));
+  autoUpdater.on('error', (e) => {
+    log.warn('updater:', e?.message || e);
+    updateStatus('failed', { reason: String(e?.message || e), releasesPage: releasesPageUrl() });
+  });
+  autoUpdater.on('download-progress', (p) => updateStatus('downloading', { percent: Math.round(p.percent || 0) }));
   autoUpdater.on('update-downloaded', (info) => {
     updateReady = info.version;
     buildMenus();
+    updateStatus('ready', { version: info.version });
     bridge?.broadcast({ __gstkHelperUpdateReady: { version: info.version, currentVersion: VERSION } });
+    if (installWhenReady) {
+      log.info(`installing Helper update ${info.version} now (asked from GST Keeper)`);
+      quitting = true;
+      setTimeout(() => autoUpdater.quitAndInstall(true, true), 1_500);
+      return;
+    }
     // Auto-install: restart silently when no portal windows are open.
     const tryAutoInstall = () => {
       const visible = BrowserWindow.getAllWindows().filter((w) => w.isVisible() && !w.isDestroyed());
@@ -411,6 +537,7 @@ app.whenReady().then(async () => {
   ext.start();
   log.info(`GST Keeper Helper ${VERSION} with extension ${ext.version} from ${dir}`);
   bridge = new LocalBridge(ext, () => buildMenus());
+  bridge.onUpdateNow = updateNow;
   await bridge.start();
   captcha = new CaptchaKeyStore(ext, () => extras, app.getPath('userData'), () => buildMenus());
   ext.solveLoginCaptcha = (image) => captcha!.solveLoginImage(image);

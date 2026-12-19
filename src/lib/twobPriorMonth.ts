@@ -637,6 +637,29 @@ export function filingRowTwobActions(
   };
 }
 
+/**
+ * The month's own GSTR-3B / GSTR-3B (Q) that keeps it filed for Import 2B and
+ * 2B Reconciliation although Filing Status no longer holds it as filed (taken
+ * off Filed: not Filed, no ARN, no filing source), so it can be reopened here
+ * (twob_reopen_filed). Null when the month's own return is still filed on
+ * Filing Status (Unlock alone keeps the ARN), when nothing of the month is
+ * recorded (it is filed only because a later month is), or on a read error.
+ */
+export async function fetchReopenableReturn(clientId: string, period: string): Promise<string | null> {
+  const [ever, rows] = await Promise.all([
+    supabase.from('twob_ever_filed').select('return_type')
+      .eq('client_id', clientId).eq('period_month', period).is('reopened_at', null),
+    supabase.from('filing_status').select('*')
+      .eq('client_id', clientId).eq('period_month', period).in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']),
+  ]);
+  if (ever.error || rows.error) return null;
+  const recorded = (ever.data || []).map((e) => String(e.return_type));
+  if (!recorded.length) return null;
+  const all = (rows.data || []) as unknown as { return_type: string; status: string | null; arn: string | null; filed_source: string | null }[];
+  if (all.some((r) => r.status === 'Filed' || r.arn || r.filed_source)) return null;
+  return recorded.includes('GSTR-3B') ? 'GSTR-3B' : recorded[0];
+}
+
 /** The returns of a month recorded as Filed for Import 2B and 2B Reconciliation and not reopened ("clientId|returnType"). */
 export async function fetchEverFiled(period: string): Promise<Set<string>> {
   const { data, error } = await supabase.from('twob_ever_filed').select('client_id, return_type')

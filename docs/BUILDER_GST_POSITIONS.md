@@ -706,6 +706,23 @@ working can move it.
 - **No-ITC clients** have nothing to reverse at completion, because every
   month's credit is already reversed in full.
 
+### 7B. Carpet-area Rule 42 / 43 in GSTR-9 (18 Dec 2026)
+
+A Partial ITC builder's monthly carpet reversal is a Rule 42 / 43 reversal, so
+GSTR-9 reports it in 7C / 7D (never 7E) through the carpet working on ITC reco
+(position 51 of `docs/GSTR9_9C_WORKINGS.md`). A project is one RERA registration
+with its scheme (`builder_projects.itc_scheme`: new REP, transitioned REP, old
+rates, RREP, commercial) and commencement (`commenced_on`); its carpet can be
+dated (`builder_project_area_versions`, never edited, duty
+`manage_builder_projects`), and a commercial unit kept to sell after completion
+(`builder_units.sell_after_completion`) counts in E. Common credit across
+projects is split by carpet of the live projects (Rule 42(6)). The completion
+working counts a year's carpet reversal reported in 7E / 7H as already reversed
+(`builder_itc_reversal_years.carpet_in_7e`), which removes the over-reversal
+the old base (7J + 7C + 7D) produced, and charges interest from 1 April after
+the completion FY (Rule 42(3)(b)). A transitioned REP starts from the later of
+commencement and 1 July 2017.
+
 ## 8. Retrospective re-rating
 
 **The ₹45L test floors at money already recognised, not just the unit

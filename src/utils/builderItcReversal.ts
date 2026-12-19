@@ -60,8 +60,10 @@ export const fyRange = (from: string, to: string): string[] => {
  * whichever is later — the construction scheme (and its carpet-area key)
  * starts on 01/04/2019; earlier credit is outside these rules here.
  */
-export const defaultStartFy = (registrationDate: string | null | undefined): string => {
-  const scheme = '2019-04-01';
+export const defaultStartFy = (registrationDate: string | null | undefined, transitioned = false): string => {
+  // A project that started before 1 April 2019 (Rule 42(4), transitioned REP) runs from the later of its
+  // commencement and 1 July 2017 (Rule 42(3)(a)); every other project from 1 April 2019 at the earliest.
+  const scheme = transitioned ? '2017-07-01' : '2019-04-01';
   const d = registrationDate && registrationDate > scheme ? registrationDate : scheme;
   return fyOfDate(d);
 };
@@ -105,6 +107,12 @@ export interface YearInput {
   filed7i?: Tax | null;
   gstr9Arn: string | null;
   gstr9Match: Gstr9Match;
+  /**
+   * The part of 7E / 7H that is in fact the monthly carpet-area reversal (Rule 42, Partial ITC builder,
+   * position A13): it is common credit already reversed, not credit that was never common, so it moves
+   * out of the non-42/43 reversals and into 7C for this working.
+   */
+  carpetIn7E?: Tax | null;
 }
 
 /** What the app already holds for a FY, to check the entries against. */
@@ -124,6 +132,12 @@ export interface WorkingInput {
   includeInterest: boolean;
   years: YearInput[];
   references: Record<string, YearReference>;
+  /**
+   * Carpet-area rules (18 Dec 2026, positions A2 / A13): interest on every year's shortfall runs from 1 April
+   * after the completion FY (Rule 42(3)(b)), and the carpet reversal reported in 7E / 7H counts as reversed.
+   * Off for a working approved before then, which keeps its frozen figures.
+   */
+  carpetRule?: boolean;
 }
 
 // ─── Result ─────────────────────────────────────────────────────────────────
@@ -162,8 +176,10 @@ export interface WorkingResult {
 }
 
 /** Interest u/s 50 runs from 1 April after the FY to the due date of the posting period's GSTR-3B (20th of next month). */
-const interestDaysFor = (fy: string, postingPeriod: string, isBuYear: boolean): number => {
-  if (isBuYear) return 0;
+const interestDaysFor = (fy: string, postingPeriod: string, isBuYear: boolean, buFy?: string): number => {
+  // Carpet rule: Rule 42(3)(b) / 43(2) interest runs from 1 April of the FY after completion, for every year.
+  if (buFy) fy = buFy;
+  else if (isBuYear) return 0;
   const from = Date.UTC(fyStart(fy) + 1, 3, 1);
   const [m, y] = postingPeriod.split('/').map(Number);
   const due = Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 20);
@@ -180,19 +196,27 @@ export function computeItcReversal(input: WorkingInput): WorkingResult {
 
   const buFy = fyOfDate(input.completionDate);
   const years: YearResult[] = input.years.map((y) => {
-    const other = t7Sum(y.otherReversed);
+    const filedOther = t7Sum(y.otherReversed);
     const availed = add(y.inputsServices, y.capitalGoods);
-    const t7i = add(add(y.reversedR42, y.reversedR43), other);
+    const t7i = add(add(y.reversedR42, y.reversedR43), filedOther);
     const t7j = sub(availed, t7i);
+    // A13: the carpet reversal reported in 7E / 7H is Rule 42 reversed, not "never common" credit.
+    const carpet = input.carpetRule && y.carpetIn7E ? floor0(y.carpetIn7E) : ZERO;
+    const carpetOk: Tax = { i: Math.min(carpet.i, filedOther.i), c: Math.min(carpet.c, filedOther.c), s: Math.min(carpet.s, filedOther.s), x: Math.min(carpet.x, filedOther.x) };
+    if (HEADS.some((h) => carpet[h] - carpetOk[h] > 1)) {
+      warnings.push(`${fyLabel(y.financialYear)}: carpet reversal in 7E / 7H is more than 7A to 7H other than 7C / 7D; only that much is counted.`);
+    }
+    const other = sub(filedOther, carpetOk);
+    const reversedR42 = add(y.reversedR42, carpetOk);
     // The non-42/43 reversals come out of inputs first, then capital goods.
     const baseR42 = floor0(sub(y.inputsServices, other));
     const baseR43 = floor0(sub(y.capitalGoods, floor0(sub(other, y.inputsServices))));
     const attributableR42 = scale(baseR42, ratio);
     const attributableR43 = scale(baseR43, ratio);
-    const netR42 = sub(attributableR42, y.reversedR42);
+    const netR42 = sub(attributableR42, reversedR42);
     const netR43 = sub(attributableR43, y.reversedR43);
     const net = add(netR42, netR43);
-    const interestDays = input.includeInterest ? interestDaysFor(y.financialYear, input.postingPeriod, y.isBuYear) : 0;
+    const interestDays = input.includeInterest ? interestDaysFor(y.financialYear, input.postingPeriod, y.isBuYear, input.carpetRule ? buFy : undefined) : 0;
     const positive: Tax = { i: Math.max(0, net.i), c: Math.max(0, net.c), s: Math.max(0, net.s), x: Math.max(0, net.x) };
     const interest = scale(positive, (INTEREST_RATE * interestDays) / 365);
     const reference = input.references[y.financialYear] ?? null;

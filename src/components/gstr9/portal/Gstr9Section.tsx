@@ -38,6 +38,8 @@ import { PortalFieldCol, PortalFieldGrid, PortalFieldRow } from './PortalFieldGr
 import { FigLink } from '../figure/FigLink';
 import { gstr9T5Row, portalG9Itc, portalG9T4, portalG9T9 } from '../figure/targetsData';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import { T8A_NOT_COMPUTED_SHORT } from '@/lib/gstr9/t8aNotComputed';
+import { useT15Portal } from '../gstr9form/T15Portal';
 
 /** The browser-extension bridge the Portal step shares between its two sections. */
 export interface PullBridge {
@@ -112,6 +114,8 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
     setParams(next, { replace: true });
   };
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Table 15 (refunds and demands) comes with every Pull, from the Notices & Litigation data (t15Portal.ts).
+  const t15 = useT15Portal();
   const fileRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async (): Promise<AsFiledReturn | null> => {
@@ -170,7 +174,10 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
         description: <>{where} · FY {financialYear} (return period {period}). Tick the figures to bring into the working.</>,
         incoming: gstr9Incoming(parsed),
         coverage: GSTR9_COVERAGE.map((c) => ({ label: c.label, found: parsed.found[c.key] })),
-        meta: { ...base, arn: base.arn ?? rawMeta.arn, filedDate: base.filedDate ?? rawMeta.filedDate, fetchedAt: base.fetchedAt ?? null },
+        meta: {
+          ...base, arn: base.arn ?? rawMeta.arn, filedDate: base.filedDate ?? rawMeta.filedDate, fetchedAt: base.fetchedAt ?? null,
+          t8aNotComputed: !parsed.found.t8A,
+        },
       });
     },
     [client.gstin, financialYear, period],
@@ -190,6 +197,8 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
 
   const pull = () => {
     if (readOnly) return;
+    // Table 15 is read from the Notices & Litigation data already in the app, so it fills even when the portal pull cannot start.
+    void t15.run({ auto: true });
     if (!bridge.ready) {
       noPortalLinkToast('pull from the portal', `Or use Upload, or ${typeIt}.`);
       return;
@@ -344,7 +353,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
         !readOnly && (
           <>
             <Button size="sm" onClick={pull} disabled={!!polling || busy}
-              title="Pulls the portal's system-computed GSTR-9. A filed GSTR-9 is saved from the portal only once the working is Reviewed & locked.">
+              title="Pulls the portal's system-computed GSTR-9, and fills Table 15 from this client's refund applications and demand orders. A filed GSTR-9 is saved from the portal only once the working is Reviewed & locked.">
               <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull from portal
             </Button>
             <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>
@@ -355,6 +364,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
         )
       }
     >
+      {t15.dialog}
       {/* Status line */}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
         <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -435,7 +445,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
                 note: flowNote(workings.g9.t6ASource === 'gstr9' ? '→ GSTR-9 6A' : workings.g9.t6ASource === 'monthly_3b' ? 'not in use — 6A is Σ 4A of the as-filed 3B' : '→ GSTR-9 6A'),
               },
               { key: 't6g', code: '6G', label: 'ITC received from ISD', value: g.t6G, link: (h) => portalG9Itc('t6G', h), note: flowNote('→ 6G unless typed in the GSTR-9 step') },
-              { key: 't8a', code: '8A', label: ITC_ROWS(financialYear)[2].label, value: g.t8A, link: (h) => portalG9Itc('t8A', h), note: flowNote('→ 8A / 8D') },
+              { key: 't8a', code: '8A', label: ITC_ROWS(financialYear)[2].label, value: g.t8A, link: (h) => portalG9Itc('t8A', h), note: meta.t8aNotComputed ? <span className="text-warning">{T8A_NOT_COMPUTED_SHORT}</span> : flowNote('→ 8A / 8D') },
               {
                 key: 't9p', code: '9', label: 'Tax payable (portal)',
                 value: { i: g.table9.igst.payable, c: g.table9.cgst.payable, s: g.table9.sgst.payable, x: g.table9.cess.payable },

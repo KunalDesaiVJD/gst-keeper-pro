@@ -74,7 +74,19 @@ export interface Drc03Filing {
 }
 
 /** What the engine needs of a set-off (live ones only). */
-export type SetOffLite = Pick<SetOff, 'side' | 'method' | 'tax'>;
+export type SetOffLite = Pick<SetOff, 'side' | 'method' | 'tax'> & Partial<Pick<SetOff, 'gstr3bPeriod'>>;
+
+/**
+ * A GSTR-3B set-off given in a return period after the working's FY ends (April of the next FY onwards):
+ * the tax of Table 10 supplies paid through a later year's GSTR-3B, which can back what GSTR-9 Table 14
+ * shows paid (17 Dec 2026). `period` is "MM/YYYY", `financialYear` "2025-26".
+ */
+export const isAfterFyPeriod = (period: string | null | undefined, financialYear: string): boolean => {
+  const m = /^(0[1-9]|1[0-2])\/(\d{4})$/.exec(period ?? '');
+  const start = Number(financialYear.slice(0, 4));
+  if (!m || !Number.isFinite(start)) return false;
+  return Number(m[2]) * 100 + Number(m[1]) > (start + 1) * 100 + 3;
+};
 
 /** A DRC-03's "Annual return" FY ("2023-2024") against the working's FY ("2023-24"). */
 export const drc03MatchesFY = (drc03Fy: string | null | undefined, financialYear: string): boolean => {
@@ -113,8 +125,43 @@ export function payR42LegacyFor(period: { status?: string | null; locked_at?: st
   return new Date(period.locked_at).getTime() < new Date(PAY_R42_FROM).getTime();
 }
 
+/**
+ * When a books-vs-portal line closed as "Paid through DRC-03" started reaching Payables by itself (18 Dec 2026):
+ * the tax such lines hold above what the side already carries is added as its own line, so a voluntary DRC-03
+ * can be set off even when the year's other differences net the side to nil. Workings locked before it keep the
+ * earlier register while locked.
+ */
+export const PAY_DRC03_FROM = '2026-12-18T03:55:00Z';
+
+export function payDrc03LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(PAY_DRC03_FROM).getTime();
+}
+
 export function payR43LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
   if (!period || period.status !== 'locked') return false;
   if (!period.locked_at) return true;
   return new Date(period.locked_at).getTime() < new Date(PAY_R43_FROM).getTime();
+}
+
+/** When a capital goods (s.18(6)) shortfall paid by DRC-03 left GSTR-9 7H for Payables (Kunal, 18 Dec 2026). */
+export const CG_DRC03_FROM = '2026-12-18T05:24:00Z';
+
+export function cgDrc03LegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(CG_DRC03_FROM).getTime();
+}
+
+/**
+ * Rule 86B (18 Dec 2026): a month above ₹50 lakh whose output tax was paid more than 99% from the credit ledger
+ * owes the shortfall in cash with interest u/s 50 (rule86b.ts). Workings locked before keep no such line.
+ */
+export const R86B_FROM = '2026-12-18T09:00:00Z';
+
+export function r86bLegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(R86B_FROM).getTime();
 }

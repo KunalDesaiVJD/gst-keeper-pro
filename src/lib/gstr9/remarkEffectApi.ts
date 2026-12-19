@@ -26,7 +26,7 @@ export async function readRemarkWithAi(req: RemarkEffectRequest): Promise<{ ok: 
       mode: 'remark_effect',
       clientId: req.clientId,
       financialYear: req.financialYear,
-      line: { key: l.key, label: l.label, step: l.step, direction: l.direction, aLabel: l.aLabel, bLabel: l.bLabel, a: l.a, b: l.b, diff: l.diff, hasTax: l.hasTax, hasTaxable: l.hasTaxable },
+      line: { key: l.key, label: l.label, step: l.step, direction: l.direction, aLabel: l.aLabel, bLabel: l.bLabel, a: l.a, b: l.b, diff: l.bvp?.residual ?? l.diff, hasTax: l.hasTax, hasTaxable: l.hasTaxable },
       remark: req.remark.slice(0, 4000),
       figures: req.figures,
       carried: req.carried.slice(0, 50).map((c) => ({ kind: c.kind, amount: c.amount, lineLabel: c.lineLabel, remark: c.remark })),

@@ -1,7 +1,7 @@
 import React from 'react';
 import { History } from 'lucide-react';
 import { tin } from '@/lib/gstr9/engine';
-import { KIND_META, amountText, totalsByKind } from '@/lib/gstr9/remarkEffects';
+import { KIND_META, amountText, totalsByKindOnce } from '@/lib/gstr9/remarkEffects';
 import { useWorkspace } from '../WorkspaceContext';
 import { SectionCard } from '../ui';
 import { useGoToStep } from '../overview/steps';
@@ -22,7 +22,7 @@ export const CarriedEffectsCard: React.FC<{ showGoTo?: boolean }> = ({ showGoTo 
   const { carried, prevFy } = useCarriedEffects();
   const go = useGoToStep();
   if (!carried.length) return null;
-  const totals = totalsByKind(carried);
+  const totals = totalsByKindOnce(carried);
   const a4 = docs.annexures.a4;
 
   return (

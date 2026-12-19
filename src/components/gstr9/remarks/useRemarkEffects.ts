@@ -6,12 +6,15 @@ import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import {
-  KIND_META, amountText, carriedEffects, isNilAmount, suggestFromRules, toEffect, writeEffect,
+  KIND_META, amountText, carriedEffects, effectDelta, isNilAmount, suggestFromRules, toEffect, writeEffect,
   type CarriedEffect, type EffectDraft, type RemarkEffect,
 } from '@/lib/gstr9/remarkEffects';
 import { readRemarkWithAi } from '@/lib/gstr9/remarkEffectApi';
 import { useWorkspace } from '../WorkspaceContext';
 import { previousFY } from '../annexures/taxRows';
+import type { ValTax } from '@/lib/gstr9/types';
+
+const subVal = (a: ValTax, b: ValTax): ValTax => ({ t: a.t - b.t, i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
 
 /** The previous FY's applied next-FY effects (read once per client and FY). */
 export function useCarriedEffects(): { carried: CarriedEffect[]; prevFy: string; loading: boolean } {
@@ -65,6 +68,9 @@ export function useRemarkEffects() {
         },
       });
       if (!res.ok) return;
+      // "Paid through DRC-03" in the remark is never Table 12 / 13 (Kunal, 18 Dec 2026): the rules' reading stands.
+      const rules = suggestFromRules(line, text, financialYear);
+      if (rules.kind === 'pay_drc03' && res.draft.kind !== 'pay_drc03') return;
       update('justifications', (j) => {
         const cur = j.lines[line.key];
         // Only over the rules' suggestion of the same remark.
@@ -76,7 +82,8 @@ export function useRemarkEffects() {
     }
   }, [client.id, financialYear, docs.justifications.lines, workings, carried, setEffect, update]);
 
-  /** Apply: add the amount to its table (write) or record it as already there (record). */
+  /** Apply: add the amount to its table (write) or record it as already there (record). The same money is added
+   *  once: a month line and its year line applied to the same table add only what the other has not (18 Dec 2026). */
   const apply = useCallback((line: DiffLine, edited: EffectDraft, mode: 'write' | 'record') => {
     const j = docs.justifications.lines[line.key];
     if (!j?.effect) return;
@@ -84,26 +91,44 @@ export function useRemarkEffects() {
     const base = toEffect(edited, j.effect.source, j.effect.remark);
     const now = new Date().toISOString();
     if (meta.target && mode === 'write' && !isNilAmount(base.amount)) {
+      const delta = effectDelta(docs.justifications.lines, meta.target, line.key, base.amount);
+      const twin = !isNilAmount(subVal(base.amount, delta));
       const restoreComputed = meta.target === 't12' && (docs.gstr9.t12 === null || docs.gstr9.t12 === undefined);
-      update('gstr9', (g) => writeEffect(g, meta.target!, base.amount, 1, workings.g9.t12),
-        { action: `From the remark on "${line.label}": ${meta.short} + ${amountText(base.amount, meta.withTaxable)}` });
-      setEffect(line.key, { ...base, status: 'applied', wrote: true, written: base.amount, ...(restoreComputed ? { restoreComputed } : {}), decidedBy: me.name, decidedAt: now }, `Effect applied: ${meta.short}`);
-      toast.success(`${meta.short} of FY ${financialYear}: added ${amountText(base.amount, meta.withTaxable)}.`);
+      if (!isNilAmount(delta)) {
+        update('gstr9', (g) => writeEffect(g, meta.target!, delta, 1, workings.g9.t12),
+          { action: `From the remark on "${line.label}": ${meta.short} + ${amountText(delta, meta.withTaxable)}` });
+      }
+      setEffect(line.key, { ...base, status: 'applied', wrote: true, written: delta, ...(restoreComputed && !isNilAmount(delta) ? { restoreComputed } : {}), decidedBy: me.name, decidedAt: now }, `Effect applied: ${meta.short}`);
+      if (twin) toast.success(`${meta.short} of FY ${financialYear}: ${isNilAmount(delta) ? 'already holds this difference' : `added ${amountText(delta, meta.withTaxable)}`} (another line of the same difference is applied; counted once).`);
+      else toast.success(`${meta.short} of FY ${financialYear}: added ${amountText(delta, meta.withTaxable)}.`);
     } else {
       setEffect(line.key, { ...base, status: 'applied', wrote: false, decidedBy: me.name, decidedAt: now }, `Effect recorded: ${meta.short}`);
     }
   }, [docs, workings.g9.t12, update, setEffect, me.name, financialYear]);
 
-  /** Undo an applied effect: takes off exactly what was added. */
+  /** Undo an applied effect: takes off what it stands for that no other applied line of the same difference still holds. */
   const undo = useCallback((line: DiffLine) => {
-    const e = docs.justifications.lines[line.key]?.effect;
+    const lines = docs.justifications.lines;
+    const e = lines[line.key]?.effect;
     if (!e || e.status !== 'applied') return;
     const meta = KIND_META[e.kind];
-    if (e.wrote && e.written && meta.target) {
-      update('gstr9', (g) => {
-        const out = writeEffect(g, meta.target!, e.written!, -1, workings.g9.t12);
-        return e.restoreComputed ? { ...out, t12: null } : out;
-      }, { action: `Undone from the remark on "${line.label}": ${meta.short} − ${amountText(e.written, meta.withTaxable)}` });
+    if (e.wrote && meta.target) {
+      const target = meta.target;
+      const delta = effectDelta(lines, target, line.key, null);
+      // Another applied effect still in Table 12: the table stays typed, and the first one left takes over
+      // putting it back on its computed figure (so Undo never wipes another line's amount).
+      const others = Object.entries(lines).filter(([k, j]) => k !== line.key && j?.effect?.status === 'applied' && j.effect.wrote && KIND_META[j.effect.kind]?.target === target);
+      const restore = !!e.restoreComputed && target === 't12' && others.length === 0;
+      if (!isNilAmount(delta) || restore) {
+        update('gstr9', (g) => {
+          const out = isNilAmount(delta) ? g : writeEffect(g, target, delta, -1, workings.g9.t12);
+          return restore ? { ...out, t12: null } : out;
+        }, { action: `Undone from the remark on "${line.label}": ${meta.short} − ${amountText(delta, meta.withTaxable)}` });
+      }
+      if (e.restoreComputed && others.length) {
+        const [heirKey, heir] = others[0];
+        setEffect(heirKey, { ...heir!.effect!, restoreComputed: true }, 'Table 12 computed figure kept with the line still applied');
+      }
     }
     const { wrote: _w, written: _x, restoreComputed: _r, decidedBy: _b, decidedAt: _a, ...rest } = e;
     void _w; void _x; void _r; void _b; void _a;

@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { computeWorkings, signoffBlockers, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
+import { qrmpQuarterEnds } from '@/lib/gstr9/qrmpQuarters';
 import { filedG9Ties, g9TieLegacyFor, type FiledG9Ties } from '@/lib/gstr9/filedG9Ties';
 import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
@@ -12,13 +13,19 @@ import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson
 import { selfCheckStatus } from '@/lib/gstr9/selfCheck';
 import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
-import { AnnualReturnDocs, BvpDisposition, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
+import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
-import { payR42LegacyFor, payR43LegacyFor } from '@/lib/gstr9/payables';
+import { linkedReasonField } from '@/lib/gstr9/linkedReasons';
+import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
+import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
+import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
+import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
 import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
 import { loadApprovedBuilderReversals } from '@/lib/gstr9/builderReversalStore';
+import { loadBuilderCarpet } from '@/lib/gstr9/builderCarpetStore';
+import { carpetLegacyFor, type BuilderCarpetData } from '@/lib/gstr9/builderCarpet';
 import type { BuilderReversalWorking } from '@/lib/gstr9/builderReversal';
 import {
   AnnualReturnPeriod,
@@ -38,8 +45,9 @@ import {
   type SignoffRow,
   SourceLockedError,
   YearLockedError,
+  InReviewError,
 } from '@/lib/gstr9/store';
-import { toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
+import { editAccess, toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
 import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
@@ -92,16 +100,32 @@ export interface WorkspaceValue {
    * Change a sheet; it autosaves. `action` labels the change in the revision
    * log (default "Edited"); `archive` keeps the replaced version as a snapshot.
    */
-  update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string }) => void;
+  /**
+   * `stamp`: the Table 17 / books-vs-portal stamps on the self-validation sheet that
+   * Verify and Lock write just before they land; the only write allowed while the
+   * working is verified or under review (the database lets it through alone).
+   */
+  update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string; stamp?: boolean }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
   /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
-  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null) => void;
+  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null, split?: BvpSplitPart[] | null) => void;
   saveState: SaveState;
   lastSavedAt: Date | null;
   period: AnnualReturnPeriod | null;
   locked: boolean;
-  /** Locked, or a client login: nothing is editable. */
+  /**
+   * Verified and not locked (18 Dec 2026): nothing changes, for anyone, until the
+   * person who verified withdraws the verification (DB: ANNUAL_RETURN_FROZEN).
+   */
+  frozen: boolean;
+  /** Locked, verified, under review (not returned to me), or a client login: nothing is editable. */
   readOnly: boolean;
+  /**
+   * Why a staff user cannot edit the open working now (20261219220000): it is
+   * submitted / verified and under review, or returned to someone else for
+   * changes. Null when they can, or when it is locked (`locked` says that).
+   */
+  reviewBlock: string | null;
   /** A staff login (clients get a read-only view). Staff can record set-offs even after the lock. */
   isStaff: boolean;
   canUnlock: boolean;
@@ -116,7 +140,7 @@ export interface WorkspaceValue {
    * save everything first; verify also refuses with an open difference.
    */
   signoff: (
-    action: 'prepare' | 'withdraw_prepared' | 'verify' | 'withdraw_verified' | 'send_back',
+    action: 'prepare' | 'withdraw_prepared' | 'start_review' | 'verify' | 'withdraw_verified' | 'send_back',
     opts?: { note?: string; returnTo?: 'preparer' | 'verifier'; changesAck?: number },
   ) => Promise<void>;
   /** The signed-in user as the sign-off rules see them. */
@@ -197,6 +221,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [filedG9, setFiledG9] = useState<FiledG9Ties | null>(null);
   const [filedG9Loaded, setFiledG9Loaded] = useState(false);
   const [builderReversals, setBuilderReversals] = useState<BuilderReversalWorking[]>([]);
+  /** Rule 86B: the FY's pulled GSTR-3Bs and the refund applications (undefined until read). */
+  const [r86bReturns, setR86bReturns] = useState<R86bReturn[] | undefined>(undefined);
+  const [r86bRefunds, setR86bRefunds] = useState<R86bRefund[] | undefined>(undefined);
+  const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
   const cgRef = useRef<CapitalGoodsAsset[]>([]);
   /** The register as last saved (id → JSON), to save only what changed. */
   const cgSaved = useRef<Map<string, string>>(new Map());
@@ -221,12 +249,18 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const scope = useRef(`${client.id}|${financialYear}`);
   const noItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'NO_ITC';
   // GSTR-9C's own reasons tables are required only when 9C is filed (or that is not yet known).
-  const { result: applicable } = useApplicability(client, financialYear);
+  const { result: applicable, schemes } = useApplicability(client, financialYear);
   // Table 17 compulsory or not (Settings → Controls, gstr9_hsn_required; the database checks the same).
   const hsnRequired = useHsnRequired(client.id, financialYear);
   const no9c = !!applicable && applicable.gstr9 !== 'unknown' && !applicable.file9c;
-  const quarterly = client.registration_type === 'IFF';
-  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax })), [setOffs]);
+  // QRMP quarters from the scheme in force in the year (a client that left QRMP later still filed this FY
+  // quarterly), so a quarterly GSTR-3B is compared with the quarter's three months of books.
+  const quarterlyEnds = useMemo(
+    () => qrmpQuarterEnds(financialYear, client.registration_type, schemes),
+    [financialYear, client.registration_type, schemes],
+  );
+  const quarterly = quarterlyEnds.length > 0;
+  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod })), [setOffs]);
   // The part of the year the client was active (deactivated or cancelled during it: a part-year working).
   const activeSpan = useMemo(() => activePeriod({
     financialYear,
@@ -243,9 +277,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const bvpLegacy = bvpLegacyFor(period);
   const payR43Legacy = payR43LegacyFor(period);
   const payR42Legacy = payR42LegacyFor(period);
+  const carpetLegacy = carpetLegacyFor(period);
+  const partialItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'PARTIAL_ITC';
+  const payDrc03Legacy = payDrc03LegacyFor(period);
+  const cgDrc03Legacy = cgDrc03LegacyFor(period);
+  const r86bLegacy = r86bLegacyFor(period);
+  const woffLegacy = woffLegacyFor(period);
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -272,6 +312,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       .catch((e) => toast.error('Could not load the approved Builder ITC Reversal workings: ' + (e instanceof Error ? e.message : String(e))));
     return () => { live = false; };
   }, [client.id, isBuilder]);
+  /** Partial-ITC builders: projects and dated carpet areas for Rules 42 / 43 by carpet area. A failure never blocks the working. */
+  useEffect(() => {
+    if (!partialItcBuilder) { setBuilderCarpet(null); return; }
+    let live = true;
+    loadBuilderCarpet(client.id)
+      .then((d) => { if (live) setBuilderCarpet(d); })
+      .catch((e) => toast.error('Could not load the builder projects\u2019 carpet areas: ' + (e instanceof Error ? e.message : String(e))));
+    return () => { live = false; };
+  }, [client.id, partialItcBuilder]);
   const applyPeriod = useCallback((p: AnnualReturnPeriod | null) => {
     periodRef.current = p;
     setPeriod(p);
@@ -284,6 +333,21 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     else toast.error('Could not load the set-off register: ' + (so.reason instanceof Error ? so.reason.message : String(so.reason)));
     if (drc.status === 'fulfilled') setDrc03s(drc.value);
   }, [client.id, financialYear]);
+
+  /** Rule 86B's inputs: the FY's GSTR-3Bs pulled from the portal and the refunds. A failure never blocks the working. */
+  const reloadRule86b = useCallback(async () => {
+    const want = `${client.id}|${financialYear}`;
+    const [ret, ref] = await Promise.allSettled([loadRule86bReturns(client.id, financialYear), loadRule86bRefunds(client.id)]);
+    if (scope.current !== want) return;
+    if (ret.status === 'fulfilled') setR86bReturns(ret.value);
+    else toast.error('Could not read the GSTR-3Bs for Rule 86B: ' + (ret.reason instanceof Error ? ret.reason.message : String(ret.reason)));
+    setR86bRefunds(ref.status === 'fulfilled' ? ref.value : undefined);
+  }, [client.id, financialYear]);
+  useEffect(() => {
+    setR86bReturns(undefined);
+    setR86bRefunds(undefined);
+    void reloadRule86b();
+  }, [reloadRule86b]);
 
   /** The capital goods register. A failure here never blocks the working itself. */
   const reloadCapitalGoods = useCallback(async () => {
@@ -322,7 +386,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         return true;
       } catch (e) {
         toast.error(e instanceof YearLockedError
-          ? 'The capital goods register was not saved: the year of that sale or purchase is locked.'
+          ? 'The capital goods register was not saved: the year of that sale or purchase is locked, verified or under review (it must be returned for changes first).'
           : 'The capital goods register was not saved: ' + (e instanceof Error ? e.message : String(e)));
         await reloadCapitalGoods();
         return false;
@@ -434,7 +498,12 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
             continue;
           }
           if (e instanceof YearLockedError) {
-            toast.error('This year was locked by someone else, so your unsaved changes could not be saved. Showing the locked working.');
+            toast.error(`${e.message} Your unsaved changes could not be saved; the saved working is shown again.`);
+            await reload();
+            return false;
+          }
+          if (e instanceof InReviewError) {
+            toast.error(`Your unsaved changes could not be saved. ${e.message}`);
             await reload();
             return false;
           }
@@ -480,9 +549,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const refreshLive = useCallback(async () => {
     if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
     const cgOk = await saveCapitalGoodsNow();
-    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve()]);
+    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b()]);
     setLiveReadAt(new Date());
-  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods]);
+  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b]);
 
   // Save whatever is pending when switching client/FY or leaving the page.
   useEffect(() => () => { if (dirty.current.size) void saveDirty(); }, [saveDirty]);
@@ -514,11 +583,17 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, []);
 
   const locked = period?.status === 'locked';
-  const readOnly = locked || !isStaff;
+  const frozen = !locked && !!period?.verified_at;
+  // Under review nobody edits until the reviewer returns it to them (signoffFlow.editAccess; the database holds the same).
+  const access = useMemo(() => editAccess(toSignoffState(period), me), [period, me]);
+  const reviewBlock = !locked && !frozen && isStaff && !access.ok ? access.reason ?? 'Under review.' : null;
+  const readOnly = locked || frozen || !isStaff || !!reviewBlock;
   const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
-    if (readOnly || !docsRef.current) return;
+    if (!docsRef.current) return;
+    // Verify's and Review & lock's own check stamps may land on a working under review (the database lets that alone through).
+    if (readOnly && !(opts?.stamp && key === 'selfcheck' && isStaff && !locked)) return;
     const changed = updater(docsRef.current[key]);
     // The grids already keep these cells read-only; this catches any other way in (paste, a reset, a restore).
     if (!canEditSource && lockedChanges(key, docsRef.current[key], changed).length) {
@@ -540,7 +615,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, canEditSource, can, schedule]);
+  }, [readOnly, isStaff, locked, canEditSource, can, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -554,16 +629,24 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }, SAVE_DELAY_MS);
   }, [readOnly, saveCapitalGoodsNow]);
 
-  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition) => {
+  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition, split) => {
     update('justifications', (j) => {
       const lines = { ...j.lines };
       // The effect read from the remark stays with it (an applied one can only be undone from there); a changed remark is read again.
       const effect = lines[lineKey]?.effect;
-      const disp = disposition === undefined ? lines[lineKey]?.disposition : disposition ?? undefined;
+      // A split (two or more parts) replaces a single disposition; picking one disposition drops the split (18 Dec 2026).
+      const parts = split && split.length >= 2 ? split
+        : split === undefined && disposition === undefined ? lines[lineKey]?.split : undefined;
+      const disp = parts ? undefined : disposition === undefined ? lines[lineKey]?.disposition : disposition ?? undefined;
       if (!text.trim()) delete lines[lineKey];
-      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}) } satisfies Justification;
+      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}), ...(parts ? { split: parts } : {}) } satisfies Justification;
       return { ...j, lines };
     }, { action: text.trim() ? 'Reason written' : 'Reason cleared' });
+    // A GSTR-9C line and its form reasons table are one remark (18 Dec 2026): the table follows.
+    const field = linkedReasonField(lineKey);
+    if (field && (docsRef.current?.gstr9c?.[field] ?? '') !== text) {
+      update('gstr9c', (doc) => ({ ...doc, [field]: text }), { action: text.trim() ? 'Reason written' : 'Reason cleared' });
+    }
   }, [update, userName]);
 
   /** The period (with the payables snapshot) and the figure changes since sign-off, fresh. */
@@ -622,7 +705,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       ...doc,
       hsnCheck: { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, at: new Date().toISOString(), by: me.name || null },
       tieCheck: { file9c: !no9c, open: w.openCount, untied: w.untiedCount, hsnOk: h.ok, at: new Date().toISOString(), by: me.name || null },
-    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}` });
+    }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}`, stamp: true });
     const r2 = await flush();
     if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
   }, [update, flush, me.name, no9c, hsnRequired]);
@@ -684,6 +767,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         update('selfcheck', (doc) => ({
           ...doc,
           submitted: { at: new Date().toISOString(), by: me.name || null, required: sc.required, open: r.workings!.openCount, jsonErrors,
+            writeoffOpen: r.workings!.writeOff.legacy || r.workings!.ctx.noItcBuilder ? 0 : r.workings!.writeOff.open,
             hsn: (() => { const h = hsnCheck(r.workings!); return { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, ok: h.ok }; })() },
         }), { action: 'Self-validation submitted' });
         const r2 = await flush();
@@ -724,7 +808,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       action: wantedPeriod ? `Period covered: ${wantedPeriod}` : 'Period covered: the whole year',
     });
   }, [loading, docs, readOnly, started, wantedPeriod, recordedPeriod, update]);
-  const periodChange = locked && isStaff && !loading && docs && started && wantedPeriod !== recordedPeriod
+  const periodChange = (locked || frozen) && isStaff && !loading && docs && started && wantedPeriod !== recordedPeriod
     ? { was: recordedPeriod ?? 'the whole year', now: wantedPeriod ?? 'the whole year' }
     : null;
 
@@ -756,7 +840,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     activeSpan,
     periodChange,
     locked,
+    frozen,
     readOnly,
+    reviewBlock,
     isStaff,
     canUnlock: canUnlockSheets(),
     setStatus,

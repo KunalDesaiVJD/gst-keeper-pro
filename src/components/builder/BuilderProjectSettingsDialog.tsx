@@ -17,6 +17,8 @@ import {
 import { toast } from 'sonner';
 import { Loader2, Trash2 } from 'lucide-react';
 import { RREP_COMMERCIAL_THRESHOLD, formatPct, testRrep } from '@/utils/builderRates';
+import { CARPET_SCHEME_LABEL, type CarpetScheme } from '@/lib/gstr9/builderCarpet';
+import BuilderCarpetVersions from './BuilderCarpetVersions';
 
 /**
  * The project-level election fields (metro, carpet-area source for the 15%
@@ -46,6 +48,9 @@ export interface BuilderProjectFormRow {
   fsi_treatment: 'PAY' | 'IGNORE' | null;
   status: ProjectStatus;
   notes: string | null;
+  /** Rule 42 carpet-area scheme (20261219210000); null = new REP. */
+  itc_scheme?: CarpetScheme | null;
+  commenced_on?: string | null;
 }
 
 const emptyForm = {
@@ -62,6 +67,8 @@ const emptyForm = {
   fsi_treatment: '' as '' | 'PAY' | 'IGNORE',
   status: 'Active' as ProjectStatus,
   notes: '',
+  itc_scheme: 'NEW_REP' as CarpetScheme,
+  commenced_on: '',
 };
 
 const toForm = (p: BuilderProjectFormRow) => ({
@@ -78,6 +85,8 @@ const toForm = (p: BuilderProjectFormRow) => ({
   fsi_treatment: (p.fsi_treatment || '') as '' | 'PAY' | 'IGNORE',
   status: p.status,
   notes: p.notes || '',
+  itc_scheme: (p.itc_scheme || 'NEW_REP') as CarpetScheme,
+  commenced_on: p.commenced_on || '',
 });
 
 interface Props {
@@ -142,6 +151,8 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
         fsi_treatment: form.fsi_treatment || null,
         status: form.status,
         notes: form.notes.trim() || null,
+        itc_scheme: form.itc_scheme,
+        commenced_on: form.commenced_on || null,
       };
       const { error } = project
         ? await supabase.from('builder_projects').update(payload).eq('id', project.id)
@@ -344,6 +355,45 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
               Returns for the period carrying this project's FSI liability will stay blocked until the
               client's written instruction is attached and the GST Manager has approved it.
             </Note>
+          )}
+
+          <div>
+            <Label>Scheme for Rule 42 / 43 (carpet area)</Label>
+            <Select
+              value={form.itc_scheme} disabled={readOnly}
+              onValueChange={(v) => setForm({ ...form, itc_scheme: v as CarpetScheme })}
+            >
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {(Object.keys(CARPET_SCHEME_LABEL) as CarpetScheme[]).map((k) => (
+                  <SelectItem key={k} value={k}>{CARPET_SCHEME_LABEL[k]}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground mt-1">
+              One project is one RERA registration. Decides which carpet counts as exempt (E) in Rule 42(1) for a Partial ITC builder.
+            </p>
+          </div>
+          <div>
+            <Label htmlFor="p-commenced">Commencement date</Label>
+            <Input
+              id="p-commenced" type="date" disabled={readOnly}
+              value={form.commenced_on}
+              onChange={(e) => setForm({ ...form, commenced_on: e.target.value })}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              Rule 42(3)(a): the completion working runs from the later of this and 1 July 2017.
+            </p>
+          </div>
+          {form.itc_scheme === 'RREP' && formRrep && !formRrep.isIndeterminate && !formRrep.isRrep && (
+            <Note tone="warn" className="sm:col-span-2">
+              Marked RREP, but commercial carpet is over {formatPct(RREP_COMMERCIAL_THRESHOLD)} of the total; an RREP needs commercial at most 15%.
+            </Note>
+          )}
+          {project && (
+            <div className="sm:col-span-2">
+              <BuilderCarpetVersions clientId={clientId} projectId={project.id} readOnly={readOnly} />
+            </div>
           )}
 
           <div className="sm:col-span-2">

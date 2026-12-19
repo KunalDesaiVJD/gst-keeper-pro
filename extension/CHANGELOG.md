@@ -2,6 +2,27 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-18 — 0.21.10: a reversal ledger month with no data is a nil pull (v0.21.10)
+
+- **"No Data found for the selected period" is a loaded, empty month**, not "the page never confirmed the period" (`loadLedgerPeriod` returns `{ ok, empty }`; only words that came up after this GO count, or, when they were already on the page, words still the only answer 20 seconds on). Found by 0.21.8's reason on Sitaram Developers, Nov 2026, and the cause of NCP's Nov 2026 lock.
+- **Suspended Reco, an empty month:** the 12 months up to the month's end are read, since a balance carried from before shows no row in an empty month; their Closing Balance is the month's closing and is saved. Only when they are empty too is the month saved as nil (`reco_record_pull` with `p_no_rows`, "no balance on the portal for the month"). A wider range that does not load saves nothing and says why (`reco_pull_failed`).
+- `test/16-reco-pull-gate.test.mjs` covers the empty load, the carried balance, the nil save and the failure; `test/17-actor-headers.test.mjs` expects 0.21.10.
+
+## 2026-12-18 — 0.21.9: a filed return's PDF that does not come says why (v0.21.9)
+
+V J Desai & Co LLP, GSTR-3B 10/2026 (18 Dec 2026): the pull read the ARN and the filing date, but no PDF reached the checker in the 25 seconds it waited after clicking "DOWNLOAD FILED GSTR-3B", and the row said only "No PDF came from the portal's download".
+
+- `captureFiledPdf` (Filing Status pull, View and row download, and the annual PDF pull) waits longer (View page 60 s, row download 40 s), clicks the same control once more when nothing has come by half the wait, and, when the wait ends with nothing, writes what the portal showed on screen after the click (an alert, error or modal that was not there before), or says it showed nothing. Only a PDF that is the filed return showing the ARN is kept, as before.
+- In the Helper (0.4.13), a PDF the portal downloads, from its page or from a window it opens, is handed to the waiting pull the same way (`__gstkPdf`, `via: 'helper-download'`), and a Blob or data PDF the portal shows in a window is downloaded first (Electron showed it as a blank window, so neither the pull nor a person clicking by hand got the file). What the Helper saw (a window opened, a document downloaded) is added to the reason when no PDF is kept (`__gstkHelperNote`).
+- `test/17-actor-headers.test.mjs` expects 0.21.9.
+
+## 2026-12-18 — 0.21.8: a reco pull that saves nothing says why (v0.21.8)
+
+- **Every Suspended Reco / GST Receivable Reco pull path that saves nothing now writes its reason** to the app through the new `reco_pull_failed` (migration `20261219160000`; a `pull_failed` line of `reco_opening_log`): the ledger form did not load, the month would not load (with the portal's period), no balance row and the page did not say the month is empty, or the save was refused. It carries what the portal page showed (`ledgerPageMessage`: its visible alerts, else the start of the statement, 600 characters at most). The reco page shows the latest under "Not pulled". Only for a pull an app user asked for; nothing is saved to the reco itself.
+- **An empty month is also read from "Record(s) not found" / "Data not available"** (`ledgerSaysNoRecords`), not only "No records found"; "Service not available" is not an empty month.
+- Why: NCP, Nov 2026: nine Pulls saved the credit ledger but never the reversal ledger, and the app showed only "Not pulled".
+- `test/16-reco-pull-gate.test.mjs` covers the wording and the reason written; `test/17-actor-headers.test.mjs` expects 0.21.8.
+
 ## 2026-12-14 — 0.21.6: this Chrome's device key on every request, and every sender checked (v0.21.6)
 
 - **The device key goes with every database request.** GST Keeper's database will soon refuse a request on the public key that proves no session; the extension holds no app session, so it proves the staff member who paired this Chrome instead: `x-gst-device: <chrome.storage.local.gstk_device_key>` (the key `appbridge.js` stores from `__gstkPairDevice`, 0.21.0) on every `/rest/v1` request (tables and RPCs, through `hdrs()` in background.js), every Storage upload (`uploadPdf`) and the popup's own reads (`db.js` `restGet` / `restRpc`). The extension calls no `/functions/v1`. A Chrome without a key sends none, and a refusal (401 / 403) then says "This Chrome is not paired with GST Keeper… Open GST Keeper (…) in this Chrome, reload the page and sign in" instead of a bare status code; with a key, a refusal keeps its status.

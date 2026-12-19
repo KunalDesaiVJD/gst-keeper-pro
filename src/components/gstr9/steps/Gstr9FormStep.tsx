@@ -19,6 +19,7 @@ import { Badge } from '@/components/gstr9/badge';
 import { VARIANCE_TABLES, type VarianceTable } from '@/lib/gstr9/variance';
 import { VarianceCard } from '../gstr9form/VarianceCard';
 import { useVariance } from '../gstr9form/useVariance';
+import { Rule86BCard } from '../gstr9form/Rule86BCard';
 
 /**
  * Step 9 — Form GSTR-9, Tables 4–19, assembled from the workings (the
@@ -193,6 +194,8 @@ const Gstr9FormStep: React.FC = () => {
               {/* Figures of this table that differ from the system-computed GSTR-9: folded, open on click. */}
               {(VARIANCE_TABLES as readonly string[]).includes(t.key) && <VarianceCard table={t.key as VarianceTable} />}
               <C />
+              {/* Rule 86B reads Table 9's cash and credit month by month (rule86b.ts). */}
+              {t.key === '9' && <Rule86BCard />}
             </TabsContent>
           );
         })}

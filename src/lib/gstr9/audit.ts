@@ -112,7 +112,7 @@ const periodPlace = (path: string[]): string => {
   switch (path[0]) {
     case 'prepared': return 'Prepared';
     case 'verified': return 'Verified';
-    case 'returned': return 'Sent back';
+    case 'returned': return 'Returned for changes';
     case 'allot': return `Allotment › ${ALLOT_SLOT[path[1]] ?? unCamel(path[1] ?? 'person')}`;
     default: return 'Status';
   }
@@ -179,7 +179,7 @@ export interface DescribedChange {
 
 /** Stages (status rows from 11 Oct 2026) and the statuses written before them. */
 const STATUS_WORD: Record<string, string> = {
-  not_started: 'Not started', in_progress: 'In progress', preparing: 'Preparing', sent_back: 'Sent back',
+  not_started: 'Not started', in_progress: 'In progress', preparing: 'Preparing', sent_back: 'Returned for changes',
   prepared: 'Prepared', verified: 'Verified', locked: 'Locked',
 };
 

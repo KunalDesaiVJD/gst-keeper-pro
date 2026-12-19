@@ -67,10 +67,12 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
  * Fields changed by holders of a named duty (not only the source editor). The GSTR-1A effect
  * (gstr9.g1a) changes the portal's Tables 4 and 5, so it is the duty GSTR-1A effect (the Firm
  * Admin and GST Managers on day one, Kunal, 11 Dec 2026). The database holds the same list by
- * level (annual_return_docs_role_lock, 20261211150000).
+ * level (annual_return_docs_role_lock, 20261211150000). An earlier FY's supplies taken off Tables 4 and 5
+ * (gstr9.prevFy, 17 Dec 2026) likewise, under the duty Previous FY supplies in GSTR-9; the database holds both
+ * by duty since 20261219110000.
  */
 export const DUTY_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, string>>> = {
-  gstr9: { g1a: 'edit_annual_gstr1a_effect' },
+  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies', addl: 'edit_annual_additional_liability' },
 };
 
 /** The duty-locked fields (dot paths) a change touches that this user may not make; empty when none. */

@@ -11,7 +11,7 @@ export const STAGE_FILTERS: { value: StageFilter; label: string }[] = [
   { value: 'unallotted', label: 'No preparer allotted' },
   { value: 'not_started', label: 'Not started' },
   { value: 'preparing', label: 'Preparing' },
-  { value: 'sent_back', label: 'Sent back' },
+  { value: 'sent_back', label: 'Returned for changes' },
   { value: 'prepared', label: 'Prepared — to verify' },
   { value: 'verified', label: 'Verified — to review & lock' },
   { value: 'locked', label: 'Locked' },

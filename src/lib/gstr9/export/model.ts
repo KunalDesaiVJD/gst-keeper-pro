@@ -65,7 +65,7 @@ export const STEP_PAPERS: Partial<Record<StepKey, string[]>> = {
   duties: ['B3', 'B4'],
   rcm: ['B5'],
   outward: ['C1'],
-  itc: ['C2', 'C2A', 'C3'],
+  itc: ['C2', 'C2A', 'C2C', 'C3'],
   annexures: ['C4'],
   gstr9: ['D1'],
   gstr9c: ['D2', 'D2A'],
@@ -328,7 +328,7 @@ export const statusText = (period: StatusPeriod | null | undefined, opts: { forC
   const on = (at: string | null | undefined, fmt: (v: string) => string = fmtDate) => (at ? ` on ${fmt(at)}` : '');
   switch (stageOf(opts.forClient ? { ...period, returned_at: null } : period, opts.sheets ?? 0)) {
     case 'locked': return `Locked${by(period.locked_by)}${on(period.locked_at, fmtDateTime)}`;
-    case 'sent_back': return `Sent back to the ${period.returned_to === 'verifier' ? 'verifier' : 'preparer'}${on(period.returned_at)}`;
+    case 'sent_back': return `Returned for changes to the ${period.returned_to === 'verifier' ? 'verifier' : 'preparer'}${on(period.returned_at)}`;
     case 'verified': return `Verified${by(period.verified_by_name)}${on(period.verified_at)}`;
     case 'prepared': return `Prepared${by(period.prepared_by_name)}${on(period.prepared_at)}`;
     case 'preparing': return 'Preparing';

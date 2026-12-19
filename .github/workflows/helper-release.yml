@@ -99,6 +99,53 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
+      # Second update source, not GitHub: the firm's own Supabase Storage (public
+      # bucket helper-releases, migration 20261219230000). Installed Helpers read
+      # it first (helper/src/main/main.ts, updateFeeds) and GST Keeper offers its
+      # installer on screen (src/lib/helperLatest.ts). latest.yml goes last, so a
+      # Helper never reads a version whose installer is not there yet. The project
+      # is named here by hand, never from SUPABASE_PROJECT_REF (CLAUDE.md).
+      - name: Copy the release to Supabase Storage
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+        shell: bash
+        env:
+          PROJECT: gcquafqxbykxkbexcdpy
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then echo "::error::SUPABASE_ACCESS_TOKEN is not set; the Helper update copy was not made."; exit 1; fi
+          KEY=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "https://api.supabase.com/v1/projects/$PROJECT/api-keys?reveal=true" \
+            | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const k=JSON.parse(s).find(x=>x.name==='service_role'||x.type==='secret');process.stdout.write(k?k.api_key:'')})")
+          if [ -z "$KEY" ]; then echo "::error::No service key returned for $PROJECT"; exit 1; fi
+          echo "::add-mask::$KEY"
+          # The project's own upload limit must hold the installer (~125 MB);
+          # the bucket allows 500 MB. Raised here if lower (paid plans only).
+          CFG=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "https://api.supabase.com/v1/projects/$PROJECT/config/storage")
+          LIMIT=$(node -e "process.stdout.write(String(JSON.parse(process.argv[1]).fileSizeLimit||0))" "$CFG")
+          echo "project upload limit: $LIMIT bytes"
+          if [ "$LIMIT" -lt 524288000 ]; then
+            curl -sS -X PATCH -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Content-Type: application/json" \
+              "https://api.supabase.com/v1/projects/$PROJECT/config/storage" -d '{"fileSizeLimit":524288000}' -w "\nraise limit: HTTP %{http_code}\n"
+          fi
+          BASE="https://$PROJECT.supabase.co/storage/v1/object/helper-releases"
+          up() {
+            local file="$1" type="$2"
+            echo "uploading $(basename "$file") ($(stat -c %s "$file" 2>/dev/null || wc -c < "$file") bytes)"
+            for i in 1 2 3; do
+              code=$(curl -sS -X POST "$BASE/$(basename "$file")" \
+                -H "Authorization: Bearer $KEY" -H "apikey: $KEY" \
+                -H "x-upsert: true" -H "cache-control: max-age=60" -H "Content-Type: $type" \
+                --data-binary "@$file" -o /tmp/up.out -w "%{http_code}") || code=000
+              if [ "$code" -lt 300 ] 2>/dev/null; then return 0; fi
+              echo "HTTP $code: $(head -c 400 /tmp/up.out)"; echo "retry $i"; sleep $((i * 10))
+            done
+            echo "::error::upload of $(basename "$file") failed"; return 1
+          }
+          up release/GSTKeeperHelper-Setup.exe application/octet-stream
+          up release/GSTKeeperHelper-Setup.exe.blockmap application/octet-stream
+          up release/latest.yml text/yaml
+          curl -fsS "https://$PROJECT.supabase.co/storage/v1/object/public/helper-releases/latest.yml" | head -3
+
       - uses: actions/upload-artifact@v4
         with:
           name: gst-keeper-helper-windows

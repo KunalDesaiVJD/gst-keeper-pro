@@ -16,6 +16,7 @@ import { PageLoading } from './PageLoading';
 import { FirmLogo } from '@/components/brand/FirmLogo';
 import { checkForNewBuild, installBuildWatcher, newBuildAvailable } from '@/lib/buildVersion';
 import { LicenceBanner } from './LicenceBanner';
+import { HelperUpdateGate } from './HelperUpdateGate';
 import { licenceAllowsModule, useLicence } from '@/lib/licence';
 
 // A client login opens only its own screens (the client menu, Sidebar's
@@ -151,6 +152,7 @@ const MainLayout: React.FC = () => {
           {isStaffRole() && <AutopilotBadge />}
           {/* The licence: grace, read-only or suspended (none on the seller's own database). */}
           {isStaffRole() && <LicenceBanner />}
+          {isStaffRole() && <HelperUpdateGate />}
           {/* The sidebar stays while the next page's code loads. */}
           {/* A page that fails shows a message here; the sidebar stays (never a blank screen). */}
           <ErrorBoundary resetKey={location.pathname}>

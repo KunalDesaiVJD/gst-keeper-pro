@@ -138,6 +138,7 @@ const ledgerList = (ls: HsnGapLedger[]): string =>
  * from them) carry them, 5N does not (Kunal, 11 Dec 2026, SBL-UK FY 2025-26: Table 10
  * ₹7,81,87,467, the whole gap). Before 11 Dec 2026 the tie was 5N − 5F alone.
  */
+/** Table 4 is already net of an earlier FY's supplies taken off on Outward reco (§6 position 49, 17 Dec 2026), so 5N is too. */
 export const hsnExpectedTaxable = (w: Workings): number =>
   n(w.g9.t5.N.t) - n(w.g9.t5.F.t) + n(w.g9.t10?.t) - n(w.g9.t11?.t);
 
@@ -168,9 +169,14 @@ export function hsnCheck(w: Workings, partB: NonTaxRow[] = []): HsnCheck {
     return { ...base, ok: false, detail: `${blankCodes} Table 17 row${blankCodes === 1 ? ' has' : 's have'} a value but no HSN / SAC code.` };
   }
   if (Math.abs(diff) > tolerance) {
+    const py = w.g9.prevFy;
     const why = gapLedgers.length
       ? ` The shortfall is ${ledgerList(gapLedgers)}, which ${gapLedgers.length === 1 ? 'has' : 'have'} no row in Table 17: exempt and nil rated supplies belong in the HSN summary too, as in GSTR-1 Table 12.`
-      : '';
+      : diff < 0 && !py?.inUse
+        ? ' If Table 4 (from the portal) carries supplies of an earlier FY declared in this year\'s returns (March\'s supplies in the April return, an amendment of last year\'s invoice), they are not this year\'s supplies: take them off on Outward reco › Previous FY supplies and the tie follows.'
+        : diff > 0
+          ? ' Table 17 holds more than Tables 4 and 5 report: a supply left out of Table 4 (of another FY, or paid by DRC-03) has no row here either. To report a supply the returns left out, declare it on Outward reco › Additional liability (DRC-03) and the tie follows.'
+          : '';
     return {
       ...base, ok: false,
       detail: `Table 17 taxable value ${inr(hsnTotal)} does not match outward supplies ${inr(expected)} (5N − 5F + 10 − 11): ${diff > 0 ? 'excess' : 'short'} by ${inr(Math.abs(diff))}.${why}`,

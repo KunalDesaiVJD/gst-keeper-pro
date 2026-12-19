@@ -41,6 +41,7 @@ import {
   receivableSavePayload, recordManualOpening, recordOverride, recoLogActionLabel, recoScope, UNSAVED_BOOKS_MESSAGE,
   type OpeningSource, type RecoLogEntry,
 } from '@/lib/recoSources';
+import RecoPullFailedNote from '@/components/reco/RecoPullFailedNote';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
@@ -1258,9 +1259,10 @@ const GstReceivableRecoPage: React.FC = () => {
                         )}
                         {!isPulled && !manualLabel && (
                           <p className="text-[11px] font-normal text-muted-foreground">
-                            Pull this from the portal. Upload and Not Applicable need the Firm Admin to allow a manual entry.
+                            Pull this from the portal. If the pull cannot read it (a Nil month included), someone holding Allow a manual upload can allow a manual entry here; then use Not Applicable or Upload.
                           </p>
                         )}
+                        {!isPulled && <RecoPullFailedNote log={recoLog} names={names} />}
                       </div>
                     </td>
                     <td className={cn(NUM, 'align-top')}>{formatNumber(openingIgst)}</td>
@@ -1380,7 +1382,7 @@ const GstReceivableRecoPage: React.FC = () => {
             <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} stale={booksDirty} />
             <Note>
               Differences of ₹10 or less per head are treated as nil. The opening, ITC utilised and DRC-03 come only from
-              the portal pull; the Firm Admin may allow a manual entry when a pull cannot be done.
+              the portal pull; anyone holding Allow a manual upload (Roles &amp; Responsibilities) may allow a manual entry when a pull cannot be done.
             </Note>
           </SectionCard>
         </>

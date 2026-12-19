@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
-import { applicability, type Applicability } from '@/lib/gstr9/applicability';
+import { applicability, type Applicability, type SchemeChange } from '@/lib/gstr9/applicability';
 import { loadSchemeHistory, loadTurnoverEntry, type TurnoverEntry } from '@/lib/gstr9/register';
 
 /** The client fields applicability reads (registration type and dates). */
@@ -20,6 +20,8 @@ export function useApplicability(client: ApplicabilityClient | null, financialYe
   entry: TurnoverEntry | null;
   result: Applicability | null;
   loading: boolean;
+  /** The client's dated scheme changes, once read (null until then). */
+  schemes: SchemeChange[] | null;
 } {
   const q = useQuery({
     queryKey: [KEY, client?.id, financialYear],
@@ -51,7 +53,7 @@ export function useApplicability(client: ApplicabilityClient | null, financialYe
       gstr9cOverride: entry?.gstr9c_override ?? null,
     })
     : null;
-  return { entry, result, loading: q.isLoading || h.isLoading };
+  return { entry, result, loading: q.isLoading || h.isLoading, schemes: h.isSuccess ? h.data : null };
 }
 
 /** Drop the cached rows after the register saves, so an open workspace shows the new decision. */

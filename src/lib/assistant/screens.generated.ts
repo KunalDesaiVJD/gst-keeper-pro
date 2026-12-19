@@ -269,6 +269,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Pull from portal",
      "Import file",
      "Delete 2B",
+     "Reopen this month",
      "Bring the reconciliation up to date",
      "Apply",
      "Discard",

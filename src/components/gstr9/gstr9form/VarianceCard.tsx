@@ -24,7 +24,7 @@ import { useVariance } from './useVariance';
  * on D1. §12 of docs/GSTR9_9C_WORKINGS.md.
  */
 
-const KIND_LABEL: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A' };
+const KIND_LABEL: Record<VarianceRemark['kind'], string> = { reason: 'Reason', gstr9c: 'GSTR-9C', selfcheck: 'Self-check', gstr1a: 'GSTR-1A', prevfy: 'Previous FY', addl: 'Additional liability' };
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -88,7 +88,7 @@ const SummaryView: React.FC<{ s: VarianceSummary; stale: boolean; table: Varianc
 };
 
 export const VarianceCard: React.FC<{ table: VarianceTable }> = ({ table }) => {
-  const { docs, workings, update, readOnly, client, financialYear, userName } = useWorkspace();
+  const { docs, workings, update, readOnly, reviewBlock, client, financialYear, userName } = useWorkspace();
   const { cells, remarks, digest } = useVariance();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -147,7 +147,7 @@ export const VarianceCard: React.FC<{ table: VarianceTable }> = ({ table }) => {
           variant="ghost"
           className="h-7 px-2 text-xs"
           disabled={busy || readOnly}
-          title={readOnly ? 'The working is locked' : 'Summarise why the figures of every table differ, from the remarks given (GST Assistant; the rules summary when it is not available)'}
+          title={readOnly ? reviewBlock ?? 'The working is locked' : 'Summarise why the figures of every table differ, from the remarks given (GST Assistant; the rules summary when it is not available)'}
           onClick={() => { setOpen(true); void summarise(); }}
         >
           {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1 h-3.5 w-3.5" />}

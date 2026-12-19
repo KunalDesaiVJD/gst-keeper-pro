@@ -11,6 +11,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { addSetOff, loadDrc03s, uploadEvidence } from '@/lib/gstr9/store';
+import { drc03UploadProblems } from '@/lib/gstr9/drc03Arn';
 import { drc03Available, drc03MatchesFY, GSTR3B_TABLES, PAYABLE_EPS, SIDE_LABEL, type PayableSide, type SetOffMethod } from '@/lib/gstr9/payables';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney, parsePlain } from '../grid/money';
@@ -125,6 +126,11 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
       if (!reference.trim()) problems.push('Enter the DRC-03 ARN.');
       if (!docDate) problems.push('Enter the DRC-03 date.');
       if (!file) problems.push('Attach the DRC-03 copy.');
+      // Shape, state, month and a mistyped twin of a DRC-03 already on record (the database refuses the same).
+      problems.push(...drc03UploadProblems(reference, docDate, client.gstin, [
+        ...drc03s.map((d) => d.arn),
+        ...setOffs.filter((o) => !o.deletedAt && o.method === 'drc03').map((o) => o.reference),
+      ]));
     }
   } else {
     if (!period) problems.push('Pick the GSTR-3B return period.');
@@ -227,7 +233,7 @@ export const SetOffDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) 
               </label>
               <label className={cn('flex cursor-pointer items-start gap-2 rounded-md border p-2', method === 'gstr3b' && 'border-primary bg-primary/5')}>
                 <RadioGroupItem value="gstr3b" id="m-3b" className="mt-0.5" />
-                <span><span className="font-medium">GSTR-3B</span><br /><span className="text-xs text-muted-foreground">Effect given in a GSTR-3B — filing date and copy needed</span></span>
+                <span><span className="font-medium">GSTR-3B</span><br /><span className="text-xs text-muted-foreground">Effect given in a GSTR-3B — filing date and copy needed. A GSTR-3B of the next FY also backs GSTR-9 Table 14 paid.</span></span>
               </label>
             </RadioGroup>
           </fieldset>

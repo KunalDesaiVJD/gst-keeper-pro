@@ -24,7 +24,7 @@ export const SelfCheckQuestionRow: React.FC<{ item: SelfCheckItem; showStep?: bo
   const { q, entry, hint, problem } = item;
   const editable = isStaff && !readOnly && asking;
   const id = `selfcheck-${q.key}`;
-  const noteMissing = entry?.answer === 'no' && problem;
+  const noteMissing = (entry?.answer === 'no' || (entry && q.noteRequired)) && problem;
   return (
     <li className={cn('rounded-md border px-3 py-2', problem ? 'border-destructive/40 bg-destructive/5' : 'bg-card')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -65,7 +65,7 @@ export const SelfCheckQuestionRow: React.FC<{ item: SelfCheckItem; showStep?: bo
           ))}
         </ToggleGroup>
       </div>
-      {entry?.answer === 'no' && (
+      {(entry?.answer === 'no' || (entry && q.noteRequired)) && (
         <div className="mt-1.5 space-y-1">
           <Textarea
             id={`${id}-note`}
@@ -75,10 +75,10 @@ export const SelfCheckQuestionRow: React.FC<{ item: SelfCheckItem; showStep?: bo
             aria-label={`Remark: ${q.short}`}
             aria-invalid={noteMissing ? true : undefined}
             className={cn('min-h-[3rem] text-sm', noteMissing && 'border-destructive/60')}
-            placeholder="Why not, and what is being done (e.g. DRC-03 to be paid by 30 Dec with interest)"
+            placeholder={q.noteRequired ? 'What the client does (e.g. kasar booked to income, no credit note; ITC reversed by DRC-03 with interest)' : 'Why not, and what is being done (e.g. DRC-03 to be paid by 30 Dec with interest)'}
             onChange={(e) => setNote(q.key, e.target.value)}
           />
-          {noteMissing && <p className="text-[11px] text-destructive-strong">A No needs a remark of at least {SELF_CHECK_NOTE_MIN} characters.</p>}
+          {noteMissing && <p className="text-[11px] text-destructive-strong">{q.noteRequired ? 'This question needs a remark' : 'A No needs a remark'} of at least {SELF_CHECK_NOTE_MIN} characters.</p>}
         </div>
       )}
       {entry && !problem && (
@@ -103,7 +103,7 @@ export const SelfCheckAutoRow: React.FC<{ a: SelfCheckAuto }> = ({ a }) => {
           <button
             type="button"
             className="ml-1 inline-flex items-center gap-0.5 text-xs text-primary hover:underline"
-            onClick={() => go(a.step, a.step === 'review' ? { reviewtab: 'differences' } : a.key === 'json' ? { gstr9ctab: 'json' } : a.key === 'hsn' ? { gstr9tab: '17' } : {})}
+            onClick={() => go(a.step, a.step === 'review' ? { reviewtab: 'differences' } : a.key === 'json' ? { gstr9ctab: 'json' } : a.key === 'hsn' ? { gstr9tab: '17' } : a.key === 'writeoff' ? { itctab: 'writeoff' } : {})}
           >
             Fix <ArrowUpRight className="h-3 w-3" />
           </button>

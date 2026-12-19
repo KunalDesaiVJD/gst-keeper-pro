@@ -1258,7 +1258,24 @@ const FilingStatusPage: React.FC = () => {
           await unfileReturn(user.id, record.id, reason);
           if (filingFamily('GSTR-3B').includes(record.return_type)) await unlockMonthSheets(record.client_id, record.period_month);
           toast.success('Taken off Filed.');
-          warnStillFiled(record, 'unfile');
+          const period = record.period_month || selectedMonth;
+          if (filingFamily('GSTR-3B').includes(record.return_type) && can('reopen_filed_month') && everFiled.has(`${record.client_id}|${record.return_type}`)
+            && await confirm({
+              title: `Reopen ${monthName(period)} for Import 2B and 2B Reconciliation too?`,
+              description: 'Taken off Filed, the return no longer keeps the month filed on Filing Status, but Import 2B and 2B Reconciliation still treat it as filed until it is reopened. Reopen now, with the same reason? You can also do it later from Import 2B or the Filed by mistake button on this row.',
+              confirmText: 'Reopen the month',
+            })) {
+            try {
+              const state = await reopenFiled(user.id, record.client_id, record.return_type, period, reason);
+              toast.success(state.isPrior
+                ? `${monthName(period)} is no longer recorded as filed, but a later month is filed, so it stays a filed month for Import 2B and 2B Reconciliation.`
+                : `${monthName(period)} is open again for Import 2B and 2B Reconciliation.`, { duration: 10000 });
+            } catch (err) {
+              toast.error(`The month was not reopened: ${(err as Error).message}`);
+            }
+          } else {
+            warnStillFiled(record, 'unfile');
+          }
           refreshSoon();
         } catch (e) {
           toast.error((e as Error).message);
