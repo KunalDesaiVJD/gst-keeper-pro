@@ -14,14 +14,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { FileSpreadsheet, FolderDown, Loader2, RefreshCw, Search } from 'lucide-react';
+import { CloudDownload, Download, FileSpreadsheet, FolderDown, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Note } from '@/components/gstr9/ui';
-import { SectionCard } from '@/components/notices/ui/Panel';
+import { InfoTip } from '@/components/notices/ui/Panel';
+import { InfoBanner, MoreMenu, TableCard } from '@/components/page';
 import { WS_BTN } from '@/components/workspace/theme';
 import { renderReportToExcel, type ReportTable } from '@/utils/allClientsReports';
 import { APPEAL_RESULT_LABEL } from '@/lib/refundAppeal';
@@ -163,104 +162,116 @@ const AllClientsRefundsPage: React.FC = () => {
     }
   };
 
+  const filterReset = () => { setQ(''); set({ client: undefined, status: undefined, portal: undefined, type: undefined, q: undefined }); };
+  const fetchApps = canFetch && noApplication.length > 0;
+  const fetchFolders = canFetch && noFolder.length > 0;
+
   return (
-    <NoticesShell section="Refunds"
-      actions={canExportData() && (
+    <NoticesShell section={`Refunds · ${ledger.data ? plural(base.length, 'application') : '…'}${clientName ? `, ${clientName}` : ', all clients'}`}
+      actions={(
         <>
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={!rows.length}>
-            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden /> Export to Excel
-          </Button>
-          <Button size="sm" variant="outline" className={WS_BTN} onClick={zip} disabled={!docs.length || zipping}>
-            {zipping ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <FolderDown className="h-3.5 w-3.5" aria-hidden />}
-            Download {plural(docs.length, 'PDF')} (.zip)
-          </Button>
+          {canExportData() && (
+            <Button size="sm" variant="outline" className={WS_BTN} onClick={exportXlsx} disabled={!rows.length}>
+              <Download className="h-3.5 w-3.5" aria-hidden /> Export
+            </Button>
+          )}
+          {fetchFolders ? (
+            <Button size="sm" className={WS_BTN} disabled={bridge.busy} onClick={() => fetchFor('refund_docs', noFolder)}>
+              <CloudDownload className="h-3.5 w-3.5" aria-hidden /> Fetch case folders · {noFolder.length}
+            </Button>
+          ) : fetchApps ? (
+            <Button size="sm" className={WS_BTN} disabled={bridge.busy} onClick={() => fetchFor('refunds', noApplication)}>
+              <CloudDownload className="h-3.5 w-3.5" aria-hidden /> Fetch applications · {noApplication.length}
+            </Button>
+          ) : null}
+          <MoreMenu items={[
+            { key: 'xlsx', label: 'Export register to Excel', icon: <FileSpreadsheet />, onSelect: exportXlsx, disabled: !rows.length, hidden: !canExportData() },
+            { key: 'zip', label: zipping ? 'Downloading PDFs…' : `Download ${plural(docs.length, 'PDF')} (.zip)`, icon: zipping ? <Loader2 className="animate-spin" /> : <FolderDown />,
+              onSelect: zip, disabled: !docs.length || zipping, hidden: !canExportData() },
+            { key: 'apps', label: `Fetch applications · ${plural(noApplication.length, 'client')}`, icon: <RefreshCw />,
+              onSelect: () => fetchFor('refunds', noApplication), disabled: bridge.busy, hidden: !fetchApps || !fetchFolders },
+          ]} />
         </>
       )}>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold" aria-live="polite">
-          Refunds{clientName ? ` · ${clientName}` : ' · all clients'}
-          <span className="text-muted-foreground"> · {ledger.data ? plural(base.length, 'application') : '…'}</span>
-        </h2>
-        {clientId && (
-          <span className="text-xs text-muted-foreground">
-            <Link to={`/notices-company/${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Client profile</Link>
-            {' · '}<Link to={`/notices-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Notices</Link>
-            {' · '}<Link to={`/drc03-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">DRC-03</Link>
-          </span>
-        )}
-      </div>
-
-      <div className="space-y-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="ARN, client, GSTIN, type, period…" aria-label="Search refunds" className="h-8 pl-7 text-xs" />
-          </div>
-          <FilterPill label="Type" allLabel="All" value={type || 'all'} onChange={(v) => set({ type: v === 'all' ? undefined : v })} options={[]}
-            extraOptions={types.map((t) => ({ value: t, label: typeShort(t) }))} />
-          <FilterPill label="Show" allLabel="All" value={show} onChange={(v) => set({ status: v === 'all' ? undefined : v })} options={[]}
-            extraOptions={REFUND_SHOW.map((o) => ({ value: o.key, label: o.label }))} />
-          <FilterPill label="Portal status" allLabel="Any" value={portal || 'all'} onChange={(v) => set({ portal: v === 'all' ? undefined : v })} options={statuses} />
-        </div>
-        <FilterChips chips={chips} onClear={() => { setQ(''); set({ client: undefined, status: undefined, portal: undefined, type: undefined, q: undefined }); }} />
-      </div>
+      {clientId && (
+        <p className="text-xs text-muted-foreground" aria-live="polite">
+          <span className="font-medium text-foreground">{clientName ?? 'One client'}</span>
+          {' · '}<Link to={`/notices-company/${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Client profile</Link>
+          {' · '}<Link to={`/notices-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">Notices</Link>
+          {' · '}<Link to={`/drc03-all?client=${clientId}`} className="text-primary underline decoration-primary/30 underline-offset-2 hover:decoration-primary">DRC-03</Link>
+        </p>
+      )}
 
       {ledger.error ? (
-        <Note tone="warn">Couldn't load the refunds: {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}{' '}
-          <Button variant="link" className="h-auto p-0 text-xs" onClick={() => ledger.refetch()}>Retry</Button></Note>
+        <InfoBanner tone="warn" lead="Couldn't load the refunds."
+          action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => ledger.refetch()}>Retry</Button>}>
+          {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}
+        </InfoBanner>
       ) : !ledger.data ? (
         <div className="space-y-2"><Skeleton className="h-24 w-full" />{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
-      ) : base.length === 0 ? (
+      ) : ledger.data.length === 0 ? (
         <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
-          {ledger.data.length === 0 ? `No refund application on record${clientName ? ` for ${clientName}` : ''} yet. They arrive with the portal sync.` : 'No refund matches these filters.'}
+          No refund application on record{clientName ? ` for ${clientName}` : ''} yet. They arrive with the portal sync.
         </div>
       ) : (
         <>
-          <RefundNumbers rows={base} />
-          <NeedsAction rows={base} today={today} showClient={!clientId} onOpen={open} />
-
-          {clientId ? (
-            <SectionCard title="Quarter by quarter"
-              description="each financial year, each quarter, each type of refund · click a refund to open it"
-              info="A refund sits in the quarter its period starts in: the period on the application, else the one the AI read in its papers, else (marked) the month it was filed. A quarter missing between a type's first and latest refund reads 'not filed'.">
-              <RefundGrid rows={base} onOpen={open} />
-              <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground" aria-label="Colours">
-                {LEGEND.map((t) => <span key={t} className="inline-flex items-center gap-1.5"><span className={cn('h-3 w-3 rounded-sm border', TONE_CELL[t])} aria-hidden />{TONE_LABEL[t]}</span>)}
-                <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-dashed border-warning/60" aria-hidden />Not filed</span>
-              </div>
-            </SectionCard>
-          ) : (
-            <SectionCard title="Clients" description="the same four numbers per client · click a client for its quarter grid">
-              <RefundClients rows={base} onClient={(id) => set({ client: id })} />
-            </SectionCard>
+          {base.length > 0 && (
+            <RefundNumbers rows={base} activeKey={show === 'all' ? 'all' : show}
+              onSelect={(k) => set({ status: !k || k === 'all' ? undefined : k })} />
           )}
 
-          <SectionCard title="Register"
-            description={show === 'all' ? `${plural(rows.length, 'refund')} by financial year, latest first` : `${refundShowLabel(show)} · ${plural(rows.length, 'refund')}`}
-            info="Sanctioned, paid (RFD-05) and re-credited (PMT-03) refunds are closed. A rejection, in full or in part, needs action until the appeal window (3 months from the order, s.107) has run or the refund's case is closed. Statuses come from the portal; dates from the refund's case folder; amounts the portal leaves blank from the AI's reading of the refund's own orders."
-            actions={canFetch && (noFolder.length > 0 || noApplication.length > 0) ? (
+          {base.length > 0 && (
+            <div className={cn('grid gap-4', base.some((r) => r.state.group === 'action') && 'xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]')}>
+              <NeedsAction rows={base} today={today} showClient={!clientId} onOpen={open} className="self-start" />
+              {clientId ? (
+                <TableCard title="Quarter by quarter"
+                  description={<span className="inline-flex items-center gap-1">Each financial year, each quarter, each type of refund; click a refund to open it
+                    <InfoTip>A refund sits in the quarter its period starts in: the period on the application, else the one the AI read in its papers, else (marked) the month it was filed. A quarter missing between a type's first and latest refund reads 'not filed'.</InfoTip></span>}>
+                  <RefundGrid rows={base} onOpen={open} />
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground" aria-label="Colours">
+                    {LEGEND.map((t) => <span key={t} className="inline-flex items-center gap-1.5"><span className={cn('h-3 w-3 rounded-sm border', TONE_CELL[t])} aria-hidden />{TONE_LABEL[t]}</span>)}
+                    <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm border border-dashed border-warning/60" aria-hidden />Not filed</span>
+                  </div>
+                </TableCard>
+              ) : (
+                <TableCard title="By client" count={new Set(base.map((r) => r.fact.client_id).filter(Boolean)).size}
+                  description="The same numbers per client; click a client for its quarter grid">
+                  <RefundClients rows={base} onClient={(id) => set({ client: id })} />
+                </TableCard>
+              )}
+            </div>
+          )}
+
+          <TableCard title="Register" count={rows.length}
+            description={<span className="inline-flex items-center gap-1">
+              {show === 'all' ? 'By financial year, latest first' : refundShowLabel(show)}
+              <InfoTip>Sanctioned, paid (RFD-05) and re-credited (PMT-03) refunds are closed. A rejection, in full or in part, needs action until the appeal window (3 months from the order, s.107) has run or the refund's case is closed. Statuses come from the portal; dates from the refund's case folder; amounts the portal leaves blank from the AI's reading of the refund's own orders.</InfoTip>
+            </span>}
+            search={{ value: q, onChange: setQ, placeholder: 'ARN, client, GSTIN, type, period…', width: 260 }}
+            filters={(
               <>
-                {noApplication.length > 0 && (
-                  <Button size="sm" variant="outline" className={WS_BTN} disabled={bridge.busy} onClick={() => fetchFor('refunds', noApplication)}>
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Fetch applications · {plural(noApplication.length, 'client')}
-                  </Button>
-                )}
-                {noFolder.length > 0 && (
-                  <Button size="sm" variant="outline" className={WS_BTN} disabled={bridge.busy} onClick={() => fetchFor('refund_docs', noFolder)}>
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Fetch case folders · {plural(noFolder.length, 'client')}
-                  </Button>
-                )}
+                <FilterPill label="Type" allLabel="All" value={type || 'all'} onChange={(v) => set({ type: v === 'all' ? undefined : v })} options={[]}
+                  extraOptions={types.map((t) => ({ value: t, label: typeShort(t) }))} />
+                <FilterPill label="Show" allLabel="All" value={show} onChange={(v) => set({ status: v === 'all' ? undefined : v })} options={[]}
+                  extraOptions={REFUND_SHOW.map((o) => ({ value: o.key, label: o.label }))} />
+                <FilterPill label="Portal status" allLabel="Any" value={portal || 'all'} onChange={(v) => set({ portal: v === 'all' ? undefined : v })} options={statuses} />
               </>
-            ) : undefined}>
-            {lacking > 0 && !canFetch && (
-              <Note tone="info">
-                {plural(lacking, 'refund')} {lacking === 1 ? 'has' : 'have'} no case folder or application captured yet. They fill in when the client's refunds
-                are next fetched; with the browser extension connected, this card offers to fetch them.
-              </Note>
             )}
-            {rows.length ? <RefundRegister rows={rows} today={today} showClient={!clientId} onOpen={open} />
+            banner={(chips.length > 0 || (lacking > 0 && !canFetch)) ? (
+              <div className="space-y-2">
+                <FilterChips chips={chips} onClear={filterReset} />
+                {lacking > 0 && !canFetch && (
+                  <InfoBanner lead={`${plural(lacking, 'refund')} not captured yet.`}>
+                    No case folder or application yet; they fill in at the client's next refund fetch, and with the browser extension connected this page offers to fetch them.
+                  </InfoBanner>
+                )}
+              </div>
+            ) : undefined}>
+            {base.length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">No refund matches these filters.</p>
+            ) : rows.length ? <RefundRegister rows={rows} today={today} showClient={!clientId} onOpen={open} />
               : <p className="py-4 text-center text-sm text-muted-foreground">No refund is {refundShowLabel(show).toLowerCase()}.</p>}
-          </SectionCard>
+          </TableCard>
         </>
       )}
     </NoticesShell>

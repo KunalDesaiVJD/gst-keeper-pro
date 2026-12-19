@@ -4,6 +4,7 @@
 // what came in. New correspondence is flagged on the row. Whose move it is and
 // the stage read as one column, "Where it stands" (the UX audit of 25 October
 // 2026); a list of every kind names each row's kind under the client.
+// v3 (19 Dec 2026): the client column stays in view while the table scrolls.
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR } from '@/components/workspace/theme';
@@ -90,7 +91,7 @@ export const CasesTable: React.FC<{ rows: Row[]; track: Track | 'all'; compact?:
       <table className={WS_TABLE}>
         <thead>
           <tr>
-            <th scope="col" className={WS_TH}>Client</th>
+            <th scope="col" className={cn(WS_TH, 'left-0 z-20 md:sticky')}>Client</th>
             <th scope="col" className={WS_TH}>Case</th>
             <th scope="col" className={WS_TH}>Dispute year</th>
             <th scope="col" className={WS_TH}>Where it stands</th>
@@ -108,7 +109,7 @@ export const CasesTable: React.FC<{ rows: Row[]; track: Track | 'all'; compact?:
               + (view === 'apart' && inChain ? `?part=${encodeURIComponent(r.case_key as string)}` : '');
             return (
               <tr key={`${r.client_id}:${r.case_key}`} className={cn(WS_TR, r.new_items ? 'bg-info/5' : '')}>
-                <td className={cn(WS_TD, 'max-w-[14rem] border-l-[3px]', r.is_overdue ? 'border-l-destructive' : r.is_due_in_7 ? 'border-l-warning' : r.new_items ? 'border-l-info' : 'border-l-transparent')}>
+                <td className={cn(WS_TD, 'max-w-[14rem] border-l-[3px] bg-card md:sticky md:left-0 md:z-[1]', r.is_overdue ? 'border-l-destructive' : r.is_due_in_7 ? 'border-l-warning' : r.new_items ? 'border-l-info' : 'border-l-transparent')}>
                   <div className="truncate text-sm font-medium">{r.client_name}</div>
                   <div className="font-mono text-[11px] text-muted-foreground">{r.client_gstin}</div>
                   {showKind && <div className="text-[11px] text-muted-foreground">{trackDef(r.track).short}</div>}

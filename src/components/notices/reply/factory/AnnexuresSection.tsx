@@ -175,7 +175,7 @@ export const AnnexuresSection: React.FC<{ s: ReplyFactoryStatus; show: string; c
             {fmtShare(a.share_automatic)}<TargetMark ok={a.share_automatic === null ? null : a.share_automatic >= AUTO_ANNEXURE_TARGET} what={`the ${AUTO_ANNEXURE_TARGET}% target`} />
           </Badge>
           {canBuild && (
-            <Button size="sm" variant="outline" className={WS_BTN} disabled={!!run || targets.isLoading || pending.length === 0} onClick={buildAll}
+            <Button size="sm" className={WS_BTN} disabled={!!run || targets.isLoading || pending.length === 0} onClick={buildAll}
               title="Build evidence for every notice without a ready annexure">
               {run ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Hammer className="h-3.5 w-3.5" aria-hidden />}
               Build all ({pending.length.toLocaleString('en-IN')})

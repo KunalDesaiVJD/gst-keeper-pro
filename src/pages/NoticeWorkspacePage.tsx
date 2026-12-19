@@ -26,11 +26,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CalendarClock, Check, ChevronDown, ExternalLink, EyeOff, FileText, Gavel, Hourglass, Info, Loader2, Mail, MoreHorizontal, RefreshCw, Scale, UserPlus,
+  CalendarClock, Check, ChevronDown, ExternalLink, EyeOff, FileText, Gavel, Hourglass, Loader2, Mail, RefreshCw, Scale, UserPlus,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { InfoBanner, MoreMenu } from '@/components/page';
+import { RecordHeader } from '@/components/notices/v3/B/RecordHeader';
+import { openDoc } from '@/lib/docLinks';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/gstr9/badge';
@@ -153,18 +156,9 @@ function DueChip({ ws }: { ws: Workspace }) {
   );
 }
 
-/** A note with a heading that says it in a line and the reason under it (27 October 2026: no truncated one-line walls). */
+/** A note with a bold lead and the reason after it, on one line (v3: InfoBanner; 27 October 2026: no truncated one-line walls, so it wraps). */
 function Callout({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <section className="flex flex-wrap items-start gap-3 rounded-lg border border-info/40 bg-info/5 px-4 py-3">
-      <Info className="mt-0.5 h-5 w-5 shrink-0 text-info" aria-hidden />
-      <div className="min-w-0 flex-1 basis-80">
-        <h2 className="text-[15px] font-semibold leading-snug">{title}</h2>
-        <p className="mt-0.5 text-sm leading-relaxed text-foreground/80">{children}</p>
-      </div>
-      {action && <div className="shrink-0 self-center">{action}</div>}
-    </section>
-  );
+  return <InfoBanner lead={`${title}.`} action={action}>{children}</InfoBanner>;
 }
 
 /** Why the page offers the drafting it does, once a reply is no longer what is being prepared. */
@@ -442,42 +436,36 @@ const NoticeWorkspacePage: React.FC = () => {
 
   return (
     <NoticesShell section="Notice" record crumbs={crumbs}>
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-1.5">
-          <h1 className="font-heading text-xl font-bold leading-tight sm:text-2xl">{title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {n.reference_number && <>Ref <span className="font-mono">{n.reference_number}</span> · </>}
-            {n.case_id && <>Case <span className="font-mono">{n.case_id}</span> · </>}
-            {n.din && <>DIN <span className="font-mono">{n.din}</span> · </>}
-            {n.issue_date ? `issued ${fmtDate(n.issue_date)}` : 'issue date not known'}{n.issued_by ? ` by ${n.issued_by}` : ''}
-            {n.portal_key?.startsWith('manual:') ? ' · typed in' : ''}
-            {n.pdf_url && <> · <a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">PDF <ExternalLink className="h-3.5 w-3.5" /></a></>}
-          </p>
-          {n.description && <p className="line-clamp-2 text-[15px]" title={n.description}>{sentenceCase(n.description)}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      {/* v3 (19 Dec 2026, boards NtNoticeDraft / NtNoticeIssues): the record's header, Ask client and Extension, the
+          More menu (Not required, hide, last in red) and the one primary. */}
+      <RecordHeader icon={<FileText />} title={title}
+        sub={<>
+          {n.reference_number && <>Ref <span className="font-mono">{n.reference_number}</span> · </>}
+          {n.case_id && <>Case <span className="font-mono">{n.case_id}</span> · </>}
+          {n.din && <>DIN <span className="font-mono">{n.din}</span> · </>}
+          {n.issue_date ? `issued ${fmtDate(n.issue_date)}` : 'issue date not known'}{n.issued_by ? ` by ${n.issued_by}` : ''}
+          {n.portal_key?.startsWith('manual:') ? ' · typed in' : ''}
+          {n.pdf_url && <> · <a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline">PDF <ExternalLink className="h-3.5 w-3.5" /></a></>}
+        </>}
+        description={n.description ? <p className="line-clamp-2 text-[15px]" title={n.description}>{sentenceCase(n.description)}</p> : undefined}
+        actions={<>
           {canEdit && !closed && track !== 'other' && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setDialog('docs')}><Mail className="h-3.5 w-3.5" /> Ask client</Button>}
           {canEdit && phase === 'reply' && !f.reply_date && (lit || needsReply) && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setDialog('extension')}><Hourglass className="h-3.5 w-3.5" /> Extension</Button>}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm" variant="outline" className={WS_BTN} aria-label="More actions"><MoreHorizontal className="h-3.5 w-3.5" /> More</Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {canEdit && !closed && phase !== 'order' && (lit || needsReply) && <DropdownMenuItem onSelect={() => setDialog('reply')}><FileText className="mr-2 h-4 w-4" /> Log reply</DropdownMenuItem>}
-              {canEdit && !closed && (lit || needsReply) && <DropdownMenuItem onSelect={() => setDialog('order')}><Gavel className="mr-2 h-4 w-4" /> Log order</DropdownMenuItem>}
-              {canEdit && !closed && lit && <DropdownMenuItem onSelect={() => setDialog('hearing')}><CalendarClock className="mr-2 h-4 w-4" /> {n.hearing_date ? 'Change hearing' : 'Fix a hearing'}</DropdownMenuItem>}
-              {canEdit && !closed && !lit && <DropdownMenuItem onSelect={() => setDialog('close')}><FileText className="mr-2 h-4 w-4" /> Read and close</DropdownMenuItem>}
-              {/* A closed notice offers no matter or appeal (the firm's request of 12 October 2026). */}
-              {canEdit && lit && !closed && <DropdownMenuItem onSelect={() => setDialog('matter')}><Scale className="mr-2 h-4 w-4" /> {n.matter_id ? 'Move to another matter' : 'Create or link a matter'}</DropdownMenuItem>}
-              {canEdit && closed && phase === 'appeal' && appealHref && <DropdownMenuItem onSelect={() => changeStage('triaged')}><RefreshCw className="mr-2 h-4 w-4" /> Reopen</DropdownMenuItem>}
-              {can('manage_notice_cases') && <DropdownMenuItem onSelect={() => setHiding(true)}><EyeOff className="mr-2 h-4 w-4" /> Not required (hide)</DropdownMenuItem>}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={openPortal} disabled={!bridge.ready}><ExternalLink className="mr-2 h-4 w-4" /> Open on the portal{!bridge.ready ? ' (needs the extension)' : ''}</DropdownMenuItem>
-              {n.pdf_url && <DropdownMenuItem asChild><a href={safeHref(n.pdf_url)} target="_blank" rel="noreferrer"><FileText className="mr-2 h-4 w-4" /> Notice PDF</a></DropdownMenuItem>}
-              {n.case_id && <DropdownMenuItem asChild><Link to={`${caseHref(n.client_id as string, n.case_id)}?view=portal`}><FileText className="mr-2 h-4 w-4" /> Portal case folder</Link></DropdownMenuItem>}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <MoreMenu className="h-8 w-8" items={[
+            { key: 'reply', label: 'Log reply', icon: <FileText />, hidden: !(canEdit && !closed && phase !== 'order' && (lit || needsReply)), onSelect: () => setDialog('reply') },
+            { key: 'order', label: 'Log order', icon: <Gavel />, hidden: !(canEdit && !closed && (lit || needsReply)), onSelect: () => setDialog('order') },
+            { key: 'hearing', label: n.hearing_date ? 'Change hearing' : 'Fix a hearing', icon: <CalendarClock />, hidden: !(canEdit && !closed && lit), onSelect: () => setDialog('hearing') },
+            { key: 'close', label: 'Read and close', icon: <FileText />, hidden: !(canEdit && !closed && !lit), onSelect: () => setDialog('close') },
+            // A closed notice offers no matter or appeal (the firm's request of 12 October 2026).
+            { key: 'matter', label: n.matter_id ? 'Move to another matter' : 'Create or link a matter', icon: <Scale />, hidden: !(canEdit && lit && !closed), onSelect: () => setDialog('matter') },
+            { key: 'reopen', label: 'Reopen', icon: <RefreshCw />, hidden: !(canEdit && closed && phase === 'appeal' && appealHref), onSelect: () => { void changeStage('triaged'); } },
+            { key: 'portal', label: `Open on the portal${!bridge.ready ? ' (needs the extension)' : ''}`, icon: <ExternalLink />, disabled: !bridge.ready, onSelect: () => { void openPortal(); } },
+            { key: 'pdf', label: 'Notice PDF', icon: <FileText />, hidden: !n.pdf_url, onSelect: () => { const h = safeHref(n.pdf_url); if (h) openDoc(h); } },
+            { key: 'folder', label: 'Portal case folder', icon: <FileText />, hidden: !n.case_id, onSelect: () => navigate(`${caseHref(n.client_id as string, n.case_id as string)}?view=portal`) },
+            { key: 'hide', label: 'Not required (hide)', icon: <EyeOff />, destructive: true, hidden: !can('manage_notice_cases'), onSelect: () => setHiding(true) },
+          ]} />
           {primary}
-        </div>
-      </header>
+        </>} />
 
       <StatusStrip cells={[
         { label: 'Reply', children: <><DueChip ws={ws} /><ResponseNeedChip need={f.response_need} /></> },

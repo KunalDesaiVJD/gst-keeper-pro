@@ -60,7 +60,7 @@ const Field: React.FC<{ id: string; label: string; required?: boolean; error?: s
   </div>
 );
 
-export const AddNoticeDialog: React.FC<{ onSuccess: () => void }> = ({ onSuccess }) => {
+export const AddNoticeDialog: React.FC<{ onSuccess: () => void; /** v3: the page's one primary button. */ primary?: boolean }> = ({ onSuccess, primary }) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { staff } = useStaffList();
@@ -195,7 +195,7 @@ export const AddNoticeDialog: React.FC<{ onSuccess: () => void }> = ({ onSuccess
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) reset(); }}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className={WS_BTN}><Plus className="h-3.5 w-3.5" /> Add notice</Button>
+        <Button variant={primary ? 'default' : 'outline'} size="sm" className={WS_BTN}><Plus className="h-3.5 w-3.5" /> Add notice</Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
