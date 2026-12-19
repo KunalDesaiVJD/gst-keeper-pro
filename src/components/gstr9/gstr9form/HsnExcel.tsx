@@ -60,7 +60,12 @@ export const HsnExcelActions: React.FC<{ table: HsnTable }> = ({ table }) => {
 
   const apply = () => {
     if (!result?.rows.length) return;
-    update('gstr9', (d) => ({ ...d, [table]: result.rows.map((r) => r.value) }));
+    // Imported rows are the person's own: the table no longer says it came from the portal (portalHsn.ts).
+    update('gstr9', (d) => {
+      const hsnPortal = { ...(d.hsnPortal ?? {}) };
+      delete hsnPortal[table];
+      return { ...d, [table]: result.rows.map((r) => r.value), hsnPortal };
+    });
     toast.success(`Table ${tableNo}: ${result.rows.length} HSN row${result.rows.length === 1 ? '' : 's'} imported${result.refused ? `; ${result.refused} row${result.refused === 1 ? '' : 's'} refused` : ''}.`);
     setResult(null);
   };

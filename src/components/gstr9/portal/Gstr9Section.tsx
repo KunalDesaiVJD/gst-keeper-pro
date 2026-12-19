@@ -38,6 +38,8 @@ import { PortalFieldCol, PortalFieldGrid, PortalFieldRow } from './PortalFieldGr
 import { FigLink } from '../figure/FigLink';
 import { gstr9T5Row, portalG9Itc, portalG9T4, portalG9T9 } from '../figure/targetsData';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import type { Gstr3bPullLink } from './Gstr3bSection';
+import { usePortalHsn } from './usePortalHsn';
 import { T8A_NOT_COMPUTED_SHORT } from '@/lib/gstr9/t8aNotComputed';
 import { useT15Portal } from '../gstr9form/T15Portal';
 
@@ -46,7 +48,17 @@ export interface PullBridge {
   ready: boolean;
   version: string | null;
   /** Posts __gstkPullSection; `onStarted` gets the extension's answer (portal tab opened or not). */
-  start: (payload: { mode: string; period_month?: string; period_months?: string[] }, onStarted: (ok: boolean, error?: string) => void) => void;
+  start: (
+    payload: {
+      mode: string;
+      period_month?: string;
+      period_months?: string[];
+      label?: string;
+      /** 0.20.0: more jobs run after this one in the same portal login (background.js pullQueueBuild). */
+      queue?: Array<{ mode: string; period_months: string[]; label?: string }>;
+    },
+    onStarted: (ok: boolean, error?: string) => void,
+  ) => void;
 }
 
 /** First extension version that opens the year on the Annual Return page (older ones open the current FY's return filing and miss unfiled years' figures). */
@@ -87,7 +99,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const TypedBadge: React.FC<{ n: number }> = ({ n }) =>
   n > 0 ? <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">{n} typed</Badge> : null;
 
-export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
+export const Gstr9Section: React.FC<{ bridge: PullBridge; g3b?: React.MutableRefObject<Gstr3bPullLink | null> }> = ({ bridge, g3b }) => {
   const { client, financialYear, docs, workings, update, readOnly, canEditSource } = useWorkspace();
   // Typing over a portal figure is the Firm Admin's alone (sourceLock.ts).
   const typeIt = canEditSource ? 'type the figures' : 'ask a Firm Admin to type the figures';
@@ -117,6 +129,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   // Table 15 (refunds and demands) comes with every Pull, from the Notices & Litigation data (t15Portal.ts).
   const t15 = useT15Portal();
   const fileRef = useRef<HTMLInputElement>(null);
+  const hsn = usePortalHsn();
 
   const refresh = useCallback(async (): Promise<AsFiledReturn | null> => {
     try {
@@ -130,7 +143,8 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
     }
   }, [client.id, financialYear]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  // A pull that landed while the working was closed (or from another screen) still fills Tables 17 / 18.
+  useEffect(() => { void refresh().then((r) => hsn.fromPull(r, { quiet: true })); }, [refresh]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const onFocus = () => { if (!timer.current) void refresh(); };
     window.addEventListener('focus', onFocus);
@@ -211,9 +225,14 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
     }
     setError(null);
     const clickedAt = Date.now();
-    bridge.start({ mode: 'gstr9_pull', period_month: period, period_months: [period] }, (ok, err) => {
+    // 19 Dec 2026 (Kunal): one Pull brings the GSTR-9 system-computed summary, its HSN summary (Tables 17 / 18)
+    // and the year's GSTR-3B, the 3B months queued behind it in the same portal login (extension 0.20.0's queue).
+    const g3bPeriods = g3b?.current?.periods ?? [];
+    const queue = g3bPeriods.length ? [{ mode: 'gstr3b_pull', period_months: g3bPeriods, label: `GSTR-3B of FY ${financialYear} (${g3bPeriods.length} month${g3bPeriods.length === 1 ? '' : 's'})` }] : [];
+    bridge.start({ mode: 'gstr9_pull', period_month: period, period_months: [period], label: `GSTR-9 system computed FY ${financialYear}`, ...(queue.length ? { queue } : {}) }, (ok, err) => {
       if (ok) {
-        toast.success('A GST portal tab is opening — type the CAPTCHA there. The figures come back here for review when the pull finishes.');
+        if (queue.length) g3b?.current?.watch();
+        toast.success(`A GST portal tab is opening — type the CAPTCHA there once. It reads the GSTR-9 system-computed summary with its HSN summary${queue.length ? `, then the GSTR-3B of ${g3bPeriods.length} month${g3bPeriods.length === 1 ? '' : 's'}` : ''}; each comes back here for review as it lands.`);
       } else {
         stopPoll();
         const m = `Could not start the pull: ${err || 'the extension did not answer'}`;
@@ -246,6 +265,7 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
           } else {
             toast.success('GSTR-9 system-computed figures received from the portal.');
           }
+          hsn.fromPull(r);
           openFromRow(r);
         }
         return;
@@ -347,14 +367,14 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   return (
     <SectionCard
       title={<span className="inline-flex flex-wrap items-center gap-2">GSTR-9 — system computed (annual) <SourceChip meta={meta} /></span>}
-      description={<>The figures the portal auto-populates in GSTR-9 for FY {financialYear} (return period {period}).</>}
+      description={<>The figures the portal auto-populates in GSTR-9 for FY {financialYear} (return period {period}). One Pull brings them, the HSN summary (saved into Tables 17 and 18, where it stays editable) and the year&apos;s as-filed GSTR-3B.</>}
       excelRef="GSTR 9-OUTPUT I9:L15 · GSTR-9 6A, 8A, Table 9 (AUTO POPULATE FROM 9)"
       actions={
         !readOnly && (
           <>
             <Button size="sm" onClick={pull} disabled={!!polling || busy}
-              title="Pulls the portal's system-computed GSTR-9, and fills Table 15 from this client's refund applications and demand orders. A filed GSTR-9 is saved from the portal only once the working is Reviewed & locked.">
-              <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull from portal
+              title="Pulls the portal's system-computed GSTR-9 with its HSN summary (saved into Tables 17 / 18, still editable) and the year's GSTR-3B in the same login, and fills Table 15 from this client's refund applications and demand orders. A filed GSTR-9 is saved from the portal only once the working is Reviewed & locked.">
+              <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull GSTR-9, HSN &amp; 3B
             </Button>
             <Button size="sm" variant="outline" onClick={() => fileRef.current?.click()} disabled={busy}>
               {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />} Upload GSTR-9 JSON

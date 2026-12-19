@@ -6273,6 +6273,40 @@
     }
 
     if (!g9HasCalc(calc) && g9HasCalc(seen.calc)) calc = Object.assign({ fp: retPeriod, gstin }, calc || {}, seen.calc);
+    // 0.21.11: the HSN summary the portal auto-populates in GSTR-9 Tables 17 (outward,
+    // from GSTR-1 / 1A Table 12) and 18 (inward), saved with the system-computed figures so
+    // the working's Tables 17 / 18 fill from it (the app keeps them editable). Taken from the
+    // calc or the page's own answers when they carry it, else asked by getDetails
+    // (sec_name TABLE17 / TABLE18, the spelling of Tables 4 to 9; not yet confirmed live).
+    // How each went is kept on calc._hsnRead: 'ok', 'none' (nil table) or the error.
+    if (calc) {
+      const hsnRead = {};
+      for (const [key, sec] of [['table17', 'TABLE17'], ['table18', 'TABLE18']]) {
+        if (g9Real(calc[key])) { hsnRead[key] = 'ok (system computed)'; continue; }
+        if (g9Real(seen.calc[key]) || g9Real(seen.filed[key])) { calc[key] = seen.calc[key] || seen.filed[key]; hsnRead[key] = 'ok (page)'; continue; }
+        const u = 'https://return.gst.gov.in/returns2/auth/api/gstr9/getDetails?gstin=' + encodeURIComponent(gstin) + '&ret_period=' + retPeriod + '&sec_name=' + sec;
+        try {
+          const r = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' } });
+          const t = await r.text();
+          let j = null;
+          try { j = JSON.parse(t); } catch (e) { /* HTML */ }
+          if (!j || typeof j !== 'object') { hsnRead[key] = 'error: HTTP ' + r.status + ', not JSON'; continue; }
+          if (j.status === 1 && j.data && typeof j.data === 'object') {
+            const found = g9Tables(j.data)[key];
+            let d = found || j.data;
+            const ks = Object.keys(d);
+            if (ks.length === 1 && /^procRecord/i.test(ks[0]) && d[ks[0]] && typeof d[ks[0]] === 'object') d = d[ks[0]];
+            calc[key] = d;
+            hsnRead[key] = 'ok (getDetails ' + sec + ')';
+            continue;
+          }
+          const code = j.error && (j.error.errorCode || '');
+          const msg = j.error && (j.error.message || '');
+          hsnRead[key] = (/RT-9AS-1002/.test(code) || /no records found/i.test(msg)) ? 'none' : 'error: ' + String(code || msg || 'status ' + j.status).slice(0, 120);
+        } catch (e) { hsnRead[key] = 'error: ' + ((e && e.message) || 'network error'); }
+      }
+      calc._hsnRead = Object.assign(hsnRead, { _ext: EXT_VERSION, _at: new Date().toISOString() });
+    }
     const how = 'pressed ' + (g9.clicked || 'nothing (buttons seen: ' + (g9.buttons || 'none') + ')')
       + (isFiled ? ' · Table 7 tile: ' + (g9.tile || 'not tried') : '')
       + (isFiled ? '' : ' · Prepare Online ' + (g9.prepState || 'not tried')
@@ -6324,6 +6358,7 @@
       'ret_period        : ' + retPeriod + ' · ' + status,
       'system computed   : ' + (calc ? ['table4', 'table5', 'table6', 'table8', 'table9'].filter((k) => calc[k]).join(', ') : '(not read)'),
       'filed return      : ' + (filed ? Object.keys(filed).filter((k) => /^table/.test(k)).join(', ') : '(not read)'),
+      'HSN 17 / 18       : ' + (calc && calc._hsnRead ? (calc._hsnRead.table17 || '-') + ' / ' + (calc._hsnRead.table18 || '-') : '(not read)'),
       'page loaded       : ' + (seen.urls.join(', ') || '(nothing)'),
     ]);
     banner('GSTR-9 FY ' + fyLabel + ' → saved ✓' + (filed && g9Detail7(filed.table7) ? ' (with Table 7 rows of the filed return)' : filed ? ' (filed return: table totals only)' : '') + '. Review it in GST Keeper.' + progress, '#16a34a');

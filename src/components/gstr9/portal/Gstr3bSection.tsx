@@ -89,7 +89,17 @@ const NotActive: React.FC = () => (
   <Badge variant="outline" className="text-[10px] font-normal text-muted-foreground" title="After the client's active period: not pulled or asked for">Not active</Badge>
 );
 
-export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
+/**
+ * What the GSTR-9 section's Pull needs from this one (19 Dec 2026, Kunal: the year's GSTR-3B are pulled with the
+ * GSTR-9 system-computed summary): the months to queue behind gstr9_pull, and `watch` to start waiting for them here,
+ * as this section's own Pull does, so the preview opens when they land.
+ */
+export interface Gstr3bPullLink {
+  periods: string[];
+  watch: () => void;
+}
+
+export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.MutableRefObject<Gstr3bPullLink | null> }> = ({ bridge, linkRef }) => {
   const { client, financialYear, docs, workings, update, readOnly, canEditSource, activeSpan } = useWorkspace();
   // Typing over a portal figure is the Firm Admin's alone (sourceLock.ts).
   const typeIt = canEditSource ? 'type the figures below' : 'ask a Firm Admin to type the figures';
@@ -187,7 +197,6 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
       noPortalLinkToast('pull from the portal', `Or ${typeIt}.`);
       return;
     }
-    const before = new Map(rows.map((r) => [r.period, `${r.updatedAt ?? ''}|${r.status ?? ''}`]));
     if (!nPull) { toast.info('The client was not active in any month of this year; there is nothing to pull.'); return; }
     bridge.start({ mode: 'gstr3b_pull', period_month: pullPeriods[0], period_months: pullPeriods }, (ok, err) => {
       if (ok) toast.success(`A GST portal tab is opening — type the CAPTCHA there once; it then reads ${monthsWord} one after another.`);
@@ -196,6 +205,13 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
         toast.error(`Could not start the pull: ${err || 'the extension did not answer'}`);
       }
     });
+    watch();
+  };
+
+  /** Wait for the months to land (this section's Pull, or the GSTR-9 Pull that queues them), then open the preview. */
+  const watch = () => {
+    const before = new Map(rows.map((r) => [r.period, `${r.updatedAt ?? ''}|${r.status ?? ''}`]));
+    if (!nPull) return;
     if (timer.current) clearInterval(timer.current);
     let tries = 0;
     setPolling({ tries: 0, fresh: 0 });
@@ -213,18 +229,21 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
       if (list) setRows(list);
       setPolling({ tries, fresh });
       const done = fresh >= pullPeriods.length;
-      if (done || tries >= POLL_MAX) {
+      if (done || tries >= POLL_MAX * 2) {
         stopPoll();
         if (fresh > 0 && list) {
           toast.success(done ? `As-filed GSTR-3B received for ${monthsWord}.` : `As-filed GSTR-3B received for ${fresh} of ${nPull} months — the rest may not be filed, or the pull stopped early.`);
           openPreview(list);
         } else {
-          toast.warning(`No GSTR-3B arrived after 6 minutes. Check the portal tab; you can also ${typeIt}.`);
+          toast.warning(`No GSTR-3B arrived after 12 minutes. Check the portal tab; you can also ${typeIt}.`);
         }
       }
     }, POLL_MS);
     timer.current = run;
   };
+
+  // Kept current every render: the GSTR-9 Pull reads the months and starts the wait through it.
+  if (linkRef) linkRef.current = { periods: pullPeriods, watch };
 
   const changes = useMemo<ImportChange[]>(
     () => (preview ? diffPortalImport(portal, preview.incoming, (p) => describePath(p, financialYear).label) : []),
@@ -303,13 +322,14 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
   return (
     <SectionCard
       title="As-filed GSTR-3B (monthly)"
-      description={<>The GSTR-3B as filed for each month of FY {financialYear}, read from the portal by the browser extension — never the app&apos;s own GSTR-3B.</>}
+      description={<>The GSTR-3B as filed for each month of FY {financialYear}, read from the portal by the browser extension — never the app&apos;s own GSTR-3B. The Pull on the GSTR-9 system computed tab brings {monthsWord} with the GSTR-9, in one portal login.</>}
       excelRef="D&T-OUTPUT L:N · D&T-INPUT X:Z · RCM Part A D9:G20"
       actions={
         !readOnly && (
           <>
-            <Button size="sm" onClick={pull} disabled={!!polling}>
-              <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull {monthsWord} from portal
+            <Button size="sm" variant="outline" onClick={pull} disabled={!!polling}
+              title="The GSTR-9 system computed tab's Pull already brings these months with the GSTR-9. Use this to pull the GSTR-3B again on its own.">
+              <RefreshCw className={cn('mr-1 h-3.5 w-3.5', polling && 'animate-spin')} /> Pull GSTR-3B only
             </Button>
             <Button size="sm" variant={pendingCount ? 'default' : 'outline'} onClick={() => openPreview(rows)} disabled={!usableCount}
               title={usableCount ? undefined : 'Nothing pulled yet'}>
@@ -323,7 +343,7 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge }> = ({ bridge }) => {
         <Note tone="info" className="items-center">
           <span className="inline-flex flex-wrap items-center gap-2">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Waiting for the portal — type the CAPTCHA in the portal tab. {polling.fresh}/{nPull} months received; checking every 10 s ({polling.tries}/{POLL_MAX}).
+            Waiting for the portal — type the CAPTCHA in the portal tab. {polling.fresh}/{nPull} months received; checking every 10 s ({polling.tries}/{POLL_MAX * 2}).
             <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={stopPoll}>Stop waiting</Button>
           </span>
         </Note>

@@ -1658,3 +1658,27 @@ untouched. Payment set-offs stay open, as after the lock.
 Duties, never roles: `review_lock_annual`, `return_annual_working`,
 `allot_annual` (withdraw another person's sign-off before review starts),
 `override_annual_signoff`, `unlock_sheets`.
+
+## 26. One Pull: GSTR-9 system computed, its HSN summary and the year's GSTR-3B (19 Dec 2026)
+
+Kunal (19 Dec 2026): the GSTR-3B pull is clubbed with the GSTR-9 system-computed summary, and the HSN summary the
+portal auto-populates in GSTR-9 is pulled and saved in the working, where it stays editable.
+
+- **One Pull** (Portal data › GSTR-9 system computed, "Pull GSTR-9, HSN & 3B"): `gstr9_pull` with the year's
+  GSTR-3B months (the 3B section's active / QRMP months) as a queued `gstr3b_pull` (extension 0.20.0's queue), so
+  one login and one CAPTCHA bring both. Each lands as before: the GSTR-9 figures open their preview, and the 3B
+  section waits for its months and opens its own preview (`Gstr3bPullLink`). The 3B section keeps "Pull GSTR-3B
+  only" to re-pull the months alone. Never from the phone app (the bridge's phone guard).
+- **HSN summary** (extension 0.21.11): `gstr9_pull` keeps GSTR-9 Table 17 (outward) and Table 18 (inward) in the
+  `GSTR9_CALC` summary (`table17` / `table18`), from the system-computed answer or the page, else `getDetails`
+  `sec_name` TABLE17 / TABLE18 (not yet confirmed live); how each went is on `summary._hsnRead`.
+- **Saved into the working** (`src/lib/gstr9/portalHsn.ts`, `usePortalHsn`): when the pull lands (or the Portal step
+  next opens after one), each table is filled by itself only while it is empty or still holds an earlier pull's rows
+  untouched. A table holding rows typed, pasted, imported or edited here is never replaced silently: the GSTR-9 step
+  offers "Replace with portal HSN" (`HsnPortalLine`), asked first. Rows from the portal carry their portal copy
+  (`HsnRow.portal`); a cell typed over is marked with the portal's figure. `gstr9.hsnPortal` records when each
+  table was filled and its rows and taxable value; an Excel import clears it.
+- **Editable and audited**: the HSN rows stay editable by whoever may edit the working (they are not locked as
+  source figures; Kunal asked for them editable), and every save, the pull's own included, is logged per figure in
+  `annual_return_change_log` like any edit. The Table 17 tie (§15) is unchanged.
+- Check: `node --experimental-strip-types scripts/verify-gstr9-portal-hsn.mjs`.

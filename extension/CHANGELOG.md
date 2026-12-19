@@ -2,6 +2,11 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-19 — 0.21.11: the GSTR-9 pull also saves the HSN summary (v0.21.11)
+
+- **`gstr9_pull` keeps the portal's auto-populated HSN summary**: GSTR-9 Table 17 (outward, from GSTR-1 / 1A Table 12) and Table 18 (inward) go into the `GSTR9_CALC` row's summary as `table17` / `table18`, taken from the system-computed answer or the page's own answers when they carry them, else asked by `getDetails` with `sec_name` TABLE17 / TABLE18 (the spelling of Tables 4 to 9; not yet confirmed live). How each went is on `summary._hsnRead` ('ok …', 'none' for a nil table, or the error). The app fills the working's Tables 17 / 18 from it, where they stay editable.
+- The app now sends the year's GSTR-3B months as a queued job (0.20.0's queue) behind the GSTR-9 pull, so one Pull and one CAPTCHA bring both.
+
 ## 2026-12-18 — 0.21.10: a reversal ledger month with no data is a nil pull (v0.21.10)
 
 - **"No Data found for the selected period" is a loaded, empty month**, not "the page never confirmed the period" (`loadLedgerPeriod` returns `{ ok, empty }`; only words that came up after this GO count, or, when they were already on the page, words still the only answer 20 seconds on). Found by 0.21.8's reason on Sitaram Developers, Nov 2026, and the cause of NCP's Nov 2026 lock.
