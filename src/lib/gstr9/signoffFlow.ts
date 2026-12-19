@@ -85,6 +85,10 @@ export interface SignoffActor {
   mayOverride: boolean;
   /** Holds withdraw_annual_verification: withdraws or sends back a verification another person gave, with a reason. */
   mayWithdrawOthers: boolean;
+  /** Holds edit_annual_prepared: edits a working after Mark prepared, the status left as it is (19 Dec 2026). */
+  mayEditPrepared?: boolean;
+  /** Holds edit_annual_verified: edits a working after Verify, the status left as it is (19 Dec 2026). */
+  mayEditVerified?: boolean;
   canUnlock: boolean;
 }
 
@@ -335,19 +339,29 @@ export const isMine = (s: SignoffState, me: SignoffActor | null): boolean =>
  * team; submitted or verified — nobody; returned for changes — only the person
  * it was returned to; locked — nobody.
  */
-export const editAccess = (s: SignoffState, me: Pick<SignoffActor, 'id' | 'isStaff'> | null): { ok: boolean; reason?: string } => {
+export const editAccess = (
+  s: SignoffState,
+  me: Pick<SignoffActor, 'id' | 'isStaff' | 'mayEditPrepared' | 'mayEditVerified'> | null,
+): { ok: boolean; reason?: string; /** Editing a signed-off working by duty: what the banner says. */ signed?: string } => {
   if (!me?.isStaff) return { ok: false, reason: 'Read only.' };
   if (s.stage === 'locked') return { ok: false, reason: 'Reviewed & locked: unlock it, then return it for changes to edit.' };
   if (s.returned) {
     const p = s.returned.person;
-    if (!p || p.id === me.id) return { ok: true };
+    if (!p || p.id === me.id || me.mayEditPrepared) return { ok: true };
     return { ok: false, reason: `Returned to ${displayName(p.name)} for changes: only they can edit it until they submit it again.` };
+  }
+  // 19 Dec 2026 (Kunal; DB 20261220110000): a duty holder edits a signed-off working, the status left as it is.
+  if (s.verified && me.mayEditVerified) {
+    return { ok: true, signed: `Verified by ${displayName(s.verified.name)}: you can still edit it (duty Edit a verified working). The status stays Verified; every change is logged and shown to the reviewer as changed since verified.` };
+  }
+  if (s.prepared && !s.verified && me.mayEditPrepared) {
+    return { ok: true, signed: `Marked prepared by ${displayName(s.prepared.name)}: you can still edit it (duty Edit a prepared working). The status stays Prepared; every change is logged and shown to the verifier as changed since prepared.` };
   }
   if (s.prepared) {
     const who = s.review ? ` ${displayName(s.review.by.name)} is reviewing it.` : '';
     return {
       ok: false,
-      reason: `${s.verified ? 'Verified and waiting for review & lock' : 'Submitted for verification'}: nobody can edit it until the reviewer returns it for changes.${who}`,
+      reason: `${s.verified ? 'Verified and waiting for review & lock' : 'Submitted for verification'}: only someone with the duty Edit a ${s.verified ? 'verified' : 'prepared'} working can edit it, or the reviewer returns it for changes.${who}`,
     };
   }
   return { ok: true };

@@ -260,7 +260,7 @@ const HistoryButton: React.FC = () => (
 );
 
 const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
-  const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock } = useWorkspace();
+  const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock, signedEdit } = useWorkspace();
   const [params, setParams] = useSearchParams();
   // A folded step (?step=expense) opens where it now lives, in place of the old link.
   const alias = STEP_ALIASES[params.get('step') ?? ''];
@@ -319,7 +319,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
               ) : frozen && period ? (
                 <span
                   className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-                  title={`${client.name} FY ${financialYear} is read-only for everyone until ${verifier} withdraws the verification or the reviewer returns it for changes (Review › Sign-off & lock).`}
+                  title={`${client.name} FY ${financialYear} is read-only for you until ${verifier} withdraws the verification or the reviewer returns it for changes; only the duty Edit a verified working edits it now (Review › Sign-off & lock).`}
                 >
                   <Lock className="h-3.5 w-3.5" aria-hidden /> Verified by {verifier} · read-only
                 </span>
@@ -348,6 +348,9 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
           <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
         )}
       </div>
+      {signedEdit && step.key !== 'payables' && (
+        <InfoBanner tone="warn">{signedEdit}</InfoBanner>
+      )}
       {reviewBlock && step.key !== 'payables' && (
         <InfoBanner tone="warn">{reviewBlock}</InfoBanner>
       )}
