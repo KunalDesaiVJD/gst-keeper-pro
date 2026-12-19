@@ -32,7 +32,7 @@ const TONE_VALUE: Record<KpiTone, string> = {
  * grey line. When `onSelect` is given the tile is a filter button for the
  * table under it; `active` marks the filter in force (navy ring).
  */
-export const KpiTileV3: React.FC<KpiItem & { active?: boolean; onSelect?: () => void; className?: string }> = ({
+export const KpiTileV3: React.FC<Omit<KpiItem, 'key'> & { active?: boolean; onSelect?: () => void; className?: string }> = ({
   label, value, hint, tone = 'neutral', active, onSelect, className,
 }) => {
   const body = (
@@ -71,12 +71,12 @@ export const KpiStrip: React.FC<{
     className={cn('grid grid-cols-2 gap-3 md:grid-cols-3 lg:[grid-template-columns:repeat(var(--kpi-n),minmax(0,1fr))]', className)}
     style={{ '--kpi-n': items.length } as React.CSSProperties}
   >
-    {items.map((it) => (
+    {items.map(({ key, ...it }) => (
       <KpiTileV3
-        key={it.key}
+        key={key}
         {...it}
-        active={activeKey === it.key}
-        onSelect={onSelect ? () => onSelect(activeKey === it.key ? null : it.key) : undefined}
+        active={activeKey === key}
+        onSelect={onSelect ? () => onSelect(activeKey === key ? null : key) : undefined}
       />
     ))}
   </div>

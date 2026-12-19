@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle, CalendarRange, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText, ShieldCheck, Users } from 'lucide-react';
+import { AlertCircle, CalendarRange, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -24,6 +24,7 @@ import ApplicabilityRegister from '@/components/gstr9/register/ApplicabilityRegi
 import ApplicabilityChip from '@/components/gstr9/register/ApplicabilityChip';
 import FiledStatusChip from '@/components/gstr9/register/FiledStatusChip';
 import { PAGE_ROOT_ATTR, STEPBAR_H_VAR } from '@/components/gstr9/reco/StepTabs';
+import { InfoBanner } from '@/components/page';
 
 const FY_STORAGE_KEY = 'gstk_annual_return_fy';
 
@@ -133,41 +134,51 @@ const AnnualReturnPage: React.FC = () => {
   const client = (isStaff ? clients.find((c) => c.id === urlClient) : clients.find((c) => c.id === selectedClientId)) || null;
   const clientOptions = useMemo(() => clients.map((c) => ({ value: c.id, label: c.name, sublabel: c.gstin })), [clients]);
 
+  const clientPicker = (
+    <div className="w-full min-w-0 sm:w-[18rem] xl:w-[20rem]">
+      <SearchableSelect
+        options={clientOptions}
+        value={showingRegister ? '' : client?.id ?? ''}
+        onValueChange={(id) => (isStaff ? openClient(id) : setSelectedClientId(id))}
+        placeholder={showingRegister ? 'Open a client’s working…' : 'Select a client'}
+        searchPlaceholder="Search client or GSTIN…"
+        disabled={!isStaff}
+      />
+    </div>
+  );
+  const fyPicker = (
+    <div className="w-44">
+      <Select value={financialYear} onValueChange={setFinancialYear}>
+        <SelectTrigger aria-label="Financial year"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {fyChoices().map((fy) => (
+            <SelectItem key={fy} value={fy}>FY {fy}{fy === dueFY() ? ' (due)' : ''}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+  // v3 (19 Dec 2026): inside a working the client and year move into the
+  // working's own bar (with the step strip); the header keeps only All clients.
+  const inWorking = !showingRegister && !!client;
+
   return (
     <div className="space-y-3 animate-fade-in">
-      {/* One compact row: what this is, which client, which year (the bell is fixed top-right). */}
+      {/* One header row: what this is; on the register, which client to open and which year (the bell is fixed top-right). */}
       <div className="flex flex-wrap items-center gap-2 md:pr-12">
-        <div className="mr-auto flex min-w-0 items-center gap-2">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><ScrollText className="h-4 w-4" /></div>
-          <h1 className="truncate font-heading text-lg font-bold leading-tight">
+        <div className="mr-auto flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><ScrollText className="h-[18px] w-[18px]" /></div>
+          <h1 className="truncate font-heading text-xl font-bold leading-tight">
             Annual Return <span className="font-semibold text-muted-foreground">· GSTR-9 &amp; 9C</span>
           </h1>
         </div>
         {isStaff && !showingRegister && (
-          <Button type="button" variant="outline" size="sm" className="h-9" onClick={showRegister} title="Every client for the year: turnover, whether GSTR-9 / 9C apply, and each working's status">
-            <Users className="mr-1.5 h-4 w-4" /> All clients
+          <Button type="button" variant="ghost" size="sm" className="h-9" onClick={showRegister} title="Every client for the year: turnover, whether GSTR-9 / 9C apply, and each working's status">
+            <ChevronLeft className="mr-1 h-4 w-4" /> All clients
           </Button>
         )}
-        <div className="w-full min-w-0 sm:w-[24rem] lg:w-[30rem]">
-          <SearchableSelect
-            options={clientOptions}
-            value={showingRegister ? '' : client?.id ?? ''}
-            onValueChange={(id) => (isStaff ? openClient(id) : setSelectedClientId(id))}
-            placeholder={showingRegister ? 'Open a client’s working…' : 'Select a client'}
-            searchPlaceholder="Search client or GSTIN…"
-            disabled={!isStaff}
-          />
-        </div>
-        <div className="w-40">
-          <Select value={financialYear} onValueChange={setFinancialYear}>
-            <SelectTrigger aria-label="Financial year"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {fyChoices().map((fy) => (
-                <SelectItem key={fy} value={fy}>FY {fy}{fy === dueFY() ? ' (due)' : ''}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {!inWorking && clientPicker}
+        {!inWorking && fyPicker}
       </div>
 
       {showingRegister ? (
@@ -180,7 +191,7 @@ const AnnualReturnPage: React.FC = () => {
         </Card>
       ) : (
         <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
-          <Workspace />
+          <Workspace pickers={<>{clientPicker}{fyPicker}</>} />
         </WorkspaceProvider>
       )}
     </div>
@@ -210,8 +221,8 @@ const SaveIndicator: React.FC<{ compact?: boolean }> = ({ compact }) => {
 const HistoryButton: React.FC = () => (
   <Sheet>
     <SheetTrigger asChild>
-      <Button variant="outline" size="sm" className="h-8 gap-1 px-2.5 text-xs" aria-label="Revision history">
-        <History className="h-3.5 w-3.5" /> <span className="hidden sm:inline">History</span>
+      <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Revision history" title="Revision history">
+        <History className="h-4 w-4" />
       </Button>
     </SheetTrigger>
     <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
@@ -224,7 +235,7 @@ const HistoryButton: React.FC = () => (
   </Sheet>
 );
 
-const Workspace: React.FC = () => {
+const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
   const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock } = useWorkspace();
   const [params, setParams] = useSearchParams();
   // A folded step (?step=expense) opens where it now lives, in place of the old link.
@@ -256,81 +267,87 @@ const Workspace: React.FC = () => {
     const root = rootRef.current;
     const bar = barRef.current;
     if (!root || !bar) return;
-    const set = () => root.style.setProperty(STEPBAR_H_VAR, `${bar.offsetHeight}px`);
+    // On a phone the bar is not pinned (it would fill the screen), so nothing pins under it.
+    const set = () => root.style.setProperty(STEPBAR_H_VAR, `${getComputedStyle(bar).position === 'sticky' ? bar.offsetHeight : 0}px`);
     set();
     const ro = new ResizeObserver(set);
     ro.observe(bar);
     return () => ro.disconnect();
   }, []);
 
+  const verifier = period?.verified_by_name ?? 'the verifier';
+
   return (
     <div ref={rootRef} {...{ [PAGE_ROOT_ATTR]: '' }} className="space-y-3">
-      {/* Step bar: pinned while scrolling, so every step is one click away and the content keeps the full width. */}
-      <div ref={barRef} className="sticky top-0 z-30 -mx-4 border-b bg-background px-4 md:-mx-6 md:px-6">
-        <div className="flex items-center gap-1.5 py-1.5 md:pr-12">
-          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" disabled={idx === 0} onClick={() => go(STEPS[idx - 1].key)} aria-label={idx > 0 ? `Previous: ${STEPS[idx - 1].label}` : 'Previous step'}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <StepBar active={step.key} onGo={go} stepOpen={workings.stepOpen} phases={phases} />
-          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" disabled={idx === STEPS.length - 1} onClick={() => go(STEPS[idx + 1].key)} aria-label={idx < STEPS.length - 1 ? `Next: ${STEPS[idx + 1].label}` : 'Next step'}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
+      {/* The working's bar (v3): client, FY, return chips, sign-off state, save stamp, history and export;
+          the 0–13 step strip beneath. Pinned while scrolling, so every step is one click away. */}
+      <div ref={barRef} className="z-30 -mx-4 bg-background md:sticky md:top-0 px-4 pb-1 pt-0.5 md:-mx-6 md:px-6">
+        <section className="rounded-xl border bg-card shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 px-3 py-2 md:pr-3">
+            {pickers}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <ApplicabilityChip />
+              <FiledStatusChip />
+              {period?.status === 'locked' ? (
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={`${client.name} FY ${financialYear} is read-only until it is unlocked.`}>
+                  <Lock className="h-3.5 w-3.5" aria-hidden /> Locked{period.locked_by ? ` by ${period.locked_by}` : ''} · read-only
+                </span>
+              ) : frozen && period ? (
+                <span
+                  className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+                  title={`${client.name} FY ${financialYear} is read-only for everyone until ${verifier} withdraws the verification or the reviewer returns it for changes (Review › Sign-off & lock).`}
+                >
+                  <Lock className="h-3.5 w-3.5" aria-hidden /> Verified by {verifier} · read-only
+                </span>
+              ) : null}
+            </div>
+            <div className="flex-1" />
+            <div className="flex flex-wrap items-center gap-2">
+              <SaveIndicator />
+              <HistoryButton />
+              <ExportMenu />
+            </div>
+          </div>
+          <div className="flex items-center border-t px-2 py-1">
+            <StepBar active={step.key} onGo={go} stepOpen={workings.stepOpen} phases={phases} />
+          </div>
+        </section>
       </div>
 
-      {/* Step heading: one line — what the step is, the sheet it reproduces, and export. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="font-heading text-lg font-semibold leading-tight">{idx}. {step.label}</h2>
-        <p className="min-w-[14rem] flex-1 text-xs leading-snug text-muted-foreground">
-          {step.intro} <span className="inline-block max-w-full break-words rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
+      {/* Step heading: one line — the step, what it is, the sheet it reproduces; the cell key on the right. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <h2 className="font-heading text-lg font-bold leading-tight">{idx}. {step.label}</h2>
+        <p className="min-w-[14rem] flex-1 text-xs leading-snug text-muted-foreground sm:min-w-[26rem]">
+          {step.intro} <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <ApplicabilityChip />
-          <FiledStatusChip />
-          <SaveIndicator />
-          <HistoryButton />
-          <ExportMenu />
-        </div>
+        {step.key !== 'overview' && step.key !== 'review' && (
+          <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
+        )}
       </div>
-      {period?.status === 'locked' && step.key !== 'review' && step.key !== 'payables' && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3 w-3" /> Locked{period.locked_by ? ` by ${period.locked_by}` : ''} — {client.name} FY {financialYear} is read-only until it is unlocked.
-        </p>
-      )}
-
-      {frozen && period && step.key !== 'review' && step.key !== 'payables' && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Lock className="h-3 w-3" /> Verified by {period.verified_by_name ?? 'the verifier'} — {client.name} FY {financialYear} is read-only for everyone until {period.verified_by_name ?? 'the verifier'} withdraws the verification or the reviewer returns it for changes (Review › Sign-off &amp; lock).
-        </p>
-      )}
       {reviewBlock && step.key !== 'payables' && (
-        <p role="status" className="flex items-center gap-1.5 text-xs text-warning-strong">
-          <ShieldCheck className="h-3 w-3 shrink-0" /> {reviewBlock}
-        </p>
+        <InfoBanner tone="warn">{reviewBlock}</InfoBanner>
       )}
-
       {activeSpan.partial && activeSpan.months.length > 0 && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <CalendarRange className="h-3 w-3" /> Part-year working: {activeSpan.label}. Months after it are not active and are not asked for.
         </p>
       )}
       {periodChange && (
-        <p className="flex items-center gap-1.5 text-xs text-warning-strong">
-          <CalendarRange className="h-3 w-3" /> The client&apos;s dates changed the period covered from {periodChange.was} to {periodChange.now}. {frozen ? 'Have the verifier withdraw the verification' : 'Unlock the working'} to bring it up to date, then review it again.
-        </p>
+        <InfoBanner tone="warn" lead={`The period covered changed from ${periodChange.was} to ${periodChange.now}`}>
+          with the client&apos;s dates. {frozen ? 'Have the verifier withdraw the verification' : 'Unlock the working'} to bring it up to date, then review it again.
+        </InfoBanner>
       )}
 
-      {step.key !== 'overview' && step.key !== 'review' && <CellLegend readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />}
       <StepComponent />
       <FigureFocus />
       <StepSelfCheck step={step.key} />
 
       <div className="flex items-center justify-between border-t pt-3">
         <Button variant="outline" size="sm" disabled={idx === 0} onClick={() => go(STEPS[idx - 1].key)}>
-          <ChevronLeft className="mr-1 h-4 w-4" /> {idx > 0 ? STEPS[idx - 1].label : 'Back'}
+          <ChevronLeft className="mr-1 h-4 w-4" /> {idx > 0 ? `Back: ${STEPS[idx - 1].short}` : 'Back'}
         </Button>
         <Button size="sm" disabled={idx === STEPS.length - 1} onClick={() => go(STEPS[idx + 1].key)}>
-          {idx < STEPS.length - 1 ? STEPS[idx + 1].label : 'Done'} <ChevronRight className="ml-1 h-4 w-4" />
+          {idx < STEPS.length - 1 ? `Next: ${STEPS[idx + 1].label}` : 'Done'} <ChevronRight className="ml-1 h-4 w-4" />
         </Button>
       </div>
     </div>
@@ -347,11 +364,11 @@ const StepBar: React.FC<{
   return (
     <nav aria-label="Annual return steps" className="min-w-0 flex-1">
       {/* Wraps onto a second row when the screen is narrow, so every step stays in sight. */}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1">
         {phases.map((phase, pi) => (
           // `contents`: chips wrap one by one; a thin rule marks where a phase starts.
           <div key={phase} role="group" aria-label={phase} className="contents">
-            {pi > 0 && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />}
+            {pi > 0 && <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />}
             {STEPS.filter((s) => s.phase === phase).map((s) => {
               const n = STEPS.indexOf(s);
               const open = s.key === 'overview' ? 0 : stepOpen[s.key] ?? 0;
@@ -364,7 +381,7 @@ const StepBar: React.FC<{
                   aria-current={on ? 'step' : undefined}
                   title={`${n}. ${s.label}${open ? ` — ${open} open` : ''}`}
                   className={cn(
-                    'flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     on ? 'bg-primary font-medium text-primary-foreground' : 'text-foreground hover:bg-muted',
                   )}
                 >
