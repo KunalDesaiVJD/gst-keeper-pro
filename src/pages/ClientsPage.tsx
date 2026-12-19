@@ -5,7 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile } from '@/components/gstr9/ui';
+import { KpiStrip, RowMenu, TableCard, type KpiItem } from '@/components/page';
 import {
   Plus,
   Search,
@@ -324,13 +324,43 @@ const ClientsPage: React.FC = () => {
   const credsWithLogin = creds.filter((c) => !!c.gst_user_id).length;
   const credsMissing = creds.length - credsWithLogin;
 
+  const tiles: KpiItem[] = [
+    { key: 'clients', label: 'Clients', value: clients.length, hint: searchTerm.trim() ? `${filteredClients.length} match the search` : 'All clients on record' },
+    { key: 'login', label: 'GST portal login saved', value: credsWithLogin, hint: 'Clients with a GST user ID', tone: credsWithLogin ? 'ok' : 'neutral' },
+    { key: 'nologin', label: 'No GST portal login', value: credsMissing, hint: 'Add it in Edit Client', tone: credsMissing ? 'warn' : 'ok' },
+    { key: 'einv', label: 'E-invoice clients', value: einvCounts.einv, hint: 'Ticked as e-invoice applicable', tone: einvCounts.einv ? 'ok' : 'neutral' },
+    { key: 'approaching', label: 'Approaching threshold', value: einvCounts.approaching, hint: '₹4 crore+ or applies next FY', tone: einvCounts.approaching ? 'warn' : 'ok' },
+    { key: 'should_tick', label: 'Should be e-invoice', value: einvCounts.should_tick, hint: 'Preceding FY above ₹5 crore, not ticked', tone: einvCounts.should_tick ? 'error' : 'ok' },
+  ];
+
   return (
     <div className={WS_PAGE}>
       <PageHeader
         compact
         title="Clients"
-        subtitle="Manage your client database"
+        subtitle="Your client database"
         icon={<Users />}
+        tabs={
+          <div role="tablist" aria-label="Clients, services and credentials" className={WS_TABS_LIST}>
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(WS_TAB, isActive && WS_TAB_ACTIVE)}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        }
         actions={
           activeTab === 'services' ? undefined : activeTab === 'clients'
             ? (
@@ -378,85 +408,36 @@ const ClientsPage: React.FC = () => {
 
       {activeTab === 'clients' && <ClientApprovalsSection onDecided={() => void fetchClients()} />}
 
-      {/* Summary tiles — each opens the tab it describes. */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <TileButton active={activeTab === 'clients'} onClick={() => setActiveTab('clients')} title="Show the client list">
-          <KpiTile
-            label="Clients"
-            value={clients.length}
-            hint={searchTerm.trim() ? `${filteredClients.length} match the search` : 'All clients on record'}
-          />
-        </TileButton>
-        <TileButton active={activeTab === 'credentials'} onClick={() => setActiveTab('credentials')} title="Show GST portal credentials">
-          <KpiTile label="GST portal login saved" value={credsWithLogin} hint="Clients with a GST user ID" tone={credsWithLogin ? 'ok' : 'neutral'} />
-        </TileButton>
-        <TileButton active={false} onClick={() => setActiveTab('credentials')} title="Show GST portal credentials">
-          <KpiTile label="No GST portal login" value={credsMissing} hint="Add it in Edit Client" tone={credsMissing ? 'warn' : 'ok'} />
-        </TileButton>
-        <TileButton active={einvFilter === 'einv'} onClick={() => toggleEinvFilter('einv')} title="Show only e-invoice clients">
-          <KpiTile label="E-invoice clients" value={einvCounts.einv} hint="Ticked as e-invoice applicable" tone={einvCounts.einv ? 'ok' : 'neutral'} />
-        </TileButton>
-        <TileButton active={einvFilter === 'approaching'} onClick={() => toggleEinvFilter('approaching')} title="Show clients approaching the ₹5 crore e-invoice limit">
-          <KpiTile label="Approaching threshold" value={einvCounts.approaching} hint="₹4 crore+ or applies next FY" tone={einvCounts.approaching ? 'warn' : 'ok'} />
-        </TileButton>
-        <TileButton active={einvFilter === 'should_tick'} onClick={() => toggleEinvFilter('should_tick')} title="Show clients that must e-invoice but are not ticked">
-          <KpiTile label="Should be e-invoice (not ticked)" value={einvCounts.should_tick} hint="Preceding FY above ₹5 crore" tone={einvCounts.should_tick ? 'error' : 'ok'} />
-        </TileButton>
-      </div>
-
-      {/* Tab strip */}
-      <div role="tablist" aria-label="Clients, services and credentials" className={WS_TABS_LIST}>
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(tab.id)}
-              className={cn(WS_TAB, isActive && WS_TAB_ACTIVE)}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Summary tiles (v3): one row; each opens its tab or filters the list. */}
+      <KpiStrip
+        items={tiles}
+        activeKey={einvFilter ?? (activeTab === 'credentials' ? 'login' : activeTab === 'clients' ? 'clients' : null)}
+        onSelect={(key) => {
+          if (key === 'einv' || key === 'approaching' || key === 'should_tick') { toggleEinvFilter(key); setActiveTab('clients'); return; }
+          if (einvFilter) setEinvFilter(null);
+          setActiveTab(key === 'login' || key === 'nologin' ? 'credentials' : 'clients');
+        }}
+      />
 
       {activeTab === 'services' ? (
         <ClientServicesGrid canEdit={canAddEditClients()} onSaved={fetchClients} />
       ) : activeTab === 'clients' ? (
         <>
-          {/* Search */}
-          <Card>
-            <CardContent className="flex flex-wrap items-end gap-2 px-3 py-2">
-              <label className="block w-full max-w-md space-y-0.5">
-                <span className={WS_FILTER_LABEL}>Search</span>
-                <div className="relative">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    placeholder="Search by name or GSTIN..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className={cn(WS_CONTROL, 'pl-8')}
-                  />
-                </div>
-              </label>
-              {einvFilter && (
-                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setEinvFilter(null)}>
-                  {EINV_FILTER_LABEL[einvFilter]}
-                  <X className="h-3.5 w-3.5" aria-label="Clear e-invoice filter" />
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Client list */}
+          {/* Client list (v3): search and the e-invoice filter in the card's header. */}
+          <TableCard
+            title="Clients"
+            count={filteredClients.length}
+            search={{ value: searchTerm, onChange: setSearchTerm, placeholder: 'Search name or GSTIN', width: 260 }}
+            filters={einvFilter ? (
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setEinvFilter(null)}>
+                {EINV_FILTER_LABEL[einvFilter]}
+                <X className="h-3.5 w-3.5" aria-label="Clear e-invoice filter" />
+              </Button>
+            ) : undefined}
+            bodyClassName="px-0 pb-0"
+          >
           {filteredClients.length === 0 ? (
-            <Card>
-              <CardContent className="p-4">
+              <div className="p-4">
                 <TableEmptyState
                   icon={<Building2 className="h-6 w-6" />}
                   title={clients.length === 0 ? 'No clients yet' : 'No matching clients'}
@@ -468,18 +449,16 @@ const ClientsPage: React.FC = () => {
                         : 'No clients found matching your search.'
                   }
                 />
-              </CardContent>
-            </Card>
+              </div>
           ) : (
-            <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh]')}>
+            <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh] rounded-none border-x-0 border-b-0')}>
               <table className={cn(WS_TABLE, 'min-w-[1080px]')}>
                 <thead>
                   <tr>
                     <th className={cn(WS_TH, 'w-10 text-center')}>#</th>
-                    <th className={WS_TH}>Client Name</th>
+                    <th className={cn(WS_TH, 'sticky left-0 z-20 bg-muted')}>Client</th>
                     <th className={WS_TH}>GSTIN</th>
                     <th className={WS_TH}>Contact</th>
-                    <th className={WS_TH}>Registration</th>
                     <th className={WS_TH}>Returns</th>
                     <th className={WS_TH}>Services</th>
                     <th className={WS_TH}>E-invoice</th>
@@ -492,10 +471,13 @@ const ClientsPage: React.FC = () => {
                   {filteredClients.map((client, i) => (
                     <tr key={client.id} className={WS_TR}>
                       <td className={cn(WS_TD, 'text-center tabular-nums text-muted-foreground')}>{i + 1}</td>
-                      <td className={cn(WS_TD, 'font-medium text-foreground')}>
+                      <td className={cn(WS_TD, 'sticky left-0 z-10 bg-card font-medium text-foreground')}>
                         <span className="flex items-center gap-1.5">
                           <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" />
-                          {client.name}
+                          <span className="min-w-0">
+                            <span className="block">{client.name}</span>
+                            <span className="block text-xs font-normal text-muted-foreground">{client.registration_type}</span>
+                          </span>
                           {client.approval_status === 'pending' && (
                             <Badge variant="outline" className="whitespace-nowrap text-[10px] font-medium border-warning text-warning"
                               title="Only you and the Firm Admin can see this client until the Firm Admin approves it">
@@ -530,11 +512,6 @@ const ClientsPage: React.FC = () => {
                         ) : '—'}
                       </td>
                       <td className={WS_TD}>
-                        <Badge variant="outline" className="whitespace-nowrap text-[10px] font-medium">
-                          {client.registration_type}
-                        </Badge>
-                      </td>
-                      <td className={WS_TD}>
                         <div className="flex flex-wrap gap-1">
                           {client.selected_returns?.map((ret) => (
                             <Badge key={ret} variant="secondary" className="whitespace-nowrap text-[10px] font-medium">
@@ -563,42 +540,32 @@ const ClientsPage: React.FC = () => {
                       {showActions && (
                         <td className={cn(WS_TD, 'py-0.5 text-center')}>
                           <div className="flex items-center justify-center gap-0.5">
-                            {canResetClientPasswords() && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-7 w-7"
-                                title="Reset app password"
-                                aria-label={`Reset app password for ${client.name}`}
-                                onClick={() => setResetTarget({ id: client.id, name: client.name, gstin: client.gstin, email: client.email })}
-                              >
-                                <KeyRound className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
                             {canAddEditClients() && (
                               <Button
                                 variant="ghost"
                                 size="icon"
-                                className="h-7 w-7"
-                                title="Edit Client"
+                                className="h-8 w-8"
+                                title="Edit client"
                                 aria-label={`Edit client ${client.name}`}
                                 onClick={() => navigate(`/edit-client/${client.id}`)}
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                               </Button>
                             )}
-                            {canDeleteClients() && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title="Delete Client"
-                                aria-label={`Delete client ${client.name}`}
-                                className="h-7 w-7 text-destructive hover:text-destructive"
-                                onClick={() => handleDeleteClient(client.id, client.name)}
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </Button>
-                            )}
+                            <RowMenu
+                              label={`More actions for ${client.name}`}
+                              heading={client.name}
+                              items={[
+                                {
+                                  key: 'reset', label: 'Reset app password', icon: <KeyRound />, hidden: !canResetClientPasswords(),
+                                  onSelect: () => setResetTarget({ id: client.id, name: client.name, gstin: client.gstin, email: client.email }),
+                                },
+                                {
+                                  key: 'delete', label: 'Delete client', icon: <Trash2 />, destructive: true, hidden: !canDeleteClients(),
+                                  onSelect: () => void handleDeleteClient(client.id, client.name),
+                                },
+                              ]}
+                            />
                           </div>
                         </td>
                       )}
@@ -608,6 +575,7 @@ const ClientsPage: React.FC = () => {
               </table>
             </div>
           )}
+          </TableCard>
         </>
       ) : (
         <>
@@ -709,21 +677,5 @@ const ClientsPage: React.FC = () => {
     </div>
   );
 };
-
-/** A KPI tile that toggles the tab it describes (as on GST Running Update). */
-const TileButton: React.FC<{ active: boolean; onClick: () => void; title: string; children: React.ReactNode }> = ({ active, onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    aria-pressed={active}
-    className={cn(
-      'rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full',
-      active && 'ring-2 ring-primary/60',
-    )}
-  >
-    {children}
-  </button>
-);
 
 export default ClientsPage;
