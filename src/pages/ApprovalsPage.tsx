@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { CheckCheck, Check, Download, FileText, History, Loader2, RotateCcw, Undo2, X } from 'lucide-react';
+import { CheckCheck, Check, Download, FileText, History, Inbox, Info, Loader2, RotateCcw, Undo2, X } from 'lucide-react';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { SectionCard, KpiTile } from '@/components/gstr9/ui';
+import { KpiStrip, MoreMenu, TableCard, type KpiItem } from '@/components/page';
+import { TableEmptyState } from '@/components/ui/table-empty-state';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -50,6 +51,7 @@ const ApprovalsPage: React.FC = () => {
   const [box, setBox] = useState<ApprovalBox>('to_decide');
   const [moduleF, setModuleF] = useState('all');
   const [clientF, setClientF] = useState('all');
+  const [onlyOverdue, setOnlyOverdue] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [decision, setDecision] = useState<{ rows: ApprovalItem[]; approve: boolean } | null>(null);
@@ -92,9 +94,10 @@ const ApprovalsPage: React.FC = () => {
     .filter((i) => i.box === box)
     .filter((i) => moduleF === 'all' || i.module === moduleF)
     .filter((i) => clientF === 'all' || i.client_id === clientF)
+    .filter((i) => !onlyOverdue || (i.box === 'to_decide' && isOverdue(i)))
     .sort((a, b) => (box === 'decided'
       ? (b.decided_at ?? '').localeCompare(a.decided_at ?? '')
-      : (a.due_at ?? a.requested_at).localeCompare(b.due_at ?? b.requested_at))), [items, box, moduleF, clientF]);
+      : (a.due_at ?? a.requested_at).localeCompare(b.due_at ?? b.requested_at))), [items, box, moduleF, clientF, onlyOverdue]);
 
   const decidable = shown.filter((i) => i.box === 'to_decide' && i.can_decide);
   const chosen = decidable.filter((i) => selected.has(approvalItemKey(i)));
@@ -177,50 +180,64 @@ const ApprovalsPage: React.FC = () => {
     columnWidths: [40, 16, 26, 36, 14, 16, 20, 6, 20, 12, 16, 20, 30],
   });
 
+  const myWaiting = items.filter((i) => i.box === 'mine' && i.status === 'pending');
+  const pickTile = (key: string | null) => {
+    setSelected(new Set());
+    if (key === 'overdue') { setBox('to_decide'); setOnlyOverdue(true); return; }
+    setOnlyOverdue(false);
+    if (key === 'to_decide' || key === 'mine' || key === 'decided') setBox(key);
+  };
+  const tiles: KpiItem[] = [
+    { key: 'to_decide', label: 'To decide', value: counts.to_decide, hint: 'Waiting on you', tone: counts.to_decide ? 'warn' : 'neutral' },
+    { key: 'overdue', label: 'Overdue', value: overdue, hint: 'Past its step time', tone: overdue ? 'error' : 'neutral' },
+    { key: 'mine', label: 'My requests waiting', value: counts.mine, hint: counts.mine ? 'Waiting on others' : 'None open' },
+    { key: 'decided', label: 'Decided', value: counts.decided, hint: 'Last 90 days', tone: counts.decided ? 'ok' : 'neutral' },
+  ];
+
   return (
     <div className={WS_PAGE}>
       <PageHeader
         compact
         title="Approvals"
-        subtitle="Requests you decide, requests you asked for, and what was decided"
+        subtitle="Decide, follow up, look back"
         icon={<CheckCheck />}
         actions={
           <>
             <Button variant="outline" size="sm" className={WS_BTN} onClick={() => void load()} disabled={loading}>
               <RotateCcw className="h-3.5 w-3.5" />Refresh
             </Button>
-            <Button variant="outline" size="sm" className={WS_BTN} disabled={!shown.length} onClick={() => void renderReportToExcel(table())}>
-              <Download className="h-3.5 w-3.5" />Excel
-            </Button>
-            <Button variant="outline" size="sm" className={WS_BTN} disabled={!shown.length} onClick={() => void downloadReportPdf(table())}>
-              <FileText className="h-3.5 w-3.5" />PDF
-            </Button>
+            <MoreMenu items={[
+              { key: 'excel', label: 'Export Excel', icon: <Download />, disabled: !shown.length, reason: 'Nothing in this list', onSelect: () => void renderReportToExcel(table()) },
+              { key: 'pdf', label: 'Export PDF', icon: <FileText />, disabled: !shown.length, reason: 'Nothing in this list', onSelect: () => void downloadReportPdf(table()) },
+            ]} />
           </>
         }
       />
 
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <KpiTile label="To decide" value={counts.to_decide} tone={counts.to_decide ? 'warn' : 'neutral'} />
-        <KpiTile label="Overdue" value={overdue} tone={overdue ? 'error' : 'neutral'} />
-        <KpiTile label="My requests waiting" value={counts.mine} />
-        <KpiTile label="Decided (90 days)" value={counts.decided} />
-      </div>
+      {/* v3: tiles on one row; each filters the list below. */}
+      <KpiStrip items={tiles} activeKey={onlyOverdue ? 'overdue' : box} onSelect={pickTile} />
 
-      <SectionCard
-        title={
+      <TableCard
+        bodyClassName="px-0 pb-0"
+        tabs={
           <div className={WS_TABS_LIST} role="tablist">
             {BOXES.map((b) => (
               <button key={b.key} type="button" role="tab" aria-selected={box === b.key}
                 className={cn(WS_TAB, box === b.key && WS_TAB_ACTIVE)}
-                onClick={() => { setBox(b.key); setSelected(new Set()); }}>
+                onClick={() => { setBox(b.key); setOnlyOverdue(false); setSelected(new Set()); }}>
                 {b.label}
                 <span className="tabular-nums text-xs opacity-80">{counts[b.key]}</span>
               </button>
             ))}
           </div>
         }
-        actions={
+        filters={
           <>
+            {onlyOverdue && (
+              <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setOnlyOverdue(false)}>
+                Overdue only<X className="h-3.5 w-3.5" aria-label="Clear the overdue filter" />
+              </Button>
+            )}
             <label className="flex items-center gap-1.5">
               <span className={WS_FILTER_LABEL}>Module</span>
               <Select value={moduleF} onValueChange={setModuleF}>
@@ -241,25 +258,35 @@ const ApprovalsPage: React.FC = () => {
                 </SelectContent>
               </Select>
             </label>
+            <span
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground"
+              title="Approving runs the action at once under your name, through the same checks as its own screen; if it fails, nothing is changed and the request is marked failed."
+              aria-label="How approvals run"
+              role="img"
+            >
+              <Info className="h-4 w-4" />
+            </span>
           </>
         }
-      >
-        {box === 'to_decide' && decidable.length > 0 && (
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="text-xs text-muted-foreground">{chosen.length} chosen</span>
-            <Button size="sm" className={WS_BTN} disabled={!chosen.length || busy}
-              onClick={() => { setNote(''); setDecision({ rows: chosen, approve: true }); }}>
-              <Check className="h-3.5 w-3.5" />Approve chosen
-            </Button>
-            <Button size="sm" variant="outline" className={WS_BTN} disabled={!chosen.length || busy}
+        banner={box === 'to_decide' && chosen.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2">
+            <b className="text-sm font-semibold">{chosen.length} selected</b>
+            <span className="text-xs text-muted-foreground">Each approval runs under your name, through the same checks as its own screen</span>
+            <span className="flex-1" />
+            <Button size="sm" variant="outline" className={WS_BTN} disabled={busy}
               onClick={() => { setNote(''); setDecision({ rows: chosen, approve: false }); }}>
-              <X className="h-3.5 w-3.5" />Reject chosen
+              <X className="h-3.5 w-3.5" />Reject selected
+            </Button>
+            <Button size="sm" className={WS_BTN} disabled={busy}
+              onClick={() => { setNote(''); setDecision({ rows: chosen, approve: true }); }}>
+              <Check className="h-3.5 w-3.5" />Approve selected
             </Button>
           </div>
-        )}
-
-        <div className={WS_TABLE_WRAP}>
-          <table className={WS_TABLE}>
+        ) : undefined}
+        footer="A request waits at each step for the time set for it, then goes to the next approver. Nobody decides their own request."
+      >
+        <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0')}>
+          <table className={cn(WS_TABLE, 'min-w-[960px]')}>
             <thead>
               <tr>
                 {box === 'to_decide' && (
@@ -271,14 +298,14 @@ const ApprovalsPage: React.FC = () => {
                     />
                   </th>
                 )}
-                <th className={WS_TH}>Item</th>
+                <th className={cn(WS_TH, 'sticky left-0 z-20 bg-muted')}>Item</th>
                 <th className={WS_TH}>Client</th>
                 <th className={WS_TH}>Reason</th>
                 <th className={cn(WS_TH, 'text-right')}>Amount</th>
                 <th className={WS_TH}>Asked</th>
                 <th className={WS_TH}>{box === 'decided' ? 'Decided' : 'Due'}</th>
                 <th className={WS_TH}>Status</th>
-                <th className={WS_TH} />
+                <th className={cn(WS_TH, 'text-right')}>{box === 'to_decide' ? 'Decide' : ''}</th>
               </tr>
             </thead>
             <tbody>
@@ -291,20 +318,21 @@ const ApprovalsPage: React.FC = () => {
               {shown.map((i) => {
                 const k = approvalItemKey(i);
                 const late = isOverdue(i);
+                const picked = selected.has(k);
                 return (
-                  <tr key={`${i.box}:${k}`} className={WS_TR}>
+                  <tr key={`${i.box}:${k}`} className={cn(WS_TR, picked && 'bg-primary/5')}>
                     {box === 'to_decide' && (
                       <td className={WS_TD}>
-                        <Checkbox aria-label="Choose" disabled={!i.can_decide} checked={selected.has(k)} onCheckedChange={() => toggle(i)} />
+                        <Checkbox aria-label="Choose" disabled={!i.can_decide} checked={picked} onCheckedChange={() => toggle(i)} />
                       </td>
                     )}
-                    <td className={WS_TD}>
+                    <td className={cn(WS_TD, 'sticky left-0 z-10', picked ? 'bg-muted' : 'bg-card')}>
                       <div className="font-medium">
                         {i.link ? <Link to={i.link} className="hover:underline">{i.title}</Link> : i.title}
                       </div>
                       <div className="text-xs text-muted-foreground">{MODULE_LABEL[i.module] ?? i.module} · {i.action_label}{i.step > 1 ? ` · step ${i.step}` : ''}</div>
                     </td>
-                    <td className={WS_TD}>{i.client_name ?? ''}</td>
+                    <td className={cn(WS_TD, 'font-medium')}>{i.client_name ?? ''}</td>
                     <td className={cn(WS_TD, 'max-w-[22rem]')}>
                       <div className="line-clamp-3 text-sm">{i.reason}</div>
                       {i.blocked_reason && <div className="text-xs text-muted-foreground">{i.blocked_reason}</div>}
@@ -317,7 +345,9 @@ const ApprovalsPage: React.FC = () => {
                     <td className={cn(WS_TD, 'whitespace-nowrap text-sm')}>
                       {box === 'decided'
                         ? <><div>{i.decided_by_name ?? ''}</div><div className="text-xs text-muted-foreground">{fmtIst(i.decided_at)}</div></>
-                        : <span className={cn(late && 'font-medium text-destructive-strong')}>{fmtIst(i.due_at)}{late ? ' (overdue)' : ''}</span>}
+                        : late
+                          ? <><Badge variant="destructive">Overdue</Badge><div className="mt-0.5 text-xs text-muted-foreground">{fmtIst(i.due_at)}</div></>
+                          : <span>{fmtIst(i.due_at)}</span>}
                     </td>
                     <td className={WS_TD}>
                       <Badge variant={STATUS_VARIANT[i.status] ?? 'outline'}>{STATUS_LABEL[i.status] ?? i.status}</Badge>
@@ -330,13 +360,13 @@ const ApprovalsPage: React.FC = () => {
                       <div className="flex justify-end gap-1">
                         {i.box === 'to_decide' && (
                           <>
-                            <Button size="sm" className={WS_BTN} disabled={!i.can_decide || busy}
-                              onClick={() => { setNote(''); setDecision({ rows: [i], approve: true }); }}>
-                              <Check className="h-3.5 w-3.5" />Approve
-                            </Button>
                             <Button size="sm" variant="outline" className={WS_BTN} disabled={!i.can_decide || busy}
                               onClick={() => { setNote(''); setDecision({ rows: [i], approve: false }); }}>
                               <X className="h-3.5 w-3.5" />Reject
+                            </Button>
+                            <Button size="sm" variant="outline" className={cn(WS_BTN, 'border-success/50 text-success-strong hover:text-success-strong')} disabled={!i.can_decide || busy}
+                              onClick={() => { setNote(''); setDecision({ rows: [i], approve: true }); }}>
+                              <Check className="h-3.5 w-3.5" />Approve
                             </Button>
                           </>
                         )}
@@ -346,7 +376,7 @@ const ApprovalsPage: React.FC = () => {
                           </Button>
                         )}
                         {i.request_id && (
-                          <Button size="sm" variant="ghost" className={WS_BTN} onClick={() => void openHistory(i)} title="History">
+                          <Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => void openHistory(i)} title="History" aria-label={`History of ${i.title}`}>
                             <History className="h-3.5 w-3.5" />
                           </Button>
                         )}
@@ -358,11 +388,38 @@ const ApprovalsPage: React.FC = () => {
             </tbody>
           </table>
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Approving runs the action at once under your name, through the same checks as its own screen; if it fails, nothing is changed and the request is marked failed.
-          A request waits at each step for the time set for it, then goes to the next approver. Nobody decides their own request.
-        </p>
-      </SectionCard>
+      </TableCard>
+
+      {/* v3: your own requests still waiting, under the list (the My requests tab has them all). */}
+      {box !== 'mine' && (
+        <TableCard
+          title="My requests"
+          count={myWaiting.length}
+          description="Your own requests still waiting"
+          actions={<Button variant="link" size="sm" className="h-8 px-1" onClick={() => pickTile('mine')}>Open tab</Button>}
+        >
+          {myWaiting.length === 0 ? (
+            <TableEmptyState
+              icon={<Inbox className="h-5 w-5" />}
+              title="Nothing waiting on others"
+              description="Requests you send from a screen appear here until they are decided."
+            />
+          ) : (
+            <ul className="divide-y rounded-md border text-sm">
+              {myWaiting.slice(0, 5).map((i) => (
+                <li key={approvalItemKey(i)} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium">{i.link ? <Link to={i.link} className="hover:underline">{i.title}</Link> : i.title}</span>
+                    <span className="block text-xs text-muted-foreground">{[MODULE_LABEL[i.module] ?? i.module, i.client_name].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="whitespace-nowrap text-xs text-muted-foreground">Asked {fmtIst(i.requested_at)}</span>
+                  {isOverdue(i) ? <Badge variant="destructive">Overdue</Badge> : <Badge variant="warning">{STATUS_LABEL[i.status] ?? i.status}</Badge>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </TableCard>
+      )}
 
       <Dialog open={!!decision} onOpenChange={(v) => { if (!v && !busy) setDecision(null); }}>
         <DialogContent className="sm:max-w-lg">

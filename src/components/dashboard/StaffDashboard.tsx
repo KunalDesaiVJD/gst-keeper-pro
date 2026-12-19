@@ -5,7 +5,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useMonth } from '@/contexts/MonthContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
-import { KpiTile, SectionCard } from '@/components/gstr9/ui';
+import { SectionCard } from '@/components/gstr9/ui';
+import { KpiStrip, TableCard, type KpiItem } from '@/components/page';
 import { WS_PAGE, WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_FILTER_LABEL, WS_CONTROL } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { SearchableMonthSelect } from '@/components/ui/searchable-month-select';
@@ -16,7 +17,8 @@ import {
   ChevronUp,
   FileWarning,
   LayoutDashboard,
-  ListTodo
+  ListTodo,
+  Plus,
 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import ClientManagementSection from './ClientManagementSection';
@@ -84,7 +86,8 @@ interface ReturnBreakdown {
 const SESSION_ALERT_KEY = 'target_due_alert_shown';
 
 const StaffDashboard: React.FC = () => {
-  const { user, canManageEmployees } = useAuth();
+  const { user, canManageEmployees, canAddClients } = useAuth();
+  const [showAllEinv, setShowAllEinv] = useState(false);
   const navigate = useNavigate();
   const { selectedMonth, setSelectedMonth } = useMonth();
   const [metrics, setMetrics] = useState<DashboardMetrics>({
@@ -340,36 +343,31 @@ const StaffDashboard: React.FC = () => {
 
   const loadingValue = (n: number) => (isLoading ? '—' : n);
 
-  const clientMetricCards: { label: string; value: React.ReactNode; tone: 'ok' | 'warn' | 'error' | 'neutral'; onClick: () => void; title: string }[] = [
+  const filingTiles: KpiItem[] = [
+    { key: 'total', label: 'Total clients', value: loadingValue(metrics.totalClients), hint: 'Open Clients' },
     {
-      label: 'Total Clients',
-      value: loadingValue(metrics.totalClients),
-      tone: 'neutral',
-      onClick: () => navigate('/clients'),
-      title: 'Open Clients',
-    },
-    {
-      label: 'Pending Filings',
-      value: loadingValue(metrics.pendingFilings),
+      key: 'pending', label: 'Pending', value: loadingValue(metrics.pendingFilings), hint: 'Not filed yet',
       tone: isLoading ? 'neutral' : metrics.pendingFilings ? 'warn' : 'ok',
-      onClick: () => navigate('/filing-status?filter=pending'),
-      title: 'Open pending filings in Filing Status',
     },
     {
-      label: 'Target Due / Overdue',
-      value: loadingValue(metrics.targetDueToday),
+      key: 'due', label: 'Target due / overdue', value: loadingValue(metrics.targetDueToday), hint: "Past the firm's date",
       tone: isLoading ? 'neutral' : metrics.targetDueToday ? 'error' : 'ok',
-      onClick: handleTargetDueClick,
-      title: 'Open target due / overdue filings in Filing Status',
     },
     {
-      label: 'Filed This Month',
-      value: loadingValue(metrics.filedThisMonth),
+      key: 'filed', label: 'Filed', value: loadingValue(metrics.filedThisMonth), hint: 'This month',
       tone: isLoading || !metrics.filedThisMonth ? 'neutral' : 'ok',
-      onClick: () => navigate('/filing-status?filter=filed'),
-      title: 'Open filed returns in Filing Status',
     },
   ];
+  // Each filing tile opens the list it counts (Clients or Filing Status).
+  const openTile = (key: string | null) => {
+    if (key === 'total') navigate('/clients');
+    else if (key === 'pending') navigate('/filing-status?filter=pending');
+    else if (key === 'due') handleTargetDueClick();
+    else if (key === 'filed') navigate('/filing-status?filter=filed');
+  };
+  const periodLabel = months.find((m) => m.value === selectedMonth)?.label ?? selectedMonth;
+  const EINV_SHOWN = 6;
+  const einvShown = showAllEinv ? einvWatch : einvWatch.slice(0, EINV_SHOWN);
 
   return (
     <div className={WS_PAGE}>
@@ -381,20 +379,20 @@ const StaffDashboard: React.FC = () => {
         breakdown={dueBreakdown}
       />
 
-      {/* Header with Month Selector */}
+      {/* Header (v3): the return period and Task reminder on the title row; Add client the one primary. */}
       <PageHeader
         compact
         title="Dashboard"
-        subtitle="Welcome back! Here's your overview."
+        subtitle={`${periodLabel} at a glance`}
         icon={<LayoutDashboard />}
         actions={
           <>
             <Button variant="outline" size="sm" className={WS_BTN} onClick={() => setShowTaskReminder(true)}>
               <ListTodo className="h-3.5 w-3.5" />
-              Task Reminder
+              Task reminder
             </Button>
             <label className="flex items-center gap-1.5">
-              <span className={WS_FILTER_LABEL}>Return Period</span>
+              <span className={cn(WS_FILTER_LABEL, 'sr-only')}>Return period</span>
               <div className="w-44">
                 <SearchableMonthSelect
                   options={months}
@@ -405,6 +403,12 @@ const StaffDashboard: React.FC = () => {
                 />
               </div>
             </label>
+            {canAddClients() && (
+              <Button size="sm" className={WS_BTN} onClick={() => navigate('/add-client')}>
+                <Plus className="h-3.5 w-3.5" />
+                Add client
+              </Button>
+            )}
           </>
         }
       />
@@ -412,7 +416,59 @@ const StaffDashboard: React.FC = () => {
         <TaskReminderDialog open={showTaskReminder} onOpenChange={setShowTaskReminder} userId={user.id} />
       )}
 
-      <ApprovalsDashboardTile />
+      {/* Approvals and the month's filing tiles share one row (stacked on narrow screens). */}
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] [&>*:only-child]:col-span-full">
+        <ApprovalsDashboardTile />
+
+        <SectionCard
+          title={
+            <span className="flex items-center gap-2">
+              <Building2 className="h-4 w-4 text-primary" />
+              Client filings
+            </span>
+          }
+          description={`${periodLabel} · each tile opens its list`}
+          actions={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setShowReturnBreakdown(!showReturnBreakdown)}
+              aria-expanded={showReturnBreakdown}
+              className={cn(WS_BTN, 'text-muted-foreground')}
+            >
+              {showReturnBreakdown ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              Return-wise breakdown
+            </Button>
+          }
+        >
+          <KpiStrip items={filingTiles} onSelect={openTile} />
+
+          {showReturnBreakdown && returnMetrics.length > 0 && (
+            <div className={WS_TABLE_WRAP}>
+              <table className={WS_TABLE}>
+                <thead>
+                  <tr>
+                    <th className={WS_TH}>Return Type</th>
+                    <th className={cn(WS_TH, 'text-right')}>Total Clients</th>
+                    <th className={cn(WS_TH, 'text-right')}>Pending</th>
+                    <th className={cn(WS_TH, 'text-right')}>Filed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {returnMetrics.map((rm) => (
+                    <tr key={rm.returnType} className={WS_TR}>
+                      <td className={WS_TD}><Badge variant="outline" className="text-[10px] font-medium">{rm.returnType}</Badge></td>
+                      <td className={WS_TD_NUM}>{rm.totalClients}</td>
+                      <td className={cn(WS_TD_NUM, 'font-medium', rm.pending > 0 && 'text-warning')}>{rm.pending}</td>
+                      <td className={cn(WS_TD_NUM, 'font-medium', rm.filed > 0 && 'text-success-strong')}>{rm.filed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SectionCard>
+      </div>
 
       <ClientApprovalsSection />
 
@@ -420,133 +476,82 @@ const StaffDashboard: React.FC = () => {
 
       <PasswordResetRequestsSection />
 
-      <SectionCard
-        title={
-          <span className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-primary" />
-            Client Management
-          </span>
-        }
-        description="Overview of client filings and status"
-      >
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          {clientMetricCards.map((card) => (
-            <NavTile key={card.label} onClick={card.onClick} title={card.title}>
-              <KpiTile label={card.label} value={card.value} tone={card.tone} />
-            </NavTile>
-          ))}
+      {/* The e-invoice list and the staff list side by side, six rows each. */}
+      {(einvWatch.length > 0 || canManageEmployees()) && (
+        <div className="grid gap-4 lg:grid-cols-2 [&>*:only-child]:col-span-full">
+          {einvWatch.length > 0 && (
+            <TableCard
+              title={
+                <span className="flex items-center gap-2">
+                  <FileWarning className="h-4 w-4 text-warning" />
+                  E-invoice threshold
+                </span>
+              }
+              count={einvWatch.length}
+              description="Near or above ₹5 crore, or must e-invoice but not ticked"
+              actions={
+                <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/clients')}>
+                  Open Clients
+                </Button>
+              }
+              bodyClassName="px-0 pb-0"
+              footer={einvWatch.length > EINV_SHOWN ? (
+                <div className="flex items-center gap-2">
+                  <span>{einvShown.length} of {einvWatch.length} shown</span>
+                  <span className="flex-1" />
+                  <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setShowAllEinv((v) => !v)}>
+                    {showAllEinv ? 'Show fewer' : `Show all ${einvWatch.length}`}
+                  </Button>
+                </div>
+              ) : undefined}
+            >
+              <div className={cn(WS_TABLE_WRAP, 'rounded-none border-x-0 border-b-0', showAllEinv && 'max-h-96')}>
+                <table className={WS_TABLE}>
+                  <thead>
+                    <tr>
+                      <th className={WS_TH}>Client</th>
+                      <th className={WS_TH}>Status</th>
+                      <th className={cn(WS_TH, 'text-right')}>FY</th>
+                      <th className={cn(WS_TH, 'text-right')}>Turnover</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {einvShown.map((r) => (
+                      <tr key={r.id} className={WS_TR}>
+                        <td className={WS_TD}>
+                          <button
+                            type="button"
+                            className="text-left font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            onClick={() => navigate(`/clients?einvoice=${r.attention === 'should_tick' ? 'should_tick' : 'approaching'}`)}
+                            title={r.assessment.message}
+                          >
+                            {r.name}
+                          </button>
+                        </td>
+                        <td className={WS_TD}>
+                          <EinvoiceStatusBadge ticked={false} exemption={r.exemption} assessment={r.assessment} />
+                        </td>
+                        <td className={WS_TD_NUM}>{r.assessment.decidingYear?.financial_year ?? '—'}</td>
+                        <td className={WS_TD_NUM}>
+                          {r.assessment.decidingYear
+                            ? `₹${(r.assessment.decidingYear.turnover / 1_00_00_000).toFixed(2)} cr`
+                            : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </TableCard>
+          )}
+
+          {canManageEmployees() && <UserManagementSection />}
         </div>
-
-        <div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowReturnBreakdown(!showReturnBreakdown)}
-            aria-expanded={showReturnBreakdown}
-            className={cn(WS_BTN, 'text-muted-foreground')}
-          >
-            {showReturnBreakdown ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-            {showReturnBreakdown ? 'Hide' : 'Show'} Return-wise Breakdown
-          </Button>
-        </div>
-
-        {showReturnBreakdown && returnMetrics.length > 0 && (
-          <div className={WS_TABLE_WRAP}>
-            <table className={WS_TABLE}>
-              <thead>
-                <tr>
-                  <th className={WS_TH}>Return Type</th>
-                  <th className={cn(WS_TH, 'text-right')}>Total Clients</th>
-                  <th className={cn(WS_TH, 'text-right')}>Pending</th>
-                  <th className={cn(WS_TH, 'text-right')}>Filed</th>
-                </tr>
-              </thead>
-              <tbody>
-                {returnMetrics.map((rm) => (
-                  <tr key={rm.returnType} className={WS_TR}>
-                    <td className={WS_TD}><Badge variant="outline" className="text-[10px] font-medium">{rm.returnType}</Badge></td>
-                    <td className={WS_TD_NUM}>{rm.totalClients}</td>
-                    <td className={cn(WS_TD_NUM, 'font-medium', rm.pending > 0 && 'text-warning')}>{rm.pending}</td>
-                    <td className={cn(WS_TD_NUM, 'font-medium', rm.filed > 0 && 'text-success-strong')}>{rm.filed}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </SectionCard>
-
-      {einvWatch.length > 0 && (
-        <SectionCard
-          title={
-            <span className="flex items-center gap-2">
-              <FileWarning className="h-4 w-4 text-warning" />
-              E-invoice threshold
-            </span>
-          }
-          description="Clients approaching or above the ₹5 crore e-invoice limit, or that must e-invoice but are not ticked."
-          actions={
-            <Button variant="outline" size="sm" className={WS_BTN} onClick={() => navigate('/clients')}>
-              Open Clients
-            </Button>
-          }
-        >
-          <div className={cn(WS_TABLE_WRAP, 'max-h-64')}>
-            <table className={WS_TABLE}>
-              <thead>
-                <tr>
-                  <th className={WS_TH}>Client</th>
-                  <th className={WS_TH}>Status</th>
-                  <th className={cn(WS_TH, 'text-right')}>FY</th>
-                  <th className={cn(WS_TH, 'text-right')}>Turnover</th>
-                </tr>
-              </thead>
-              <tbody>
-                {einvWatch.map((r) => (
-                  <tr key={r.id} className={WS_TR}>
-                    <td className={WS_TD}>
-                      <button
-                        type="button"
-                        className="text-left font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => navigate(`/clients?einvoice=${r.attention === 'should_tick' ? 'should_tick' : 'approaching'}`)}
-                        title={r.assessment.message}
-                      >
-                        {r.name}
-                      </button>
-                    </td>
-                    <td className={WS_TD}>
-                      <EinvoiceStatusBadge ticked={false} exemption={r.exemption} assessment={r.assessment} />
-                    </td>
-                    <td className={WS_TD_NUM}>{r.assessment.decidingYear?.financial_year ?? '—'}</td>
-                    <td className={WS_TD_NUM}>
-                      {r.assessment.decidingYear
-                        ? `₹${(r.assessment.decidingYear.turnover / 1_00_00_000).toFixed(2)} cr`
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
       )}
 
-      {canManageEmployees() && <UserManagementSection />}
       <ClientManagementSection />
     </div>
   );
 };
-
-/** A KpiTile that navigates elsewhere when clicked. */
-const NavTile: React.FC<{ onClick: () => void; title: string; children: React.ReactNode }> = ({ onClick, title, children }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    title={title}
-    className="rounded-lg text-left transition-shadow hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>div]:h-full [&>div]:transition-colors [&>div]:hover:bg-muted/30"
-  >
-    {children}
-  </button>
-);
 
 export default StaffDashboard;
