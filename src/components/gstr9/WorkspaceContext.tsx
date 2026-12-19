@@ -266,8 +266,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     financialYear,
     registrationDate: client.registration_date,
     registrationCancellationDate: client.registration_cancellation_date,
-    inactiveFrom: client.inactive_from,
-  }), [financialYear, client.registration_date, client.registration_cancellation_date, client.inactive_from]);
+    // Inactive at hand is about return filing only, never GSTR-9 / 9C (the firm, 19 Dec 2026).
+  }), [financialYear, client.registration_date, client.registration_cancellation_date]);
   const activeMonths = activeSpan.months;
   // A locked (reviewed) working keeps Table 12 on the rule it was reviewed under (engine: t12Legacy).
   const t12Legacy = t12LegacyFor(period);

@@ -45,7 +45,6 @@ export function useApplicability(client: ApplicabilityClient | null, financialYe
       registrationDate: client.registration_date,
       cancellationDate: client.cancellation_date || client.registration_cancellation_date,
       registrationCancellationDate: client.registration_cancellation_date,
-      inactiveFrom: client.inactive_from,
       turnover: entry?.aggregate_turnover ?? null,
       gstr9OptIn: !!entry?.gstr9_opt_in,
       gstr9cOptIn: !!entry?.gstr9c_opt_in,
