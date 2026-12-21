@@ -20,8 +20,9 @@ import { filtersToSearch, type HistoryFilters } from '@/lib/changeHistory';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import ResetClientPasswordDialog, { type ResetClientTarget } from '@/components/clients/ResetClientPasswordDialog';
 import {
-  ActionBar, ActionSheet, ChipRow, EmptyState, KeyValueCard, ListGroup, ListRow, PhonePage, SkeletonList, type Chip, type SheetItem,
+  ActionBar, ActionSheet, ChipRow, DecisionSheet, EmptyState, KeyValueCard, ListGroup, ListRow, PhonePage, SkeletonList, type Chip, type SheetItem,
 } from '@/components/phone';
+import { decideClientApproval } from '@/lib/authSession';
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { cn } from '@/lib/utils';
 
@@ -89,7 +90,7 @@ const ClientsPhone: React.FC<{ clients: PhoneClientRow[]; loading: boolean; relo
   if (openId) {
     if (loading && !open) return <PhonePage title="Client" back="/clients"><SkeletonList rows={4} /></PhonePage>;
     if (!open) return <PhonePage title="Client" back="/clients"><EmptyState title="Client not found" body="It may have been deleted, or it is not one of the clients you can see." /></PhonePage>;
-    return <Client360 c={open} onGone={() => { setParams({}, { replace: true }); reload(); }} />;
+    return <Client360 c={open} onGone={() => { setParams({}, { replace: true }); reload(); }} onChanged={reload} />;
   }
 
   const chips: Chip<Filter>[] = [
@@ -129,7 +130,7 @@ const ClientsPhone: React.FC<{ clients: PhoneClientRow[]; loading: boolean; relo
 };
 
 /** One client: contact, this period, notices, modules and actions. */
-const Client360: React.FC<{ c: PhoneClientRow; onGone: () => void }> = ({ c, onGone }) => {
+const Client360: React.FC<{ c: PhoneClientRow; onGone: () => void; onChanged: () => void }> = ({ c, onGone, onChanged }) => {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const { canAddEditClients, canDeleteClients, canResetClientPasswords, can, canOpenPath } = useAuth();
@@ -139,6 +140,22 @@ const Client360: React.FC<{ c: PhoneClientRow; onGone: () => void }> = ({ c, onG
   const [openNotices, setOpenNotices] = useState<number | null>(null);
   const [sheet, setSheet] = useState(false);
   const [reset, setReset] = useState<ResetClientTarget | null>(null);
+  // A client waiting for approval: Approve / Reject here, for whoever holds the
+  // duty "Approve new clients" (Roles & Responsibilities), as on the desktop's
+  // Clients page; the database (client_approval_decide) checks the duty again.
+  const [approving, setApproving] = useState<boolean | null>(null);
+  const mayApprove = c.approval_status === 'pending' && can('approve_clients');
+  const decideApproval = async (reason: string) => {
+    if (approving === null) return;
+    try {
+      await decideClientApproval(c.id, approving ? 'approved' : 'rejected', reason || undefined);
+      toast.success(approving ? `${c.name} approved.` : `${c.name} rejected.`);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not record the decision.');
+      throw e;
+    }
+  };
 
   const load = useCallback(async () => {
     const [f, n] = await Promise.all([
@@ -181,7 +198,9 @@ const Client360: React.FC<{ c: PhoneClientRow; onGone: () => void }> = ({ c, onG
           <MoreHorizontal className="h-6 w-6" aria-hidden />
         </button>
       )}
-      actionBar={canAddEditClients() ? <ActionBar primary={{ label: 'Edit client', onClick: () => navigate(`/edit-client/${c.id}`) }} /> : undefined}>
+      actionBar={mayApprove
+        ? <ActionBar primary={{ label: 'Approve client', onClick: () => setApproving(true) }} secondary={{ label: 'Reject', onClick: () => setApproving(false) }} />
+        : canAddEditClients() ? <ActionBar primary={{ label: 'Edit client', onClick: () => navigate(`/edit-client/${c.id}`) }} /> : undefined}>
       <section className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card px-4 py-3.5 shadow-sm">
         <div className="flex items-center gap-3">
           <Avatar name={c.name} />
@@ -248,6 +267,11 @@ const Client360: React.FC<{ c: PhoneClientRow; onGone: () => void }> = ({ c, onG
         { label: 'Returns', value: returns.length ? returns.join(', ') : 'None' },
       ]} />
 
+      <DecisionSheet open={approving !== null} onOpenChange={(o) => { if (!o) setApproving(null); }}
+        title={approving ? 'Approve this client?' : 'Reject this client?'}
+        summary={<>{c.name}<br /><span className="font-mono text-[13px] text-muted-foreground">{c.gstin}</span></>}
+        confirmLabel={approving ? 'Approve' : 'Reject'} destructive={approving === false}
+        reasonLabel={approving ? 'Note' : 'Reason'} reasonRequired={approving === false} onConfirm={decideApproval} />
       <ActionSheet open={sheet} onOpenChange={setSheet} title={c.name} description={c.gstin} groups={[{ key: 'client', items: actions }]} />
       <ResetClientPasswordDialog client={reset} onOpenChange={(o) => { if (!o) setReset(null); }} />
     </PhonePage>
