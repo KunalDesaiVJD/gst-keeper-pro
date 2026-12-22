@@ -367,6 +367,17 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   const tRows = F.filedG9Ties({ ...row, summary: { ...row.summary, table7: { ...nilT7, tab6o: { iamt: 3110.48, camt: 142640.28, samt: 142640.28, csamt: 0 }, rule42: { iamt: 0, camt: 40.28, samt: 40.28, csamt: 0 }, other: [{ desc: 'OTHER REVERSAL', iamt: 1555.48, camt: 0, samt: 0, csamt: 0 }] } } }, FY);
   ok('parser: 7J = 6O less the sum of Table 7 rows', tRows.itc.i === 1555 && tRows.itc.c === 142600 && tRows.itc.s === 142600, JSON.stringify(tRows.itc));
   ok('parser: no Table 7 at all is unread', F.filedG9Ties({ ...row, summary: { ...row.summary, table7: undefined } }, FY).unread.includes('Table 7'));
+  // 22 Dec 2026: a return filed with nothing in Tables 10 to 13 comes back read, but without its rows.
+  // They are nil only when the answer's own total turnover equals 5N (1,046,000.34 here).
+  const t10As = (table10) => F.filedG9Ties({ ...row, summary: { ...row.summary, g9cSections: { ...row.summary.g9cSections, table10 } } }, FY);
+  const bare = { tab4n: { txval: 1060000.34 }, tab4g: { txval: 20000 }, tab5m: { txval: 6000 }, status: 'P', editable: 'Y' };
+  const tBare = t10As({ ...bare, total_turnover: { txval: 1046000.34 } });
+  ok('parser: Table 10 rows left out, total = 5N: nil, 5Q = 5N and 7F = 4N − 4G', tBare.unread.length === 0 && tBare.parts.t10 === 0 && tBare.parts.t11 === 0 && tBare.turnover === 1046000.34 && tBare.taxable === 1040000.34, JSON.stringify(tBare));
+  for (const [what, t10] of [['total ≠ 5N', { ...bare, total_turnover: { txval: 1046300.34 } }], ['no total', bare], ['ITC rows only, no total', { ...bare, itc_rvsl: { camt: 0 }, itc_availd: { camt: 0 } }], ['one row left out, total ≠', { ...bare, dbn_amd: { txval: 300 }, total_turnover: { txval: 1046200.34 } }]]) {
+    const x = t10As(t10);
+    ok(`parser: Table 10 rows left out, ${what}: unread, never nil`, x.turnover === null && x.taxable === null && x.unread.join() === 'Tables 10 and 11', JSON.stringify(x));
+  }
+  eq('parser: one row left out, total agrees: read', t10As({ ...bare, dbn_amd: { txval: 300 }, total_turnover: { txval: 1046300.34 } }).turnover ?? -1, 1046300.34);
   ok('parser: an old pull (no sections) gives 12E only', (() => { const o = F.filedG9Ties({ ...row, summary: { table7: row.summary.table7 } }, FY); return o.turnover === null && o.taxable === null && o.paid === null && !!o.itc; })());
 
   const d = D.emptyDocs();
