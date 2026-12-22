@@ -2,6 +2,7 @@
 // e-mail and office against each officer's name as the cases show it.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { ChangedMeanwhile } from '@/lib/live/guardedSave';
 
 export interface Officer {
   id: string; name_key: string; name: string; mobile: string | null; email: string | null;
@@ -30,7 +31,15 @@ export function useOfficers() {
 
 export function useSaveOfficer() {
   const qc = useQueryClient();
-  return async (v: { name: string; mobile: string; email?: string; office?: string; notes?: string; actor?: string | null }) => {
+  return async (v: { name: string; mobile: string; email?: string; office?: string; notes?: string; actor?: string | null; loaded?: Officer | null }) => {
+    // The save writes the whole contact: never over one someone else changed since the form was opened.
+    const key = officerKey(v.name);
+    const { data: now, error: readError } = await supabase.from('notice_officers').select('mobile, email, office, notes, updated_by_name').eq('name_key', key ?? '').maybeSingle();
+    if (readError) throw new Error(readError.message);
+    const fields = ['mobile', 'email', 'office', 'notes'] as const;
+    const typed = { mobile: v.mobile, email: v.email, office: v.office, notes: v.notes };
+    const lost = v.loaded === undefined ? [] : fields.filter((f) => (now?.[f] ?? '') !== (v.loaded?.[f] ?? '') && (now?.[f] ?? '') !== (typed[f] ?? '').trim());
+    if (lost.length) throw new ChangedMeanwhile(lost, Object.fromEntries(fields.map((f) => [f, now?.[f] ?? null])), now?.updated_by_name ?? null);
     const { error } = await supabase.rpc('notice_officer_save', {
       p_name: v.name, p_mobile: v.mobile, p_email: v.email ?? null, p_office: v.office ?? null, p_notes: v.notes ?? null, p_actor: v.actor ?? null,
     });

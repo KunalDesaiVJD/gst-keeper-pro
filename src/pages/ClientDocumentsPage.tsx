@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ClientDocReceived, ClientDocRequestCard } from '@/components/client/ClientDocRequestCard';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveQueries } from '@/lib/live/useLive';
 import { supabase } from '@/integrations/supabase/client';
 import { plural } from '@/lib/noticeFormat';
 import { useClientDocRequests } from '@/lib/replyFactory';
@@ -36,6 +37,9 @@ const ClientDocumentsPage: React.FC = () => {
     },
   });
   const q = useClientDocRequests(clientId);
+  // A document asked for, received or withdrawn; a file chosen for another request stays (each card keeps its own).
+  useLiveQueries(['notice_doc_requests'], [['client-doc-requests', clientId]], { clientId, enabled: !!clientId });
+  useLiveQueries(['clients'], [['client-self', clientId]], { clientId, enabled: !!clientId });
 
   if (staff) return <Navigate to="/dashboard" replace />;
 

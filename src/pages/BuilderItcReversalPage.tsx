@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CheckCircle2, ChevronDown, ChevronRight, CloudDownload, Loader2, Plus, Save, Send, Undo2, RotateCcw,
 } from 'lucide-react';
@@ -29,6 +29,9 @@ import {
   PORTAL_SOURCE_LABEL, fillYearFromPortal, gstr9PeriodOf, saveWorking, saveYear, setStartFy, submitWorking, toYearInput, withdrawWorking,
   type BuEventOption, type CarpetBasis, type FiledGstr9, type LockField, type WorkingRow, type YearRow,
 } from '@/lib/builderItcReversalData';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { keepRows, mergeForm, sameValue } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 /**
@@ -65,6 +68,16 @@ const STATUS_VARIANT = { DRAFT: 'secondary', SUBMITTED: 'warning', APPROVED: 'su
 const FILED_GSTR9_MIN_VERSION = '0.12.0';
 const POLL_MS = 10_000;
 const POLL_MAX = 36;
+
+/** A year with every figure written out, so two readings of the same amounts compare as equal. */
+const even = (y: YearRow): YearRow => ({
+  ...y, inputs_services: tax(y.inputs_services), capital_goods: tax(y.capital_goods), reversed_r42: tax(y.reversed_r42),
+  reversed_r43: tax(y.reversed_r43), t7_other: t7(y.t7_other), carpet_in_7e: y.carpet_in_7e ? tax(y.carpet_in_7e) : null,
+});
+const YEAR_FIELD: Partial<Record<keyof YearRow, string>> = {
+  inputs_services: 'inputs and input services', capital_goods: 'capital goods', reversed_r42: '7C', reversed_r43: '7D', t7_other: 'Table 7',
+  carpet_in_7e: 'carpet reversal in 7E', gstr9_arn: 'ARN', gstr9_filed_on: 'filing date', gstr9_match: 'GSTR-9 check', remarks: 'remarks',
+};
 
 /** A year nobody has entered yet. */
 const isBlank = (y: YearRow) => y.gstr9_match === 'UNVERIFIED'
@@ -104,46 +117,139 @@ const BuilderItcReversalPage: React.FC = () => {
   const toggleYear = (id: string) => setOpenYears((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  // The posting period while it is typed, with the working it was typed over.
+  const [periodDraft, setPeriodDraft] = useState<{ value: string; from: WorkingRow } | null>(null);
 
   const event = events.find((e) => e.id === eventId) || null;
   const editable = canEdit && working?.status === 'DRAFT';
 
-  const loadProject = useCallback(async () => {
+  // ── What the database held when this screen last read it, per year: typing
+  // is kept on top of it, and a save goes only onto it. ────────────────────
+  const baseYears = useRef<Map<string, YearRow>>(new Map());
+  const asRead = useRef('');
+  const scope = useRef('');
+  const seq = useRef(0);
+  const yearsRef = useRef(years);
+  yearsRef.current = years;
+  const dirtyRef = useRef<Set<string>>(new Set());
+  const markDirty = useCallback((next: Set<string>) => { dirtyRef.current = next; setDirty(next); }, []);
+  const [clash, setClash] = useState<{ who: string | null; latest: YearRow[]; fields: string[]; closed: boolean } | null>(null);
+
+  const placeYears = useCallback((theirs: YearRow[], status: string | undefined, key: string, who: string | null) => {
+    const same = scope.current === key;
+    scope.current = key;
+    const base = new Map<string, YearRow>();
+    const kept = new Set<string>();
+    const clashing: string[] = [];
+    const rows = theirs.map((t) => {
+      const mine = yearsRef.current.find((y) => y.id === t.id);
+      const was = baseYears.current.get(t.id);
+      if (!same || !dirtyRef.current.has(t.id) || !mine || !was) { base.set(t.id, t); return t; }
+      kept.add(t.id);
+      const m = mergeForm(even(was), even(mine), even(t));
+      // Stamps and locks are never typed: the database's.
+      m.form.updated_at = t.updated_at;
+      m.form.portal = t.portal;
+      m.clashes = m.clashes.filter((k) => k in YEAR_FIELD);
+      if (m.clashes.length) {
+        clashing.push(...m.clashes.map((k) => `${t.financial_year} ${YEAR_FIELD[k]}`));
+        // The save stamp stays the old one: nothing is saved until they choose.
+        base.set(t.id, { ...t, ...Object.fromEntries(m.clashes.map((k) => [k, was[k]])), updated_at: was.updated_at });
+      } else base.set(t.id, t);
+      return m.form;
+    });
+    baseYears.current = base;
+    yearsRef.current = rows;
+    setYears(rows);
+    markDirty(kept);
+    const closed = kept.size > 0 && status !== 'DRAFT';
+    setClash(clashing.length || closed ? { who, latest: theirs, fields: clashing, closed } : null);
+  }, [markDirty]);
+  const takeLatest = () => {
+    if (!clash) return;
+    if (clash.closed) {
+      baseYears.current = new Map(clash.latest.map((y) => [y.id, y]));
+      yearsRef.current = clash.latest;
+      setYears(clash.latest);
+      markDirty(new Set());
+    } else {
+      const rows = yearsRef.current.map((y) => {
+        const was = baseYears.current.get(y.id), t = clash.latest.find((l) => l.id === y.id);
+        if (!was || !t || was.updated_at === t.updated_at) return y;
+        // Only what both changed is given up; the rest typed in that year stays.
+        const both = mergeForm(even(was), even(y), even(t)).clashes.filter((k) => k in YEAR_FIELD);
+        return { ...y, ...Object.fromEntries(both.map((k) => [k, t[k]])) };
+      });
+      baseYears.current = new Map(clash.latest.map((y) => [y.id, y]));
+      yearsRef.current = rows;
+      setYears(rows);
+    }
+    setClash(null);
+  };
+  const keepMine = () => {
+    if (clash) baseYears.current = new Map(clash.latest.map((y) => [y.id, y]));
+    setClash(null);
+  };
+
+  useEffect(() => { setPeriodDraft(null); }, [eventId]);
+  const projectRef = useRef(projectId);
+  projectRef.current = projectId;
+  /** quiet: another person's change. No spinner; a failed read is thrown so it is tried again. */
+  const loadProject = useCallback(async (quiet = false) => {
     if (!projectId) return;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const { data: p, error } = await supabase.from('builder_projects')
         .select('id, name, client_id, itc_scheme, commenced_on').eq('id', projectId).maybeSingle();
       if (error) throw error;
       const proj = p as { id: string; name: string; client_id: string; itc_scheme?: string | null; commenced_on?: string | null } | null;
-      setProject(proj);
-      if (!proj) return;
-      const { data: c } = await supabase.from('clients').select('registration_date').eq('id', proj.client_id).maybeSingle();
-      // The working starts from the project's commencement when recorded, else the GSTIN's registration.
-      setRegistrationDate(proj.commenced_on || ((c as { registration_date: string | null } | null)?.registration_date ?? null));
-      const evs = await fetchBuEvents(projectId);
-      setEvents(evs);
-      setEventId((cur) => cur || evs[evs.length - 1]?.id || '');
+      let regDate: string | null = null;
+      let evs: BuEventOption[] = [];
+      if (proj) {
+        const { data: c, error: cErr } = await supabase.from('clients').select('registration_date').eq('id', proj.client_id).maybeSingle();
+        if (cErr) throw cErr;
+        // The working starts from the project's commencement when recorded, else the GSTIN's registration.
+        regDate = proj.commenced_on || ((c as { registration_date: string | null } | null)?.registration_date ?? null);
+        evs = await fetchBuEvents(projectId);
+      }
+      if (projectRef.current !== projectId) return;
+      setProject((was) => (sameValue(was, proj) ? was : proj));
+      setRegistrationDate(regDate);
+      setEvents((was) => keepRows(was, evs));
+      setEventId((cur) => (evs.some((e) => e.id === cur) ? cur : evs[evs.length - 1]?.id || ''));
     } catch (e) {
+      if (quiet) throw e;
       toast.error('Could not load: ' + (e as Error).message);
     } finally {
-      setLoading(false);
+      if (projectRef.current === projectId) setLoading(false);
     }
   }, [projectId]);
 
-  const loadWorking = useCallback(async () => {
-    if (!projectId || !eventId || !project) return;
+  /** True when it brought anything new. What is typed and not saved is always kept (placeYears). */
+  const loadWorking = useCallback(async (quiet = false, who: string | null = null): Promise<boolean> => {
+    if (!projectId || !eventId || !project) return false;
+    const mine = ++seq.current;
+    const current = () => mine === seq.current;
+    const key = `${projectId}|${eventId}`;
     try {
-      const [b, w] = await Promise.all([fetchCarpetBasis(eventId, project.client_id), fetchWorking(projectId, eventId)]);
+      const read = async () => {
+        const [b, w] = await Promise.all([fetchCarpetBasis(eventId, project.client_id), fetchWorking(projectId, eventId)]);
+        const fys = w.years.map((y) => y.financial_year);
+        const [appRefs, portal] = await Promise.all([
+          fetchReferences(project.client_id, fys),
+          fetchFiledGstr9(project.client_id, fys.filter((fy) => fy !== w.working?.bu_fy)),
+        ]);
+        return { b, w, appRefs, portal };
+      };
+      const { b, w, appRefs, portal } = await read();
+      if (!current()) return false;
+      const now = JSON.stringify([key, b, w, appRefs, portal]);
+      const moved = now !== asRead.current;
+      if (quiet && !moved) return false;
+      asRead.current = now;
       setBasis(b);
       setWorking(w.working);
-      setYears(w.years);
-      setDirty(new Set());
-      const fys = w.years.map((y) => y.financial_year);
-      const [appRefs, portal] = await Promise.all([
-        fetchReferences(project.client_id, fys),
-        fetchFiledGstr9(project.client_id, fys.filter((fy) => fy !== w.working?.bu_fy)),
-      ]);
+      placeYears(w.years, w.working?.status, key, who);
       // The filed GSTR-9 is the reference wherever the portal gave it.
       const merged = { ...appRefs };
       for (const f of Object.values(portal)) {
@@ -157,20 +263,40 @@ const BuilderItcReversalPage: React.FC = () => {
       setRefs(merged);
       setFiled(portal);
       // Past years are filled from the portal at once: a filed GSTR-9 locks
-      // what it gave; a year not filed yet is only prefilled while blank.
-      if (w.working?.status === 'DRAFT') {
+      // what it gave; a year not filed yet is only prefilled while blank. This
+      // writes, so only for the person who opened the working or fetched it,
+      // never because someone else's change arrived here.
+      if (!quiet && w.working?.status === 'DRAFT') {
         const blanks = w.years.filter((y) => !y.is_bu_year && portal[y.financial_year] && needsPortalFill(y, portal[y.financial_year], isBlank(y)));
         if (blanks.length) {
           for (const y of blanks) await fillYearFromPortal(y.id, portal[y.financial_year], user?.id ?? null);
-          toast.success(`Filled ${blanks.length} year(s) from the portal`);
           const again = await fetchWorking(projectId, eventId);
-          setYears(again.years);
+          if (!current()) return true;
+          asRead.current = JSON.stringify([key, b, again, appRefs, portal]);
+          toast.success(`Filled ${blanks.length} year(s) from the portal`);
+          setWorking(again.working);
+          placeYears(again.years, again.working?.status, key, null);
         }
       }
+      return moved;
     } catch (e) {
+      if (quiet) throw e;
       toast.error('Could not load the working: ' + (e as Error).message);
+      return false;
     }
-  }, [projectId, eventId, project, user?.id]);
+  }, [projectId, eventId, project, user?.id, placeYears]);
+  // Someone else's save, or a pull that landed.
+  useLiveChanges([
+    'builder_projects', 'builder_bu_events', 'builder_bu_event_units', 'builder_itc_reversal_workings', 'builder_itc_reversal_years',
+    'gst_filed_returns', 'annual_return_docs',
+  ], { clientId: project?.client_id, enabled: !!projectId, minGapMs: 4000 }, async (e) => {
+    await loadProject(true);
+    if (await loadWorking(true, whoChanged(e.changes))) noteLiveUpdate(e, 'ITC reversal working');
+  });
+  /** Refuses a step when the working on screen is no longer the one stored. */
+  const stillAsShown = async () => {
+    if (await loadWorking(true)) throw new Error('Nothing was changed: this working was changed by someone else meanwhile. The latest is shown now; check it and try again.');
+  };
 
   useEffect(() => { void loadProject(); }, [loadProject]);
 
@@ -231,6 +357,7 @@ const BuilderItcReversalPage: React.FC = () => {
       await loadWorking();
     } catch (e) {
       toast.error((e as Error).message);
+      await loadWorking(true).catch(() => { /* the message above stands; the next change reads again */ });
     } finally {
       setBusy(false);
     }
@@ -246,7 +373,7 @@ const BuilderItcReversalPage: React.FC = () => {
 
   const setYearField = (id: string, field: Field, head: keyof Tax, value: string) => {
     setYears((ys) => ys.map((y) => (y.id === id ? { ...y, [field]: { ...tax(y[field]), [head]: Number(value) || 0 } } : y)));
-    setDirty((d) => new Set(d).add(id));
+    markDirty(new Set(dirtyRef.current).add(id));
   };
   const setT7 = (id: string, key: T7Key, head: keyof Tax, value: string) => {
     setYears((ys) => ys.map((y) => {
@@ -254,28 +381,40 @@ const BuilderItcReversalPage: React.FC = () => {
       const cur = t7(y.t7_other);
       return { ...y, t7_other: { ...cur, [key]: { ...cur[key], [head]: Number(value) || 0 } } };
     }));
-    setDirty((d) => new Set(d).add(id));
+    markDirty(new Set(dirtyRef.current).add(id));
   };
   const setYearMeta = (id: string, patch: Partial<YearRow>) => {
     setYears((ys) => ys.map((y) => (y.id === id ? { ...y, ...patch } : y)));
-    setDirty((d) => new Set(d).add(id));
+    markDirty(new Set(dirtyRef.current).add(id));
   };
 
   const saveAll = () => run(async () => {
+    if (clash) throw new Error('Someone else changed the same figures. Choose which to keep first.');
+    const refused: string[] = [];
     for (const y of years.filter((yy) => dirty.has(yy.id))) {
-      await saveYear(y.id, {
+      const ok = await saveYear(y.id, {
         inputs_services: tax(y.inputs_services), capital_goods: tax(y.capital_goods),
         reversed_r42: tax(y.reversed_r42), reversed_r43: tax(y.reversed_r43), t7_other: t7(y.t7_other),
         gstr9_arn: y.gstr9_arn, gstr9_filed_on: y.gstr9_filed_on, gstr9_match: y.gstr9_match, remarks: y.remarks,
         ...(y.carpet_in_7e ? { carpet_in_7e: tax(y.carpet_in_7e) } : {}),
-      }, user?.id ?? null);
+      }, user?.id ?? null, baseYears.current.get(y.id)?.updated_at ?? null);
+      if (!ok) { refused.push(fyLabel(y.financial_year)); continue; }
+      const left = new Set(dirtyRef.current);
+      left.delete(y.id);
+      markDirty(left);
     }
+    if (refused.length) throw new Error(`Not saved: ${refused.join(', ')} was changed by someone else meanwhile. Their figures are merged with what you typed; check and save again.`);
   }, 'Saved');
+
+  const saveSetting = async (loaded: WorkingRow, patch: Parameters<typeof saveWorking>[1]) => {
+    if (!(await saveWorking(loaded, patch))) throw new Error('Nothing was saved: someone else changed this setting meanwhile. The latest is shown now.');
+  };
 
   const submit = () => run(async () => {
     if (!working || !result) return;
     if (dirty.size) throw new Error('Save your changes first.');
     if (result.problems.length) throw new Error(result.problems[0]);
+    await stillAsShown();
     await submitWorking(working.id, result, user?.id ?? null);
   }, 'Submitted for the Firm Admin\'s approval');
 
@@ -285,6 +424,7 @@ const BuilderItcReversalPage: React.FC = () => {
     if (!frozen) return;
     const lines = frozen.lines.map((l) => `${l.tableRef}: ${HEADS.filter((h) => l.amount[h]).map((h) => `${HEAD_LABEL[h]} ₹${inr(l.amount[h])}`).join(', ')}`).join('\n');
     if (!window.confirm(`Approve and post into the GSTR-3B for ${working.posting_period}?\n\n${lines || 'No amounts.'}`)) return;
+    await stillAsShown();
     await approveWorking(working.id, user.id, frozen);
   }, 'Approved — the reversal is in the GSTR-3B draft');
 
@@ -294,6 +434,7 @@ const BuilderItcReversalPage: React.FC = () => {
       ? 'Withdraw the approval? The GSTR-3B rows it wrote are removed and the working goes back to draft.'
       : 'Send the working back to draft?';
     if (!window.confirm(what)) return;
+    await stillAsShown();
     await withdrawWorking(working.id, user.id);
   }, 'Back to draft');
 
@@ -383,7 +524,7 @@ const BuilderItcReversalPage: React.FC = () => {
                 <Select
                   value={working.start_fy}
                   disabled={!editable || busy}
-                  onValueChange={(v) => void run(() => setStartFy(working, years, v, user?.id ?? null))}
+                  onValueChange={(v) => void run(async () => { await stillAsShown(); await setStartFy(working, years, v, user?.id ?? null); })}
                 >
                   <SelectTrigger className={WS_CONTROL}><SelectValue /></SelectTrigger>
                   <SelectContent>{fyOptions.map((f) => <SelectItem key={f} value={f}>{fyLabel(f)}</SelectItem>)}</SelectContent>
@@ -392,10 +533,13 @@ const BuilderItcReversalPage: React.FC = () => {
               <div className="space-y-1">
                 <Label className="text-xs">GSTR-3B period it goes into (MM/YYYY)</Label>
                 <Input
-                  className={WS_CONTROL} defaultValue={working.posting_period} disabled={!editable || busy}
-                  onBlur={(e) => {
-                    const v = e.target.value.trim();
-                    if (v !== working.posting_period && /^\d{2}\/\d{4}$/.test(v)) void run(() => saveWorking(working.id, { posting_period: v }));
+                  className={WS_CONTROL} value={periodDraft?.value ?? working.posting_period} disabled={!editable || busy}
+                  onChange={(e) => setPeriodDraft((d) => ({ value: e.target.value, from: d?.from ?? working }))}
+                  onBlur={() => {
+                    if (!periodDraft) return;
+                    const v = periodDraft.value.trim();
+                    if (v === working.posting_period) { setPeriodDraft(null); return; }
+                    if (/^\d{2}\/\d{4}$/.test(v)) void run(() => saveSetting(periodDraft.from, { posting_period: v })).then(() => setPeriodDraft(null));
                   }}
                 />
                 <p className="text-[11px] text-muted-foreground">Not later than {latestPostingPeriod(working.bu_fy)}.</p>
@@ -403,7 +547,7 @@ const BuilderItcReversalPage: React.FC = () => {
               <label className="flex items-start gap-2 pt-5 text-sm">
                 <Checkbox
                   checked={working.include_interest} disabled={!editable || busy}
-                  onCheckedChange={(c) => void run(() => saveWorking(working.id, { include_interest: !!c }))}
+                  onCheckedChange={(c) => void run(() => saveSetting(working, { include_interest: !!c }))}
                 />
                 <span>
                   Work out interest u/s 50 on past years (18% from 1 April after each year)
@@ -429,6 +573,10 @@ const BuilderItcReversalPage: React.FC = () => {
             ) : undefined}
           >
             <div className="space-y-3">
+              <ChangedElsewhere<Record<string, unknown>>
+                clash={clash} what={clash?.closed ? 'This working is no longer a draft. It' : 'This working'}
+                fieldName={(k) => String(k)} onLatest={takeLatest} onKeep={clash?.closed ? undefined : keepMine}
+              />
               {years.map((y) => {
                 const yr = result.years.find((r) => r.financialYear === y.financial_year);
                 const portal = !y.is_bu_year ? filed[y.financial_year] : undefined;

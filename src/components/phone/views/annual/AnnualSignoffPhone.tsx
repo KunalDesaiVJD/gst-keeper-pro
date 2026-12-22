@@ -166,7 +166,10 @@ export const AnnualSignoffView: React.FC = () => {
 const QuestionSheet: React.FC<{ item: SelfCheckItem | null; editable: boolean; onClose: () => void; onSave: (a: SelfCheckAnswer, note: string) => void }> = ({ item, editable, onClose, onSave }) => {
   const [answer, setAns] = useState<SelfCheckAnswer | null>(null);
   const [note, setNote] = useState('');
-  useEffect(() => { setAns(item?.entry?.answer ?? null); setNote(item?.entry?.note ?? ''); }, [item]);
+  useEffect(() => { setAns(item?.entry?.answer ?? null); setNote(item?.entry?.note ?? '');
+    // Filled when the question opens, never again under what is being written.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item?.q.key]);
   if (!item) return null;
   const needNote = answer === 'no' || !!item.q.noteRequired;
   const ok = !!answer && (!needNote || note.trim().length >= SELF_CHECK_NOTE_MIN);

@@ -345,7 +345,7 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
     : tone === 'full' ? 'Sanctioned in full: nothing to do' : s.open ? 'With the officer' : 'Closed: nothing to do');
 
   return (
-    <NoticesShell section="Refund" record crumbs={[
+    <NoticesShell section="Refund" record clientId={clientId} crumbs={[
       { label: 'Refunds', to: '/refunds-all' },
       { label: r.fact.client_name ?? 'Client', to: `/refunds-all?client=${clientId}` },
       { label: arn, mono: true },
@@ -521,7 +521,7 @@ const RefundBody: React.FC<{ r: RefundRow; today: string; canExport: boolean }> 
         {!r.hasFolder ? (
           <p className="text-sm text-muted-foreground">The portal case folder has not been fetched for this refund yet; it fills in at the client's next refund fetch.</p>
         ) : history.isLoading ? <Skeleton className="h-32 w-full" />
-          : history.error ? <Note tone="warn">Couldn't load the history: {history.error instanceof Error ? history.error.message : String(history.error)}</Note>
+          : history.isLoadingError ? <Note tone="warn">Couldn't load the history: {history.error instanceof Error ? history.error.message : String(history.error)}</Note>
           : <ol className="pt-1">{events.map((e, i) => <HistoryItem key={e.id} e={e} last={i === events.length - 1} readings={readings.data} />)}</ol>}
       </Part>
 
@@ -556,7 +556,7 @@ const RefundDesktop: React.FC = () => {
   const ledger = useRefundLedger(clientId);
   const row = useMemo(() => (ledger.data ?? []).find((r) => r.fact.arn === arn) ?? null, [ledger.data, arn]);
   if (!isStaffRole()) return <Navigate to="/dashboard" replace />;
-  if (ledger.error) return <div className={WS_PAGE}><Note tone="warn">Couldn't load the refund: {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}</Note></div>;
+  if (ledger.isLoadingError) return <div className={WS_PAGE}><Note tone="warn">Couldn't load the refund: {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}</Note></div>;
   if (!ledger.data) return <div className={WS_PAGE}><Skeleton className="h-10 w-2/3" /><Skeleton className="h-64 w-full" /></div>;
   if (!row) {
     return (

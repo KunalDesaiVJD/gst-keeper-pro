@@ -14,6 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Database } from '@/integrations/supabase/types';
 import { addDays, istToday } from '@/lib/noticeFacts';
 import { fmtDate, fmtDateTime, plural } from '@/lib/noticeFormat';
+import { ChangedMeanwhile, saveIfUnchanged } from '@/lib/live/guardedSave';
 import { portalAllowed } from '@/lib/device';
 import { deskOnlyText } from '@/lib/phone/deskOnly';
 
@@ -493,13 +494,13 @@ export async function loadAutopilotStatus(): Promise<AutopilotStatus> {
   return data as unknown as AutopilotStatus;
 }
 
-/** The Autopilot page's state; refreshes every 10 s while the tab is visible (pass a slower rate elsewhere). */
+/** The Autopilot page's state. Jobs and settings show live; the 30 s here are for the runner's heartbeat, which sends no change (pass a slower rate elsewhere). */
 export function useAutopilotStatus(opts: { refetchMs?: number; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: ['autopilot-status'],
     queryFn: loadAutopilotStatus,
     enabled: opts.enabled ?? true,
-    refetchInterval: opts.refetchMs ?? 10_000,
+    refetchInterval: opts.refetchMs ?? 30_000,
     staleTime: 5_000,
     retry: 1,
   });
@@ -627,7 +628,6 @@ export function useAutopilotBadge(enabled = true) {
       return { live: Number(d.live ?? 0), waiting: Number(d.waiting ?? 0), enabled: d.enabled ?? null, runner };
     },
     enabled,
-    refetchInterval: 30_000,
     staleTime: 15_000,
     retry: false,
   });
@@ -807,8 +807,22 @@ export async function askClient(clientId: string, kind: 'password' | 'account_lo
   return askClientOutcome((data ?? { sent: false }) as unknown as AskClientResult);
 }
 
-export async function saveAutopilotSettings(patch: Partial<AutopilotSettings>, actor: Actor | null): Promise<void> {
+/** With `loaded` (what the form started from), only while nobody else changed the same settings: else ChangedMeanwhile. */
+export async function saveAutopilotSettings(patch: Partial<AutopilotSettings>, actor: Actor | null, loaded?: Partial<AutopilotSettings>): Promise<void> {
   const { id: _id, updated_at: _at, ...rest } = patch;
+  if (loaded) {
+    try {
+      await saveIfUnchanged('autopilot_settings', 'id', true, loaded, rest, {
+        also: { updated_by_name: actor?.firstName ?? null }, byColumn: 'updated_by_name', stamped: true,
+        norm: (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k,
+          k === 'captcha_wait_secs' ? v ?? 120 : k !== 'updated_at' && k.endsWith('_at') && typeof v === 'string' ? hhmm(v) : v])),
+      });
+    } catch (e) {
+      if (e instanceof ChangedMeanwhile) throw e;
+      throw new Error(friendlyDbError(e instanceof Error ? e.message : String(e)));
+    }
+    return;
+  }
   const { error } = await supabase.from('autopilot_settings')
     .update({ ...rest, updated_by_name: actor?.firstName ?? null }).eq('id', true);
   if (error) throw new Error(friendlyDbError(error.message));

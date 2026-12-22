@@ -25,6 +25,7 @@ import ExtensionDevicesCard from './ExtensionDevicesCard';
 import TrustedDevicesCard from './TrustedDevicesCard';
 import { useDevice } from '@/lib/device';
 import SignInSecurityPhone from '@/pages/phone/admin/SignInSecurityPhone';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { PasskeyManager } from '@/components/auth/PasskeyManager';
 
 /**
@@ -131,7 +132,8 @@ const SignInSecurityTab: React.FC = () => {
     to: toF ? istDayStart(toF, 1) : null,
   }), [personF, eventF, ipF, fromF, toF]);
 
-  const loadOverview = useCallback(async () => {
+  // `quiet`: another person's change; a failed read is thrown so it is tried again.
+  const loadOverview = useCallback(async (quiet = false) => {
     try {
       const rows = await loadSecurityOverview();
       // One row a person: someone holding two levels shows the higher.
@@ -143,10 +145,12 @@ const SignInSecurityTab: React.FC = () => {
       setPeople([...byId.values()]);
       setOverviewError(null);
     } catch (e) {
+      if (quiet) throw e;
       setOverviewError(e instanceof Error ? e.message : String(e));
     }
     const { data, error } = await supabase
       .from('auth_security_settings' as never).select('client_totp_required, idle_lock_minutes').eq('id' as never, 1 as never).maybeSingle();
+    if (quiet && error) throw error;
     if (!error && data) {
       const s = data as { client_totp_required?: boolean; idle_lock_minutes?: number };
       setClientTotp(!!s.client_totp_required);
@@ -173,6 +177,9 @@ const SignInSecurityTab: React.FC = () => {
   useEffect(() => {
     void (async () => { await loadOverview(); setLoading(false); })();
   }, [loadOverview]);
+
+  // Sign-ins themselves are private and not announced; people, levels and the settings are.
+  useLiveChanges(['auth_security_settings', 'user_roles', 'profiles'], { minGapMs: 10000 }, () => loadOverview(true));
 
   // The log follows the filters (the IP box after a short pause).
   useEffect(() => {

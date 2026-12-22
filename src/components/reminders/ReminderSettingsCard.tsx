@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -9,6 +9,9 @@ import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { Loader2, Save, BellRing } from 'lucide-react';
 import { BRAND } from '@/lib/firmBrand';
+import { useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate, useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 interface Props { clientId: string }
 
@@ -29,43 +32,77 @@ const ReminderSettingsCard: React.FC<Props> = ({ clientId }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // The row as last read (null: none saved yet): a save writes only what differs, while it still holds this.
+  const saved = useRef<Settings | null>(null);
+  const live = useLiveForm(s, setS);
+  const { loaded, arrived } = live;
+  const shown = useRef(clientId);
+  shown.current = clientId;
+  const read = useCallback(async (): Promise<Settings | null> => {
+    const { data, error } = await supabase
+      .from('client_reminder_settings')
+      .select('enabled, interval_days, escalate, send_confirmation, max_reminders')
+      .eq('client_id', clientId)
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  }, [clientId]);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
-      const { data } = await supabase
-        .from('client_reminder_settings')
-        .select('enabled, interval_days, escalate, send_confirmation, max_reminders')
-        .eq('client_id', clientId)
-        .maybeSingle();
+      const data = await read().catch(() => null);
       if (cancelled) return;
-      setS(data ? { ...DEFAULTS, ...data } : DEFAULTS);
+      saved.current = data;
+      const form = data ? { ...DEFAULTS, ...data } : DEFAULTS;
+      setS(form);
+      loaded(form);
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, [clientId]);
+  }, [read, loaded]);
+  const refresh = useCallback(async (who: string | null) => {
+    const data = await read();
+    if (shown.current !== clientId) return;
+    saved.current = data;
+    arrived(data ? { ...DEFAULTS, ...data } : DEFAULTS, who);
+  }, [read, arrived, clientId]);
+  useLiveChanges(['client_reminder_settings'], { clientId, enabled: !loading }, (e) => refresh(whoChanged(e.changes)));
 
   async function save() {
+    if (live.clash) { toast.error('Someone else changed these settings. Load the latest or keep yours first.'); return; }
     setSaving(true);
     const interval = Math.min(90, Math.max(1, Math.round(Number(s.interval_days) || 3)));
-    const { error } = await supabase
-      .from('client_reminder_settings')
-      .upsert(
-        {
-          client_id: clientId,
-          enabled: s.enabled,
-          interval_days: interval,
-          escalate: s.escalate,
-          send_confirmation: s.send_confirmation,
-          max_reminders: s.max_reminders,
-          updated_by: (user as unknown as { id?: string })?.id ?? null,
-        },
-        { onConflict: 'client_id' },
-      );
-    setSaving(false);
-    if (error) { toast.error(`Save failed: ${error.message}`); return; }
-    setS(v => ({ ...v, interval_days: interval }));
-    toast.success('Reminder settings saved');
+    const next: Settings = {
+      enabled: s.enabled, interval_days: interval, escalate: s.escalate, send_confirmation: s.send_confirmation, max_reminders: s.max_reminders,
+    };
+    const stamp = { updated_by: user?.id ?? null };
+    try {
+      const held = saved.current as unknown as Record<string, unknown> | null;
+      let ok: boolean;
+      if (held) {
+        const patch = changedColumns(held, next as unknown as Record<string, unknown>);
+        ok = !Object.keys(patch).length || await guardedUpdate('client_reminder_settings', { client_id: clientId }, patch, held, stamp);
+      } else {
+        const { error } = await supabase.from('client_reminder_settings').insert({ client_id: clientId, ...next, ...stamp });
+        if (error && error.code !== '23505') throw error;
+        ok = !error;
+      }
+      if (!ok) {
+        await refresh(null);
+        toast.error(changedElsewhereMsg('these reminder settings'));
+        return;
+      }
+      saved.current = next;
+      setS(next);
+      loaded(next);
+      toast.success('Reminder settings saved');
+    } catch (err) {
+      toast.error(`Save failed: ${(err as { message?: string }).message ?? String(err)}`);
+    } finally {
+      setSaving(false);
+    }
   }
 
   const row = (label: string, hint: string, control: React.ReactNode) => (
@@ -97,6 +134,7 @@ const ReminderSettingsCard: React.FC<Props> = ({ clientId }) => {
           <div className="flex items-center justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
         ) : (
           <div className="divide-y">
+            <ChangedElsewhere clash={live.clash} what="This client's reminder settings" onLatest={live.takeLatest} onKeep={live.keepMine} />
             {row(
               'Send reminders',
               'Master on/off switch for this client.',

@@ -6,6 +6,8 @@
 // version and the database prepares the options of every open notice again.
 // A GST manager or the Firm Admin only.
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { useSaveClash } from '@/lib/live/useSaveClash';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -85,9 +87,12 @@ export const TemplateEditDialog: React.FC<{
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
+  /** Someone else saved a newer version while this one was edited: what it says now, once the person has answered. */
+  const clash = useSaveClash();
+  const [newer, setNewer] = useState<Partial<ReplyTemplate> | null>(null);
 
   const mode = state?.mode ?? 'edit';
-  const src = state?.source ?? null;
+  const src = useMemo(() => (state?.source ? { ...state.source, ...newer } : null), [state, newer]);
   useEffect(() => {
     if (!state) return;
     const s = state.source;
@@ -100,6 +105,8 @@ export const TemplateEditDialog: React.FC<{
     setKeyTouched(false);
     setKey(state.mode === 'duplicate' && s ? suggestTemplateKey({ copyOf: s.key }, taken) : '');
     setShowPreview(false);
+    setNewer(null);
+    clash.clear();
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A new template's key follows its title and forms until it is typed over.
@@ -159,7 +166,7 @@ export const TemplateEditDialog: React.FC<{
   };
 
   const save = async () => {
-    if (blockers.length) return;
+    if (blockers.length || clash.clash) return;
     setSaving(true);
     try {
       const d = { title: title.trim(), summary: summary.trim(), stance, forms, body: finalBody };
@@ -176,10 +183,24 @@ export const TemplateEditDialog: React.FC<{
       }
       invalidateReplyTemplates(qc);
     } catch (e) {
+      if (clash.caught(e)) return;
       toast.error(`Not saved. ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setSaving(false);
     }
+  };
+
+  const settle = (theirs: boolean) => {
+    const now = clash.now as Partial<ReplyTemplate>;
+    if (theirs) {
+      setTitle(now.title ?? '');
+      setSummary(now.summary ?? '');
+      setStance(now.stance ?? 'general');
+      setForms(now.forms ?? []);
+      setBody(now.body ?? '');
+    }
+    setNewer(now);
+    clash.clear();
   };
 
   const heading = mode === 'edit' ? `Edit the template: ${src?.title ?? ''}` : mode === 'duplicate' ? `Duplicate: ${src?.title ?? ''}` : 'New template';
@@ -272,13 +293,14 @@ export const TemplateEditDialog: React.FC<{
             )}
           </div>
 
+          <ChangedElsewhere clash={clash.clash} what="This template" onLatest={() => settle(true)} onKeep={() => settle(false)} />
           <DialogFooter className="flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-muted-foreground" aria-live="polite">
               {blockers.length ? `To save: ${blockers.join(' ')}` : 'Ready to save.'}
             </p>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="ghost" onClick={onClose} disabled={saving}>Cancel</Button>
-              <Button type="submit" disabled={saving || blockers.length > 0}>
+              <Button type="submit" disabled={saving || blockers.length > 0 || !!clash.clash}>
                 {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} {isNew ? 'Add the template' : 'Save'}
               </Button>
             </div>

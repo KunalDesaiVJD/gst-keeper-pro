@@ -1,9 +1,10 @@
 // Shared bits of the monthly GST phone screens (Phase 3, 19 Dec 2026): money
 // in ₹ with Indian grouping, a status word with a tone, the "choose a client"
 // state, and the selected client's own row (named columns, never '*').
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Users } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { cn } from '@/lib/utils';
 import { EmptyState } from '@/components/phone';
 
@@ -67,15 +68,22 @@ export interface PhoneClient {
 /** The selected client's row (RLS decides whether it is visible). */
 export function usePhoneClient(clientId: string | null | undefined): { client: PhoneClient | null; loading: boolean } {
   const [state, setState] = useState<{ id: string | null; client: PhoneClient | null }>({ id: null, client: null });
-  useEffect(() => {
+  const wanted = useRef(clientId);
+  wanted.current = clientId;
+  const load = async (quiet: boolean) => {
     if (!clientId) { setState({ id: null, client: null }); return; }
-    let live = true;
-    supabase.from('clients')
+    const { data, error } = await supabase.from('clients')
       .select('id, name, gstin, registration_type, regular_sub_type, builder_itc_type, liberal_2b_reconciliation')
-      .eq('id', clientId).maybeSingle()
-      .then(({ data }) => { if (live) setState({ id: clientId, client: (data as PhoneClient | null) ?? null }); });
-    return () => { live = false; };
-  }, [clientId]);
+      .eq('id', clientId).maybeSingle();
+    if (quiet && error) throw error;
+    if (wanted.current !== clientId) return;
+    const next = { id: clientId, client: (data as PhoneClient | null) ?? null };
+    // The same details stay the same object, so what is loaded for them is not loaded again.
+    setState((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the client decides
+  useEffect(() => { void load(false); }, [clientId]);
+  useLiveChanges(['clients'], { clientId, enabled: !!clientId }, () => load(true));
   return { client: state.id === clientId ? state.client : null, loading: !!clientId && state.id !== clientId };
 }
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 
 export interface ChannelMessage {
   id: string;
@@ -41,10 +41,10 @@ export const useChannelChat = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const profileCache = useRef<ProfileCache>({});
-  // Messages already taken in (realtime, the poll or a channel load), by id:
+  // Messages already taken in (a live read or a channel load), by id:
   // a message is appended, counted and toasted once, whichever brings it.
   const seenIds = useRef<Set<string>>(new Set());
-  // The newest created_at the poll has read; null until it first reads.
+  // The newest created_at a live read has seen; null until it first reads.
   const pollMark = useRef<string | null>(null);
   const activeChannelRef = useRef<string | null>(activeChannelId);
   activeChannelRef.current = activeChannelId;
@@ -83,10 +83,12 @@ export const useChannelChat = () => {
     if (!user) return;
 
     // Get all channel IDs the user is a member of
-    const { data: memberships } = await supabase
+    const { data: memberships, error: membershipError } = await supabase
       .from('chat_channel_members')
       .select('channel_id')
       .eq('user_id', user.id);
+    // A failed read is not "a member of nothing" (which joins the groups below).
+    if (membershipError) throw membershipError;
 
     if (!memberships || memberships.length === 0) {
       // Auto-join group channels
@@ -107,12 +109,13 @@ export const useChannelChat = () => {
     }
 
     const channelIds = memberships.map(m => m.channel_id);
-    const { data: channelData } = await supabase
+    const { data: channelData, error: channelError } = await supabase
       .from('chat_channels')
       .select('*')
       .in('id', channelIds)
       .order('created_at');
 
+    if (channelError) throw channelError;
     if (!channelData) { setChannels([]); return; }
 
     // Everything below used to be a `for` loop awaiting 3-5 Supabase calls
@@ -124,7 +127,7 @@ export const useChannelChat = () => {
     // Supabase. Replaced with a fixed number of batched queries regardless
     // of channel count.
     const dmChannelIds = channelData.filter((c) => c.channel_type === 'dm').map((c) => c.id);
-    const [{ data: readStatuses }, { data: dmMembers }] = await Promise.all([
+    const [{ data: readStatuses, error: readError }, { data: dmMembers, error: dmError }] = await Promise.all([
       supabase
         .from('chat_channel_read_status')
         .select('channel_id, last_read_at')
@@ -136,8 +139,9 @@ export const useChannelChat = () => {
             .select('channel_id, user_id')
             .in('channel_id', dmChannelIds)
             .neq('user_id', user.id)
-        : Promise.resolve({ data: [] as { channel_id: string; user_id: string }[] }),
+        : Promise.resolve({ data: [] as { channel_id: string; user_id: string }[], error: null }),
     ]);
+    if (readError || dmError) throw readError || dmError;
 
     const readMap = new Map((readStatuses || []).map(r => [r.channel_id, r.last_read_at]));
     const dmOtherUserMap = new Map((dmMembers || []).map((m) => [m.channel_id, m.user_id]));
@@ -149,13 +153,14 @@ export const useChannelChat = () => {
     // the cap below is a generous, pragmatic bound for that scale, not a
     // true aggregate query; if message volume grows enough to threaten it, a
     // Postgres RPC doing the GROUP BY server-side would be the next step.
-    const { data: allMessages } = await supabase
+    const { data: allMessages, error: messagesError } = await supabase
       .from('chat_channel_messages')
       .select('id, channel_id, sender_id, message, created_at')
       .in('channel_id', channelIds)
       .order('created_at', { ascending: false })
       .limit(5000);
-    // Counted here already: the poll (below) takes in only what is newer.
+    if (messagesError) throw messagesError;
+    // Counted here already: a live read (below) takes in only what is newer.
     (allMessages || []).forEach((m) => seenIds.current.add(m.id));
     if (pollMark.current === null) pollMark.current = allMessages?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
 
@@ -222,7 +227,11 @@ export const useChannelChat = () => {
     });
 
     channelIdsRef.current = channelIds;
-    setChannels(deduped);
+    // The conversation open now keeps its count: it is being read.
+    setChannels(prev => deduped.map((ch) => {
+      const open = ch.id === activeChannelRef.current ? prev.find((p) => p.id === ch.id) : undefined;
+      return open ? { ...ch, unreadCount: open.unreadCount } : ch;
+    }));
   }, [user, resolveProfiles]);
 
   // Load messages for active channel
@@ -274,18 +283,6 @@ export const useChannelChat = () => {
       setIsLoading(false);
     }
   }, [activeChannelId, resolveProfile]);
-
-  // Send message
-  const sendMessage = useCallback(async (text: string, mentionIds: string[]) => {
-    if (!user || !activeChannelId || !text.trim()) return;
-
-    await supabase.from('chat_channel_messages').insert({
-      channel_id: activeChannelId,
-      sender_id: user.id,
-      message: text.trim(),
-      mentions: mentionIds,
-    });
-  }, [user, activeChannelId]);
 
   // Mark channel as read
   const markAsRead = useCallback(async (channelId?: string) => {
@@ -377,8 +374,7 @@ export const useChannelChat = () => {
     setHasMore(true);
   }, []);
 
-  // A new message, from realtime or the poll: taken in once, as realtime
-  // always took it (the active channel's list, the channel row's last
+  // A new message, from a live read: taken in once (the active channel's list, the channel row's last
   // message and unread count, the mention toast).
   const takeIn = useCallback(async (msg: any) => {
     if (!user || !msg?.id || seenIds.current.has(msg.id)) return;
@@ -424,67 +420,60 @@ export const useChannelChat = () => {
     }
   }, [user, resolveProfile]);
 
-  // Realtime subscription for new messages
-  useEffect(() => {
-    if (!user) return;
-
-    const channel = supabase
-      .channel('channel-messages-realtime')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'chat_channel_messages' },
-        (payload) => { void takeIn(payload.new); }
-      )
-      .subscribe();
-
-    return () => { supabase.removeChannel(channel); };
-  }, [user, takeIn]);
-
-  // Realtime no longer delivers under the session-gated RLS: every 5 s read
-  // the user's channels' messages newer than the newest one read (at or
-  // after it, by id, so a message sharing its time is not lost). The first
-  // read only sets the mark.
-  useEffect(() => {
-    if (!user) return;
-    let stopped = false;
-    const poll = async () => {
-      const ids = channelIdsRef.current;
-      if (ids.length === 0) return;
-      if (pollMark.current === null) {
-        const { data, error } = await supabase
-          .from('chat_channel_messages')
-          .select('id, created_at')
-          .in('channel_id', ids)
-          .order('created_at', { ascending: false })
-          .limit(1);
-        if (error) throw error;
-        if (stopped) return;
-        pollMark.current = data?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
-        (data || []).forEach((r) => seenIds.current.add(r.id));
-        return;
-      }
+  // Reads the user's channels' messages newer than the newest one read, with
+  // a minute's overlap (a message can commit a moment after a later one;
+  // seenIds drops the repeats). The first read only sets the mark.
+  const readNew = useCallback(async () => {
+    const ids = channelIdsRef.current;
+    if (!user || ids.length === 0) return;
+    if (pollMark.current === null) {
       const { data, error } = await supabase
         .from('chat_channel_messages')
-        .select('*')
+        .select('id, created_at')
         .in('channel_id', ids)
-        .gte('created_at', pollMark.current)
-        .order('created_at', { ascending: true })
+        .order('created_at', { ascending: false })
         .limit(200);
       if (error) throw error;
-      if (stopped) return;
-      for (const row of data || []) {
-        if (row.created_at > (pollMark.current ?? '')) pollMark.current = row.created_at;
-        await takeIn(row);
-      }
-    };
-    void poll().catch(() => { /* the poller retries */ });
-    const stop = startLivePoll(poll, LIVE_POLL.chat);
-    return () => { stopped = true; stop(); };
+      if (pollMark.current !== null) return;
+      pollMark.current = data?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
+      (data || []).forEach((r) => seenIds.current.add(r.id));
+      return;
+    }
+    const { data, error } = await supabase
+      .from('chat_channel_messages')
+      .select('*')
+      .in('channel_id', ids)
+      .gte('created_at', new Date(Date.parse(pollMark.current) - 60_000).toISOString())
+      .order('created_at', { ascending: true })
+      .limit(1000);
+    if (error) throw error;
+    for (const row of data || []) {
+      if (row.created_at > (pollMark.current ?? '')) pollMark.current = row.created_at;
+      await takeIn(row);
+    }
   }, [user, takeIn]);
+
+  // New messages; and a group or direct message this person was put into (or taken out of).
+  useLiveChanges(['chat_channel_messages'], { enabled: !!user }, readNew);
+  useLiveChanges(['chat_channels', 'chat_channel_members'], { enabled: !!user }, fetchChannels);
+
+  // Send message
+  const sendMessage = useCallback(async (text: string, mentionIds: string[]) => {
+    if (!user || !activeChannelId || !text.trim()) return;
+
+    await supabase.from('chat_channel_messages').insert({
+      channel_id: activeChannelId,
+      sender_id: user.id,
+      message: text.trim(),
+      mentions: mentionIds,
+    });
+    // The sender's own message appears at once (live updates tell only of others').
+    await readNew().catch(() => { /* it comes with the next message */ });
+  }, [user, activeChannelId, readNew]);
 
   // Initial load
   useEffect(() => {
-    if (user) fetchChannels();
+    if (user) void fetchChannels().catch((err) => console.error('Error loading channels:', err));
   }, [user, fetchChannels]);
 
   return {

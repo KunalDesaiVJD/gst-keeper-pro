@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -58,16 +59,29 @@ export const ContractProjectsPanel: React.FC<Props> = ({
 
   const project = projects.find((p) => p.id === selectedId) || null;
 
-  const loadProjects = useCallback(async () => {
-    setLoading(true);
+  const clientRef = useRef(clientId);
+  clientRef.current = clientId;
+  const projectRef = useRef(selectedId);
+  projectRef.current = selectedId;
+  const loadProjects = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
-      const list = await fetchProjects(clientId);
+      const list = await fetchProjects(clientId, quiet);
+      if (clientRef.current !== clientId) return;
       setProjects(list);
       setSelectedId((cur) => (cur && list.some((p) => p.id === cur) ? cur : (list[0]?.id || '')));
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, [clientId]);
+  const loadBills = async (projectId: string) => {
+    const list = await fetchRaBills(projectId, true);
+    if (projectRef.current === projectId) setBills(list);
+  };
+  useLiveChanges(['contract_projects', 'contract_ra_bills'], { clientId, enabled: !!clientId }, async () => {
+    await loadProjects(true);
+    if (projectRef.current) await loadBills(projectRef.current);
+  });
 
   useEffect(() => { if (clientId) loadProjects(); }, [clientId, loadProjects]);
   useEffect(() => {
@@ -118,7 +132,13 @@ export const ContractProjectsPanel: React.FC<Props> = ({
       destructive: true,
     });
     if (!ok) return;
-    await deleteProject(project.id);
+    try {
+      await deleteProject(project);
+    } catch (e) {
+      await loadProjects().catch(() => undefined);
+      toast.error(`Could not delete the project: ${(e as Error).message}`);
+      return;
+    }
     await loadProjects();
     onChanged();
     toast.success('Project deleted.');
@@ -127,8 +147,14 @@ export const ContractProjectsPanel: React.FC<Props> = ({
   const removeBill = async (b: ContractRaBill) => {
     const ok = await confirm({ title: `Delete RA bill ${b.bill_no}?`, confirmText: 'Delete', destructive: true });
     if (!ok) return;
-    await deleteRaBill(b.id);
-    setBills(await fetchRaBills(selectedId));
+    try {
+      await deleteRaBill(b);
+    } catch (e) {
+      await loadBills(selectedId).catch(() => undefined);
+      toast.error(`Could not delete the RA bill: ${(e as Error).message}`);
+      return;
+    }
+    await loadBills(selectedId);
     toast.success('RA bill deleted.');
   };
 
@@ -318,7 +344,7 @@ export const ContractProjectsPanel: React.FC<Props> = ({
           nextBillNo={(bills.reduce((m, b) => Math.max(m, b.bill_no), 0) || 0) + 1}
           existing={editingBill}
           actor={actor}
-          onSaved={async () => setBills(await fetchRaBills(project.id))}
+          onSaved={() => loadBills(project.id)}
         />
       )}
     </div>
@@ -358,7 +384,10 @@ const ProjectDialog: React.FC<{
       bg_no: existing?.bg_no || '', bg_amount: existing ? String(existing.bg_amount) : '',
       bg_expiry: existing?.bg_expiry || '', retention_pct: String(existing?.retention_pct ?? 5),
     });
-  }, [open, existing, homeState]);
+    // Filled in only when it opens: the lists behind it are read again while
+    // someone types here (docs/LIVE_UPDATES.md).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const submit = async () => {
     if (!f.name.trim() || !f.pos_state) { toast.error('Project name and place of supply are required.'); return; }
@@ -380,7 +409,7 @@ const ProjectDialog: React.FC<{
         bg_no: f.bg_no.trim(), bg_amount: Number(f.bg_amount) || 0,
         bg_expiry: f.bg_expiry || null,
         retention_pct: Number(f.retention_pct) || 0,
-      }, actor);
+      }, actor, existing?.updated_at);
       await onSaved();
       onOpenChange(false);
       toast.success(existing ? 'Project updated.' : 'Project added.');
@@ -470,7 +499,10 @@ const RaBillDialog: React.FC<{
       taxable_value: existing ? String(existing.taxable_value) : '',
       retention_held: existing ? String(existing.retention_held) : '',
     });
-  }, [open, existing, nextBillNo, periodMonth]);
+    // Filled in only when it opens: the lists behind it are read again while
+    // someone types here (docs/LIVE_UPDATES.md).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const taxable = Number(f.taxable_value) || 0;
   const rate = Number(project.rate_pct) || 0;
@@ -498,7 +530,7 @@ const RaBillDialog: React.FC<{
         cgst: splyTy === 'INTRA' ? half : 0,
         sgst: splyTy === 'INTRA' ? half : 0,
         retention_held: Number(f.retention_held) || 0,
-      }, actor);
+      }, actor, existing?.updated_at);
       await onSaved();
       onOpenChange(false);
       toast.success(existing ? 'RA bill updated.' : 'RA bill added.');

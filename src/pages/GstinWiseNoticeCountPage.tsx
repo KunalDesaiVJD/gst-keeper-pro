@@ -133,7 +133,7 @@ const GstinWiseNoticeCountDesktop: React.FC = () => {
   if (qParam) chips.push({ key: 'q', label: `Search: ${qParam}`, onRemove: () => { setQ(''); set({ q: undefined }); } });
   if (show !== 'all') chips.push({ key: 'show', label: SHOWS.find((s) => s.key === show)?.label ?? show, onRemove: () => set({ show: undefined }) });
   const loading = !notices.data || !context.data;
-  const error = notices.error ?? context.error;
+  const error = (notices.isLoadingError ? notices.error : null) ?? (context.isLoadingError ? context.error : null);
 
   const exportXlsx = async () => {
     // The spreadsheet library loads only when someone exports (it is ~420 KB).

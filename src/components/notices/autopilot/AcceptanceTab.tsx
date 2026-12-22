@@ -32,7 +32,7 @@ const Mark: React.FC<{ ok: boolean; label: string }> = ({ ok, label }) => ok
 export const AcceptanceTab: React.FC<{ runner: RunnerMode }> = ({ runner }) => {
   const wall = runner === 'office_agent';
   const q = useAutopilotMetrics(14);
-  if (q.error) return <LoadError what="the acceptance numbers" error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isLoadingError) return <LoadError what="the acceptance numbers" error={q.error} onRetry={() => q.refetch()} />;
   if (q.isLoading || !q.data) return <Skeleton className="h-96 w-full" />;
   const today = istToday();
   const rows = q.data;

@@ -11,6 +11,7 @@ import {
 } from '@/components/phone';
 import { REPORT_CATEGORY_LABELS, REPORT_CATEGORY_ORDER, type ReportDefinition } from '@/lib/reportRegistry';
 import type { ReportTable } from '@/utils/allClientsReports';
+import { DataChangedLine, type DataChanged } from '@/components/reports/DataChangedLine';
 import { Hint, IconTile, SearchField } from './parts';
 
 const ROW_CAP = 200;
@@ -35,6 +36,10 @@ export interface ReportsPhoneProps {
   error: string | null;
   exportBusy: 'xlsx' | 'pdf' | null;
   onExport: (format: 'xlsx' | 'pdf') => void;
+  /** Someone changed the data after the report was built: a line with Refresh. */
+  changed: DataChanged | null;
+  onRefresh: () => void;
+  refreshing: boolean;
 }
 
 export const ReportsPhone: React.FC<ReportsPhoneProps> = (p) => {
@@ -92,6 +97,7 @@ export const ReportsPhone: React.FC<ReportsPhoneProps> = (p) => {
           <Hint className="text-destructive">{p.error}</Hint>
         ) : built ? (
           <>
+            <DataChangedLine changed={p.changed} onRefresh={p.onRefresh} refreshing={p.refreshing} />
             {built.kpis?.length ? (
               <div className="grid grid-cols-2 gap-2.5">
                 {built.kpis.slice(0, 6).map((k) => <KpiTile key={k.label} label={k.label} value={cellText(k.value)} sub={k.note} />)}

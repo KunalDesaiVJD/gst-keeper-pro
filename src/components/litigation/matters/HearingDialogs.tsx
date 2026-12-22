@@ -15,6 +15,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Note } from '@/components/gstr9/ui';
+import { useHeld } from '@/lib/live/useHeld';
+import { useSaveClash } from '@/lib/live/useSaveClash';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaffList } from '@/hooks/useStaffList';
 import { supabase } from '@/integrations/supabase/client';
@@ -57,8 +60,11 @@ export const HearingDialog: React.FC<{
   /** Change this hearing; otherwise fix a new one. */
   hearing?: MatterHearing | null;
   onDone: () => void;
-}> = ({ open, onOpenChange, ws, hearing, onDone }) => {
+}> = ({ open, onOpenChange, ws, hearing: picked, onDone }) => {
   const { user } = useAuth();
+  // The hearing as it was when the form opened; one changed meanwhile is asked about.
+  const [hearing, holdHearing] = useHeld(open && (picked?.id ?? 'new'), picked);
+  const changed = useSaveClash();
   const m = ws.matter;
   const last = useMemo(() => [...ws.hearings].reverse().find((h) => h.venue || h.officer) ?? null, [ws.hearings]);
   const [date, setDate] = useState('');
@@ -73,8 +79,7 @@ export const HearingDialog: React.FC<{
   const [clash, setClash] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (!open) return;
+  const fill = (hearing: MatterHearing | null | undefined) => {
     const at = isoToIst(hearing?.scheduled_at);
     setDate(at.date || addDays(istToday(), 7));
     setTime(at.time || '11:00');
@@ -87,7 +92,17 @@ export const HearingDialog: React.FC<{
     setWhy('');
     setToHearing(!hearing && stageIndex(m.stage) < stageIndex('hearing'));
     setClash(null);
-  }, [open, hearing, last, m]);
+  };
+  useEffect(() => {
+    if (!open) { changed.clear(); return; }
+    fill(hearing);
+  }, [open, hearing?.id, m.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const settle = (theirs: boolean) => {
+    const now = { ...hearing, ...changed.now } as MatterHearing;
+    holdHearing(now);
+    if (theirs) fill(now);
+    changed.clear();
+  };
 
   const at = date && time ? istToIso(date, time) : '';
   const past = !!at && new Date(at).getTime() <= Date.now();
@@ -123,6 +138,7 @@ export const HearingDialog: React.FC<{
       onOpenChange(false);
       onDone();
     } catch (e) {
+      if (changed.caught(e)) { onDone(); return; }
       toast.error(`Couldn't save the hearing: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setSaving(false); }
   };
@@ -136,6 +152,7 @@ export const HearingDialog: React.FC<{
             {m.matter_no} · {ws.client?.name}{hearing ? ` · now ${fmtDateTime(hearing.scheduled_at)}` : ''}
           </DialogDescription>
         </DialogHeader>
+        <ChangedElsewhere clash={changed.clash} what="This hearing" onLatest={() => settle(true)} onKeep={() => settle(false)} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="hd-date" className="text-xs">Date <span className="text-destructive">*</span></Label>
@@ -182,7 +199,7 @@ export const HearingDialog: React.FC<{
         <p className="text-[11px] text-muted-foreground">Upcoming hearings show on the Hearings page and the owner's list for the day; add one to your calendar from the hearing card.</p>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving || !valid}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} {hearing ? 'Save' : 'Fix hearing'}</Button>
+          <Button onClick={save} disabled={saving || !valid || !!changed.clash}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} {hearing ? 'Save' : 'Fix hearing'}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -197,8 +214,10 @@ export const OutcomeDialog: React.FC<{
   onDone: () => void;
   /** After "Order passed" and similar: record the order. */
   onOrder: () => void;
-}> = ({ open, onOpenChange, ws, hearing, onDone, onOrder }) => {
+}> = ({ open, onOpenChange, ws, hearing: picked, onDone, onOrder }) => {
   const { user } = useAuth();
+  const [hearing, holdHearing] = useHeld(open && picked?.id, picked);
+  const changed = useSaveClash();
   const [outcome, setOutcome] = useState('');
   const [nextDate, setNextDate] = useState('');
   const [nextTime, setNextTime] = useState('11:00');
@@ -210,15 +229,24 @@ export const OutcomeDialog: React.FC<{
   // Adjournments already granted in this matter, before this hearing.
   const prior = ws.hearings.filter((h) => h.adjourned && h.id !== hearing?.id && hearing && h.scheduled_at < hearing.scheduled_at).length;
 
-  useEffect(() => {
-    if (!open || !hearing) return;
+  const fill = (hearing: MatterHearing) => {
     setOutcome(hearing.outcome ?? '');
     const n = isoToIst(hearing.next_date);
     setNextDate(n.date); setNextTime(n.time || '11:00');
     setDueBy(ws.matter.override_due_date ?? '');
     setNotes(hearing.notes ?? '');
     setWho(hearing.attended_by ?? (ws.matter.owner_user_id ? [ws.matter.owner_user_id] : []));
-  }, [open, hearing, ws.matter.override_due_date, ws.matter.owner_user_id]);
+  };
+  useEffect(() => {
+    if (!open || !hearing) { changed.clear(); return; }
+    fill(hearing);
+  }, [open, hearing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const settle = (theirs: boolean) => {
+    const now = { ...hearing, ...changed.now } as MatterHearing;
+    holdHearing(now);
+    if (theirs) fill(now);
+    changed.clear();
+  };
 
   if (!hearing) return null;
   const nextAt = nextDate && nextTime ? istToIso(nextDate, nextTime) : '';
@@ -233,13 +261,15 @@ export const OutcomeDialog: React.FC<{
       await recordHearingOutcome(hearing, { outcome, nextAt: def?.next === 'hearing' ? nextAt : null, notes: notes.trim() || null, attended_by: who.length ? who : null },
         user, def?.next === 'hearing' ? prior + 1 : null);
       if (def?.next === 'due') {
-        await editMatterDetails(ws.matter, { override_due_date: dueBy, next_action: `File the written submissions by ${fmtDate(dueBy)}` }, user);
+        await editMatterDetails(ws.matter, { override_due_date: dueBy, next_action: `File the written submissions by ${fmtDate(dueBy)}` }, user)
+          .catch((e) => { throw new Error(`The outcome is saved, but the matter's due date is not (${e instanceof Error ? e.message : String(e)}) Set it from Edit matter.`); });
       }
       toast.success(def?.next === 'hearing' ? `Recorded — next hearing ${fmtDateTime(nextAt)} added` : 'Outcome recorded');
       onOpenChange(false);
       onDone();
       if (def?.next === 'order') onOrder();
     } catch (e) {
+      if (changed.caught(e)) { onDone(); return; }
       toast.error(`Couldn't record the outcome: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setSaving(false); }
   };
@@ -251,6 +281,7 @@ export const OutcomeDialog: React.FC<{
           <DialogTitle>Record the hearing</DialogTitle>
           <DialogDescription>Hearing of {fmtDateTime(hearing.scheduled_at)}{hearing.venue ? ` · ${hearing.venue}` : ''}</DialogDescription>
         </DialogHeader>
+        <ChangedElsewhere clash={changed.clash} what="This hearing" onLatest={() => settle(true)} onKeep={() => settle(false)} />
         <div className="space-y-3">
           <div className="space-y-1">
             <Label htmlFor="ho-outcome" className="text-xs">What happened <span className="text-destructive">*</span></Label>
@@ -293,7 +324,7 @@ export const OutcomeDialog: React.FC<{
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving || !valid}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save outcome</Button>
+          <Button onClick={save} disabled={saving || !valid || !!changed.clash}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save outcome</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

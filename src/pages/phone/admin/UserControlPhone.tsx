@@ -52,6 +52,8 @@ export interface UserControlPhoneProps {
   saving: boolean;
   onSaveRole: () => void;
   onDiscardRole: () => void;
+  /** Said when someone else changed the open role meanwhile. */
+  roleNotice?: React.ReactNode;
   onRetireRole: () => void;
   onDeleteRole: () => void;
   newName: string;
@@ -252,6 +254,7 @@ const RoleScreen: React.FC<UserControlPhoneProps> = (p) => {
           <MoreHorizontal className="h-6 w-6" aria-hidden />
         </button>
       )}>
+      {p.roleNotice}
       <ListGroup>
         <ListRow title={`${people.length} ${people.length === 1 ? 'person' : 'people'} · ${keys.size} of ${DUTIES.length} duties`}
           sub={people.map((x) => x.first_name).join(', ') || 'Nobody holds this role yet'} />

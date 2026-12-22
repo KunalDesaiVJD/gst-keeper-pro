@@ -43,6 +43,12 @@ import {
 } from '@/lib/recoSources';
 import RecoPullFailedNote from '@/components/reco/RecoPullFailedNote';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { holdSetters } from '@/lib/loadSetters';
+import { markOf, saveMonthRow, SAVED_MEANWHILE, type ReadMark } from '@/lib/guardedMonthRow';
+import { useMergedFields } from '@/hooks/useMergedFields';
+import { EditConflicts } from '@/components/live/EditConflicts';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
 
 const SCOPE = recoScope('receivable');
@@ -76,6 +82,9 @@ function simulateCrossHeadSetOff(liability: HeadTriple, credit: HeadTriple): { d
     closing: { igst: Ci, cgst: Cc, sgst: Cs },
   };
 }
+
+const NO_BOOKS = { cgst: 0, sgst: 0, igst: 0 };
+const BOOKS_LABEL = { cgst: 'Books closing CGST', sgst: 'Books closing SGST', igst: 'Books closing IGST' };
 
 interface Client {
   id: string;
@@ -164,12 +173,14 @@ const GstReceivableRecoPage: React.FC<{
   const gateSeq = useRef(0);
 
   // Books closing balance — persisted, manually entered
-  const [booksClosingCgst, setBooksClosingCgst] = useState(0);
-  const [booksClosingSgst, setBooksClosingSgst] = useState(0);
-  const [booksClosingIgst, setBooksClosingIgst] = useState(0);
-  // The books closing as last saved (or loaded): typed figures that differ
-  // are not saved yet (booksDirty).
-  const [savedBooks, setSavedBooks] = useState({ cgst: 0, sgst: 0, igst: 0 });
+  // What is typed and not saved yet stays while the row is read again
+  // (booksDirty; useMergedFields).
+  const typed = useMergedFields<typeof NO_BOOKS>(NO_BOOKS);
+  const { cgst: booksClosingCgst, sgst: booksClosingSgst, igst: booksClosingIgst } = typed.values;
+  const savedBooks = typed.base;
+  const setBooksClosingCgst = (v: number) => typed.set({ cgst: v });
+  const setBooksClosingSgst = (v: number) => typed.set({ sgst: v });
+  const setBooksClosingIgst = (v: number) => typed.set({ igst: v });
 
   // Auto-fetched values (NOT persisted — computed live each render from
   // itc_summaries / gstr1_data so the view stays in sync with source tables)
@@ -252,34 +263,52 @@ const GstReceivableRecoPage: React.FC<{
     });
   }, [clients, selectedClientId]);
 
-  const fetchClients = useCallback(async () => {
+  const fetchClients = useCallback(async (quiet = false) => {
     let query = supabase
       .from('clients')
       .select('id, name, gstin, registration_date, builder_itc_type, commercial_area, residential_area')
       .order('name');
     if (user && !isStaff) query = query.eq('id', user.id);
-    const { data } = await query;
+    const { data, error } = await query;
+    if (error && quiet) throw error;
     setClients(data || []);
     if (!isStaff && data && data.length > 0 && !selectedClientId) {
       setSelectedClientId(data[0].id);
     }
   }, [user, isStaff, selectedClientId, setSelectedClientId]);
 
-  const fetchData = useCallback(async () => {
-    if (!selectedClientId || !selectedMonth || !isEligibleMonth) return;
-    setIsLoading(true);
+  // The month's row as last read (its updated_at guards the Save), and the
+  // setters one load goes through: a quiet one applies them all at once.
+  const readRef = useRef<({ key: string } & ReadMark) | null>(null);
+  const loadSeq = useRef(0);
+  const savingRef = useRef(false);
+  const clientRef = useRef(selectedClientData);
+  clientRef.current = selectedClientData;
+  const clientFigures = selectedClientData ? `${selectedClientData.builder_itc_type}|${selectedClientData.commercial_area}|${selectedClientData.residential_area}` : '';
+  const LOAD = {
+    setAllowances, setAvailedCgst, setAvailedIgst, setAvailedPush, setAvailedSgst, setDrcCgst, setDrcIgst, setDrcSgst, setHasGstr1, setHasItcSummary, setLastSavedBy, setLoadError, setNames, setOpeningAllowanceId, setOpeningCgst, setOpeningCsvPeriodMonth, setOpeningCsvUploadedAt, setOpeningCsvUploadedBy, setOpeningCsvUploaderName, setOpeningIgst, setOpeningOverrideAt, setOpeningOverrideBy, setOpeningOverrideJustification, setOpeningOverriderName, setOpeningPortalEmpty, setOpeningPulledAt, setOpeningPullerName, setOpeningSgst, setOpeningSource, setPrevReturnFiled, setRecoLog, setTable4Adj, setUtilizedCgst, setUtilizedFromCsv, setUtilizedIgst, setUtilizedSgst,
+  };
+  const fetchData = useCallback(async (o: { quiet?: boolean; fresh?: boolean } = {}): Promise<{ changed: boolean; conflicts: boolean } | null> => {
+    if (!selectedClientId || !selectedMonth || !isEligibleMonth) return null;
+    const seq = ++loadSeq.current;
+    const held = holdSetters(LOAD, { quiet: !!o.quiet, isCurrent: () => seq === loadSeq.current });
+    const {
+      setAllowances, setAvailedCgst, setAvailedIgst, setAvailedPush, setAvailedSgst, setDrcCgst, setDrcIgst, setDrcSgst, setHasGstr1, setHasItcSummary, setLastSavedBy, setLoadError, setNames, setOpeningAllowanceId, setOpeningCgst, setOpeningCsvPeriodMonth, setOpeningCsvUploadedAt, setOpeningCsvUploadedBy, setOpeningCsvUploaderName, setOpeningIgst, setOpeningOverrideAt, setOpeningOverrideBy, setOpeningOverrideJustification, setOpeningOverriderName, setOpeningPortalEmpty, setOpeningPulledAt, setOpeningPullerName, setOpeningSgst, setOpeningSource, setPrevReturnFiled, setRecoLog, setTable4Adj, setUtilizedCgst, setUtilizedFromCsv, setUtilizedIgst, setUtilizedSgst,
+    } = held.set;
+    if (!o.quiet) setIsLoading(true);
     setLoadError(null);
     // Nothing of the client or month shown before is kept.
     setAvailedCgst(0); setAvailedSgst(0); setAvailedIgst(0); setAvailedPush(null);
     setPrevReturnFiled(false); setHasItcSummary(false);
     try {
       // 1. Persisted gst_receivable_reco row
-      const { data: rowData } = await supabase
+      const { data: rowData, error: rowError } = await supabase
         .from('gst_receivable_reco' as any)
         .select('*')
         .eq('client_id', selectedClientId)
         .eq('period_month', selectedMonth)
         .maybeSingle();
+      if (rowError) throw rowError; // never taken for a month with no row
 
       if (rowData) {
         const r = rowData as any;
@@ -293,10 +322,6 @@ const GstReceivableRecoPage: React.FC<{
         setOpeningOverrideJustification(r.opening_override_justification || null);
         setOpeningOverrideAt(r.opening_override_at || null);
         setOpeningOverrideBy(r.opening_override_by || null);
-        setBooksClosingCgst(Number(r.books_closing_cgst) || 0);
-        setBooksClosingSgst(Number(r.books_closing_sgst) || 0);
-        setBooksClosingIgst(Number(r.books_closing_igst) || 0);
-        setSavedBooks({ cgst: Number(r.books_closing_cgst) || 0, sgst: Number(r.books_closing_sgst) || 0, igst: Number(r.books_closing_igst) || 0 });
         // From the credit ledger (pulled, or an allowed manual entry): its
         // set-off debit, none seen being 0. Only a row not yet pulled shows
         // the GSTR-1 estimate (gstReceivableRecoCalc.ts, §14 of the 2B doc).
@@ -342,8 +367,6 @@ const GstReceivableRecoPage: React.FC<{
         setOpeningOverrideAt(null);
         setOpeningOverrideBy(null);
         setOpeningOverriderName(null);
-        setBooksClosingCgst(0); setBooksClosingSgst(0); setBooksClosingIgst(0);
-        setSavedBooks({ cgst: 0, sgst: 0, igst: 0 });
         setUtilizedFromCsv(false);
         setDrcCgst(0); setDrcSgst(0); setDrcIgst(0);
         setOpeningPulledAt(null);
@@ -373,12 +396,13 @@ const GstReceivableRecoPage: React.FC<{
       // changing right up to the point M-1's GSTR-3B is actually filed — so
       // only trust this snapshot once that return is Filed (it's locked at
       // that point and won't drift again); before that it's still a draft.
-      const [{ data: itcData }, { data: prevFilingRows }] = prevMonth
+      const [{ data: itcData, error: itcError }, { data: prevFilingRows, error: prevError }] = prevMonth
         ? await Promise.all([
             supabase.from('itc_summaries').select('data').eq('client_id', selectedClientId).eq('period_month', prevMonth).maybeSingle(),
             supabase.from('filing_status').select('status').eq('client_id', selectedClientId).eq('period_month', prevMonth).in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']),
           ])
-        : [{ data: null }, { data: null }];
+        : [{ data: null, error: null }, { data: null, error: null }];
+      if (itcError || prevError) throw itcError || prevError;
       const prevReturnFiled = !!prevFilingRows?.some((f: any) => f.status === 'Filed');
       setPrevReturnFiled(prevReturnFiled);
 
@@ -399,17 +423,18 @@ const GstReceivableRecoPage: React.FC<{
         // whatever happened to be saved last.
         const prevShortMonth = prevMonth ? toShortMonth(prevMonth) : '';
         const patterns = prevMonth ? getMonthPatterns(prevMonth) : null;
-        const [{ data: rcmRows }, { data: reversalBills }, { data: reclaimBills }] = await Promise.all([
+        const [{ data: rcmRows, error: e1 }, { data: reversalBills, error: e2 }, { data: reclaimBills, error: e3 }] = await Promise.all([
           prevShortMonth
             ? supabase.from('rcm_data').select('cgst_2_5, cgst_9, sgst_2_5, sgst_9, igst_5, igst_18').eq('client_id', selectedClientId).eq('month', prevShortMonth)
-            : Promise.resolve({ data: null }),
+            : Promise.resolve({ data: null, error: null }),
           prevMonth
             ? supabase.from('bills_not_in_2b').select('input_igst, input_cgst, input_sgst, reversal_month').eq('client_id', selectedClientId).eq('period_month', prevMonth).not('reversal_month', 'is', null)
-            : Promise.resolve({ data: null }),
+            : Promise.resolve({ data: null, error: null }),
           prevMonth
             ? supabase.from('bills_not_in_2b').select('input_igst, input_cgst, input_sgst, reclaim_month, reclaim_subtype').eq('client_id', selectedClientId).eq('period_month', prevMonth).not('reclaim_month', 'is', null)
-            : Promise.resolve({ data: null }),
+            : Promise.resolve({ data: null, error: null }),
         ]);
+        if (e1 || e2 || e3) throw e1 || e2 || e3;
         const liveRcmItc = (rcmRows || []).reduce(
           (acc: any, r: any) => ({
             igst: acc.igst + (Number(r.igst_5) || 0) + (Number(r.igst_18) || 0),
@@ -477,7 +502,7 @@ const GstReceivableRecoPage: React.FC<{
         // area ratios; the DB persists them as 0. Reading them here (or the
         // sub-rows) gives the wrong 4B. Replicate ITC Summary's exact formula
         // so both pages produce the identical 4C.
-        const clientForCalc = clients.find(c => c.id === selectedClientId);
+        const clientForCalc = clientRef.current;
         // A No-ITC builder client reverses 100% of its input tax by definition
         // of the scheme, not by carpet-area apportionment — same 4(B)(1)/(2)
         // formula as Partial-ITC, just with the ratio forced to 1 instead of
@@ -581,14 +606,15 @@ const GstReceivableRecoPage: React.FC<{
       // ledger CSV is more accurate (it includes cross-head set-off).
       const hasUtilizedFromCsv = utilisedFromLedger(rowData as any);
       const shortMonth = prevMonth ? toShortMonth(prevMonth) : '';
-      const { data: gstr1Data } = shortMonth
+      const { data: gstr1Data, error: gstr1Error } = shortMonth
         ? await supabase
             .from('gstr1_data')
             .select('raw_json')
             .eq('client_id', selectedClientId)
             .eq('period_month', shortMonth)
             .maybeSingle()
-        : { data: null };
+        : { data: null, error: null };
+      if (gstr1Error) throw gstr1Error;
 
       setHasGstr1(!!gstr1Data?.raw_json);
       if (!hasUtilizedFromCsv) {
@@ -609,27 +635,39 @@ const GstReceivableRecoPage: React.FC<{
           setUtilizedCgst(0); setUtilizedSgst(0); setUtilizedIgst(0);
         }
       }
+      if (!held.commit()) return null; // a later read answers
+      const key = `${selectedClientId}|${selectedMonth}`;
+      const fresh = !!o.fresh || readRef.current?.key !== key;
+      readRef.current = { key, ...markOf(rowData as { updated_at?: unknown } | null) };
+      const row = rowData as { books_closing_cgst?: number; books_closing_sgst?: number; books_closing_igst?: number } | null;
+      return typed.receive({ cgst: Number(row?.books_closing_cgst) || 0, sgst: Number(row?.books_closing_sgst) || 0, igst: Number(row?.books_closing_igst) || 0 }, fresh);
     } catch (error: any) {
+      if (seq !== loadSeq.current) return null;
+      if (o.quiet) throw error;
       setLoadError(error.message);
       setAvailedCgst(0); setAvailedSgst(0); setAvailedIgst(0); setAvailedPush(null);
       toast.error('Failed to fetch data: ' + error.message);
+      return null;
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, [selectedClientId, selectedMonth, isEligibleMonth, clients]);
+    // clientFigures: the client's own fields 4B is worked from (read off clientRef), never the whole list,
+    // so another client's change does not load this month again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedClientId, selectedMonth, isEligibleMonth, clientFigures, typed.receive]);
 
   useEffect(() => { fetchClients(); }, [fetchClients]);
   useEffect(() => {
-    if (selectedClientId && selectedMonth && isEligibleMonth) fetchData();
+    if (selectedClientId && selectedMonth && isEligibleMonth) void fetchData();
   }, [selectedClientId, selectedMonth, isEligibleMonth, fetchData]);
 
   // What the GSTR-3B push gate says for this client and month (database).
   // Only the latest question's answer is shown (a quick client switch must
   // not show the previous client's verdict).
-  const checkGate = useCallback(async () => {
+  const checkGate = useCallback(async (quiet = false) => {
     const seq = ++gateSeq.current;
     if (!selectedClientId || !selectedMonth || !isEligibleMonth) { setGate(null); setGateLoading(false); return; }
-    setGateLoading(true);
+    if (!quiet) setGateLoading(true);
     const g = await checkGstr3bPushGate(selectedClientId, selectedMonth);
     if (seq !== gateSeq.current) return;
     setGate(g);
@@ -805,28 +843,50 @@ const GstReceivableRecoPage: React.FC<{
       toast.error('Please select a client and month');
       return;
     }
+    if (typed.waiting()) { toast.error('Someone else changed a figure you are editing. Choose which value to keep, then save.'); return; }
+    const read = readRef.current;
+    if (!read || read.key !== `${selectedClientId}|${selectedMonth}`) { toast.error('This month has not been read yet. Nothing was saved; reload the page and try again.'); return; }
     setIsSaving(true);
+    savingRef.current = true;
     try {
       // Save carries only the typed books closing: the opening, ITC utilised
       // and DRC-03 are the pull's (or the allowed manual entry's) to write.
-      const { error } = await supabase
-        .from('gst_receivable_reco' as any)
-        .upsert(receivableSavePayload({
-          clientId: selectedClientId,
-          periodMonth: selectedMonth,
-          userId: user?.id,
-          booksClosing: { cgst: booksClosingCgst, sgst: booksClosingSgst, igst: booksClosingIgst },
-        }), { onConflict: 'client_id,period_month' });
-      if (error) throw error;
+      const saved = await saveMonthRow('gst_receivable_reco', read, receivableSavePayload({
+        clientId: selectedClientId,
+        periodMonth: selectedMonth,
+        userId: user?.id,
+        booksClosing: { cgst: booksClosingCgst, sgst: booksClosingSgst, igst: booksClosingIgst },
+      }));
+      if (!saved) {
+        await fetchData({ quiet: true });
+        toast.warning(SAVED_MEANWHILE, { duration: 12000 });
+        return;
+      }
       toast.success('Data saved successfully');
       fetchData();
       checkGate();
     } catch (error: any) {
       toast.error('Failed to save: ' + error.message);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
+
+  // Another person's change to this month's row or to the previous month's
+  // figures it is worked from (so no period is given: both months matter).
+  useLiveChanges(
+    ['gst_receivable_reco', 'itc_summaries', 'filing_status', 'rcm_data', 'bills_not_in_2b', 'twob_ever_filed', 'gstr3b_adjustments', 'gstr3b_push_versions', 'gstr1_data',
+      'manual_source_allowances', 'reco_opening_log', 'suspended_reco', 'builder_fsi_workings', 'clients'],
+    { clientId: selectedClientId, minGapMs: 5_000 },
+    async (e) => {
+      if (savingRef.current) throw new Error('GST Receivable Reco is being saved; read again after it.');
+      if (touched(e, 'clients')) await fetchClients(true);
+      const [r] = await Promise.all([fetchData({ quiet: true }), checkGate(true)]);
+      const mine = only(e, 'gst_receivable_reco');
+      if (r && !r.conflicts && mine.changes.some((c) => !c.period || c.period === selectedMonth)) noteLiveUpdate(mine, 'GST Receivable Reco');
+    },
+  );
 
   // Where the opening came from, for the Excel export: pulled, manual
   // (allowed by X: reason), overridden (round 2 of the review).
@@ -943,7 +1003,7 @@ const GstReceivableRecoPage: React.FC<{
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
-    const onFocus = () => { if (pulledRef.current) fetchData(); checkGate(); };
+    const onFocus = () => { if (pulledRef.current) void fetchData({ quiet: true }).catch(() => undefined); void checkGate(); };
     window.addEventListener('focus', onFocus);
     return () => {
       window.removeEventListener('message', onMsg);
@@ -1103,6 +1163,7 @@ const GstReceivableRecoPage: React.FC<{
         </Card>
       ) : (
         <>
+          <EditConflicts conflicts={typed.conflicts('GST Receivable Reco of this month', BOOKS_LABEL)} onKeep={() => typed.settle(true)} onTake={() => typed.settle(false)} />
           {loadError && (
             <InfoBanner tone="error" lead="The previous month's figures could not be read.">
               ({loadError}) The Net ITC available (4C) shows 0, so the closing and the difference below are incomplete. Reload the page.
@@ -1272,7 +1333,7 @@ const GstReceivableRecoPage: React.FC<{
                                 allowance={allowance}
                                 openingAllowanceId={openingAllowanceId}
                                 names={names}
-                                onChanged={() => { fetchData(); checkGate(); }}
+                                onChanged={() => { void fetchData({ quiet: true }).catch(() => undefined); void checkGate(); }}
                               />
                             )}
                           </div>
@@ -1401,7 +1462,7 @@ const GstReceivableRecoPage: React.FC<{
             )}
           </TableCard>
 
-          <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} stale={booksDirty} />
+          <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={() => void checkGate()} stale={booksDirty} />
           <InfoBanner lead="Differences of ₹10 or less per head are treated as nil.">
             The opening, ITC utilised and DRC-03 come only from the portal pull; anyone holding Allow a manual upload
             (Roles &amp; Responsibilities) may allow a manual entry when a pull cannot be done.

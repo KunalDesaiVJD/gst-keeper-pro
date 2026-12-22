@@ -76,7 +76,7 @@ export const NoticesHomePhone: React.FC = () => {
           <span><b className="font-semibold">{failing} {failing === 1 ? 'client' : 'clients'} did not sync.</b> Autopilot retries at its next run; Sync now is on the desktop.</span>
         </div>
       ) : null}
-      {cc.error ? <PhoneError what="the figures" error={cc.error} onRetry={() => cc.refetch()} /> : null}
+      {cc.isLoadingError ? <PhoneError what="the figures" error={cc.error} onRetry={() => cc.refetch()} /> : null}
       <div className="grid grid-cols-2 gap-2.5">
         <KpiTile label="Open" value={total?.open ?? t?.open ?? '…'} sub={who$.data ? `${who$.data.mine} are yours` : undefined}
           onClick={() => pick('team', 'all')} className={who === 'team' && when === 'all' ? 'border-primary' : undefined} />
@@ -96,7 +96,7 @@ export const NoticesHomePhone: React.FC = () => {
           { key: 'review', label: `To review${who$.data ? ` ${who$.data.review}` : ''}` },
         ]} />
       {who === 'review' ? (
-        review.error ? <PhoneError what="the drafts" error={review.error} onRetry={() => review.refetch()} />
+        review.isLoadingError ? <PhoneError what="the drafts" error={review.error} onRetry={() => review.refetch()} />
           : review.isLoading ? <SkeletonList rows={4} />
           : !review.data?.length ? <EmptyState title="Nothing to review" body="No draft is waiting for a partner." />
           : (
@@ -107,7 +107,7 @@ export const NoticesHomePhone: React.FC = () => {
               ))}
             </ListGroup>
           )
-      ) : cases.error ? <PhoneError what="the work" error={cases.error} onRetry={() => cases.refetch()} />
+      ) : cases.isLoadingError ? <PhoneError what="the work" error={cases.error} onRetry={() => cases.refetch()} />
         : cases.isLoading ? <SkeletonList rows={5} />
         : !cases.data?.rows.length ? <EmptyState title="Nothing here" body={when === 'overdue' ? 'Nothing overdue.' : when === 'due7' ? 'Nothing due in the next 7 days.' : 'No open case.'} />
         : (

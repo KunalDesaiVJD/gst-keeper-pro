@@ -8,6 +8,7 @@
 // stage change also writes matter_stage_history, and the database keeps
 // litigation_matters.status in step with the stage (stage 'closed' ⇒ status
 // Closed + closed_at), so the app writes the stage, never the status.
+import { saveIfUnchanged } from '@/lib/live/guardedSave';
 import { fyMatches, formMatches } from '@/lib/masterFilters';
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, TablesUpdate } from '@/integrations/supabase/types';
@@ -748,11 +749,15 @@ export async function setMatterPriority(m: Pick<MatterRow, 'id' | 'priority'>, p
 export type MatterDetails = Pick<TablesUpdate<'litigation_matters'>, 'title' | 'lifecycle' | 'section_of_law' | 'financial_years' | 'authority'
   | 'officer' | 'jurisdiction' | 'computed_due_date' | 'override_due_date' | 'limitation_date' | 'next_action'>;
 
+/** Writes only what the form changed from the matter it opened on; ChangedMeanwhile when someone else changed it since. */
+const updateFrom = (m: MatterRow, next: TablesUpdate<'litigation_matters'>) =>
+  saveIfUnchanged('litigation_matters', 'id', m.id, m as unknown as Record<string, unknown>, next as Record<string, unknown>, { also: { updated_at: new Date().toISOString() } });
+
 /** Edits descriptive fields; one event lists what changed (old → new). */
 export async function editMatterDetails(m: MatterRow, changes: MatterDetails, actor: NoticeActor) {
   const diff = Object.entries(changes).filter(([k, v]) => JSON.stringify((m as unknown as Record<string, unknown>)[k] ?? null) !== JSON.stringify(v ?? null));
   if (!diff.length) return;
-  await updateRow(m.id, Object.fromEntries(diff) as TablesUpdate<'litigation_matters'>);
+  await updateFrom(m, Object.fromEntries(diff) as TablesUpdate<'litigation_matters'>);
   await logEvent(m.id, 'details_changed', { changes: diff.map(([field, to]) => ({ field, from: (m as unknown as Record<string, unknown>)[field] ?? null, to: to ?? null })) }, actor);
 }
 
@@ -760,7 +765,7 @@ export interface DemandHeads { tax: number; interest: number; penalty: number; c
 
 /** The demand by head, with where it comes from and why it changed (U-84-2). */
 export async function editDemand(m: MatterRow, to: DemandHeads, source: string, reason: string | null, actor: NoticeActor) {
-  await updateRow(m.id, { demand_tax: to.tax, demand_interest: to.interest, demand_penalty: to.penalty, demand_cess: to.cess });
+  await updateFrom(m, { demand_tax: to.tax, demand_interest: to.interest, demand_penalty: to.penalty, demand_cess: to.cess });
   await logEvent(m.id, 'demand_changed', {
     from: { tax: num(m.demand_tax), interest: num(m.demand_interest), penalty: num(m.demand_penalty), cess: num(m.demand_cess) },
     to, source, reason,
@@ -796,8 +801,7 @@ export async function scheduleHearing(m: Pick<MatterRow, 'id' | 'stage'>, input:
 }
 
 export async function editHearing(h: MatterHearing, input: HearingInput, actor: NoticeActor, reason: string | null) {
-  const { error } = await supabase.from('matter_hearings').update(input).eq('id', h.id);
-  if (error) throw new Error(error.message);
+  await saveIfUnchanged('matter_hearings', 'id', h.id, h as unknown as Record<string, unknown>, { ...input });
   await syncHearingAt(h.matter_id);
   const moved = new Date(h.scheduled_at).getTime() !== new Date(input.scheduled_at).getTime();
   await logEvent(h.matter_id, moved ? 'hearing_rescheduled' : 'hearing_updated', { from: moved ? h.scheduled_at : null, to: input.scheduled_at, reason, venue: input.venue }, actor);
@@ -814,10 +818,9 @@ export async function cancelHearing(h: MatterHearing, reason: string, actor: Not
 export async function recordHearingOutcome(h: MatterHearing, input: { outcome: string; nextAt: string | null; notes: string | null; attended_by: string[] | null },
   actor: NoticeActor, adjournmentNo: number | null) {
   const adjourned = outcomeDef(input.outcome)?.next === 'hearing';
-  const { error } = await supabase.from('matter_hearings').update({
+  await saveIfUnchanged('matter_hearings', 'id', h.id, h as unknown as Record<string, unknown>, {
     outcome: input.outcome, adjourned, next_date: adjourned ? input.nextAt : null, notes: input.notes, attended_by: input.attended_by,
-  }).eq('id', h.id);
-  if (error) throw new Error(error.message);
+  });
   if (adjourned && input.nextAt) {
     const { data: existing } = await supabase.from('matter_hearings').select('id').eq('matter_id', h.matter_id).eq('scheduled_at', input.nextAt).limit(1);
     if (!existing?.length) {

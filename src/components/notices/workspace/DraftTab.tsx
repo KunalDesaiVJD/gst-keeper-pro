@@ -18,7 +18,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/contexts/AuthContext';
-import { loadReplyOptions, replyOptionsKey, saveDraft, setDraftStatus, type NoticeDraft, type Workspace } from '@/lib/noticeWorkspace';
+import { DRAFT_STALE, isOpenDraft, loadReplyOptions, replyOptionsKey, saveDraft, setDraftStatus, type NoticeDraft, type Workspace } from '@/lib/noticeWorkspace';
+import { useLiveText } from '@/lib/live/useLiveText';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { annexureStampsKey, loadAnnexureStamps } from '@/lib/replyPack/load';
 import { factsChangedSince } from '@/lib/replyPack/stale';
 import type { PackKind } from '@/lib/replyPack';
@@ -124,9 +126,12 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
   const stamps = useQuery({ queryKey: annexureStampsKey(ws.notice.id), queryFn: () => loadAnnexureStamps(ws.notice.id) });
   const portalReply = useMemo(() => portalReplyFrom(ws.folder), [ws.folder]);
   const latest = drafts[0] ?? null;
-  const [version, setVersion] = useState<number | null>(latest?.version ?? null);
+  // An older version picked to read (null: the latest); the edited text stays with the latest.
+  const [version, setVersion] = useState<number | null>(null);
   const shown: NoticeDraft | null = drafts.find((d) => d.version === version) ?? latest;
-  const [body, setBody] = useState(shown?.body ?? '');
+  // What the person types is never replaced by a version saved meanwhile: both are kept until they choose.
+  const edit = useLiveText(latest ? { id: latest.id, text: latest.body } : null);
+  const [keptOver, setKeptOver] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState('');
   const [compare, setCompare] = useState(false);
@@ -146,8 +151,6 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
     },
   });
 
-  useEffect(() => { setVersion(latest?.version ?? null); }, [latest?.id, latest?.version]);
-  useEffect(() => { setBody(shown?.body ?? ''); }, [shown?.id, shown?.body]);
   // A version just started from a reply option opens in the editor.
   useEffect(() => {
     if (opening === null || shown?.version !== opening) return;
@@ -157,8 +160,13 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
   }, [opening, shown?.version]);
 
   const isLatest = !!shown && shown.id === latest?.id;
-  const editable = canEdit && (!latest || (isLatest && (shown.status === 'draft' || shown.status === 'changes_requested')));
-  const dirty = editable && body !== (shown?.body ?? '');
+  // Unsaved text stays editable even if the draft went to the partner meanwhile: it is saved as the next version.
+  const editable = canEdit && (!latest || (isLatest && (isOpenDraft(latest) || edit.dirty)));
+  const dirty = canEdit && edit.dirty;
+  const body = latest && !isLatest ? shown?.body ?? '' : edit.text;
+  const setBody = edit.setText;
+  // Kept over someone's text: it goes on record as the next version, never over theirs.
+  const asNext = !!latest && (!isOpenDraft(latest) || keptOver === latest.id);
   const previous = useMemo(() => (shown ? drafts.find((d) => d.version === shown.version - 1) ?? null : null), [drafts, shown]);
 
   const run = async (fn: () => Promise<void>, ok: string) => {
@@ -171,11 +179,15 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
   // Into the open draft, or the next version through the one door (versionAsk asks before a version with the partner or approved is set aside).
   const save = async (asNew = false) => {
     if (!user) return;
+    if (edit.conflict) { toast.error('Choose first between your text and the version saved meanwhile.'); return; }
+    const text = body;
     setSaving(true);
     try {
-      const r = await saveDraft(ws.notice.id, body, latest, user, asNew, versionAsk(confirm));
+      const r = await saveDraft(ws.notice.id, text, latest, user, asNew || asNext, versionAsk(confirm));
       if (!r) return;
-      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. Copy your text, reload the page, then save again.`); return; }
+      if (r.kind === 'stale') { toast.error(DRAFT_STALE); onChanged(); return; }
+      edit.markSaved(text);
+      setKeptOver(null);
       toast.success(r.kind === 'created' && r.version !== latest?.version ? `Saved as v${r.version}` : 'Draft saved');
       onChanged();
     } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
@@ -212,12 +224,12 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
   // A closed notice offers no reply or appeal option.
   const replyOptions = ws.fact.is_open === false ? null : (
     <ReplyOptions noticeId={ws.notice.id} responseNeed={ws.fact.response_need} drafts={drafts} canEdit={canEdit} dirty={dirty}
-      onStarted={(v) => { setOpening(v); onChanged(); }} />
+      onStarted={(v) => { setVersion(null); setOpening(v); onChanged(); }} />
   );
 
   const fullDraft = ws.fact.response_need === 'none' && !drafts.length ? null : (
     <FullDraftPanel ws={ws} canEdit={canEdit} latest={latest} dirty={dirty} shownBody={shown?.body ?? null}
-      onSaved={() => { setOpening((latest?.version ?? 0) + 1); onChanged(); }} />
+      onSaved={() => { setVersion(null); setOpening((latest?.version ?? 0) + 1); onChanged(); }} />
   );
 
   if (!latest && !body) {
@@ -243,7 +255,7 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
         <h3 id={`draft-${ws.notice.id}`} className="text-sm font-semibold">The draft</h3>
         <div className="flex flex-wrap items-center gap-2">
           {drafts.length > 0 && (
-            <Select value={String(shown?.version ?? '')} onValueChange={(v) => setVersion(Number(v))}>
+            <Select value={String(shown?.version ?? '')} onValueChange={(v) => setVersion(Number(v) === latest?.version ? null : Number(v))}>
               <SelectTrigger className="h-8 w-40 text-xs" aria-label="Version"><SelectValue placeholder="Version" /></SelectTrigger>
               <SelectContent>
                 {drafts.map((d) => <SelectItem key={d.id} value={String(d.version)} className="text-xs">v{d.version} · {STATUS[d.status]?.label ?? d.status}</SelectItem>)}
@@ -275,6 +287,16 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
           </div>
         </div>
 
+        <ChangedElsewhere clash={edit.conflict ? { who: latest?.author_name ?? null, fields: [] } : null} what={`This draft (v${latest?.version ?? ''})`}
+          onLatest={() => { edit.loadTheirs(); setKeptOver(null); setVersion(null); }}
+          onKeep={() => { edit.keepMine(); setKeptOver(latest?.id ?? null); setVersion(null); }} />
+        {dirty && !edit.conflict && asNext && (
+          <Note tone="info" open>
+            {keptOver === latest?.id ? `Your text is saved as v${(latest?.version ?? 0) + 1}; the text saved meanwhile stays on record as v${latest?.version}.`
+              : `v${latest?.version} is ${(STATUS[latest?.status ?? '']?.label ?? latest?.status ?? '').toLowerCase()} now. Your unsaved text is saved as v${(latest?.version ?? 0) + 1}.`}
+          </Note>
+        )}
+        {dirty && !isLatest && <p className="text-xs text-muted-foreground">You are reading v{shown?.version}. Your unsaved text is kept in the latest version.</p>}
         {shown?.status === 'changes_requested' && shown.review_note && (
           <Note tone="warn"><b>{shown.reviewed_by_name ?? 'Partner'}:</b> {shown.review_note}</Note>
         )}
@@ -332,14 +354,14 @@ export const DraftTab: React.FC<{ ws: Workspace; canEdit: boolean; canApprove: b
 
         <div className="flex flex-wrap items-center gap-2">
           {editable && (
-            <Button size="sm" className="h-8 text-xs" disabled={saving || (!dirty && !!latest)} onClick={() => save()}>
-              {saving && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />} {latest ? 'Save' : 'Save as v1'}
+            <Button size="sm" className="h-8 text-xs" disabled={saving || edit.conflict || (!dirty && !!latest)} onClick={() => save()}>
+              {saving && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />} {asNext ? `Save as v${(latest?.version ?? 0) + 1}` : latest ? 'Save' : 'Save as v1'}
             </Button>
           )}
           {canEdit && latest && isLatest && !editable && (
             <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={() => save(true)}>Edit as v{latest.version + 1}</Button>
           )}
-          {editable && latest && dirty && (
+          {editable && latest && dirty && !asNext && !edit.conflict && (
             <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={() => save(true)}>Save as v{latest.version + 1}</Button>
           )}
           {canEdit && latest && isLatest && (latest.status === 'draft' || latest.status === 'changes_requested') && (

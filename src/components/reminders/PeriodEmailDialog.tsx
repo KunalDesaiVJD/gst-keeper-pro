@@ -11,6 +11,9 @@ import {
   type PeriodEmailRow, type ReminderEmail, type ResolvedPlan, type ReminderStep,
 } from '@/lib/reminderPlans';
 import ReminderEmailComposer from './ReminderEmailComposer';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+
+const same = (a?: ReminderEmail, b?: ReminderEmail) => (a?.subject ?? null) === (b?.subject ?? null) && (a?.body ?? null) === (b?.body ?? null);
 
 /**
  * The e-mail of each reminder of one return for one period: the template, or
@@ -33,12 +36,32 @@ const PeriodEmailDialog: React.FC<{
     Object.fromEntries(saved.map((e) => [e.step, { subject: e.subject, body: e.body }])),
   );
   const [busy, setBusy] = useState(false);
+  // The rows the drafts started from: a save writes only over these. When
+  // someone else saves one meanwhile, an untouched draft follows and a typed
+  // one is kept, with the choice shown.
+  const [started, setStarted] = useState<Partial<Record<ReminderStep, PeriodEmailRow>>>(Object.fromEntries(saved.map((e) => [e.step, e])));
+  const nowOf = (s: ReminderStep) => saved.find((e) => e.step === s);
+  const follow = (s: ReminderStep) => {
+    const now = nowOf(s);
+    setStarted((b) => ({ ...b, [s]: now }));
+    setDrafts((d) => { const n = { ...d }; if (now) n[s] = { subject: now.subject, body: now.body }; else delete n[s]; return n; });
+  };
+  useEffect(() => {
+    for (const s of STEPS) {
+      const now = nowOf(s);
+      if (now?.updated_at === started[s]?.updated_at) continue;
+      if (same(drafts[s], started[s])) follow(s);
+      else if (same(drafts[s], now)) setStarted((b) => ({ ...b, [s]: now }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newer read of the saved e-mails
+  }, [saved]);
 
   useEffect(() => {
     loadReminderTemplates().then(setTemplates).catch((e) => toast.error(`Could not load the templates: ${(e as Error).message}`));
   }, []);
 
   const savedRow = saved.find((e) => e.step === step);
+  const moved = savedRow?.updated_at !== started[step]?.updated_at && !same(drafts[step], savedRow) && !same(drafts[step], started[step]);
   const draft = drafts[step];
   const tpl = templates?.[step];
   const own = !!draft;
@@ -52,10 +75,10 @@ const PeriodEmailDialog: React.FC<{
     if (!draft || !draft.subject.trim() || !draft.body.trim()) { toast.error('Write a subject and a message.'); return; }
     setBusy(true);
     try {
-      await savePeriodEmail({ period_month: period, return_type: returnType, step, ...draft }, user);
+      await savePeriodEmail({ period_month: period, return_type: returnType, step, ...draft }, user, started[step]);
       toast.success(`${returnType} ${prettyPeriod(period)}: ${STEP_LABEL[step].toLowerCase()} will use this e-mail.`);
       onChanged();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error((e as Error).message); onChanged(); }
     setBusy(false);
   };
 
@@ -64,10 +87,10 @@ const PeriodEmailDialog: React.FC<{
       if (!window.confirm(`Send the template again for the ${STEP_LABEL[step].toLowerCase()} of ${returnType}, ${prettyPeriod(period)}? The wording written here is removed.`)) return;
       setBusy(true);
       try {
-        await clearPeriodEmail(period, returnType, step);
+        await clearPeriodEmail(period, returnType, step, savedRow);
         toast.success(`${STEP_LABEL[step]} is back on the template.`);
         onChanged();
-      } catch (e) { toast.error((e as Error).message); setBusy(false); return; }
+      } catch (e) { toast.error((e as Error).message); onChanged(); setBusy(false); return; }
       setBusy(false);
     }
     setDrafts((d) => { const n = { ...d }; delete n[step]; return n; });
@@ -99,6 +122,12 @@ const PeriodEmailDialog: React.FC<{
               })}
             </div>
 
+            <ChangedElsewhere
+              clash={moved ? { who: savedRow?.updated_by_name ?? null, fields: [] } : null}
+              what={savedRow ? 'This e-mail' : 'This e-mail was put back on the template: it'}
+              onLatest={() => follow(step)}
+              onKeep={() => setStarted((b) => ({ ...b, [step]: savedRow }))}
+            />
             {!own ? (
               <div className="space-y-2 rounded-md border p-3">
                 <p className="text-sm">
@@ -132,7 +161,7 @@ const PeriodEmailDialog: React.FC<{
           )}
           <Button size="sm" variant="ghost" className={WS_BTN} onClick={onClose}>Close</Button>
           {own && (
-            <Button size="sm" className={WS_BTN} disabled={!canEdit || busy || !dirty} onClick={() => void save()}>
+            <Button size="sm" className={WS_BTN} disabled={!canEdit || busy || !dirty || moved} onClick={() => void save()}>
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save for {prettyPeriod(period)}
             </Button>
           )}

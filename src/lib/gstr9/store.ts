@@ -193,16 +193,16 @@ export async function loadDocVersions(clientId: string, financialYear: string): 
 }
 
 /** One doc as stored now (used to recover from a version conflict without touching the other docs). */
-export async function loadDoc<K extends DocKey>(clientId: string, financialYear: string, key: K): Promise<{ data: AnnualReturnDocs[K]; version: number }> {
+export async function loadDoc<K extends DocKey>(clientId: string, financialYear: string, key: K): Promise<{ data: AnnualReturnDocs[K]; version: number; updatedBy: string | null; updatedAt: string | null }> {
   const { data, error } = await supabase
     .from('annual_return_docs')
-    .select('data, version')
+    .select('data, version, updated_by, updated_at')
     .eq('client_id', clientId)
     .eq('financial_year', financialYear)
     .eq('doc_key', key)
     .maybeSingle();
   if (error) throw error;
-  return { data: normalizeDoc(key, data?.data), version: data?.version ?? 0 };
+  return { data: normalizeDoc(key, data?.data), version: data?.version ?? 0, updatedBy: data?.updated_by ?? null, updatedAt: data?.updated_at ?? null };
 }
 
 /**

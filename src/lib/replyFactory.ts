@@ -16,6 +16,7 @@ import type { Database, Json } from '@/integrations/supabase/types';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { addDays, istToday } from '@/lib/noticeFacts';
 import { fmtAgo, fmtDate, fmtInr } from '@/lib/noticeFormat';
+import { ChangedMeanwhile, saveIfUnchanged } from '@/lib/live/guardedSave';
 
 type Tables = Database['public']['Tables'];
 type Functions = Database['public']['Functions'];
@@ -189,7 +190,7 @@ export function normaliseFactoryStatus(raw: unknown): ReplyFactoryStatus {
   };
 }
 
-/** Every number on the page; refreshes every 30 s. */
+/** Every number on the page; kept current by the module's live reads (src/lib/live/noticesLive.ts). */
 export function useReplyFactoryStatus() {
   return useQuery({
     queryKey: ['reply-factory-status'],
@@ -198,7 +199,6 @@ export function useReplyFactoryStatus() {
       if (error) throw error;
       return normaliseFactoryStatus(data);
     },
-    refetchInterval: 30_000,
     staleTime: 10_000,
     retry: 1,
   });
@@ -784,18 +784,22 @@ export interface IssueTypePatch {
  * database then prepares again the reply options of every open notice that
  * raises the issue (trg_reply_issue_paras_changed).
  */
+/** A guarded save's refusal in the words of replyWriteErrorWords; a change by someone else passes as it is. */
+const guardedWords = (e: unknown): Error => (e instanceof ChangedMeanwhile ? e
+  : new Error(replyWriteErrorWords(e as { code?: string; message: string })));
+
 export async function saveIssueType(t: IssueType, patch: IssueTypePatch, actor: Actor | null) {
   const positionChanged = (patch.firm_position ?? '') !== (t.firm_position ?? '');
   const reset = positionChanged && t.position_status !== 'proposed';
   const parasChanged = (patch.para_contest ?? '') !== (t.para_contest ?? '') || (patch.para_accept ?? '') !== (t.para_accept ?? '');
-  const { error } = await supabase.from('reply_issue_types').update({
-    firm_position: patch.firm_position,
-    documents: patch.documents,
-    ...(parasChanged ? { para_contest: patch.para_contest, para_accept: patch.para_accept } : {}),
-    updated_by_name: actor?.firstName ?? null,
-    ...(reset ? { position_status: 'proposed', approved_by_name: null, approved_at: null } : {}),
-  }).eq('code', t.code);
-  if (error) throw new Error(replyWriteErrorWords(error));
+  try {
+    await saveIfUnchanged('reply_issue_types', 'code', t.code, { ...t }, { ...patch }, {
+      also: { updated_by_name: actor?.firstName ?? null, ...(reset ? { position_status: 'proposed', approved_by_name: null, approved_at: null } : {}) },
+      byColumn: 'updated_by_name', stamped: true,
+    });
+  } catch (e) {
+    throw guardedWords(e);
+  }
   return { reset, parasChanged };
 }
 
@@ -815,8 +819,15 @@ export async function requestIssueTypeChanges(code: string, actor: Actor | null)
 }
 
 // ── AI reading: settings, agent, audit ─────────────────────────────────────
-export async function saveAiSettings(patch: Partial<AiSettings>, actor: Actor | null): Promise<void> {
+/** With `loaded` (what the form started from), only while nobody else changed the same settings: else ChangedMeanwhile. */
+export async function saveAiSettings(patch: Partial<AiSettings>, actor: Actor | null, loaded?: Partial<AiSettings>): Promise<void> {
   const { id: _id, updated_at: _at, ...rest } = patch;
+  if (loaded) {
+    await saveIfUnchanged('ai_settings', 'id', true, loaded, rest, {
+      also: { updated_by_name: actor?.firstName ?? null }, byColumn: 'updated_by_name', stamped: true,
+    });
+    return;
+  }
   const { error } = await supabase.from('ai_settings').update({ ...rest, updated_by_name: actor?.firstName ?? null }).eq('id', true);
   if (error) throw error;
 }
@@ -1326,10 +1337,10 @@ export async function saveTemplate(t: ReplyTemplate, d: Pick<TemplateDraft, 'tit
   }).eq('key', t.key).eq('version', t.version).select('version');
   if (error) throw new Error(replyWriteErrorWords(error, t.key));
   if (!data?.length) {
-    const { data: now } = await supabase.from('reply_templates').select('version, updated_by_name').eq('key', t.key).maybeSingle();
-    throw new Error(now
-      ? `Someone else saved this template while you were editing it (it is now version ${now.version}${now.updated_by_name ? `, by ${now.updated_by_name}` : ''}). Copy your changes, close it and open it again.`
-      : 'This template is no longer in the app.');
+    const { data: now } = await supabase.from('reply_templates').select('version, updated_by_name, title, summary, stance, forms, body').eq('key', t.key).maybeSingle();
+    if (!now) throw new Error('This template is no longer in the app.');
+    const { updated_by_name: by, ...rest } = now;
+    throw new ChangedMeanwhile(['body'], rest, by);
   }
   return data[0].version;
 }
@@ -1375,13 +1386,15 @@ export function useReplySignature() {
 }
 
 /** Saves the place and the signatory (blank is none: replies then show "[place]" and "Authorised Signatory"). */
-export async function saveReplySignature(sig: ReplySignature, actor: Actor | null): Promise<void> {
+export async function saveReplySignature(sig: ReplySignature, actor: Actor | null, loaded: ReplySignature): Promise<void> {
   const clean = (v: string | null) => (v && v.trim() ? v.trim() : null);
-  const { error } = await supabase.from('notice_settings').update({
-    reply_place: clean(sig.reply_place), reply_signatory: clean(sig.reply_signatory),
-    updated_by: actor?.firstName ?? null, updated_at: new Date().toISOString(),
-  }).eq('id', true);
-  if (error) throw new Error(replyWriteErrorWords(error));
+  try {
+    await saveIfUnchanged('notice_settings', 'id', true, { ...loaded },
+      { reply_place: clean(sig.reply_place), reply_signatory: clean(sig.reply_signatory) },
+      { also: { updated_by: actor?.firstName ?? null, updated_at: new Date().toISOString() } });
+  } catch (e) {
+    throw guardedWords(e);
+  }
 }
 
 // Preview on a notice: notice_reply_context() for the facts, reply_render() for the words.

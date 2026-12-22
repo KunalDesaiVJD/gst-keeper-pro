@@ -9,7 +9,7 @@
  * refuses anyone else). Every change is on the History tab and exports as a
  * working paper through the Reports Hub's Big4 export.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileText, History, Info, Loader2, Lock, Pencil, Plus, SlidersHorizontal, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -36,6 +36,8 @@ import {
   optionLabel, policyOptions, saveClientGroup, setPolicy, useInvalidatePolicies,
   type ClientGroup, type PolicyDef, type PolicyLogRow, type PolicyScope, type PolicyValue, type PolicyValueRow,
 } from '@/lib/policies';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { mergeForm } from '@/lib/liveForm';
 
 interface ClientLite { id: string; name: string; gstin: string | null }
 
@@ -45,11 +47,17 @@ interface PendingChange {
   scopeId: string | null;
   scopeName: string;
   value: PolicyValue | null;
+  /** What this scope held when the change was asked: someone else's newer value is never written over. */
+  before: unknown;
 }
 
 const REASON_MIN = 5;
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** What one scope holds of its own, if anything. */
+const storedValue = (values: PolicyValueRow[], policy: string, scope: PolicyScope, scopeId: string | null) =>
+  values.find((v) => v.policy === policy && v.scope === scope && (v.scope_id ?? null) === (scopeId ?? null));
 
 /** Where a client's value comes from, as the database resolves it (client, group, firm, default). */
 function resolve(def: PolicyDef, values: PolicyValueRow[], groupOf: Map<string, string>, clientId: string | null) {
@@ -104,7 +112,9 @@ const Segmented: React.FC<{ options: string[]; value: string | null; disabled: b
 
 const NumberEditor: React.FC<{ def: PolicyDef; value: number; disabled: boolean; onPick: (v: number) => void }> = ({ def, value, disabled, onPick }) => {
   const [draft, setDraft] = useState(String(value));
-  useEffect(() => setDraft(String(value)), [value]);
+  // A value saved elsewhere shows here, unless another is being typed.
+  const was = useRef(String(value));
+  useEffect(() => { const from = was.current; was.current = String(value); setDraft((d) => (d === from ? String(value) : d)); }, [value]);
   const a = Array.isArray(def.allowed) ? {} : def.allowed;
   const n = Number(draft);
   const ok = draft.trim() !== '' && Number.isInteger(n) && (a.min === undefined || n >= a.min) && (a.max === undefined || n <= a.max);
@@ -126,7 +136,13 @@ const ThresholdEditor: React.FC<{ def: PolicyDef; value: Record<string, unknown>
   const current = typeof value[field] === 'number' ? (value[field] as number) : 0;
   const [draft, setDraft] = useState(current ? String(current) : '');
   const [choosing, setChoosing] = useState<string | null>(null);
-  useEffect(() => { setDraft(current ? String(current) : ''); setChoosing(null); }, [current, choice]);
+  const was = useRef(current ? String(current) : '');
+  useEffect(() => {
+    const from = was.current;
+    was.current = current ? String(current) : '';
+    setDraft((d) => (d === from ? was.current : d));
+    setChoosing(null);
+  }, [current, choice]);
   const shown = choosing ?? choice;
   const n = Number(draft);
   return (
@@ -227,6 +243,12 @@ const ControlsPage: React.FC = () => {
   const [groupId, setGroupId] = useState('');
   const [groupDialog, setGroupDialog] = useState<{ id: string | null; name: string; members: string[]; reason: string } | null>(null);
   const [groupDelete, setGroupDelete] = useState<{ group: ClientGroup; reason: string } | null>(null);
+  // The group as the dialog opened it: its save sends the whole list, so what others changed meanwhile is merged in first.
+  const groupBase = useRef<{ name: string; members: Set<string> } | null>(null);
+  const editGroup = (g: ClientGroup) => {
+    groupBase.current = { name: g.name, members: new Set(g.members) };
+    setGroupDialog({ id: g.id, name: g.name, members: g.members, reason: '' });
+  };
   const invalidatePolicies = useInvalidatePolicies();
   const { isPhoneLayout } = useDevice();
   // Layout state only (v3): the tab in the header, the tiles and the table cards' filters.
@@ -240,8 +262,11 @@ const ControlsPage: React.FC = () => {
   const [histBy, setHistBy] = useState('all');
   const [histRange, setHistRange] = useState('all');
 
-  const reload = useCallback(async () => {
-    setLoadError(null);
+  const loadSeq = useRef(0);
+  // `quiet`: another person's change. A failed read is thrown so it is tried again.
+  const reload = useCallback(async (quiet = false) => {
+    const seq = ++loadSeq.current;
+    if (!quiet) setLoadError(null);
     try {
       const [d, v, g, l, c, can, forms] = await Promise.all([
         loadPolicyDefs(), loadPolicyValues(), loadClientGroups(), loadPolicyLog(),
@@ -249,18 +274,25 @@ const ControlsPage: React.FC = () => {
         canManagePolicies(),
         supabase.from('notice_form_rules' as never).select('form_code, auto_close_reason'),
       ]);
+      if (quiet && (c.error || forms.error)) throw c.error || forms.error;
+      if (seq !== loadSeq.current) return;
       setDefs(d); setValues(v); setGroups(g); setLog(l); setCanEdit(can);
       setClients(((c.data ?? []) as ClientLite[]));
       const fr = ((forms.data ?? []) as unknown as { form_code: string; auto_close_reason: string | null }[])
         .filter((r) => r.auto_close_reason).map((r) => r.form_code);
       setFormItems([...new Set(fr)].sort());
     } catch (e) {
+      if (quiet) throw e;
       setLoadError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  useLiveChanges(['gst_policy_values', 'gst_client_groups', 'gst_client_group_members'], { minGapMs: 2000 }, async (e) => {
+    await reload(true);
+    noteLiveUpdate(e, 'Controls');
+  });
 
   const groupOf = useMemo(() => {
     const m = new Map<string, string>();
@@ -275,13 +307,21 @@ const ControlsPage: React.FC = () => {
 
   const ask = (def: PolicyDef, scope: PolicyScope, scopeId: string | null, scopeName: string, value: PolicyValue | null) => {
     setReason('');
-    setPending({ def, scope, scopeId, scopeName, value });
+    setPending({ def, scope, scopeId, scopeName, value, before: storedValue(values, def.key, scope, scopeId)?.value ?? null });
   };
 
   const confirm = async () => {
     if (!pending) return;
     setSaving(true);
     try {
+      const now = await loadPolicyValues();
+      const held = storedValue(now, pending.def.key, pending.scope, pending.scopeId);
+      if (!sameValue(held?.value, pending.before)) {
+        setValues(now);
+        setPending(null);
+        toast.error(`Nothing was saved: ${held?.set_by_name ?? 'someone else'} changed ${pending.def.label} a moment ago. The latest is shown now; set it again if you still want to.`);
+        return;
+      }
       await setPolicy(pending.def.key, pending.scope, pending.scopeId, pending.value, reason.trim());
       toast.success(`${pending.def.label}: ${pending.value === null ? 'follows the next level again' : describePolicyValue(pending.def, pending.value)} (${pending.scopeName}).`);
       setPending(null);
@@ -298,8 +338,19 @@ const ControlsPage: React.FC = () => {
     if (!groupDialog) return;
     setSaving(true);
     try {
-      const id = await saveClientGroup(groupDialog.id, groupDialog.name.trim(), groupDialog.members, groupDialog.reason.trim());
-      toast.success(`Group "${groupDialog.name.trim()}" saved.`);
+      let send = { name: groupDialog.name, members: new Set(groupDialog.members) };
+      if (groupDialog.id && groupBase.current) {
+        const fresh = (await loadClientGroups()).find((g) => g.id === groupDialog.id);
+        if (!fresh) throw new Error('Nothing was saved: someone else has removed this group.');
+        const theirs = { name: fresh.name, members: new Set(fresh.members) };
+        const m = mergeForm(groupBase.current, send, theirs);
+        groupBase.current = theirs;
+        setGroupDialog({ ...groupDialog, name: m.form.name, members: [...m.form.members] });
+        if (m.clashes.length) throw new Error(`Nothing was saved: someone else renamed this group to "${fresh.name}" meanwhile. Save again to use your name instead.`);
+        send = m.form;
+      }
+      const id = await saveClientGroup(groupDialog.id, send.name.trim(), [...send.members], groupDialog.reason.trim());
+      toast.success(`Group "${send.name.trim()}" saved.`);
       setGroupDialog(null);
       setGroupId(id);
       invalidatePolicies();
@@ -649,11 +700,11 @@ const ControlsPage: React.FC = () => {
               description={`${group.members.length} client${group.members.length === 1 ? '' : 's'} · ${groupDiffer(group.id)} control${groupDiffer(group.id) === 1 ? '' : 's'} differ from the firm`}
               actions={canEdit ? (
                 <div className="flex items-center gap-1">
-                  <Button size="sm" variant="outline" className={WS_BTN} onClick={() => setGroupDialog({ id: group.id, name: group.name, members: group.members, reason: '' })}>
+                  <Button size="sm" variant="outline" className={WS_BTN} onClick={() => editGroup(group)}>
                     <Users className="h-3.5 w-3.5" />Add clients
                   </Button>
                   <RowMenu label={`More actions for ${group.name}`} heading={group.name} items={[
-                    { key: 'edit', label: 'Edit group (name, clients)', icon: <Pencil />, onSelect: () => setGroupDialog({ id: group.id, name: group.name, members: group.members, reason: '' }) },
+                    { key: 'edit', label: 'Edit group (name, clients)', icon: <Pencil />, onSelect: () => editGroup(group) },
                     { key: 'remove', label: 'Remove group…', icon: <Trash2 />, destructive: true, onSelect: () => setGroupDelete({ group, reason: '' }) },
                   ]} />
                 </div>

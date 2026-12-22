@@ -88,7 +88,7 @@ const IssueList: React.FC<{ filter: IssueFilter }> = ({ filter }) => {
   const pageRows = pager.slice(rows);
   return (
     <DrillFrame title={ISSUE_TITLES[filter]} count={q.data ? rows.length : null} closeTo={factoryHref('overview', { show: 'none' })}
-      loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} empty="No issue matches.">
+      loading={q.isLoading} error={q.isLoadingError ? q.error : null} onRetry={() => q.refetch()} empty="No issue matches.">
       {filter === 'unverified' && <p className="text-xs text-foreground/80">Open the notice and confirm each issue against the PDF (the page and quote are on the issue).</p>}
       <ul className="space-y-1.5 md:hidden">
         {pageRows.map((i) => (
@@ -138,7 +138,7 @@ const PortalReadList: React.FC<{ filter: string }> = ({ filter }) => {
   const title = filter === 'portal_applied' ? 'Portal readings that filled empty fields' : "Notices read from the portal's case folder";
   return (
     <DrillFrame title={title} count={q.data ? rows.length : null} closeTo={factoryHref('overview', { show: 'none' })}
-      loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} empty="No portal reading yet.">
+      loading={q.isLoading} error={q.isLoadingError ? q.error : null} onRetry={() => q.refetch()} empty="No portal reading yet.">
       <ul className="space-y-1.5">
         {pager.slice(rows).map((x) => {
           const def = readStateDef(x.status, x.outcome);

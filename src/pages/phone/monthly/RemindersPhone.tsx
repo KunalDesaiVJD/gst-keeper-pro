@@ -4,9 +4,10 @@
 // with Send queued now and Cancel a queued e-mail for a holder of Send client
 // e-mails. Client e-mails go through the outbox, never the portal. Moving a
 // period's dates and the wording stay on the desktop.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { prettyPeriod } from '@/lib/gstReminders';
@@ -34,17 +35,19 @@ const RemindersPhone: React.FC = () => {
   const [names, setNames] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
 
-  const load = useCallback(async () => {
-    const [{ data: outbox }, { data: clients }] = await Promise.all([
+  const load = useCallback(async (quiet = false) => {
+    const [{ data: outbox, error: oe }, { data: clients, error: ce }] = await Promise.all([
       supabase.from('email_outbox')
         .select('id, client_id, to_email, kind, return_type, period_month, subject, status, error, reminder_step, created_at, sent_at')
         .order('created_at', { ascending: false }).limit(400),
       supabase.from('clients').select('id, name'),
     ]);
+    if (quiet && (oe || ce)) throw oe ?? ce;
     setRows((outbox ?? []) as OutboxRow[]);
     setNames(Object.fromEntries((clients ?? []).map((c) => [c.id as string, c.name as string])));
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['email_outbox', 'clients'], { minGapMs: 5_000 }, () => load(true));
 
   const queued = (rows ?? []).filter((r) => r.status === 'pending').length;
   const send = async () => {
@@ -71,14 +74,23 @@ const RemindersPhone: React.FC = () => {
 const DatesView: React.FC = () => {
   const [period, setPeriod] = useState(currentReturnPeriod());
   const [data, setData] = useState<{ standard: StandardScheduleRow[]; plans: PeriodPlanRow[]; sent: ReminderSent[] } | null>(null);
-  useEffect(() => {
-    let live = true;
-    setData(null);
-    Promise.all([loadStandardSchedule(), loadPeriodPlans([period]), loadRemindersFor([period])])
-      .then(([standard, plans, sent]) => { if (live) setData({ standard, plans, sent }); })
-      .catch((e: Error) => { toast.error(`Could not load the reminder dates: ${e.message}`); if (live) setData({ standard: [], plans: [], sent: [] }); });
-    return () => { live = false; };
-  }, [period]);
+  const seq = useRef(0);
+  const load = async (quiet: boolean) => {
+    const mine = ++seq.current;
+    if (!quiet) setData(null);
+    try {
+      const [standard, plans, sent] = await Promise.all([loadStandardSchedule(), loadPeriodPlans([period]), loadRemindersFor([period])]);
+      if (mine === seq.current) setData({ standard, plans, sent });
+    } catch (e) {
+      if (quiet) throw e;
+      if (mine !== seq.current) return;
+      toast.error(`Could not load the reminder dates: ${(e as Error).message}`);
+      setData({ standard: [], plans: [], sent: [] });
+    }
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the period decides
+  useEffect(() => { void load(false); }, [period]);
+  useLiveChanges(['return_reminder_schedules', 'reminder_period_plans', 'email_outbox'], { period, minGapMs: 5_000 }, () => load(true));
   const today = todayIST();
   const cards = useMemo(() => (data ? PLAN_RETURN_TYPES.filter((rt) => returnFiledForPeriod(rt, period))
     .map((rt) => ({ rt, plan: resolvePlan(period, rt, data.standard, data.plans) })) : []), [data, period]);

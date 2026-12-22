@@ -140,7 +140,7 @@ export const LearningTab: React.FC<{ s: ReplyFactoryStatus | undefined }> = ({ s
             <FilterPill label="Teaches" allLabel="All" value={f.chosen} onChange={(v) => set({ chosen: v as Chosen })} options={[]}
               extraOptions={[{ value: 'yes', label: 'Chosen' }, { value: 'no', label: 'Not chosen' }]} />
           </div>
-          {list.error ? <LoadError what="the clients" error={list.error} onRetry={() => list.refetch()} />
+          {list.isLoadingError ? <LoadError what="the clients" error={list.error} onRetry={() => list.refetch()} />
             : list.isLoading ? <Skeleton className="h-48 w-full" />
             : !rows.length ? (
               <EmptyBox className="p-4">{l?.responses ? 'No client matches these filters.' : 'No response has been read yet. Replies are read once AI is switched on (AI tab).'}</EmptyBox>
@@ -223,7 +223,7 @@ const ClientResponses: React.FC<{ clientId: string; canEdit: boolean; actor: str
     catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
   };
   if (q.isLoading) return <Skeleton className="h-24 w-full" />;
-  if (q.error) return <LoadError what="the responses" error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isLoadingError) return <LoadError what="the responses" error={q.error} onRetry={() => q.refetch()} />;
   const rows = q.data ?? [];
   if (!rows.length) return <EmptyBox className="p-3">No response.</EmptyBox>;
   return (
@@ -264,7 +264,7 @@ const PairsSheet: React.FC<{ response: LearningResponse | null; canEdit: boolean
         <p className="text-xs text-muted-foreground">{response?.client_name} · {[response?.form_code, response?.notice_ref].filter(Boolean).join(' · ')} · {RESPONSE_SOURCE[response?.source ?? ''] ?? response?.source}</p>
         <div className="mt-3 space-y-2">
           {pairs.isLoading ? <Skeleton className="h-40 w-full" />
-            : pairs.error ? <LoadError what="the pairs" error={pairs.error} onRetry={() => pairs.refetch()} />
+            : pairs.isLoadingError ? <LoadError what="the pairs" error={pairs.error} onRetry={() => pairs.refetch()} />
             : !(pairs.data ?? []).length ? <EmptyBox className="p-4">{response?.status === 'done' ? 'No paragraph pairs were found in this response.' : 'This response has not been read yet.'}</EmptyBox>
             : (pairs.data ?? []).map((p) => (
               <div key={p.id} className={cn('space-y-1.5 rounded-md border p-2.5', !p.included && 'opacity-70')}>

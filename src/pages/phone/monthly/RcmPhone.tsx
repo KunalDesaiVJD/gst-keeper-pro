@@ -3,8 +3,9 @@
 // GSTR-3B 3.1(d) and 4A(3) read), the open month first; a month opens its
 // expense heads. A month is locked once its GSTR-3B is Filed. Entering and
 // saving the year's grid stays on the desktop.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useClient } from '@/contexts/ClientContext';
 import { useMonth } from '@/contexts/MonthContext';
 import { EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList } from '@/components/phone';
@@ -40,20 +41,22 @@ const RcmPhone: React.FC = () => {
   const [filed, setFiled] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<string | null>(null);
 
-  useEffect(() => {
+  const seq = useRef(0);
+  const load = useCallback(async (quiet = false) => {
     if (!selectedClientId) return;
-    let live = true;
-    setRows(null);
-    void Promise.all([
+    const mine = ++seq.current;
+    if (!quiet) setRows(null);
+    const [r, f] = await Promise.all([
       supabase.from('rcm_data').select('particulars, rate, supply_type, month, taxable_value, cgst_2_5, cgst_9, sgst_2_5, sgst_9, igst_5, igst_18').eq('client_id', selectedClientId).eq('financial_year', fy).order('particulars'),
       supabase.from('filing_status').select('period_month, status').eq('client_id', selectedClientId).in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']).in('period_month', months.map((m) => m.mmyyyy)),
-    ]).then(([r, f]) => {
-      if (!live) return;
-      setRows((r.data ?? []) as RcmRow[]);
-      setFiled(new Set(((f.data ?? []) as { period_month: string; status: string }[]).filter((x) => x.status === 'Filed').map((x) => shortMonth(x.period_month))));
-    });
-    return () => { live = false; };
+    ]);
+    if (mine !== seq.current) return;
+    if (quiet && (r.error || f.error)) throw r.error || f.error;
+    setRows((r.data ?? []) as RcmRow[]);
+    setFiled(new Set(((f.data ?? []) as { period_month: string; status: string }[]).filter((x) => x.status === 'Filed').map((x) => shortMonth(x.period_month))));
   }, [selectedClientId, fy, months]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['rcm_data', 'filing_status'], { clientId: selectedClientId, fy }, () => load(true));
 
   const byMonth = useMemo(() => {
     const m = new Map<string, { heads: number; taxable: number; tax: number }>();

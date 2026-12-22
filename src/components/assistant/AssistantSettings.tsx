@@ -16,6 +16,7 @@ import { KpiStrip, TableCard } from '@/components/page';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR, WS_TR_TOTAL } from '@/components/workspace/theme';
 import { useAuth } from '@/contexts/AuthContext';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
 import { supabase } from '@/integrations/supabase/client';
 import { renderReportToExcel, type ReportTable } from '@/utils/allClientsReports';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
@@ -64,6 +65,13 @@ const AssistantSettings: React.FC = () => {
     })();
     return () => { live = false; };
   }, [isAdmin, user?.userId]);
+
+  useLiveChanges(['assistant_settings'], {}, async (e) => {
+    const { data, error } = await supabase.from('assistant_settings' as never).select('enabled, allow_fill').maybeSingle();
+    if (error) throw error;
+    if (data) setSettings(data as { enabled: boolean; allow_fill: boolean });
+    noteLiveUpdate(e, 'Assistant settings');
+  });
 
   const months = useMemo(() => [...new Set(rows.map((r) => r.month))].sort().reverse(), [rows]);
   const shown = useMemo(() => {

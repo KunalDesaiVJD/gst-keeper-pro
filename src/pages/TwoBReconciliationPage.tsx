@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useDevice } from '@/lib/device';
 import TwoBPhone from '@/pages/phone/monthly/TwoBPhone';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { touched } from '@/lib/liveTouched';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
@@ -174,6 +175,8 @@ const TwoBReconciliationDesktop: React.FC = () => {
   const shownRowsRef = useRef<Map<string, BillRecord>>(new Map());
   // The live handler's way in for the changes heard during a Save.
   const liveKickRef = useRef<((changes: LedgerChange[]) => void) | null>(null);
+  /** Reads the month and hears each difference from the rows shown. */
+  const compareRef = useRef<(() => Promise<void>) | null>(null);
   const [isLocked, setIsLocked] = useState(false);
   // Prior month (docs §13), as the database reads it (twob_month_state).
   const [monthState, setMonthState] = useState<TwobMonthState>(OPEN_MONTH);
@@ -347,7 +350,7 @@ const TwoBReconciliationDesktop: React.FC = () => {
   }, []);
 
   // Fetch clients - filtered for client role
-  const fetchClients = useCallback(async () => {
+  const fetchClients = useCallback(async (quiet = false) => {
     let query = supabase
       .from('clients')
       .select('id, name, gstin, registration_date, registration_type, liberal_2b_reconciliation')
@@ -362,6 +365,7 @@ const TwoBReconciliationDesktop: React.FC = () => {
     const { data, error } = await query;
     
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching clients:', error);
       return;
     }
@@ -433,8 +437,31 @@ const TwoBReconciliationDesktop: React.FC = () => {
     setLedgerChanged(false);
   }, [selectedClientId, selectedMonth]);
 
+  // Whether the month was filed, reopened or unlocked meanwhile: its lock and
+  // state follow, the rows and any edits stay as they are.
+  const refreshMonthState = async () => {
+    const client = selectedClientId;
+    const month = selectedMonth;
+    if (!client || !month) return;
+    const seq = loadSeq.current;
+    const [filing, state] = await Promise.all([
+      supabase.from('filing_status').select('is_locked').eq('client_id', client).eq('period_month', month)
+        .in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']).eq('status', 'Filed').maybeSingle(),
+      fetchTwobMonthState(client, month),
+    ]);
+    if (filing.error) throw filing.error;
+    const follows = state.isPrior ? await fetchNibFollows2B(client, month) : new Set<string>();
+    if (seq !== loadSeq.current || selectionRef.current.client !== client || selectionRef.current.month !== month) return;
+    // The rows' own lock follows with the rows (the comparison above).
+    if (filing.data?.is_locked) setIsLocked(true);
+    setMonthState(state);
+    setNibFollows2B(follows);
+  };
+
   // Fetch version history
-  const fetchVersions = useCallback(async () => {
+  const versionsSeq = useRef(0);
+  const fetchVersions = useCallback(async (quiet = false) => {
+    const seq = ++versionsSeq.current;
     if (!selectedClientId || !selectedMonth) {
       setVersions([]);
       setLastSavedInfo(null);
@@ -448,7 +475,9 @@ const TwoBReconciliationDesktop: React.FC = () => {
       .eq('period_month', selectedMonth)
       .order('version_number', { ascending: false });
 
+    if (seq !== versionsSeq.current) return; // another month, or a newer read, answers
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching versions:', error);
       return;
     }
@@ -497,6 +526,7 @@ const TwoBReconciliationDesktop: React.FC = () => {
         actionType: (v as any).action_type || 'SAVE',
         restoredFromVersionId: (v as any).restored_from_version_id || undefined,
       }));
+      if (seq !== versionsSeq.current) return;
       setVersions(formattedVersions);
       
       // Set last saved info from the most recent version
@@ -552,8 +582,9 @@ const TwoBReconciliationDesktop: React.FC = () => {
   // never over unsaved edits or pending deletes (the banner instead); during
   // a Save, kept and looked at again when it ends (round 4); otherwise one
   // reload per burst (an import writes many rows) and one note. A change to
-  // another month or client is ignored. A delete carries only its row id,
-  // so deletes are heard unfiltered and kept when they name a row shown.
+  // another month or client is ignored. The live signal (docs/LIVE_UPDATES.md)
+  // names no row, so the month is read and compared with the rows shown, and
+  // each difference is heard as a change of its own.
   useEffect(() => {
     if (!selectedClientId || !selectedMonth) return;
     const clientId = selectedClientId;
@@ -591,29 +622,20 @@ const TwoBReconciliationDesktop: React.FC = () => {
       hear([change], 400);
     };
     liveKickRef.current = (changes) => hear(changes, 0);
-    const channel = supabase
-      .channel(`2b-reconciliation-${clientId}-${period}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bills_not_in_2b', filter: `client_id=eq.${clientId}` }, onChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'bills_not_in_books', filter: `client_id=eq.${clientId}` }, onChange)
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'bills_not_in_2b' }, onChange)
-      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'bills_not_in_books' }, onChange)
-      .subscribe();
-
-    // Realtime no longer delivers under the session-gated RLS (20261217100000):
-    // every 20 s the month is read and compared with the rows the page shows,
-    // and each difference is heard as the change realtime would have sent,
-    // through onChange above (so: never a reload over unsaved edits or
-    // pending deletes, the banner instead; during a Save, kept for its end).
+    // Every difference goes through onChange above (so: never a reload over
+    // unsaved edits or pending deletes, the banner instead). While a Save
+    // runs it throws, and the hook asks again.
     let stopped = false;
-    const stopPoll = startLivePoll(async () => {
-      if (savingRef.current) return;
+    compareRef.current = async () => {
+      if (savingRef.current) throw new Error('2B Reconciliation is being saved; compared again after it.');
       const [res2B, resBooks] = await Promise.all([
         supabase.from('bills_not_in_2b').select('*').eq('client_id', clientId).eq('period_month', period),
         supabase.from('bills_not_in_books').select('*').eq('client_id', clientId).eq('period_month', period),
       ]);
       if (res2B.error) throw res2B.error;
       if (resBooks.error) throw resBooks.error;
-      if (stopped || savingRef.current) return;
+      if (stopped) return;
+      if (savingRef.current) throw new Error('2B Reconciliation is being saved; compared again after it.');
       const shown = shownRowsRef.current;
       const now = [...(res2B.data || []), ...(resBooks.data || [])] as unknown as Record<string, unknown>[];
       const changes: LedgerChange[] = [];
@@ -628,17 +650,27 @@ const TwoBReconciliationDesktop: React.FC = () => {
         if (!present.has(id)) changes.push({ eventType: 'DELETE', new: null, old: { id } });
       }
       changes.forEach(onChange);
-    }, LIVE_POLL.working);
+    };
 
     return () => {
       stopped = true;
-      stopPoll();
+      compareRef.current = null;
       if (timer) clearTimeout(timer);
       liveKickRef.current = null;
       heardDuringSaveRef.current = [];
-      supabase.removeChannel(channel);
     };
   }, [selectedClientId, selectedMonth, fetchBillsData, fetchVersions]);
+  useLiveChanges(
+    ['bills_not_in_2b', 'bills_not_in_books', 'filing_status', 'twob_ever_filed', 'twob_versions', 'clients'],
+    { clientId: selectedClientId, period: selectedMonth, enabled: !!selectedClientId, minGapMs: 3_000 },
+    async (e) => {
+      // Before the first load has landed there is nothing to compare with.
+      if (touched(e, 'bills_not_in_2b', 'bills_not_in_books')) await compareRef.current?.();
+      if (touched(e, 'clients')) await fetchClients(true);
+      if (touched(e, 'twob_versions')) await fetchVersions(true);
+      if (touched(e, 'filing_status', 'twob_ever_filed')) await refreshMonthState();
+    },
+  );
 
   // A Save ends: the changes heard while it ran are looked at again, against
   // the month as the Save reloaded it (or as loaded, when nothing was

@@ -223,7 +223,7 @@ const AllClientsDrc03Desktop: React.FC = () => {
 
       {ledger.data && <KpiStrip items={tiles} activeKey={tileKey} onSelect={onTile} />}
 
-      {ledger.error ? (
+      {ledger.isLoadingError ? (
         <InfoBanner tone="warn" lead="Couldn't load the DRC-03 payments."
           action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => ledger.refetch()}>Retry</Button>}>
           {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}

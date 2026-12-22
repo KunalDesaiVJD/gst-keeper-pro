@@ -38,6 +38,9 @@ import { CHARGE_HEAD_LABEL, formatCarpet } from '@/utils/builderRates';
 import BulkAddUnitsDialog from '@/components/builder/BulkAddUnitsDialog';
 import BulkOpeningBalancesDialog, { type BulkOpeningUnit } from '@/components/builder/BulkOpeningBalancesDialog';
 import { useDevice } from '@/lib/device';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { allOk, changedColumns, changedElsewhereMsg, guardedUpdate, sameValue, useLiveForm, useReadChange } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { BuilderProjectPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 interface ProjectRow {
@@ -120,6 +123,32 @@ const emptyUnitForm = {
   sell_after_completion: false,
 };
 
+/** A unit as its form holds it. */
+const unitFormOf = (u: UnitRow) => ({
+  unit_no: u.unit_no,
+  group_id: u.group_id || '',
+  unit_type: u.unit_type,
+  // Strip float noise (38.730000000000004 → 38.73) without rounding real decimals.
+  carpet_area_sqm: u.carpet_area_sqm == null ? '' : String(parseFloat(Number(u.carpet_area_sqm).toFixed(6))),
+  base_consideration: String(u.base_consideration ?? ''),
+  status: u.status,
+  onboarding_status: u.onboarding_status || ('LIVE' as OnboardingStatus),
+  sell_after_completion: !!u.sell_after_completion,
+});
+const sortCharges = (list: UnitCharge[]) => [...list].sort((a, b) => a.charge_head.localeCompare(b.charge_head));
+const chargesOf = (rows: ChargeRow[] | undefined): UnitCharge[] => sortCharges((rows || []).map((c) => ({
+  charge_head: c.charge_head, amount: Number(c.amount) || 0, include_override: c.include_override,
+})));
+const openingFormOf = (o: OpeningRow) => ({
+  as_at_date: o.as_at_date,
+  agreement_value: String(o.agreement_value ?? ''),
+  cumulative_receipts: String(o.cumulative_receipts ?? ''),
+  cumulative_value_taxed: String(o.cumulative_value_taxed ?? ''),
+  cumulative_cgst: String(o.cumulative_cgst ?? ''),
+  cumulative_sgst: String(o.cumulative_sgst ?? ''),
+  cumulative_tds_194ia: String(o.cumulative_tds_194ia ?? ''),
+});
+
 const emptyOpeningForm = {
   as_at_date: '',
   agreement_value: '',
@@ -178,50 +207,87 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
   const canEditUnits = canManageBuilderUnits();
   const canEditProject = canManageBuilderProjects();
 
-  const load = useCallback(async () => {
-    if (!projectId) return;
-    setIsLoading(true);
+  // ── Another person's change while this page or one of its forms is open ────
+  // The rows as last read are what a save is guarded on; what is typed in an
+  // open form is merged with theirs, never replaced (src/lib/liveForm.ts).
+  const loadSeq = useRef(0);
+  const isNew = useReadChange();
+  const openUnit = useRef<{ unit: UnitRow; charges: UnitCharge[] } | null>(null);
+  const openOpeningRow = useRef<{ unitId: string; row: OpeningRow | null } | null>(null);
+  const unitWhole = useMemo(() => ({ ...unitForm, charges: sortCharges(unitCharges) }), [unitForm, unitCharges]);
+  const unitLive = useLiveForm(unitWhole, ({ charges: c, ...f }) => { setUnitForm(f); setUnitCharges(c); });
+  const openingLive = useLiveForm(openingForm, setOpeningForm);
+  const { arrived: unitArrived, loaded: unitLoaded } = unitLive;
+  const { arrived: openingArrived, loaded: openingLoaded } = openingLive;
+
+  // `quiet`: another person's change. No spinner; a failed read is thrown so it
+  // is tried again. True when it brought anything new for this project.
+  const load = useCallback(async (quiet = false, who: string | null = null): Promise<boolean> => {
+    if (!projectId) return false;
+    const seq = ++loadSeq.current;
+    if (!quiet) setIsLoading(true);
     try {
       const { data: proj, error } = await supabase
         .from('builder_projects').select('*').eq('id', projectId).maybeSingle();
       if (error) throw error;
-      if (!proj) { toast.error('Project not found'); navigate('/builder-projects'); return; }
+      if (seq !== loadSeq.current) return false;
+      if (!proj) { toast.error(quiet ? 'This project was deleted by someone else' : 'Project not found'); navigate('/builder-projects'); return false; }
       const p = proj as unknown as ProjectRow;
-      setProject(p);
 
-      const [{ data: grp }, { data: unt }, { data: st }] = await Promise.all([
+      const [{ data: grp }, { data: unt }, { data: st }] = allOk(await Promise.all([
         supabase.from('builder_project_groups').select('*').eq('project_id', projectId).order('sort_order').order('name'),
         supabase.from('builder_units').select('*').eq('project_id', projectId).order('sort_order').order('unit_no'),
-        fetchBuilderSettings(p.client_id).then((s) => ({ data: s })),
-      ]);
-      setGroups((grp || []) as unknown as GroupRow[]);
+        fetchBuilderSettings(p.client_id, true).then((s) => ({ data: s })),
+      ]));
       const unitRows = (unt || []) as unknown as UnitRow[];
-      setUnits(unitRows);
-      setSettings(st as ChargeInclusionSettings);
+      const cmap: Record<string, ChargeRow[]> = {};
+      const omap: Record<string, OpeningRow> = {};
 
       const ids = unitRows.map((u) => u.id);
       if (ids.length) {
-        const [{ data: chg }, { data: opn }] = await Promise.all([
+        const [{ data: chg }, { data: opn }] = allOk(await Promise.all([
           supabase.from('builder_unit_charges').select('*').in('unit_id', ids),
           supabase.from('builder_opening_balances').select('*').in('unit_id', ids),
-        ]);
-        const cmap: Record<string, ChargeRow[]> = {};
+        ]));
         ((chg || []) as unknown as ChargeRow[]).forEach((c) => {
           (cmap[c.unit_id] ||= []).push(c);
         });
-        setCharges(cmap);
-        const omap: Record<string, OpeningRow> = {};
         ((opn || []) as unknown as OpeningRow[]).forEach((o) => { omap[o.unit_id] = o; });
-        setOpenings(omap);
-      } else {
-        setCharges({}); setOpenings({});
       }
+      if (seq !== loadSeq.current) return false;
+      const moved = isNew([p, grp, unt, st, cmap, omap]);
+      if (quiet && !moved) return false;
+      setProject(p);
+      setGroups((grp || []) as unknown as GroupRow[]);
+      setUnits(unitRows);
+      setSettings(st as ChargeInclusionSettings);
+      setCharges(cmap);
+      setOpenings(omap);
+      const u = openUnit.current && unitRows.find((x) => x.id === openUnit.current?.unit.id);
+      if (u) {
+        const c = chargesOf(cmap[u.id]);
+        openUnit.current = { unit: u, charges: c };
+        unitArrived({ ...unitFormOf(u), charges: c }, who);
+      }
+      const o = openOpeningRow.current;
+      if (o && omap[o.unitId]) {
+        openOpeningRow.current = { unitId: o.unitId, row: omap[o.unitId] };
+        openingArrived(openingFormOf(omap[o.unitId]), who);
+      }
+      return moved;
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load project: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, [projectId, navigate]);
+  }, [projectId, navigate, isNew, unitArrived, openingArrived]);
+
+  useLiveChanges(['builder_projects', 'builder_project_groups', 'builder_units', 'builder_unit_charges', 'builder_opening_balances', 'builder_client_settings'],
+    { clientId: project?.client_id, enabled: !!projectId, minGapMs: 3000 }, async (e) => {
+      if (await load(true, whoChanged(e.changes))) noteLiveUpdate(e, 'Units');
+    });
 
   useEffect(() => { void load(); }, [load]);
 
@@ -329,20 +395,11 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
 
   const openEditUnit = async (u: UnitRow) => {
     setEditingUnit(u);
-    setUnitForm({
-      unit_no: u.unit_no,
-      group_id: u.group_id || '',
-      unit_type: u.unit_type,
-      // Strip float noise (38.730000000000004 → 38.73) without rounding real decimals.
-      carpet_area_sqm: u.carpet_area_sqm == null ? '' : String(parseFloat(Number(u.carpet_area_sqm).toFixed(6))),
-      base_consideration: String(u.base_consideration ?? ''),
-      status: u.status,
-      onboarding_status: u.onboarding_status || 'LIVE',
-      sell_after_completion: !!u.sell_after_completion,
-    });
-    setUnitCharges((charges[u.id] || []).map((c) => ({
-      charge_head: c.charge_head, amount: Number(c.amount) || 0, include_override: c.include_override,
-    })));
+    const stored = chargesOf(charges[u.id]);
+    openUnit.current = { unit: u, charges: stored };
+    unitLoaded({ ...unitFormOf(u), charges: stored });
+    setUnitForm(unitFormOf(u));
+    setUnitCharges(stored);
     setUnitHasActivity(null); // unknown while the check below is in flight
     setUnitDialog(true);
 
@@ -436,9 +493,12 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
     });
   };
 
+  const closeUnit = () => { openUnit.current = null; unitLoaded(null); setUnitDialog(false); };
+
   const handleSaveUnit = async () => {
     if (!projectId) return;
     if (!unitForm.unit_no.trim()) { toast.error('Unit number is required'); return; }
+    if (editingUnit && unitLive.clash) { toast.error('Someone else changed this unit. Choose at the top of the form first.'); return; }
     setIsSaving(true);
     try {
       const payload = {
@@ -456,8 +516,18 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
 
       let unitId = editingUnit?.id;
       if (editingUnit) {
-        const { error } = await supabase.from('builder_units').update(payload).eq('id', editingUnit.id);
-        if (error) throw error;
+        // Only what was changed here, and only while the unit (and its charges) still hold what was loaded.
+        const open = openUnit.current;
+        const { data: nowRows, error: cErr } = await supabase.from('builder_unit_charges').select('*').eq('unit_id', editingUnit.id);
+        if (cErr) throw cErr;
+        const row = open?.unit ?? editingUnit;
+        const { updated_by, ...values } = payload;
+        const same = sameValue(chargesOf(nowRows as unknown as ChargeRow[]), open?.charges ?? []);
+        if (!same || !await guardedUpdate('builder_units', { id: editingUnit.id }, changedColumns(row, values), row, { updated_by })) {
+          await load(true);
+          toast.error(changedElsewhereMsg(`unit ${editingUnit.unit_no}`));
+          return;
+        }
       } else {
         const { data, error } = await supabase
           .from('builder_units')
@@ -469,9 +539,13 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
       if (!unitId) throw new Error('Unit id missing after save');
 
       // Charges are replaced wholesale — simpler than diffing, and the set is small.
-      await supabase.from('builder_unit_charges').delete().eq('unit_id', unitId);
       const toInsert = unitCharges.filter((c) => (Number(c.amount) || 0) > 0);
-      if (toInsert.length) {
+      const chargesMoved = !editingUnit || !sameValue(sortCharges(toInsert), openUnit.current?.charges ?? []);
+      if (chargesMoved) {
+        const { error } = await supabase.from('builder_unit_charges').delete().eq('unit_id', unitId);
+        if (error) throw error;
+      }
+      if (chargesMoved && toInsert.length) {
         const { error } = await supabase.from('builder_unit_charges').insert(
           toInsert.map((c) => ({
             unit_id: unitId,
@@ -485,7 +559,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
 
       await recordClassification(unitId, formClassification, 'VALUE_CHANGE');
       toast.success(editingUnit ? 'Unit updated' : 'Unit created');
-      setUnitDialog(false);
+      closeUnit();
       await load();
     } catch (e) {
       toast.error(`Could not save unit: ${(e as Error).message}`);
@@ -538,30 +612,27 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
     const existing = openings[u.id];
     const cls = classifyStored(u);
     setOpeningUnit(u);
-    setOpeningForm(existing ? {
-      as_at_date: existing.as_at_date,
-      agreement_value: String(existing.agreement_value ?? ''),
-      cumulative_receipts: String(existing.cumulative_receipts ?? ''),
-      cumulative_value_taxed: String(existing.cumulative_value_taxed ?? ''),
-      cumulative_cgst: String(existing.cumulative_cgst ?? ''),
-      cumulative_sgst: String(existing.cumulative_sgst ?? ''),
-      cumulative_tds_194ia: String(existing.cumulative_tds_194ia ?? ''),
-    } : {
+    const f = existing ? openingFormOf(existing) : {
       ...emptyOpeningForm,
       as_at_date: project?.opening_cutoff_date || '',
       agreement_value: String(cls.gross.gross || ''),
-    });
+    };
+    openOpeningRow.current = { unitId: u.id, row: existing ?? null };
+    openingLoaded(f);
+    setOpeningForm(f);
     setOpeningDialog(true);
   };
+
+  const closeOpening = () => { openOpeningRow.current = null; openingLoaded(null); setOpeningDialog(false); };
 
   const handleSaveOpening = async () => {
     if (!openingUnit) return;
     if (!openingForm.as_at_date) { toast.error('As-at date is required'); return; }
+    if (openingLive.clash) { toast.error('Someone else changed this opening balance. Choose at the top of the form first.'); return; }
     setIsSaving(true);
     try {
       const cls = classifyStored(openingUnit);
-      const { error } = await supabase.from('builder_opening_balances').upsert({
-        unit_id: openingUnit.id,
+      const values = {
         as_at_date: openingForm.as_at_date,
         agreement_value: parseFloat(openingForm.agreement_value) || 0,
         cumulative_receipts: parseFloat(openingForm.cumulative_receipts) || 0,
@@ -571,9 +642,22 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
         cumulative_tds_194ia: parseFloat(openingForm.cumulative_tds_194ia) || 0,
         is_affordable_at_opening: cls.affordable.isAffordable,
         rate_code_at_opening: cls.rateCode,
-        updated_by: user?.id ?? null,
-      }, { onConflict: 'unit_id' });
-      if (error) throw error;
+      };
+      // An opening balance on record is changed only while it holds what was
+      // loaded; a new one is refused when someone else has just added it.
+      const row = openOpeningRow.current?.row;
+      let saved = true;
+      if (row) {
+        saved = await guardedUpdate('builder_opening_balances', { unit_id: openingUnit.id }, changedColumns(row, values), row, { updated_by: user?.id ?? null });
+      } else {
+        const { error } = await supabase.from('builder_opening_balances').insert({ unit_id: openingUnit.id, ...values, updated_by: user?.id ?? null });
+        if (error?.code === '23505') saved = false; else if (error) throw error;
+      }
+      if (!saved) {
+        await load(true);
+        toast.error(changedElsewhereMsg(`the opening balance of ${openingUnit.unit_no}`));
+        return;
+      }
       toast.success('Opening balance saved');
       // This balance may prove the unit was booked before a dastavej/BU
       // cut-off that already froze it Schedule III, before this existed to
@@ -586,7 +670,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
           }
         })
         .catch(() => { /* best-effort; the manual BU Events page remains the fallback */ });
-      setOpeningDialog(false);
+      closeOpening();
       await load();
     } catch (e) {
       toast.error(`Could not save: ${(e as Error).message}`);
@@ -892,7 +976,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
           isRrep={rrep.isRrep}
           settings={settings}
           existingUnitNos={units.map((u) => u.unit_no)}
-          onSaved={load}
+          onSaved={async () => { await load(); }}
         />
       )}
 
@@ -901,10 +985,10 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
         onOpenChange={setBulkOpeningDialog}
         units={bulkOpeningUnits}
         defaultAsAtDate={project?.opening_cutoff_date ?? null}
-        onSaved={load}
+        onSaved={async () => { await load(); }}
       />
 
-      <Dialog open={unitDialog} onOpenChange={setUnitDialog}>
+      <Dialog open={unitDialog} onOpenChange={(o) => { if (!o) closeUnit(); }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingUnit ? `Edit unit ${editingUnit.unit_no}` : 'Add unit'}</DialogTitle>
@@ -913,6 +997,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
               follows the client's setup elections.
             </DialogDescription>
           </DialogHeader>
+          <ChangedElsewhere clash={unitLive.clash} what="This unit" onLatest={unitLive.takeLatest} onKeep={unitLive.keepMine} />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -1090,7 +1175,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setUnitDialog(false)}>Cancel</Button>
+            <Button variant="outline" onClick={closeUnit}>Cancel</Button>
             <Button onClick={handleSaveUnit} disabled={isSaving}>
               {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               {editingUnit ? 'Save changes' : 'Add unit'}
@@ -1168,7 +1253,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
       </Dialog>
 
       {/* ── Opening balance dialog ───────────────────────────────────────── */}
-      <Dialog open={openingDialog} onOpenChange={setOpeningDialog}>
+      <Dialog open={openingDialog} onOpenChange={(o) => { if (!o) closeOpening(); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Opening balance — {openingUnit?.unit_no}</DialogTitle>
@@ -1177,6 +1262,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
               the BU differential deducts from — enter the value offered to tax, not the money received.
             </DialogDescription>
           </DialogHeader>
+          <ChangedElsewhere clash={openingLive.clash} what="This opening balance" onLatest={openingLive.takeLatest} onKeep={openingLive.keepMine} />
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="sm:col-span-2">
@@ -1231,7 +1317,7 @@ const BuilderProjectDetailPageDesktop: React.FC<Props> = ({ focusUnitId, focusAc
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpeningDialog(false)}>Cancel</Button>
+            <Button variant="outline" onClick={closeOpening}>Cancel</Button>
             <Button onClick={handleSaveOpening} disabled={isSaving}>
               {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save

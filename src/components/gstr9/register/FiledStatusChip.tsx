@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { CloudDownload, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ANNUAL_PULL_NOT_LOCKED, filingVerdict } from '@/lib/gstr9/filedStatus';
@@ -24,6 +25,7 @@ export const FiledStatusChip: React.FC = () => {
     try { setFilings(await loadAnnualFilings(financialYear, client.id)); } catch { /* the chip stays as it was */ }
   }, [financialYear, client.id]);
   useEffect(() => { setFilings(new Map()); void reload(); }, [reload]);
+  useLiveChanges(['gst_filed_returns'], { clientId: client.id, own: true, minGapMs: 10_000 }, reload);
   const pull = useAnnualStatusPull(financialYear, filings, reload);
 
   if (!result) return null;

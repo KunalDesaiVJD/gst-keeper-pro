@@ -22,6 +22,7 @@ import ManageMastersPage from '@/pages/ManageMastersPage';
 import UserControlPage, { USER_CONTROL_TABS, type UserControlTab } from '@/pages/UserControlPage';
 import RemindersPage from '@/pages/RemindersPage';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 
@@ -70,16 +71,18 @@ const SettingsPage: React.FC = () => {
   const [resetRequests, setResetRequests] = useState<PasswordResetRequest[]>([]);
   const [isLoadingRequests, setIsLoadingRequests] = useState(false);
 
-  const fetchEmployees = useCallback(async () => {
+  // `quiet` (both): another person's change; a failed read is thrown so it is tried again.
+  const fetchEmployees = useCallback(async (quiet = false) => {
     try {
-      const { data: profiles } = await supabase
+      const { data: profiles, error: pErr } = await supabase
         .from('profiles')
         .select('id, user_id, first_name');
 
-      const { data: roles } = await supabase
+      const { data: roles, error: rErr } = await supabase
         .from('user_roles')
         .select('user_id, role');
 
+      if (quiet && (pErr || rErr)) throw pErr || rErr;
       if (profiles && roles) {
         const employeeList = profiles
           .map(profile => {
@@ -96,12 +99,13 @@ const SettingsPage: React.FC = () => {
         setEmployees(employeeList);
       }
     } catch (error) {
+      if (quiet) throw error;
       console.error('Error fetching employees:', error);
     }
   }, []);
 
-  const fetchResetRequests = useCallback(async () => {
-    setIsLoadingRequests(true);
+  const fetchResetRequests = useCallback(async (quiet = false) => {
+    if (!quiet) setIsLoadingRequests(true);
     try {
       const { data, error } = await supabase
         .from('password_reset_requests')
@@ -113,12 +117,14 @@ const SettingsPage: React.FC = () => {
       // Staff requests only: a client's request is handled on the Dashboard
       // (Reset password), where every staff member can act on it.
       const ids = [...new Set((data || []).map((r) => r.user_id))];
-      const { data: clientRows } = ids.length
+      const { data: clientRows, error: cErr } = ids.length
         ? await supabase.from('clients').select('id').in('id', ids)
-        : { data: [] as { id: string }[] };
+        : { data: [] as { id: string }[], error: null };
+      if (quiet && cErr) throw cErr;
       const clientIds = new Set((clientRows || []).map((c) => c.id));
       setResetRequests((data || []).filter((r) => !clientIds.has(r.user_id)));
     } catch (error) {
+      if (quiet) throw error;
       console.error('Error fetching reset requests:', error);
     } finally {
       setIsLoadingRequests(false);
@@ -131,6 +137,10 @@ const SettingsPage: React.FC = () => {
       fetchResetRequests();
     }
   }, [canManageEmployees, fetchEmployees, fetchResetRequests]);
+
+  const staffManager = canManageEmployees();
+  useLiveChanges(['profiles', 'user_roles'], { enabled: staffManager, minGapMs: 5000 }, () => fetchEmployees(true));
+  useLiveChanges(['password_reset_requests'], { enabled: staffManager }, () => fetchResetRequests(true));
 
   const handleChangeOwnPassword = async (e: React.FormEvent) => {
     e.preventDefault();

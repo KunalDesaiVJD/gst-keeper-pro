@@ -3,6 +3,7 @@ import { Link, Outlet, Navigate, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './ErrorBoundary';
 import { lazyWithReload } from '@/lib/chunkReload';
 import { useAuth } from '@/contexts/AuthContext';
+import { liveStore } from '@/lib/live/liveClient';
 import Sidebar, { SidebarContents } from './Sidebar';
 import NotificationBell from '@/components/notices/NotificationBell';
 import SearchPalette from '@/components/notices/SearchPalette';
@@ -69,6 +70,9 @@ const MainLayout: React.FC = () => {
   // A newer build was deployed while this tab was open: its old page files are
   // gone, so the next page change loads the new build in full (buildVersion.ts).
   useEffect(() => { installBuildWatcher(); }, []);
+  // Live updates: listens while someone is signed in (never for the seller's login, which holds no client data).
+  const liveFor = user && user.role !== 'superadmin' ? user.id : null;
+  useEffect(() => (liveFor ? liveStore.start() : undefined), [liveFor]);
   const firstPath = useRef(true);
   useEffect(() => {
     if (firstPath.current) { firstPath.current = false; return; }

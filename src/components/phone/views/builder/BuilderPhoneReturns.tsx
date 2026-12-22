@@ -5,7 +5,7 @@
 // exporters (downloadReportXlsx / downloadReportPdf), so the phone's download
 // is the desktop's file. Saving the period into GSTR-1 and the push to the
 // portal stay on the desktop.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronDown, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -27,6 +27,9 @@ import type { ReportTable } from '@/utils/allClientsReports';
 import { downloadReportXlsx } from '@/lib/reportExport/excel';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
 import { prettyPeriodLabel, type RateBucket } from '@/utils/builderLedger';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { LIVE_TABLES } from '@/lib/live/tables';
+import { keepRows, sameValue } from '@/lib/liveForm';
 import { BuilderClientChip, useBuilderClient } from './BuilderPhoneProjects';
 import { dayText, inr, PickSheet, ToneBadge } from '../phase4Ui';
 
@@ -113,6 +116,16 @@ export const BuilderReturnsPhone: React.FC = () => {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [client, selectedMonth]);
+  const shownFor = `${client?.id}|${selectedMonth}`;
+  const shownRef = useRef(shownFor);
+  shownRef.current = shownFor;
+  useLiveChanges([...LIVE_TABLES.builder, 'gstr1_data'], { clientId: client?.id, enabled: !!client && !!selectedMonth, minGapMs: 8000 }, async () => {
+    if (!client || !selectedMonth) return;
+    const [p, g] = await Promise.all([fetchPeriodReport({ clientId: client.id, periodMonth: selectedMonth }), fetchGstr1Status(client.id, selectedMonth, true)]);
+    if (shownRef.current !== shownFor) return;
+    setPeriod((was) => (sameValue(was, p) ? was : p));
+    setGstr1((was) => (sameValue(was, g) && was !== undefined ? was : g));
+  });
 
   const table = useMemo(() => {
     if (!client || !period) return null;
@@ -199,22 +212,29 @@ export const BuilderReportsPhone: React.FC = () => {
 
   useEffect(() => {
     if (!client) { setProjects([]); setProjectId(''); return; }
-    void fetchProjects(client.id).then((p) => { setProjects(p); setProjectId(p.length === 1 ? p[0].id : ''); });
+    let live = true;
+    void fetchProjects(client.id).then((p) => { if (live) { setProjects(p); setProjectId(p.length === 1 ? p[0].id : ''); } })
+      .catch((e) => { if (live) toast.error(`Could not load projects: ${(e as Error).message}`); });
+    return () => { live = false; };
   }, [client]);
 
+  /** The project's BU events and units, as the pickers list them. */
+  const readPickers = useCallback(async (id: string) => {
+    const [e, u, w] = await Promise.all([fetchPostedBuEvents(id), fetchProjectUnits(id), fetchItcReversalEvents(id)]);
+    const posted = e.map((x) => ({ id: x.id, label: `${x.bu_date}${x.bu_ref_no ? ` · ${x.bu_ref_no}` : ''}` }));
+    const seen = new Set(posted.map((x) => x.id));
+    const itcOnly = w.filter((x) => !seen.has(x.bu_event_id))
+      .map((x) => ({ id: x.bu_event_id, label: `Completion ${x.completion_date} · ITC working only` }));
+    return { events: [...posted, ...itcOnly], units: u };
+  }, []);
   useEffect(() => {
     setEventId(''); setUnitId('');
     if (!projectId) { setEvents([]); setUnits([]); return; }
-    void Promise.all([fetchPostedBuEvents(projectId), fetchProjectUnits(projectId), fetchItcReversalEvents(projectId)])
-      .then(([e, u, w]) => {
-        const posted = e.map((x) => ({ id: x.id, label: `${x.bu_date}${x.bu_ref_no ? ` · ${x.bu_ref_no}` : ''}` }));
-        const seen = new Set(posted.map((x) => x.id));
-        const itcOnly = w.filter((x) => !seen.has(x.bu_event_id))
-          .map((x) => ({ id: x.bu_event_id, label: `Completion ${x.completion_date} · ITC working only` }));
-        setEvents([...posted, ...itcOnly]);
-        setUnits(u);
-      });
-  }, [projectId]);
+    let live = true;
+    readPickers(projectId).then((r) => { if (live) { setEvents(r.events); setUnits(r.units); } })
+      .catch((e) => { if (live) toast.error(`Could not load the project: ${(e as Error).message}`); });
+    return () => { live = false; };
+  }, [projectId, readPickers]);
 
   const project = projects.find((p) => p.id === projectId);
   const ctx: ReportContext | null = useMemo(() => (client ? {
@@ -276,6 +296,19 @@ export const BuilderReportsPhone: React.FC = () => {
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [build, missing]);
+
+  // Another person's change: the pickers and the paper follow without a
+  // spinner, while what is chosen stays.
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  useLiveChanges(LIVE_TABLES.builder, { clientId: client?.id, enabled: !!client, minGapMs: 10_000 }, async () => {
+    if (!client) return;
+    const [ps, picks, t] = await Promise.all([fetchProjects(client.id), projectId ? readPickers(projectId) : null, build()]);
+    if (buildRef.current !== build) return;
+    setProjects((was) => keepRows(was, ps));
+    if (picks) { setEvents((was) => keepRows(was, picks.events)); setUnits((was) => keepRows(was, picks.units)); }
+    if (!missing) setTable((was) => (sameValue(was, t) ? was : t));
+  });
 
   if (!canViewBuilderReports()) {
     return (

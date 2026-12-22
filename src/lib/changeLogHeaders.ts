@@ -76,9 +76,12 @@ function shortId(): string {
   try {
     return crypto.randomUUID().slice(0, 8);
   } catch {
-    return Math.random().toString(16).slice(2, 10);
+    return Math.random().toString(16).slice(2, 10).padEnd(8, '0');
   }
 }
+
+/** This browser tab, in every request id, so live updates know its own saves (live_note, 20261222130000). */
+export const TAB_ID = shortId();
 
 // A tag put before the page in x-gst-request while the GST Assistant applies a
 // change the user approved ("assistant /itc-summary 1a2b3c4d"), so Change
@@ -103,7 +106,7 @@ export function changeLogHeaders(actorId: string | null, page: string | null): R
   const h: Record<string, string> = { 'x-gst-source': 'app' };
   if (actorId) h['x-gst-actor'] = actorId;
   const where = (page || '').replace(/[^\x20-\x7e]/g, '').slice(0, 60);
-  h['x-gst-request'] = (where ? where + ' ' : '') + shortId();
+  h['x-gst-request'] = (where ? where + ' ' : '') + `${TAB_ID}-${shortId()}`;
   return h;
 }
 

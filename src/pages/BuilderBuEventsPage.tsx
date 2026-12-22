@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { allOk, useQuietLoad } from '@/lib/liveForm';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useBuilderEmbedded, useBuilderProjectId } from '@/contexts/BuilderWorkspaceContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -163,70 +165,96 @@ const BuilderBuEventsPageDesktop: React.FC = () => {
   const canPost = canPostBuEvent();
 
   // quiet: refresh in place (the send pop-up stays mounted, with what staff typed).
-  const load = useCallback(async (quiet = false) => {
-    if (!projectId) return;
+  // `live`: that, for another person's change: a failed read is thrown so it is
+  // tried again. True when it brought anything new for this project.
+  const begin = useQuietLoad();
+  const movedFor = React.useRef<string | null>(null);
+  const load = useCallback(async (quiet = false, live = false): Promise<boolean> => {
+    if (!projectId) return false;
+    const q = begin({
+      setCharges, setClearedDisputes, setConfirmations, setEventUnits,
+      setEvents, setGroupNames, setProject, setRequests,
+      setSettings, setUnits,
+    }, live);
+    const { S } = q;
     if (!quiet) setIsLoading(true);
-    try {
+    const read = async () => {
       const { data: proj, error } = await supabase
         .from('builder_projects').select('*').eq('id', projectId).maybeSingle();
       if (error) throw error;
-      if (!proj) { toast.error('Project not found'); navigate('/builder-projects'); return; }
+      if (!proj) { toast.error(live ? 'This project was deleted by someone else' : 'Project not found'); navigate('/builder-projects'); return; }
       const p = proj as unknown as ProjectRow;
-      setProject(p);
-      setSettings(await fetchBuilderSettings(p.client_id) as ChargeInclusionSettings);
+      S.setProject(p);
+      S.setSettings(await fetchBuilderSettings(p.client_id, true) as ChargeInclusionSettings);
 
-      const [{ data: unt }, { data: evt }, { data: grp }] = await Promise.all([
+      const [{ data: unt }, { data: evt }, { data: grp }] = allOk(await Promise.all([
         supabase.from('builder_units').select('*').eq('project_id', projectId)
           .order('sort_order').order('unit_no'),
         supabase.from('builder_bu_events').select('*').eq('project_id', projectId)
           .order('bu_date', { ascending: false }),
         supabase.from('builder_project_groups').select('id, name').eq('project_id', projectId),
-      ]);
+      ]));
       const unitRows = (unt || []) as unknown as UnitRow[];
-      setUnits(unitRows);
-      setGroupNames(new Map(((grp || []) as { id: string; name: string }[]).map((g) => [g.id, g.name])));
+      S.setUnits(unitRows);
+      S.setGroupNames(new Map(((grp || []) as { id: string; name: string }[]).map((g) => [g.id, g.name])));
       const eventRows = (evt || []) as unknown as EventRow[];
-      setEvents(eventRows);
+      S.setEvents(eventRows);
 
       if (unitRows.length) {
-        const { data: chg } = await supabase
+        const { data: chg, error: chErr } = await supabase
           .from('builder_unit_charges').select('*').in('unit_id', unitRows.map((u) => u.id));
+        if (chErr) throw chErr;
         const cmap: Record<string, ChargeRow[]> = {};
         ((chg || []) as unknown as ChargeRow[]).forEach((c) => { (cmap[c.unit_id] ||= []).push(c); });
-        setCharges(cmap);
-      } else setCharges({});
+        S.setCharges(cmap);
+      } else S.setCharges({});
 
       if (eventRows.length) {
-        const { data: eu } = await supabase
+        const { data: eu, error: euErr } = await supabase
           .from('builder_bu_event_units').select('*').in('bu_event_id', eventRows.map((e) => e.id));
+        if (euErr) throw euErr;
         const emap: Record<string, EventUnitRow[]> = {};
         ((eu || []) as unknown as EventUnitRow[]).forEach((r) => { (emap[r.bu_event_id] ||= []).push(r); });
-        setEventUnits(emap);
+        S.setEventUnits(emap);
 
         const ids = eventRows.map((e) => e.id);
         const [cmap, reqs, hist] = await Promise.all([
           fetchAgreementConfirmations(ids), fetchConfirmRequests(ids), fetchClearedDisputes(ids),
         ]);
-        setConfirmations(cmap);
+        S.setConfirmations(cmap);
         const rmap: Record<string, AgreementConfirmRequest[]> = {};
         reqs.forEach((r) => { (rmap[r.buEventId] ||= []).push(r); });
-        setRequests(rmap);
+        S.setRequests(rmap);
         const hmap: Record<string, ClearedDispute[]> = {};
         hist.forEach((h) => { (hmap[h.buEventId] ||= []).push(h); });
-        setClearedDisputes(hmap);
-      } else { setEventUnits({}); setConfirmations({}); setRequests({}); setClearedDisputes({}); }
+        S.setClearedDisputes(hmap);
+      } else { S.setEventUnits({}); S.setConfirmations({}); S.setRequests({}); S.setClearedDisputes({}); }
+    };
+    try {
+      await read();
+      // The sweep below writes: it runs for the person who opened the project
+      // or saved, never because someone else's change arrived here.
+      if (live && q.isCurrent()) movedFor.current = projectId;
+      return q.done();
     } catch (e) {
+      if (live) throw e;
       toast.error(`Could not load: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (q.isCurrent()) setIsLoading(false);
     }
-  }, [projectId, navigate]);
+  }, [projectId, navigate, begin]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges([
+    'builder_projects', 'builder_project_groups', 'builder_units', 'builder_unit_charges', 'builder_client_settings', 'builder_bu_events',
+    'builder_bu_event_units', 'builder_bu_agreement_confirmations', 'builder_bu_confirm_requests', 'builder_bu_confirm_answer_history',
+  ], { clientId: project?.client_id, enabled: !!projectId, minGapMs: 3000 }, async (e) => {
+    if (await load(true, true)) noteLiveUpdate(e, 'BU working');
+  });
 
   // A prepared BU event takes in its blocks' units whose dastavej came after
   // the BU (posted at the deed before the BU was recorded): taxed at the BU.
-  const movedFor = React.useRef<string | null>(null);
   useEffect(() => {
     if (!projectId || !canPost || movedFor.current === projectId) return;
     const prepared = events.filter((e) => e.status === 'PREPARED');
@@ -348,6 +376,12 @@ const BuilderBuEventsPageDesktop: React.FC = () => {
     if (!unitsInScope.length) { toast.error('No units in scope'); return; }
     setIsSaving(true);
     try {
+      // The working shown is stored as it stands: were the units changed by
+      // someone else since, it is worked again first.
+      if (await load(true, true)) {
+        toast.error('Nothing was saved: this project was changed by someone else a moment ago. The working is being done again; check it and save.');
+        return;
+      }
       const { data, error } = await supabase.from('builder_bu_events').insert({
         project_id: projectId,
         // bu_date stays the date every cut-off, FSI and ITC working reads; when

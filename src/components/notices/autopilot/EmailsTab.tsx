@@ -38,7 +38,6 @@ export const EmailsTab: React.FC<{ status: AutopilotStatus | undefined; canManag
   const since = istDayStart(addDays(istToday(), -6));
   const q = useQuery({
     queryKey: ['autopilot-emails', since],
-    refetchInterval: 60_000,
     queryFn: async (): Promise<EmailRow[]> => {
       const { data, error } = await supabase.from('portal_emails')
         .select('id, received_at, from_addr, subject, gstins, form_code, reference_number, client_id, status, job_id, notice_id, notice_seen_at, clients(name, gstin)')
@@ -106,7 +105,7 @@ export const EmailsTab: React.FC<{ status: AutopilotStatus | undefined; canManag
         )}
       </div>
 
-      {q.error ? <LoadError what="the portal e-mails" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the portal e-mails" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <Skeleton className="h-48 w-full" />
         : rows.length === 0 ? (
           <EmptyBox>{today || filter ? 'No portal e-mail matches these filters.' : 'No portal e-mail in the last 7 days.'}</EmptyBox>

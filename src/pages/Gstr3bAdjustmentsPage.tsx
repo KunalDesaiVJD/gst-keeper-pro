@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDevice } from '@/lib/device';
 import Gstr3bAdjustmentsPhone from '@/pages/phone/monthly/Gstr3bAdjustmentsPhone';
 import { Navigate } from 'react-router-dom';
@@ -31,6 +31,11 @@ import { useClient } from '@/contexts/ClientContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { SAVED_MEANWHILE } from '@/lib/guardedMonthRow';
+import { useMergedFields } from '@/hooks/useMergedFields';
+import { EditConflicts } from '@/components/live/EditConflicts';
 import { addGstr3bAdjustment, adjustmentFormProblem, BUILDER_REVERSAL_ROW_MSG, deleteGstr3bAdjustment, isBuilderReversalRow } from '@/lib/gstr3bAdjustmentWrites';
 
 interface Client { id: string; name: string; gstin: string; }
@@ -71,6 +76,8 @@ const TH = `h-auto ${WS_TH}`;
 
 const SOURCE_OPTIONS = ['Manual', 'GSTR-1A', 'Prior Period'];
 
+const NO_REMARKS = { remarks: '' };
+
 const emptyForm = {
   table_ref: '3.1(a)',
   label: '',
@@ -107,15 +114,20 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
   const [gstr1aFiled, setGstr1aFiled] = useState(false);
   const [gstr1aArn, setGstr1aArn] = useState('');
   const [gstr1aDate, setGstr1aDate] = useState<string | null>(null);
-  const [gstr1aRemarks, setGstr1aRemarks] = useState('');
+  const typed = useMergedFields<typeof NO_REMARKS>(NO_REMARKS);
+  const gstr1aRemarks = typed.values.remarks;
+  const setGstr1aRemarks = (remarks: string) => typed.set({ remarks });
   const [gstr1aRecordId, setGstr1aRecordId] = useState<string | null>(null);
   const [isSavingGstr1a, setIsSavingGstr1a] = useState(false);
   // Layout only (v3): the long help under each tab's one-line banner.
   const [helpOpen, setHelpOpen] = useState(false);
 
-  useEffect(() => {
-    supabase.from('clients').select('id, name, gstin').order('name').then(({ data }) => setClients((data || []) as Client[]));
+  const fetchClients = useCallback(async () => {
+    const { data, error } = await supabase.from('clients').select('id, name, gstin').order('name');
+    if (error) throw error;
+    setClients((data || []) as Client[]);
   }, []);
+  useEffect(() => { fetchClients().catch(() => undefined); }, [fetchClients]);
 
   const monthOptions = useMemo(() => {
     const months: { value: string; label: string }[] = [];
@@ -135,15 +147,19 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
     });
   }, []);
 
-  const fetchRows = useCallback(async () => {
+  const rowsSeq = useRef(0);
+  const fetchRows = useCallback(async (quiet = false) => {
+    const seq = ++rowsSeq.current;
     if (!selectedClient || !selectedMonth) { setRows([]); return; }
-    setIsLoading(true);
+    if (!quiet) setIsLoading(true);
     const { data, error } = await supabase
       .from('gstr3b_adjustments')
       .select('*')
       .eq('client_id', selectedClient)
       .eq('period_month', selectedMonth)
       .order('created_at', { ascending: false });
+    if (seq !== rowsSeq.current) return;
+    if (error && quiet) throw error;
     if (error) toast.error('Failed to load adjustments: ' + error.message);
     setRows((data as AdjustmentRow[]) || []);
     setIsLoading(false);
@@ -151,12 +167,17 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
 
   useEffect(() => { fetchRows(); }, [fetchRows]);
 
-  const fetchGstr1a = useCallback(async () => {
+  const g1aSeq = useRef(0);
+  const g1aKey = useRef('');
+  const { receive } = typed;
+  const fetchGstr1a = useCallback(async (quiet = false) => {
+    const seq = ++g1aSeq.current;
+    const key = `${selectedClient}|${selectedMonth}`;
     if (!selectedClient || !selectedMonth) {
-      setGstr1aFiled(false); setGstr1aArn(''); setGstr1aDate(null); setGstr1aRemarks(''); setGstr1aRecordId(null);
+      setGstr1aFiled(false); setGstr1aArn(''); setGstr1aDate(null); receive(NO_REMARKS, true); setGstr1aRecordId(null); g1aKey.current = key;
       return;
     }
-    const [{ data }, { data: pulled }] = await Promise.all([
+    const [{ data, error }, { data: pulled, error: pulledError }] = await Promise.all([
       supabase
         .from('filing_status')
         .select('id, remarks')
@@ -172,16 +193,30 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
         .eq('period_month', selectedMonth)
         .maybeSingle(),
     ]);
+    if (seq !== g1aSeq.current) return;
+    if (quiet && (error || pulledError)) throw error || pulledError;
     const rec = data as { id: string; remarks: string | null } | null;
     const g = pulled as { arn: string | null; filed_date: string | null; status: string | null } | null;
     setGstr1aRecordId(rec?.id ?? null);
     setGstr1aFiled(!!g?.arn);
     setGstr1aArn(g?.arn || '');
     setGstr1aDate(g?.filed_date || null);
-    setGstr1aRemarks(rec?.remarks || '');
-  }, [selectedClient, selectedMonth]);
+    receive({ remarks: rec?.remarks || '' }, g1aKey.current !== key);
+    g1aKey.current = key;
+  }, [selectedClient, selectedMonth, receive]);
 
   useEffect(() => { fetchGstr1a(); }, [fetchGstr1a]);
+
+  // Another person's change to this month's adjustments or GSTR-1A.
+  useLiveChanges(['gstr3b_adjustments', 'filing_status', 'gst_filed_returns', 'clients'], { clientId: selectedClient, period: selectedMonth }, async (e) => {
+    await Promise.all([
+      touched(e, 'gstr3b_adjustments') ? fetchRows(true) : null,
+      touched(e, 'filing_status', 'gst_filed_returns') ? fetchGstr1a(true) : null,
+      touched(e, 'clients') ? fetchClients() : null,
+    ]);
+    const mine = only(e, 'gstr3b_adjustments');
+    if (mine.changes.length) noteLiveUpdate(mine, 'GSTR-3B Adjustments');
+  });
 
   const selectedClientData = clients.find((c) => c.id === selectedClient);
 
@@ -221,30 +256,34 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
       return;
     }
     if (!window.confirm(`Remove this adjustment ("${row.label}")? This does not undo anything already pushed or filed.`)) return;
-    try { await deleteGstr3bAdjustment(row); } catch (e) { toast.error('Could not delete: ' + (e as Error).message); return; }
+    try { await deleteGstr3bAdjustment(row); } catch (e) { toast.error('Could not delete: ' + (e as Error).message); void fetchRows(true).catch(() => undefined); return; }
     toast.success('Adjustment removed.');
     await fetchRows();
   };
 
   const handleSaveGstr1a = async () => {
     if (!selectedClient || !selectedMonth) return;
+    if (typed.waiting()) { toast.error('Someone else changed these remarks. Choose which to keep, then save.'); return; }
     setIsSavingGstr1a(true);
     try {
       // Remarks only: whether a GSTR-1A was filed, and its ARN, come from the
       // portal (a database trigger refuses Filed / ARN typed by hand).
-      const { error } = await supabase.from('filing_status').upsert(
-        {
-          id: gstr1aRecordId ?? undefined,
-          client_id: selectedClient,
-          return_type: 'GSTR-1A',
-          period_month: selectedMonth,
-          remarks: gstr1aRemarks.trim() || null,
-          updated_by: user?.id ?? null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'client_id,return_type,period_month' },
-      );
-      if (error) throw error;
+      // Written only while the remarks are as this page read them.
+      const values = { remarks: gstr1aRemarks.trim() || null, updated_by: user?.id ?? null, updated_at: new Date().toISOString() };
+      let written: boolean;
+      if (gstr1aRecordId) {
+        const q = supabase.from('filing_status').update(values).eq('id', gstr1aRecordId);
+        const { data, error } = await (typed.base.remarks ? q.eq('remarks', typed.base.remarks) : q.or('remarks.is.null,remarks.eq.')).select('id');
+        if (error) throw error;
+        written = !!data?.length;
+      } else {
+        const { error } = await supabase.from('filing_status')
+          .insert({ client_id: selectedClient, return_type: 'GSTR-1A', period_month: selectedMonth, ...values });
+        if (error && error.code !== '23505') throw error;
+        written = !error;
+      }
+      if (!written) { await fetchGstr1a(true); toast.warning(SAVED_MEANWHILE); return; }
+      setGstr1aRemarks(gstr1aRemarks.trim());
       toast.success('GSTR-1A remarks saved.');
       await fetchGstr1a();
     } catch (e: any) {
@@ -322,6 +361,7 @@ const Gstr3bAdjustmentsDesktop: React.FC = () => {
         </Card>
       ) : (
         <>
+          <EditConflicts conflicts={typed.conflicts('GSTR-1A of this month', { remarks: 'Remarks' })} onKeep={() => typed.settle(true)} onTake={() => typed.settle(false)} />
           {/* Tiles (v3): one row of summaries; the tabs live in the header. */}
           <KpiStrip
             items={[

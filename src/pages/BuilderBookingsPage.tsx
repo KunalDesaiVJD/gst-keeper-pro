@@ -55,6 +55,8 @@ import { periodKey } from '@/utils/builderBuEvent';
 import { fetchBuilderSettings } from '@/lib/builderSettings';
 import { clearDastavejDate, recheckStaleScheduleIII, redoClosedUnitsForReceipts, syncClosedUnitPostings } from '@/lib/builderBuPosting';
 import { useDevice } from '@/lib/device';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { allOk, changedColumns, changedElsewhereMsg, guardedUpdate, sameValue, useQuietLoad } from '@/lib/liveForm';
 import { BuilderBookingsPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
 
 interface ProjectRow {
@@ -148,6 +150,12 @@ const emptyInvoice = {
   milestone_label: '', consideration: '', doc_no: '',
 };
 
+/** A booking's members in order, for telling whether someone changed them. */
+const memberKey = (list: { name: string; pan: string | null; ownership_ratio: number }[]): string[] =>
+  list.map((m) => `${m.name}|${m.pan || ''}|${Number(m.ownership_ratio) || 0}`);
+/** A receipt's figures, derived together: an edit of one holds them all. */
+const RECEIPT_FIGURES = ['receipt_nature', 'amount_entered', 'amount_is_gst_inclusive', 'consideration', 'rate_code', 'taxable_value', 'cgst', 'sgst', 'tds_194ia', 'bank_credit', 'period_month'];
+
 const BuilderBookingsPageDesktop: React.FC = () => {
   const projectId = useBuilderProjectId();
   const embedded = useBuilderEmbedded();
@@ -207,7 +215,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
   // Needed most often for bookings created via Bulk Receipts import, which
   // leaves a placeholder "To be named" member when no name was supplied.
   const [membersDialog, setMembersDialog] = useState(false);
-  const [membersDialogTarget, setMembersDialogTarget] = useState<{ unit: UnitRow; booking: BookingRow } | null>(null);
+  const [membersDialogTarget, setMembersDialogTarget] = useState<{ unit: UnitRow; booking: BookingRow; loadedMembers: string[] } | null>(null);
   const [editMembers, setEditMembers] = useState([{ ...emptyMember }]);
   const [editBookingDate, setEditBookingDate] = useState('');
 
@@ -291,46 +299,60 @@ const BuilderBookingsPageDesktop: React.FC = () => {
 
   const canEdit = canEnterBuilderReceipts();
 
-  const load = useCallback(async () => {
-    if (!projectId) return;
-    setIsLoading(true);
-    try {
+  // `quiet`: another person's change. No spinner, nothing typed or selected is
+  // touched, and a failed read is thrown so it is tried again. True when it
+  // brought anything new for this project.
+  const begin = useQuietLoad();
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    if (!projectId) return false;
+    const q = begin({
+      setAdjustments, setAllCancellations, setBookings, setCharges,
+      setDelayInterestBasis, setFiledPeriods, setGroups, setInvoices,
+      setMembers, setOpenCancellations, setOpeningAdjustments, setOpenings,
+      setProject, setRaisesInvoices, setReceipts, setReclassifiedUnitIds,
+      setSettings, setUnits,
+    }, quiet);
+    const { S } = q;
+    if (!quiet) setIsLoading(true);
+    let moved = false;
+    const read = async () => {
       const { data: proj, error } = await supabase
         .from('builder_projects').select('*').eq('id', projectId).maybeSingle();
       if (error) throw error;
-      if (!proj) { toast.error('Project not found'); navigate('/builder-projects'); return; }
+      if (!proj) { toast.error(quiet ? 'This project was deleted by someone else' : 'Project not found'); navigate('/builder-projects'); return; }
       const p = proj as unknown as ProjectRow;
-      setProject(p);
-      const clientSettings = await fetchBuilderSettings(p.client_id);
-      setSettings(clientSettings as ChargeInclusionSettings);
-      setDelayInterestBasis(clientSettings.delay_interest_basis);
-      setRaisesInvoices(clientSettings.raises_invoices !== false);
+      S.setProject(p);
+      const clientSettings = await fetchBuilderSettings(p.client_id, true);
+      S.setSettings(clientSettings as ChargeInclusionSettings);
+      S.setDelayInterestBasis(clientSettings.delay_interest_basis);
+      S.setRaisesInvoices(clientSettings.raises_invoices !== false);
 
-      const { data: filed } = await supabase
+      const { data: filed, error: fErr } = await supabase
         .from('filing_status').select('period_month')
         .eq('client_id', p.client_id).eq('return_type', 'GSTR-1').eq('status', 'Filed');
-      setFiledPeriods(new Set(((filed || []) as { period_month: string }[]).map((f) => f.period_month)));
+      if (fErr) throw fErr;
+      S.setFiledPeriods(new Set(((filed || []) as { period_month: string }[]).map((f) => f.period_month)));
 
-      const [{ data: unt }, { data: grp }] = await Promise.all([
+      const [{ data: unt }, { data: grp }] = allOk(await Promise.all([
         supabase.from('builder_units').select('*').eq('project_id', projectId)
           .order('sort_order').order('unit_no'),
         supabase.from('builder_project_groups').select('*').eq('project_id', projectId)
           .order('sort_order').order('name'),
-      ]);
+      ]));
       const unitRows = (unt || []) as unknown as UnitRow[];
-      setUnits(unitRows);
-      setGroups((grp || []) as unknown as GroupRow[]);
+      S.setUnits(unitRows);
+      S.setGroups((grp || []) as unknown as GroupRow[]);
       const unitIds = unitRows.map((u) => u.id);
       if (!unitIds.length) {
-        setCharges({}); setBookings([]); setMembers({}); setReceipts({});
-        setInvoices({}); setAdjustments([]); setOpeningAdjustments([]); setOpenings({});
-        setReclassifiedUnitIds(new Set());
-        setOpenCancellations({}); setAllCancellations({});
+        S.setCharges({}); S.setBookings([]); S.setMembers({}); S.setReceipts({});
+        S.setInvoices({}); S.setAdjustments([]); S.setOpeningAdjustments([]); S.setOpenings({});
+        S.setReclassifiedUnitIds(new Set());
+        S.setOpenCancellations({}); S.setAllCancellations({});
         return;
       }
 
       const [{ data: chg }, { data: bkg }, { data: rcp }, { data: inv }, { data: opn }, { data: rcl }, { data: cxl }] =
-        await Promise.all([
+        allOk(await Promise.all([
           supabase.from('builder_unit_charges').select('*').in('unit_id', unitIds),
           supabase.from('builder_bookings').select('*').in('unit_id', unitIds).order('booking_date'),
           supabase.from('builder_receipts').select('*').in('unit_id', unitIds).order('receipt_date'),
@@ -344,67 +366,82 @@ const BuilderBookingsPageDesktop: React.FC = () => {
           // cancelled reads identically to one never booked at all unless
           // this history is kept around, even once its refund is settled.
           supabase.from('builder_cancellations').select('*').in('unit_id', unitIds),
-        ]);
-      setReclassifiedUnitIds(new Set(((rcl || []) as unknown as { unit_id: string }[]).map((r) => r.unit_id)));
+        ]));
+      S.setReclassifiedUnitIds(new Set(((rcl || []) as unknown as { unit_id: string }[]).map((r) => r.unit_id)));
 
       const allCxl = (cxl || []) as unknown as CancellationRow[];
       const cxlMap: Record<string, CancellationRow[]> = {};
       allCxl.forEach((c) => { (cxlMap[c.unit_id] ||= []).push(c); });
-      setAllCancellations(cxlMap);
+      S.setAllCancellations(cxlMap);
       const openMap: Record<string, CancellationRow[]> = {};
       allCxl.filter((c) => c.status === 'OPEN').forEach((c) => { (openMap[c.unit_id] ||= []).push(c); });
-      setOpenCancellations(openMap);
+      S.setOpenCancellations(openMap);
 
       const cmap: Record<string, ChargeRow[]> = {};
       ((chg || []) as unknown as ChargeRow[]).forEach((c) => { (cmap[c.unit_id] ||= []).push(c); });
-      setCharges(cmap);
+      S.setCharges(cmap);
 
       const bookingRows = (bkg || []) as unknown as BookingRow[];
-      setBookings(bookingRows);
+      S.setBookings(bookingRows);
 
       const rmap: Record<string, ReceiptRow[]> = {};
       ((rcp || []) as unknown as ReceiptRow[]).forEach((r) => { (rmap[r.unit_id] ||= []).push(r); });
-      setReceipts(rmap);
+      S.setReceipts(rmap);
 
       const invoiceRows = (inv || []) as unknown as InvoiceRow[];
       const imap: Record<string, InvoiceRow[]> = {};
       invoiceRows.forEach((i) => { (imap[i.unit_id] ||= []).push(i); });
-      setInvoices(imap);
+      S.setInvoices(imap);
 
       const omap: Record<string, OpeningRow> = {};
       ((opn || []) as unknown as OpeningRow[]).forEach((o) => { omap[o.unit_id] = o; });
-      setOpenings(omap);
+      S.setOpenings(omap);
 
       const bookingIds = bookingRows.map((b) => b.id);
       if (bookingIds.length) {
-        const { data: mem } = await supabase
+        const { data: mem, error: memErr } = await supabase
           .from('builder_booking_members').select('*').in('booking_id', bookingIds).order('sort_order');
+        if (memErr) throw memErr;
         const mmap: Record<string, MemberRow[]> = {};
         ((mem || []) as unknown as MemberRow[]).forEach((m) => { (mmap[m.booking_id] ||= []).push(m); });
-        setMembers(mmap);
-      } else setMembers({});
+        S.setMembers(mmap);
+      } else S.setMembers({});
 
       const invoiceIds = invoiceRows.map((i) => i.id);
       if (invoiceIds.length) {
-        const [{ data: adj }, { data: obAdj }] = await Promise.all([
+        const [{ data: adj }, { data: obAdj }] = allOk(await Promise.all([
           supabase.from('builder_advance_adjustments').select('*').in('invoice_id', invoiceIds),
           supabase.from('builder_opening_balance_adjustments').select('*').in('invoice_id', invoiceIds),
-        ]);
-        setAdjustments((adj || []) as unknown as AdjRow[]);
-        setOpeningAdjustments((obAdj || []) as unknown as OpeningAdjRow[]);
-      } else { setAdjustments([]); setOpeningAdjustments([]); }
+        ]));
+        S.setAdjustments((adj || []) as unknown as AdjRow[]);
+        S.setOpeningAdjustments((obAdj || []) as unknown as OpeningAdjRow[]);
+      } else { S.setAdjustments([]); S.setOpeningAdjustments([]); }
+    };
+    try {
+      await read();
+      moved = q.done();
+      return moved;
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (q.isCurrent()) setIsLoading(false);
       // Every save on this page ends in a reload: the workspace's project
       // snapshot refreshes off it. Not 'builder:data-changed', which this page
       // itself listens for.
-      window.dispatchEvent(new CustomEvent('builder:ledger-loaded'));
+      if (!quiet || moved) window.dispatchEvent(new CustomEvent('builder:ledger-loaded'));
     }
-  }, [projectId, navigate]);
+  }, [projectId, navigate, begin]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges([
+    'builder_projects', 'builder_project_groups', 'builder_units', 'builder_unit_charges', 'builder_opening_balances', 'builder_client_settings',
+    'builder_bookings', 'builder_booking_members', 'builder_receipts', 'builder_invoices', 'builder_advance_adjustments',
+    'builder_opening_balance_adjustments', 'builder_reclassifications', 'builder_cancellations', 'filing_status',
+  ], { clientId: project?.client_id, enabled: !!projectId, minGapMs: 4000 }, async (e) => {
+    if (await load(true)) noteLiveUpdate(e, 'Ledger');
+  });
 
   // Closed units whose receipts changed after posting (added, edited, deleted,
   // bounced) are redone by themselves when the project opens (no Redo button).
@@ -735,6 +772,15 @@ const BuilderBookingsPageDesktop: React.FC = () => {
     }
     setIsSaving(true);
     try {
+      // Someone else may have booked it since this screen loaded: a unit holds one live booking.
+      const { data: live, error: lErr } = await supabase.from('builder_bookings')
+        .select('id').eq('unit_id', bookingUnit.id).eq('status', 'Active').limit(1);
+      if (lErr) throw lErr;
+      if (live?.length) {
+        await load(true);
+        toast.error(`Nothing was saved: unit ${bookingUnit.unit_no} was booked by someone else a moment ago. The latest is shown now.`);
+        return;
+      }
       const { data, error } = await supabase.from('builder_bookings').insert({
         unit_id: bookingUnit.id,
         booking_date: bookingForm.booking_date,
@@ -779,7 +825,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
       pan: m.pan || '',
       ownership_ratio: String(m.ownership_ratio ?? 0),
     }));
-    setMembersDialogTarget({ unit: u, booking: b });
+    setMembersDialogTarget({ unit: u, booking: b, loadedMembers: memberKey(members[b.id] || []) });
     setEditMembers(existing.length ? existing : [{ ...emptyMember }]);
     setEditBookingDate(b.booking_date);
     setMembersDialog(true);
@@ -798,24 +844,33 @@ const BuilderBookingsPageDesktop: React.FC = () => {
     setIsSaving(true);
     try {
       const bookingId = membersDialogTarget.booking.id;
+      // The members are replaced as a list, so they must still be the ones this dialog opened with.
+      const { data: nowMembers, error: nowErr } = await supabase
+        .from('builder_booking_members').select('*').eq('booking_id', bookingId).order('sort_order');
+      if (nowErr) throw nowErr;
+      const changedMeanwhile = async () => {
+        await load(true);
+        toast.error(`Nothing was saved: the booking of unit ${membersDialogTarget.unit.unit_no} was changed by someone else meanwhile. Close this window and open it again to see the latest.`);
+      };
+      if (!sameValue(memberKey((nowMembers || []) as unknown as MemberRow[]), membersDialogTarget.loadedMembers)) { await changedMeanwhile(); return; }
       if (editBookingDate !== membersDialogTarget.booking.booking_date) {
-        const { error: dateErr } = await supabase
-          .from('builder_bookings').update({ booking_date: editBookingDate }).eq('id', bookingId);
-        if (dateErr) throw dateErr;
+        const ok = await guardedUpdate('builder_bookings', { id: bookingId }, { booking_date: editBookingDate }, membersDialogTarget.booking);
+        if (!ok) { await changedMeanwhile(); return; }
       }
-      const { error: delErr } = await supabase.from('builder_booking_members').delete().eq('booking_id', bookingId);
-      if (delErr) throw delErr;
-      const { error: insErr } = await supabase.from('builder_booking_members').insert(
-        named.map((m, idx) => ({
-          booking_id: bookingId,
-          name: m.name.trim(),
-          pan: m.pan.trim() || null,
-          ownership_ratio: parseFloat(m.ownership_ratio) || 0,
-          is_primary: idx === 0,
-          sort_order: idx,
-        })),
-      );
-      if (insErr) throw insErr;
+      const rows = named.map((m, idx) => ({
+        booking_id: bookingId,
+        name: m.name.trim(),
+        pan: m.pan.trim() || null,
+        ownership_ratio: parseFloat(m.ownership_ratio) || 0,
+        is_primary: idx === 0,
+        sort_order: idx,
+      }));
+      if (!sameValue(memberKey(rows), membersDialogTarget.loadedMembers)) {
+        const { error: delErr } = await supabase.from('builder_booking_members').delete().eq('booking_id', bookingId);
+        if (delErr) throw delErr;
+        const { error: insErr } = await supabase.from('builder_booking_members').insert(rows);
+        if (insErr) throw insErr;
+      }
 
       toast.success('Booking updated');
       const dateChanged = editBookingDate !== membersDialogTarget.booking.booking_date;
@@ -951,10 +1006,19 @@ const BuilderBookingsPageDesktop: React.FC = () => {
       // Editing rewrites the derived tax as well as the entered amount — the
       // rate could have moved since, and a receipt carrying its old tax against
       // a new amount is worse than one that was never edited.
-      const { error } = editingReceipt
-        ? await supabase.from('builder_receipts').update(payload).eq('id', editingReceipt.id)
-        : await supabase.from('builder_receipts').insert(payload);
-      if (error) throw error;
+      if (editingReceipt) {
+        // Only what changed, and only while the receipt still holds the figures this dialog opened with.
+        const { created_by: _entered, ...values } = payload;
+        const patch = changedColumns(editingReceipt, values);
+        if (Object.keys(patch).length && !await guardedUpdate('builder_receipts', { id: editingReceipt.id }, patch, editingReceipt, {}, RECEIPT_FIGURES)) {
+          await load(true);
+          toast.error('Nothing was saved: this receipt was changed or deleted by someone else meanwhile. Close this window and open it again to see the latest.');
+          return;
+        }
+      } else {
+        const { error } = await supabase.from('builder_receipts').insert(payload);
+        if (error) throw error;
+      }
       toast.success(editingReceipt ? 'Receipt updated' : 'Receipt recorded');
       // A closed unit's receipt for its posting's month or before: redo that
       // posting so it adjusts the receipt (never taxed twice).
@@ -1036,6 +1100,12 @@ const BuilderBookingsPageDesktop: React.FC = () => {
     if (!(consideration > 0)) { toast.error('Invoice value is required'); return; }
     setIsSaving(true);
     try {
+      // The invoice adjusts the open advances: were they changed by someone
+      // else since this screen read them, the plan shown is refreshed first.
+      if (await load(true)) {
+        toast.error('Nothing was saved: this project was changed by someone else a moment ago. The advances shown are the latest now; check them and save again.');
+        return;
+      }
       const cls = classifyFor(invoiceTarget.unit);
       // Delay interest follows the client's election. Under the flat 18% it is
       // a supply separate from construction, so no 1/3rd land deduction — the
@@ -1486,10 +1556,11 @@ const BuilderBookingsPageDesktop: React.FC = () => {
   };
 
   const setChequeStatus = async (r: ReceiptRow, status: ChequeStatus) => {
-    const { error } = await supabase.from('builder_receipts')
-      .update({ cheque_status: status, bounced_on: status === 'Bounced' ? today() : null })
-      .eq('id', r.id);
-    if (error) { toast.error(error.message); return; }
+    try {
+      const ok = await guardedUpdate('builder_receipts', { id: r.id },
+        { cheque_status: status, bounced_on: status === 'Bounced' ? today() : null }, r, {}, ['amount_entered']);
+      if (!ok) { await load(true); toast.error(changedElsewhereMsg('this receipt')); return; }
+    } catch (e) { toast.error((e as { message?: string }).message || String(e)); return; }
     if (status === 'Bounced') {
       toast.warning(
         `Receipt excluded from ${prettyPeriodLabel(r.period_month)}. If that return is already filed, `
@@ -2720,7 +2791,7 @@ const BuilderBookingsPageDesktop: React.FC = () => {
           units={bulkReceiptUnits}
           docSeriesPrefix={project.doc_series_prefix}
           defaultMonth={selectedMonth}
-          onSaved={load}
+          onSaved={async () => { await load(); }}
         />
       )}
 

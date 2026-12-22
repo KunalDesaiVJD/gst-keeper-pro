@@ -11,7 +11,7 @@
 // table card's header, the pages at its foot.
 import React, { useMemo, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
@@ -62,7 +62,7 @@ const NoticeCasesDesktop: React.FC = () => {
   const list = useQuery({ queryKey: ['notice-cases', query, page, view], queryFn: () => loadCases(query, page, PAGE, view) });
   const counts = useCaseCounts(masterForRpc(m, meId), view);
   const clientIds = useMemo(() => [...new Set((list.data?.rows ?? []).map((r) => r.client_id as string))].sort(), [list.data]);
-  const links = useQuery({ queryKey: ['notice-chain-links', clientIds], queryFn: () => loadChainLinks(clientIds), enabled: clientIds.length > 0, staleTime: 60_000 });
+  const links = useQuery({ queryKey: ['notice-chain-links', clientIds], queryFn: () => loadChainLinks(clientIds), enabled: clientIds.length > 0, staleTime: 60_000, placeholderData: keepPreviousData });
   const chains = useMemo(() => (links.data ? chainsOf(links.data) : undefined), [links.data]);
   // Links the system was under 90% sure of, appeals linked to no order and likely
   // twins wait for a person (20261025100000); the list opens with ?review=1.
@@ -165,7 +165,7 @@ const NoticeCasesDesktop: React.FC = () => {
         </InfoBanner>
       )}
       {reviewOpen && (
-        <LinkReviewPanel items={review.data} loading={review.isLoading} error={review.error} onRetry={() => review.refetch()} showClient={!m.client} />
+        <LinkReviewPanel items={review.data} loading={review.isLoading} error={review.isLoadingError ? review.error : null} onRetry={() => review.refetch()} showClient={!m.client} />
       )}
       <TableCard tabs={kindTabs} filters={controls} bodyClassName="px-4 pb-4"
         footer={(rows.length > 0 || total > PAGE) && (
@@ -174,7 +174,7 @@ const NoticeCasesDesktop: React.FC = () => {
             <Pager page={page} pageSize={PAGE} total={total} onPage={(p) => set({ p: String(p) })} />
           </div>
         )}>
-        {list.error ? <LoadError what="the cases" error={list.error} onRetry={() => list.refetch()} />
+        {list.isLoadingError ? <LoadError what="the cases" error={list.error} onRetry={() => list.refetch()} />
           : list.isLoading ? <Skeleton className="h-96 w-full" />
           : !rows.length ? <EmptyBox className="p-6">{show === 'new' ? 'Nothing new has come in on these cases.' : 'No case matches.'}</EmptyBox>
           : <CasesTable rows={rows} track={kind === 'work' ? 'all' : kind} view={view} chains={chains} showKind={kind === 'work'} />}

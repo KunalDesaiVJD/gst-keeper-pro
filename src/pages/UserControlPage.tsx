@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -37,6 +37,9 @@ import SignInSecurityTab from '@/components/userControl/SignInSecurityTab';
 import RolesDutiesTab from '@/components/userControl/RolesDutiesTab';
 import { useDevice } from '@/lib/device';
 import UserControlPhone from '@/pages/phone/admin/UserControlPhone';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate, mergeSet, useLiveForm, useReadChange } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 /**
  * User Control — roles plus extra permissions.
@@ -103,6 +106,8 @@ const TAB_ICON: Record<UserControlTab, React.ReactNode> = {
 
 const ROLE_LABEL: Record<Staff['role'], string> = { gst_manager: 'GST Manager', employee: 'Employee' };
 const NONE = '__none__';
+/** A role as the editor holds it. */
+const roleForm = (p: Position, keys: ReadonlySet<string> | undefined) => ({ name: p.name, description: p.description || '', keys: new Set(keys || []) });
 const KNOWN = new Set(PERMISSIONS.map((p) => p.key));
 
 const LOG_LABEL: Record<string, string> = {
@@ -216,8 +221,24 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
   const [extraDraft, setExtraDraft] = useState<Set<string>>(new Set());
   const [extraSaving, setExtraSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // The role editor on a live screen: another person's save is merged into it,
+  // never over what is typed (src/lib/liveForm.ts). Ticks merge one by one.
+  const roleLive = useLiveForm(draft, setDraft);
+  const { arrived: roleArrived, loaded: roleLoaded } = roleLive;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const extraForRef = useRef(extraFor);
+  extraForRef.current = extraFor;
+  /** The open person's extras as last read: what the dialog's ticks are compared with. */
+  const extraBase = useRef<Set<string>>(new Set());
+  const loadSeq = useRef(0);
+
+  // `quiet`: another person's change. No spinner, and a failed read is thrown so it is tried again.
+  // True when it brought anything new (a profile can change in ways this page does not show).
+  const isNew = useReadChange();
+  const load = useCallback(async (quiet = false, who: string | null = null): Promise<boolean> => {
+    const seq = ++loadSeq.current;
+    if (!quiet) setLoading(true);
     try {
       const [pos, perms, roles, profiles, logRows, extra] = await Promise.all([
         supabase.from('staff_positions').select('id, name, description, sort_order, is_active, is_legacy').order('sort_order').order('name'),
@@ -228,6 +249,10 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
         supabase.from('staff_user_extra_permissions').select('user_id, permission_key').is('revoked_at', null),
       ]);
       for (const r of [pos, perms, roles, profiles]) if (r.error) throw r.error;
+      if (quiet && extra.error) throw extra.error;
+      if (seq !== loadSeq.current) return false;
+      const moved = isNew([pos.data, perms.data, roles.data, profiles.data, logRows.data, extra.data]);
+      if (quiet && !moved) return false;
 
       setPositions((pos.data || []) as Position[]);
       const g: Record<string, Set<string>> = {};
@@ -235,6 +260,8 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
         (g[p.position_id] ||= new Set()).add(p.permission_key);
       });
       setGrants(g);
+      const open = ((pos.data || []) as Position[]).find((p) => p.id === selectedIdRef.current);
+      if (open) roleArrived(roleForm(open, g[open.id]), who);
 
       setExtrasReady(!extra.error);
       const x: Record<string, Set<string>> = {};
@@ -242,6 +269,12 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
         (x[p.user_id] ||= new Set()).add(p.permission_key);
       });
       setExtras(x);
+      if (extraForRef.current && !extra.error) {
+        const fresh = x[extraForRef.current.user_id] || new Set<string>();
+        const from = extraBase.current;
+        extraBase.current = fresh;
+        setExtraDraft((mine) => mergeSet(from, mine, fresh));
+      }
 
       const roleOf = new Map<string, Staff['role']>();
       (roles.data || []).forEach((r) => { if (!roleOf.has(r.user_id)) roleOf.set(r.user_id, r.role as Staff['role']); });
@@ -256,29 +289,36 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
       list.sort((a, b) => a.first_name.localeCompare(b.first_name));
       setStaff(list);
       setLog((logRows.data || []) as LogRow[]);
+      return moved;
     } catch (e) {
+      if (quiet) throw e;
       toast.error('Could not load roles: ' + (e instanceof Error ? e.message : String(e)));
+      return false;
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, []);
+  }, [roleArrived, isNew]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['staff_positions', 'staff_position_permissions', 'staff_user_extra_permissions', 'user_roles', 'profiles'], { minGapMs: 3000 }, async (e) => {
+    if (await load(true, whoChanged(e.changes))) noteLiveUpdate(e, 'Roles and people');
+  });
   // Phone: the role open is the one ?role= names (the phone's back closes it).
   const roleParam = isPhoneLayout ? params.get('role') : null;
   useEffect(() => { if (isPhoneLayout) setSelectedId(roleParam ?? ''); }, [isPhoneLayout, roleParam]);
 
   const selected = positions.find((p) => p.id === selectedId) || null;
 
-  // Open the selected role in the editor.
-  useEffect(() => {
-    if (!selected) { setDraft(null); return; }
-    setDraft({
-      name: selected.name,
-      description: selected.description || '',
-      keys: new Set(grants[selected.id] || []),
-    });
-  }, [selected, grants]);
+  // Open the selected role in the editor: only when another role is chosen. A
+  // reload of the same role is merged by load(), so ticks not saved yet stay.
+  const openRoleId = selected?.id ?? null;
+  const openRole = useRef<() => void>(() => undefined);
+  openRole.current = () => {
+    const f = selected ? roleForm(selected, grants[selected.id]) : null;
+    roleLoaded(f);
+    setDraft(f);
+  };
+  useEffect(() => { openRole.current(); }, [openRoleId]);
 
   const holders = useCallback(
     (positionId: string) => staff.filter((s) => s.position_id === positionId),
@@ -355,13 +395,13 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
     if (!selected || !draft) return;
     const name = draft.name.trim();
     if (!name) { toast.error('Give the role a name'); return; }
+    if (roleLive.clash) { toast.error('Someone else changed this role. Choose at the top of the editor first.'); return; }
     setSaving(true);
     try {
-      if (name !== selected.name || (draft.description.trim() || null) !== (selected.description || null)) {
-        const { error } = await supabase.from('staff_positions')
-          .update({ name, description: draft.description.trim() || null, updated_at: new Date().toISOString() })
-          .eq('id', selected.id);
-        if (error) throw error;
+      const patch = changedColumns({ name: selected.name, description: selected.description || null }, { name, description: draft.description.trim() || null });
+      if (Object.keys(patch).length) {
+        const ok = await guardedUpdate('staff_positions', { id: selected.id }, patch, { ...selected }, { updated_at: new Date().toISOString() });
+        if (!ok) { toast.error(changedElsewhereMsg('this role')); await load(true); return; }
       }
       const before = grants[selected.id] || new Set<string>();
       const add = [...draft.keys].filter((k) => !before.has(k));
@@ -372,10 +412,15 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
         if (error) throw error;
       }
       if (add.length) {
+        // A tick someone else gave a moment ago is already there: kept, not an error.
         const { error } = await supabase.from('staff_position_permissions')
-          .insert(add.map((k) => ({ position_id: selected.id, permission_key: k, granted_by: user?.id ?? null })));
+          .upsert(add.map((k) => ({ position_id: selected.id, permission_key: k, granted_by: user?.id ?? null })),
+            { onConflict: 'position_id,permission_key', ignoreDuplicates: true });
         if (error) throw error;
       }
+      const saved = { name, description: draft.description.trim(), keys: new Set(draft.keys) };
+      roleLoaded(saved);
+      setDraft(saved);
       const n = holders(selected.id).length;
       toast.success(`Saved: applies to ${n} ${n === 1 ? 'person' : 'people'} in this role`);
       await load();
@@ -399,9 +444,10 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
       });
       if (!ok) return;
     }
-    const { error } = await supabase.from('staff_positions')
-      .update({ is_active: !selected.is_active, updated_at: new Date().toISOString() }).eq('id', selected.id);
-    if (error) { toast.error(error.message); return; }
+    try {
+      const ok = await guardedUpdate('staff_positions', { id: selected.id }, { is_active: !selected.is_active }, { is_active: selected.is_active }, { updated_at: new Date().toISOString() });
+      if (!ok) toast.error(changedElsewhereMsg('this role'));
+    } catch (e) { toast.error((e as { message?: string }).message || String(e)); return; }
     await load();
   };
 
@@ -435,6 +481,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
 
   const openExtras = (s: Staff) => {
     setExtraFor(s);
+    extraBase.current = extras[s.user_id] || new Set();
     setExtraDraft(new Set(extras[s.user_id] || []));
   };
 
@@ -442,8 +489,12 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
     if (!extraFor || !user) return;
     setExtraSaving(true);
     try {
+      // The function takes the whole list, so what someone else gave or took meanwhile is read first and kept.
+      const now = await supabase.from('staff_user_extra_permissions').select('permission_key').eq('user_id', extraFor.user_id).is('revoked_at', null);
+      if (now.error) throw now.error;
+      const keys = mergeSet(extraBase.current, extraDraft, new Set((now.data || []).map((r) => r.permission_key)));
       const { error } = await supabase.rpc('staff_set_user_extras', {
-        p_actor_id: user.id, p_user_id: extraFor.user_id, p_keys: [...extraDraft],
+        p_actor_id: user.id, p_user_id: extraFor.user_id, p_keys: [...keys],
       });
       if (error) throw error;
       toast.success(`${extraFor.first_name}'s extra permissions saved`);
@@ -556,6 +607,13 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
     </>
   );
 
+  const roleNotice = (
+    <ChangedElsewhere
+      clash={roleLive.clash} what="This role" onLatest={roleLive.takeLatest} onKeep={roleLive.keepMine}
+      fieldName={(k) => (k === 'name' ? 'name' : k === 'description' ? 'what the job is' : null)}
+    />
+  );
+
   if (isPhoneLayout) {
     const nameFor = (id: string | null) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : '—');
     const setParam = (k: string, v: string | null) => {
@@ -582,7 +640,8 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
           onDraftKeys={(keys) => { if (draft) setDraft({ ...draft, keys }); }}
           saving={saving}
           onSaveRole={() => void savePosition()}
-          onDiscardRole={() => { if (selected) setDraft({ name: selected.name, description: selected.description || '', keys: new Set(grants[selected.id] || []) }); }}
+          onDiscardRole={() => { if (selected) openRole.current(); }}
+          roleNotice={roleNotice}
           onRetireRole={() => void toggleActive()}
           onDeleteRole={() => void deletePosition()}
           newName={newName} onNewName={setNewName} startFrom={startFrom} onStartFrom={setStartFrom}
@@ -898,6 +957,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
               </div>
             ) : (
               <div className="space-y-3">
+                {roleNotice}
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div className="space-y-1">
                     <Label htmlFor="pos-name" className="text-xs">Name</Label>
@@ -1001,7 +1061,7 @@ const UserControlPage: React.FC<UserControlPageProps> = ({ embedded = false, tab
           extras={extras}
           actorId={user?.id || ''}
           nameOf={(id) => (id ? nameOf.get(id) || (id === user?.id ? 'You' : 'Firm Admin') : '—')}
-          onRolesChanged={load}
+          onRolesChanged={() => load(true).catch(() => load()).then(() => undefined)}
           onAssignRole={async (userId, positionId) => {
             const { error } = await supabase.rpc('staff_assign_position', {
               p_user_id: userId, p_position_id: positionId, p_actor_id: user?.id ?? null,

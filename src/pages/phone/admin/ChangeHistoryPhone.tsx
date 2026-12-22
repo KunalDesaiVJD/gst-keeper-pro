@@ -22,6 +22,9 @@ export interface ChangeHistoryPhoneProps {
   hasNext: boolean;
   fetchingNext: boolean;
   onNext: () => void;
+  /** Changes were made since the list was read, and older pages are open. */
+  hasNewer: boolean;
+  onShowNewer: () => void;
   view: (r: HistoryRow) => ChangeView;
   clientName: (id: string | null) => string;
   clients: { id: string; name: string }[];
@@ -64,6 +67,11 @@ export const ChangeHistoryPhone: React.FC<ChangeHistoryPhoneProps> = (p) => {
       )}
       actionBar={p.canExport ? <ActionBar primary={{ label: 'Share Excel', icon: <Share className="h-5 w-5" aria-hidden />, onClick: p.onExport, busy: p.exporting }} /> : undefined}>
       {p.error ? <Hint className="text-destructive">The change history could not be loaded: {p.error}</Hint> : null}
+      {p.hasNewer ? (
+        <button type="button" onClick={p.onShowNewer} className="h-11 rounded-xl border border-input bg-card text-[15px] font-semibold text-primary">
+          New changes: show
+        </button>
+      ) : null}
       {p.loading ? <SkeletonList rows={6} /> : p.rows.length === 0 ? (
         <EmptyState icon={<History className="h-6 w-6" />} title="No changes recorded" body={on.length ? 'Nothing matches these filters.' : 'Changes appear here as soon as anyone saves.'} />
       ) : (

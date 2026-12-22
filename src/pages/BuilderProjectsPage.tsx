@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBuilderEmbedded, useOpenBuilderProject } from '@/contexts/BuilderWorkspaceContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -20,6 +20,8 @@ import BuilderProjectSettingsDialog, {
   type BuilderProjectFormRow,
 } from '@/components/builder/BuilderProjectSettingsDialog';
 import { useDevice } from '@/lib/device';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { useReadChange } from '@/lib/liveForm';
 import { BuilderProjectsPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 type ProjectRow = BuilderProjectFormRow;
@@ -66,29 +68,39 @@ const BuilderProjectsPageDesktop: React.FC = () => {
     })();
   }, []);
 
-  const load = useCallback(async (clientId: string) => {
-    setIsLoading(true);
+  const loadSeq = useRef(0);
+  const isNew = useReadChange();
+  // `quiet`: another person's change. No spinner; a failed read is thrown so it is tried again.
+  const load = useCallback(async (clientId: string, quiet = false) => {
+    const seq = ++loadSeq.current;
+    if (!quiet) setIsLoading(true);
     try {
-      const [{ data: proj, error }, { data: area }] = await Promise.all([
+      const [{ data: proj, error }, { data: area, error: aErr }] = await Promise.all([
         supabase.from('builder_projects').select('*').eq('client_id', clientId).order('name'),
         supabase.from('builder_project_areas').select('*').eq('client_id', clientId),
       ]);
       if (error) throw error;
+      if (quiet && aErr) throw aErr;
+      if (seq !== loadSeq.current) return;
+      if (!isNew([clientId, proj, area]) && quiet) return;
       setProjects((proj || []) as unknown as ProjectRow[]);
       const map: Record<string, AreaRow> = {};
       ((area || []) as unknown as AreaRow[]).forEach((a) => { map[a.project_id] = a; });
       setAreas(map);
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load projects: ${(e as Error).message}`);
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, []);
+  }, [isNew]);
 
   useEffect(() => {
     if (selectedClientId) void load(selectedClientId);
-    else { setProjects([]); setAreas({}); }
+    else { loadSeq.current++; setProjects([]); setAreas({}); }
   }, [selectedClientId, load]);
+  useLiveChanges(['builder_projects', 'builder_units', 'builder_project_area_versions'], { clientId: selectedClientId || undefined, enabled: !!selectedClientId, minGapMs: 4000 },
+    () => load(selectedClientId, true));
 
   const openCreate = () => {
     setEditing(null);

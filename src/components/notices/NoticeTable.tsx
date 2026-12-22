@@ -185,7 +185,7 @@ export const NoticeTable: React.FC<{
                 </DropdownMenuSub>
               )}
             </>
-          ) : all.error ? <DropdownMenuLabel className="text-xs font-normal text-destructive-strong">Couldn't count the list</DropdownMenuLabel> : null)}
+          ) : all.isLoadingError ? <DropdownMenuLabel className="text-xs font-normal text-destructive-strong">Couldn't count the list</DropdownMenuLabel> : null)}
           {selected.size > 0 && <><DropdownMenuSeparator /><DropdownMenuItem onSelect={() => { setSelected(new Set()); setScope('page'); }}>Clear the selection</DropdownMenuItem></>}
         </DropdownMenuContent>
       </DropdownMenu>

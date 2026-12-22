@@ -224,7 +224,7 @@ export const MyWork: React.FC<{
           ))}
         </div>
       )}
-      {!q.error && !q.isLoading && (
+      {!q.isLoadingError && !q.isLoading && (
         <div className="hidden items-center gap-3 border-y bg-muted/30 py-1.5 pl-4 pr-3.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground md:flex" aria-hidden>
           <span className="min-w-0 flex-1">{who === 'review' ? 'Client and notice' : 'Client and case'}</span>
           <span className={COL.fy}>FY</span>
@@ -235,7 +235,7 @@ export const MyWork: React.FC<{
           {who === 'review' && <span className="w-4 shrink-0" />}
         </div>
       )}
-      {q.error ? <div className="p-3"><LoadError what="the work" error={q.error} onRetry={() => q.refetch()} /></div>
+      {q.isLoadingError ? <div className="p-3"><LoadError what="the work" error={q.error} onRetry={() => q.refetch()} /></div>
         : q.isLoading ? <div className="p-3"><Skeleton className="h-72 w-full" /></div>
         : who === 'review' ? (
           !review.data?.length ? <div className="p-3"><EmptyBox className="p-6">{label?.empty}</EmptyBox></div> : (

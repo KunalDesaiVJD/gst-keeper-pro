@@ -14,6 +14,9 @@ import { Check, ChevronRight, FileText, Gavel, Lock, MoreHorizontal, Paperclip, 
 import {
   ActionBar, ActionSheet, DecisionSheet, EmptyState, KeyValueCard, ListGroup, ListRow, PhonePage, Segmented, SkeletonList, type SheetGroup,
 } from '@/components/phone';
+import { useHeld } from '@/lib/live/useHeld';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   closeCase, excludeCase, loadCase, loadCaseItems, loadKeyDates, markCaseSeen, reopenCase, trackDef, useCaseOverview, waitingOf,
@@ -88,6 +91,7 @@ const DateRow: React.FC<{ k: KeyDate }> = ({ k }) => (
 export const NoticeCasePhone: React.FC = () => {
   const { clientId = '', caseKey: rawKey = '' } = useParams();
   const caseKey = decodeURIComponent(rawKey);
+  useNoticesLive(clientId);
   const { user, can, canEditNoticeStatus } = useAuth();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -126,10 +130,10 @@ export const NoticeCasePhone: React.FC = () => {
   }, [r, caseKey, clientId, navigate, sp]);
 
   if (c.isLoading) return <PhonePage title="Case" back="/notices-cases"><SkeletonList rows={6} /></PhonePage>;
-  if (c.error || !r) {
+  if (c.isLoadingError || !r) {
     return (
       <PhonePage title="Case" back="/notices-cases">
-        {c.error ? <PhoneError what="the case" error={c.error} onRetry={() => c.refetch()} />
+        {c.isLoadingError ? <PhoneError what="the case" error={c.error} onRetry={() => c.refetch()} />
           : <EmptyState title="No notice on record" body="All its notices may be hidden or closed out of the module. The portal's own folder for it is on the desktop." />}
       </PhonePage>
     );
@@ -244,7 +248,7 @@ export const NoticeCasePhone: React.FC = () => {
           ) : null}
         </>
       ) : view === 'timeline' ? (
-        items.error ? <PhoneError what="the timeline" error={items.error} onRetry={() => items.refetch()} />
+        items.isLoadingError ? <PhoneError what="the timeline" error={items.error} onRetry={() => items.refetch()} />
           : items.isLoading ? <SkeletonList rows={5} />
           : !timeline.length ? <EmptyState title="Nothing on the timeline" />
           : (
@@ -354,7 +358,7 @@ export const AppealPhone: React.FC<{
           </ol>
         </>
       ) : tab === 'drafts' ? (
-        drafts.error ? <PhoneError what="the drafts" error={drafts.error} onRetry={() => drafts.refetch()} />
+        drafts.isLoadingError ? <PhoneError what="the drafts" error={drafts.error} onRetry={() => drafts.refetch()} />
           : drafts.isLoading ? <SkeletonList rows={3} />
           : (
             <ListGroup label="Appeal papers">
@@ -408,11 +412,14 @@ const AppealDocSheet: React.FC<{
   const [finalAsk, setFinalAsk] = useState(false);
   const [menu, setMenu] = useState(false);
   const writable = st.open && canDraft;
+  // The version the person opened to edit or mark final; one saved meanwhile (a colleague, the AI) is shown for a choice.
+  const [held, setHeld] = useHeld(editing || finalAsk, latest);
+  const newer = !!latest && latest.version > (held?.version ?? 0);
   const save = async (status: 'draft' | 'final') => {
     setBusy(true);
-    const r = await saveAppealDraft({ clientId, caseKey, appealKey: appeal.appeal_key, docType: doc, body: text, status, expectVersion: latest?.version ?? 0, actor });
+    const r = await saveAppealDraft({ clientId, caseKey, appealKey: appeal.appeal_key, docType: doc, body: text, status, expectVersion: held?.version ?? 0, actor });
     setBusy(false);
-    if (r.error) { toast.error(r.error); throw new Error(r.error); }
+    if (r.error) { toast.error(r.error); if (r.version) onChanged(); throw new Error(r.error); }
     toast.success(status === 'final' ? `Version ${r.version} saved as final.` : `Saved as version ${r.version}.`);
     setEditing(false);
     onChanged();
@@ -431,7 +438,7 @@ const AppealDocSheet: React.FC<{
         <button type="button" onClick={editing ? () => { setEditing(false); setText(latest?.body ?? ''); } : onClose} className="h-11 px-3 text-[15px] font-medium text-primary">{editing ? 'Cancel' : 'Close'}</button>
         <h1 className="min-w-0 flex-1 truncate text-center text-[17px] font-semibold">{appealDocLabel(doc)}</h1>
         {editing ? (
-          <button type="button" disabled={busy || !text.trim()} onClick={() => void save('draft').catch(() => undefined)} className="h-11 px-3 text-[15px] font-semibold text-primary disabled:opacity-50">Save</button>
+          <button type="button" disabled={busy || newer || !text.trim()} onClick={() => void save('draft').catch(() => undefined)} className="h-11 px-3 text-[15px] font-semibold text-primary disabled:opacity-50">Save</button>
         ) : writable ? (
           <button type="button" aria-label="More actions" onClick={() => setMenu(true)} className="flex h-11 w-11 items-center justify-center text-primary"><MoreHorizontal className="h-5 w-5" /></button>
         ) : <span className="w-11" />}
@@ -441,6 +448,10 @@ const AppealDocSheet: React.FC<{
           {latest ? `v${latest.version} · ${latest.status === 'final' ? 'Final' : 'Draft'} · ${latest.source === 'ai' ? 'AI' : latest.author_name ?? 'staff'} · ${fmtDate(latest.created_at)}` : 'Not drafted yet'}
           {!st.open && st.why ? ` · ${st.why}` : ''}{st.open && !canDraft ? ' · Drafting needs the duty Draft appeals.' : ''}
         </p>
+        {editing && newer ? (
+          <ChangedElsewhere className="mb-3" clash={{ who: latest?.source === 'ai' ? 'the AI' : latest?.author_name ?? null, fields: [] }} what={`Version ${latest?.version}`}
+            onLatest={() => { setText(latest?.body ?? ''); setHeld(latest); }} onKeep={() => setHeld(latest)} />
+        ) : null}
         {editing ? (
           <textarea value={text} onChange={(e) => setText(e.target.value)} className="min-h-[70dvh] w-full rounded-xl border border-input bg-card p-3 text-[15px] leading-6" aria-label={appealDocLabel(doc)} />
         ) : latest?.body ? (
@@ -456,7 +467,7 @@ const AppealDocSheet: React.FC<{
         ...(latest && latest.status !== 'final' ? [{ key: 'final', label: `Mark v${latest.version} final`, hint: 'Saves it as the final version', icon: <Check className="h-5 w-5" />, onSelect: () => { setText(latest.body ?? ''); setFinalAsk(true); } }] : []),
         { key: 'ai', label: 'Draft afresh with AI', icon: <Sparkles className="h-5 w-5" />, onSelect: () => void askAi('draft') },
       ] }]} />
-      <DecisionSheet open={finalAsk} onOpenChange={setFinalAsk} title={`Mark v${latest?.version ?? ''} final?`}
+      <DecisionSheet open={finalAsk} onOpenChange={setFinalAsk} title={`Mark v${held?.version ?? latest?.version ?? ''} final?`}
         summary="It is saved again as the final version of this paper." confirmLabel="Mark final" onConfirm={() => save('final')} />
     </div>
   );

@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,23 +49,31 @@ const ReminderDatesTab: React.FC = () => {
   const [plans, setPlans] = useState<PeriodPlanRow[]>([]);
   const [sent, setSent] = useState<ReminderSent[]>([]);
   const [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<{ returnType: string; draft: Draft; plan: ResolvedPlan } | null>(null);
+  const [editing, setEditing] = useState<{ returnType: string; draft: Draft; plan: ResolvedPlan; was?: PeriodPlanRow } | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
   const [emails, setEmails] = useState<PeriodEmailRow[]>([]);
   const [emailFor, setEmailFor] = useState<{ returnType: string; plan: ResolvedPlan } | null>(null);
   const today = todayIST();
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const seq = useRef(0);
+  const load = useCallback(async (quiet = false) => {
+    const mine = ++seq.current;
+    if (!quiet) setLoading(true);
     try {
       const [s, p, r, e] = await Promise.all([loadStandardSchedule(), loadPeriodPlans([period]), loadRemindersFor([period]), loadPeriodEmails([period])]);
+      if (mine !== seq.current) return; // another period, or a newer read, answers
       setStandard(s); setPlans(p); setSent(r); setEmails(e);
     } catch (e) {
+      if (quiet) throw e;
+      if (mine !== seq.current) return;
       toast.error(`Could not load the reminder dates: ${(e as Error).message}`);
     }
     setLoading(false);
   }, [period]);
   useEffect(() => { void load(); }, [load]);
+  // A dialog open meanwhile keeps what is typed in it; its save is guarded by the row it opened.
+  useLiveChanges(['return_reminder_schedules', 'reminder_period_plans', 'reminder_period_emails', 'email_outbox'], { period, minGapMs: 5_000 }, () => load(true));
+  const planRow = (returnType: string) => plans.find((x) => x.period_month === period && x.return_type === returnType);
 
   const rows = useMemo(() => PLAN_RETURN_TYPES.map((rt) => ({
     returnType: rt,
@@ -116,17 +125,17 @@ const ReminderDatesTab: React.FC = () => {
 
   const openEdit = (returnType: string, plan: ResolvedPlan) => {
     if (!canEdit) { toast.error(NO_EDIT); return; }
-    setEditing({ returnType, plan, draft: toDraft(plan) });
+    setEditing({ returnType, plan, draft: toDraft(plan), was: planRow(returnType) });
   };
 
   const resetToStandard = async (returnType: string) => {
     if (!canEdit) { toast.error(NO_EDIT); return; }
     if (!window.confirm(`Use the standard dates again for ${returnType}, ${prettyPeriod(period)}?`)) return;
     try {
-      await clearPeriodPlan(period, returnType);
+      await clearPeriodPlan(period, returnType, planRow(returnType));
       toast.success(`${returnType} ${prettyPeriod(period)} is back on the standard dates.`);
       void load();
-    } catch (e) { toast.error((e as Error).message); }
+    } catch (e) { toast.error((e as Error).message); void load(true).catch(() => undefined); }
   };
 
   return (
@@ -261,7 +270,7 @@ const ReminderDatesTab: React.FC = () => {
           sentSteps={STEPS.filter((s) => sentCount.has(`${editing.returnType}__${s}`))}
           onClose={() => setEditing(null)}
           onSave={async (draft) => {
-            await savePeriodPlan(toRow(period, editing.returnType, draft), { id: user?.id ?? null, name: user?.firstName ?? null });
+            await savePeriodPlan(toRow(period, editing.returnType, draft), { id: user?.id ?? null, name: user?.firstName ?? null }, editing.was);
             toast.success(`${editing.returnType} ${prettyPeriod(period)}: dates saved.`);
             setEditing(null);
             void load();
@@ -288,10 +297,15 @@ const ReminderDatesTab: React.FC = () => {
           rows={rows.filter((r) => r.filed && r.plan).map((r) => ({ returnType: r.returnType, plan: r.plan! }))}
           onClose={() => setShiftOpen(false)}
           onSave={async (changes) => {
+            const failed: string[] = [];
             for (const c of changes) {
-              await savePeriodPlan(toRow(period, c.returnType, c.draft), { id: user?.id ?? null, name: user?.firstName ?? null });
+              try {
+                await savePeriodPlan(toRow(period, c.returnType, c.draft), { id: user?.id ?? null, name: user?.firstName ?? null }, planRow(c.returnType));
+              } catch (e) { failed.push(`${c.returnType}: ${(e as Error).message}`); }
             }
-            toast.success(`Dates saved for ${changes.length} return${changes.length === 1 ? '' : 's'}, ${prettyPeriod(period)}.`);
+            const done = changes.length - failed.length;
+            if (done) toast.success(`Dates saved for ${done} return${done === 1 ? '' : 's'}, ${prettyPeriod(period)}.`);
+            if (failed.length) toast.error(`Not saved. ${failed.join(' ')}`, { duration: 15000 });
             setShiftOpen(false);
             void load();
           }}

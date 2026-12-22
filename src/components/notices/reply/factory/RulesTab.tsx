@@ -24,6 +24,7 @@ import {
   FAMILY_LABELS, POSITION_STATUS, approveIssueType, factoryHref, familyLabel, positionStatusDef, recipeLabel, requestIssueTypeChanges,
   saveIssueType, useIssueTypes, type Actor, type IssueType, type IssueTypePatch,
 } from '@/lib/replyFactory';
+import { useSaveClash } from '@/lib/live/useSaveClash';
 import { RuleEditDialog } from './RuleEditDialog';
 import { cn } from '@/lib/utils';
 
@@ -49,6 +50,7 @@ export const RulesTab: React.FC = () => {
   const confirm = useConfirm();
   const q = useIssueTypes();
   const [editing, setEditing] = useState<IssueType | null>(null);
+  const clash = useSaveClash();
   const [busy, setBusy] = useState<string | null>(null);
   const canEdit = canManageNoticeAlerts();
   const actor: Actor | null = user ? { id: user.id, firstName: user.firstName } : null;
@@ -93,17 +95,20 @@ export const RulesTab: React.FC = () => {
     }
   };
 
+  const close = () => { setEditing(null); clash.clear(); };
   const save = async (t: IssueType, patch: IssueTypePatch) => {
     setBusy(t.code);
+    clash.clear();
     try {
       const { reset, parasChanged } = await saveIssueType(t, patch, actor);
       toast.success([
         reset ? `Saved. "${t.title}" is back to Proposed until a partner approves the new words.` : `Saved: ${t.title}.`,
         parasChanged ? 'Open notices that raise this issue get the new reply paragraphs; drafts already started keep their own text.' : '',
       ].filter(Boolean).join(' '));
-      setEditing(null);
+      close();
       refresh();
     } catch (e) {
+      if (clash.caught(e)) return;
       toast.error(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(null);
@@ -165,7 +170,7 @@ export const RulesTab: React.FC = () => {
         )}
       </div>
 
-      {q.error ? <LoadError what="the reply rules" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the reply rules" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-40 w-full" />)}</div>
         : rows.length === 0 ? <EmptyBox>No rule matches these filters.</EmptyBox>
         : (
@@ -179,7 +184,7 @@ export const RulesTab: React.FC = () => {
             </ul>
           </>
         )}
-      <RuleEditDialog rule={editing} saving={!!busy} onClose={() => setEditing(null)} onSave={save} />
+      <RuleEditDialog rule={editing} saving={!!busy} clash={clash} onSettled={setEditing} onClose={close} onSave={save} />
     </div>
   );
 };

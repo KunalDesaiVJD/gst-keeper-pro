@@ -5,7 +5,7 @@
 // Returns tab) sees only its own GSTIN and picks the period here. Read-only:
 // the upload to the portal, the pulls and the Excel / JSON import stay on the
 // desktop.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
@@ -18,6 +18,7 @@ import { DeskOnlyNote, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, Ph
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { ChooseClient, HeadsGrid, Pill, dayLabel, rupee, shortMonth, usePhoneClient } from './common';
 import { ReadSheet } from './TwoBPhone';
+import { useLiveChanges } from '@/lib/live/useLive';
 
 /** This month and the 17 before it, newest first (MM/YYYY). */
 function recentPeriods(): string[] {
@@ -47,22 +48,29 @@ const Gstr1Phone: React.FC = () => {
   const [open, setOpen] = useState<Gstr1SummaryRow | null>(null);
   const key = `${clientId}|${selectedMonth}`;
 
-  useEffect(() => {
+  const seq = useRef(0);
+  // Read again quietly when someone changes it: the figures stay until the new ones are here.
+  const load = async (quiet: boolean) => {
     if (!clientId) return;
-    let live = true;
-    setRaw(null); setFiling(null); setHistory({});
-    void supabase.from('gstr1_data').select('raw_json, updated_at').eq('client_id', clientId).eq('period_month', shortMonth(selectedMonth)).maybeSingle()
-      .then(({ data }) => {
-        if (!live) return;
-        const json = (data as { raw_json?: unknown } | null)?.raw_json ?? null;
-        setRaw({ key, json, updated: (data as { updated_at?: string } | null)?.updated_at ?? null });
-        if (json) loadGstr1History(clientId, json).then((h) => { if (live) setHistory(h); }).catch(() => undefined);
-      });
-    void effectiveFilingReturnType(clientId, 'GSTR-1', selectedMonth).then((rt) =>
-      supabase.from('filing_status').select('status, arn, filed_date, pushed_at').eq('client_id', clientId).eq('return_type', rt).eq('period_month', selectedMonth).maybeSingle(),
-    ).then(({ data }) => { if (live) setFiling((data as Filing | null) ?? { status: null, arn: null, filed_date: null, pushed_at: null }); });
-    return () => { live = false; };
-  }, [clientId, selectedMonth, key]);
+    const mine = ++seq.current;
+    const now = () => mine === seq.current;
+    if (!quiet) { setRaw(null); setFiling(null); setHistory({}); }
+    const [data, rt] = await Promise.all([
+      supabase.from('gstr1_data').select('raw_json, updated_at').eq('client_id', clientId).eq('period_month', shortMonth(selectedMonth)).maybeSingle(),
+      effectiveFilingReturnType(clientId, 'GSTR-1', selectedMonth),
+    ]);
+    const f = await supabase.from('filing_status').select('status, arn, filed_date, pushed_at').eq('client_id', clientId).eq('return_type', rt).eq('period_month', selectedMonth).maybeSingle();
+    if (!now()) return;
+    if (quiet && (data.error || f.error)) throw data.error ?? f.error;
+    const json = (data.data as { raw_json?: unknown } | null)?.raw_json ?? null;
+    setRaw({ key, json, updated: (data.data as { updated_at?: string } | null)?.updated_at ?? null });
+    setFiling((f.data as Filing | null) ?? { status: null, arn: null, filed_date: null, pushed_at: null });
+    if (json) loadGstr1History(clientId, json).then((h) => { if (now()) setHistory(h); }).catch(() => undefined);
+    else setHistory({});
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the client and month are the key
+  useEffect(() => { void load(false); return () => { seq.current += 1; }; }, [key]);
+  useLiveChanges(['gstr1_data', 'filing_status'], { clientId, enabled: !!clientId, minGapMs: 5_000 }, () => load(true));
 
   const filed = filing?.status === 'Filed';
   const summary = useMemo(() => (raw?.key === key && raw.json ? buildGstr1Summary(raw.json, { filed, gstr1History: history }) : null), [raw, key, filed, history]);

@@ -258,7 +258,7 @@ export const NoticeTypesSettings: React.FC<{
         {types.data && <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">{rows.length} of {plural(all.length, 'notice type')}</span>}
       </div>
 
-      {types.error ? <LoadError what="the notice types" error={types.error} onRetry={() => types.refetch()} />
+      {types.isLoadingError ? <LoadError what="the notice types" error={types.error} onRetry={() => types.refetch()} />
         : types.isLoading ? <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-11 w-full" />)}</div>
         : rows.length === 0 ? <EmptyBox>No notice type matches these filters.</EmptyBox>
         : (

@@ -12,6 +12,7 @@ import {
   ChipRow, DeskOnlyNote, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList,
 } from '@/components/phone';
 import { Switch } from '@/components/ui/switch';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { loadCountRows, groupCounts } from '@/components/notices/reports/noticeCounts';
@@ -47,7 +48,7 @@ export const NoticeClientsPhone: React.FC = () => {
   const match = (r: (typeof all)[number], s: CShow) => s === 'open' ? r.counts.open > 0 : s === 'overdue' ? r.counts.overdue > 0 : s === 'nosync' ? r.excluded || r.inactive || r.stale : true;
   const rows = all.filter((r) => (!master.client || r.clientId === master.client) && (!term || r.name.toLowerCase().includes(term) || r.gstin.toLowerCase().includes(term)) && match(r, show))
     .sort((a, b) => b.counts.overdue - a.counts.overdue || b.counts.exposure - a.counts.exposure || b.counts.open - a.counts.open || a.name.localeCompare(b.name));
-  const err = notices.error ?? context.error;
+  const err = (notices.isLoadingError ? notices.error : null) ?? (context.isLoadingError ? context.error : null);
   return (
     <PhonePage title="Clients">
       <NoticesPhoneNav />
@@ -78,14 +79,15 @@ type PTab = 'cases' | 'notices' | 'money';
 export const ClientNoticesPhone: React.FC = () => {
   const { clientId = '' } = useParams<{ clientId: string }>();
   const [tab, setTab] = useState<PTab>('cases');
+  useNoticesLive(clientId);
   const q = useQuery({ queryKey: ['client-profile', clientId], enabled: !!clientId, queryFn: () => loadClientProfile(clientId) });
   const cases = useQuery({
     queryKey: ['notice-cases', 'client', clientId],
     queryFn: () => loadCases({ track: 'work', show: 'open', q: '', master: { client: clientId }, meId: null }, 1, 50),
   });
   if (q.isLoading) return <PhonePage title="Client" back="/notices-company-list"><SkeletonList rows={6} /></PhonePage>;
-  if (q.error || !q.data?.client) {
-    return <PhonePage title="Client" back="/notices-company-list">{q.error ? <PhoneError what="the client" error={q.error} onRetry={() => q.refetch()} /> : <EmptyState title="Client not found" />}</PhonePage>;
+  if (q.isLoadingError || !q.data?.client) {
+    return <PhonePage title="Client" back="/notices-company-list">{q.isLoadingError ? <PhoneError what="the client" error={q.error} onRetry={() => q.refetch()} /> : <EmptyState title="Client not found" />}</PhonePage>;
   }
   const d = q.data;
   const c = d.client!;
@@ -174,7 +176,7 @@ export const SummaryReportPhone: React.FC = () => {
     <PhonePage title="Notice report">
       <NoticesPhoneNav />
       <Segmented<SummaryTab> label="Group by" value={tab} onChange={setTab} options={[{ key: 'category', label: 'By category' }, { key: 'stage', label: 'By stage' }]} />
-      {q.error ? <PhoneError what="the report" error={q.error} onRetry={() => q.refetch()} /> : null}
+      {q.isLoadingError ? <PhoneError what="the report" error={q.error} onRetry={() => q.refetch()} /> : null}
       {q.isLoading ? <SkeletonList rows={6} /> : (
         <>
           <div className="grid grid-cols-2 gap-2.5">
@@ -201,8 +203,8 @@ type SShow = 'failed' | 'stale' | 'never' | 'off' | 'fresh';
 export const PortalSyncPhone: React.FC = () => {
   const [show, setShow] = useState<SShow>('failed');
   const [tab, setTab] = useState<'clients' | 'runs'>('clients');
-  const health = useQuery({ queryKey: ['client-sync-health'], queryFn: loadClientHealth, refetchInterval: 60_000 });
-  const runs = useQuery({ queryKey: ['client-sync-runs'], queryFn: () => loadRuns(12), refetchInterval: 60_000 });
+  const health = useQuery({ queryKey: ['client-sync-health'], queryFn: loadClientHealth });
+  const runs = useQuery({ queryKey: ['client-sync-runs'], queryFn: () => loadRuns(12) });
   const all = health.data ?? [];
   const c = countHealth(all);
   const rows = all.filter((h) => show === 'off' ? !h.eligible : h.eligible && (show === 'failed' ? !!h.failReason : show === 'stale' ? !h.fresh : show === 'never' ? h.never : h.fresh));
@@ -220,7 +222,7 @@ export const PortalSyncPhone: React.FC = () => {
             { key: 'failed', label: 'Failing', count: c.failed }, { key: 'stale', label: 'Over 24 h', count: c.stale }, { key: 'never', label: 'Never', count: c.never },
             { key: 'fresh', label: 'Fresh', count: c.fresh }, { key: 'off', label: 'Not synced', count: c.off },
           ]} />
-          {health.error ? <PhoneError what="the sync" error={health.error} onRetry={() => health.refetch()} /> : null}
+          {health.isLoadingError ? <PhoneError what="the sync" error={health.error} onRetry={() => health.refetch()} /> : null}
           {health.isLoading ? <SkeletonList rows={6} /> : rows.length === 0 ? <EmptyState title="No client here" /> : (
             <ListGroup label={plural(rows.length, 'client')}>
               {rows.map((h) => (
@@ -255,8 +257,8 @@ export const AutopilotPhone: React.FC = () => {
   return (
     <PhonePage title="Portal autopilot">
       <NoticesPhoneNav />
-      {status.error ? <PhoneError what="the autopilot" error={status.error} onRetry={() => status.refetch()} /> : null}
-      {!s ? (status.error ? null : <SkeletonList rows={6} />) : (
+      {status.isLoadingError ? <PhoneError what="the autopilot" error={status.error} onRetry={() => status.refetch()} /> : null}
+      {!s ? (status.isLoadingError ? null : <SkeletonList rows={6} />) : (
         <>
           <div className="flex flex-wrap gap-1.5">
             <Tag tone={s.settings?.enabled ? 'success' : 'secondary'}>{s.settings?.enabled ? 'On' : 'Off'}</Tag>
@@ -301,8 +303,8 @@ export const ReplyFactoryPhone: React.FC = () => {
   return (
     <PhonePage title="Reply Factory">
       <NoticesPhoneNav />
-      {status.error ? <PhoneError what="the Reply Factory numbers" error={status.error} onRetry={() => status.refetch()} /> : null}
-      {!s ? (status.error ? null : <SkeletonList rows={6} />) : (
+      {status.isLoadingError ? <PhoneError what="the Reply Factory numbers" error={status.error} onRetry={() => status.refetch()} /> : null}
+      {!s ? (status.isLoadingError ? null : <SkeletonList rows={6} />) : (
         <>
           <div className="grid grid-cols-2 gap-2.5">
             <KpiTile label="Due dates known" value={pct(s.due_coverage.share)} sub={`${s.due_coverage.covered} of ${s.due_coverage.open} open`} />
@@ -378,7 +380,7 @@ export const NoticesSettingsPhone: React.FC = () => {
       <Segmented<STab> label="Settings section" value={tab} onChange={setTab} options={[
         { key: 'issues', label: `Passwords ${issues.length || ''}`.trim() }, { key: 'clients', label: 'Clients' }, { key: 'hidden', label: `Hidden ${excluded.data?.length || ''}`.trim() },
       ]} />
-      {q.error ? <PhoneError what="the settings" error={q.error} onRetry={() => q.refetch()} /> : null}
+      {q.isLoadingError ? <PhoneError what="the settings" error={q.error} onRetry={() => q.refetch()} /> : null}
       {tab === 'issues' ? (
         q.isLoading ? <SkeletonList rows={4} /> : issues.length === 0 ? <EmptyState title="No password issue" body="Every client with credentials is synced." /> : (
           <ListGroup label="The portal refused these logins">

@@ -5,6 +5,7 @@ import {
 } from '@/utils/builderRates';
 import { computeUnitLedger } from '@/utils/builderLedger';
 import { fetchBuilderSettings } from '@/lib/builderSettings';
+import { allOk } from '@/lib/liveForm';
 import type { BulkReceiptUnit } from '@/components/builder/BulkReceiptsDialog';
 import type { BulkOpeningUnit } from '@/components/builder/BulkOpeningBalancesDialog';
 
@@ -63,19 +64,20 @@ interface ClientBulkContext {
 }
 
 async function loadClientBulkContext(clientId: string): Promise<ClientBulkContext | null> {
-  const { data: proj } = await supabase
+  const { data: proj, error: pErr } = await supabase
     .from('builder_projects').select('*').eq('client_id', clientId).order('name');
+  if (pErr) throw pErr;
   const projects = (proj || []) as unknown as ProjectRow[];
   if (!projects.length) return null;
   const projectIds = projects.map((p) => p.id);
 
-  const [{ data: unt }, { data: grp }, settings] = await Promise.all([
+  const [{ data: unt }, { data: grp }, settings] = allOk(await Promise.all([
     supabase.from('builder_units').select('*').in('project_id', projectIds)
       .order('sort_order').order('unit_no'),
     supabase.from('builder_project_groups').select('*').in('project_id', projectIds)
       .order('sort_order').order('name'),
-    fetchBuilderSettings(clientId),
-  ]);
+    fetchBuilderSettings(clientId, true),
+  ]));
   const units = (unt || []) as unknown as UnitRow[];
   const groups = (grp || []) as unknown as GroupRow[];
   const unitIds = units.map((u) => u.id);
@@ -91,13 +93,13 @@ async function loadClientBulkContext(clientId: string): Promise<ClientBulkContex
 
   if (unitIds.length) {
     const [{ data: chg }, { data: bkg }, { data: rcp }, { data: inv }, { data: opn }] =
-      await Promise.all([
+      allOk(await Promise.all([
         supabase.from('builder_unit_charges').select('*').in('unit_id', unitIds),
         supabase.from('builder_bookings').select('*').in('unit_id', unitIds),
         supabase.from('builder_receipts').select('*').in('unit_id', unitIds),
         supabase.from('builder_invoices').select('*').in('unit_id', unitIds),
         supabase.from('builder_opening_balances').select('*').in('unit_id', unitIds),
-      ]);
+      ]));
     ((chg || []) as unknown as ChargeRow[]).forEach((c) => { (chargesByUnit[c.unit_id] ||= []).push(c); });
     const bookingRows = (bkg || []) as unknown as BookingRow[];
     bookingRows.forEach((b) => { (bookingsByUnit[b.unit_id] ||= []).push(b); });
@@ -108,16 +110,17 @@ async function loadClientBulkContext(clientId: string): Promise<ClientBulkContex
 
     const bookingIds = bookingRows.map((b) => b.id);
     if (bookingIds.length) {
-      const { data: mem } = await supabase
+      const { data: mem, error: mErr } = await supabase
         .from('builder_booking_members').select('*').in('booking_id', bookingIds).order('sort_order');
+      if (mErr) throw mErr;
       ((mem || []) as unknown as MemberRow[]).forEach((m) => { (membersByBooking[m.booking_id] ||= []).push(m); });
     }
     const invoiceIds = invoiceRows.map((i) => i.id);
     if (invoiceIds.length) {
-      const [{ data: adj }, { data: obAdj }] = await Promise.all([
+      const [{ data: adj }, { data: obAdj }] = allOk(await Promise.all([
         supabase.from('builder_advance_adjustments').select('*').in('invoice_id', invoiceIds),
         supabase.from('builder_opening_balance_adjustments').select('*').in('invoice_id', invoiceIds),
-      ]);
+      ]));
       adjustments = (adj || []) as unknown as AdjRow[];
       openingAdjustments = (obAdj || []) as unknown as AdjRow[];
     }

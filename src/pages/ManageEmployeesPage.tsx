@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { isGstManagerLevel } from '@/lib/staffLevels';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -77,14 +78,19 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
   });
   const [positions, setPositions] = useState<{ id: string; name: string }[]>([]);
 
+  const loadPositions = useCallback(async () => {
+    const { data, error } = await supabase.from('staff_positions').select('id, name').eq('is_active', true).eq('is_legacy', false).order('sort_order').order('name');
+    if (error) throw error;
+    setPositions(data || []);
+  }, []);
+  const picksRole = canManagePositions();
   useEffect(() => {
-    if (!canManagePositions()) return;
-    void supabase.from('staff_positions').select('id, name').eq('is_active', true).eq('is_legacy', false).order('sort_order').order('name')
-      .then(({ data }) => setPositions(data || []));
-  }, [canManagePositions]);
+    if (picksRole) void loadPositions().catch(() => { /* the role can still be given in User Control */ });
+  }, [picksRole, loadPositions]);
+  useLiveChanges(['staff_positions'], { enabled: picksRole }, loadPositions);
 
   // Fetch employees from Supabase
-  const fetchEmployees = useCallback(async () => {
+  const fetchEmployees = useCallback(async (quiet = false) => {
     try {
       // First fetch roles for staff (gst_manager and employee)
       const { data: roles, error: rolesError } = await supabase
@@ -136,6 +142,7 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
 
       setEmployees(employeeList);
     } catch (error: any) {
+      if (quiet) throw error;
       console.error('Error fetching employees:', error);
       toast.error('Failed to load employees: ' + error.message);
     } finally {
@@ -144,8 +151,9 @@ const ManageEmployeesPage: React.FC<ManageEmployeesPageProps> = ({ embedded = fa
   }, []);
 
   useEffect(() => {
-    fetchEmployees();
+    void fetchEmployees();
   }, [fetchEmployees]);
+  useLiveChanges(['user_roles', 'profiles'], {}, () => fetchEmployees(true));
 
   const handleAddEmployee = async () => {
     const firstName = newEmployee.firstName.trim();

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
 import { toast } from 'sonner';
 import {
   WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR,
@@ -40,20 +41,42 @@ const ClientServicesGrid: React.FC<{ canEdit: boolean; onSaved?: () => void }> =
   const [show, setShow] = useState<ShowFilter>('all');
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  // quiet: a live refresh. Ticks not saved yet stay; what this person has not touched follows.
+  const load = useCallback(async (quiet = false) => {
     const out: Row[] = [];
     for (let from = 0; ; from += 1000) {
       const { data, error } = await supabase.from('clients')
         .select('id, name, gstin, returns_filing, annual_return_assigned, notices_handled')
         .order('name').order('id').range(from, from + 999);
+      if (quiet && error) throw error;
       if (error) { toast.error('Could not load the clients: ' + error.message); return; }
       out.push(...((data ?? []) as Row[]));
       if (!data || data.length < 1000) break;
     }
+    const before = new Map((rowsRef.current ?? []).map((r) => [r.id, r]));
     setRows(out);
-    setDraft(new Map());
+    if (!quiet) { setDraft(new Map()); return; }
+    setDraft((prev) => {
+      if (!prev.size) return prev;
+      const next = new Map<string, Flags>();
+      out.forEach((r) => {
+        const mine = prev.get(r.id), was = before.get(r.id);
+        if (!mine || !was) return;
+        const pick = (col: Col) => (mine[col] !== was[col] ? mine[col] : r[col]);
+        const f: Flags = { returns_filing: pick('returns_filing'), annual_return_assigned: pick('annual_return_assigned'), notices_handled: pick('notices_handled') };
+        if (!sameFlags(f, r)) next.set(r.id, f);
+      });
+      return next;
+    });
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['clients', 'staff_client_scope', 'staff_client_allotments'], { enabled: !saving, minGapMs: 5_000 }, async (e) => {
+    await load(true);
+    if (draft.size) noteLiveUpdate(e, 'Services');
+  });
 
   const flagsOf = (r: Row): Flags => draft.get(r.id) ?? r;
   const shown = useMemo(() => {
@@ -93,11 +116,13 @@ const ClientServicesGrid: React.FC<{ canEdit: boolean; onSaved?: () => void }> =
   const save = async () => {
     if (!changed.length || noService.length) return;
     setSaving(true);
-    // Clients with the same new ticks go in one update.
-    const groups = new Map<string, { patch: Flags; ids: string[] }>();
+    // Clients with the same changed ticks go in one update.
+    const groups = new Map<string, { patch: Partial<Flags>; ids: string[] }>();
     changed.forEach((r) => {
       const f = flagsOf(r);
-      const patch = { returns_filing: f.returns_filing, annual_return_assigned: f.annual_return_assigned, notices_handled: f.notices_handled };
+      // Only the ticks changed here: another person's tick on the same client stays.
+      const patch: Partial<Flags> = {};
+      COLS.forEach(({ col }) => { if (f[col] !== r[col]) patch[col] = f[col]; });
       const key = JSON.stringify(patch);
       const g = groups.get(key) ?? { patch, ids: [] };
       g.ids.push(r.id);

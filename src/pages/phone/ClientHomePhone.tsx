@@ -9,6 +9,7 @@ import { ActionBar, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage } from 
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import ClientPasswordResetRequest from '@/components/clients/ClientPasswordResetRequest';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveQueries } from '@/lib/live/useLive';
 import { neededByWords, useClientDocRequests } from '@/lib/replyFactory';
 import { cn } from '@/lib/utils';
 
@@ -28,6 +29,7 @@ export const ClientHomePhone: React.FC<{
   const navigate = useNavigate();
   const { user } = useAuth();
   const docs = useClientDocRequests(user?.id ?? null);
+  useLiveQueries(['notice_doc_requests'], [['client-doc-requests', user?.id ?? null]], { clientId: user?.id, own: true });
   const open = (docs.data ?? []).filter((r) => r.status === 'requested')
     .sort((a, b) => (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999'));
   const first = open[0];

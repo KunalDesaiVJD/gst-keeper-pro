@@ -233,7 +233,8 @@ for (const [file, kind] of [['src/pages/SuspendedRecoPage.tsx', 'suspended'], ['
     for (; j < src.length; j++) { if (src[j] === '(') depth++; else if (src[j] === ')' && --depth === 0) break; }
     upserts.push(src.slice(i, j + 1));
   }
-  check(`${kind} page: one upsert left (Save); the override goes through its door`, upserts.length === 1, upserts.length);
+  // Since 22 Dec 2026 Save writes through saveMonthRow: only while the row is as last read.
+  check(`${kind} page: one write left (Save, guarded); the override goes through its door`, upserts.length === 0 && (src.match(/saveMonthRow\(/g) || []).length === 1, upserts.length);
   check(`${kind} page: the override goes through reco_override_opening with who acts`,
     /await recordOverride\(\{\s*actorId: user\.id,\s*kind: '(suspended|receivable)',/.test(src) && !/opening_override_justification: values/.test(src));
   check(`${kind} page: no upsert writes the opening source, CSV, pull or ledger fields`,
@@ -344,11 +345,11 @@ check('r2 books: Override (button and save), Upload and Not Applicable stop whil
   && /if \(booksDirty\) \{ toast\.error\(UNSAVED_BOOKS_MESSAGE\); return; \}/.test(recvBody('const handleNotApplicable'))
   && /if \(booksDirty\) \{ toast\.error\(UNSAVED_BOOKS_MESSAGE\); return; \}/.test(recvBody('const handleOverrideSave'))
   && /onClick=\{\(\) => \{ if \(booksDirty\) \{ toast\.error\(UNSAVED_BOOKS_MESSAGE\); return; \} setShowOverrideDialog\(true\); \}\}/.test(recvPage2));
-check('r2 books: the saved books closing is what fetchData loaded', (recvPage2.match(/setSavedBooks\(/g) || []).length === 2
+check('r2 books: the saved books closing is what fetchData loaded', /const savedBooks = typed\.base;/.test(recvPage2) && (recvPage2.match(/typed\.receive\(/g) || []).length === 1
   && /const booksDirty = isStaff && booksUnsaved\(\{ cgst: booksClosingCgst, sgst: booksClosingSgst, igst: booksClosingIgst \}, savedBooks\);/.test(recvPage2));
 
 // 8. The gate note does not say "ready" for typed figures it has not checked.
-check('r2 stale: the receivable page passes the unsaved state to its gate note', /<Gstr3bGateNote compact gate=\{gate\} loading=\{gateLoading\} onRecheck=\{checkGate\} stale=\{booksDirty\} \/>/.test(recvPage2));
+check('r2 stale: the receivable page passes the unsaved state to its gate note', /<Gstr3bGateNote compact gate=\{gate\} loading=\{gateLoading\} onRecheck=\{\(\) => void checkGate\(\)\} stale=\{booksDirty\} \/>/.test(recvPage2));
 check('r2 stale: the note is not ready while stale, and says to save',
   /const ok = !!gate\?\.ok && !loading && !stale;/.test(note) && /Based on the saved figures\. Save to check again\./.test(note)
   && /GSTR-3B push: not checked yet for the figures typed here\./.test(note));
@@ -430,7 +431,7 @@ check('r3 draft: its own draft goes out', lib.draftMismatch(c10Draft, ' 24aaaaa0
 check('r3 page: the draft is kept with its pair and read back through forSelection',
   /const \[loaded, setLoaded\] = useState<ForSelection<Gstr3bResult> \| null>\(null\);\s*const result = forSelection\(loaded, selectedClient, selectedMonth\);/.test(page)
   && !/setResult\(/.test(page));
-const compute = page.slice(page.indexOf('const compute = useCallback'), page.indexOf('}, [selectedClient, selectedMonth, clients]);'));
+const compute = page.slice(page.indexOf('const compute = useCallback'), page.indexOf('}, [selectedClient, selectedMonth, selectedGstin]);'));
 check('r3 page: a switch clears the draft and a late build is dropped',
   /const seq = \+\+computeSeq\.current;\s*setLoaded\(null\);/.test(compute)
   && /if \(seq !== computeSeq\.current\) return;\s*setLoaded\(tagForSelection\(selectedClient, selectedMonth, built\)\);/.test(compute), compute.slice(0, 300));

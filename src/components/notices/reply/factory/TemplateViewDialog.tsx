@@ -90,7 +90,7 @@ export const TemplateViewDialog: React.FC<{
             <p className="text-xs text-muted-foreground">
               Notices holding a reply prepared from this template. A closed notice keeps the one it had when it closed.
             </p>
-            {options.error ? <LoadError what="the notices" error={options.error} onRetry={() => options.refetch()} />
+            {options.isLoadingError ? <LoadError what="the notices" error={options.error} onRetry={() => options.refetch()} />
               : options.isLoading ? <div className="space-y-1.5">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
               : !options.data?.length ? <EmptyBox className="p-4">No notice holds a reply from this template.</EmptyBox>
               : (

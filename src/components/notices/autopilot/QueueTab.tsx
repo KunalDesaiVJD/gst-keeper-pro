@@ -200,7 +200,7 @@ export const QueueTab: React.FC<{ runner: RunnerMode }> = ({ runner: mode }) => 
         )}
       </div>
 
-      {q.error ? <LoadError what="the queue" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the queue" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
         : rows.length === 0 ? (
           <EmptyBox>

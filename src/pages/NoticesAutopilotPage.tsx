@@ -90,7 +90,7 @@ const NoticesAutopilotDesktop: React.FC = () => {
       status={<AutopilotStatusLine s={s} />}
       actions={canEditNoticeStatus() && <SyncNowButton onStarted={refresh} />}
     >
-      {status.error && <LoadError what="the autopilot" error={status.error} onRetry={() => status.refetch()} />}
+      {status.isLoadingError && <LoadError what="the autopilot" error={status.error} onRetry={() => status.refetch()} />}
       <Tabs value={tab} onValueChange={setTab} className="space-y-3">
         {/* v3: the sub-tabs on one small row with the last-changed stamp. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

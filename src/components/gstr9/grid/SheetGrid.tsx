@@ -593,6 +593,7 @@ export function SheetGrid<R>({
                                 else if (e.key === 'Tab') { e.preventDefault(); commit(e.shiftKey ? 'left' : 'right'); }
                                 else if (e.key === 'Escape') { e.preventDefault(); setError(null); setEditing(null); wrapRef.current?.focus(); }
                               }}
+                              data-live-draft=""
                               onBlur={() => commit('none')}
                             />
                           )

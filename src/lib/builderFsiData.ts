@@ -1,3 +1,4 @@
+import { guardedUpdate } from '@/lib/liveForm';
 import { supabase } from '@/integrations/supabase/client';
 import { GST_FIRM, renderTemplate } from '@/lib/gstReminders';
 import { formatINR, type BuilderRateCode } from '@/utils/builderRates';
@@ -29,18 +30,20 @@ export async function prepareFsiWorking(params: {
   projectId: string;
   tdrFsiTotalValue: number;
 }): Promise<PreparedFsi | null> {
-  const { data: ev } = await supabase
+  const { data: ev, error: evErr } = await supabase
     .from('builder_bu_events')
     .select('id, bu_date, posting_period, project_id')
     .eq('id', params.buEventId)
     .maybeSingle();
+  if (evErr) throw evErr;
   if (!ev) return null;
   const event = ev as unknown as { bu_date: string; posting_period: string };
 
-  const { data: eu } = await supabase
+  const { data: eu, error: euErr } = await supabase
     .from('builder_bu_event_units')
     .select('unit_id, unit_type, carpet_area_sqm, rate_code, agreement_value, booked_at_cutoff')
     .eq('bu_event_id', params.buEventId);
+  if (euErr) throw euErr;
 
   type Row = {
     unit_id: string; unit_type: string; carpet_area_sqm: number;
@@ -57,10 +60,11 @@ export async function prepareFsiWorking(params: {
 
   // The denominator is every non-cancelled unit in the project, whichever BU
   // event they belong to — a block's share of a project-level FSI cost.
-  const { data: all } = await supabase
+  const { data: all, error: allErr } = await supabase
     .from('builder_units')
     .select('carpet_area_sqm, status')
     .eq('project_id', params.projectId);
+  if (allErr) throw allErr;
   const projectCarpet = ((all || []) as unknown as { carpet_area_sqm: number; status: string }[])
     .filter((u) => u.status !== 'Cancelled')
     .reduce((s, u) => s + (Number(u.carpet_area_sqm) || 0), 0);
@@ -130,13 +134,18 @@ export async function postFsiWorking(params: {
   workingId: string;
   treatment: 'PAY' | 'IGNORE';
   userId: string | null;
-}): Promise<void> {
-  const { error } = await supabase.from('builder_fsi_workings').update({
+  /** The working as the screen showed it: committed only while it still holds these. */
+  shown: { status: string; treatment: string; total_rcm: number; tdr_fsi_total_value: number };
+}): Promise<boolean> {
+  return guardedUpdate('builder_fsi_workings', { id: params.workingId }, {
     status: params.treatment === 'PAY' ? 'POSTED' : 'IGNORED',
-    posted_at: new Date().toISOString(),
-    posted_by: params.userId,
-  }).eq('id', params.workingId);
-  if (error) throw error;
+  }, params.shown, { posted_at: new Date().toISOString(), posted_by: params.userId }, ['treatment', 'total_rcm', 'tdr_fsi_total_value']);
+}
+
+/** What the screen shows of a consent: a step is written only on top of it. */
+export interface ConsentShown {
+  email_sent_at: string | null; confirmation_received_at: string | null; approved_at: string | null;
+  confirmation_document_url: string | null; notes: string | null;
 }
 
 // ─── Consent ────────────────────────────────────────────────────────────────
@@ -226,14 +235,14 @@ export async function recordFsiConfirmation(params: {
   documentUrl: string | null;
   notes: string | null;
   userId: string | null;
-}): Promise<void> {
-  const { error } = await supabase.from('builder_fsi_consents').update({
+  /** The consent as the screen showed it; false when someone changed it since. */
+  shown: ConsentShown;
+}): Promise<boolean> {
+  return guardedUpdate('builder_fsi_consents', { fsi_working_id: params.workingId }, {
     confirmation_received_at: new Date().toISOString(),
     confirmation_document_url: params.documentUrl,
     notes: params.notes,
-    received_by: params.userId,
-  }).eq('fsi_working_id', params.workingId);
-  if (error) throw error;
+  }, params.shown, { received_by: params.userId }, ['email_sent_at', 'approved_at']);
 }
 
 /**
@@ -245,24 +254,27 @@ export async function recordFsiConfirmation(params: {
 export async function approveFsiConsent(params: {
   workingId: string;
   userId: string | null;
-}): Promise<void> {
-  const { error } = await supabase.from('builder_fsi_consents').update({
+  /** The confirmation as the screen showed it; false when someone changed it since. */
+  shown: ConsentShown;
+}): Promise<boolean> {
+  return guardedUpdate('builder_fsi_consents', { fsi_working_id: params.workingId }, {
     approved_at: new Date().toISOString(),
-    approved_by: params.userId,
-  }).eq('fsi_working_id', params.workingId);
-  if (error) throw error;
+  }, params.shown, { approved_by: params.userId }, ['email_sent_at', 'confirmation_received_at', 'confirmation_document_url', 'notes']);
 }
 
 /** Is this client's period blocked by an outstanding FSI consent? */
 export async function isFsiConsentBlocked(
   clientId: string,
   periodMonth: string,
+  /** A live refresh: a failed check is thrown, never taken for "not blocked". */
+  strict = false,
 ): Promise<boolean> {
   const { data, error } = await supabase.rpc('builder_fsi_consent_blocked', {
     _client_id: clientId,
     _period_month: periodMonth,
   });
   if (error) {
+    if (strict) throw error;
     console.warn('[builderFsi] consent gate check failed:', error.message);
     return false;
   }

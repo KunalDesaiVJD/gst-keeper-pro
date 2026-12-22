@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Badge } from '@/components/gstr9/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { EINVOICE_APPROACH_AT, EINVOICE_THRESHOLD, type EinvoiceAssessment } from '@/lib/einvoice/threshold';
@@ -34,8 +35,8 @@ export const EinvoiceAlertCard: React.FC<{ clientId: string }> = ({ clientId }) 
   const [due, setDue] = useState<DueEinvoiceAlert | null>(null);
   const [sent, setSent] = useState<SentAlert[]>([]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
       const { assessments, clientsById } = await loadEinvoiceData([clientId]);
       setAssessment(assessments.get(clientId) ?? null);
@@ -47,6 +48,7 @@ export const EinvoiceAlertCard: React.FC<{ clientId: string }> = ({ clientId }) 
         .order('notified_at', { ascending: false });
       setSent((data as SentAlert[] | null) ?? []);
     } catch (err) {
+      if (quiet) throw err;
       console.error('E-invoice alert check failed:', err);
     } finally {
       setLoading(false);
@@ -54,6 +56,7 @@ export const EinvoiceAlertCard: React.FC<{ clientId: string }> = ({ clientId }) 
   }, [clientId]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['client_annual_turnover', 'clients'], { clientId, own: true, minGapMs: 15_000 }, () => load(true));
 
   const send = async () => {
     if (!due) return;

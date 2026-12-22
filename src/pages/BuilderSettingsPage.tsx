@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
@@ -41,6 +41,9 @@ import {
 } from '@/utils/builderRates';
 import { BRAND } from '@/lib/firmBrand';
 import { useDevice } from '@/lib/device';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { BuilderSetupPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 interface BuilderClientRow {
@@ -96,55 +99,81 @@ const BuilderSettingsPageDesktop: React.FC = () => {
     })();
   }, []);
 
+  const live = useLiveForm<BuilderClientSettings>(settings, setSettings);
+  const { loaded, arrived } = live;
+  const loadSeq = useRef(0);
   const loadSettings = useCallback(async (clientId: string) => {
+    const seq = ++loadSeq.current;
     setIsLoading(true);
     try {
-      setSettings(await fetchBuilderSettings(clientId));
+      const row = await fetchBuilderSettings(clientId, true);
+      if (seq !== loadSeq.current) return;
+      loaded(row);
+      setSettings(row);
+    } catch (e) {
+      if (seq === loadSeq.current) { loaded(null); setSettings(null); }
+      toast.error(`Could not load the settings: ${(e as Error).message}`);
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, []);
+  }, [loaded]);
+  // Saved by someone else: merged into the form, never over what is changed here.
+  useLiveChanges(['builder_client_settings'], { clientId: selectedClientId || undefined, enabled: !!selectedClientId }, async (e) => {
+    const seq = loadSeq.current;
+    const row = await fetchBuilderSettings(selectedClientId, true);
+    if (seq !== loadSeq.current) return;
+    if (arrived(row, whoChanged(e.changes))) noteLiveUpdate(e, 'Builder settings');
+  });
 
   useEffect(() => {
     if (selectedClientId) void loadSettings(selectedClientId);
-    else setSettings(null);
-  }, [selectedClientId, loadSettings]);
+    else { loadSeq.current++; loaded(null); setSettings(null); }
+  }, [selectedClientId, loadSettings, loaded]);
 
   const patch = (p: Partial<BuilderClientSettings>) =>
     setSettings((prev) => (prev ? { ...prev, ...p } : prev));
 
-  const handleSave = async () => {
-    if (!settings || !selectedClientId) return;
+  /** Saves, and returns what was saved (null when nothing was). */
+  const handleSave = async (): Promise<BuilderClientSettings | null> => {
+    if (!settings || !selectedClientId) return null;
     setIsSaving(true);
     try {
+      // Read first: an election someone else saved meanwhile is kept, not written over.
+      const merged = live.mergeNow(await fetchBuilderSettings(selectedClientId, true));
+      if (!merged) {
+        toast.error('Nothing was saved: someone else changed the same elections. Choose at the top of the page which to keep.');
+        return null;
+      }
       const { error } = await supabase
         .from('builder_client_settings')
         .upsert({
           client_id: selectedClientId,
-          raises_invoices: settings.raises_invoices,
-          default_is_metro: settings.default_is_metro,
-          incl_plc: settings.incl_plc,
-          incl_development: settings.incl_development,
-          incl_parking: settings.incl_parking,
-          incl_club: settings.incl_club,
-          incl_utility_deposit: settings.incl_utility_deposit,
-          incl_legal: settings.incl_legal,
-          incl_maintenance_corpus: settings.incl_maintenance_corpus,
-          incl_other: settings.incl_other,
-          extra_work_rate: settings.extra_work_rate,
-          delay_interest_basis: settings.delay_interest_basis,
-          excess_tax_treatment: settings.excess_tax_treatment,
-          default_fsi_treatment: settings.default_fsi_treatment,
-          confirmation_received_at: settings.confirmation_received_at,
-          confirmation_document_url: settings.confirmation_document_url,
-          confirmation_notes: settings.confirmation_notes,
+          raises_invoices: merged.raises_invoices,
+          default_is_metro: merged.default_is_metro,
+          incl_plc: merged.incl_plc,
+          incl_development: merged.incl_development,
+          incl_parking: merged.incl_parking,
+          incl_club: merged.incl_club,
+          incl_utility_deposit: merged.incl_utility_deposit,
+          incl_legal: merged.incl_legal,
+          incl_maintenance_corpus: merged.incl_maintenance_corpus,
+          incl_other: merged.incl_other,
+          extra_work_rate: merged.extra_work_rate,
+          delay_interest_basis: merged.delay_interest_basis,
+          excess_tax_treatment: merged.excess_tax_treatment,
+          default_fsi_treatment: merged.default_fsi_treatment,
+          confirmation_received_at: merged.confirmation_received_at,
+          confirmation_document_url: merged.confirmation_document_url,
+          confirmation_notes: merged.confirmation_notes,
           updated_by: user?.id ?? null,
         }, { onConflict: 'client_id' });
       if (error) throw error;
       toast.success('Settings saved');
       await loadSettings(selectedClientId);
+      return merged;
     } catch (e) {
       toast.error(`Could not save: ${(e as Error).message}`);
+      return null;
     } finally {
       setIsSaving(false);
     }
@@ -155,10 +184,11 @@ const BuilderSettingsPageDesktop: React.FC = () => {
     setIsSending(true);
     try {
       // Save first, so the letter always reflects what is stored.
-      await handleSave();
+      const stored = await handleSave();
+      if (!stored) return;
       const res = await enqueueBuilderSetupConfirmation({
         clientId: selectedClientId,
-        settings,
+        settings: stored,
         staffName: user?.firstName,
       });
       if (!res.ok) {
@@ -214,7 +244,7 @@ const BuilderSettingsPageDesktop: React.FC = () => {
                 {isSending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
                 Send confirmation
               </Button>
-              <Button size="sm" className={WS_BTN} onClick={handleSave} disabled={isSaving}>
+              <Button size="sm" className={WS_BTN} onClick={() => void handleSave()} disabled={isSaving}>
                 {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                 Save
               </Button>
@@ -251,6 +281,8 @@ const BuilderSettingsPageDesktop: React.FC = () => {
           <Loader2 className="h-4 w-4 animate-spin" /> Loading settings…
         </section>
       )}
+
+      <ChangedElsewhere clash={live.clash} what="This client's setup" onLatest={live.takeLatest} onKeep={live.keepMine} />
 
       {settings && !isLoading && (
         <div className="grid gap-3 lg:grid-cols-2">

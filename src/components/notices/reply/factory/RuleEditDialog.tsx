@@ -15,6 +15,8 @@ import { Note } from '@/components/gstr9/ui';
 import {
   dehyphen, documentsFromText, findDashes, placeholderProblems, type IssueType, type IssueTypePatch,
 } from '@/lib/replyFactory';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import type { useSaveClash } from '@/lib/live/useSaveClash';
 import { DashCheck, PlaceholderCheck } from './TextChecks';
 
 const CONTEST = 'Paragraph when contesting';
@@ -23,9 +25,12 @@ const ACCEPT = 'Paragraph when accepting';
 export const RuleEditDialog: React.FC<{
   rule: IssueType | null;
   saving: boolean;
+  /** Someone else saved the same rule meanwhile; `onSettled` takes theirs as what this form started from. */
+  clash: ReturnType<typeof useSaveClash>;
+  onSettled: (now: IssueType) => void;
   onClose: () => void;
   onSave: (rule: IssueType, patch: IssueTypePatch) => void;
-}> = ({ rule, saving, onClose, onSave }) => {
+}> = ({ rule, saving, clash, onSettled, onClose, onSave }) => {
   const uid = useId();
   const [position, setPosition] = useState('');
   const [docs, setDocs] = useState('');
@@ -36,8 +41,19 @@ export const RuleEditDialog: React.FC<{
     setDocs((rule?.documents ?? []).join('\n'));
     setContest(rule?.para_contest ?? '');
     setAccept(rule?.para_accept ?? '');
-  }, [rule]);
+  }, [rule?.code]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!rule) return null;
+  const settle = (theirs: boolean) => {
+    const now = clash.now as Partial<IssueType>;
+    if (theirs) {
+      if ('firm_position' in now) setPosition(now.firm_position ?? '');
+      if ('documents' in now) setDocs((now.documents ?? []).join('\n'));
+      if ('para_contest' in now) setContest(now.para_contest ?? '');
+      if ('para_accept' in now) setAccept(now.para_accept ?? '');
+    }
+    onSettled({ ...rule, ...now });
+    clash.clear();
+  };
   const changedPosition = position.trim() !== (rule.firm_position ?? '').trim();
   const resets = changedPosition && rule.position_status !== 'proposed';
   const hits = [...findDashes(contest, CONTEST), ...findDashes(accept, ACCEPT)];
@@ -57,7 +73,7 @@ export const RuleEditDialog: React.FC<{
         </DialogHeader>
         <form className="space-y-3" onSubmit={(e) => {
           e.preventDefault();
-          if (blocked) return;
+          if (blocked || clash.clash) return;
           onSave(rule, {
             firm_position: position.trim() || null, documents: documentsFromText(docs),
             para_contest: contest.trim() || null, para_accept: accept.trim() || null,
@@ -96,10 +112,11 @@ export const RuleEditDialog: React.FC<{
             <PlaceholderCheck problems={problems} />
           </fieldset>
 
+          <ChangedElsewhere clash={clash.clash} what="This rule" onLatest={() => settle(true)} onKeep={() => settle(false)} />
           <DialogFooter className="gap-2">
             {blocked && <p className="mr-auto self-center text-xs text-muted-foreground" aria-live="polite">Fix the reply paragraphs to save.</p>}
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={saving || blocked}>{saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Save</Button>
+            <Button type="submit" disabled={saving || blocked || !!clash.clash}>{saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Save</Button>
           </DialogFooter>
         </form>
       </DialogContent>

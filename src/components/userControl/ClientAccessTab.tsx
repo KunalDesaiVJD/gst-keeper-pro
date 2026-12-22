@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Loader2, Save, Search } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -14,6 +14,8 @@ import {
 } from '@/components/workspace/theme';
 import { useDevice } from '@/lib/device';
 import ClientAccessPhone from '@/pages/phone/admin/ClientAccessPhone';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { useLiveForm } from '@/lib/liveForm';
 
 /**
  * Settings → User Control → Client access.
@@ -58,14 +60,26 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
   const [onlyTicked, setOnlyTicked] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Someone else's change to the open person is merged into the ticks here, one by one.
+  const form = useMemo(() => (personId ? { on: draftOn, ids: draft } : null), [personId, draftOn, draft]);
+  const live = useLiveForm(form, (f) => { setDraftOn(f.on); setDraft(f.ids); });
+  const { arrived, loaded } = live;
+  const personRef = useRef(personId);
+  personRef.current = personId;
+  const loadSeq = useRef(0);
+
+  // `quiet`: another person's change. No spinner, and a failed read is thrown so it is tried again.
+  const load = useCallback(async (quiet = false, who: string | null = null) => {
+    const seq = ++loadSeq.current;
+    if (!quiet) setLoading(true);
     const [c, s, a, l] = await Promise.all([
       supabase.from('clients').select('id, name, gstin').order('name'),
       supabase.from('staff_client_scope').select('user_id, restricted'),
       supabase.from('staff_client_allotments').select('user_id, client_id'),
       supabase.from('staff_client_allotment_log').select('id, at, actor_id, user_id, action, client_name').order('at', { ascending: false }).limit(200),
     ]);
+    if (quiet) for (const r of [c, s, a, l]) if (r.error) throw r.error;
+    if (seq !== loadSeq.current) return;
     if (c.error) toast.error('Could not load clients: ' + c.error.message);
     setReady(!s.error && !a.error);
     setClients((c.data || []) as ClientRow[]);
@@ -75,16 +89,23 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
     const al: Record<string, Set<string>> = {};
     (a.data || []).forEach((r) => { (al[r.user_id] ||= new Set()).add(r.client_id); });
     setAllotted(al);
+    const open = personRef.current;
+    if (open && !s.error && !a.error) arrived({ on: !!lim[open], ids: new Set(al[open] || []) }, who);
     setLog((l.data || []) as LogRow[]);
     setLoading(false);
-  }, []);
+  }, [arrived]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['staff_client_scope', 'staff_client_allotments', 'clients'], { minGapMs: 3000 }, async (e) => {
+    await load(true, whoChanged(e.changes));
+    noteLiveUpdate({ ...e, changes: e.changes.filter((c) => c.table !== 'clients') }, 'Client access');
+  });
 
   const person = people.find((p) => p.user_id === personId) || null;
 
   const pick = (id: string) => {
     setPersonId(id);
+    loaded({ on: !!limited[id], ids: new Set(allotted[id] || []) });
     setDraftOn(!!limited[id]);
     setDraft(new Set(allotted[id] || []));
     setQuery('');
@@ -125,13 +146,26 @@ const ClientAccessTab: React.FC<{ people: ClientAccessPerson[]; actorId: string;
       return;
     }
     setSaving(true);
+    // The function takes the whole list, so what someone else allotted meanwhile is read first and kept.
+    const [s, a] = await Promise.all([
+      supabase.from('staff_client_scope').select('restricted').eq('user_id', person.user_id).maybeSingle(),
+      supabase.from('staff_client_allotments').select('client_id').eq('user_id', person.user_id),
+    ]);
+    if (s.error || a.error) { setSaving(false); toast.error('Not saved: ' + (s.error || a.error)?.message); return; }
+    const send = live.mergeNow({ on: !!s.data?.restricted, ids: new Set((a.data || []).map((r) => r.client_id)) });
+    if (!send || (send.on && send.ids.size === 0)) {
+      setSaving(false);
+      toast.error('Not saved: someone else changed this person\'s clients, and none would be left ticked. Check the list and save again.');
+      return;
+    }
     const { error } = await supabase.rpc('staff_set_client_allotment', {
-      p_actor_id: actorId, p_user_id: person.user_id, p_restricted: draftOn, p_client_ids: [...draft],
+      p_actor_id: actorId, p_user_id: person.user_id, p_restricted: send.on, p_client_ids: [...send.ids],
     });
     setSaving(false);
     if (error) { toast.error('Not saved: ' + error.message); return; }
-    toast.success(draftOn
-      ? `${person.first_name} now sees only ${draft.size} allotted client${draft.size === 1 ? '' : 's'} (from their next page load)`
+    loaded(send);
+    toast.success(send.on
+      ? `${person.first_name} now sees only ${send.ids.size} allotted client${send.ids.size === 1 ? '' : 's'} (from their next page load)`
       : `${person.first_name} sees every client`);
     await load();
   };

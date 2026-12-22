@@ -9,6 +9,7 @@ import { InfoBanner, TableCard } from '@/components/page';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { AlertTriangle, Loader2, Users } from 'lucide-react';
 
 const NO_EDIT = 'Needs the E-mail templates & reminder rules permission — ask a GST Manager to add it to your position';
@@ -41,18 +42,24 @@ const ReminderClientsTab: React.FC = () => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     const [{ data: c, error: ce }, { data: s, error: se }] = await Promise.all([
       supabase.from('clients').select('id, name, gstin, email, registration_type, inactive_at_hand, cancellation_date, registration_cancellation_date').order('name'),
       supabase.from('client_reminder_settings').select('client_id, enabled, send_confirmation'),
     ]);
+    if (quiet && (ce || se)) throw ce ?? se;
     if (ce || se) toast.error(`Could not load the clients: ${(ce ?? se)!.message}`);
     setClients((c ?? []) as ClientLite[]);
     setSettings(Object.fromEntries((s ?? []).map((r) => [r.client_id as string, { enabled: !!r.enabled, send_confirmation: r.send_confirmation !== false }])));
     setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // The ticked clients, the search and the filters stay.
+  useLiveChanges(['clients', 'client_reminder_settings'], { minGapMs: 5_000 }, async () => {
+    if (saving) throw new Error('The settings are being saved; read again after it.');
+    await load(true);
+  });
 
   const isInactive = (c: ClientLite) => !!(c.inactive_at_hand || c.cancellation_date || c.registration_cancellation_date);
   const get = (id: string) => settings[id] ?? DEFAULT;
@@ -77,7 +84,8 @@ const ReminderClientsTab: React.FC = () => {
   const write = async (ids: string[], patch: Partial<Setting>) => {
     if (!canEdit) { toast.error(NO_EDIT); return false; }
     setSaving(true);
-    const payload = ids.map((id) => ({ client_id: id, ...get(id), ...patch, updated_by: user?.id ?? null }));
+    // Only the switch pressed: the client's other settings stay as someone else may have set them meanwhile.
+    const payload = ids.map((id) => ({ client_id: id, ...patch, updated_by: user?.id ?? null }));
     const { error } = await supabase.from('client_reminder_settings').upsert(payload, { onConflict: 'client_id' });
     setSaving(false);
     if (error) { toast.error(`Save failed: ${error.message}`); return false; }

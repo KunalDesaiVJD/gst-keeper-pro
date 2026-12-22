@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { loadBridgeReturns } from '@/lib/gstr9/store';
 import { buildPortalBridge, type BridgeResult, type BridgeTab, type BridgeFinding } from '@/lib/gstr9/portalBridge';
+import { useLiveQueries } from '@/lib/live/useLive';
 import { useWorkspace } from '../WorkspaceContext';
 
 export const bridgeQueryKey = (clientId: string, fy: string) => ['gstr9-portal-bridge', clientId, fy] as const;
@@ -18,6 +19,7 @@ export const usePortalBridge = (): { bridge: BridgeResult | null; loading: boole
     queryFn: () => loadBridgeReturns(client.id, financialYear),
     staleTime: 5 * 60_000,
   });
+  useLiveQueries(['gst_filed_returns'], [bridgeQueryKey(client.id, financialYear)], { clientId: client.id, own: true, minGapMs: 15_000 });
   const portal = docs.portal;
   const calcHeld = portal.gstr9Meta?.source === 'extension' || portal.gstr9Meta?.source === 'upload' || portal.gstr9Meta?.source === 'manual';
   const bridge = useMemo(() => {

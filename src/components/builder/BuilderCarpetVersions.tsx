@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,18 +35,21 @@ const BuilderCarpetVersions: React.FC<{ clientId: string; projectId: string; rea
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(blank);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // `quiet`: another person's change; a failed read is thrown so it is tried again.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     const { data, error } = await supabase
       .from('builder_project_area_versions' as never)
       .select('id, effective_from, residential_sqm, commercial_sqm, retained_commercial_sqm, reason, created_at')
       .eq('project_id', projectId)
       .order('effective_from');
+    if (quiet && error) throw error;
     if (error) toast.error('Could not load carpet versions: ' + error.message);
     setRows(((data || []) as unknown) as VersionRow[]);
     setLoading(false);
   }, [projectId]);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['builder_project_area_versions'], { clientId }, () => load(true));
 
   const add = async () => {
     const res = parseFloat(form.residential_sqm) || 0;

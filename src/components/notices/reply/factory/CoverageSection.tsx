@@ -113,7 +113,7 @@ const CoverageList: React.FC<{ filter: CovFilter }> = ({ filter }) => {
   }, []);
   return (
     <DrillFrame title={filterTitle(filter)} count={q.data ? rows.length : null} closeTo={factoryHref('overview', { show: 'none' })}
-      loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} empty="No open notice matches.">
+      loading={q.isLoading} error={q.isLoadingError ? q.error : null} onRetry={() => q.refetch()} empty="No open notice matches.">
       {filter.kind === 'missing' && (
         <p className="text-xs text-foreground/80">
           Open each notice and type its due date (or the hearing date) from the notice itself; once a date is there it counts as covered.

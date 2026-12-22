@@ -18,6 +18,9 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Note } from '@/components/gstr9/ui';
+import { useHeld } from '@/lib/live/useHeld';
+import { useSaveClash } from '@/lib/live/useSaveClash';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaffList } from '@/hooks/useStaffList';
 import { istToday } from '@/lib/noticeFacts';
@@ -27,6 +30,7 @@ import {
   reopenMatter, startAppeal, type DemandHeads, type MatterWorkspace,
 } from '@/lib/litigationData';
 
+// Each form is filled when it opens; what others change meanwhile never refills it.
 type Common = { open: boolean; onOpenChange: (o: boolean) => void; ws: MatterWorkspace; onDone: () => void };
 const HEADS = [['tax', 'Tax'], ['interest', 'Interest'], ['penalty', 'Penalty'], ['cess', 'Cess']] as const;
 
@@ -67,7 +71,7 @@ export const RecordReplyDialog: React.FC<Common> = ({ open, onOpenChange, ws, on
     const replied = ws.notices.filter((n) => n.reply_date).sort((a, b) => (b.reply_date ?? '').localeCompare(a.reply_date ?? ''))[0];
     setDate(replied?.reply_date ?? istToday());
     setArn(replied?.submission_arn ?? replied?.reply_ref_number ?? '');
-  }, [open, ws.notices]);
+  }, [open, ws.matter.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     if (!user || !date) return;
     setSaving(true);
@@ -112,6 +116,7 @@ export const RecordOrderDialog: React.FC<Common> = ({ open, onOpenChange, ws, on
   const [served, setServed] = useState('');
   const [heads, setHeads] = useState<DemandHeads>(headsOf(m));
   const [update, setUpdate] = useState(true);
+  const [started] = useHeld(open && m.id, headsOf(m));
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (!open) return;
@@ -121,15 +126,17 @@ export const RecordOrderDialog: React.FC<Common> = ({ open, onOpenChange, ws, on
     setServed('');
     setHeads(headsOf(m));
     setUpdate(true);
-  }, [open, ws.notices, m]);
+  }, [open, m.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const base = served || date;
   const limitation = period.months && base ? addMonths(base, period.months) : null;
   const outer = limitation && period.condonation ? addMonths(limitation, period.condonation) : null;
   const save = async () => {
     if (!user || !date) return;
     setSaving(true);
+    // Figures left as they were filled in are the matter's own: a colleague's newer ones are not put back.
+    const same = HEADS.every(([k]) => heads[k] === started[k]);
     try {
-      await recordOrder(m, { number: num.trim() || null, date, servedOn: served || null, demand: update ? heads : null, months: period.months }, user);
+      await recordOrder(m, { number: num.trim() || null, date, servedOn: served || null, demand: update ? (same ? headsOf(m) : heads) : null, months: period.months }, user);
       toast.success(limitation ? `Order recorded — appeal by ${fmtDate(limitation)}` : 'Order recorded');
       onOpenChange(false); onDone();
     } catch (e) { toast.error(`Couldn't record the order: ${e instanceof Error ? e.message : String(e)}`); }
@@ -202,7 +209,7 @@ export const CloseMatterDialog: React.FC<Common & { preset?: 'appeal' | null }> 
     setTitle(`Appeal against ${order?.order_number ? `order ${order.order_number}` : 'the order'} — ${m.title ?? m.matter_no}`);
     setLimitation(m.limitation_date ?? (order?.order_date ? addMonths(order.order_date, 3) : ''));
     setApprover('');
-  }, [open, preset, ws.notices, m]);
+  }, [open, preset, m.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const valid = !!outcome && (outcome !== 'other' || !!note.trim()) && (!def?.appealable || (appeal === 'yes' ? !!title.trim() : appeal === 'no' && !!approver));
 
@@ -335,19 +342,29 @@ export const ReopenDialog: React.FC<Common> = ({ open, onOpenChange, ws, onDone 
   );
 };
 
+const formOf = (m: MatterWorkspace['matter']) => ({
+  title: m.title ?? '', lifecycle: m.lifecycle, authority: forumKey(m) as string, officer: m.officer ?? '', jurisdiction: m.jurisdiction ?? '',
+  section: m.section_of_law ?? '', fys: (m.financial_years ?? []).join(', '), due: m.computed_due_date ?? '', override: m.override_due_date ?? '',
+  limitation: m.limitation_date ?? '', next: m.next_action ?? '',
+});
+
 export const EditMatterDialog: React.FC<Common> = ({ open, onOpenChange, ws, onDone }) => {
   const { user } = useAuth();
-  const m = ws.matter;
+  const [m, holdMatter] = useHeld(open && ws.matter.id, ws.matter);
+  const clash = useSaveClash();
   const [v, setV] = useState({ title: '', lifecycle: 'demand', authority: 'adjudicating', officer: '', jurisdiction: '', section: '', fys: '', due: '', override: '', limitation: '', next: '' });
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    if (!open) return;
-    setV({
-      title: m.title ?? '', lifecycle: m.lifecycle, authority: forumKey(m), officer: m.officer ?? '', jurisdiction: m.jurisdiction ?? '',
-      section: m.section_of_law ?? '', fys: (m.financial_years ?? []).join(', '), due: m.computed_due_date ?? '', override: m.override_due_date ?? '',
-      limitation: m.limitation_date ?? '', next: m.next_action ?? '',
-    });
-  }, [open, m]);
+    if (!open) { clash.clear(); return; }
+    setV(formOf(m));
+  }, [open, m.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const settle = (theirs: boolean) => {
+    const now = { ...m, ...clash.now } as typeof m;
+    // Only what clashes is taken; the rest of the typing stays.
+    if (theirs) setV((x) => { const a = formOf(m), b = formOf(now); return Object.fromEntries((Object.keys(x) as (keyof typeof x)[]).map((k) => [k, a[k] !== b[k] ? b[k] : x[k]])) as typeof x; });
+    holdMatter(now);
+    clash.clear();
+  };
   const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV((x) => ({ ...x, [k]: e.target.value }));
   const save = async () => {
     if (!user || !v.title.trim()) return;
@@ -359,7 +376,7 @@ export const EditMatterDialog: React.FC<Common> = ({ open, onOpenChange, ws, onD
         computed_due_date: v.due || null, override_due_date: v.override || null, limitation_date: v.limitation || null, next_action: v.next.trim() || null,
       }, user);
       toast.success('Saved'); onOpenChange(false); onDone();
-    } catch (e) { toast.error(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`); }
+    } catch (e) { if (clash.caught(e)) { onDone(); return; } toast.error(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`); }
     finally { setSaving(false); }
   };
   const field = (id: string, label: string, k: keyof typeof v, type = 'text', span = '') => (
@@ -375,6 +392,7 @@ export const EditMatterDialog: React.FC<Common> = ({ open, onOpenChange, ws, onD
           <DialogTitle>Edit {m.matter_no}</DialogTitle>
           <DialogDescription>Every change is logged with the old and new value.</DialogDescription>
         </DialogHeader>
+        <ChangedElsewhere clash={clash.clash} what="This matter" onLatest={() => settle(true)} onKeep={() => settle(false)} />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {field('em-title', 'Title', 'title', 'text', 'sm:col-span-2')}
           <div className="space-y-1">
@@ -408,7 +426,7 @@ export const EditMatterDialog: React.FC<Common> = ({ open, onOpenChange, ws, onD
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving || !v.title.trim()}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save</Button>
+          <Button onClick={save} disabled={saving || !v.title.trim() || !!clash.clash}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -419,18 +437,25 @@ const SOURCES = ['Show cause notice', 'Order (DRC-07)', 'Appeal order (APL-04)',
 
 export const EditDemandDialog: React.FC<Common> = ({ open, onOpenChange, ws, onDone }) => {
   const { user } = useAuth();
-  const m = ws.matter;
+  const [m, holdMatter] = useHeld(open && ws.matter.id, ws.matter);
+  const clash = useSaveClash();
   const [heads, setHeads] = useState<DemandHeads>(headsOf(m));
   const [source, setSource] = useState(SOURCES[0]);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const fromNotices = useMemo(() => ws.notices.filter((n) => Number(n.amount_of_demand) > 0), [ws.notices]);
   useEffect(() => {
-    if (!open) return;
+    if (!open) { clash.clear(); return; }
     setHeads(headsOf(m));
     setSource(ws.notices.some((n) => n.order_date) ? SOURCES[1] : SOURCES[0]);
     setReason('');
-  }, [open, m, ws.notices]);
+  }, [open, m.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const settle = (theirs: boolean) => {
+    const now = { ...m, ...clash.now } as typeof m;
+    holdMatter(now);
+    if (theirs) setHeads(headsOf(now));
+    clash.clear();
+  };
   const before = headsOf(m);
   const total = (h: DemandHeads) => h.tax + h.interest + h.penalty + h.cess;
   const changed = HEADS.some(([k]) => heads[k] !== before[k]);
@@ -438,7 +463,7 @@ export const EditDemandDialog: React.FC<Common> = ({ open, onOpenChange, ws, onD
     if (!user || !changed) return;
     setSaving(true);
     try { await editDemand(m, heads, source, reason.trim() || null, user); toast.success('Demand saved'); onOpenChange(false); onDone(); }
-    catch (e) { toast.error(`Couldn't save the demand: ${e instanceof Error ? e.message : String(e)}`); }
+    catch (e) { if (clash.caught(e)) { onDone(); return; } toast.error(`Couldn't save the demand: ${e instanceof Error ? e.message : String(e)}`); }
     finally { setSaving(false); }
   };
   return (
@@ -448,6 +473,7 @@ export const EditDemandDialog: React.FC<Common> = ({ open, onOpenChange, ws, onD
           <DialogTitle>Demand · {m.matter_no}</DialogTitle>
           <DialogDescription>Now {fmtInr(total(before))}. Take the figures from the notice or the order, by head.</DialogDescription>
         </DialogHeader>
+        <ChangedElsewhere clash={clash.clash} what="The demand" onLatest={() => settle(true)} onKeep={() => settle(false)} />
         {fromNotices.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {fromNotices.map((n) => (
@@ -474,7 +500,7 @@ export const EditDemandDialog: React.FC<Common> = ({ open, onOpenChange, ws, onD
         {changed && <p className="text-xs text-muted-foreground">{fmtInr(total(before))} → <span className="font-semibold text-foreground">{fmtInr(total(heads))}</span></p>}
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={save} disabled={saving || !changed}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save demand</Button>
+          <Button onClick={save} disabled={saving || !changed || !!clash.clash}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save demand</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

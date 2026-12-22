@@ -34,6 +34,7 @@ import { ReasonReconciliationView } from './views/ReasonReconciliationView';
 import { ItcThreeWayView } from './views/ItcThreeWayView';
 import { VendorRiskView } from './views/VendorRiskView';
 import { PullStampsStrip } from './views/PullStampsStrip';
+import { DataChangedLine, type DataChanged } from './DataChangedLine';
 
 export interface ReportPreviewDialogProps {
   open: boolean;
@@ -42,6 +43,12 @@ export interface ReportPreviewDialogProps {
   loading: boolean;
   error: string | null;
   table: ReportTable | null;
+  /** The "last pulled" stamps as they are now, when they moved after the report was built. */
+  pulls?: ReportTable['pulls'] | null;
+  /** Someone changed the data after the report was built: a line with Refresh, never a rebuild by itself. */
+  changed?: DataChanged | null;
+  onRefresh?: () => void;
+  refreshing?: boolean;
   onExport: (format: 'xlsx' | 'pdf') => void;
   exportBusy: 'xlsx' | 'pdf' | null;
   /** A report that reads an uploaded file (report.upload / uploads): save the file picked; the page builds the preview again. */
@@ -114,6 +121,7 @@ const renderView = (report: ReportDefinition, table: ReportTable): React.ReactNo
 
 export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
   open, onOpenChange, report, loading, error, table, onExport, exportBusy, onUpload, uploadBusy = false, onPull, pullBusy = false, notice,
+  pulls, changed = null, onRefresh, refreshing = false,
 }) => {
   const uploads = report ? uploadsOf(report) : [];
   return (
@@ -191,7 +199,8 @@ export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
 
         {!loading && !error && table && report && (
           <>
-            {table.pulls?.length ? <PullStampsStrip pulls={table.pulls} /> : null}
+            {onRefresh && <DataChangedLine changed={changed} onRefresh={onRefresh} refreshing={refreshing} className="mx-3 mt-2" />}
+            {(pulls ?? table.pulls)?.length ? <PullStampsStrip pulls={(pulls ?? table.pulls)!} /> : null}
 
             <div className="flex-1 overflow-auto p-3">
               {renderView(report, table)}

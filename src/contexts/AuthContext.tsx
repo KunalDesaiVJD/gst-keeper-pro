@@ -8,6 +8,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { deviceWord } from '@/lib/device';
 import { moduleForPath, opensEveryScreen, type ModuleKey } from '@/lib/permissionCatalog';
 import { levelDuties } from '@/lib/duties/catalog';
+import { clearPolicyCaches } from '@/lib/policies';
+import { loadFirmBrand } from '@/lib/firmBrandLoad';
+import { useLiveChanges, useLiveQueries } from '@/lib/live/useLive';
 import { licenceAllowsModule, useLicence } from '@/lib/licence';
 import {
   AuthFnError, IDLE_LOCKED_KEY, LAST_ACTIVITY_KEY, endSession, endedMessage, getSessionToken, sessionBelongsTo, sessionStatus,
@@ -269,17 +272,13 @@ const clearStoredSignIn = () => {
   setSessionToken(null);
 };
 
-// Fetch permissions from database
-const fetchUserPermissions = async (userId: string): Promise<UserPermissions> => {
+// Fetch permissions from database (throws on a failed read)
+const readUserPermissions = async (userId: string): Promise<UserPermissions> => {
   const { data, error } = await supabase
     .from('user_permissions')
     .select('permission_key')
     .eq('user_id', userId);
-
-  if (error) {
-    console.error('Error fetching permissions:', error);
-    return { ...DEFAULT_PERMISSIONS };
-  }
+  if (error) throw error;
 
   const permissions = { ...DEFAULT_PERMISSIONS };
   data?.forEach(p => {
@@ -290,6 +289,50 @@ const fetchUserPermissions = async (userId: string): Promise<UserPermissions> =>
 
   return permissions;
 };
+
+const fetchUserPermissions = async (userId: string): Promise<UserPermissions> => {
+  try {
+    return await readUserPermissions(userId);
+  } catch (error) {
+    console.error('Error fetching permissions:', error);
+    return { ...DEFAULT_PERMISSIONS };
+  }
+};
+
+/** This sign-in's duties, and the ones a team grant gives for its clients only (null: that read failed). */
+const readDuties = async (): Promise<{ all: Set<string>; scoped: Map<string, Set<string>> | null }> => {
+  const { data, error } = await (supabase.rpc as any)('gst_my_duties');
+  if (error || !Array.isArray(data)) throw error ?? new Error('The duties could not be read');
+  const all = new Set((data as unknown[]).map((r) => (typeof r === 'string' ? r : String((r as Record<string, unknown>)?.gst_my_duties ?? ''))));
+  const s = await (supabase.rpc as any)('gst_my_scoped_duties');
+  if (s.error || !Array.isArray(s.data)) return { all, scoped: null };
+  const scoped = new Map<string, Set<string>>();
+  for (const r of s.data as { duty: string; client_id: string }[]) {
+    if (!scoped.has(r.duty)) scoped.set(r.duty, new Set());
+    scoped.get(r.duty)!.add(r.client_id);
+  }
+  return { all, scoped };
+};
+
+/** The allotted-clients limit of an employee (null: every client). Throws on a failed read. */
+const readClientScope = async (userId: string): Promise<{ clientIds: string[] } | null> => {
+  const { data: scope, error } = await supabase
+    .from('staff_client_scope').select('restricted').eq('user_id', userId).maybeSingle();
+  if (error) throw error;
+  if (!scope?.restricted) return null;
+  const rows = await supabase
+    .from('staff_client_allotments').select('client_id').eq('user_id', userId);
+  if (rows.error) throw rows.error;
+  return { clientIds: (rows.data || []).map((r) => r.client_id) };
+};
+
+// A live refresh that brings the same answer changes nothing on screen: the
+// value held keeps its identity, so no page effect runs again.
+const sameSet = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+const sameScoped = (a: Map<string, Set<string>>, b: Map<string, Set<string>>) =>
+  a.size === b.size && [...a].every(([k, v]) => { const w = b.get(k); return !!w && sameSet(v, w); });
+const sameScope = (a: { clientIds: string[] } | null, b: { clientIds: string[] } | null) =>
+  a === b || (!!a && !!b && sameSet(new Set(a.clientIds), new Set(b.clientIds)));
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
@@ -583,9 +626,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // plus an employee's role and extra keys.
   const [dutySet, setDutySet] = useState<Set<string>>(new Set());
   const [scopedDuties, setScopedDuties] = useState<Map<string, Set<string>>>(new Map());
+  // Who the duties and the client limit are read for: this person at this
+  // sign-in. A live refresh of the same person's role or keys (below) never
+  // passes through the fallback, so no screen closes for a moment.
+  const userRef = useRef(user);
+  userRef.current = user;
+  const signInKey = user ? `${user.id}|${user.sessionToken ?? ''}|${user.role === 'client' ? 'client' : 'staff'}` : null;
+  // Counts the reads of a person's rights: an answer overtaken by a newer read is dropped.
+  const accessRead = useRef(0);
   useEffect(() => {
     let live = true;
-    if (!user || user.role === 'client') {
+    const user = userRef.current;
+    if (!signInKey || !user || user.role === 'client') {
       setDutySet(new Set());
       setScopedDuties(new Map());
       return;
@@ -594,23 +646,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     Object.entries(user.permissions).forEach(([k, on]) => { if (on === true) fallback.add(k); });
     setDutySet(fallback);
     setScopedDuties(new Map());
-    (async () => {
-      const { data, error } = await (supabase.rpc as any)('gst_my_duties');
-      if (!live) return;
-      if (!error && Array.isArray(data)) {
-        setDutySet(new Set((data as unknown[]).map((r) => (typeof r === 'string' ? r : String((r as Record<string, unknown>)?.gst_my_duties ?? '')))));
-      }
-      const scoped = await (supabase.rpc as any)('gst_my_scoped_duties');
-      if (!live || scoped.error || !Array.isArray(scoped.data)) return;
-      const m = new Map<string, Set<string>>();
-      for (const r of scoped.data as { duty: string; client_id: string }[]) {
-        if (!m.has(r.duty)) m.set(r.duty, new Set());
-        m.get(r.duty)!.add(r.client_id);
-      }
-      setScopedDuties(m);
-    })();
+    const read = accessRead.current;
+    readDuties().then(({ all, scoped }) => {
+      if (!live || read !== accessRead.current) return;
+      setDutySet(all);
+      if (scoped) setScopedDuties(scoped);
+    }).catch(() => { /* the day-one holders stand in */ });
     return () => { live = false; };
-  }, [user]);
+  }, [signInKey]);
 
   const can = useCallback((duty: string, clientId?: string | null): boolean => {
     if (!user) return false;
@@ -640,18 +683,67 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [clientScope, setClientScope] = useState<{ clientIds: string[] } | null>(null);
   useEffect(() => {
     let live = true;
+    const user = userRef.current;
     setClientScope(null);
-    if (!user || user.role !== 'employee') return;
-    (async () => {
-      const { data: scope, error } = await supabase
-        .from('staff_client_scope').select('restricted').eq('user_id', user.id).maybeSingle();
-      if (!live || error || !scope?.restricted) return;
-      const { data: rows } = await supabase
-        .from('staff_client_allotments').select('client_id').eq('user_id', user.id);
-      if (live) setClientScope({ clientIds: (rows || []).map((r) => r.client_id) });
-    })();
+    if (!signInKey || !user || user.role !== 'employee') return;
+    const read = accessRead.current;
+    readClientScope(user.id).then((scope) => {
+      if (live && read === accessRead.current) setClientScope(scope);
+    }).catch(() => { /* the database holds the limit itself */ });
     return () => { live = false; };
-  }, [user]);
+  }, [signInKey]);
+
+  // ── Live updates (docs/LIVE_UPDATES.md) ───────────────────────────────────
+  // This person's level, role keys, duties or allotted clients changed: read
+  // them again and set them together, without a fresh sign-in. The page stays
+  // open and nothing changes identity unless its content did.
+  const staffSignedIn = !!user && user.role !== 'client' && user.role !== 'superadmin';
+  useLiveChanges(
+    ['user_permissions', 'user_roles', 'profiles', 'staff_positions', 'staff_position_permissions', 'staff_user_extra_permissions',
+      'gst_level_duties', 'gst_duty_grants', 'gst_teams', 'gst_team_members', 'gst_team_clients', 'staff_client_scope', 'staff_client_allotments'],
+    { enabled: staffSignedIn, own: true, minGapMs: 5_000 },
+    async () => {
+      const me = userRef.current;
+      if (!me || me.role === 'client') return;
+      const read = ++accessRead.current;
+      const [role, profile] = await Promise.all([
+        supabase.from('user_roles').select('role').eq('user_id', me.id).maybeSingle(),
+        supabase.from('profiles').select('first_name').eq('user_id', me.id).maybeSingle(),
+      ]);
+      if (role.error) throw role.error;
+      if (profile.error) throw profile.error;
+      // No level any more (the person was removed): the session check signs them out.
+      if (!role.data) return;
+      const nextRole = role.data.role as UserRole;
+      const [permissions, duties, scope] = await Promise.all([
+        readUserPermissions(me.id),
+        readDuties(),
+        nextRole === 'employee' ? readClientScope(me.id) : Promise.resolve(null),
+      ]);
+      const now = userRef.current;
+      if (read !== accessRead.current || !now || now.id !== me.id || now.sessionToken !== me.sessionToken) return;
+      const firstName = profile.data?.first_name || now.firstName;
+      const keysMoved = (Object.keys(permissions) as (keyof UserPermissions)[]).some((k) => permissions[k] !== (now.permissions[k] === true));
+      if (keysMoved || nextRole !== now.role || firstName !== now.firstName) {
+        const next: AppUser = { ...now, role: nextRole, firstName, permissions: keysMoved ? permissions : now.permissions };
+        setUser(next);
+        // Not over another tab's newer sign-in.
+        if (getSessionToken() === (next.sessionToken ?? null)) {
+          try { localStorage.setItem(FALLBACK_AUTH_KEY, JSON.stringify(next)); } catch { /* storage unavailable */ }
+        }
+      }
+      setDutySet((d) => (sameSet(d, duties.all) ? d : duties.all));
+      const scoped = duties.scoped;
+      if (scoped) setScopedDuties((d) => (sameScoped(d, scoped) ? d : scoped));
+      setClientScope((s) => (sameScope(s, scope) ? s : scope));
+      if (!scoped) throw new Error('The team duties could not be read');
+    },
+  );
+  // Every screen's controls (Settings → Controls) and the firm's name and logo.
+  const signedIn = !!user && user.role !== 'superadmin';
+  useLiveQueries(['gst_policy_values', 'gst_client_groups', 'gst_client_group_members'], [['gst_policy']], { enabled: signedIn });
+  useLiveChanges(['gst_policy_values', 'gst_client_groups', 'gst_client_group_members'], { enabled: signedIn }, clearPolicyCaches);
+  useLiveChanges(['firm_profile'], { enabled: signedIn }, () => loadFirmBrand());
 
   // Adding a client (every staff level on day one, Kunal, 11 Dec 2026): one
   // added without Approve clients waits for approval, held by the database
