@@ -1709,3 +1709,28 @@ worked, and run up to a date he can enter.
   the final-for-the-year table, and under Rule 43 and the carpet card), GSTR-9 › Rule 86B, ITC reco ›
   Write-offs, Payables › Disclosure (the date on top, each interest line opens its working). The C2A,
   C2B and C2C papers carry a "line by line" table under each interest figure, with the date it runs to.
+
+## 28. A solved difference takes its reason with it (22 Dec 2026)
+
+Kunal: "whenever difference is solved and removes through any action of the user then the reasons should be
+automatically removed for that difference."
+
+- **When** (`src/lib/gstr9/solvedReasons.ts`, written by `WorkspaceContext` `clearSolved`): the line's own difference is
+  nil or within the tolerance on every head, whatever solved it (an edit, an import, a pull, the capital goods
+  register). The reason, its disposition or split and, for 5R / 7G / 9R / 12F / 14T, the linked Table 6 / 8 / 10 / 13 /
+  15 text go together, so the screens, the Excel / PDF papers and the GSTR-9C JSON no longer carry them. Desktop and
+  phone alike (one provider).
+- **Never on a figure passing through nil**: it waits until everything is saved, every source is read without an error,
+  the figures have stood still for four seconds and the cursor is in no field; and it checks that no other user has saved
+  a newer sheet. An export, the JSON, Mark prepared, Verify and Lock do the same check at once when they save.
+- **Also on opening** a working still in preparation, since a pull may have solved a difference meanwhile. A signed-off
+  working (§22, §25) is never touched when read only, and for a holder of the edit duties only after they change something.
+- **What stays**: a remark written while the line was already within tolerance; a reason whose line did not move but the
+  tolerance was raised; a timing reason, since the month itself still differs though the year ties; a Table 4 row offset
+  by another; a line missing because its source was cleared. A split keeps the parts whose heads still differ, and the
+  line reads "Re-check".
+- **Money is never moved.** A reason whose effect was applied to Table 10 to 13 stays until a person undoes the effect
+  (the pop-over says so); then it goes. Typed Table 10 to 13 figures and DRC-03 / GSTR-3B set-offs stay as recorded, and
+  the message names what to check.
+- **History**: the revision history shows the earlier wording under "Reason removed automatically: its difference is solved".
+- Check: `node scripts/verify-gstr9-solved-reasons.mjs`.
