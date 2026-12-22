@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { DiffLine } from '@/lib/gstr9/engine';
+import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import {
   EFFECT_KINDS, KIND_META, amountText, carriedFor, carriedReason, cleanAmount, effectOutOfDate,
   type EffectDraft, type RemarkEffect,
@@ -46,7 +47,7 @@ export const EffectChip: React.FC<{ effect: RemarkEffect | undefined; text: stri
  * previous FY's carried effects.
  */
 export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; onUseReason: (text: string) => void }> = ({ line, draftText, onUseReason }) => {
-  const { readOnly, financialYear, docs } = useWorkspace();
+  const { readOnly, financialYear, docs, workings } = useWorkspace();
   const { read, apply, undo, dismiss, reading } = useRemarkEffects();
   const { carried, prevFy } = useCarriedEffects();
   const j = line.justification;
@@ -158,6 +159,11 @@ export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; on
         <p><span className="text-muted-foreground">This FY: </span>{(applied ? e : cur).thisFy || meta.thisFy}</p>
         {meta.nextFy && <p><span className="text-muted-foreground">Next FY: </span>{(applied ? e : cur).nextFy || meta.nextFy}</p>}
         {e.question && !applied && <p className="italic text-muted-foreground">Unclear: {e.question}</p>}
+        {applied && heldByEffect(j) && isSolved(line, workings.tolerance) && (
+          <p className="font-medium text-foreground">
+            This difference is solved, but {meta.short} still holds this effect. If the table no longer needs it, Undo it and the reason goes by itself; if the effect is what closed the difference, leave it.
+          </p>
+        )}
         {applied && (
           <p className="text-muted-foreground">
             {e.wrote ? `Added to ${meta.short}` : meta.target ? `Recorded as already in ${meta.short}` : 'Recorded'} by {e.decidedBy ?? 'someone'}

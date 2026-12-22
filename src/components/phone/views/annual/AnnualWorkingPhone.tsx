@@ -22,6 +22,7 @@ import { STEP_META, stepStatuses, type BadgeTone } from '@/components/gstr9/over
 import { diffStatus, signoffBlockers, T4_ROWS, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
+import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, Tax, ValTax } from '@/lib/gstr9/types';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
@@ -307,7 +308,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
       ) : null}
       {d.justification?.effect ? (
-        <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.</p>
+        <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.{heldByEffect(d.justification) && isSolved(d, w.tolerance) ? ` This difference is solved, but ${heldByEffect(d.justification)} still holds the effect: once it is undone the reason goes by itself.` : ''}</p>
       ) : null}
       {readOnly ? <p className="text-xs text-muted-foreground">Read only: the working is locked, verified, under review or with someone else.</p> : null}
     </PhoneSheet>

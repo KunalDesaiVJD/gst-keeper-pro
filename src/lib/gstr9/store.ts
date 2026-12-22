@@ -181,6 +181,17 @@ export async function loadWorkspace(clientId: string, financialYear: string): Pr
   return { docs: normalizeDocs(stored), versions, updatedAt, updatedBy };
 }
 
+/** Each sheet's stored version, to tell whether another user saved something this page has not loaded. */
+export async function loadDocVersions(clientId: string, financialYear: string): Promise<Partial<Record<DocKey, number>>> {
+  const { data, error } = await supabase
+    .from('annual_return_docs')
+    .select('doc_key, version')
+    .eq('client_id', clientId)
+    .eq('financial_year', financialYear);
+  if (error) throw error;
+  return Object.fromEntries((data || []).map((r) => [r.doc_key, r.version])) as Partial<Record<DocKey, number>>;
+}
+
 /** One doc as stored now (used to recover from a version conflict without touching the other docs). */
 export async function loadDoc<K extends DocKey>(clientId: string, financialYear: string, key: K): Promise<{ data: AnnualReturnDocs[K]; version: number }> {
   const { data, error } = await supabase
