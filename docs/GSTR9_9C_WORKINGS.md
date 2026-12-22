@@ -525,14 +525,18 @@ screen where it applies.
    2026: a locked working follows the pulled figures). Once pulled, the
    working vs filed lines below show any variance. The JSON is refused
    (`G9FILED`, naming the cells and the tables the last pull did not
-   bring). A table the portal answers "No Records found" for is nil. The
+   bring). A table the portal answers "No Records found" for is nil. A
+   return filed with nothing in Tables 10 to 13 comes back read but with
+   rows 10 and 11 left out (22 Dec 2026): they are nil only when that
+   answer's own total turnover equals 5N (+ 10 − 11); with no total, or
+   another one, they stay "Not pulled", never nil. The
    working vs filed difference is shown for information for each
    (`gstr9c.g9vsfiled.*`). A working locked before 10 Dec 2026
    (`G9_PULLED_FROM`, `g9TieLegacyFor`) keeps its typed 5Q / 9Q while it
    stays locked; unlocked, it follows the pulled return. The section names
-   the extension asks for Tables 10 and 14 (`TABLE10`, else `TABLE10TO13` /
-   `TABLE10_13`; `TABLE14`) are not confirmed live: each table's outcome is
-   kept in `g9cSections._read`.
+   the extension asks for Tables 10 and 14 (`TABLE10`, `TABLE14`) are
+   confirmed live (Dec 2026); each table's outcome is kept in
+   `g9cSections._read`.
 9. **Table 13 is typed**, with the ITC reco's suggestion (MAX(books − 7J, 0),
    the negated row 28) shown next to it, because the residual is often an
    unexplained monthly difference rather than ITC actually availed in the

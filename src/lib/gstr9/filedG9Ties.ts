@@ -14,7 +14,8 @@
 //
 // 5N = 4N + 5M − 4G − 4G1 and 4N = 4H + 4M, as on the form (and as the engine builds the
 // working's). A figure is null when a table it needs was not read; a table the portal answered
-// "No Records found" for is nil. Pure; no I/O.
+// "No Records found" for is nil, and so is a row of Table 10 / 11 the portal left out when the
+// table's own total turnover proves it. Pure; no I/O.
 
 import type { Tax } from './types';
 
@@ -132,16 +133,26 @@ function t4From5(secs: Obj | null): { N: number; G: number; G1: number } | null 
   return { N: txv(t.tab4n), G: txv(t.tab4g), G1: txv(t.tab4g1) };
 }
 
-/** Table 10 (10) and (11): taxable values, or null when not read. */
-function table10(secs: Obj | null): { t10: number; t11: number } | null {
+/**
+ * Table 10 (10) and (11): taxable values, or null when not read.
+ *
+ * A return filed with nothing in Tables 10 to 13 comes back with the answer read but its rows left
+ * out (seen live 22 Dec 2026: only tab4n, tab4g, tab5m and total_turnover). A left-out row
+ * is nil only when the answer's own total turnover (5N + 10 − 11) proves it; otherwise it is unread,
+ * never taken as nil.
+ */
+function table10(secs: Obj | null, t5N: number | null): { t10: number; t11: number } | null {
   const st = stateOf(secs, 'table10');
   if (st === 'none') return { t10: 0, t11: 0 };
   if (st !== 'ok') return null;
   const t = secs!.table10 as Obj;
   const a = pick(t, T10_10);
   const b = pick(t, T10_11);
-  if (a === undefined && b === undefined && !['itc_rvsl', 'itc_availd'].some((k) => k in t)) return null;
-  return { t10: txv(a), t11: txv(b) };
+  const read = { t10: txv(a), t11: txv(b) };
+  if (isObj(a) && isObj(b)) return read;
+  const total = isObj(t.total_turnover) && 'txval' in t.total_turnover ? txv(t.total_turnover) : null;
+  if (total === null || t5N === null) return null;
+  return Math.abs(t5N + read.t10 - read.t11 - total) < 0.01 ? read : null;
 }
 
 /** Table 9 paid (cash + ITC) per head, or null when not read. */
@@ -204,11 +215,11 @@ export function filedG9Ties(row: FiledG9Row | null | undefined, financialYear: s
   const secs = sectionsOf(summary);
   const t4 = table4(secs) ?? t4From5(secs);
   const m5 = table5M(secs);
-  const t10 = table10(secs);
   const p9 = table9Paid(secs);
   const p14 = table14Paid(secs);
   const t7J = table7J(summary);
   const t5N = t4 && m5 !== null ? t4.N + m5 - t4.G - t4.G1 : null;
+  const t10 = table10(secs, t5N);
   const unread: string[] = [];
   if (!t4) unread.push('Table 4');
   if (m5 === null) unread.push('Table 5');
