@@ -4,7 +4,7 @@
 // the phone never re-derives them. The receivable reco is the database's own
 // gate answer (gstr3b_push_gate), head by head. Typing a row, saving and the
 // pull stay on the desktop.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useClient } from '@/contexts/ClientContext';
 import { useMonth } from '@/contexts/MonthContext';
@@ -14,6 +14,9 @@ import { checkGstr3bPushGate, type Gstr3bGateResult } from '@/lib/gstr3bPushGate
 import { ActionBar, DeskOnlyNote, EmptyState, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList } from '@/components/phone';
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { ChooseClient, HeadsGrid, rupee, usePhoneClient } from './common';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { touched } from '@/lib/liveTouched';
+import { GSTR3B_DRAFT_TABLES, GSTR3B_GATE_TABLES, GSTR3B_LIVE_GAP_MS } from '@/lib/gstr3bLive';
 import { GatePartCard, ReadSheet } from './TwoBPhone';
 
 type Row = { srNo: string; label: string; igst: number; cgst: number; sgst: number };
@@ -29,14 +32,34 @@ const ItcPhone: React.FC = () => {
   const [gate, setGate] = useState<Gstr3bGateResult | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
 
+  const seq = useRef({ draft: 0, gate: 0 });
+  // `quiet`: read again behind what is shown.
+  const loadDraft = async (quiet: boolean) => {
+    const n = ++seq.current.draft;
+    try {
+      const d = await fetchGstr3b(client!.id, client!.gstin, selectedMonth, quiet);
+      if (n === seq.current.draft) setDraft(d);
+    } catch (e) {
+      if (quiet) throw e;
+      if (n === seq.current.draft) setDraft('error');
+    }
+  };
+  const loadGate = async () => {
+    const n = ++seq.current.gate;
+    const g = await checkGstr3bPushGate(client!.id, selectedMonth);
+    if (n === seq.current.gate) setGate(g);
+  };
   useEffect(() => {
+    setDraft(null); setGate(null); setOpen(null);
+    seq.current = { draft: seq.current.draft + 1, gate: seq.current.gate + 1 };
     if (!client) return;
-    let live = true;
-    setDraft(null); setGate(null);
-    fetchGstr3b(client.id, client.gstin, selectedMonth).then((d) => { if (live) setDraft(d); }, () => { if (live) setDraft('error'); });
-    void checkGstr3bPushGate(client.id, selectedMonth).then((g) => { if (live) setGate(g); });
-    return () => { live = false; };
+    void loadDraft(false); void loadGate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the client and month decide
   }, [client, selectedMonth]);
+  useLiveChanges([...GSTR3B_DRAFT_TABLES, ...GSTR3B_GATE_TABLES], { clientId: selectedClientId, period: selectedMonth, enabled: !!client, minGapMs: GSTR3B_LIVE_GAP_MS }, async (e) => {
+    if (!client) return;
+    await Promise.all([touched(e, ...GSTR3B_DRAFT_TABLES) ? loadDraft(true) : null, touched(e, ...GSTR3B_GATE_TABLES) ? loadGate() : null]);
+  });
 
   const body = () => {
     if (!selectedClientId) return <ChooseClient what="ITC" />;

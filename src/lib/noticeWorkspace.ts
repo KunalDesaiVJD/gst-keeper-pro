@@ -12,6 +12,7 @@ import { addDays, istToday, loadNoticeFact, type NoticeFact, type NoticePlanRow 
 import { updateNotices, staffEditFields, type NoticeActor } from '@/lib/noticeWrites';
 import { loadHiddenForms } from '@/lib/noticeTypes';
 import type { StageKey } from '@/lib/noticeStages';
+import { ChangedMeanwhile, saveIfUnchanged } from '@/lib/live/guardedSave';
 
 type Tables = Database['public']['Tables'];
 export type NoticeRow = Tables['gst_notices']['Row'];
@@ -191,11 +192,16 @@ export async function logOrder(id: string, v: { date: string; number: string | n
   await update(id, payload, actor);
 }
 
-export const setHearing = (id: string, v: { date: string | null; note: string | null }, actor: NoticeActor) =>
-  update(id, { hearing_date: v.date, hearing_note: v.note }, actor);
+/** Writes only what changed from `loaded` (the notice as the form opened on it); ChangedMeanwhile when someone else changed it since. */
+export const updateLoaded = (id: string, loaded: Record<string, unknown>, next: TablesUpdate<'gst_notices'>, actor: NoticeActor) =>
+  saveIfUnchanged('gst_notices', 'id', id, loaded, next as Record<string, unknown>, { also: staffEditFields(actor), byColumn: 'edited_by_name', stamped: true });
 
-export const setExtension = (id: string, date: string | null, actor: NoticeActor) =>
-  update(id, { extended_due_date: date }, actor);
+type HearingFields = Partial<Pick<NoticeRow, 'hearing_date' | 'hearing_note'>>;
+export const setHearing = (id: string, v: { date: string | null; note: string | null }, actor: NoticeActor, loaded: HearingFields) =>
+  updateLoaded(id, loaded, { hearing_date: v.date, hearing_note: v.note }, actor);
+
+export const setExtension = (id: string, date: string | null, actor: NoticeActor, loaded: Partial<Pick<NoticeRow, 'extended_due_date'>>) =>
+  updateLoaded(id, loaded, { extended_due_date: date }, actor);
 
 export const setDetails = (id: string, payload: Pick<TablesUpdate<'gst_notices'>, 'amount_of_demand' | 'financial_year' | 'remarks' | 'issued_by'>, actor: NoticeActor) =>
   update(id, payload, actor);
@@ -240,9 +246,20 @@ function issueError(error: { message: string; code?: string }): Error {
   return new Error(error.message);
 }
 
-export async function saveIssue(noticeId: string, issue: IssueInput & { id?: string; seq?: number }, actor: NoticeActor) {
+/**
+ * `loaded`: the issue as the form opened it. Only what the form changed is written, and only over that
+ * (ChangedMeanwhile when a colleague or the reader changed the same field).
+ */
+export async function saveIssue(noticeId: string, issue: IssueInput & { id?: string; seq?: number }, actor: NoticeActor, loaded?: Partial<NoticeIssue>) {
   const payload: TablesUpdate<'notice_issues'> = {};
   for (const k of ISSUE_FIELDS) if (issue[k] !== undefined) (payload as Record<string, unknown>)[k] = issue[k];
+  if (issue.id && loaded) {
+    try {
+      await saveIfUnchanged('notice_issues', 'id', issue.id, loaded, payload as Record<string, unknown>,
+        { also: { updated_by_name: actor.firstName ?? null }, byColumn: 'updated_by_name', stamped: true });
+    } catch (e) { throw e instanceof ChangedMeanwhile ? e : issueError(e as Error); }
+    return;
+  }
   if (issue.id) {
     const { error } = await supabase.from('notice_issues').update({ ...payload, updated_by_name: actor.firstName ?? null }).eq('id', issue.id);
     if (error) throw issueError(error);
@@ -314,10 +331,12 @@ export async function newDraftVersion(noticeId: string, body: string, latest: No
   return versionResult(data);
 }
 
-/** Saves the text into the open draft (the latest, while a draft or sent back). */
-export async function updateOpenDraft(draft: NoticeDraft, body: string, actor: NoticeActor) {
-  const { error } = await supabase.from('notice_drafts').update({ body, author_id: actor.id ?? null, author_name: actor.firstName ?? null }).eq('id', draft.id);
+/** Saves the text into the open draft (the latest, while a draft or sent back), as it was read. False: someone saved or moved it since. */
+export async function updateOpenDraft(draft: NoticeDraft, body: string, actor: NoticeActor): Promise<boolean> {
+  const { data, error } = await supabase.from('notice_drafts').update({ body, author_id: actor.id ?? null, author_name: actor.firstName ?? null })
+    .eq('id', draft.id).eq('updated_at', draft.updated_at).in('status', ['draft', 'changes_requested']).select('id');
   if (error) throw error;
+  return !!data?.length;
 }
 
 /**
@@ -328,7 +347,7 @@ export async function updateOpenDraft(draft: NoticeDraft, body: string, actor: N
 export async function saveDraft(noticeId: string, body: string, latest: NoticeDraft | null, actor: NoticeActor,
                                 asNewVersion: boolean, ask: (need: VersionNeed, version: number) => Promise<boolean>): Promise<VersionResult | null> {
   if (latest && !asNewVersion && isOpenDraft(latest)) {
-    await updateOpenDraft(latest, body, actor);
+    if (!await updateOpenDraft(latest, body, actor)) return { kind: 'stale', version: null };
     return { kind: 'created', draftId: latest.id, version: latest.version };
   }
   return withVersionAck((ack) => newDraftVersion(noticeId, body, latest, actor, ack), ask);
@@ -367,9 +386,14 @@ export async function setDraftStatus(draft: NoticeDraft, status: 'in_review' | '
   const payload: TablesUpdate<'notice_drafts'> = { status };
   if (status === 'in_review') { payload.author_id = actor.id ?? null; payload.author_name = actor.firstName ?? null; }
   else { payload.reviewed_by = actor.id ?? null; payload.reviewed_by_name = actor.firstName ?? null; payload.reviewed_at = new Date().toISOString(); payload.review_note = note ?? null; }
-  const { error } = await supabase.from('notice_drafts').update(payload).eq('id', draft.id);
+  // Only the text the person read is sent or approved (the screen shows the latest within seconds).
+  const { data, error } = await supabase.from('notice_drafts').update(payload).eq('id', draft.id).eq('updated_at', draft.updated_at).select('id');
   if (error) throw error;
+  if (!data?.length) throw new Error(`Nothing was changed: someone saved or moved v${draft.version} meanwhile. The latest is shown now; read it and try again.`);
 }
+
+/** What a refused save of a draft says; the screen then shows the choice. */
+export const DRAFT_STALE = 'Nothing was saved: someone else saved this draft meanwhile. Your text is kept; choose between the two above it.';
 
 // ── Client documents ───────────────────────────────────────────────────────
 export interface DocItem { item: string; issue_id?: string | null; source?: 'manual' | 'catalogue' }
@@ -556,8 +580,13 @@ export async function markDeadlineMet(id: string, met: boolean, actor: NoticeAct
   if (error) throw error;
 }
 
-export async function overrideDeadline(id: string, date: string, note: string | null) {
-  const { error } = await supabase.from('matter_deadlines').update({ deadline_date: date, source: 'override', notes: note }).eq('id', id);
+/** Only while the clock still holds what the form was opened on: else ChangedMeanwhile, and nothing is saved. */
+export async function overrideDeadline(loaded: Pick<Deadline, 'id' | 'deadline_date' | 'notes'>, date: string, note: string | null) {
+  const { id, ...was } = loaded;
+  // Saving the same date still makes it the firm's own (source override), so a recompute keeps it.
+  const written = await saveIfUnchanged('matter_deadlines', 'id', id, was, { deadline_date: date, notes: note }, { also: { source: 'override' } });
+  if (written.length) return;
+  const { error } = await supabase.from('matter_deadlines').update({ source: 'override' }).eq('id', id).eq('deadline_date', date);
   if (error) throw error;
 }
 

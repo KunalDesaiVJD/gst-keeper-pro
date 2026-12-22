@@ -9,6 +9,7 @@ import type { MasterKey } from '@/lib/masterFilters';
 import { SearchButton } from './SearchPalette';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAutoEvidence } from '@/lib/reply/autoBuild';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { cn } from '@/lib/utils';
 
 /** One step of a record page's breadcrumb: the tab, the client, the record (UX audit, 25 October 2026). */
@@ -44,15 +45,19 @@ export const NoticesShell: React.FC<{
   hideNav?: boolean;
   /** A record page: tabs, search and the breadcrumb instead of the module title. */
   record?: boolean;
+  /** The record page's client: only that client's changes read the record again. */
+  clientId?: string | null;
   crumbs?: Crumb[];
   /** The master filters this page applies (true: all five); the bar sits under the tabs. */
   master?: boolean | readonly MasterKey[];
   className?: string;
   children: React.ReactNode;
-}> = ({ section, actions, status, hideNav, record, crumbs, master, className, children }) => {
+}> = ({ section, actions, status, hideNav, record, clientId, crumbs, master, className, children }) => {
   const { isStaffRole } = useAuth();
   // Evidence nobody has built yet, in the background (saved as Auto).
   useAutoEvidence(isStaffRole());
+  // What others change on any of the module's pages shows by itself.
+  useNoticesLive(clientId);
   if (record) {
     return (
       <div className={cn(WS_PAGE, className)}>

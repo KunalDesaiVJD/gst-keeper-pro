@@ -16,9 +16,10 @@ import {
   type BarAction, type SheetItem,
 } from '@/components/phone';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  NoticeHidden, NoticeNotFound, addComment, assignOwner, documentUrl, linkPayment, loadWorkspace, saveDraft, setDraftStatus, setStage, uploadDocument,
+  NoticeHidden, NoticeNotFound, DRAFT_STALE, addComment, assignOwner, documentUrl, isOpenDraft, linkPayment, loadWorkspace, saveDraft, setDraftStatus, setStage, uploadDocument,
   type NoticeDraft, type Workspace,
 } from '@/lib/noticeWorkspace';
 import { askAssistant, assistOutput } from '@/lib/noticeAi';
@@ -27,6 +28,8 @@ import { caseHref, caseKeyOf } from '@/lib/noticeCases';
 import { draftEditable, draftingPhase } from '@/lib/noticeDrafting';
 import { fmtDate, fmtDateTime, fmtFy, fmtInr, noticeTitle, sentenceCase } from '@/lib/noticeFormat';
 import { docHref } from '@/lib/docLinks';
+import { useLiveText } from '@/lib/live/useLiveText';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { versionAsk } from '@/components/notices/workspace/versionAck';
 import { LogReplyDialog } from '@/components/notices/actions/LogReplyDialog';
 import { HearingDialog } from '@/components/notices/actions/HearingDialog';
@@ -69,6 +72,7 @@ export const NoticePhone: React.FC = () => {
   const [decide, setDecide] = useState<null | 'review' | 'approve' | 'back'>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const ws = q.data;
+  useNoticesLive(ws?.notice.client_id);
   const tabParam = sp.get('tab');
   const tab: Tab = tabParam === 'draft' || tabParam === 'docs' || tabParam === 'activity' ? tabParam : 'facts';
   const setTab = (t: Tab) => setSp((p) => { const n = new URLSearchParams(p); n.set('tab', t); return n; }, { replace: true });
@@ -81,7 +85,7 @@ export const NoticePhone: React.FC = () => {
   };
 
   if (q.isLoading) return <PhonePage title="Notice" back={true}><SkeletonList rows={6} /></PhonePage>;
-  if (q.error || !ws || !ref) {
+  if (q.isLoadingError || !ws || !ref) {
     const hidden = q.error instanceof NoticeHidden ? q.error.formCode : null;
     return (
       <PhonePage title="Notice" back={true}>
@@ -155,12 +159,12 @@ export const NoticePhone: React.FC = () => {
   };
 
   if (editing) {
-    return <DraftEditor ws={ws} latest={latest} onDone={() => { setEditing(false); reload(); }}
-      save={async (body) => {
+    return <DraftEditor key={n.id} ws={ws} latest={latest} onDone={() => { setEditing(false); reload(); }}
+      save={async (body, asNew) => {
         if (!actor) return;
-        const r = await saveDraft(n.id, body, latest, actor, false, versionAsk(confirm));
+        const r = await saveDraft(n.id, body, latest, actor, asNew, versionAsk(confirm));
         if (!r) return;
-        if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. Copy your text, then open the draft again.`); throw new Error('stale'); }
+        if (r.kind === 'stale') { toast.error(DRAFT_STALE); reload(); throw new Error('stale'); }
         toast.success(r.kind === 'created' && r.version !== latest?.version ? `Saved as v${r.version}` : 'Draft saved');
       }} />;
   }
@@ -330,14 +334,17 @@ const PaySheet: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void; dr
   );
 };
 
-/** The draft full-screen, with the AI improving the selected paragraph. */
-const DraftEditor: React.FC<{ ws: Workspace; latest: NoticeDraft | null; onDone: () => void; save: (body: string) => Promise<void> }> = ({ ws, latest, onDone, save }) => {
+/** The draft full-screen, with the AI improving the selected paragraph. A version saved by someone meanwhile never replaces the typing: the person chooses. */
+const DraftEditor: React.FC<{ ws: Workspace; latest: NoticeDraft | null; onDone: () => void; save: (body: string, asNew: boolean) => Promise<void> }> = ({ ws, latest, onDone, save }) => {
   const { user } = useAuth();
-  const [body, setBody] = useState(latest?.body ?? '');
+  const edit = useLiveText(latest ? { id: latest.id, text: latest.body } : null);
+  const { text: body, setText: setBody, dirty } = edit;
+  // Kept over someone's text, or the draft went to the partner meanwhile: saved as the next version.
+  const [keptOver, setKeptOver] = useState<string | null>(null);
+  const asNext = !!latest && (!isOpenDraft(latest) || keptOver === latest.id);
   const [busy, setBusy] = useState(false);
   const [ai, setAi] = useState<{ from: string; to: string } | null>(null);
   const area = useRef<HTMLTextAreaElement | null>(null);
-  const dirty = body !== (latest?.body ?? '');
   const improve = async () => {
     const el = area.current;
     const sel = el && el.selectionEnd > el.selectionStart ? body.slice(el.selectionStart, el.selectionEnd) : '';
@@ -354,16 +361,19 @@ const DraftEditor: React.FC<{ ws: Workspace; latest: NoticeDraft | null; onDone:
   };
   const doSave = async () => {
     setBusy(true);
-    try { await save(body); onDone(); } catch { /* the message is shown */ } finally { setBusy(false); }
+    try { await save(body, asNext); onDone(); } catch { /* the message is shown */ } finally { setBusy(false); }
   };
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background">
       <header className="flex h-12 flex-none items-center gap-2 border-b border-border bg-card px-1 pt-[env(safe-area-inset-top)]">
         <button type="button" onClick={onDone} className="h-11 px-3 text-[15px] font-medium text-primary">Cancel</button>
         <h1 className="min-w-0 flex-1 truncate text-center text-[17px] font-semibold">Editing {latest ? `v${latest.version}` : 'the reply'}</h1>
-        <button type="button" disabled={busy || !body.trim() || (!dirty && !!latest)} onClick={() => void doSave()} className="h-11 px-3 text-[15px] font-semibold text-primary disabled:opacity-50">Done</button>
+        <button type="button" disabled={busy || edit.conflict || !body.trim() || (!dirty && !!latest)} onClick={() => void doSave()} className="h-11 px-3 text-[15px] font-semibold text-primary disabled:opacity-50">Done</button>
       </header>
       <div className="flex-1 overflow-y-auto px-4 py-3">
+        <ChangedElsewhere className="mb-3" clash={edit.conflict ? { who: latest?.author_name ?? null, fields: [] } : null} what={`This draft (v${latest?.version ?? ''})`}
+          onLatest={() => { edit.loadTheirs(); setKeptOver(null); }} onKeep={() => { edit.keepMine(); setKeptOver(latest?.id ?? null); }} />
+        {asNext && dirty && !edit.conflict ? <p className="mb-2 text-[13px] text-muted-foreground">Done saves your text as v{(latest?.version ?? 0) + 1}. v{latest?.version} stays on record as it is.</p> : null}
         <p className="mb-2 flex items-center gap-1 text-[13px] text-muted-foreground"><Paperclip className="h-3.5 w-3.5" aria-hidden /> Select a paragraph, then Improve with AI.</p>
         <textarea ref={area} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Reply draft"
           className="min-h-[60dvh] w-full rounded-xl border border-input bg-card p-3 text-[15px] leading-6" />

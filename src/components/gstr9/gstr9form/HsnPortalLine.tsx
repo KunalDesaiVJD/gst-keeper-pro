@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { CloudDownload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -29,6 +30,8 @@ export const HsnPortalLine: React.FC<{ table: HsnKey }> = ({ table }) => {
     loadGstr9Calc(client.id, financialYear).then((r) => { if (live) setRow(r); }).catch(() => { /* line only */ });
     return () => { live = false; };
   }, [client.id, financialYear, docs.gstr9.hsnPortal?.[table]?.appliedAt]);
+
+  useLiveChanges(['gst_filed_returns'], { clientId: client.id, fy: financialYear, own: true, minGapMs: 15_000 }, async () => setRow(await loadGstr9Calc(client.id, financialYear)));
 
   const no = table === 't17' ? '17' : '18';
   const rows = docs.gstr9[table] ?? [];

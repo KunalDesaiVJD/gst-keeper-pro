@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { useLiveChanges } from '@/lib/live/useLive';
 
 export interface StaffMember {
   userId: string;
@@ -15,41 +16,46 @@ export function useStaffList() {
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setError(null);
-      const [{ data: profiles, error: pErr }, { data: roles, error: rErr }] = await Promise.all([
-        supabase.from('profiles').select('user_id, first_name, email'),
-        supabase.from('user_roles').select('user_id, role'),
-      ]);
-      if (cancelled) return;
-      if (pErr || rErr) {
-        // A failed load is not "nobody to pick" (audit U-12-1).
-        setError((pErr || rErr)?.message ?? 'Could not load staff');
-        setLoading(false);
-        return;
-      }
-      const roleMap = new Map<string, string>();
-      (roles ?? []).forEach((r) => roleMap.set(r.user_id, r.role));
-      const list: StaffMember[] = (profiles ?? [])
-        .filter((p) => {
-          const role = roleMap.get(p.user_id);
-          return role && role !== 'client';
-        })
-        .map((p) => ({
-          userId: p.user_id,
-          name: p.first_name || p.email?.split('@')[0] || 'Unknown',
-          email: p.email || '',
-          role: roleMap.get(p.user_id) || 'employee',
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name));
-      setStaff(list);
+  // Only the latest read is shown. quiet: a live refresh (no spinner; a failed read throws and is tried again).
+  const latest = useRef(0);
+  const read = useCallback(async (quiet: boolean) => {
+    const mine = ++latest.current;
+    if (!quiet) { setLoading(true); setError(null); }
+    const [{ data: profiles, error: pErr }, { data: roles, error: rErr }] = await Promise.all([
+      supabase.from('profiles').select('user_id, first_name, email'),
+      supabase.from('user_roles').select('user_id, role'),
+    ]);
+    if (mine !== latest.current) return;
+    if (pErr || rErr) {
+      if (quiet) throw pErr || rErr;
+      // A failed load is not "nobody to pick" (audit U-12-1).
+      setError((pErr || rErr)?.message ?? 'Could not load staff');
       setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [reloadKey]);
+      return;
+    }
+    const roleMap = new Map<string, string>();
+    (roles ?? []).forEach((r) => roleMap.set(r.user_id, r.role));
+    const list: StaffMember[] = (profiles ?? [])
+      .filter((p) => {
+        const role = roleMap.get(p.user_id);
+        return role && role !== 'client';
+      })
+      .map((p) => ({
+        userId: p.user_id,
+        name: p.first_name || p.email?.split('@')[0] || 'Unknown',
+        email: p.email || '',
+        role: roleMap.get(p.user_id) || 'employee',
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    setStaff(list);
+    setError(null);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void read(false).catch(() => { /* shown as the error */ });
+  }, [reloadKey, read]);
+  useLiveChanges(['profiles', 'user_roles'], {}, () => read(true));
 
   return { staff, loading, error, reload };
 }

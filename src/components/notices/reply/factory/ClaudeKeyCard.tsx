@@ -63,7 +63,7 @@ export const ClaudeKeyCard: React.FC = () => {
 
   return (
     <Panel title="Claude API key" info="The AI reads notices and drafts replies through the Claude API with this key. It is kept encrypted in Supabase Vault and never sent back to the browser. Saving or removing it asks for your own password.">
-      {q.isLoading ? <Skeleton className="h-24 w-full" /> : q.error ? (
+      {q.isLoading ? <Skeleton className="h-24 w-full" /> : q.isLoadingError ? (
         <p className="text-sm text-destructive-strong">{(q.error as Error).message}</p>
       ) : (
         <div className="space-y-3">

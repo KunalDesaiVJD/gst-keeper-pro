@@ -87,7 +87,8 @@ export const RecordPaymentDialog: React.FC<{ open: boolean; onOpenChange: (o: bo
     if (!open) return;
     setDrc(''); setKind(presetKind ?? (isAppeal(ws) ? 'pre_deposit' : 'voluntary')); setArn('');
     setHeads({ tax: 0, interest: 0, penalty: 0, cess: 0 }); setPaidOn(istToday()); setRemarks('');
-  }, [open, presetKind, ws]);
+    // Filled when it opens; the matter reading itself again never empties the form.
+  }, [open, presetKind, m.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (a: string) => {
     setDrc(a);

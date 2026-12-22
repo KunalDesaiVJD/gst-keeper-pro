@@ -16,6 +16,7 @@ import { CLOSE_REASONS, STAGES, stageDef, type StageKey } from '@/lib/noticeStag
 import { searchNotices } from '@/lib/noticeCommandCentre';
 import { noticeCaseHref } from '@/lib/noticeCases';
 import { fmtDate } from '@/lib/noticeFormat';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { cn } from '@/lib/utils';
 
 export type Tone = 'destructive' | 'warning' | 'info' | 'success' | 'secondary';
@@ -87,6 +88,8 @@ const SECTIONS = [
 ] as const;
 
 export const NoticesPhoneNav: React.FC<{ className?: string }> = ({ className }) => {
+  // On every list screen of the module: what others change shows by itself.
+  useNoticesLive();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const on = SECTIONS.find((s) => s.paths.some((p) => pathname === p))?.key ?? 'home';
@@ -206,7 +209,8 @@ export const TextSheet: React.FC<{
 }> = ({ open, onOpenChange, title, sub, label, confirm, initial = '', rows = 4, onSave }) => {
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
-  React.useEffect(() => { if (open) setText(initial); }, [open, initial]);
+  // Filled when it opens; the saved text changing meanwhile never replaces the typing.
+  React.useEffect(() => { if (open) setText(initial); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = async () => {
     setBusy(true);
     try { await onSave(text.trim()); onOpenChange(false); } finally { setBusy(false); }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -136,13 +136,15 @@ const ClientsPage: React.FC = () => {
   const [extReady, setExtReady] = useState(false);
   const [portalLogin, setPortalLogin] = useState<PortalLoginStatus | null>(null);
 
-  const fetchClients = useCallback(async () => {
+  // quiet: a live refresh (no message; a failed read throws and is tried again).
+  const fetchClients = useCallback(async (quiet = false) => {
     const { data, error } = await supabase
       .from('clients')
       .select('id, name, gstin, mobile, email, registration_type, selected_returns, returns_filing, annual_return_assigned, notices_handled, approval_status, approval_note')
       .order('name');
 
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching clients:', error);
       toast.error('Failed to load clients');
       return;
@@ -153,12 +155,13 @@ const ClientsPage: React.FC = () => {
 
   // One round of queries for every client's turnover, for the e-invoice tiles,
   // filters and badges. Threshold alerts are sent from Edit Client → E-invoicing.
-  const loadEinvoice = useCallback(async () => {
+  const loadEinvoice = useCallback(async (quiet = false) => {
     try {
       const { assessments, clientsById } = await loadEinvoiceData();
       setEinvAssessments(assessments);
       setEinvClients(clientsById);
     } catch (err) {
+      if (quiet) throw err;
       console.error('E-invoice assessment failed:', err);
     }
   }, []);
@@ -172,31 +175,17 @@ const ClientsPage: React.FC = () => {
   }, [loadEinvoice]);
 
   useEffect(() => {
-    fetchClients();
+    void fetchClients();
     loadCreds();
-
-    // Real-time subscription — a credential edit in Edit Client updates both
-    // the list and the credentials table without a reload.
-    const channel = supabase
-      .channel('clients-page-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => {
-        fetchClients();
-        loadCreds();
-        void loadEinvoice();
-      })
-      .subscribe();
-    // Realtime no longer delivers under the session-gated RLS: poll the same
-    // reads as well; the e-invoice assessment (every client's turnover, a
-    // heavy round) only every 5 minutes.
-    const stop = startLivePoll(() => Promise.all([fetchClients(), loadCreds()]), LIVE_POLL.list);
-    const stopEinv = startLivePoll(loadEinvoice, 300_000);
-
-    return () => {
-      stop();
-      stopEinv();
-      supabase.removeChannel(channel);
-    };
-  }, [fetchClients, loadCreds, loadEinvoice]);
+  }, [fetchClients, loadCreds]);
+  // Live: another person's change to a client, its approval, or this person's
+  // allotted clients. The credentials are read again only with a client's
+  // change (every read of them is logged); the e-invoice assessment (every
+  // client's turnover, a heavy round) at most once a minute.
+  const LIST_TABLES = ['clients', 'client_approval_log', 'staff_client_scope', 'staff_client_allotments'] as const;
+  useLiveChanges(LIST_TABLES, { minGapMs: 3_000 }, () => fetchClients(true));
+  useLiveChanges([...LIST_TABLES, 'client_portal_secrets'], { minGapMs: 15_000 }, async () => setCreds(await fetchClientCredentials()));
+  useLiveChanges([...LIST_TABLES, 'client_annual_turnover'], { minGapMs: 60_000 }, () => loadEinvoice(true));
 
   // Detect the GST Keeper browser extension (for the Credentials "Login" button).
   useEffect(() => {

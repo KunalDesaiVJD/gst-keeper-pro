@@ -66,7 +66,8 @@ export const AskClientDialog: React.FC<{
   useEffect(() => {
     if (!open) return;
     setItems([]); setDraft(''); setDue(docDueDefault(notice.effective_due)); setEmail(!!clientEmail);
-  }, [open, clientEmail, notice.effective_due]);
+    // Filled when it opens; what others change meanwhile never empties the list being made.
+  }, [open, notice.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const taken = useMemo(() => new Set([...requests.map((r) => key(r.item)), ...items.map((i) => key(i.item))]), [requests, items]);
   const catalogue = useMemo(() => catalogueFor(issues, types.data ?? [], [...taken]), [issues, types.data, taken]);

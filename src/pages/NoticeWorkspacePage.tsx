@@ -265,6 +265,8 @@ const NoticeWorkspaceDesktop: React.FC = () => {
   const caseRow = useQuery({ queryKey: ['notice-case', clientId, caseKey], queryFn: () => loadCase(clientId as string, caseKey as string), enabled: !!clientId && !!caseKey, staleTime: 60_000 });
   const needsReply = ws?.fact.response_need === 'critical';
   const wantTab = sp.get('tab');
+  // The tab in use stays: someone else's change (an order logged) may take it off the notice's tabs while a person types on it.
+  const openTab = useRef<{ id: string; tab: string } | null>(null);
   const shownTabs = useMemo(() => {
     const keys = tabsFor(track, needsReply);
     const has: Partial<Record<WorkspaceTab, boolean>> = {
@@ -277,12 +279,15 @@ const NoticeWorkspaceDesktop: React.FC = () => {
     const drafting = (k: WorkspaceTab) => (k === 'assistant' ? assistantOffered(phase)
       : k === 'draft' ? draftEditable(phase) || (ws?.drafts.length ?? 0) > 0
       : k === 'issues' || k === 'evidence' ? phase !== 'appeal' || (k === 'issues' && (ws?.issues.length ?? 0) > 0) : true);
-    return TABS.filter((t) => keys.includes(t.key) && drafting(t.key) && (!OPTIONAL_TABS.includes(t.key) || has[t.key] || wantTab === t.key));
-  }, [track, needsReply, ws, wantTab, phase]);
+    return TABS.filter((t) => keys.includes(t.key) && drafting(t.key) && (!OPTIONAL_TABS.includes(t.key) || has[t.key] || wantTab === t.key)
+      || (openTab.current?.id === id && openTab.current.tab === t.key));
+  }, [track, needsReply, ws, wantTab, phase, id]);
   const hasEvidenceTab = shownTabs.some((t) => t.key === 'evidence');
   // The documents organised (named, by stage, evidence apart), for the tab counts; the tabs read the same queries.
   const caseDocs = useCaseDocuments(ws);
-  const tab = (shownTabs.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : shownTabs[0]?.key ?? 'documents') as WorkspaceTab;
+  const tab = (shownTabs.some((t) => t.key === sp.get('tab')) ? sp.get('tab')
+    : openTab.current?.id === id ? openTab.current.tab : shownTabs[0]?.key ?? 'documents') as WorkspaceTab;
+  openTab.current = ws ? { id, tab } : null;
   const setTab = (t: string) => { const next = new URLSearchParams(sp); next.set('tab', t); setSp(next, { replace: true }); };
   const ref = useMemo(() => (ws ? toRef(ws) : null), [ws]);
   const portalReply = useMemo(() => (ws ? portalReplyFrom(ws.folder) : null), [ws]);
@@ -301,7 +306,7 @@ const NoticeWorkspaceDesktop: React.FC = () => {
 
   if (q.isLoading) {
     return (
-      <NoticesShell section="Notice" record crumbs={[{ label: 'Cases', to: '/notices-cases' }, { label: 'Notice' }]}>
+      <NoticesShell section="Notice" record clientId={clientId} crumbs={[{ label: 'Cases', to: '/notices-cases' }, { label: 'Notice' }]}>
         <div className="space-y-3" aria-busy="true"><Skeleton className="h-8 w-[32rem] max-w-full" /><Skeleton className="h-5 w-[40rem] max-w-full" />
         <Skeleton className="h-16 w-full" />
         <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-[70px]" />)}</div>
@@ -310,11 +315,11 @@ const NoticeWorkspaceDesktop: React.FC = () => {
       </NoticesShell>
     );
   }
-  if (q.error || !ws || !ref) {
+  if (q.isLoadingError || !ws || !ref) {
     const notFound = q.error instanceof NoticeNotFound;
     const hidden = q.error instanceof NoticeHidden ? q.error.formCode : null;
     return (
-      <NoticesShell section="Notice" record crumbs={[{ label: 'Cases', to: '/notices-cases' }, { label: 'Notice' }]}>
+      <NoticesShell section="Notice" record clientId={clientId} crumbs={[{ label: 'Cases', to: '/notices-cases' }, { label: 'Notice' }]}>
         <Note tone={hidden ? 'info' : 'warn'}>
           {hidden ? `${hidden} notices are hidden everywhere, so this one is not shown. It stays on record; a Firm Admin or GST manager can show the type again under Notice types.`
             : notFound ? 'This notice is not on record — it may have been removed by a portal sync, or the link is wrong.'
@@ -437,7 +442,8 @@ const NoticeWorkspaceDesktop: React.FC = () => {
   ];
 
   return (
-    <NoticesShell section="Notice" record crumbs={crumbs}>
+    <NoticesShell section="Notice" record clientId={clientId} crumbs={crumbs}
+      status={q.error instanceof NoticeNotFound ? <Note tone="warn">This notice is no longer on record: someone removed it, or it now belongs to another client. What you see is how it was. Copy anything you typed before leaving.</Note> : undefined}>
       {/* v3 (19 Dec 2026, boards NtNoticeDraft / NtNoticeIssues): the record's header, Ask client and Extension, the
           More menu (Not required, hide, last in red) and the one primary. */}
       <RecordHeader icon={<FileText />} title={title}
@@ -525,7 +531,7 @@ const NoticeWorkspaceDesktop: React.FC = () => {
       {!canEdit && <Note tone="info">You can read this notice. Changing it needs the "Edit notice status" permission — ask a GST manager.</Note>}
 
       <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_21rem]">
-        <Tabs value={tab} onValueChange={setTab} className="min-w-0 space-y-2">
+        <Tabs key={n.id} value={tab} onValueChange={setTab} className="min-w-0 space-y-2">
           <TabsList className={cn(TAB_LIST_CLASS, 'h-auto w-full flex-wrap justify-start sm:w-auto')}>
             {shownTabs.map((t, i) => {
               const count = t.key === 'documents' ? (caseDocs.model ? caseDocs.model.documents.length + (caseDocs.model.noticePdf ? 1 : 0) + (hasEvidenceTab ? 0 : caseDocs.model.evidence.length) : ws.documents.length + ws.folder.length)
@@ -572,7 +578,7 @@ const NoticeWorkspaceDesktop: React.FC = () => {
             : lit ? <FactTiles ws={ws} rail onAskClient={canEdit && !closed ? () => setDialog('docs') : undefined} />
             : <KindFacts track={track} overview={caseOv.data} row={refundRow} refundLink={refundLink} loading={caseOv.isLoading} forms={caseRow.data?.forms ?? (f.form_code ? [f.form_code] : [])} rail
                 notice={{ form_label: f.form_label, issue_date: n.issue_date, reference_number: n.reference_number, financial_year: n.financial_year, description: n.description }} />}
-          <NoticeReadCard ws={ws} reading={rq.data} loading={rq.isLoading} error={rq.error} canEdit={canEdit} onChanged={reload}
+          <NoticeReadCard ws={ws} reading={rq.data} loading={rq.isLoading} error={rq.isLoadingError ? rq.error : null} canEdit={canEdit} onChanged={reload}
             caseOverview={caseOv.data} readingOnly={!lit} rail />
           {(['payments', 'hearings', 'deadlines'] as const).some((k) => !shownTabs.some((t) => t.key === k) && tabsFor(track, needsReply).includes(k)) && (
             <p className="px-1 text-xs text-muted-foreground">

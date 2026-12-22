@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { GSTR3B_DRAFT_TABLES, GSTR3B_GATE_TABLES, GSTR3B_LIVE_GAP_MS } from '@/lib/gstr3bLive';
 import { useDevice } from '@/lib/device';
 import Gstr3bPhone from '@/pages/phone/monthly/Gstr3bPhone';
 import { useNavigate } from 'react-router-dom';
@@ -267,7 +270,7 @@ const Gstr3bDesktop: React.FC = () => {
   // The rows Filing Status shows: 'GSTR-3B (Q)' at an IFF client's quarter
   // end and its 'GSTR-1 (IFF)', else the plain types. Read off the plain rows,
   // an IFF client's status and NIL ticks were ones Filing Status never shows.
-  const fetchFilingStatus = useCallback(async () => {
+  const fetchFilingStatus = useCallback(async (quiet = false) => {
     const seq = ++filingSeq.current;
     if (!selectedClient || !selectedMonth) { setIsNilReturn(false); setFilingStatus(null); setGstr1IsNil(false); setFilingFor(''); return; }
     const [type3b, type1] = await Promise.all([
@@ -282,6 +285,7 @@ const Gstr3bDesktop: React.FC = () => {
     ]);
     // A newer read (another client or month, or a refresh) took over.
     if (seq !== filingSeq.current) return;
+    if (quiet && (gstr3bRes.error || gstr1Res.error)) throw gstr3bRes.error ?? gstr1Res.error;
     setIsNilReturn(!!(gstr3bRes.data as any)?.is_nil);
     setFilingStatus(((gstr3bRes.data as any)?.status || null) as string | null);
     setGstr1IsNil(!!(gstr1Res.data as any)?.is_nil);
@@ -342,15 +346,16 @@ const Gstr3bDesktop: React.FC = () => {
   const [expandedDiffId, setExpandedDiffId] = useState<string | null>(null);
 
   const versionsSeq = useRef(0);
-  const fetchVersions = useCallback(async () => {
+  const fetchVersions = useCallback(async (quiet = false) => {
     const seq = ++versionsSeq.current;
     if (!selectedClient || !selectedMonth) { setVersions([]); return; }
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('gstr3b_push_versions')
       .select('*')
       .eq('client_id', selectedClient)
       .eq('period_month', selectedMonth)
       .order('version_number', { ascending: false });
+    if (quiet && error) throw error;
     const rows = (data as any[]) || [];
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id).filter(Boolean))) as string[];
     let nameMap = new Map<string, string>();
@@ -507,12 +512,17 @@ const Gstr3bDesktop: React.FC = () => {
     });
   }, []);
 
-  useEffect(() => {
-    supabase.from('clients').select('id, name, gstin, regular_sub_type, builder_itc_type, registration_type').order('name').then(({ data }) => setClients((data || []) as Client[]));
+  const fetchClients = useCallback(async () => {
+    const { data, error } = await supabase.from('clients').select('id, name, gstin, regular_sub_type, builder_itc_type, registration_type').order('name');
+    if (error) throw error;
+    setClients((data || []) as Client[]);
   }, []);
+  useEffect(() => { fetchClients().catch(() => toast.error('The client list could not be read. Reload the page.')); }, [fetchClients]);
+  useLiveChanges(['clients'], { minGapMs: 10_000 }, fetchClients);
 
   const selectedClientData = clients.find((c) => c.id === selectedClient);
   const selectedClientName = selectedClientData?.name || '';
+  const selectedGstin = selectedClientData?.gstin || '';
 
   // A switch clears the draft and builds the new pair's; a build that
   // finishes after a newer one started (another client or month) is dropped.
@@ -523,8 +533,7 @@ const Gstr3bDesktop: React.FC = () => {
     if (!selectedClient || !selectedMonth) { setIsLoading(false); return; }
     setIsLoading(true);
     try {
-      const gstin = clients.find((c) => c.id === selectedClient)?.gstin || '';
-      const built = await fetchGstr3b(selectedClient, gstin, selectedMonth);
+      const built = await fetchGstr3b(selectedClient, selectedGstin, selectedMonth);
       if (seq !== computeSeq.current) return;
       setLoaded(tagForSelection(selectedClient, selectedMonth, built));
     } catch (e: any) {
@@ -533,9 +542,23 @@ const Gstr3bDesktop: React.FC = () => {
     } finally {
       if (seq === computeSeq.current) setIsLoading(false);
     }
-  }, [selectedClient, selectedMonth, clients]);
+  }, [selectedClient, selectedMonth, selectedGstin]);
 
   useEffect(() => { compute(); }, [compute]);
+
+  // Someone changed what the draft is made of: it is built again behind the
+  // one on screen, which stays until the new one is ready (and stays if a
+  // read fails: the hook tries again).
+  const refreshDraft = async () => {
+    if (!selectedClient || !selectedMonth) return;
+    const seq = ++computeSeq.current;
+    try {
+      const built = await fetchGstr3b(selectedClient, selectedGstin, selectedMonth, true);
+      if (seq === computeSeq.current) setLoaded(tagForSelection(selectedClient, selectedMonth, built));
+    } finally {
+      if (seq === computeSeq.current) setIsLoading(false);
+    }
+  };
 
   // The GSTR-3B push gate (the firm's decisions of 21 Oct 2026): one database
   // function, gstr3b_push_gate, decides for this page's push, its JSON
@@ -558,10 +581,10 @@ const Gstr3bDesktop: React.FC = () => {
   const [gateLoading, setGateLoading] = useState(false);
   const gateSeq = useRef(0);
 
-  const checkGate = useCallback(async () => {
+  const checkGate = useCallback(async (quiet = false) => {
     const seq = ++gateSeq.current;
     if (!selectedClient || !selectedMonth) { setGateFor(null); setGateLoading(false); return; }
-    setGateLoading(true);
+    if (!quiet) setGateLoading(true);
     const g = await checkGstr3bPushGate(selectedClient, selectedMonth);
     if (seq !== gateSeq.current) return;
     setGateFor(tagForSelection(selectedClient, selectedMonth, g));
@@ -575,6 +598,22 @@ const Gstr3bDesktop: React.FC = () => {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [checkGate]);
+
+  useLiveChanges(
+    [...GSTR3B_DRAFT_TABLES, ...GSTR3B_GATE_TABLES, 'gstr3b_push_versions'],
+    { clientId: selectedClient, period: selectedMonth, enabled: !!selectedClient, minGapMs: GSTR3B_LIVE_GAP_MS },
+    async (e) => {
+      if (isTogglingNil) throw new Error('The NIL tick is being saved; read again after it.');
+      const draft = touched(e, ...GSTR3B_DRAFT_TABLES);
+      await Promise.all([
+        draft ? refreshDraft() : null,
+        touched(e, ...GSTR3B_GATE_TABLES) ? checkGate(true) : null,
+        touched(e, 'filing_status', 'gstr3b_push_versions') ? fetchFilingStatus(true) : null,
+        touched(e, 'gstr3b_push_versions') ? fetchVersions(true) : null,
+      ]);
+      if (draft) noteLiveUpdate(only(e, ...GSTR3B_DRAFT_TABLES), 'GSTR-3B draft');
+    },
+  );
 
   const gateBlocks = gateLoading || !gate || !gate.ok;
 
@@ -931,7 +970,7 @@ const Gstr3bDesktop: React.FC = () => {
       {/* The GSTR-3B push gate: ready, or locked with the reasons. */}
       {selectedClient && selectedMonth && !isFiled && (
         <div className="space-y-1.5">
-          <Gstr3bGateNote gate={gate} loading={gateLoading} onRecheck={checkGate} />
+          <Gstr3bGateNote gate={gate} loading={gateLoading} onRecheck={() => void checkGate()} />
           {!gateLoading && gate && !gate.ok && !gate.error && (
             <div className="flex flex-wrap gap-1.5">
               {gate.reasons.some((r) => r.code.startsWith('suspended')) && (

@@ -156,7 +156,7 @@ export const CaseChainPanel: React.FC<{
   const lawOf = (p: LinkPair): LinkCheck | null => { const c = checkOf(p); return c?.against_law ? { ...c, problems: c.problems.filter((x) => x.level === 'law') } : null; };
 
   // Until the migration is on the database the panel stays out of the way.
-  if (chain.error && /20261024100000/.test(errText(chain.error))) return null;
+  if (chain.isLoadingError && /20261024100000/.test(errText(chain.error))) return null;
 
   const description = linked
     ? `${plural(members.length, 'case')} in one chain`
@@ -185,7 +185,7 @@ export const CaseChainPanel: React.FC<{
           <p className="mt-1 text-muted-foreground">Refunds of other quarters or types are separate refunds; they are on the Refunds page.</p>
         </div>
       )}
-      {chain.error ? <Note tone="warn">Couldn't load the linked cases: {errText(chain.error)}</Note>
+      {chain.isLoadingError ? <Note tone="warn">Couldn't load the linked cases: {errText(chain.error)}</Note>
         : chain.isLoading ? <Skeleton className="h-16 w-full" />
         : (
           <>

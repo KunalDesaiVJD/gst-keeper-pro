@@ -14,11 +14,12 @@ export interface PhoneProject {
 }
 
 export async function loadPhoneProjects(clientId: string): Promise<PhoneProject[]> {
-  const [{ data: proj, error }, { data: area }] = await Promise.all([
+  const [{ data: proj, error }, { data: area, error: aErr }] = await Promise.all([
     supabase.from('builder_projects').select('id, client_id, name, city, rera_number, status, is_metro').eq('client_id', clientId).order('name'),
     supabase.from('builder_project_areas').select('project_id, residential_sqm, commercial_sqm, unit_count').eq('client_id', clientId),
   ]);
   if (error) throw new Error(error.message);
+  if (aErr) throw new Error(aErr.message);
   const areas = new Map((area ?? []).map((a) => [a.project_id as string, a]));
   return (proj ?? []).map((p) => {
     const a = areas.get(p.id);
@@ -30,7 +31,8 @@ export async function loadPhoneProject(projectId: string): Promise<PhoneProject 
   const { data: p, error } = await supabase.from('builder_projects').select('id, client_id, name, city, rera_number, status, is_metro').eq('id', projectId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!p) return null;
-  const { data: a } = await supabase.from('builder_project_areas').select('residential_sqm, commercial_sqm, unit_count').eq('project_id', projectId).maybeSingle();
+  const { data: a, error: aErr } = await supabase.from('builder_project_areas').select('residential_sqm, commercial_sqm, unit_count').eq('project_id', projectId).maybeSingle();
+  if (aErr) throw new Error(aErr.message);
   return { ...p, residential_sqm: Number(a?.residential_sqm) || 0, commercial_sqm: Number(a?.commercial_sqm) || 0, unit_count: Number(a?.unit_count) || 0 };
 }
 
@@ -42,12 +44,13 @@ export interface PhoneUnit {
 }
 
 export async function loadPhoneUnits(projectId: string): Promise<PhoneUnit[]> {
-  const [{ data: units, error }, { data: led }] = await Promise.all([
+  const [{ data: units, error }, { data: led, error: lErr }] = await Promise.all([
     supabase.from('builder_units').select('id, unit_no, unit_type, status, carpet_area_sqm, base_consideration, dastavej_date, bu_event_id')
       .eq('project_id', projectId).order('sort_order').order('unit_no'),
     supabase.from('builder_unit_ledger').select('unit_id, total_received, value_taxed, open_advance').eq('project_id', projectId),
   ]);
   if (error) throw new Error(error.message);
+  if (lErr) throw new Error(lErr.message);
   const byUnit = new Map((led ?? []).map((l) => [l.unit_id as string, l]));
   return (units ?? []).map((u) => {
     const l = byUnit.get(u.id);
@@ -95,10 +98,11 @@ export async function loadPhoneBuEvents(projectId: string): Promise<{
   const events = (ev ?? []) as PhoneBuEvent[];
   if (!events.length) return { events, units: {}, confirmations: {} };
   const ids = events.map((e) => e.id);
-  const [{ data: eu }, confirmations] = await Promise.all([
+  const [{ data: eu, error: euErr }, confirmations] = await Promise.all([
     supabase.from('builder_bu_event_units').select('id, bu_event_id, unit_id, booked_at_cutoff, agreement_value, differential_value, differential_taxable_value, differential_cgst, differential_sgst, cut_off_source').in('bu_event_id', ids),
     fetchAgreementConfirmations(ids),
   ]);
+  if (euErr) throw new Error(euErr.message);
   const units: Record<string, PhoneBuEventUnit[]> = {};
   ((eu ?? []) as PhoneBuEventUnit[]).forEach((r) => { (units[r.bu_event_id] ||= []).push(r); });
   return { events, units, confirmations };
@@ -112,13 +116,15 @@ export interface PhoneAdjustments {
 }
 
 export async function loadPhoneAdjustments(projectId: string, unitIds: string[]): Promise<PhoneAdjustments> {
-  const none = { data: [] as never[] };
+  const none = { data: [] as never[], error: null };
   const [rc, bo, cn, ca] = await Promise.all([
     unitIds.length ? supabase.from('builder_reclassifications').select('id, unit_id, status, from_rate_pct, to_rate_pct, total_differential_tax, posting_period').in('unit_id', unitIds) : none,
     supabase.from('builder_bounce_reversals').select('id, unit_id, bounced_on, status, cgst, sgst, consideration').eq('project_id', projectId),
     unitIds.length ? supabase.from('builder_credit_notes').select('id, unit_id, note_date, note_type, taxable_value, cgst, sgst, doc_no').in('unit_id', unitIds).order('note_date') : none,
     supabase.from('builder_cancellations').select('id, unit_id, cancellation_date, status, total_received, refund_payable').eq('project_id', projectId).order('cancellation_date'),
   ]);
+  const failed = rc.error ?? bo.error ?? cn.error ?? ca.error;
+  if (failed) throw new Error(failed.message);
   return {
     reclassifications: (rc.data ?? []) as PhoneAdjustments['reclassifications'],
     bounces: (bo.data ?? []) as PhoneAdjustments['bounces'],

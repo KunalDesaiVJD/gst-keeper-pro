@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { BellRing, Building2, Check, CheckCheck, Globe2, UserPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Button } from '@/components/ui/button';
 import { SectionCard } from '@/components/gstr9/ui';
 import { Badge } from '@/components/gstr9/badge';
@@ -30,12 +31,9 @@ const AdminAlertsSection: React.FC = () => {
     try { setAlerts(await loadAdminAlerts()); } catch { setAlerts([]); }
   }, []);
 
-  useEffect(() => {
-    if (!can('view_admin_alerts')) return;
-    void load();
-    const t = window.setInterval(() => void load(), 120_000);
-    return () => window.clearInterval(t);
-  }, [user, load]);
+  const viewer = !!user && can('view_admin_alerts');
+  useEffect(() => { if (viewer) void load(); }, [viewer, load]);
+  useLiveChanges(['admin_alerts'], { enabled: viewer, own: true }, async () => setAlerts(await loadAdminAlerts()));
 
   const ack = async (ids?: number[]) => {
     setBusy(true);

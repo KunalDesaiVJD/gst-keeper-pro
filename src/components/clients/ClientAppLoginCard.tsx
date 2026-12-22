@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { SectionCard } from '@/components/gstr9/ui';
 import { WS_BTN } from '@/components/workspace/theme';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import ResetClientPasswordDialog from '@/components/clients/ResetClientPasswordDialog';
 import { gstinUnsaved } from '@/lib/clientResetLink';
 import {
@@ -41,6 +42,8 @@ const ClientAppLoginCard: React.FC<Props> = ({ clientId, name, gstin, typedGstin
     loadClientPasswordLog(actorId, clientId, 6).then(setLog).catch(() => setLog([]));
   }, [actorId, clientId]);
   useEffect(() => { refresh(); }, [refresh]);
+  // A password set by staff touches the client's row; a client's own request for help, the requests.
+  useLiveChanges(['clients', 'client_portal_secrets', 'password_reset_requests'], { clientId, own: true, minGapMs: 5_000 }, refresh);
 
   return (
     <SectionCard

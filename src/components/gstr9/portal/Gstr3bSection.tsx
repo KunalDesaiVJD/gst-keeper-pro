@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, ClipboardCheck, CloudDownload, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -158,6 +159,8 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refresh]);
+
+  useLiveChanges(['gst_filed_returns'], { clientId: client.id, fy: financialYear, own: true, minGapMs: 5_000 }, async () => { if (!timer.current) await refresh(); });
 
   const stopPoll = useCallback(() => {
     if (timer.current) clearInterval(timer.current);

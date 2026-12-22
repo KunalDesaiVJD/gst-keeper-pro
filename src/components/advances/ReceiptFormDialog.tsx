@@ -55,7 +55,10 @@ export const ReceiptFormDialog: React.FC<ReceiptFormDialogProps> = ({
       // A single-project client shouldn't have to pick every time.
       project_id: existing?.project_id || (projects.length === 1 ? projects[0].id : ''),
     });
-  }, [open, existing, homeState, projects]);
+    // Filled in only when it opens: the lists behind it are read again while
+    // someone types here (docs/LIVE_UPDATES.md).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const selectedProject = projects.find((p) => p.id === f.project_id) || null;
   const rate = Number(f.rate_pct) || 0;

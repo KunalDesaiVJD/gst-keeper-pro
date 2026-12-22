@@ -169,7 +169,7 @@ export const ConsentTab: React.FC = () => {
         )}
       </div>
 
-      {q.error ? <LoadError what="the clients" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the clients" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <div className="space-y-2">{Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-10 w-full" />)}</div>
         : rows.length === 0 ? <EmptyBox>No client matches.</EmptyBox>
         : (

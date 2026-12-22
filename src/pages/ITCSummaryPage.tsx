@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { EditConflicts, type EditConflict } from '@/components/live/EditConflicts';
+import { itcConflictRows, mergeItc, takeItcRow } from '@/lib/itcSummaryMerge';
+import { sameValue } from '@/lib/editMerge';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -188,9 +192,11 @@ interface ReversalTotals {
   sgst: number;
 }
 
-/** What tells one read of an itc_summaries row from another (none: no row). */
-const itcRowSig = (row: { id: string; is_locked: boolean | null; updated_at: string | null } | null): string =>
-  row ? `${row.id}|${row.is_locked ? 1 : 0}|${row.updated_at ?? ''}` : 'none';
+/** The sheet: what is on screen, the same without the unsaved typing, and what waits for a choice. */
+interface ItcSheet { data: ITCData; base: ITCData; open: ReadonlySet<string> }
+
+const sameHeads = (a: ReversalTotals, b: ReversalTotals) => sameValue(a.igst, b.igst) && sameValue(a.cgst, b.cgst) && sameValue(a.sgst, b.sgst);
+const heads12 = (d: ITCData): ReversalTotals => d.section4D.find((r) => r.srNo === '1.2') ?? { igst: 0, cgst: 0, sgst: 0 };
 
 const ITCSummaryPage: React.FC<{
   /** The wrapper's tabs (ITC Summary / GST Receivable Reco), drawn on this page's header row. */
@@ -246,9 +252,28 @@ const ITCSummaryPage: React.FC<{
   const [showClearData, setShowClearData] = useState(false);
 
   const canViewVersions = canViewVersionHistory();
+  // The selection as of the latest render: an answer for another client or
+  // month than the one now shown is dropped.
+  const selectionRef = useRef({ client: selectedClient, month: selectedMonth });
+  selectionRef.current = { client: selectedClient, month: selectedMonth };
+  const stillShown = (client: string, month: string) => selectionRef.current.client === client && selectionRef.current.month === month;
 
   // Editable ITC data state
-  const [itcData, setItcData] = useState<ITCData>(getDefaultITCData());
+  const [sheet, setSheet] = useState<ItcSheet>(() => ({ data: getDefaultITCData(), base: getDefaultITCData(), open: new Set() }));
+  const sheetRef = useRef(sheet);
+  const putSheet = useCallback((next: Partial<ItcSheet>) => {
+    sheetRef.current = { ...sheetRef.current, ...next };
+    setSheet(sheetRef.current);
+  }, []);
+  const itcData = sheet.data;
+  const setItcData = useCallback((next: ITCData | ((prev: ITCData) => ITCData)) => {
+    putSheet({ data: typeof next === 'function' ? next(sheetRef.current.data) : next });
+  }, [putSheet]);
+  // The saved summary as last read, for the client, month and form it was
+  // read for: its row (null: none yet) guards the Save.
+  const readRef = useRef<{ key: string; id: string | null; stamp: string | null; saved: ITCData } | null>(null);
+  const readSeq = useRef(0);
+  const savingRef = useRef(false);
 
   const selectedClientData = clients.find(c => c.id === selectedClient);
 
@@ -330,51 +355,33 @@ const ITCSummaryPage: React.FC<{
   }, [isQuarterlyClient]);
 
   // Fetch clients from Supabase - filtered for client role
-  useEffect(() => {
-    const fetchClients = async () => {
-      console.log('Fetching clients from Supabase...');
-      let query = supabase
-        .from('clients')
-        .select('id, name, gstin, registration_type, regular_sub_type, builder_itc_type, commercial_area, residential_area, liberal_2b_reconciliation')
-        .order('name');
-      
-      // If user is a client, match by their client id (user.id is client's id for client login)
-      if (user && !isStaffRole()) {
-        query = query.eq('id', user.id);
-      }
-      
-      const { data, error } = await query;
-      
-      if (error) {
-        console.error('Error fetching clients:', error);
-        toast.error('Failed to load clients: ' + error.message);
-        return;
-      }
-      console.log('Clients loaded:', data);
-      setClients(data || []);
-      
-      // Auto-select if client user and only one client
-      if (!isStaffRole() && data && data.length > 0 && !selectedClient) {
-        setSelectedClient(data[0].id);
-      }
-    };
-    fetchClients();
+  const fetchClients = useCallback(async (quiet = false) => {
+    let query = supabase
+      .from('clients')
+      .select('id, name, gstin, registration_type, regular_sub_type, builder_itc_type, commercial_area, residential_area, liberal_2b_reconciliation')
+      .order('name');
 
-    // Real-time subscription for clients
-    const channel = supabase
-      .channel('clients-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => {
-        fetchClients();
-      })
-      .subscribe();
-    // Realtime no longer delivers under the session-gated RLS: poll as well.
-    const stop = startLivePoll(fetchClients, LIVE_POLL.list);
+    // If user is a client, match by their client id (user.id is client's id for client login)
+    if (user && !isStaffRole()) {
+      query = query.eq('id', user.id);
+    }
 
-    return () => {
-      stop();
-      supabase.removeChannel(channel);
-    };
-  }, [user, isStaffRole]);
+    const { data, error } = await query;
+
+    if (error) {
+      if (quiet) throw error;
+      console.error('Error fetching clients:', error);
+      toast.error('Failed to load clients: ' + error.message);
+      return;
+    }
+    setClients(data || []);
+
+    // Auto-select if client user and only one client
+    if (!isStaffRole() && data && data.length > 0 && !selectionRef.current.client) {
+      setSelectedClient(data[0].id);
+    }
+  }, [user, isStaffRole, setSelectedClient]);
+  useEffect(() => { void fetchClients(); }, [fetchClients]);
 
   // Convert month format "01/2026" to various patterns for matching
   const getMonthPatterns = (monthStr: string) => {
@@ -407,7 +414,10 @@ const ITCSummaryPage: React.FC<{
   };
 
   // Fetch reversal and reclaim data from 2B Reconciliation
-  const fetchRecoData = useCallback(async () => {
+  const recoSeq = useRef(0);
+  const fetchRecoData = useCallback(async (quiet = false) => {
+    const seq = ++recoSeq.current;
+    const late = () => seq !== recoSeq.current;
     if (!selectedClient || !selectedMonth) {
       setReversalFromReco({ igst: 0, cgst: 0, sgst: 0 });
       setReclaimFromReco({ igst: 0, cgst: 0, sgst: 0 });
@@ -422,8 +432,11 @@ const ITCSummaryPage: React.FC<{
     let filed: Awaited<ReturnType<typeof fetchFiledFigures>> = null;
     try {
       filed = await fetchFiledFigures(selectedClient, selectedMonth);
+      if (late()) return;
       setFiledFiguresError(null);
     } catch (err) {
+      if (late()) return;
+      if (quiet) throw err;
       const msg = (err as Error).message;
       setFiledFiguresError(msg);
       toast.error(`${msg}. Rows 4B(2)(i), 5.4 and 4D(1.2) show 0; reload the page before saving.`);
@@ -450,7 +463,9 @@ const ITCSummaryPage: React.FC<{
       .eq('client_id', selectedClient)
       .eq('period_month', selectedMonth)
       .not('reversal_month', 'is', null);
-    
+
+    if (late()) return;
+    if (reversalError && quiet) throw reversalError;
     if (reversalError) {
       console.error('Error fetching reversal data:', reversalError);
     } else if (reversalBills) {
@@ -476,7 +491,9 @@ const ITCSummaryPage: React.FC<{
       .eq('client_id', selectedClient)
       .eq('period_month', selectedMonth)
       .not('reclaim_month', 'is', null);
-    
+
+    if (late()) return;
+    if (reclaimError && quiet) throw reclaimError;
     if (reclaimError) {
       console.error('Error fetching reclaim data:', reclaimError);
     } else if (reclaimBills) {
@@ -512,10 +529,13 @@ const ITCSummaryPage: React.FC<{
   // notes load with it. "Notes read" is cleared before each load, so a month
   // never takes the previous month's 5.3 (and a typed 5.3 is never replaced
   // by it), and a reply for a client or month no longer selected is dropped.
-  const fetchImport2BEligible = useCallback(async () => {
+  const fetchImport2BEligible = useCallback(async (quiet = false) => {
     const request = ++import2BRequest.current;
-    setNotesFromImport2B(false);
-    setHeldInImport2B(0);
+    // A quiet refresh is of the same client and month: what shows stays until the answer.
+    if (!quiet) {
+      setNotesFromImport2B(false);
+      setHeldInImport2B(0);
+    }
     if (!selectedClient || !selectedMonth) {
       setEligibleFromImport2B({ igst: 0, cgst: 0, sgst: 0 });
       setCreditNotesFromImport2B({ igst: 0, cgst: 0, sgst: 0 });
@@ -537,6 +557,7 @@ const ITCSummaryPage: React.FC<{
       setImport2BReadFailed(false);
     } catch (err) {
       if (request !== import2BRequest.current) return;
+      if (quiet) throw err;
       console.error('Error fetching Import 2B totals:', err);
       toast.error('Could not read the Import 2B totals for rows 5.1 and 5.3. Saving is off until the page is reloaded.');
       setEligibleFromImport2B({ igst: 0, cgst: 0, sgst: 0 });
@@ -545,87 +566,62 @@ const ITCSummaryPage: React.FC<{
     }
   }, [selectedClient, selectedMonth]);
 
-  // The itc_summaries row as last read for (client, month): the poll that
-  // stands in for realtime acts only when the row has changed since.
-  const itcRowSigRef = useRef<{ key: string; sig: string } | null>(null);
-
-  // After this page's own write: the row as it now stands, so the poll does
-  // not take the page's own save for someone else's.
-  const markItcRowRead = useCallback(async (client: string, month: string) => {
-    const { data } = await supabase
-      .from('itc_summaries')
-      .select('id, is_locked, updated_at')
-      .eq('client_id', client)
-      .eq('period_month', month)
-      .maybeSingle();
-    itcRowSigRef.current = { key: `${client}|${month}`, sig: itcRowSig(data) };
-  }, []);
-
-  // Fetch ITC Summary data when client/month changes
-  const fetchITCSummary = useCallback(async () => {
-    if (!selectedClient || !selectedMonth) return;
-
-    // Get client data — only Partial-ITC uses the carpet-area apportionment
-    // template; No-ITC uses the plain template like a Full-ITC builder (see
-    // isReversalClient above).
-    const clientData = clients.find(c => c.id === selectedClient);
-    const isPartial = clientData?.builder_itc_type === 'PARTIAL_ITC';
-    const commArea = clientData?.commercial_area || 0;
-    const resArea = clientData?.residential_area || 0;
-
-    const { data, error } = await supabase
-      .from('itc_summaries')
-      .select('*')
-      .eq('client_id', selectedClient)
-      .eq('period_month', selectedMonth)
-      .maybeSingle();
-
-    if (error) {
+  // Reads the saved summary. The first read of a client, month and form (the
+  // Partial-ITC one has other rows) fills the sheet; a later one is joined
+  // with what is typed here (src/lib/itcSummaryMerge.ts): figures not touched
+  // follow the saved ones, unsaved typing stays, and a figure both changed
+  // waits for a choice.
+  const fetchITCSummary = useCallback(async (o: { quiet?: boolean; fresh?: boolean } = {}): Promise<{ changed: boolean; conflicts: boolean } | null> => {
+    if (!selectedClient || !selectedMonth) return null;
+    const seq = ++readSeq.current;
+    const [{ data, error }, { data: filingData, error: filingError }] = await Promise.all([
+      supabase
+        .from('itc_summaries')
+        .select('*')
+        .eq('client_id', selectedClient)
+        .eq('period_month', selectedMonth)
+        .maybeSingle(),
+      // The sheet is locked once the month's GSTR-3B or GSTR-3B (Q) is filed.
+      supabase
+        .from('filing_status')
+        .select('status, is_locked, return_type')
+        .eq('client_id', selectedClient)
+        .eq('period_month', selectedMonth)
+        .in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']),
+    ]);
+    if (seq !== readSeq.current) return null; // a later read answers
+    if (error || (o.quiet && filingError)) {
+      if (o.quiet) throw error || filingError;
       console.error('Error fetching ITC summary:', error);
-      return;
+      return null;
     }
-
-    // Also check if GSTR-3B or GSTR-3B (Q) is filed for this period - if so, sheet should be locked
-    // Check for both GSTR-3B and GSTR-3B (Q) based on client registration type
-    const { data: filingData } = await supabase
-      .from('filing_status')
-      .select('status, is_locked, return_type')
-      .eq('client_id', selectedClient)
-      .eq('period_month', selectedMonth)
-      .in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']);
-
-    // Check if either GSTR-3B or GSTR-3B (Q) is filed
     const isFiledLocked = filingData?.some(f => f.status === 'Filed' || f.is_locked) || false;
 
-    itcRowSigRef.current = { key: `${selectedClient}|${selectedMonth}`, sig: itcRowSig(data) };
-    if (data) {
-      setItcSummaryId(data.id);
-      setIsLocked(data.is_locked || isFiledLocked || false);
-      const savedData = data.data as unknown as ITCData;
-      if (savedData && savedData.section4A) {
-        // Re-apply structural flags that may have been lost during save/load
-        const template = isPartial ? getPartialITCData() : getDefaultITCData();
-        setItcData(applyStructuralFlags(savedData, template));
-        // Increment version to trigger auto-link effect after data loads
-        setDataLoadVersion(v => v + 1);
-      }
-    } else {
-      setItcSummaryId(null);
-      // Even if no ITC summary record exists, lock if GSTR-3B is filed
-      setIsLocked(isFiledLocked || false);
-      // Use appropriate ITC structure based on client type
-      if (isPartial) {
-        setItcData(getPartialITCData());
-      } else {
-        setItcData(getDefaultITCData());
-      }
-      // Increment version for fresh data too
+    const template = isPartialITCClient ? getPartialITCData() : getDefaultITCData();
+    const savedData = data?.data as unknown as ITCData | undefined;
+    // Re-apply structural flags that may have been lost during save/load
+    const saved = savedData?.section4A ? applyStructuralFlags(savedData, template) : template;
+    const key = `${selectedClient}|${selectedMonth}|${isPartialITCClient}`;
+    const before = readRef.current;
+    readRef.current = { key, id: data?.id ?? null, stamp: data?.updated_at ?? null, saved };
+    setItcSummaryId(data?.id ?? null);
+    // Even if no ITC summary record exists, lock if GSTR-3B is filed
+    setIsLocked(data?.is_locked || isFiledLocked || false);
+    if (o.fresh || before?.key !== key) {
+      putSheet({ data: saved, base: saved, open: new Set() });
+      // Increment version to trigger auto-link effect after data loads
       setDataLoadVersion(v => v + 1);
+      return { changed: false, conflicts: false };
     }
-  }, [selectedClient, selectedMonth, clients]);
+    const m = mergeItc({ base: sheetRef.current.base, mine: sheetRef.current.data, theirs: saved, saved: before.saved, open: sheetRef.current.open }, { computed4B: isNoItcClient });
+    putSheet({ data: m.data, base: m.base, open: m.conflicts });
+    return { changed: m.changed, conflicts: m.conflicts.size > 0 };
+  }, [selectedClient, selectedMonth, isPartialITCClient, isNoItcClient, putSheet]);
 
   // Fetch RCM totals for selected client and month
-  const fetchRCMTotals = useCallback(async () => {
+  const rcmSeq = useRef(0);
+  const fetchRCMTotals = useCallback(async (quiet = false) => {
+    const seq = ++rcmSeq.current;
     if (!selectedClient || !selectedMonth) {
       setRcmTotals({ igst: 0, cgst: 0, sgst: 0 });
       setFsiCredit({ igst: 0, cgst: 0, sgst: 0 });
@@ -647,12 +643,15 @@ const ITCSummaryPage: React.FC<{
       // Row (3) also carries the FSI reverse charge credit that is available
       // (the commercial leg in a REP other than an RREP), as GSTR-3B 4A(3) does.
       fetchFsiCredit(selectedClient, selectedMonth).catch((e) => {
+        if (quiet) throw e;
         console.error('Error fetching FSI reverse charge credit:', e);
         return { igst: 0, cgst: 0, sgst: 0 };
       }),
     ]);
 
+    if (seq !== rcmSeq.current) return;
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching RCM data:', error);
       return;
     }
@@ -667,7 +666,7 @@ const ITCSummaryPage: React.FC<{
   }, [selectedClient, selectedMonth]);
 
   // Fetch GST Update Sheet entries for reminder banner
-  const fetchGSTUpdateReminder = useCallback(async () => {
+  const fetchGSTUpdateReminder = useCallback(async (quiet = false) => {
     if (!selectedClient || !selectedMonth) {
       setGstUpdateCount(0);
       return;
@@ -685,6 +684,8 @@ const ITCSummaryPage: React.FC<{
       .eq('client_id', selectedClient)
       .eq('update_effect_month', gstMonth);
 
+    if (!stillShown(selectedClient, selectedMonth)) return;
+    if (error && quiet) throw error;
     if (!error && count) {
       setGstUpdateCount(count);
     } else {
@@ -693,35 +694,40 @@ const ITCSummaryPage: React.FC<{
   }, [selectedClient, selectedMonth]);
 
   useEffect(() => {
-    fetchITCSummary();
+    void fetchITCSummary();
     fetchRecoData();
     fetchRCMTotals();
     fetchGSTUpdateReminder();
     fetchImport2BEligible();
   }, [fetchITCSummary, fetchRecoData, fetchRCMTotals, fetchGSTUpdateReminder, fetchImport2BEligible]);
 
-  useEffect(() => {
+  const table4Seq = useRef(0);
+  const loadTable4 = useCallback(async (quiet = false) => {
+    const seq = ++table4Seq.current;
     if (!selectedClient || !selectedMonth) { setTable4Adj(null); return; }
-    const key = `${selectedClient}|${selectedMonth}`;
-    let live = true;
-    fetchTable4Adjustments(selectedClient, selectedMonth)
-      .then((adj) => { if (live) setTable4Adj(adj.count > 0 ? { key, adj } : null); })
-      .catch((e) => { console.error('Error fetching GSTR-3B adjustments:', e); if (live) setTable4Adj(null); });
-    return () => { live = false; };
+    try {
+      const adj = await fetchTable4Adjustments(selectedClient, selectedMonth);
+      if (seq === table4Seq.current) setTable4Adj(adj.count > 0 ? { key: `${selectedClient}|${selectedMonth}`, adj } : null);
+    } catch (e) {
+      if (seq !== table4Seq.current) return;
+      if (quiet) throw e;
+      console.error('Error fetching GSTR-3B adjustments:', e);
+      setTable4Adj(null);
+    }
   }, [selectedClient, selectedMonth]);
+  useEffect(() => { void loadTable4(); }, [loadTable4]);
 
   // Update auto-linked rows when reversal/reclaim/RCM data changes OR when data is loaded
+  // (on the sheet and on its base alike, so a linked figure never reads as unsaved typing)
+  const linkedRef = useRef<{ version: number; expenseOut: ReversalTotals }>({ version: -1, expenseOut: { igst: 0, cgst: 0, sgst: 0 } });
   useEffect(() => {
-    console.log('Auto-linking triggered - RCM totals:', rcmTotals, 'dataLoadVersion:', dataLoadVersion);
-    
-    setItcData(prev => {
+    const link = (prev: ITCData, propose12: boolean): ITCData => {
       const newData = { ...prev };
       
       // Update Section 4A rows
       newData.section4A = prev.section4A.map(row => {
         // Row (3) RCM ITC - auto-linked from RCM Summary for ALL client types
         if (row.srNo === '(3)' && row.particular.includes('RCM')) {
-          console.log('Updating RCM row with:', rcmTotals);
           return { 
             ...row, 
             igst: rcmTotals.igst, 
@@ -825,10 +831,11 @@ const ITCSummaryPage: React.FC<{
             sgst: reclaimFromReco.sgst 
           };
         }
-        // 1.2: Always set to expense out totals from 2B reco for the selected month
-        // This ensures month-specific values and prevents stale data from other months
-        // The user can still manually edit this row after auto-link, and save will persist their values
-        if (row.srNo === '1.2') {
+        // 1.2: set to expense out totals from 2B reco for the selected month on
+        // each load, and when those totals change while nobody is typing over
+        // them here. The user can still edit this row, and save will persist
+        // their values.
+        if (row.srNo === '1.2' && propose12) {
           return {
             ...row,
             igst: expenseOutFromReco.igst,
@@ -840,8 +847,14 @@ const ITCSummaryPage: React.FC<{
       }));
       
       return newData;
-    });
-  }, [reversalFromReco, reclaimFromReco, expenseOutFromReco, eligibleFromImport2B, creditNotesFromImport2B, creditNotesLinked, rcmTotals, dataLoadVersion, isLiberalClient, isNoItcClient]);
+    };
+    const { data, base } = sheetRef.current;
+    const loaded = linkedRef.current.version !== dataLoadVersion;
+    const propose = loaded || !sameHeads(linkedRef.current.expenseOut, expenseOutFromReco);
+    const typedOver = !sameHeads(heads12(data), heads12(base));
+    linkedRef.current = { version: dataLoadVersion, expenseOut: expenseOutFromReco };
+    putSheet({ data: link(data, propose && (loaded || !typedOver)), base: link(base, propose) });
+  }, [putSheet, reversalFromReco, reclaimFromReco, expenseOutFromReco, eligibleFromImport2B, creditNotesFromImport2B, creditNotesLinked, rcmTotals, dataLoadVersion, isLiberalClient, isNoItcClient]);
 
   // Calculate Partial ITC formula values (used in rendering)
   // FORMULAS as per Excel:
@@ -862,22 +875,24 @@ const ITCSummaryPage: React.FC<{
   }, [isReversalClient, isPartialITCClient, commercialArea, residentialArea, itcData.section4A, itcData.section4B, fsiCredit]);
 
   // Pull the derived split whenever a partial-ITC client is selected.
-  useEffect(() => {
+  const areaSeq = useRef(0);
+  const fetchProjectAreas = useCallback(async () => {
+    const seq = ++areaSeq.current;
     if (!isPartialITCClient || !selectedClient) { setProjectAreas(null); return; }
-    (async () => {
-      const { data } = await supabase
-        .from('builder_project_areas')
-        .select('residential_sqm, commercial_sqm')
-        .eq('client_id', selectedClient);
-      const rows = (data || []) as unknown as { residential_sqm: number; commercial_sqm: number }[];
-      if (!rows.length) { setProjectAreas(null); return; }
-      setProjectAreas({
-        residential: rows.reduce((s2, r) => s2 + (Number(r.residential_sqm) || 0), 0),
-        commercial: rows.reduce((s2, r) => s2 + (Number(r.commercial_sqm) || 0), 0),
-        projects: rows.length,
-      });
-    })();
+    const { data } = await supabase
+      .from('builder_project_areas')
+      .select('residential_sqm, commercial_sqm')
+      .eq('client_id', selectedClient);
+    if (seq !== areaSeq.current) return;
+    const rows = (data || []) as unknown as { residential_sqm: number; commercial_sqm: number }[];
+    if (!rows.length) { setProjectAreas(null); return; }
+    setProjectAreas({
+      residential: rows.reduce((s2, r) => s2 + (Number(r.residential_sqm) || 0), 0),
+      commercial: rows.reduce((s2, r) => s2 + (Number(r.commercial_sqm) || 0), 0),
+      projects: rows.length,
+    });
   }, [isPartialITCClient, selectedClient]);
+  useEffect(() => { void fetchProjectAreas(); }, [fetchProjectAreas]);
 
   // Adopting the derived figures is a deliberate act, not automatic: the areas
   // drive a real reversal, so changing them silently under a filed period would
@@ -902,79 +917,45 @@ const ITCSummaryPage: React.FC<{
     }
   };
 
-  // Real-time subscription
-  useEffect(() => {
-    if (!selectedClient || !selectedMonth) return;
+  // Another person's change to this summary or to what its rows are linked from.
+  useLiveChanges(
+    ['itc_summaries', 'itc_versions', 'filing_status', 'bills_not_in_2b', 'twob_import_docs', 'twob_ever_filed', 'rcm_data', 'builder_fsi_workings',
+      'gstr3b_adjustments', 'gst_running_updates', 'clients', 'builder_projects', 'builder_units'],
+    { clientId: selectedClient, period: selectedMonth, minGapMs: 5_000 },
+    async (e) => {
+      if (touched(e, 'clients')) await fetchClients(true);
+      if (touched(e, 'builder_projects', 'builder_units')) await fetchProjectAreas();
+      if (!selectedClient || !selectedMonth) return;
+      // A Save reads and checks the row itself; the change is looked at again after it.
+      if (savingRef.current) throw new Error('ITC Summary is being saved; read again after it.');
+      const links = ['bills_not_in_2b', 'twob_import_docs', 'twob_ever_filed', 'rcm_data', 'builder_fsi_workings'] as const;
+      const [r] = await Promise.all([
+        touched(e, 'itc_summaries', 'filing_status') ? fetchITCSummary({ quiet: true }) : null,
+        touched(e, 'bills_not_in_2b', 'twob_ever_filed', 'filing_status') ? fetchRecoData(true) : null,
+        touched(e, 'twob_import_docs') ? fetchImport2BEligible(true) : null,
+        touched(e, 'rcm_data', 'builder_fsi_workings') ? fetchRCMTotals(true) : null,
+        touched(e, 'gstr3b_adjustments') ? loadTable4(true) : null,
+        touched(e, 'gst_running_updates') ? fetchGSTUpdateReminder(true) : null,
+        touched(e, 'itc_versions', 'itc_summaries') ? fetchVersions() : null,
+      ]);
+      if (r?.changed && !r.conflicts) noteLiveUpdate(only(e, 'itc_summaries'), 'ITC Summary');
+      else if (!e.reset && e.changes.some((c) => (links as readonly string[]).includes(c.table))) noteLiveUpdate(only(e, ...links), 'Figures linked to ITC Summary');
+    },
+  );
 
-    const channel = supabase
-      .channel('itc-summary-changes')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'itc_summaries',
-          filter: `client_id=eq.${selectedClient}`
-        },
-        (payload) => {
-          console.log('ITC Summary real-time update:', payload);
-          if (payload.new && (payload.new as any).period_month === selectedMonth) {
-            const newData = payload.new as any;
-            setItcSummaryId(newData.id);
-            setIsLocked(newData.is_locked || false);
-            if (newData.data && newData.data.section4A) {
-              const template = isReversalClient ? getPartialITCData() : getDefaultITCData();
-              setItcData(applyStructuralFlags(newData.data as ITCData, template));
-              toast.info('ITC Summary updated by another user');
-            }
-          }
-        }
-      )
-      .subscribe();
-
-    // Realtime no longer delivers under the session-gated RLS: poll the row
-    // and, when it changed since it was last read, apply it as the realtime
-    // handler above would.
-    const key = `${selectedClient}|${selectedMonth}`;
-    let stopped = false;
-    const stop = startLivePoll(async () => {
-      const { data: head, error } = await supabase
-        .from('itc_summaries')
-        .select('id, is_locked, updated_at')
-        .eq('client_id', selectedClient)
-        .eq('period_month', selectedMonth)
-        .maybeSingle();
-      if (error) throw error;
-      if (stopped) return;
-      const sig = itcRowSig(head);
-      const prev = itcRowSigRef.current;
-      if (!prev || prev.key !== key) { itcRowSigRef.current = { key, sig }; return; }
-      if (prev.sig === sig) return;
-      itcRowSigRef.current = { key, sig };
-      if (!head) return;
-      const { data: row, error: rowError } = await supabase
-        .from('itc_summaries')
-        .select('id, period_month, is_locked, data')
-        .eq('id', head.id)
-        .maybeSingle();
-      if (rowError) throw rowError;
-      if (stopped || !row || row.period_month !== selectedMonth) return;
-      setItcSummaryId(row.id);
-      setIsLocked(row.is_locked || false);
-      const newData = row.data as unknown as ITCData | null;
-      if (newData && newData.section4A) {
-        const template = isReversalClient ? getPartialITCData() : getDefaultITCData();
-        setItcData(applyStructuralFlags(newData, template));
-        toast.info('ITC Summary updated by another user');
-      }
-    }, LIVE_POLL.working);
-
-    return () => {
-      stopped = true;
-      stop();
-      supabase.removeChannel(channel);
-    };
-  }, [selectedClient, selectedMonth]);
+  const conflicts = useMemo<EditConflict[]>(() => {
+    const LABEL = { igst: 'IGST', cgst: 'CGST', sgst: 'SGST', reasons: 'Reason' } as const;
+    const show = (v: string | number) => (typeof v === 'number' ? v.toLocaleString('en-IN') : v);
+    return itcConflictRows(sheet.data, sheet.base, sheet.open).map((c) => ({
+      key: c.key,
+      title: `${c.sec.replace('section', '')} ${c.row.srNo} ${c.row.particular}`,
+      fields: c.fields.map((f) => ({ label: LABEL[f.field], mine: show(f.mine), theirs: show(f.theirs) })),
+    }));
+  }, [sheet]);
+  const settle = (key: string, mine: boolean) => {
+    const { data, base, open } = sheetRef.current;
+    putSheet({ data: mine ? data : takeItcRow(data, base, open, key), open: new Set([...open].filter((k) => !k.startsWith(`${key}|`))) });
+  };
 
   // Handle cell value change with CGST/SGST sync
   const handleCellChange = (section: keyof ITCData, rowIndex: number, field: 'igst' | 'cgst' | 'sgst', value: string) => {
@@ -1035,6 +1016,16 @@ const ITCSummaryPage: React.FC<{
       return;
     }
 
+    if (sheetRef.current.open.size) {
+      toast.error('Someone else changed a figure you are editing. Choose which value to keep at the top of the page, then save.');
+      return;
+    }
+    const read = readRef.current;
+    if (!read || !read.key.startsWith(`${selectedClient}|${selectedMonth}|`)) {
+      toast.error('The saved summary of this month has not been read yet. Nothing was saved; try again in a moment.');
+      return;
+    }
+
     // Validate reasons - minimum 40 characters if any text is entered
     const allRows = [...itcData.section4A, ...itcData.section4B, ...itcData.section4D];
     const invalidReasons = allRows.filter(r => r.reasons && r.reasons.trim().length > 0 && r.reasons.trim().length < 40);
@@ -1070,6 +1061,7 @@ const ITCSummaryPage: React.FC<{
     }
 
     setIsSaving(true);
+    savingRef.current = true;
     try {
       // No-ITC builder clients: force what actually gets PERSISTED to match
       // the locked figures on screen, rather than trusting itcData.section4B
@@ -1099,22 +1091,38 @@ const ITCSummaryPage: React.FC<{
         updated_at: new Date().toISOString(),
       };
 
-      if (itcSummaryId) {
-        const { error } = await supabase
-          .from('itc_summaries')
-          .update(payload)
-          .eq('id', itcSummaryId);
-
-        if (error) throw error;
-      } else {
-        const { data, error } = await supabase
-          .from('itc_summaries')
-          .insert([payload])
-          .select()
-          .single();
-
-        if (error) throw error;
-        setItcSummaryId(data.id);
+      // Written only while the saved summary is the one this page read. When
+      // it is not, it is read again and joined with what is typed here; the
+      // save goes on by itself only if nobody's figures changed (a lock, say).
+      let row: { id: string; updated_at: string | null } | null = null;
+      for (let tries = 0; tries < 3 && !row; tries += 1) {
+        const now = readRef.current;
+        const q = now?.id
+          ? supabase.from('itc_summaries').update(payload).eq('id', now.id)
+          : null;
+        const { data, error } = q
+          ? await (now!.stamp ? q.eq('updated_at', now!.stamp) : q.is('updated_at', null)).select('id, updated_at')
+          : await supabase.from('itc_summaries').insert([payload]).select('id, updated_at');
+        if (error && error.code !== '23505') throw error; // 23505: someone saved the month's first summary
+        row = data?.[0] ?? null;
+        if (row) break;
+        if (!stillShown(selectedClient, selectedMonth)) {
+          toast.error('This month was saved by someone else at the same time. Nothing was saved; open it again and check it.');
+          return;
+        }
+        const r = await fetchITCSummary({ quiet: true });
+        if (!r || r.changed || r.conflicts) {
+          toast.warning('Nothing was saved yet: someone else saved this month while you were working. Their figures are on the screen now and your typing is kept. Check them and save again.', { duration: 12000 });
+          return;
+        }
+      }
+      if (!row) throw new Error('the summary keeps being changed elsewhere. Nothing was saved; try again in a moment.');
+      if (stillShown(selectedClient, selectedMonth)) {
+        // What was saved is the new base; anything typed meanwhile stays unsaved.
+        const saved = dataToSave as ITCData;
+        readRef.current = { key: readRef.current?.key ?? read.key, id: row.id, stamp: row.updated_at, saved };
+        putSheet({ base: saved });
+        setItcSummaryId(row.id);
       }
 
       // Save version snapshot
@@ -1126,12 +1134,12 @@ const ITCSummaryPage: React.FC<{
         fetchVersions();
       } catch (vErr) { console.error('Error saving ITC version:', vErr); }
 
-      void markItcRowRead(selectedClient, selectedMonth);
       toast.success('ITC Summary saved successfully');
     } catch (error: any) {
       console.error('Error saving ITC summary:', error);
       toast.error('Failed to save: ' + error.message);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -1147,7 +1155,7 @@ const ITCSummaryPage: React.FC<{
 
       if (error) throw error;
       setIsLocked(false);
-      if (selectedClient && selectedMonth) void markItcRowRead(selectedClient, selectedMonth);
+      await fetchITCSummary({ quiet: true });
       toast.success('ITC Summary Sheet unlocked successfully');
     } catch (error: any) {
       toast.error('Failed to unlock: ' + error.message);
@@ -1155,7 +1163,9 @@ const ITCSummaryPage: React.FC<{
   };
 
   // Fetch ITC versions
+  const versionSeq = useRef(0);
   const fetchVersions = useCallback(async () => {
+    const seq = ++versionSeq.current;
     if (!selectedClient || !selectedMonth) {
       setVersions([]);
       setLastSavedBy(null);
@@ -1189,6 +1199,7 @@ const ITCSummaryPage: React.FC<{
         updatedAt: v.updated_at, isCurrent: v.is_current || false, actionType: v.action_type || 'SAVE',
         restoredFromVersionId: v.restored_from_version_id,
       }));
+      if (seq !== versionSeq.current) return;
       setVersions(formatted);
       
       // Set last saved by from latest version
@@ -1733,6 +1744,8 @@ const ITCSummaryPage: React.FC<{
         </Card>
       ) : (
         <>
+          <EditConflicts conflicts={conflicts} onKeep={(k) => settle(k, true)} onTake={(k) => settle(k, false)} />
+
           {/* Negative value error message */}
           {negativeValueError && (
             <InfoBanner tone="error" lead="Cannot save.">{negativeValueError}</InfoBanner>
@@ -2014,7 +2027,7 @@ const ITCSummaryPage: React.FC<{
           module="ITC Summary"
           clientId={selectedClient}
           clientName={selectedClientData.name}
-          onCleared={fetchITCSummary}
+          onCleared={() => void fetchITCSummary({ fresh: true })}
         />
       )}
     </div>

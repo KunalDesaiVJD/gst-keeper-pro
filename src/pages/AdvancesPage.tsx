@@ -25,6 +25,9 @@ import {
   WS_FILTER_LABEL, WS_CONTROL, WS_CELL_INPUT,
 } from '@/components/workspace/theme';
 import { toast } from 'sonner';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { editDraftSections } from '@/lib/gstr1/draftSections';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMonth } from '@/contexts/MonthContext';
@@ -117,9 +120,10 @@ const AdvancesDesktop: React.FC = () => {
   const [pendingCount, setPendingCount] = useState(0);
   const refreshPending = useCallback(async () => {
     if (!canApprove) { setPendingCount(0); return; }
-    setPendingCount((await fetchPendingOverrides()).length);
+    setPendingCount((await fetchPendingOverrides(true)).length);
   }, [canApprove]);
-  useEffect(() => { refreshPending(); }, [refreshPending]);
+  useEffect(() => { refreshPending().catch(() => undefined); }, [refreshPending]);
+  useLiveChanges(['advance_setoff_overrides'], { enabled: canApprove }, refreshPending);
 
   // A contractor's advance is recovered per project and per RA bill; without
   // those links the recovery schedule has nothing to compare and the working
@@ -147,35 +151,51 @@ const AdvancesDesktop: React.FC = () => {
     return out;
   }, []);
 
-  useEffect(() => {
-    supabase.from('clients').select('id, name, gstin, regular_sub_type').order('name')
-      .then(({ data }) => setClients((data || []) as Client[]));
+  const loadClients = useCallback(async () => {
+    const { data, error } = await supabase.from('clients').select('id, name, gstin, regular_sub_type').order('name');
+    if (error) throw error;
+    setClients((data || []) as Client[]);
   }, []);
+  useEffect(() => { loadClients().catch(() => toast.error('The client list could not be read. Reload the page.')); }, [loadClients]);
+  useLiveChanges(['clients'], { minGapMs: 10_000 }, loadClients);
 
-  const load = useCallback(async () => {
+  const loadSeq = useRef(0);
+  const load = useCallback(async (quiet = false) => {
+    const seq = ++loadSeq.current;
     if (!selectedClient || !selected?.gstin || !selectedMonth) { setLedger(null); return; }
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const [l, reg] = await Promise.all([
         fetchAdvanceLedger({ clientId: selectedClient, gstin: selected.gstin, upto: selectedMonth }),
-        fetchRegister(selectedClient),
+        fetchRegister(selectedClient, quiet),
       ]);
+      const projs = selected?.regular_sub_type === 'Contractor'
+        ? await fetchProjects(selectedClient, quiet)
+        : [];
+      const bills = await Promise.all(projs.map((p) => fetchRaBills(p.id, quiet)));
+      if (seq !== loadSeq.current) return; // a later read answers
       setLedger(l);
       setRegister(reg);
-      const projs = selected?.regular_sub_type === 'Contractor'
-        ? await fetchProjects(selectedClient)
-        : [];
       setProjects(projs);
-      const bills = await Promise.all(projs.map((p) => fetchRaBills(p.id)));
       setRaBills(bills.flat());
     } catch (e) {
-      toast.error(`Could not load the advance ledger: ${(e as Error).message}`);
+      if (quiet) throw e;
+      if (seq === loadSeq.current) toast.error(`Could not load the advance ledger: ${(e as Error).message}`);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [selectedClient, selected?.gstin, selected?.regular_sub_type, selectedMonth]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  // The amounts typed for a set-off are kept by receipt; the open balances behind them follow.
+  useLiveChanges(
+    ['advance_receipts', 'advance_adjustments', 'advance_opening_balances', 'gst_filed_returns', 'gstr1_data', 'contract_projects', 'contract_ra_bills'],
+    { clientId: selectedClient, enabled: !!selectedClient, minGapMs: 5_000 },
+    async (e) => {
+      await load(true); // the GSTR-1 draft's Table 11B is read again with it
+      if (touched(e, 'advance_receipts', 'advance_adjustments')) noteLiveUpdate(only(e, 'advance_receipts', 'advance_adjustments'), 'Advance register');
+    },
+  );
 
   const positions = useMemo(
     () => receiptPositions(register.receipts, register.adjustments),
@@ -210,10 +230,12 @@ const AdvancesDesktop: React.FC = () => {
   );
   const [draftTxpd, setDraftTxpd] = useState<unknown[] | 'none' | 'error' | null>(null);
   const draftReq = useRef(0);
+  const draftFor = useRef('');
   const refreshDraft11B = useCallback(async () => {
     const req = ++draftReq.current;
     if (!selectedClient || !selectedMonth) { setDraftTxpd(null); return; }
-    setDraftTxpd(null);
+    const key = `${selectedClient}|${selectedMonth}`;
+    if (draftFor.current !== key) { draftFor.current = key; setDraftTxpd(null); }
     // Only Table 11B, not the whole return (a JSON path the typed client cannot follow).
     const { data, error } = await supabase.from('gstr1_data' as never).select('txpd:raw_json->txpd')
       .eq('client_id', selectedClient).eq('period_month', mmYyyyToShort(selectedMonth)).maybeSingle();
@@ -312,6 +334,18 @@ const AdvancesDesktop: React.FC = () => {
 
     setApplying(true);
     try {
+      // What is open is read again: someone may have set the same advance off meanwhile.
+      const fresh = await fetchRegister(selectedClient!, true);
+      const nowOpen = new Map(receiptPositions(fresh.receipts, fresh.adjustments).map((p) => [p.receipt.id, p]));
+      const taken = legs.find((l) => l.amount - (nowOpen.get(l.receiptId)?.open ?? 0) > 0.5);
+      if (taken) {
+        const p = nowOpen.get(taken.receiptId);
+        await load(true);
+        toast.error(p
+          ? `Nothing was recorded: receipt ${p.receipt.receipt_no || 'without a number'} now has only ₹${inr(p.open)} open, because someone else changed or set it off meanwhile. Reduce its amount and record again.`
+          : 'Nothing was recorded: someone else deleted one of these receipts meanwhile. Check the amounts and record again.', { duration: 10000 });
+        return;
+      }
       await saveAdjustments(
         legs.map((l) => {
           const p = positions.find((x) => x.receipt.id === l.receiptId)!;
@@ -347,6 +381,20 @@ const AdvancesDesktop: React.FC = () => {
     }
   };
 
+  /** One table of the draft replaced; the rest stays as the database holds it now, and a table someone changed meanwhile is not written over. */
+  const writeTable = async (name: string, table: Record<string, unknown>, seen: unknown): Promise<boolean> => {
+    try {
+      const r = await editDraftSections({ clientId: selectedClient!, periodShort: mmYyyyToShort(selectedMonth) }, Object.keys(table), seen, (now) => ({ ...now, ...table }));
+      if (r.status === 'saved') return true;
+      toast.error(r.status === 'missing' ? `The GSTR-1 draft for ${selectedMonth} was removed meanwhile. Nothing was written.`
+        : `Someone else changed Table ${name} of the draft meanwhile, so it was not written over. Check it, then write it again if the register's figures should replace it.`, { duration: 10000 });
+      refreshDraft11B();
+    } catch (e) {
+      toast.error(`Could not write to the draft: ${(e as Error).message}`);
+    }
+    return false;
+  };
+
   /** Write this period's register legs into the GSTR-1 draft as Table 11B. */
   const writeToGstr1 = async () => {
     if (!selectedClient || !selectedMonth) return;
@@ -367,11 +415,7 @@ const AdvancesDesktop: React.FC = () => {
       confirmText: 'Write Table 11B',
     });
     if (!ok) return;
-    const next = { ...((data as { raw_json?: Record<string, unknown> }).raw_json || {}), txpd };
-    const { error } = await supabase.from('gstr1_data')
-      .update({ raw_json: next as never, updated_at: new Date().toISOString() })
-      .eq('client_id', selectedClient).eq('period_month', shortMonth);
-    if (error) { toast.error(`Could not write to the draft: ${error.message}`); return; }
+    if (!(await writeTable('11B', { txpd }, (data as { raw_json?: unknown }).raw_json))) return;
     toast.success('Table 11B written to the GSTR-1 draft.');
     refreshDraft11B();
   };
@@ -397,11 +441,7 @@ const AdvancesDesktop: React.FC = () => {
       confirmText: 'Write Table 11A',
     });
     if (!ok) return;
-    const next = { ...((data as { raw_json?: Record<string, unknown> }).raw_json || {}), at };
-    const { error } = await supabase.from('gstr1_data')
-      .update({ raw_json: next as never, updated_at: new Date().toISOString() })
-      .eq('client_id', selectedClient).eq('period_month', shortMonth);
-    if (error) { toast.error(`Could not write to the draft: ${error.message}`); return; }
+    if (!(await writeTable('11A', { at }, (data as { raw_json?: unknown }).raw_json))) return;
     toast.success('Table 11A written to the GSTR-1 draft.');
     load();
   };
@@ -474,6 +514,7 @@ const AdvancesDesktop: React.FC = () => {
       await saveReceipt(
         { ...values, client_id: selectedClient! } as Partial<AdvanceReceipt> & { client_id: string },
         { id: user?.id || null, name: user?.firstName || user?.email || 'Unknown' },
+        editing?.updated_at,
       );
       await load();
       toast.success(values.id ? 'Receipt updated.' : 'Receipt added.');
@@ -494,11 +535,12 @@ const AdvancesDesktop: React.FC = () => {
     });
     if (!ok) return;
     try {
-      await deleteReceipt(p.receipt.id);
+      await deleteReceipt(p.receipt, p.legs.length);
       await load();
       toast.success('Receipt deleted.');
     } catch (e) {
       toast.error(`Could not delete: ${(e as Error).message}`);
+      await load(true).catch(() => undefined);
     }
   };
 

@@ -69,7 +69,7 @@ export const AccuracySection: React.FC<{ s: ReplyFactoryStatus; show: string; pa
 
   const list = kind && KINDS[kind] ? (
     <DrillFrame title={KINDS[kind].title} count={fields.data ? rows.length : null} closeTo={factoryHref('overview', { show: 'none' })}
-      loading={fields.isLoading} error={fields.error} onRetry={() => fields.refetch()} empty="No field matches.">
+      loading={fields.isLoading} error={fields.isLoadingError ? fields.error : null} onRetry={() => fields.refetch()} empty="No field matches.">
       <ul className="space-y-1.5 md:hidden">
         {pageRows.map((r) => (
           <li key={`${r.notice_id}-${r.field}`} className="space-y-1 rounded-md border bg-card p-2.5">

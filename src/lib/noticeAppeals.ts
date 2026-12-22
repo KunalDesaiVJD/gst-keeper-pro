@@ -184,7 +184,7 @@ export async function saveAppealDraft(v: {
   });
   if (error) return { version: null, error: error.message };
   const d = (data ?? {}) as { version?: number; error?: string };
-  if (d.error === 'stale') return { version: d.version ?? null, error: `Someone saved version ${d.version} meanwhile. Reload it before saving, so nothing is lost.` };
+  if (d.error === 'stale') return { version: d.version ?? null, error: `Someone saved version ${d.version} meanwhile. Your text is kept; choose between the two before saving.` };
   if (d.error === 'empty') return { version: null, error: 'There is nothing to save.' };
   if (d.error) return { version: null, error: `The draft was not saved (${d.error}).` };
   return { version: d.version ?? null, error: null };

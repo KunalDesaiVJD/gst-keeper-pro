@@ -10,7 +10,7 @@
  * per row — a unit with nothing typed into it is left alone, not zeroed.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -27,6 +27,7 @@ import {
 import { B_TABLE, B_TD, B_TD_NUM, B_TH, B_TH_NUM, B_TR, B_TR_HEAD } from './theme';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { mergeForm, sameValue } from '@/lib/liveForm';
 import { Loader2, Wallet } from 'lucide-react';
 import { formatINR, type BuilderRateCode } from '@/utils/builderRates';
 import { recheckStaleScheduleIII } from '@/lib/builderBuPosting';
@@ -95,12 +96,33 @@ const BulkOpeningBalancesDialog: React.FC<Props> = ({
   const [asAtDate, setAsAtDate] = useState('');
   const [rows, setRows] = useState<Record<string, RowForm>>({});
 
+  // Filled when the dialog opens. While it is open the units behind it may be
+  // read again (someone else saved): what is not typed over here follows, what
+  // is typed stays, and a unit both changed is refused at Save.
+  const base = useRef<Record<string, { form: RowForm; existing: BulkOpeningUnit['existing'] }>>({});
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (!open) return;
-    setAsAtDate(defaultAsAtDate || units.find((u) => u.existing)?.existing?.as_at_date || '');
-    const next: Record<string, RowForm> = {};
-    units.forEach((u) => { next[u.unitId] = toRowForm(u); });
-    setRows(next);
+    if (!open) { wasOpen.current = false; return; }
+    const first = !wasOpen.current;
+    wasOpen.current = true;
+    if (first) setAsAtDate(defaultAsAtDate || units.find((u) => u.existing)?.existing?.as_at_date || '');
+    const before = first ? {} : base.current;
+    const after: typeof base.current = {};
+    units.forEach((u) => { after[u.unitId] = { form: toRowForm(u), existing: u.existing }; });
+    setRows((mine) => {
+      const next: Record<string, RowForm> = {};
+      units.forEach((u) => {
+        const b = before[u.unitId];
+        const m = mine[u.unitId];
+        if (first || !b || !m) { next[u.unitId] = after[u.unitId].form; return; }
+        const merged = mergeForm(b.form, m, after[u.unitId].form);
+        next[u.unitId] = merged.form;
+        // Both changed the same figure: still "as loaded before", so Save says so.
+        if (merged.clashes.length) after[u.unitId] = b;
+      });
+      return next;
+    });
+    base.current = after;
   }, [open, units, defaultAsAtDate]);
 
   const emptyRowForm: RowForm = {
@@ -144,10 +166,32 @@ const BulkOpeningBalancesDialog: React.FC<Props> = ({
   const handleSave = async () => {
     if (!asAtDate) { toast.error('As-at date is required'); return; }
     if (!active.length) return;
+    // Only the units changed here (or whose as-at date moves) are written.
+    const toSave = active.filter(({ u, form }) => {
+      const b = base.current[u.unitId];
+      return !b?.existing || b.existing.as_at_date !== asAtDate || !sameValue(b.form, form);
+    });
+    if (!toSave.length) { toast.info('Nothing has changed, so nothing was saved.'); return; }
     setIsSaving(true);
     try {
+      const { data: now, error: nErr } = await supabase.from('builder_opening_balances')
+        .select('unit_id, as_at_date, agreement_value, cumulative_receipts, cumulative_value_taxed, cumulative_cgst, cumulative_sgst, cumulative_tds_194ia')
+        .in('unit_id', toSave.map(({ u }) => u.unitId));
+      if (nErr) throw nErr;
+      const held = new Map((now || []).map(({ unit_id, ...r }) => [unit_id, r]));
+      const moved = toSave.filter(({ u }) => {
+        const was = base.current[u.unitId]?.existing;
+        const is = held.get(u.unitId);
+        return !!was !== !!is || (!!was && !!is && Object.entries(is).some(([k, v]) => String(v ?? '') !== String(was[k as keyof typeof was] ?? '')));
+      });
+      if (moved.length) {
+        // Shown once and accepted: a second Save is made knowing the other's figures.
+        moved.forEach(({ u }) => { base.current[u.unitId] = { form: base.current[u.unitId]?.form ?? toRowForm(u), existing: held.get(u.unitId) as BulkOpeningUnit['existing'] }; });
+        toast.error(`Nothing was saved: someone else changed the opening balance of ${moved.map(({ u }) => u.unitNo).join(', ')} meanwhile. Check ${moved.length === 1 ? 'it' : 'them'} on the project first; Save again writes the figures typed here.`, { duration: 12000 });
+        return;
+      }
       const { error } = await supabase.from('builder_opening_balances').upsert(
-        active.map(({ u, form }) => ({
+        toSave.map(({ u, form }) => ({
           unit_id: u.unitId,
           as_at_date: asAtDate,
           agreement_value: parseFloat(form.agreement_value) || 0,
@@ -163,14 +207,14 @@ const BulkOpeningBalancesDialog: React.FC<Props> = ({
         { onConflict: 'unit_id' },
       );
       if (error) throw error;
-      toast.success(`Opening balance set for ${active.length} unit${active.length === 1 ? '' : 's'}.`);
+      toast.success(`Opening balance set for ${toSave.length} unit${toSave.length === 1 ? '' : 's'}.`);
       onOpenChange(false);
       await onSaved();
       // Any of these may prove a unit already frozen Schedule III off its
       // dastavej/BU was actually booked before that cut-off all along —
       // self-heals that, silently, for whichever ones it applies to.
       Promise.allSettled(
-        active.map(({ u }) => recheckStaleScheduleIII({ unitId: u.unitId, userId: user?.id ?? null })),
+        toSave.map(({ u }) => recheckStaleScheduleIII({ unitId: u.unitId, userId: user?.id ?? null })),
       ).then((results) => {
         const reclassified = results.filter((r) => r.status === 'fulfilled' && r.value === 'RECLASSIFIED').length;
         if (reclassified > 0) {

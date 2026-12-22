@@ -38,6 +38,12 @@ import {
 import RecoPullFailedNote from '@/components/reco/RecoPullFailedNote';
 import { checkGstr3bPushGate, headsTally, type Gstr3bGateResult } from '@/lib/gstr3bPushGate';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { holdSetters } from '@/lib/loadSetters';
+import { markOf, saveMonthRow, SAVED_MEANWHILE, type ReadMark } from '@/lib/guardedMonthRow';
+import { useMergedFields } from '@/hooks/useMergedFields';
+import { EditConflicts } from '@/components/live/EditConflicts';
 
 /** Dense workspace table; the last column drops its right rule (the wrapper draws it). */
 const TABLE_CLS = cn(WS_TABLE, '[&_tr>*:last-child]:border-r-0');
@@ -66,6 +72,15 @@ const HelpBanner: React.FC<{ lead: React.ReactNode; summary: React.ReactNode; li
 
 const SCOPE = recoScope('suspended');
 
+/** What is typed here: the opening (months before 06/2026) and a No-ITC promoter's books closing ('' : not typed, the list's). */
+const NOTHING_TYPED = { openingCgst: 0, openingSgst: 0, openingIgst: 0, booksCgst: '', booksSgst: '', booksIgst: '' };
+const TYPED_LABEL = {
+  openingCgst: 'Opening CGST', openingSgst: 'Opening SGST', openingIgst: 'Opening IGST',
+  booksCgst: 'Books closing CGST', booksSgst: 'Books closing SGST', booksIgst: 'Books closing IGST',
+};
+type BooksHeads = { cgst: number; sgst: number; igst: number };
+const booksText = (b: BooksHeads | null) => ({ booksCgst: b ? String(b.cgst) : '', booksSgst: b ? String(b.sgst) : '', booksIgst: b ? String(b.igst) : '' });
+
 interface Client {
   id: string;
   name: string;
@@ -90,9 +105,11 @@ const SuspendedRecoDesktop: React.FC = () => {
   const [showClearData, setShowClearData] = useState(false);
   const [lastSavedBy, setLastSavedBy] = useState<{ name: string; role: string; time: string } | null>(null);
   // Opening balance portal values (editable for legacy <Jun-26; for Jun-26+ set via Upload/NA/Override flow)
-  const [openingCgst, setOpeningCgst] = useState<number>(0);
-  const [openingSgst, setOpeningSgst] = useState<number>(0);
-  const [openingIgst, setOpeningIgst] = useState<number>(0);
+  const typed = useMergedFields<typeof NOTHING_TYPED>(NOTHING_TYPED);
+  const { openingCgst, openingSgst, openingIgst } = typed.values;
+  const setOpeningCgst = (v: number) => typed.set({ openingCgst: v });
+  const setOpeningSgst = (v: number) => typed.set({ openingSgst: v });
+  const setOpeningIgst = (v: number) => typed.set({ openingIgst: v });
 
   // Opening balance source-tracking metadata (Jun-26+ only)
   const [openingSource, setOpeningSource] = useState<OpeningSource>('manual');
@@ -131,7 +148,9 @@ const SuspendedRecoDesktop: React.FC = () => {
   // A No-ITC promoter (Builder + NO_ITC): the current total follows ITC
   // Summary and the books closing may be typed (20261117100000, docs §8).
   const [noItc, setNoItc] = useState(false);
-  const [booksTyped, setBooksTyped] = useState<{ cgst: number; sgst: number; igst: number } | null>(null);
+  const { booksCgst: bc, booksSgst: bs, booksIgst: bi } = typed.values;
+  const booksTyped = useMemo<BooksHeads | null>(() => (bc || bs || bi ? { cgst: Number(bc) || 0, sgst: Number(bs) || 0, igst: Number(bi) || 0 } : null), [bc, bs, bi]);
+  const setBooksTyped = (b: BooksHeads | null) => typed.set(booksText(b));
   const booksCgst = noItc && booksTyped ? booksTyped.cgst : listBooksCgst;
   const booksSgst = noItc && booksTyped ? booksTyped.sgst : listBooksSgst;
   const booksIgst = noItc && booksTyped ? booksTyped.igst : listBooksIgst;
@@ -172,7 +191,7 @@ const SuspendedRecoDesktop: React.FC = () => {
   }, [clients, selectedClientId]);
 
   // Fetch clients
-  const fetchClients = useCallback(async () => {
+  const fetchClients = useCallback(async (quiet = false) => {
     let query = supabase
       .from('clients')
       .select('id, name, gstin, registration_date')
@@ -185,6 +204,7 @@ const SuspendedRecoDesktop: React.FC = () => {
     const { data, error } = await query;
     
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching clients:', error);
       return;
     }
@@ -195,17 +215,30 @@ const SuspendedRecoDesktop: React.FC = () => {
     }
   }, [user, isStaff, selectedClientId, setSelectedClientId]);
 
+  // The month's row as last read (its updated_at guards the Save), and the
+  // setters one load goes through: a quiet one applies them all at once.
+  const readRef = useRef<({ key: string } & ReadMark) | null>(null);
+  const loadSeq = useRef(0);
+  const savingRef = useRef(false);
+  const LOAD = {
+    setAllowances, setBooksCgst, setBooksIgst, setBooksSgst, setLastSavedBy, setLoadError, setNames, setNoItc, setOpeningAllowanceId, setOpeningCsvPeriodMonth, setOpeningCsvUploadedAt, setOpeningCsvUploadedBy, setOpeningCsvUploaderName, setOpeningOverrideAt, setOpeningOverrideBy, setOpeningOverrideJustification, setOpeningOverriderName, setOpeningPortalEmpty, setOpeningPulledAt, setOpeningPullerName, setOpeningSource, setPortalCgst, setPortalIgst, setPortalSgst, setRecoLog,
+  };
   // Fetch suspended reco data
-  const fetchData = useCallback(async () => {
-    if (!selectedClientId || !selectedMonth) return;
+  const fetchData = useCallback(async (o: { quiet?: boolean; fresh?: boolean } = {}): Promise<{ changed: boolean; conflicts: boolean } | null> => {
+    if (!selectedClientId || !selectedMonth) return null;
+    const seq = ++loadSeq.current;
+    const held = holdSetters(LOAD, { quiet: !!o.quiet, isCurrent: () => seq === loadSeq.current });
+    const {
+      setAllowances, setBooksCgst, setBooksIgst, setBooksSgst, setLastSavedBy, setLoadError, setNames, setNoItc, setOpeningAllowanceId, setOpeningCsvPeriodMonth, setOpeningCsvUploadedAt, setOpeningCsvUploadedBy, setOpeningCsvUploaderName, setOpeningOverrideAt, setOpeningOverrideBy, setOpeningOverrideJustification, setOpeningOverriderName, setOpeningPortalEmpty, setOpeningPulledAt, setOpeningPullerName, setOpeningSource, setPortalCgst, setPortalIgst, setPortalSgst, setRecoLog,
+    } = held.set;
 
-    setIsLoading(true);
+    if (!o.quiet) setIsLoading(true);
     setLoadError(null);
     // Nothing of the client or month shown before is kept: a load that fails
     // halfway leaves zeros, never another client's figures.
     setPortalCgst(0); setPortalSgst(0); setPortalIgst(0);
     setBooksCgst(0); setBooksSgst(0); setBooksIgst(0);
-    setNoItc(false); setBooksTyped(null);
+    setNoItc(false);
     try {
       // Every read of the month fails closed with the read named (docs §13):
       // a failed read leaves loadError set, which refuses Save, Upload, Not
@@ -214,13 +247,9 @@ const SuspendedRecoDesktop: React.FC = () => {
       // Fetch portal data from suspended_reco table (opening balance only)
       const suspendedData = inputs.suspended;
       setNoItc(inputs.noItc);
-      setBooksTyped(inputs.noItc ? typedBooks(inputs.suspended) : null);
       
       if (suspendedData) {
         const sd = suspendedData as any;
-        setOpeningCgst(Number(sd.opening_cgst) || 0);
-        setOpeningSgst(Number(sd.opening_sgst) || 0);
-        setOpeningIgst(Number(sd.opening_igst) || 0);
 
         // Opening-balance source metadata (added Jun-26)
         setOpeningSource((sd.opening_source as OpeningSource) || 'manual');
@@ -255,9 +284,6 @@ const SuspendedRecoDesktop: React.FC = () => {
           setLastSavedBy(null);
         }
       } else {
-        setOpeningCgst(0);
-        setOpeningSgst(0);
-        setOpeningIgst(0);
         setOpeningSource('manual');
         setOpeningCsvPeriodMonth(null);
         setOpeningCsvUploadedAt(null);
@@ -428,13 +454,26 @@ const SuspendedRecoDesktop: React.FC = () => {
         setBooksSgst(0);
         setBooksIgst(0);
       }
+      if (!held.commit()) return null; // a later read answers
+      const key = `${selectedClientId}|${selectedMonth}`;
+      const fresh = !!o.fresh || readRef.current?.key !== key;
+      const sus = inputs.suspended;
+      readRef.current = { key, ...markOf(sus) };
+      return typed.receive({
+        openingCgst: Number(sus?.opening_cgst) || 0, openingSgst: Number(sus?.opening_sgst) || 0, openingIgst: Number(sus?.opening_igst) || 0,
+        ...booksText(inputs.noItc ? typedBooks(sus) : null),
+      }, fresh);
     } catch (error: any) {
+      if (seq !== loadSeq.current) return null;
+      if (o.quiet) throw error;
       setLoadError(error.message);
       toast.error('Failed to fetch data: ' + error.message + '. Reload the page before saving.');
+      return null;
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, [selectedClientId, selectedMonth]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- LOAD's setters and typed.receive never change
+  }, [selectedClientId, selectedMonth, typed.receive]);
 
   useEffect(() => {
     fetchClients();
@@ -442,7 +481,7 @@ const SuspendedRecoDesktop: React.FC = () => {
 
   useEffect(() => {
     if (selectedClientId && selectedMonth) {
-      fetchData();
+      void fetchData();
     }
   }, [selectedClientId, selectedMonth, fetchData]);
 
@@ -463,10 +502,10 @@ const SuspendedRecoDesktop: React.FC = () => {
   // What the GSTR-3B push gate says for this client and month (database).
   // Only the latest question's answer is shown (a quick client switch must
   // not show the previous client's verdict).
-  const checkGate = useCallback(async () => {
+  const checkGate = useCallback(async (quiet = false) => {
     const seq = ++gateSeq.current;
     if (!selectedClientId || !selectedMonth) { setGate(null); setGateLoading(false); return; }
-    setGateLoading(true);
+    if (!quiet) setGateLoading(true);
     const g = await checkGstr3bPushGate(selectedClientId, selectedMonth);
     if (seq !== gateSeq.current) return;
     setGate(g);
@@ -479,34 +518,51 @@ const SuspendedRecoDesktop: React.FC = () => {
       return;
     }
     if (writeRefused()) return;
+    if (typed.waiting()) { toast.error('Someone else changed a figure you are editing. Choose which value to keep, then save.'); return; }
+    const read = readRef.current;
+    if (!read || read.key !== `${selectedClientId}|${selectedMonth}`) { toast.error('The figures are still loading. Nothing was saved; try again in a moment.'); return; }
 
     setIsSaving(true);
+    savingRef.current = true;
     try {
       // From Jun-26 Save carries only the current total snapshot: the opening
       // is the pull's, the allowed manual entry's or the override's to write.
-      const { error } = await supabase
-        .from('suspended_reco')
-        .upsert(suspendedSavePayload({
-          clientId: selectedClientId,
-          periodMonth: selectedMonth,
-          userId: user?.id,
-          opening: { cgst: openingCgst, sgst: openingSgst, igst: openingIgst },
-          portal: { cgst: portalCgst, sgst: portalSgst, igst: portalIgst },
-          ...(noItc ? { books: booksTyped } : {}),
-        }) as never, {
-          onConflict: 'client_id,period_month'
-        });
-
-      if (error) throw error;
+      const saved = await saveMonthRow('suspended_reco', read, suspendedSavePayload({
+        clientId: selectedClientId,
+        periodMonth: selectedMonth,
+        userId: user?.id,
+        opening: { cgst: openingCgst, sgst: openingSgst, igst: openingIgst },
+        portal: { cgst: portalCgst, sgst: portalSgst, igst: portalIgst },
+        ...(noItc ? { books: booksTyped } : {}),
+      }));
+      if (!saved) {
+        await fetchData({ quiet: true });
+        toast.warning(SAVED_MEANWHILE, { duration: 12000 });
+        return;
+      }
       toast.success('Data saved successfully');
       fetchData();
       checkGate();
     } catch (error: any) {
       toast.error('Failed to save: ' + error.message);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
+
+  // Another person's change to this month's figures, or to what they are worked from.
+  useLiveChanges(
+    ['suspended_reco', 'bills_not_in_2b', 'itc_summaries', 'filing_status', 'twob_ever_filed', 'manual_source_allowances', 'reco_opening_log', 'gst_receivable_reco', 'gstr3b_adjustments', 'clients'],
+    { clientId: selectedClientId, period: selectedMonth, minGapMs: 3_000 },
+    async (e) => {
+      if (savingRef.current) throw new Error('Suspended Reco is being saved; read again after it.');
+      if (touched(e, 'clients')) await fetchClients(true);
+      const [r] = await Promise.all([fetchData({ quiet: true }), checkGate(true)]);
+      const mine = only(e, 'suspended_reco', 'bills_not_in_2b', 'itc_summaries');
+      if (r && !r.conflicts && mine.changes.length) noteLiveUpdate(mine, 'Suspended Reco');
+    },
+  );
 
   // The live allowance for this client and month, and whether it can still
   // be used: once, and never over a pulled opening (a new pull or an
@@ -741,7 +797,7 @@ const SuspendedRecoDesktop: React.FC = () => {
     ping();
     const t1 = setTimeout(ping, 400);
     const t2 = setTimeout(ping, 1200);
-    const onFocus = () => { if (pulledRef.current) fetchData(); checkGate(); };
+    const onFocus = () => { if (pulledRef.current) void fetchData({ quiet: true }).catch(() => undefined); void checkGate(); };
     window.addEventListener('focus', onFocus);
     return () => {
       window.removeEventListener('message', onMsg);
@@ -920,6 +976,7 @@ const SuspendedRecoDesktop: React.FC = () => {
         </Card>
       ) : (
         <>
+          <EditConflicts conflicts={typed.conflicts('Suspended Reco of this month', TYPED_LABEL)} onKeep={() => typed.settle(true)} onTake={() => typed.settle(false)} />
           {loadError && (
             <InfoBanner tone="error" lead="The figures of this month could not be read.">
               ({loadError}) Reload the page; until then nothing here can be saved.
@@ -1103,7 +1160,7 @@ const SuspendedRecoDesktop: React.FC = () => {
                               allowance={allowance}
                               openingAllowanceId={openingAllowanceId}
                               names={names}
-                              onChanged={() => { fetchData(); checkGate(); }}
+                              onChanged={() => { void fetchData({ quiet: true }).catch(() => undefined); void checkGate(); }}
                             />
                           )}
                         </div>
@@ -1205,7 +1262,7 @@ const SuspendedRecoDesktop: React.FC = () => {
           </div>
           </TableCard>
 
-          {useNewFlow && <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={checkGate} />}
+          {useNewFlow && <Gstr3bGateNote compact gate={gate} loading={gateLoading} onRecheck={() => void checkGate()} />}
 
           <HelpBanner
             lead={useNewFlow ? 'Manual entry rules.' : 'How it is worked.'}
@@ -1236,7 +1293,7 @@ const SuspendedRecoDesktop: React.FC = () => {
           module="Suspended Reco"
           clientId={selectedClientId}
           clientName={selectedClientData.name}
-          onCleared={fetchData}
+          onCleared={() => void fetchData({ fresh: true })}
         />
       )}
 

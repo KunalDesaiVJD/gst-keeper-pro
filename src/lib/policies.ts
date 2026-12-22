@@ -202,6 +202,8 @@ export function useInvalidatePolicies(): () => void {
 /** The GSTR-3B push gate tolerance in rupees (Settings → Controls; Rs 10 by default), as reco_tol() reads it. */
 export const DEFAULT_PUSH_TOLERANCE = 10;
 let toleranceCache: { at: number; value: number } | null = null;
+/** Forgets the values kept outside React Query (a control was changed elsewhere). */
+export function clearPolicyCaches(): void { toleranceCache = null; }
 export async function pushTolerance(): Promise<number> {
   if (toleranceCache && Date.now() - toleranceCache.at < 60_000) return toleranceCache.value;
   const v = await readPolicy('gstr3b_push_tolerance', null);

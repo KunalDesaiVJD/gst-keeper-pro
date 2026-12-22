@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useCallback, useState, useMemo, useEffect, useRef } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,6 +32,10 @@ import ClientAppLoginCard from '@/components/clients/ClientAppLoginCard';
 import { clientEmailList } from '@/lib/clientResetLink';
 import { CLIENT_COLUMNS } from '@/lib/clientColumns';
 import { useDevice } from '@/lib/device';
+import { InfoBanner } from '@/components/page';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate, sameValue, useLiveForm } from '@/lib/liveForm';
 import { ActionBar, ListGroup, ListRow, PhonePage } from '@/components/phone';
 
 /** The phone's settings groups (Phase 1, board PCoEditClient): each opens its own part of the one form. */
@@ -73,6 +77,84 @@ interface ClientData {
   liberal_2b_reconciliation?: boolean | null;
 }
 
+const EMPTY_FORM = {
+  gstin: '',
+  name: '',
+  registrationType: '' as RegistrationType | '',
+  registrationDate: '',
+  mobile: '',
+  email: '',
+  assignedAccountant: '',
+  selectedReturns: [] as ReturnType[],
+  gstr1ImportMode: 'json' as 'json' | 'manual' | 'json_manual',
+  cancellationDate: '',
+  registrationCancellationDate: '',
+  inactiveAtHand: false,
+  inactiveFrom: '',
+  noticesSyncExcluded: false,
+  liberal2BReconciliation: false,
+  serviceReturns: true,
+  serviceAnnualReturn: false,
+  serviceNotices: true,
+  einvoiceApplicable: false,
+  einvoiceExemption: '',
+  defaultTargetDate: '',
+  otherTargetDate: '',
+  gstUserId: '',
+  gstPassword: '',
+  regularSubType: '' as '' | 'Builder' | 'Contractor' | 'Normal',
+  builderItcType: '' as '' | 'NO_ITC' | 'CLAIM_ITC' | 'PARTIAL_ITC',
+  commercialArea: '',
+  residentialArea: '',
+};
+type EditForm = typeof EMPTY_FORM;
+
+/** The form as a client row fills it (the portal password is kept apart from the row). */
+const formOfRow = (row: Record<string, unknown>, password: unknown): EditForm => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const data = row as any;
+  return {
+    gstin: data.gstin,
+    name: data.name,
+    registrationType: data.registration_type as RegistrationType,
+    registrationDate: data.registration_date,
+    mobile: data.mobile || '',
+    email: data.email || '',
+    assignedAccountant: data.assigned_accountant || '',
+    selectedReturns: (data.selected_returns || []) as ReturnType[],
+    gstr1ImportMode: (data.gstr1_import_mode as 'json' | 'manual' | 'json_manual') || 'json',
+    cancellationDate: data.cancellation_date || '',
+    registrationCancellationDate: data.registration_cancellation_date || '',
+    inactiveAtHand: !!data.inactive_at_hand,
+    inactiveFrom: data.inactive_from || '',
+    noticesSyncExcluded: !!data.notices_sync_excluded,
+    liberal2BReconciliation: !!data.liberal_2b_reconciliation,
+    serviceReturns: data.returns_filing !== false,
+    serviceAnnualReturn: !!data.annual_return_assigned,
+    serviceNotices: data.notices_handled !== false,
+    einvoiceApplicable: !!data.einvoice_applicable && !data.einvoice_exemption,
+    einvoiceExemption: data.einvoice_exemption || '',
+    defaultTargetDate: data.target_date_group1?.toString() || '',
+    otherTargetDate: data.target_date_group2?.toString() || '',
+    gstUserId: data.gst_user_id || '',
+    gstPassword: cleanPortalPassword(password as string | null),
+    regularSubType: data.regular_sub_type || '',
+    builderItcType: data.builder_itc_type || '',
+    commercialArea: data.commercial_area?.toString() || '',
+    residentialArea: data.residential_area?.toString() || '',
+  };
+};
+
+/** Plain names of the fields for the "changed by someone else" line. */
+const FIELD_NAME: Partial<Record<keyof EditForm, string>> = {
+  gstin: 'GSTIN', name: 'client name', registrationType: 'registration type', registrationDate: 'registration date', mobile: 'mobile',
+  email: 'e-mail', assignedAccountant: 'assigned accountant', selectedReturns: 'returns', gstr1ImportMode: 'GSTR-1 import mode',
+  cancellationDate: 'cancellation date', registrationCancellationDate: 'registration cancellation date', inactiveAtHand: 'inactive at hand',
+  inactiveFrom: 'inactive from', defaultTargetDate: 'target dates', otherTargetDate: 'target dates', gstUserId: 'GST user ID',
+  gstPassword: 'GST password', einvoiceExemption: 'e-invoice exemption', regularSubType: 'sub-type', builderItcType: 'ITC type',
+  commercialArea: 'commercial area', residentialArea: 'residential area',
+};
+
 const EditClientPage: React.FC = () => {
   const navigate = useNavigate();
   const { clientId } = useParams<{ clientId: string }>();
@@ -97,36 +179,22 @@ const EditClientPage: React.FC = () => {
   const savedGstin = useRef('');
   const savedName = useRef('');
 
-  const [formData, setFormData] = useState({
-    gstin: '',
-    name: '',
-    registrationType: '' as RegistrationType | '',
-    registrationDate: '',
-    mobile: '',
-    email: '',
-    assignedAccountant: '',
-    selectedReturns: [] as ReturnType[],
-    gstr1ImportMode: 'json' as 'json' | 'manual' | 'json_manual',
-    cancellationDate: '',
-    registrationCancellationDate: '',
-    inactiveAtHand: false,
-    inactiveFrom: '',
-    noticesSyncExcluded: false,
-    liberal2BReconciliation: false,
-    serviceReturns: true,
-    serviceAnnualReturn: false,
-    serviceNotices: true,
-    einvoiceApplicable: false,
-    einvoiceExemption: '',
-    defaultTargetDate: '',
-    otherTargetDate: '',
-    gstUserId: '',
-    gstPassword: '',
-    regularSubType: '' as '' | 'Builder' | 'Contractor' | 'Normal',
-    builderItcType: '' as '' | 'NO_ITC' | 'CLAIM_ITC' | 'PARTIAL_ITC',
-    commercialArea: '',
-    residentialArea: '',
-  });
+  const [formData, setFormData] = useState<EditForm>(EMPTY_FORM);
+  // The client's row as the database held it when last read: a save writes the
+  // columns this person changed, and only while the row still holds these.
+  const savedRow = useRef<Record<string, unknown>>({});
+  const openClient = useRef(clientId);
+  openClient.current = clientId;
+  const [gone, setGone] = useState(false);
+  const live = useLiveForm(formData, setFormData);
+  const noteSaved = useCallback((f: EditForm) => {
+    originalRegType.current = f.registrationType;
+    originalLiberal.current = f.liberal2BReconciliation;
+    originalGstPassword.current = f.gstPassword;
+    savedEmail.current = f.email;
+    savedGstin.current = f.gstin;
+    savedName.current = f.name;
+  }, []);
 
   // Scheme transition state
   const [effectiveFromDate, setEffectiveFromDate] = useState('');
@@ -168,6 +236,7 @@ const EditClientPage: React.FC = () => {
 
   // Fetch client data
   useEffect(() => {
+    let current = true;
     const fetchClient = async () => {
       if (!clientId) return;
 
@@ -176,6 +245,7 @@ const EditClientPage: React.FC = () => {
         .select(CLIENT_COLUMNS as '*')
         .eq('id', clientId)
         .single();
+      if (!current) return;
 
       if (error || !data) {
         toast.error('Client not found');
@@ -186,44 +256,15 @@ const EditClientPage: React.FC = () => {
       // The portal password from the private table (portalSecrets.ts); null when it could not be read.
       let portalPassword: string | null = null;
       try { portalPassword = await readPortalPassword(data.id); } catch { portalPassword = null; }
+      if (!current) return;
 
-      const defaultTarget = (data as any).target_date_group1?.toString() || '';
-      const otherTarget = (data as any).target_date_group2?.toString() || '';
-
-      const regType = data.registration_type as RegistrationType;
-      originalRegType.current = regType;
+      savedRow.current = data as unknown as Record<string, unknown>;
+      setGone(false);
       savedApproval.current = data.approval_status ?? null;
-
-      setFormData({
-        gstin: (savedGstin.current = data.gstin),
-        name: (savedName.current = data.name),
-        registrationType: regType,
-        registrationDate: data.registration_date,
-        mobile: data.mobile || '',
-        email: (savedEmail.current = data.email || ''),
-        assignedAccountant: data.assigned_accountant || '',
-        selectedReturns: (data.selected_returns || []) as ReturnType[],
-        gstr1ImportMode: ((data as any).gstr1_import_mode as 'json' | 'manual' | 'json_manual') || 'json',
-        cancellationDate: (data as any).cancellation_date || '',
-        registrationCancellationDate: (data as any).registration_cancellation_date || '',
-        inactiveAtHand: !!(data as any).inactive_at_hand,
-        inactiveFrom: (data as any).inactive_from || '',
-        noticesSyncExcluded: !!(data as any).notices_sync_excluded,
-        liberal2BReconciliation: (originalLiberal.current = !!(data as any).liberal_2b_reconciliation),
-        serviceReturns: data.returns_filing !== false,
-        serviceAnnualReturn: !!data.annual_return_assigned,
-        serviceNotices: data.notices_handled !== false,
-        einvoiceApplicable: !!data.einvoice_applicable && !data.einvoice_exemption,
-        einvoiceExemption: data.einvoice_exemption || '',
-        defaultTargetDate: defaultTarget,
-        otherTargetDate: otherTarget,
-        gstUserId: (data as any).gst_user_id || '',
-        gstPassword: (originalGstPassword.current = cleanPortalPassword(portalPassword ?? (data as any).gst_password)),
-        regularSubType: (data as any).regular_sub_type || '',
-        builderItcType: (data as any).builder_itc_type || '',
-        commercialArea: (data as any).commercial_area?.toString() || '',
-        residentialArea: (data as any).residential_area?.toString() || '',
-      });
+      const form = formOfRow(savedRow.current, portalPassword ?? (data as any).gst_password);
+      noteSaved(form);
+      setFormData(form);
+      live.loaded(form);
 
       // Load scheme history
       const history = await fetchSchemeHistory(clientId);
@@ -233,7 +274,32 @@ const EditClientPage: React.FC = () => {
     };
 
     fetchClient();
-  }, [clientId, navigate]);
+    return () => { current = false; };
+  }, [clientId, navigate, live.loaded, noteSaved]);
+
+  // Someone else saved this client: what this person has not touched follows
+  // it, what they typed stays, and a clash waits for their choice. The portal
+  // password is read again only when it changed (every read of it is logged).
+  const refreshFromSaved = useCallback(async (withPassword: boolean, who: string | null): Promise<boolean> => {
+    const { data, error } = await supabase.from('clients').select(CLIENT_COLUMNS as '*').eq('id', clientId!).maybeSingle();
+    if (error) throw error;
+    if (!data) { setGone(true); return false; }
+    const password = withPassword ? await readPortalPassword(data.id) : originalGstPassword.current;
+    if (openClient.current !== data.id) return false;
+    savedRow.current = data as unknown as Record<string, unknown>;
+    savedApproval.current = data.approval_status ?? null;
+    const form = formOfRow(savedRow.current, password);
+    noteSaved(form);
+    return live.arrived(form, who);
+  }, [clientId, live.arrived, noteSaved]);
+  useLiveChanges(['clients', 'client_portal_secrets', 'client_approval_log'], { clientId, enabled: !isLoading }, async (e) => {
+    const moved = await refreshFromSaved(e.reset || e.changes.some((c) => c.table === 'client_portal_secrets'), whoChanged(e.changes));
+    if (moved) noteLiveUpdate(e, 'Client details');
+  });
+  useLiveChanges(['client_scheme_history'], { clientId, enabled: !isLoading }, async () => {
+    const history = await fetchSchemeHistory(clientId!);
+    if (openClient.current === clientId) setSchemeHistory(history);
+  });
 
   const availableReturns = useMemo(() => {
     if (!formData.registrationType) return [];
@@ -366,13 +432,93 @@ const EditClientPage: React.FC = () => {
     await performSave();
   };
 
+  /** A save refused because the client changed meanwhile: shows the latest, keeps what was typed. */
+  const refuseChanged = async () => {
+    await refreshFromSaved(true, null).catch(() => { /* the live refresh reads it again */ });
+    toast.error(changedElsewhereMsg('this client'));
+  };
+
   const performSave = async () => {
-    setIsSaving(true);
     setShowConfirmDialog(false);
+    if (live.clash) {
+      toast.error('Someone else changed the same details. Choose at the top of the page first: load the latest, or keep what you typed.');
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    setIsSaving(true);
 
     try {
       const defaultTarget = formData.defaultTargetDate ? parseInt(formData.defaultTargetDate) : null;
       const otherTarget = formData.otherTargetDate ? parseInt(formData.otherTargetDate) : null;
+
+      const gstPassword = cleanPortalPassword(formData.gstPassword);
+      const pwProblem = portalPasswordProblem(gstPassword);
+      if (pwProblem) {
+        toast.error(pwProblem);
+        setIsSaving(false);
+        return;
+      }
+
+      // Every column the form holds; only those that differ from the row as
+      // read are written, and only while the row still holds what was read.
+      const wanted: Record<string, unknown> = {
+        gstin: formData.gstin,
+        name: formData.name,
+        registration_type: formData.registrationType as 'Regular' | 'Composition' | 'Tax Deductor' | 'ISD',
+        registration_date: formData.registrationDate,
+        mobile: formData.mobile || null,
+        email: formData.email || null,
+        assigned_accountant: formData.assignedAccountant || null,
+        selected_returns: formData.selectedReturns,
+        gstr1_import_mode: formData.gstr1ImportMode,
+        cancellation_date: formData.cancellationDate || null,
+        registration_cancellation_date: formData.registrationCancellationDate || null,
+        inactive_at_hand: formData.inactiveAtHand,
+        // The date goes with the tick: unticking makes the client active again.
+        inactive_from: formData.inactiveAtHand ? (formData.inactiveFrom || null) : null,
+        notices_sync_excluded: formData.noticesSyncExcluded,
+        // Service categories: each module lists only its own clients
+        // (20261121100000). Notices & Litigation is notices_handled, the
+        // switch Notices · Settings shows too.
+        returns_filing: formData.serviceReturns,
+        annual_return_assigned: formData.serviceAnnualReturn,
+        notices_handled: formData.serviceNotices,
+        liberal_2b_reconciliation: formData.liberal2BReconciliation,
+        einvoice_applicable: formData.einvoiceExemption ? false : formData.einvoiceApplicable,
+        einvoice_exemption: formData.einvoiceExemption || null,
+        gst_user_id: formData.gstUserId.trim() || null,
+        // The app-login password is not written here: a changed GST password
+        // sets it below through staff_set_client_password (hashed, logged).
+        regular_sub_type: formData.registrationType === 'Regular' ? formData.regularSubType : null,
+        builder_itc_type: formData.regularSubType === 'Builder' ? formData.builderItcType : null,
+        commercial_area: formData.builderItcType === 'PARTIAL_ITC' ? parseFloat(formData.commercialArea) || 0 : 0,
+        residential_area: formData.builderItcType === 'PARTIAL_ITC' ? parseFloat(formData.residentialArea) || 0 : 0,
+        target_date_group1: defaultTarget,
+        target_date_group2: otherTarget,
+      };
+      const loadedRow = savedRow.current;
+      const patch = changedColumns(loadedRow, wanted);
+      const switchedMode = formData.liberal2BReconciliation !== originalLiberal.current;
+      const newPassword = gstPassword && gstPassword !== originalGstPassword.current ? gstPassword : null;
+      const extra: Record<string, unknown> = {
+        // Who switched Strict / Liberal: sent only with a switch; the
+        // database keeps the time and writes the log (migration 20261017100000).
+        ...(switchedMode
+          ? { liberal_changed_at: new Date().toISOString(), liberal_changed_by: user?.id ?? null, liberal_changed_by_name: user?.firstName || user?.email || null }
+          : {}),
+        ...(newPassword ? { gst_password: newPassword } : {}),
+      };
+
+      // Checked before the scheme history is written, so a refused save leaves no history behind.
+      const { data: now, error: nowError } = await supabase.from('clients').select(CLIENT_COLUMNS as '*').eq('id', clientId!).maybeSingle();
+      if (nowError) throw nowError;
+      const nowRow = (now ?? {}) as unknown as Record<string, unknown>;
+      const passwordMoved = gstPassword !== originalGstPassword.current
+        && cleanPortalPassword(await readPortalPassword(clientId!)) !== originalGstPassword.current;
+      if (!now || passwordMoved || Object.keys(patch).some((k) => !sameValue(nowRow[k], loadedRow[k]))) {
+        await refuseChanged();
+        return;
+      }
 
       // If scheme changed, record it in history
       if (schemeChanged && effectiveFromDate) {
@@ -395,60 +541,10 @@ const EditClientPage: React.FC = () => {
         }
       }
 
-      const gstPassword = cleanPortalPassword(formData.gstPassword);
-      const pwProblem = portalPasswordProblem(gstPassword);
-      if (pwProblem) {
-        toast.error(pwProblem);
-        setIsSaving(false);
+      if (!(await guardedUpdate('clients', { id: clientId! }, patch, loadedRow, extra))) {
+        await refuseChanged();
         return;
       }
-
-      const { error } = await supabase
-        .from('clients')
-        .update({
-          gstin: formData.gstin,
-          name: formData.name,
-          registration_type: formData.registrationType as 'Regular' | 'Composition' | 'Tax Deductor' | 'ISD',
-          registration_date: formData.registrationDate,
-          mobile: formData.mobile || null,
-          email: formData.email || null,
-          assigned_accountant: formData.assignedAccountant || null,
-          selected_returns: formData.selectedReturns,
-          gstr1_import_mode: formData.gstr1ImportMode,
-          cancellation_date: formData.cancellationDate || null,
-          registration_cancellation_date: formData.registrationCancellationDate || null,
-          inactive_at_hand: formData.inactiveAtHand,
-          // The date goes with the tick: unticking makes the client active again.
-          inactive_from: formData.inactiveAtHand ? (formData.inactiveFrom || null) : null,
-          notices_sync_excluded: formData.noticesSyncExcluded,
-          // Service categories: each module lists only its own clients
-          // (20261121100000). Notices & Litigation is notices_handled, the
-          // switch Notices · Settings shows too.
-          returns_filing: formData.serviceReturns,
-          annual_return_assigned: formData.serviceAnnualReturn,
-          notices_handled: formData.serviceNotices,
-          liberal_2b_reconciliation: formData.liberal2BReconciliation,
-          // Who switched Strict / Liberal: sent only with a switch; the
-          // database keeps the time and writes the log (migration 20261017100000).
-          ...(originalLiberal.current !== null && formData.liberal2BReconciliation !== originalLiberal.current
-            ? { liberal_changed_at: new Date().toISOString(), liberal_changed_by: user?.id ?? null, liberal_changed_by_name: user?.firstName || user?.email || null }
-            : {}),
-          einvoice_applicable: formData.einvoiceExemption ? false : formData.einvoiceApplicable,
-          einvoice_exemption: formData.einvoiceExemption || null,
-          gst_user_id: formData.gstUserId.trim() || null,
-          gst_password: gstPassword || null,
-          // The app-login password is not written here: a changed GST password
-          // sets it below through staff_set_client_password (hashed, logged).
-          regular_sub_type: formData.registrationType === 'Regular' ? formData.regularSubType : null,
-          builder_itc_type: formData.regularSubType === 'Builder' ? formData.builderItcType : null,
-          commercial_area: formData.builderItcType === 'PARTIAL_ITC' ? parseFloat(formData.commercialArea) || 0 : 0,
-          residential_area: formData.builderItcType === 'PARTIAL_ITC' ? parseFloat(formData.residentialArea) || 0 : 0,
-          target_date_group1: defaultTarget,
-          target_date_group2: otherTarget,
-        })
-        .eq('id', clientId);
-
-      if (error) throw error;
       savedEmail.current = formData.email || '';
       savedGstin.current = formData.gstin;
       savedName.current = formData.name;
@@ -481,8 +577,8 @@ const EditClientPage: React.FC = () => {
         originalGstPassword.current = gstPassword;
       }
 
-      // Update filing_status target dates
-      if (defaultTarget !== null) {
+      // Update filing_status target dates (only when they changed here)
+      if (defaultTarget !== null && 'target_date_group1' in patch) {
         await supabase
           .from('filing_status')
           .update({ target_date: defaultTarget })
@@ -490,7 +586,7 @@ const EditClientPage: React.FC = () => {
           .in('return_type', ['GSTR-1', 'GSTR-1 (IFF)', 'GSTR-7', 'GSTR-6']);
       }
 
-      if (otherTarget !== null) {
+      if (otherTarget !== null && 'target_date_group2' in patch) {
         await supabase
           .from('filing_status')
           .update({ target_date: otherTarget })
@@ -611,6 +707,13 @@ const EditClientPage: React.FC = () => {
           </>
         }
       />
+
+      <ChangedElsewhere clash={live.clash} what="This client" fieldName={(k) => FIELD_NAME[k] ?? null} onLatest={live.takeLatest} onKeep={live.keepMine} />
+      {gone && (
+        <InfoBanner tone="error" lead="This client is no longer available.">
+          It was deleted, or it is no longer one of the clients you can see. Changes cannot be saved.
+        </InfoBanner>
+      )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
         {/* Section index (v3): jumps to each card; the form and its saves are unchanged. */}

@@ -54,7 +54,7 @@ export const DocumentsSection: React.FC<{ s: ReplyFactoryStatus; show: string; p
 
   const list = filter && TITLES[filter] ? (
     <DrillFrame title={TITLES[filter]} count={q.data ? rows.length : null} closeTo={factoryHref('overview', { show: 'none' })}
-      loading={q.isLoading} error={q.error} onRetry={() => q.refetch()} empty="No request matches.">
+      loading={q.isLoading} error={q.isLoadingError ? q.error : null} onRetry={() => q.refetch()} empty="No request matches.">
       <ul className="space-y-1.5 md:hidden">
         {pageRows.map((r) => (
           <li key={r.id} className="space-y-1 rounded-md border bg-card p-2.5">

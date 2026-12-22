@@ -31,6 +31,7 @@ import {
   AnnualReturnPeriod,
   DocConflictError,
   loadDoc,
+  loadDocVersions,
   loadDrc03s,
   loadFiledGstr9,
   loadPeriod,
@@ -52,6 +53,12 @@ import {
 } from '@/lib/gstr9/store';
 import { editAccess, toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
 import { useSignoffActor } from './signoff/useSignoffActor';
+import { getAt, keepMine, mergeDocs, same, unsavedLeaves, REMOVED, type Clash, type Place } from '@/lib/gstr9/docMerge';
+import { describePlace, formatLoggedValue } from '@/lib/gstr9/audit';
+import { heldEdit, typedDraft } from '@/lib/live/heldEdit';
+import { noteLiveUpdate, useLiveChanges, useLiveQueries, whoChanged, type LiveEvent } from '@/lib/live/useLive';
+import { STAGE_META, displayName } from '@/lib/gstr9/signoffFlow';
+import { LiveEditNotices, type UnsavedChange, type UnsavedChanges } from './LiveEditNotices';
 import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
 const DOC_LABEL: Record<DocKey, string> = {
@@ -59,6 +66,14 @@ const DOC_LABEL: Record<DocKey, string> = {
   rcm: 'RCM', portal: 'Portal data', gstr9: 'GSTR-9', annexures: 'Annexures', gstr9c: 'GSTR-9C', notice: 'Notice format',
   justifications: 'Reasons', settings: 'Settings', selfcheck: 'Self-validation',
 };
+
+/** A figure this person and another both changed (docMerge.ts), waiting for a choice. */
+interface OpenClash extends Clash { id: string; key: DocKey | 'capital_goods'; who: string | null }
+
+const placeText = (key: string, path: Place, rowLabel: string | null): string =>
+  key === 'capital_goods' ? describePlace({ docKey: 'sales', path, rowLabel }) : describePlace({ docKey: key, path, rowLabel });
+const valueText = (v: unknown): string => (v === REMOVED ? 'removed' : formatLoggedValue(v));
+const sheetName = (key: DocKey | 'capital_goods'): string => (key === 'capital_goods' ? 'Capital goods register' : DOC_LABEL[key]);
 
 /** What flush() hands back: whether everything saved, and the exact docs/workings that are now saved. */
 export interface FlushResult {
@@ -217,6 +232,7 @@ export const useWorkspace = (): WorkspaceValue => {
 };
 
 const SAVE_DELAY_MS = 700;
+const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
 
 export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYear: string; children: React.ReactNode }> = ({
   client,
@@ -257,6 +273,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [loadedSavedAt, setLoadedSavedAt] = useState<string | null>(null);
 
   const docsRef = useRef<AnnualReturnDocs | null>(null);
+  /** The sheets as last loaded or saved: what another person's save is merged against. */
+  const savedDocs = useRef<AnnualReturnDocs | null>(null);
+  const [clashes, setClashes] = useState<OpenClash[]>([]);
+  const [unsaved, setUnsaved] = useState<UnsavedChanges | null>(null);
   const versions = useRef<Record<DocKey, number>>(Object.fromEntries(DOC_KEYS.map((k) => [k, 0])) as Record<DocKey, number>);
   const dirty = useRef<Set<DocKey>>(new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -395,6 +415,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }
   }, [client.id, financialYear, reloadInterestDate]);
 
+  /** Remember figures both people changed; the last one asked about a place stands. */
+  const addClashes = useCallback((key: OpenClash['key'], list: Clash[], by: string | null) => {
+    if (!list.length) return;
+    setClashes((cur) => {
+      const next = list.map((c) => ({ ...c, key, who: by ? displayName(by) : null, id: `${key}|${c.path.join('.')}` }));
+      return [...cur.filter((c) => !next.some((n) => n.id === c.id)), ...next];
+    });
+  }, []);
+
   /** The capital goods register. A failure here never blocks the working itself. */
   const reloadCapitalGoods = useCallback(async () => {
     try {
@@ -407,6 +436,21 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       toast.error('Could not load the capital goods register: ' + (e instanceof Error ? e.message : String(e)));
     }
   }, [client.id]);
+
+  /** Merge the register as stored now into the one on screen; true when somebody else had changed it. */
+  const takeInCapitalGoods = useCallback(async (): Promise<boolean> => {
+    const want = scope.current;
+    const fresh = await loadCapitalGoods(client.id);
+    if (scope.current !== want) return false;
+    const base = [...cgSaved.current.values()].map((x) => JSON.parse(x) as CapitalGoodsAsset);
+    if (same([...base].sort(byId), [...fresh].sort(byId))) return false;
+    const merged = mergeDocs(base, cgRef.current, fresh);
+    cgSaved.current = new Map(fresh.map((a) => [a.id, JSON.stringify(a)]));
+    cgRef.current = merged.doc;
+    setCapitalGoods(merged.doc);
+    addClashes('capital_goods', merged.clashes, null);
+    return true;
+  }, [client.id, addClashes]);
 
   /** Save the changed and removed assets; true when the register is saved as the user left it. */
   const saveCapitalGoodsNow = useCallback(async (): Promise<boolean> => {
@@ -425,6 +469,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       const deleted = [...cgSaved.current.keys()].filter((id) => !ids.has(id));
       if (!changed.length && !deleted.length) return true;
       try {
+        // Someone else may have changed the register meanwhile: theirs is taken in first, asset by asset.
+        if (await takeInCapitalGoods()) return await run();
         await saveCapitalGoods(client.id, changed, deleted, userName);
         changed.forEach((x) => cgSaved.current.set(x.asset.id, x.json));
         deleted.forEach((id) => cgSaved.current.delete(id));
@@ -441,7 +487,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     const p = run();
     cgSaving.current = p;
     try { return await p; } finally { cgSaving.current = null; }
-  }, [client.id, userName, reloadCapitalGoods]);
+  }, [client.id, userName, reloadCapitalGoods, takeInCapitalGoods]);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -455,7 +501,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       forceHistory.current.clear();
       pendingActions.current.clear();
       docsRef.current = ws.docs;
+      savedDocs.current = ws.docs;
       setDocs(ws.docs);
+      setClashes([]);
       setLoadedSavedAt(Object.values(ws.updatedAt).filter((x): x is string => !!x).sort().pop() ?? null);
       applyPeriod(p);
       setSaveState('idle');
@@ -470,13 +518,47 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     scope.current = `${client.id}|${financialYear}`;
     setFiledG9(null);
     setFiledG9Loaded(false);
+    setUnsaved(null);
     reload();
   }, [reload, client.id, financialYear]);
 
   /**
+   * Take in a sheet another person saved: their changes and this person's unsaved ones both stand,
+   * and a figure both changed is asked about (docMerge.ts). True when anything here is still to be saved.
+   */
+  const takeInDoc = useCallback((key: DocKey, fresh: { data: AnnualReturnDocs[DocKey]; version: number; updatedBy: string | null }): boolean => {
+    const mine = docsRef.current?.[key];
+    const base = savedDocs.current?.[key];
+    if (!docsRef.current || !savedDocs.current || !mine || !base) return false;
+    const merged = mergeDocs<AnnualReturnDocs[DocKey]>(base, mine, fresh.data);
+    versions.current[key] = fresh.version;
+    savedDocs.current = { ...savedDocs.current, [key]: fresh.data } as AnnualReturnDocs;
+    const next = { ...docsRef.current, [key]: merged.doc } as AnnualReturnDocs;
+    docsRef.current = next;
+    setDocs(next);
+    addClashes(key, merged.clashes, fresh.updatedBy);
+    const left = !same(merged.doc, fresh.data);
+    if (left) dirty.current.add(key); else dirty.current.delete(key);
+    return left;
+  }, [addClashes]);
+
+  /** Everything typed here that is not saved, in words, to copy (the working was signed off meanwhile). */
+  const keepUnsaved = useCallback((why: string, more: UnsavedChange[] = []) => {
+    const items = [...more];
+    for (const key of DOC_KEYS) {
+      if (!savedDocs.current || !docsRef.current) break;
+      unsavedLeaves(savedDocs.current[key], docsRef.current[key]).forEach((l) => items.push({
+        sheet: DOC_LABEL[key], place: placeText(key, l.path, l.rowLabel), value: valueText(l.value),
+      }));
+    }
+    if (items.length) setUnsaved((cur) => ({ why, items: [...(cur?.items ?? []), ...items] }));
+  }, []);
+
+  /**
    * Save every dirty doc, one at a time. Returns true when everything is saved
-   * as the user left it. A version conflict replaces only that doc with the
-   * stored version (the other docs keep saving); a lock stops everything.
+   * as the user left it. A version conflict merges what the other person saved
+   * into that doc and saves again (false: a sign-off must look at it afresh);
+   * a lock stops everything.
    */
   const saveDirty = useCallback(async (): Promise<boolean> => {
     // Wait for any run in progress (and any that another caller started meanwhile).
@@ -497,6 +579,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
           const v = await saveDoc(client.id, financialYear, key, data, versions.current[key], userName, archive, action, role);
           if (mine !== scope.current) return false;
           versions.current[key] = v;
+          if (savedDocs.current) savedDocs.current = { ...savedDocs.current, [key]: data } as AnnualReturnDocs;
           forceHistory.current.delete(key);
         } catch (e) {
           if (mine !== scope.current) return false;
@@ -508,6 +591,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
               const fresh = await loadDoc(client.id, financialYear, key);
               if (mine !== scope.current) return false;
               versions.current[key] = fresh.version;
+              if (savedDocs.current) savedDocs.current = { ...savedDocs.current, [key]: fresh.data } as AnnualReturnDocs;
               if (!dirty.current.has(key) && docsRef.current) {
                 const next = { ...docsRef.current, [key]: fresh.data } as AnnualReturnDocs;
                 docsRef.current = next;
@@ -524,17 +608,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
           }
           if (e instanceof DocConflictError) {
             ok = false;
-            forceHistory.current.delete(key);
             try {
               const fresh = await loadDoc(client.id, financialYear, key);
               if (mine !== scope.current) return false;
-              versions.current[key] = fresh.version;
-              if (!dirty.current.has(key) && docsRef.current) {
-                const next = { ...docsRef.current, [key]: fresh.data } as AnnualReturnDocs;
-                docsRef.current = next;
-                setDocs(next);
-              }
-              toast.error(`Someone else saved "${DOC_LABEL[key]}" while you were editing. Their version is loaded — re-check your last change there. Your other changes are still being saved.`);
+              if (takeInDoc(key, fresh)) {
+                // Mine on top of theirs still has to be saved: the loop does it next, under the same label.
+                if (labels) pendingActions.current.set(key, new Set([...labels, ...(pendingActions.current.get(key) ?? [])]));
+              } else forceHistory.current.delete(key);
+              const who = fresh.updatedBy ? displayName(fresh.updatedBy) : 'Someone else';
+              toast.info(`${who} changed "${DOC_LABEL[key]}" at the same time. Both changes are kept.`, { id: 'gst-live-note' });
             } catch (loadError) {
               dirty.current.add(key);
               setSaveState('error');
@@ -544,12 +626,14 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
             continue;
           }
           if (e instanceof YearLockedError) {
-            toast.error(`${e.message} Your unsaved changes could not be saved; the saved working is shown again.`);
+            toast.error(`${e.message} Your last changes could not be saved; the saved working is shown again.`);
+            keepUnsaved(e.message);
             await reload();
             return false;
           }
           if (e instanceof InReviewError) {
-            toast.error(`Your unsaved changes could not be saved. ${e.message}`);
+            toast.error(`Your last changes could not be saved. ${e.message}`);
+            keepUnsaved(e.message);
             await reload();
             return false;
           }
@@ -569,7 +653,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     const p = run().finally(() => { if (saving.current === p) saving.current = null; });
     saving.current = p;
     return p;
-  }, [client.id, financialYear, userName, role, reload]);
+  }, [client.id, financialYear, userName, role, reload, takeInDoc, keepUnsaved]);
 
   const schedule = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -837,6 +921,110 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     await afterSignoff(row);
   }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn, hsnRequired]);
 
+  // --- Live updates (docs/LIVE_UPDATES.md): what other people save shows here by itself. ---
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const what = { clientId: client.id, fy: financialYear };
+
+  /** The sheets: only those saved by someone else are read; nothing is put under a box being typed in. */
+  useLiveChanges(['annual_return_docs'], what, async (e) => {
+    const mine = scope.current;
+    const here = () => alive.current && scope.current === mine;
+    const stored = await loadDocVersions(client.id, financialYear);
+    const behind = () => DOC_KEYS.filter((k) => (stored[k] ?? 0) > versions.current[k]);
+    if (!here() || !docsRef.current || !behind().length) return;
+    const fresh = new Map(await Promise.all(behind().map(async (k) => [k, await loadDoc(client.id, financialYear, k)] as const)));
+    while (here() && (heldEdit() || saving.current)) {
+      if (saving.current) await saving.current; else await new Promise((r) => setTimeout(r, 500));
+    }
+    if (!here()) return;
+    let left = false;
+    const taken: DocKey[] = [];
+    fresh.forEach((f, k) => {
+      if (f.version <= versions.current[k]) return; // a save of ours took it in meanwhile
+      if (takeInDoc(k, f)) left = true;
+      taken.push(k);
+      if (f.updatedAt) setLoadedSavedAt(f.updatedAt);
+    });
+    if (left) schedule();
+    if (taken.length) noteLiveUpdate(e, taken.length <= 2 ? taken.map((k) => DOC_LABEL[k]).join(' and ') : 'This working');
+    if (periodRef.current?.prepared_at) await refreshSignoff();
+  });
+
+  /** The sign-off: at once, even while typing; a working that closes keeps what was being typed for copying. */
+  useLiveChanges(['annual_return_periods'], what, async (e) => {
+    const mine = scope.current;
+    const p = await loadPeriod(client.id, financialYear);
+    if (!alive.current || scope.current !== mine) return;
+    const was = toSignoffState(periodRef.current, { sheets: 0, lastSavedAt: null, changes: null }).stage;
+    const now = toSignoffState(p, { sheets: 0, lastSavedAt: null, changes: null }).stage;
+    const closes = !readOnly && !editAccess(toSignoffState(p), me).ok;
+    const typed = closes ? typedDraft() : null;
+    applyPeriod(p);
+    const who = whoChanged(e.changes);
+    if (was !== now && !e.reset) toast.info(who ? `${STAGE_META[now].label} by ${who}` : STAGE_META[now].label, { id: 'gst-live-note', duration: 6_000 });
+    if (typed) keepUnsaved(`The working is now ${STAGE_META[now].label.toLowerCase()}.`, [{ sheet: 'The box you were typing in', place: typed.name, value: typed.value }]);
+    if (p?.prepared_at) await refreshSignoff();
+  });
+
+  useLiveChanges(['annual_return_payable_setoffs', 'gst_drc03_filings'], { ...what, own: true }, reloadPayables);
+  useLiveChanges(['annual_return_interest_dates'], what, reloadInterestDate);
+  useLiveChanges(['gst_filed_returns', 'gst_refund_applications'], { ...what, own: true, minGapMs: 15_000 }, async () => {
+    await Promise.all([reloadFiledG9(), reloadRule86b()]);
+  });
+  useLiveChanges(['capital_goods_register', 'capital_goods_use_history'], { clientId: client.id }, async (e: LiveEvent) => {
+    while (alive.current && (heldEdit() || cgSaving.current)) {
+      if (cgSaving.current) await cgSaving.current; else await new Promise((r) => setTimeout(r, 500));
+    }
+    if (alive.current && await takeInCapitalGoods()) noteLiveUpdate(e, 'Capital goods register');
+  });
+  useLiveQueries(['client_annual_turnover', 'client_scheme_history', 'clients'], [['annual-return-applicability']], { clientId: client.id });
+  useLiveChanges(['builder_itc_reversal_workings', 'builder_itc_reversal_years', 'builder_projects', 'builder_project_area_versions'],
+    { clientId: client.id, enabled: isBuilder, minGapMs: 15_000 }, async () => {
+      const [rev, carpet] = await Promise.all([
+        loadApprovedBuilderReversals(client.id), partialItcBuilder ? loadBuilderCarpet(client.id) : Promise.resolve(null),
+      ]);
+      if (!alive.current) return;
+      setBuilderReversals(rev);
+      setBuilderCarpet(carpet);
+    });
+
+  /**
+   * The figures waiting for a choice, against what is saved now (one since made equal is no longer asked).
+   * One question a row, or a group of tax heads: its tax follows its value, so they are kept or taken together.
+   */
+  const groupOf = (c: OpenClash): string => {
+    const row = c.path.map((k) => k.startsWith('#')).lastIndexOf(true);
+    return `${c.key}|${c.path.slice(0, row >= 0 ? row + 1 : -1).join('.')}`;
+  };
+  const conflictGroups = new Map<string, OpenClash[]>();
+  clashes.forEach((c) => {
+    const now = getAt(c.key === 'capital_goods' ? capitalGoods : docs?.[c.key], c.path);
+    if (!same(now, c.mine)) conflictGroups.set(groupOf(c), [...(conflictGroups.get(groupOf(c)) ?? []), c]);
+  });
+  const conflictRows = [...conflictGroups].map(([key, list]) => {
+    const { key: sheet, path, rowLabel } = list[0];
+    const head = list[0].path.length > 1 && (list.length > 1 || !path[path.length - 1].startsWith('#')) ? path.slice(0, -1) : path;
+    return {
+      key,
+      title: `${sheetName(sheet)}, ${placeText(sheet, head, rowLabel)}`,
+      fields: list.map((c) => ({
+        label: head === path ? 'Row' : placeText(c.key, c.path.slice(head.length), null),
+        mine: valueText(c.mine),
+        theirs: valueText(getAt(c.key === 'capital_goods' ? capitalGoods : docs?.[c.key], c.path)),
+      })),
+    };
+  });
+  const dropClash = (group: string) => setClashes((cur) => cur.filter((c) => groupOf(c) !== group));
+  const keepClash = (group: string) => {
+    const list = conflictGroups.get(group) ?? [];
+    if (!list.length) return;
+    if (readOnly) { toast.error('This working is no longer open for changes, so the saved figure stays.'); return; }
+    if (list[0].key === 'capital_goods') updateCapitalGoods(list.reduce((d, c) => keepMine(d, c), cgRef.current));
+    else update(list[0].key, (doc) => list.reduce((d, c) => keepMine(d, c), doc));
+    dropClash(group);
+  };
+
   const workings = useMemo(() => (docs ? compute(docs) : null), [docs, compute]);
   // Sheets saved so far (a version above 0) — "Preparing" as soon as one is.
   const sheets = DOC_KEYS.filter((k) => (versions.current[k] ?? 0) > 0).length;
@@ -922,5 +1110,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     setInterestDate,
   };
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      <LiveEditNotices conflicts={conflictRows} who={[...new Set(clashes.map((c) => c.who).filter(Boolean))].join(' and ') || null} onKeep={keepClash} onTake={dropClash} unsaved={unsaved} onDismiss={() => setUnsaved(null)} />
+    </Ctx.Provider>
+  );
 };

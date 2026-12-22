@@ -85,9 +85,11 @@ export const AssistantTab: React.FC<{ ws: Workspace; canEdit: boolean; onChanged
   const examples = useMemo(() => assistExamples(run), [run]);
   const exIndex = useMemo(() => new Map(examples.map((e, i) => [e.id, i + 1])), [examples]);
 
+  // A colleague's newer answer waits in the list; the one being read or edited stays.
+  useEffect(() => { if (!shown && runs.data?.[0]) setShown(runs.data[0].id); }, [shown, runs.data]);
   useEffect(() => {
     setParts(out.paragraphs.map((p) => ({ issue_seq: p.issue_seq, heading: p.heading, text: p.text, examples: p.examples_used, keep: true })));
-  }, [run?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [run?.id, run?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const docsRead = (docs.data ?? []).filter((d) => d.status === 'done').length;
   const docsAll = (docs.data ?? []).filter((d) => d.status !== 'cancelled' && d.status !== 'skipped').length;
@@ -146,7 +148,7 @@ export const AssistantTab: React.FC<{ ws: Workspace; canEdit: boolean; onChanged
       if (body.trim() === base.trim()) { toast.info('That text is already in the draft.'); return; }
       const r = await saveDraft(n.id, body, latest, { id: user.id, firstName: user.firstName }, false, versionAsk(confirm));
       if (!r) return;
-      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. Reload the page, then use it again.`); onChanged(); return; }
+      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. The latest is loaded now: use it again.`); onChanged(); return; }
       const kept = await assistFeedback(run.id, 'used', chosen.map((p) => ({
         issue_id: ws.issues.find((i) => i.seq === p.issue_seq)?.id ?? null, text: [p.heading.trim(), p.text.trim()].filter(Boolean).join('\n'),
       })), user.firstName ?? null);
@@ -299,7 +301,7 @@ export const AssistantTab: React.FC<{ ws: Workspace; canEdit: boolean; onChanged
           </ul>
         </details>
       )}
-      {runs.error && (
+      {runs.isLoadingError && (
         <Button size="sm" variant="outline" className={WS_BTN} onClick={() => runs.refetch()}><RefreshCw className="h-3.5 w-3.5" /> Retry loading the answers</Button>
       )}
     </div>

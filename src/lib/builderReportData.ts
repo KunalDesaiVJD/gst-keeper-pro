@@ -1,3 +1,4 @@
+import { allOk } from '@/lib/liveForm';
 import { supabase } from '@/integrations/supabase/client';
 import { type BuilderRateCode } from '@/utils/builderRates';
 import { summarisePeriod, type PeriodSummary, type PostingRow } from '@/utils/builderLedger';
@@ -91,23 +92,26 @@ export interface BuWorkingReport {
 }
 
 export async function fetchBuWorking(buEventId: string): Promise<BuWorkingReport | null> {
-  const { data: ev } = await supabase
+  const { data: ev, error: evErr } = await supabase
     .from('builder_bu_events')
     .select('bu_date, bu_ref_no, posting_period, posting_basis')
     .eq('id', buEventId).maybeSingle();
+  if (evErr) throw evErr;
   if (!ev) return null;
   const event = ev as unknown as {
     bu_date: string; bu_ref_no: string | null; posting_period: string; posting_basis: string;
   };
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('builder_bu_event_units').select('*').eq('bu_event_id', buEventId);
+  if (error) throw error;
 
   type Row = Record<string, unknown>;
   const unitIds = ((data || []) as Row[]).map((r) => r.unit_id as string);
-  const { data: units } = unitIds.length
+  const { data: units, error: unitsErr } = unitIds.length
     ? await supabase.from('builder_units').select('id, unit_no').in('id', unitIds)
-    : { data: [] as unknown[] };
+    : { data: [] as unknown[], error: null };
+  if (unitsErr) throw unitsErr;
   const noOf = new Map(((units || []) as unknown as { id: string; unit_no: string }[])
     .map((u) => [u.id, u.unit_no]));
 
@@ -203,7 +207,8 @@ export async function fetchPeriodReport(params: {
   let q = supabase.from('builder_period_postings').select('*')
     .eq('client_id', params.clientId).eq('period_month', params.periodMonth);
   if (params.projectId) q = q.eq('project_id', params.projectId);
-  const { data } = await q;
+  const { data, error } = await q;
+  if (error) throw error;
 
   type Row = Record<string, unknown>;
   const documents: PostingDoc[] = ((data || []) as Row[]).map((r) => ({
@@ -223,7 +228,8 @@ export async function fetchPeriodReport(params: {
   let fq = supabase.from('builder_rcm_postings').select('*')
     .eq('client_id', params.clientId).eq('period_month', params.periodMonth);
   if (params.projectId) fq = fq.eq('project_id', params.projectId);
-  const { data: fsiData } = await fq;
+  const { data: fsiData, error: fsiDataErr } = await fq;
+  if (fsiDataErr) throw fsiDataErr;
 
   const fsi: FsiLine[] = ((fsiData || []) as Row[]).map((r) => ({
     projectName: (r.project_name as string) || '',
@@ -323,44 +329,49 @@ export interface Drc03Report {
  * would make the received column unexplainable.
  */
 export async function fetchUnitLedger(unitId: string): Promise<UnitLedgerReport | null> {
-  const { data: unit } = await supabase
+  const { data: unit, error: unitErr } = await supabase
     .from('builder_units')
     .select('id, unit_no, unit_type, carpet_area_sqm, base_consideration')
     .eq('id', unitId).maybeSingle();
+  if (unitErr) throw unitErr;
   if (!unit) return null;
   const u = unit as unknown as {
     unit_no: string; unit_type: string; carpet_area_sqm: number; base_consideration: number;
   };
 
   const [{ data: bk }, { data: rcp }, { data: inv }, { data: ob }, { data: led }] =
-    await Promise.all([
+    allOk(await Promise.all([
       supabase.from('builder_bookings').select('id, booking_date, total_consideration, status')
         .eq('unit_id', unitId).order('booking_date'),
       supabase.from('builder_receipts').select('*').eq('unit_id', unitId).order('receipt_date'),
       supabase.from('builder_invoices').select('*').eq('unit_id', unitId).order('invoice_date'),
       supabase.from('builder_opening_balances').select('*').eq('unit_id', unitId).maybeSingle(),
       supabase.from('builder_unit_ledger').select('*').eq('unit_id', unitId).maybeSingle(),
-    ]);
+    ]));
 
   const bookings = (bk || []) as unknown as {
     id: string; booking_date: string; total_consideration: number; status: string;
   }[];
   const active = bookings.find((b) => b.status === 'Active') || bookings[0];
 
-  const { data: mem } = active
+  const { data: mem, error: memErr } = active
     ? await supabase.from('builder_booking_members')
       .select('name, pan, ownership_ratio').eq('booking_id', active.id).order('sort_order')
-    : { data: [] as unknown[] };
+    : { data: [] as unknown[], error: null };
+  if (memErr) throw memErr;
 
   const invoiceIds = ((inv || []) as unknown as { id: string }[]).map((i) => i.id);
-  const { data: adj } = invoiceIds.length
+  const { data: adj, error: adjErr } = invoiceIds.length
     ? await supabase.from('builder_advance_adjustments').select('*').in('invoice_id', invoiceIds)
-    : { data: [] as unknown[] };
-  const { data: openingAdj } = invoiceIds.length
+    : { data: [] as unknown[], error: null };
+  if (adjErr) throw adjErr;
+  const { data: openingAdj, error: openingAdjErr } = invoiceIds.length
     ? await supabase.from('builder_opening_balance_adjustments').select('*').in('invoice_id', invoiceIds)
-    : { data: [] as unknown[] };
-  const { data: cn } = await supabase
+    : { data: [] as unknown[], error: null };
+  if (openingAdjErr) throw openingAdjErr;
+  const { data: cn, error: cnErr } = await supabase
     .from('builder_credit_notes').select('*').eq('unit_id', unitId).order('note_date');
+  if (cnErr) throw cnErr;
 
   type R = Record<string, unknown>;
   const raw: Omit<LedgerEntry, 'runningValueTaxed'>[] = [];
@@ -506,14 +517,16 @@ export async function fetchUnitLedger(unitId: string): Promise<UnitLedgerReport 
 // ─── Pickers for the reports page ───────────────────────────────────────────
 
 export async function fetchBuilderClients() {
-  const { data } = await supabase.from('clients')
+  const { data, error } = await supabase.from('clients')
     .select('id, name, gstin').eq('regular_sub_type', 'Builder').order('name');
+  if (error) throw error;
   return (data || []) as { id: string; name: string; gstin: string | null }[];
 }
 
 export async function fetchProjects(clientId: string) {
-  const { data } = await supabase.from('builder_projects')
+  const { data, error } = await supabase.from('builder_projects')
     .select('id, name, rera_number').eq('client_id', clientId).order('name');
+  if (error) throw error;
   return (data || []) as { id: string; name: string; rera_number: string | null }[];
 }
 
@@ -524,10 +537,11 @@ export async function fetchProjects(clientId: string) {
  * BU dates (the firm, 19 Nov 2026). `deedPostings` counts them.
  */
 export async function fetchPostedBuEvents(projectId: string) {
-  const { data } = await supabase.from('builder_bu_events')
+  const { data, error } = await supabase.from('builder_bu_events')
     .select('id, bu_date, bu_ref_no, posting_period, units:builder_bu_event_units(cut_off_source)')
     .eq('project_id', projectId).eq('status', 'POSTED')
     .order('bu_date', { ascending: false });
+  if (error) throw error;
   const rows = (data || []) as unknown as {
     id: string; bu_date: string; bu_ref_no: string | null; posting_period: string;
     units: { cut_off_source: string }[] | null;
@@ -538,8 +552,9 @@ export async function fetchPostedBuEvents(projectId: string) {
 }
 
 export async function fetchProjectUnits(projectId: string) {
-  const { data } = await supabase.from('builder_units')
+  const { data, error } = await supabase.from('builder_units')
     .select('id, unit_no, unit_type').eq('project_id', projectId).order('unit_no');
+  if (error) throw error;
   return (data || []) as { id: string; unit_no: string; unit_type: string }[];
 }
 
@@ -584,20 +599,23 @@ export interface FsiWorkingReport {
 /** Every saved TDR/FSI working of a project, one line per BU event, with the consent trail. */
 export async function fetchFsiWorking(projectId: string): Promise<FsiWorkingReport> {
   type Row = Record<string, unknown>;
-  const { data: wk } = await supabase
+  const { data: wk, error: wkErr } = await supabase
     .from('builder_fsi_workings').select('*').eq('project_id', projectId);
+  if (wkErr) throw wkErr;
   const workings = (wk || []) as Row[];
 
   const eventIds = workings.map((w) => w.bu_event_id as string);
-  const { data: ev } = eventIds.length
+  const { data: ev, error: evErr } = eventIds.length
     ? await supabase.from('builder_bu_events').select('id, bu_date, bu_ref_no').in('id', eventIds)
-    : { data: [] as unknown[] };
+    : { data: [] as unknown[], error: null };
+  if (evErr) throw evErr;
   const eventOf = new Map(((ev || []) as Row[]).map((e) => [e.id as string, e]));
 
-  const { data: cs } = workings.length
+  const { data: cs, error: csErr } = workings.length
     ? await supabase.from('builder_fsi_consents').select('*')
       .in('fsi_working_id', workings.map((w) => w.id as string))
-    : { data: [] as unknown[] };
+    : { data: [] as unknown[], error: null };
+  if (csErr) throw csErr;
   const consentOf = new Map(((cs || []) as Row[]).map((c) => [c.fsi_working_id as string, c]));
 
   const n = (v: unknown): number => Number(v) || 0;
@@ -717,22 +735,26 @@ export async function fetchAdvanceRollforward(params: {
     .eq('client_id', params.clientId)
     .in('source_type', ['ADVANCE_11A', 'BOUNCE_REVERSAL', 'CANCELLATION_OFFSET', 'ADVANCE_11B', 'OPENING_11B']);
   if (params.projectId) q = q.eq('project_id', params.projectId);
-  const { data } = await q;
+  const { data, error } = await q;
+  if (error) throw error;
   type Row = { source_type: string; period_month: string; consideration: number; cgst: number; sgst: number };
   const rows = ((data || []) as unknown as Row[]).filter((r) => pkey(r.period_month) && pkey(r.period_month) <= lastKey);
 
   // Opening balances carried in at onboarding are an open advance (positions §6).
   let pq = supabase.from('builder_projects').select('id').eq('client_id', params.clientId);
   if (params.projectId) pq = pq.eq('id', params.projectId);
-  const { data: projs } = await pq;
+  const { data: projs, error: projsErr } = await pq;
+  if (projsErr) throw projsErr;
   const projectIds = ((projs || []) as { id: string }[]).map((p) => p.id);
   let carriedIn = 0;
   if (projectIds.length) {
-    const { data: units } = await supabase.from('builder_units').select('id').in('project_id', projectIds);
+    const { data: units, error: unitsErr } = await supabase.from('builder_units').select('id').in('project_id', projectIds);
+    if (unitsErr) throw unitsErr;
     const unitIds = ((units || []) as { id: string }[]).map((u) => u.id);
     if (unitIds.length) {
-      const { data: ob } = await supabase.from('builder_opening_balances')
+      const { data: ob, error: obErr } = await supabase.from('builder_opening_balances')
         .select('cumulative_value_taxed').in('unit_id', unitIds);
+      if (obErr) throw obErr;
       carriedIn = ((ob || []) as { cumulative_value_taxed: number }[])
         .reduce((s, o) => s + (Number(o.cumulative_value_taxed) || 0), 0);
     }
@@ -826,9 +848,10 @@ export async function fetchItcReversalReport(projectId: string, buEventId: strin
 }
 
 export async function fetchItcReversalEvents(projectId: string) {
-  const { data } = await supabase.from('builder_itc_reversal_workings')
+  const { data, error } = await supabase.from('builder_itc_reversal_workings')
     .select('bu_event_id, completion_date, status').eq('project_id', projectId)
     .order('completion_date', { ascending: false });
+  if (error) throw error;
   return ((data || []) as unknown as { bu_event_id: string | null; completion_date: string; status: string }[])
     .filter((w) => !!w.bu_event_id) as { bu_event_id: string; completion_date: string; status: string }[];
 }
@@ -854,12 +877,14 @@ export interface Drc03RegisterLine {
 }
 
 export async function fetchDrc03Register(projectId: string): Promise<Drc03RegisterLine[]> {
-  const { data: units } = await supabase.from('builder_units').select('id, unit_no').eq('project_id', projectId);
+  const { data: units, error: unitsErr } = await supabase.from('builder_units').select('id, unit_no').eq('project_id', projectId);
+  if (unitsErr) throw unitsErr;
   const unitRows = (units || []) as { id: string; unit_no: string }[];
   if (!unitRows.length) return [];
   const noOf = new Map(unitRows.map((u) => [u.id, u.unit_no]));
-  const { data } = await supabase.from('builder_reclassifications').select('*')
+  const { data, error } = await supabase.from('builder_reclassifications').select('*')
     .in('unit_id', unitRows.map((u) => u.id)).order('triggered_on');
+  if (error) throw error;
   type R = Record<string, unknown>;
   return ((data || []) as R[]).map((r) => ({
     unitNo: noOf.get(r.unit_id as string) || '—',

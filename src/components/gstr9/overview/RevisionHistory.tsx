@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { History, Loader2, RefreshCw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -54,6 +55,8 @@ export const RevisionHistory: React.FC<{ className?: string; compact?: boolean }
     const t = setTimeout(() => void loadFirst.current(false), 400);
     return () => clearTimeout(t);
   }, [client.id, financialYear, sheet, lastSavedAt, period?.updated_at]);
+
+  useLiveChanges(['annual_return_docs', 'annual_return_periods', 'annual_return_payable_setoffs'], { clientId: client.id, fy: financialYear }, () => loadFirst.current(false));
 
   // Paging still runs on every row loaded; the rest of the screen reads only what this viewer may see.
   const visible = useMemo(() => (isStaff ? rows : rows.filter((r) => !hiddenFromClients(r))), [rows, isStaff]);

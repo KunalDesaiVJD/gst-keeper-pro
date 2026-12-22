@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { APPROVAL_TABLES } from '@/lib/live/approvalTables';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useNavigate } from 'react-router-dom';
 import { CheckCheck } from 'lucide-react';
 import { SectionCard, KpiTile } from '@/components/gstr9/ui';
@@ -21,11 +23,8 @@ const ApprovalsDashboardTile: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(), 120_000);
-    return () => window.clearInterval(t);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveChanges(APPROVAL_TABLES, { minGapMs: 5_000 }, async () => { setC(countToDecide(await loadApprovalInbox())); });
 
   if (!c) return null;
   const open = () => navigate('/approvals');

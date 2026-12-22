@@ -7,7 +7,7 @@
 // failure says what went wrong with its one fix, and the sync log is a tab.
 import React, { useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { RefreshCw, X } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -101,6 +101,7 @@ const CompanyListDesktop: React.FC = () => {
     queryKey: ['client-fail-runs', failing.map((f) => `${f.client.id}:${f.lastSuccessAt}`).join(',')],
     enabled: health.isSuccess,
     queryFn: () => loadFailureRuns(failing),
+    placeholderData: keepPreviousData,
   });
 
   const startedAt = sync.started?.at ?? pollFrom;
@@ -270,7 +271,7 @@ const CompanyListDesktop: React.FC = () => {
               </div>
             ) : undefined}
           >
-            {health.error ? (
+            {health.isLoadingError ? (
               <Note tone="warn">Couldn't load the clients: {health.error instanceof Error ? health.error.message : String(health.error)}{' '}
                 <Button variant="link" className="h-auto p-0 text-xs" onClick={() => health.refetch()}>Retry</Button></Note>
             ) : health.isLoading ? (

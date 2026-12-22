@@ -13,6 +13,7 @@ import { Download, MoreHorizontal } from 'lucide-react';
 import {
   ActionBar, ActionSheet, ChipRow, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList, type SheetGroup, type SheetItem,
 } from '@/components/phone';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { useAuth } from '@/contexts/AuthContext';
 import { useStaffList } from '@/hooks/useStaffList';
 import {
@@ -67,7 +68,7 @@ export const MattersPhone: React.FC = () => {
         { key: 'open', label: 'Open', count: open.length }, { key: 'mine', label: 'Mine' }, { key: 'overdue', label: 'Overdue' },
         { key: 'hearing7', label: 'Hearing in 7d' }, { key: 'appeal30', label: 'Appeal in 30d' }, { key: 'closed', label: 'Closed' }, { key: 'all', label: 'All' },
       ]} />
-      {list.error ? <PhoneError what="the matters" error={list.error} onRetry={() => list.refetch()} /> : null}
+      {list.isLoadingError ? <PhoneError what="the matters" error={list.error} onRetry={() => list.refetch()} /> : null}
       {list.isLoading ? <SkeletonList rows={6} /> : (
         <>
           <div className="grid grid-cols-2 gap-2.5">
@@ -108,6 +109,7 @@ export const MatterPhone: React.FC = () => {
   const [hearing, setHearing] = useState<MatterHearing | null>(null);
   const q = useQuery({ queryKey: ['matter-workspace', id], queryFn: () => loadMatterWorkspace(id), enabled: !!id, retry: (n, e) => !(e instanceof MatterNotFound) && n < 2 });
   const ws = q.data;
+  useNoticesLive(ws?.matter.client_id);
   const reload = () => {
     qc.invalidateQueries({ queryKey: ['matter-workspace', id] });
     qc.invalidateQueries({ queryKey: ['matter-list'] });
@@ -115,7 +117,7 @@ export const MatterPhone: React.FC = () => {
     qc.invalidateQueries({ queryKey: ['notice-hearings'] });
   };
   if (q.isLoading) return <PhonePage title="Matter" back="/litigation"><SkeletonList rows={6} /></PhonePage>;
-  if (q.error || !ws) {
+  if (q.isLoadingError || !ws) {
     return <PhonePage title="Matter" back="/litigation"><PhoneError what="the matter" error={q.error} onRetry={q.error instanceof MatterNotFound ? undefined : () => q.refetch()} /></PhonePage>;
   }
   const m = ws.matter;
@@ -289,7 +291,7 @@ export const LitigationMisPhone: React.FC = () => {
   const data = useMemo(() => (list.data && extras.data ? buildMisData(list.data, extras.data) : undefined), [list.data, extras.data]);
   const filters = useMemo(() => readFilters(sp), [sp]);
   const r = useMemo(() => (data ? buildReport(data, filters) : null), [data, filters]);
-  const err = list.error ?? extras.error;
+  const err = (list.isLoadingError ? list.error : null) ?? (extras.isLoadingError ? extras.error : null);
   const pdf = async () => {
     if (!r) return;
     setBusy(true);

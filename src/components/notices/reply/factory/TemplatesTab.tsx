@@ -228,7 +228,7 @@ export const TemplatesTab: React.FC = () => {
           </Note>
         )}
 
-        {tq.error ? <LoadError what="the templates" error={tq.error} onRetry={() => tq.refetch()} />
+        {tq.isLoadingError ? <LoadError what="the templates" error={tq.error} onRetry={() => tq.refetch()} />
           : tq.isLoading ? <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
           : groups.length === 0 ? <EmptyBox>No template matches these filters.</EmptyBox>
           : (

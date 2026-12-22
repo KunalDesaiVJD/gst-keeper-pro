@@ -13,6 +13,7 @@ import { needsItcSrNo, saveRunningUpdateRemarks } from '@/lib/gstRunningUpdateWr
 import { ChipRow, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList } from '@/components/phone';
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer';
 import { Initials, Pill, rupee } from './common';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
 
 interface Update {
   id: string; client_id: string; client_name: string; update_effect_month: string; update_in_return: string; update_type: string;
@@ -31,10 +32,11 @@ const RunningUpdatePhone: React.FC = () => {
   const [client, setClient] = useState<string | null>(null);
   const [open, setOpen] = useState<Update | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     const { data, error } = await supabase.from('gst_running_updates')
       .select('id, client_id, update_effect_month, update_in_return, update_type, update_instructions_by, matter_brief, taxable_value, cgst, sgst, igst, interest, effect_month, remarks, itc_section, itc_sr_no, clients(name)')
       .order('created_at', { ascending: false });
+    if (error && quiet) throw error;
     if (error) { toast.error(`Could not load the update sheet: ${error.message}`); setRows([]); return; }
     setRows(((data ?? []) as Record<string, unknown>[]).map((d) => ({
       id: d.id as string, client_id: d.client_id as string, client_name: ((d.clients as { name?: string } | null)?.name) ?? '',
@@ -45,6 +47,12 @@ const RunningUpdatePhone: React.FC = () => {
     })));
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['gst_running_updates', 'clients'], {}, async (e) => {
+    await load(true);
+    if (e.reset || e.changes.some((c) => c.table === 'gst_running_updates')) noteLiveUpdate(e, 'GST update sheet');
+  });
+  // The open correction as the database holds it now (null once it is deleted).
+  const openNow = open ? (rows ?? []).find((u) => u.id === open.id) ?? null : null;
 
   const filtered = useMemo(() => (rows ?? []).filter((u) => filter === 'all' || (filter === 'given' ? given(u) : !given(u))), [rows, filter]);
   const groups = useMemo(() => {
@@ -98,7 +106,7 @@ const RunningUpdatePhone: React.FC = () => {
           <p className="px-1 text-xs text-muted-foreground">New corrections are added on the desktop.</p>
         </>
       )}
-      <CorrectionSheet row={open} canEdit={canEdit} onClose={() => setOpen(null)} onSave={async (u, remarks) => {
+      <CorrectionSheet row={openNow ?? open} deleted={!!open && !openNow} canEdit={canEdit} onClose={() => setOpen(null)} onSave={async (u, remarks) => {
         await saveRunningUpdateRemarks(u, remarks, user?.id ?? null);
         toast.success(remarks.trim() ? 'Effect given recorded.' : 'Marked pending again.');
         await load();
@@ -107,10 +115,20 @@ const RunningUpdatePhone: React.FC = () => {
   );
 };
 
-const CorrectionSheet: React.FC<{ row: Update | null; canEdit: boolean; onClose: () => void; onSave: (u: Update, remarks: string) => Promise<void> }> = ({ row, canEdit, onClose, onSave }) => {
+const CorrectionSheet: React.FC<{ row: Update | null; deleted: boolean; canEdit: boolean; onClose: () => void; onSave: (u: Update, remarks: string) => Promise<void> }> = ({ row, deleted, canEdit, onClose, onSave }) => {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setText(row?.remarks ?? ''); }, [row]);
+  // The remarks the text was written over: another person's change to them is
+  // taken while nothing is typed here, else shown next to the typing.
+  const [from, setFrom] = useState({ id: '', remarks: '' });
+  const id = row?.id ?? '';
+  const saved = row?.remarks ?? '';
+  useEffect(() => {
+    if (id === from.id && saved === from.remarks) return;
+    if (id !== from.id || text === from.remarks) { setText(saved); setFrom({ id, remarks: saved }); }
+    else if (text === saved) setFrom({ id, remarks: saved });
+  }, [id, saved, from, text]);
+  const theirs = id && id === from.id && saved !== from.remarks && text !== from.remarks ? saved : null;
   const blocked = row ? needsItcSrNo({ ...row, remarks: text }) : false;
   return (
     <Drawer shouldScaleBackground={false} open={!!row} onOpenChange={(o) => { if (!o && !busy) onClose(); }}>
@@ -132,11 +150,21 @@ const CorrectionSheet: React.FC<{ row: Update | null; canEdit: boolean; onClose:
               Instruction and remarks {canEdit ? '(written = effect given)' : ''}
               <textarea value={text} onChange={(e) => setText(e.target.value)} readOnly={!canEdit} rows={4} className="rounded-xl border border-input bg-card px-3 py-2 text-[15px] font-normal" />
             </label>
+            {deleted ? <p role="alert" className="rounded-xl bg-warning/10 px-3.5 py-2.5 text-[13px]">Someone deleted this correction, so it can no longer be saved.</p> : null}
+            {theirs !== null && !deleted ? (
+              <div role="alert" className="flex flex-col gap-2 rounded-xl bg-warning/10 px-3.5 py-2.5 text-[13px]">
+                <p>Someone else changed these remarks to: <b className="font-semibold">{theirs || 'blank'}</b>. Your typing is kept.</p>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => { setText(theirs); setFrom({ id, remarks: theirs }); }} className="h-11 flex-1 rounded-xl border border-input bg-card font-semibold">Take theirs</button>
+                  <button type="button" onClick={() => setFrom({ id, remarks: theirs })} className="h-11 flex-1 rounded-xl border border-input bg-card font-semibold">Keep mine</button>
+                </div>
+              </div>
+            ) : null}
             {blocked ? <p className="text-[13px] text-destructive">This type needs its ITC Sr No: pick it on the desktop first.</p> : null}
             {canEdit ? (
               <div className="flex gap-2.5">
                 <button type="button" disabled={busy} onClick={onClose} className="h-12 flex-1 rounded-xl border border-input bg-card text-base font-semibold">Cancel</button>
-                <button type="button" disabled={busy || blocked || text.trim() === row.remarks.trim()} onClick={async () => {
+                <button type="button" disabled={busy || blocked || deleted || theirs !== null || text.trim() === row.remarks.trim()} onClick={async () => {
                   setBusy(true);
                   try { await onSave(row, text); onClose(); } catch (e) { toast.error((e as Error).message, { duration: 10000 }); } finally { setBusy(false); }
                 }} className="h-12 flex-1 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useDevice } from '@/lib/device';
 import RcmPhone from '@/pages/phone/monthly/RcmPhone';
 import { Badge } from '@/components/gstr9/badge';
@@ -33,6 +33,11 @@ import { exportRCMToPDF } from '@/utils/rcmPdfExport';
 import GSTPortalLink from '@/components/clients/GSTPortalLink';
 import GenericVersionHistoryDialog, { GenericVersion } from '@/components/dialogs/GenericVersionHistoryDialog';
 import * as XLSX from 'xlsx';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { EditConflicts, type EditConflict } from '@/components/live/EditConflicts';
+import { doubledHeads, mergeRcm, planRcm, rcmConflictRows, rcmUnsaved, takeRcm, type RcmBase, type RcmSheetRow } from '@/lib/rcmSheet';
+import { readRcm, snapshotRcm, writeRcm } from '@/lib/rcmWrites';
 
 interface Client {
   id: string;
@@ -48,24 +53,11 @@ interface RCMMaster {
   supply_type: string;
 }
 
-interface RCMMonthlyData {
-  [month: string]: number;
-}
+type RCMDataRow = RcmSheetRow;
 
-interface RCMDataRow {
-  id?: string;
-  master_id?: string;
-  particulars: string;
-  rate: string;
-  supply_type: string;
-  monthlyValues: RCMMonthlyData;
-  isNew?: boolean;
-}
-
-interface LockedMonth {
-  month: string;
-  is_locked: boolean;
-}
+/** The grid: what is on screen, the year as last read, and the figures waiting for a choice. */
+interface Grid { rows: RCMDataRow[]; base: RcmBase; open: ReadonlySet<string> }
+const EMPTY_GRID: Grid = { rows: [], base: { rows: [], refs: new Map() }, open: new Set() };
 
 const MONTHS_ORDER = ['Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar'];
 const QUARTER_END_MONTHS = ['Jun', 'Sep', 'Dec', 'Mar']; // Q1 ends Jun, Q2 ends Sep, Q3 ends Dec, Q4 ends Mar
@@ -126,12 +118,20 @@ const RCMSummaryDesktop: React.FC = () => {
   const [financialYears] = useState<string[]>(generateFinancialYears());
   const [months, setMonths] = useState<string[]>([]);
   const [masters, setMasters] = useState<RCMMaster[]>([]);
-  const [data, setData] = useState<RCMDataRow[]>([]);
-  const [originalData, setOriginalData] = useState<RCMDataRow[]>([]);
+  const [grid, setGrid] = useState<Grid>(EMPTY_GRID);
+  const gridRef = useRef(grid);
+  const putGrid = useCallback((next: Partial<Grid>) => { gridRef.current = { ...gridRef.current, ...next }; setGrid(gridRef.current); }, []);
+  const data = grid.rows;
+  const loadedKey = useRef('');
+  const loadSeq = useRef(0);
+  const savingRef = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
-  const [lockedMonths, setLockedMonths] = useState<Set<string>>(new Set());
+  const hasChanges = useMemo(() => rcmUnsaved(grid.base, grid.rows), [grid]);
+  const [filedMonths, setFiledMonths] = useState<Set<string>>(new Set());
+  // Months unlocked on this screen, for the client shown ("client|month").
+  const [unlockedHere, setUnlockedHere] = useState<Set<string>>(new Set());
+  const lockedMonths = useMemo(() => new Set([...filedMonths].filter((m) => !unlockedHere.has(`${selectedClient}|${m}`))), [filedMonths, unlockedHere, selectedClient]);
   const [showAddMaster, setShowAddMaster] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [versions, setVersions] = useState<GenericVersion[]>([]);
@@ -168,33 +168,32 @@ const RCMSummaryDesktop: React.FC = () => {
   }, [financialYear, isQuarterlyClient]);
 
   // Fetch clients
-  useEffect(() => {
-    const fetchClients = async () => {
-      let query = supabase
-        .from('clients')
-        .select('id, name, gstin, registration_type')
-        .order('name');
-      
-      // For client users, match by their client id
-      if (user && !isStaff) {
-        query = query.eq('id', user.id);
-      }
+  const fetchClients = useCallback(async (quiet = false) => {
+    let query = supabase
+      .from('clients')
+      .select('id, name, gstin, registration_type')
+      .order('name');
 
-      const { data, error } = await query;
+    // For client users, match by their client id
+    if (user && !isStaff) {
+      query = query.eq('id', user.id);
+    }
 
-      if (error) {
-        toast.error('Failed to fetch clients');
-        return;
-      }
+    const { data, error } = await query;
 
-      setClients(data || []);
+    if (error) {
+      if (quiet) throw error;
+      toast.error('Failed to fetch clients');
+      return;
+    }
 
-      if (!isStaff && data && data.length > 0 && !selectedClient) {
-        setSelectedClient(data[0].id);
-      }
-    };
-    fetchClients();
+    setClients(data || []);
+
+    if (!isStaff && data && data.length > 0 && !selectedClient) {
+      setSelectedClient(data[0].id);
+    }
   }, [isStaff, user, selectedClient, setSelectedClient]);
+  useEffect(() => { void fetchClients(); }, [fetchClients]);
 
   // Update selected client data
   useEffect(() => {
@@ -203,7 +202,7 @@ const RCMSummaryDesktop: React.FC = () => {
   }, [selectedClient, clients]);
 
   // Fetch masters
-  const fetchMasters = useCallback(async () => {
+  const fetchMasters = useCallback(async (quiet = false) => {
     const { data, error } = await supabase
       .from('rcm_masters')
       .select('*')
@@ -211,6 +210,7 @@ const RCMSummaryDesktop: React.FC = () => {
       .order('expense_name');
 
     if (error) {
+      if (quiet) throw error;
       toast.error('Failed to fetch masters');
       return;
     }
@@ -223,7 +223,9 @@ const RCMSummaryDesktop: React.FC = () => {
   }, [fetchMasters]);
 
   // Fetch locked months from filing_status (when GSTR-3B or GSTR-3B (Q) is Filed)
-  const fetchLockedMonths = useCallback(async () => {
+  const lockSeq = useRef(0);
+  const fetchLockedMonths = useCallback(async (quiet = false) => {
+    const seq = ++lockSeq.current;
     if (!selectedClient || !months.length) return;
 
     const filingMonths = months.map(m => convertToFilingMonth(m));
@@ -236,7 +238,9 @@ const RCMSummaryDesktop: React.FC = () => {
       .in('return_type', ['GSTR-3B', 'GSTR-3B (Q)'])
       .in('period_month', filingMonths);
 
+    if (seq !== lockSeq.current) return;
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching filing status:', error);
       return;
     }
@@ -255,66 +259,48 @@ const RCMSummaryDesktop: React.FC = () => {
       }
     });
 
-    setLockedMonths(locked);
+    setFiledMonths(locked);
   }, [selectedClient, months]);
 
   useEffect(() => {
     fetchLockedMonths();
   }, [fetchLockedMonths]);
 
-  // Fetch RCM data for selected client and FY - grouped by particulars with monthly values
-  const fetchData = useCallback(async () => {
-    if (!selectedClient || !financialYear) return;
-
-    setIsLoading(true);
+  // The year as saved. The first read of a client and year fills the grid; a
+  // later one is joined with what is typed here (src/lib/rcmSheet.ts).
+  const fetchData = useCallback(async (o: { quiet?: boolean; fresh?: boolean } = {}): Promise<{ changed: boolean; conflicts: boolean } | null> => {
+    if (!selectedClient || !financialYear) return null;
+    const seq = ++loadSeq.current;
+    if (!o.quiet) setIsLoading(true);
     try {
-      const { data: rcmData, error } = await supabase
-        .from('rcm_data')
-        .select('*')
-        .eq('client_id', selectedClient)
-        .eq('financial_year', financialYear)
-        .order('particulars');
-
-      if (error) throw error;
-
-      // Group data by particulars - each row has monthly values
-      const groupedData: { [key: string]: RCMDataRow } = {};
-
-      (rcmData || []).forEach((row) => {
-        const key = row.particulars;
-        if (!groupedData[key]) {
-          groupedData[key] = {
-            id: row.id,
-            master_id: row.master_id || undefined,
-            particulars: row.particulars,
-            rate: row.rate,
-            supply_type: row.supply_type,
-            monthlyValues: {},
-          };
-        }
-        // Store the taxable value for each month
-        if (row.month && row.taxable_value) {
-          groupedData[key].monthlyValues[row.month] = Number(row.taxable_value) || 0;
-        }
-      });
-
-      const formattedData = Object.values(groupedData);
-      setData(formattedData);
-      setOriginalData(JSON.parse(JSON.stringify(formattedData)));
-      setHasChanges(false);
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to fetch RCM data');
+      const read = await readRcm(selectedClient, financialYear);
+      if (seq !== loadSeq.current) return null; // a later read answers
+      const key = `${selectedClient}|${financialYear}`;
+      if (o.fresh || loadedKey.current !== key) {
+        loadedKey.current = key;
+        putGrid({ rows: read.rows, base: read, open: new Set() });
+        return { changed: false, conflicts: false };
+      }
+      const m = mergeRcm(gridRef.current.base, gridRef.current.rows, read, gridRef.current.open);
+      putGrid({ rows: m.rows, base: read, open: m.conflicts });
+      return { changed: m.changed, conflicts: m.conflicts.size > 0 };
+    } catch (error) {
+      if (o.quiet) throw error;
+      toast.error((error as Error).message || 'Failed to fetch RCM data');
+      return null;
     } finally {
-      setIsLoading(false);
+      if (seq === loadSeq.current) setIsLoading(false);
     }
-  }, [selectedClient, financialYear]);
+  }, [selectedClient, financialYear, putGrid]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData({ fresh: true });
   }, [fetchData]);
 
   // Fetch versions for RCM Summary
+  const versionSeq = useRef(0);
   const fetchVersions = useCallback(async () => {
+    const seq = ++versionSeq.current;
     if (!selectedClient || !financialYear) {
       setVersions([]);
       return;
@@ -367,6 +353,7 @@ const RCMSummaryDesktop: React.FC = () => {
         restoredFromVersionId: v.restored_from_version_id,
       }));
 
+      if (seq !== versionSeq.current) return;
       setVersions(formattedVersions);
       
       // Set last saved by from latest version
@@ -392,42 +379,43 @@ const RCMSummaryDesktop: React.FC = () => {
     }
   }, [selectedClient, financialYear, fetchVersions]);
 
-  // Track changes
-  useEffect(() => {
-    const hasDataChanged = JSON.stringify(data) !== JSON.stringify(originalData);
-    setHasChanges(hasDataChanged);
-  }, [data, originalData]);
+  // Another person's change to this year, its filed months or the masters.
+  useLiveChanges(['rcm_data', 'rcm_versions', 'rcm_masters', 'filing_status', 'clients'], { clientId: selectedClient, fy: financialYear }, async (e) => {
+    if (savingRef.current) throw new Error('RCM Summary is being saved; read again after it.');
+    const [r] = await Promise.all([
+      touched(e, 'rcm_data') ? fetchData({ quiet: true }) : null,
+      touched(e, 'rcm_versions', 'rcm_data') ? fetchVersions() : null,
+      touched(e, 'rcm_masters') ? fetchMasters(true) : null,
+      touched(e, 'filing_status') ? fetchLockedMonths(true) : null,
+      touched(e, 'clients') ? fetchClients(true) : null,
+    ]);
+    if (r?.changed && !r.conflicts) noteLiveUpdate(only(e, 'rcm_data'), 'RCM Summary');
+  });
 
-  const handleDataChange = (newData: RCMDataRow[]) => {
-    setData(newData);
+  const conflicts = useMemo<EditConflict[]>(() => rcmConflictRows(grid.rows, grid.base, grid.open).map((c) => ({
+    key: c.key,
+    title: `${c.head}, ${c.month}`,
+    fields: [{ label: 'Taxable value', mine: c.mine.toLocaleString('en-IN'), theirs: c.theirs.toLocaleString('en-IN') }],
+  })), [grid]);
+  const settle = (key: string, mine: boolean) => {
+    const { rows, base, open } = gridRef.current;
+    putGrid({ rows: mine ? rows : takeRcm(rows, base, key), open: new Set([...open].filter((k) => k !== key)) });
   };
 
-  // GST calculation helper
-  const calculateGST = (taxableValue: number, rate: string, supplyType: string) => {
-    const baseRate = rate.includes('18') ? 18 : 5;
-    const isInterstate = supplyType === 'interstate';
+  const handleDataChange = (newData: RCMDataRow[]) => {
+    putGrid({ rows: newData });
+  };
 
-    if (isInterstate) {
-      return {
-        cgst_2_5: 0,
-        cgst_9: 0,
-        sgst_2_5: 0,
-        sgst_9: 0,
-        igst_5: baseRate === 5 ? taxableValue * 0.05 : 0,
-        igst_18: baseRate === 18 ? taxableValue * 0.18 : 0,
-      };
-    } else {
-      const halfRate = baseRate / 2;
-      const gstAmount = (taxableValue * halfRate) / 100;
-      return {
-        cgst_2_5: baseRate === 5 ? gstAmount : 0,
-        cgst_9: baseRate === 18 ? gstAmount : 0,
-        sgst_2_5: baseRate === 5 ? gstAmount : 0,
-        sgst_9: baseRate === 18 ? gstAmount : 0,
-        igst_5: 0,
-        igst_18: 0,
-      };
+  /** Writes the difference between what was read and `rows`, then reads the year back and keeps its version. */
+  const writeAndSnapshot = async (rows: readonly RCMDataRow[], base: RcmBase, version: { action: 'SAVE' | 'RESTORE'; restoredFrom?: string }) => {
+    const who = { clientId: selectedClient, fy: financialYear, userId: user?.id ?? null };
+    const stale = await writeRcm({ ...who, locked: lockedMonths }, planRcm(base, rows));
+    try {
+      await snapshotRcm({ ...who, ...version }, (await readRcm(selectedClient, financialYear)).rows);
+    } catch (versionError) {
+      console.error('Error saving version:', versionError);
     }
+    return stale;
   };
 
   const handleSave = async () => {
@@ -435,92 +423,33 @@ const RCMSummaryDesktop: React.FC = () => {
       toast.error('Please select a client and financial year');
       return;
     }
+    const doubled = doubledHeads(gridRef.current.rows);
+    if (doubled.length) {
+      toast.error(`${doubled.join(', ')} is entered on more than one line. Put its figures on one line, then save.`);
+      return;
+    }
 
     setIsSaving(true);
+    savingRef.current = true;
     try {
-      // Delete all existing data for this client/FY and re-insert
-      const { error: deleteError } = await supabase
-        .from('rcm_data')
-        .delete()
-        .eq('client_id', selectedClient)
-        .eq('financial_year', financialYear);
-
-      if (deleteError) throw deleteError;
-
-      // Insert new data - one row per particulars/month combination
-      const insertData: any[] = [];
-
-      for (const row of data) {
-        for (const month of months) {
-          const taxableValue = row.monthlyValues[month] || 0;
-          if (taxableValue > 0) {
-            const gstValues = calculateGST(taxableValue, row.rate, row.supply_type);
-            const isMonthLocked = lockedMonths.has(month);
-            insertData.push({
-              client_id: selectedClient,
-              financial_year: financialYear,
-              month: month,
-              particulars: row.particulars,
-              rate: row.rate,
-              supply_type: row.supply_type,
-              master_id: row.master_id,
-              taxable_value: taxableValue,
-              is_locked: isMonthLocked,
-              ...gstValues,
-              updated_by: user?.id,
-              updated_at: new Date().toISOString(),
-            });
-          }
-        }
+      // What others saved meanwhile comes in first; a figure both changed waits for a choice.
+      const r = await fetchData({ quiet: true });
+      if (!r) return; // another client or year was opened
+      if (gridRef.current.open.size) {
+        toast.warning('Nothing was saved yet: someone else changed a figure you are editing. Choose which value to keep above the table, then save.');
+        return;
       }
-
-      if (insertData.length > 0) {
-        const { error: insertError } = await supabase.from('rcm_data').insert(insertData);
-        if (insertError) throw insertError;
-      }
-
-      // Save version snapshot
-      try {
-        // Get current max version
-        const { data: maxVersionData } = await supabase
-          .from('rcm_versions')
-          .select('version_number')
-          .eq('client_id', selectedClient)
-          .eq('financial_year', financialYear)
-          .order('version_number', { ascending: false })
-          .limit(1);
-
-        const nextVersion = (maxVersionData?.[0]?.version_number || 0) + 1;
-
-        // Mark all existing versions as not current
-        await supabase
-          .from('rcm_versions')
-          .update({ is_current: false })
-          .eq('client_id', selectedClient)
-          .eq('financial_year', financialYear);
-
-        // Insert new version
-        await supabase.from('rcm_versions').insert([{
-          client_id: selectedClient,
-          financial_year: financialYear,
-          version_number: nextVersion,
-          version_data: JSON.parse(JSON.stringify({ rcmData: data })),
-          updated_by: user?.id,
-          updated_at: new Date().toISOString(),
-          is_current: true,
-          action_type: 'SAVE',
-        }]);
-
-        fetchVersions();
-      } catch (versionError) {
-        console.error('Error saving version:', versionError);
-      }
-
-      toast.success('RCM data saved successfully');
-      fetchData();
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to save RCM data');
+      const stale = await writeAndSnapshot(gridRef.current.rows, gridRef.current.base, { action: 'SAVE' });
+      await fetchData({ quiet: true });
+      void fetchVersions();
+      if (stale) toast.warning(`${stale} figure(s) were changed by someone else at the same moment and were not saved. Check them and save again.`);
+      else toast.success('RCM data saved successfully');
+    } catch (error) {
+      toast.error((error as Error).message || 'Failed to save RCM data');
+      // Part of it may be saved: read what the database holds, typing kept.
+      await fetchData({ quiet: true }).catch(() => undefined);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -544,12 +473,7 @@ const RCMSummaryDesktop: React.FC = () => {
 
       if (error) throw error;
 
-      // Remove from lockedMonths set
-      setLockedMonths(prev => {
-        const newSet = new Set(prev);
-        newSet.delete(month);
-        return newSet;
-      });
+      setUnlockedHere(prev => new Set(prev).add(`${selectedClient}|${month}`));
 
       toast.success(`${month} unlocked successfully`);
     } catch (error: any) {
@@ -588,72 +512,11 @@ const RCMSummaryDesktop: React.FC = () => {
         return;
       }
 
-      // Delete existing data
-      await supabase
-        .from('rcm_data')
-        .delete()
-        .eq('client_id', selectedClient)
-        .eq('financial_year', financialYear);
-
-      // Insert restored data
-      const insertData: any[] = [];
-      for (const row of versionData.rcmData) {
-        for (const month of months) {
-          const taxableValue = row.monthlyValues[month] || 0;
-          if (taxableValue > 0) {
-            const gstValues = calculateGST(taxableValue, row.rate, row.supply_type);
-            insertData.push({
-              client_id: selectedClient,
-              financial_year: financialYear,
-              month: month,
-              particulars: row.particulars,
-              rate: row.rate,
-              supply_type: row.supply_type,
-              master_id: row.master_id,
-              taxable_value: taxableValue,
-              ...gstValues,
-              updated_by: user?.id,
-              updated_at: new Date().toISOString(),
-            });
-          }
-        }
-      }
-
-      if (insertData.length > 0) {
-        await supabase.from('rcm_data').insert(insertData);
-      }
-
-      // Save restore version snapshot
-      const { data: maxVersionData } = await supabase
-        .from('rcm_versions')
-        .select('version_number')
-        .eq('client_id', selectedClient)
-        .eq('financial_year', financialYear)
-        .order('version_number', { ascending: false })
-        .limit(1);
-
-      const nextVersion = (maxVersionData?.[0]?.version_number || 0) + 1;
-
-      await supabase
-        .from('rcm_versions')
-        .update({ is_current: false })
-        .eq('client_id', selectedClient)
-        .eq('financial_year', financialYear);
-
-      await supabase.from('rcm_versions').insert([{
-        client_id: selectedClient,
-        financial_year: financialYear,
-        version_number: nextVersion,
-        version_data: JSON.parse(JSON.stringify(versionData)),
-        updated_by: user?.id,
-        updated_at: new Date().toISOString(),
-        is_current: true,
-        action_type: 'RESTORE',
-        restored_from_version_id: version.id,
-      }]);
-
+      // Written against the year as it is now, so an error on the way never empties it.
+      const stale = await writeAndSnapshot(versionData.rcmData, await readRcm(selectedClient, financialYear), { action: 'RESTORE', restoredFrom: version.id });
+      if (stale) toast.warning(`${stale} figure(s) were changed by someone else while restoring and were left as they are.`);
       toast.success(`Restored to version ${version.versionNumber}`);
-      fetchData();
+      void fetchData({ fresh: true });
       fetchVersions();
       setShowVersionHistory(false);
     } catch (error: any) {
@@ -850,6 +713,8 @@ const RCMSummaryDesktop: React.FC = () => {
         />
       )}
 
+      <EditConflicts conflicts={conflicts} onKeep={(k) => settle(k, true)} onTake={(k) => settle(k, false)} />
+
       {/* Main table */}
       <TableCard
         title={selectedClientData
@@ -963,7 +828,7 @@ const RCMSummaryDesktop: React.FC = () => {
           module="RCM Summary"
           clientId={selectedClient}
           clientName={selectedClientData.name}
-          onCleared={fetchData}
+          onCleared={() => void fetchData({ fresh: true })}
         />
       )}
     </div>

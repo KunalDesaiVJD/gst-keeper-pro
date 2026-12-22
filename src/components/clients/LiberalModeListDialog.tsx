@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { toast } from 'sonner';
 import { ArrowLeftRight, ListChecks, Loader2, Search } from 'lucide-react';
 
@@ -48,18 +49,24 @@ const LiberalModeListDialog: React.FC<{ triggerClassName?: string }> = ({ trigge
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
 
-  const load = async () => {
-    setError(null);
-    setLast(null);
-    setRows(null);
+  // quiet: a live refresh while the pop-up is open (the lists and the Undo stay; a failed read throws).
+  const load = async (quiet = false) => {
+    if (!quiet) {
+      setError(null);
+      setLast(null);
+      setRows(null);
+    }
     const cols = 'id, name, gstin, liberal_2b_reconciliation, cancellation_date, inactive_at_hand';
     const withStamp = await supabase.from('clients').select(`${cols}, liberal_changed_at, liberal_changed_by_name`).order('name');
     if (!withStamp.error) { setRows((withStamp.data || []) as Row[]); return; }
     // A database without the stamp columns still lists the modes.
     const plain = await supabase.from('clients').select(cols).order('name');
+    if (quiet && plain.error) throw plain.error;
     if (plain.error) { setError(plain.error.message); return; }
     setRows((plain.data || []) as Row[]);
   };
+
+  useLiveChanges(['clients', 'client_liberal_log'], { enabled: open }, () => load(true));
 
   // One switch: guarded on the mode the list shows, so a client someone else
   // switched meanwhile is not flipped back; the stamp (who) rides on the same

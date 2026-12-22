@@ -211,12 +211,12 @@ const NoticesSettingsDesktop: React.FC = () => {
             </>
           ) : undefined}
           bodyClassName="px-0 pb-0"
-          footer={!q.isLoading && !q.error ? (
+          footer={!q.isLoading && !q.isLoadingError ? (
             <>Showing {shown.length.toLocaleString('en-IN')} of {rows.length.toLocaleString('en-IN')} · a client we do not handle leaves every notice list and tile.
               {!canEdit && ' Changing these needs the permission to add and edit clients.'}</>
           ) : undefined}
         >
-          {q.isLoading ? <div className="px-4 pb-4"><Skeleton className="h-64 w-full" /></div> : q.error ? <p className="px-4 pb-4 text-sm text-destructive-strong">Could not load the clients: {(q.error as Error).message}</p> : (
+          {q.isLoading ? <div className="px-4 pb-4"><Skeleton className="h-64 w-full" /></div> : q.isLoadingError ? <p className="px-4 pb-4 text-sm text-destructive-strong">Could not load the clients: {(q.error as Error).message}</p> : (
             <div className={cn(WS_TABLE_WRAP, 'max-h-[70vh] rounded-none border-x-0 border-b-0')}>
               <table className={WS_TABLE}>
                 <thead><tr>

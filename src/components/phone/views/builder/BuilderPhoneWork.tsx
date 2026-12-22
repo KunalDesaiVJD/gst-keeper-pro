@@ -5,7 +5,7 @@
 // checked by the database), the corrections made, and the TDR / FSI working.
 // Receipts, postings, sends for confirmation and the FSI consent trail are
 // entered on the desktop, where the unit's rate test and the posting run.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarCheck, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -14,6 +14,8 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { isAgreementCleared, overrideAgreementValue, type AgreementConfirmStatus } from '@/lib/builderAgreementConfirmData';
 import { fetchFsiWorking, type FsiWorkingReport } from '@/lib/builderReportData';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { sameValue } from '@/lib/liveForm';
 import { prettyPeriodLabel } from '@/utils/builderLedger';
 import {
   loadPhoneAdjustments, loadPhoneBookings, loadPhoneBuEvents, type PhoneAdjustments, type PhoneBooking, type PhoneBuEvent, type PhoneBuEventUnit, type PhoneReceipt,
@@ -39,8 +41,21 @@ export const BuilderBookingsPhone: React.FC<{ projectId: string }> = ({ projectI
   const [receipt, setReceipt] = useState<PhoneReceipt | null>(null);
   useEffect(() => {
     if (!units) return;
-    loadPhoneBookings(units.map((u) => u.id)).then(setData).catch((e) => { toast.error(`Could not load bookings: ${(e as Error).message}`); setData({ bookings: [], receipts: [] }); });
+    let live = true;
+    loadPhoneBookings(units.map((u) => u.id)).then((d) => { if (live) setData(d); }).catch((e) => {
+      if (!live) return;
+      toast.error(`Could not load bookings: ${(e as Error).message}`);
+      setData((was) => was ?? { bookings: [], receipts: [] });
+    });
+    return () => { live = false; };
   }, [units]);
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
+  useLiveChanges(['builder_bookings', 'builder_receipts'], { enabled: !!units, minGapMs: 3000 }, async () => {
+    if (!units) return;
+    const now = await loadPhoneBookings(units.map((u) => u.id));
+    if (unitsRef.current === units) setData((was) => (sameValue(was, now) ? was : now));
+  });
   const booked = useMemo(() => {
     if (!units || !data) return [];
     const live = new Map<string, PhoneBooking>();
@@ -124,8 +139,17 @@ export const BuilderBuEventsPhone: React.FC<{ projectId: string }> = ({ projectI
   const [eventId, setEventId] = useState<string | null>(null);
   const [chip, setChip] = useState('all');
   const [accept, setAccept] = useState<PhoneBuEventUnit | null>(null);
-  const load = useCallback(() => loadPhoneBuEvents(projectId).then(setData).catch((e) => { toast.error(`Could not load BU events: ${(e as Error).message}`); }), [projectId]);
+  const idRef = useRef(projectId);
+  idRef.current = projectId;
+  const read = useCallback(async () => {
+    const now = await loadPhoneBuEvents(projectId);
+    if (idRef.current === projectId) setData((was) => (sameValue(was, now) ? was : now));
+  }, [projectId]);
+  const load = useCallback(() => read().catch((e) => { toast.error(`Could not load BU events: ${(e as Error).message}`); }), [read]);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges([
+    'builder_bu_events', 'builder_bu_event_units', 'builder_bu_agreement_confirmations', 'builder_bu_confirm_requests', 'builder_bu_confirm_answer_history',
+  ], { minGapMs: 3000 }, () => read());
   const unitNo = useMemo(() => new Map((units ?? []).map((u) => [u.id, u.unit_no])), [units]);
   const statusOf = (evId: string, unit: string): AgreementConfirmStatus['status'] =>
     data?.confirmations[evId]?.find((c) => c.unitId === unit)?.status ?? 'NOT_SENT';
@@ -233,8 +257,18 @@ export const BuilderAdjustmentsPhone: React.FC<{ projectId: string }> = ({ proje
   const [tab, setTab] = useState('reclass');
   useEffect(() => {
     if (!units) return;
-    loadPhoneAdjustments(projectId, units.map((u) => u.id)).then(setData).catch((e) => toast.error(`Could not load: ${(e as Error).message}`));
+    let live = true;
+    loadPhoneAdjustments(projectId, units.map((u) => u.id)).then((d) => { if (live) setData(d); })
+      .catch((e) => { if (live) toast.error(`Could not load: ${(e as Error).message}`); });
+    return () => { live = false; };
   }, [projectId, units]);
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
+  useLiveChanges(['builder_reclassifications', 'builder_bounce_reversals', 'builder_credit_notes', 'builder_cancellations'], { enabled: !!units, minGapMs: 3000 }, async () => {
+    if (!units) return;
+    const now = await loadPhoneAdjustments(projectId, units.map((u) => u.id));
+    if (unitsRef.current === units) setData((was) => (sameValue(was, now) ? was : now));
+  });
   const unitNo = new Map((units ?? []).map((u) => [u.id, u.unit_no]));
   return (
     <PhonePage title="Adjustments" back={`/builder-projects/${projectId}`}>
@@ -274,7 +308,14 @@ export const BuilderAdjustmentsPhone: React.FC<{ projectId: string }> = ({ proje
 export const BuilderFsiPhone: React.FC<{ projectId: string }> = ({ projectId }) => {
   const { project } = useProject(projectId);
   const [r, setR] = useState<FsiWorkingReport | null>(null);
-  useEffect(() => { fetchFsiWorking(projectId).then(setR).catch((e) => toast.error(`Could not load: ${(e as Error).message}`)); }, [projectId]);
+  const idRef = useRef(projectId);
+  idRef.current = projectId;
+  const read = useCallback(async () => {
+    const now = await fetchFsiWorking(projectId);
+    if (idRef.current === projectId) setR((was) => (sameValue(was, now) ? was : now));
+  }, [projectId]);
+  useEffect(() => { read().catch((e) => toast.error(`Could not load: ${(e as Error).message}`)); }, [read]);
+  useLiveChanges(['builder_fsi_workings', 'builder_fsi_consents', 'builder_bu_events'], { minGapMs: 3000 }, () => read());
   return (
     <PhonePage title="TDR / FSI" back={`/builder-projects/${projectId}`}>
       {project ? <p className="-mt-1 text-[13px] text-muted-foreground">{project.name} · reverse charge, 3.1(d)</p> : null}

@@ -2,7 +2,7 @@
 // projects with the 15% RREP test (testRrep, the desktop's own), one project
 // with its units, and the client's setup as read. Units are added, edited and
 // imported in bulk on the desktop; on the phone they are looked up.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building, CalendarCheck, ChevronDown, FileSpreadsheet, FolderDown, Landmark, Layers, Settings2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,6 +10,9 @@ import {
   ChipRow, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, SkeletonList, TableCard,
 } from '@/components/phone';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { LIVE_TABLES } from '@/lib/live/tables';
+import { keepRows, sameValue } from '@/lib/liveForm';
 import { useClient } from '@/contexts/ClientContext';
 import { useMonth } from '@/contexts/MonthContext';
 import { fetchBuilderClients, fetchPeriodReport, type PeriodReport } from '@/lib/builderReportData';
@@ -28,6 +31,11 @@ export function useBuilderClient(): { clients: BClient[] | null; client: BClient
   const { selectedClientId, setSelectedClientId } = useClient();
   const [clients, setClients] = useState<BClient[] | null>(null);
   useEffect(() => { void fetchBuilderClients().then(setClients).catch(() => setClients([])); }, []);
+  // A builder client added or renamed by someone else.
+  useLiveChanges(['clients'], { minGapMs: 15_000 }, async () => {
+    const now = await fetchBuilderClients();
+    setClients((was) => keepRows(was, now));
+  });
   const client = clients?.find((c) => c.id === selectedClientId) ?? null;
   return { clients, client, setClient: setSelectedClientId };
 }
@@ -59,11 +67,20 @@ const classWord = (p: PhoneProject): { word: string; tone: Tone } => {
 
 function useProjects(clientId: string | null) {
   const [projects, setProjects] = useState<PhoneProject[] | null>(null);
+  const idRef = useRef(clientId);
+  idRef.current = clientId;
   useEffect(() => {
     if (!clientId) { setProjects([]); return; }
     setProjects(null);
-    loadPhoneProjects(clientId).then(setProjects).catch((e) => { toast.error(`Could not load projects: ${(e as Error).message}`); setProjects([]); });
+    const current = () => idRef.current === clientId;
+    loadPhoneProjects(clientId).then((p) => { if (current()) setProjects(p); })
+      .catch((e) => { if (current()) { toast.error(`Could not load projects: ${(e as Error).message}`); setProjects([]); } });
   }, [clientId]);
+  useLiveChanges(['builder_projects', 'builder_units'], { clientId: clientId ?? undefined, enabled: !!clientId, minGapMs: 4000 }, async () => {
+    if (!clientId) return;
+    const now = await loadPhoneProjects(clientId);
+    if (idRef.current === clientId) setProjects((was) => keepRows(was, now));
+  });
   return projects;
 }
 
@@ -89,8 +106,18 @@ export const BuilderHubPhone: React.FC = () => {
   useEffect(() => {
     setPeriod(null);
     if (!client || !selectedMonth) return;
-    fetchPeriodReport({ clientId: client.id, periodMonth: selectedMonth }).then(setPeriod).catch(() => setPeriod(null));
+    let live = true;
+    fetchPeriodReport({ clientId: client.id, periodMonth: selectedMonth }).then((r) => { if (live) setPeriod(r); }).catch(() => { if (live) setPeriod(null); });
+    return () => { live = false; };
   }, [client, selectedMonth]);
+  const shownFor = `${client?.id}|${selectedMonth}`;
+  const shownRef = useRef(shownFor);
+  shownRef.current = shownFor;
+  useLiveChanges(LIVE_TABLES.builder, { clientId: client?.id, enabled: !!client && !!selectedMonth, minGapMs: 8000 }, async () => {
+    if (!client || !selectedMonth) return;
+    const now = await fetchPeriodReport({ clientId: client.id, periodMonth: selectedMonth });
+    if (shownRef.current === shownFor) setPeriod((was) => (sameValue(was, now) ? was : now));
+  });
   const tiles = [
     { to: '/builder-projects', label: 'Projects', sub: 'Units, bookings, BU events, FSI', icon: <Layers className="h-5 w-5 text-primary" aria-hidden /> },
     { to: '/builder-returns', label: 'Returns', sub: 'This period into GSTR-1 and 3B', icon: <FileSpreadsheet className="h-5 w-5 text-primary" aria-hidden /> },
@@ -158,17 +185,28 @@ export const BuilderProjectsPhone: React.FC = () => {
 export function useProject(projectId: string | undefined) {
   const [project, setProject] = useState<PhoneProject | null | undefined>(undefined);
   const [units, setUnits] = useState<PhoneUnit[] | null>(null);
-  const reload = useCallback(async () => {
+  const idRef = useRef(projectId);
+  idRef.current = projectId;
+  /** quiet: another person's change; a failed read is thrown so it is tried again. */
+  const reload = useCallback(async (quiet = false) => {
     if (!projectId) return;
     try {
       const [p, u] = await Promise.all([loadPhoneProject(projectId), loadPhoneUnits(projectId)]);
-      setProject(p); setUnits(u);
+      if (idRef.current !== projectId) return;
+      setProject((was) => (sameValue(was, p) && was !== undefined ? was : p));
+      setUnits((was) => keepRows(was, u));
     } catch (e) {
+      if (quiet) throw e;
+      if (idRef.current !== projectId) return;
       toast.error(`Could not load the project: ${(e as Error).message}`);
       setProject(null); setUnits([]);
     }
   }, [projectId]);
   useEffect(() => { void reload(); }, [reload]);
+  useLiveChanges([
+    'builder_projects', 'builder_units', 'builder_bookings', 'builder_receipts', 'builder_invoices', 'builder_opening_balances',
+    'builder_credit_notes', 'builder_cancellations', 'builder_bounce_reversals',
+  ], { enabled: !!projectId, minGapMs: 4000 }, () => reload(true));
   return { project, units, reload };
 }
 
@@ -236,8 +274,18 @@ export const BuilderSetupPhone: React.FC = () => {
   const [s, setS] = useState<BuilderClientSettings | null>(null);
   useEffect(() => {
     setS(null);
-    if (client) void fetchBuilderSettings(client.id).then(setS).catch(() => setS(null));
+    if (!client) return;
+    let live = true;
+    void fetchBuilderSettings(client.id).then((r) => { if (live) setS(r); }).catch(() => { if (live) setS(null); });
+    return () => { live = false; };
   }, [client]);
+  const clientRef = useRef(client?.id);
+  clientRef.current = client?.id;
+  useLiveChanges(['builder_client_settings'], { clientId: client?.id, enabled: !!client }, async () => {
+    if (!client) return;
+    const now = await fetchBuilderSettings(client.id, true);
+    if (clientRef.current === client.id) setS((was) => (sameValue(was, now) ? was : now));
+  });
   return (
     <PhonePage title="Client setup" back="/builder">
       <BuilderClientChip clients={clients} client={client} onPick={setClient} />

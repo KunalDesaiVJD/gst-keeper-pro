@@ -143,7 +143,7 @@ const NoticeSummaryReportDesktop: React.FC = () => {
         </>
       )}
     >
-      {q.error ? (
+      {q.isLoadingError ? (
         <InfoBanner tone="warn" lead="Couldn't count the notices."
           action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => q.refetch()}>Retry</Button>}>
           {q.error instanceof Error ? q.error.message : String(q.error)}

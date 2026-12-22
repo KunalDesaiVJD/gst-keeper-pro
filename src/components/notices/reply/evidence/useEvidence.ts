@@ -18,6 +18,8 @@ export function useEvidence(noticeId: string, signature: string, onIssuesChanged
     queryFn: () => loadEvidence(noticeId),
     staleTime: 60_000,
     retry: 1,
+    // While the changed figures load, the same notice's evidence stays on screen (never another notice's).
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === noticeId ? prev : undefined),
   });
   const savedQ = useQuery({ queryKey: savedKey(noticeId), queryFn: () => loadSavedAnnexures(noticeId), enabled: !!q.data, retry: 1 });
   const saved: SavedAnnexure[] = useMemo(() => savedQ.data ?? q.data?.saved ?? [], [savedQ.data, q.data]);
@@ -28,7 +30,7 @@ export function useEvidence(noticeId: string, signature: string, onIssuesChanged
 
   useEffect(() => {
     const b = q.data;
-    if (!b) return;
+    if (!b || q.isPlaceholderData) return;
     const todo = b.cards.filter((c) => needsSave(c, saved) && !tried.current.has(`${c.key}|${c.hash}|${c.result.status}`));
     if (!todo.length) return;
     todo.forEach((c) => tried.current.add(`${c.key}|${c.hash}|${c.result.status}`));
@@ -41,7 +43,7 @@ export function useEvidence(noticeId: string, signature: string, onIssuesChanged
         if (r.touchedIssues) changed.current();
       })
       .finally(() => setAutoSaving(false));
-  }, [q.data, saved, qc, noticeId]);
+  }, [q.data, q.isPlaceholderData, saved, qc, noticeId]);
 
   return {
     ...q,

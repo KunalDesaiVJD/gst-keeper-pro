@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Check, ChevronDown, Loader2, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -42,7 +43,7 @@ const DirectFilingApprovalsPanel: React.FC<{
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showDecided, setShowDecided] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     try {
       const [p, d] = await Promise.all([fetchPendingDirectFilingApprovals(), fetchRecentDecidedDirectFilingApprovals(20)]);
       setPending(p);
@@ -57,6 +58,7 @@ const DirectFilingApprovalsPanel: React.FC<{
         setExtraClients(extra);
       }
     } catch (e) {
+      if (quiet) throw e;
       console.error('Error loading direct-filing approvals:', e);
       toast.error('Could not load direct-filing approval requests.');
     } finally {
@@ -65,6 +67,7 @@ const DirectFilingApprovalsPanel: React.FC<{
   }, [clientNames]);
 
   useEffect(() => { void load(); }, [load, refreshKey]);
+  useLiveChanges(['gstr1_direct_filing_approvals'], {}, () => load(true));
 
   const clientName = (id: string) => clientNames[id] || extraClients[id] || 'Unknown client';
   const userName = (id: string | null) => (id ? names[id] || 'Unknown' : '—');

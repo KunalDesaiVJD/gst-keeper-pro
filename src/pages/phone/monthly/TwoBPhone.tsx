@@ -10,7 +10,7 @@
 // the month's state from twob_month_state, the month's import lock). A
 // treatment change, Link & Reclaim, a re-import or a Liberal client's edit
 // stay on the desktop; pulls never start here.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -32,6 +32,8 @@ import {
 } from '@/components/phone';
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '@/components/ui/drawer';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { GSTR3B_GATE_TABLES } from '@/lib/gstr3bLive';
 import { ChooseClient, HeadsGrid, Pill, dayLabel, figure, rupee, usePhoneClient, whenLabel, type Tone } from './common';
 
 export type TwoBView = 'import' | 'reco' | 'suspended';
@@ -98,8 +100,10 @@ const ImportView: React.FC<{ clientId: string; month: string }> = ({ clientId, m
   const [expenseFor, setExpenseFor] = useState<Pending2B | null>(null);
   const [loadKey, setLoadKey] = useState(`${clientId}|${month}`);
 
-  const load = useCallback(async () => {
+  const seq = useRef(0);
+  const load = useCallback(async (quiet = false) => {
     const key = `${clientId}|${month}`;
+    const n = ++seq.current;
     setLoadKey(key);
     try {
       const [d, eligible, notes, b, r, st] = await Promise.all([
@@ -115,6 +119,7 @@ const ImportView: React.FC<{ clientId: string; month: string }> = ({ clientId, m
       ]);
       if (b.error) throw b.error;
       if (r.error) throw r.error;
+      if (n !== seq.current) return; // another month, or a newer read, answers
       setDocs(d.filter((x) => !x.reverse_charge));
       setCounted({
         igst: eligible.igst - notes.total.igst, cgst: eligible.cgst - notes.total.cgst, sgst: eligible.sgst - notes.total.sgst,
@@ -123,12 +128,19 @@ const ImportView: React.FC<{ clientId: string; month: string }> = ({ clientId, m
       setReclaims((r.data ?? []) as Pending2B[]);
       setState(st);
     } catch (e) {
+      if (quiet) throw e;
+      if (n !== seq.current) return;
       toast.error(`Could not load Import 2B: ${(e as Error).message}`);
       setDocs([]);
     }
   }, [clientId, month]);
 
   useEffect(() => { setDocs(null); void load(); }, [load]);
+  // Any month of the client: whether this one is a prior month depends on the later ones.
+  useLiveChanges(['twob_import_docs', 'bills_not_in_2b', 'bills_not_in_books', 'filing_status', 'twob_ever_filed'], { clientId, minGapMs: 5_000 }, async () => {
+    if (busy.size) throw new Error('A decision is being saved; read again after it.');
+    await load(true);
+  });
 
   const byAction = useMemo(() => {
     const m = new Map<string, { n: number; tax: number }>();
@@ -274,19 +286,22 @@ const RecoView: React.FC<{ clientId: string; month: string; liberal: boolean }> 
   const [side, setSide] = useState<'n2b' | 'nib'>('n2b');
   const [data, setData] = useState<{ n2b: LedgerRow[]; nib: LedgerRow[] } | null>(null);
   const [open, setOpen] = useState<LedgerRow | null>(null);
-  useEffect(() => {
-    let live = true;
-    setData(null);
-    Promise.all([
+  const seq = useRef(0);
+  const load = async (quiet: boolean) => {
+    const n = ++seq.current;
+    if (!quiet) setData(null);
+    const [a, b] = await Promise.all([
       supabase.from('bills_not_in_2b').select('id, date, supplier_name, supplier_invoice_number, taxable_value, input_igst, input_cgst, input_sgst, reversal_month, reclaim_month, reclaim_subtype, is_carried_forward').eq('client_id', clientId).eq('period_month', month).order('date'),
       supabase.from('bills_not_in_books').select('id, date, supplier_name, supplier_invoice_number, taxable_value, input_igst, input_cgst, input_sgst, book_entry_month, is_carried_forward').eq('client_id', clientId).eq('period_month', month).order('date'),
-    ]).then(([a, b]) => {
-      if (!live) return;
-      if (a.error || b.error) toast.error('Could not load the reconciliation.');
-      setData({ n2b: (a.data ?? []) as LedgerRow[], nib: (b.data ?? []) as LedgerRow[] });
-    });
-    return () => { live = false; };
-  }, [clientId, month]);
+    ]);
+    if (n !== seq.current) return;
+    if (quiet && (a.error || b.error)) throw a.error ?? b.error;
+    if (a.error || b.error) toast.error('Could not load the reconciliation.');
+    setData({ n2b: (a.data ?? []) as LedgerRow[], nib: (b.data ?? []) as LedgerRow[] });
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the client and month decide
+  useEffect(() => { void load(false); }, [clientId, month]);
+  useLiveChanges(['bills_not_in_2b', 'bills_not_in_books'], { clientId, period: month, minGapMs: 3_000 }, () => load(true));
 
   if (!data) return <SkeletonList rows={5} />;
   const sum = (rows: LedgerRow[]) => rows.reduce((t, r) => t + taxIn(r), 0);
@@ -383,20 +398,23 @@ export const GatePartCard: React.FC<{ name: string; part: GateRecoPart | undefin
 const SuspendedView: React.FC<{ clientId: string; month: string }> = ({ clientId, month }) => {
   const [gate, setGate] = useState<Gstr3bGateResult | null>(null);
   const [opening, setOpening] = useState<{ igst: number; cgst: number; sgst: number } | null>(null);
-  useEffect(() => {
-    let live = true;
-    setGate(null);
-    void Promise.all([
+  const seq = useRef(0);
+  const load = async (quiet: boolean) => {
+    const n = ++seq.current;
+    if (!quiet) setGate(null);
+    const [g, inputs] = await Promise.all([
       checkGstr3bPushGate(clientId, month),
-      readSuspendedRecoInputs(clientId, month).catch(() => null),
-    ]).then(([g, inputs]) => {
-      if (!live) return;
-      setGate(g);
-      const s = inputs?.suspended as Record<string, unknown> | null | undefined;
-      setOpening(s ? { igst: Number(s.opening_igst) || 0, cgst: Number(s.opening_cgst) || 0, sgst: Number(s.opening_sgst) || 0 } : null);
-    });
-    return () => { live = false; };
-  }, [clientId, month]);
+      readSuspendedRecoInputs(clientId, month).catch((e) => { if (quiet) throw e; return null; }),
+    ]);
+    if (n !== seq.current) return;
+    setGate(g);
+    const s = inputs?.suspended as Record<string, unknown> | null | undefined;
+    setOpening(s ? { igst: Number(s.opening_igst) || 0, cgst: Number(s.opening_cgst) || 0, sgst: Number(s.opening_sgst) || 0 } : null);
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the client and month decide
+  useEffect(() => { void load(false); }, [clientId, month]);
+  useLiveChanges(GSTR3B_GATE_TABLES, { clientId, period: month, minGapMs: 5_000 }, () => load(true));
+
   if (!gate) return <SkeletonList rows={4} />;
   const notPulled = gate.suspended?.status === 'not_pulled' || gate.suspended?.status === 'missing';
   return (

@@ -16,6 +16,7 @@ import { describeEvent } from '@/lib/noticeEventText';
 import { loadHiddenForms } from '@/lib/noticeTypes';
 import { stageLabel } from '@/lib/noticeStages';
 import { fmtAgo, fmtDate, fmtInrShort, sentenceCase } from '@/lib/noticeFormat';
+import { useLiveQueries } from '@/lib/live/useLive';
 import { cn } from '@/lib/utils';
 import { noticeCaseHref } from '@/lib/noticeCases';
 
@@ -172,10 +173,10 @@ function NotificationBell() {
     queryKey: ['notice-bell', userId],
     queryFn: () => loadBell(userId as string),
     enabled: !!userId,
-    // The sync and the sweep write events while the page is open.
-    refetchInterval: 120_000,
     staleTime: 30_000,
   });
+  // The sync writes one client after another for many minutes: every 20 seconds is enough.
+  useLiveQueries(['notice_events', 'matter_events', 'gst_notices', 'litigation_matters', 'notice_type_settings'], [['notice-bell']], { minGapMs: 20_000, enabled: !!userId });
   const items = useMemo(() => q.data ?? [], [q.data]);
   const isUnread = (it: BellItem) => !seenAt || it.at > seenAt;
   const unread = items.filter(isUnread).length;
@@ -227,7 +228,7 @@ function NotificationBell() {
         <div className="max-h-[26rem] overflow-y-auto">
           {q.isLoading ? (
             <p className="py-8 text-center text-xs text-muted-foreground">Loading…</p>
-          ) : q.error ? (
+          ) : q.isLoadingError ? (
             <div className="py-6 text-center text-xs text-muted-foreground">
               Couldn't load notifications.{' '}
               <button type="button" onClick={() => q.refetch()} className="inline-flex items-center gap-1 text-primary underline underline-offset-2">

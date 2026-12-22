@@ -14,6 +14,8 @@ import { daysBetween, istToday } from '@/lib/noticeFacts';
 import { dueWords, fmtDate, noticeTitle } from '@/lib/noticeFormat';
 import { downloadIcs } from '@/lib/noticeIcs';
 import { cn } from '@/lib/utils';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { useSaveClash } from '@/lib/live/useSaveClash';
 
 export const DEADLINE_LABELS: Record<string, string> = {
   reply_due: 'Reply due',
@@ -26,11 +28,20 @@ export const DEADLINE_LABELS: Record<string, string> = {
 };
 
 const OverrideButton: React.FC<{ d: Deadline; onDone: () => void }> = ({ d, onDone }) => {
+  // The form as opened: the clock may be recomputed or changed by someone else meanwhile.
+  const [loaded, setLoaded] = useState(d);
   const [date, setDate] = useState(d.deadline_date);
   const [note, setNote] = useState(d.notes ?? '');
   const [saving, setSaving] = useState(false);
+  const clash = useSaveClash();
+  const fill = (v: Deadline) => { setLoaded(v); setDate(v.deadline_date); setNote(v.notes ?? ''); };
+  const settle = (theirs: boolean) => {
+    const v = { ...loaded, ...clash.now } as Deadline;
+    if (theirs) fill(v); else setLoaded(v);
+    clash.clear();
+  };
   return (
-    <Popover>
+    <Popover onOpenChange={(o) => { if (o) { fill(d); clash.clear(); } }}>
       <PopoverTrigger asChild>
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={`Change the date of ${DEADLINE_LABELS[d.deadline_type] ?? d.deadline_type}`}><Pencil className="h-3.5 w-3.5" /></Button>
       </PopoverTrigger>
@@ -45,11 +56,12 @@ const OverrideButton: React.FC<{ d: Deadline; onDone: () => void }> = ({ d, onDo
           <Label htmlFor={`ovr-note-${d.id}`} className="text-xs">Why</Label>
           <Input id={`ovr-note-${d.id}`} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. order served on 12 Oct" className="h-8 text-xs" />
         </div>
+        <ChangedElsewhere clash={clash.clash} what="This clock" onLatest={() => settle(true)} onKeep={() => settle(false)} />
         <div className="flex justify-end">
-          <Button size="sm" className="h-8 text-xs" disabled={!date || saving} onClick={async () => {
+          <Button size="sm" className="h-8 text-xs" disabled={!date || saving || !!clash.clash} onClick={async () => {
             setSaving(true);
-            try { await overrideDeadline(d.id, date, note || null); toast.success('Date saved'); onDone(); }
-            catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+            try { await overrideDeadline(loaded, date, note || null); toast.success('Date saved'); onDone(); }
+            catch (e) { if (!clash.caught(e)) toast.error(e instanceof Error ? e.message : String(e)); }
             finally { setSaving(false); }
           }}>{saving && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />} Save</Button>
         </div>

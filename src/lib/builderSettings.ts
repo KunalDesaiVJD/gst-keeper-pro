@@ -93,13 +93,17 @@ export const FSI_TREATMENT_LABEL: Record<FsiTreatment, string> = {
   IGNORE: "Do not pay — requires the client's written instruction on file",
 };
 
-/** Settings for a client, falling back to defaults when none are saved yet. */
-export async function fetchBuilderSettings(clientId: string): Promise<BuilderClientSettings> {
-  const { data } = await supabase
+/**
+ * Settings for a client, falling back to defaults when none are saved yet.
+ * `strict` throws when the read itself fails, instead of taking the defaults.
+ */
+export async function fetchBuilderSettings(clientId: string, strict = false): Promise<BuilderClientSettings> {
+  const { data, error } = await supabase
     .from('builder_client_settings')
     .select('*')
     .eq('client_id', clientId)
     .maybeSingle();
+  if (strict && error) throw error;
   if (!data) return { client_id: clientId, ...DEFAULT_BUILDER_SETTINGS };
   return data as unknown as BuilderClientSettings;
 }

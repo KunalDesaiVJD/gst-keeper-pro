@@ -48,7 +48,7 @@ export const AuditLogCard: React.FC<{ rate: number }> = ({ rate }) => {
       description={`${TITLES[filter]}${q.data ? ` · ${plural(rows.length, 'call')} · ${fmtUsdInr(total, rate, 2)}` : ''}. Written by the database as each reading finishes; nobody can edit it from the app.`}
       actions={<FilterPill label="Show" allLabel="The last 100" value={filter === 'last' ? 'all' : filter} onChange={setFilter} options={[]}
         extraOptions={[{ value: 'today', label: 'Today' }, { value: 'month', label: 'This month' }]} />}>
-      {q.error ? <LoadError what="the audit log" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the audit log" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <Skeleton className="h-32 w-full" />
         : rows.length === 0 ? <EmptyBox>{filter === 'last' ? 'No call to the Claude API yet. Nothing has been sent.' : 'No call in this period.'}</EmptyBox>
         : (

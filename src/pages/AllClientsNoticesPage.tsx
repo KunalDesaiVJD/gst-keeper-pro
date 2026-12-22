@@ -113,7 +113,7 @@ const AllClientsNoticesDesktop: React.FC = () => {
   const heading = `${filterDef(params.filter).title}${client.data?.name ? ` · ${client.data.name}` : ''}`;
   const sc = showCounts.data;
   const tile = (key: ShowTile, label: string, hint: string, tone?: KpiRowItem['tone']): KpiRowItem => ({
-    key, label, hint, value: (sc?.[key] ?? 0).toLocaleString('en-IN'), loading: !sc && !showCounts.error,
+    key, label, hint, value: (sc?.[key] ?? 0).toLocaleString('en-IN'), loading: !sc && !showCounts.isLoadingError,
     tone: tone && (sc?.[key] ?? 0) > 0 ? tone : 'neutral',
     active: params.filter === key,
     // Picking the tile in force again shows every notice (Open) or goes back to Open.
@@ -163,7 +163,7 @@ const AllClientsNoticesDesktop: React.FC = () => {
         ) : undefined}
         footer={total > PAGE_SIZE ? <Pager page={params.page} pageSize={PAGE_SIZE} total={total} onPage={(p) => update({ page: p })} /> : undefined}
       >
-        {list.error ? (
+        {list.isLoadingError ? (
           <InfoBanner tone="warn" lead="Couldn't load the notices:"
             action={<Button variant="link" className="h-auto p-0 text-sm" onClick={() => list.refetch()}>Retry</Button>}>
             {list.error instanceof Error ? list.error.message : String(list.error)}

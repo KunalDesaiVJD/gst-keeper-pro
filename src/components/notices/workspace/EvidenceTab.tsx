@@ -57,7 +57,7 @@ const EvidenceWorkings: React.FC<{ ws: Workspace; canEdit: boolean; onChanged: (
       </div>
     );
   }
-  if (ev.error || !ev.data) {
+  if (ev.isLoadingError || !ev.data) {
     return (
       <div className="space-y-2">
         <Note tone="warn">Couldn’t build the evidence: {ev.error instanceof Error ? ev.error.message : 'unknown error'}</Note>

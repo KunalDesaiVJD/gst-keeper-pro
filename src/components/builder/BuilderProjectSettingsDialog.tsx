@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -19,6 +19,9 @@ import { Loader2, Trash2 } from 'lucide-react';
 import { RREP_COMMERCIAL_THRESHOLD, formatPct, testRrep } from '@/utils/builderRates';
 import { CARPET_SCHEME_LABEL, type CarpetScheme } from '@/lib/gstr9/builderCarpet';
 import BuilderCarpetVersions from './BuilderCarpetVersions';
+import { useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate, useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 /**
  * The project-level election fields (metro, carpet-area source for the 15%
@@ -111,9 +114,31 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
+  // The row as last read, and the merge that keeps what is typed when someone
+  // else saves the project meanwhile (src/lib/liveForm.ts).
+  const saved = useRef<BuilderProjectFormRow | null>(project);
+  const live = useLiveForm(form, setForm);
+  const { loaded, arrived } = live;
+  const projectId = project?.id ?? null;
+  const projectRef = useRef(project);
+  projectRef.current = project;
+  const readAgain = async (who: string | null) => {
+    const { data, error } = await supabase.from('builder_projects').select('*').eq('id', projectId).maybeSingle();
+    if (error) throw error;
+    if (!data) return;
+    saved.current = data as unknown as BuilderProjectFormRow;
+    arrived(toForm(saved.current), who);
+  };
+  useLiveChanges(['builder_projects'], { clientId, enabled: open && !!projectId }, (e) => readAgain(whoChanged(e.changes)));
+
+  // Filled when the dialog opens or another project is chosen, never because
+  // the list behind it was read again: that would lose what is typed.
   useEffect(() => {
     if (!open) return;
-    if (project) { setForm(toForm(project)); return; }
+    const p = projectRef.current;
+    saved.current = p;
+    if (p) { loaded(toForm(p)); setForm(toForm(p)); return; }
+    loaded(null);
     // A new project starts from the client's own metro default (almost
     // always non-metro — Gujarat property) rather than a hardcoded false.
     (async () => {
@@ -122,7 +147,7 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
       const row = data as unknown as { default_is_metro: boolean } | null;
       setForm({ ...emptyForm, is_metro: row?.default_is_metro ?? false });
     })();
-  }, [open, project, clientId]);
+  }, [open, projectId, clientId, loaded]);
 
   const formRrep = useMemo(
     () => testRrep(
@@ -134,6 +159,7 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
 
   const handleSave = async () => {
     if (!form.name.trim()) { toast.error('Project name is required'); return; }
+    if (live.clash) { toast.error('Someone else changed this project. Choose at the top of the form first.'); return; }
     setIsSaving(true);
     try {
       const payload = {
@@ -154,10 +180,18 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
         itc_scheme: form.itc_scheme,
         commenced_on: form.commenced_on || null,
       };
-      const { error } = project
-        ? await supabase.from('builder_projects').update(payload).eq('id', project.id)
-        : await supabase.from('builder_projects').insert(payload);
-      if (error) throw error;
+      if (project) {
+        // Only what was changed here, and only while the project still holds what was loaded.
+        const row = { ...saved.current };
+        if (!await guardedUpdate('builder_projects', { id: project.id }, changedColumns(row, payload), row)) {
+          await readAgain(null);
+          toast.error(changedElsewhereMsg('this project'));
+          return;
+        }
+      } else {
+        const { error } = await supabase.from('builder_projects').insert(payload);
+        if (error) throw error;
+      }
       toast.success(project ? 'Project settings saved' : 'Project created');
       onOpenChange(false);
       await onSaved();
@@ -201,6 +235,7 @@ const BuilderProjectSettingsDialog: React.FC<Props> = ({
             The RERA project is the unit for the 15% test. BU permission can still arrive block by block.
           </DialogDescription>
         </DialogHeader>
+        <ChangedElsewhere clash={live.clash} what="This project" onLatest={live.takeLatest} onKeep={live.keepMine} />
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">

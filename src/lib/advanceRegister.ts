@@ -11,6 +11,7 @@
 // docs/ADVANCE_SETOFF_POSITIONS.md §2.
 
 import { supabase } from '@/integrations/supabase/client';
+import { deleteAsOpened, updateAsOpened } from '@/lib/guardedRow';
 import {
   keyOf, parseKey, zeroTax, addTax, subTax, isTaxZero, periodOrdinal, describeKey,
   type TaxAmount, type AdvanceKey,
@@ -44,6 +45,7 @@ export interface AdvanceReceipt {
   notes: string;
   created_by_name: string | null;
   created_at: string;
+  updated_at?: string | null;
 }
 
 export interface AdvanceAdjustment {
@@ -456,12 +458,14 @@ export interface RegisterData {
   adjustments: AdvanceAdjustment[];
 }
 
-export async function fetchRegister(clientId: string): Promise<RegisterData> {
+/** `strict`: a failed read throws, for a screen that reads again behind what it shows. */
+export async function fetchRegister(clientId: string, strict = false): Promise<RegisterData> {
   if (!clientId) return { receipts: [], adjustments: [] };
   const [rRes, aRes] = await Promise.all([
     supabase.from('advance_receipts' as never).select('*').eq('client_id', clientId).order('receipt_date', { ascending: true }),
     supabase.from('advance_adjustments' as never).select('*').eq('client_id', clientId),
   ]);
+  if (strict && (rRes.error || aRes.error)) throw rRes.error ?? aRes.error;
   // A missing table (migration not applied) degrades to an empty register,
   // which is exactly how every client without one already behaves.
   return {
@@ -482,21 +486,26 @@ export async function hasRegister(clientId: string): Promise<boolean> {
 export async function saveReceipt(
   receipt: Partial<AdvanceReceipt> & { client_id: string },
   actor: { id: string | null; name: string },
+  /** updated_at of the receipt as it was opened. */
+  was?: string | null,
 ): Promise<void> {
   const payload = {
     ...receipt,
     updated_at: new Date().toISOString(),
     ...(receipt.id ? {} : { created_by: actor.id, created_by_name: actor.name }),
   };
-  const { error } = receipt.id
-    ? await supabase.from('advance_receipts' as never).update(payload as never).eq('id', receipt.id)
-    : await supabase.from('advance_receipts' as never).insert(payload as never);
+  if (receipt.id) return updateAsOpened('advance_receipts', receipt.id, was, payload);
+  const { error } = await supabase.from('advance_receipts' as never).insert(payload as never);
   if (error) throw error;
 }
 
-export async function deleteReceipt(id: string): Promise<void> {
-  const { error } = await supabase.from('advance_receipts' as never).delete().eq('id', id);
-  if (error) throw error;
+/** Deletes a receipt with its set-offs, only as the person saw it: `legs` is how many set-offs were shown. */
+export async function deleteReceipt(receipt: AdvanceReceipt, legs: number): Promise<void> {
+  const { adjustments } = await fetchRegister(receipt.client_id, true);
+  if (effectiveLegs(adjustments).filter((a) => a.receipt_id === receipt.id).length !== legs) {
+    throw new Error('its set-offs were changed by someone else meanwhile. Look at them, then delete it if it should still go');
+  }
+  await deleteAsOpened('advance_receipts', receipt.id, receipt.updated_at);
 }
 
 export async function saveAdjustments(
@@ -506,10 +515,5 @@ export async function saveAdjustments(
   if (legs.length === 0) return;
   const rows = legs.map((l) => ({ ...l, created_by: actor.id, created_by_name: actor.name }));
   const { error } = await supabase.from('advance_adjustments' as never).insert(rows as never);
-  if (error) throw error;
-}
-
-export async function deleteAdjustment(id: string): Promise<void> {
-  const { error } = await supabase.from('advance_adjustments' as never).delete().eq('id', id);
   if (error) throw error;
 }

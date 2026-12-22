@@ -26,6 +26,10 @@ import { buildForPeriods, oneMonthPerYear } from '@/lib/reportPeriodMerge';
 import { describeJob } from '@/utils/gstr2aVs2bReports';
 import { importPortalEinvoiceExcel, type PortalEinvoiceExcel } from '@/lib/einvoiceYear/importExcel';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import { panSiblings } from '@/lib/reportPullPlans';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { reportTables, touchesReport, type BuiltFor } from '@/lib/live/reportLive';
+import type { DataChanged } from '@/components/reports/DataChangedLine';
 
 // Piloted on Notices/Refund/DRC-03 first (the categories that were actively
 // broken); ReportPreviewDialog works off any report's build() call, which
@@ -98,10 +102,10 @@ const ReportsPage: React.FC = () => {
   const queueRef = useRef<{ total: number; done: number } | null>(null);
   // Every built table carries when each source and month it reads was last
   // pulled (ReportTable.pulls), for the preview header and every export.
-  const withPulls = useCallback(async (report: ReportDefinition, table: ReportTable): Promise<ReportTable> => {
+  const withPulls = useCallback(async (report: ReportDefinition, table: ReportTable, clientId = selectedClientId, periods = selectedPeriods): Promise<ReportTable> => {
     if (!report.pull) return table;
     try {
-      const cov = await loadPullCoverage(report, { clientId: selectedClientId, periods: selectedPeriods });
+      const cov = await loadPullCoverage(report, { clientId, periods });
       return { ...table, pulls: coverageStamps(cov) };
     } catch (err) {
       console.warn('Could not read the last pulls', err);
@@ -109,11 +113,72 @@ const ReportsPage: React.FC = () => {
     }
   }, [selectedClientId, selectedPeriods]);
 
-  useEffect(() => {
-    supabase.from('clients').select('id, name, gstin').order('name').then(({ data }) => {
-      setClients((data || []) as ClientLite[]);
-    });
+  const loadClients = useCallback(async () => {
+    const { data } = await supabase.from('clients').select('id, name, gstin').order('name');
+    if (data) setClients(data as ClientLite[]);
   }, []);
+  useEffect(() => { void loadClients(); }, [loadClients]);
+  useLiveChanges(['clients'], { own: true, minGapMs: 10_000 }, loadClients);
+
+  // The report on screen never changes under the reader: when someone changes
+  // what it was built from, one line says so and offers Refresh, and only the
+  // "last pulled" stamps move (docs/LIVE_UPDATES.md). An export is the report as shown.
+  const [builtFor, setBuiltFor] = useState<(BuiltFor & { clientId: string | null }) | null>(null);
+  const [dataChanged, setDataChanged] = useState<DataChanged | null>(null);
+  const [freshPulls, setFreshPulls] = useState<ReportTable['pulls'] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const buildRef = useRef(0);
+  const markBuilding = useCallback((report: ReportDefinition, clientId: string | null, periods: string[]): number => {
+    const forClient = report.needs === 'client' || report.needs === 'client+month';
+    const n = ++buildRef.current;
+    setDataChanged(null);
+    setFreshPulls(null);
+    // A PAN report reads every GSTIN of the PAN; until they are known, any client's change counts.
+    const pan = report.pull?.scope === 'pan';
+    setBuiltFor({ report, clientId, periods, clientIds: forClient && clientId && !pan ? [clientId] : null });
+    if (pan && clientId) {
+      void panSiblings(clientId).then((ids) => {
+        if (buildRef.current === n) setBuiltFor((b) => (b ? { ...b, clientIds: [...new Set([clientId, ...ids])] } : b));
+      }).catch(() => undefined);
+    }
+    return n;
+  }, []);
+  const readTables = useMemo(() => (builtFor ? reportTables(builtFor.report) : []), [builtFor]);
+  useLiveChanges(readTables, {
+    enabled: readTables.length > 0 && (isPhoneLayout || previewOpen),
+    clientId: builtFor?.clientIds?.length === 1 ? builtFor.clientIds[0] : null, minGapMs: 15_000,
+  }, async (e) => {
+    const b = builtFor;
+    // This person's own Pull is already filling the open preview by itself.
+    if (!b || pollRef.current?.key === b.report.key) return;
+    const n = buildRef.current;
+    const hits = e.changes.filter((c) => touchesReport(c, b));
+    if (hits.length) setDataChanged((was) => ({ names: [...new Set([...(was?.names ?? []), ...hits.map((c) => c.by).filter((x): x is string => !!x)])] }));
+    if ((!hits.length && !e.reset) || !b.report.pull) return;
+    const now = coverageStamps(await loadPullCoverage(b.report, { clientId: b.clientId, periods: b.periods }));
+    if (buildRef.current !== n) return;
+    setFreshPulls(now);
+    // After a lost connection nobody says what changed: a pull that moved on does.
+    if (e.reset && previewTable?.pulls && JSON.stringify(previewTable.pulls) !== JSON.stringify(now)) setDataChanged((was) => was ?? { names: [] });
+  });
+  const handleRefresh = async () => {
+    const b = builtFor;
+    if (!b || refreshing) return;
+    setRefreshing(true);
+    const n = markBuilding(b.report, b.clientId, b.periods);
+    try {
+      const table = await withPulls(b.report, await buildForPeriods(b.report, b.periods, b.clientId), b.clientId, b.periods);
+      if (buildRef.current !== n) return;
+      setPreviewTable(table);
+      setPreviewError(null);
+    } catch (err) {
+      if (buildRef.current !== n) return;
+      setDataChanged((was) => was ?? { names: [] });
+      toast.error(`The report could not be built again: ${err instanceof Error ? err.message : 'unknown error'}. The earlier one is still shown.`);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Stop polling once the dialog is closed, or once it's showing a different
   // report than the one the poll was started for.
@@ -340,6 +405,8 @@ const ReportsPage: React.FC = () => {
           const table = await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId));
           setPreviewTable(table);
           setPreviewError(null);
+          setDataChanged(null);
+          setFreshPulls(null);
         } catch {
           // Not saved yet (or still genuinely empty) — try again next tick.
         }
@@ -414,15 +481,16 @@ const ReportsPage: React.FC = () => {
     setPreviewLoading(true);
     setPreviewError(null);
     setPreviewTable(null);
+    const n = markBuilding(report, selectedClientId, selectedPeriods);
     try {
       const table = await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId));
-      setPreviewTable(table);
+      if (buildRef.current === n) setPreviewTable(table);
     } catch (err) {
-      setPreviewError(err instanceof Error ? err.message : 'Unknown error');
+      if (buildRef.current === n) setPreviewError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
-      setPreviewLoading(false);
+      if (buildRef.current === n) setPreviewLoading(false);
     }
-  }, [selectedPeriods, selectedClientId, withPulls]);
+  }, [selectedPeriods, selectedClientId, withPulls, markBuilding]);
 
   const handleExportFromPreview = async (format: 'xlsx' | 'pdf') => {
     if (!previewTable || exportRefused()) return;
@@ -452,6 +520,7 @@ const ReportsPage: React.FC = () => {
       toast.success(said);
       setPreviewLoading(true);
       setPreviewError(null);
+      markBuilding(report, selectedClientId, selectedPeriods);
       try {
         setPreviewTable(await withPulls(report, await buildForPeriods(report, selectedPeriods, selectedClientId)));
       } catch (err) {
@@ -481,6 +550,7 @@ const ReportsPage: React.FC = () => {
         table={previewTable} tableKey={previewReport?.key ?? null}
         loading={previewLoading} error={previewError}
         exportBusy={previewExportBusy} onExport={(f) => void handleExportFromPreview(f)}
+        changed={dataChanged} onRefresh={() => void handleRefresh()} refreshing={refreshing}
       />
     );
   }
@@ -531,6 +601,10 @@ const ReportsPage: React.FC = () => {
         loading={previewLoading}
         error={previewError}
         table={previewTable}
+        pulls={freshPulls}
+        changed={dataChanged}
+        onRefresh={() => void handleRefresh()}
+        refreshing={refreshing}
         onExport={handleExportFromPreview}
         exportBusy={previewExportBusy}
         onUpload={handleUpload}

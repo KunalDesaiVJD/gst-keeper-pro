@@ -15,6 +15,7 @@ import {
 } from '@/lib/litigationData';
 import { fmtFy, fmtInrShort, noticeTitle } from '@/lib/noticeFormat';
 import { stageLabel, type StageKey } from '@/lib/noticeStages';
+import { useHeld } from '@/lib/live/useHeld';
 import type { NoticeRef } from './NoticeContext';
 
 /** The lifecycle a matter opened from this form usually has (a DRC-07 order is usually appealed). */
@@ -35,7 +36,9 @@ export const MatterDialog: React.FC<{
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onDone: () => void;
-}> = ({ notice, open, onOpenChange, onDone }) => {
+}> = ({ notice: liveNotice, open, onOpenChange, onDone }) => {
+  // The notice as it was when the form opened: a change made meanwhile never refills it.
+  const [notice] = useHeld(open && liveNotice.id, liveNotice);
   const { user } = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState<'new' | 'existing'>('new');

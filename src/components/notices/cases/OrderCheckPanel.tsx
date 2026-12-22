@@ -96,7 +96,7 @@ export const OrderCheckPanel: React.FC<{ clientId: string; caseKey: string; orde
           <Copy className="h-3.5 w-3.5" aria-hidden /> Copy grounds
         </Button>
       </> : undefined}>
-      {q.error ? <Note tone="warn">Couldn't read the order: {q.error instanceof Error ? q.error.message : String(q.error)}</Note>
+      {q.isLoadingError ? <Note tone="warn">Couldn't read the order: {q.error instanceof Error ? q.error.message : String(q.error)}</Note>
         : q.isLoading ? <Skeleton className="h-24 w-full" />
         : !q.data ? <Note tone="info">The order is not on record as a notice, so it cannot be checked here.</Note>
         : (

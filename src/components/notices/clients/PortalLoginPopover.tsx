@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useHeld } from '@/lib/live/useHeld';
 import { supabase } from '@/integrations/supabase/client';
 import { WS_BTN } from '@/components/workspace/theme';
 import { cleanPortalPassword, portalPasswordProblem } from '@/lib/portalPassword';
@@ -18,9 +19,10 @@ export const PortalLoginPopover: React.FC<{
   label: string;
   onSaved: (opts: { retry: boolean }) => void;
   align?: 'start' | 'center' | 'end';
-}> = ({ client, label, onSaved, align = 'end' }) => {
+}> = ({ client: liveClient, label, onSaved, align = 'end' }) => {
   const uid = useId();
   const [open, setOpen] = useState(false);
+  const [client] = useHeld(open && liveClient.id, liveClient);
   const [userId, setUserId] = useState(client.gst_user_id ?? '');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
@@ -29,7 +31,7 @@ export const PortalLoginPopover: React.FC<{
     if (!open) return;
     setUserId(client.gst_user_id ?? '');
     setPassword('');
-  }, [open, client.gst_user_id]);
+  }, [open, client.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const changed = userId.trim() !== (client.gst_user_id ?? '') || password !== '';
   const save = async () => {
@@ -37,13 +39,14 @@ export const PortalLoginPopover: React.FC<{
     const pwProblem = portalPasswordProblem(cleaned);
     if (pwProblem) { toast.error(pwProblem); return; }
     setSaving(true);
-    const patch: { gst_user_id: string | null; gst_password?: string } = { gst_user_id: userId.trim() || null };
+    const patch: { gst_user_id?: string | null; gst_password?: string } = {};
+    if (userId.trim() !== (client.gst_user_id ?? '')) patch.gst_user_id = userId.trim() || null;
     if (cleaned) patch.gst_password = cleaned;
     const { error } = await supabase.from('clients').update(patch).eq('id', client.id);
     setSaving(false);
     if (error) { toast.error(`Couldn't save the portal login: ${error.message}`); return; }
     setOpen(false);
-    const canRetry = !!patch.gst_user_id;
+    const canRetry = !!userId.trim();
     toast.success(`Portal login saved for ${client.name}.`, canRetry ? {
       action: { label: 'Sync now', onClick: () => onSaved({ retry: true }) },
     } : undefined);

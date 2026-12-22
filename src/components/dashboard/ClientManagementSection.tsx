@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/gstr9/badge';
@@ -38,13 +38,14 @@ const ClientManagementSection: React.FC = () => {
   const [clients, setClients] = useState<Client[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchClients = useCallback(async () => {
+  const fetchClients = useCallback(async (quiet = false) => {
     const { data, error } = await supabase
       .from('clients')
       .select('id, name, gstin, mobile, email, registration_type, selected_returns')
       .order('name');
     
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching clients:', error);
       toast.error('Failed to load clients');
       return;
@@ -55,21 +56,8 @@ const ClientManagementSection: React.FC = () => {
 
   useEffect(() => {
     fetchClients();
-
-    const channel = supabase
-      .channel('client-mgmt-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => {
-        fetchClients();
-      })
-      .subscribe();
-    // Realtime no longer delivers under the session-gated RLS: poll as well.
-    const stop = startLivePoll(fetchClients, LIVE_POLL.list);
-
-    return () => {
-      stop();
-      supabase.removeChannel(channel);
-    };
   }, [fetchClients]);
+  useLiveChanges(['clients', 'client_approval_log', 'staff_client_scope', 'staff_client_allotments'], { minGapMs: 5_000 }, () => fetchClients(true));
 
   const handleDeleteClient = async (id: string, name: string) => {
     const ok = await confirm({

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as XLSX from 'xlsx';
 import { History, FileSpreadsheet, RefreshCw, X, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,6 +18,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { cn } from '@/lib/utils';
 import { useDevice } from '@/lib/device';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { LIVE_TABLES, type LiveTable } from '@/lib/live/tables';
 import ChangeHistoryPhone from '@/pages/phone/admin/ChangeHistoryPhone';
 import {
   WS_BTN, WS_CONTROL, WS_FILTER_LABEL, WS_PAGE, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR,
@@ -79,6 +81,9 @@ const OP_BADGE: Record<string, 'success' | 'info' | 'destructive' | 'outline'> =
 const source = supabase as unknown as HistorySource;
 const allowanceSource = supabase as unknown as AllowanceSource;
 const deletedSource = supabase as unknown as DeletedClientSource;
+
+/** The tables this page shows that announce their changes. */
+const HISTORY_TABLES: readonly LiveTable[] = (Object.values(LIVE_TABLES).flat() as LiveTable[]).filter((t) => pageOfTable(t));
 
 const ChangeHistoryPage: React.FC = () => {
   const { canViewChangeHistory, canExportData } = useAuth();
@@ -146,6 +151,28 @@ const ChangeHistoryPage: React.FC = () => {
     queryFn: ({ pageParam }) => loadChangeHistory(source, queryFilters, pageParam),
     getNextPageParam: (last) => last.next ?? undefined,
   });
+  // Live while only the newest page is shown. With older pages loaded the list
+  // stays as it is being read, and a line offers the new changes instead.
+  const qc = useQueryClient();
+  const historyKey = ['change-history', queryFilters];
+  const keyText = JSON.stringify(queryFilters);
+  const [newer, setNewer] = useState<string | null>(null);
+  const hasNewer = newer === keyText;
+  const onFirstPage = (historyQ.data?.pages.length ?? 0) <= 1;
+  const liveTables = useMemo(
+    () => (filters.page ? HISTORY_TABLES.filter((t) => pageOfTable(t)?.key === filters.page) : HISTORY_TABLES), [filters.page]);
+  const readNewest = async () => {
+    const r = await historyQ.refetch();
+    if (r.error) throw r.error;
+    setNewer(null);
+  };
+  useLiveChanges(liveTables, { enabled: allowed && !!historyQ.data, clientId: queryFilters.clientId ?? undefined, own: true, minGapMs: 10000 }, async () => {
+    if (onFirstPage) await readNewest(); else setNewer(keyText);
+  });
+  const showNewer = () => {
+    qc.setQueryData(historyKey, (d: typeof historyQ.data) => (d ? { pages: d.pages.slice(0, 1), pageParams: d.pageParams.slice(0, 1) } : d));
+    void readNewest().catch((e) => toast.error('The new changes could not be read: ' + (e instanceof Error ? e.message : String(e))));
+  };
   const rows: HistoryRow[] = useMemo(() => (historyQ.data?.pages ?? []).flatMap((p) => p.rows), [historyQ.data]);
   const groups = useMemo(() => groupSavedTogether(rows), [rows]);
   // The allowances these rows were entered under, for the "manual (allowed by X: reason)" badge.
@@ -207,6 +234,7 @@ const ChangeHistoryPage: React.FC = () => {
         clientName={clientName} clients={clients} staff={staffQ.data ?? []}
         months={monthOptions().filter((m) => m.value !== ALL)}
         filters={filters} onFilters={setFilters} onClear={() => setParams(new URLSearchParams(), { replace: true })}
+        hasNewer={hasNewer} onShowNewer={showNewer}
         defaulted={!!defaulted} canExport={canExportData()} exporting={exporting} onExport={() => void handleExport()}
       />
     );
@@ -267,6 +295,13 @@ const ChangeHistoryPage: React.FC = () => {
       {historyQ.isError && (
         <InfoBanner tone="error" lead="Not loaded.">
           The change history could not be loaded: {historyQ.error instanceof Error ? historyQ.error.message : String(historyQ.error)}
+        </InfoBanner>
+      )}
+
+      {hasNewer && (
+        <InfoBanner tone="info">
+          New changes were made since this list was read.{' '}
+          <button type="button" className="font-semibold text-primary hover:underline" onClick={showNewer}>Show them</button>
         </InfoBanner>
       )}
 

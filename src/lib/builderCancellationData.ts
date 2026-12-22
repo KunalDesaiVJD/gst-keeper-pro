@@ -113,6 +113,13 @@ export interface CancelBookingResult {
  * one-shot flow.
  */
 export async function cancelBooking(params: CancelBookingParams): Promise<CancelBookingResult> {
+  // Someone else may have cancelled it since the screen loaded: never twice.
+  const { data: bk, error: bErr } = await supabase
+    .from('builder_bookings').select('status').eq('id', params.bookingId).maybeSingle();
+  if (bErr) throw bErr;
+  if (!bk || bk.status !== 'Active') {
+    throw new Error('This booking is no longer active: someone else has cancelled or removed it. Nothing was saved.');
+  }
   const { data: rcpts, error: rErr } = await supabase
     .from('builder_receipts')
     .select('id, consideration, rate_code, rate_pct, receipt_date, doc_no')

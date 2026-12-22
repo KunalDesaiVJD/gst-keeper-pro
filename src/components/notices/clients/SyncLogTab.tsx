@@ -206,7 +206,7 @@ export const SyncLogTab: React.FC<{ runs: SyncRun[]; runsLoading: boolean; names
           )}
           <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">{items.isLoading ? '…' : plural(total, 'line')}</span>
         </div>
-        {items.error ? (
+        {items.isLoadingError ? (
           <Note tone="warn">Couldn't load the log: {items.error instanceof Error ? items.error.message : String(items.error)}</Note>
         ) : items.isLoading ? <Skeleton className="h-40 w-full" /> : total === 0 ? (
           <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing in the log for these filters.</p>
@@ -264,7 +264,7 @@ export const SyncLogTab: React.FC<{ runs: SyncRun[]; runsLoading: boolean; names
             <Label htmlFor="sync-log-debug" className="text-xs font-normal">Show diagnostic rows</Label>
           </div>
         )}>
-        {messages.error ? (
+        {messages.isLoadingError ? (
           <Note tone="warn">Couldn't load the messages: {messages.error instanceof Error ? messages.error.message : String(messages.error)}</Note>
         ) : messages.isLoading ? <Skeleton className="h-24 w-full" /> : (messages.data?.total ?? 0) === 0 ? (
           <p className="text-xs text-muted-foreground">No messages{clientName ? ` for ${clientName}` : ''}.</p>

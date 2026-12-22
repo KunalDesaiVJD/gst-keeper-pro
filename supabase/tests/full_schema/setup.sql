@@ -128,3 +128,12 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- realtime.send (records the messages, sends nothing), as Supabase has it.
+CREATE SCHEMA IF NOT EXISTS realtime;
+CREATE TABLE IF NOT EXISTS realtime.messages (
+  id uuid DEFAULT gen_random_uuid(), payload jsonb, event text, topic text NOT NULL, private boolean,
+  extension text, inserted_at timestamptz DEFAULT now());
+CREATE OR REPLACE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true)
+RETURNS void LANGUAGE sql AS $$
+  INSERT INTO realtime.messages (payload, event, topic, private, extension) VALUES (payload, event, topic, private, 'broadcast') $$;

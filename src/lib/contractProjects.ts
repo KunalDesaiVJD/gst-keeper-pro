@@ -15,6 +15,7 @@
 // to prevent, arriving one RA bill at a time.
 
 import { supabase } from '@/integrations/supabase/client';
+import { deleteAsOpened, updateAsOpened } from '@/lib/guardedRow';
 import { periodOrdinal, type TaxAmount } from './advanceBalance';
 import {
   effectiveLegs, taxForRate,
@@ -47,6 +48,7 @@ export interface ContractProject {
   status: ProjectStatus;
   notes: string;
   created_at: string;
+  updated_at?: string | null;
 }
 
 export interface ContractRaBill {
@@ -65,6 +67,7 @@ export interface ContractRaBill {
   sgst: number;
   retention_held: number;
   notes: string;
+  updated_at?: string | null;
 }
 
 const num = (v: unknown): number => {
@@ -234,58 +237,55 @@ export function bgDaysRemaining(project: ContractProject, today = new Date()): n
 // Data access
 // ---------------------------------------------------------------------------
 
-export async function fetchProjects(clientId: string): Promise<ContractProject[]> {
+/** `strict`: a failed read throws, for a screen that reads again behind what it shows. */
+export async function fetchProjects(clientId: string, strict = false): Promise<ContractProject[]> {
   if (!clientId) return [];
   const { data, error } = await supabase
     .from('contract_projects' as never).select('*').eq('client_id', clientId).order('name');
-  if (error) return [];
+  if (error) { if (strict) throw error; return []; }
   return (data as unknown as ContractProject[]) || [];
 }
 
-export async function fetchRaBills(projectId: string): Promise<ContractRaBill[]> {
+export async function fetchRaBills(projectId: string, strict = false): Promise<ContractRaBill[]> {
   if (!projectId) return [];
   const { data, error } = await supabase
     .from('contract_ra_bills' as never).select('*').eq('project_id', projectId).order('bill_no');
-  if (error) return [];
+  if (error) { if (strict) throw error; return []; }
   return (data as unknown as ContractRaBill[]) || [];
 }
 
 export async function saveProject(
   project: Partial<ContractProject> & { client_id: string },
   actor: { id: string | null; name: string },
+  /** updated_at of the row as it was opened. */
+  was?: string | null,
 ): Promise<void> {
   const payload = {
     ...project,
     updated_at: new Date().toISOString(),
     ...(project.id ? {} : { created_by: actor.id, created_by_name: actor.name }),
   };
-  const { error } = project.id
-    ? await supabase.from('contract_projects' as never).update(payload as never).eq('id', project.id)
-    : await supabase.from('contract_projects' as never).insert(payload as never);
+  if (project.id) return updateAsOpened('contract_projects', project.id, was, payload);
+  const { error } = await supabase.from('contract_projects' as never).insert(payload as never);
   if (error) throw error;
 }
 
-export async function deleteProject(id: string): Promise<void> {
-  const { error } = await supabase.from('contract_projects' as never).delete().eq('id', id);
-  if (error) throw error;
-}
+export const deleteProject = (p: ContractProject): Promise<void> => deleteAsOpened('contract_projects', p.id, p.updated_at);
 
 export async function saveRaBill(
   bill: Partial<ContractRaBill> & { project_id: string; client_id: string },
   actor: { id: string | null; name: string },
+  /** updated_at of the row as it was opened. */
+  was?: string | null,
 ): Promise<void> {
   const payload = {
     ...bill,
     updated_at: new Date().toISOString(),
     ...(bill.id ? {} : { created_by: actor.id, created_by_name: actor.name }),
   };
-  const { error } = bill.id
-    ? await supabase.from('contract_ra_bills' as never).update(payload as never).eq('id', bill.id)
-    : await supabase.from('contract_ra_bills' as never).insert(payload as never);
+  if (bill.id) return updateAsOpened('contract_ra_bills', bill.id, was, payload);
+  const { error } = await supabase.from('contract_ra_bills' as never).insert(payload as never);
   if (error) throw error;
 }
 
-export async function deleteRaBill(id: string): Promise<void> {
-  const { error } = await supabase.from('contract_ra_bills' as never).delete().eq('id', id);
-  if (error) throw error;
-}
+export const deleteRaBill = (b: ContractRaBill): Promise<void> => deleteAsOpened('contract_ra_bills', b.id, b.updated_at);

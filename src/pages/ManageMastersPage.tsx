@@ -42,6 +42,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useDevice } from '@/lib/device';
 import MastersPhone from '@/pages/phone/admin/MastersPhone';
 import { cn } from '@/lib/utils';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate } from '@/lib/liveForm';
 
 interface RCMMaster {
   id: string;
@@ -101,8 +103,9 @@ const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false 
 
   const expenseNameInvalid = showValidation && !expenseName.trim();
 
-  const fetchMasters = useCallback(async () => {
-    setIsLoading(true);
+  // quiet: a live refresh (no spinner or message; a failed read throws and is tried again).
+  const fetchMasters = useCallback(async (quiet = false) => {
+    if (!quiet) setIsLoading(true);
     try {
       const { data, error } = await supabase
         .from('rcm_masters')
@@ -112,6 +115,7 @@ const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false 
       if (error) throw error;
       setMasters(data || []);
     } catch (error) {
+      if (quiet) throw error;
       toast.error('Failed to fetch masters: ' + (error as Error).message);
     } finally {
       setIsLoading(false);
@@ -119,8 +123,21 @@ const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false 
   }, []);
 
   useEffect(() => {
-    fetchMasters();
+    void fetchMasters();
   }, [fetchMasters]);
+  // The list follows; an open form keeps what is typed, and its save is
+  // refused when the master it opened was changed meanwhile.
+  useLiveChanges(['rcm_masters'], {}, async (e) => {
+    await fetchMasters(true);
+    noteLiveUpdate(e, 'RCM masters');
+  });
+  const refuseChanged = (m: RCMMaster) => {
+    toast.error(changedElsewhereMsg(m.expense_name));
+    setShowEditDialog(false);
+    setShowDeleteDialog(false);
+    resetForm();
+    void fetchMasters();
+  };
 
   const resetForm = () => {
     setExpenseName('');
@@ -170,17 +187,13 @@ const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false 
 
     setIsSubmitting(true);
     try {
-      const { error } = await supabase
-        .from('rcm_masters')
-        .update({
-          expense_name: expenseName.trim(),
-          rate,
-          supply_type: supplyType,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', selectedMaster.id);
-
-      if (error) throw error;
+      const held = selectedMaster as unknown as Record<string, unknown>;
+      const patch = changedColumns(held, { expense_name: expenseName.trim(), rate, supply_type: supplyType });
+      if (Object.keys(patch).length
+        && !(await guardedUpdate('rcm_masters', { id: selectedMaster.id }, patch, held, { updated_at: new Date().toISOString() }))) {
+        refuseChanged(selectedMaster);
+        return;
+      }
 
       toast.success('Master updated successfully');
       setShowEditDialog(false);
@@ -199,12 +212,10 @@ const ManageMastersPage: React.FC<ManageMastersPageProps> = ({ embedded = false 
     setIsSubmitting(true);
     try {
       // Soft delete by setting is_active to false
-      const { error } = await supabase
-        .from('rcm_masters')
-        .update({ is_active: false, updated_at: new Date().toISOString() })
-        .eq('id', selectedMaster.id);
-
-      if (error) throw error;
+      if (!(await guardedUpdate('rcm_masters', { id: selectedMaster.id }, { is_active: false }, { is_active: true }, { updated_at: new Date().toISOString() }))) {
+        refuseChanged(selectedMaster);
+        return;
+      }
 
       toast.success('Master deleted successfully');
       setShowDeleteDialog(false);

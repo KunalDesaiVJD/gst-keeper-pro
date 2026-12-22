@@ -8,6 +8,7 @@ import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, ShieldCheck, XCircle }
 import { SectionCard } from '@/components/gstr9/ui';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -35,10 +36,11 @@ export const OverrideApprovalsPanel: React.FC<{ onDecided?: () => void }> = ({ o
   const [busyId, setBusyId] = useState<string | null>(null);
   const canApprove = canApproveAdvanceOverride();
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Read again quietly when a request comes in or is decided; a note being typed is kept.
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     try {
-      const pending = await fetchPendingOverrides();
+      const pending = await fetchPendingOverrides(quiet);
       setRows(pending);
       const ids = Array.from(new Set(pending.map((r) => r.client_id)));
       if (ids.length) {
@@ -48,13 +50,15 @@ export const OverrideApprovalsPanel: React.FC<{ onDecided?: () => void }> = ({ o
         setNames(map);
       }
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load override requests: ${(e as Error).message}`);
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['advance_setoff_overrides'], { enabled: canApprove }, () => load(true));
 
   const decide = async (row: AdvanceOverride, decision: 'APPROVED' | 'REJECTED') => {
     const note = (notes[row.id] || '').trim();
@@ -82,6 +86,7 @@ export const OverrideApprovalsPanel: React.FC<{ onDecided?: () => void }> = ({ o
       onDecided?.();
     } catch (e) {
       toast.error(`Could not record the decision: ${(e as Error).message}`);
+      await load(true).catch(() => undefined);
     } finally {
       setBusyId(null);
     }
@@ -105,7 +110,7 @@ export const OverrideApprovalsPanel: React.FC<{ onDecided?: () => void }> = ({ o
       description={<>Filing stays blocked until one of these is approved. An approval authorises only the findings
         shown here — if the return changes afterwards it lapses and the block returns.</>}
       actions={
-        <Button variant="outline" size="sm" className={WS_BTN} onClick={load} disabled={loading}>
+        <Button variant="outline" size="sm" className={WS_BTN} onClick={() => void load()} disabled={loading}>
           {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh
         </Button>
       }

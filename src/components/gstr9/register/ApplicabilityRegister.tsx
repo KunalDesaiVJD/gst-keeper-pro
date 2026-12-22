@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { heldEdit } from '@/lib/live/heldEdit';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { CalendarClock, CloudDownload, Download, Info, Landmark, Loader2, Lock, MoreHorizontal, RefreshCw, Search, ShieldAlert, UserCheck, Users, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
@@ -225,9 +227,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   const entriesRef = useRef(entries);
   entriesRef.current = entries;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     const mine = ++seq.current;
-    setLoading(true);
+    if (!quiet) setLoading(true);
     try {
       const d = await loadRegister(financialYear);
       if (mine !== seq.current) return;
@@ -246,6 +248,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         ovrAt: t.override_at ?? null,
       }])));
     } catch (e) {
+      if (quiet) throw e;
       if (mine === seq.current) toast.error('Could not load the clients: ' + (e instanceof Error ? e.message : String(e)));
     } finally {
       if (mine === seq.current) setLoading(false);
@@ -253,6 +256,11 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
   }, [financialYear]);
 
   useEffect(() => { void load(); }, [load]);
+  // Someone else's sign-off, allotment, save or turnover (docs/LIVE_UPDATES.md); never under a box being typed in.
+  useLiveChanges(['annual_return_periods', 'annual_return_docs', 'client_annual_turnover', 'client_scheme_history', 'clients'], { fy: financialYear, minGapMs: 5_000 }, async () => {
+    while (heldEdit()) await new Promise((r) => setTimeout(r, 500));
+    await load(true);
+  });
 
   // What the GST portal last said about each client's GSTR-9 / 9C (read apart: a failure here never hides the register).
   const loadFilings = useCallback(async () => {
@@ -263,6 +271,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     }
   }, [financialYear]);
   useEffect(() => { setFilings(new Map()); void loadFilings(); }, [loadFilings]);
+  useLiveChanges(['gst_filed_returns'], { minGapMs: 15_000 }, async () => setFilings(await loadAnnualFilings(financialYear)));
   const pull = useAnnualStatusPull(financialYear, filings, loadFilings);
   const { pulling } = pull;
 

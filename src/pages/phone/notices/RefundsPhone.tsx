@@ -13,6 +13,7 @@ import { FileText } from 'lucide-react';
 import {
   ActionBar, ActionSheet, ChipRow, DeskOnlyNote, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList, type SheetGroup,
 } from '@/components/phone';
+import { useNoticesLive } from '@/lib/live/noticesLive';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useRefundLedger, useDrc03Ledger, periodText as drcPeriod, type Drc03Row, type RefundRow } from '@/components/notices/reports/ledgerData';
@@ -79,7 +80,7 @@ export const RefundsPhone: React.FC = () => {
       <SearchField value={q} onChange={setQ} placeholder="Client, ARN, type or status" />
       <ChipRow label="Show" value={show} onChange={setShow}
         chips={SHOW_CHIPS.map((c) => ({ key: c.key, label: c.label, count: c.key === 'all' ? base.length : count(c.key) }))} />
-      {ledger.error ? <PhoneError what="the refunds" error={ledger.error} onRetry={() => ledger.refetch()} /> : null}
+      {ledger.isLoadingError ? <PhoneError what="the refunds" error={ledger.error} onRetry={() => ledger.refetch()} /> : null}
       {ledger.isLoading ? <SkeletonList rows={6} /> : (
         <>
           <div className="grid grid-cols-2 gap-2.5">
@@ -113,13 +114,14 @@ export const RefundsPhone: React.FC = () => {
 // ── One refund ─────────────────────────────────────────────────────────────
 export const RefundPhone: React.FC = () => {
   const { clientId = '', arn = '' } = useParams<{ clientId: string; arn: string }>();
+  useNoticesLive(clientId);
   const ledger = useRefundLedger(clientId);
   const r = useMemo(() => (ledger.data ?? []).find((x) => x.fact.arn === arn) ?? null, [ledger.data, arn]);
   if (ledger.isLoading) return <PhonePage title="Refund" back="/refunds-all"><SkeletonList rows={6} /></PhonePage>;
-  if (ledger.error || !r) {
+  if (ledger.isLoadingError || !r) {
     return (
       <PhonePage title="Refund" back="/refunds-all">
-        {ledger.error ? <PhoneError what="the refund" error={ledger.error} onRetry={() => ledger.refetch()} />
+        {ledger.isLoadingError ? <PhoneError what="the refund" error={ledger.error} onRetry={() => ledger.refetch()} />
           : <EmptyState title={`No refund ${arn} on record`} body="It may belong to another client, or not be fetched yet." />}
       </PhonePage>
     );
@@ -221,7 +223,7 @@ const RefundBodyPhone: React.FC<{ r: RefundRow }> = ({ r }) => {
       ) : (
         <>
           {!r.hasFolder ? <EmptyState title="Portal folder not fetched" body="It fills in at the client's next refund fetch, from the desktop." /> : null}
-          {history.isLoading ? <SkeletonList rows={4} /> : history.error ? <PhoneError what="the history" error={history.error} onRetry={() => history.refetch()} /> : null}
+          {history.isLoading ? <SkeletonList rows={4} /> : history.isLoadingError ? <PhoneError what="the history" error={history.error} onRetry={() => history.refetch()} /> : null}
           {(history.data ?? []).length > 0 ? (
             <ListGroup label="History on the portal">
               {(history.data ?? []).map((e) => (
@@ -314,7 +316,7 @@ export const Drc03Phone: React.FC = () => {
       <NoticesPhoneNav />
       <SearchField value={q} onChange={setQ} placeholder="Client, ARN or cause" />
       <ChipRow label="Show" value={chip} onChange={setChip} chips={DRC_CHIPS.map((c) => ({ key: c.key, label: c.label, count: base.filter((r) => match(r, c.key)).length }))} />
-      {ledger.error ? <PhoneError what="the DRC-03 payments" error={ledger.error} onRetry={() => ledger.refetch()} /> : null}
+      {ledger.isLoadingError ? <PhoneError what="the DRC-03 payments" error={ledger.error} onRetry={() => ledger.refetch()} /> : null}
       {ledger.isLoading ? <SkeletonList rows={6} /> : (
         <>
           <div className="grid grid-cols-2 gap-2.5">

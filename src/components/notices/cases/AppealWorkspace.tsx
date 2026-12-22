@@ -328,7 +328,7 @@ const AppealDocuments: React.FC<{ clientId: string; caseKey: string; appeal: Cas
         </div>
       }>
       {filedLine && <Note tone="info">{filedLine}</Note>}
-      {drafts.error ? <Note tone="warn">Couldn't load the drafts: {drafts.error instanceof Error ? drafts.error.message : String(drafts.error)}</Note>
+      {drafts.isLoadingError ? <Note tone="warn">Couldn't load the drafts: {drafts.error instanceof Error ? drafts.error.message : String(drafts.error)}</Note>
         : drafts.isLoading ? <Skeleton className="h-96 w-full" />
         // All three stay mounted, so switching documents never loses an edit not saved.
         : shownDocs.map((d) => (
@@ -368,7 +368,8 @@ const DocEditor: React.FC<{
   const [shown, setShown] = useState<number | null>(null); // a version picked to read, else the latest
   const base = (shown ? versions.find((v) => v.version === shown) : latest) ?? null;
   const [text, setText] = useState(base?.body ?? '');
-  const [loadedVersion, setLoadedVersion] = useState<number>(base?.version ?? 0);
+  // The version the text was opened from, and its words: what is typed is measured against them, never against one that came in later.
+  const [loaded, setLoaded] = useState({ version: base?.version ?? 0, body: base?.body ?? '' });
   const [guide, setGuide] = useState('');
   useEffect(() => {
     if (!seed?.text) return;
@@ -376,7 +377,7 @@ const DocEditor: React.FC<{
     toast.success('The order check\'s grounds are in the guidance for the AI. Draft the grounds to use them.');
   }, [seed]);
   const [busy, setBusy] = useState<null | 'draft' | 'improve' | 'save' | 'final'>(null);
-  const dirty = text !== (base?.body ?? '');
+  const dirty = text !== loaded.body;
   const running = (runs ?? []).find((r) => r.status === 'running');
   const lastRun = (runs ?? []).find((r) => r.status !== 'running');
   const notes = runNotes((runs ?? []).find((r) => r.status === 'done'));
@@ -386,10 +387,10 @@ const DocEditor: React.FC<{
   useEffect(() => {
     if (shown || dirty) return;
     setText(latest?.body ?? '');
-    setLoadedVersion(latest?.version ?? 0);
+    setLoaded({ version: latest?.version ?? 0, body: latest?.body ?? '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [latest?.id]);
-  const newer = !!latest && latest.version > loadedVersion && (dirty || !!shown);
+  const newer = !!latest && latest.version > loaded.version && (dirty || !!shown);
 
   const ask = async (mode: 'draft' | 'improve') => {
     if (!can('draft_appeals')) { toast.error('Drafting an appeal needs the duty Draft appeals.'); return; }
@@ -404,23 +405,26 @@ const DocEditor: React.FC<{
     onStarted();
   };
   const save = async (status: 'draft' | 'final') => {
+    if (newer) { toast.error(`Choose first between your text and version ${latest?.version}.`); return; }
     setBusy(status === 'final' ? 'final' : 'save');
-    const r = await saveAppealDraft({ clientId, caseKey, appealKey: appeal.appeal_key, docType: doc, body: text, status, expectVersion: latest?.version ?? 0, actor });
+    const r = await saveAppealDraft({ clientId, caseKey, appealKey: appeal.appeal_key, docType: doc, body: text, status, expectVersion: loaded.version, actor });
     setBusy(null);
-    if (r.error) { toast.error(r.error); return; }
+    if (r.error) { toast.error(r.error); if (r.version) onSaved(); return; }
     toast.success(status === 'final' ? `Version ${r.version} saved as final.` : `Saved as version ${r.version}.`);
     setShown(null);
-    setLoadedVersion(r.version ?? 0);
+    setLoaded({ version: r.version ?? loaded.version, body: text });
     onSaved();
   };
-  const reloadLatest = () => { setShown(null); setText(latest?.body ?? ''); setLoadedVersion(latest?.version ?? 0); };
+  const reloadLatest = () => { setShown(null); setText(latest?.body ?? ''); setLoaded({ version: latest?.version ?? 0, body: latest?.body ?? '' }); };
+  // The text below goes on as the version after theirs; theirs stays in the list.
+  const keepMine = () => { setShown(null); setLoaded((l) => ({ ...l, version: latest?.version ?? l.version })); };
   const pickVersion = (v: string) => {
     const n = Number(v);
     const found = versions.find((x) => x.version === n);
     if (!found) return;
     setShown(n === latest?.version ? null : n);
     setText(found.body);
-    setLoadedVersion(latest?.version ?? 0);
+    setLoaded({ version: latest?.version ?? 0, body: found.body });
   };
 
   const label = appealDocLabel(doc);
@@ -441,11 +445,11 @@ const DocEditor: React.FC<{
             {busy === 'improve' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Wand2 className="h-3.5 w-3.5" aria-hidden />} Improve with AI
           </Button>
           <span className="mx-1 hidden h-5 w-px bg-border sm:inline-block" aria-hidden />
-          <Button size="sm" variant="outline" className={WS_BTN} disabled={!!busy || !dirty || !text.trim()} onClick={() => save('draft')}>
+          <Button size="sm" variant="outline" className={WS_BTN} disabled={!!busy || newer || (!dirty && !shown) || !text.trim()} onClick={() => save('draft')}>
             {busy === 'save' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Save className="h-3.5 w-3.5" aria-hidden />} Save
           </Button>
           {(dirty || latest?.status !== 'final') && (
-            <Button size="sm" variant="outline" className={WS_BTN} disabled={!!busy || !text.trim()} onClick={() => save('final')}
+            <Button size="sm" variant="outline" className={WS_BTN} disabled={!!busy || newer || !text.trim()} onClick={() => save('final')}
               title="Save this text as the final version, ready to file; a final version is also used for later appeals">
               {busy === 'final' ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Check className="h-3.5 w-3.5" aria-hidden />} Mark final
             </Button>
@@ -482,8 +486,9 @@ const DocEditor: React.FC<{
         )}
         {newer && (
           <Note tone="warn">
-            <span className="inline-flex flex-wrap items-center gap-2">Version {latest?.version} is newer than the text below{dirty ? ', which has edits not saved' : ''}.
+            <span className="inline-flex flex-wrap items-center gap-2">Version {latest?.version} ({latest?.source === 'ai' ? 'drafted by the AI' : `saved by ${latest?.author_name ?? 'someone else'}`}) is newer than the text below{dirty ? ', which has edits not saved. Your edits are kept until you choose' : ''}.
               <Button size="sm" variant="outline" className={WS_BTN} onClick={reloadLatest}><RotateCcw className="h-3.5 w-3.5" aria-hidden /> Show version {latest?.version}</Button>
+              {dirty && <Button size="sm" variant="ghost" className={WS_BTN} onClick={keepMine}>Keep what I typed</Button>}
             </span>
           </Note>
         )}

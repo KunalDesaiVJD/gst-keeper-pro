@@ -149,7 +149,8 @@ export interface FilingTableProps {
   directFilingBadge: (r: FilingRecord) => React.ReactNode;
   // Actions.
   onStatusChange: (r: FilingRecord, s: FilingStatusType) => void;
-  onRemarksChange: (r: FilingRecord, remarks: string) => void;
+  /** `was`: the remark the person started from. True once saved (or theirs taken). */
+  onRemarksChange: (r: FilingRecord, remarks: string, was: string) => Promise<boolean>;
   onRetryCarryForward: (r: FilingRecord) => void;
   /** Filed by mistake: reopen the month for Import 2B and 2B Reconciliation. */
   onReopenFiled: (r: FilingRecord) => void;
@@ -168,7 +169,17 @@ export interface FilingTableProps {
  * away whatever was being typed in a remark).
  */
 const FilingTable: React.FC<FilingTableProps> = (p) => {
-  const [editingRemarks, setEditingRemarks] = useState<Record<string, string>>({});
+  // Being typed, by client and return: a row's own id changes when its first
+  // record is saved, here or by someone else.
+  const [editingRemarks, setEditingRemarks] = useState<Record<string, { text: string; was: string }>>({});
+  const remarkKey = (r: FilingRecord) => `${r.client_id}|${r.return_type}|${r.period_month}`;
+  const saveRemark = async (r: FilingRecord) => {
+    const key = remarkKey(r);
+    const edit = editingRemarks[key];
+    if (!edit) return;
+    if (edit.text !== edit.was && !(await p.onRemarksChange(r, edit.text, edit.was))) return;
+    setEditingRemarks(({ [key]: done, ...rest }) => (done && done.text !== edit.text ? { ...rest, [key]: done } : rest));
+  };
   const [remarkSearch, setRemarkSearch] = useState('');
   const { records, rows, returnType } = p;
 
@@ -607,12 +618,9 @@ const FilingTable: React.FC<FilingTableProps> = (p) => {
                 <td className={CELL_CONTROL}>
                   <div className="flex items-start gap-1">
                     <textarea
-                      value={editingRemarks[record.id] ?? record.remarks ?? ''}
-                      onChange={(e) => setEditingRemarks((prev) => ({ ...prev, [record.id]: e.target.value }))}
-                      onBlur={() => {
-                        const newRemarks = editingRemarks[record.id];
-                        if (newRemarks !== undefined && newRemarks !== record.remarks) p.onRemarksChange(record, newRemarks);
-                      }}
+                      value={editingRemarks[remarkKey(record)]?.text ?? record.remarks ?? ''}
+                      onChange={(e) => { const text = e.target.value; const key = remarkKey(record); setEditingRemarks((prev) => ({ ...prev, [key]: { text, was: prev[key]?.was ?? record.remarks ?? '' } })); }}
+                      onBlur={() => { void saveRemark(record); }}
                       placeholder="Add remarks..."
                       className="block min-h-[28px] max-h-[80px] w-full resize-y rounded border border-input bg-background px-2 py-1 text-xs leading-snug focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50"
                       disabled={lockedOut}

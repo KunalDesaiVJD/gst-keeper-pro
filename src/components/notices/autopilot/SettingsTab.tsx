@@ -4,7 +4,7 @@
 // the settings name, its own limits — the scheduled Chrome's CAPTCHA wait, or
 // the office agent's browsers, session reuse, CAPTCHA refresh and 09:00 nudge.
 // A GST manager changes them; everyone else reads them.
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -22,6 +22,9 @@ import { hhmm, runnerMode, saveAutopilotSettings, type AutopilotSettings, type A
 import { AgentCard } from './AgentCard';
 import { MasterSwitch } from './MasterSwitch';
 import { cn } from '@/lib/utils';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { ChangedMeanwhile } from '@/lib/live/guardedSave';
+import { useSavedForm } from '@/lib/live/useSavedForm';
 
 type Draft = Pick<AutopilotSettings, 'schedule_enabled' | 'morning_at' | 'afternoon_at' | 'afternoon_scope' | 'nudge_at' | 'close_at' |
   'concurrency' | 'keep_sessions' | 'email_trigger' | 'max_attempts' | 'captcha_refresh_secs' | 'captcha_wait_secs'>;
@@ -55,13 +58,12 @@ export const SettingsTab: React.FC<{ status: AutopilotStatus | undefined; loadin
   const { user, canManageNoticeAlerts } = useAuth();
   const qc = useQueryClient();
   const s = status?.settings ?? null;
-  const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const canEdit = canManageNoticeAlerts();
   const actor = user ? { id: user.id, firstName: user.firstName } : null;
-  const stamp = s ? `${s.updated_at}` : '';
-  // Start from what is saved, and again whenever someone saves.
-  useEffect(() => { if (s) setDraft(draftOf(s)); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Follows what is saved, except the fields this person has changed.
+  const form = useSavedForm<Draft>(s ? draftOf(s) : null, s?.updated_by_name ?? null);
+  const { draft, set } = form;
 
   if (loading && !s) return <Skeleton className="h-96 w-full" />;
   if (!s || !draft) return <Note tone="warn">The autopilot settings are not in this database yet.</Note>;
@@ -70,11 +72,13 @@ export const SettingsTab: React.FC<{ status: AutopilotStatus | undefined; loadin
   const save = async () => {
     setSaving(true);
     try {
-      await saveAutopilotSettings(draft, actor);
+      await saveAutopilotSettings(draft, actor, draftOf(s));
+      form.markSaved();
       toast.success('Settings saved.');
       qc.invalidateQueries({ queryKey: ['autopilot-status'] });
       qc.invalidateQueries({ queryKey: ['autopilot-badge'] });
     } catch (e) {
+      if (e instanceof ChangedMeanwhile) qc.invalidateQueries({ queryKey: ['autopilot-status'] });
       toast.error(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setSaving(false);
@@ -84,7 +88,6 @@ export const SettingsTab: React.FC<{ status: AutopilotStatus | undefined; loadin
   const badWait = chrome && (draft.captcha_wait_secs < 30 || draft.captcha_wait_secs > 900);
   const badRefresh = !chrome && (draft.captcha_refresh_secs < 60 || draft.captcha_refresh_secs > 900);
   const invalid = badWait || badRefresh || !draft.morning_at || !draft.afternoon_at || !draft.nudge_at || !draft.close_at;
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
   const id = (k: string) => `${uid}-${k}`;
   /** For someone who may not change settings: the saved value as text instead of a control. */
   const ro = (text: string) => (canEdit ? undefined : text);
@@ -98,7 +101,7 @@ export const SettingsTab: React.FC<{ status: AutopilotStatus | undefined; loadin
       </div>
 
       <SectionCard title="Schedule and limits" description="Times are India time (IST).">
-        <form className="divide-y" onSubmit={(e) => { e.preventDefault(); if (canEdit && changed && !invalid) save(); }}>
+        <form className="divide-y" onSubmit={(e) => { e.preventDefault(); if (canEdit && changed && !invalid && !form.clash) save(); }}>
           <Field id={id('schedule')} value={ro(onOff(s.schedule_enabled))} label="Run on a schedule" hint="Off: only Sync now, Fetch a report and portal e-mails put clients on the queue.">
             <Switch id={id('schedule')} checked={draft.schedule_enabled} onCheckedChange={(v) => set('schedule_enabled', v)} />
           </Field>
@@ -161,6 +164,7 @@ export const SettingsTab: React.FC<{ status: AutopilotStatus | undefined; loadin
                 onChange={(e) => set('captcha_refresh_secs', Number(e.target.value))} className={cn(WS_CONTROL, 'w-28')} />
             </Field>
           )}
+          {canEdit && <ChangedElsewhere clash={form.clash} what="These settings" onLatest={form.takeLatest} onKeep={form.keepMine} className="my-2" />}
           {canEdit && (
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5">
               {!chrome && draft.keep_sessions && !s.keep_sessions && <span className="mr-auto text-xs text-destructive-strong">Session reuse goes on when you save — has the partner agreed?</span>}
@@ -169,8 +173,8 @@ export const SettingsTab: React.FC<{ status: AutopilotStatus | undefined; loadin
                   Fill every time; {chrome ? 'the CAPTCHA wait must be 30–900 seconds' : 'the CAPTCHA refresh must be 60–900 seconds'}.
                 </span>
               )}
-              <Button type="button" size="sm" variant="ghost" className={WS_BTN} disabled={!changed || saving} onClick={() => setDraft(draftOf(s))}>Undo changes</Button>
-              <Button type="submit" size="sm" className={WS_BTN} disabled={!changed || invalid || saving}>
+              <Button type="button" size="sm" variant="ghost" className={WS_BTN} disabled={!changed || saving} onClick={form.undo}>Undo changes</Button>
+              <Button type="submit" size="sm" className={WS_BTN} disabled={!changed || invalid || saving || !!form.clash}>
                 {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />} Save
               </Button>
             </div>

@@ -2,7 +2,7 @@
 // FRN, address, partner, e-mail domains and logo, printed on every working
 // paper, export and e-mail. Saved only through firm_profile_save (Firm Admin,
 // session token); every save is logged (firm_profile_history).
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, Upload, Trash2, History } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
@@ -13,6 +13,9 @@ import { SectionCard } from '@/components/gstr9/ui';
 import { getSessionToken } from '@/lib/authSession';
 import { brandFromRow, setFirmBrand } from '@/lib/firmBrand';
 import { FIRM_PROFILE_COLUMNS } from '@/lib/firmBrandLoad';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 type Row = Record<string, unknown>;
 
@@ -66,14 +69,38 @@ const readImage = (file: File): Promise<{ data: string; width: number; height: n
     fr.readAsDataURL(file);
   });
 
+const domainsOf = (row: Row) => ((row.email_domains as string[] | null) ?? []).join(', ');
+/** The profile as the form holds it: its columns, and the domains as typed. */
+const formOfRow = (row: Row): Row => ({ ...row, domains: domainsOf(row) });
+
+/** What the form changes on the saved row. */
+const patchOf = (form: Row, loaded: Row): Row => {
+  const p: Row = {};
+  for (const f of TEXT_FIELDS) {
+    const now = String(form[f.key] ?? '').trim();
+    if (now !== String(loaded[f.key] ?? '').trim()) p[f.key] = now;
+  }
+  for (const k of ['logo_data', 'logo_width', 'logo_height', 'icon_data']) {
+    if ((form[k] ?? null) !== (loaded[k] ?? null)) p[k] = form[k] ?? null;
+  }
+  const d = String(form.domains ?? '').split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
+  if (d.join(',') !== ((loaded.email_domains as string[] | null) ?? []).join(',')) p.email_domains = d;
+  return p;
+};
+const fieldLabel = (k: string): string | null =>
+  TEXT_FIELDS.find((f) => f.key === k)?.label ?? (k === 'domains' ? "the firm's e-mail domains" : k === 'logo_data' ? 'logo' : k === 'icon_data' ? 'icon' : null);
+
 const FirmProfileSettings: React.FC = () => {
   const [loaded, setLoaded] = useState<Row | null>(null);
   const [form, setForm] = useState<Row>({});
-  const [domains, setDomains] = useState('');
+  const domains = String(form.domains ?? '');
+  const setDomains = (v: string) => setForm((f) => ({ ...f, domains: v }));
+  const live = useLiveForm<Row>(form, setForm);
+  const { loaded: formLoaded, arrived } = live;
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<{ at: string; user_name: string | null; changed: string[] }[] | null>(null);
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const { data, error } = await supabase.from('firm_profile' as never).select(FIRM_PROFILE_COLUMNS).maybeSingle();
     if (error) {
       toast.error(`Could not read the firm profile: ${error.message}`);
@@ -81,25 +108,23 @@ const FirmProfileSettings: React.FC = () => {
     }
     const row = (data ?? {}) as Row;
     setLoaded(row);
-    setForm(row);
-    setDomains(((row.email_domains as string[] | null) ?? []).join(', '));
-  };
-  useEffect(() => { void load(); }, []);
+    const f = formOfRow(row);
+    formLoaded(f);
+    setForm(f);
+  }, [formLoaded]);
+  useEffect(() => { void load(); }, [load]);
 
-  const patch = useMemo(() => {
-    if (!loaded) return {};
-    const p: Row = {};
-    for (const f of TEXT_FIELDS) {
-      const now = String(form[f.key] ?? '').trim();
-      if (now !== String(loaded[f.key] ?? '').trim()) p[f.key] = now;
-    }
-    for (const k of ['logo_data', 'logo_width', 'logo_height', 'icon_data']) {
-      if ((form[k] ?? null) !== (loaded[k] ?? null)) p[k] = form[k] ?? null;
-    }
-    const d = domains.split(/[\s,;]+/).map((x) => x.trim().toLowerCase().replace(/^@/, '')).filter(Boolean);
-    if (d.join(',') !== ((loaded.email_domains as string[] | null) ?? []).join(',')) p.email_domains = d;
-    return p;
-  }, [form, loaded, domains]);
+  // Saved by someone else: what is not typed here follows; what is typed stays.
+  useLiveChanges(['firm_profile'], { enabled: !!loaded }, async (e) => {
+    const { data, error } = await supabase.from('firm_profile' as never).select(FIRM_PROFILE_COLUMNS).maybeSingle();
+    if (error) throw error;
+    if (!data) return;
+    setLoaded(data as Row);
+    arrived(formOfRow(data as Row), whoChanged(e.changes));
+    noteLiveUpdate(e, 'Firm profile');
+  });
+
+  const patch = useMemo<Row>(() => (loaded ? patchOf(form, loaded) : {}), [form, loaded]);
   const dirty = Object.keys(patch).length > 0;
   // The logo's three columns count as one change.
   const changedCount = Object.keys(patch).filter((k) => k !== 'logo_width' && k !== 'logo_height').length;
@@ -123,7 +148,14 @@ const FirmProfileSettings: React.FC = () => {
   const save = async () => {
     setSaving(true);
     try {
-      const { error } = await supabase.rpc('firm_profile_save' as never, { p_token: getSessionToken(), p_patch: patch } as never);
+      // Read first: a field someone else saved meanwhile is not written over.
+      const now = await supabase.from('firm_profile' as never).select(FIRM_PROFILE_COLUMNS).maybeSingle();
+      if (now.error) throw new Error(now.error.message);
+      const row = (now.data ?? {}) as Row;
+      setLoaded(row);
+      const merged = live.mergeNow(formOfRow(row));
+      if (!merged) throw new Error('Nothing was saved: someone else changed the same details. Choose at the top of the page which to keep.');
+      const { error } = await supabase.rpc('firm_profile_save' as never, { p_token: getSessionToken(), p_patch: patchOf(merged, row) } as never);
       if (error) throw new Error(error.message);
       toast.success('Firm profile saved. Every new paper, export and e-mail uses it.');
       const { data } = await supabase.from('firm_profile' as never).select(FIRM_PROFILE_COLUMNS).maybeSingle();
@@ -152,6 +184,7 @@ const FirmProfileSettings: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      <ChangedElsewhere clash={live.clash} what="The firm profile" onLatest={live.takeLatest} onKeep={live.keepMine} fieldName={(k) => fieldLabel(String(k))} />
       <SectionCard
         title="Logo"
         description="Shown on the sidebar, the login page and every PDF working paper. PNG or JPEG; a wide logo on a white or clear background prints best."
@@ -236,7 +269,7 @@ const FirmProfileSettings: React.FC = () => {
             : 'No unsaved changes'}
           {loaded.updated_by ? <> · Last saved by {String(loaded.updated_by)}</> : null}
         </span>
-        <Button variant="outline" disabled={!dirty || saving} onClick={() => { setForm(loaded); setDomains(((loaded.email_domains as string[] | null) ?? []).join(', ')); }}>
+        <Button variant="outline" disabled={!dirty || saving} onClick={() => { const f = formOfRow(loaded); formLoaded(f); setForm(f); }}>
           Discard changes
         </Button>
         <Button onClick={() => void save()} disabled={!dirty || saving}>

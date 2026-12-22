@@ -22,6 +22,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TD_NUM, WS_TH, WS_TR, WS_TR_TOTAL } from '@/components/workspace/theme';
 import { DemandTable } from '@/components/notices/reply/read/DemandTable';
+import { useSaveClash } from '@/lib/live/useSaveClash';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { useAuth } from '@/contexts/AuthContext';
 import { deleteIssue, issueTypesQuery, saveIssue, type IssueInput, type IssueType, type NoticeIssue } from '@/lib/noticeWorkspace';
 import { demandRows, fmtPeriod, monthEnd, monthStart, toMonth, verifyIssue } from '@/lib/noticeReading';
@@ -51,7 +53,7 @@ function sourceOf(i: NoticeIssue): { label: string; tone: 'info' | 'warning' | '
   return { label: 'Typed', tone: 'secondary' };
 }
 
-type Editing = IssueInput & { id?: string; seq?: number; origExplained?: number };
+type Editing = IssueInput & { id?: string; seq?: number; origExplained?: number; /** The issue as opened. */ loaded?: Partial<NoticeIssue> };
 
 const EMPTY: Editing = {
   title: '', detail: null, amount: 0, explained_amount: 0, position: null, annexure: null, status: 'open',
@@ -61,7 +63,7 @@ const EMPTY: Editing = {
 const toEditing = (i: NoticeIssue): Editing => ({
   id: i.id, seq: i.seq, title: i.title, detail: i.detail, amount: i.amount, explained_amount: i.explained_amount, position: i.position,
   annexure: i.annexure, status: i.status, issue_code: i.issue_code, period_from: i.period_from, period_to: i.period_to,
-  origExplained: Number(i.explained_amount || 0),
+  origExplained: Number(i.explained_amount || 0), loaded: i,
 });
 
 /** Type, period, detail, where it came from and, for a read issue, its page and words. */
@@ -105,6 +107,7 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
   const typeOf = (code: string | null) => (code ? types.data?.find((t) => t.code === code) : undefined);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [saving, setSaving] = useState(false);
+  const clash = useSaveClash();
   const [busy, setBusy] = useState<string | null>(null);
   const [shown, setShown] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setShown((s) => { const x = new Set(s); if (x.has(id)) x.delete(id); else x.add(id); return x; });
@@ -126,20 +129,31 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
     if (editing.period_from && editing.period_to && editing.period_from > editing.period_to) { toast.error('The period starts after it ends.'); return; }
     setSaving(true);
     try {
-      const { origExplained, explained_amount, ...rest } = editing;
+      const { origExplained, explained_amount, loaded, ...rest } = editing;
       // A typed figure is the person's (a recipe leaves it alone); an unchanged one is not written, so a newer recipe figure stays.
       const typed = !editing.id || Number(explained_amount || 0) !== origExplained;
       await saveIssue(noticeId, {
         ...rest, title: editing.title.trim(), seq: editing.seq ?? issues.length + 1,
         ...(typed ? { explained_amount: Number(explained_amount || 0), explained_by: null } : {}),
         ...(clampNote ? { explained_amount: Number(editing.amount || 0) } : {}),
-      }, user);
+      }, user, loaded);
       if (clampNote) toast.info(clampNote);
       setEditing(null);
       onChanged();
     } catch (e) {
+      if (clash.caught(e)) { onChanged(); return; }
       toast.error(`Couldn't save the issue: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setSaving(false); }
+  };
+
+  // Someone changed the same field while the form was open: theirs into the form, or the typing over theirs.
+  const settle = (takeTheirs: boolean) => {
+    const now = clash.now as Partial<NoticeIssue>;
+    setEditing((e) => e && {
+      ...e, ...(takeTheirs ? now : {}), loaded: { ...e.loaded, ...now },
+      origExplained: 'explained_amount' in now ? Number(now.explained_amount || 0) : e.origExplained,
+    });
+    clash.clear();
   };
 
   const remove = async (i: NoticeIssue) => {
@@ -279,12 +293,13 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
         {canEdit && issues.length > 0 && <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => setEditing({ ...EMPTY })}><Plus className="mr-1 h-3.5 w-3.5" /> Add issue</Button>}
       </div>
 
-      <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
+      <Dialog open={!!editing} onOpenChange={(o) => { if (!o) { setEditing(null); clash.clear(); } }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{editing?.id ? 'Edit issue' : 'Add an issue'}</DialogTitle>
             <DialogDescription>What the notice alleges, its type and period, the amount for it, and how much your own data explains.</DialogDescription>
           </DialogHeader>
+          <ChangedElsewhere clash={clash.clash} what="This issue" onLatest={() => settle(true)} onKeep={() => settle(false)} />
           {editing && (
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1 sm:col-span-2">
@@ -351,8 +366,8 @@ export const IssuesTab: React.FC<{ noticeId: string; issues: NoticeIssue[]; canE
             </div>
           )}
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-            <Button onClick={save} disabled={saving}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save</Button>
+            <Button variant="ghost" onClick={() => { setEditing(null); clash.clear(); }}>Cancel</Button>
+            <Button onClick={save} disabled={saving || !!clash.clash}>{saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
