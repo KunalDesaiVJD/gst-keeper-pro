@@ -15,7 +15,8 @@ import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
 import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor } from '@/lib/gstr9/bvpRule';
-import { linkedReasonField } from '@/lib/gstr9/linkedReasons';
+import { linkedReasonField, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
+import { isNilPlan, leftToCheck, noteOpenTables, planSolvedReasons } from '@/lib/gstr9/solvedReasons';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
 import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
@@ -31,6 +32,7 @@ import {
   AnnualReturnPeriod,
   DocConflictError,
   loadDoc,
+  loadDocVersions,
   loadDrc03s,
   loadFiledGstr9,
   loadPeriod,
@@ -217,6 +219,14 @@ export const useWorkspace = (): WorkspaceValue => {
 };
 
 const SAVE_DELAY_MS = 700;
+/** A solved difference must stay solved this long, with nobody typing, before its reason goes. */
+const SOLVED_SETTLE_MS = 4000;
+
+/** The cursor is in a field: a figure (or a reason) may be half typed. */
+const isTyping = (): boolean => {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+};
 
 export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYear: string; children: React.ReactNode }> = ({
   client,
@@ -244,6 +254,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [r86bRefunds, setR86bRefunds] = useState<R86bRefund[] | undefined>(undefined);
   const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
   const [interestDate, setInterestDateRow] = useState<InterestDateRow | null>(null);
+  /** What outside the sheets feeds the differences, once read without an error: until then none counts as solved. */
+  const [inputsRead, setInputsRead] = useState<{ setOffs?: boolean; capitalGoods?: boolean; filedG9?: boolean; reversals?: boolean; carpet?: boolean }>({});
+  const markRead = useCallback((k: 'setOffs' | 'capitalGoods' | 'filedG9' | 'reversals' | 'carpet', ok: boolean) => {
+    setInputsRead((x) => (x[k] === ok ? x : { ...x, [k]: ok }));
+  }, []);
+  /** The user changed something in this session (a signed-off working is never touched just by opening it). */
+  const edited = useRef(false);
+  /** GSTR-9C reasons tables as they read while their line differed (solvedReasons.ts). */
+  const openTables = useRef<Map<Gstr9cReasonField, string>>(new Map());
   const cgRef = useRef<CapitalGoodsAsset[]>([]);
   /** The register as last saved (id → JSON), to save only what changed. */
   const cgSaved = useRef<Map<string, string>>(new Map());
@@ -313,34 +332,35 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     try {
       const row = await loadFiledGstr9(client.id, financialYear);
       const ties = row ? filedG9Ties(row, financialYear) : null;
-      if (scope.current === want) setFiledG9(ties);
+      if (scope.current === want) { setFiledG9(ties); markRead('filedG9', true); }
       return ties;
     } catch (e) {
+      if (scope.current === want) markRead('filedG9', false);
       toast.error('Could not read the filed GSTR-9 pulled from the portal: ' + (e instanceof Error ? e.message : String(e)));
       return null;
     } finally {
       if (scope.current === want) setFiledG9Loaded(true);
     }
-  }, [client.id, financialYear]);
+  }, [client.id, financialYear, markRead]);
   const isBuilder = client.regular_sub_type === 'Builder';
   /** Builder clients: the approved carpet-area reversals (Builder › ITC Reversal). A failure never blocks the working. */
   useEffect(() => {
     if (!isBuilder) { setBuilderReversals([]); return; }
     let live = true;
     loadApprovedBuilderReversals(client.id)
-      .then((list) => { if (live) setBuilderReversals(list); })
+      .then((list) => { if (live) { setBuilderReversals(list); markRead('reversals', true); } })
       .catch((e) => toast.error('Could not load the approved Builder ITC Reversal workings: ' + (e instanceof Error ? e.message : String(e))));
     return () => { live = false; };
-  }, [client.id, isBuilder]);
+  }, [client.id, isBuilder, markRead]);
   /** Partial-ITC builders: projects and dated carpet areas for Rules 42 / 43 by carpet area. A failure never blocks the working. */
   useEffect(() => {
     if (!partialItcBuilder) { setBuilderCarpet(null); return; }
     let live = true;
     loadBuilderCarpet(client.id)
-      .then((d) => { if (live) setBuilderCarpet(d); })
+      .then((d) => { if (live) { setBuilderCarpet(d); markRead('carpet', true); } })
       .catch((e) => toast.error('Could not load the builder projects\u2019 carpet areas: ' + (e instanceof Error ? e.message : String(e))));
     return () => { live = false; };
-  }, [client.id, partialItcBuilder]);
+  }, [client.id, partialItcBuilder, markRead]);
   const applyPeriod = useCallback((p: AnnualReturnPeriod | null) => {
     periodRef.current = p;
     setPeriod(p);
@@ -349,10 +369,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   /** The set-off register and DRC-03s. A failure here never blocks the working itself. */
   const reloadPayables = useCallback(async () => {
     const [so, drc] = await Promise.allSettled([loadSetOffs(client.id, financialYear), loadDrc03s(client.id)]);
+    markRead('setOffs', so.status === 'fulfilled');
     if (so.status === 'fulfilled') setSetOffs(so.value);
     else toast.error('Could not load the set-off register: ' + (so.reason instanceof Error ? so.reason.message : String(so.reason)));
     if (drc.status === 'fulfilled') setDrc03s(drc.value);
-  }, [client.id, financialYear]);
+  }, [client.id, financialYear, markRead]);
 
   /** Rule 86B's inputs: the FY's GSTR-3Bs pulled from the portal and the refunds. A failure never blocks the working. */
   const reloadRule86b = useCallback(async () => {
@@ -403,10 +424,12 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       cgSaved.current = new Map(list.map((a) => [a.id, JSON.stringify(a)]));
       setCapitalGoods(list);
       setCapitalGoodsLoaded(true);
+      markRead('capitalGoods', true);
     } catch (e) {
+      markRead('capitalGoods', false);
       toast.error('Could not load the capital goods register: ' + (e instanceof Error ? e.message : String(e)));
     }
-  }, [client.id]);
+  }, [client.id, markRead]);
 
   /** Save the changed and removed assets; true when the register is saved as the user left it. */
   const saveCapitalGoodsNow = useCallback(async (): Promise<boolean> => {
@@ -577,11 +600,15 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     timer.current = setTimeout(() => { timer.current = null; saveDirty(); }, SAVE_DELAY_MS);
   }, [saveDirty]);
 
+  /** clearSolved (below), which needs `update`. */
+  const clearSolvedRef = useRef<() => Promise<boolean>>(async () => false);
   const flush = useCallback(async (): Promise<FlushResult> => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
     const cgOk = await saveCapitalGoodsNow();
-    const ok = (await saveDirty()) && cgOk;
+    let ok = (await saveDirty()) && cgOk;
+    // An export, the 9C JSON and a sign-off never carry the reason of a difference already solved.
+    if (ok && await clearSolvedRef.current()) ok = await saveDirty();
     const d = docsRef.current;
     return { ok, docs: d, workings: d ? compute(d) : null, period: periodRef.current };
   }, [saveDirty, compute, saveCapitalGoodsNow]);
@@ -654,6 +681,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       return;
     }
     const next = { ...docsRef.current, [key]: changed } as AnnualReturnDocs;
+    if (!opts?.stamp) edited.current = true;
     docsRef.current = next;
     setDocs(next);
     dirty.current.add(key);
@@ -668,6 +696,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
+    edited.current = true;
     cgRef.current = next;
     setCapitalGoods(next);
     if (cgTimer.current) clearTimeout(cgTimer.current);
@@ -838,6 +867,65 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn, hsnRequired]);
 
   const workings = useMemo(() => (docs ? compute(docs) : null), [docs, compute]);
+
+  /**
+   * A difference solved by whatever the user did takes its reason with it (solvedReasons.ts, 22 Dec 2026). Never while
+   * the working is read only, a source is not read yet, a save is pending, or another user's newer sheet is not
+   * loaded here. The old wording stays in the revision history under its own action. True when something was taken off.
+   */
+  const solvedReady = !loading && !readOnly && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9
+    && (!isBuilder || !!inputsRead.reversals) && (!partialItcBuilder || !!inputsRead.carpet);
+  const planNow = useCallback(() => {
+    const d = docsRef.current;
+    if (!solvedReady || (signedEdit && !edited.current) || !d || dirty.current.size || saving.current || cgTimer.current || cgSaving.current) return null;
+    const plan = planSolvedReasons(d, compute(d), openTables.current);
+    return isNilPlan(plan) ? null : plan;
+  }, [solvedReady, signedEdit, compute]);
+  const clearSolved = useCallback(async (): Promise<boolean> => {
+    if (!planNow()) return false;
+    const mine = scope.current;
+    const stored = await loadDocVersions(client.id, financialYear).catch(() => null);
+    if (!stored || mine !== scope.current || DOC_KEYS.some((k) => (stored[k] ?? 0) !== (versions.current[k] ?? 0))) return false;
+    // Again after the wait: the user may have changed a figure meanwhile.
+    const plan = planNow();
+    if (!plan) return false;
+    const action = 'Reason removed automatically: its difference is solved';
+    if (plan.clear.length) {
+      update('justifications', (j) => {
+        const lines = { ...j.lines };
+        plan.clear.forEach((c) => { delete lines[c.key]; });
+        return { ...j, lines };
+      }, { action });
+    }
+    if (plan.prune.length) {
+      update('justifications', (j) => ({ ...j, lines: { ...j.lines, ...Object.fromEntries(plan.prune.map((p) => [p.key, p.next])) } }),
+        { action: 'Part of a split reason removed automatically: its tax head no longer differs' });
+    }
+    if (plan.tables.length) {
+      update('gstr9c', (g) => ({ ...g, ...Object.fromEntries(plan.tables.map((f) => [f, ''])) }), { action });
+    }
+    const n = Math.max(plan.clear.length, plan.tables.length);
+    const what = [
+      n ? `${n === 1 ? 'The reason of a solved difference was' : `The reasons of ${n} solved differences were`} removed${plan.clear.length === 1 ? `: ${plan.clear[0].label}` : ''}.` : '',
+      plan.prune.length ? `Re-check the split reason on ${plan.prune.map((p) => p.label).join('; ')}: one of its parts no longer differs and was removed.` : '',
+    ].filter(Boolean).join(' ');
+    toast.info(what, { description: [leftToCheck(plan), 'The earlier wording is in the revision history.'].filter(Boolean).join(' '), duration: 10_000 });
+    return true;
+  }, [planNow, client.id, financialYear, update]);
+  clearSolvedRef.current = clearSolved;
+  // On its own once the figures have stood still a few seconds and nobody is typing: a figure passing through nil keeps its reason.
+  useEffect(() => {
+    if (!docs || !workings || !solvedReady || saveState === 'error') return;
+    noteOpenTables(docs, workings, openTables.current);
+    let t: ReturnType<typeof setTimeout>;
+    const look = () => {
+      if (isTyping()) { t = setTimeout(look, SOLVED_SETTLE_MS); return; }
+      void clearSolved();
+    };
+    t = setTimeout(look, SOLVED_SETTLE_MS);
+    return () => clearTimeout(t);
+  }, [docs, workings, solvedReady, saveState, clearSolved]);
+
   // Sheets saved so far (a version above 0) — "Preparing" as soon as one is.
   const sheets = DOC_KEYS.filter((k) => (versions.current[k] ?? 0) > 0).length;
   const signoffState = useMemo(
