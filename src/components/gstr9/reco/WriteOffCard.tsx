@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Sparkles, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -6,7 +6,6 @@ import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { newId } from '@/lib/gstr9/defaults';
 import {
@@ -38,6 +37,42 @@ const numIn = (v: string): number | null => {
   return v.trim() === '' || !Number.isFinite(n) ? null : n;
 };
 
+/**
+ * One-click choices in place of drop-downs (22 Dec 2026: GROWQ, "not able to take any action": the
+ * drop-downs on this card never reached a save). Every option is on the screen and one click saves it.
+ */
+function Choices<T extends string>({ label, value, options, labels, disabled, onPick }: {
+  label: string; value: T | null; options: readonly T[]; labels: Record<T, string>; disabled: boolean; onPick: (v: T) => void;
+}) {
+  return (
+    <div className="space-y-1">
+      <p className="text-[11px] text-muted-foreground">{label} {!value && <span className="text-destructive-strong">* choose one</span>}</p>
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+        {options.map((o) => (
+          <Button key={o} type="button" size="sm" role="radio" aria-checked={value === o} disabled={disabled}
+            variant={value === o ? 'default' : 'outline'} className="h-7 px-2.5 text-xs" onClick={() => { if (value !== o) onPick(o); }}>
+            {labels[o]}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** A figure box that shows what is saved, follows a change made elsewhere (Apply), and saves on leaving it or Enter. */
+const Field: React.FC<{ label: React.ReactNode; value: string; disabled: boolean; onSave: (v: string) => void; type?: string; placeholder?: string; right?: boolean }> = ({ label, value, disabled, onSave, type, placeholder, right }) => {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  const save = () => { if (v !== value) onSave(v); };
+  return (
+    <div className="space-y-0.5 text-[11px] text-muted-foreground">
+      <span>{label}</span>
+      <Input type={type} aria-label={typeof label === 'string' ? label : undefined} className={cn('h-8 text-xs', right && 'text-right tabular-nums')} disabled={disabled} value={v} placeholder={placeholder}
+        onChange={(e) => setV(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
+    </div>
+  );
+};
+
 const RowEditor: React.FC<{
   line: WriteOffLine;
   readOnly: boolean;
@@ -50,6 +85,33 @@ const RowEditor: React.FC<{
   const [typedItc, setTypedItc] = useState(!!r.itc);
   const ai = r.ai;
   const noItc = r.kind === 'no_itc';
+  // The remark saves as it is typed (a pause of a second) and on leaving the box, so nothing typed is lost.
+  const [remark, setRemark] = useState(r.remark);
+  const remarkRef = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<string | null>(null);
+  useEffect(() => { if (pending.current == null) setRemark(r.remark); }, [r.remark]);
+  const flushRemark = () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const v = pending.current; pending.current = null;
+    if (v != null && v !== r.remark) onChange({ remark: v });
+  };
+  const queueRemark = (v: string) => {
+    pending.current = v;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flushRemark, 1000);
+  };
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  const applyAi = () => {
+    if (!ai) return;
+    onChange({
+      kind: ai.kind, treatment: ai.treatment,
+      ...(ai.rate != null && !r.itc ? { rate: ai.rate } : {}),
+      ...(ai.taxIncl != null && !r.itc ? { taxIncl: ai.taxIncl } : {}),
+    });
+    toast.success(`Applied: ${KIND_LABEL[ai.kind]} · ${TREATMENT_LABEL[ai.treatment]}.${remark.trim().length < 5 ? ' Now write what the client does.' : ''}`);
+    if (remark.trim().length < 5) setTimeout(() => remarkRef.current?.focus(), 50);
+  };
   return (
     <li className={cn('space-y-2 rounded-md border px-3 py-2.5', line.problems.length ? 'border-destructive/40 bg-destructive/5' : 'bg-card')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -77,32 +139,17 @@ const RowEditor: React.FC<{
         </div>
       </div>
 
-      <div className="grid gap-2 md:grid-cols-[1.2fr_1.2fr_0.6fr_0.9fr]">
-        <label className="space-y-0.5 text-[11px] text-muted-foreground">
-          What it is
-          <Select value={r.kind ?? ''} disabled={readOnly} onValueChange={(v) => {
-            const kind = v as WriteOffKind;
-            onChange({ kind, treatment: r.treatment ?? DEFAULT_TREATMENT[kind] });
-          }}>
-            <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Choose…" /></SelectTrigger>
-            <SelectContent>{KINDS.map((k) => <SelectItem key={k} value={k} className="text-xs">{KIND_LABEL[k]}</SelectItem>)}</SelectContent>
-          </Select>
-        </label>
-        <label className="space-y-0.5 text-[11px] text-muted-foreground">
-          How the ITC was dealt with
-          <Select value={r.treatment ?? ''} disabled={readOnly || noItc} onValueChange={(v) => onChange({ treatment: v as WriteOffTreatment })}>
-            <SelectTrigger className="h-8 text-xs"><SelectValue placeholder="Choose…" /></SelectTrigger>
-            <SelectContent>{TREATMENTS.map((t) => <SelectItem key={t} value={t} className="text-xs">{TREATMENT_LABEL[t]}</SelectItem>)}</SelectContent>
-          </Select>
-        </label>
-        <label className="space-y-0.5 text-[11px] text-muted-foreground">
-          Books amount
-          <Input className="h-8 text-right text-xs tabular-nums" disabled={readOnly || r.source !== 'typed'} defaultValue={r.amount || ''} onBlur={(e) => onChange({ amount: Math.abs(numIn(e.target.value) ?? 0) })} />
-        </label>
-        <label className="space-y-0.5 text-[11px] text-muted-foreground">
-          GST rate of the purchases (%)
-          <Input className="h-8 text-right text-xs tabular-nums" disabled={readOnly || noItc || typedItc} defaultValue={r.rate ?? ''} placeholder="18" onBlur={(e) => onChange({ rate: numIn(e.target.value) })} />
-        </label>
+      <Choices label="What it is" value={r.kind} options={KINDS} labels={KIND_LABEL} disabled={readOnly} onPick={(k: WriteOffKind) => {
+        const t = DEFAULT_TREATMENT[k];
+        onChange({ kind: k, ...(k === 'no_itc' ? { treatment: 'no_reversal' as WriteOffTreatment } : !r.treatment && t ? { treatment: t } : {}) });
+      }} />
+      {!noItc && (
+        <Choices label="How the ITC was dealt with" value={r.treatment} options={TREATMENTS} labels={TREATMENT_LABEL} disabled={readOnly} onPick={(t: WriteOffTreatment) => onChange({ treatment: t })} />
+      )}
+
+      <div className="grid gap-2 sm:grid-cols-2 md:max-w-md">
+        <Field label="Books amount" right disabled={readOnly || r.source !== 'typed'} value={r.amount ? String(r.amount) : ''} onSave={(v) => onChange({ amount: Math.abs(numIn(v) ?? 0) })} />
+        {!noItc && <Field label="GST rate of the purchases (%)" right placeholder="18" disabled={readOnly || typedItc} value={r.rate != null ? String(r.rate) : ''} onSave={(v) => onChange({ rate: numIn(v) })} />}
       </div>
 
       {!noItc && (
@@ -128,24 +175,18 @@ const RowEditor: React.FC<{
       {!noItc && typedItc && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {HEADS.map(({ h, label }) => (
-            <label key={h} className="space-y-0.5 text-[11px] text-muted-foreground">
-              ITC {label}
-              <Input className="h-8 text-right text-xs tabular-nums" disabled={readOnly} defaultValue={r.itc?.[h] ?? ''} onBlur={(e) => onChange({ itc: { ...(r.itc ?? { i: 0, c: 0, s: 0, x: 0 }), [h]: numIn(e.target.value) ?? 0 } })} />
-            </label>
+            <Field key={h} label={`ITC ${label}`} right disabled={readOnly} value={r.itc?.[h] != null ? String(r.itc[h]) : ''}
+              onSave={(v) => onChange({ itc: { ...(r.itc ?? { i: 0, c: 0, s: 0, x: 0 }), [h]: numIn(v) ?? 0 } })} />
           ))}
         </div>
       )}
 
       {!noItc && interestApplies(r) && (
         <div className="grid gap-2 sm:grid-cols-3">
-          <label className="space-y-0.5 text-[11px] text-muted-foreground">
-            ITC availed on {line.availedAssumed && <span className="text-warning-strong">(assumed {line.availedOn})</span>}
-            <Input type="date" className="h-8 text-xs" disabled={readOnly} defaultValue={r.availedOn ?? ''} onBlur={(e) => onChange({ availedOn: e.target.value || null })} />
-          </label>
-          <label className="space-y-0.5 text-[11px] text-muted-foreground">
-            {r.treatment === 'drc03' ? 'Paid / to be paid on' : 'Reversed on'} {line.settledAssumed && <span className="text-warning-strong">(assumed {line.settledOn})</span>}
-            <Input type="date" className="h-8 text-xs" disabled={readOnly} defaultValue={r.settledOn ?? ''} onBlur={(e) => onChange({ settledOn: e.target.value || null })} />
-          </label>
+          <Field type="date" label={<>ITC availed on {line.availedAssumed && <span className="text-warning-strong">(assumed {line.availedOn})</span>}</>}
+            disabled={readOnly} value={r.availedOn ?? ''} onSave={(v) => onChange({ availedOn: v || null })} />
+          <Field type="date" label={<>{r.treatment === 'drc03' ? 'Paid / to be paid on' : 'Reversed on'} {line.settledAssumed && <span className="text-warning-strong">(assumed {line.settledOn})</span>}</>}
+            disabled={readOnly} value={r.settledOn ?? ''} onSave={(v) => onChange({ settledOn: v || null })} />
           <div className="space-y-0.5 text-[11px] text-muted-foreground">
             Interest u/s 50 at 18% ({line.interestDays} days)
             <p className="flex h-8 items-center text-xs tabular-nums text-foreground">{fmtTax(line.interest)}</p>
@@ -153,12 +194,13 @@ const RowEditor: React.FC<{
         </div>
       )}
 
-      <label className="block space-y-0.5 text-[11px] text-muted-foreground">
-        What the client does, and why this treatment <span className="text-destructive-strong">*</span>
-        <Textarea rows={2} className="min-h-[2.75rem] text-sm" disabled={readOnly} defaultValue={r.remark}
+      <div className="space-y-0.5 text-[11px] text-muted-foreground">
+        <span>What the client does, and why this treatment <span className="text-destructive-strong">*</span></span>
+        <Textarea ref={remarkRef} rows={2} className="min-h-[2.75rem] text-sm" disabled={readOnly} value={remark} aria-label="What the client does, and why this treatment"
           placeholder="e.g. Kasar allowed by suppliers on early payment, booked to income; no credit note issued; ITC not reversed"
-          onBlur={(e) => { if (e.target.value !== r.remark) onChange({ remark: e.target.value }); }} />
-      </label>
+          onChange={(e) => { setRemark(e.target.value); queueRemark(e.target.value); }}
+          onBlur={() => flushRemark()} />
+      </div>
 
       <div className="rounded border bg-muted/40 px-2.5 py-1.5 text-xs leading-relaxed">
         <p><span className="font-medium">ITC:</span> {noItc ? 'none' : fmtTax(line.itc)}{isNonZero(line.payable) && <> · <span className="font-medium">to Payables:</span> {fmtMoney(taxTotal(line.payable))}{isNonZero(line.interest) && <> + interest {fmtMoney(taxTotal(line.interest))}</>}</>}</p>
@@ -175,12 +217,8 @@ const RowEditor: React.FC<{
               <Badge variant={ai.confidence === 'high' ? 'success' : ai.confidence === 'medium' ? 'info' : 'warning'} className="ml-1.5 text-[10px]">{ai.confidence} confidence</Badge>
             </p>
             {!readOnly && (
-              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onChange({
-                kind: ai.kind, treatment: ai.treatment,
-                ...(ai.rate != null && !r.itc ? { rate: ai.rate } : {}),
-                ...(ai.taxIncl != null && !r.itc ? { taxIncl: ai.taxIncl } : {}),
-              })}>
-                <Wand2 className="mr-1 h-3.5 w-3.5" /> Apply
+              <Button size="sm" className="h-7 text-xs" onClick={applyAi} disabled={r.kind === ai.kind && r.treatment === ai.treatment}>
+                <Wand2 className="mr-1 h-3.5 w-3.5" /> {r.kind === ai.kind && r.treatment === ai.treatment ? 'Applied' : 'Apply'}
               </Button>
             )}
           </div>
@@ -195,10 +233,17 @@ const RowEditor: React.FC<{
 };
 
 const WriteOffCard: React.FC = () => {
-  const { docs, workings, update, readOnly, isStaff, client, financialYear } = useWorkspace();
+  const { workings, update, readOnly, isStaff, locked, frozen, reviewBlock, client, financialYear } = useWorkspace();
   const s = workings.writeOff;
   const [busy, setBusy] = useState<string | null>(null);
   const ro = readOnly || !isStaff;
+  const unfinished = s.lines.filter((l) => l.problems.length > 0).length;
+  // Why nothing here can be changed, said on the card rather than buttons that simply are not there.
+  const roReason = !ro ? null
+    : !isStaff ? 'Only staff change the workings.'
+    : locked ? 'This working is reviewed and locked: nothing on it can be changed until it is unlocked.'
+    : frozen ? 'This working is verified: it is frozen until the verifier withdraws the verification (or someone with Edit a verified working changes it).'
+    : reviewBlock ?? 'This working cannot be changed now.';
 
   const setRows = (fn: (rows: WriteOffRow[]) => WriteOffRow[], action: string) =>
     update('gstr9', (d) => ({ ...d, writeOffs: { rows: fn(d.writeOffs?.rows ?? []) } }), { action });
@@ -234,10 +279,13 @@ const WriteOffCard: React.FC = () => {
         </Button>
       ) : undefined}
     >
+      {roReason && <Note tone="warn">Read only. {roReason}</Note>}
       {s.legacy && <Note tone="warn">This working was locked before 18 Dec 2026: the rows below are shown for information and nothing here reaches Payables, as when it was reviewed.</Note>}
       {workings.ctx.noItcBuilder && <Note>This client is a builder on the no-ITC scheme: no ITC, so nothing here is reversed.</Note>}
       <div className="grid gap-2 sm:grid-cols-4">
-        <KpiTile label="Ledgers to decide" value={s.undecided.length} tone={s.undecided.length ? 'warn' : 'ok'} hint={`${s.candidates.length} found in the books`} />
+        {/* The same count as the tab's badge and the self-check (22 Dec 2026): ledgers not taken up, rows not finished, checks open. */}
+        <KpiTile label="Still to finish" value={s.open} tone={s.open ? 'warn' : 'ok'}
+          hint={[`${s.undecided.length} to decide`, `${unfinished} row${unfinished === 1 ? '' : 's'} incomplete`, s.checks.length ? `${s.checks.length} check${s.checks.length === 1 ? '' : 's'}` : '', `${s.candidates.length} found in the books`].filter(Boolean).join(' · ')} />
         <KpiTile label="Reversed this FY (7A / 7E / 7H)" value={tot({ i: s.t7A.i + s.t7E.i + s.t7H.i, c: s.t7A.c + s.t7E.c + s.t7H.c, s: s.t7A.s + s.t7E.s + s.t7H.s, x: s.t7A.x + s.t7E.x + s.t7H.x })} hint="Checked against Table 7A" />
         <KpiTile label="To Payables (DRC-03 / next FY 3B)" value={tot(s.payable)} tone={isNonZero(s.payable) ? 'warn' : 'neutral'} hint={isNonZero(s.t12) ? `of which Table 12 ${tot(s.t12)}` : 'Out of GSTR-9 when by DRC-03'} />
         <KpiTile label="Interest u/s 50" value={tot(s.interest)} tone={isNonZero(s.interest) ? 'warn' : 'neutral'} hint="18% from availment" />
