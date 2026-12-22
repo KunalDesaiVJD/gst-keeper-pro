@@ -69,6 +69,22 @@ process.stdout.write(law.stdout ?? '');
 process.stderr.write(law.stderr ?? '');
 if (law.status !== 0) { console.error('typecheck: FAILED — the GST law library seed (docs/GST_LAW_LIBRARY.md).'); process.exit(1); }
 
+// live updates: every screen and table (docs/LIVE_UPDATES.md), and the merges that keep two people's typing
+const live = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-live-updates.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(live.stdout ?? '');
+process.stderr.write(live.stderr ?? '');
+if (live.status !== 0) { console.error('typecheck: FAILED — a screen or a table is left out of live updates (docs/LIVE_UPDATES.md).'); process.exit(1); }
+
+const docMerge = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-doc-merge.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(docMerge.stdout ?? '');
+process.stderr.write(docMerge.stderr ?? '');
+if (docMerge.status !== 0) { console.error('typecheck: FAILED — two people\'s changes to an Annual Return sheet no longer merge (src/lib/gstr9/docMerge.ts).'); process.exit(1); }
+
+const editMerge = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-edit-merge.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(editMerge.stdout ?? '');
+process.stderr.write(editMerge.stderr ?? '');
+if (editMerge.status !== 0) { console.error('typecheck: FAILED — two people\'s changes to a monthly GST screen no longer merge (src/lib/editMerge.ts).'); process.exit(1); }
+
 const phoneCov = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-coverage.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(phoneCov.stdout ?? '');
 process.stderr.write(phoneCov.stderr ?? '');

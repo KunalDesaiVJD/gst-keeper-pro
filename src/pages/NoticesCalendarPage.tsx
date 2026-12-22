@@ -204,7 +204,7 @@ const NoticesCalendarDesktop: React.FC = () => {
       <KpiRow items={tiles} label="Dates by kind" />
       {agenda ? (
         <SectionCard title="The next 60 days" description={all.length ? `${plural(all.length, 'date')} from today` : 'Nothing due'}>
-          {q.isLoading || cd.isLoading ? <Skeleton className="h-64 w-full" /> : q.error || cd.error ? <Note tone="warn">Couldn't load the agenda.</Note>
+          {q.isLoading || cd.isLoading ? <Skeleton className="h-64 w-full" /> : q.isLoadingError || cd.isLoadingError ? <Note tone="warn">Couldn't load the agenda.</Note>
             : all.length === 0 ? <p className="text-sm text-muted-foreground">No reply, hearing, clock or case date in the next 60 days.</p> : (
             <div className="space-y-3">
               {[...byDay.entries()].map(([d, list]) => (
@@ -226,7 +226,7 @@ const NoticesCalendarDesktop: React.FC = () => {
             <Button size="sm" variant="outline" className="h-8 text-xs" onClick={() => set({ date: today, month: today.slice(0, 7) })}>Today</Button>
             <Button size="icon" variant="outline" className="h-8 w-8" onClick={() => shiftMonth(1)} aria-label="Next month"><ChevronRight className="h-4 w-4" /></Button>
           </div>}>
-          {q.isLoading ? <Skeleton className="h-80 w-full" /> : q.error ? <Note tone="warn">Couldn't load the calendar.</Note> : (
+          {q.isLoading ? <Skeleton className="h-80 w-full" /> : q.isLoadingError ? <Note tone="warn">Couldn't load the calendar.</Note> : (
             <div className="grid grid-cols-7 gap-1" role="group" aria-label={`${MONTHS[m - 1]} ${y}`}>
               {WEEKDAYS.map((w) => <div key={w} aria-hidden className="pb-1 text-center text-[11px] font-semibold uppercase text-muted-foreground">{w}</div>)}
               {grid.map((d, i) => {

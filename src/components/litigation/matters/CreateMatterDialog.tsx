@@ -226,7 +226,7 @@ export const CreateMatterDialog: React.FC<{
               </RadioGroup>
               {mode === 'notices' && (
                 notices.isLoading ? <p className="text-xs text-muted-foreground">Loading the client's notices…</p>
-                  : notices.error ? <Note tone="warn">Couldn't load the notices: {notices.error instanceof Error ? notices.error.message : String(notices.error)}</Note>
+                  : notices.isLoadingError ? <Note tone="warn">Couldn't load the notices: {notices.error instanceof Error ? notices.error.message : String(notices.error)}</Note>
                   : list.length === 0 ? <p className="text-xs text-muted-foreground">Every open notice of this client is already in a matter. Create a blank matter instead.</p>
                   : (
                     <fieldset className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">

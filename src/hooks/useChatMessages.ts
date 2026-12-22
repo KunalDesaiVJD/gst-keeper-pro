@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 
 export interface ChatMessage {
   id: string;
@@ -28,10 +28,10 @@ export const useChatMessages = () => {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const profileCache = useRef<ProfileCache>({});
   const lastReadAt = useRef<string | null>(null);
-  // Messages already taken in (realtime, the poll or a page load), by id: a
+  // Messages already taken in (a live read or a page load), by id: a
   // message is appended, counted and toasted once, whichever brings it.
   const seenIds = useRef<Set<string>>(new Set());
-  // The newest created_at the poll has read; null until it first reads.
+  // The newest created_at a live read has seen; null until it first reads.
   const pollMark = useRef<string | null>(null);
   const isChatOpenRef = useRef(isChatOpen);
   isChatOpenRef.current = isChatOpen;
@@ -116,19 +116,6 @@ export const useChatMessages = () => {
     }
   }, [messages, hasMore, isLoading, loadMessages]);
 
-  // Send message
-  const sendMessage = useCallback(async (text: string, mentionIds: string[]) => {
-    if (!user || !text.trim()) return;
-
-    const { error } = await supabase.from('chat_messages').insert({
-      sender_id: user.id,
-      message: text.trim(),
-      mentions: mentionIds,
-    });
-
-    if (error) console.error('Error sending message:', error);
-  }, [user]);
-
   // Mark as read
   const markAsRead = useCallback(async () => {
     if (!user) return;
@@ -163,8 +150,8 @@ export const useChatMessages = () => {
     if (!error && count) setUnreadCount(count);
   }, [user, isChatOpen]);
 
-  // A new message, from realtime or the poll: appended once, the mention
-  // toast and the unread count as realtime always gave them.
+  // A new message, from a live read: appended once, with the mention toast
+  // and the unread count.
   const takeIn = useCallback(async (raw: any) => {
     if (!user || !raw?.id || seenIds.current.has(raw.id)) return;
     seenIds.current.add(raw.id);
@@ -185,60 +172,53 @@ export const useChatMessages = () => {
     }
   }, [user, enrichMessage, resolveProfile]);
 
-  // Realtime subscription
-  useEffect(() => {
+  // Reads the messages newer than the newest one read, with a minute's
+  // overlap (a message can commit a moment after a later one; seenIds drops
+  // the repeats). The first read only sets the mark.
+  const readNew = useCallback(async () => {
     if (!user) return;
-
-    const channel = supabase
-      .channel('chat-realtime')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'chat_messages' },
-        (payload) => { void takeIn(payload.new); }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user, takeIn]);
-
-  // Realtime no longer delivers under the session-gated RLS: every 5 s read
-  // the messages newer than the newest one read (at or after it, by id, so a
-  // message sharing its time is not lost). The first read only sets the mark.
-  useEffect(() => {
-    if (!user) return;
-    let stopped = false;
-    const poll = async () => {
-      if (pollMark.current === null) {
-        const { data, error } = await supabase
-          .from('chat_messages')
-          .select('id, created_at')
-          .order('created_at', { ascending: false })
-          .limit(1);
-        if (error) throw error;
-        if (stopped) return;
-        pollMark.current = data?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
-        (data || []).forEach((r) => seenIds.current.add(r.id));
-        return;
-      }
+    if (pollMark.current === null) {
       const { data, error } = await supabase
         .from('chat_messages')
-        .select('*')
-        .gte('created_at', pollMark.current)
-        .order('created_at', { ascending: true })
+        .select('id, created_at')
+        .order('created_at', { ascending: false })
         .limit(200);
       if (error) throw error;
-      if (stopped) return;
-      for (const row of data || []) {
-        if (row.created_at > (pollMark.current ?? '')) pollMark.current = row.created_at;
-        await takeIn(row);
-      }
-    };
-    void poll().catch(() => { /* the poller retries */ });
-    const stop = startLivePoll(poll, LIVE_POLL.chat);
-    return () => { stopped = true; stop(); };
+      if (pollMark.current !== null) return;
+      pollMark.current = data?.[0]?.created_at ?? '1970-01-01T00:00:00Z';
+      (data || []).forEach((r) => seenIds.current.add(r.id));
+      return;
+    }
+    const { data, error } = await supabase
+      .from('chat_messages')
+      .select('*')
+      .gte('created_at', new Date(Date.parse(pollMark.current) - 60_000).toISOString())
+      .order('created_at', { ascending: true })
+      .limit(1000);
+    if (error) throw error;
+    for (const row of data || []) {
+      if (row.created_at > (pollMark.current ?? '')) pollMark.current = row.created_at;
+      await takeIn(row);
+    }
   }, [user, takeIn]);
+
+  useEffect(() => { void readNew().catch(() => { /* the next message reads again */ }); }, [readNew]);
+  useLiveChanges(['chat_messages'], { enabled: !!user }, readNew);
+
+  // Send message
+  const sendMessage = useCallback(async (text: string, mentionIds: string[]) => {
+    if (!user || !text.trim()) return;
+
+    const { error } = await supabase.from('chat_messages').insert({
+      sender_id: user.id,
+      message: text.trim(),
+      mentions: mentionIds,
+    });
+
+    if (error) console.error('Error sending message:', error);
+    // The sender's own message appears at once (live updates tell only of others').
+    else await readNew().catch(() => { /* it comes with the next message */ });
+  }, [user, readNew]);
 
   // Initial load + unread count
   useEffect(() => {

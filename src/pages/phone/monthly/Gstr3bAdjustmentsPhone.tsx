@@ -2,9 +2,10 @@
 // month's rows with their effect on each table, one row's facts, and Add /
 // Remove through the same writes as the desktop (src/lib/gstr3bAdjustmentWrites.ts),
 // for a holder of the duty gstr3b_adjustments.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useClient } from '@/contexts/ClientContext';
 import { useMonth } from '@/contexts/MonthContext';
 import {
@@ -31,10 +32,20 @@ const Gstr3bAdjustmentsPhone: React.FC = () => {
   const [removing, setRemoving] = useState<Gstr3bAdjustmentRow | null>(null);
   const [adding, setAdding] = useState(false);
 
-  const load = useCallback(async () => {
+  const seq = useRef(0);
+  const load = useCallback(async (quiet = false) => {
     if (!selectedClientId) return;
-    try { setRows(await fetchGstr3bAdjustments(selectedClientId, selectedMonth)); } catch (e) { toast.error(`Could not load adjustments: ${(e as Error).message}`); setRows([]); }
+    const mine = ++seq.current;
+    try {
+      const next = await fetchGstr3bAdjustments(selectedClientId, selectedMonth);
+      if (mine === seq.current) setRows(next);
+    } catch (e) {
+      if (mine !== seq.current) return;
+      if (quiet) throw e;
+      toast.error(`Could not load adjustments: ${(e as Error).message}`); setRows([]);
+    }
   }, [selectedClientId, selectedMonth]);
+  useLiveChanges(['gstr3b_adjustments'], { clientId: selectedClientId, period: selectedMonth }, () => load(true));
   useEffect(() => { setRows(null); void load(); }, [load]);
 
   const byTable = new Map<string, number>();
@@ -82,7 +93,7 @@ const Gstr3bAdjustmentsPhone: React.FC = () => {
         summary={removing ? <>“{removing.label}” leaves the GSTR-3B draft. This does not undo anything already pushed or filed.</> : null}
         onConfirm={async () => {
           if (!removing) return;
-          try { await deleteGstr3bAdjustment(removing); toast.success('Adjustment removed.'); await load(); } catch (e) { toast.error(`Could not delete: ${(e as Error).message}`); }
+          try { await deleteGstr3bAdjustment(removing); toast.success('Adjustment removed.'); await load(); } catch (e) { toast.error(`Could not delete: ${(e as Error).message}`); void load(); }
         }} />
       {selectedClientId ? <AddSheet open={adding} onOpenChange={setAdding} onSave={async (f) => {
         await addGstr3bAdjustment(selectedClientId, selectedMonth, f, user?.id ?? null);

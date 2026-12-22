@@ -129,7 +129,7 @@ export const AnnexuresSection: React.FC<{ s: ReplyFactoryStatus; show: string; c
 
   const list = kind && KINDS[kind] ? (
     <DrillFrame title={`${KINDS[kind].title}${aform ? ` · ${aform}` : ''}`} count={targets.data ? listRows.length : null}
-      closeTo={factoryHref('overview', { show: 'none' })} loading={targets.isLoading} error={targets.error} onRetry={() => targets.refetch()}
+      closeTo={factoryHref('overview', { show: 'none' })} loading={targets.isLoading} error={targets.isLoadingError ? targets.error : null} onRetry={() => targets.refetch()}
       empty="No notice matches.">
       <ul className="space-y-1.5 md:hidden">
         {pageRows.map((t) => (

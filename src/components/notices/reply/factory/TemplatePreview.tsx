@@ -81,7 +81,7 @@ export const TemplatePreview: React.FC<{
         Showing {scope}{dq ? ` matching "${dq}"` : ''}, newest first. {editing ? 'The preview uses the wording as it stands, before it is saved.' : ''}
       </p>
 
-      {list.error ? <LoadError what="the notices" error={list.error} onRetry={() => list.refetch()} />
+      {list.isLoadingError ? <LoadError what="the notices" error={list.error} onRetry={() => list.refetch()} />
         : list.isLoading ? <Skeleton className="h-16 w-full" />
         : notices.length === 0 ? (
           <EmptyBox className="p-4">
@@ -114,8 +114,8 @@ export const TemplatePreview: React.FC<{
             </span>
             <Link to={`/notices/${current.id}?tab=draft`} className={cn(INLINE_LINK, 'text-xs')}>Open the notice</Link>
           </div>
-          {ctx.error ? <LoadError what="the notice's facts" error={ctx.error} onRetry={() => ctx.refetch()} />
-            : rendered.error ? <LoadError what="the preview" error={rendered.error} onRetry={() => rendered.refetch()} />
+          {ctx.isLoadingError ? <LoadError what="the notice's facts" error={ctx.error} onRetry={() => ctx.refetch()} />
+            : rendered.isLoadingError ? <LoadError what="the preview" error={rendered.error} onRetry={() => rendered.refetch()} />
             : ctx.data === null ? <EmptyBox className="p-4">That notice is no longer in the app.</EmptyBox>
             : !dbody.trim() ? <EmptyBox className="p-4">The wording is empty.</EmptyBox>
             : rendered.data === undefined ? <Skeleton className="h-48 w-full" />

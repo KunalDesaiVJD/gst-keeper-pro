@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Building2, Check, ShieldCheck, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -40,21 +41,21 @@ const ClientApprovalsSection: React.FC<{ onDecided?: () => void }> = ({ onDecide
   const [rejecting, setRejecting] = useState<PendingClient | null>(null);
   const [reason, setReason] = useState('');
 
-  const load = useCallback(async () => {
+  // quiet: a live refresh (a failed read throws and is tried again).
+  const load = useCallback(async (quiet = false) => {
     const { data, error } = await supabase
       .from('clients')
       .select('id, name, gstin, registration_type, created_at, approval_requested_by_name, approval_status, approval_note')
       .in('approval_status', ['pending', 'rejected'])
       .order('created_at', { ascending: true });
+    if (quiet && error) throw error;
     setRows(error ? [] : ((data ?? []) as PendingClient[]));
   }, []);
 
   useEffect(() => {
-    if (!isApprover) return;
-    void load();
-    const t = window.setInterval(() => void load(), 120_000);
-    return () => window.clearInterval(t);
+    if (isApprover) void load();
   }, [isApprover, load]);
+  useLiveChanges(['clients', 'client_approval_log'], { enabled: isApprover, own: true }, () => load(true));
 
   const decide = async (c: PendingClient, decision: 'approved' | 'rejected', note?: string) => {
     setBusy(c.id);

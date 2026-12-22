@@ -9,6 +9,7 @@ import { InfoBanner, TableCard } from '@/components/page';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Loader2, RefreshCw, Shield } from 'lucide-react';
 
 interface AlertRuleRow {
@@ -39,17 +40,19 @@ const NoticeAlertsTab: React.FC<{ onRan: () => void }> = ({ onRan }) => {
   const [running, setRunning] = useState(false);
   const [savingMode, setSavingMode] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const [{ data }, settingsRes] = await Promise.all([
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    const [{ data, error }, settingsRes] = await Promise.all([
       supabase.from('notice_alert_rules').select('id, alert_key, name, description, event_type, schedule, recipient, is_active, priority').order('alert_key'),
       supabase.from('notice_settings').select('alerts_mode').maybeSingle(),
     ]);
+    if (quiet && (error || settingsRes.error)) throw error ?? settingsRes.error;
     setRules((data ?? []) as AlertRuleRow[]);
     setMode(settingsRes.error ? null : ((settingsRes.data?.alerts_mode ?? null) as AlertsMode | null));
     setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['notice_alert_rules', 'notice_settings'], {}, () => load(true));
 
   const chooseMode = async (m: (typeof ALERT_MODES)[number]) => {
     if (m.value === mode) return;

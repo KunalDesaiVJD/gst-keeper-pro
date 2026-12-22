@@ -14,7 +14,10 @@
  * sheet. Each paper carries a W/P reference, its preparer and a sign-off sheet.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { LIVE_TABLES } from '@/lib/live/tables';
+import { keepRows, sameValue } from '@/lib/liveForm';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { useMonth } from '@/contexts/MonthContext';
@@ -121,31 +124,44 @@ const BuilderReportsPageDesktop: React.FC = () => {
   /** Project: needed by Units and Completion, a filter on the monthly return and the advances. */
   const projectNeeded = tab === 'UNITS' || tab === 'COMPLETION';
 
-  useEffect(() => { void fetchBuilderClients().then(setClients); }, []);
+  useEffect(() => {
+    void fetchBuilderClients().then(setClients).catch((e) => toast.error(`Could not load the clients: ${(e as Error).message}`));
+  }, []);
+  // A builder client added or renamed by someone else.
+  useLiveChanges(['clients'], { minGapMs: 15_000 }, async () => {
+    const now = await fetchBuilderClients();
+    setClients((was) => keepRows(was, now));
+  });
 
   useEffect(() => {
     if (!selectedClientId) { setProjects([]); setProjectId(''); return; }
+    let live = true;
     void fetchProjects(selectedClientId).then((p) => {
+      if (!live) return;
       setProjects(p);
       setProjectId(p.length === 1 ? p[0].id : '');
-    });
+    }).catch((e) => { if (live) toast.error(`Could not load the projects: ${(e as Error).message}`); });
+    return () => { live = false; };
   }, [selectedClientId]);
 
+  /** The project's BU events and units, as the pickers list them. */
+  const readPickers = useCallback(async (id: string) => {
+    const [e, u, w] = await Promise.all([fetchPostedBuEvents(id), fetchProjectUnits(id), fetchItcReversalEvents(id)]);
+    // Posted BU events, plus any event an ITC reversal working hangs off that is not posted yet.
+    const posted = e.map((x) => ({ id: x.id, label: `${x.bu_date}${x.bu_ref_no ? ` · ${x.bu_ref_no}` : ''}` }));
+    const seen = new Set(posted.map((x) => x.id));
+    const itcOnly = w.filter((x) => !seen.has(x.bu_event_id))
+      .map((x) => ({ id: x.bu_event_id, label: `Completion ${x.completion_date} · ITC working only` }));
+    return { events: [...posted, ...itcOnly], deedPostings: e.deedPostings, units: u };
+  }, []);
   useEffect(() => {
     setEventId(''); setUnitId('');
     if (!projectId) { setEvents([]); setUnits([]); return; }
-    void Promise.all([fetchPostedBuEvents(projectId), fetchProjectUnits(projectId), fetchItcReversalEvents(projectId)])
-      .then(([e, u, w]) => {
-        // Posted BU events, plus any event an ITC reversal working hangs off that is not posted yet.
-        const posted = e.map((x) => ({ id: x.id, label: `${x.bu_date}${x.bu_ref_no ? ` · ${x.bu_ref_no}` : ''}` }));
-        const seen = new Set(posted.map((x) => x.id));
-        const itcOnly = w.filter((x) => !seen.has(x.bu_event_id))
-          .map((x) => ({ id: x.bu_event_id, label: `Completion ${x.completion_date} · ITC working only` }));
-        setEvents([...posted, ...itcOnly]);
-        setDeedPostings(e.deedPostings);
-        setUnits(u);
-      });
-  }, [projectId]);
+    let live = true;
+    readPickers(projectId).then((r) => { if (live) { setEvents(r.events); setDeedPostings(r.deedPostings); setUnits(r.units); } })
+      .catch((e) => { if (live) toast.error(`Could not load the project: ${(e as Error).message}`); });
+    return () => { live = false; };
+  }, [projectId, readPickers]);
 
   const client = useMemo(() => clients.find((c) => c.id === selectedClientId), [clients, selectedClientId]);
   const project = useMemo(() => projects.find((p) => p.id === projectId), [projects, projectId]);
@@ -210,6 +226,24 @@ const BuilderReportsPageDesktop: React.FC = () => {
       .finally(() => { if (live) setIsLoading(false); });
     return () => { live = false; };
   }, [build, ready]);
+
+  // Another person's change: the pickers and the paper follow without a
+  // spinner, while the choices and the open sheet stay.
+  const buildRef = useRef(build);
+  buildRef.current = build;
+  useLiveChanges(LIVE_TABLES.builder, { clientId: selectedClientId || undefined, enabled: !!selectedClientId, minGapMs: 10_000 }, async (e) => {
+    const [ps, picks, t] = await Promise.all([fetchProjects(selectedClientId), projectId ? readPickers(projectId) : null, build()]);
+    if (buildRef.current !== build) return;
+    setProjects((was) => keepRows(was, ps));
+    if (picks) {
+      setEvents((was) => keepRows(was, picks.events));
+      setUnits((was) => keepRows(was, picks.units));
+      setDeedPostings(picks.deedPostings);
+    }
+    if (!ready || sameValue(table, t)) return;
+    setTable(t);
+    noteLiveUpdate(e, 'Paper');
+  });
 
   const exportAs = async (format: 'pdf' | 'xlsx') => {
     if (!table) return;

@@ -60,7 +60,7 @@ const LitigationMISDesktop: React.FC = () => {
   const list = useQuery({ queryKey: ['matter-list'], queryFn: loadMatterList });
   const extras = useQuery({ queryKey: ['litigation-mis-extras'], queryFn: loadMisExtras, staleTime: 60_000 });
   const data = useMemo(() => (list.data && extras.data ? buildMisData(list.data, extras.data) : undefined), [list.data, extras.data]);
-  const loadError = list.error ?? extras.error;
+  const loadError = (list.isLoadingError ? list.error : null) ?? (extras.isLoadingError ? extras.error : null);
   const fetching = list.isFetching || extras.isFetching;
   const refetch = () => { list.refetch(); extras.refetch(); };
   const [busy, setBusy] = useState<null | 'tab' | 'all' | 'pdf'>(null);

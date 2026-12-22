@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,6 +8,9 @@ import { Loader2, Plus, Save, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate, useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 interface TurnoverRow {
   id: string;
@@ -20,6 +23,12 @@ interface TurnoverRow {
 interface AnnualTurnoverCardProps {
   clientId: string;
 }
+
+interface Draft { fy: string; aggregate: string; exempt: string; t1: string }
+const text = (n: number | null) => (n != null ? String(n) : '');
+const draftOf = (row: TurnoverRow): Draft => ({
+  fy: row.financial_year, aggregate: text(row.aggregate_turnover), exempt: text(row.exempt_turnover), t1: text(row.itc_directly_attributable_exempt),
+});
 
 // Current FY (Apr-Mar) plus the previous 2 and next 1 — covers what staff
 // actually need to enter without an open-ended year picker.
@@ -45,53 +54,92 @@ export const AnnualTurnoverCard: React.FC<AnnualTurnoverCardProps> = ({ clientId
   const [rows, setRows] = useState<TurnoverRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [draft, setDraft] = useState<{ fy: string; aggregate: string; exempt: string; t1: string } | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  // The year being edited, as last read (null: a new year).
+  const editing = useRef<TurnoverRow | null>(null);
+  const live = useLiveForm(draft, setDraft);
+  const shownClient = useRef(clientId);
+  shownClient.current = clientId;
 
-  const load = async () => {
-    setLoading(true);
+  const load = useCallback(async (quiet = false): Promise<TurnoverRow[]> => {
+    if (!quiet) setLoading(true);
     const { data, error } = await supabase
       .from('client_annual_turnover')
       .select('id, financial_year, aggregate_turnover, exempt_turnover, itc_directly_attributable_exempt')
       .eq('client_id', clientId)
       .order('financial_year', { ascending: false });
+    if (shownClient.current !== clientId) return [];
+    if (quiet && error) throw error;
     if (error) toast.error('Could not load turnover data: ' + error.message);
-    setRows((data || []) as TurnoverRow[]);
+    const list = (data || []) as TurnoverRow[];
+    setRows(list);
     setLoading(false);
-  };
+    return list;
+  }, [clientId]);
 
-  useEffect(() => { if (clientId) load(); }, [clientId]);
+  useEffect(() => { if (clientId) void load(); }, [clientId, load]);
+  /** Reads the years again; the one being edited keeps what was typed (a clash waits for the choice). */
+  const refresh = async (who: string | null) => {
+    const list = await load(true);
+    const now = editing.current && list.find((r) => r.financial_year === editing.current?.financial_year);
+    if (now) { editing.current = now; live.arrived(draftOf(now), who); }
+  };
+  useLiveChanges(['client_annual_turnover'], { clientId, enabled: !!clientId }, async (e) => {
+    await refresh(whoChanged(e.changes));
+    noteLiveUpdate(e, 'Annual turnover');
+  });
 
   const startAdd = () => {
     const used = new Set(rows.map((r) => r.financial_year));
     const next = fyOptions().find((fy) => !used.has(fy)) || fyOptions()[0];
+    editing.current = null;
+    live.loaded(null);
     setDraft({ fy: next, aggregate: '', exempt: '', t1: '' });
   };
 
   const startEdit = (row: TurnoverRow) => {
-    setDraft({
-      fy: row.financial_year,
-      aggregate: row.aggregate_turnover != null ? String(row.aggregate_turnover) : '',
-      exempt: row.exempt_turnover != null ? String(row.exempt_turnover) : '',
-      t1: row.itc_directly_attributable_exempt != null ? String(row.itc_directly_attributable_exempt) : '',
-    });
+    editing.current = row;
+    live.loaded(draftOf(row));
+    setDraft(draftOf(row));
   };
 
   const saveDraft = async () => {
     if (!draft) return;
+    if (live.clash) { toast.error('Someone else changed this year. Load the latest or keep what you typed first.'); return; }
     setSaving(true);
     try {
-      const { error } = await supabase.from('client_annual_turnover').upsert({
-        client_id: clientId,
-        financial_year: draft.fy,
+      const values = {
         aggregate_turnover: draft.aggregate === '' ? null : Number(draft.aggregate),
         exempt_turnover: draft.exempt === '' ? null : Number(draft.exempt),
         itc_directly_attributable_exempt: draft.t1 === '' ? null : Number(draft.t1),
-        updated_at: new Date().toISOString(),
-      }, { onConflict: 'client_id,financial_year' });
-      if (error) throw error;
+      };
+      // A year on record is changed column by column, and only while it still
+      // holds what this screen read; a year not on record is added.
+      const held = editing.current?.financial_year === draft.fy ? editing.current : null;
+      if (!held && rows.some((r) => r.financial_year === draft.fy)) {
+        toast.error(`FY ${draft.fy} is already on record. Press Edit on its row to change it.`);
+        return;
+      }
+      const stamp = { updated_at: new Date().toISOString() };
+      let ok = true;
+      if (held) {
+        const patch = changedColumns(held as unknown as Record<string, unknown>, values);
+        if (Object.keys(patch).length) ok = await guardedUpdate('client_annual_turnover', { id: held.id }, patch, held as unknown as Record<string, unknown>, stamp);
+      } else {
+        const { error } = await supabase.from('client_annual_turnover').insert({ client_id: clientId, financial_year: draft.fy, ...values, ...stamp });
+        if (error && error.code !== '23505') throw error;
+        ok = !error;
+      }
+      if (!ok) {
+        await refresh(null);
+        toast.error(changedElsewhereMsg(`the turnover of FY ${draft.fy}`));
+        return;
+      }
       toast.success(`Turnover saved for FY ${draft.fy}.`);
+      editing.current = null;
+      live.loaded(null);
       setDraft(null);
-      await load();
+      await load(true);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error';
       toast.error('Save failed: ' + message);
@@ -126,6 +174,7 @@ export const AnnualTurnoverCard: React.FC<AnnualTurnoverCardProps> = ({ clientId
         </div>
       </CardHeader>
       <CardContent className="px-4 pb-3">
+        <ChangedElsewhere className="mb-3" clash={live.clash} what={`FY ${draft?.fy ?? ''}`} onLatest={live.takeLatest} onKeep={live.keepMine} />
         {loading ? (
           <div className="flex items-center gap-2 py-3 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading turnover…</div>
         ) : (
@@ -195,7 +244,7 @@ export const AnnualTurnoverCard: React.FC<AnnualTurnoverCardProps> = ({ clientId
                       <Button size="sm" className="h-7 px-2" onClick={saveDraft} disabled={saving} aria-label="Save turnover">
                         {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
                       </Button>
-                      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setDraft(null)} disabled={saving}>Cancel</Button>
+                      <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => { editing.current = null; live.loaded(null); setDraft(null); }} disabled={saving}>Cancel</Button>
                     </div>
                   </td>
                 </tr>

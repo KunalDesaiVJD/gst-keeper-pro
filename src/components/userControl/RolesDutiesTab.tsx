@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Copy, Loader2, Lock, Pencil, Plus, Search, Trash2, UserCheck, Users, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -23,6 +23,9 @@ import {
 import {
   DUTIES, DUTY_BY_KEY, FIRM_ADMIN_FIXED, DUTY_MODULES, RISK_LABEL, dutyLabel, type DutyLevel, type DutyModule, type DutyRisk,
 } from '@/lib/duties/catalog';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 /**
  * Settings → User Control → Roles & Responsibilities (duties, Phase 1,
@@ -51,6 +54,7 @@ interface GrantRow {
   expires_at: string | null; reason: string; granted_by: string | null; granted_at: string;
 }
 interface TeamRow { id: string; name: string; members: string[]; clients: string[] }
+interface TeamDraft { id: string | null; name: string; members: Set<string>; clients: Set<string> }
 interface ClientRow { id: string; name: string; gstin: string | null }
 interface DutyLogRow {
   id: number; at: string; actor_name: string | null; action: string; level: string | null;
@@ -110,8 +114,19 @@ const RolesDutiesTab: React.FC<{
   const [log, setLog] = useState<DutyLogRow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // The team open in the dialog. Someone else's save of it is merged in, never over what is ticked here.
+  const [teamDraft, setTeamDraft] = useState<TeamDraft | null>(null);
+  const teamLive = useLiveForm<TeamDraft>(teamDraft, setTeamDraft);
+  const { arrived: teamArrived, loaded: teamLoaded } = teamLive;
+  const openTeam = (t: TeamDraft | null) => { teamLoaded(t); setTeamDraft(t); };
+  const openTeamId = useRef<string | null>(null);
+  openTeamId.current = teamDraft?.id ?? null;
+  const loadSeq = useRef(0);
+
+  // `quiet`: another person's change. No spinner, and a failed read is thrown so it is tried again.
+  const load = useCallback(async (quiet = false, who: string | null = null) => {
+    const seq = ++loadSeq.current;
+    if (!quiet) setLoading(true);
     const [lv, gr, tm, tmm, tmc, cl, lg] = await Promise.all([
       db.from('gst_level_duties').select('level, duty'),
       db.from('gst_duty_grants').select('id, user_id, duty, team_id, expires_at, reason, granted_by, granted_at').is('revoked_at', null).order('granted_at', { ascending: false }),
@@ -121,6 +136,8 @@ const RolesDutiesTab: React.FC<{
       supabase.from('clients').select('id, name, gstin').order('name'),
       db.from('gst_duty_log').select('id, at, actor_name, action, level, duty, user_id, team_id, reason').order('at', { ascending: false }).limit(200),
     ]);
+    if (quiet) for (const r of [lv, gr, tm, tmm, tmc, cl, lg]) if (r.error) throw r.error;
+    if (seq !== loadSeq.current) return;
     const ok = !lv.error;
     setReady(ok);
     const levels: Record<string, Set<string>> = {};
@@ -133,17 +150,24 @@ const RolesDutiesTab: React.FC<{
     setGrantRows(((gr.data || []) as GrantRow[]).filter(isLive));
     const members = (tmm.data || []) as { team_id: string; user_id: string }[];
     const tclients = (tmc.data || []) as { team_id: string; client_id: string }[];
-    setTeams(((tm.data || []) as { id: string; name: string }[]).map((t) => ({
+    const teamRows = ((tm.data || []) as { id: string; name: string }[]).map((t) => ({
       ...t,
       members: members.filter((m) => m.team_id === t.id).map((m) => m.user_id),
       clients: tclients.filter((c) => c.team_id === t.id).map((c) => c.client_id),
-    })));
+    }));
+    setTeams(teamRows);
+    const open = teamRows.find((t) => t.id === openTeamId.current);
+    if (open && !tmm.error && !tmc.error) teamArrived({ id: open.id, name: open.name, members: new Set(open.members), clients: new Set(open.clients) }, who);
     setClients((cl.data || []) as ClientRow[]);
     setLog((lg.data || []) as DutyLogRow[]);
     setLoading(false);
-  }, []);
+  }, [teamArrived]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['gst_level_duties', 'gst_duty_grants', 'gst_teams', 'gst_team_members', 'gst_team_clients', 'clients'], { minGapMs: 3000 }, async (e) => {
+    await load(true, whoChanged(e.changes));
+    noteLiveUpdate({ ...e, changes: e.changes.filter((c) => c.table !== 'clients') }, 'Roles and responsibilities');
+  });
 
   const teamName = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
   const personById = useMemo(() => new Map(people.map((p) => [p.user_id, p])), [people]);
@@ -194,7 +218,8 @@ const RolesDutiesTab: React.FC<{
         const needs = DUTY_BY_KEY.get(duty)?.needs;
         const keys = [duty, ...(needs && !positionKeys[pos.id]?.has(needs) ? [needs] : [])];
         const { error } = await supabase.from('staff_position_permissions')
-          .insert(keys.map((k) => ({ position_id: pos.id, permission_key: k, granted_by: actorId || null })));
+          .upsert(keys.map((k) => ({ position_id: pos.id, permission_key: k, granted_by: actorId || null })),
+            { onConflict: 'position_id,permission_key', ignoreDuplicates: true });
         if (error) throw error;
         if (keys.length > 1) toast.info(`Also ticked: ${dutyLabel(keys[1])}`, { description: 'An action needs its screen.' });
       } else {
@@ -304,7 +329,6 @@ const RolesDutiesTab: React.FC<{
   };
 
   /* ── Teams ──────────────────────────────────────────────────────────── */
-  const [teamDraft, setTeamDraft] = useState<{ id: string | null; name: string; members: Set<string>; clients: Set<string> } | null>(null);
   const [clientQuery, setClientQuery] = useState('');
   const mayTeams = can('manage_roles');
 
@@ -312,13 +336,35 @@ const RolesDutiesTab: React.FC<{
     if (!teamDraft) return;
     if (!teamDraft.name.trim()) { toast.error('Give the team a name'); return; }
     setBusy('team');
+    let send: TeamDraft = teamDraft;
+    if (teamDraft.id) {
+      // The function takes the whole team, so what someone else changed meanwhile is read first and kept.
+      const [t, m, c] = await Promise.all([
+        db.from('gst_teams').select('id, name').eq('id', teamDraft.id).maybeSingle(),
+        db.from('gst_team_members').select('user_id').eq('team_id', teamDraft.id),
+        db.from('gst_team_clients').select('client_id').eq('team_id', teamDraft.id),
+      ]);
+      const failed = t.error || m.error || c.error;
+      if (failed || !t.data) {
+        setBusy(null);
+        toast.error(failed ? 'Not saved: ' + failed.message : 'Not saved: someone else has deleted this team.');
+        return;
+      }
+      const merged = teamLive.mergeNow({
+        id: teamDraft.id, name: (t.data as { name: string }).name,
+        members: new Set(((m.data || []) as { user_id: string }[]).map((r) => r.user_id)),
+        clients: new Set(((c.data || []) as { client_id: string }[]).map((r) => r.client_id)),
+      });
+      if (!merged) { setBusy(null); toast.error('Not saved: someone else renamed this team. Choose which name to keep.'); return; }
+      send = merged;
+    }
     const { error } = await db.rpc('gst_team_save', {
-      p_team_id: teamDraft.id, p_name: teamDraft.name.trim(), p_members: [...teamDraft.members], p_clients: [...teamDraft.clients],
+      p_team_id: send.id, p_name: send.name.trim(), p_members: [...send.members], p_clients: [...send.clients],
     });
     setBusy(null);
     if (error) { toast.error('Not saved: ' + (error.code === '23505' ? 'a team with that name already exists' : error.message)); return; }
-    toast.success(`Team "${teamDraft.name.trim()}" saved`);
-    setTeamDraft(null);
+    toast.success(`Team "${send.name.trim()}" saved`);
+    openTeam(null);
     await load();
   };
 
@@ -612,7 +658,7 @@ const RolesDutiesTab: React.FC<{
           title="Teams"
           description="A team is some people and some clients. A grant limited to a team holds only for its clients, and only while the person is a member."
           actions={mayTeams && ready ? (
-            <Button size="sm" className={WS_BTN} onClick={() => setTeamDraft({ id: null, name: '', members: new Set(), clients: new Set() })}>
+            <Button size="sm" className={WS_BTN} onClick={() => openTeam({ id: null, name: '', members: new Set(), clients: new Set() })}>
               <Plus className="mr-1 h-4 w-4" />New team
             </Button>
           ) : undefined}
@@ -640,7 +686,7 @@ const RolesDutiesTab: React.FC<{
                     <td className={cn(WS_TD, 'border-r-0 text-right')}>
                       {mayTeams && (
                         <>
-                          <Button variant="ghost" size="sm" onClick={() => setTeamDraft({ id: t.id, name: t.name, members: new Set(t.members), clients: new Set(t.clients) })}>
+                          <Button variant="ghost" size="sm" onClick={() => openTeam({ id: t.id, name: t.name, members: new Set(t.members), clients: new Set(t.clients) })}>
                             <Pencil className="mr-1 h-4 w-4" />Edit
                           </Button>
                           <Button variant="ghost" size="sm" onClick={() => void deleteTeam(t)}><Trash2 className="h-4 w-4" /></Button>
@@ -773,7 +819,7 @@ const RolesDutiesTab: React.FC<{
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!teamDraft} onOpenChange={(o) => { if (!o) setTeamDraft(null); }}>
+      <Dialog open={!!teamDraft} onOpenChange={(o) => { if (!o) openTeam(null); }}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{teamDraft?.id ? 'Edit team' : 'New team'}</DialogTitle>
@@ -781,6 +827,7 @@ const RolesDutiesTab: React.FC<{
           </DialogHeader>
           {teamDraft && (
             <div className="space-y-3">
+              <ChangedElsewhere clash={teamLive.clash} what="This team" onLatest={teamLive.takeLatest} onKeep={teamLive.keepMine} fieldName={(k) => (k === 'name' ? 'name' : null)} />
               <div>
                 <Label className="text-xs">Name</Label>
                 <Input className={WS_CONTROL} value={teamDraft.name} onChange={(e) => setTeamDraft({ ...teamDraft, name: e.target.value })} />
@@ -830,7 +877,7 @@ const RolesDutiesTab: React.FC<{
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setTeamDraft(null)}>Cancel</Button>
+            <Button variant="outline" onClick={() => openTeam(null)}>Cancel</Button>
             <Button onClick={() => void saveTeam()} disabled={busy === 'team'}>
               {busy === 'team' && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}Save team
             </Button>

@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useDevice } from '@/lib/device';
 import FilingStatusPhone from '@/pages/phone/monthly/FilingStatusPhone';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
 import { useSearchParams } from 'react-router-dom';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -343,31 +344,38 @@ const FilingStatusDesktop: React.FC = () => {
   };
 
   // Fetch clients from Supabase
-  const fetchClients = useCallback(async () => {
+  // `quiet`, in each read below: read again behind the screen; a failure throws and what is shown stays.
+  const fetchClients = useCallback(async (quiet = false) => {
     const { data, error } = await supabase
       .from('clients')
       .select('id, name, gstin, mobile, email, assigned_accountant, registration_type, regular_sub_type, builder_itc_type, selected_returns, registration_date, cancellation_date, registration_cancellation_date, inactive_at_hand, returns_filing, target_date_group1, target_date_group2')
       .order('name');
     
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching clients:', error);
       toast.error('Failed to load clients');
       return;
     }
-    // The same list read again (the 20 s poll) keeps the array it had, so
-    // what depends on it (the approvals read, the live channels) stays put.
+    // The same list read again keeps the array it had, so
+    // what depends on it (the approvals read) stays put.
     const next = data || [];
     setClients((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   }, []);
 
   // Fetch filing status records with user info for audit display
-  const fetchFilingRecords = useCallback(async () => {
+  const recordsSeq = useRef(0);
+  const fetchFilingRecords = useCallback(async (quiet = false) => {
+    const seq = ++recordsSeq.current;
+    const late = () => seq !== recordsSeq.current; // another month, or a newer read, answers
+
     const { data, error } = await supabase
       .from('filing_status')
       .select('*')
       .eq('period_month', selectedMonth);
     
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching filing records:', error);
       return;
     }
@@ -405,16 +413,25 @@ const FilingStatusDesktop: React.FC = () => {
       updatedByRole: r.updated_by ? (userInfo[r.updated_by]?.role || '') : undefined,
     }));
     
+    if (late()) return;
     setFilingRecords(enrichedRecords as FilingRecord[]);
     try {
-      setEverFiled(await fetchEverFiled(selectedMonth));
+      const ever = await fetchEverFiled(selectedMonth);
+      if (late()) return;
+      setEverFiled(ever);
     } catch (err) {
+      if (quiet) throw err;
+      if (late()) return;
       console.error('Error fetching the filed record for 2B:', err);
       setEverFiled(new Set());
     }
     try {
-      setCarryGaps(await fetchCarryGaps(selectedMonth));
+      const gaps = await fetchCarryGaps(selectedMonth);
+      if (late()) return;
+      setCarryGaps(gaps);
     } catch (err) {
+      if (quiet) throw err;
+      if (late()) return;
       console.error('Error fetching the carry record for 2B:', err);
       setCarryGaps(new Map());
     }
@@ -423,14 +440,18 @@ const FilingStatusDesktop: React.FC = () => {
   // Bulk lookup of which clients have GSTR-1 data saved for the period —
   // gstr1_data.period_month uses short-month format ("Jul-26"), unlike
   // filing_status which uses MM/YYYY.
-  const fetchGstr1DataClientIds = useCallback(async () => {
+  const dataSeq = useRef(0);
+  const fetchGstr1DataClientIds = useCallback(async (quiet = false) => {
+    const seq = ++dataSeq.current;
     const short = toShortMonth(selectedMonth);
     if (!short) { setGstr1DataClientIds(new Set()); return; }
     const { data, error } = await supabase
       .from('gstr1_data')
       .select('client_id')
       .eq('period_month', short);
+    if (seq !== dataSeq.current) return;
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching gstr1_data client ids:', error);
       return;
     }
@@ -463,13 +484,14 @@ const FilingStatusDesktop: React.FC = () => {
   }, [buildTargetDateLookup]);
 
   // Fetch scheme history for all clients
-  const fetchSchemeHistories = useCallback(async () => {
+  const fetchSchemeHistories = useCallback(async (quiet = false) => {
     const { data, error } = await supabase
       .from('client_scheme_history')
       .select('*')
       .order('effective_from_date', { ascending: true });
     
     if (error) {
+      if (quiet) throw error;
       console.error('Error fetching scheme history:', error);
       return;
     }
@@ -504,12 +526,16 @@ const FilingStatusDesktop: React.FC = () => {
   const [directFilingTarget, setDirectFilingTarget] = useState<(DirectFilingTarget & { record: FilingRecord; localArn?: string }) | null>(null);
   const [approvalsPanelKey, setApprovalsPanelKey] = useState(0);
 
-  const fetchDirectApprovals = useCallback(async () => {
+  const approvalsSeq = useRef(0);
+  const fetchDirectApprovals = useCallback(async (quiet = false) => {
+    const seq = ++approvalsSeq.current;
     try {
       const rows = await fetchDirectFilingApprovals(clients.map((c) => c.id), selectedMonth);
+      if (seq !== approvalsSeq.current) return;
       setDirectApprovals(rows);
       setApprovalUserNames(await fetchUserNames(rows.flatMap((r) => [r.requested_by, r.decided_by])));
     } catch (e) {
+      if (quiet) throw e;
       console.error('Error fetching direct-filing approvals:', e);
     }
   }, [clients, selectedMonth]);
@@ -557,18 +583,22 @@ const FilingStatusDesktop: React.FC = () => {
   const [allowances, setAllowances] = useState<ManualSourceAllowance[]>([]);
   const [userNames, setUserNames] = useState<Record<string, string>>({});
 
-  const fetchExceptions = useCallback(async () => {
+  const exceptionsSeq = useRef(0);
+  const fetchExceptions = useCallback(async (quiet = false) => {
+    const seq = ++exceptionsSeq.current;
     try {
       const [log, open, allow] = await Promise.all([
         fetchFilingLog(selectedMonth),
         fetchOpenConflicts(),
         fetchAllowances(selectedMonth, 'filing:'),
       ]);
+      if (seq !== exceptionsSeq.current) return;
       setFilingLog(log);
       setConflicts(open);
       setAllowances(allow);
       setUserNames(await fetchUserNames(allow.flatMap((a) => [a.allowed_by, a.used_by, a.revoked_by])));
     } catch (e) {
+      if (quiet) throw e;
       // A database without 20261021110000: the page still works, without them.
       console.error('Error fetching filing log / allowances:', e);
     }
@@ -576,12 +606,8 @@ const FilingStatusDesktop: React.FC = () => {
 
   useEffect(() => { void fetchExceptions(); }, [fetchExceptions]);
 
-  // Real-time updates, one channel per table. A channel naming a table that is
-  // not in the realtime publication fails as a whole, which is why this page
-  // never heard the extension's writes (its one channel also named gstr1_data
-  // and gstr1_direct_filing_approvals): a row Filed by the extension stayed
-  // "Upload PDF" on screen and was then overwritten by hand. A burst of events
-  // (a bulk pull) is read once.
+  // The extension's own messages of this tab's pulls. A burst of them (a bulk
+  // pull) is read once.
   const refreshTimer = useRef<number | null>(null);
   const refreshSoon = useCallback(() => {
     if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
@@ -592,37 +618,25 @@ const FilingStatusDesktop: React.FC = () => {
     }, 400);
   }, [fetchFilingRecords, fetchExceptions]);
 
-  useEffect(() => {
-    const subscriptions: [string, string, () => void][] = [
-      ['filing-status-rows', 'filing_status', refreshSoon],
-      ['filing-status-log', 'filing_status_log', refreshSoon],
-      ['filing-status-allowances', 'manual_source_allowances', () => { void fetchExceptions(); }],
-      ['filing-status-clients', 'clients', () => { void fetchClients(); }],
-      ['filing-status-approvals', 'gstr1_direct_filing_approvals', () => { void fetchDirectApprovals(); setApprovalsPanelKey((k) => k + 1); }],
-    ];
-    const channels = subscriptions.map(([name, table, onChange]) => supabase
-      .channel(name)
-      .on('postgres_changes', { event: '*', schema: 'public', table }, onChange)
-      .subscribe((status) => { if (status === 'CHANNEL_ERROR') console.warn(`Filing Status: no live updates for ${table}`); }));
-    // gstr1_data is not in the realtime publication: read it again now and then,
-    // and everything again when the tab comes back into view.
-    const poll = setInterval(() => { void fetchGstr1DataClientIds(); }, 60_000);
-    // Realtime no longer delivers under the session-gated RLS: read what the
-    // channels above would have refreshed, every 20 s while in view.
-    const stopLive = startLivePoll(async () => {
-      refreshSoon();
-      await Promise.all([fetchClients(), fetchDirectApprovals()]);
-      setApprovalsPanelKey((k) => k + 1);
-    }, LIVE_POLL.working);
-    const onVisible = () => { if (document.visibilityState === 'visible') { refreshSoon(); void fetchGstr1DataClientIds(); } };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      channels.forEach((c) => { void supabase.removeChannel(c); });
-      clearInterval(poll);
-      stopLive();
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [fetchClients, fetchExceptions, fetchGstr1DataClientIds, fetchDirectApprovals, refreshSoon]);
+  // What another person, a pull or the extension changed, read again behind
+  // the rows on screen (docs/LIVE_UPDATES.md); a remark being typed stays in
+  // its box (FilingTable), and a failed read is tried again.
+  useLiveChanges(['clients', 'client_scheme_history'], { minGapMs: 5_000 }, async (e) => {
+    await Promise.all([fetchClients(true), touched(e, 'client_scheme_history') ? fetchSchemeHistories(true) : null]);
+  });
+  useLiveChanges(
+    ['filing_status', 'filing_status_log', 'twob_ever_filed', 'twob_carry_log', 'manual_source_allowances', 'gstr1_direct_filing_approvals', 'gstr1_data'],
+    { period: selectedMonth, minGapMs: 2_000 },
+    async (e) => {
+      await Promise.all([
+        touched(e, 'filing_status', 'twob_ever_filed', 'twob_carry_log') ? fetchFilingRecords(true) : null,
+        touched(e, 'filing_status_log', 'manual_source_allowances', 'filing_status') ? fetchExceptions(true) : null,
+        touched(e, 'gstr1_direct_filing_approvals') ? fetchDirectApprovals(true) : null,
+        touched(e, 'gstr1_data') ? fetchGstr1DataClientIds(true) : null,
+      ]);
+      if (touched(e, 'filing_status')) noteLiveUpdate(only(e, 'filing_status'), 'Filing status');
+    },
+  );
 
   const outcomes = useMemo(() => latestOutcomes(filingLog), [filingLog]);
 
@@ -719,6 +733,12 @@ const FilingStatusDesktop: React.FC = () => {
   // (a push the portal accepted, a filed return read from the portal) and a
   // database trigger refuses them by hand; a Filed row is moved only by
   // Unlock (GST Manager / Firm Admin, GSTR-3B) or Take off Filed (Firm Admin).
+  const sayStatusMoved = async (record: FilingRecord) => {
+    const { data } = await supabase.from('filing_status').select('status')
+      .eq('client_id', record.client_id).eq('return_type', record.return_type as 'GSTR-1').eq('period_month', selectedMonth).maybeSingle();
+    toast.warning(`Nothing was changed: someone else has meanwhile set ${record.clientName || 'this client'}'s ${record.return_type} to "${data?.status ?? 'no status'}". Choose the status again if it should be different.`, { duration: 10000 });
+    await fetchFilingRecords();
+  };
   const handleStatusChange = async (record: FilingRecord, newStatus: FilingStatusType) => {
     if (!canEditFilingStatus()) {
       toast.error('Needs the Filing status & portal push permission — ask a GST Manager to add it to your position');
@@ -750,13 +770,17 @@ const FilingStatusDesktop: React.FC = () => {
             updated_by: user?.id || null,
             updated_at: new Date().toISOString(),
           }]);
+        // Someone else gave this return its first status while this page was open.
+        if ((error as { code?: string } | null)?.code === '23505') { await sayStatusMoved(record); return; }
         if (error) throw error;
       } else {
-        const { error } = await supabase
+        // Only while it still has the status shown here.
+        const { data, error } = await supabase
           .from('filing_status')
           .update({ status: newStatus, updated_by: user?.id || null, updated_at: new Date().toISOString() })
-          .eq('id', record.id);
+          .eq('id', record.id).eq('status', record.status).select('id');
         if (error) throw error;
+        if (!data?.length) { await sayStatusMoved(record); return; }
       }
       toast.success('Status updated successfully');
       fetchFilingRecords();
@@ -767,39 +791,49 @@ const FilingStatusDesktop: React.FC = () => {
   };
 
 
-  const handleRemarksChange = async (record: FilingRecord, newRemarks: string) => {
-    const isNewRecord = record.id.startsWith('temp-');
-    
-    if (isNewRecord) {
-      // Create the record first
-      try {
-        const { error } = await supabase
-          .from('filing_status')
-          .insert([{
-            client_id: record.client_id,
-            return_type: record.return_type as 'GSTR-1' | 'GSTR-3B' | 'ITC-04' | 'GSTR-6' | 'GSTR-7' | 'CMP-08' | 'GSTR-1 (IFF)' | 'GSTR-3B (Q)',
-            period_month: selectedMonth,
-            status: record.status,
-            target_date: record.target_date,
-            remarks: newRemarks,
-          }]);
-        
-        if (error) throw error;
-        fetchFilingRecords();
-      } catch (error: any) {
-        console.error('Error saving remarks:', error);
+  /**
+   * Saves a remark only over the one the person started from (`was`). When
+   * someone else wrote another meanwhile, both are shown and the person
+   * chooses. True once the box can follow the saved remark again.
+   */
+  const handleRemarksChange = async (record: FilingRecord, newRemarks: string, was: string): Promise<boolean> => {
+    const key = { client_id: record.client_id, return_type: record.return_type as 'GSTR-1', period_month: selectedMonth };
+    try {
+      let from = was;
+      for (let tries = 0; tries < 4; tries += 1) {
+        const { data: now, error: readError } = await supabase.from('filing_status').select('id, remarks')
+          .eq('client_id', key.client_id).eq('return_type', key.return_type).eq('period_month', key.period_month).maybeSingle();
+        if (readError) throw readError;
+        const theirs = now?.remarks ?? '';
+        if (theirs === newRemarks) { await fetchFilingRecords(); return true; }
+        if (theirs !== from) {
+          const mine = await confirm({
+            title: 'Someone else changed this remark',
+            description: `${record.clientName || 'This client'}, ${record.return_type}. Yours: "${newRemarks || 'empty'}". Theirs: "${theirs || 'empty'}". Keep mine replaces theirs; Take theirs drops yours.`,
+            confirmText: 'Keep mine',
+            cancelText: 'Take theirs',
+          });
+          if (!mine) { await fetchFilingRecords(); return true; }
+          from = theirs;
+        }
+        if (!now) {
+          const { error } = await supabase.from('filing_status')
+            .insert([{ ...key, status: record.status, target_date: record.target_date, remarks: newRemarks }]);
+          if ((error as { code?: string } | null)?.code === '23505') continue; // just created elsewhere: look again
+          if (error) throw error;
+        } else {
+          const q = supabase.from('filing_status').update({ remarks: newRemarks }).eq('id', now.id);
+          const { data, error } = await (now.remarks === null ? q.is('remarks', null) : q.eq('remarks', now.remarks)).select('id');
+          if (error) throw error;
+          if (!data?.length) continue; // changed at this very moment: look again
+        }
+        await fetchFilingRecords();
+        return true;
       }
-    } else {
-      try {
-        const { error } = await supabase
-          .from('filing_status')
-          .update({ remarks: newRemarks })
-          .eq('id', record.id);
-        
-        if (error) throw error;
-      } catch (error: any) {
-        console.error('Error updating remarks:', error);
-      }
+      throw new Error('it keeps being changed elsewhere');
+    } catch (error) {
+      toast.error(`The remark was not saved: ${(error as Error).message}. It is still in its box; click in it and out again to retry.`);
+      return false;
     }
   };
 
@@ -1686,7 +1720,7 @@ const FilingStatusDesktop: React.FC = () => {
                 canChangePriorBooks={can('carry_rerun') && can('reopen_filed_month')}
                 directFilingBadge={renderDirectFilingBadge}
                 onStatusChange={(r, s) => { void handleStatusChange(r, s); }}
-                onRemarksChange={(r, rem) => { void handleRemarksChange(r, rem); }}
+                onRemarksChange={handleRemarksChange}
                 onRetryCarryForward={(r) => { void handleRetryCarryForward(r); }}
                 onReopenFiled={(r) => { void handleReopenFiled(r); }}
                 onUnlock={(r) => { void handleUnlock(r); }}

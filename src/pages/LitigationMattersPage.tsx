@@ -158,7 +158,7 @@ const LitigationMattersDesktop: React.FC = () => {
 
       <KpiStrip items={tiles} activeKey={quick.find((c) => c.on)?.key ?? 'list'} onSelect={onTile} />
 
-      {client && !list.isLoading && !list.error && <ClientSummary clientId={client.id} rows={clientRows} />}
+      {client && !list.isLoading && !list.isLoadingError && <ClientSummary clientId={client.id} rows={clientRows} />}
 
       <TableCard
         title={<span aria-live="polite">{TITLES[params.status]}{client ? ` · ${client.name}` : ''}</span>}
@@ -181,12 +181,12 @@ const LitigationMattersDesktop: React.FC = () => {
           </Button>
         )}
         banner={<MatterFilterBar master params={params} onChange={update} clients={clients} meId={meId} />}
-        bodyClassName={!list.error && !list.isLoading && total > 0 ? 'px-0 pb-0' : undefined}
-        footer={!list.error && !list.isLoading && total > 0 ? (
+        bodyClassName={!list.isLoadingError && !list.isLoading && total > 0 ? 'px-0 pb-0' : undefined}
+        footer={!list.isLoadingError && !list.isLoading && total > 0 ? (
           <>Outstanding is demand less paid less pre-deposit, on open matters, the same figure the command centre adds to notices' exposure. Clocks are calendar days in IST.</>
         ) : undefined}
       >
-      {list.error ? (
+      {list.isLoadingError ? (
         <Note tone="warn">Couldn't load the matters: {list.error instanceof Error ? list.error.message : String(list.error)}{' '}
           <Button variant="link" className="h-auto p-0 text-xs" onClick={() => list.refetch()}>Retry</Button></Note>
       ) : list.isLoading ? (

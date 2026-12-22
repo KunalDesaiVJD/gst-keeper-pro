@@ -5,7 +5,7 @@
 // and the prices the cost estimates use. A GST manager changes them; everyone
 // else reads them. The model and effort are not settings: every call is Sonnet
 // at medium effort (src/lib/aiModel.ts), shown here only. Explanations sit behind (i).
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +19,9 @@ import { InfoTip, Panel } from '@/components/notices/ui/Panel';
 import { fmtInr } from '@/lib/noticeFormat';
 import { AI_MODEL_INFO, saveAiSettings, type Actor, type AiSettings } from '@/lib/replyFactory';
 import { cn } from '@/lib/utils';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { ChangedMeanwhile } from '@/lib/live/guardedSave';
+import { useSavedForm } from '@/lib/live/useSavedForm';
 
 const KEYS = [
   'runner', 'consent_scope', 'auto_read_new', 'read_backfill', 'read_documents',
@@ -46,13 +49,14 @@ const Group: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 export const AiSettingsCard: React.FC<{ settings: AiSettings; canEdit: boolean; actor: Actor | null }> = ({ settings: s, canEdit, actor }) => {
   const uid = useId();
   const qc = useQueryClient();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(s));
   const [saving, setSaving] = useState(false);
-  useEffect(() => { setDraft(draftOf(s)); }, [s.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
+  const saved = draftOf(s);
+  // Follows what is saved, except the fields this person has changed.
+  const form = useSavedForm<Draft>(saved, s.updated_by_name ?? null);
+  const { set } = form;
+  const draft = form.draft ?? saved;
 
   const id = (k: string) => `${uid}-${k}`;
-  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
-  const saved = draftOf(s);
   const changed = KEYS.some((k) => String(draft[k]) !== String(saved[k]));
   const invalid = !(draft.daily_cap_usd >= 0) || !(draft.assist_daily_cap_usd >= 0) || !(draft.max_pages >= 1 && draft.max_pages <= 600)
     || !(draft.doc_max_pages >= 1 && draft.doc_max_pages <= 100) || !(draft.edge_seconds >= 60 && draft.edge_seconds <= 400)
@@ -63,10 +67,12 @@ export const AiSettingsCard: React.FC<{ settings: AiSettings; canEdit: boolean; 
   const save = async () => {
     setSaving(true);
     try {
-      await saveAiSettings(draft, actor);
+      await saveAiSettings(draft, actor, saved);
+      form.markSaved();
       toast.success('AI settings saved.');
       qc.invalidateQueries({ queryKey: ['reply-factory-status'] });
     } catch (e) {
+      if (e instanceof ChangedMeanwhile) qc.invalidateQueries({ queryKey: ['reply-factory-status'] });
       toast.error(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setSaving(false);
@@ -83,7 +89,7 @@ export const AiSettingsCard: React.FC<{ settings: AiSettings; canEdit: boolean; 
 
   return (
     <Panel title="Settings" info={canEdit ? 'Spend is estimated from the tokens each call used and the prices under Model and prices.' : 'Only a GST manager can change these.'}>
-      <form className="space-y-1" onSubmit={(e) => { e.preventDefault(); if (canEdit && changed && !invalid) save(); }}>
+      <form className="space-y-1" onSubmit={(e) => { e.preventDefault(); if (canEdit && changed && !invalid && !form.clash) save(); }}>
         <div className="grid gap-x-6 md:grid-cols-2">
           <Group title="Reading">
             <Row id={id('runner')} label="Runs on" info="The Supabase Edge Function reads from the cloud through the Claude API, with the key under Claude API key (or the ANTHROPIC_API_KEY secret). The office agent reads on an office PC with its own key.">
@@ -135,11 +141,12 @@ export const AiSettingsCard: React.FC<{ settings: AiSettings; canEdit: boolean; 
             </div>
           </CollapsibleContent>
         </Collapsible>
+        {canEdit && <ChangedElsewhere clash={form.clash} what="These settings" onLatest={form.takeLatest} onKeep={form.keepMine} />}
         {canEdit && (
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1.5">
             {invalid && <span className="mr-auto text-xs text-destructive-strong">Check the numbers: caps and prices not below 0, pages within limits, 60 to 400 seconds.</span>}
-            <Button type="button" size="sm" variant="ghost" className={WS_BTN} disabled={!changed || saving} onClick={() => setDraft(draftOf(s))}>Undo</Button>
-            <Button type="submit" size="sm" className={WS_BTN} disabled={!changed || invalid || saving}>
+            <Button type="button" size="sm" variant="ghost" className={WS_BTN} disabled={!changed || saving} onClick={form.undo}>Undo</Button>
+            <Button type="submit" size="sm" className={WS_BTN} disabled={!changed || invalid || saving || !!form.clash}>
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />} Save
             </Button>
           </div>

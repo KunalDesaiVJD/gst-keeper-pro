@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import React, { useEffect, useState, useCallback } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useAuth } from '@/contexts/AuthContext';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/gstr9/badge';
@@ -63,12 +63,11 @@ const ClientDashboard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [einv, setEinv] = useState<{ attention: EinvoiceAttention; assessment: EinvoiceAssessment } | null>(null);
 
-  // A background poll reads without the full-page spinner.
-  const quietRef = useRef(false);
-  const fetchClientData = useCallback(async () => {
+  // quiet: a live refresh, without the full-page spinner; a failed read throws (it is tried again).
+  const fetchClientData = useCallback(async (quiet = false) => {
     if (!user?.userId) return;
 
-    if (!quietRef.current) setIsLoading(true);
+    if (!quiet) setIsLoading(true);
     try {
       // Find client by matching PAN (userId) in GSTIN
       const { data: clients, error } = await supabase
@@ -77,6 +76,7 @@ const ClientDashboard: React.FC = () => {
         .ilike('gstin', `%${user.userId.toUpperCase()}%`);
 
       if (error) {
+        if (quiet) throw error;
         console.error('Error fetching client:', error);
         return;
       }
@@ -86,15 +86,17 @@ const ClientDashboard: React.FC = () => {
         setClient(clientData);
 
         // Fetch filing status for this client
-        const { data: statusData } = await supabase
+        const { data: statusData, error: statusError } = await supabase
           .from('filing_status')
           .select('return_type, period_month, status')
           .eq('client_id', clientData.id)
           .order('period_month', { ascending: false });
 
+        if (quiet && statusError) throw statusError;
         setFilingStatuses(statusData || []);
       }
     } catch (error) {
+      if (quiet) throw error;
       console.error('Error:', error);
     } finally {
       setIsLoading(false);
@@ -106,6 +108,8 @@ const ClientDashboard: React.FC = () => {
   }, [fetchClientData]);
 
   // E-invoice threshold position for this client (approaching / crossed / must tick).
+  const [einvTick, setEinvTick] = useState(0);
+  useLiveChanges(['clients', 'client_annual_turnover'], { clientId: client?.id, own: true, minGapMs: 60_000 }, () => setEinvTick((t) => t + 1));
   useEffect(() => {
     if (!client?.id) return;
     let cancelled = false;
@@ -118,37 +122,10 @@ const ClientDashboard: React.FC = () => {
       })
       .catch(() => { /* informational only */ });
     return () => { cancelled = true; };
-  }, [client?.id]);
+  }, [client?.id, einvTick]);
 
-  // Real-time subscription
-  useEffect(() => {
-    if (!client?.id) return;
-
-    const channel = supabase
-      .channel('client-dashboard-changes')
-      .on('postgres_changes', { 
-        event: '*', 
-        schema: 'public', 
-        table: 'filing_status',
-        filter: `client_id=eq.${client.id}`
-      }, () => {
-        fetchClientData();
-      })
-      .subscribe();
-
-    // Realtime no longer delivers under the session-gated RLS: poll as well.
-    const stop = startLivePoll(() => {
-      quietRef.current = true;
-      const run = fetchClientData();
-      quietRef.current = false;
-      return run;
-    }, LIVE_POLL.list);
-
-    return () => {
-      stop();
-      supabase.removeChannel(channel);
-    };
-  }, [client?.id, fetchClientData]);
+  // The client's own rows are all this login is told of.
+  useLiveChanges(['filing_status', 'clients'], { clientId: client?.id, own: true }, () => fetchClientData(true));
 
   if (isLoading) {
     return (

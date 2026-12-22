@@ -4,7 +4,7 @@
 // push history, read-only. The push and the JSON never start on a phone.
 // Draft and gate are kept with the client and month they were read for
 // (src/lib/gstr3bSelection.ts), so a switch never shows another pair's.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useClient } from '@/contexts/ClientContext';
@@ -16,6 +16,9 @@ import { forSelection, tagForSelection, type ForSelection } from '@/lib/gstr3bSe
 import { DeskOnlyNote, EmptyState, KeyValueCard, ListGroup, ListRow, PhonePage, Segmented, SkeletonList } from '@/components/phone';
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { ChooseClient, Pill, rupee, usePhoneClient, whenLabel } from './common';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { touched } from '@/lib/liveTouched';
+import { GSTR3B_DRAFT_TABLES, GSTR3B_GATE_TABLES, GSTR3B_LIVE_GAP_MS } from '@/lib/gstr3bLive';
 import { GatePartCard } from './TwoBPhone';
 
 interface PushRow { id: string; version_number: number; action_at: string; status: string | null; summary: string | null }
@@ -32,25 +35,47 @@ const Gstr3bPhone: React.FC = () => {
   const [pushes, setPushes] = useState<PushRow[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const seq = useRef({ draft: 0, gate: 0, rest: 0 });
+  // Each part is read for one client and month; `quiet` reads it again behind what is shown.
+  const loadDraft = async (quiet: boolean) => {
+    const n = ++seq.current.draft;
+    const put = (d: Gstr3bResult | 'error') => { if (n === seq.current.draft) setDraft(tagForSelection(client!.id, selectedMonth, d)); };
+    try { put(await fetchGstr3b(client!.id, client!.gstin, selectedMonth, quiet)); } catch (e) { if (quiet) throw e; put('error'); }
+  };
+  const loadGate = async () => {
+    const n = ++seq.current.gate;
+    const g = await checkGstr3bPushGate(client!.id, selectedMonth);
+    if (n === seq.current.gate) setGate(tagForSelection(client!.id, selectedMonth, g));
+  };
+  const loadRest = async (quiet: boolean) => {
+    const n = ++seq.current.rest;
+    const id = client!.id;
+    const [p, f] = await Promise.all([
+      supabase.from('gstr3b_push_versions').select('id, version_number, action_at, status, summary')
+        .eq('client_id', id).eq('period_month', selectedMonth).order('version_number', { ascending: false }),
+      supabase.from('filing_status').select('status').eq('client_id', id).eq('period_month', selectedMonth).in('return_type', ['GSTR-3B', 'GSTR-3B (Q)']),
+    ]);
+    if (n !== seq.current.rest) return;
+    if (quiet && (p.error || f.error)) throw p.error ?? f.error;
+    setPushes((p.data ?? []) as PushRow[]);
+    const rows = (f.data ?? []) as { status: string }[];
+    setStatus(rows.find((r) => r.status === 'Filed')?.status ?? rows[0]?.status ?? null);
+  };
   useEffect(() => {
     if (!client) return;
-    const id = client.id;
-    const month = selectedMonth;
-    let live = true;
     setPushes(null); setStatus(null);
-    fetchGstr3b(id, client.gstin, month).then(
-      (d) => { if (live) setDraft(tagForSelection(id, month, d)); },
-      () => { if (live) setDraft(tagForSelection(id, month, 'error' as const)); },
-    );
-    void checkGstr3bPushGate(id, month).then((g) => { if (live) setGate(tagForSelection(id, month, g)); });
-    void supabase.from('gstr3b_push_versions').select('id, version_number, action_at, status, summary')
-      .eq('client_id', id).eq('period_month', month).order('version_number', { ascending: false })
-      .then(({ data }) => { if (live) setPushes((data ?? []) as PushRow[]); });
-    void supabase.from('filing_status').select('status').eq('client_id', id).eq('period_month', month)
-      .in('return_type', ['GSTR-3B', 'GSTR-3B (Q)'])
-      .then(({ data }) => { if (live) setStatus(((data ?? []) as { status: string }[]).find((r) => r.status === 'Filed')?.status ?? (data?.[0] as { status?: string } | undefined)?.status ?? null); });
-    return () => { live = false; };
+    void loadDraft(false); void loadGate(); void loadRest(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the client and month decide
   }, [client, selectedMonth]);
+  useLiveChanges([...GSTR3B_DRAFT_TABLES, ...GSTR3B_GATE_TABLES, 'gstr3b_push_versions'],
+    { clientId: selectedClientId, period: selectedMonth, enabled: !!client, minGapMs: GSTR3B_LIVE_GAP_MS }, async (e) => {
+      if (!client) return;
+      await Promise.all([
+        touched(e, ...GSTR3B_DRAFT_TABLES) ? loadDraft(true) : null,
+        touched(e, ...GSTR3B_GATE_TABLES) ? loadGate() : null,
+        touched(e, 'gstr3b_push_versions', 'filing_status') ? loadRest(true) : null,
+      ]);
+    });
 
   const d = forSelection(draft, selectedClientId, selectedMonth);
   const g = forSelection(gate, selectedClientId, selectedMonth);

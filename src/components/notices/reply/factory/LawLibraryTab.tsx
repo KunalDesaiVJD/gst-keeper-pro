@@ -31,6 +31,8 @@ import {
 import { renderReportToExcel } from '@/utils/allClientsReports';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
 import { cn } from '@/lib/utils';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { useSaveClash } from '@/lib/live/useSaveClash';
 
 const day = (ts: string | null | undefined) => (ts ? fmtDate(new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })) : '');
 
@@ -41,6 +43,7 @@ export const LawLibraryTab: React.FC = () => {
   const q = useLawAuthorities();
   const issues = useIssueTypes();
   const [editing, setEditing] = useState<LawAuthority | 'new' | null>(null);
+  const clash = useSaveClash();
   const [signing, setSigning] = useState<{ row: LawAuthority; withdraw: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const canEdit = canEditNoticeStatus();
@@ -69,16 +72,19 @@ export const LawLibraryTab: React.FC = () => {
   const verifiedCount = all.filter((r) => r.verified).length;
   const refresh = () => qc.invalidateQueries({ queryKey: ['law-library'] });
 
-  const save = async (id: string | null, v: LawAuthorityInput, wasVerified: boolean) => {
+  const closeEdit = () => { setEditing(null); clash.clear(); };
+  const save = async (row: LawAuthority | null, v: LawAuthorityInput, wasVerified: boolean) => {
     setBusy(true);
+    clash.clear();
     try {
-      const r = await saveLawAuthority(id, v, actorName);
-      toast.success(id
+      const r = await saveLawAuthority(row, v, actorName);
+      toast.success(row
         ? (wasVerified && r.unverified ? `Saved. "${v.citation}" is no longer signed off: it needs a sign-off again.` : `Saved: ${v.citation}.`)
         : `Added "${v.citation}". It is not verified until someone signs it off.`);
-      setEditing(null);
+      closeEdit();
       refresh();
     } catch (e) {
+      if (clash.caught(e)) return;
       toast.error(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setBusy(false);
@@ -173,7 +179,7 @@ export const LawLibraryTab: React.FC = () => {
         )}
       </div>
 
-      {q.error ? <LoadError what="the law library" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the law library" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-28 w-full" />)}</div>
         : rows.length === 0 ? <EmptyBox>{all.length ? 'No authority matches these filters.' : 'The library is empty.'}</EmptyBox>
         : (
@@ -189,7 +195,7 @@ export const LawLibraryTab: React.FC = () => {
         )}
 
       <AuthorityEditDialog row={editing} saving={busy} issueCodes={(issues.data ?? []).map((t) => t.code)}
-        onClose={() => setEditing(null)} onSave={save} />
+        clash={clash} onSettled={setEditing} onClose={closeEdit} onSave={save} />
       <SignOffDialog target={signing} saving={busy} onClose={() => setSigning(null)} onConfirm={signOff} />
     </div>
   );
@@ -299,8 +305,10 @@ const splitList = (s: string) => s.split(/[,;\n]/).map((x) => x.trim()).filter(B
 
 const AuthorityEditDialog: React.FC<{
   row: LawAuthority | 'new' | null; saving: boolean; issueCodes: string[];
-  onClose: () => void; onSave: (id: string | null, v: LawAuthorityInput, wasVerified: boolean) => void;
-}> = ({ row, saving, issueCodes, onClose, onSave }) => {
+  /** Someone else saved the same authority meanwhile; `onSettled` takes theirs as what this form started from. */
+  clash: ReturnType<typeof useSaveClash>; onSettled: (now: LawAuthority) => void;
+  onClose: () => void; onSave: (row: LawAuthority | null, v: LawAuthorityInput, wasVerified: boolean) => void;
+}> = ({ row, saving, issueCodes, clash, onSettled, onClose, onSave }) => {
   const id = useId();
   const [v, setV] = useState<LawAuthorityInput>(EMPTY);
   const [sections, setSections] = useState('');
@@ -315,8 +323,19 @@ const AuthorityEditDialog: React.FC<{
     setV(base);
     setSections(base.sections.join(', '));
     setCodes(base.issue_codes.join(', '));
-  }, [row]);
+  }, [row === 'new' ? 'new' : row?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!row) return null;
+  const settle = (theirs: boolean) => {
+    if (row === 'new') return;
+    const now = clash.now as Partial<LawAuthority>;
+    if (theirs) {
+      setV((p) => ({ ...p, ...(now as Partial<LawAuthorityInput>) }));
+      if (now.sections) setSections(now.sections.join(', '));
+      if (now.issue_codes) setCodes(now.issue_codes.join(', '));
+    }
+    onSettled({ ...row, ...now });
+    clash.clear();
+  };
   const input: LawAuthorityInput = { ...v, sections: splitList(sections), issue_codes: splitList(codes).map((c) => c.toUpperCase()) };
   const unknownCodes = input.issue_codes.filter((c) => issueCodes.length && !issueCodes.includes(c));
   const problem = validateAuthority(input) ?? (unknownCodes.length ? `Unknown issue code: ${unknownCodes.join(', ')}.` : null);
@@ -403,9 +422,10 @@ const AuthorityEditDialog: React.FC<{
           </div>
         </div>
         {problem && <p className="text-xs text-destructive" role="alert">{problem}</p>}
+        <ChangedElsewhere clash={clash.clash} what="This authority" onLatest={() => settle(true)} onKeep={() => settle(false)} />
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button disabled={saving || !!problem} onClick={() => onSave(row === 'new' ? null : row.id, input, wasVerified)}>
+          <Button disabled={saving || !!problem || !!clash.clash} onClick={() => onSave(row === 'new' ? null : row, input, wasVerified)}>
             {saving && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />}Save
           </Button>
         </DialogFooter>

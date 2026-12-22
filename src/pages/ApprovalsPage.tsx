@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { APPROVAL_TABLES } from '@/lib/live/approvalTables';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CheckCheck, Check, Download, FileText, History, Inbox, Info, Loader2, RotateCcw, Undo2, X } from 'lucide-react';
@@ -71,11 +73,9 @@ const ApprovalsDesktop: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(), 120_000);
-    return () => window.clearInterval(t);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  // Another person's request or decision (docs/LIVE_UPDATES.md): the list alone changes; filters, ticks and an open note stay.
+  useLiveChanges(APPROVAL_TABLES, { minGapMs: 5_000 }, async () => { setItems(await loadApprovalInbox()); });
 
   const counts = useMemo(() => {
     const c: Record<ApprovalBox, number> = { to_decide: 0, mine: 0, decided: 0 };

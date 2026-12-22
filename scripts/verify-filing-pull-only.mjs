@@ -83,8 +83,8 @@ check('the page no longer stamps the advance override itself', !/markFiledForPer
 check('the page no longer locks the sheets on Filed itself', !/\.update\(\{\s*is_locked:\s*true\s*\}\)/.test(page));
 check('the page has no PDF upload or delete of its own', !/handlePdfUpload|handlePdfDelete|return-pdfs/.test(page));
 check('FilingTable is a component of its own, not defined inside the page', !/const FilingTable\s*=/.test(page) && /from '@\/components\/filing\/FilingTable'/.test(page));
-check('the page listens on one realtime channel per table', /\['filing-status-rows', 'filing_status'/.test(page) && /\['filing-status-log', 'filing_status_log'/.test(page)
-  && !/\.on\('postgres_changes'[^;]*\.on\('postgres_changes'/s.test(page.slice(page.indexOf('const channels'), page.indexOf('const channels') + 600)));
+check('the page hears the rows, the log and the allowances live', /useLiveChanges\(\s*\['filing_status', 'filing_status_log'[^\]]*'manual_source_allowances'/.test(page) && !/postgres_changes|startLivePoll/.test(page));
+check('a status or remark is saved only over what the page showed', /\.eq\('id', record\.id\)\.eq\('status', record\.status\)\.select\('id'\)/.test(page) && /if \(theirs !== from\)/.test(page));
 const bg = fs.readFileSync(path.join(root, 'extension/background.js'), 'utf8');
 check('the extension does not write filing_status through REST', !/['"`]filing_status\?/.test(bg) && !/post\(\s*['"]filing_status/.test(bg));
 check('the extension records a pull through filing_record_pull', /rpc\('filing_record_pull'/.test(bg));

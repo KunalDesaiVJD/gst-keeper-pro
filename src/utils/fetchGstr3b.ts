@@ -21,6 +21,9 @@ export async function fetchGstr3b(
   clientId: string,
   gstin: string,
   periodMonth: string, // MM/YYYY
+  // For a screen that reads again behind the draft it shows: a failed read
+  // throws, so the draft on screen stays instead of losing that source's figures.
+  strict = false,
 ): Promise<Gstr3bResult> {
   const short = toShort(periodMonth);
   const [g, itcRes, rcmRes, adjRes, fsiRes, filingRes, clientRes, autoLink, held] = await Promise.all([
@@ -57,6 +60,9 @@ export async function fetchGstr3b(
     // settle them: flagged below. A failed count is flagged, never fatal.
     fetchImport2BHeld(clientId, periodMonth).catch(() => null),
   ]);
+
+  const failed = [g, itcRes, rcmRes, adjRes, fsiRes, filingRes, clientRes].find((r) => r.error)?.error;
+  if (strict && failed) throw failed;
 
   const alreadyFiled = ((filingRes.data as { status: string }[]) || []).some((r) => r.status === 'Filed');
 

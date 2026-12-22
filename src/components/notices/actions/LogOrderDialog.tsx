@@ -11,6 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { logOrder } from '@/lib/noticeWorkspace';
 import { istToday } from '@/lib/noticeFacts';
 import { noticeTitle } from '@/lib/noticeFormat';
+import { useHeld } from '@/lib/live/useHeld';
 import type { NoticeRef } from './NoticeContext';
 
 /** Log the officer's order: the notice moves to Order and the appeal clock starts (s.107, computed by the database). */
@@ -19,7 +20,9 @@ export const LogOrderDialog: React.FC<{
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onDone: () => void;
-}> = ({ notice, open, onOpenChange, onDone }) => {
+}> = ({ notice: liveNotice, open, onOpenChange, onDone }) => {
+  // The notice as it was when the form opened: a change made meanwhile never refills it.
+  const [notice] = useHeld(open && liveNotice.id, liveNotice);
   const { user } = useAuth();
   const [date, setDate] = useState(istToday());
   const [num, setNum] = useState('');
@@ -31,13 +34,13 @@ export const LogOrderDialog: React.FC<{
     setDate(istToday());
     setNum('');
     setDemand(notice.amount_of_demand ?? null);
-  }, [open, notice.amount_of_demand]);
+  }, [open, notice.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     if (!user || !date) return;
     setSaving(true);
     try {
-      await logOrder(notice.id, { date, number: num.trim() || null, demand }, user);
+      await logOrder(notice.id, { date, number: num.trim() || null, demand: demand === (notice.amount_of_demand ?? null) ? null : demand }, user);
       toast.success('Order logged — the appeal clock is on the Deadlines tab.');
       onOpenChange(false);
       onDone();

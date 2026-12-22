@@ -25,7 +25,7 @@ export const ClientRefunds: React.FC<{ clientId: string }> = ({ clientId }) => {
       description={first !== null && last !== null ? `${first === last ? fyLabel(first) : `${fyLabel(first)} to ${fyLabel(last).replace('FY ', '')}`}` : 'Applications for refund on the portal'}
       actions={<Link to={`/refunds-all?client=${clientId}`} className="text-xs font-medium text-primary hover:underline">Quarter grid and register →</Link>}>
       {q.isLoading ? <Skeleton className="h-20 w-full" />
-        : q.error ? <Note tone="warn">Couldn't load the refunds: {q.error instanceof Error ? q.error.message : String(q.error)}</Note>
+        : q.isLoadingError ? <Note tone="warn">Couldn't load the refunds: {q.error instanceof Error ? q.error.message : String(q.error)}</Note>
         : rows.length === 0 ? <p className="text-xs text-muted-foreground">No refund application on record.</p>
         : (
           <div className="space-y-2">

@@ -36,6 +36,10 @@ import {
   type CatchUpResult, type StepResult,
 } from '@/lib/import2bAutopost';
 import { createViewReads, viewKey } from '@/lib/viewReads';
+import { mergeBooks, stagedDocConflicts, stagedEvidenceChanged } from '@/lib/import2bLive';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { EditConflicts } from '@/components/live/EditConflicts';
 import { fetchAllRows } from '@/lib/fetchAllRows';
 import { KEPT_REASONS, staleDocsToKeep } from '@/lib/twobReimport';
 import {
@@ -643,6 +647,17 @@ const Import2BTab: React.FC = () => {
   const [isSavingActions, setIsSavingActions] = useState(false);
   const pendingActionsRef = useRef(pendingActions);
   pendingActionsRef.current = pendingActions;
+  // Staged picks on a document someone else re-treated meanwhile: Save waits
+  // for the user's choice (src/lib/import2bLive.ts).
+  const [stagedOpen, setStagedOpen] = useState<ReadonlySet<string>>(new Set());
+  const stagedOpenRef = useRef(stagedOpen);
+  stagedOpenRef.current = stagedOpen;
+  const twoBDocsRef = useRef(twoBDocs);
+  twoBDocsRef.current = twoBDocs;
+  const booksRef = useRef(books);
+  booksRef.current = books;
+  const evidenceRef = useRef({ view: ledgerView, map: reclaimEvidence });
+  evidenceRef.current = { view: ledgerView, map: reclaimEvidence };
 
   const isStaff = isStaffRole();
   // A prior month (filed, or a later month filed) is read-only for its 2B
@@ -713,14 +728,15 @@ const Import2BTab: React.FC = () => {
     });
   }, []);
 
-  const fetchClients = useCallback(async () => {
+  const fetchClients = useCallback(async (quiet = false) => {
     let q = supabase.from('clients').select('id, name, gstin').order('name');
     // A client's login sees and works only its own GSTIN, chosen for it (as
     // ITC Summary, 2B Reconciliation and Suspended Reco do); before this every
     // client was listed (20 Nov 2026).
     const own = user?.role === 'client' ? user.id : null;
     if (own) q = q.eq('id', own);
-    const { data } = await q;
+    const { data, error } = await q;
+    if (quiet && error) throw error;
     setClients(data || []);
     if (own && data?.length && selectedClient !== own) setSelectedClient(own);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -747,6 +763,10 @@ const Import2BTab: React.FC = () => {
   const ledgerShown = ledgerView === currentView;
 
   const showLedgerSide = useCallback((l: LedgerSide, view: string) => {
+    if (evidenceRef.current.view === view) {
+      const moved = stagedEvidenceChanged(evidenceRef.current.map, l.reclaimEvidence, pendingActionsRef.current);
+      if (moved.length) setStagedOpen((o) => new Set([...o, ...moved]));
+    }
     setLedgerView(view);
     setPendingBills2B(l.pending2B);
     setPendingBillsBooks(l.pendingBooks);
@@ -759,6 +779,62 @@ const Import2BTab: React.FC = () => {
     setLastVersion(l.lastVersion);
     setOutOfStep(l.step);
     setStepError(l.stepError);
+  }, []);
+
+  // The month's reads, for a load (which shows what it could read) and, with
+  // `strict`, for a read behind the screen: any failure throws, and what is
+  // shown stays.
+  const readMonth = useCallback(async (flush: boolean, strict: boolean) => {
+    const [docs, rcmRes, booksRes, state, ledgerSide] = await Promise.all([
+      // Paged: a large client's month can pass PostgREST's 1000-row cap.
+      fetchAllRows<TwoBDoc>('twob_import_docs', '*', (q) => q
+        .eq('client_id', selectedClient).eq('period_month', selectedMonth)
+        .eq('reverse_charge', false).order('date').order('id')),
+      supabase.from('twob_import_docs').select('id', { count: 'exact', head: true })
+        .eq('client_id', selectedClient).eq('period_month', selectedMonth).eq('reverse_charge', true),
+      supabase.from('books_register').select('*')
+        .eq('client_id', selectedClient).eq('period_month', selectedMonth).order('created_at'),
+      // A month state that cannot be read leaves the month read-only: the
+      // database would refuse a prior month's writes anyway.
+      fetchTwobMonthState(selectedClient, selectedMonth).catch((err: Error) => {
+        if (strict) throw err;
+        toast.error(`${err.message}. The month is shown read-only; reload to try again.`);
+        return { ...OPEN_MONTH, isPrior: true };
+      }),
+      loadLedgerSide(user?.id ?? null, selectedClient, selectedMonth, flush),
+    ]);
+    if (strict && (rcmRes.error || booksRes.error)) throw rcmRes.error ?? booksRes.error;
+
+    // The earlier versions this month's amendments amend, as they stand now.
+    const amendsIds = [...new Set(docs.map((d) => d.amends_doc_id).filter((v): v is string => !!v))];
+    const earlier: Record<string, EarlierInfo> = {};
+    try {
+      for (const part of chunk(amendsIds)) {
+        const rows = await fetchAllRows<EarlierInfo>('twob_import_docs', EARLIER_VERSION_COLUMNS, (q) => q.in('id', part).order('id'));
+        rows.forEach((e) => { earlier[e.id] = e; });
+      }
+    } catch (err) {
+      // Only the lines under the amendments read these; the rows still load.
+      if (strict) throw err;
+    }
+    return { docs, rcmCount: rcmRes.count || 0, books: (booksRes.data || []) as BookRow[], state, ledgerSide, earlier };
+  }, [selectedClient, selectedMonth, user?.id]);
+
+  /** Shows the month's documents, and marks the staged picks on one someone re-treated meanwhile. */
+  const showDocs = useCallback((docs: TwoBDoc[]) => {
+    const staged = pendingActionsRef.current;
+    const c = stagedDocConflicts({ shown: twoBDocsRef.current, read: docs, staged, open: stagedOpenRef.current });
+    setStagedOpen((o) => (o.size || c.open.size ? c.open : o));
+    if (c.gone.length) {
+      setPendingActions((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !c.gone.includes(id))));
+      const nos = twoBDocsRef.current.filter((d) => c.gone.includes(d.id)).map((d) => d.supplier_invoice_number || '(no number)');
+      toast.warning(`${plural(nos.length, 'document')} you gave a treatment (${listNos(nos)}) ${nos.length === 1 ? 'was' : 'were'} taken out of this month meanwhile, so there is nothing to save for ${nos.length === 1 ? 'it' : 'them'}.`, { duration: 12000 });
+    }
+    setTwoBDocs(docs);
+    // A merge keeps rows from earlier imports, so the latest stamp is the last import.
+    const latest = docs.reduce<TwoBDoc | null>((a, d) => (!a || (d.imported_at || '') > (a.imported_at || '') ? d : a), null);
+    setLastImportedAt(latest?.imported_at ?? null);
+    return latest;
   }, []);
 
   // flush: false only for a plain load (opening a client or month); every
@@ -784,51 +860,20 @@ const Import2BTab: React.FC = () => {
     const lseq = ledgerReads.begin(lview);
     const savesBefore = bookSaveClock.current;
     try {
-      const [docs, rcmRes, booksRes, state, ledgerSide] = await Promise.all([
-        // Paged: a large client's month can pass PostgREST's 1000-row cap.
-        fetchAllRows<TwoBDoc>('twob_import_docs', '*', (q) => q
-          .eq('client_id', selectedClient).eq('period_month', selectedMonth)
-          .eq('reverse_charge', false).order('date').order('id')),
-        supabase.from('twob_import_docs').select('id', { count: 'exact', head: true })
-          .eq('client_id', selectedClient).eq('period_month', selectedMonth).eq('reverse_charge', true),
-        supabase.from('books_register').select('*')
-          .eq('client_id', selectedClient).eq('period_month', selectedMonth).order('created_at'),
-        // A month state that cannot be read leaves the month read-only: the
-        // database would refuse a prior month's writes anyway.
-        fetchTwobMonthState(selectedClient, selectedMonth).catch((err: Error) => {
-          toast.error(`${err.message}. The month is shown read-only; reload to try again.`);
-          return { ...OPEN_MONTH, isPrior: true };
-        }),
-        loadLedgerSide(user?.id ?? null, selectedClient, selectedMonth, flush),
-      ]);
-
-      // The earlier versions this month's amendments amend, as they stand now.
-      const amendsIds = [...new Set(docs.map((d) => d.amends_doc_id).filter((v): v is string => !!v))];
-      const earlier: Record<string, EarlierInfo> = {};
-      try {
-        for (const part of chunk(amendsIds)) {
-          const rows = await fetchAllRows<EarlierInfo>('twob_import_docs', EARLIER_VERSION_COLUMNS, (q) => q.in('id', part).order('id'));
-          rows.forEach((e) => { earlier[e.id] = e; });
-        }
-      } catch {
-        // Only the lines under the amendments read these; the rows still load.
-      }
+      const { docs, rcmCount, books: read, state, ledgerSide, earlier } = await readMonth(flush, false);
 
       if (overtaken()) return;
-      setTwoBDocs(docs);
+      const latest = showDocs(docs);
       setEarlierById(earlier);
-      setRcmHidden(rcmRes.count || 0);
+      setRcmHidden(rcmCount);
       // A row whose save landed after this load began is shown as saved (the
       // read may have come before it; verification round 5).
-      const bookRows = ((booksRes.data || []) as BookRow[]).map((b) => {
+      const bookRows = read.map((b) => {
         const s = bookSavesRef.current.get(b.id);
         return s && s.at > savesBefore ? s.row : b;
       });
       setBooks(bookRows);
       savedBooksRef.current = new Map(bookRows.map((b) => [b.id, b]));
-      // A merge keeps rows from earlier imports, so the latest stamp is the last import.
-      const latest = docs.reduce<TwoBDoc | null>((a, d) => (!a || (d.imported_at || '') > (a.imported_at || '') ? d : a), null);
-      setLastImportedAt(latest?.imported_at ?? null);
       setMonthState(state);
       if (ledgerReads.isLatest(lview, lseq)) showLedgerSide(ledgerSide, lview);
 
@@ -844,7 +889,38 @@ const Import2BTab: React.FC = () => {
     } finally {
       if (!overtaken()) setIsLoading(false);
     }
-  }, [selectedClient, selectedMonth, user?.id, showLedgerSide, ledgerReads]);
+  }, [selectedClient, selectedMonth, readMonth, showDocs, showLedgerSide, ledgerReads]);
+
+  // Someone else changed the client's 2B, books or ledger: the month is read
+  // again behind the screen. Staged picks, the selection, typing in a books
+  // row and the filters stay; while this page writes or a dialog is open it
+  // waits (the hook tries again), and a read this page's own save or load
+  // overtook is not shown.
+  const busyRef = useRef(false);
+  const refreshQuietly = async () => {
+    if (!selectedClient || !selectedMonth) return;
+    const wait = () => { throw new Error('Import 2B is saving or loading; read again after it.'); };
+    const busy = () => busyRef.current || booksRef.current.some((b) => bookQueueRef.current.busy(b.id));
+    if (busy()) wait();
+    const view = viewKey(selectedClient, selectedMonth);
+    const seq = loadSeq.current;
+    const shownDocs = twoBDocsRef.current;
+    const savesBefore = bookSaveClock.current;
+    const lseq = ledgerReads.begin(view);
+    const m = await readMonth(false, true);
+    if (!isCurrentView(selectedClient, selectedMonth)) return;
+    if (ledgerReads.isLatest(view, lseq)) showLedgerSide(m.ledgerSide, view);
+    if (seq !== loadSeq.current || busy() || twoBDocsRef.current !== shownDocs || bookSaveClock.current !== savesBefore) wait();
+    showDocs(m.docs);
+    setEarlierById(m.earlier);
+    setRcmHidden(m.rcmCount);
+    const b = mergeBooks({ shown: booksRef.current, loaded: savedBooksRef.current, read: m.books, saving: (id) => bookQueueRef.current.busy(id) });
+    setBooks(b.rows);
+    savedBooksRef.current = b.loaded;
+    setMonthState(m.state);
+    const ids = new Set(m.docs.map((d) => d.id));
+    setSelected((cur) => ([...cur].every((id) => ids.has(id)) ? cur : new Set([...cur].filter((id) => ids.has(id)))));
+  };
 
   // After a save that does not reload the page (a books cell, a treatment):
   // the ledger side read again, without the page's loading state, so the
@@ -869,6 +945,18 @@ const Import2BTab: React.FC = () => {
   };
 
   useEffect(() => { fetchClients(); }, [fetchClients]);
+  useLiveChanges(['clients'], { minGapMs: 10_000 }, () => fetchClients(true));
+  // Any month of the client: carried entries, the amended earlier versions
+  // and whether this month is a prior one are read from the others.
+  useLiveChanges(
+    ['twob_import_docs', 'books_register', 'bills_not_in_2b', 'bills_not_in_books', 'twob_versions', 'twob_autopost_state', 'filing_status', 'twob_ever_filed'],
+    { clientId: selectedClient, enabled: !!selectedClient, minGapMs: 5_000 },
+    async (e) => {
+      await refreshQuietly();
+      const mine = only(e, 'twob_import_docs', 'books_register', 'bills_not_in_2b', 'bills_not_in_books');
+      if (mine.changes.some((c) => !c.period || c.period === selectedMonth) && touched(e, 'twob_import_docs', 'books_register', 'bills_not_in_2b', 'bills_not_in_books')) noteLiveUpdate(mine, 'Import 2B');
+    },
+  );
   useEffect(() => { fetchAll({ flush: false }); }, [fetchAll]);
   // Switching client/month leaves any staged-but-unsaved row actions behind —
   // warn rather than silently drop them. Scoped to this effect (not fetchAll
@@ -878,6 +966,7 @@ const Import2BTab: React.FC = () => {
       toast.warning('Unsaved row-action changes were discarded — save before switching client/month next time.');
     }
     setPendingActions({});
+    setStagedOpen(new Set());
     // A dialog opened for the month left acts on nothing in the new one.
     setReclaimDialog(null);
     setBaseDialog(null);
@@ -2147,6 +2236,10 @@ const Import2BTab: React.FC = () => {
         return;
       }
     }
+    if (entries.some(([id]) => stagedOpen.has(id))) {
+      toast.error('Someone else changed documents you gave a treatment. Choose yours or theirs at the top of the page, then save.');
+      return;
+    }
     if (await importRunning()) { toast.error(IMPORT_RUNNING_MSG); return; }
     const saveClient = selectedClient;
     const saveMonth = selectedMonth;
@@ -2252,6 +2345,7 @@ const Import2BTab: React.FC = () => {
   // returns it to counting the full revised value.
   const [baseDialog, setBaseDialog] = useState<{ doc: TwoBDoc; values: Record<BaseField, string> } | null>(null);
   const [isSavingBase, setIsSavingBase] = useState(false);
+  busyRef.current = isLoading || isImporting || isCatchingUp || isSavingActions || isSavingBase || reopening || !!reclaimDialog || !!baseDialog || bookingIds.size > 0;
   const openBaseDialog = (d: TwoBDoc) => {
     // One with figures entered before this check opens, so they can be cleared.
     if (baseSignUnsure(d) && !hasBase(d)) { toast.error(BASE_SIGN_MSG, { duration: 15000 }); return; }
@@ -3204,6 +3298,20 @@ const Import2BTab: React.FC = () => {
           Ask a GST Manager to add it to your position.
         </FoldBanner>
       )}
+
+      <EditConflicts
+        conflicts={twoBDocs.filter((d) => stagedOpen.has(d.id) && d.id in pendingActions).map((d) => ({
+          key: d.id,
+          title: `${d.supplier_name || 'No supplier'}, ${d.supplier_invoice_number || '(no number)'}`,
+          note: d.itc_action === 'RECLAIM' ? 'Someone recorded or changed the reclaim this document stands for. Keep mine undoes that reclaim when you save.' : undefined,
+          fields: [{ label: 'Treatment', mine: TWOB_ACTION_LABEL[pendingActions[d.id]] ?? pendingActions[d.id], theirs: TWOB_ACTION_LABEL[d.itc_action] ?? d.itc_action }],
+        }))}
+        onKeep={(id) => setStagedOpen((o) => new Set([...o].filter((x) => x !== id)))}
+        onTake={(id) => {
+          setStagedOpen((o) => new Set([...o].filter((x) => x !== id)));
+          setPendingActions(({ [id]: _dropped, ...rest }) => rest);
+        }}
+      />
 
       {/* Every save writes through to the 2B Reconciliation ledger (docs §15);
           a month saved before that, or changed on 2B Reconciliation since, says so. */}

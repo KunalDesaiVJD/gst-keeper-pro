@@ -32,6 +32,8 @@ import {
   type EngagementLetter, type LetterClause, type LetterFirm, type LetterTemplate,
 } from '@/lib/engagementLetters';
 import type { ConsentClient } from '@/lib/replyFactory';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { useSavedForm } from '@/lib/live/useSavedForm';
 import { cn } from '@/lib/utils';
 
 const useActor = () => {
@@ -96,6 +98,12 @@ export const EngagementLetterCard: React.FC<{ clients: ConsentClient[]; canEdit:
   );
 };
 
+type LetterForm = Pick<LetterTemplate, 'version' | 'title' | 'intro' | 'clauses' | 'firm' | 'note'>;
+const letterForm = (b: LetterTemplate): LetterForm => ({ version: b.version, title: b.title, intro: b.intro, clauses: b.clauses, firm: b.firm ?? {}, note: b.note });
+/** The version worked on: the draft, else the published one, else the latest. */
+const letterBase = (rows: LetterTemplate[] | undefined): LetterTemplate | undefined =>
+  (rows ?? []).find((x) => x.status === 'draft') ?? (rows ?? []).find((x) => x.status === 'published') ?? (rows ?? [])[0];
+
 /** The template: the firm's details and the clauses; save (a draft, or the next version) and publish. */
 export const TemplateDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean) => void }> = ({ open, onOpenChange }) => {
   const t = useLetterTemplates();
@@ -103,12 +111,15 @@ export const TemplateDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean
   const actor = useActor();
   const { canManageNoticeAlerts } = useAuth();
   const canEdit = canManageNoticeAlerts();
-  const base = useMemo(() => (t.data ?? []).find((x) => x.status === 'draft') ?? (t.data ?? []).find((x) => x.status === 'published') ?? (t.data ?? [])[0], [t.data]);
-  const [form, setForm] = useState<Pick<LetterTemplate, 'version' | 'title' | 'intro' | 'clauses' | 'firm' | 'note'> | null>(null);
+  const base = useMemo(() => letterBase(t.data), [t.data]);
+  // Follows what is saved, except what this person has typed; opened afresh each time.
+  const live = useSavedForm<LetterForm>(base ? letterForm(base) : null, base?.updated_by ?? null);
+  const form = live.draft;
+  const setForm = (f: LetterForm) => (Object.keys(f) as (keyof LetterForm)[]).forEach((k) => { if (f[k] !== form?.[k]) live.set(k, f[k]); });
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open && base) setForm({ version: base.version, title: base.title, intro: base.intro, clauses: base.clauses, firm: base.firm ?? {}, note: base.note }); }, [open, base]);
+  useEffect(() => { if (open && base) live.undo(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!form || !base) return null;
-  const dirty = JSON.stringify(form) !== JSON.stringify({ version: base.version, title: base.title, intro: base.intro, clauses: base.clauses, firm: base.firm ?? {}, note: base.note });
+  const dirty = live.changed;
   const setFirm = (k: keyof LetterFirm, v: string) => setForm({ ...form, firm: { ...form.firm, [k]: v } });
   const setClause = (i: number, patch: Partial<LetterClause>) => setForm({ ...form, clauses: form.clauses.map((c, k) => (k === i ? { ...c, ...patch } : c)) });
   const move = (i: number, d: -1 | 1) => {
@@ -123,7 +134,16 @@ export const TemplateDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean
     if (!actor) return null;
     setBusy(true);
     try {
+      // A save writes the whole letter: never over a version this form has not seen.
+      const read = await t.refetch();
+      const now = letterBase(read.data);
+      if (read.isError || !now) throw new Error('Not saved: the letter could not be read again. Try again in a moment.');
+      if (JSON.stringify(letterForm(now)) !== JSON.stringify(letterForm(base))) {
+        toast.warning(`${now.updated_by ?? 'Someone else'} changed the letter while you were editing it. Nothing was saved; check it here and save again.`);
+        return null;
+      }
       const r = await saveTemplate(form, actor);
+      live.markSaved();
       toast.success(r.new ? `Saved as version ${r.version}, a draft.` : `Version ${r.version} saved.`);
       invalidate(qc);
       return r.version;
@@ -195,11 +215,12 @@ export const TemplateDialog: React.FC<{ open: boolean; onOpenChange: (o: boolean
             <Input value={form.note ?? ''} onChange={(e) => setForm({ ...form, note: e.target.value })} className="h-8 text-sm" />
           </section>
         </fieldset>
+        <ChangedElsewhere clash={live.clash} what="The letter" onLatest={live.takeLatest} onKeep={live.keepMine} />
         <DialogFooter className="gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
-          {canEdit && <Button variant="outline" disabled={busy || !dirty} onClick={() => void save()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Save</Button>}
+          {canEdit && <Button variant="outline" disabled={busy || !dirty || !!live.clash} onClick={() => void save()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Save</Button>}
           {canEdit && (base.status === 'draft' || dirty) && (
-            <Button disabled={busy || missing.length > 0} onClick={() => void publish()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Save and publish</Button>
+            <Button disabled={busy || missing.length > 0 || !!live.clash} onClick={() => void publish()}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Save and publish</Button>
           )}
         </DialogFooter>
       </DialogContent>
@@ -228,7 +249,7 @@ export const SendLetterDialog: React.FC<{ open: boolean; onOpenChange: (o: boole
   const [message, setMessage] = useState('');
   const [replace, setReplace] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setTo(single?.email ?? ''); setCc(''); setReplace(false); } }, [open, single]);
+  useEffect(() => { if (open) { setTo(single?.email ?? ''); setCc(''); setReplace(false); } }, [open, single?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const open_ = clients.filter((c) => { const l = latest.get(c.id); return !!l && ['sent', 'opened', 'read', 'changes', 'ready', 'failed'].includes(letterState(l)); });
   const noEmail = clients.filter((c) => !c.email?.trim());
   const allServices = [...services, ...extra.split('\n').map((s) => s.trim()).filter(Boolean)];
@@ -379,7 +400,7 @@ export const LetterDialog: React.FC<{ letter: EngagementLetter | null; onOpenCha
         )}
         <section className="space-y-1.5">
           <h3 className="text-sm font-semibold">Every step</h3>
-          {audit.isLoading ? <Skeleton className="h-24 w-full" /> : audit.error ? <Note tone="warn">Couldn't load the record: {audit.error instanceof Error ? audit.error.message : String(audit.error)}</Note> : (
+          {audit.isLoading ? <Skeleton className="h-24 w-full" /> : audit.isLoadingError ? <Note tone="warn">Couldn't load the record: {audit.error instanceof Error ? audit.error.message : String(audit.error)}</Note> : (
             <ol className="divide-y rounded-md border text-xs">
               {(audit.data?.events ?? []).map((e, i) => (
                 <li key={i} className="grid gap-x-3 px-3 py-1.5 sm:grid-cols-[10rem_9rem_minmax(0,1fr)]">

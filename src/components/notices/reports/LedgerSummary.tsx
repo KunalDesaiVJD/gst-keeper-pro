@@ -26,7 +26,7 @@ export const LedgerSummary: React.FC<{ filtered: boolean }> = ({ filtered }) => 
   const openClaims = rf.filter((r) => r.state.open).reduce((s, r) => s + (Number(r.fact.claimed_amount) || 0), 0);
   const paid = dr.reduce((s, r) => s + (r.total ?? 0), 0);
   const unlinked = dr.filter((r) => r.fact.origin === 'filing' && !r.against.notices.length && !r.against.matters.length).length;
-  const err = refunds.error ?? drc03.error;
+  const err = (refunds.isLoadingError ? refunds.error : null) ?? (drc03.isLoadingError ? drc03.error : null);
 
   return (
     <SectionCard title="Refunds and DRC-03 payments"

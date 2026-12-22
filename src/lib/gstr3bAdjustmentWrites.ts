@@ -78,6 +78,7 @@ export const isBuilderReversalRow = (row: Pick<Gstr3bAdjustmentRow, 'source'>) =
 
 export async function deleteGstr3bAdjustment(row: Gstr3bAdjustmentRow): Promise<void> {
   if (isBuilderReversalRow(row)) throw new Error(BUILDER_REVERSAL_ROW_MSG);
-  const { error } = await supabase.from('gstr3b_adjustments').delete().eq('id', row.id);
+  const { data, error } = await supabase.from('gstr3b_adjustments').delete().eq('id', row.id).select('id');
   if (error) throw error;
+  if (!data?.length) throw new Error('Someone else has already removed this adjustment.');
 }

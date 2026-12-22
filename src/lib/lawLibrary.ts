@@ -13,6 +13,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionToken } from '@/lib/authSession';
+import { saveIfUnchanged } from '@/lib/live/guardedSave';
 import type { ReportTable, RowTone } from '@/utils/allClientsReports';
 
 export type LawKind = 'section' | 'rule' | 'circular' | 'notification' | 'instruction' | 'judgment';
@@ -127,9 +128,11 @@ const list = (a: string[]) => Array.from(new Set(a.map((x) => x.trim()).filter(B
 
 /**
  * Adds or changes one authority. A change to what a signed-off row says
- * takes its sign-off off (the database does it); the caller says so.
+ * takes its sign-off off (the database does it); the caller says so. `loaded`
+ * is the row the form started from: a change someone else made meanwhile to the
+ * same fields stops the save (ChangedMeanwhile).
  */
-export async function saveLawAuthority(id: string | null, v: LawAuthorityInput, actorName: string | null): Promise<{ id: string; unverified: boolean }> {
+export async function saveLawAuthority(loaded: LawAuthority | null, v: LawAuthorityInput, actorName: string | null): Promise<{ id: string; unverified: boolean }> {
   const problem = validateAuthority(v);
   if (problem) throw new Error(problem);
   const row = {
@@ -148,12 +151,21 @@ export async function saveLawAuthority(id: string | null, v: LawAuthorityInput, 
     fy_to: clean(v.fy_to),
     status: v.status,
     verify_note: clean(v.verify_note),
-    updated_by_name: actorName,
   };
-  const q = id
-    ? supabase.from('gst_law_authorities' as never).update(row as never).eq('id', id).select('id, verified').single()
-    : supabase.from('gst_law_authorities' as never).insert(row as never).select('id, verified').single();
-  const { data, error } = await q;
+  if (loaded) {
+    try {
+      await saveIfUnchanged('gst_law_authorities', 'id', loaded.id, { ...loaded }, row, {
+        also: { updated_by_name: actorName }, byColumn: 'updated_by_name', stamped: true,
+      });
+    } catch (e) {
+      if ((e as { code?: string }).code === '23505') throw new Error(`"${row.citation}" is already in the library.`);
+      throw e;
+    }
+  }
+  const table = supabase.from('gst_law_authorities' as never);
+  const { data, error } = loaded
+    ? await table.select('id, verified').eq('id', loaded.id).single()
+    : await table.insert({ ...row, updated_by_name: actorName } as never).select('id, verified').single();
   if (error) {
     if ((error as { code?: string }).code === '23505') throw new Error(`"${row.citation}" is already in the library.`);
     throw error;

@@ -52,7 +52,7 @@ export const AllNoticesPhone: React.FC = () => {
       <ChipRow label="Show" value={params.filter} onChange={(k) => setSp(new URLSearchParams(listSearch({ ...params, filter: k, page: 1 }).slice(1)), { replace: true })}
         chips={CHIPS.map((c) => ({ ...c, count: c.key === params.filter ? total : undefined }))} />
       <p className="px-1 text-[13px] text-muted-foreground">Sorted by due date{sum.data ? ` · ${fmtInr(sum.data)} demand` : ''}</p>
-      {list.error ? <PhoneError what="the notices" error={list.error} onRetry={() => list.refetch()} />
+      {list.isLoadingError ? <PhoneError what="the notices" error={list.error} onRetry={() => list.refetch()} />
         : list.isLoading ? <SkeletonList rows={6} />
         : !rows.length ? <EmptyState title="No notices" body="Nothing matches these filters." />
         : (
@@ -126,7 +126,7 @@ export const CalendarPhone: React.FC = () => {
       <ChipRow label="Kind" value={kind} onChange={(k) => setKind(k as typeof kind)}
         chips={[{ key: 'all', label: 'All', count: all.length }, { key: 'reply', label: 'Replies', count: count('reply') }, { key: 'hearing', label: 'Hearings', count: count('hearing') },
           { key: 'clock', label: 'Appeal days', count: count('clock') }, { key: 'case', label: 'Case dates', count: count('case') }]} />
-      {q.error ? <PhoneError what="the calendar" error={q.error} onRetry={() => q.refetch()} /> : null}
+      {q.isLoadingError ? <PhoneError what="the calendar" error={q.error} onRetry={() => q.refetch()} /> : null}
       {view === 'month' ? (
         <>
           <section className="rounded-2xl border border-border/60 bg-card p-3 shadow-sm">

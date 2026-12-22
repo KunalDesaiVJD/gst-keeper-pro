@@ -8,7 +8,8 @@
 // (migrations 20261008100000 / 110000; docs/REPLY_FACTORY_POSITIONS.md).
 import { supabase } from '@/integrations/supabase/client';
 import type { Database, Json } from '@/integrations/supabase/types';
-import { updateNotices, type NoticeActor } from '@/lib/noticeWrites';
+import type { NoticeActor } from '@/lib/noticeWrites';
+import { updateLoaded } from '@/lib/noticeWorkspace';
 import { fmtDate, fmtFy, fmtInr, fmtInrShort } from '@/lib/noticeFormat';
 
 type NoticeRow = Database['public']['Tables']['gst_notices']['Row'];
@@ -296,9 +297,8 @@ export async function verifyIssue(issueId: string, actor: NoticeActor): Promise<
 }
 
 /** The tax period typed by staff (first day of the first month, last day of the last). */
-export async function setPeriod(noticeId: string, fromMonth: string, toMonth: string, actor: NoticeActor): Promise<void> {
-  const { error } = await updateNotices([noticeId], { period_from: monthStart(fromMonth), period_to: monthEnd(toMonth) }, actor);
-  if (error) throw new Error(error.message);
+export async function setPeriod(noticeId: string, fromMonth: string, toMonth: string, actor: NoticeActor, loaded: { period_from: string | null; period_to: string | null }): Promise<void> {
+  await updateLoaded(noticeId, loaded, { period_from: monthStart(fromMonth), period_to: monthEnd(toMonth) }, actor);
 }
 
 // ── What a reading found that is not on the notice ─────────────────────────

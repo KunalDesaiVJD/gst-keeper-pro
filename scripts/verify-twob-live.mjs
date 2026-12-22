@@ -189,8 +189,12 @@ check('round 4: no quiet window by user: a change is ignored only when the page 
   !code.includes('quietUntilRef') && /if \(changeShown\(change, view, shownRowsRef\.current\)\) \{ if \(timer\) pending\.push\(change\); return; \}/.test(code)
     && /if \(changesShown\(changes, view, shownRowsRef\.current\)\) return;/.test(code)
     && /shownRowsRef\.current = new Map\(\[\.\.\.notIn2B, \.\.\.notInBooks\]\.map\(\(b\) => \[b\.id, b\]\)\);/.test(fetchBody));
-check('… hears deletes (which carry only a row id) and every change of the client',
-  /event: 'DELETE', schema: 'public', table: 'bills_not_in_2b' \}/.test(code) && /event: 'DELETE', schema: 'public', table: 'bills_not_in_books' \}/.test(code));
+check('… hears the ledger live (docs/LIVE_UPDATES.md): the month is read and compared with the rows shown, deletes included, and asked again after a Save',
+  /useLiveChanges\(\s*\['bills_not_in_2b', 'bills_not_in_books'[^\]]*\],\s*\{ clientId: selectedClientId, period: selectedMonth/.test(code)
+    && /if \(touched\(e, 'bills_not_in_2b', 'bills_not_in_books'\)\) await compareRef\.current\?\.\(\);/.test(code)
+    && /changes\.push\(\{ eventType: 'DELETE', new: null, old: \{ id \} \}\);[\s\S]{0,80}changes\.forEach\(onChange\);/.test(code)
+    && (code.match(/if \(savingRef\.current\) throw new Error\(/g) || []).length === 2
+    && !/postgres_changes|startLivePoll/.test(code));
 check('the banner and a Reload (discard) are on the page', code.includes('{LEDGER_CHANGED_BANNER}') && /onClick=\{\(\) => void reloadMonth\(\)\}/.test(code));
 const pendLib = fs.readFileSync(path.join(root, 'src/lib/twobPendingWrites.ts'), 'utf8');
 check('Save sends only the changed rows, checks them against the rows loaded first, and refuses with a reload prompt',

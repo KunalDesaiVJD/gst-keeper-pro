@@ -55,7 +55,6 @@ export const AiDocumentsCard: React.FC<{ canEdit: boolean }> = ({ canEdit }) => 
       if (error) throw error;
       return { rows: (data ?? []) as unknown as Row[], total: count ?? 0 };
     },
-    refetchInterval: 30_000,
   });
   const set = (v: string) => { const n = new URLSearchParams(sp); if (v === 'all') n.delete('docs'); else n.set('docs', v); n.delete('p'); setSp(n, { replace: true }); };
   const failed = (q.data?.rows ?? []).filter((r) => r.status === 'failed');
@@ -78,7 +77,7 @@ export const AiDocumentsCard: React.FC<{ canEdit: boolean }> = ({ canEdit }) => 
         )}
         {q.data && <span className="ml-auto text-xs text-muted-foreground">{q.data.total.toLocaleString('en-IN')} document{q.data.total === 1 ? '' : 's'}</span>}
       </div>
-      {q.error ? <LoadError what="the documents" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the documents" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <Skeleton className="h-40 w-full" />
         : !q.data?.rows.length ? <EmptyBox className="p-4">Nothing here yet. Documents are registered as the portal sync brings case folders.</EmptyBox>
         : (

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -14,6 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { logReply } from '@/lib/noticeWorkspace';
 import { istToday } from '@/lib/noticeFacts';
 import { fmtDate, noticeTitle } from '@/lib/noticeFormat';
+import { useHeld } from '@/lib/live/useHeld';
 import type { NoticeRef } from './NoticeContext';
 
 export interface PortalReply { date: string | null; ref: string | null }
@@ -40,7 +41,10 @@ export const LogReplyDialog: React.FC<{
   portalReply?: PortalReply | null;
   /** The version to pre-select (the Draft tab's approved one). */
   draftId?: string | null;
-}> = ({ notice, open, onOpenChange, onDone, portalReply, draftId }) => {
+}> = ({ notice, open, onOpenChange, onDone, portalReply: liveReply, draftId }) => {
+  // What the portal shows fills the form once, when it opens.
+  const [portalReply] = useHeld(open && notice.id, liveReply);
+  const picks = useRef(false);
   const { user } = useAuth();
   const [date, setDate] = useState(istToday());
   const [ref, setRef] = useState('');
@@ -69,9 +73,10 @@ export const LogReplyDialog: React.FC<{
     setRef(portalReply?.ref || '');
     setReason('');
     setAskReason(false);
+    picks.current = false;
   }, [open, portalReply]);
   useEffect(() => {
-    if (!open || !drafts.data) return;
+    if (!open || !drafts.data || picks.current) return;
     const pre = drafts.data.find((d) => d.id === draftId) ?? drafts.data.find((d) => d.status === 'approved') ?? drafts.data.find((d) => d.status === 'filed') ?? drafts.data[0];
     setChosen(pre?.id ?? NONE);
   }, [open, drafts.data, draftId]);
@@ -119,7 +124,7 @@ export const LogReplyDialog: React.FC<{
         {list.length > 0 && (
           <div className="space-y-1">
             <Label htmlFor="reply-version" className="text-xs">Version filed</Label>
-            <Select value={chosen} onValueChange={(v) => { setChosen(v); setAskReason(false); }}>
+            <Select value={chosen} onValueChange={(v) => { picks.current = true; setChosen(v); setAskReason(false); }}>
               <SelectTrigger id="reply-version" className="h-9"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {list.map((d) => <SelectItem key={d.id} value={d.id}>v{d.version} · {STATUS_WORD[d.status] ?? d.status}</SelectItem>)}

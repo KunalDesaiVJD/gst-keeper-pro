@@ -82,6 +82,8 @@ export async function fetchAmendedBase(
 export async function fetchGstr1Status(
   clientId: string,
   period: string,
+  /** A live refresh: a failed read is thrown, never taken for "nothing stored". */
+  strict = false,
 ): Promise<Gstr1Status | null> {
   const { data, error } = await supabase
     .from('gstr1_data')
@@ -89,6 +91,7 @@ export async function fetchGstr1Status(
     .eq('client_id', clientId)
     .eq('period_month', mmYyyyToShort(period))
     .maybeSingle();
+  if (error && strict) throw error;
   if (error || !data) return null;
   const row = data as { id: string; file_name: string | null; imported_at: string | null };
   return {

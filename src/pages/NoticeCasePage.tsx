@@ -209,17 +209,17 @@ const NoticeCaseDesktop: React.FC = () => {
   ];
   if (c.isLoading) {
     return (
-      <NoticesShell section="Case" record crumbs={crumbsFor('litigation')}>
+      <NoticesShell section="Case" record clientId={clientId} crumbs={crumbsFor('litigation')}>
         <Skeleton className="h-8 w-96 max-w-full" /><Skeleton className="h-28 w-full" /><Skeleton className="h-96 w-full" />
       </NoticesShell>
     );
   }
-  if (c.error || !r) {
+  if (c.isLoadingError || !r) {
     // A portal case folder with no notice on record still has its portal view.
     return (
-      <NoticesShell section="Case" record crumbs={crumbsFor('litigation', <span className="font-mono">{caseKey}</span>)}>
-        <Note tone={c.error ? 'warn' : 'info'}>{c.error ? `Couldn't load the case: ${c.error instanceof Error ? c.error.message : String(c.error)}` : 'No notice of this case is on record (or all its notices are hidden or closed out of the module). What the portal holds for it is below.'}</Note>
-        {!c.error && <SectionCard title="Portal case folder"><CasePortalView clientId={clientId} caseId={caseKey} /></SectionCard>}
+      <NoticesShell section="Case" record clientId={clientId} crumbs={crumbsFor('litigation', <span className="font-mono">{caseKey}</span>)}>
+        <Note tone={c.isLoadingError ? 'warn' : 'info'}>{c.isLoadingError ? `Couldn't load the case: ${c.error instanceof Error ? c.error.message : String(c.error)}` : 'No notice of this case is on record (or all its notices are hidden or closed out of the module). What the portal holds for it is below.'}</Note>
+        {!c.isLoadingError && <SectionCard title="Portal case folder"><CasePortalView clientId={clientId} caseId={caseKey} /></SectionCard>}
       </NoticesShell>
     );
   }
@@ -242,7 +242,7 @@ const NoticeCaseDesktop: React.FC = () => {
   const chainPanel = <CaseChainPanel clientId={clientId} caseKey={r.case_key as string} part={part} onPart={setPart} track={track} />;
 
   return (
-    <NoticesShell section="Case" record crumbs={crumbsFor(track, r.form_code ?? (r.case_key === 'REG' ? 'Registration' : 'Case'))}>
+    <NoticesShell section="Case" record clientId={clientId} crumbs={crumbsFor(track, r.form_code ?? (r.case_key === 'REG' ? 'Registration' : 'Case'))}>
       {/* v3 (19 Dec 2026, boards NtCase / NtCaseAppeal): Case | Appeal are the page's own tabs on the header row, so
           the old Work on the appeal button left; one primary (the latest notice, on the Case side); the admin doors
           sit in More, Close for good last in red. */}
@@ -332,7 +332,7 @@ const NoticeCaseDesktop: React.FC = () => {
               )}
             </div>}>
             {view === 'portal' && portalCaseId ? <CasePortalView clientId={clientId} caseId={portalCaseId} />
-              : items.error ? <Note tone="warn">Couldn't load the correspondence: {items.error instanceof Error ? items.error.message : String(items.error)}</Note>
+              : items.isLoadingError ? <Note tone="warn">Couldn't load the correspondence: {items.error instanceof Error ? items.error.message : String(items.error)}</Note>
               : items.isLoading ? <Skeleton className="h-64 w-full" />
               : <CaseTimeline items={shownItems} keyDates={shownDates} partOf={part ? undefined : partOf} order={order} focusId={focusId} workLink={workLink} />}
           </SectionCard>

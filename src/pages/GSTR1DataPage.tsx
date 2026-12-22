@@ -44,6 +44,9 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DOC_TYPES } from '@/utils/gstr1ManualBuild';
 import { supabase } from '@/integrations/supabase/client';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
+import { editDraftSections } from '@/lib/gstr1/draftSections';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMonth } from '@/contexts/MonthContext';
 import { useClient } from '@/contexts/ClientContext';
@@ -417,15 +420,14 @@ const GSTR1DataDesktop: React.FC = () => {
   const advanceGate = useAdvanceSetoffGate({
     returnType: 'GSTR-1',
     returnLabel: 'GSTR-1 upload',
-    persistDraft: async (nextJson) => {
+    persistDraft: async (nextJson, checkedJson) => {
       if (!selectedClient || !selectedMonth) return;
-      const { error } = await supabase
-        .from('gstr1_data')
-        .update({ raw_json: nextJson as never, updated_at: new Date().toISOString() })
-        .eq('client_id', selectedClient)
-        .eq('period_month', mmYyyyToShort(selectedMonth));
-      if (error) throw error;
+      // Table 11B only, and only while it is the one the check read.
+      const r = await editDraftSections({ clientId: selectedClient, periodShort: mmYyyyToShort(selectedMonth) }, ['txpd'], checkedJson,
+        () => nextJson as Record<string, unknown>);
       await fetchGSTR1Data();
+      if (r.status === 'missing') throw new Error('this month has no GSTR-1 draft any more.');
+      if (r.status === 'changed') throw new Error('someone else changed Table 11B meanwhile. Nothing was written; close this and run the check again.');
     },
   });
 
@@ -565,14 +567,15 @@ const GSTR1DataDesktop: React.FC = () => {
     return { period, financialYear, quarter };
   }, [selectedMonth]);
 
-  const fetchClients = useCallback(async () => {
+  const fetchClients = useCallback(async (quiet = false) => {
     let q = supabase
       .from('clients').select('id, name, gstin, regular_sub_type, registration_type, gstr1_import_mode, einvoice_applicable').order('name');
     // A client's login sees only its own GSTIN, chosen for it (as ITC Summary,
     // 2B Reconciliation and Suspended Reco do).
     const own = user?.role === 'client' ? user.id : null;
     if (own) q = q.eq('id', own);
-    const { data } = await q;
+    const { data, error } = await q;
+    if (error && quiet) throw error;
     setClients((data || []) as Client[]);
     if (own && data?.length && selectedClient !== own) setSelectedClient(own);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -666,13 +669,13 @@ const GSTR1DataDesktop: React.FC = () => {
 
   // einvoice_docs / einvoice_pulls use MM/YYYY like the rest of the app. The
   // extension writes the pull; the page writes the Excel import.
-  const fetchEinvoice = useCallback(async () => {
+  const fetchEinvoice = useCallback(async (quiet = false) => {
     const seq = ++einvFetchSeq.current;
     if (!selectedClient || !selectedMonth || !isEinvoiceClient) {
       setEinvoiceDocs([]); setEinvoicePull(null); setEinvoiceExcel(null); setEinvLoading(false);
       return;
     }
-    setEinvLoading(true);
+    if (!quiet) setEinvLoading(true);
     try {
       const rec = await loadEinvoiceRecords(selectedClient, selectedMonth);
       if (seq !== einvFetchSeq.current) return;
@@ -681,6 +684,7 @@ const GSTR1DataDesktop: React.FC = () => {
       setEinvoiceExcel(rec.excel);
     } catch (err) {
       if (seq !== einvFetchSeq.current) return;
+      if (quiet) throw err;
       setEinvoiceDocs([]); setEinvoicePull(null); setEinvoiceExcel(null);
       toast.error('Could not load e-invoices: ' + (err instanceof Error ? err.message : (err as { message?: string })?.message || String(err)));
     } finally {
@@ -761,9 +765,11 @@ const GSTR1DataDesktop: React.FC = () => {
     return { clientGstin, jsonGstin };
   }, [clients, selectedClient, gstr1Data]);
 
-  const fetchGSTR1Data = useCallback(async () => {
-    if (!selectedClient || !selectedMonth) { setGstr1Data(null); return; }
-    setIsLoading(true);
+  const dataSeq = useRef(0);
+  const fetchGSTR1Data = useCallback(async (quiet = false): Promise<GSTR1Record | null> => {
+    const seq = ++dataSeq.current;
+    if (!selectedClient || !selectedMonth) { setGstr1Data(null); return null; }
+    if (!quiet) setIsLoading(true);
     try {
       const periodMonthKey = mmYyyyToShort(selectedMonth);
       const { data, error } = await supabase
@@ -772,6 +778,7 @@ const GSTR1DataDesktop: React.FC = () => {
         .eq('client_id', selectedClient)
         .eq('period_month', periodMonthKey)
         .maybeSingle();
+      if (seq !== dataSeq.current) return null; // a later read answers
       if (error) throw error;
       const record = data as GSTR1Record | null;
       if (record) {
@@ -792,10 +799,13 @@ const GSTR1DataDesktop: React.FC = () => {
         }
       }
       setGstr1Data(record);
+      return record;
     } catch (err: any) {
-      toast.error('Failed to fetch data: ' + err.message);
+      if (quiet) throw err;
+      if (seq === dataSeq.current) toast.error('Failed to fetch data: ' + err.message);
+      return null;
     } finally {
-      setIsLoading(false);
+      if (seq === dataSeq.current) setIsLoading(false);
     }
   }, [selectedClient, selectedMonth]);
 
@@ -805,7 +815,9 @@ const GSTR1DataDesktop: React.FC = () => {
   // import / upload timestamps (i.e., it predates this feature), backfill a
   // synthetic history from those columns so the audit trail isn't blank for
   // returns imported before the migration.
+  const versionSeq = useRef(0);
   const fetchVersions = useCallback(async () => {
+    const seq = ++versionSeq.current;
     if (!selectedClient || !selectedMonth) { setVersions([]); return; }
     const periodMonthKey = mmYyyyToShort(selectedMonth);
 
@@ -868,23 +880,28 @@ const GSTR1DataDesktop: React.FC = () => {
         .from('profiles').select('user_id, first_name').in('user_id', actorIds);
       nameMap = new Map((profiles || []).map((p) => [p.user_id, p.first_name || 'Unknown']));
     }
+    if (seq !== versionSeq.current) return;
     setVersions(rows.map((r) => ({ ...r, actor_name: r.actor_id ? (nameMap.get(r.actor_id) || 'Unknown') : 'System' })));
   }, [selectedClient, selectedMonth, gstr1Data]);
 
   // Filing status for the (client, GSTR-1, period). 'Filed' → block edits.
   // The row Filing Status shows: 'GSTR-1 (IFF)' for an IFF (QRMP) client, so
   // its status, Filed lock and NIL tick are the ones staff see there.
-  const fetchFilingStatus = useCallback(async () => {
+  const filingSeq = useRef(0);
+  const fetchFilingStatus = useCallback(async (quiet = false) => {
+    const seq = ++filingSeq.current;
     if (!selectedClient || !selectedMonth) { setFilingStatus(null); setIsNilReturn(false); return; }
     const returnType = await effectiveFilingReturnType(selectedClient, 'GSTR-1', selectedMonth);
     // filing_status.period_month uses MM/YYYY format across the app.
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('filing_status')
       .select('status, is_nil')
       .eq('client_id', selectedClient)
       .eq('return_type', returnType)
       .eq('period_month', selectedMonth)
       .maybeSingle();
+    if (seq !== filingSeq.current) return;
+    if (error && quiet) throw error;
     setFilingStatus(((data as any)?.status || null) as string | null);
     setIsNilReturn(!!(data as any)?.is_nil);
   }, [selectedClient, selectedMonth]);
@@ -963,6 +980,22 @@ const GSTR1DataDesktop: React.FC = () => {
   useEffect(() => { fetchFilingStatus(); }, [fetchFilingStatus]);
   useEffect(() => { fetchEinvoiceEvidenceForClient(); }, [fetchEinvoiceEvidenceForClient]);
   useEffect(() => { fetchEinvoice(); }, [fetchEinvoice]);
+
+  // Another person's change to this return (or the extension's, after an
+  // upload or a pull): read again quietly. The Table 12 / 13 editors and the
+  // manual entry grid keep what is typed in them; their Saves check the
+  // stored return first.
+  useLiveChanges(['gstr1_data', 'gstr1_upload_versions', 'filing_status', 'einvoice_docs', 'einvoice_pulls', 'clients'], { clientId: selectedClient, period: selectedMonth, minGapMs: 3_000 }, async (e) => {
+    const before = gstr1Data;
+    const [now] = await Promise.all([
+      touched(e, 'gstr1_data') ? fetchGSTR1Data(true) : null,
+      touched(e, 'gstr1_upload_versions') ? fetchVersions() : null,
+      touched(e, 'filing_status') ? fetchFilingStatus(true) : null,
+      touched(e, 'einvoice_docs', 'einvoice_pulls') ? Promise.all([fetchEinvoice(true), fetchEinvoiceEvidenceForClient()]) : null,
+      touched(e, 'clients') ? fetchClients(true) : null,
+    ]);
+    if (now && before?.id === now.id && before.updated_at !== now.updated_at) noteLiveUpdate(only(e, 'gstr1_data'), 'GSTR-1 of this month');
+  });
   // Clear the transient upload banner when the operator switches client/month.
   useEffect(() => {
     setUploadResult(null);
@@ -1360,25 +1393,37 @@ const GSTR1DataDesktop: React.FC = () => {
       }
 
       const periodMonthKey = mmYyyyToShort(selectedMonth);
-      const { data: written, error } = await supabase
-        .from('gstr1_data')
-        .upsert({
-          client_id: selectedClient,
-          period_month: periodMonthKey,
-          raw_json: json,
-          file_name: file.name,
-          imported_by: user?.id,
-          imported_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'client_id,period_month' })
-        .select('id');
+      // Over the return this page showed when the file was chosen, never over
+      // one that another person saved since.
+      const changedMeanwhile = 'Someone else saved this month’s GSTR-1 while you were importing. Nothing was imported; their return is on the screen now. Check it, then import again if yours is right.';
+      const shown = gstr1Data?.client_id === selectedClient && gstr1Data.period_month === periodMonthKey ? gstr1Data : null;
+      const { data: cur, error: curError } = await supabase.from('gstr1_data').select('id, updated_at')
+        .eq('client_id', selectedClient).eq('period_month', periodMonthKey).maybeSingle();
+      if (curError) throw curError;
+      if ((cur?.id ?? null) !== (shown?.id ?? null) || (cur?.updated_at ?? null) !== (shown?.updated_at ?? null)) {
+        await fetchGSTR1Data();
+        throw new Error(changedMeanwhile);
+      }
+      const row = {
+        client_id: selectedClient,
+        period_month: periodMonthKey,
+        raw_json: json,
+        file_name: file.name,
+        imported_by: user?.id,
+        imported_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      const q = cur ? supabase.from('gstr1_data').update(row).eq('id', cur.id) : null;
+      const { data: written, error } = q
+        ? await (cur!.updated_at ? q.eq('updated_at', cur!.updated_at) : q.is('updated_at', null)).select('id')
+        : await supabase.from('gstr1_data').insert(row).select('id');
 
+      if (error?.code === '23505') { await fetchGSTR1Data(); throw new Error(changedMeanwhile); }
       if (error) throw error;
-      // .select() after .upsert() returns the affected row. If RLS or a
-      // constraint silently dropped the write, the array will be empty and
-      // we surface that instead of pretending the import succeeded.
+      // .select() returns the affected row: none means the return changed at
+      // this very moment, or RLS silently dropped the write.
       if (!written || written.length === 0) {
-        throw new Error('Write was rejected by the database (no row returned). Check that you are signed in.');
+        throw new Error('Write was not accepted: the return was changed at the same moment, or you are not signed in. Check it and import again.');
       }
 
       // JSON+Manual clients may already have edited rows in gstr1_manual_entries
@@ -1386,9 +1431,10 @@ const GSTR1DataDesktop: React.FC = () => {
       // stale manual-entry rows must go too — otherwise the entry grid keeps
       // showing the old edits instead of hydrating from the newly imported file.
       if (isJsonManualClient) {
-        await supabase
+        const { error: entriesError } = await supabase
           .from('gstr1_manual_entries' as any)
           .delete().eq('client_id', selectedClient).eq('period_month', periodMonthKey);
+        if (entriesError) throw new Error(`the file was saved, but the old manual entries could not be cleared: ${entriesError.message}`);
       }
 
       toast.success(`GSTR-1 JSON imported for ${periodMonthKey}.`);
@@ -1424,8 +1470,15 @@ const GSTR1DataDesktop: React.FC = () => {
       : 'This removes the imported GSTR-1 data for this client and period.';
     if (!(await confirm({ title: 'Delete GSTR-1 data?', description, destructive: true, confirmText: 'Delete' }))) return;
     try {
-      const { error } = await supabase.from('gstr1_data').delete().eq('id', gstr1Data.id);
+      // Only the return this page shows, never one saved by someone else since.
+      const del = supabase.from('gstr1_data').delete().eq('id', gstr1Data.id);
+      const { data: gone, error } = await (gstr1Data.updated_at ? del.eq('updated_at', gstr1Data.updated_at) : del.is('updated_at', null)).select('id');
       if (error) throw error;
+      if (!gone?.length) {
+        await fetchGSTR1Data();
+        toast.warning('Someone else changed this return since you opened it. Nothing was deleted; it has been read again.');
+        return;
+      }
       // Manual (and JSON+Manual) clients key invoices into gstr1_manual_entries,
       // a separate table from gstr1_data — deleting only the generated JSON left
       // those rows behind, so "Delete" then re-importing/re-entering silently
@@ -1582,13 +1635,15 @@ const GSTR1DataDesktop: React.FC = () => {
     let draftJson = gstr1Data.raw_json;
     let basisUpdatedAt: string | null = stored.updated_at ?? null;
     if (tidy.changed || hsnFix.changed) {
-      const { data: saved, error: saveError } = await supabase
+      const fix = supabase
         .from('gstr1_data')
         .update({ raw_json: hsnFix.json, updated_at: new Date().toISOString() })
-        .eq('id', gstr1Data.id)
+        .eq('id', gstr1Data.id);
+      // Only over the return just compared above.
+      const { data: saved, error: saveError } = await (stored.updated_at ? fix.eq('updated_at', stored.updated_at) : fix.is('updated_at', null))
         .select('id, updated_at');
       if (saveError || !saved || saved.length === 0) {
-        toast.error('Could not save the corrections for the portal, so nothing was uploaded: ' + (saveError?.message || 'the database returned no row.'));
+        toast.error('Could not save the corrections for the portal, so nothing was uploaded: ' + (saveError?.message || 'the return was changed at the same moment. Try again.'));
         return;
       }
       draftJson = hsnFix.json;
@@ -2465,7 +2520,10 @@ const GSTR1DataDesktop: React.FC = () => {
   }, [json.doc_issue]);
 
   // --- HSN (Table 12) manual correction ---
+  // The return as it was when the editor opened: what Save checks its table against.
+  const hsnSeen = useRef<unknown>(null);
   const startHsnEdit = () => {
+    hsnSeen.current = json;
     // Units as GSTN codes, so the picker shows them; a value GSTN doesn't know stays, shown as "choose".
     setHsnEditRows(hsnRows.map((r, i) => ({ ...r, uqc: editableUqc(r.uqc, r.hsn_sc), _id: i })));
     setHsnEditMode(true);
@@ -2517,6 +2575,27 @@ const GSTR1DataDesktop: React.FC = () => {
       return merged;
     });
   };
+  /**
+   * One edited table into the stored return, the rest of which is left as it
+   * is saved now. When someone else changed that very table since the editor
+   * opened, the person decides; null: nothing was saved, the editor stays.
+   */
+  const saveTable = async (section: string, label: string, seen: React.MutableRefObject<unknown>, edited: Record<string, unknown>): Promise<Record<string, unknown> | null> => {
+    const at = { clientId: selectedClient, periodShort: mmYyyyToShort(selectedMonth) };
+    for (;;) {
+      const r = await editDraftSections(at, [section], seen.current, () => edited);
+      if (r.status === 'saved') return r.json;
+      if (r.status === 'missing') throw new Error('someone else deleted this return. Your figures are still in the editor.');
+      const replace = await confirm({
+        title: `${label} was changed by someone else`,
+        description: `Another person saved ${label} after you opened it. Save your version in place of theirs? Choose Cancel to keep yours in the editor without saving; close the editor to see theirs.`,
+        confirmText: 'Save mine in place of theirs',
+        destructive: true,
+      });
+      if (!replace) { void fetchGSTR1Data(true).catch(() => undefined); return null; }
+      seen.current = r.now;
+    }
+  };
   const saveHsnEdits = async () => {
     if (!gstr1Data) return;
     setIsSavingHsn(true);
@@ -2554,9 +2633,8 @@ const GSTR1DataDesktop: React.FC = () => {
         toast.error(describeHsnProblems(hsnFix.problems, ''), { duration: 15000 });
         return;
       }
-      const newJson = hsnFix.json;
-      const { error } = await supabase.from('gstr1_data').update({ raw_json: newJson, updated_at: new Date().toISOString() }).eq('id', gstr1Data.id);
-      if (error) throw error;
+      const newJson = await saveTable('hsn', 'Table 12 (HSN summary)', hsnSeen, hsnFix.json);
+      if (!newJson) return;
       toast.success('HSN summary updated.');
       if (hsnFix.fixes.length || hsnFix.merged) toast.info(describeHsnFixes(hsnFix), { duration: 12000 });
       await fetchGSTR1Data();
@@ -2578,7 +2656,9 @@ const GSTR1DataDesktop: React.FC = () => {
     const diff = parseInt(t, 10) - parseInt(f, 10) + 1;
     return diff > 0 ? diff : null;
   };
+  const docSeen = useRef<unknown>(null);
   const startDocEdit = () => {
+    docSeen.current = json;
     setDocEditRows(docRows.map((r, i) => ({ ...r, _id: i })));
     setDocEditMode(true);
   };
@@ -2622,11 +2702,8 @@ const GSTR1DataDesktop: React.FC = () => {
           return { num: i + 1, from: r.from || '', to: r.to || '', totnum, cancel, net_issue: totnum - cancel };
         }),
       }));
-      const newJson = { ...json };
-      if (docDet.length) newJson.doc_issue = { doc_det: docDet };
-      else delete newJson.doc_issue;
-      const { error } = await supabase.from('gstr1_data').update({ raw_json: newJson, updated_at: new Date().toISOString() }).eq('id', gstr1Data.id);
-      if (error) throw error;
+      const newJson = await saveTable('doc_issue', 'Table 13 (documents issued)', docSeen, docDet.length ? { doc_issue: { doc_det: docDet } } : {});
+      if (!newJson) return;
       toast.success('Documents Issued updated.');
       await fetchGSTR1Data();
       await recordVersion({ action_type: 'IMPORT', status: 'edited', summary: 'Edited Documents Issued (Table 13) before upload', payload: newJson });
@@ -3138,6 +3215,7 @@ const GSTR1DataDesktop: React.FC = () => {
               canEdit={isStaff && canEditFilingStatus()}
               actorId={user?.id ?? null}
               hasGeneratedJson={false}
+              jsonStamp={null}
               onGenerated={() => { fetchGSTR1Data(); fetchVersions(); }}
             />
           )}
@@ -3181,6 +3259,7 @@ const GSTR1DataDesktop: React.FC = () => {
               canEdit={isStaff && canEditFilingStatus()}
               actorId={user?.id ?? null}
               hasGeneratedJson={true}
+              jsonStamp={gstr1Data.updated_at ?? null}
               onGenerated={() => { fetchGSTR1Data(); fetchVersions(); }}
             />
           )}

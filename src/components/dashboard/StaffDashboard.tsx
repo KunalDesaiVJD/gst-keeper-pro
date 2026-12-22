@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback, useMemo, useRef } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMonth } from '@/contexts/MonthContext';
@@ -111,13 +111,10 @@ const StaffDashboard: React.FC = () => {
   const [showTaskReminder, setShowTaskReminder] = useState(false);
 
   // Clients approaching / above the e-invoice limit, or that must e-invoice
-  // but are not ticked. Loaded once; the Clients page raises the alerts.
+  // but are not ticked. The Clients page raises the alerts.
   const [einvWatch, setEinvWatch] = useState<EinvoiceWatchRow[]>([]);
-  useEffect(() => {
-    let cancelled = false;
-    loadEinvoiceData()
+  const loadEinvWatch = useCallback(() => loadEinvoiceData()
       .then(({ assessments, clientsById }) => {
-        if (cancelled) return;
         const rows: EinvoiceWatchRow[] = [];
         assessments.forEach((a, id) => {
           const c = clientsById.get(id);
@@ -128,10 +125,11 @@ const StaffDashboard: React.FC = () => {
         rows.sort((x, y) => EINV_ORDER[x.attention] - EINV_ORDER[y.attention]
           || (y.assessment.decidingYear?.turnover ?? 0) - (x.assessment.decidingYear?.turnover ?? 0));
         setEinvWatch(rows);
-      })
-      .catch((err) => console.error('E-invoice assessment failed:', err));
-    return () => { cancelled = true; };
-  }, []);
+      }), []);
+  useEffect(() => {
+    loadEinvWatch().catch((err) => console.error('E-invoice assessment failed:', err));
+  }, [loadEinvWatch]);
+  useLiveChanges(['clients', 'client_annual_turnover'], { own: true, minGapMs: 60_000 }, loadEinvWatch);
 
   const generateMonths = useCallback(() => {
     const monthsSet = new Set<string>();
@@ -161,14 +159,18 @@ const StaffDashboard: React.FC = () => {
 
   const months = generateMonths();
 
-  // A background poll reads without blanking the tiles.
-  const quietRef = useRef(false);
-  const fetchMetrics = useCallback(async () => {
-    if (!quietRef.current) setIsLoading(true);
+  // Only the latest read is shown (the month may change while one is running).
+  const metricsRead = useRef(0);
+  // quiet: a live refresh. The tiles stay as they are while it reads, and a
+  // failed read throws (it is tried again) instead of showing zeroes.
+  const fetchMetrics = useCallback(async (quiet = false) => {
+    const read = ++metricsRead.current;
+    if (!quiet) setIsLoading(true);
     try {
-      const { data: clientData, count: clientCount } = await supabase
+      const { data: clientData, error: clientError } = await supabase
         .from('clients')
-        .select('id, selected_returns, registration_date, cancellation_date, registration_cancellation_date, registration_type, target_date_group1, target_date_group2, inactive_at_hand, returns_filing', { count: 'exact' });
+        .select('id, selected_returns, registration_date, cancellation_date, registration_cancellation_date, registration_type, target_date_group1, target_date_group2, inactive_at_hand, returns_filing');
+      if (quiet && clientError) throw clientError;
 
       // "Inactive at hand" clients deliberately still count toward Total
       // Clients (a headcount, independent of whether returns are being
@@ -180,17 +182,20 @@ const StaffDashboard: React.FC = () => {
       // left out of the same filing tiles.
       const inactiveClientIds = new Set((clientData || []).filter((c: any) => c.inactive_at_hand || c.returns_filing === false).map((c: any) => c.id));
 
-      const { data: filingData } = await supabase
+      const { data: filingData, error: filingError } = await supabase
         .from('filing_status')
         .select('status, filed_date, target_date, return_type, client_id')
         .eq('period_month', selectedMonth);
+      if (quiet && filingError) throw filingError;
 
       // Scheme history, so the dashboard resolves the same effective scheme
       // per period as the Filing Status page.
-      const { data: schemeData } = await supabase
+      const { data: schemeData, error: schemeError } = await supabase
         .from('client_scheme_history')
         .select('*')
         .order('effective_from_date', { ascending: true });
+      if (quiet && schemeError) throw schemeError;
+      if (read !== metricsRead.current) return;
       const schemeHistoryMap: Record<string, SchemeHistoryEntry[]> = {};
       (schemeData || []).forEach((entry: any) => {
         (schemeHistoryMap[entry.client_id] ??= []).push(entry as SchemeHistoryEntry);
@@ -266,8 +271,8 @@ const StaffDashboard: React.FC = () => {
       }));
       setDueBreakdown(breakdown);
 
-      // Show alert once per session if there are due filings today
-      if (targetDueToday > 0 && !sessionStorage.getItem(SESSION_ALERT_KEY)) {
+      // Show alert once per session if there are due filings today (never popped up by a live refresh)
+      if (!quiet && targetDueToday > 0 && !sessionStorage.getItem(SESSION_ALERT_KEY)) {
         setShowDueAlert(true);
         sessionStorage.setItem(SESSION_ALERT_KEY, 'true');
       }
@@ -311,9 +316,10 @@ const StaffDashboard: React.FC = () => {
 
       setReturnMetrics(returnMetricsData);
     } catch (error) {
+      if (quiet) throw error;
       console.error('Error fetching metrics:', error);
     } finally {
-      setIsLoading(false);
+      if (read === metricsRead.current) setIsLoading(false);
     }
   }, [selectedMonth, canManageEmployees]);
 
@@ -321,23 +327,8 @@ const StaffDashboard: React.FC = () => {
     fetchMetrics();
   }, [fetchMetrics]);
 
-  useEffect(() => {
-    const channel = supabase
-      .channel('dashboard-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'clients' }, () => fetchMetrics())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'filing_status' }, () => fetchMetrics())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'client_scheme_history' }, () => fetchMetrics())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_roles' }, () => fetchMetrics())
-      .subscribe();
-    // Realtime no longer delivers under the session-gated RLS: poll as well.
-    const stop = startLivePoll(() => {
-      quietRef.current = true;
-      const run = fetchMetrics();
-      quietRef.current = false;
-      return run;
-    }, LIVE_POLL.list);
-    return () => { stop(); supabase.removeChannel(channel); };
-  }, [fetchMetrics]);
+  useLiveChanges(['clients', 'filing_status', 'client_scheme_history', 'client_approval_log', 'staff_client_scope', 'staff_client_allotments'],
+    { period: selectedMonth, own: true, minGapMs: 15_000 }, () => fetchMetrics(true));
 
   const handleTargetDueClick = () => {
     const todayDate = new Date().getDate();

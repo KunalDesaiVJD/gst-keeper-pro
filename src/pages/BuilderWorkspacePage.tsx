@@ -19,7 +19,7 @@
  * unit row and per-unit actions on the row menu leaves nothing to navigate to.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -67,6 +67,9 @@ import BuilderProjectSettingsDialog, {
 import BulkReceiptsDialog, { type BulkReceiptUnit } from '@/components/builder/BulkReceiptsDialog';
 import BulkOpeningBalancesDialog, { type BulkOpeningUnit } from '@/components/builder/BulkOpeningBalancesDialog';
 import { useDevice } from '@/lib/device';
+import { useLiveChanges } from '@/lib/live/useLive';
+import { LIVE_TABLES } from '@/lib/live/tables';
+import { allOk } from '@/lib/liveForm';
 import { BuilderHubPhone } from '@/components/phone/views/builder/BuilderPhoneProjects';
 
 const TABS = [
@@ -163,59 +166,81 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
     [patch],
   );
 
-  useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from('clients').select('id, name, gstin, builder_itc_type')
-        .eq('regular_sub_type', 'Builder').order('name');
-      setClients((data || []) as ClientRow[]);
-    })();
+  const loadClients = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('clients').select('id, name, gstin, builder_itc_type')
+      .eq('regular_sub_type', 'Builder').order('name');
+    if (error) throw error;
+    setClients((data || []) as ClientRow[]);
   }, []);
+  useEffect(() => { loadClients().catch((e) => toast.error(`Could not load the builder clients: ${(e as Error).message}`)); }, [loadClients]);
+  useLiveChanges(['clients'], { minGapMs: 10000 }, loadClients);
 
   const loadProjects = useCallback(async (clientId: string) => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('builder_projects').select('*')
       .eq('client_id', clientId).order('name');
+    if (error) throw error;
     return (data || []) as unknown as ProjectRow[];
   }, []);
 
   useEffect(() => {
     if (!selectedClientId) { setProjects([]); return; }
+    let live = true;
     (async () => {
       const rows = await loadProjects(selectedClientId);
+      if (!live) return;
       setProjects(rows);
       // A project belonging to another client must not survive a client change,
       // or a tab would quietly render foreign data under the new heading.
       if (projectId && !rows.some((p) => p.id === projectId)) patch({ project: '' });
       else if (!projectId && rows.length === 1) patch({ project: rows[0].id });
-    })();
+    })().catch((e) => toast.error(`Could not load the projects: ${(e as Error).message}`));
+    return () => { live = false; };
   }, [selectedClientId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
+  // The client and project on screen now: an answer for an earlier one is dropped.
+  const scope = `${selectedClientId}|${projectId}|${selectedMonth}`;
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  const projectScopeRef = useRef('');
+  projectScopeRef.current = `${selectedClientId}|${projectId}`;
+  useLiveChanges(['builder_projects'], { clientId: selectedClientId || undefined, enabled: !!selectedClientId }, async () => {
+    const was = scopeRef.current;
+    const rows = await loadProjects(selectedClientId);
+    if (was !== scopeRef.current) return;
+    setProjects(rows);
+    if (projectId && !rows.some((p) => p.id === projectId)) patch({ project: '' });
+  });
+
+  const loadPeriod = useCallback(async () => {
     if (!selectedClientId || !selectedMonth) {
       setFsiBlocked(false); setPostingCount(0); setPeriodTax(0);
       return;
     }
-    (async () => {
-      const [{ data: rows }, blocked] = await Promise.all([
-        supabase.from('builder_period_postings').select('cgst, sgst')
-          .eq('client_id', selectedClientId).eq('period_month', selectedMonth),
-        isFsiConsentBlocked(selectedClientId, selectedMonth),
-      ]);
-      const list = (rows || []) as { cgst: number; sgst: number }[];
-      setPostingCount(list.length);
-      setPeriodTax(list.reduce((s, r) => s + (Number(r.cgst) || 0) + (Number(r.sgst) || 0), 0));
-      setFsiBlocked(blocked === true);
-    })();
-  }, [selectedClientId, selectedMonth, tab]);
+    const was = scopeRef.current;
+    const [{ data: rows }, blocked] = allOk(await Promise.all([
+      supabase.from('builder_period_postings').select('cgst, sgst')
+        .eq('client_id', selectedClientId).eq('period_month', selectedMonth),
+      isFsiConsentBlocked(selectedClientId, selectedMonth),
+    ]));
+    if (was !== scopeRef.current) return;
+    const list = (rows || []) as { cgst: number; sgst: number }[];
+    setPostingCount(list.length);
+    setPeriodTax(list.reduce((s, r) => s + (Number(r.cgst) || 0) + (Number(r.sgst) || 0), 0));
+    setFsiBlocked(blocked === true);
+  }, [selectedClientId, selectedMonth]);
+  useEffect(() => { loadPeriod().catch((e) => toast.error(`Could not load the period: ${(e as Error).message}`)); }, [loadPeriod, tab]);
 
   // The project's position at a glance, read through the same loader the bulk
   // runs use, so it agrees with the Ledger to the rupee. Refreshed whenever the
   // Ledger reloads (every save there ends in one) or a bulk run writes.
-  const loadSnapshot = useCallback(async () => {
+  const loadSnapshot = useCallback(async (quiet = false) => {
     if (!selectedClientId || !projectId) { setSnapshot(null); return; }
+    const was = projectScopeRef.current;
     try {
       const units = await fetchClientUnitPositions(selectedClientId, projectId);
+      if (was !== projectScopeRef.current) return;
       const sum = (f: (u: typeof units[number]) => number) => units.reduce((a, u) => a + f(u), 0);
       setSnapshot({
         units: units.length,
@@ -227,10 +252,15 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
         balanceToTax: sum((u) => Math.max(0, u.balanceToTax)),
         overTaxed: units.filter((u) => u.balanceToTax < -1).length,
       });
-    } catch {
-      setSnapshot(null);
+    } catch (e) {
+      if (quiet) throw e;
+      if (was === projectScopeRef.current) setSnapshot(null);
     }
   }, [selectedClientId, projectId]);
+  // Another person's booking, receipt, invoice, BU working or consent: the strip and the period follow.
+  useLiveChanges(LIVE_TABLES.builder, { clientId: selectedClientId || undefined, enabled: !!selectedClientId, minGapMs: 8000 }, async () => {
+    await Promise.all([loadSnapshot(true), loadPeriod()]);
+  });
 
   useEffect(() => { void loadSnapshot(); }, [loadSnapshot, tab]);
   useEffect(() => {
@@ -266,6 +296,13 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
     return out;
   }, []);
 
+  // On a narrow screen the step bar scrolls: keep the open step in view.
+  // Before the permission check: hooks must run whether or not it passes, and a permission can change while the page is open.
+  useEffect(() => {
+    document.querySelector<HTMLElement>(`[data-builder-step="${tab}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [tab]);
+
   if (!canViewBuilderReports()) {
     return (
       <Card>
@@ -297,11 +334,6 @@ const BuilderWorkspacePageDesktop: React.FC = () => {
   );
 
   const tabIdx = Math.max(0, TABS.findIndex((t) => t.key === tab));
-  // On a narrow screen the step bar scrolls: keep the open step in view.
-  useEffect(() => {
-    document.querySelector<HTMLElement>(`[data-builder-step="${tab}"]`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [tab]);
   const activeProject = projects.find((p) => p.id === projectId);
   const activeClient = clients.find((c) => c.id === selectedClientId);
   const itcType = activeClient?.builder_itc_type ? ITC_TYPE[activeClient.builder_itc_type] : null;

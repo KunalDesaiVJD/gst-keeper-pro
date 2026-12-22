@@ -12,6 +12,9 @@ import { Loader2, Save, Bell, CheckCircle2, AlertTriangle, Mail, Building2 } fro
 import { cn } from '@/lib/utils';
 import { buildEmailHtml } from '@/lib/emailTemplate';
 import { BRAND } from '@/lib/firmBrand';
+import { useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedColumns, changedElsewhereMsg, guardedUpdate, useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 
 interface Tpl {
   key: string;
@@ -115,8 +118,11 @@ const EmailTemplatesEditor: React.FC = () => {
   const canEdit = canManageEmailTemplates();
   const [templates, setTemplates] = useState<Tpl[]>([]);
   const [selKey, setSelKey] = useState<string>('');
-  const [subject, setSubject] = useState('');
-  const [body, setBody] = useState('');
+  const [form, setForm] = useState({ subject: '', body: '' });
+  const { subject, body } = form;
+  const setSubject = (v: string) => setForm((f) => ({ ...f, subject: v }));
+  const setBody = (v: string | ((b: string) => string)) => setForm((f) => ({ ...f, body: typeof v === 'function' ? v(f.body) : v }));
+  const live = useLiveForm(form, setForm);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -130,15 +136,29 @@ const EmailTemplatesEditor: React.FC = () => {
     const rows = (data ?? []) as Tpl[];
     setTemplates(rows);
     const first = rows.find(r => r.key === selKey) ?? rows[0];
-    if (first) { setSelKey(first.key); setSubject(first.subject); setBody(first.body); }
+    if (first) { pick(first); }
     setLoading(false);
   }
 
   function pick(t: Tpl) {
     setSelKey(t.key);
-    setSubject(t.subject);
-    setBody(t.body);
+    const f = { subject: t.subject, body: t.body };
+    setForm(f);
+    live.loaded(f);
   }
+  // Someone else saved a template: the list follows, and the open one too unless it is being edited here.
+  async function refresh(who: string | null) {
+    const { data, error } = await supabase.from('email_templates').select('*').order('sort_order');
+    if (error) throw error;
+    const rows = (data ?? []) as Tpl[];
+    setTemplates(rows);
+    const open = rows.find((r) => r.key === selKey);
+    if (open) live.arrived({ subject: open.subject, body: open.body }, who);
+  }
+  useLiveChanges(['email_templates'], { enabled: !loading }, async (e) => {
+    if (saving) throw new Error('A template is being saved; read again after it.');
+    await refresh(whoChanged(e.changes));
+  });
 
   const current = templates.find(t => t.key === selKey);
   const dirty = !!current && (current.subject !== subject || current.body !== body);
@@ -157,13 +177,22 @@ const EmailTemplatesEditor: React.FC = () => {
   async function save() {
     if (!current) return;
     if (!canManageEmailTemplates()) { toast.error('Needs the E-mail templates & reminder rules permission — ask a GST Manager to add it to your position'); return; }
+    if (live.clash) { toast.error('Someone else changed this template. Load the latest or keep yours first.'); return; }
     setSaving(true);
-    const { error } = await supabase
-      .from('email_templates')
-      .update({ subject, body, updated_by: (user as unknown as { id?: string })?.id ?? null })
-      .eq('key', selKey);
-    setSaving(false);
-    if (error) { toast.error(`Save failed: ${error.message}`); return; }
+    try {
+      const patch = changedColumns(current, { subject, body });
+      if (!(await guardedUpdate('email_templates', { key: selKey }, patch, current, { updated_by: (user as unknown as { id?: string })?.id ?? null }))) {
+        await refresh(null);
+        toast.error(changedElsewhereMsg('this template'));
+        return;
+      }
+    } catch (e) {
+      toast.error(`Save failed: ${(e as { message?: string }).message ?? String(e)}`);
+      return;
+    } finally {
+      setSaving(false);
+    }
+    live.loaded({ subject, body });
     toast.success('Template saved');
     setTemplates(ts => ts.map(t => (t.key === selKey ? { ...t, subject, body } : t)));
   }
@@ -247,6 +276,7 @@ const EmailTemplatesEditor: React.FC = () => {
           {/* Editor */}
           {current && (
             <div className="space-y-4">
+              <ChangedElsewhere clash={live.clash} what="This template" onLatest={live.takeLatest} onKeep={live.keepMine} />
               <div className="space-y-1.5">
                 <Label htmlFor="tpl-subject">Subject</Label>
                 <Input id="tpl-subject" value={subject} onChange={e => setSubject(e.target.value)} disabled={!canEdit} />

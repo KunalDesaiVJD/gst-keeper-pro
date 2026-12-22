@@ -5,7 +5,7 @@
 // only with its duty (Edit, Reset app password, Delete last and red). Reads
 // name the columns (never select('*') on clients); delete is the desktop's
 // own write and message.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -14,6 +14,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { useMonth } from '@/contexts/MonthContext';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { supabase } from '@/integrations/supabase/client';
 import { describeClientDeleteError } from '@/lib/clientDeleteError';
 import { filtersToSearch, type HistoryFilters } from '@/lib/changeHistory';
@@ -157,17 +158,23 @@ const Client360: React.FC<{ c: PhoneClientRow; onGone: () => void; onChanged: ()
     }
   };
 
-  const load = useCallback(async () => {
+  const shown = useRef('');
+  shown.current = `${c.id}|${selectedMonth}`;
+  const load = useCallback(async (quiet = false) => {
+    const key = `${c.id}|${selectedMonth}`;
     const [f, n] = await Promise.all([
       supabase.from('filing_status').select('return_type, status').eq('client_id', c.id).eq('period_month', selectedMonth),
       c.notices_handled
         ? supabase.from('notice_facts').select('id', { count: 'exact', head: true }).eq('client_id', c.id).eq('is_open', true)
-        : Promise.resolve({ count: null }),
+        : Promise.resolve({ count: null, error: null }),
     ]);
+    if (quiet && (f.error || n.error)) throw f.error || n.error;
+    if (shown.current !== key) return;
     setFiling(('data' in f ? f.data : null) ?? []);
     setOpenNotices(n.count ?? null);
   }, [c.id, c.notices_handled, selectedMonth]);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['filing_status', 'gst_notices'], { clientId: c.id, period: selectedMonth, minGapMs: 5_000 }, () => load(true));
 
   const go = (path: string) => { setSelectedClientId(c.id); navigate(path); };
 

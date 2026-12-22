@@ -5,6 +5,8 @@
 // same inbox (action client_approval) and are decided here too. Decisions go
 // through decideApproval, the desktop's own call; nothing is decided by link.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { APPROVAL_TABLES } from '@/lib/live/approvalTables';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CheckCheck } from 'lucide-react';
@@ -46,11 +48,8 @@ const ApprovalsPhone: React.FC = () => {
       setItems((cur) => cur ?? []);
     }
   }, []);
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(), 120_000);
-    return () => window.clearInterval(t);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveChanges(APPROVAL_TABLES, { minGapMs: 5_000 }, async () => { setItems(await loadApprovalInbox()); });
 
   const all = useMemo(() => items ?? [], [items]);
   const inBox = useMemo(() => all.filter((i) => i.box === box), [all, box]);

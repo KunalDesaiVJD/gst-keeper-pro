@@ -8,6 +8,8 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BellRing, Building2, CheckCheck, FileWarning, Globe2, UserPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { APPROVAL_TABLES } from '@/lib/live/approvalTables';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { ChipRow, DeskOnlyNote, KpiTile, ListGroup, ListRow, PhonePage, SkeletonList } from '@/components/phone';
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { countToDecide, loadApprovalInbox } from '@/lib/approvals';
@@ -51,9 +53,11 @@ export const StaffHomePhone: React.FC<{
       if (showAlerts) loadAdminAlerts().then((a) => { if (live) setAlerts(a); }).catch(() => { if (live) setAlerts([]); });
     };
     load();
-    const t = window.setInterval(load, 120_000);
-    return () => { live = false; window.clearInterval(t); };
+    return () => { live = false; };
   }, [showAlerts]);
+  useLiveChanges(APPROVAL_TABLES, { own: true, minGapMs: 5_000 },
+    async () => setApprovals(countToDecide(await loadApprovalInbox())));
+  useLiveChanges(['admin_alerts'], { enabled: showAlerts, own: true }, async () => setAlerts(await loadAdminAlerts()));
 
   const today = new Date();
   const todayDay = today.getDate();

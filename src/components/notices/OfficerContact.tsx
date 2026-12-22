@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useAuth } from '@/contexts/AuthContext';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
+import { useSaveClash } from '@/lib/live/useSaveClash';
 import { isOfficerName, officerKey, useOfficers, useSaveOfficer, type Officer } from '@/lib/noticeOfficers';
 
 const waLink = (mobile: string) => {
@@ -24,14 +26,22 @@ export const OfficerForm: React.FC<{ name: string; officer?: Officer; onDone: ()
   const [office, setOffice] = useState(officer?.office ?? '');
   const [notes, setNotes] = useState(officer?.notes ?? '');
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState<Officer | null>(officer ?? null);
+  const clash = useSaveClash();
+  const settle = (theirs: boolean) => {
+    const now = clash.now as Partial<Officer>;
+    if (theirs) { setMobile(now.mobile ?? ''); setEmail(now.email ?? ''); setOffice(now.office ?? ''); setNotes(now.notes ?? ''); }
+    setLoaded({ ...loaded, ...now } as Officer);
+    clash.clear();
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await save({ name, mobile, email, office, notes, actor: user?.firstName ?? null });
+      await save({ name, mobile, email, office, notes, actor: user?.firstName ?? null, loaded });
       toast.success('Saved for every case of this officer.');
       onDone();
-    } catch (err) { toast.error(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
+    } catch (err) { if (!clash.caught(err)) toast.error(err instanceof Error ? err.message : String(err)); } finally { setBusy(false); }
   };
   return (
     <form onSubmit={submit} className="space-y-2">
@@ -40,9 +50,10 @@ export const OfficerForm: React.FC<{ name: string; officer?: Officer; onDone: ()
       <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail (optional)" type="email" aria-label="E-mail" className="h-8 text-sm" />
       <Input value={office} onChange={(e) => setOffice(e.target.value)} placeholder="Office or ward (optional)" aria-label="Office" className="h-8 text-sm" />
       <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Note, e.g. best after 3 pm" aria-label="Note" className="h-8 text-sm" />
+      <ChangedElsewhere clash={clash.clash} what="This contact" onLatest={() => settle(true)} onKeep={() => settle(false)} />
       <div className="flex justify-end gap-2 pt-1">
         <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={onDone}>Cancel</Button>
-        <Button type="submit" size="sm" className="h-7 text-xs" disabled={busy || !mobile.trim()}>Save</Button>
+        <Button type="submit" size="sm" className="h-7 text-xs" disabled={busy || !mobile.trim() || !!clash.clash}>Save</Button>
       </div>
     </form>
   );

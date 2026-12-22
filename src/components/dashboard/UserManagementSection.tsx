@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -74,10 +74,9 @@ const UserManagementSection: React.FC = () => {
     role: 'employee' as 'gst_manager' | 'employee',
   });
 
-  // A background poll reads without the table's spinner.
-  const quietRef = useRef(false);
-  const fetchEmployees = useCallback(async () => {
-    if (!quietRef.current) setIsLoading(true);
+  // quiet: a live refresh, without the table's spinner or an error message (a failed read throws and is tried again).
+  const fetchEmployees = useCallback(async (quiet = false) => {
+    if (!quiet) setIsLoading(true);
     try {
       // Fetch all profiles first
       const { data: allProfiles, error: profilesError } = await supabase
@@ -155,6 +154,7 @@ const UserManagementSection: React.FC = () => {
         employees: employeeCount,
       });
     } catch (error: any) {
+      if (quiet) throw error;
       console.error('UserManagement - Error:', error);
       toast.error('Failed to load employees');
     } finally {
@@ -166,32 +166,7 @@ const UserManagementSection: React.FC = () => {
     fetchEmployees();
   }, [fetchEmployees]);
 
-  // Set up realtime subscription
-  useEffect(() => {
-    const channel = supabase
-      .channel('user-management-changes')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_roles' }, () => {
-        console.log('UserManagement - user_roles changed, refetching...');
-        fetchEmployees();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
-        console.log('UserManagement - profiles changed, refetching...');
-        fetchEmployees();
-      })
-      .subscribe();
-    // Realtime no longer delivers under the session-gated RLS: poll as well.
-    const stop = startLivePoll(() => {
-      quietRef.current = true;
-      const run = fetchEmployees();
-      quietRef.current = false;
-      return run;
-    }, LIVE_POLL.list);
-
-    return () => {
-      stop();
-      supabase.removeChannel(channel);
-    };
-  }, [fetchEmployees]);
+  useLiveChanges(['user_roles', 'profiles'], {}, () => fetchEmployees(true));
 
   // Runs a change, turning the database's refusal into a toast; true when it went through.
   const attempt = async (run: () => Promise<void>, failure: string): Promise<boolean> => {
@@ -375,7 +350,7 @@ const UserManagementSection: React.FC = () => {
             variant="ghost"
             size="icon"
             className="h-8 w-8"
-            onClick={fetchEmployees}
+            onClick={() => void fetchEmployees()}
             disabled={isLoading}
             title="Refresh staff list"
             aria-label="Refresh staff list"

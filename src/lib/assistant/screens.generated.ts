@@ -516,7 +516,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "title": null,
     "tabs": [],
     "buttons": [
-     "Save template"
+     "Save template",
+     "Load the latest",
+     "Keep what I typed"
     ]
    },
    {
@@ -787,7 +789,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Send confirmation",
    "Save",
    "Mark confirmation received",
-   "Same as filed"
+   "Same as filed",
+   "Load the latest",
+   "Keep what I typed"
   ],
   "sections": []
  },
@@ -990,7 +994,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Cancel",
    "Save working",
    "Record",
-   "Same as filed"
+   "Same as filed",
+   "Load the latest",
+   "Keep what I typed"
   ],
   "sections": []
  },
@@ -1060,7 +1066,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Last FY",
    "Clear filters",
    "Excel",
-   "PDF"
+   "PDF",
+   "Refresh"
   ],
   "sections": []
  },
@@ -1298,7 +1305,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Add issue",
      "Cancel",
      "Save",
-     "Same as filed"
+     "Same as filed",
+     "Load the latest",
+     "Keep what I typed"
     ]
    },
    {
@@ -1563,7 +1572,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
     "tabs": [],
     "buttons": [
      "Undo changes",
-     "Save"
+     "Save",
+     "Load the latest",
+     "Keep what I typed"
     ]
    }
   ]
@@ -1652,7 +1663,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Withdraw sign-off of",
      "Sign off",
      "Cancel",
-     "Save"
+     "Save",
+     "Load the latest",
+     "Keep what I typed"
     ]
    },
    {
@@ -2007,6 +2020,7 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "Copy",
    "Word",
    "Show version",
+   "Keep what I typed",
    "Type it myself"
   ],
   "sections": []

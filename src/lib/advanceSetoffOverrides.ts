@@ -98,13 +98,13 @@ export async function fetchOverride(
   return row || null;
 }
 
-export async function fetchPendingOverrides(): Promise<AdvanceOverride[]> {
+export async function fetchPendingOverrides(strict = false): Promise<AdvanceOverride[]> {
   const { data, error } = await supabase
     .from(TABLE as never)
     .select('*')
     .eq('status', 'PENDING')
     .order('requested_at', { ascending: true });
-  if (error) return [];
+  if (error) { if (strict) throw error; return []; }
   return (data as unknown as AdvanceOverride[]) || [];
 }
 
@@ -173,7 +173,8 @@ export async function decideOverride(params: {
   userName: string;
   userRole: string;
 }): Promise<void> {
-  const { error } = await supabase
+  // Only while it still waits: a decision someone else gave is never replaced.
+  const { data, error } = await supabase
     .from(TABLE as never)
     .update({
       status: params.decision,
@@ -183,8 +184,9 @@ export async function decideOverride(params: {
       decision_note: params.note.trim(),
       updated_at: new Date().toISOString(),
     } as never)
-    .eq('id', params.overrideId);
+    .eq('id', params.overrideId).eq('status', 'PENDING').select('id');
   if (error) throw error;
+  if (!data?.length) throw new Error('someone else has already decided this request');
 
   await mirrorToAuditLog({
     action: params.decision === 'APPROVED' ? 'advance_setoff_override_approved' : 'advance_setoff_override_rejected',

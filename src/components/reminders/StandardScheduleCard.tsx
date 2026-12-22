@@ -6,37 +6,56 @@ import { SectionCard } from '@/components/gstr9/ui';
 import { WS_BTN, WS_TABLE_WRAP, WS_TABLE, WS_TH, WS_TD, WS_TR } from '@/components/workspace/theme';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { useLiveForm } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { ChevronDown, ChevronRight, Loader2, Save } from 'lucide-react';
 import { PLAN_RETURN_TYPES, loadStandardSchedule, saveStandardSchedule, standardProblems, type StandardScheduleRow } from '@/lib/reminderPlans';
 
 const NO_EDIT = 'Needs the E-mail templates & reminder rules permission — ask a GST Manager to add it to your position';
 type Field = 'due_day' | 'due_day_y' | 'reminder_1_day' | 'reminder_2_day' | 'reminder_final_day';
 
+const FIELDS: readonly Field[] = ['due_day', 'due_day_y', 'reminder_1_day', 'reminder_2_day', 'reminder_final_day'];
+type Days = Record<string, number | null>;
+const byReturn = (rows: readonly StandardScheduleRow[]) => Object.fromEntries(rows.map((r) => [r.return_type, r]));
+const daysOf = (rows: readonly StandardScheduleRow[]): Days =>
+  Object.fromEntries(rows.flatMap((r) => FIELDS.map((f) => [`${r.return_type}|${f}`, r[f] ?? null])));
+
 /** The every-month standard: days of the month after the period. Collapsed by default. */
 const StandardScheduleCard: React.FC<{ onSaved?: () => void }> = ({ onSaved }) => {
   const { user, canManageEmailTemplates } = useAuth();
   const canEdit = canManageEmailTemplates();
   const [open, setOpen] = useState(false);
-  const [rows, setRows] = useState<Record<string, StandardScheduleRow>>({});
+  // As last read, and the days as shown (typing included), by "return|day".
+  const [saved, setSaved] = useState<Record<string, StandardScheduleRow>>({});
+  const [days, setDays] = useState<Days>({});
+  const live = useLiveForm(days, setDays);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const rows: Record<string, StandardScheduleRow> = Object.fromEntries(Object.values(saved)
+    .map((r) => [r.return_type, { ...r, ...Object.fromEntries(FIELDS.map((f) => [f, days[`${r.return_type}|${f}`] ?? null])) } as StandardScheduleRow]));
+  const dirty = Object.values(saved).some((r) => FIELDS.some((f) => (rows[r.return_type][f] ?? null) !== (r[f] ?? null)));
 
   const load = async () => {
     setLoading(true);
     try {
       const data = await loadStandardSchedule();
-      setRows(Object.fromEntries(data.map((r) => [r.return_type, r])));
-      setDirty(false);
+      setSaved(byReturn(data));
+      setDays(daysOf(data));
+      live.loaded(daysOf(data));
     } catch (e) { toast.error(`Could not load the standard dates: ${(e as Error).message}`); }
     setLoading(false);
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once
   useEffect(() => { void load(); }, []);
+  useLiveChanges(['return_reminder_schedules'], { enabled: !loading }, async (e) => {
+    if (saving) throw new Error('The standard dates are being saved; read again after it.');
+    const data = await loadStandardSchedule();
+    setSaved(byReturn(data));
+    live.arrived(daysOf(data), whoChanged(e.changes));
+  });
 
-  const set = (rt: string, f: Field, v: string) => {
-    setDirty(true);
-    setRows((p) => ({ ...p, [rt]: { ...p[rt], [f]: v === '' ? null : Number(v) } }));
-  };
+  const set = (rt: string, f: Field, v: string) => setDays((p) => ({ ...p, [`${rt}|${f}`]: v === '' ? null : Number(v) }));
 
   const present = PLAN_RETURN_TYPES.filter((rt) => rows[rt]);
   const problems = present.flatMap((rt) => standardProblems(rows[rt]).map((p) => `${rt}: ${p}`))
@@ -44,13 +63,23 @@ const StandardScheduleCard: React.FC<{ onSaved?: () => void }> = ({ onSaved }) =
 
   const save = async () => {
     if (!canEdit) { toast.error(NO_EDIT); return; }
+    if (live.clash) { toast.error('Someone else changed these dates. Load the latest or keep yours first.'); return; }
     setSaving(true);
     try {
-      await saveStandardSchedule(present.map((rt) => rows[rt]), user?.id ?? null);
+      const changed = present.filter((rt) => FIELDS.some((f) => (rows[rt][f] ?? null) !== (saved[rt][f] ?? null)));
+      await saveStandardSchedule(changed.map((rt) => ({ row: rows[rt], was: saved[rt] })), user?.id ?? null);
       toast.success('Standard dates saved. Periods with their own dates keep them.');
       await load();
       onSaved?.();
-    } catch (e) { toast.error(`Save failed: ${(e as Error).message}`); }
+    } catch (e) {
+      toast.error(`Save failed: ${(e as Error).message}`);
+      // The latest comes in beside what is typed, so the choice can be made.
+      try {
+        const data = await loadStandardSchedule();
+        setSaved(byReturn(data));
+        live.arrived(daysOf(data), null);
+      } catch { /* said above */ }
+    }
     setSaving(false);
   };
 
@@ -83,6 +112,7 @@ const StandardScheduleCard: React.FC<{ onSaved?: () => void }> = ({ onSaved }) =
         <div className="flex items-center justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
       ) : (
         <div className="space-y-2">
+          <ChangedElsewhere clash={live.clash} what="The standard schedule" onLatest={live.takeLatest} onKeep={live.keepMine} />
           <div className={WS_TABLE_WRAP}>
             <table className={WS_TABLE}>
               <thead>

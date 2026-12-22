@@ -86,7 +86,7 @@ const NoticesReplyFactoryDesktop: React.FC = () => {
         </Button>
       )}
     >
-      {status.error && <LoadError what="the Reply Factory numbers" error={status.error} onRetry={() => status.refetch()} />}
+      {status.isLoadingError && <LoadError what="the Reply Factory numbers" error={status.error} onRetry={() => status.refetch()} />}
       <Tabs value={tab} onValueChange={setTab} className="space-y-3">
         {/* v3: the sub-tabs on one small row with the figures-as-of stamp. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

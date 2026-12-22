@@ -12,6 +12,7 @@ import { ChipRow, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePa
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { ChooseClient, Pill, dayLabel, rupee, usePhoneClient, type Tone } from './common';
 import { ReadSheet } from './TwoBPhone';
+import { useLiveChanges } from '@/lib/live/useLive';
 
 type Filter = 'all' | 'OPEN' | 'PARTIAL' | 'CLOSED';
 const STATUS_WORD: Record<string, string> = { OPEN: 'Open', PARTIAL: 'Part set off', CLOSED: 'Set off', REFUNDED: 'Refunded', WRITTEN_BACK: 'Written back' };
@@ -34,6 +35,13 @@ const AdvancesPhone: React.FC = () => {
     void fetchRegister(selectedClientId).then((r) => { if (live) setReg({ ...r, id: selectedClientId }); });
     return () => { live = false; };
   }, [selectedClientId]);
+
+  useLiveChanges(['advance_receipts', 'advance_adjustments'], { clientId: selectedClientId, enabled: !!selectedClientId }, async () => {
+    const id = selectedClientId;
+    const r = await fetchRegister(id!, true);
+    // Only over this client's own register: a client just chosen loads by itself.
+    setReg((cur) => (cur?.id === id ? { ...r, id: id! } : cur));
+  });
 
   const positions = useMemo(() => (reg ? receiptPositions(reg.receipts, reg.adjustments) : []), [reg]);
   const openPos = positions.filter((p) => p.open > 0);

@@ -5,6 +5,8 @@
 // Approvals decide in place (the same approval_decide the Approvals page
 // uses) and a task is marked done in place; everything else opens its screen.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { APPROVAL_TABLES } from '@/lib/live/approvalTables';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AlertTriangle, CheckCheck, Inbox, RefreshCw } from 'lucide-react';
@@ -65,11 +67,9 @@ function useMyWork() {
     setBusy(true);
     try { setWork(await loadMyWork(me)); } finally { setBusy(false); }
   }, [me]);
-  useEffect(() => {
-    void load();
-    const t = window.setInterval(() => void load(), 120_000);
-    return () => window.clearInterval(t);
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['gst_notices', 'staff_task_reminders', ...APPROVAL_TABLES],
+    { own: true, minGapMs: 15_000 }, async () => setWork(await loadMyWork(me)));
   return { me, work, busy, load };
 }
 

@@ -88,7 +88,7 @@ export const FullDraftPanel: React.FC<{
     try {
       const r = await saveDraft(ws.notice.id, run.body, latest, user, true, versionAsk(confirm));
       if (!r) return;
-      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. Reload the page, then try again.`); return; }
+      if (r.kind === 'stale') { toast.error(`Someone saved v${r.version ?? ''} meanwhile. It is loaded now: read it, then try again.`); onSaved(); return; }
       toast.success(`Saved as v${r.version}`);
       void assistFeedback(run.id, 'used', [{ issue_id: null, text: run.body }], user.firstName ?? null).catch(() => undefined);
       onSaved();

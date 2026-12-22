@@ -101,10 +101,10 @@ const LitigationMatterDetailDesktop: React.FC = () => {
       </div>
     );
   }
-  if (q.error || !ws) {
+  if (q.isLoadingError || !ws) {
     const notFound = q.error instanceof MatterNotFound;
     return (
-      <NoticesShell section="Matter" record crumbs={[{ label: 'Matters', to: '/litigation' }, { label: 'Matter' }]}>
+      <NoticesShell section="Matter" record clientId={ws?.matter.client_id} crumbs={[{ label: 'Matters', to: '/litigation' }, { label: 'Matter' }]}>
         <Note tone="warn">{notFound ? (q.error as Error).message : <>Couldn't load the matter: {q.error instanceof Error ? q.error.message : String(q.error)}</>}</Note>
         <div className="flex gap-2">
           {!notFound && <Button size="sm" variant="outline" className={WS_BTN} onClick={() => q.refetch()}><RefreshCw className="h-3.5 w-3.5" aria-hidden /> Retry</Button>}
@@ -209,7 +209,7 @@ const LitigationMatterDetailDesktop: React.FC = () => {
   const meta = [lifecycleLabel(m.lifecycle), m.section_of_law, (m.financial_years ?? []).length ? `FY ${(m.financial_years ?? []).map(fmtFy).join(', ')}` : '', forumLabel(m), m.officer].filter(Boolean);
 
   return (
-    <NoticesShell section="Matter" record crumbs={[
+    <NoticesShell section="Matter" record clientId={ws?.matter.client_id} crumbs={[
       { label: 'Matters', to: '/litigation' },
       { label: ws.client?.name ?? 'Client', to: mattersHref({ client: m.client_id, status: 'all' }) },
       { label: m.matter_no, mono: true },

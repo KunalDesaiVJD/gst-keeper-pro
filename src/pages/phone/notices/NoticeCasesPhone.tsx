@@ -72,7 +72,7 @@ export const NoticeCasesPhone: React.FC = () => {
             <span className="block text-[13px] text-muted-foreground">Linking carries the law's warnings: decide them on the desktop.</span></span>
         </div>
       ) : null}
-      {list.error ? <PhoneError what="the cases" error={list.error} onRetry={() => list.refetch()} />
+      {list.isLoadingError ? <PhoneError what="the cases" error={list.error} onRetry={() => list.refetch()} />
         : list.isLoading ? <SkeletonList rows={6} />
         : !rows.length ? <EmptyState title="No cases" body="Nothing matches this kind and filter." />
         : (

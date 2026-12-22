@@ -130,7 +130,7 @@ const ClientOpenCases: React.FC<{ clientId: string }> = ({ clientId }) => {
     <TableCard title="Open cases" count={q.data ? q.data.total : undefined} description="Notices and demands, refunds and registration; each opens its case"
       actions={<Link to={`/notices-cases?client=${clientId}&show=all`} className="text-xs font-medium text-primary hover:underline">Every case →</Link>}>
       {q.isLoading ? <Skeleton className="h-32 w-full" />
-        : q.error ? <Note tone="warn">Couldn't load the cases.</Note>
+        : q.isLoadingError ? <Note tone="warn">Couldn't load the cases.</Note>
         : rows.length === 0 ? <p className="text-sm text-muted-foreground">No open case.</p>
         : <CasesTable rows={rows} track="all" compact showKind />}
     </TableCard>
@@ -231,7 +231,7 @@ const CompanyProfileDesktop: React.FC = () => {
       </NoticesShell>
     );
   }
-  if (q.error || !d) {
+  if (q.isLoadingError || !d) {
     return (
       <NoticesShell section="Clients">
         <InfoBanner tone="warn" lead="Couldn't load the client.">{q.error instanceof Error ? q.error.message : String(q.error)}</InfoBanner>
@@ -261,7 +261,7 @@ const CompanyProfileDesktop: React.FC = () => {
 
   return (
     <NoticesShell
-      section="Clients" record crumbs={[{ label: 'Clients', to: '/notices-company-list' }, { label: c.name }]}
+      section="Clients" record clientId={clientId} crumbs={[{ label: 'Clients', to: '/notices-company-list' }, { label: c.name }]}
       status={<SyncStrip h={h} run={d.failRun} canSync={canSync} canEditClients={canAddEditClients()} busy={sync.busy}
         onSync={syncNow} onSaved={(retry) => { reload(); if (retry) syncNow(); }} />}
     >

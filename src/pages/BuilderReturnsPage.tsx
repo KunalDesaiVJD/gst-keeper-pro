@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
@@ -46,6 +46,9 @@ import {
 import { isFsiConsentBlocked } from '@/lib/builderFsiData';
 import { runAutoReclassSweep } from '@/lib/builderAdjustmentsData';
 import { fetchBuilderOutputTaxSplit, fetchNetItcAvailable } from '@/lib/builderItcCashData';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { LIVE_TABLES } from '@/lib/live/tables';
+import { keepRows, sameValue, useQuietLoad } from '@/lib/liveForm';
 import { computeItcCashWorkingPaper, type ItcCashWorkingPaper } from '@/utils/builderItcCash';
 import { useDevice } from '@/lib/device';
 import { BuilderReturnsPhone } from '@/components/phone/views/builder/BuilderPhoneReturns';
@@ -194,6 +197,13 @@ const BucketTable: React.FC<{
   );
 };
 
+const readProjects = async (clientId: string): Promise<{ id: string; name: string }[]> => {
+  const { data, error } = await supabase
+    .from('builder_projects').select('id, name').eq('client_id', clientId).order('name');
+  if (error) throw error;
+  return (data || []) as { id: string; name: string }[];
+};
+
 /**
  * Period workpaper: what the builder's outward side contributes to GSTR-1 and
  * 3B for one month.
@@ -248,17 +258,25 @@ const BuilderReturnsPageDesktop: React.FC = () => {
 
   useEffect(() => {
     if (!selectedClientId) { setProjects([]); return; }
-    (async () => {
-      const { data } = await supabase
-        .from('builder_projects').select('id, name').eq('client_id', selectedClientId).order('name');
-      setProjects((data || []) as { id: string; name: string }[]);
+    let live = true;
+    readProjects(selectedClientId).then((rows) => {
+      if (!live) return;
+      setProjects(rows);
       setProjectFilter('ALL');
-    })();
+    }).catch((e) => { if (live) toast.error(`Could not load the projects: ${(e as Error).message}`); });
+    return () => { live = false; };
   }, [selectedClientId]);
+  const clientRef = useRef(selectedClientId);
+  clientRef.current = selectedClientId;
 
-  const load = useCallback(async () => {
-    if (!selectedClientId || !selectedMonth) { setRows([]); return; }
-    setIsLoading(true);
+  // `quiet`: another person's change. No spinner; a failed read is thrown so it
+  // is tried again. True when it brought anything new.
+  const begin = useQuietLoad();
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    const run = begin({ setInvoiceLabels, setRows }, quiet);
+    const { S } = run;
+    if (!selectedClientId || !selectedMonth) { S.setRows([]); return run.done(); }
+    if (!quiet) setIsLoading(true);
     try {
       let q = supabase
         .from('builder_period_postings').select('*')
@@ -268,26 +286,30 @@ const BuilderReturnsPageDesktop: React.FC = () => {
       const { data, error } = await q;
       if (error) throw error;
       const postings = (data || []) as unknown as PostingDbRow[];
-      setRows(postings);
+      S.setRows(postings);
 
       const invoiceIds = postings.filter((r) => r.source_type === 'INVOICE_B2CS').map((r) => r.source_id);
       if (invoiceIds.length) {
-        const { data: inv } = await supabase.from('builder_invoices')
+        const { data: inv, error: invErr } = await supabase.from('builder_invoices')
           .select('id, milestone_label').eq('invoice_type', 'BU_DIFFERENTIAL').in('id', invoiceIds);
+        if (invErr) throw invErr;
         const labels: Record<string, string> = {};
         ((inv || []) as { id: string; milestone_label: string | null }[]).forEach((i) => {
           if (i.milestone_label) labels[i.id] = i.milestone_label;
         });
-        setInvoiceLabels(labels);
+        S.setInvoiceLabels(labels);
       } else {
-        setInvoiceLabels({});
+        S.setInvoiceLabels({});
       }
+      return run.done();
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load postings: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (run.isCurrent()) setIsLoading(false);
     }
-  }, [selectedClientId, selectedMonth, projectFilter]);
+  }, [selectedClientId, selectedMonth, projectFilter, begin]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -300,10 +322,13 @@ const BuilderReturnsPageDesktop: React.FC = () => {
    * Refresh everything the "prepare" panel needs: what the return would contain,
    * whether an FSI consent is still outstanding, and what GSTR-1 already holds.
    */
-  const refreshPrepare = useCallback(async () => {
+  const beginPrepare = useQuietLoad();
+  const refreshPrepare = useCallback(async (quiet = false): Promise<boolean> => {
+    const run = beginPrepare({ setPreview, setFsiBlocked, setGstr1Status }, quiet);
+    const { S } = run;
     if (!selectedClientId || !selectedMonth) {
-      setPreview(null); setFsiBlocked(false); setGstr1Status(null);
-      return;
+      S.setPreview(null); S.setFsiBlocked(false); S.setGstr1Status(null);
+      return run.done();
     }
     try {
       const [built, blocked, status] = await Promise.all([
@@ -312,16 +337,19 @@ const BuilderReturnsPageDesktop: React.FC = () => {
           gstin: selectedClient?.gstin ?? null,
           period: selectedMonth,
         }),
-        isFsiConsentBlocked(selectedClientId, selectedMonth),
-        fetchGstr1Status(selectedClientId, selectedMonth),
+        isFsiConsentBlocked(selectedClientId, selectedMonth, quiet),
+        fetchGstr1Status(selectedClientId, selectedMonth, quiet),
       ]);
-      setPreview(built);
-      setFsiBlocked(blocked);
-      setGstr1Status(status);
+      S.setPreview(built);
+      S.setFsiBlocked(blocked);
+      S.setGstr1Status(status);
+      return run.done();
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not prepare the return: ${(e as Error).message}`);
+      return false;
     }
-  }, [selectedClientId, selectedMonth, selectedClient?.gstin]);
+  }, [selectedClientId, selectedMonth, selectedClient?.gstin, beginPrepare]);
 
   useEffect(() => { void refreshPrepare(); }, [refreshPrepare]);
 
@@ -331,38 +359,66 @@ const BuilderReturnsPageDesktop: React.FC = () => {
    * otherwise, and the card below stays hidden rather than showing a
    * misleading zero.
    */
-  useEffect(() => {
-    if (!selectedClientId || !selectedMonth) { setItcCashPaper(null); return; }
-    setIsLoadingItcCash(true);
-    (async () => {
-      try {
-        const [netItc, split] = await Promise.all([
-          fetchNetItcAvailable({ clientId: selectedClientId, periodMonth: selectedMonth }),
-          fetchBuilderOutputTaxSplit({
-            clientId: selectedClientId,
-            periodMonth: selectedMonth,
-            projectId: projectFilter !== 'ALL' ? projectFilter : null,
-          }),
-        ]);
-        if (netItc === null) { setItcCashPaper(null); return; }
-        setItcCashPaper(computeItcCashWorkingPaper({
-          commercialOutputTax: split.commercialCgst + split.commercialSgst,
-          residentialOutputTax: split.residentialCgst + split.residentialSgst,
-          netItcAvailable: netItc.cgst + netItc.sgst,
-        }));
-      } catch (e) {
+  const beginItcCash = useQuietLoad();
+  const loadItcCash = useCallback(async (quiet = false): Promise<boolean> => {
+    const run = beginItcCash({ setItcCashPaper }, quiet);
+    const { S } = run;
+    if (!selectedClientId || !selectedMonth) { S.setItcCashPaper(null); return run.done(); }
+    if (!quiet) setIsLoadingItcCash(true);
+    try {
+      const [netItc, split] = await Promise.all([
+        fetchNetItcAvailable({ clientId: selectedClientId, periodMonth: selectedMonth }),
+        fetchBuilderOutputTaxSplit({
+          clientId: selectedClientId,
+          periodMonth: selectedMonth,
+          projectId: projectFilter !== 'ALL' ? projectFilter : null,
+        }),
+      ]);
+      S.setItcCashPaper(netItc === null ? null : computeItcCashWorkingPaper({
+        commercialOutputTax: split.commercialCgst + split.commercialSgst,
+        residentialOutputTax: split.residentialCgst + split.residentialSgst,
+        netItcAvailable: netItc.cgst + netItc.sgst,
+      }));
+      return run.done();
+    } catch (e) {
+      if (quiet) throw e;
+      if (run.isCurrent()) {
         toast.error(`Could not build the ITC & cash working paper: ${(e as Error).message}`);
         setItcCashPaper(null);
-      } finally {
-        setIsLoadingItcCash(false);
       }
-    })();
-  }, [selectedClientId, selectedMonth, projectFilter]);
+      return false;
+    } finally {
+      if (run.isCurrent()) setIsLoadingItcCash(false);
+    }
+  }, [selectedClientId, selectedMonth, projectFilter, beginItcCash]);
+  useEffect(() => { void loadItcCash(); }, [loadItcCash]);
+
+  // Another person's change: the postings, the return they make and the
+  // working paper follow. Reading only: generating stays with the button.
+  useLiveChanges([...LIVE_TABLES.builder, 'gstr1_data', 'itc_summaries', 'clients'], {
+    clientId: selectedClientId || undefined, enabled: !!selectedClientId && !!selectedMonth, minGapMs: 8000,
+  }, async (e) => {
+    const [list, moved] = await Promise.all([
+      readProjects(selectedClientId),
+      Promise.all([load(true), refreshPrepare(true), loadItcCash(true)]),
+    ]);
+    if (clientRef.current !== selectedClientId) return;
+    setProjects((was) => keepRows(was, list));
+    if (moved.some(Boolean)) noteLiveUpdate(e, 'Builder returns');
+  });
 
   const handleGenerate = async () => {
     if (!selectedClientId || !selectedMonth) return;
     setIsGenerating(true);
     try {
+      // The generated return replaces the period's stored GSTR-1: refused when
+      // someone stored another one since this page showed it.
+      const stored = await fetchGstr1Status(selectedClientId, selectedMonth, true);
+      if (!sameValue(stored, gstr1Status)) {
+        await refreshPrepare();
+        toast.error('Nothing was generated: the GSTR-1 of this period was stored or changed by someone else meanwhile. The latest is shown now; check it and generate again.');
+        return;
+      }
       // Safety net: a filed-period crossing (§8) posts its Table 10 amendment
       // the moment it's detected, from wherever that's first noticed
       // (Bookings page, this page's own load); an unfiled period is simply

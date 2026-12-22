@@ -205,7 +205,7 @@ export const CasePortalView: React.FC<{ clientId: string; caseId: string }> = ({
   const canEdit = canEditNoticeStatus();
 
   if (q.isLoading) return <Skeleton className="h-64 w-full" />;
-  if (q.error || !data || !summary) {
+  if (q.isLoadingError || !data || !summary) {
     return (
       <div className="space-y-2">
         <Note tone="warn">Couldn't load the portal case folder: {q.error instanceof Error ? q.error.message : String(q.error)}</Note>

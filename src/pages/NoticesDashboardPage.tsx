@@ -71,7 +71,7 @@ const NoticesDashboardDesktop: React.FC = () => {
   };
   const canEdit = canEditNoticeStatus();
   const data = cc.data;
-  const loadError = cc.error ?? counts.error;
+  const loadError = (cc.isLoadingError ? cc.error : null) ?? (counts.isLoadingError ? counts.error : null);
 
   return (
     <NoticesShell

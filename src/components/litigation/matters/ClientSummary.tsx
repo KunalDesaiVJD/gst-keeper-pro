@@ -46,7 +46,7 @@ export const ClientSummary: React.FC<{ clientId: string; rows: MatterListRow[] }
         to={hearing ? `/litigation/${hearing.r.id}?tab=hearings` : undefined} />
       <MatterTile label="Open notices" accent="warning" to={noticesListHref({ filter: 'open', client: clientId })}
         value={notices.data ? notices.data.open.toLocaleString('en-IN') : '…'}
-        hint={notices.data ? `${notices.data.loose} not in a matter` : notices.error ? 'could not load' : 'counting…'} />
+        hint={notices.data ? `${notices.data.loose} not in a matter` : notices.isLoadingError ? 'could not load' : 'counting…'} />
     </div>
   );
 };

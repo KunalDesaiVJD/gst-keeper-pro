@@ -18,17 +18,40 @@ export interface ReminderSent {
   sent_at: string | null;
 }
 
+/** A row as the screen opened it (its updated_at guards the save), or undefined when there was none. */
+export type Stamped = object | undefined;
+const stampOf = (was: Stamped) => (was as { updated_at?: string } | undefined)?.updated_at;
+const movedOn = (what: string) => new Error(`${what} ${what.startsWith('This') ? 'was' : 'were'} changed by someone else after you opened ${what.startsWith('This') ? 'it' : 'them'}, so nothing was written over. Look at the latest, then make your change again.`);
+
+/** Saved only while the row is as the screen opened it: a newer one is never written over. */
+async function saveAsOpened(table: string, key: Record<string, string | number>, values: object, was: Stamped, what: string): Promise<void> {
+  if (!was) {
+    const { error } = await supabase.from(table as never).insert({ ...key, ...values } as never);
+    if (error?.code === '23505') throw movedOn(what);
+    if (error) throw new Error(friendlyCheck(error.message));
+    return;
+  }
+  const { updated_at: _stamp, ...rest } = values as { updated_at?: string };
+  const { data, error } = await supabase.from(table as never).update(rest as never).match({ ...key, updated_at: stampOf(was) }).select(Object.keys(key)[0]);
+  if (error) throw new Error(friendlyCheck(error.message));
+  if (!data?.length) throw movedOn(what);
+}
+async function clearAsOpened(table: string, key: Record<string, string | number>, was: Stamped, what: string): Promise<void> {
+  const { data, error } = await supabase.from(table as never).delete().match({ ...key, updated_at: stampOf(was) }).select(Object.keys(key)[0]);
+  if (error) throw new Error(error.message);
+  if (!data?.length) throw movedOn(what);
+}
+
 export async function loadStandardSchedule(): Promise<StandardScheduleRow[]> {
   const { data, error } = await supabase.from('return_reminder_schedules').select('*');
   if (error) throw new Error(error.message);
   return (data ?? []) as unknown as StandardScheduleRow[];
 }
 
-export async function saveStandardSchedule(rows: StandardScheduleRow[], userId: string | null): Promise<void> {
-  const { error } = await supabase
-    .from('return_reminder_schedules')
-    .upsert(rows.map((r) => ({ ...r, updated_by: userId })) as never, { onConflict: 'return_type' });
-  if (error) throw new Error(friendlyCheck(error.message));
+export async function saveStandardSchedule(changes: { row: StandardScheduleRow; was: Stamped }[], userId: string | null): Promise<void> {
+  for (const { row, was } of changes) {
+    await saveAsOpened('return_reminder_schedules', { return_type: row.return_type }, { ...row, updated_by: userId }, was, `The standard dates of ${row.return_type}`);
+  }
 }
 
 export async function loadPeriodPlans(periods: string[]): Promise<PeriodPlanRow[]> {
@@ -37,21 +60,14 @@ export async function loadPeriodPlans(periods: string[]): Promise<PeriodPlanRow[
   return (data ?? []) as unknown as PeriodPlanRow[];
 }
 
-export async function savePeriodPlan(row: PeriodPlanRow, user: { id: string | null; name: string | null }): Promise<void> {
-  const { error } = await supabase
-    .from('reminder_period_plans' as never)
-    .upsert({ ...row, updated_by: user.id, updated_by_name: user.name } as never, { onConflict: 'period_month,return_type' });
-  if (error) throw new Error(friendlyCheck(error.message));
+export async function savePeriodPlan(row: PeriodPlanRow, user: { id: string | null; name: string | null }, was: Stamped): Promise<void> {
+  await saveAsOpened('reminder_period_plans', { period_month: row.period_month, return_type: row.return_type },
+    { ...row, updated_by: user.id, updated_by_name: user.name }, was, `The ${row.return_type} dates of this period`);
 }
 
 /** Back to the standard schedule for this period and return. */
-export async function clearPeriodPlan(period: string, returnType: string): Promise<void> {
-  const { error } = await supabase
-    .from('reminder_period_plans' as never)
-    .delete()
-    .eq('period_month', period)
-    .eq('return_type', returnType);
-  if (error) throw new Error(error.message);
+export async function clearPeriodPlan(period: string, returnType: string, was: Stamped): Promise<void> {
+  await clearAsOpened('reminder_period_plans', { period_month: period, return_type: returnType }, was, `The ${returnType} dates of this period`);
 }
 
 /** A reminder e-mail's subject and wording ({{variables}} as in the templates). */
@@ -83,25 +99,14 @@ export async function loadPeriodEmails(periods: string[]): Promise<PeriodEmailRo
   return (data ?? []) as unknown as PeriodEmailRow[];
 }
 
-export async function savePeriodEmail(row: PeriodEmailRow, user: { id: string | null; name: string | null }): Promise<void> {
-  const { error } = await supabase
-    .from('reminder_period_emails' as never)
-    .upsert({
-      period_month: row.period_month, return_type: row.return_type, step: row.step,
-      subject: row.subject, body: row.body, updated_by: user.id, updated_by_name: user.name,
-    } as never, { onConflict: 'period_month,return_type,step' });
-  if (error) throw new Error(error.message);
+export async function savePeriodEmail(row: PeriodEmailRow, user: { id: string | null; name: string | null }, was: Stamped): Promise<void> {
+  await saveAsOpened('reminder_period_emails', { period_month: row.period_month, return_type: row.return_type, step: row.step },
+    { subject: row.subject, body: row.body, updated_by: user.id, updated_by_name: user.name }, was, 'This e-mail');
 }
 
 /** Back to the template for this period, return and step. */
-export async function clearPeriodEmail(period: string, returnType: string, step: 1 | 2 | 3): Promise<void> {
-  const { error } = await supabase
-    .from('reminder_period_emails' as never)
-    .delete()
-    .eq('period_month', period)
-    .eq('return_type', returnType)
-    .eq('step', step);
-  if (error) throw new Error(error.message);
+export async function clearPeriodEmail(period: string, returnType: string, step: 1 | 2 | 3, was: Stamped): Promise<void> {
+  await clearAsOpened('reminder_period_emails', { period_month: period, return_type: returnType, step }, was, 'This e-mail');
 }
 
 export async function loadRemindersFor(periods: string[]): Promise<ReminderSent[]> {

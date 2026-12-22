@@ -204,7 +204,7 @@ const AllClientsRefundsDesktop: React.FC = () => {
         </p>
       )}
 
-      {ledger.error ? (
+      {ledger.isLoadingError ? (
         <InfoBanner tone="warn" lead="Couldn't load the refunds."
           action={<Button variant="link" className="h-auto p-0 text-xs" onClick={() => ledger.refetch()}>Retry</Button>}>
           {ledger.error instanceof Error ? ledger.error.message : String(ledger.error)}

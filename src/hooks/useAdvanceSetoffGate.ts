@@ -46,7 +46,7 @@ export interface UseAdvanceSetoffGateOptions {
    * place (the GSTR-1 gate); omitting it hides the one-click fix and the
    * dialog points staff at GSTR-1 instead.
    */
-  persistDraft?: (nextJson: unknown) => Promise<void>;
+  persistDraft?: (nextJson: unknown, checkedJson: unknown) => Promise<void>;
 }
 
 export function useAdvanceSetoffGate(options: UseAdvanceSetoffGateOptions) {
@@ -126,7 +126,7 @@ export function useAdvanceSetoffGate(options: UseAdvanceSetoffGateOptions) {
     setBusy(true);
     try {
       const next = applySuggestedSetoff(input.draftJson, check.findings, (input.gstin || '').slice(0, 2));
-      await options.persistDraft(next);
+      await options.persistDraft(next, input.draftJson);
       const nextInput = { ...input, draftJson: next };
       const { allowed } = await assess(nextInput);
       if (allowed) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +26,12 @@ import { isBuilderGenerated } from '@/utils/builderGstr1';
 import { describeHsnProblems, editableUqc, isServiceHsn, normaliseGstr1Hsn } from '@/lib/gstr1/uqc';
 import { describeGstr1Issues, tidyGstr1Json, validateGstr1Json } from '@/lib/gstr1/validate';
 import { UqcSelect, UqcText } from '@/components/gstr1/UqcSelect';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { EditConflicts, type EditConflict } from '@/components/live/EditConflicts';
+import {
+  flatten, manualConflicts, mergeManual, planManual, settleManual, toGrid, type FlatEntry, type Grid, type ManualBase,
+} from '@/lib/gstr1/manualSheet';
+import { readManualEntries, writeManualEntries } from '@/lib/gstr1/manualWrites';
 
 const INVOICE_SECTIONS: Exclude<Gstr1Section, 'nil' | 'doc' | 'hsn'>[] = ['b2b', 'b2cl', 'b2cs', 'cdnr', 'cdnur', 'exp', 'at', 'txpd', 'ata', 'txpda'];
 
@@ -47,6 +53,9 @@ const READ_CELL = 'block px-2 py-1.5 text-sm';
 const READ_NUM = 'block px-2 py-1.5 text-right text-sm tabular-nums';
 
 let _localIdSeq = 0;
+const ALL_SECTIONS = [...INVOICE_SECTIONS, 'nil', 'doc', 'hsn'] as const;
+/** What waits for the person's choice, and the grid as last read. */
+interface Sync { base: ManualBase; open: ReadonlySet<string>; gone: string[]; replaced: ManualBase | null }
 const newRowId = () => `new_${Date.now()}_${_localIdSeq++}`;
 
 interface Props {
@@ -57,12 +66,14 @@ interface Props {
   isFiled: boolean;
   canEdit: boolean;
   actorId: string | null;
+  /** updated_at of the GSTR-1 return the page shows: Generate replaces that one, never a newer one. */
+  jsonStamp: string | null;
   hasGeneratedJson: boolean; // gstr1_data already exists for this (client, period)
   onGenerated: () => void;   // parent refetches gstr1_data + versions
 }
 
 const Gstr1ManualEntryPanel: React.FC<Props> = ({
-  clientId, clientGstin, clientName, periodShort, isFiled, canEdit, actorId, hasGeneratedJson, onGenerated,
+  clientId, clientGstin, clientName, periodShort, isFiled, canEdit, actorId, hasGeneratedJson, jsonStamp, onGenerated,
 }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -91,77 +102,128 @@ const Gstr1ManualEntryPanel: React.FC<Props> = ({
   const tileFor = (key: Gstr1Section) => liveSummary.tiles.find((t) => t.key === key);
   const fmt2 = (n: number | undefined | null) => (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  const fetchEntries = useCallback(async () => {
-    if (!clientId || !periodShort) return;
-    setIsLoading(true);
-    try {
-      const { data } = await supabase
-        .from('gstr1_manual_entries' as any)
-        .select('*')
-        .eq('client_id', clientId)
-        .eq('period_month', periodShort)
-        .order('row_order', { ascending: true });
+  // The grid as the latest render has it, and as last read (docs/LIVE_UPDATES.md).
+  const gridRef = useRef<Grid>({});
+  gridRef.current = { ...rowsBySection, nil: nilRows, doc: docRows, hsn: hsnRows };
+  const [sync, setSync] = useState<Sync>({ base: { rows: [], saved: true }, open: new Set(), gone: [], replaced: null });
+  const syncRef = useRef(sync);
+  const putSync = useCallback((next: Partial<Sync>) => { syncRef.current = { ...syncRef.current, ...next }; setSync(syncRef.current); }, []);
+  const putRows = useCallback((rows: readonly FlatEntry[]) => {
+    const g = toGrid(rows, ALL_SECTIONS) as Record<Gstr1Section, ManualRow[]>;
+    gridRef.current = g;
+    const { nil, doc, hsn, ...rest } = g;
+    setRowsBySection(rest);
+    setNilRows(nil); setDocRows(doc); setHsnRows(hsn);
+  }, []);
+  const mineNow = () => flatten(gridRef.current, syncRef.current.base);
+  const loadedKey = useRef('');
+  const loadSeq = useRef(0);
+  const savingRef = useRef(false);
 
-      const rows = (data as any[]) || [];
-      let finalDocRows: ManualRow[] = [];
-      if (rows.length > 0) {
-        const bySection: Record<Exclude<Gstr1Section, 'nil' | 'doc' | 'hsn'>, ManualRow[]> = { b2b: [], b2cl: [], b2cs: [], cdnr: [], cdnur: [], exp: [], at: [], txpd: [], ata: [], txpda: [] };
-        const nil: ManualRow[] = [];
-        const doc: ManualRow[] = [];
-        const hsn: ManualRow[] = [];
-        rows.forEach((r) => {
-          const row = { id: r.id, ...r.data };
-          if (r.section === 'nil') nil.push(row);
-          else if (r.section === 'doc') doc.push(row);
-          else if (r.section === 'hsn') hsn.push({ ...row, uqc: editableUqc(row.uqc, row.hsn_sc) });
-          else if (bySection[r.section as Exclude<Gstr1Section, 'nil' | 'doc' | 'hsn'>]) bySection[r.section as Exclude<Gstr1Section, 'nil' | 'doc' | 'hsn'>].push(row);
-        });
-        setRowsBySection(bySection);
-        setNilRows(nil);
-        setDocRows(doc);
-        setHsnRows(hsn);
-        finalDocRows = doc;
-      } else if (hasGeneratedJson) {
-        // No manual entry rows saved yet, but a JSON already exists (e.g.
-        // generated once before) — hydrate the grid from it so editing
-        // continues from where it left off.
-        const { data: existing } = await supabase
-          .from('gstr1_data').select('raw_json, file_name')
-          .eq('client_id', clientId).eq('period_month', periodShort).maybeSingle();
-        if (existing?.raw_json) {
-          // Tidied first so a Builder return saved in the old hsn.data shape
-          // opens with its Table 12 rows in B2C, where re-Generate keeps them.
-          const { json: tidied } = tidyGstr1Json(existing.raw_json, { builder: isBuilderGenerated(existing.file_name) });
-          const hydrated = hydrateManualEntriesFromJson(tidied);
-          setRowsBySection(hydrated.rowsBySection);
-          setNilRows(hydrated.nilRows);
-          setDocRows(hydrated.docRows);
-          setHsnRows(hydrated.hsnRows);
-          finalDocRows = hydrated.docRows;
-        }
-      } else {
-        setRowsBySection({ b2b: [], b2cl: [], b2cs: [], cdnr: [], cdnur: [], exp: [], at: [], txpd: [], ata: [], txpda: [] });
-        setNilRows([]);
-        setDocRows([]);
-        setHsnRows([]);
-      }
-      // Documents Issued is mandatory before upload (unless NIL) and is NEVER
-      // prefilled — collapsing the panel by default whenever a JSON already
-      // exists (the usual rule, so a finished return stays compact) would
-      // hide the one thing staff still have to fill in by hand. Force it
-      // open, on the Documents tab, whenever that's still outstanding.
-      if (!isFiled && finalDocRows.length === 0) {
-        setCollapsed(false);
-        setActiveTab('doc');
-      }
-    } catch (err: any) {
-      toast.error('Failed to load manual entries: ' + err.message);
-    } finally {
-      setIsLoading(false);
+  /** The month's rows as saved; with none saved yet, those of its GSTR-1 return. */
+  const readMonth = useCallback(async (): Promise<ManualBase> => {
+    const rows = await readManualEntries(clientId, periodShort);
+    if (rows.length > 0) {
+      return { saved: true, rows: rows.map((r) => (r.section === 'hsn' ? { ...r, uqc: editableUqc(r.uqc as string, r.hsn_sc as string) } : r)) };
     }
-  }, [clientId, periodShort, hasGeneratedJson, isFiled]);
+    if (!hasGeneratedJson) return { saved: true, rows: [] };
+    // No manual entry rows saved yet, but a JSON already exists (e.g.
+    // generated once before) — hydrate the grid from it so editing
+    // continues from where it left off.
+    const { data: existing, error } = await supabase
+      .from('gstr1_data').select('raw_json, file_name')
+      .eq('client_id', clientId).eq('period_month', periodShort).maybeSingle();
+    if (error) throw error;
+    if (!existing?.raw_json) return { saved: true, rows: [] };
+    // Tidied first so a Builder return saved in the old hsn.data shape
+    // opens with its Table 12 rows in B2C, where re-Generate keeps them.
+    const { json: tidied } = tidyGstr1Json(existing.raw_json, { builder: isBuilderGenerated(existing.file_name) });
+    const h = hydrateManualEntriesFromJson(tidied);
+    const none: ManualBase = { rows: [], saved: false };
+    return { saved: false, rows: flatten({ ...h.rowsBySection, nil: h.nilRows, doc: h.docRows, hsn: h.hsnRows }, none) };
+  }, [clientId, periodShort, hasGeneratedJson]);
 
-  useEffect(() => { fetchEntries(); }, [fetchEntries]);
+  // The first read of a client and month fills the grid; a later one is
+  // joined with what is typed (src/lib/gstr1/manualSheet.ts).
+  const fetchEntries = useCallback(async (o: { quiet?: boolean; fresh?: boolean } = {}): Promise<{ changed: boolean; waiting: boolean } | null> => {
+    if (!clientId || !periodShort) return null;
+    const seq = ++loadSeq.current;
+    const key = `${clientId}|${periodShort}`;
+    const fresh = !!o.fresh || loadedKey.current !== key;
+    if (fresh && !o.quiet) setIsLoading(true);
+    try {
+      const read = await readMonth();
+      if (seq !== loadSeq.current) return null; // a later read answers
+      if (fresh) {
+        loadedKey.current = key;
+        putRows(read.rows);
+        putSync({ base: read, open: new Set(), gone: [], replaced: null });
+        // Documents Issued is mandatory before upload (unless NIL) and is NEVER
+        // prefilled — collapsing the panel by default whenever a JSON already
+        // exists (the usual rule, so a finished return stays compact) would
+        // hide the one thing staff still have to fill in by hand. Force it
+        // open, on the Documents tab, whenever that's still outstanding.
+        if (!isFiled && !read.rows.some((r) => r.section === 'doc')) {
+          setCollapsed(false);
+          setActiveTab('doc');
+        }
+        return { changed: false, waiting: false };
+      }
+      const { base, open } = syncRef.current;
+      const m = mergeManual(base, mineNow(), read, open);
+      if (m.replaced) { putSync({ replaced: read }); return { changed: true, waiting: true }; }
+      putRows(m.rows);
+      putSync({ base: read, open: m.open, gone: m.gone, replaced: null });
+      if (m.back.length) toast.info('A row you removed was changed by someone else, so it is back on the grid. Remove it again if it should go.', { duration: 10000 });
+      return { changed: m.changed, waiting: m.open.size + m.gone.length > 0 };
+    } catch (err) {
+      if (o.quiet) throw err;
+      if (seq === loadSeq.current) toast.error('Failed to load manual entries: ' + (err as Error).message + '. Reload the page before saving.');
+      return null;
+    } finally {
+      if (seq === loadSeq.current) setIsLoading(false);
+    }
+  }, [clientId, periodShort, readMonth, isFiled, putRows, putSync]);
+
+  // jsonStamp: the return was saved again, and rows filled in from it follow.
+  useEffect(() => { void fetchEntries(); }, [fetchEntries, jsonStamp]);
+  useLiveChanges(['gstr1_manual_entries'], { clientId }, async (e) => {
+    if (savingRef.current) throw new Error('The manual entries are being saved; read again after it.');
+    const r = await fetchEntries({ quiet: true });
+    if (r?.changed && !r.waiting) noteLiveUpdate(e, 'GSTR-1 manual entries');
+  });
+
+  const conflicts = useMemo<EditConflict[]>(() => {
+    if (sync.replaced) {
+      return [{
+        key: 'all', title: `All manual entries of ${periodShort}`, fields: [],
+        note: 'The return was imported, or its entries first saved, by someone else while you were typing here. Keep mine: your grid replaces theirs when you save. Take theirs: your typing here is dropped.',
+      }];
+    }
+    const mine = flatten({ ...rowsBySection, nil: nilRows, doc: docRows, hsn: hsnRows }, sync.base);
+    return manualConflicts(sync.base, mine, sync.open, sync.gone).map(({ row, gone, fields }) => {
+      const name = String(row.inum || row.ntNum || row.hsn_sc || row.from || row.ctin || row.pos || 'a row');
+      const cols = SECTION_COLUMNS[row.section as keyof typeof SECTION_COLUMNS] as ColumnDef[] | undefined;
+      return {
+        key: row.id as string,
+        title: `${SECTION_LABELS[row.section as Gstr1Section]}: ${name}`,
+        note: gone ? 'Someone else removed this row while you were editing it.' : undefined,
+        fields: fields.map((f) => ({ label: cols?.find((c) => c.key === f.key)?.label ?? f.key, mine: f.mine, theirs: f.theirs })),
+        ...(gone ? { keepLabel: 'Keep it as a new row', takeLabel: 'Remove it' } : {}),
+      };
+    });
+  }, [sync, rowsBySection, nilRows, docRows, hsnRows, periodShort]);
+  const settle = (id: string, keep: boolean) => {
+    const { base, open, gone, replaced } = syncRef.current;
+    if (replaced) {
+      if (!keep) putRows(replaced.rows);
+      putSync({ base: replaced, replaced: null, open: new Set(), gone: [] });
+      return;
+    }
+    putRows(settleManual(base, mineNow(), open, gone, id, keep));
+    putSync({ open: new Set([...open].filter((k) => !k.startsWith(`${id}:`))), gone: gone.filter((g) => g !== id) });
+  };
+
   useEffect(() => { setCollapsed(hasGeneratedJson); }, [clientId, periodShort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const addRow = (section: Gstr1Section) => {
@@ -227,43 +289,42 @@ const Gstr1ManualEntryPanel: React.FC<Props> = ({
 
   const updateHsnRow = (id: string, field: string, value: any) => setHsnRows((prev) => prev.map((r) => (r.id === id ? { ...r, [field]: value } : r)));
 
-  const persistRows = async () => {
-    await supabase.from('gstr1_manual_entries' as any)
-      .delete().eq('client_id', clientId).eq('period_month', periodShort);
-
-    const inserts: any[] = [];
-    INVOICE_SECTIONS.forEach((section) => {
-      rowsBySection[section].forEach((row, idx) => {
-        const { id, ...data } = row;
-        inserts.push({ client_id: clientId, period_month: periodShort, section, row_order: idx, data, updated_by: actorId });
-      });
-    });
-    nilRows.forEach((row, idx) => {
-      const { id, ...data } = row;
-      inserts.push({ client_id: clientId, period_month: periodShort, section: 'nil', row_order: idx, data, updated_by: actorId });
-    });
-    docRows.forEach((row, idx) => {
-      const { id, ...data } = row;
-      inserts.push({ client_id: clientId, period_month: periodShort, section: 'doc', row_order: idx, data, updated_by: actorId });
-    });
-    hsnRows.forEach((row, idx) => {
-      const { id, ...data } = row;
-      inserts.push({ client_id: clientId, period_month: periodShort, section: 'hsn', row_order: idx, data, updated_by: actorId });
-    });
-    if (inserts.length > 0) {
-      const { error } = await supabase.from('gstr1_manual_entries' as any).insert(inserts);
-      if (error) throw error;
+  /**
+   * Saves the grid: what others saved meanwhile comes in first, and only the
+   * rows added, changed or removed here are written, each only while it is as
+   * last read. False: nothing was saved, and why is on the screen.
+   */
+  const persistRows = async (o: { stopIfChanged: boolean }): Promise<boolean> => {
+    if (loadedKey.current !== `${clientId}|${periodShort}`) throw new Error('this month’s entries have not been read yet. Reload the page and try again.');
+    const r = await fetchEntries({ quiet: true });
+    if (!r) return false;
+    if (r.waiting || syncRef.current.replaced || syncRef.current.open.size || syncRef.current.gone.length) {
+      toast.warning('Nothing was saved yet: someone else changed entries you are editing. Choose what to keep above the grid, then save.', { duration: 10000 });
+      return false;
     }
+    if (r.changed && o.stopIfChanged) {
+      toast.warning('Someone else changed these entries meanwhile. Their rows are on the grid now, with yours. Check it, then generate again.', { duration: 10000 });
+      return false;
+    }
+    const mine = mineNow();
+    // A new row goes after the ones saved in its section.
+    const order = new Map<string, number>();
+    for (const s of ALL_SECTIONS) mine.filter((x) => x.section === s).forEach((x, i) => order.set(x.lid, i));
+    const stale = await writeManualEntries({ clientId, periodShort, userId: actorId }, planManual(syncRef.current.base, mine), order);
+    await fetchEntries({ quiet: true, fresh: stale === 0 });
+    if (stale) toast.warning(`${stale} row(s) were changed by someone else at the same moment and were not saved. Check them and save again.`, { duration: 10000 });
+    return stale === 0;
   };
 
   const handleSave = async () => {
     setIsSaving(true);
+    savingRef.current = true;
     try {
-      await persistRows();
-      toast.success('Manual entries saved.');
+      if (await persistRows({ stopIfChanged: false })) toast.success('Manual entries saved.');
     } catch (err: any) {
       toast.error('Failed to save: ' + err.message);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -342,34 +403,43 @@ const Gstr1ManualEntryPanel: React.FC<Props> = ({
       return;
     }
     setIsGenerating(true);
+    savingRef.current = true;
     try {
-      await persistRows();
+      if (!(await persistRows({ stopIfChanged: true }))) return;
 
       // A builder's return generated from Builder Returns keeps that
       // provenance when HSN / documents are added here by hand, so it is still
       // recognised (and regenerated) as a builder return.
-      const { data: prev } = await supabase
-        .from('gstr1_data').select('file_name')
+      const { data: prev, error: prevError } = await supabase
+        .from('gstr1_data').select('id, file_name, updated_at')
         .eq('client_id', clientId).eq('period_month', periodShort).maybeSingle();
-      const prevName = (prev as { file_name: string | null } | null)?.file_name ?? null;
+      if (prevError) throw prevError;
+      // Generate replaces the return this page shows, never a newer one.
+      if ((prev?.updated_at ?? null) !== jsonStamp) {
+        onGenerated();
+        toast.warning('Your entries are saved, but the GSTR-1 JSON was not generated: someone else changed this month’s return since you opened it. It has been read again; check it, then generate.', { duration: 12000 });
+        return;
+      }
+      const prevName = prev?.file_name ?? null;
       const fileName = isBuilderGenerated(prevName)
         ? `${(prevName as string).replace(/ \(edited by hand\)$/, '')} (edited by hand)`
         : `Manual entry — ${clientName} — ${periodShort}`;
 
-      const { data: written, error } = await supabase
-        .from('gstr1_data')
-        .upsert({
-          client_id: clientId,
-          period_month: periodShort,
-          raw_json: json,
-          file_name: fileName,
-          imported_by: actorId,
-          imported_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'client_id,period_month' })
-        .select('id');
+      const row = {
+        client_id: clientId,
+        period_month: periodShort,
+        raw_json: json,
+        file_name: fileName,
+        imported_by: actorId,
+        imported_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      };
+      const q = prev ? supabase.from('gstr1_data').update(row as never).eq('id', prev.id) : null;
+      const { data: written, error } = q
+        ? await (prev!.updated_at ? q.eq('updated_at', prev!.updated_at) : q.is('updated_at', null)).select('id')
+        : await supabase.from('gstr1_data').insert(row as never).select('id');
       if (error) throw error;
-      if (!written || written.length === 0) throw new Error('Write was rejected by the database.');
+      if (!written || written.length === 0) throw new Error('the return was changed at the same moment, or you are not signed in. Try again.');
 
       await supabase.from('gstr1_upload_versions' as any).insert({
         client_id: clientId,
@@ -388,6 +458,7 @@ const Gstr1ManualEntryPanel: React.FC<Props> = ({
     } catch (err: any) {
       toast.error('Failed to generate: ' + err.message);
     } finally {
+      savingRef.current = false;
       setIsGenerating(false);
     }
   };
@@ -510,6 +581,8 @@ const Gstr1ManualEntryPanel: React.FC<Props> = ({
             <p>GSTR-1 already Filed for this period — manual entries are locked (view-only).</p>
           </div>
         )}
+
+        <EditConflicts conflicts={conflicts} onKeep={(id) => settle(id, true)} onTake={(id) => settle(id, false)} />
 
         {collapsed ? null : isLoading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">

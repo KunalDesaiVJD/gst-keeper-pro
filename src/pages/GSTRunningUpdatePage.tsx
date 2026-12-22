@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useDevice } from '@/lib/device';
 import RunningUpdatePhone from '@/pages/phone/monthly/RunningUpdatePhone';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,15 @@ import { exportGSTUpdateToPDF } from '@/utils/gstUpdatePdfExport';
 import GenericVersionHistoryDialog, { GenericVersion } from '@/components/dialogs/GenericVersionHistoryDialog';
 import * as XLSX from 'xlsx';
 import RowVersionHistoryDialog from '@/components/dialogs/RowVersionHistoryDialog';
-import { ITC_SR_NO_REQUIRED_TYPES, needsItcSrNo } from '@/lib/gstRunningUpdateWrites';
+import {
+  ITC_SR_NO_REQUIRED_TYPES, needsItcSrNo, readRunningUpdates, snapshotRunningUpdates, writeRunningUpdates,
+} from '@/lib/gstRunningUpdateWrites';
+import {
+  FIELD_LABEL, SHEET_FIELDS, goneRows, mergeSheet, planSheet, rowName, sheetUnsaved, takeTheirs, type SheetRow,
+} from '@/lib/runningUpdateSheet';
+import { EditConflicts, type EditConflict } from '@/components/live/EditConflicts';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { only, touched } from '@/lib/liveTouched';
 
 interface Client {
   id: string;
@@ -36,28 +44,7 @@ interface StaffUser {
   role: string;
 }
 
-interface GSTUpdate {
-  id?: string;
-  client_id: string;
-  client_name?: string;
-  update_effect_month: string;
-  update_in_return: string;
-  update_type: string;
-  update_instructions_by: string;
-  instructions_by_employee_id: string;
-  matter_brief: string;
-  taxable_value: number;
-  cgst: number;
-  sgst: number;
-  igst: number;
-  interest: number;
-  effect_month: string;
-  remarks: string;
-  remarks_checked: boolean;
-  itc_section: string;
-  itc_sr_no: string;
-  isNew?: boolean;
-}
+type GSTUpdate = SheetRow;
 
 const RETURN_OPTIONS = ['GSTR-1', 'GSTR-3B', 'GSTR-7', 'GSTR-1 & 3B'];
 const UPDATE_TYPE_OPTIONS = ['Claim ITC', 'Reversal ITC', 'Liability', 'RCM Liability', 'Reclaim', 'Reclaim (Expense out)'];
@@ -98,11 +85,22 @@ const GSTRunningUpdateDesktop: React.FC = () => {
   const { user, isStaffRole, canEditUpdateSheet, canDeleteReturnData, canViewVersionHistory, canExportData } = useAuth();
   const [staffUsers, setStaffUsers] = useState<StaffUser[]>([]);
   const [clients, setClients] = useState<Client[]>([]);
-  const [updates, setUpdates] = useState<GSTUpdate[]>([]);
-  const [originalUpdates, setOriginalUpdates] = useState<GSTUpdate[]>([]);
+  // The sheet: what is on screen (rows), what the database held when last
+  // read (base), and the values both the person and someone else changed
+  // (open, "<id>:<field>"). The ref is the latest copy for work that awaits.
+  const [sheet, setSheet] = useState<{ rows: GSTUpdate[]; base: GSTUpdate[]; open: ReadonlySet<string> }>({ rows: [], base: [], open: new Set() });
+  const sheetRef = useRef(sheet);
+  const putSheet = useCallback((next: Partial<typeof sheet>) => {
+    sheetRef.current = { ...sheetRef.current, ...next };
+    setSheet(sheetRef.current);
+  }, []);
+  const updates = sheet.rows;
+  const setUpdates = (rows: GSTUpdate[]) => putSheet({ rows });
+  const readSeq = useRef(0);
+  const savingRef = useRef(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasChanges, setHasChanges] = useState(false);
+  const hasChanges = useMemo(() => sheetUnsaved(sheet.base, sheet.rows), [sheet]);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [versions, setVersions] = useState<GenericVersion[]>([]);
   const [lastSavedBy, setLastSavedBy] = useState<{ name: string; role: string; time: string; version: number } | null>(null);
@@ -172,65 +170,53 @@ const GSTRunningUpdateDesktop: React.FC = () => {
     setClients(data || []);
   }, []);
 
-  // Fetch updates
+  // Reads the sheet and joins it with what is typed here: rows the person
+  // has not touched follow the database, unsaved typing stays, and a value
+  // both changed waits for a choice (src/lib/editMerge.ts).
+  const readAndMerge = useCallback(async () => {
+    const seq = ++readSeq.current;
+    const fresh = await readRunningUpdates();
+    if (seq !== readSeq.current) return null; // a later read answers
+    const { rows, base, open } = sheetRef.current;
+    const m = mergeSheet(base, rows, fresh, open);
+    putSheet({ rows: m.rows, base: fresh, open: m.conflicts });
+    if (m.back.length) {
+      const names = m.rows.filter((r) => r.id && m.back.includes(r.id)).map(rowName).join('; ');
+      toast.warning(`${names}: someone changed this after you removed it, so it is back on the sheet. Delete it again if it is still not needed.`, { duration: 12000 });
+    }
+    return m;
+  }, [putSheet]);
+
   const fetchUpdates = useCallback(async () => {
     setIsLoading(true);
     try {
-      const { data, error } = await supabase
-        .from('gst_running_updates')
-        .select('*, clients(name)')
-        .order('created_at', { ascending: false });
-      
-      if (error) throw error;
-
-      const formattedData: GSTUpdate[] = (data || []).map(d => ({
-        id: d.id,
-        client_id: d.client_id,
-        client_name: (d.clients as any)?.name || '',
-        update_effect_month: d.update_effect_month,
-        update_in_return: d.update_in_return,
-        update_type: d.update_type,
-        update_instructions_by: d.update_instructions_by || '',
-        instructions_by_employee_id: (d as any).instructions_by_employee_id || '',
-        matter_brief: d.matter_brief || '',
-        taxable_value: Number(d.taxable_value) || 0,
-        cgst: Number(d.cgst) || 0,
-        sgst: Number(d.sgst) || 0,
-        igst: Number(d.igst) || 0,
-        interest: Number(d.interest) || 0,
-        effect_month: d.effect_month || '',
-        remarks: d.remarks || '',
-        remarks_checked: !!(d.remarks && d.remarks.trim().length > 0),
-        itc_section: (d as any).itc_section || '',
-        itc_sr_no: (d as any).itc_sr_no || '',
-      }));
-
-      setUpdates(formattedData);
-      setOriginalUpdates(JSON.parse(JSON.stringify(formattedData)));
+      await readAndMerge();
     } catch (error: any) {
       toast.error('Failed to fetch data: ' + error.message);
     } finally {
       setIsLoading(false);
+    }
+  }, [readAndMerge]);
+
+  // Dropdown of the Instructions By column
+  const fetchStaffUsers = useCallback(async () => {
+    const [{ data: profiles }, { data: roles }] = await Promise.all([
+      supabase.from('profiles').select('user_id, first_name'),
+      supabase.from('user_roles').select('user_id, role'),
+    ]);
+    if (profiles && roles) {
+      const roleMap = new Map(roles.map(r => [r.user_id, r.role]));
+      setStaffUsers(profiles
+        .filter(p => roleMap.has(p.user_id))
+        .map(p => ({ id: p.user_id, name: p.first_name, role: roleMap.get(p.user_id) || 'employee' })));
     }
   }, []);
 
   useEffect(() => {
     fetchClients();
     fetchUpdates();
-    // Fetch staff users for Instructions By dropdown
-    const fetchStaffUsers = async () => {
-      const { data: profiles } = await supabase.from('profiles').select('user_id, first_name');
-      const { data: roles } = await supabase.from('user_roles').select('user_id, role');
-      if (profiles && roles) {
-        const roleMap = new Map(roles.map(r => [r.user_id, r.role]));
-        const users: StaffUser[] = profiles
-          .filter(p => roleMap.has(p.user_id))
-          .map(p => ({ id: p.user_id, name: p.first_name, role: roleMap.get(p.user_id) || 'employee' }));
-        setStaffUsers(users);
-      }
-    };
     fetchStaffUsers();
-  }, [fetchClients, fetchUpdates]);
+  }, [fetchClients, fetchUpdates, fetchStaffUsers]);
 
   // Fetch version history
   const fetchVersions = useCallback(async () => {
@@ -275,9 +261,46 @@ const GSTRunningUpdateDesktop: React.FC = () => {
 
   useEffect(() => { fetchVersions(); }, [fetchVersions]);
 
-  useEffect(() => {
-    setHasChanges(JSON.stringify(updates) !== JSON.stringify(originalUpdates));
-  }, [updates, originalUpdates]);
+  // Another person's change: their rows appear here by themselves.
+  useLiveChanges(['gst_running_updates', 'gst_update_versions', 'clients', 'profiles', 'user_roles'], {}, async (e) => {
+    if (touched(e, 'clients')) await fetchClients();
+    if (touched(e, 'profiles', 'user_roles')) await fetchStaffUsers();
+    if (touched(e, 'gst_update_versions')) await fetchVersions();
+    if (touched(e, 'gst_running_updates')) {
+      if (savingRef.current) throw new Error('The sheet is being saved; read again after it.');
+      const m = await readAndMerge();
+      if (m && !m.conflicts.size && !m.gone.length) noteLiveUpdate(only(e, 'gst_running_updates'), 'GST Update Sheet');
+    }
+  });
+
+  // What the person typed and someone else changed or deleted meanwhile.
+  const conflicts = useMemo<EditConflict[]>(() => {
+    const base = new Map(sheet.base.map((r) => [r.id, r]));
+    const show = (r: GSTUpdate, k: keyof typeof FIELD_LABEL) => (k === 'client_id' ? r.client_name ?? '' : typeof r[k] === 'number' ? (r[k] as number).toLocaleString('en-IN') : String(r[k] ?? ''));
+    const out: EditConflict[] = [];
+    for (const r of sheet.rows) {
+      const b = r.id ? base.get(r.id) : undefined;
+      if (!b) continue;
+      const fields = SHEET_FIELDS.filter((k) => sheet.open.has(`${r.id}:${k}`) && (k !== 'instructions_by_employee_id' || !sheet.open.has(`${r.id}:update_instructions_by`)));
+      if (fields.length) out.push({ key: r.id!, title: rowName(b), fields: fields.map((k) => ({ label: FIELD_LABEL[k], mine: show(r, k), theirs: show(b, k) })) });
+    }
+    for (const r of goneRows(sheet.base, sheet.rows)) {
+      out.push({ key: r.id!, title: rowName(r), note: 'Someone deleted this row while you were changing it.', fields: [], keepLabel: 'Add it again', takeLabel: 'Leave it deleted' });
+    }
+    return out;
+  }, [sheet]);
+  const settle = (id: string, mine: boolean) => {
+    const { rows, base, open } = sheetRef.current;
+    const b = base.find((r) => r.id === id);
+    putSheet({
+      open: new Set([...open].filter((k) => !k.startsWith(`${id}:`))),
+      rows: b
+        ? rows.map((r) => (r.id === id && !mine ? takeTheirs(r, b, open) : r))
+        : mine
+          ? rows.map((r) => (r.id === id ? { ...r, id: undefined, updated_at: null, isNew: true, tempKey: crypto.randomUUID() } : r))
+          : rows.filter((r) => r.id !== id),
+    });
+  };
 
   const handleAddRow = () => {
     const defaultClient = clients[0];
@@ -304,6 +327,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
         itc_section: '',
         itc_sr_no: '',
         isNew: true,
+        tempKey: crypto.randomUUID(),
       },
       ...updates,
     ]);
@@ -316,7 +340,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
   };
 
   const handleFieldChange = (index: number, field: keyof GSTUpdate, value: any) => {
-    const newUpdates = [...updates];
+    const newUpdates = [...sheetRef.current.rows];
     
     if (field === 'client_id') {
       const client = clients.find(c => c.id === value);
@@ -326,14 +350,13 @@ const GSTRunningUpdateDesktop: React.FC = () => {
         client_name: client?.name || '',
       };
     } else {
-      (newUpdates[index] as any)[field] = value;
+      newUpdates[index] = { ...newUpdates[index], [field]: value };
     }
     
     setUpdates(newUpdates);
   };
 
-  // Section change resets the sub-head in the same update (handleFieldChange
-  // reads state non-functionally, so two calls would clobber each other).
+  // Section change resets the sub-head in the same update.
   const handleItcSectionChange = (index: number, section: string) => {
     const newUpdates = [...updates];
     newUpdates[index] = { ...newUpdates[index], itc_section: section, itc_sr_no: '' };
@@ -342,6 +365,10 @@ const GSTRunningUpdateDesktop: React.FC = () => {
 
   const handleSave = async () => {
     if (!canEdit) return;
+    if (conflicts.length) {
+      toast.error('Someone else changed a row you are editing. Choose which values to keep at the top of the page, then save.');
+      return;
+    }
 
     // Validate: if checkbox is ticked, remarks must be filled; if remarks filled, checkbox must be ticked
     const invalidRows = updates.filter(u => {
@@ -367,14 +394,9 @@ const GSTRunningUpdateDesktop: React.FC = () => {
     // ITC Sr No is mandatory for Reversal/Claim/Reclaim rows once remarks are
     // written — but only for NEW or EDITED rows ("from now"), so the existing
     // backlog isn't blocked.
-    const origById = new Map(originalUpdates.filter(u => u.id).map(u => [u.id, u] as const));
-    const isChanged = (u: GSTUpdate) => {
-      if (!u.id || u.isNew) return true;
-      const o = origById.get(u.id);
-      if (!o) return true;
-      const keys: (keyof GSTUpdate)[] = ['update_type', 'remarks', 'itc_section', 'itc_sr_no', 'cgst', 'sgst', 'igst', 'taxable_value', 'interest', 'matter_brief', 'update_effect_month', 'update_in_return', 'effect_month', 'update_instructions_by'];
-      return keys.some(k => (u[k] ?? '') !== (o[k] ?? ''));
-    };
+    const plan0 = planSheet(sheetRef.current.base, updates);
+    const changedRows = new Set<GSTUpdate>([...plan0.inserts, ...plan0.updates.map(x => x.row)]);
+    const isChanged = (u: GSTUpdate) => changedRows.has(u);
     const missingItcSrNo = updates.filter(u =>
       isChanged(u) &&
       ITC_SR_NO_REQUIRED_TYPES.includes(u.update_type) &&
@@ -386,106 +408,60 @@ const GSTRunningUpdateDesktop: React.FC = () => {
       return;
     }
 
-    setIsSaving(true);
-    try {
-      // Get IDs of existing records
-      const existingIds = originalUpdates.map(u => u.id).filter(Boolean);
-      const currentIds = updates.filter(u => u.id).map(u => u.id);
-      
-      // Delete removed records
-      const toDelete = existingIds.filter(id => !currentIds.includes(id));
-      if (toDelete.length > 0) {
-        await supabase.from('gst_running_updates').delete().in('id', toDelete);
-      }
+    if (updates.some(u => !u.client_id || !u.update_effect_month)) {
+      toast.error('Some rows are missing required fields (Client or Update Effect Month). Please fill them before saving.');
+      return;
+    }
 
-      // Validate all rows have required fields before saving
-      const invalidRows = updates.filter((u, idx) => !u.client_id || !u.update_effect_month);
-      if (invalidRows.length > 0) {
-        toast.error('Some rows are missing required fields (Client or Update Effect Month). Please fill them before saving.');
-        setIsSaving(false);
+    setIsSaving(true);
+    savingRef.current = true;
+    try {
+      // The sheet as it is now, before anything is written.
+      const m = await readAndMerge();
+      if (!m) throw new Error('The sheet was being read again. Nothing was saved; press Save once more.');
+      if (m.conflicts.size || m.gone.length || m.back.length) {
+        toast.warning('Nothing was saved: someone else changed a row you are editing. See the choices at the top of the page, then save again.', { duration: 12000 });
         return;
       }
 
-      // Upsert all records
-      for (const update of updates) {
+      const plan = planSheet(sheetRef.current.base, sheetRef.current.rows);
+      const res = await writeRunningUpdates(plan, user?.id ?? null);
+      const written = res.inserted.size + res.updated.length + res.deleted.length;
 
-        const data = {
-          client_id: update.client_id,
-          update_effect_month: update.update_effect_month,
-          update_in_return: update.update_in_return,
-          update_type: update.update_type === 'RCM' ? 'RCM Liability' : update.update_type,
-          update_instructions_by: update.update_instructions_by,
-          instructions_by_employee_id: update.instructions_by_employee_id || null,
-          matter_brief: update.matter_brief,
-          taxable_value: update.taxable_value,
-          cgst: update.cgst,
-          sgst: update.sgst,
-          igst: update.igst,
-          interest: update.interest,
-          effect_month: update.effect_month,
-          remarks: update.remarks,
-          itc_section: update.itc_section || null,
-          itc_sr_no: update.itc_sr_no || null,
-          updated_by: user?.id,
-          updated_at: new Date().toISOString(),
-        };
+      // What was written is the new base; anything typed meanwhile stays unsaved.
+      const saved = new Map([...res.updated, ...res.inserted.values()].map((r) => [r.id, r]));
+      putSheet({
+        rows: sheetRef.current.rows.map((r) => {
+          const ins = !r.id && r.tempKey ? res.inserted.get(r.tempKey) : undefined;
+          return ins ? { ...r, id: ins.id, updated_at: ins.updated_at, isNew: undefined, tempKey: undefined } : r;
+        }),
+        base: [
+          ...res.inserted.values(),
+          ...sheetRef.current.base.filter((b) => !res.deleted.includes(b.id!)).map((b) => saved.get(b.id) ?? b),
+        ],
+      });
 
-        if (update.id && !update.isNew) {
-          const { error: updateError } = await supabase.from('gst_running_updates').update(data).eq('id', update.id);
-          if (updateError) {
-            console.error('Error updating row:', updateError);
-            throw updateError;
-          }
-        } else {
-          const { error: insertError } = await supabase.from('gst_running_updates').insert(data);
-          if (insertError) {
-            console.error('Error inserting row:', insertError);
-            throw insertError;
-          }
-        }
+      // Then the sheet as the database holds it now, which is also the version kept.
+      if (written) {
+        try {
+          await readAndMerge();
+          await snapshotRunningUpdates(sheetRef.current.base, user?.id ?? null);
+          fetchVersions();
+        } catch (vErr) { console.error('Error saving GST update version:', vErr); }
+      } else if (res.stale.length) {
+        await readAndMerge();
       }
 
-      // Row-wise version tracking
-      try {
-        const groupVersionId = crypto.randomUUID();
-        const fieldsToTrack = ['client_id', 'update_effect_month', 'update_in_return', 'update_type', 'update_instructions_by', 'instructions_by_employee_id', 'matter_brief', 'taxable_value', 'cgst', 'sgst', 'igst', 'interest', 'effect_month', 'remarks', 'itc_section', 'itc_sr_no'];
-        
-        for (const update of updates) {
-          if (!update.id || update.isNew) continue;
-          const original = originalUpdates.find(o => o.id === update.id);
-          if (!original) continue;
-          
-          for (const field of fieldsToTrack) {
-            const oldVal = (original as any)[field];
-            const newVal = (update as any)[field];
-            if (JSON.stringify(oldVal) !== JSON.stringify(newVal)) {
-              await supabase.from('gst_update_row_versions').insert({
-                row_id: update.id,
-                changed_by_employee_id: user?.id || null,
-                group_version_id: groupVersionId,
-                field_name: field,
-                old_value: JSON.stringify(oldVal),
-                new_value: JSON.stringify(newVal),
-              } as any);
-            }
-          }
-        }
-      } catch (rvErr) { console.error('Error saving row versions:', rvErr); }
-
-      // Save version snapshot (keep existing full-sheet versioning too)
-      try {
-        const { data: maxV } = await supabase.from('gst_update_versions').select('version_number').order('version_number', { ascending: false }).limit(1);
-        const nextV = (maxV?.[0]?.version_number || 0) + 1;
-        await supabase.from('gst_update_versions').update({ is_current: false } as any).eq('is_current', true);
-        await supabase.from('gst_update_versions').insert([{ version_number: nextV, version_data: JSON.parse(JSON.stringify(updates)), updated_by: user?.id, is_current: true, action_type: 'SAVE' } as any]);
-        fetchVersions();
-      } catch (vErr) { console.error('Error saving GST update version:', vErr); }
-
-      toast.success('Changes saved successfully');
-      fetchUpdates();
+      if (res.error) throw new Error(written ? `${res.error}. ${written} row(s) were saved before this; the rest are still on your screen, not saved.` : res.error);
+      if (res.stale.length) {
+        toast.warning(`${res.stale.map(rowName).join('; ')}: someone changed this at the same moment, so it was not saved.${written ? ' Your other changes were saved.' : ''} Check it and save again.`, { duration: 12000 });
+      } else {
+        toast.success('Changes saved successfully');
+      }
     } catch (error: any) {
       toast.error('Failed to save: ' + error.message);
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
@@ -674,6 +650,8 @@ const GSTRunningUpdateDesktop: React.FC = () => {
         Tick <span className="font-medium">Given</span> once the remarks say how the effect went into the return.
       </InfoBanner>
 
+      <EditConflicts conflicts={conflicts} onKeep={(k) => settle(k, true)} onTake={(k) => settle(k, false)} />
+
       {/* Version History Dialog */}
       <GenericVersionHistoryDialog
         open={showVersionHistory && canViewVersions}
@@ -853,7 +831,7 @@ const GSTRunningUpdateDesktop: React.FC = () => {
                 const missingSr = needsItcSrNo(update);
                 return (
                   <tr
-                    key={update.id || `new-${index}`}
+                    key={update.id || update.tempKey || `new-${index}`}
                     className={cn(
                       'group transition-colors hover:bg-muted/30',
                       update.isNew && 'bg-info/5',

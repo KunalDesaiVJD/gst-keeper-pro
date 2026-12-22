@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/gstr9/badge';
@@ -41,7 +41,7 @@ const PasswordResetRequestsSection: React.FC = () => {
   // button while its update is in flight, so a double-click doesn't fire twice.
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
-  const fetchRequests = useCallback(async () => {
+  const fetchRequests = useCallback(async (quiet = false) => {
     try {
       const { data, error } = await supabase
         .from('password_reset_requests')
@@ -54,7 +54,9 @@ const PasswordResetRequestsSection: React.FC = () => {
       const ids = [...new Set(rows.map((r) => r.user_id))];
       const clientById = new Map<string, ResetClientTarget>();
       if (ids.length) {
-        const { data: cs } = await supabase.from('clients').select('id, name, gstin, email').in('id', ids);
+        const { data: cs, error: csError } = await supabase.from('clients').select('id, name, gstin, email').in('id', ids);
+        // A failed read is not "no client": the row would change kind.
+        if (csError) throw csError;
         (cs || []).forEach((c) => clientById.set(c.id, c));
       }
       setRequests(
@@ -69,6 +71,7 @@ const PasswordResetRequestsSection: React.FC = () => {
           .filter((r) => (r.client ? canResetClientPasswords() : canManageEmployees())),
       );
     } catch (error) {
+      if (quiet) throw error;
       console.error('Error fetching reset requests:', error);
     } finally {
       setIsLoading(false);
@@ -79,26 +82,7 @@ const PasswordResetRequestsSection: React.FC = () => {
     fetchRequests();
   }, [fetchRequests]);
 
-  // Real-time subscription
-  useEffect(() => {
-    const channel = supabase
-      .channel('password-reset-requests')
-      .on('postgres_changes', { 
-        event: '*', 
-        schema: 'public', 
-        table: 'password_reset_requests' 
-      }, () => {
-        fetchRequests();
-      })
-      .subscribe();
-    // Realtime no longer delivers under the session-gated RLS: poll as well.
-    const stop = startLivePoll(fetchRequests, LIVE_POLL.list);
-
-    return () => {
-      stop();
-      supabase.removeChannel(channel);
-    };
-  }, [fetchRequests]);
+  useLiveChanges(['password_reset_requests'], { own: true }, () => fetchRequests(true));
 
   const handleSetPassword = async () => {
     if (!selectedRequest || !newPassword) {

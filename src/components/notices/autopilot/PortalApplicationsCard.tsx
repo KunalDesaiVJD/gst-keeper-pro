@@ -32,7 +32,7 @@ export const PortalApplicationsCard: React.FC<{ clientId: string }> = ({ clientI
   return (
     <SectionCard title="Applications on the portal" description="Appeals, rectifications, objections and waivers filed on the portal">
       {q.isLoading ? <Skeleton className="h-16 w-full" />
-        : q.error ? <p className="text-xs text-muted-foreground">Couldn't read the applications: {q.error instanceof Error ? q.error.message : String(q.error)}</p>
+        : q.isLoadingError ? <p className="text-xs text-muted-foreground">Couldn't read the applications: {q.error instanceof Error ? q.error.message : String(q.error)}</p>
         : rows.length === 0 ? <p className="text-xs text-muted-foreground">None read yet — the next sync reads them.</p>
         : (
           <ul className="divide-y">

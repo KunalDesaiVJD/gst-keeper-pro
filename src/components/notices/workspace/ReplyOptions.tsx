@@ -133,7 +133,7 @@ export const ReplyOptions: React.FC<{
       </div>
 
       {q.isLoading ? <Skeleton className="h-24 w-full" />
-        : q.error ? <p className="text-xs text-destructive-strong">Couldn't load the reply options: {message(q.error)}</p>
+        : q.isLoadingError ? <p className="text-xs text-destructive-strong">Couldn't load the reply options: {message(q.error)}</p>
         : options.length === 0 ? empty(none ? 'No reply is needed for this notice type.' : 'No reply options for this notice type yet.')
         : (
           <ul className="grid grid-cols-1 gap-2 md:grid-cols-2" aria-label="Reply options">

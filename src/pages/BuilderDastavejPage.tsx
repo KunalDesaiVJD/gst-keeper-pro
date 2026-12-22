@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { guardedUpdate, sameValue, useQuietLoad } from '@/lib/liveForm';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
@@ -164,7 +166,7 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
   const [isClearing, setIsClearing] = useState(false);
 
   const [dialog, setDialog] = useState(false);
-  const [editUnit, setEditUnit] = useState<{ id: string; unit_no: string } | null>(null);
+  const [editUnit, setEditUnit] = useState<{ id: string; unit_no: string; loaded: { dastavej_date: string | null; dastavej_value: number | null } } | null>(null);
   const [form, setForm] = useState({ dastavej_date: '', dastavej_value: '' });
 
   const [interestUnit, setInterestUnit] = useState<{ id: string; unit_no: string; dastavej_date: string; project_id: string } | null>(null);
@@ -185,34 +187,58 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
     })();
   }, []);
 
+  const readProjects = useCallback(async (clientId: string) => {
+    const { data, error } = await supabase
+      .from('builder_projects').select('id, name').eq('client_id', clientId).order('name');
+    if (error) throw error;
+    return (data || []) as { id: string; name: string }[];
+  }, []);
+  const clientRef = useRef(selectedClientId);
+  clientRef.current = selectedClientId;
+  // A project added or renamed by someone else: the picker follows, the choice stays.
+  useLiveChanges(['builder_projects'], { clientId: selectedClientId || undefined, enabled: !!selectedClientId }, async () => {
+    const rows = await readProjects(selectedClientId);
+    if (clientRef.current === selectedClientId) setProjects((was) => (sameValue(was, rows) ? was : rows));
+  });
   useEffect(() => {
     if (!selectedClientId) { setProjects([]); return; }
+    let live = true;
     (async () => {
       const { data } = await supabase
         .from('builder_projects').select('id, name').eq('client_id', selectedClientId).order('name');
+      if (!live) return;
       setProjects((data || []) as { id: string; name: string }[]);
       setProjectFilter('ALL');
     })();
+    return () => { live = false; };
   }, [selectedClientId]);
 
-  const load = useCallback(async () => {
-    if (!selectedClientId) { setRows([]); setPending([]); return; }
-    setIsLoading(true);
+  // `quiet`: another person's change. No spinner; a failed read is thrown so it
+  // is tried again. True when it brought anything new.
+  const begin = useQuietLoad();
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    const run = begin({
+      setInPreparedBu, setLegs, setPending, setRows,
+    }, quiet);
+    const { S } = run;
+    if (!selectedClientId) { S.setRows([]); S.setPending([]); return run.done(); }
+    if (!quiet) setIsLoading(true);
     try {
       let q = supabase.from('builder_dastavej_reco').select('*').eq('client_id', selectedClientId);
       if (projectFilter !== 'ALL') q = q.eq('project_id', projectFilter);
       const { data, error } = await q;
       if (error) throw error;
       const recoRows = (data || []) as unknown as RecoRow[];
-      setRows(recoRows);
+      S.setRows(recoRows);
 
       // Each unit's posting in the event that closed it.
       const posted = recoRows.filter((r) => r.bu_event_id);
       const lmap: Record<string, PostedLeg> = {};
       if (posted.length) {
-        const { data: eus } = await supabase.from('builder_bu_event_units')
+        const { data: eus, error: euErr } = await supabase.from('builder_bu_event_units')
           .select('unit_id, bu_event_id, cut_off_source, agreement_value, value_taxed_upto_opening, differential_value, differential_cgst, differential_sgst, open_advance_before, invoiced_before, event:builder_bu_events(posting_period, status)')
           .in('unit_id', posted.map((r) => r.unit_id));
+        if (euErr) throw euErr;
         ((eus || []) as unknown as {
           unit_id: string; bu_event_id: string; cut_off_source: string; agreement_value: number;
           value_taxed_upto_opening: number; differential_value: number; differential_cgst: number; differential_sgst: number;
@@ -234,36 +260,47 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
           };
         });
       }
-      setLegs(lmap);
+      S.setLegs(lmap);
       const open = recoRows.filter((r) => !r.bu_event_id).map((r) => r.unit_id);
       const pmap: Record<string, string> = {};
       if (open.length) {
-        const { data: pe } = await supabase.from('builder_bu_event_units')
+        const { data: pe, error: peErr } = await supabase.from('builder_bu_event_units')
           .select('unit_id, event:builder_bu_events!inner(bu_date, status)').in('unit_id', open).eq('event.status', 'PREPARED');
+        if (peErr) throw peErr;
         ((pe || []) as unknown as { unit_id: string; event: { bu_date: string } | null }[])
           .forEach((x) => { if (x.event) pmap[x.unit_id] = x.event.bu_date; });
       }
-      setInPreparedBu(pmap);
+      S.setInPreparedBu(pmap);
 
       // Units with no deed recorded at all, so one can be captured from here.
       const projectIds = projectFilter === 'ALL' ? projects.map((p) => p.id) : [projectFilter];
       if (projectIds.length) {
-        const { data: units } = await supabase
+        const { data: units, error: uErr } = await supabase
           .from('builder_units')
           .select('id, unit_no, project_id, dastavej_date, dastavej_value')
           .in('project_id', projectIds)
           .is('dastavej_date', null)
           .order('unit_no');
-        setPending((units || []) as unknown as PendingUnit[]);
-      } else setPending([]);
+        if (uErr) throw uErr;
+        S.setPending((units || []) as unknown as PendingUnit[]);
+      } else S.setPending([]);
+      return run.done();
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (run.isCurrent()) setIsLoading(false);
     }
-  }, [selectedClientId, projectFilter, projects]);
+  }, [selectedClientId, projectFilter, projects, begin]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges([
+    'builder_units', 'builder_unit_charges', 'builder_bu_events', 'builder_bu_event_units', 'builder_bookings', 'builder_receipts', 'builder_invoices',
+    'builder_opening_balances', 'builder_credit_notes', 'builder_cancellations',
+  ], { clientId: selectedClientId || undefined, enabled: !!selectedClientId, minGapMs: 4000 }, async (e) => {
+    if (await load(true)) noteLiveUpdate(e, 'Dastavej register');
+  });
 
   // A closed unit whose receipts changed after its posting is redone by
   // itself (no Redo button), then the register reloads.
@@ -297,7 +334,7 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
   }, [focusUnit]);
 
   const openEdit = (unitId: string, unitNo: string, date: string | null, value: number | null) => {
-    setEditUnit({ id: unitId, unit_no: unitNo });
+    setEditUnit({ id: unitId, unit_no: unitNo, loaded: { dastavej_date: date, dastavej_value: value } });
     setForm({ dastavej_date: date || '', dastavej_value: value === null ? '' : String(value) });
     setDialog(true);
   };
@@ -359,11 +396,16 @@ const BuilderDastavejPage: React.FC<Props> = ({ focusUnit, focusProjectId, secti
     if (!form.dastavej_date) { toast.error('Dastavej date is required.'); return; }
     setIsSaving(true);
     try {
-      const { error } = await supabase.from('builder_units').update({
+      // Written only while the unit still holds the deed this window opened with.
+      const ok = await guardedUpdate('builder_units', { id: editUnit.id }, {
         dastavej_date: form.dastavej_date || null,
         dastavej_value: form.dastavej_value === '' ? null : parseFloat(form.dastavej_value),
-      }).eq('id', editUnit.id);
-      if (error) throw error;
+      }, editUnit.loaded);
+      if (!ok) {
+        await load(true);
+        toast.error(`Nothing was saved: the dastavej of unit ${editUnit.unit_no} was changed by someone else meanwhile. Close this window and open it again to see the latest.`);
+        return;
+      }
 
       // A date was actually set (not cleared) — the deed is a completed
       // transfer either way, so check whether it's still owed anything.

@@ -65,7 +65,7 @@ export const AiReadingsCard: React.FC<{ rate: number }> = ({ rate }) => {
     <SectionCard title="Readings" description={`${readingFilterTitle(reads)}${q.data ? ` · ${plural(rows.length, 'reading')}` : ''}`}
       actions={<FilterPill label="Show" allLabel="The last 100" value={reads === 'ai' ? 'all' : reads} onChange={setReads} options={[]}
         extraOptions={[...FILTERS, ...extra]} />}>
-      {q.error ? <LoadError what="the readings" error={q.error} onRetry={() => q.refetch()} />
+      {q.isLoadingError ? <LoadError what="the readings" error={q.error} onRetry={() => q.refetch()} />
         : q.isLoading ? <Skeleton className="h-32 w-full" />
         : rows.length === 0 ? <EmptyBox>{reads === 'ai' ? 'No notice has been read with AI yet.' : 'No reading matches.'}</EmptyBox>
         : (

@@ -4,13 +4,13 @@
 // ARN, date and PDF come only from a pull started on the desktop or an
 // allowed manual attach (docs/FILING_STATUS_PULL_ONLY.md): the phone never
 // types them and never starts a pull.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, MoreHorizontal, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useMonth } from '@/contexts/MonthContext';
 import { useClient } from '@/contexts/ClientContext';
-import { startLivePoll, LIVE_POLL } from '@/lib/livePoll';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { generateFilingRecords, type FilingClient, type GeneratedFilingRecord } from '@/lib/filingRecords';
 import { filingSourceText } from '@/lib/filingPull';
 import { docHref } from '@/lib/docLinks';
@@ -55,12 +55,16 @@ const FilingStatusPhone: React.FC = () => {
 
   // The same reads as the desktop Filing Status (clients by named columns,
   // the month's filing rows, the scheme history), then the shared generator.
-  const load = useCallback(async () => {
+  const seq = useRef(0);
+  const load = useCallback(async (quiet = false) => {
+    const mine = ++seq.current;
     const [c, f, s] = await Promise.all([
       supabase.from('clients').select('id, name, gstin, mobile, email, assigned_accountant, registration_type, regular_sub_type, builder_itc_type, selected_returns, registration_date, cancellation_date, registration_cancellation_date, inactive_at_hand, returns_filing, target_date_group1, target_date_group2').order('name'),
       supabase.from('filing_status').select('*').eq('period_month', selectedMonth),
       supabase.from('client_scheme_history').select('*').order('effective_from_date', { ascending: true }),
     ]);
+    if (mine !== seq.current) return; // another month, or a newer read, answers
+    if (quiet && (c.error || f.error || s.error)) throw c.error ?? f.error ?? s.error;
     if (c.error || f.error) toast.error('Could not load Filing Status.');
     setClients((c.data ?? []) as FilingClient[]);
     setRows((f.data ?? []) as Rec[]);
@@ -70,7 +74,8 @@ const FilingStatusPhone: React.FC = () => {
     setLoading(false);
   }, [selectedMonth]);
 
-  useEffect(() => { setLoading(true); void load(); return startLivePoll(load, LIVE_POLL.working); }, [load]);
+  useEffect(() => { setLoading(true); void load(); }, [load]);
+  useLiveChanges(['filing_status', 'clients', 'client_scheme_history'], { period: selectedMonth, minGapMs: 5_000 }, () => load(true));
 
   const records = useMemo(() => {
     const lookup: Record<string, number> = {};

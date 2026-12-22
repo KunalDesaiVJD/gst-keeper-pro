@@ -257,6 +257,20 @@ const BulkReceiptsDialog: React.FC<Props> = ({
     if (!active.length) return;
     setIsSaving(true);
     try {
+      // A booking made or taken off by someone else since the list was read:
+      // never a second live booking on a unit, never a receipt on a dead one.
+      const { data: live, error: lErr } = await supabase.from('builder_bookings')
+        .select('id, unit_id').in('unit_id', active.map((r) => r.u.unitId)).eq('status', 'Active');
+      if (lErr) throw lErr;
+      const moved = active.filter((r) => {
+        const ids = (live || []).filter((b) => b.unit_id === r.u.unitId).map((b) => b.id);
+        return r.u.bookingId ? !ids.includes(r.u.bookingId) : ids.length > 0;
+      });
+      if (moved.length) {
+        await onSaved();
+        toast.error(`Nothing was saved: someone else changed the booking of ${moved.map((r) => r.u.unitNo).join(', ')} meanwhile. The units are read again; check the amounts and save.`);
+        return;
+      }
       const period = common.receipt_month;
       const receiptDate = monthToIsoDate(period);
 

@@ -20,6 +20,7 @@ import { WS_BTN, WS_TABLE, WS_TABLE_WRAP, WS_TD, WS_TH, WS_TR } from '@/componen
 import { useAuth } from '@/contexts/AuthContext';
 import { canManageNoticeTypes } from '@/lib/noticeTypes';
 import { fmtDate } from '@/lib/noticeFormat';
+import { sameValue } from '@/lib/liveForm';
 import { cn } from '@/lib/utils';
 
 type Rule = Database['public']['Tables']['litigation_rules']['Row'];
@@ -110,13 +111,22 @@ export const LawRulesPanel: React.FC = () => {
     },
   });
   const actor = { p_actor_id: user?.id ?? '', p_actor_name: user?.firstName ?? null };
-  const run = async (call: () => PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
+  /** Confirms one row: never over figures someone else changed since they were shown here, and only that row's typing is cleared. */
+  const run = async (row: { table: 'litigation_rules' | 'notice_form_rules' | 'gst_limitation_years'; key: string; id: string; shown: Record<string, unknown> },
+    editKeys: string[], call: () => PromiseLike<{ data: unknown; error: { message: string } | null }>) => {
     try {
+      const { data: now, error: readError } = await supabase.from(row.table as never).select(Object.keys(row.shown).join(', '))
+        .eq(row.key, row.id).maybeSingle() as unknown as { data: Record<string, unknown> | null; error: { message: string } | null };
+      if (readError) throw new Error(readError.message);
+      if (!now || Object.keys(row.shown).some((k) => !sameValue(now[k], row.shown[k]))) {
+        qc.invalidateQueries({ queryKey: ['notice-law-rules'] });
+        throw new Error('Not confirmed: someone else changed this rule meanwhile. The latest is shown now, with what you typed kept; check it and confirm again.');
+      }
       const { data: d, error } = await call();
       if (error) throw new Error(error.message);
       answer(d);
       toast.success('Confirmed');
-      setEdit({});
+      setEdit((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !editKeys.includes(k))));
       qc.invalidateQueries({ queryKey: ['notice-law-rules'] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not confirm');
@@ -157,7 +167,7 @@ export const LawRulesPanel: React.FC = () => {
                     <td className={WS_TD}><Confirmed at={r.confirmed_at} by={r.confirmed_by} /></td>
                     <td className={WS_TD}>
                       {canEdit && <Button size="sm" variant="outline" className={WS_BTN}
-                        onClick={() => run(() => supabase.rpc('litigation_rule_confirm', { p_key: r.key, p_value: Number(val(r.key, r.value)), p_note: null, ...actor }))}>Confirm</Button>}
+                        onClick={() => run({ table: 'litigation_rules', key: 'key', id: r.key, shown: { value: r.value } }, [r.key], () => supabase.rpc('litigation_rule_confirm', { p_key: r.key, p_value: Number(val(r.key, r.value)), p_note: null, ...actor }))}>Confirm</Button>}
                     </td>
                   </tr>
                 ))}
@@ -183,7 +193,10 @@ export const LawRulesPanel: React.FC = () => {
                       <td className={WS_TD}><Confirmed at={r.confirmed_at} by={r.confirmed_by} /></td>
                       <td className={WS_TD}>
                         {canEdit && <Button size="sm" variant="outline" className={WS_BTN}
-                          onClick={() => run(() => supabase.rpc('notice_form_rule_confirm', {
+                          onClick={() => run({
+                            table: 'notice_form_rules', key: 'form_code', id: r.form_code,
+                            shown: { reply_days: r.reply_days, reply_day_kind: r.reply_day_kind, appeal_section: r.appeal_section },
+                          }, [kd, kk, ka], () => supabase.rpc('notice_form_rule_confirm', {
                             p_form_code: r.form_code, p_reply_days: val(kd, r.reply_days) === '' ? null : Number(val(kd, r.reply_days)),
                             p_reply_day_kind: val(kk, r.reply_day_kind) || null, p_appeal_section: val(ka, r.appeal_section) || null, ...actor,
                           }))}>Confirm</Button>}
@@ -213,7 +226,10 @@ export const LawRulesPanel: React.FC = () => {
                       <td className={WS_TD}><Confirmed at={y.confirmed_at} by={y.confirmed_by} /></td>
                       <td className={WS_TD}>
                         {canEdit && <Button size="sm" variant="outline" className={WS_BTN}
-                          onClick={() => run(() => supabase.rpc('gst_limitation_year_confirm', {
+                          onClick={() => run({
+                            table: 'gst_limitation_years', key: 'fy', id: y.fy,
+                            shown: { annual_return_due: y.annual_return_due, s73_order_by: y.s73_order_by, s74_order_by: y.s74_order_by, s74a_scn_by: y.s74a_scn_by },
+                          }, ['annual_return_due', 's73_order_by', 's74_order_by', 's74a_scn_by'].map(k), () => supabase.rpc('gst_limitation_year_confirm', {
                             p_fy: y.fy, p_annual_return_due: val(k('annual_return_due'), y.annual_return_due),
                             p_s73_order_by: val(k('s73_order_by'), y.s73_order_by) || null, p_s74_order_by: val(k('s74_order_by'), y.s74_order_by) || null,
                             p_s74a_scn_by: val(k('s74a_scn_by'), y.s74a_scn_by) || null, ...actor,

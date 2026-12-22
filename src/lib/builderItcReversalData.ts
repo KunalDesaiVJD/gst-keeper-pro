@@ -2,6 +2,7 @@
 // (src/utils/builderItcReversal.ts is the engine; migration
 // 20261015110000_builder_itc_reversal.sql the schema).
 
+import { guardedUpdate, whileHolding } from '@/lib/liveForm';
 import { supabase } from '@/integrations/supabase/client';
 import { parseFiledGstr9, type FiledGstr9Itc } from '@/utils/gstr9Filed';
 import {
@@ -65,6 +66,7 @@ export interface YearRow {
   gstr9_filed_on: string | null;
   gstr9_match: Gstr9Match;
   remarks: string | null;
+  updated_at?: string | null;
   /** Carpet reversal reported in 7E / 7H of that year's GSTR-9 (position A13); typed, never locked by a pull. */
   carpet_in_7e?: Tax | null;
 }
@@ -111,12 +113,13 @@ export async function fetchBuEvents(projectId: string): Promise<BuEventOption[]>
  * carpet is exempt too (residential construction in a REP other than an RREP).
  */
 export async function fetchCarpetBasis(buEventId: string, clientId: string): Promise<CarpetBasis> {
-  const [{ data: rows, error }, { data: client }] = await Promise.all([
+  const [{ data: rows, error }, { data: client, error: cErr }] = await Promise.all([
     supabase.from('builder_bu_event_units')
       .select('carpet_area_sqm, booked_at_cutoff, unit_type').eq('bu_event_id', buEventId),
     supabase.from('clients').select('builder_itc_type').eq('id', clientId).maybeSingle(),
   ]);
   if (error) throw error;
+  if (cErr) throw cErr;
   const units = (rows || []) as { carpet_area_sqm: number; booked_at_cutoff: boolean; unit_type: string }[];
   const itcType = (client as { builder_itc_type: string | null } | null)?.builder_itc_type ?? null;
   const area = (u: { carpet_area_sqm: number }) => Number(u.carpet_area_sqm) || 0;
@@ -202,17 +205,25 @@ export async function setStartFy(working: WorkingRow, years: YearRow[], startFy:
   if (error) throw error;
 }
 
-export async function saveYear(id: string, patch: Partial<Omit<YearRow, 'id' | 'working_id'>>, actorId: string | null): Promise<void> {
-  const { error } = await supabase.from('builder_itc_reversal_years')
+/**
+ * Saves one year's figures. With `loadedAt` (the row's updated_at as the
+ * screen holds it) only while nobody saved the year since: false, and nothing
+ * written, when someone did.
+ */
+export async function saveYear(
+  id: string, patch: Partial<Omit<YearRow, 'id' | 'working_id'>>, actorId: string | null, loadedAt?: string | null,
+): Promise<boolean> {
+  const q = supabase.from('builder_itc_reversal_years')
     .update({ ...patch, updated_by: actorId, updated_at: new Date().toISOString() } as never).eq('id', id);
+  const { data, error } = await (loadedAt === undefined ? q : whileHolding(q, { updated_at: loadedAt })).select('id');
   if (error) throw error;
+  return (data ?? []).length > 0;
 }
 
-export async function saveWorking(id: string, patch: Partial<Pick<WorkingRow,
-  'posting_period' | 'include_interest' | 'notes' | 'total_carpet_sqm' | 'exempt_carpet_sqm' | 'basis_note'>>): Promise<void> {
-  const { error } = await supabase.from('builder_itc_reversal_workings')
-    .update({ ...patch, updated_at: new Date().toISOString() } as never).eq('id', id);
-  if (error) throw error;
+/** False, and nothing written, when someone changed the same setting since the screen loaded the working. */
+export async function saveWorking(loaded: WorkingRow, patch: Partial<Pick<WorkingRow,
+  'posting_period' | 'include_interest' | 'notes' | 'total_carpet_sqm' | 'exempt_carpet_sqm' | 'basis_note'>>): Promise<boolean> {
+  return guardedUpdate('builder_itc_reversal_workings', { id: loaded.id }, patch, loaded, { updated_at: new Date().toISOString() }, ['status']);
 }
 
 /**
@@ -223,8 +234,9 @@ export async function saveWorking(id: string, patch: Partial<Pick<WorkingRow,
 export async function fetchReferences(clientId: string, fys: string[]): Promise<Record<string, YearReference>> {
   const out: Record<string, YearReference> = {};
   if (!fys.length) return out;
-  const { data } = await supabase.from('annual_return_docs')
+  const { data, error } = await supabase.from('annual_return_docs')
     .select('financial_year, data').eq('client_id', clientId).eq('doc_key', 'portal').in('financial_year', fys);
+  if (error) throw error;
   type Doc = { financial_year: string; data: { gstr9?: { t6A?: Tax }; months?: Record<string, { itc4aTotal?: Tax }> } };
   for (const d of (data || []) as unknown as Doc[]) {
     const t6A = tax(d.data?.gstr9?.t6A);
@@ -244,11 +256,12 @@ export async function fetchReferences(clientId: string, fys: string[]): Promise<
 }
 
 export async function submitWorking(id: string, result: WorkingResult, actorId: string | null): Promise<void> {
-  const { error } = await supabase.from('builder_itc_reversal_workings').update({
+  const { data, error } = await supabase.from('builder_itc_reversal_workings').update({
     status: 'SUBMITTED', result: result as never, submitted_by: actorId, submitted_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-  } as never).eq('id', id).eq('status', 'DRAFT');
+  } as never).eq('id', id).eq('status', 'DRAFT').select('id');
   if (error) throw error;
+  if (!data?.length) throw new Error('This working is no longer a draft: someone else submitted it meanwhile.');
 }
 
 export async function approveWorking(id: string, actorId: string, result: WorkingResult): Promise<void> {
@@ -311,7 +324,7 @@ export async function fetchFiledGstr9(clientId: string, fys: string[]): Promise<
   const out: Record<string, FiledGstr9> = {};
   if (!fys.length) return out;
   const byPeriod = new Map(fys.map((fy) => [gstr9PeriodOf(fy), fy]));
-  const [{ data, error }, { data: docs }] = await Promise.all([
+  const [{ data, error }, { data: docs, error: docsErr }] = await Promise.all([
     supabase.from('gst_filed_returns')
       .select('return_type, period_month, summary, arn, filed_date, status, updated_at')
       .eq('client_id', clientId).in('return_type', ['GSTR9_FILED', 'GSTR9_CALC']).in('period_month', [...byPeriod.keys()]),
@@ -319,6 +332,7 @@ export async function fetchFiledGstr9(clientId: string, fys: string[]): Promise<
       .select('financial_year, data').eq('client_id', clientId).eq('doc_key', 'portal').in('financial_year', fys),
   ]);
   if (error) throw error;
+  if (docsErr) throw docsErr;
   type Row = { return_type: string; period_month: string; summary: unknown; arn: string | null; filed_date: string | null; status: string | null; updated_at: string | null };
   const rowsFor = (rt: string) => ((data || []) as unknown as Row[]).filter((r) => r.return_type === rt && !!r.summary);  // a later failed read only rewrites the status
 

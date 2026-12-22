@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { CloudDownload, Loader2, Lock, Upload } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -150,6 +151,9 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge; g3b?: React.MutableRef
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [refresh]);
+
+  // Another person's pull: the row alone; its figures go into the working only when someone applies them.
+  useLiveChanges(['gst_filed_returns'], { clientId: client.id, fy: financialYear, own: true, minGapMs: 5_000 }, async () => { if (!timer.current) await refresh(); });
 
   const stopPoll = useCallback(() => {
     if (timer.current) clearInterval(timer.current);

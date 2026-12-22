@@ -5,7 +5,8 @@
 // stages are one row of chips; a row opens the client's working (?client=).
 // Turnover typing, allotment in bulk and the filed-status Pull stay on the
 // desktop (the Pull: never from a phone).
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { CalendarRange } from 'lucide-react';
 import { toast } from 'sonner';
 import { ChipRow, DeskOnlyNote, EmptyState, KpiTile, ListGroup, ListRow, PhonePage, Segmented, SkeletonList } from '@/components/phone';
@@ -61,6 +62,8 @@ export const AnnualRegisterPhone: React.FC<{
   const [q, setQ] = useState('');
   const [fyOpen, setFyOpen] = useState(false);
 
+  const fyRef = useRef(financialYear);
+  fyRef.current = financialYear;
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -77,6 +80,14 @@ export const AnnualRegisterPhone: React.FC<{
     }
   }, [financialYear]);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['annual_return_periods', 'annual_return_docs', 'client_annual_turnover', 'client_scheme_history', 'clients'], { fy: financialYear, minGapMs: 5_000 }, async () => {
+    const d = await loadRegister(financialYear);
+    if (fyRef.current === financialYear) setData(d);
+  });
+  useLiveChanges(['gst_filed_returns'], { minGapMs: 15_000 }, async () => {
+    const f = await loadAnnualFilings(financialYear);
+    if (fyRef.current === financialYear) setFilings(f);
+  });
 
   const rows = useMemo<Row[]>(() => (data?.clients ?? []).map((c) => {
     const t = data?.turnover.get(c.id);

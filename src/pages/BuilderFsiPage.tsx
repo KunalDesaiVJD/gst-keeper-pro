@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useBuilderEmbedded, useBuilderProjectId } from '@/contexts/BuilderWorkspaceContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -36,6 +36,9 @@ import {
   requestFsiConsent, saveFsiWorking, type PreparedFsi,
 } from '@/lib/builderFsiData';
 import { fetchBuilderSettings } from '@/lib/builderSettings';
+import { noteLiveUpdate, useLiveChanges, whoChanged } from '@/lib/live/useLive';
+import { changedElsewhereMsg, sameValue, useLiveForm, useQuietLoad } from '@/lib/liveForm';
+import { ChangedElsewhere } from '@/components/live/ChangedElsewhere';
 import { BRAND } from '@/lib/firmBrand';
 import { useDevice } from '@/lib/device';
 import { BuilderFsiPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
@@ -66,6 +69,13 @@ interface ConsentRow {
   confirmation_document_url: string | null; notes: string | null;
   fsi_value_at_request: number; rcm_at_request: number;
 }
+
+/** The prepare window's own fields, as a saved working gives them. */
+interface FsiForm { fsiValue: string; treatment: FsiTreatment; notes: string }
+const fsiFormOf = (w: Pick<WorkingRow, 'tdr_fsi_total_value' | 'treatment' | 'notes'> | null | undefined, fallback: FsiTreatment): FsiForm => ({
+  fsiValue: w ? String(w.tdr_fsi_total_value) : '', treatment: w?.treatment || fallback, notes: w?.notes || '',
+});
+const FSI_FIELD: Record<keyof FsiForm, string> = { fsiValue: 'value', treatment: 'treatment', notes: 'notes' };
 
 const fmtWhen = (iso: string | null): string => {
   if (!iso) return '—';
@@ -102,34 +112,49 @@ const BuilderFsiPageDesktop: React.FC = () => {
   const [docUrl, setDocUrl] = useState('');
   const [confirmNotes, setConfirmNotes] = useState('');
 
+  const form = useMemo<FsiForm>(() => ({ fsiValue, treatment, notes }), [fsiValue, treatment, notes]);
+  const setForm = (f: FsiForm) => { setFsiValue(f.fsiValue); setTreatment(f.treatment); setNotes(f.notes); };
+  const fsiForm = useLiveForm<FsiForm>(form, setForm);
+  const whoSaved = useRef<string | null>(null);
+
   const canPost = canPostBuEvent();
   const canApprove = canApproveFsiConsent();
 
-  const load = useCallback(async () => {
-    if (!projectId) return;
-    setIsLoading(true);
-    try {
+  // `quiet`: another person's change. No spinner; a failed read is thrown so it
+  // is tried again. True when it brought anything new for this project.
+  const begin = useQuietLoad();
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    if (!projectId) return false;
+    const q = begin({
+      setConsents, setDeedUnit, setDefaultTreatment, setEvents,
+      setProject, setWorkings,
+    }, quiet);
+    const { S } = q;
+    if (!quiet) setIsLoading(true);
+    const read = async () => {
       const { data: proj, error } = await supabase
         .from('builder_projects').select('*').eq('id', projectId).maybeSingle();
       if (error) throw error;
-      if (!proj) { toast.error('Project not found'); navigate('/builder-projects'); return; }
+      if (!proj) { toast.error(quiet ? 'This project was deleted by someone else' : 'Project not found'); navigate('/builder-projects'); return; }
       const p = proj as unknown as ProjectRow;
-      setProject(p);
+      S.setProject(p);
 
-      const s = await fetchBuilderSettings(p.client_id);
-      setDefaultTreatment((p.fsi_treatment || s.default_fsi_treatment) as FsiTreatment);
+      const s = await fetchBuilderSettings(p.client_id, true);
+      S.setDefaultTreatment((p.fsi_treatment || s.default_fsi_treatment) as FsiTreatment);
 
       // Only POSTED BU events have a settled booked-vs-unbooked split, which is
       // what the exemption turns on.
-      const { data: evt } = await supabase
+      const { data: evt, error: evtErr } = await supabase
         .from('builder_bu_events').select('*')
         .eq('project_id', projectId).eq('status', 'POSTED')
         .order('bu_date', { ascending: false });
+      if (evtErr) throw evtErr;
       const eventRows = (evt || []) as unknown as EventRow[];
-      setEvents(eventRows);
+      S.setEvents(eventRows);
       if (eventRows.length) {
-        const { data: eus } = await supabase.from('builder_bu_event_units')
+        const { data: eus, error: eusErr } = await supabase.from('builder_bu_event_units')
           .select('bu_event_id, cut_off_source, unit:builder_units(unit_no)').in('bu_event_id', eventRows.map((e) => e.id));
+        if (eusErr) throw eusErr;
         const byEv = new Map<string, { src: string; unitNo: string }[]>();
         ((eus || []) as unknown as { bu_event_id: string; cut_off_source: string; unit: { unit_no: string } | null }[])
           .forEach((r) => {
@@ -141,41 +166,48 @@ const BuilderFsiPageDesktop: React.FC = () => {
         byEv.forEach((l, id) => {
           if (l.length && l.every((x) => x.src === 'DASTAVEJ')) dmap[id] = l.map((x) => x.unitNo).join(', ');
         });
-        setDeedUnit(dmap);
-      } else setDeedUnit({});
+        S.setDeedUnit(dmap);
+      } else S.setDeedUnit({});
 
       if (eventRows.length) {
-        const { data: wk } = await supabase
+        const { data: wk, error: wkErr } = await supabase
           .from('builder_fsi_workings').select('*')
           .in('bu_event_id', eventRows.map((e) => e.id));
+        if (wkErr) throw wkErr;
         const wmap: Record<string, WorkingRow> = {};
         ((wk || []) as unknown as WorkingRow[]).forEach((w) => { wmap[w.bu_event_id] = w; });
-        setWorkings(wmap);
+        S.setWorkings(wmap);
 
         const ids = Object.values(wmap).map((w) => w.id);
         if (ids.length) {
-          const { data: cs } = await supabase
+          const { data: cs, error: csErr } = await supabase
             .from('builder_fsi_consents').select('*').in('fsi_working_id', ids);
+          if (csErr) throw csErr;
           const cmap: Record<string, ConsentRow> = {};
           ((cs || []) as unknown as ConsentRow[]).forEach((c) => { cmap[c.fsi_working_id] = c; });
-          setConsents(cmap);
-        } else setConsents({});
-      } else { setWorkings({}); setConsents({}); }
+          S.setConsents(cmap);
+        } else S.setConsents({});
+      } else { S.setWorkings({}); S.setConsents({}); }
+    };
+    try {
+      await read();
+      return q.done();
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (q.isCurrent()) setIsLoading(false);
     }
-  }, [projectId, navigate]);
+  }, [projectId, navigate, begin]);
 
   useEffect(() => { void load(); }, [load]);
 
   const openDialog = (ev: EventRow) => {
-    const existing = workings[ev.id];
+    const f = fsiFormOf(workings[ev.id], defaultTreatment);
     setDialog(ev);
-    setFsiValue(existing ? String(existing.tdr_fsi_total_value) : '');
-    setTreatment(existing?.treatment || defaultTreatment);
-    setNotes(existing?.notes || '');
+    setForm(f);
+    fsiForm.loaded(f);
     setPreview(null);
   };
 
@@ -196,17 +228,53 @@ const BuilderFsiPageDesktop: React.FC = () => {
 
   useEffect(() => { if (dialog) void runPreview(); }, [dialog, runPreview]);
 
+  // Someone else saved this event's working while the window is open: what is
+  // typed here stays, the rest follows, and a real clash asks.
+  useEffect(() => {
+    if (dialog) fsiForm.arrived(fsiFormOf(workings[dialog.id], defaultTreatment), whoSaved.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workings]);
+  useLiveChanges([
+    'builder_projects', 'builder_client_settings', 'builder_units', 'builder_bu_events', 'builder_bu_event_units', 'builder_fsi_workings', 'builder_fsi_consents',
+  ], { clientId: project?.client_id, enabled: !!projectId, minGapMs: 3000 }, async (e) => {
+    whoSaved.current = whoChanged(e.changes);
+    if (!(await load(true))) return;
+    if (dialog) void runPreview();
+    noteLiveUpdate(e, 'TDR / FSI working');
+  });
+
   const handleSave = async () => {
     if (!dialog || !preview || !projectId) return;
+    if (fsiForm.clash) { toast.error('Someone else saved this working meanwhile. Choose which figures to keep first.'); return; }
     setIsSaving(true);
     try {
+      // The save writes the whole working: it goes on top of what is stored
+      // now, and only with the figures this window shows.
+      const { data: now, error } = await supabase.from('builder_fsi_workings')
+        .select('tdr_fsi_total_value, treatment, notes, status').eq('bu_event_id', dialog.id).maybeSingle();
+      if (error) throw error;
+      const stored = now as unknown as Pick<WorkingRow, 'tdr_fsi_total_value' | 'treatment' | 'notes' | 'status'> | null;
+      const send = fsiForm.mergeNow(fsiFormOf(stored, defaultTreatment));
+      if (!send) { toast.error('Nothing was saved: someone else saved this working meanwhile. Choose which figures to keep.'); return; }
+      if ((stored?.status ?? null) !== (workings[dialog.id]?.status ?? null)) {
+        await load(true);
+        toast.error('Nothing was saved: this working was committed or changed by someone else meanwhile. Check it and save again.');
+        return;
+      }
+      const value = parseFloat(send.fsiValue) || 0;
+      const prepared = await prepareFsiWorking({ buEventId: dialog.id, projectId, tdrFsiTotalValue: value });
+      if (!prepared || !sameValue(prepared, preview)) {
+        setPreview(prepared);
+        toast.error('Nothing was saved: the figures changed since this window worked them out. The latest are shown now; check them and save again.');
+        return;
+      }
       await saveFsiWorking({
         projectId,
         buEventId: dialog.id,
-        prepared: preview,
-        tdrFsiTotalValue: parseFloat(fsiValue) || 0,
-        treatment,
-        notes: notes.trim() || null,
+        prepared,
+        tdrFsiTotalValue: value,
+        treatment: send.treatment,
+        notes: send.notes.trim() || null,
         userId: user?.id ?? null,
       });
       toast.success('FSI working saved — commit it when you are satisfied');
@@ -229,7 +297,11 @@ const BuilderFsiPageDesktop: React.FC = () => {
     if (!window.confirm(msg)) return;
     setIsSaving(true);
     try {
-      await postFsiWorking({ workingId: w.id, treatment: w.treatment, userId: user?.id ?? null });
+      if (!(await postFsiWorking({ workingId: w.id, treatment: w.treatment, userId: user?.id ?? null, shown: w }))) {
+        await load(true);
+        toast.error(changedElsewhereMsg('this working'));
+        return;
+      }
       toast.success(w.treatment === 'PAY' ? 'Posted to Table 3.1(d)' : 'Held back — consent now required');
       await load();
     } catch (e) {
@@ -243,6 +315,12 @@ const BuilderFsiPageDesktop: React.FC = () => {
     if (!project) return;
     setIsSaving(true);
     try {
+      // The letter carries the figures shown, and a request takes back any
+      // earlier answer: refused when either changed since.
+      if (await load(true)) {
+        toast.error('Nothing was sent: this project was changed by someone else a moment ago. The latest is shown now; check it and send again.');
+        return;
+      }
       const res = await requestFsiConsent({
         workingId: w.id,
         clientId: project.client_id,
@@ -269,12 +347,20 @@ const BuilderFsiPageDesktop: React.FC = () => {
     if (!confirmDialog) return;
     setIsSaving(true);
     try {
-      await recordFsiConfirmation({
+      const shown = consents[confirmDialog.id];
+      // Someone else recorded it while this window was open: theirs is not replaced.
+      const ok = !!shown && !shown.confirmation_received_at && await recordFsiConfirmation({
         workingId: confirmDialog.id,
         documentUrl: docUrl.trim() || null,
         notes: confirmNotes.trim() || null,
         userId: user?.id ?? null,
+        shown,
       });
+      if (!ok) {
+        await load(true);
+        toast.error('Nothing was saved: this confirmation was recorded or the request was sent again by someone else meanwhile. Close this window to see it.');
+        return;
+      }
       toast.success('Confirmation recorded — awaiting GST Manager approval');
       setConfirmDialog(null);
       setDocUrl(''); setConfirmNotes('');
@@ -293,7 +379,12 @@ const BuilderFsiPageDesktop: React.FC = () => {
     )) return;
     setIsSaving(true);
     try {
-      await approveFsiConsent({ workingId: w.id, userId: user?.id ?? null });
+      const shown = consents[w.id];
+      if (!shown || !(await approveFsiConsent({ workingId: w.id, userId: user?.id ?? null, shown }))) {
+        await load(true);
+        toast.error("Nothing was approved: the client's confirmation was changed by someone else meanwhile. The latest is shown now.");
+        return;
+      }
       toast.success('Approved — the period is released for filing');
       await load();
     } catch (e) {
@@ -585,6 +676,8 @@ const BuilderFsiPageDesktop: React.FC = () => {
               area. Booked-versus-unbooked is read from the event's own working, frozen at the cut-off.
             </DialogDescription>
           </DialogHeader>
+
+          <ChangedElsewhere clash={fsiForm.clash} what="This working" fieldName={(k) => FSI_FIELD[k]} onLatest={fsiForm.takeLatest} onKeep={fsiForm.keepMine} />
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>

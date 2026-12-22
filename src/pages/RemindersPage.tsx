@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { TAB_LIST_CLASS, TAB_TRIGGER_CLASS } from '@/components/gstr9/reco/StepTabs';
 import { WS_PAGE, WS_BTN } from '@/components/workspace/theme';
 import { toast } from 'sonner';
+import { useLiveChanges } from '@/lib/live/useLive';
 import { BellRing, CalendarRange, Inbox, Loader2, Mail, RefreshCw, Send, Shield, Users, FileText } from 'lucide-react';
 import ReminderDatesTab from '@/components/reminders/ReminderDatesTab';
 import SendNowTab from '@/components/reminders/SendNowTab';
@@ -58,9 +59,9 @@ const RemindersDesktop: React.FC<RemindersPageProps> = ({ embedded = false }) =>
   const [sending, setSending] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const [{ data: outbox }, { data: clients }] = await Promise.all([
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
+    const [{ data: outbox, error: oe }, { data: clients, error: ce }] = await Promise.all([
       supabase
         .from('email_outbox')
         .select('id, client_id, to_email, kind, return_type, period_month, subject, status, error, reminder_step, created_at, sent_at')
@@ -68,11 +69,13 @@ const RemindersDesktop: React.FC<RemindersPageProps> = ({ embedded = false }) =>
         .limit(400),
       supabase.from('clients').select('id, name'),
     ]);
+    if (quiet && (oe || ce)) throw oe ?? ce;
     setRows((outbox ?? []) as OutboxRow[]);
     setNames(Object.fromEntries((clients ?? []).map((c) => [c.id as string, c.name as string])));
     setLoading(false);
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges(['email_outbox', 'clients'], { minGapMs: 5_000 }, () => load(true));
 
   const changeTab = (v: string) => {
     setTab(v as TabKey);

@@ -19,7 +19,7 @@ import { ExportButtons, type ExportBase } from './ExportButtons';
 const VersionView: React.FC<{ id: string; base: ExportBase; canExport: boolean }> = ({ id, base, canExport }) => {
   const q = useQuery({ queryKey: ['annexure-version', id], queryFn: () => loadAnnexureVersion(id) });
   if (q.isLoading) return <p className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>;
-  if (q.error || !q.data) return <p className="text-sm text-destructive-strong">Could not load this version.</p>;
+  if (q.isLoadingError || !q.data) return <p className="text-sm text-destructive-strong">Could not load this version.</p>;
   const v = q.data;
   const summary = v.summary as unknown as AnnexureSummary | null;
   const tables = (v.tables as unknown as AnnexureTable[] | null) ?? [];

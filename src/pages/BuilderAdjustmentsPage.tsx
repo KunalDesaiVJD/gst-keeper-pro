@@ -52,6 +52,8 @@ import { downloadReportXlsx } from '@/lib/reportExport/excel';
 import { downloadReportPdf } from '@/lib/reportExport/pdf';
 import type { Drc03Report } from '@/lib/builderReportData';
 import { useDevice } from '@/lib/device';
+import { noteLiveUpdate, useLiveChanges } from '@/lib/live/useLive';
+import { allOk, changedElsewhereMsg, guardedUpdate, useQuietLoad } from '@/lib/liveForm';
 import { BuilderAdjustmentsPhone } from '@/components/phone/views/builder/BuilderPhoneWork';
 
 interface ProjectRow {
@@ -200,27 +202,42 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
   const canMarkDrc03Filed = can('mark_builder_drc03_filed');
   const unitNo = useCallback((id: string) => units.find((u) => u.id === id)?.unit_no || '—', [units]);
 
-  const load = useCallback(async () => {
-    if (!projectId) return;
-    setIsLoading(true);
-    try {
+  // `quiet`: another person's change. No spinner, open windows and what is
+  // typed are not touched, and a failed read is thrown so it is tried again.
+  // True when it brought anything new for this project.
+  const begin = useQuietLoad();
+  // The automatic re-rating below writes. It runs when this person opens the
+  // project or saves, never because someone else saved: their own screen does it.
+  const skipSweep = useRef(false);
+  const load = useCallback(async (quiet = false): Promise<boolean> => {
+    if (!projectId) return false;
+    const q = begin({
+      setBookings, setBounces, setCancellations, setCharges,
+      setConversions, setExcess, setNotes, setProject,
+      setReceipts, setReclasses, setRefundPayments, setSettings,
+      setUnits,
+    }, quiet);
+    const { S } = q;
+    if (!quiet) setIsLoading(true);
+    const read = async () => {
       const { data: proj, error } = await supabase
         .from('builder_projects').select('*').eq('id', projectId).maybeSingle();
       if (error) throw error;
-      if (!proj) { toast.error('Project not found'); navigate('/builder-projects'); return; }
+      if (!proj) { toast.error(quiet ? 'This project was deleted by someone else' : 'Project not found'); navigate('/builder-projects'); return; }
       const p = proj as unknown as ProjectRow;
-      setProject(p);
-      setSettings(await fetchBuilderSettings(p.client_id) as ChargeInclusionSettings);
+      S.setProject(p);
+      S.setSettings(await fetchBuilderSettings(p.client_id, true) as ChargeInclusionSettings);
 
-      const { data: unt } = await supabase
+      const { data: unt, error: uErr } = await supabase
         .from('builder_units').select('*').eq('project_id', projectId).order('unit_no');
+      if (uErr) throw uErr;
       const unitRows = (unt || []) as unknown as UnitRow[];
-      setUnits(unitRows);
+      S.setUnits(unitRows);
       const unitIds = unitRows.map((u) => u.id);
-      if (!unitIds.length) { setIsLoading(false); return; }
+      if (!unitIds.length) return;
 
       const [{ data: chg }, { data: rcp }, { data: rcl }, { data: bnc }, { data: exc },
-        { data: cns }, { data: cnv }, { data: bkg }, { data: cxl }] = await Promise.all([
+        { data: cns }, { data: cnv }, { data: bkg }, { data: cxl }] = allOk(await Promise.all([
         supabase.from('builder_unit_charges').select('*').in('unit_id', unitIds),
         supabase.from('builder_receipts').select('*').in('unit_id', unitIds).order('receipt_date'),
         supabase.from('builder_reclassifications').select('*').in('unit_id', unitIds),
@@ -230,36 +247,59 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
         supabase.from('builder_conversions').select('*').in('from_unit_id', unitIds),
         supabase.from('builder_bookings').select('id, unit_id, status, total_consideration').in('unit_id', unitIds),
         supabase.from('builder_cancellations').select('*').eq('project_id', projectId).order('cancellation_date'),
-      ]);
+      ]));
 
       const cmap: Record<string, ChargeRow[]> = {};
       ((chg || []) as unknown as ChargeRow[]).forEach((c) => { (cmap[c.unit_id] ||= []).push(c); });
-      setCharges(cmap);
-      setReceipts((rcp || []) as unknown as ReceiptRow[]);
-      setReclasses((rcl || []) as unknown as ReclassRow[]);
-      setBounces((bnc || []) as unknown as BounceRow[]);
-      setExcess((exc || []) as unknown as ExcessRow[]);
-      setNotes((cns || []) as unknown as CreditNoteRow[]);
-      setConversions((cnv || []) as unknown as ConversionRow[]);
-      setBookings((bkg || []) as unknown as BookingRow[]);
+      S.setCharges(cmap);
+      S.setReceipts((rcp || []) as unknown as ReceiptRow[]);
+      S.setReclasses((rcl || []) as unknown as ReclassRow[]);
+      S.setBounces((bnc || []) as unknown as BounceRow[]);
+      S.setExcess((exc || []) as unknown as ExcessRow[]);
+      S.setNotes((cns || []) as unknown as CreditNoteRow[]);
+      S.setConversions((cnv || []) as unknown as ConversionRow[]);
+      S.setBookings((bkg || []) as unknown as BookingRow[]);
       const cancellationRows = (cxl || []) as unknown as CancellationRow[];
-      setCancellations(cancellationRows);
+      S.setCancellations(cancellationRows);
       const cancellationIds = cancellationRows.map((c) => c.id);
       if (cancellationIds.length) {
-        const { data: fp } = await supabase
+        const { data: fp, error: fpErr } = await supabase
           .from('builder_refund_payments').select('*').in('cancellation_id', cancellationIds).order('payment_date');
-        setRefundPayments((fp || []) as unknown as RefundPaymentRow[]);
+        if (fpErr) throw fpErr;
+        S.setRefundPayments((fp || []) as unknown as RefundPaymentRow[]);
       } else {
-        setRefundPayments([]);
+        S.setRefundPayments([]);
       }
+    };
+    try {
+      await read();
+      skipSweep.current = quiet;
+      const moved = q.done();
+      if (!moved) skipSweep.current = false;
+      return moved;
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load: ${(e as Error).message}`);
+      return false;
     } finally {
-      setIsLoading(false);
+      if (q.isCurrent()) setIsLoading(false);
     }
-  }, [projectId, navigate]);
+  }, [projectId, navigate, begin]);
 
   useEffect(() => { void load(); }, [load]);
+  useLiveChanges([
+    'builder_projects', 'builder_units', 'builder_unit_charges', 'builder_client_settings', 'builder_receipts', 'builder_reclassifications',
+    'builder_bounce_reversals', 'builder_bounce_offsets', 'builder_excess_tax', 'builder_credit_notes', 'builder_conversions', 'builder_bookings',
+    'builder_cancellations', 'builder_refund_payments',
+  ], { clientId: project?.client_id, enabled: !!projectId, minGapMs: 4000 }, async (e) => {
+    if (await load(true)) noteLiveUpdate(e, 'Corrections');
+  });
+  /** Before a write worked out from the figures on screen: were they changed by someone else meanwhile? */
+  const movedMeanwhile = async (): Promise<boolean> => {
+    if (!(await load(true))) return false;
+    toast.error('Nothing was saved: this project was changed by someone else a moment ago. The latest is shown now; check it and do it again.');
+    return true;
+  };
 
   const rrep = useMemo(() => {
     if (!project) return testRrep(0, 0);
@@ -305,6 +345,7 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
   // rare case a post fails (e.g. a transient write error) so it isn't lost.
   const [candidatesReady, setCandidatesReady] = useState(false);
   useEffect(() => {
+    if (skipSweep.current) { skipSweep.current = false; return; }
     if (!projectId || !units.length || !project?.client_id) { setCandidates([]); setCandidatesReady(true); return; }
     setCandidatesReady(false);
     (async () => {
@@ -394,6 +435,7 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
     if (!reclassDialog || !previewSchedule) return;
     setIsSaving(true);
     try {
+      if (await movedMeanwhile()) { setReclassDialog(null); return; }
       await saveReclassification({
         candidate: reclassDialog,
         schedule: previewSchedule,
@@ -420,10 +462,10 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
       : 'Post this re-rating? The earlier B2CS entries are amended in Table 10 — reversed at 1.5% and '
         + 're-reported at the correct rate. Interest u/s 50 is payable in cash separately.',
     )) return;
-    const { error } = await supabase.from('builder_reclassifications')
-      .update({ status: 'POSTED', posted_at: new Date().toISOString(), posted_by: user?.id ?? null })
-      .eq('id', r.id);
-    if (error) { toast.error(error.message); return; }
+    try {
+      const ok = await guardedUpdate('builder_reclassifications', { id: r.id }, { status: 'POSTED' }, r, { posted_at: new Date().toISOString(), posted_by: user?.id ?? null });
+      if (!ok) { await load(true); toast.error(changedElsewhereMsg('this re-rating')); return; }
+    } catch (e) { toast.error((e as { message?: string }).message || String(e)); return; }
     toast.success(isDrc03 ? 'Re-rating posted — ready for DRC-03' : 'Re-rating posted to Table 10');
     await load();
   };
@@ -433,13 +475,12 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
     if (!filedDialog) return;
     setIsSaving(true);
     try {
-      const { error } = await supabase.from('builder_reclassifications').update({
+      const ok = await guardedUpdate('builder_reclassifications', { id: filedDialog.id }, {
         drc03_status: 'FILED',
         drc03_arn: filedForm.arn.trim() || null,
         drc03_filed_date: filedForm.filed_date || null,
-        drc03_filed_by: user?.id ?? null,
-      }).eq('id', filedDialog.id);
-      if (error) throw error;
+      }, filedDialog, { drc03_filed_by: user?.id ?? null });
+      if (!ok) { setFiledDialog(null); await load(true); throw new Error(changedElsewhereMsg('this re-rating')); }
       toast.success('Marked as filed');
       setFiledDialog(null);
       await load();
@@ -498,21 +539,28 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
   };
 
   // ── Historical (pre-onboarding) receipts ────────────────────────────────
-  const loadHistorical = useCallback(async (unitId: string) => {
-    setHistLoading(true);
+  const histRef = useRef('');
+  const loadHistorical = useCallback(async (unitId: string, quiet = false) => {
+    histRef.current = unitId;
+    if (!quiet) setHistLoading(true);
     try {
       const [rows, recon] = await Promise.all([
         fetchHistoricalReceipts(unitId),
         fetchHistoricalReconciliation(unitId),
       ]);
+      if (histRef.current !== unitId) return;
       setHistReceipts(rows);
       setHistRecon(recon);
     } catch (e) {
+      if (quiet) throw e;
       toast.error(`Could not load historical receipts: ${(e as Error).message}`);
     } finally {
       setHistLoading(false);
     }
   }, []);
+
+  useLiveChanges(['builder_historical_receipts', 'builder_opening_balances'], { clientId: project?.client_id, enabled: histDialog && !!histUnitId },
+    () => loadHistorical(histUnitId, true));
 
   const handleOpenHistDialog = (unitId: string) => {
     setHistUnitId(unitId);
@@ -618,6 +666,7 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
   const handleRaiseBounce = async (r: ReceiptRow) => {
     setIsSaving(true);
     try {
+      if (await movedMeanwhile()) return;
       await raiseBounceReversal({
         receipt: r, projectId: projectId!, bouncedOn: today(), userId: user?.id ?? null,
       });
@@ -633,6 +682,7 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
   const handleOffset = async (b: BounceRow) => {
     setIsSaving(true);
     try {
+      if (await movedMeanwhile()) return;
       const remaining = Number(b.consideration) - Number(b.adjusted_value);
       const cands = await findOffsetCandidates({
         projectId: projectId!, rateCode: b.rate_code, afterPeriod: b.original_period,
@@ -775,6 +825,7 @@ const BuilderAdjustmentsPageDesktop: React.FC<Props> = ({ focusUnitId, focusActi
     if (!restateDialog || !restatePreview) return;
     setIsSaving(true);
     try {
+      if (await movedMeanwhile()) { setRestateDialog(null); return; }
       await restateReceipt({
         receipt: restateDialog,
         projectId: projectId!,
