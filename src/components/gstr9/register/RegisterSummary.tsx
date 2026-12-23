@@ -47,12 +47,16 @@ export const SummaryTile: React.FC<{
   title?: string;
   /** A second action under the tile (a link button), kept outside the tile's own button. */
   action?: React.ReactNode;
-}> = ({ icon: Icon, label, value, sub, tone = 'neutral', ratio, pressed, onClick, title, action }) => (
+  /** Smaller figure and padding, for rows of many tiles (23 Dec 2026). */
+  compact?: boolean;
+  /** The left edge's colour instead of the tone's (e.g. a sign-off stage's pipeline colour, `before:bg-info`). */
+  edge?: string;
+}> = ({ icon: Icon, label, value, sub, tone = 'neutral', ratio, pressed, onClick, title, action, compact, edge }) => (
   <div
     className={cn(
       'relative flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card shadow-sm transition-colors',
       'before:absolute before:inset-y-0 before:left-0 before:w-[3px]',
-      TONE_EDGE[tone],
+      edge ?? TONE_EDGE[tone],
       pressed ? 'border-primary ring-2 ring-primary/25' : 'hover:border-primary/40',
     )}
   >
@@ -62,15 +66,16 @@ export const SummaryTile: React.FC<{
       disabled={!onClick}
       aria-pressed={onClick ? !!pressed : undefined}
       title={title}
-      className="flex flex-1 flex-col gap-1 px-3.5 pb-2 pt-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default"
+      className={cn('flex flex-1 flex-col text-left', compact ? 'gap-0.5 px-3 pb-1.5 pt-1.5' : 'gap-1 px-3.5 pb-2 pt-2.5',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default')}
     >
       <span className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
-        <span className={cn('grid h-6 w-6 shrink-0 place-items-center rounded-md', TONE_ICON[tone])} aria-hidden>
-          <Icon className="h-3.5 w-3.5" />
+        <span className={cn('min-w-0 flex-1 truncate font-medium uppercase tracking-wide text-muted-foreground', compact ? 'text-[11px]' : 'text-xs')}>{label}</span>
+        <span className={cn('grid shrink-0 place-items-center rounded-md', compact ? 'h-5 w-5' : 'h-6 w-6', TONE_ICON[tone])} aria-hidden>
+          <Icon className={compact ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
         </span>
       </span>
-      <span className={cn('font-heading text-2xl font-semibold leading-none tabular-nums', TONE_TEXT[tone])}>{value}</span>
+      <span className={cn('font-heading font-semibold leading-none tabular-nums', compact ? 'text-xl' : 'text-2xl', TONE_TEXT[tone])}>{value}</span>
       {ratio !== undefined && ratio !== null && (
         <span className="mt-1 block h-1 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
           <span className={cn('block h-full rounded-full', TONE_BAR[tone])} style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} />
@@ -102,12 +107,14 @@ export const PipelineBar: React.FC<{
   active: string | null;
   onPick: (key: string) => void;
   right?: React.ReactNode;
-}> = ({ label, total, segments, active, onPick, right }) => (
+  /** Off when tiles below already name each stage (23 Dec 2026). */
+  legend?: boolean;
+}> = ({ label, total, segments, active, onPick, right, legend = true }) => (
   <div className="space-y-2">
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</span>
       <span className="text-xs text-muted-foreground">{total} working{total === 1 ? '' : 's'} to file</span>
-      <div role="group" aria-label={`Filter by ${label.toLowerCase()}`} className="flex flex-wrap gap-0.5">
+      {legend && <div role="group" aria-label={`Filter by ${label.toLowerCase()}`} className="flex flex-wrap gap-0.5">
         {segments.map((s) => (
           <button
             key={s.key}
@@ -125,7 +132,7 @@ export const PipelineBar: React.FC<{
             <span className={cn('font-semibold tabular-nums', active === s.key ? '' : 'text-foreground')}>{s.n}</span>
           </button>
         ))}
-      </div>
+      </div>}
       <span className="flex-1" />
       {right}
     </div>

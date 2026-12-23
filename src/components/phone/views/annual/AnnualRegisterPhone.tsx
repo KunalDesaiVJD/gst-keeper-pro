@@ -39,6 +39,7 @@ interface Row {
   s: SignoffState;
   turnover: number | null;
   verdict9: ReturnType<typeof filingVerdict>;
+  verdict9c: ReturnType<typeof filingVerdict>;
 }
 
 const returnsText = (a: Applicability): string =>
@@ -106,7 +107,7 @@ export const AnnualRegisterPhone: React.FC<{
       gstr9cOverride: t?.gstr9c_override ?? null,
     });
     const s = data?.working.get(c.id) ?? NOT_STARTED;
-    return { id: c.id, name: c.name, gstin: c.gstin, a, s, turnover, verdict9: filingVerdict('GSTR-9', a, filings.get(c.id)?.g9 ?? null, financialYear) };
+    return { id: c.id, name: c.name, gstin: c.gstin, a, s, turnover, verdict9: filingVerdict('GSTR-9', a, filings.get(c.id)?.g9 ?? null, financialYear), verdict9c: filingVerdict('GSTR-9C', a, filings.get(c.id)?.g9c ?? null, financialYear) };
   }), [data, filings, financialYear]);
 
   const byWhose = useMemo(() => rows.filter((r) => whose === 'all' || (whose === 'turn' ? isMyTurn(r.s, me) : isMine(r.s, me))), [rows, whose, me]);
@@ -121,6 +122,17 @@ export const AnnualRegisterPhone: React.FC<{
   const toFile = rows.filter((r) => r.a.file9).length;
   const needed = rows.filter((r) => r.a.gstr9 === 'unknown').length;
   const due = annualDueDate(financialYear);
+  // The year's status cards (23 Dec 2026), as on the desktop register: sign-off over the workings to file, then the portal.
+  const filing = rows.filter((r) => r.a.file9);
+  const lockedN = filing.filter((r) => r.s.stage === 'locked').length;
+  const returnedN = filing.filter((r) => r.s.stage === 'sent_back').length;
+  const toVerifyN = filing.filter((r) => r.s.stage === 'prepared').length;
+  const toReviewN = filing.filter((r) => r.s.stage === 'verified').length;
+  const filed9 = filing.filter((r) => r.verdict9.key === 'filed' || r.verdict9.key === 'filed_late').length;
+  const files9c = rows.filter((r) => r.a.file9c);
+  const filed9c = files9c.filter((r) => r.verdict9c.key === 'filed' || r.verdict9c.key === 'filed_late').length;
+  const overdue9 = filing.filter((r) => r.verdict9.key === 'overdue').length;
+  const pickStage = (k: StageChip) => { setWhose('all'); setStage((cur) => (cur === k ? 'all' : k)); };
 
   const chips = (['all', 'not_started', 'preparing', 'sent_back', 'prepared', 'verified', 'locked'] as StageChip[]).map((k) => ({
     key: k,
@@ -143,6 +155,12 @@ export const AnnualRegisterPhone: React.FC<{
         <KpiTile label="Waiting on me" value={turnCount} onClick={() => { setWhose('turn'); setStage('all'); }} />
         <KpiTile label="To file" value={toFile} />
         <KpiTile label="Turnover needed" value={needed} />
+        <KpiTile label="To verify" value={toVerifyN} onClick={() => pickStage('prepared')} />
+        <KpiTile label="To review" value={toReviewN} onClick={() => pickStage('verified')} />
+        <KpiTile label="Returned" value={returnedN} onClick={() => pickStage('sent_back')} />
+        <KpiTile label="Locked" value={`${lockedN}/${filing.length}`} onClick={() => pickStage('locked')} />
+        <KpiTile label="GSTR-9 filed" value={`${filed9}/${filing.length}`} sub={overdue9 ? `${overdue9} overdue` : undefined} />
+        <KpiTile label="GSTR-9C filed" value={`${filed9c}/${files9c.length}`} />
       </div>
 
       <Segmented label="Whose work" value={whose} onChange={(k) => setWhose(k as Whose)}
