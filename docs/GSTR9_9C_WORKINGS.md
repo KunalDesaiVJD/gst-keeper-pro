@@ -170,7 +170,9 @@ stored doc lacks.
   (`src/lib/gstr9/signoff.ts`); the reviewer, role, checklist, note and the
   payables at the lock are stored on the period. See *Allotment and
   sign-off* below.
-- **Figures that come from a source are locked to the superadmin** (firm
+- **Figures that come from a source are locked to the holders of the duty
+  *Type over source figures*** (`edit_annual_source_figures`; since
+  23 Dec 2026 the database asks the duty too, `20261223150000`) (firm
   decision, 2 Oct 2026). Two kinds: portal data (the GSTR-9 system-computed
   figures and the as-filed GSTR-3B — on Portal data and wherever they show:
   Duties & Taxes "As per 3B", RCM Part A), and the figures the working fills
@@ -179,16 +181,15 @@ stored doc lacks.
   12; Annexure-3 excess ITC; GSTR-9C 5A, 5Q, 7B–7D1, 7F, Table 9, 9Q,
   12A–12C; notice-format rows read from GSTR-9, the GSTR-3B and Annexure-4.
   Staff still bring portal figures in by pull or upload (a re-import cannot
-  replace a figure the superadmin typed over); only the superadmin can type
+  replace a figure typed over by hand); only a holder of the duty can type
   over, reset or restore one. Figures staff enter from their own working
   stay open (books, adjustments, Annexure-3 RCM to be paid — nil unless
   typed, RCM tax by rate, Table 13, Annexure-4, the reasons). The list is
   `src/lib/gstr9/sourceLock.ts`; the workspace refuses such a change before
   it is made and the database refuses it on save (trigger
-  `annual_return_docs_source_lock`, role from `save_annual_return_doc`'s
-  `p_role`; a superadmin's change is labelled "superadmin, locked figure" in
-  the log). A save that declares no role — an app build from before the
-  lock — is not checked.
+  `annual_return_docs_source_lock`, by `gst_can` for the signed-in person,
+  never the role a save names; such a change is labelled "source figure typed
+  over" in the log, "superadmin, locked figure" before 23 Dec 2026).
 - **Every change is logged** in `annual_return_change_log` by an AFTER
   trigger on `annual_return_docs` — one row per changed figure: sheet, path
   inside it (list rows matched by id, with the row's ledger/description as
@@ -1018,7 +1019,7 @@ checks the version before starting it.
 | Load / save / lock / history | `store.ts`, `components/gstr9/WorkspaceContext.tsx` |
 | Revision log in words | `audit.ts`, `components/gstr9/overview/RevisionHistory.tsx` |
 | Applicability register (home) | `applicability.ts`, `register.ts`, `components/gstr9/register/*`, migration `20261003100000_annual_return_applicability.sql` |
-| Source lock (superadmin only) | `sourceLock.ts`, migration `20261002100000_annual_return_source_lock.sql` |
+| Source lock (duty Type over source figures) | `sourceLock.ts`, migrations `20261002100000_annual_return_source_lock.sql`, `20261223150000_annual_return_source_duty.sql` |
 | Sign-off checklist / roles | `signoff.ts`, `components/gstr9/overview/LockPanel.tsx` |
 | Allotment & sign-off (three stages) | `src/lib/gstr9/signoffFlow.ts` (rules), `src/lib/gstr9/store.ts` (RPCs), `src/components/gstr9/signoff/*`, `src/components/gstr9/register/Signoff*.tsx`, migration `20261011100000_annual_return_allotment_signoff.sql` |
 | Payables & set-off | `payables.ts`, `components/gstr9/payables/*`, `steps/PayablesStep.tsx` |
