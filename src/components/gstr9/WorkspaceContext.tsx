@@ -179,7 +179,7 @@ export interface WorkspaceValue {
   /** The user's role as sent to the database (Firm Admin | gst_manager | employee | client). */
   role: string;
   /**
-   * The Firm Admin, while the year is open: the only user who can change a
+   * Holds the duty Type over source figures, while the year is open: may change a
    * figure that comes from a source — typed over portal data, or a figure the
    * working fills in (sourceLock.ts). Anyone on staff can still pull or upload.
    */
@@ -622,7 +622,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
                 docsRef.current = next;
                 setDocs(next);
               }
-              toast.error(`${lockedMessage(key)} "${DOC_LABEL[key]}" was not saved; the saved version is shown again.`);
+              toast.error(`${lockedMessage(key, e.duty)} "${DOC_LABEL[key]}" was not saved; the saved version is shown again.`);
             } catch (loadError) {
               dirty.current.add(key);
               setSaveState('error');

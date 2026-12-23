@@ -99,12 +99,12 @@ export const Gstr1aGuide: React.FC = () => {
               GSTR-1A added, moved or took off the supply and the system-computed GSTR-9 does not carry it. A supply whose tax was paid
               through DRC-03 is not a GSTR-1A: leave this tab and pick "Paid through DRC-03" on the difference line instead.
             </Step>
-            <Step n={2} title="Only a Firm Admin or a GST Manager saves it" done={null}>
+            <Step n={2} title="Saving it needs the duty GSTR-1A effect" done={null}>
               The effect changes the portal's figures, so the cells are locked for every other user.{' '}
               {canType ? (
                 <span className="font-medium text-foreground">You can type it.</span>
               ) : (
-                <span className="font-medium text-foreground">Ask a Firm Admin or a GST Manager to enter it; the steps below show them what to type.</span>
+                <span className="font-medium text-foreground">Ask someone with the duty GSTR-1A effect to enter it; the steps below show them what to type.</span>
               )}
             </Step>
             <Step n={3} title="Enter the signed value and tax on the affected row" done={inUse}>

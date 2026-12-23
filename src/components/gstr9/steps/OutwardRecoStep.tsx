@@ -475,7 +475,7 @@ const Gstr1aCard: React.FC = () => {
     ['s', 'SGST'],
     ['x', 'Cess'],
   ];
-  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Only a Firm Admin or a GST Manager can type the GSTR-1A effect (it changes the portal figures).') : undefined;
+  const lockTitle = locked ? () => (readOnly ? 'Read only' : 'Needs the duty GSTR-1A effect (Settings › User Control › Roles & Responsibilities): it changes the portal figures.') : undefined;
   const columns: GridColumn<G1aRow>[] = [
     { key: 'table', header: 'Table', type: 'display', align: 'left', width: 60, value: (r) => r.table },
     { key: 'label', header: 'Particulars', type: 'display', align: 'left', width: 300, value: (r) => r.label },
@@ -523,7 +523,7 @@ const Gstr1aCard: React.FC = () => {
     >
       <Gstr1aGuide />
       <Note tone="position">
-        Signed: a GSTR-1A that turned exports on payment of tax into exports under LUT is entered as 4C −value and −IGST, and 5A +value. The effect changes 4N, 5N and so the Table 17 (HSN) tie. Only a Firm Admin or a GST Manager can type it; keep the GSTR-1A returns (months, ARN) on file and name them below.
+        Signed: a GSTR-1A that turned exports on payment of tax into exports under LUT is entered as 4C −value and −IGST, and 5A +value. The effect changes 4N, 5N and so the Table 17 (HSN) tie. Typing it needs the duty GSTR-1A effect; keep the GSTR-1A returns (months, ARN) on file and name them below.
       </Note>
       <SheetGrid<G1aRow>
         label="GSTR-1A effect on Tables 4 and 5"

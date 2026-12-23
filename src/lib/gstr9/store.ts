@@ -211,7 +211,8 @@ export async function loadDoc<K extends DocKey>(clientId: string, financialYear:
  * `action` labels the change in the revision log ("Imported as-filed GSTR-3B",
  * "Restored version 12" …); the database logs every changed figure itself.
  * `role` is the user's role: the database refuses a change to a figure that
- * comes from a source (sourceLock.ts) unless it is the Firm Admin's.
+ * comes from a source (sourceLock.ts) unless the signed-in person holds the duty; the role sent
+ * is no longer what decides (20261223150000).
  */
 export async function saveDoc<K extends DocKey>(
   clientId: string,
@@ -237,7 +238,7 @@ export async function saveDoc<K extends DocKey>(
   });
   if (error) {
     if (error.message?.includes('ANNUAL_RETURN_VERSION_CONFLICT')) throw new DocConflictError(key);
-    if (error.message?.includes('ANNUAL_RETURN_SOURCE_LOCKED')) throw new SourceLockedError(key);
+    if (error.message?.includes('ANNUAL_RETURN_SOURCE_LOCKED')) throw new SourceLockedError(key, /needs the duty (.+?) \(/.exec(error.message)?.[1]);
     if (error.message?.includes('ANNUAL_RETURN_IN_REVIEW')) throw new InReviewError(inReviewText(error.message));
     if (error.message?.includes('ANNUAL_RETURN_LOCKED')) throw new YearLockedError();
     const fz = frozenMessage(error.message);
@@ -260,10 +261,10 @@ export async function loadPeriod(clientId: string, financialYear: string): Promi
   return (data as unknown as AnnualReturnPeriod) || null;
 }
 
-/** The save changed a figure that comes from a source, and the user is not the Firm Admin (sourceLock.ts). */
+/** The save changed a figure that comes from a source, and the user does not hold its duty (sourceLock.ts). */
 export class SourceLockedError extends Error {
-  constructor(public key: DocKey) {
-    super(`${key}: only a Firm Admin can change figures that come from a source`);
+  constructor(public key: DocKey, public duty?: string) {
+    super(`${key}: changing this figure needs the duty ${duty ?? 'Type over source figures'}`);
     this.name = 'SourceLockedError';
   }
 }

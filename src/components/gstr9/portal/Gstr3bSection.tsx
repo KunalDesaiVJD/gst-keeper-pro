@@ -103,8 +103,8 @@ export interface Gstr3bPullLink {
 
 export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.MutableRefObject<Gstr3bPullLink | null> }> = ({ bridge, linkRef }) => {
   const { client, financialYear, docs, workings, update, readOnly, canEditSource, activeSpan } = useWorkspace();
-  // Typing over a portal figure is the Firm Admin's alone (sourceLock.ts).
-  const typeIt = canEditSource ? 'type the figures below' : 'ask a Firm Admin to type the figures';
+  // Typing over a portal figure needs the duty (sourceLock.ts).
+  const typeIt = canEditSource ? 'type the figures below' : 'ask someone with the duty Type over source figures to type them';
   const portal = docs.portal;
   const periods = useMemo(() => periodsForFY(financialYear), [financialYear]);
   // A part-year working (client inactive or cancelled during the year) pulls only its active months; a
@@ -471,8 +471,8 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
       </Tabs>
       <p className="text-[11px] text-muted-foreground">
         These fill the &quot;AS PER 3B&quot; columns of Duties &amp; Taxes (output and input), RCM Part A, and the 4A/4B/4D figures used by GSTR-9 6A (fallback), 7E and the Notice format.
-        SGST is its own figure in the filed GSTR-3B, so it does not mirror CGST here. The figures are locked: only a Firm Admin can type over one. Typed figures show as &quot;typed&quot; and are
-        never replaced by a later pull unless a Firm Admin ticks them in the preview.
+        SGST is its own figure in the filed GSTR-3B, so it does not mirror CGST here. The figures are locked: typing over one needs the duty Type over source figures. Typed figures show as &quot;typed&quot; and are
+        never replaced by a later pull unless someone with that duty ticks them in the preview.
       </p>
 
       <ImportPreviewDialog

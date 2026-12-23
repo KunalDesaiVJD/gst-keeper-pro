@@ -4,19 +4,20 @@
 // Two kinds of figure in the workings are not typed by staff:
 //  - portal data: the GSTR-9 system-computed figures and the as-filed GSTR-3B.
 //    Anyone on staff can bring them in (pull or upload); typing over one —
-//    which marks its path in PortalDoc.manual — is the Firm Admin's alone;
+//    which marks its path in PortalDoc.manual — needs the duty;
 //  - figures the working fills in from another table or return, stored as an
 //    override field that stays null while the filled-in figure is used.
 //
 // The database enforces the same list (annual_return_docs_source_lock in
-// supabase/migrations/20261002100000_annual_return_source_lock.sql) against
-// the role the app declares on save (by level until that check moves to
-// gst_require); keep the two in step.
+// supabase/migrations/20261223150000_annual_return_source_duty.sql) by the same
+// duty of the signed-in person; keep the two in step.
 
 import type { AnnualReturnDocs, DocKey } from './types';
 
 /** The duty that changes a locked figure (Roles & Responsibilities; the Firm Admin on day one). */
 export const SOURCE_EDITOR_DUTY = 'edit_annual_source_figures';
+const SOURCE_DUTY_LABEL = 'Type over source figures';
+const WHERE_TICKED = 'Settings › User Control › Roles & Responsibilities';
 
 /** The locked fields of each sheet, as dot paths into the doc. */
 export const LOCKED_FIELDS: Partial<Record<DocKey, readonly string[]>> = {
@@ -86,12 +87,14 @@ export function dutyLockedChanges<K extends DocKey>(key: K, before: AnnualReturn
 export const dutyMayEdit = (key: DocKey, path: string, can: (duty: string) => boolean): boolean =>
   can(DUTY_LOCKED_FIELDS[key]?.[path] ?? SOURCE_EDITOR_DUTY);
 
-/** The message for a refused change. */
-export const lockedMessage = (key: DocKey): string =>
-  `Only a Firm Admin can change ${LOCKED_WHAT[key] ?? 'figures that come from a source'}.`;
+/** The message for a refused change. `duty` = the label the database named, when it refused another duty's field. */
+export const lockedMessage = (key: DocKey, duty: string = SOURCE_DUTY_LABEL): string =>
+  duty === SOURCE_DUTY_LABEL
+    ? `Changing ${LOCKED_WHAT[key] ?? 'figures that come from a source'} needs the duty "${duty}" (${WHERE_TICKED}).`
+    : `This change needs the duty "${duty}" (${WHERE_TICKED}).`;
 
 /** Tooltips for a locked cell. */
 export const LOCKED_TITLE = {
-  portal: 'From the portal — locked. Pull or upload to bring in the portal figure; only a Firm Admin can type over it.',
-  filled: 'Filled in by the working — locked. Only a Firm Admin can type over it.',
+  portal: 'From the portal — locked. Pull or upload to bring in the portal figure; typing over it needs the duty Type over source figures.',
+  filled: 'Filled in by the working — locked. Typing over it needs the duty Type over source figures.',
 } as const;

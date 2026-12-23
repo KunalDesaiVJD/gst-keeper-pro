@@ -46,7 +46,7 @@ const Annexure3: React.FC = () => {
         ? 'Suggested: GSTR-9 Table 12 (old rule: this working was locked before 7 Dec 2026)'
         : 'Suggested: ITC claimed above the books (7J − books) less what the next FY’s GSTR-3B reversed (Table 12). Pay it by DRC-03 with interest u/s 50(3) if utilised; nil if the gap is a books error.',
       defaultChip: workings.itc.t12Legacy ? 'Suggested (Table 12)' : 'Suggested (gap − Table 12)', resetLabel: 'Use suggested', defaultValue: w.excessItcSuggested,
-      // Filled in from the ITC reco: the Firm Admin's to type over (sourceLock.ts).
+      // Filled in from the ITC reco: typing over it needs the duty (sourceLock.ts).
       locked: !canEditSource,
       link: (h) => (workings.itc.t12Legacy ? itcNextYear('t12', h) : itcWorkingRow('t12d', h)),
       onChange: (v) => update('annexures', (d) => ({ ...d, a3ExcessItc: v })),

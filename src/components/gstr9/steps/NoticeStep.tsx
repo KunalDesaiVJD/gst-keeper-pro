@@ -70,7 +70,7 @@ const NoticeStep: React.FC = () => {
     resetLabel: reset,
     defaultValue,
     onChange: (v: TaxIn | null) => setN(key, v),
-    // Each of these is filled in from GSTR-9, the as-filed GSTR-3B or Annexure-4: the Firm Admin's to type over.
+    // Each of these is filled in from GSTR-9, the as-filed GSTR-3B or Annexure-4: typing over one needs the duty (sourceLock.ts).
     locked: !canEditSource,
   });
 
