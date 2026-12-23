@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { heldEdit } from '@/lib/live/heldEdit';
 import { useLiveChanges } from '@/lib/live/useLive';
-import { CalendarClock, CloudDownload, Download, Info, Landmark, Loader2, Lock, MoreHorizontal, RefreshCw, Search, ShieldAlert, UserCheck, Users, X } from 'lucide-react';
+import { CalendarClock, CheckCheck, Circle, CircleDashed, Clock, CloudDownload, CloudOff, Download, FileSearch, Info, Landmark, Loader2, Lock, MoreHorizontal, PencilLine, RefreshCw, Search, ShieldAlert, ShieldCheck, Undo2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
@@ -160,6 +160,25 @@ const OverrideBadge: React.FC<{ o: Override }> = ({ o }) => (
     <ShieldAlert className="h-3 w-3" aria-hidden />{o === 'required' ? 'Required' : 'Not required'} · override
   </Badge>
 );
+
+/** Each sign-off stage's card: icon, edge (the pipeline bar's colour) and line (23 Dec 2026). */
+const STAGE_ICON: Record<string, LucideIcon> = {
+  not_started: CircleDashed, preparing: PencilLine, sent_back: Undo2, prepared: FileSearch, verified: ShieldCheck, locked: Lock,
+};
+const STAGE_LABEL: Record<string, string> = { sent_back: 'Returned', verified: 'To review' };
+const STAGE_EDGE: Record<string, string> = {
+  not_started: 'before:bg-muted-foreground/35', preparing: 'before:bg-warning', sent_back: 'before:bg-destructive',
+  prepared: 'before:bg-info', verified: 'before:bg-primary', locked: 'before:bg-success',
+};
+const pctOf = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}% of the year` : '');
+const STAGE_SUB: Record<string, (n: number, of: number) => string> = {
+  not_started: (n, of) => pctOf(n, of) || 'Nothing saved yet',
+  preparing: (n, of) => pctOf(n, of) || 'With the preparer',
+  sent_back: () => 'Back for changes',
+  prepared: (n, of) => pctOf(n, of) || 'Waiting for the verifier',
+  verified: (n, of) => pctOf(n, of) || 'Waiting for review & lock',
+  locked: () => 'Reviewed & locked',
+};
 
 /** One filter now narrowing the grid; pressing it takes it off. */
 const FilterPill: React.FC<{ children: React.ReactNode; onRemove: () => void; label: string }> = ({ children, onRemove, label }) => (
@@ -912,86 +931,174 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
             </p>
           </PopoverContent>
         </Popover>
-        <span className="flex-1" />
-        <span className="text-xs text-muted-foreground">
-          GST portal {lastRead ? <>read <span className="font-medium text-foreground">{formatPulledAt(lastRead)}</span></> : 'never pulled'}
-        </span>
       </div>
 
-      {/* Summary (v3): five tiles that set the filter (To file and Turnover needed are tabs below), then the year's sign-off pipeline. */}
-      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-3 xl:grid-cols-5">
-        <SummaryTile
-          icon={UserCheck}
-          label="Waiting on me"
-          value={turnAnywhere}
-          sub={me.mayReview ? `${visible.filter((r) => r.inScope && isManagerPool(r.s, me)).length} any manager can sign` : 'Your step now'}
-          tone={turnAnywhere ? 'warn' : 'neutral'}
-          pressed={isFocus({ view: 'turn' })}
-          onClick={() => toggleFocus({ view: 'turn' })}
-          title="Named to me, and my step now: prepare, verify or review"
-        />
-        <SummaryTile
-          icon={Users}
-          label="Not allotted"
-          value={unallottedN}
-          ratio={file9.length ? allotted / file9.length : null}
-          sub={`${fmtCount(allotted, file9.length)} have a preparer`}
-          tone={unallottedN ? 'warn' : file9.length ? 'ok' : 'neutral'}
-          pressed={isFocus({ tab: 'file', stage: 'unallotted' })}
-          onClick={() => toggleFocus({ tab: 'file', stage: 'unallotted' })}
-          action={unallottedN > 0 && me.canAllot && !readOnly
-            ? <button type="button" onClick={allotUnallotted} className="font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Allot {unallottedN} now →</button>
-            : undefined}
-        />
-        <SummaryTile
-          icon={CalendarClock}
-          label="Stuck 14 days or more"
-          value={stuck}
-          sub={stuck ? 'No step signed for 14 days or more' : 'Every working moved in the last 14 days'}
-          tone={stuck ? 'error' : file9.length ? 'ok' : 'neutral'}
-          pressed={isFocus({ tab: 'file', stage: 'stuck' })}
-          onClick={() => toggleFocus({ tab: 'file', stage: 'stuck' })}
-          title="Workings to file where no sign-off step has moved for 14 days or more"
-        />
-        <SummaryTile
-          icon={Lock}
-          label="Locked"
-          value={fmtCount(lockedN, file9.length)}
-          ratio={file9.length ? lockedN / file9.length : null}
-          sub={`${toPrepare} prepare · ${toVerify} verify · ${toReview} review${changedN ? ` · ${changedN} changed` : ''}`}
-          tone={file9.length && lockedN === file9.length ? 'ok' : sentBack || changedN || stuck ? 'warn' : 'neutral'}
-          pressed={isFocus({ tab: 'file', stage: 'locked' })}
-          onClick={() => toggleFocus({ tab: 'file', stage: 'locked' })}
-          title={`${toPrepare} to prepare · ${toVerify} to verify · ${toReview} to review${sentBack ? ` · ${sentBack} returned for changes` : ''}${changedN ? ` · ${changedN} changed since sign-off` : ''}${stuck ? ` · ${stuck} stuck 14 days or more` : ''}`}
-        />
-        <SummaryTile
-          icon={Landmark}
-          label="Filed on GST portal"
-          value={fmtCount(filed9N, pc.base9)}
-          ratio={pc.base9 ? filed9N / pc.base9 : null}
-          sub={`9C ${fmtCount(filed9cN, pc.base9c)}${overdueN ? ` · ${overdueN} overdue` : pendingN ? ` · ${pendingN} pending` : ''}${notPulledN ? ` · ${notPulledN} not pulled` : ''}`}
-          tone={overdueN ? 'error' : filingRows.length && pc.all_filed === filingRows.length ? 'ok' : pendingN || notPulledN ? 'warn' : 'neutral'}
-          pressed={isFocus({ portal: 'g9_filed' })}
-          onClick={() => toggleFocus({ portal: 'g9_filed' })}
-          title={`GSTR-9 filed ${filed9N} of ${pc.base9}; GSTR-9C filed ${filed9cN} of ${pc.base9c}; pending ${pendingN}; overdue ${overdueN}; not pulled ${notPulledN}`}
-        />
-      </div>
-
-      <section className="rounded-lg border bg-card px-4 py-2.5 shadow-sm" aria-label="Sign-off pipeline">
+      {/* Summary (23 Dec 2026): every status as its own card, in two groups. Sign-off: the year's pipeline bar, then
+          a card per stage in pipeline order (its edge in the bar's colour) and the cards for whose work and what needs
+          attention. On the GST portal: GSTR-9 and 9C each filed / pending, not pulled and every return filed.
+          Each card sets the grid's filter; pressing it again takes it off. */}
+      <section className="space-y-2.5 rounded-xl border bg-card p-3 shadow-sm" aria-label="Sign-off">
         <PipelineBar
-          label="Sign-off pipeline"
+          label="Sign-off"
           total={file9.length}
           segments={pipeline}
           active={pipelineActive}
           onPick={(k) => toggleFocus({ tab: 'file', stage: k as StageFilter })}
+          legend={false}
           right={
             <span className="text-xs text-muted-foreground">
               <span className="font-semibold text-foreground tabular-nums">{file9.length ? Math.round((lockedN / file9.length) * 100) : 0}%</span> locked
-              {changedN > 0 && <> · <button type="button" className="font-medium text-amber-700 hover:underline dark:text-amber-300" onClick={() => toggleFocus({ tab: 'file', stage: 'changed' })}>{changedN} changed since sign-off</button></>}
-              {stuck > 0 && <> · <button type="button" className="font-medium text-destructive-strong hover:underline" onClick={() => toggleFocus({ tab: 'file', stage: 'stuck' })}>{stuck} stuck 14d+</button></>}
             </span>
           }
         />
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-5 2xl:grid-cols-10">
+          <SummaryTile
+            compact
+            icon={UserCheck}
+            label="Waiting on me"
+            value={turnAnywhere}
+            sub={me.mayReview ? `${visible.filter((r) => r.inScope && isManagerPool(r.s, me)).length} for any manager` : 'Your step now'}
+            tone={turnAnywhere ? 'warn' : 'neutral'}
+            pressed={isFocus({ view: 'turn' })}
+            onClick={() => toggleFocus({ view: 'turn' })}
+            title="Named to me, and my step now: prepare, verify or review"
+          />
+          <SummaryTile
+            compact
+            icon={Users}
+            label="Not allotted"
+            value={unallottedN}
+            sub={`${fmtCount(allotted, file9.length)} allotted`}
+            tone={unallottedN ? 'warn' : file9.length ? 'ok' : 'neutral'}
+            pressed={isFocus({ tab: 'file', stage: 'unallotted' })}
+            onClick={() => toggleFocus({ tab: 'file', stage: 'unallotted' })}
+            action={unallottedN > 0 && me.canAllot && !readOnly
+              ? <button type="button" onClick={allotUnallotted} className="font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Allot {unallottedN} now →</button>
+              : undefined}
+          />
+          {pipeline.map((seg) => {
+            const st = seg.key as StageFilter;
+            const icon = STAGE_ICON[seg.key] ?? Circle;
+            const isLocked = seg.key === 'locked';
+            return (
+              <SummaryTile
+                key={seg.key}
+                compact
+                icon={icon}
+                label={STAGE_LABEL[seg.key] ?? seg.label}
+                value={isLocked ? fmtCount(seg.n, file9.length) : seg.n}
+                ratio={isLocked && file9.length ? seg.n / file9.length : undefined}
+                sub={STAGE_SUB[seg.key]?.(seg.n, file9.length)}
+                tone={isLocked ? (file9.length && seg.n === file9.length ? 'ok' : 'neutral') : seg.key === 'sent_back' && seg.n ? 'error' : 'neutral'}
+                edge={STAGE_EDGE[seg.key]}
+                pressed={isFocus({ tab: 'file', stage: st })}
+                onClick={() => toggleFocus({ tab: 'file', stage: st })}
+                title={seg.title ?? `${seg.label}: ${seg.n} of ${file9.length} workings to file`}
+              />
+            );
+          })}
+          <SummaryTile
+            compact
+            icon={PencilLine}
+            label="Changed"
+            value={changedN}
+            sub="After a sign-off"
+            tone={changedN ? 'warn' : 'neutral'}
+            pressed={isFocus({ tab: 'file', stage: 'changed' })}
+            onClick={() => toggleFocus({ tab: 'file', stage: 'changed' })}
+            title="Workings whose figures changed after they were prepared or verified"
+          />
+          <SummaryTile
+            compact
+            icon={CalendarClock}
+            label="Stuck 14d+"
+            value={stuck}
+            sub="No move in 14 days"
+            tone={stuck ? 'error' : file9.length ? 'ok' : 'neutral'}
+            pressed={isFocus({ tab: 'file', stage: 'stuck' })}
+            onClick={() => toggleFocus({ tab: 'file', stage: 'stuck' })}
+            title="Workings to file where no sign-off step has moved for 14 days or more"
+          />
+        </div>
+      </section>
+
+      <section className="space-y-2.5 rounded-xl border bg-card p-3 shadow-sm" aria-label="On the GST portal">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">On the GST portal</span>
+          <span className="text-xs text-muted-foreground">{filingRows.length} client{filingRows.length === 1 ? '' : 's'} file</span>
+          <span className="flex-1" />
+          <span className="text-xs text-muted-foreground">
+            {lastRead ? <>Read <span className="font-medium text-foreground">{formatPulledAt(lastRead)}</span></> : 'Never pulled'}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+          <SummaryTile
+            compact
+            icon={Landmark}
+            label="GSTR-9 filed"
+            value={fmtCount(filed9N, pc.base9)}
+            ratio={pc.base9 ? filed9N / pc.base9 : null}
+            sub={pc.base9 ? `${Math.round((filed9N / pc.base9) * 100)}% filed` : 'Nothing to file'}
+            tone={pc.base9 && filed9N === pc.base9 ? 'ok' : 'neutral'}
+            pressed={isFocus({ portal: 'g9_filed' })}
+            onClick={() => toggleFocus({ portal: 'g9_filed' })}
+          />
+          <SummaryTile
+            compact
+            icon={Clock}
+            label="GSTR-9 pending"
+            value={pc.g9_pending}
+            sub={pc.g9_overdue ? `${pc.g9_overdue} overdue` : 'None overdue'}
+            tone={pc.g9_overdue ? 'error' : pc.g9_pending ? 'warn' : 'ok'}
+            pressed={isFocus({ portal: 'g9_pending' })}
+            onClick={() => toggleFocus({ portal: 'g9_pending' })}
+            title={`GSTR-9 not filed on the portal yet: ${pc.g9_pending}, of which overdue ${pc.g9_overdue}`}
+          />
+          <SummaryTile
+            compact
+            icon={Landmark}
+            label="GSTR-9C filed"
+            value={fmtCount(filed9cN, pc.base9c)}
+            ratio={pc.base9c ? filed9cN / pc.base9c : null}
+            sub={pc.base9c ? `${Math.round((filed9cN / pc.base9c) * 100)}% filed` : 'Nothing to file'}
+            tone={pc.base9c && filed9cN === pc.base9c ? 'ok' : 'neutral'}
+            pressed={isFocus({ portal: 'g9c_filed' })}
+            onClick={() => toggleFocus({ portal: 'g9c_filed' })}
+          />
+          <SummaryTile
+            compact
+            icon={Clock}
+            label="GSTR-9C pending"
+            value={pc.g9c_pending}
+            sub={pc.g9c_overdue ? `${pc.g9c_overdue} overdue` : 'None overdue'}
+            tone={pc.g9c_overdue ? 'error' : pc.g9c_pending ? 'warn' : 'ok'}
+            pressed={isFocus({ portal: 'g9c_pending' })}
+            onClick={() => toggleFocus({ portal: 'g9c_pending' })}
+            title={`GSTR-9C not filed on the portal yet: ${pc.g9c_pending}, of which overdue ${pc.g9c_overdue}`}
+          />
+          <SummaryTile
+            compact
+            icon={CloudOff}
+            label="Not pulled"
+            value={notPulledN}
+            sub={`GSTR-9 ${pc.g9_not_pulled} · 9C ${pc.g9c_not_pulled}`}
+            tone={notPulledN ? 'warn' : 'ok'}
+            pressed={isFocus({ portal: 'g9_not_pulled' })}
+            onClick={() => toggleFocus({ portal: 'g9_not_pulled' })}
+            title="Status never read from the portal (or the last read failed). Pressing shows GSTR-9 not pulled; GSTR-9C not pulled is in the GST portal filter."
+          />
+          <SummaryTile
+            compact
+            icon={CheckCheck}
+            label="Every return filed"
+            value={fmtCount(pc.all_filed, filingRows.length)}
+            ratio={filingRows.length ? pc.all_filed / filingRows.length : null}
+            sub={pc.g9_filed_9c_open ? `${pc.g9_filed_9c_open} with 9 filed, 9C pending` : 'GSTR-9 and 9C both filed'}
+            tone={filingRows.length && pc.all_filed === filingRows.length ? 'ok' : 'neutral'}
+            pressed={isFocus({ portal: 'all_filed' })}
+            onClick={() => toggleFocus({ portal: 'all_filed' })}
+          />
+        </div>
       </section>
 
       {/* The table card (v3): tabs with the page's actions, then search and filters, then the grid. */}
