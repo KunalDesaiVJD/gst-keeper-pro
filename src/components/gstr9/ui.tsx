@@ -13,10 +13,10 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Textarea } from '@/components/ui/textarea';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { diffStatus, G9_PROVISIONAL_NOTE } from '@/lib/gstr9/engine';
+import { diffStatus, G9_PROVISIONAL_NOTE, untiedReason } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_DISPOSITIONS, BVP_LABEL, bvpDispositionsFor, dispositionOf, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BVP_LABEL, bvpDispositionsFor, dispositionOf, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { useWorkspace } from './WorkspaceContext';
@@ -480,7 +480,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 {split ? (
                   <SplitEditor line={d} split={split} onChange={setSplit} readOnly={readOnly} />
                 ) : (
-                  disp && <div className="text-[11px] text-muted-foreground">{BVP_DISPOSITIONS.find((o) => o.key === disp)?.hint}</div>
+                  disp && <div className="text-[11px] text-muted-foreground">{bvpDispositionsFor(d.key).find((o) => o.key === disp)?.hint}</div>
                 )}
                 {pairedOffsets && disp === 'wrong_row' && (
                   <div className="text-[11px] text-muted-foreground">
@@ -490,7 +490,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
                 {!d.open && d.untied && (
                   <Note tone="warn">
-                    Paid through DRC-03, but Payables does not show it set off yet. Import the DRC-03 on{' '}
+                    {untiedReason(d)} Open{' '}
                     <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('payables'); }}>Payables</button>
                     . Until then {workings.ctx.no9c ? 'Verify and Review & lock wait' : 'the GSTR-9C JSON waits'}.
                   </Note>

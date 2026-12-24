@@ -2086,7 +2086,7 @@ function payables(c: Ctx): WorkingPaper {
     p.note('Each difference counted once, only the tax owed (a head running the other way owes nothing), less what Table 12 shows reversed next FY. What the clause 9 difference and Annexure-3 rows 1, 3 and 4 do not already carry for it is added as its own line (Annexure-3, voluntary DRC-03).');
     const dl = p.table(hd, { keyCols: 1 });
     P.drc03Lines.forEach((l) => line(dl, 'data', l.label, l.tax));
-    if (P.drc03Tax) line(dl, 'total', 'TO PAY BY DRC-03, EACH DIFFERENCE ONCE (A MONTH AND ITS YEAR LINE ARE THE SAME DIFFERENCE)', P.drc03Tax);
+    if (P.drc03Tax) line(dl, 'total', 'TAX TO PAY BY DRC-03 (RCM: OR NEXT FY GSTR-3B), EACH DIFFERENCE ONCE (A MONTH AND ITS YEAR LINE ARE THE SAME DIFFERENCE)', P.drc03Tax);
   }
 
   p.h2('SET-OFF REGISTER');

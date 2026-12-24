@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, partDiffs, splitOf, table4Offsets } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, splitOf, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -261,10 +261,14 @@ export interface DiffLine {
     autoOffset?: string;
   };
   /**
-   * Not tied yet, though it may be closed: open, or paid through DRC-03 with the payment not set off in
-   * Payables. Stops Verify and Lock of a GSTR-9-only client and the GSTR-9C JSON (bvpRule.ts).
+   * Not tied yet, though it may be closed: open, or paid through DRC-03 (RCM: or the next FY's GSTR-3B) with the
+   * payment not set off in Payables. Stops Verify and Lock of a GSTR-9-only client and the GSTR-9C JSON (bvpRule.ts).
    */
   untied?: boolean;
+  /** Why a closed line is still untied: what Payables holds, or lacks, for it. Set only when untied and not open. */
+  untiedWhy?: string;
+  /** Closed as "Paid through DRC-03" and answered by the next FY's GSTR-3B 3.1(d) set-off, no DRC-03 (RCM, 24 Dec 2026). */
+  paidIn3b?: boolean;
 }
 
 export interface SalesRowCalc {
@@ -2285,14 +2289,49 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ann3Excess = addT(payOutput.excess, payInput.excess);
       ann3Balance = addT(payOutput.balance, payInput.balance);
       drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
-      diffs.forEach((d) => {
-        if (d.bvp && d.requiresReason && hasDisposition(d.justification, 'drc03')) d.untied = d.open || drc03Unpaid;
-      });
     }
+  }
+  // POSITION (24 Dec 2026, Kunal): RCM of this FY paid in the next FY's GSTR-3B needs no DRC-03. Its set-off in
+  // Payables (output side, Table 3.1(d), a return period after the FY, filed copy on record) answers the RCM lines, and
+  // the lines holding the year's whole tax, while it covers their tax on every head and nothing is left to set off.
+  // Outward tax paid that way is Table 10 / 14 (17 Dec 2026) and ITC reversed that way is Table 12, so a GSTR-3B
+  // set-off never answers those lines here; a GSTR-3B of this FY is already in Table 9.
+  const out3b = liveSetOffs.filter((o) => o.side === 'output' && o.method === 'gstr3b');
+  const rcmNext3b = addT(...out3b
+    .filter((o) => o.gstr3bTable === '3.1(d)' && isAfterFyPeriod(o.gstr3bPeriod, ctx.financialYear ?? ''))
+    .map((o) => o.tax));
+  const drc03OutputLines = drc03Lines.filter((l) => !isInputLine(l.key));
+  if (drc03Lines.length) {
+    const left = maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+    const rcmTax = drc03TaxOnce(drc03OutputLines.filter((l) => /^rcm\./.test(l.key)));
+    const outTax = drc03TaxOnce(drc03OutputLines);
+    diffs.forEach((d) => {
+      if (!d.bvp || d.bvp.autoOffset || !d.requiresReason || !hasDisposition(d.justification, 'drc03')) return;
+      const shortBy = maxT0(subT(/^rcm\./.test(d.key) ? rcmTax : outTax, rcmNext3b));
+      const by3b = paidIn3bLine(d.key) && !left && isNonZeroT(rcmNext3b) && maxAbs(withT(0, shortBy)) <= tol + 1e-9;
+      d.paidIn3b = !d.open && drc03Unpaid && by3b;
+      d.untied = d.open || (drc03Unpaid && !by3b);
+      if (d.open || !d.untied) return;
+      d.untiedWhy = left ? 'Payables still has a balance to set off.'
+        : isInputLine(d.key) ? 'Payables holds no DRC-03 set-off. ITC reversed in the next FY\'s GSTR-3B is "Reversed next FY (Table 12)", not this reason.'
+          : !paidIn3bLine(d.key) ? (out3b.length
+            ? 'Payables holds only a GSTR-3B set-off. Outward tax paid in the next FY\'s GSTR-3B is "Declared in Table 10" (Table 14 shows it paid), not this reason.'
+            : 'Payables holds no DRC-03 set-off for it.')
+            : isNonZeroT(rcmNext3b) ? 'The next FY\'s GSTR-3B 3.1(d) set-off in Payables is less than this tax.'
+              : out3b.length ? 'The GSTR-3B set-off in Payables is not RCM paid in the next FY: it must be Table 3.1(d) of a return period after this FY.'
+                : 'Payables holds no set-off for it: record the DRC-03, or, for RCM, the next FY\'s GSTR-3B (3.1(d)).';
+    });
   }
   if (t14Backing) {
     const drc03ForT14 = ctx.payDrc03Legacy ? payOutput.setOffDrc03 : maxT0(subT(payOutput.setOffDrc03, drc03Side('output')));
-    const notBacked = maxT0(subT(t14Backing.paid, addT(drc03ForT14, t14Backing.next3b)));
+    // An RCM GSTR-3B set-off that answers lines closed as "Paid through DRC-03" pays those lines, so it backs Table 14
+    // only above their tax not paid by a DRC-03 (24 Dec 2026).
+    const linesNotDrc03 = maxT0(subT(drc03Side('output'), payOutput.setOffDrc03));
+    const usedByLines = ctx.payDrc03Legacy ? tax() : tax(
+      Math.min(rcmNext3b.i, linesNotDrc03.i), Math.min(rcmNext3b.c, linesNotDrc03.c),
+      Math.min(rcmNext3b.s, linesNotDrc03.s), Math.min(rcmNext3b.x, linesNotDrc03.x),
+    );
+    const notBacked = maxT0(subT(t14Backing.paid, addT(drc03ForT14, maxT0(subT(t14Backing.next3b, usedByLines)))));
     if (isNonZeroT(notBacked)) {
       push('g9.t14.drc03', 'gstr9', 'Table 14 paid not backed by a set-off in Payables (next FY GSTR-3B or DRC-03)', withT(0, notBacked), val(), {
         direction: 'Paid − set off', aLabel: 'Paid without a set-off', bLabel: 'Nil',
@@ -2466,6 +2505,14 @@ export function signoffBlockers(w: Pick<Workings, 'diffs' | 'ctx'>): DiffLine[] 
   return w.diffs.filter((d) => d.open || d.untied);
 }
 
+/** One line's own reason for holding Verify, the GSTR-9C JSON or the lock (what the list of blockers says). */
+export function untiedReason(d: DiffLine): string {
+  if (d.key === 'pay.balance') return 'Record the DRC-03 or the GSTR-3B effect on Payables.';
+  if (!d.open) return d.untiedWhy ?? 'Not set off in Payables.';
+  if (d.stale) return 'The figures moved since the reason was given: check it again.';
+  return d.bvp?.problem ?? d.mustTie ?? 'It needs a reason.';
+}
+
 export type DiffStatusKind = 'recheck' | 'open' | 'justified' | 'matched' | 'info' | 'within';
 
 /** The one definition of a difference line's status, shared by the screen and the exports. */
@@ -2485,7 +2532,8 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     const split = splitOf(d.justification);
     if (d.bvp.autoOffset) return { kind: 'justified', label: 'Offset in Table 4' };
     if (d.open) return { kind: 'open', label: disp || split ? 'Disposition incomplete' : 'Disposition needed' };
-    if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'DRC-03 not set off' };
+    if (d.untied) return { kind: 'recheck', label: d.key === 'pay.balance' ? 'Not set off' : 'Not set off in Payables' };
+    if (d.paidIn3b && !split) return { kind: 'justified', label: 'Paid through next FY GSTR-3B' };
     if (d.requiresReason && split) return { kind: 'justified', label: `Split: ${split.map((p) => BVP_LABEL[p.disposition]).join(' + ')}` };
     if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };

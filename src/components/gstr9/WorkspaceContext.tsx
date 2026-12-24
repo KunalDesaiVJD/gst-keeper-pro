@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
-import { computeWorkings, signoffBlockers, Workings } from '@/lib/gstr9/engine';
+import { computeWorkings, signoffBlockers, untiedReason, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import { qrmpQuarterEnds } from '@/lib/gstr9/qrmpQuarters';
@@ -320,7 +320,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     [financialYear, client.registration_type, schemes],
   );
   const quarterly = quarterlyEnds.length > 0;
-  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod })), [setOffs]);
+  const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod, gstr3bTable: o.gstr3bTable })), [setOffs]);
   // The part of the year the client was active (deactivated or cancelled during it: a part-year working).
   const activeSpan = useMemo(() => activePeriod({
     financialYear,
@@ -861,8 +861,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     if (no9c && what !== 'marked prepared') {
       const blockers = signoffBlockers(w);
       if (blockers.length) {
-        const drc = blockers.filter((d) => !d.open && d.untied).length;
-        throw new Error(`${blockers.length} books-vs-portal difference${blockers.length === 1 ? ' is' : 's are'} not tied${drc ? ` (${drc} paid through DRC-03 without the DRC-03 set off in Payables)` : ''}. This client files GSTR-9 alone, so it was not ${what}.`);
+        throw new Error(`${blockers.length} books-vs-portal difference${blockers.length === 1 ? ' is' : 's are'} not tied (${blockers[0].label}: ${untiedReason(blockers[0])}${blockers.length > 1 ? ' The rest are listed on Review' : ''}). This client files GSTR-9 alone, so it was not ${what}.`);
       }
     }
     update('selfcheck', (doc) => ({

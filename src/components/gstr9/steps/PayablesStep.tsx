@@ -163,7 +163,7 @@ const PayablesStep: React.FC = () => {
       {hasDrc03Lines && (
         <SectionCard
           title={<Numbered n={3}>Books-vs-portal lines closed as “Paid through DRC-03”</Numbered>}
-          description="Their tax is what the client pays by DRC-03: each difference once, only the tax owed, less what Table 12 shows reversed next FY. What the clause 9 difference and Annexure-3 rows 1, 3 and 4 do not already carry for it is added to the payable as its own line."
+          description="Their tax is paid outside this year's GSTR-3Bs, by DRC-03 or, for RCM, in the next FY's GSTR-3B (3.1(d)): each difference once, only the tax owed, less what Table 12 shows reversed next FY. What the clause 9 difference and Annexure-3 rows 1, 3 and 4 do not already carry for it is added to the payable as its own line."
         >
           <div className="overflow-x-auto rounded-md border">
             <table className="w-full min-w-[720px] border-collapse text-sm" aria-label="Books-vs-portal lines paid through DRC-03">
@@ -186,7 +186,7 @@ const PayablesStep: React.FC = () => {
               {w.payables.drc03Tax && (
                 <tfoot>
                   <tr className="bg-muted/50 font-semibold">
-                    <td className="px-2 py-1.5">To pay by DRC-03, each difference once (a month and its year line are the same difference)</td>
+                    <td className="px-2 py-1.5">Tax to pay by DRC-03 (RCM: or next FY GSTR-3B), each difference once (a month and its year line are the same difference)</td>
                     {HEADS.map(([h]) => <td key={h} className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(w.payables.drc03Tax[h])}</td>)}
                     <td className="px-2 py-1.5 text-right tabular-nums">{fmtMoney(sumTax(w.payables.drc03Tax))}</td>
                   </tr>

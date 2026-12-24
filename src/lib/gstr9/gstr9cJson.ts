@@ -604,7 +604,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   if (notTied.length) {
     const drc = notTied.filter((d) => !d.open && d.untied).length;
     const names = notTied.slice(0, 4).map((d) => d.label).join('; ');
-    err('JSON', 'BOOKSTIE', `${notTied.length} difference${notTied.length === 1 ? ' is' : 's are'} not tied yet${drc ? ` (${drc} waiting for the DRC-03 to be set off in Payables)` : ''}: ${names}${notTied.length > 4 ? '; …' : ''}. Close each on its step (Review › Differences lists them) before the JSON is generated.`);
+    err('JSON', 'BOOKSTIE', `${notTied.length} difference${notTied.length === 1 ? ' is' : 's are'} not tied yet${drc ? ` (${drc} waiting for the payment to be set off in Payables)` : ''}: ${names}${notTied.length > 4 ? '; …' : ''}. Close each on its step (Review › Differences lists them) before the JSON is generated.`);
   }
   const hsn = hsnCheck(W9);
   if (gate && !hsn.ok) err('JSON', 'BOOKSTIE', `GSTR-9 Table 17 (HSN): ${hsn.detail}`);

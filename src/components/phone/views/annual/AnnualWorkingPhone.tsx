@@ -19,7 +19,7 @@ import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { STEP_META, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
-import { diffStatus, signoffBlockers, T4_ROWS, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
+import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
@@ -209,8 +209,9 @@ const DiffsView: React.FC = () => {
   const [filter, setFilter] = useState<DiffFilter>('open');
   const initial = params.get('dk');
   const [pick, setPick] = useState<DiffLine | null>(() => (initial ? w.diffs.find((d) => d.key === initial) ?? null : null));
-  const open = w.diffs.filter((d) => d.open);
-  const reasoned = w.diffs.filter((d) => d.requiresReason && !d.open);
+  // As the desktop's list: open, or closed but its payment not set off in Payables (both hold Verify).
+  const open = w.diffs.filter((d) => d.open || d.untied);
+  const reasoned = w.diffs.filter((d) => d.requiresReason && !d.open && !d.untied);
   const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie);
   const byStep = STEP_META.map((m) => ({ m, lines: shown.filter((d) => d.step === m.key) })).filter((g) => g.lines.length);
   const blockers = signoffBlockers(w);
@@ -288,6 +289,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
       {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
+      {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
       {d.bvp && !desk ? (
         <div role="radiogroup" aria-label="What happened to the difference" className="flex flex-col gap-1.5">
           <span className="text-[13px] font-medium">What happened to the difference</span>
