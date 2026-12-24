@@ -5,7 +5,9 @@
 // the books' RCM, Annexure-1, 4N tax against Table 9) closes only when its figures tie, or
 // when its remark comes with a disposition that says what happened to the difference:
 //   drc03       paid through DRC-03; stays out of GSTR-9, the remark names the DRC-03, and
-//               the DRC-03 must be in Payables as a set-off (else the line is "untied")
+//               the DRC-03 must be in Payables as a set-off (else the line is "untied"). RCM of this FY paid in
+//               the next FY's GSTR-3B is the same case (24 Dec 2026, Kunal): on an RCM line, and on the lines
+//               holding the year's whole tax, a 3.1(d) set-off of that GSTR-3B answers it as a DRC-03 does
 //   t10 / t11   declared / reduced in Table 10 / 11 (that table must hold a figure)
 //   wrong_row   reported in another row of Tables 4 / 5: Table 4 ties on value and tax (a move inside Table 4,
 //               e.g. an amendment the portal shows in 4K−4L), or Tables 4 + 5 tie on value with Table 4
@@ -165,6 +167,13 @@ export function drc03TaxOnce(lines: Array<{ key: string; tax: T4 }>, opts: { les
   return out;
 }
 
+/** "Paid through DRC-03" as it reads on a line the next FY's GSTR-3B can answer too (paidIn3bLine). */
+const DRC03_OR_3B: (typeof BVP_DISPOSITIONS)[number] = {
+  key: 'drc03',
+  label: 'Paid through DRC-03 / next FY GSTR-3B (RCM)',
+  hint: 'Stays out of GSTR-9. Say in the remark how it was paid, and record it in Payables as a set-off: the DRC-03, or, for RCM, the next FY\'s GSTR-3B (Table 3.1(d), with the filed copy).',
+};
+
 /** The dispositions offered on a line (the rest cannot close it). */
 export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   // Table 7 against 4B(1): more reversed in GSTR-9 than in the 3Bs is paid by DRC-03; less is nothing due.
@@ -179,13 +188,27 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
     if (d.key === 't10' || d.key === 't11' || d.key === 'wrong_row' || d.key === 'value_only' || d.key === 'paid_more') return !itc;
     return true;
-  });
+  }).map((d) => (d.key === 'drc03' && paidIn3bLine(key) ? DRC03_OR_3B : d));
 }
 
 export const BVP_LABEL: Record<BvpDisposition, string> = Object.fromEntries(BVP_DISPOSITIONS.map((d) => [d.key, d.label])) as Record<BvpDisposition, string>;
 
 /** The remark names the DRC-03 ("DRC-03", "DRC 03", "DRC03"). */
 export const namesDrc03 = (text: string | null | undefined): boolean => /\bdrc[\s-]?0?3\b/i.test(text ?? '');
+
+/** The remark names a GSTR-3B ("GSTR-3B", "GSTR 3B", "3B"). */
+export const namesGstr3b = (text: string | null | undefined): boolean => /\b(gstr[\s-]*)?3b\b/i.test(text ?? '');
+
+/**
+ * Lines whose "Paid through DRC-03" may be answered by the next FY's GSTR-3B instead (24 Dec 2026, Kunal): RCM, and
+ * the lines that hold the year's whole output tax with RCM in it (Annexure-1 payable vs paid, 4N vs Table 9). Outward
+ * tax paid in the next FY's GSTR-3B is Table 10 / 14, and ITC reversed there is Table 12, so their lines are not here.
+ */
+export const paidIn3bLine = (key: string | undefined): boolean => {
+  if (!key) return false;
+  const { part } = drc03View(key);
+  return part === 'rcm' || part === 'whole';
+};
 
 /** The line's step-by-step guide when a disposition cannot close it (null = it closes). */
 export interface BvpCheckInput {
@@ -257,6 +280,10 @@ export function bvpProblem(x: BvpCheckInput): string | null {
   switch (x.disposition) {
     case 'drc03':
       if (x.key === 'itc.7e4b1' && taxUp <= tol) return 'GSTR-9 reverses less than the GSTR-3Bs did. Correct 7E (or 7A2 / 7C / 7D) so Table 7 holds what 4B(1) reversed.';
+      if (paidIn3bLine(x.key)) {
+        return namesDrc03(x.text) || namesGstr3b(x.text) ? null
+          : 'The remark must say how the tax was paid: the DRC-03 (ARN, date and amount), or, for RCM, the next FY\'s GSTR-3B (month).';
+      }
       return namesDrc03(x.text) ? null : 'The remark must name the DRC-03 (ARN, date and amount).';
     case 't10':
       if (x.hasTaxable && x.diff.t < -tol) return 'Books are lower than the portal here; Table 10 adds supplies. Use Table 11.';

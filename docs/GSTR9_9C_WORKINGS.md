@@ -1256,7 +1256,7 @@ Such a line closes only when its figures tie (within the working's tolerance) or
 
 | Disposition | Closes when |
 | --- | --- |
-| Paid through DRC-03 | the remark names the DRC-03 (`DRC-03` / `DRC 03`); **DRC-03 stays out of GSTR-9** (the firm, 11 Dec 2026). The line is "untied" until Payables holds a DRC-03 set-off and nothing is left to set off |
+| Paid through DRC-03 | the remark names the DRC-03 (`DRC-03` / `DRC 03`); **DRC-03 stays out of GSTR-9** (the firm, 11 Dec 2026). The line is "untied" until Payables holds a DRC-03 set-off and nothing is left to set off. RCM paid in the next FY's GSTR-3B: §29 |
 | Declared in Table 10 / Reduced in Table 11 | books higher (10) / lower (11) and that table holds a figure |
 | Reported in another row | Table 4 ties on value and every tax head (a move inside Table 4), or Tables 4 and 5 together tie on value while Table 4 ties on tax (a supply in the wrong row). Since 15 Dec 2026 a tax difference left in Table 4 keeps it open. When Table 4 ties in total, the rows that still differ offset each other (typically the portal's original invoice in 4B and its GSTR-1 amendment in 4K−4L, while the books net it in 4B): picking "Reported in another row" on one of them fills a remark naming each row and Save reason closes them all together (`table4Offsets`; no separate button, Kunal 15 Dec 2026). Since 19 Dec 2026 (Kunal, V J Desai 4B −1,80,000 against 4K−4L +1,80,000) those offsetting rows close by themselves with that remark, status "Offset in Table 4", whatever was picked on them (a DRC-03 picked there is ignored and never reaches Payables); nothing to pick (`DiffLine.bvp.autoOffset`) |
 | Value only, no tax | every tax head within tolerance |
@@ -1739,3 +1739,25 @@ automatically removed for that difference."
   the message names what to check.
 - **History**: the revision history shows the earlier wording under "Reason removed automatically: its difference is solved".
 - Check: `node scripts/verify-gstr9-solved-reasons.mjs`.
+
+## 29. RCM paid in the next FY's GSTR-3B needs no DRC-03 (24 Dec 2026)
+
+Kunal, on a client whose March 2026 RCM was paid in the May 2026 GSTR-3B and recorded in Payables: "It should not
+block me here saying as DRC 03 not set off." The gate counted DRC-03 set-offs only, so a fully set-off Payables still
+held Verify.
+
+- **Position.** An RCM line (`rcm.*`), and the lines holding the year's whole output tax with RCM in it (Annexure-1
+  payable vs paid, 4N vs Table 9), closed as "Paid through DRC-03 / next FY GSTR-3B (RCM)" are tied by a GSTR-3B set-off
+  in Payables: output side, Table **3.1(d)**, a return period **after this FY**, filed copy on record. It must cover the
+  lines' tax on every head, each difference counted once (`drc03TaxOnce`), with no balance left in Payables. The tax
+  stays out of this GSTR-9, as a DRC-03 does.
+- **The remark** names the DRC-03 or the GSTR-3B (`namesGstr3b`). The status reads "Paid through next FY GSTR-3B".
+- **What still blocks**: tax not set off or set off in part; a GSTR-3B of this FY (already in Table 9); a set-off in
+  another table. Outward tax paid in the next FY's GSTR-3B stays "Declared in Table 10" with Table 14 (17 Dec 2026), and
+  ITC reversed there stays Table 12; the line says so.
+- **Counted once**: a 3.1(d) set-off that answers these lines does not also back Table 14.
+- **The reason per line** (`untiedReason`) is shown under each line that holds Verify, on the line's pop-over and on the
+  phone, in place of one sentence about DRC-03. The GSTR-9C JSON gate reads the same `untied`. The database gate reads
+  the count the app stamps at Verify and Lock, so no SQL.
+- Interest u/s 50 on tax paid late is not worked out here; check that the GSTR-3B carried it.
+- Check: `node scripts/verify-gstr9-books-portal.mjs`.

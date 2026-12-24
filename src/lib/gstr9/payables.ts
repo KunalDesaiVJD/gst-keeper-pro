@@ -74,7 +74,7 @@ export interface Drc03Filing {
 }
 
 /** What the engine needs of a set-off (live ones only). */
-export type SetOffLite = Pick<SetOff, 'side' | 'method' | 'tax'> & Partial<Pick<SetOff, 'gstr3bPeriod'>>;
+export type SetOffLite = Pick<SetOff, 'side' | 'method' | 'tax'> & Partial<Pick<SetOff, 'gstr3bPeriod' | 'gstr3bTable'>>;
 
 /**
  * A GSTR-3B set-off given in a return period after the working's FY ends (April of the next FY onwards):

@@ -444,5 +444,46 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('offset: not closed while Table 4 tax differs', line(wn, 'out.b2b').open, true);
 }
 
+// RCM paid in the next FY's GSTR-3B (24 Dec 2026, Kunal): March 2026 RCM 49,136.7525 a side in the books, paid in the
+// May 2026 GSTR-3B 3.1(d) and recorded in Payables. No DRC-03 exists; the RCM month and Annexure-1 payable vs paid are tied by it.
+{
+  const dr = D.emptyDocs();
+  const P4 = dr.portal.gstr9.table4;
+  P4.at = v(4772000, 0, 178950, 178950);
+  ['cgst', 'sgst'].forEach((h) => { dr.portal.gstr9.table9[h].payable = 178950; dr.portal.gstr9.table9[h].cash = 178950; });
+  dr.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-11-24T05:44:15Z', arn: null, filedDate: null };
+  dr.portal.monthMeta.mar = { source: 'as_filed_3b', status: 'Filed', arn: 'X', fetchedAt: '2026-12-21T10:03:04Z', filedDate: '2026-04-22' };
+  dr.sales.partA = [{ id: 'a', ledger: 'Flat advance', taxable: 4772000, rate: 7.5, igst: 0, cgst: 178950, sgst: null, cess: 0, category: 'at', supplyType: 'intra' }];
+  dr.rcm.categories = [{ id: 'r', name: 'Carting RCM', rate: 5, itcTable: 'none', supplyType: 'intra', months: { mar: { taxable: 1965470.1 } } }];
+  const cr = { ...ctx, noItcBuilder: true };
+  const by = (setOffs) => E.computeWorkings(dr, { ...cr, setOffs });
+  const so = (o) => ({ side: 'output', method: 'gstr3b', gstr3bPeriod: '05/2026', gstr3bTable: '3.1(d)', tax: { i: 0, c: 49136.76, s: 49136.76, x: 0 }, ...o });
+  const wr0 = by([]);
+  const J2 = (k, text) => { dr.justifications.lines[k] = { text, disposition: 'drc03', diffAt: line(wr0, k).diff, by: 'x', at: '2026-12-23T00:00:00Z' }; };
+  J2('rcm.mar', 'RCM has been paid');
+  J2('ann1.paid', 'RCM paid through GSTR 3B of May 2026');
+  is('RCM: the remark must say how it was paid', line(by([so()]), 'rcm.mar').open, true);
+  J2('rcm.mar', 'RCM has been paid through GSTR 3B of May 2026');
+  const held = (w) => E.signoffBlockers(w).filter((d) => ['rcm.mar', 'ann1.paid', 'pay.balance'].includes(d.key)).map((d) => d.key).join();
+  let wr = by([so()]);
+  is('RCM: next FY 3B 3.1(d) set-off ties both lines', held(wr), '');
+  is('RCM: counted in no untied line', wr.untiedCount, wr.openCount);
+  is('RCM: status names the GSTR-3B', E.diffStatus(line(wr, 'rcm.mar'), wr.tolerance).label, 'Paid through next FY GSTR-3B');
+  is('RCM: with no set-off all three hold', held(by([])), 'rcm.mar,ann1.paid,pay.balance');
+  is('RCM: a part set-off still holds', held(by([so({ tax: { i: 0, c: 40000, s: 40000, x: 0 } })])), 'rcm.mar,ann1.paid,pay.balance');
+  is('RCM: a GSTR-3B of this FY does not answer it', held(by([so({ gstr3bPeriod: '03/2026' })])), 'rcm.mar,ann1.paid');
+  is('RCM: a 3.1(a) set-off does not answer it', held(by([so({ gstr3bTable: '3.1(a)' })])), 'rcm.mar,ann1.paid');
+  is('RCM: the line says why', /Table 3\.1\(d\)/.test(E.untiedReason(line(by([so({ gstr3bTable: '3.1(a)' })]), 'rcm.mar'))), true);
+  is('RCM: a DRC-03 still answers it', held(by([so({ method: 'drc03', gstr3bPeriod: null, gstr3bTable: null })])), '');
+  // The same set-off never also stands for Table 14.
+  dr.gstr9.t10 = v(1000000, 0, 49136.76, 49136.76);
+  dr.gstr9.t14.cgst = { payable: 49136.76, paid: 49136.76 }; dr.gstr9.t14.sgst = { payable: 49136.76, paid: 49136.76 };
+  is('RCM: its 3B set-off does not back Table 14 too', line(by([so()]), 'g9.t14.drc03')?.open, true);
+  // Outward tax and ITC keep their own reasons.
+  is('outward line: a 3B alone is not a DRC-03', B.paidIn3bLine('out.b2c') || B.paidIn3bLine('dto.mar') || B.paidIn3bLine('itc.books'), false);
+  const wo3 = E.computeWorkings(docs, { ...ctx, setOffs: [so({ tax: { i: 0, c: 720, s: 720, x: 0 } })] });
+  is('outward line closed DRC-03 with only a 3B set-off is held', line(wo3, 'out.b2c').untied || line(wo3, 'out.b2c').open, true);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');
