@@ -945,7 +945,7 @@ export interface RemarkEffect {
 }
 
 /** What happened to a books-vs-portal difference (bvpRule.ts, 11 Dec 2026). */
-export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing' | 't12' | 't13' | 'lapsed' | 'rev3b' | 'prev6a1';
+export type BvpDisposition = 'drc03' | 't10' | 't11' | 'wrong_row' | 'value_only' | 'paid_more' | 'timing' | 't12' | 't13' | 'lapsed' | 'rev3b' | 'prev6a1' | 'prev_fy';
 
 export interface BvpSplitPart {
   disposition: BvpDisposition;

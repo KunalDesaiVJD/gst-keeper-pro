@@ -640,6 +640,11 @@ const PrevFyCard: React.FC = () => {
       <Note tone="position">
         {`Enter positive figures as the portal row holds them (a credit note too); they are taken off. Their tax stays in Table 9, which reports the tax paid in the returns filed during the FY, and the Table 4N vs Table 9 line adds it back. They belong to FY ${prevFyLabel}'s GSTR-9: Table 10 (or 11) if declared by 30 November, with the tax in its Table 14. If that GSTR-9 left them out (or they were declared after the cut-off), leave them in this year's Table 4 instead and say so in the remark, so they are reported once. Needs the duty Previous FY supplies in GSTR-9.`}
       </Note>
+      {g.inUse && g.leftOut && (
+        <Note tone="warn">
+          The portal had already left these supplies out: its own Table 4 tax is short of Table 9 (the GSTR-3Bs) by the tax typed here. Taking them off again removes this year&apos;s own supplies. Clear these figures; the 4N vs Table 9 line then carries the tax paid this year for FY {prevFyLabel} (&ldquo;Portal tax higher, nothing due&rdquo;).
+        </Note>
+      )}
       {apr && (Math.abs(n0(apr.taxable)) > 0.5 || Math.abs(n0(apr.nonGst)) > 0.5) && (
         <p className="text-[11px] text-muted-foreground">
           April GSTR-3B (where the previous FY&apos;s March supplies usually land): taxable {fmtMoney(n0(apr.taxable))}, tax {fmtMoney(aprTaxTotal)}, non-GST {fmtMoney(n0(apr.nonGst))}. Check it against the books of FY {prevFyLabel} before typing.
