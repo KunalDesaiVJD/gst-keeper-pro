@@ -21,6 +21,7 @@
 import type { Workings } from './engine';
 import type { Gstr9cDoc, RateWiseRow, Tax, ValTax } from './types';
 import { hsnCheck } from './hsnCheck';
+import { partVGap } from './c9Additional';
 
 export const GSTR9C_UTILITY_VERSION = '2.9';
 
@@ -497,13 +498,13 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
 
   // ------------------------------------------------------------ Table 11 (ValidateFunc_Table11) — every row, zero-filled
   const rate11: RateItem[] = T11_DESC.map(([k, desc]) => {
-    const r: Partial<RateWiseRow> = doc.t11?.[k as keyof Gstr9cDoc['t11']] ?? {};
+    const r: Partial<RateWiseRow> = W.t11.rows[k as keyof Gstr9cDoc['t11']] ?? {};
     const tv = amt('11', `11${k}`, r.t);
     const h = heads('11', `11${k}`, r);
     em13('11', `11${k}`, tv, h);
     return { tax_val: tv, ...h, desc };
   });
-  const row11 = (k: string) => heads('11', `11${k}`, doc.t11?.[k as keyof Gstr9cDoc['t11']]);
+  const row11 = (k: string) => heads('11', `11${k}`, W.t11.rows[k as keyof Gstr9cDoc['t11']]);
   const table11: Gstr9cAuditedData['table11'] = {
     rate: rate11, oth_ecom: row11('G2'), inter: row11('H'), late_fee: row11('I'), pen: row11('J'), oth: row11('K'),
   };
@@ -549,7 +550,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   };
 
   // ------------------------------------------------------------ Table 16 (ValidateFunc_Table16)
-  const t16 = doc.t16 ?? ({} as Gstr9cDoc['t16']);
+  const t16 = W.t16.rows;
   const table16: Gstr9cAuditedData['table16'] = {
     cgst: amt('16', '16A', t16.A), sgst: amt('16', '16B', t16.B), igst: amt('16', '16C', t16.C),
     cess: amt('16', '16D', t16.D), inter: amt('16', '16E', t16.E), pen: amt('16', '16F', t16.F),
@@ -567,6 +568,13 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
       taxPay.push({ val: v, igst: h.igst, cgst: h.cgst, sgst: h.sgst, cess: h.cess, desc });
     }
   });
+
+  // Part V is typed; the form reports there the liability Tables 11 and 16 found.
+  if (W.addAuto) {
+    const gap = partVGap(W, doc.partV);
+    const off = ([['c', 'Central tax'], ['s', 'State/UT tax'], ['i', 'Integrated tax'], ['x', 'Cess']] as const).filter(([h]) => Math.abs(gap[h]) > Math.max(tol, 0.05));
+    if (off.length) warn('V', 'ADDLIAB', `Part V does not agree with Tables 11 and 16: ${off.map(([h, l]) => `${l} ${gap[h] > 0 ? 'short' : 'over'} by ${Math.abs(gap[h]).toFixed(2)}`).join(', ')}.`);
+  }
 
   // ------------------------------------------------------------ Assemble, in the utility's order
   const audited: Gstr9cAuditedData = {

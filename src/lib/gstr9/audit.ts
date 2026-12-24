@@ -80,6 +80,7 @@ const KEY_LABEL: Record<string, string> = {
   a3AlreadyPaid: 'Annexure-3 · Already paid', a4: 'Annexure-4 (previous year)', side: 'Output / input',
   c8: 'Clause 8', c10: 'Clause 10', c11: 'Clause 11', c12: 'Clause 12', c13: 'Clause 13',
   prevYear8C: 'Previous year 8C', prevYearT14: 'Previous year Table 14', certification: 'Certification', partV: 'Part V',
+  t11Over: 'Table 11 (typed over)', t16Over: 'Table 16 (typed over)',
   itcTable: 'ITC table', r37: 'Rule 37', r37A: 'Rule 37A', r38: 'Rule 38', r39: 'Rule 39', r42: 'Rule 42', r43: 'Rule 43',
   s17_5: 'Section 17(5)', ineligible4D: 'Ineligible 4D', ineligible164: 'Ineligible u/s 16(4)', tran1: 'TRAN-I', tran2: 'TRAN-II',
   refundClaimed: 'Refund claimed', refundSanctioned: 'Refund sanctioned', refundRejected: 'Refund rejected', refundPending: 'Refund pending',

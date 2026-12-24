@@ -7,13 +7,14 @@ import { MatrixRow, MatrixTable, Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ReasonsBox, RefStrip } from './bits';
 import { FormGrid, G9SourceBadge } from './FormGrid';
+import { typedT16, writeT16, type Gstr9cT16AutoKey } from '@/lib/gstr9/c9Additional';
 import { rule4243Reason } from '@/lib/gstr9/rule4243Reasons';
 import type { Gstr9cDoc } from '@/lib/gstr9/types';
 import type { Workings } from '@/lib/gstr9/engine';
-import { C9_MATRIX_SCROLL, figs, FormHead, FormLine, g9Line, headsText, n0, TAX_HEADS, toTax, useGoToStep } from './formLines';
+import { amount, C9_MATRIX_SCROLL, figs, FormHead, FormLine, g9Line, headsText, n0, TAX_HEADS, toTax, useGoToStep } from './formLines';
 import { FigLink } from '../figure/FigLink';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
-import { c9Row, dutiesLye, expenseHead, g9T7J, itcTable13, purchasesNetItc, rule42Final } from './sourceTargets';
+import { c9Row, dutiesLye, expenseHead, g9T7J, itcTable13, payablesSide, purchasesNetItc } from './sourceTargets';
 
 const T12_LABEL = {
   A: 'ITC availed as per audited annual financial statement / books of account',
@@ -235,52 +236,63 @@ export const Table14Card: React.FC = () => {
 
 /** Part IV — Table 16: tax payable on the un-reconciled ITC. */
 export const Table16Card: React.FC = () => {
-  const { docs, workings, update, readOnly } = useWorkspace();
+  const { docs, workings } = useWorkspace();
   const C = docs.gstr9c;
   const W = workings.gstr9c;
-  const r4243 = useMemo(() => reasonOf(workings), [workings]);
-  const fill16 = () => update('gstr9c', (d: Gstr9cDoc) => ({ ...d, t16: { ...d.t16, ...r4243.t16 } }));
 
   const t16Lines = useMemo<FormLine[]>(
     () =>
-      GSTR9C_T16_KEYS.map((k) => ({
-        id: k,
-        code: `16${k}`,
-        label: T16_LABEL[k],
-        mode: 'typed' as const,
-        heads: ['t' as const],
-        stored: { t: n0(C.t16?.[k]) },
-        fKey: `t16.${k}`,
-        write: (d, v) => ({ ...d, t16: { ...d.t16, [k]: n0(v?.t) } }),
-        // B (State/UT tax) is the Central tax figure: locked, entered through A.
-        ...(k === 'B' ? { follows: 'A' } : {}),
-      })),
-    [C.t16],
+      GSTR9C_T16_KEYS.map((k): FormLine => {
+        const base = {
+          id: k, code: `16${k}`, label: T16_LABEL[k], heads: ['t' as const], fKey: `t16.${k}`,
+          // B (State/UT tax) is the Central tax figure: locked, entered through A.
+          ...(k === 'B' ? { follows: 'A' } : {}),
+        };
+        if (!W.addAuto || k === 'F') {
+          return {
+            ...base,
+            mode: 'typed',
+            stored: { t: n0(C.t16?.[k]) },
+            write: (d, v) => ({ ...d, t16: { ...d.t16, [k]: n0(v?.t) } }),
+            ...(W.addAuto ? { source: 'Typed', sourceTitle: 'Payables works no penalty; type it if any is due' } : {}),
+          };
+        }
+        const key = k as Gstr9cT16AutoKey;
+        return {
+          ...base,
+          mode: 'override',
+          stored: amount(typedT16(C, key)),
+          def: { t: W.t16.auto[key] },
+          write: (d, v) => writeT16(d, key, v ? n0(v.t) : null),
+          link: payablesSide('input'),
+          source: 'Payables',
+          sourceTitle: k === 'E'
+            ? 'Interest u/s 50 that Payables carries on the ITC to pay back (all heads), less set-offs above the tax'
+            : 'ITC Payables shows to be paid back, less what a DRC-03 or a GSTR-3B already set off',
+        };
+      }),
+    [C, W.addAuto, W.t16],
   );
 
   return (
     <SectionCard
       title="Table 16 · Tax payable on un-reconciled difference in ITC"
-      description="Due to the reasons in Tables 13 and 15. Typed."
+      description={W.addAuto
+        ? 'Due to the reasons in Tables 13 and 15. Filled from Payables: ITC to be paid back and not yet set off, with the interest worked there.'
+        : 'Due to the reasons in Tables 13 and 15. Typed.'}
       excelRef="9C utility PT IV (16)"
     >
       <RefStrip
         items={[
           { label: '12F un-reconciled ITC', value: <FigLink to={c9Row('12', 'F')}>{headsText(W.t12.F)}</FigLink> },
           { label: '14T un-reconciled ITC', value: <FigLink to={c9Row('14', 'T')}>{headsText(W.t14.T)}</FigLink> },
+          ...(W.addAuto ? [
+            { label: 'ITC and interest payable', value: <FigLink to={payablesSide('input')}>{headsText(W.t16.payable)}</FigLink> },
+            { label: 'Set off', value: <FigLink to={payablesSide('input')}>{headsText(W.t16.setOff)}</FigLink> },
+          ] : []),
         ]}
       />
       <FormGrid label="GSTR-9C Table 16" lines={t16Lines} heads={['t']} headLabels={{ t: 'Amount payable (₹)' }} labelWidth={220} />
-      {r4243.hasPayable && (
-        <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
-          Rule 42/43 still to reverse:{' '}
-          <FigLink to={rule42Final('pay')}>{fmtMoney((r4243.t16.A ?? 0) + (r4243.t16.B ?? 0) + (r4243.t16.C ?? 0) + (r4243.t16.D ?? 0))}</FigLink> with interest{' '}
-          <FigLink to={rule42Final('int')}>{fmtMoney(r4243.t16.E ?? 0)}</FigLink>
-          {!readOnly && (
-            <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={fill16}>Fill 16A to 16E from Rule 42/43</Button>
-          )}
-        </div>
-      )}
     </SectionCard>
   );
 };

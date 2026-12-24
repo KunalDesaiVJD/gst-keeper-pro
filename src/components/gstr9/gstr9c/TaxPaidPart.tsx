@@ -16,7 +16,8 @@ import { useWorkspace } from '../WorkspaceContext';
 import { ReasonsBox, RefStrip } from './bits';
 import { FormGrid } from './FormGrid';
 import { FigLink } from '../figure/FigLink';
-import { c9Row, g9T9Paid, rcmPartB, salesPartA } from './sourceTargets';
+import { c9Row, g9T9Paid, payablesSide, rcmPartB, salesPartA } from './sourceTargets';
+import { typedT11, writeT11, type Gstr9cT11AutoKey } from '@/lib/gstr9/c9Additional';
 import { C9_GRID_MAX_H, columnTotals, figs, FORM_HEADS, FormLine, g9Line, headsText, n0, TAX_HEADS, toRateRow, toTax, useGoToStep } from './formLines';
 
 const T9_LABEL: Record<Gstr9cT9RateKey | Gstr9cT9OtherKey | 'P' | 'Q' | 'R', string> = {
@@ -84,6 +85,7 @@ const T11_LABEL: Record<Gstr9cT11Key, string> = {
   K: 'Others',
 };
 const T11_TAX_ONLY: Gstr9cT11Key[] = ['H', 'I', 'J', 'K'];
+const TAX_KEYS = ['i', 'c', 's', 'x'] as const;
 
 
 /** Part III — Tables 9 and 10: rate-wise liability and amount payable. */
@@ -188,23 +190,42 @@ export const Table11Card: React.FC = () => {
 
   const t11Lines = useMemo<FormLine[]>(
     () =>
-      GSTR9C_T11_KEYS.map((k) => ({
-        id: k,
-        code: `11${k}`,
-        label: T11_LABEL[k],
-        mode: 'typed' as const,
-        heads: T11_TAX_ONLY.includes(k) ? TAX_HEADS : FORM_HEADS,
-        stored: figs(C.t11?.[k]) ?? {},
-        fKey: `t11.${k}`,
-        write: (d, v) => ({ ...d, t11: { ...d.t11, [k]: toRateRow(v ?? {}) } }),
-      })),
-    [C.t11],
+      GSTR9C_T11_KEYS.map((k): FormLine => {
+        const base = { id: k, code: `11${k}`, label: T11_LABEL[k], heads: T11_TAX_ONLY.includes(k) ? TAX_HEADS : FORM_HEADS, fKey: `t11.${k}` };
+        if (!W.addAuto || T11_TAX_ONLY.includes(k)) {
+          return {
+            ...base,
+            mode: 'typed',
+            stored: figs(C.t11?.[k]) ?? {},
+            write: (d, v) => ({ ...d, t11: { ...d.t11, [k]: toRateRow(v ?? {}) } }),
+            ...(W.addAuto ? { source: 'Typed', sourceTitle: 'Payables works no interest, late fee or penalty on this tax; type it if any is due' } : {}),
+          };
+        }
+        const key = k as Gstr9cT11AutoKey;
+        const untraced = k === 'G1' && TAX_KEYS.some((h) => W.t11.untraced[h] > 0.004);
+        return {
+          ...base,
+          mode: 'override',
+          stored: figs(typedT11(C, key)),
+          def: figs(W.t11.auto[key]) ?? {},
+          write: (d, v) => writeT11(d, key, v ? toRateRow(v) : null),
+          link: payablesSide('output'),
+          source: untraced ? 'Rate not traced' : 'Payables',
+          sourceTitle: untraced
+            ? 'Unpaid output tax whose rate the books do not show; type it at its own rate, with its value'
+            : 'Output tax Payables shows payable, less what a DRC-03 or a GSTR-3B already set off',
+        };
+      }),
+    [C, W.addAuto, W.t11],
   );
+  const nil = W.addAuto && !TAX_KEYS.some((h) => W.t11.unpaid[h] > 0.004);
 
   return (
     <SectionCard
       title="Table 11 · Additional amount payable but not paid"
-      description="Due to the reasons in Tables 6, 8 and 10 — to be paid through cash. Typed."
+      description={W.addAuto
+        ? 'Due to the reasons in Tables 6, 8 and 10, to be paid through cash. Filled from Payables: output tax found payable and not yet set off.'
+        : 'Due to the reasons in Tables 6, 8 and 10, to be paid through cash. Typed.'}
       excelRef="9C utility PT III (11)"
     >
       <RefStrip
@@ -212,8 +233,18 @@ export const Table11Card: React.FC = () => {
           { label: '5R un-reconciled turnover', value: <FigLink to={c9Row('5', 'R', 't')}>{fmtMoney(W.t5.R)}</FigLink> },
           { label: '7G un-reconciled taxable turnover', value: <FigLink to={c9Row('7', 'G', 't')}>{fmtMoney(W.t7.G)}</FigLink> },
           { label: '9R un-reconciled payment', value: <FigLink to={c9Row('9', 'R')}>{headsText(W.t9.R)}</FigLink> },
+          ...(W.addAuto ? [
+            { label: 'Output tax payable', value: <FigLink to={payablesSide('output')}>{headsText(W.t11.payable)}</FigLink> },
+            { label: 'Set off', value: <FigLink to={payablesSide('output')}>{headsText(W.t11.setOff)}</FigLink> },
+          ] : []),
         ]}
       />
+      {nil && (Math.abs(W.t5.R) >= 0.005 || Math.abs(W.t7.G) >= 0.005) && (
+        <Note>
+          Nil: Payables shows no unpaid output tax. A turnover difference in 5R or 7G is not taxed by itself. If it is a taxable supply, enter it as a
+          supply left out (Outward reco › Additional liability) or in Annexure-3 row 4, and its tax comes here.
+        </Note>
+      )}
       <FormGrid
         label="GSTR-9C Table 11"
         lines={t11Lines}

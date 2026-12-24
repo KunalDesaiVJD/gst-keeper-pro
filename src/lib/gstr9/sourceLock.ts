@@ -9,7 +9,8 @@
 //    override field that stays null while the filled-in figure is used.
 //
 // The database enforces the same list (annual_return_docs_source_lock in
-// supabase/migrations/20261223150000_annual_return_source_duty.sql) by the same
+// supabase/migrations/20261223150000_annual_return_source_duty.sql, the list in
+// 20261224150000_annual_return_9c_t11_t16.sql) by the same
 // duty of the signed-in person; keep the two in step.
 
 import type { AnnualReturnDocs, DocKey } from './types';
@@ -24,7 +25,7 @@ export const LOCKED_FIELDS: Partial<Record<DocKey, readonly string[]>> = {
   portal: ['manual', 'f'],
   gstr9: ['t6A1', 't6G', 't7.s17_5', 't9Payable', 'r42.final7C', 'r42.final7D'],
   annexures: ['a3ExcessItc'],
-  gstr9c: ['t5A', 't5OCg', 't5Q', 't7', 't7F', 't9', 't9Q', 't12A', 't12B', 't12C'],
+  gstr9c: ['t5A', 't5OCg', 't5Q', 't7', 't7F', 't9', 't9Q', 't11Over', 't12A', 't12B', 't12C', 't16Over'],
   notice: ['deemedSupplies', 'unreturnedGoods', 'pendingDemands', 'prevYear8C', 'ineligible4D', 'itcUsed4A5', 'reversed4B2'],
 };
 
