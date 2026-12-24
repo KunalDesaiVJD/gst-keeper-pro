@@ -354,7 +354,7 @@ const asset = (o) => ({
   eq('21 legacy year E keeps 5F', w.r42.annual.e, 720000);
 }
 
-// 19. GSTR-9C Table 13 / 16 from the working: plain characters only, payable to 16.
+// 19. GSTR-9C Table 13 from the working: plain characters only; Table 16 carries what is payable.
 {
   const d = year();
   const w = E.computeWorkings(d, ctx);
@@ -362,8 +362,9 @@ const asset = (o) => ({
     interest42: w.r42.interest, interest43: w.r43.interest, postingPeriod: w.r42.postingPeriod, builderR42: { i: 0, c: 10, s: 10, x: 0 }, builderR43: { i: 0, c: 0, s: 0, x: 0 } });
   is('19 reason lines', r.lines.length, 3);
   is('19 every line in the utility charset', r.lines.every((l) => J.REASON_CHARS_REGEX.test(l)), true);
-  eq('19 16A = CGST still due', r.t16.A, w.r42.payable.c);
-  eq('19 16E = interest', r.t16.E, Math.round((w.r42.interest.i + w.r42.interest.c + w.r42.interest.s + w.r42.interest.x) * 100) / 100);
+  is('19 payable', r.hasPayable, true);
+  eq('19 16A = CGST still due on Payables, Rule 42 included', w.gstr9c.t16.rows.A, w.payables.input.balance.c - w.r42.interest.c);
+  eq('19 16E = interest', w.gstr9c.t16.rows.E, Math.round((w.r42.interest.i + w.r42.interest.c + w.r42.interest.s + w.r42.interest.x) * 100) / 100);
   is('19 off: nothing', RS.rule4243Reason({ ...r, on: false, financialYear: FY, t7C: w.g9.t7.C, t7D: w.g9.t7.D, payable42: w.r42.payable, payable43: w.r43.payable, interest42: w.r42.interest, interest43: w.r43.interest, postingPeriod: '09/2025', builderR42: w.g9.t7.C, builderR43: w.g9.t7.D }).lines.length, 0);
 }
 

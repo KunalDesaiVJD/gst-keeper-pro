@@ -231,9 +231,9 @@ export const payableComponent = (side: 'output' | 'input', key: string, h?: TaxH
     case 'r43': return rule43Year('short');
     case 'r43Interest': return rule43Year('int');
     case 'cg186': return side === 'input' ? salesCg() : undefined;
-    case 'c11': return { step: 'gstr9c', tab: { gstr9ctab: 'liability' }, label: 'GSTR-9C › Table 11' };
+    case 'c11': return { step: 'gstr9c', tab: { gstr9ctab: '11' }, label: 'GSTR-9C › Table 11' };
     case 'drc03Bvp': return { step: 'review', label: 'Review › Differences (lines closed as Paid through DRC-03)' };
-    case 'c16': return { step: 'gstr9c', tab: { gstr9ctab: 'liability' }, label: 'GSTR-9C › Table 16' };
+    case 'c16': return { step: 'gstr9c', tab: { gstr9ctab: '16' }, label: 'GSTR-9C › Table 16' };
     case 'r86b':
     case 'r86bInterest': return { step: 'gstr9', tab: { gstr9tab: '9' }, label: 'GSTR-9 › Table 9 › Rule 86B' };
     default: return undefined;

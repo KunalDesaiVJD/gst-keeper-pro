@@ -837,14 +837,20 @@ export interface Gstr9cDoc {
   /** 9Q override — null = the GSTR-9 as filed (Table 9 + 14 paid), else the working's. */
   t9Q: Tax | null;
   t10Reasons: string;
+  /** 11H to 11K typed. The rate rows are filled from Payables (c9Additional.ts); a figure here is one typed before 24 Dec 2026. */
   t11: Record<Gstr9cT11Key, RateWiseRow>;
+  /** Table 11 rate rows typed over the working (absent = filled from Payables). */
+  t11Over?: Partial<Record<Gstr9cT11Key, RateWiseRow>> | null;
   /** 12A/12B/12C overrides — null = books NET ITC / Last Year Effect / Table 13. */
   t12A: Tax | null;
   t12B: Tax | null;
   t12C: Tax | null;
   t13Reasons: string;
   t15Reasons: string;
+  /** 16F typed. 16A to 16E are filled from Payables (c9Additional.ts); a figure here is one typed before 24 Dec 2026. */
   t16: Record<Gstr9cT16Key, number>;
+  /** 16A to 16E typed over the working (absent = filled from Payables). */
+  t16Over?: Partial<Record<Gstr9cT16Key, number>> | null;
   partV: Record<Gstr9cPartVKey, RateWiseRow>;
   /** Home sheet of the 9C utility: "Name of Act, if you are liable to audit under any Act" (at most 30 characters; JSON `act_name`). */
   actName: string;
@@ -1134,6 +1140,8 @@ export interface WorkspaceContext {
   r86bRefunds?: import('./rule86b').R86bRefund[];
   /** Locked before R86B_FROM (payables.ts): no Rule 86B check, as when it was reviewed. */
   r86bLegacy?: boolean;
+  /** Locked before C9_AUTO_FROM (c9Additional.ts): GSTR-9C Tables 11 and 16 stay as typed. */
+  c9AutoLegacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */
   woffLegacy?: boolean;
   /** Builder on the PARTIAL_ITC scheme: Rules 42 / 43 go by carpet area (builderCarpet.ts). */

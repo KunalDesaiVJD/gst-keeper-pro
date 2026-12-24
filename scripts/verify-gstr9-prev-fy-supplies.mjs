@@ -116,7 +116,7 @@ is('a holder of the duty may', rl(['edit_annual_prior_fy_supplies']).length, 0);
 is('the GSTR-1A duty alone may not', rl(['edit_annual_gstr1a_effect']).includes('prevFy'), true);
 is('someone without it may not', rl([]).includes('prevFy'), true);
 
-// "Previous FY supply" as the reason of a books-vs-GSTR-9 line (24 Dec 2026, §30). An FY 2024-25 invoice of 21,466
+// "Previous FY supply" as the reason of a books-vs-GSTR-9 line (24 Dec 2026, §31). An FY 2024-25 invoice of 21,466
 // (IGST 3,864) paid in the October 2025 GSTR-3B; books for the year 8,00,000 (IGST 1,44,000) on 4B.
 {
   const run = ({ books, portal, igst3B, off, line, row = 'b2b' }) => {

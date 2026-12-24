@@ -67,6 +67,8 @@ Tables 5, 7, 11, 12, 14 (its three totals), 16 always; a reasons table only with
 
 Warnings (the file is still written):
 
+- **ADDLIAB** (warning, ours): Part V differs from Tables 11 and 16, which the working fills from Payables
+  (`docs/GSTR9_9C_WORKINGS.md` §30).
 - **EM13 / EM14**: tax with a nil taxable value (Tables 9, 11, Part V) or ITC with a
   nil value (Table 14). The utility stops only on a *blank* cell and accepts 0; a
   figure in this app is never blank.

@@ -15,7 +15,6 @@ import {
   Gstr9ManualDoc,
   HsnRow,
   GSTR9C_T5_KEYS,
-  GSTR9C_T11_KEYS,
   GSTR9C_T5_SUB,
   GSTR9C_T9_OTHER_KEYS,
   GSTR9C_T9_RATE_KEYS,
@@ -59,6 +58,7 @@ import { normalizeBuilderAdv, rollForward, type BuilderRollForward } from './bui
 import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule86B, type Rule86BResult } from './rule86b';
 import { fmtDay, type InterestLine } from './interest50';
+import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9Additional } from './c9Additional';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
@@ -621,6 +621,11 @@ export interface Workings {
       Q: Tax;
       R: Tax;
     };
+    /** Tables 11 and 16: typed over, else filled with what Payables shows unpaid (c9Additional.ts). */
+    t11: C9Additional['t11'];
+    t16: C9Additional['t16'];
+    /** Tables 11 and 16 are filled by the working (false: GSTR-9 only, or locked before C9_AUTO_FROM). */
+    addAuto: boolean;
     t12: { A: Tax; B: Tax; C: Tax; D: Tax; E: Tax; F: Tax };
     t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax };
     /** The computed value of every "computed unless typed" 9C cell, whether or not it is overridden. */
@@ -1438,14 +1443,19 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // the un-reconciled ITC, the same as Annexure-3 row 3: only what the 9C declares above those rows is added,
   // so nothing is counted twice. Workings locked before BVP_FROM keep the earlier register.
   const c9cOn = !ctx.no9c && !ctx.bvpLegacy;
-  const c11Tax = c9cOn ? addT(...GSTR9C_T11_KEYS.map((k) => taxOf(docs.gstr9c.t11?.[k] ?? val()))) : tax();
-  const c16 = docs.gstr9c.t16;
-  const c16Tax = c9cOn && c16 ? tax(num(c16.C), num(c16.A), num(c16.B), num(c16.D)) : tax();
-  const c11Extra = maxT0(subT(c11Tax, maxT0(ann1PayDiff)));
-  const c16Extra = maxT0(subT(c16Tax, maxT0(excessItc)));
+  // Only what a person typed counts here: the rows the working fills come from this register (c9Additional.ts).
+  // A row typed over starts from this register, so it is measured against the side's whole tax (RCM, Rule 42 / 43
+  // and the rest), not against clause 9 / row 3 alone, or the same tax would be counted twice (24 Dec 2026).
+  const c11Tax = c9cOn ? addT(...T11_AUTO_KEYS.map((k) => taxOf(typedT11(docs.gstr9c, k) ?? val()))) : tax();
+  const c11Other = c9cOn ? addT(...(['H', 'I', 'J', 'K'] as const).map((k) => taxOf(docs.gstr9c.t11?.[k] ?? val()))) : tax();
+  const c16 = Object.fromEntries(T16_AUTO_KEYS.map((k) => [k, typedT16(docs.gstr9c, k) ?? 0]));
+  const c16Tax = c9cOn ? tax(c16.C, c16.A, c16.B, c16.D) : tax();
+  const c11Extra = ctx.c9AutoLegacy
+    ? maxT0(subT(addT(c11Tax, c11Other), maxT0(ann1PayDiff)))
+    : addT(maxT0(subT(c11Tax, maxT0(addT(ann1PayDiff, rcmToPay, otherOf('output'))))), c11Other);
   const outputComponents: PayableSideWorking['components'] = [
     { key: 'clause9', label: 'Clause 9 difference — tax payable as per books less paid in GSTR-9 Table 9 (Annexure-3 row 1)', value: ann1PayDiff },
-    ...(isNonZeroT(c11Extra) ? [{ key: 'c11', label: 'GSTR-9C Table 11: additional tax payable above the clause 9 difference', value: c11Extra }] : []),
+    ...(isNonZeroT(c11Extra) ? [{ key: 'c11', label: 'GSTR-9C Table 11: additional tax payable above what this side already carries', value: c11Extra }] : []),
     { key: 'rcm', label: 'RCM to be paid (Annexure-3 row 2)', value: rcmToPay },
     { key: 'other', label: 'Other payments — output (Annexure-3 row 4)', value: otherOf('output') },
   ];
@@ -1499,7 +1509,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const woffOn = !ctx.woffLegacy && !ctx.noItcBuilder;
   const inputComponents: PayableSideWorking['components'] = [
     { key: 'excessItc', label: 'Excess ITC claimed as per reconciliation (Annexure-3 row 3)', value: excessItc },
-    ...(isNonZeroT(c16Extra) ? [{ key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above Annexure-3 row 3', value: c16Extra }] : []),
     { key: 'other', label: 'Other payments — input (Annexure-3 row 4)', value: otherOf('input') },
     ...(r42Carried ? [
       { key: 'r42', label: 'Rule 42 reversal still due: final for the year less reversed in the GSTR-3Bs', value: r42.payable },
@@ -1528,6 +1537,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ? [{ key: 'woffInterest', label: 'Interest u/s 50 on the write-off ITC (from availment to reversal or payment)', value: writeOff.interest, lines: writeOff.interestLines }]
       : []),
   ];
+  const c16Extra = maxT0(subT(c16Tax, maxT0(ctx.c9AutoLegacy ? excessItc
+    : addT(...inputComponents.filter((c) => !/Interest$/.test(c.key)).map((c) => c.value)))));
+  if (isNonZeroT(c16Extra)) {
+    inputComponents.splice(1, 0, { key: 'c16', label: 'GSTR-9C Table 16: additional liability for ITC not reconciled, above what this side already carries', value: c16Extra });
+  }
   let payInput = payableSide('input', inputComponents);
   let alreadyPaid = addT(payOutput.setOff, payInput.setOff);
   // Annexure-3 is the same register as Payables: the same lines (Rule 42 / 43 and their interest included),
@@ -2378,6 +2392,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   });
 
+  // GSTR-9C Tables 11 and 16 (24 Dec 2026): what Payables still shows unpaid, output side and input side.
+  const c9Add = c9Additional({
+    doc: C,
+    on: !ctx.no9c && !ctx.c9AutoLegacy,
+    output: payOutput,
+    input: payInput,
+    t9Rows: c9rows,
+    lines: [rcmDiff, ...outwardRows.map((r) => (r.subtract ? subV(val(), r.diff) : r.diff))],
+  });
+
   const stepOpen = {
     overview: 0, portal: 0, sales: 0, purchases: 0, duties: 0, rcm: 0, outward: 0, itc: 0,
     annexures: 0, gstr9: 0, gstr9c: 0, notice: 0, review: 0, payables: 0,
@@ -2463,6 +2487,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       builderAdv,
       t7: c7,
       t9: { rows: c9rows, derived: c9derived, source: t9Source, P: c9P, Q: c9Q, R: c9R },
+      t11: c9Add.t11,
+      t16: c9Add.t16,
+      addAuto: c9Add.on,
       t12: { A: c12A, B: c12B, C: c12C, D: c12D, E: c12E, F: c12F },
       t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },
       g9Tie: {

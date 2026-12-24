@@ -36,6 +36,7 @@ import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff
 import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGoods';
 import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
 import { fmtDay, type InterestLine } from '../interest50';
+import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { REVIEW_CHECKLIST, ROLE_LABEL } from '../signoff';
@@ -1910,13 +1911,15 @@ function gstr9c(c: Ctx): WorkingPaper {
   const t11 = p.table([['No.', 'Description', ...V_HEAD]], { keyCols: 2 });
   const sum11: ValTax = { t: 0, i: 0, c: 0, s: 0, x: 0 };
   GSTR9C_T11_KEYS.forEach((k) => {
-    const r: RateWiseRow | undefined = C.t11?.[k];
+    const r: RateWiseRow = W.t11.rows[k];
+    const filled = W.addAuto && (T11_AUTO_KEYS as string[]).includes(k) && !(W.t11.typed as string[]).includes(k);
     const taxOnly = T11_TAX_ONLY.includes(k);
     if (!taxOnly) sum11.t += n0(r?.t);
     (['i', 'c', 's', 'x'] as const).forEach((h) => { sum11[h] += n0(r?.[h]); });
-    t11.data(`11${k}`, T11_LABEL[k], ...vt(r, 'typed', !taxOnly));
+    t11.data(`11${k}`, T11_LABEL[k], ...vt(r, filled ? undefined : 'typed', !taxOnly));
   });
   t11.total('', 'Total', ...vt(sum11));
+  if (W.addAuto) p.note(`Tables 11 and 16 carry what Payables shows payable and not yet paid. Output side: found payable ${fmtHeads(W.t11.payable)}; set off ${fmtHeads(W.t11.setOff)}. Input side, with interest: found payable ${fmtHeads(W.t16.payable)}; set off ${fmtHeads(W.t16.setOff)}.${Object.values(W.t11.untraced).some((v) => v > 0.004) ? ` In Others percent because the books do not show its rate: ${fmtHeads(W.t11.untraced)}.` : ''}`);
 
   p.h2('Pt. IV   Reconciliation of Input Tax Credit (ITC)');
   p.h3('Reconciliation of net input tax credit (ITC)', '12');
@@ -1943,7 +1946,7 @@ function gstr9c(c: Ctx): WorkingPaper {
 
   p.h3('Tax payable on un-reconciled difference in ITC (due to reasons specified in Tables 13 and 15 above)', '16');
   const t16 = p.table([['No.', 'Description', 'Amount payable']], { keyCols: 2 });
-  GSTR9C_T16_KEYS.forEach((k) => t16.data(`16${k}`, T16_LABEL[k], amt(n0(C.t16?.[k]), 'typed')));
+  GSTR9C_T16_KEYS.forEach((k) => t16.data(`16${k}`, T16_LABEL[k], amt(W.t16.rows[k], W.addAuto && k !== 'F' && !(W.t16.typed as string[]).includes(k) ? undefined : 'typed')));
 
   p.h2('Pt. V   Additional liability due to non-reconciliation');
   const pv = p.table([['No.', 'Description', ...V_HEAD]], { keyCols: 2 });
