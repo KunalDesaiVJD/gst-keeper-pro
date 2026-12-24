@@ -7,7 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
-import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, splitOf, table4Offsets } from './bvpRule';
+import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -42,6 +42,7 @@ import {
   PrevFyT4Key,
   PrevFyT5Key,
   PREV_FY_T4_KEYS,
+  T4_KEYS,
   PREV_FY_T5_KEYS,
   TABLE9_HEADS,
   Table9Head,
@@ -490,7 +491,11 @@ export interface Workings {
      * Supplies of an earlier FY declared in this FY's returns, taken off the portal's Tables 4 and 5
      * (t4 / t5Portal / t5PortalTotals are net of it; §6 position 49). Table 9 keeps their tax.
      */
-    prevFy: { inUse: boolean; t4: Record<PrevFyT4Key, ValTax>; t5: Record<PrevFyT5Key, number>; tax: Tax };
+    prevFy: {
+      inUse: boolean; t4: Record<PrevFyT4Key, ValTax>; t5: Record<PrevFyT5Key, number>; tax: Tax;
+      /** The portal's Table 4 had left them out by itself, so the entry should be cleared (bvpRule.ts prevFyLeftOut). */
+      leftOut: boolean;
+    };
     /** This FY's supplies left out of GSTR-1 / 3B, declared in Table 4 and Table 9 payable (§6 position 50). */
     addl: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
@@ -1000,6 +1005,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const pyTax = subT(addT(...PREV_FY_T4_KEYS.filter((k) => k !== 'cr_nt' && k !== 'amd_neg').map((k) => taxOf(py4[k]))), taxOf(py4.cr_nt), taxOf(py4.amd_neg));
   const T4: Record<T4Key, ValTax> = { ...P.gstr9.table4 };
   G1A_T4_KEYS.forEach((k) => { T4[k] = addV(P.gstr9.table4[k], g1a4[k]); });
+  // Did the portal's Table 4 (with the GSTR-1A effect, before this entry) carry them at all? Its tax against Table 9's.
+  const t4PortalTax = subT(addT(...T4_KEYS.filter((k) => k !== 'cr_nt' && k !== 'amd_neg').map((k) => taxOf(T4[k]))), taxOf(T4.cr_nt), taxOf(T4.amd_neg));
+  const p9 = P.gstr9.table9;
+  const pyLeftOut = prevFyLeftOut(pyTax, t4PortalTax, tax(num(p9.igst.payable), num(p9.cgst.payable), num(p9.sgst.payable), num(p9.cess.payable)), tol);
   PREV_FY_T4_KEYS.forEach((k) => { T4[k] = subV(T4[k], py4[k]); });
   // POSITION (§6 position 50, 17 Dec 2026, Kunal): a supply of the year the GSTR-1 / 3B never declared may be declared
   // in GSTR-9 Table 4 (the form's note on Part II), its tax paid by DRC-03. Added to Table 4 here and to Table 9's
@@ -1700,6 +1709,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const rev3bByKey: Record<string, Tax> = {};
   /** ITC month lines: 6A1 left for a "Previous FY ITC claimed this year" disposition after earlier months (filled with the dti lines). */
   const prev6a1ByKey: Record<string, Tax> = {};
+  /** Table 4 / 5 rows: what Previous FY supplies took off, as it moves books − return (a "Previous FY supply" disposition). */
+  const prevFyByKey: Record<string, { off: ValTax; leftOut: boolean }> = {};
+  if (pyInUse && gstr9Present) {
+    const put = (key: string, off: ValTax) => { if (isNonZeroV(off)) prevFyByKey[key] = { off, leftOut: pyLeftOut }; };
+    G1A_T4_KEYS.forEach((k) => put(`out.${k}`, py4[k]));
+    put('out.amd', subV(py4.amd_pos, py4.amd_neg));
+    ([['5A', 'zero_rtd'], ['5B', 'sez'], ['5D', 'exmt'], ['5E', 'nil'], ['5F', 'non_gst'], ['5H', 'cr_nt'], ['5J', 'amd_pos'], ['5K', 'amd_neg']] as Array<[string, PrevFyT5Key]>)
+      .forEach(([code, k]) => { if (Math.abs(py5[k]) > 0.004) prevFyByKey[`g9.t5.${code}`] = { off: val(py5[k]), leftOut: false }; });
+  }
   /** The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
    *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
   const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => {
@@ -1714,7 +1732,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     const base = {
       key, text, hasTax: true, hasTaxable, tol,
-      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, yearDiff: null,
+      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, prevFy: prevFyByKey[key], yearDiff: null,
     };
     if (split && split.some((p) => p.disposition === 'timing')) {
       const own = partDiffs(jb, diff).filter((p) => p.disposition !== 'timing');
@@ -1797,7 +1815,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff,
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, prevFy: prevFyByKey[key],
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
         : null;
@@ -2408,7 +2426,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
-      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
+      t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax, leftOut: pyLeftOut }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,

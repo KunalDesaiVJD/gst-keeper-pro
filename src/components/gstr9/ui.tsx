@@ -16,14 +16,14 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { diffStatus, G9_PROVISIONAL_NOTE, untiedReason } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_LABEL, bvpDispositionsFor, dispositionOf, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
 import { G9TieGuideView } from './gstr9c/G9TieGuide';
 import { isG9TieKey } from '@/lib/gstr9/g9TieGuide';
-import { Gstr1aPointer, isGstr1aLine } from './reco/Gstr1aGuide';
+import { Gstr1aPointer, PrevFyPointer, isGstr1aLine } from './reco/Gstr1aGuide';
 
 // ---------------------------------------------------------------------------
 // Layout
@@ -466,6 +466,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                           }
                           setDisp(o.key);
                           if (o.key === 'wrong_row' && pairedOffsets && !draft.trim()) setDraft(pairedOffsets.text);
+                          if (o.key === 'prev_fy' && !draft.trim()) setDraft(docs.gstr9.prevFy?.note?.trim() ?? '');
                         }}
                         className={cn(
                           'rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors',
@@ -488,6 +489,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   </div>
                 )}
                 {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
+                {isPrevFyLine(d.key) && d.requiresReason && (workings.g9.prevFy.inUse || disp === 'prev_fy') && <PrevFyPointer onGo={() => setOpen(false)} />}
                 {!d.open && d.untied && (
                   <Note tone="warn">
                     {untiedReason(d)} Open{' '}

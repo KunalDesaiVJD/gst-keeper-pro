@@ -15,7 +15,7 @@ import { useGoStep } from '../gstr9form/hooks';
 /** Opens Outward reco on a tab (`gstr1a` = the GSTR-1A effect, `compare` = Books vs GSTR-9). */
 export const useGoOutwardTab = () => {
   const goStep = useGoStep();
-  return (tab: 'gstr1a' | 'compare') => goStep('outward', { outwardtab: tab });
+  return (tab: 'gstr1a' | 'compare' | 'prevfy') => goStep('outward', { outwardtab: tab });
 };
 
 /** The lines whose difference a GSTR-1A can explain. */
@@ -38,6 +38,20 @@ export const Gstr1aPointer: React.FC<{ onGo?: () => void; className?: string }> 
         Open the step-by-step guide <ArrowRight className="ml-0.5 h-3 w-3" aria-hidden />
       </button>
     </div>
+  );
+};
+
+/** Opens Previous FY supplies from a line that entry changed (24 Dec 2026). */
+export const PrevFyPointer: React.FC<{ onGo?: () => void }> = ({ onGo }) => {
+  const go = useGoOutwardTab();
+  return (
+    <button
+      type="button"
+      className="inline-flex items-center text-[11px] font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => { onGo?.(); go('prevfy'); }}
+    >
+      Open Previous FY supplies <ArrowRight className="ml-0.5 h-3 w-3" aria-hidden />
+    </button>
   );
 };
 

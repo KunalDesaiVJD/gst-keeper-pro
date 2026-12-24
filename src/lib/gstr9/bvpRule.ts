@@ -14,6 +14,9 @@
 //               tying on tax (15 Dec 2026)
 //   value_only  a value difference with no tax (each tax head within tolerance)
 //   paid_more   the portal shows more tax than the books (no tax due)
+//   prev_fy     a supply of an earlier FY the books carry in this year, taken off Table 4 / 5 on Outward reco ›
+//               Previous FY supplies: that entry must hold the difference on this row, per head, and the portal's
+//               Table 4 must really have carried the supply (prevFyLeftOut; 24 Dec 2026)
 //   timing      a month line that evens out within the year (the year's total ties, leaving out
 //               month lines closed on their own, e.g. March's ITC claimed next FY in Table 13; 14 Dec 2026)
 // ITC lines (7J against the books, the monthly input tax against the 3B; 12 Dec 2026):
@@ -58,6 +61,7 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 'wrong_row', label: 'Reported in another row', hint: 'The same supply sits in another row of Tables 4 / 5 (e.g. B2B filed as B2C, or the portal shows the original invoice in 4B and its amendment in 4K−4L while the books net it in 4B); allowed while Table 4 ties on value and tax, or Tables 4 and 5 together tie on value with Table 4 tying on tax.' },
   { key: 'value_only', label: 'Value only, no tax', hint: 'A value difference with no tax effect (e.g. non-GST income not in GSTR-1). Not allowed while any tax head differs.' },
   { key: 'paid_more', label: 'Portal tax higher, nothing due', hint: 'The return shows more tax than the books; no tax is due. Not allowed while the books show more tax on any head.' },
+  { key: 'prev_fy', label: 'Previous FY supply', hint: 'A supply of an earlier FY that this year\'s books also carry, taken off this row on Outward reco › Previous FY supplies. That entry must hold at least this difference on every head; anything more needs its own reason. If the books do not carry it, correct the figure on Sales instead.' },
   { key: 't12', label: 'Reversed next FY (Table 12)', hint: 'ITC claimed above the books, reversed in the next FY\'s GSTR-3B (Table 4B, up to the s.16(4) cut-off). Table 12 must hold at least this difference on every head; what is not reversed is paid by DRC-03.' },
   { key: 't13', label: 'Claimed next FY (Table 13)', hint: 'ITC in the books not claimed this year, claimed in the next FY\'s GSTR-3B. Table 13 must hold at least this difference on every head.' },
   { key: 'lapsed', label: 'Not claimed, lapsed', hint: 'ITC in the books that was not claimed and will not be (time-barred or left out). No tax is due; not allowed while the return claims more than the books on any head.' },
@@ -113,6 +117,21 @@ const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
 
 import { drc03View } from './sameMoney.ts';
+
+/** Lines Previous FY supplies can change: the Table 4 rows and the Table 5 rows it offers (§6 position 49). */
+const PREV_FY_LINE = /^(out\.(b2c|b2b|exp|sez|deemed|at|dr_nt|cr_nt|amd)|g9\.t5\.5[ABDEFHJK])$/;
+export const isPrevFyLine = (key: string): boolean => PREV_FY_LINE.test(key);
+
+/**
+ * The portal's Table 4 never carried the supplies typed on Previous FY supplies (24 Dec 2026): its own tax already
+ * falls short of the GSTR-3Bs' (Table 9 payable) by exactly the tax taken off, on every head the entry holds. Taking
+ * them off again would understate this year's Table 4. False when the entry holds no tax (nothing to test it by).
+ */
+export function prevFyLeftOut(off: Tax4, portalTax: Tax4, table9: Tax4, tolerance: number): boolean {
+  const heads = (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(off[h]) > tolerance + 1e-9);
+  return heads.length > 0 && heads.every((h) => Math.abs(table9[h] - portalTax[h] - off[h]) <= tolerance + 1e-9);
+}
+type Tax4 = { i: number; c: number; s: number; x: number };
 
 type T4 = { i: number; c: number; s: number; x: number };
 const T4_HEADS = ['i', 'c', 's', 'x'] as const;
@@ -183,6 +202,7 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   const month = isMonthLine(key);
   return BVP_DISPOSITIONS.filter((d) => {
     if (d.key === 'timing') return month;
+    if (d.key === 'prev_fy') return isPrevFyLine(key);
     if (d.key === 'rev3b') return itc && month;
     if (d.key === 'prev6a1') return itc && month && !LATE_FOR_PREV_FY.test(key);
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
@@ -234,6 +254,9 @@ export interface BvpCheckInput {
   /** ITC month lines: GSTR-9 6A1 per head left for this line after the earlier months disposed the same way
    *  (a prev6a1 disposition must be within it). */
   prev6a1?: { i: number; c: number; s: number; x: number };
+  /** Tables 4 / 5 rows: what Previous FY supplies took off this row, as it moves books − return (value, tax), and
+   *  whether the portal's Table 4 had left those supplies out by itself (prevFyLeftOut). Absent = nothing taken off. */
+  prevFy?: { off: { t: number; i: number; c: number; s: number; x: number }; leftOut: boolean };
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
    *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
   key?: string;
@@ -267,7 +290,22 @@ function shortOf(need: { t?: number; i: number; c: number; s: number; x: number 
   return null;
 }
 
+/** The first head (or the value) of `diff` that `off` does not hold the same way round, or null. */
+function beyondPrevFy(x: BvpCheckInput, tol: number): string | null {
+  const off = x.prevFy?.off ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+  const keys: Array<'t' | (typeof HEADS)[number]> = [...(x.hasTaxable ? (['t'] as const) : []), ...(x.hasTax ? HEADS : [])];
+  for (const k of keys) {
+    const held = Math.max(0, sgn(x.diff[k]) * off[k]);
+    if (Math.abs(x.diff[k]) - held > tol) return `${k === 't' ? 'taxable value' : HEAD_NAME[k]} ${f2(held)} against ${f2(Math.abs(x.diff[k]))}`;
+  }
+  return null;
+}
+
+export const PREV_FY_LEFT_OUT = 'The portal had already left this supply out of its Table 4: its tax is short of Table 9 (the GSTR-3Bs) by the same amount. Taking it off again removes this year\'s own supplies. Clear the entry on Outward reco › Previous FY supplies; this line then ties and needs no reason.';
+
 export function bvpProblem(x: BvpCheckInput): string | null {
+  // The difference is only the Previous FY supplies entry, and the portal never carried those supplies: no reason fits.
+  if (x.prevFy?.leftOut && !beyondPrevFy(x, x.tol + 1e-9)) return PREV_FY_LEFT_OUT;
   if (x.split && x.split.length >= 2) return splitProblem(x, x.split);
   if (x.disposition && x.key && !bvpDispositionsFor(x.key).some((d) => d.key === x.disposition)) {
     return `"${BVP_LABEL[x.disposition]}" does not fit this line. Pick one of the choices shown.`;
@@ -343,6 +381,12 @@ export function bvpProblem(x: BvpCheckInput): string | null {
         if (Math.abs(t4.t) <= tol) return null;
       }
       return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${f2(x.rowsTogether)}; another row only explains a move between rows.`;
+    }
+    case 'prev_fy': {
+      if (!x.prevFy) return 'Previous FY supplies holds nothing on this row. Enter the earlier year\'s supply on Outward reco › Previous FY supplies first.';
+      if (x.prevFy.leftOut) return PREV_FY_LEFT_OUT;
+      const short = beyondPrevFy(x, tol);
+      return short ? `Previous FY supplies holds less than this difference on this row (${short}). Split the line and give the rest its own reason.` : null;
     }
     case 'value_only':
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';

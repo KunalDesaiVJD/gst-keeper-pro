@@ -1261,6 +1261,7 @@ Such a line closes only when its figures tie (within the working's tolerance) or
 | Reported in another row | Table 4 ties on value and every tax head (a move inside Table 4), or Tables 4 and 5 together tie on value while Table 4 ties on tax (a supply in the wrong row). Since 15 Dec 2026 a tax difference left in Table 4 keeps it open. When Table 4 ties in total, the rows that still differ offset each other (typically the portal's original invoice in 4B and its GSTR-1 amendment in 4K−4L, while the books net it in 4B): picking "Reported in another row" on one of them fills a remark naming each row and Save reason closes them all together (`table4Offsets`; no separate button, Kunal 15 Dec 2026). Since 19 Dec 2026 (Kunal, V J Desai 4B −1,80,000 against 4K−4L +1,80,000) those offsetting rows close by themselves with that remark, status "Offset in Table 4", whatever was picked on them (a DRC-03 picked there is ignored and never reaches Payables); nothing to pick (`DiffLine.bvp.autoOffset`) |
 | Value only, no tax | every tax head within tolerance |
 | Portal tax higher, nothing due | no head shows more tax in the books |
+| Previous FY supply | Table 4 / 5 rows: Outward reco › Previous FY supplies holds the difference on that row, on every head; §30 |
 | Timing, evens out in the year | a month line (RCM by month) whose year total ties on every head; interest u/s 50 on tax paid in a later month is for the remark (added 11 Dec 2026) |
 
 A remark effect the preparer recorded (Timing, Paid / to pay by DRC-03, Table 10, Table 11) stands for the disposition when none is picked (`dispositionOf`). A GSTR-1A, or a portal figure that leaves out a supply whose tax was paid in a 3B, is entered on Outward reco ›
@@ -1761,3 +1762,22 @@ held Verify.
   the count the app stamps at Verify and Lock, so no SQL.
 - Interest u/s 50 on tax paid late is not worked out here; check that the GSTR-3B carried it.
 - Check: `node scripts/verify-gstr9-books-portal.mjs`.
+
+## 30. "Previous FY supply" as a reason, and an entry the portal did not need (24 Dec 2026)
+
+Kunal, on 4B of a client: an FY 2024-25 invoice (21,466, IGST 3,864) paid in the October 2025 GSTR-3B was typed on
+Outward reco › Previous FY supplies, books then exceeded GSTR-9 by it, and no reason fitted.
+
+- **The reason** (`prev_fy`, "Previous FY supply") is offered on the Table 4 rows (4G1 apart) and the Table 5 rows that
+  Previous FY supplies can change. It is for books that carry the earlier year's supply in this year too. The entry on
+  that same row must hold the difference, the same way round, on value and every head (`beyondPrevFy`), so it closes no
+  more than what the return declared before the entry; the rest is split to its own reason. Nothing reaches Payables.
+  GSTR-9C Table 5 shows the same difference (books against 5N) and takes its own remark.
+- **The portal had left the supply out already** (`prevFyLeftOut`). That was this client's case: the system-computed
+  Table 4 equalled the books, and its tax was short of Table 9 by exactly 3,864. The entry then took 21,466 of this
+  year's own supplies off. Test: Table 9 payable less the portal's Table 4 tax (with the GSTR-1A effect, before the
+  entry) equals the tax typed, on every head it holds, within tolerance. The line then says to clear the entry, whatever
+  reason is picked, and so does the Previous FY supplies tab. Once cleared the row ties, and 4N vs Table 9 carries the
+  tax paid for the earlier year ("Portal tax higher, nothing due"). An entry with no tax cannot be tested so.
+- No role, database or export layout changes; exports print the reason as they do every other. The phone offers it too.
+- Check: `node scripts/verify-gstr9-prev-fy-supplies.mjs`.

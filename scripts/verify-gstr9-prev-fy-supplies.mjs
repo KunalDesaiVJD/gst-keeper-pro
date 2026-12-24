@@ -116,5 +116,57 @@ is('a holder of the duty may', rl(['edit_annual_prior_fy_supplies']).length, 0);
 is('the GSTR-1A duty alone may not', rl(['edit_annual_gstr1a_effect']).includes('prevFy'), true);
 is('someone without it may not', rl([]).includes('prevFy'), true);
 
+// "Previous FY supply" as the reason of a books-vs-GSTR-9 line (24 Dec 2026, §30). An FY 2024-25 invoice of 21,466
+// (IGST 3,864) paid in the October 2025 GSTR-3B; books for the year 8,00,000 (IGST 1,44,000) on 4B.
+{
+  const run = ({ books, portal, igst3B, off, line, row = 'b2b' }) => {
+    const d = D.emptyDocs();
+    d.portal.gstr9.table4.b2b = portal;
+    d.portal.gstr9.table9.igst = { ...d.portal.gstr9.table9.igst, payable: igst3B, cash: igst3B };
+    d.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-24T05:00:00Z', arn: null, filedDate: null };
+    d.sales.partA = [{ id: 'a', ledger: 'Sale-IGST', taxable: books.t, rate: 18, igst: books.i, cgst: 0, sgst: 0, cess: 0, category: 'b2b', supplyType: 'inter' }];
+    if (off) d.gstr9.prevFy = { t4: { [row]: off }, t5: {}, note: 'Invoice of FY 2024-25' };
+    if (line) d.justifications.lines = { 'out.b2b': { text: 'Invoice of FY 2024-25 in the October 2025 GSTR-1', by: 'T', at: '2026-12-24T05:00:00Z', ...line } };
+    const w = E.computeWorkings(d, ctx);
+    const of = (k) => w.diffs.find((x) => x.key === k);
+    return { w, b2b: of('out.b2b'), total: of('out.total'), n9: of('g9.4n9') };
+  };
+  const inv = v(21466, 3864);
+  const own = v(800000, 144000);
+  const withInv = v(821466, 147864);
+  const PF = { disposition: 'prev_fy' };
+
+  // The books and the portal both carry the invoice; Table 4 leaves it out.
+  const ok = run({ books: withInv, portal: withInv, igst3B: 147864, off: inv, line: PF });
+  eq('books higher by the invoice taken off', ok.b2b.diff.t, 21466);
+  is('portal held it: not left out', ok.w.g9.prevFy.leftOut, false);
+  is('Previous FY supply closes the row', ok.b2b.open, false);
+  is('and it is tied (Verify / JSON not held)', ok.b2b.untied, false);
+  is('status reads the reason', E.diffStatus(ok.b2b, ok.w.tolerance).label, 'Previous FY supply');
+  is('the total is covered by the row', ok.total.open, false);
+  eq('nothing due on Payables', ok.w.payables.output.components.reduce((n, c) => n + (c.key === 'drc03Bvp' ? c.value.i : 0), 0), 0);
+  is('no reason picked: still open', run({ books: withInv, portal: withInv, igst3B: 147864, off: inv }).b2b.open, true);
+  is('nothing typed on Previous FY supplies: refused', run({ books: withInv, portal: own, igst3B: 144000, line: PF }).b2b.open, true);
+
+  // Tax beyond the entry is never waved through.
+  const more = v(871466, 156864);
+  is('books higher by more than the entry: refused', /holds less/.test(run({ books: more, portal: withInv, igst3B: 147864, off: inv, line: PF }).b2b.bvp.problem ?? ''), true);
+  is('split: the entry on its reason, the rest on DRC-03', run({ books: more, portal: withInv, igst3B: 147864, off: inv,
+    line: { text: 'FY 2024-25 invoice; rest paid by DRC-03', split: [{ disposition: 'prev_fy', amount: inv }, { disposition: 'drc03', amount: v(50000, 9000) }] } }).b2b.bvp.problem, null);
+  is('split: a previous FY part above the entry refused', run({ books: more, portal: withInv, igst3B: 147864, off: inv,
+    line: { text: 'x DRC-03', split: [{ disposition: 'prev_fy', amount: v(71000, 12780) }, { disposition: 'drc03', amount: v(466, 84) }] } }).b2b.open, true);
+  is('an entry on another row does not explain this one', run({ books: withInv, portal: own, igst3B: 144000, off: inv, line: PF, row: 'b2c' }).b2b.open, true);
+  is('the entry the other way round does not explain it', run({ books: v(757068, 136272), portal: own, igst3B: 144000, off: inv, line: PF }).b2b.open, true);
+
+  // The firm's case: the portal's Table 4 had left the invoice out (its tax short of the 3Bs by 3,864), books equal it.
+  const out = run({ books: own, portal: own, igst3B: 147864, off: inv, line: PF });
+  is('left out by the portal: detected', out.w.g9.prevFy.leftOut, true);
+  is('left out by the portal: the reason is refused and says clear the entry', /Clear the entry/.test(out.b2b.bvp.problem ?? ''), true);
+  is('whatever reason is picked', /Clear the entry/.test(run({ books: own, portal: own, igst3B: 147864, off: inv, line: { disposition: 'drc03', text: 'DRC-03' } }).b2b.bvp.problem ?? ''), true);
+  const clear = run({ books: own, portal: own, igst3B: 147864 });
+  is('entry cleared: 4B ties', clear.b2b.requiresReason, false);
+  eq('entry cleared: the 3,864 shows on 4N vs Table 9, portal higher', clear.n9.diff.i, -3864);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall previous FY supplies checks passed');
