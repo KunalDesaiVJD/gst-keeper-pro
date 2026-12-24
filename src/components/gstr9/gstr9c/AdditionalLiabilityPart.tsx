@@ -2,12 +2,13 @@ import React, { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GSTR9C_PARTV_KEYS, Gstr9cPartVKey } from '@/lib/gstr9/types';
-import { SectionCard } from '../ui';
+import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { ANNEX_TAB_PARAM } from '../annexures/taxRows';
 import { RefStrip } from './bits';
 import { FigLink } from '../figure/FigLink';
 import { annexure3 } from './sourceTargets';
+import { partVGap } from '@/lib/gstr9/c9Additional';
 import { FormGrid } from './FormGrid';
 import { C9_GRID_MAX_H, columnTotals, figs, FORM_HEADS, FormLine, headsText, TAX_HEADS, toRateRow, useGoToStep } from './formLines';
 
@@ -42,6 +43,9 @@ const AdditionalLiabilityPart: React.FC = () => {
   const go = useGoToStep();
   const C = docs.gstr9c;
   const A3 = workings.ann3;
+  const W = workings.gstr9c;
+  const gap = useMemo(() => partVGap(W, C.partV), [W, C.partV]);
+  const off = W.addAuto && (['i', 'c', 's', 'x'] as const).some((h) => Math.abs(gap[h]) > Math.max(workings.tolerance, 0.05));
 
   const lines = useMemo<FormLine[]>(
     () =>
@@ -76,6 +80,7 @@ const AdditionalLiabilityPart: React.FC = () => {
           { label: 'Balance to pay', value: <FigLink to={annexure3('balance')}>{headsText(A3.balance)}</FigLink> },
         ]}
       />
+      {off && <Note tone="warn">Part V does not agree with Tables 11 and 16. Tables 11 and 16 less Part V: {headsText(gap)}. Part V is typed.</Note>}
       <FormGrid
         label="GSTR-9C Part V"
         lines={lines}

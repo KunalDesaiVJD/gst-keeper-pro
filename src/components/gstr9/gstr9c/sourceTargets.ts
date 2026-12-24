@@ -141,6 +141,12 @@ export const rule42Final = (row: 'pay' | 'int'): FigTarget => ({
   label: row === 'pay' ? 'ITC reco › Rule 42/43 still to reverse' : 'ITC reco › Rule 42/43 interest',
 });
 
+/** Payables › Disclosure, one side: what Tables 11 (output) and 16 (input) are filled from (payables/PayableDisclosure.tsx). */
+export const payablesSide = (side: 'output' | 'input'): FigTarget => ({
+  step: 'payables',
+  label: side === 'output' ? 'Payables › Output tax' : 'Payables › Input tax credit',
+});
+
 /** Annexures › Annexure-3, the DRC-03 total and balance (annexures/Annexure3.tsx). */
 export const annexure3 = (row: 'payable' | 'already' | 'balance'): FigTarget => ({
   step: 'annexures',

@@ -19,6 +19,7 @@ import { linkedReasonField, type Gstr9cReasonField } from '@/lib/gstr9/linkedRea
 import { isNilPlan, leftToCheck, noteOpenTables, planSolvedReasons } from '@/lib/gstr9/solvedReasons';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
 import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
+import { c9AutoLegacyFor } from '@/lib/gstr9/c9Additional';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
 import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
@@ -343,10 +344,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const cgDrc03Legacy = cgDrc03LegacyFor(period);
   const r86bLegacy = r86bLegacyFor(period);
   const woffLegacy = woffLegacyFor(period);
+  const c9AutoLegacy = c9AutoLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {

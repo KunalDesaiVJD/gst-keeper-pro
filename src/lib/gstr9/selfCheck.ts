@@ -185,7 +185,8 @@ export const SELF_CHECK_QUESTIONS: SelfCheckQuestion[] = [
     short: 'GSTR-9C liability paid',
     question: 'Is the additional liability in GSTR-9C (Tables 11 and 16, Part V) paid through DRC-03?',
     allowNa: false,
-    applies: ({ file9c, gstr9c }) => file9c && (anyNonZero(gstr9c.t11) || anyNonZero(gstr9c.t16) || anyNonZero(gstr9c.partV)),
+    // Asked of typed figures only: what the working fills there is Payables' own unpaid balance (pay.balance).
+    applies: ({ file9c, gstr9c }) => file9c && (anyNonZero(gstr9c.t11) || anyNonZero(gstr9c.t11Over) || anyNonZero(gstr9c.t16) || anyNonZero(gstr9c.t16Over) || anyNonZero(gstr9c.partV)),
   },
   {
     key: 'gstr9c_signatory',

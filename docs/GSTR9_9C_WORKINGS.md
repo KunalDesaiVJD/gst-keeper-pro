@@ -842,13 +842,12 @@ screen where it applies.
     credit T4 or T2 on Purchases, or switch the turnover method off (then 7C /
     7D are the builder working only and the Rule 42/43 Payables lines are
     not used). A superadmin override of 7C / 7D replaces the whole figure.
-43. **GSTR-9C Tables 13, 15 and 16 from the working** (`rule4243Reasons.ts`).
+43. **GSTR-9C Tables 13 and 15 from the working** (`rule4243Reasons.ts`).
     On the GSTR-9C step, "Add the Rule 42/43 reason" appends the working's
     lines (7C and 7D reversed, the builder part, what is still to reverse with
-    interest) to Table 13 or 15, in the utility's characters only; "Fill 16A
-    to 16E from Rule 42/43" puts the reversal still due per head and its
-    interest into Table 16. Neither writes by itself: the reasons are the
-    auditor's.
+    interest) to Table 13 or 15, in the utility's characters only. It never
+    writes by itself: the reasons are the auditor's. Table 16 is filled from
+    Payables, Rule 42 / 43 included (§30); its earlier fill button is gone.
 
 44. **Builder project credit with the Rule 42/43 switch off** (Kunal, 26 Nov
     2026, position A). The approved Builder › ITC Reversal working posted in
@@ -1350,7 +1349,8 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
 - **F. Table 7.** `itc.7e4b1`: 7A2 + Rule 42 / 43 as reversed + 7E against the GSTR-3Bs' 4B(1), shown when they
   differ (a typed 7E, or 7A2 / 7C / 7D above 4B(1)). More reversed in GSTR-9 is paid by DRC-03; less is corrected.
 - **G. GSTR-9C Tables 11 and 16** reach Payables (9C clients): Table 11 above the clause-9 difference (output, `c11`)
-  and Table 16 above Annexure-3 row 3 (input, `c16`), so the same tax is never counted twice.
+  and Table 16 above Annexure-3 row 3 (input, `c16`), so the same tax is never counted twice. Since 24 Dec 2026 both tables are filled from Payables and only a typed
+  figure counts here, above the side's whole tax (§30).
 
 All of these follow the gate above and leave workings locked before `BVP_FROM` as they were.
 
@@ -1706,7 +1706,7 @@ worked, and run up to a date he can enter.
   entered replaces only the assumed payment date of a row paid by DRC-03 with no date typed; a typed date,
   or a reversal in a GSTR-3B, stays (interest stops when the credit was reversed).
 - **Not a figure of the return.** The date lives outside `annual_return_docs`, so a verified, under-review
-  or locked working keeps it open: interest runs to the day of payment, and the GSTR-9 / 9C figures do not
+  or locked working keeps it open: interest runs to the day of payment, and the GSTR-9 figures do not
   move. Only Payables' interest lines follow it. Written only by `annual_return_interest_date_set`
   (duty `set_annual_interest_date`, ticked for every staff level; every change in
   `annual_return_interest_date_log`). Migration `20261220100000`.
@@ -1761,3 +1761,30 @@ held Verify.
   the count the app stamps at Verify and Lock, so no SQL.
 - Interest u/s 50 on tax paid late is not worked out here; check that the GSTR-3B carried it.
 - Check: `node scripts/verify-gstr9-books-portal.mjs`.
+
+## 30. GSTR-9C Tables 11 and 16 are filled by the working (24 Dec 2026)
+
+Kunal, on GSTR-9C Table 11: "tab-11 & 16 should be auto filled based on other data". Engine
+`src/lib/gstr9/c9Additional.ts`; the screen, the PDF / Excel paper and the portal JSON read `workings.gstr9c.t11` / `t16`.
+
+- **Source: Payables after the set-offs.** Table 11 is the output side, Table 16 the input side (A Central, B State/UT,
+  C Integrated, D Cess, E interest). The form asks for the amount "payable but not paid", so tax already set off by a
+  DRC-03 or a GSTR-3B is out; both cards show payable and set off. A set-off pays the tax first, then the interest.
+- **An un-reconciled turnover is not a tax.** 5R / 7G is never multiplied by a rate: a refund of an advance, for one,
+  carries none. A supply left out goes in Annexure-3 row 4 or its own line, and its tax then comes here. Tax paid in
+  excess (9R above nil) shows nil.
+- **Left out:** Rule 86B (cash in place of credit on tax already declared) and what the 9C's own typed rows add to
+  Payables. 11H to 11K and 16F stay typed: the working computes no interest on those lines and no late fee or penalty.
+- **Rate rows.** Books at one rate: all of it on that row, value = tax ÷ rate. Several rates: a short RCM or Table 4
+  line whose tax is exactly one of the books' rates goes on that row; the rest goes to 11G1 "Others %" without a value,
+  marked "Rate not traced", for a person to type at its rate. Never spread by guess.
+- **Typing over** needs the duty Type over source figures (`t11Over`, `t16Over`; `20261224150000`). Delete brings the
+  computed figure back. A figure typed before this date stands as typed. In Payables a typed row counts only above the
+  side's whole tax. With several rate rows and only some typed over, raising one row by less than the others hold adds
+  nothing to Payables: enter such tax in Annexure-3 row 4 instead.
+- **Locked workings.** Locked before `C9_AUTO_FROM`: as typed, while locked. Later ones, and prepared or verified ones,
+  follow Payables, so a set-off recorded or an interest date moved after the lock moves these two tables.
+- **Part V stays typed.** The card and the JSON checks (`ADDLIAB`, a warning) say when it differs from Tables 11 and 16.
+- The JSON is held until Payables is set off (§16), so in a JSON these tables are nil or within the tolerance.
+- These are engineering positions on the form's wording, not a firm sign-off.
+- Check: `node scripts/verify-gstr9c-t11-t16.mjs`.
