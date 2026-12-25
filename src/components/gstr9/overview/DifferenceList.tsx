@@ -8,13 +8,14 @@ import type { DiffLine } from '@/lib/gstr9/engine';
 import { fmtMoney } from '../grid/money';
 import { JustifyControl, SectionCard } from '../ui';
 import { EffectChip } from '../remarks/RemarkEffectPanel';
+import { RemarkTallyChip, useRemarksToCheck } from '../remarks/RemarkTallyNote';
 import { useWorkspace } from '../WorkspaceContext';
 import { StepTab, TAB_LIST_CLASS } from '../reco/StepTabs';
 import { fmtWhen, rupeesShort, STEP_META, stepMeta, useGoToStep } from './steps';
 import { useGoFigure } from '../figure/FigLink';
 import { diffTarget } from '../figure/targetsFinish';
 
-type Filter = 'open' | 'all' | 'justified';
+type Filter = 'open' | 'all' | 'justified' | 'remark';
 
 const HEADS = [
   ['i', 'IGST'],
@@ -42,6 +43,8 @@ export const DifferenceList: React.FC = () => {
   const goFig = useGoFigure();
   const [filter, setFilter] = useState<Filter>('open');
 
+  const toCheck = useRemarksToCheck();
+
   const counts = useMemo(
     () => ({
       open: w.diffs.filter((d) => d.open || d.untied).length,
@@ -52,15 +55,17 @@ export const DifferenceList: React.FC = () => {
     [w.diffs],
   );
   const groups = useMemo(() => {
-    const pick = (d: DiffLine) => (filter === 'open' ? d.open || !!d.untied : filter === 'justified' ? hasText(d) : true);
+    const pick = (d: DiffLine) => (filter === 'open' ? d.open || !!d.untied : filter === 'justified' ? hasText(d) : filter === 'remark' ? toCheck.includes(d) : true);
     return STEP_META.map((s) => ({ step: s, lines: w.diffs.filter((d) => d.step === s.key && pick(d)) })).filter((g) => g.lines.length > 0);
-  }, [w.diffs, filter]);
+  }, [w.diffs, filter, toCheck]);
 
   const empty =
     filter === 'open'
       ? `No open differences. Every line is matched, within ${rupeesShort(w.tolerance)} on each head, or has a reason — the year can be locked.`
       : filter === 'justified'
         ? 'No line has a reason yet.'
+        : filter === 'remark'
+          ? 'Every remark that names figures tallies with its difference.'
         : 'No difference lines yet — they appear as figures are entered.';
 
   return (
@@ -80,6 +85,12 @@ export const DifferenceList: React.FC = () => {
             <StepTab value="justified">
               Justified <span className="tabular-nums text-muted-foreground">{counts.justified}</span>
             </StepTab>
+            {(toCheck.length > 0 || filter === 'remark') && (
+              <StepTab value="remark">
+                Remark to check
+                <Badge variant={toCheck.length ? 'warning' : 'secondary'} className="h-4 px-1.5 text-[10px] leading-none">{toCheck.length}</Badge>
+              </StepTab>
+            )}
           </TabsList>
         </Tabs>
       }
@@ -135,6 +146,7 @@ export const DifferenceList: React.FC = () => {
                           {text && (
                             <div className={cn('mt-1 border-l-2 pl-2 text-[11px]', d.stale ? 'border-warning' : 'border-info/50')}>
                               <p className="whitespace-pre-wrap text-foreground">{text}</p>
+                              <RemarkTallyChip line={d} />
                               <EffectChip effect={j?.effect} text={text} />
                               <p className="text-muted-foreground">
                                 {j?.by ? `${j.by} · ` : ''}{fmtWhen(j?.at)}

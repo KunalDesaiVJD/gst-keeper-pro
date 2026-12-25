@@ -1980,3 +1980,30 @@ though the differences mostly even out over the year. Now (`src/lib/gstr9/yearTo
 - Exports: the year's reason prints on the TOTAL rows of the Duties & Taxes and RCM papers; input has its own row "BOOKS VS
   GSTR-3B FOR THE YEAR (MONTHS ONLY)".
 - Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 37. The figures in a remark are tallied with the difference (Kunal, 25 Dec 2026)
+
+A line could read "Justified" while the amounts in its remark came to something else. Every remark on a difference line of
+GSTR-9 and 9C, the GSTR-9C reasons tables (6, 8, 10, 13, 15) and the Table 13 answer are now read against the difference
+(`src/lib/gstr9/remarkTally.ts`):
+
+- **What it compares.** The line's difference as it is now, so a figure that moves later changes the result by itself. A
+  total whose months or rows explain part of it, and 12F with 12B, is compared with what is left to explain (a remark that
+  speaks of the whole difference tallies too). Per head: "(CGST+SGST)" is each head, or the two together if that is what fits.
+- **What counts as an amount.** Rs, ₹, "/-", commas, paise, lakh and crore, or a figure beside a tax head. Dates, months,
+  FYs, bill, ARN and unit numbers, rates, form, rule and table names and list numbers are left out. Interest paid with a
+  DRC-03 is left out too.
+- **How they add up.** Less, Add and minus are followed as written. Where the words and not signs give the direction ("52,000
+  paid ... and 21,000 to pay"), either way round is accepted. A written total is never added to its points, and points that do
+  not come to it are pointed out. A taxable value is tallied through the tax on it at a GST rate.
+- **Tolerance.** The working's own per head (₹10 unless changed), at most a twentieth of a small difference; half a rupee
+  per figure where many are rounded. A reading that has to be searched for must fit within about ₹1. Up to ₹10 on another
+  head, beside one that tallies, is rounding.
+- **Results.** Tallies; short or over by an amount (naming the figure without which it tallies); some heads given no figure;
+  check by hand, when the wording cannot be read safely; no amount in the remark (said, not warned about).
+- **A warning only.** It shows under the remark box while typing, as a mark beside the status, under Review > Differences >
+  Remark to check, on the phone, and in the C5 paper (Excel and PDF). It opens or closes no line and holds no sign-off; the
+  hard stop of §34 is separate and unchanged.
+- **GSTR-9C.** The check only reads. The text of the reasons tables, the D2 paper and the portal JSON are as before.
+- Rules only, no AI; no SQL, no role or duty.
+- Check: `node scripts/verify-gstr9-remark-tally.mjs`.

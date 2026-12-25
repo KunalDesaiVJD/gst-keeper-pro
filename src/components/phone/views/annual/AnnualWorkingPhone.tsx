@@ -23,6 +23,7 @@ import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { bvpDispositionsFor, dispositionOf, isYearTotalLine, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
+import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, Tax, ValTax } from '@/lib/gstr9/types';
@@ -170,6 +171,7 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
 const ItcAnswerPhone: React.FC = () => {
   const { readOnly, workings: w } = useWorkspace();
   const a = useItcAnswer();
+  const t13Line = w.diffs.find((d) => d.key === 'itc.t13');
   const [pick, setPick] = useState<'yes' | 'no' | null>(a.answer);
   const [draft, setDraft] = useState(a.remark);
   useEffect(() => { setPick(a.answer); setDraft(a.remark); }, [a.answer, a.remark]);
@@ -207,6 +209,7 @@ const ItcAnswerPhone: React.FC = () => {
           {pick && !readOnly ? (
             <>
               <NoteField label={pick === 'no' ? 'Why Table 13 differs' : 'Remark'} value={draft} onChange={setDraft} rows={3} />
+              {pick === 'no' && t13Line ? <TallyNote d={t13Line} remark={draft} /> : null}
               {why ? <p className="text-xs text-muted-foreground">{why}</p> : null}
               <button type="button" disabled={!!why || (pick === a.answer && draft.trim() === a.remark.trim())} onClick={() => a.save(pick === 'yes', draft.trim())}
                 className="h-12 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">Save answer</button>
@@ -256,14 +259,27 @@ const DiffRow: React.FC<{ d: DiffLine; onOpen: () => void }> = ({ d, onOpen }) =
   const { workings: w } = useWorkspace();
   const st = diffStatus(d, w.tolerance);
   const text = d.justification?.text?.trim();
+  const tally = tallyLine(d, w.tolerance);
   return (
     <ListRow onClick={onOpen} title={d.label}
       sub={text ? `“${text}”` : d.explained && !d.requiresReason ? d.explained.text : `${d.aLabel} − ${d.bLabel}`}
-      trailing={<span className="flex flex-col items-end gap-1"><span className="font-semibold">{inr(gapOf(d))}</span><ToneBadge tone={DIFF_TONE[st.kind]}>{st.label}</ToneBadge></span>} />
+      trailing={<span className="flex flex-col items-end gap-1"><span className="font-semibold">{inr(gapOf(d))}</span><ToneBadge tone={DIFF_TONE[st.kind]}>{st.label}</ToneBadge>{tally && tallyNeedsLook(tally) ? <ToneBadge tone="warn">{tally.short}</ToneBadge> : null}</span>} />
   );
 };
 
-type DiffFilter = 'open' | 'reason' | 'all';
+/** The remark's own figures against the difference as it is now (remarkTally.ts), as the desktop says it. A warning only. */
+const TallyNote: React.FC<{ d: DiffLine; remark: string }> = ({ d, remark }) => {
+  const { workings: w } = useWorkspace();
+  const t = tallyLine(d, w.tolerance, remark);
+  if (!t) return null;
+  return (
+    <div role="status" className={`rounded-xl px-3.5 py-3 text-[13px] ${tallyNeedsLook(t) ? 'bg-warning/20' : t.status === 'tallies' ? 'bg-success/15' : 'bg-muted'}`}>
+      {t.text}{t.hint ? ` ${t.hint}` : ''}
+    </div>
+  );
+};
+
+type DiffFilter = 'open' | 'reason' | 'remark' | 'all';
 
 const DiffsView: React.FC = () => {
   const { workings: w } = useWorkspace();
@@ -274,13 +290,14 @@ const DiffsView: React.FC = () => {
   // As the desktop's list: open, or closed but its payment not set off in Payables (both hold Verify).
   const open = w.diffs.filter((d) => d.open || d.untied);
   const reasoned = w.diffs.filter((d) => d.requiresReason && !d.open && !d.untied);
-  const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie);
+  const toCheck = w.diffs.filter((d) => tallyNeedsLook(tallyLine(d, w.tolerance)));
+  const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : filter === 'remark' ? toCheck : w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie);
   const byStep = STEP_META.map((m) => ({ m, lines: shown.filter((d) => d.step === m.key) })).filter((g) => g.lines.length);
   const blockers = signoffBlockers(w);
   return (
     <PhonePage title="Differences" back>
       <ChipRow label="Show" value={filter} onChange={(k) => setFilter(k as DiffFilter)}
-        chips={[{ key: 'open', label: 'Open', count: open.length }, { key: 'reason', label: 'With a reason', count: reasoned.length }, { key: 'all', label: 'All', count: w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie).length }]} />
+        chips={[{ key: 'open', label: 'Open', count: open.length }, { key: 'reason', label: 'With a reason', count: reasoned.length }, ...(toCheck.length || filter === 'remark' ? [{ key: 'remark' as const, label: 'Remark to check', count: toCheck.length }] : []), { key: 'all', label: 'All', count: w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie).length }]} />
       <p className="px-1 text-xs text-muted-foreground">A books-vs-portal line closes by a tie or a disposition, never by a remark alone.{blockers.length ? ` ${blockers.length} line${blockers.length === 1 ? '' : 's'} hold Verify and Lock.` : ''}</p>
       {byStep.length ? byStep.map(({ m, lines }) => (
         <ListGroup key={m.key} label={`${m.n}. ${m.label}`}>
@@ -376,6 +393,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       ) : d.justification?.text ? (
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
       ) : null}
+      <TallyNote d={d} remark={canWrite ? draft : d.justification?.text ?? ''} />
       {d.justification?.effect ? (
         <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.{heldByEffect(d.justification) && isSolved(d, w.tolerance) ? ` This difference is solved, but ${heldByEffect(d.justification)} still holds the effect: once it is undone the reason goes by itself.` : ''}</p>
       ) : null}

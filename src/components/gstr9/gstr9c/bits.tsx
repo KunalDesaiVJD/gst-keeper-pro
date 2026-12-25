@@ -7,6 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { totalTax } from '@/lib/gstr9/engine';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { fmtMoney } from '../grid/money';
+import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
 import { JustifyControl, useDiffLine } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { HEAD_ORDER, headsText } from './formLines';
@@ -108,6 +109,8 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           onChange={(e) => write(e.target.value)}
         />
       )}
+      {/* Reads the text only: what is typed goes to the filed GSTR-9C exactly as it stands. */}
+      {d && !differ && <RemarkTallyNote line={d} remark={value} />}
       {required && (
         <p id={`${id}-req`} className="text-[11px] leading-snug text-destructive-strong">
           Required: there is a difference in this table, so give its reasons here. The working cannot be marked prepared until they are typed.

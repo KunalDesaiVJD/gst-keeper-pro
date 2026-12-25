@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RemarkEffectPanel } from './remarks/RemarkEffectPanel';
+import { RemarkTallyMark, RemarkTallyNote } from './remarks/RemarkTallyNote';
 import { useRemarkEffects } from './remarks/useRemarkEffects';
 import { AlertTriangle, CheckCircle2, CircleDot, EqualApproximately, Info, MessageSquareText, RotateCcw } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -391,6 +392,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             {status.icon}
             {!compact && status.label}
           </Badge>
+          <RemarkTallyMark line={d} />
         </button>
       </PopoverTrigger>
       <PopoverContent className="max-h-[80vh] w-96 space-y-2 overflow-y-auto" align="end">
@@ -555,6 +557,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           title={readOnly ? (locked ? 'Locked: unlock the year on Review to change the reason' : frozen ? 'Verified: the verifier withdraws the verification, or the reviewer returns it for changes, before a reason changes' : reviewBlock ?? 'Read only') : undefined}
           aria-label="Justification"
         />
+        <RemarkTallyNote line={d} remark={draft} />
         {!readOnly && (
           <div className="flex justify-end gap-2">
             {text && (
