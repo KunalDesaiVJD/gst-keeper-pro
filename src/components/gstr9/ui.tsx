@@ -205,27 +205,28 @@ const splitWhole = (r: ValTax, d: DiffLine): ValTax => {
   splitKeys(r, d).forEach((k) => { a[k] = r2(Math.abs(r[k])); });
   return a;
 };
-/** What is not yet on any part, per figure (≥ 0). */
+const placedOn = (split: BvpSplitPart[], k: SplitKey) => split.reduce((s, p) => s + (p.amount[k] ?? 0), 0);
+/** What is not yet on any part, per figure; below nil when the parts hold more, so the rest runs the other way. */
 const splitLeft = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): ValTax => {
   const a = splitWhole(r, d);
-  splitKeys(r, d).forEach((k) => { a[k] = r2(Math.max(0, a[k] - split.reduce((s, p) => s + Math.abs(p.amount[k] ?? 0), 0))); });
+  splitKeys(r, d).forEach((k) => { a[k] = r2(a[k] - placedOn(split, k)); });
   return a;
 };
 const splitReady = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): boolean =>
-  split.length >= 2 && splitKeys(r, d).every((k) => Math.abs(Math.abs(r[k]) - split.reduce((s, p) => s + Math.abs(p.amount[k] ?? 0), 0)) < 0.005);
+  split.length >= 2 && splitKeys(r, d).every((k) => Math.abs(Math.abs(r[k]) - placedOn(split, k)) < 0.005);
 
 /** The parts of a split difference: one row per reason, an amount per head that differs, and what is left to place. */
 const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (s: BvpSplitPart[]) => void; readOnly: boolean }> = ({ line, split, onChange, readOnly }) => {
   const r = line.bvp?.residual ?? line.diff;
   const keys = splitKeys(r, line);
   const left = splitLeft(r, line, split);
-  const over = keys.filter((k) => split.reduce((s, p) => s + Math.abs(p.amount[k] ?? 0), 0) - Math.abs(r[k]) > 0.004);
+  const label = (key: BvpDisposition) => bvpDispositionsFor(line.key).find((o) => o.key === key)?.label ?? BVP_LABEL[key];
   // What is being typed, so "6104." keeps its point while the amount is read as a number.
   const [raw, setRaw] = useState<Record<string, string>>({});
   const set = (i: number, k: SplitKey, v: string) => {
     setRaw((m) => ({ ...m, [`${split[i].disposition}.${k}`]: v }));
     const n = Number(v.replace(/,/g, ''));
-    onChange(split.map((p, j) => (j === i ? { ...p, amount: { ...p.amount, [k]: Number.isFinite(n) ? Math.abs(n) : 0 } } : p)));
+    onChange(split.map((p, j) => (j === i ? { ...p, amount: { ...p.amount, [k]: Number.isFinite(n) ? n : 0 } } : p)));
   };
   if (!split.length) return <div className="text-[11px] text-muted-foreground">Pick the first reason above.</div>;
   return (
@@ -240,17 +241,16 @@ const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (
         <tbody>
           {split.map((p, i) => (
             <tr key={p.disposition} className="border-t border-border/60">
-              <td className="py-0.5 pr-1 leading-tight">{BVP_LABEL[p.disposition]}</td>
+              <td className="py-0.5 pr-1 leading-tight">{label(p.disposition)}</td>
               {keys.map((k) => (
                 <td key={k} className="py-0.5 pl-1">
                   <input
                     type="text"
-                    inputMode="decimal"
                     disabled={readOnly}
                     value={raw[`${p.disposition}.${k}`] ?? (p.amount[k] ? String(p.amount[k]) : '')}
                     placeholder="0.00"
                     onChange={(e) => set(i, k, e.target.value)}
-                    aria-label={`${BVP_LABEL[p.disposition]} ${SPLIT_HEAD[k]}`}
+                    aria-label={`${label(p.disposition)} ${SPLIT_HEAD[k]}`}
                     className="h-6 w-full min-w-[64px] rounded border border-input bg-background px-1 text-right tabular-nums focus:outline-none focus:ring-1 focus:ring-primary"
                   />
                 </td>
@@ -260,13 +260,16 @@ const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (
           <tr className="border-t border-border font-medium">
             <td className="py-0.5">Left to place</td>
             {keys.map((k) => (
-              <td key={k} className={cn('py-0.5 pl-1 text-right tabular-nums', left[k] > 0.004 || over.includes(k) ? 'text-destructive-strong' : 'text-success-strong')}>
-                {over.includes(k) ? 'Over' : fmtMoney(left[k])}
+              <td key={k} className={cn('py-0.5 pl-1 text-right tabular-nums', Math.abs(left[k]) > 0.004 ? 'text-destructive-strong' : 'text-success-strong')}>
+                {fmtMoney(left[k])}
               </td>
             ))}
           </tr>
         </tbody>
       </table>
+      {keys.some((k) => left[k] < -0.004) && (
+        <div className="text-[11px] text-muted-foreground">The parts hold more than the difference. If another matter runs the other way on that head (e.g. last year&apos;s tax paid, less RCM still to pay), pick its reason: it takes the excess with a minus.</div>
+      )}
       {split.length < 2 && <div className="text-[11px] text-muted-foreground">Pick a second reason for the rest.</div>}
     </div>
   );
@@ -452,7 +455,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 </div>
                 {split && (
                   <div className="text-[11px] text-muted-foreground">
-                    Pick each reason that applies and put its part of the difference on it. The parts must add up to the whole difference on every head; each part is checked on its own (e.g. Table 12 must hold the Table 12 part, Payables carries only the DRC-03 part).
+                    Pick each reason that applies and put its part of the difference on it. The parts must add up to the whole difference on every head (a part that runs the other way carries a minus); each part is checked on its own (e.g. Table 12 must hold the Table 12 part, Payables carries only the DRC-03 part).
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-1">
@@ -474,7 +477,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                           }
                           setDisp(o.key);
                           if (o.key === 'wrong_row' && pairedOffsets && !draft.trim()) setDraft(pairedOffsets.text);
-                          if (o.key === 'prev_fy' && !draft.trim()) setDraft(docs.gstr9.prevFy?.note?.trim() ?? '');
+                          if (o.key === 'prev_fy' && isPrevFyLine(d.key) && !draft.trim()) setDraft(docs.gstr9.prevFy?.note?.trim() ?? '');
                         }}
                         className={cn(
                           'rounded-md border px-2 py-1 text-left text-[11px] leading-tight transition-colors',

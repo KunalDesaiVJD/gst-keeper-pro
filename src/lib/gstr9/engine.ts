@@ -8,7 +8,7 @@
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
-import { asSupply, BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, table4Offsets } from './bvpRule';
+import { asSupply, BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -1813,13 +1813,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // ------------------------------------------------------------ Difference lines (the review list)
   const diffs: DiffLine[] = [];
   const bvpLegacy = !!ctx.bvpLegacy;
-  // Tables 4 and 5 rows together, books − portal (a supply in the wrong row nets off here).
-  const t5RowsDiff = (['A', 'B', 'C', 'C1', 'D', 'E', 'F'] as const).reduce((acc, k) => acc + g5[k].t, 0)
-    - num(T5P.zero_rtd) - num(T5P.sez) - num(T5P.rchrg) - num(T5P.ecom_14) - num(T5P.exmt) - num(T5P.nil) - num(T5P.non_gst)
-    - (g5.H.t - num(T5P.cr_nt));
-  const rowsTogether = outwardDiffTotal.t + (gstr9Present ? t5RowsDiff : 0);
-  /** Table 4 rows together, value and tax (only once the portal's Table 4 is in). */
-  const table4Diff = gstr9Present ? outwardDiffTotal : undefined;
   // A DRC-03 disposition is tied only once Payables holds a DRC-03 set-off and nothing is left to set off.
   const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
   const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
@@ -1840,6 +1833,37 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ([['5A', 'zero_rtd'], ['5B', 'sez'], ['5D', 'exmt'], ['5E', 'nil'], ['5F', 'non_gst'], ['5H', 'cr_nt'], ['5J', 'amd_pos'], ['5K', 'amd_neg']] as Array<[string, PrevFyT5Key]>)
       .forEach(([code, k]) => { if (Math.abs(py5[k]) > 0.004) prevFyByKey[`g9.t5.${code}`] = { off: val(py5[k]), leftOut: false }; });
   }
+  // A move between rows (25 Dec 2026): Tables 4 / 5 rows, books − portal, less what is closed by another reason of its
+  // own (a row's Table 10 part, other income in 5F as value only), else that reason would keep the move open for good.
+  const t5Diffs: Array<[string, number]> = gstr9Present ? [
+    ['5A', g5.A.t - num(T5P.zero_rtd)], ['5B', g5.B.t - num(T5P.sez)], ['5C', g5.C.t - num(T5P.rchrg)], ['5C1', g5.C1.t - num(T5P.ecom_14)],
+    ['5D', g5.D.t - num(T5P.exmt)], ['5E', g5.E.t - num(T5P.nil)], ['5F', g5.F.t - num(T5P.non_gst)], ['5H', g5.H.t - num(T5P.cr_nt)],
+    ['5I', g5.I.t - num(T5P.dr_nt)], ['5J', g5.J.t - num(T5P.amd_pos)], ['5K', g5.K.t - num(T5P.amd_neg)],
+  ] : [];
+  /** The part of a row's difference closed by a reason other than "another row", in the row's own reading. */
+  const closedApart = (key: string, diff: ValTax, hasTax: boolean): ValTax => {
+    const jb = J[key];
+    const text = (jb?.text ?? '').trim();
+    if (!jb || !text) return val();
+    const at = jb.diffAt ? subV(diff, { ...val(), ...jb.diffAt }) : val();
+    if (Math.max(hasTax ? maxAbs(at) : 0, Math.abs(at.t)) > tol + 1e-9) return val();
+    return addV(val(), ...partDiffs(jb, diff)
+      .filter((p) => p.disposition && p.disposition !== 'wrong_row' && !bvpProblem({
+        key, disposition: p.disposition, text, diff: p.diff, hasTax, hasTaxable: true, tol,
+        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, rowsTogether: 0, prevFy: prevFyByKey[key],
+      }))
+      .map((p) => p.diff as ValTax));
+  };
+  const t4Rest = subV(outwardDiffTotal, val(), ...(bvpLegacy ? [] : outwardRows.map((r) => {
+    const c = closedApart(`out.${r.key}`, r.diff, true);
+    return r.subtract ? negV(c) : c;
+  })));
+  const rowsTogether = t4Rest.t + t5Diffs.reduce((acc, [code, t]) => {
+    const rest = t - (bvpLegacy ? 0 : closedApart(`g9.t5.${code}`, val(t), false).t);
+    return acc + (code === '5H' || code === '5K' ? -rest : rest);
+  }, 0);
+  /** Table 4 rows together, value and tax (only once the portal's Table 4 is in). */
+  const table4Diff = gstr9Present ? t4Rest : undefined;
   /** The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
    *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
   const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => {
@@ -1854,7 +1878,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     const base = {
       key, text, hasTax: true, hasTaxable, tol,
-      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, prevFy: prevFyByKey[key], yearDiff: null,
+      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], yearDiff: null,
     };
     if (split && split.some((p) => p.disposition === 'timing')) {
       const own = partDiffs(jb, diff).filter((p) => p.disposition !== 'timing');
@@ -1945,7 +1969,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, prevFy: prevFyByKey[key],
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key],
           ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
@@ -2218,10 +2242,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       // The tax Table 4 (with 10 and 11) declares against the tax payable in Table 9 (the GSTR-3Bs), per head
       // (11 Dec 2026): a supply left out of Table 4 whose tax was paid in a 3B shows here.
       // Table 9 also holds the tax of an earlier FY's supplies declared in this FY's 3Bs (taken off Table 4, §6 position 49).
-      const declared = addT(subT(addT(taxOf(g4.N), taxOf(t10)), taxOf(t11)), pyTax);
+      // The tax on 10 − 11 counts only where Table 9 can hold it (t10TaxInTable9, 25 Dec 2026): what Table 14 pays,
+      // or the next FY's return reduces, was never in this FY's GSTR-3Bs.
       const payable9 = tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable);
+      const own = addT(taxOf(g4.N), pyTax);
+      const net1011 = subT(taxOf(t10), taxOf(t11));
+      const in9 = t10TaxInTable9(subT(own, payable9), net1011, tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable), tol);
+      const declared = addT(own, in9);
+      const apart = maxAbs(withT(0, subT(net1011, in9))) > 0.004 ? ', less what Table 14 or the next FY\'s return carries' : '';
       push('g9.4n9', 'gstr9', `Tax in Table 4N (+ 10 − 11${pyInUse ? ' + previous FY supplies' : ''}) vs tax payable in Table 9`, withT(0, declared), withT(0, payable9), {
-        direction: `4N + 10 − 11${pyInUse ? ' + prev FY' : ''} − Table 9`, aLabel: `4N + 10 − 11${pyInUse ? ' + previous FY supplies' : ''} (tax)`, bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
+        direction: `4N + 10 − 11${pyInUse ? ' + prev FY' : ''} − Table 9`, aLabel: `4N + 10 − 11${pyInUse ? ' + previous FY supplies' : ''} (tax${apart})`, bLabel: 'Table 9 payable (GSTR-3B)', bvp: true,
       });
     }
   }
