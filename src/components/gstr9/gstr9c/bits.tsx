@@ -24,6 +24,9 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
   const { docs, update, justify, readOnly, frozen } = useWorkspace();
   const d = useDiffLine(diffKey ?? '');
   const value = docs.gstr9c[field] ?? '';
+  /** 12F: the working's own reason for 12B (c9Itc12.ts); with nothing left to explain there is nothing to type. */
+  const auto = d?.explained?.text ?? '';
+  const autoOnly = !!d?.explained && !d.requiresReason;
   const just = d?.justification?.text ?? '';
   const line = (diffKey && GSTR9C_LINKED_REASONS[diffKey]?.line) || 'the difference line';
   const differ = !!d && reasonsDiffer(just, value);
@@ -60,6 +63,11 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           )}
         </div>
       </div>
+      {auto && (
+        <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs">
+          <span className="font-medium">Written by the working: </span>{auto}
+        </div>
+      )}
       {differ ? (
         <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs">
           <p className="font-medium text-destructive-strong">
@@ -87,7 +95,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
             </div>
           )}
         </div>
-      ) : (
+      ) : autoOnly && !value.trim() ? null : (
         <Textarea
           id={id}
           value={value}
@@ -96,7 +104,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           aria-invalid={required || undefined}
           aria-describedby={required ? `${id}-req` : undefined}
           disabled={readOnly}
-          placeholder={readOnly ? '' : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
+          placeholder={readOnly ? '' : auto ? 'Reason for the rest of 12F, as it should read in the filed GSTR-9C' : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
           onChange={(e) => write(e.target.value)}
         />
       )}

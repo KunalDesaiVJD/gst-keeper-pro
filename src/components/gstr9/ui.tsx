@@ -302,7 +302,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   };
   const status = { label: st.label, ...STATUS_LOOK[st.kind] };
 
-  const canWrite = !readOnly && (mag >= 0.005 || !!text);
+  const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
   // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
   const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
     ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
@@ -374,7 +374,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
       <PopoverTrigger asChild>
         <button
           type="button"
-          disabled={!canWrite && !text}
+          disabled={!canWrite && !text && !d.explained}
           className={cn('inline-flex items-center', className)}
           aria-label={`${d.label}: ${status.label}`}
           title={compact ? status.label : undefined}
@@ -390,6 +390,11 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         <div className="text-xs text-muted-foreground">
           {d.direction}: <span className="font-medium text-foreground">{diffSummary(d)}</span>
         </div>
+        {d.explained && (
+          <Note tone="info">
+            {d.explained.text} {d.requiresReason ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
+          </Note>
+        )}
         {d.stale && (
           <Note tone="warn">
             This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
@@ -502,6 +507,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             )}
           </div>
         )}
+        {/* Nothing left to explain (12B in 12F): no reason to type. */}
+        {!(d.explained && !d.requiresReason && !text) && (<>
         {linked && (d.remarkDiffers ? (
           <Note tone="warn">
             Table {linked.table} says something else: &ldquo;{(docs.gstr9c[linked.field] ?? '').trim()}&rdquo;. One matter has one remark, so saving here makes Table {linked.table} read this reason too (or choose on the Table {linked.table} box).
@@ -557,6 +564,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </div>
         )}
         <RemarkEffectPanel line={d} draftText={draft} onUseReason={(t) => setDraft(t)} />
+        </>)}
       </PopoverContent>
     </Popover>
   );

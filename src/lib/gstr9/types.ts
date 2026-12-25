@@ -1144,6 +1144,8 @@ export interface WorkspaceContext {
   r86bLegacy?: boolean;
   /** Locked before C9_AUTO_FROM (c9Additional.ts): GSTR-9C Tables 11 and 16 stay as typed. */
   c9AutoLegacy?: boolean;
+  /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */
+  c9Itc12Legacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */
   woffLegacy?: boolean;
   /** Builder on the PARTIAL_ITC scheme: Rules 42 / 43 go by carpet area (builderCarpet.ts). */

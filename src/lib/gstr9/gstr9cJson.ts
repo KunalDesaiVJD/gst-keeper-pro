@@ -518,7 +518,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   const F12 = r2(E12 - D12); // =H10-H9
   tie('12', '12D', D12, totalOf(W.t12.D));
   tie('12', '12F', F12, totalOf(W.t12.F));
-  needsReason('13', '12F (un-reconciled ITC)', F12, doc.t13Reasons);
+  needsReason('13', '12F (un-reconciled ITC)', F12, W.t13Reasons);
   const table12: Gstr9cAuditedData['table12'] = {
     itc_avail: A12, itc_book_earl: B12, itc_book_curr: C12, itc_avail_audited: D12, itc_claim: E12, unrec_itc: F12,
   };
@@ -589,7 +589,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     ...optional('table10', reasons('10', doc.t10Reasons)),
     table11,
     table12,
-    ...optional('table13', reasons('13', doc.t13Reasons)),
+    ...optional('table13', reasons('13', W.t13Reasons)),
     table14,
     ...optional('table15', reasons('15', doc.t15Reasons)),
     table16,

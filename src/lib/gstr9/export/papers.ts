@@ -1441,7 +1441,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      d.bvp?.autoOffset ?? j?.text?.trim() ?? '',
+      d.bvp?.autoOffset ?? [d.explained?.text, j?.text?.trim()].filter(Boolean).join(' '),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
       j?.text?.trim() ? fmtDateTime(j.at) : '',
@@ -1928,14 +1928,14 @@ function gstr9c(c: Ctx): WorkingPaper {
   p.h3('Reconciliation of net input tax credit (ITC)', '12');
   const t12 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });
   const over12 = (k: 'A' | 'B' | 'C'): Src | undefined => (C[`t12${k}`] === null || C[`t12${k}`] === undefined ? undefined : 'typed');
-  // 12A defaults to the books' net ITC (B2), 12C to GSTR-9 Table 13; 12E is 7J. 12B (last-year effect less 6A1) is a difference, not linked.
+  // 12A defaults to the books' net ITC (B2), 12B to GSTR-9 6A1 and 12C to Table 13 (the filed GSTR-9's once pulled); 12E is 7J.
   t12.data('12A', T12_LABEL.A, ...vtTot(W.t12.A, over12('A'), false, over12('A') ? undefined : from('B2.netItc')));
-  t12.data('12B', `${T12_LABEL.B} (+)`, ...vtTot(W.t12.B, over12('B'), false));
-  t12.data('12C', `${T12_LABEL.C} (−)`, ...vtTot(W.t12.C, over12('C'), false, over12('C') ? undefined : from('D1.10–13.13')));
+  t12.data('12B', `${T12_LABEL.B} (+)`, ...vtTot(W.t12.B, over12('B') ?? (W.itc12.from.B === 'filed' ? 'portal' : undefined), false, over12('B') || !W.itc12.on || W.itc12.from.B === 'filed' ? undefined : from('D1.6.A1')));
+  t12.data('12C', `${T12_LABEL.C} (−)`, ...vtTot(W.t12.C, over12('C') ?? (W.itc12.from.C === 'filed' ? 'portal' : undefined), false, over12('C') || W.itc12.from.C === 'filed' ? undefined : from('D1.10–13.13')));
   t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vtTot(W.t12.D, undefined, false));
   t12.data('12E', T12_LABEL.E, ...(!W.g9Tie.legacy && W.g9Tie.filed.itc ? vtTot(W.t12.E, 'portal', false) : vtTot(W.t12.E, undefined, false, from('D1.7.J'))));
-  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vtTot(W.t12.F, undefined, false), just('gstr9c.12F'));
-  reasons('13', 'Reasons for un-reconciled difference in ITC', C.t13Reasons, 'gstr9c.12F');
+  t12.total('12F', `${T12_LABEL.F} (E − D)`, ...vtTot(W.t12.F, undefined, false), [W.itc12.autoReason, just('gstr9c.12F')].filter(Boolean).join(' '));
+  reasons('13', 'Reasons for un-reconciled difference in ITC', W.t13Reasons, 'gstr9c.12F');
 
   p.h3('Reconciliation of ITC declared in annual return (GSTR-9) with ITC availed on expenses as per audited annual financial statement or books of account', '14');
   const t14 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });

@@ -14,7 +14,7 @@ import type { Workings } from '@/lib/gstr9/engine';
 import { amount, C9_MATRIX_SCROLL, figs, FormHead, FormLine, g9Line, headsText, n0, TAX_HEADS, toTax, useGoToStep } from './formLines';
 import { FigLink } from '../figure/FigLink';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
-import { c9Row, dutiesLye, expenseHead, g9T7J, itcTable13, payablesSide, purchasesNetItc } from './sourceTargets';
+import { c9Row, dutiesLye, expenseHead, g9T7J, itcTable13, itcTable6A1, payablesSide, purchasesNetItc } from './sourceTargets';
 
 const T12_LABEL = {
   A: 'ITC availed as per audited annual financial statement / books of account',
@@ -26,13 +26,16 @@ const T12_LABEL = {
 } as const;
 
 /** Where 12A–12C come from, by head. */
-const T12_LINK: Record<'A' | 'B' | 'C', (h: FormHead) => FigTarget> = { A: purchasesNetItc, B: dutiesLye, C: itcTable13 };
+const T12_LINK: Record<'A' | 'B' | 'C', (h: FormHead) => FigTarget> = { A: purchasesNetItc, B: itcTable6A1, C: itcTable13 };
 
 const T12_SOURCE: Record<'A' | 'B' | 'C', { short: string; title: string }> = {
   A: { short: 'Books net ITC', title: 'Net ITC as per books — PL-INPUT row 79 (P&L ITC − suspended ITC − other adjustments + RCM)' },
-  B: { short: 'Last Year Effect − 6A1', title: 'Last Year Effect (Duties & Taxes-INPUT row 9, previous-year ITC booked in this FY) less 6A1 (the part of it already availed in this FY’s GSTR-3B) — nil when the two agree' },
-  C: { short: 'GSTR-9 Table 13', title: 'GSTR-9 Table 13 — ITC of this FY availed in the next FY (typed on the ITC reco step)' },
+  B: { short: 'GSTR-9 6A1', title: 'GSTR-9 Table 6A1: ITC of the preceding FY claimed in this FY’s GSTR-3B (ITC reco, from the Last Year Effect on Duties & Taxes unless typed)' },
+  C: { short: 'GSTR-9 Table 13', title: 'GSTR-9 Table 13: ITC of this FY availed in the next FY (ITC reco)' },
 };
+
+/** 12B on a working locked before 25 Dec 2026, or an FY whose GSTR-9 has no 6A1. */
+const T12B_LEGACY = { short: 'Last Year Effect − 6A1', title: 'Last Year Effect (Duties & Taxes-INPUT row 9) less 6A1: nil when the two agree' };
 
 /** GSTR-9C Table 14 rows as the firm's "GSTR 9C" sheet lays them out (A1/A2 are the sheet's own sub-rows). */
 const T14_ROWS: Array<{ k: string; label: string; indent?: boolean }> = [
@@ -82,10 +85,13 @@ export const Table12Card: React.FC = () => {
   const C = docs.gstr9c;
   const W = workings.gstr9c;
   const def = W.defaults;
+  const I = W.itc12;
 
   const t12Lines = useMemo<FormLine[]>(() => {
     const over = (k: 'A' | 'B' | 'C'): FormLine => {
       const field = `t12${k}` as const;
+      const src = k === 'B' && !I.on ? T12B_LEGACY : T12_SOURCE[k];
+      const filed = k !== 'A' && I.from[k] === 'filed';
       return {
         id: k,
         code: `12${k}`,
@@ -97,9 +103,9 @@ export const Table12Card: React.FC = () => {
         def: figs(def.t12[k], false) ?? {},
         fKey: field,
         write: (d, v) => ({ ...d, [field]: v ? toTax(v) : null }),
-        link: T12_LINK[k],
-        source: T12_SOURCE[k].short,
-        sourceTitle: T12_SOURCE[k].title,
+        link: k === 'B' && !I.on ? dutiesLye : T12_LINK[k],
+        source: filed ? `${src.short} as filed` : src.short,
+        sourceTitle: filed ? `${src.title}, from the filed GSTR-9 pulled from the portal` : src.title,
       };
     };
     return [
@@ -112,7 +118,7 @@ export const Table12Card: React.FC = () => {
         : g9Line({ id: 'E', code: '12E', label: T12_LABEL.E, heads: TAX_HEADS, shown: figs(W.t12.E, false) ?? {}, filed: !!W.g9Tie.filed.itc, tieKey: 'gstr9c.g9filed.12E', link: g9T7J, formula: '7J' }),
       { id: 'F', code: '12F', label: T12_LABEL.F, hint: '(E − D)', mode: 'computed', heads: TAX_HEADS, shown: figs(W.t12.F, false) ?? {}, emphasis: 'diff', diffKey: 'gstr9c.12F' },
     ];
-  }, [C, def.t12, W.t12, W.g9Tie]);
+  }, [C, def.t12, W.t12, W.g9Tie, I]);
 
   return (
     <SectionCard
@@ -122,9 +128,16 @@ export const Table12Card: React.FC = () => {
     >
       <FormGrid label="GSTR-9C Table 12" lines={t12Lines} heads={TAX_HEADS} labelWidth={320} />
       <Note tone="position">
-        12B defaults to the Last Year Effect less 6A1 and 12C to GSTR-9 Table 13. Table 13 is typed on the ITC reco step (with the reco’s MAX(books − 7J, 0) shown as a
-        suggestion), because the residual is often an unexplained difference rather than ITC availed next year.
+        {I.on
+          ? '12B is GSTR-9 Table 6A1 and 12C is GSTR-9 Table 13, from the filed GSTR-9 once it is pulled. Table 7J leaves 6A1 out, so 12B shows up in 12F: its reason is written in Table 13 by itself, and only the rest of 12F needs yours.'
+          : '12B is the Last Year Effect less 6A1 and 12C is GSTR-9 Table 13.'}
       </Note>
+      {I.reclaimIn13 && (
+        <Note tone="info">
+          Check 12C: {headsText(I.reclaimIn13)} of Table 13 may be ITC suspended this year and reclaimed next year. 12A is already after that reversal, so 12C takes it off again and 12F rises by it.
+          If so, give that as the reason in Table 13.
+        </Note>
+      )}
       <ReasonsBox field="t13Reasons" code="13" title="Reasons for un-reconciled difference in ITC" diffKey="gstr9c.12F" />
       <div className="flex justify-end"><Rule4243ReasonButton field="t13Reasons" /></div>
     </SectionCard>

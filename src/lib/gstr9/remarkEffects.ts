@@ -181,7 +181,7 @@ function amountsNamed(text: string): number[] {
 function amountFor(line: DiffLine, remark: string, withTaxable: boolean): { amount: ValTax; scaled: boolean } {
   // A total line (Table 4 total, Annexure-1 G) carries only what its closed rows leave (18 Dec 2026 sweep): the
   // rows already applied are not added again.
-  const d = line.bvp?.residual ?? line.diff;
+  const d = line.bvp?.residual ?? line.explained?.residual ?? line.diff;
   const base = cleanAmount(
     { t: line.hasTaxable ? d.t : 0, i: line.hasTax ? d.i : 0, c: line.hasTax ? d.c : 0, s: line.hasTax ? d.s : 0, x: line.hasTax ? d.x : 0 },
     withTaxable,

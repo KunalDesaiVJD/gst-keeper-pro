@@ -301,6 +301,8 @@ export const diffTarget = (d: Pick<DiffLine, 'key' | 'step'>): FigTarget => {
   if (k === 'gstr9c.g9filed.9Q' || k === 'gstr9c.g9vsfiled.paid') return { ...c9Row('9', 'Q'), label };
   if (k === 'gstr9c.g9filed.7F' || k === 'gstr9c.g9vsfiled.taxable') return { ...c9Row('7', 'F'), label };
   if (k === 'gstr9c.g9filed.12E' || k === 'gstr9c.g9vsfiled.itc') return { ...c9Row('12', 'E'), label };
+  if (k === 'gstr9c.g9vsfiled.6A1') return { ...c9Row('12', 'B'), label };
+  if (k === 'gstr9c.g9vsfiled.13') return { ...c9Row('12', 'C'), label };
   const c9 = /^gstr9c\.(5|7|9|12|14)([A-Z])$/.exec(k);
   if (c9) return { ...c9Row(c9[1] as '5' | '7' | '9' | '12' | '14', c9[2]), label };
   return tabOnly;
