@@ -1,3 +1,4 @@
+import { itcStopLegacyFor } from '@/lib/gstr9/itcStop';
 import React, { useState } from 'react';
 import { History, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -55,7 +56,7 @@ const Annexure4: React.FC = () => {
         return;
       }
       const prevPeriod = await loadPeriod(client.id, pfy).catch(() => null);
-      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod) }).g9;
+      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod) }).g9;
       const next: AnnexuresDoc['a4'] = {
         c8: explicitTaxIn(g.t8.C),
         c10: explicitTaxIn(taxOf(g.t10)),

@@ -98,17 +98,17 @@ SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":
 
 -- (c) the one exception: the Table 17 / tie stamps on selfcheck
 SELECT pg_temp.as_('emp2');
-SELECT t.passes($$UPDATE public.annual_return_docs SET data = data || '{"hsnCheck":{"expected":0},"tieCheck":{"file9c":true}}'
+SELECT t.passes($$UPDATE public.annual_return_docs SET data = data || '{"hsnCheck":{"expected":0},"tieCheck":{"file9c":true,"itcOpen":0}}'
                    WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'selfcheck'$$, 'hsnCheck / tieCheck stamps pass under review');
 SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = data || '{"hsnCheck":{"expected":0},"answers":{}}'
                    WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'selfcheck'$$,
                             'ANNUAL_RETURN_IN_REVIEW', 'a selfcheck change beyond the stamps is refused');
 SELECT pg_temp.as_('emp3');
-SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = data || '{"tieCheck":{"file9c":true,"open":0}}'
+SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = data || '{"tieCheck":{"file9c":true,"open":0,"itcOpen":0}}'
                    WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'selfcheck'$$,
                             'ANNUAL_RETURN_IN_REVIEW', 'a stamp by someone who cannot sign the step is refused');
 SELECT pg_temp.as_('emp');
-SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = data || '{"tieCheck":{"file9c":true,"open":0}}'
+SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = data || '{"tieCheck":{"file9c":true,"open":0,"itcOpen":0}}'
                    WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'selfcheck'$$,
                             'ANNUAL_RETURN_IN_REVIEW', 'the preparer cannot stamp their own submitted working');
 

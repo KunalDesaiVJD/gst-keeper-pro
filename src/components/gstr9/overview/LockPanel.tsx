@@ -60,7 +60,7 @@ export const LockPanel: React.FC = () => {
   const [showChanges, setShowChanges] = useState(false);
   const cur = currentStep(s);
   // 11 Dec 2026: Verify and Review & lock wait only for a client filing GSTR-9 alone, until everything ties
-  // (signoffBlockers); a client filing GSTR-9C too is held at its portal JSON instead, the filed GSTR-9 pull included.
+  // (signoffBlockers); a client filing GSTR-9C too waits here only for its open ITC lines (25 Dec 2026), the rest at its JSON.
   const blockers = signoffBlockers(w);
   const changed = changesSinceSignoff(s);
 
@@ -328,7 +328,7 @@ export const LockPanel: React.FC = () => {
         blockers.length > 0 ? (
           <Note tone="warn">
             <span className="font-medium">
-              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 line' : `${blockers.length} lines`} not tied yet; this client files GSTR-9 alone:
+              {cur === 'verify' ? 'Verification' : 'The lock'} is blocked by {blockers.length === 1 ? '1 line' : `${blockers.length} lines`} {w.ctx.no9c ? 'not tied yet; this client files GSTR-9 alone:' : 'of ITC not explained yet. Correct them, or return the working for changes:'}
             </span>
             <ul className="mt-1 space-y-0.5">
               {blockers.slice(0, SHOW_BLOCKERS).map((d) => (

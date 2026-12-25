@@ -140,7 +140,7 @@ export const AnnualSignoffView: React.FC = () => {
 
       {isStaff && blockers > 0 && (currentStep(s) === 'verify' || currentStep(s) === 'review') ? (
         <p role="status" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">
-          {blockers} line{blockers === 1 ? ' is' : 's are'} not tied yet; this client files GSTR-9 alone, so Verify and Lock wait for them (Differences).
+          {blockers} line{blockers === 1 ? ' is' : 's are'} {w.ctx.no9c ? 'not tied yet; this client files GSTR-9 alone, so' : 'of ITC not explained, so'} Verify and Lock wait (Differences).
         </p>
       ) : null}
       {why ? <p className="px-1 text-[13px] text-muted-foreground">{why}</p> : null}

@@ -6,7 +6,7 @@
 // Views, by ?pv=: the working (default), diffs, tables, payables, signoff and
 // step (?ps=<step>). Bulk grids stay on the desktop; pulls and the GSTR-9C
 // JSON for the portal never start here.
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Lock, MoreHorizontal, ShieldCheck } from 'lucide-react';
 import {
@@ -19,6 +19,7 @@ import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { STEP_META, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
+import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
@@ -165,6 +166,57 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
   </div>
 );
 
+// ── ITC: is all of it claimed next year? Yes or No, with a remark (as the desktop's card) ──
+const ItcAnswerPhone: React.FC = () => {
+  const { readOnly } = useWorkspace();
+  const a = useItcAnswer();
+  const [pick, setPick] = useState<'yes' | 'no' | null>(a.answer);
+  const [draft, setDraft] = useState(a.remark);
+  useEffect(() => { setPick(a.answer); setDraft(a.remark); }, [a.answer, a.remark]);
+  const why = a.insideA ? 'Take the reversal out of 7H1 first.' : pick ? a.remarkProblem(pick === 'yes', draft) : 'Answer Yes or No.';
+  const choose = (p: 'yes' | 'no') => {
+    setPick(p);
+    if (p === 'yes' && (!draft.trim() || draft === a.remark)) setDraft(a.answer === 'yes' && a.remark ? a.remark : a.yesRemark);
+    if (p === 'no' && draft === a.yesRemark) setDraft('');
+  };
+  if (!a.asked && !a.insideA) return null;
+  return (
+    <section className="flex flex-col gap-2.5 rounded-2xl border border-border/60 bg-card px-4 py-3.5">
+      {a.insideA ? (
+        <div role="note" className="flex flex-col gap-2 rounded-xl bg-muted px-3.5 py-3 text-[13px]">
+          <span>Reversal taken off twice: {inr(sumTax(a.insideA))}. The GSTR-3B had already left it out of Table 4A, and 7H1 reduces 7J by it again.</span>
+          {!readOnly ? <button type="button" onClick={() => a.setInsideA(true)} className="h-11 rounded-xl border border-border bg-card text-[15px] font-medium">Take it out of 7H1</button> : null}
+        </div>
+      ) : null}
+      {a.asked ? (
+        <>
+          <h2 className="text-[15px] font-semibold">ITC not claimed this year: is all of it claimed next year?</h2>
+          <KeyValueCard rows={[
+            { label: 'Books − 7J', value: inr(sumTax(a.unclaimed)), numeric: true },
+            { label: 'Table 13 as typed', value: inr(sumTax(a.t13)), numeric: true },
+            { label: 'Answer', value: <ToneBadge tone={a.answer ? 'ok' : 'bad'}>{a.answer === 'yes' ? 'Yes' : a.answer === 'no' ? 'No, reason given' : 'Needed'}</ToneBadge> },
+          ]} />
+          {a.problem ? <p className="text-xs text-destructive">{a.problem}</p> : null}
+          <div role="radiogroup" aria-label="Is all of it claimed next year" className="grid grid-cols-2 gap-2">
+            {(['yes', 'no'] as const).map((p) => (
+              <button key={p} type="button" role="radio" aria-checked={pick === p} disabled={readOnly || !!a.insideA} onClick={() => choose(p)}
+                className={`min-h-[48px] rounded-xl border px-3 text-[15px] font-medium ${pick === p ? 'border-primary bg-primary/10' : 'border-border bg-card'}`}>{p === 'yes' ? 'Yes' : 'No, it differs'}</button>
+            ))}
+          </div>
+          {pick && !readOnly ? (
+            <>
+              <NoteField label={pick === 'no' ? 'Why Table 13 differs' : 'Remark'} value={draft} onChange={setDraft} rows={3} />
+              {why ? <p className="text-xs text-muted-foreground">{why}</p> : null}
+              <button type="button" disabled={!!why || (pick === a.answer && draft.trim() === a.remark.trim())} onClick={() => a.save(pick === 'yes', draft.trim())}
+                className="h-12 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">Save answer</button>
+            </>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  );
+};
+
 // ── One step: what it holds and its differences ──────────────────────────
 const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string, string>) => void }> = ({ step, onGo }) => {
   const { docs, workings: w, period } = useWorkspace();
@@ -175,6 +227,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
       {st ? <KeyValueCard rows={[{ label: 'Status', value: <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> }, { label: 'Holds', value: st.detail }]} /> : null}
+      {step === 'itc' ? <ItcAnswerPhone /> : null}
       {step === 'rcm' && w.rcm.partASource !== 'none' ? (
         <KeyValueCard rows={[
           { label: 'RCM tax, books', value: inr(sumTax(w.rcm.partB)) },
