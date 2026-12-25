@@ -19,7 +19,8 @@ export type Part = 'itc' | 'out' | 'rcm' | 'whole';
 /** Which view of which money a line is (exported for remark effects: the same money applied to a table once). */
 export function drc03View(key: string): { family: string; part: Part | null; view: string } {
   const m = /^(dti|dto|rcm)\.([a-z]+)$/.exec(key);
-  if (m && FY_MONTH_KEYS.includes(m[2])) {
+  // The year's total asks only for what its months' own reasons leave, so months and total add up to one view.
+  if (m && (m[2] === 'year' || FY_MONTH_KEYS.includes(m[2]))) {
     return m[1] === 'dti' ? { family: 'itc', part: 'itc', view: 'months' } : { family: 'out', part: m[1] === 'dto' ? 'out' : 'rcm', view: 'months' };
   }
   if (key === 'itc.books') return { family: 'itc', part: 'itc', view: key };

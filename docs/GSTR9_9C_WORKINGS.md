@@ -1312,7 +1312,7 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   (Payables carries the gap not in Table 12, Annexure-3 row 3), **Table 13** (claimed next FY; Table 13 must hold the
   shortfall) and **lapsed** (books higher, not claimed; nothing due). A books error is corrected in the books, not
   disposed. Tables 10 / 11, another row, value only and portal-higher do not fit ITC lines.
-- **B. Duties.** The monthly output tax and input tax lines against the GSTR-3B (`dto.<m>`, `dti.<m>`) are
+- **B. Duties.** (Since 25 Dec 2026 the year's total asks and the months are optional, §36.) The monthly output tax and input tax lines against the GSTR-3B (`dto.<m>`, `dti.<m>`) are
   books-vs-portal lines; **timing** fits month lines only (RCM, output, input), while the compared year ties. An input
   line reads its difference as return − books (`itcFlip`). The year's total leaves out the month lines closed on
   their own by any other disposition (14 Dec 2026, Kunal: Oct −710 and Nov +710 even out, while March's ITC of
@@ -1954,3 +1954,29 @@ and locked with it open. Rules in `src/lib/gstr9/itcStop.ts`:
   on `g9.4n9` and `ann1.paid`, which compare tax only.
 - No role, database or export layout change. The phone offers the same reasons; a split is still made on the desktop.
 - Check: `node scripts/verify-gstr9-reason-saves.mjs`.
+
+## 36. The year's total asks for the reason, a month's reason is optional (Kunal, 25 Dec 2026)
+
+Duties & Taxes (output and input) and RCM compared books with the GSTR-3B month by month and every month wanted a reason,
+though the differences mostly even out over the year. Now (`src/lib/gstr9/yearTotal.ts`):
+
+- **Compulsory: the year's total**, lines `dto.year`, `dti.year` and `rcm.year` (the Total rows). Per tax head: IGST, CGST,
+  SGST and cess never net against each other. The input total leaves the Last Year Effect out, as the months do.
+- **Optional: each month** (`DiffLine.optional`). The difference stays on screen; the line is never open or untied. A reason
+  given is kept and exported, and is marked "not counted" where it does not hold or its figures have moved.
+- **A month's reason still counts.** What valid month reasons explain comes off what the total asks (`yearResidual`), so
+  explaining month by month is as good as explaining the total. A head whose total ties asks nothing.
+- **One difference, one question.** The part of `dti.year` that 7J vs books (`itc.books`) already asks is not asked again
+  (`lessAskedOnBooks`, `bvp.askedOn`), except where it is previous-FY ITC in 6A1. The Annexure-1 tax line closes by itself
+  where it is explained on `dto.year` / `rcm.year`.
+- **The hard stop of §34 stands.** `dti.year` is one of the stopping ITC lines, and claims are judged as before: a
+  "Previous FY ITC (6A1)" reason needs 6A1 to hold it, and only months up to November can carry it (s.16(4)).
+  "Timing" is not offered on a year's total.
+- **Interest.** No figure of §27 reads a month's reason. Output tax or RCM paid in a later month of the same FY carries
+  interest u/s 50 that the workings do not compute; the month rows still show it, but no line asks about it any more.
+- **Annexure-2** shows the previous-FY ITC that the books also hold (row A4), so its difference no longer stays open for the
+  amount §34 takes off 7J vs books.
+- **Locked workings** (locked before `YEAR_TOTAL_FROM`) keep the month rule while locked. No SQL, no role or duty.
+- Exports: the year's reason prints on the TOTAL rows of the Duties & Taxes and RCM papers; input has its own row "BOOKS VS
+  GSTR-3B FOR THE YEAR (MONTHS ONLY)".
+- Check: `node scripts/verify-gstr9-year-total.mjs`.

@@ -283,6 +283,9 @@ export const diffTarget = (d: Pick<DiffLine, 'key' | 'step'>): FigTarget => {
   if (k === 'dti.lye') return at('Last year effect', 'lye');
   if (k === 'dti.rcm') return at(DTI_TABLE, 'footer:rcm');
   if (k === 'dto.no3b' || k === 'dti.no3b' || k === 'out.portal') return tabOnly;
+  if (k === 'dto.year') return at('Output tax by month', 'footer:total');
+  if (k === 'dti.year') return at(DTI_TABLE, 'footer:year');
+  if (k === 'rcm.year') return at('RCM difference, books minus portal, by month', 'footer:total');
   if (k.startsWith('dto.')) return at('Output tax by month', rest('dto.'));
   if (k.startsWith('dti.')) return at(DTI_TABLE, rest('dti.'));
   if (k === 'rcm.annual') return at('RCM difference, books minus portal, by month', 'footer:total');

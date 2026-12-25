@@ -19,7 +19,7 @@ export function itcStopLegacyFor(period: { status?: string | null; locked_at?: s
 }
 
 /** The ITC lines that stop Mark prepared, Verify and Review & lock of every client while open. */
-export const ITC_STOP_KEYS: readonly string[] = ['itc.books', 'itc.t13', 'itc.6J', 'itc.7e4b1', 'purchases.dt'];
+export const ITC_STOP_KEYS: readonly string[] = ['itc.books', 'itc.t13', 'itc.6J', 'itc.7e4b1', 'purchases.dt', 'dti.year'];
 export const isItcStop = (d: { key: string; open: boolean }): boolean => d.open && ITC_STOP_KEYS.includes(d.key);
 
 /** A remark that says something: "Rsvm" or "ITC lapsed" does not. */

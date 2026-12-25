@@ -40,6 +40,9 @@
 // A part may run the other way (25 Dec 2026): one head can hold two matters of opposite direction, e.g. last year's
 // IGST 3,864 paid this year less RCM IGST 938 still to pay = 2,926. Its amount carries a minus, so the parts still add
 // up to the difference, and each is checked in its own direction.
+// The year's total asks, not each month (25 Dec 2026, Kunal; docs §36): on Duties & Taxes and RCM the compulsory reason
+// is on the year's line per head (dto.year, dti.year, rcm.year), less what the months' own reasons explain. A month's
+// reason is optional, so it never has to even out within the year.
 // A free-text remark alone no longer closes such a line. A books error is corrected in the books
 // (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
 //
@@ -123,6 +126,8 @@ export const isMonthLine = (key: string): boolean => MONTH_LINE.test(key);
 const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 /** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
+/** The year's total of the month lines (25 Dec 2026, yearTotal.ts): the line that asks, its months being optional. */
+export const isYearTotalLine = (key: string | undefined): boolean => !!key && /^(rcm|dto|dti)\.year$/.test(key);
 
 import { drc03View, isDeductedLine } from './sameMoney.ts';
 
@@ -131,10 +136,10 @@ const PREV_FY_LINE = /^(out\.(b2c|b2b|exp|sez|deemed|at|dr_nt|cr_nt|amd)|g9\.t5\
 export const isPrevFyLine = (key: string): boolean => PREV_FY_LINE.test(key);
 
 /** The year's lines that compare tax with the GSTR-3Bs: an earlier FY's tax paid this year shows there (25 Dec 2026). */
-const PREV_FY_TAX_LINE = /^(rcm\.annual|ann1\.paid|g9\.4n9)$/;
+const PREV_FY_TAX_LINE = /^(rcm\.annual|rcm\.year|dto\.year|ann1\.paid|g9\.4n9)$/;
 export const isPrevFyTaxLine = (key: string | undefined): boolean => !!key && PREV_FY_TAX_LINE.test(key);
-/** The year's whole tax against Table 9: tax alone, so neither "Value only" nor another row can explain it. */
-const isYearTaxLine = (key: string | undefined): boolean => key === 'ann1.paid' || key === 'g9.4n9';
+/** The year's whole tax against the GSTR-3Bs or Table 9: tax alone, so neither "Value only" nor another row can explain it. */
+const isYearTaxLine = (key: string | undefined): boolean => key === 'ann1.paid' || key === 'g9.4n9' || key === 'dto.year';
 
 /**
  * How much of the tax on Tables 10 − 11 the 4N vs Table 9 comparison counts, per head (25 Dec 2026). That tax is
@@ -242,6 +247,12 @@ const PREV_FY_TAX: (typeof BVP_DISPOSITIONS)[number] = {
   hint: 'Tax of an earlier FY paid in this year\'s GSTR-3B, so the return shows more tax than this year\'s own supplies; it belongs to that year\'s GSTR-9 (Tables 10 and 14). Name the GSTR-3B month in the remark. Only for a head where the return shows more tax; split the line if another head differs for its own reason.',
 };
 
+/** How a month's reason reads on the year's total. */
+const YEAR_ITC_HINT: Partial<Record<BvpDisposition, string>> = {
+  rev3b: 'ITC reversed straight in the year\'s GSTR-3Bs (4B(1): Rules 38 / 42 / 43, s.17(5); or 4B(2)) and not in the books. Their 4B must hold at least this difference on every head, and GSTR-9 Table 7 must show it (the Table 7 vs 4B(1) line checks that).',
+  prev6a1: 'The GSTR-3Bs up to November claimed ITC of the previous FY (shown in that year\'s GSTR-9 Table 8C / 13), which the books\' months do not hold. This year\'s GSTR-9 shows it in 6A1, so it stays out of 6B, 7J and 8B. 6A1 (Last Year Effect on Duties & Taxes › Input, or typed on ITC reco) must hold at least this difference on every head, after the months that use it.',
+};
+
 /** The dispositions offered on a line (the rest cannot close it). */
 export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   // Table 7 against 4B(1): more reversed in GSTR-9 than in the 3Bs is paid by DRC-03; less is nothing due.
@@ -249,17 +260,19 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   if (key === 'itc.7e4b1') return BVP_DISPOSITIONS.filter((d) => d.key === 'drc03');
   const itc = isItcLine(key);
   const month = isMonthLine(key);
+  const year = isYearTotalLine(key);
   return BVP_DISPOSITIONS.filter((d) => {
     if (d.key === 'timing') return month;
     if (d.key === 'prev_fy') return isPrevFyLine(key) || isPrevFyTaxLine(key);
-    if (d.key === 'rev3b') return itc && month;
-    if (d.key === 'prev6a1') return itc && month && !LATE_FOR_PREV_FY.test(key);
+    if (d.key === 'rev3b') return itc && (month || year);
+    if (d.key === 'prev6a1') return itc && (month || year) && !LATE_FOR_PREV_FY.test(key);
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
     if (d.key === 'wrong_row' || d.key === 'value_only') return !itc && !isYearTaxLine(key);
     if (d.key === 't10' || d.key === 't11' || d.key === 'paid_more') return !itc;
     return true;
   }).map((d) => (d.key === 'drc03' && paidIn3bLine(key) ? DRC03_OR_3B
     : d.key === 'prev_fy' && isPrevFyTaxLine(key) ? PREV_FY_TAX
+    : year && itc && YEAR_ITC_HINT[d.key] ? { ...d, hint: YEAR_ITC_HINT[d.key]! }
     : isDeductedLine(key) && DEDUCTED_HINT[d.key] ? { ...d, hint: DEDUCTED_HINT[d.key]! } : d));
 }
 
@@ -328,6 +341,9 @@ export interface BvpCheckInput {
   lockedBefore?: boolean;
   /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
   yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
+  /** Month lines whose year's total is a line of its own (docs §36): it asks for what does not even out, so a timing
+   *  reason stands by itself. */
+  yearAsks?: boolean;
   /** Month lines with a timing disposition: the other month lines of the year closed on their own
    *  (e.g. ITC claimed next FY, Table 13), whose differences no longer have to even out (14 Dec 2026). */
   yearCovered?: { t: number; i: number; c: number; s: number; x: number };
@@ -459,7 +475,7 @@ function problemOf(x: BvpCheckInput): string | null {
       if (taxUp > tol) return 'The return claims more ITC than the books on this line; a reversal in GSTR-3B only explains the return claiming less.';
       const need = { i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };
       const short = shortOf(need, x.rev3b, false, true, tol);
-      return short ? `This month's GSTR-3B 4B(1) + 4B(2) reversed less than this difference (${short}). Check the GSTR-3B on Portal › As-filed 3B, or pick another reason.` : null;
+      return short ? `${isYearTotalLine(x.key) ? 'The year\'s GSTR-3Bs\'' : 'This month\'s GSTR-3B'} 4B(1) + 4B(2) reversed less than this difference (${short}). Check the GSTR-3B on Portal › As-filed 3B, or pick another reason.` : null;
     }
     case 'prev6a1': {
       const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
@@ -468,6 +484,7 @@ function problemOf(x: BvpCheckInput): string | null {
       if (x.key && LATE_FOR_PREV_FY.test(x.key)) return 'ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)); claimed later it is time-barred. Pick "Paid through DRC-03".';
       const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
       const short = shortOf(need, x.prev6a1, false, true, tol);
+      if (short && isYearTotalLine(x.key)) return `GSTR-9 6A1, in the GSTR-3Bs up to November, holds less than this difference (${short}, after the months already on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco, or split the line and give the rest its own reason.`;
       return short ? `GSTR-9 6A1 holds less than this difference (${short}, after earlier months on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco.` : null;
     }
     case 'lapsed': {
@@ -505,6 +522,7 @@ function problemOf(x: BvpCheckInput): string | null {
     case 'value_only':
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';
     case 'timing': {
+      if (x.yearAsks) return null;
       if (!x.yearDiff) return 'Only a month line can be a timing difference within the year.';
       const cov = x.yearCovered ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
       const y = { t: x.yearDiff.t - cov.t, i: x.yearDiff.i - cov.i, c: x.yearDiff.c - cov.c, s: x.yearDiff.s - cov.s, x: x.yearDiff.x - cov.x };
@@ -572,6 +590,32 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
     if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
   }
   return null;
+}
+
+/**
+ * The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
+ * A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). `flip`: an ITC line whose
+ * a − b is books − return.
+ */
+export function closedOnItsOwn<V extends VT>(
+  j: Pick<Justification, 'disposition' | 'effect' | 'split' | 'text' | 'diffAt'> | null | undefined,
+  diff: V, flip: boolean, base: Omit<BvpCheckInput, 'disposition' | 'split' | 'text' | 'diff'>,
+): V | null {
+  const disposition = dispositionOf(j);
+  const split = splitOf(j);
+  const text = (j?.text ?? '').trim();
+  if ((!disposition && !split) || disposition === 'timing' || !text) return null;
+  const tol = base.tol + 1e-9;
+  if (j?.diffAt && (HEADS.some((h) => Math.abs(diff[h] - (j.diffAt![h] ?? 0)) > tol) || (base.hasTaxable && Math.abs(diff.t - (j.diffAt.t ?? 0)) > tol))) return null;
+  const turned = (d: VT): VT => (flip ? { t: -d.t, i: -d.i, c: -d.c, s: -d.s, x: -d.x } : d);
+  if (split && split.some((p) => p.disposition === 'timing')) {
+    const own = partDiffs(j, diff).filter((p) => p.disposition !== 'timing');
+    if (!own.length || own.some((p) => bvpProblem({ ...base, text, disposition: p.disposition, diff: turned(p.diff) }))) return null;
+    const sum = { ...diff, t: 0, i: 0, c: 0, s: 0, x: 0 };
+    own.forEach((p) => (['t', ...HEADS] as const).forEach((k) => { sum[k] += p.diff[k]; }));
+    return sum;
+  }
+  return bvpProblem({ ...base, text, disposition, split, diff: turned(diff) }) ? null : diff;
 }
 
 /**

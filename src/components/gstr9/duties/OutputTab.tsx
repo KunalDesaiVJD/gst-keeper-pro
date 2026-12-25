@@ -176,7 +176,7 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
     () => [
       {
         key: 'total',
-        label: 'Total',
+        label: lineKeys.has('dto.year') ? footerStatusLabel('Total', 'dto.year') : 'Total',
         tone: 'total',
         cells: {
           ...taxFooter('sales', dto.totals.sales, cess),
@@ -251,7 +251,7 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
         cells: diffCells('net', dto.plDiff, cess, tol),
       },
     ],
-    [dto, cess, tol, cgSplit, partATax, cgOut],
+    [dto, cess, tol, cgSplit, partATax, cgOut, lineKeys],
   );
 
   return (
@@ -301,9 +301,9 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
         <Note tone="position">
           A month’s books figures can be typed directly, or entered rate by rate with its Rate-wise button: Sales and Credit note are then
           the totals of its rate lines and are changed there.
-          Difference = Books − 3B, per head. A month needs a reason when any head is off by more than ₹{tol} (per-client tolerance; the
-          workbook has none — its note reads “if there is any diff, write proper justification”). Click a month’s status (beside the month) to
-          write it.
+          Difference = Books − 3B, per head. {lineKeys.has('dto.year')
+            ? <>The year’s total needs a reason when any head is off by more than ₹{tol} (heads never net against each other); click the status beside Total. A month’s reason is optional, and takes that month off what the total asks.</>
+            : <>A month needs a reason when any head is off by more than ₹{tol}. Click a month’s status (beside the month) to write it.</>}
         </Note>
       </SectionCard>
 

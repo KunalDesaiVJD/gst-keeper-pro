@@ -14,6 +14,7 @@ const GROUPS: Array<{ prefix: string; label: string }> = [
 /** "dto.apr" → "Apr"; any other line keeps its own label. */
 const shortLabel = (d: DiffLine): string => {
   const tail = d.key.slice(d.key.indexOf('.') + 1);
+  if (tail === 'year') return 'Year total';
   return (FY_MONTHS as readonly string[]).includes(tail) ? MONTH_LABEL[tail as MonthKey] : d.label;
 };
 

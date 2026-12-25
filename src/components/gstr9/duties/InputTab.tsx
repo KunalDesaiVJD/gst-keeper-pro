@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { hasRateLines, meaningfulLines, rollUpRateLines } from '@/lib/gstr9/rateWise';
 import { FY_MONTHS, type DtiMonth, type DtRateLine, type Formulas, type MonthKey, type Tax, type TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
-import { JustifyControl, MatrixTable, Money, Note, SectionCard, type MatrixHead } from '../ui';
+import { JustifyControl, MatrixTable, Money, Note, SectionCard, useDiffLine, type MatrixHead } from '../ui';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
 import { taxDisplayCols, taxFooter } from '../grid/columns';
 import AdjustmentsGrid from './AdjustmentsGrid';
@@ -16,6 +16,7 @@ import {
   computedCols,
   diffCells,
   diffCols,
+  footerStatusLabel,
   headsFor,
   linkCells,
   mirroredTaxCols,
@@ -159,6 +160,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     [rows, update],
   );
 
+  const yearLine = useDiffLine('dti.year');
   const lineKeys = useMemo(() => new Set(workings.diffs.map((d) => d.key)), [workings.diffs]);
   const carpetByMonth = useMemo(() => {
     const c = workings.carpet;
@@ -279,6 +281,19 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             : {}),
         },
       },
+      // The year's line that asks: the months alone, as Last Year Effect has no GSTR-3B month.
+      ...(yearLine
+        ? [{
+            key: 'year',
+            label: footerStatusLabel(<FooterLabel title="The months' books less the as-filed GSTR-3Bs, leaving out Last Year Effect (no 3B month holds it). This total needs the reason; a month's own reason is optional.">Months: books vs 3B</FooterLabel>, 'dti.year'),
+            tone: 'total' as const,
+            cells: {
+              ...taxFooter('net', yearLine.a, cess),
+              ...taxFooter('itcExclRcm', yearLine.b, cess),
+              ...diffCells('diff', yearLine.diff, cess, tol),
+            },
+          }]
+        : []),
       {
         // Read-only: the RCM figures this year's total needs (the sheet's row 23). Books vs portal for RCM is
         // compared, and its difference justified, on RCM › Books vs portal only.
@@ -352,7 +367,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {},
       },
     ];
-  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, workings.carpet]);
+  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, workings.carpet, yearLine]);
 
   // ------------------------------------------------------------------ Suspended ITC strip
   const heads: MatrixHead[] = headsFor(cess).map(([h]) => h);
@@ -474,8 +489,9 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         <Note tone="position">
           A month’s books figures can be typed directly, or entered rate by rate with its Rate-wise button: Purchase and Debit note are then the
           totals of its rate lines and are changed there.
-          Difference = Books − 3B, per head. A month needs a reason when any head is off by more than ₹{tol} (per-client tolerance; the workbook
-          has none). The RCM and P&amp;L lines are for information: RCM books vs portal is compared on RCM › Books vs portal, and P&amp;L vs
+          Difference = Books − 3B, per head. {yearLine
+            ? <>The year’s total (Months: books vs 3B) needs a reason when any head is off by more than ₹{tol}; heads never net against each other. A month’s reason is optional, and takes that month off what the total asks.</>
+            : <>A month needs a reason when any head is off by more than ₹{tol}.</>} The RCM and P&amp;L lines are for information: RCM books vs portal is compared on RCM › Books vs portal, and P&amp;L vs
           Duties &amp; Taxes on Purchases › PL-INPUT row 81.
         </Note>
       </SectionCard>

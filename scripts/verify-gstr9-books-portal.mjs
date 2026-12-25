@@ -38,6 +38,8 @@ docs.portal.gstr9.table9.sgst.payable = 9720; docs.portal.gstr9.table9.sgst.cash
 docs.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T14:23:00Z', arn: null, filedDate: null };
 docs.sales.partA = [{ id: 'a', ledger: 'Fees 18%', taxable: 108000, rate: 18, igst: 0, cgst: 9720, sgst: null, cess: 0, category: 'b2c', supplyType: 'intra' }];
 const ctx = { clientName: 'V J DESAI', gstin: '24AAAAA0000A1Z5', financialYear: '2025-26', noItcBuilder: false, no9c: true };
+// Workings locked before the year's total asked (25 Dec 2026, yearTotal.ts) still answer each month: the month rules below.
+const byMonth = { ...ctx, yearTotalLegacy: true };
 
 const w0 = E.computeWorkings(docs, ctx);
 is('4A books vs portal is a books-vs-portal line', !!line(w0, 'out.b2c')?.bvp, true);
@@ -146,7 +148,7 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   d2.duties_input.months.nov.purchase = { i: 0, c: 0, s: 0, x: 0 };
   d2.portal.months.nov.itcExclRcm = { i: 0, c: -710, s: -710, x: 0 };
   d2.duties_input.months.mar.purchase = { i: 2202.58, c: 0, s: 0, x: 0 };
-  const c2 = { ...ctx, financialYear: '2025-26' };
+  const c2 = { ...byMonth, financialYear: '2025-26' };
   const w1 = E.computeWorkings(d2, c2);
   const put = (k, text, disposition) => { d2.justifications.lines[k] = { text, diffAt: line(w1, k).diff, by: 'x', at: '2026-12-14T00:00:00Z', disposition }; };
   put('dti.oct', 'Excess ITC claimed in Oct-25, reversed in Nov-25', 'timing');
@@ -172,7 +174,7 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   d4.duties_input.months.dec.purchase = { i: 0, c: 2385, s: 2385, x: 0 };
   d4.portal.months.mar.itcExclRcm = { i: 6104.2, c: 2790, s: 2790, x: 0 };
   d4.gstr9.t12 = { i: 6104.2, c: 0, s: 0, x: 0 };
-  const c4 = { ...ctx, financialYear: '2025-26' };
+  const c4 = { ...byMonth, financialYear: '2025-26' };
   const w0 = E.computeWorkings(d4, c4);
   const put = (k, text, extra) => { d4.justifications.lines[k] = { text, diffAt: line(w0, k).diff, by: 'x', at: '2026-12-18T00:00:00Z', ...extra }; };
   put('dti.aug', 'Aug ITC claimed in Mar 3B', { disposition: 'timing' });
@@ -191,17 +193,17 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   const d3 = D.emptyDocs();
   for (const m of Object.keys(d3.portal.monthMeta)) d3.portal.monthMeta[m] = { source: 'extension' };
   d3.portal.months.mar.itcExclRcm = { i: -1640, c: -2805, s: -2805, x: 0 };
-  const w1 = E.computeWorkings(d3, ctx);
+  const w1 = E.computeWorkings(d3, byMonth);
   is('rev3b: offered on an ITC month line', B.bvpDispositionsFor('dti.mar').some((o) => o.key === 'rev3b'), true);
   is('rev3b: not on output months or the annual ITC line', [B.bvpDispositionsFor('dto.mar'), B.bvpDispositionsFor('itc.books')].some((l) => l.some((o) => o.key === 'rev3b')), false);
   d3.justifications.lines['dti.mar'] = { text: 'Directly reversed as per Rule 43 in GSTR-3B and paid', diffAt: line(w1, 'dti.mar').diff, by: 'x', at: '2026-12-14T00:00:00Z', disposition: 'rev3b' };
-  let w2 = E.computeWorkings(d3, ctx);
+  let w2 = E.computeWorkings(d3, byMonth);
   is('rev3b: open while that 3B shows no 4B reversal', /4B\(1\) \+ 4B\(2\) reversed less/.test(line(w2, 'dti.mar').bvp.problem ?? ''), true);
   d3.portal.months.mar.itc4b1 = { i: 1640, c: 2805, s: 2805, x: 0 };
-  w2 = E.computeWorkings(d3, ctx);
+  w2 = E.computeWorkings(d3, byMonth);
   is('rev3b: closes when 4B(1) holds the difference', line(w2, 'dti.mar').open, false);
   d3.portal.months.mar.itc4b1 = { i: 1640, c: 2000, s: 2805, x: 0 };
-  w2 = E.computeWorkings(d3, ctx);
+  w2 = E.computeWorkings(d3, byMonth);
   is('rev3b: open when one head falls short', line(w2, 'dti.mar').open, true);
   is('rev3b: refused when the return claims more', B.bvpProblem({ disposition: 'rev3b', text: 'x', diff: v(0, 100, 0, 0), hasTax: true, hasTaxable: false, tol: 1, t10: 0, t11: 0, rowsTogether: 0, key: 'dti.mar', rev3b: { i: 500, c: 0, s: 0, x: 0 } }) !== null, true);
 }
@@ -210,22 +212,22 @@ is('timing: refused when the year does not tie', B.bvpProblem({ disposition: 'ti
   const d4 = D.emptyDocs();
   for (const m of Object.keys(d4.portal.monthMeta)) d4.portal.monthMeta[m] = { source: 'extension' };
   d4.portal.months.apr.itcExclRcm = { i: 0, c: 549, s: 549, x: 0 };
-  const w1 = E.computeWorkings(d4, ctx);
+  const w1 = E.computeWorkings(d4, byMonth);
   is('prev6a1: offered on Apr', B.bvpDispositionsFor('dti.apr').some((o) => o.key === 'prev6a1'), true);
   is('prev6a1: not after November (s.16(4))', B.bvpDispositionsFor('dti.jan').some((o) => o.key === 'prev6a1'), false);
   is('prev6a1: a quarterly Oct-Dec return still counts', B.bvpDispositionsFor('dti.dec').some((o) => o.key === 'prev6a1'), true);
   is('prev6a1: not on output or the annual ITC line', [B.bvpDispositionsFor('dto.apr'), B.bvpDispositionsFor('itc.books')].some((l) => l.some((o) => o.key === 'prev6a1')), false);
   d4.justifications.lines['dti.apr'] = { text: 'ITC of Previous Year claimed in the current year', diffAt: line(w1, 'dti.apr').diff, by: 'x', at: '2026-12-15T00:00:00Z', disposition: 'prev6a1' };
-  let w2 = E.computeWorkings(d4, ctx);
+  let w2 = E.computeWorkings(d4, byMonth);
   is('prev6a1: open while 6A1 is nil', /6A1 holds less/.test(line(w2, 'dti.apr').bvp.problem ?? ''), true);
   d4.duties_input.lastYearEffect = { i: 0, c: 549, s: 549, x: 0 };
-  w2 = E.computeWorkings(d4, ctx);
+  w2 = E.computeWorkings(d4, byMonth);
   is('prev6a1: closes once Last Year Effect (6A1) holds it', line(w2, 'dti.apr').open, false);
   is('prev6a1: 6A1 follows', w2.g9.t6.A1.c, 549);
   d4.portal.months.may.itcExclRcm = { i: 0, c: 100, s: 100, x: 0 };
-  const w3 = E.computeWorkings(d4, ctx);
+  const w3 = E.computeWorkings(d4, byMonth);
   d4.justifications.lines['dti.may'] = { text: 'ITC of previous year', diffAt: line(w3, 'dti.may').diff, by: 'x', at: '2026-12-15T00:00:00Z', disposition: 'prev6a1' };
-  w2 = E.computeWorkings(d4, ctx);
+  w2 = E.computeWorkings(d4, byMonth);
   is('prev6a1: Apr keeps its share', line(w2, 'dti.apr').open, false);
   is('prev6a1: May finds 6A1 used up by Apr', line(w2, 'dti.may').open, true);
   is('prev6a1: refused when the books hold more', B.bvpProblem({ disposition: 'prev6a1', text: 'x', diff: v(0, -100, 0, 0), hasTax: true, hasTaxable: false, tol: 1, t10: 0, t11: 0, rowsTogether: 0, key: 'dti.apr', prev6a1: { i: 0, c: 500, s: 0, x: 0 } }) !== null, true);
@@ -340,18 +342,18 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   Object.assign(d5.portal.months.mar, { itcExclRcm: m3b, itc4aTotal: m3b, itc4a5: m3b });
   d5.portal.gstr9.t6A = { ...m3b };
   d5.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-09T07:28:39Z', arn: null, filedDate: null };
-  const w1 = E.computeWorkings(d5, ctx);
+  const w1 = E.computeWorkings(d5, byMonth);
   d5.justifications.lines['dti.dec'] = { text: '2025-26/321 ITC claimed in Mar-26', diffAt: line(w1, 'dti.dec').diff, by: 'x', at: '2026-12-16T00:00:00Z', disposition: 'timing' };
   d5.justifications.lines['dti.mar'] = { text: 'Invoices 2025-26/135 and 321 claimed in Mar-26', diffAt: line(w1, 'dti.mar').diff, by: 'x', at: '2026-12-16T00:00:00Z', disposition: 'timing' };
-  let w2 = E.computeWorkings(d5, ctx);
+  let w2 = E.computeWorkings(d5, byMonth);
   is('unfetched: Dec timing closes (6A shows Aug claimed nil)', line(w2, 'dti.dec').open, false);
   is('unfetched: Mar timing closes', line(w2, 'dti.mar').open, false);
   d5.portal.gstr9.t6A = { i: 6104.2, c: 33837.84, s: 33837.84, x: 0 };
-  w2 = E.computeWorkings(d5, ctx);
+  w2 = E.computeWorkings(d5, byMonth);
   is('unfetched: open when 6A says Aug claimed ITC', line(w2, 'dti.dec').open, true);
   d5.portal.gstr9.t6A = { i: 0, c: 0, s: 0, x: 0 };
   d5.portal.gstr9Meta = { source: null };
-  w2 = E.computeWorkings(d5, ctx);
+  w2 = E.computeWorkings(d5, byMonth);
   is('unfetched: without GSTR-9 the warning says to fetch Aug', /GSTR-3B for Aug is not fetched/.test(line(w2, 'dti.dec').bvp.problem ?? ''), true);
 }
 // "Paid through DRC-03" counted once (18 Dec 2026, Hatish FY 2025-26): the same excess ITC closed as DRC-03 on its

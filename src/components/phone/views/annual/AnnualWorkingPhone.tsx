@@ -21,7 +21,7 @@ import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { STEP_META, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
-import { bvpDispositionsFor, dispositionOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { bvpDispositionsFor, dispositionOf, isYearTotalLine, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
@@ -223,7 +223,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   const { docs, workings: w, period } = useWorkspace();
   const meta = STEP_META.find((m) => m.key === step) ?? STEP_META[0];
   const st = stepStatuses(docs, w, period)[step];
-  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.open || d.mustTie));
+  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.open || d.mustTie || isYearTotalLine(d.key) || (d.optional && !isSolved(d, w.tolerance))));
   const [pick, setPick] = useState<DiffLine | null>(null);
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
@@ -325,7 +325,8 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
           : null;
   const options = d.bvp ? bvpDispositionsFor(d.key).filter((o) => !(paired && o.key === 'wrong_row')) : [];
   const canWrite = !readOnly && !desk;
-  const needDisp = !!d.bvp && d.requiresReason && !disp;
+  const needDisp = !!d.bvp && d.requiresReason && !d.optional && !disp;
+  const elsewhere = !!d.bvp?.covered && !d.requiresReason && isYearTotalLine(d.key);
   const save = () => {
     justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
     if (draft.trim() && draft.trim() !== (d.justification?.text ?? '').trim()) void read(d, draft);
@@ -351,9 +352,12 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
       {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
+      {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
+      {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.bvp?.askedOn ? 'The same ITC is asked once, on 7J vs books (ITC reco).' : 'The months\' own reasons explain the whole of it.'}</div>
+        : isYearTotalLine(d.key) && d.requiresReason ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(d.bvp!.residual[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: inr(d.bvp!.residual[h]), numeric: true }))} /> : null}
       {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
-      {d.bvp && !desk ? (
+      {d.bvp && !desk && !elsewhere ? (
         <div role="radiogroup" aria-label="What happened to the difference" className="flex flex-col gap-1.5">
           <span className="text-[13px] font-medium">What happened to the difference</span>
           {options.map((o) => (

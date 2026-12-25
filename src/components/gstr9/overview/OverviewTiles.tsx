@@ -1,5 +1,6 @@
 import React from 'react';
 import type { DiffLine, StepKey } from '@/lib/gstr9/engine';
+import { isYearTotalLine } from '@/lib/gstr9/bvpRule';
 import { KpiTile } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { monthsApplied, nzT, rupees, stepMeta, sumTax, worstHead } from './steps';
@@ -11,7 +12,9 @@ type Tone = 'ok' | 'warn' | 'error' | 'neutral';
 const toneOf = (lines: DiffLine[]): Tone => (lines.some((d) => d.open) ? 'error' : lines.some((d) => d.requiresReason) ? 'warn' : 'ok');
 
 const openHint = (lines: DiffLine[], unit: string): string => {
-  const n = lines.filter((d) => d.open).length;
+  const open = lines.filter((d) => d.open);
+  const n = open.length;
+  if (n === 1 && isYearTotalLine(open[0].key)) return ' · the year\'s total needs a reason';
   return n ? ` · ${n} ${unit}${n === 1 ? '' : 's'} need${n === 1 ? 's' : ''} a reason` : '';
 };
 
@@ -67,7 +70,7 @@ export const OverviewTiles: React.FC = () => {
     tiles.push({
       key: 'out', step: 'duties', tab: { dutiestab: 'output' }, label: 'Output tax · books vs 3B',
       value: matched(wh.value) ? 'Matched' : `${rupees(wh.value)} ${wh.head}`,
-      hint: `Books ${rupees(sumTax(w.dto.totals.net))} · 3B ${rupees(sumTax(w.dto.totals.asPer3B))}${openHint(outLines, 'month')}`,
+      hint: `Books ${rupees(sumTax(w.dto.totals.net))} · 3B ${rupees(sumTax(w.dto.totals.asPer3B))}${openHint(outLines, 'line')}`,
       tone: toneOf(outLines),
     });
   }
@@ -83,7 +86,7 @@ export const OverviewTiles: React.FC = () => {
       value: matched(wh.value) ? 'Matched' : `${rupees(wh.value)} ${wh.head}`,
       hint: w.ctx.noItcBuilder
         ? 'Builder on the no-ITC scheme — shown for information'
-        : `Books ${rupees(sumTax(w.dti.totalItcBooks))} · 3B ${rupees(sumTax(w.dti.totalItcPortal))} (incl. RCM)${openHint(itcLines, 'month')}`,
+        : `Books ${rupees(sumTax(w.dti.totalItcBooks))} · 3B ${rupees(sumTax(w.dti.totalItcPortal))} (incl. RCM)${openHint(itcLines, 'line')}`,
       tone: w.ctx.noItcBuilder ? 'neutral' : toneOf(itcLines),
     });
   }

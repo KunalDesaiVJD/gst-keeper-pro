@@ -26,6 +26,7 @@ const RcmComparisonCard: React.FC = () => {
   const tol = workings.tolerance;
   const annual = W.partASource === 'gstr9';
   const annualLine = useDiffLine('rcm.annual');
+  const yearLine = useDiffLine('rcm.year');
   const withCess = Math.abs(W.diff.x) > 0.004 || FY_MONTHS.some((m) => Math.abs(W.diffMonths[m].x) > 0.004);
 
   // With only the annual 4G there is no portal figure per month: leave the month's portal and
@@ -62,7 +63,9 @@ const RcmComparisonCard: React.FC = () => {
   return (
     <SectionCard
       title="Difference — books vs portal"
-      description="Month by month (by quarter where the GSTR-3B is quarterly). A difference beyond the tolerance needs a reason — click the status to write it."
+      description={yearLine
+        ? 'Month by month (by quarter where the GSTR-3B is quarterly). The year’s total needs a reason beyond the tolerance; a month’s reason is optional. Click the status to write it.'
+        : 'Month by month (by quarter where the GSTR-3B is quarterly). A difference beyond the tolerance needs a reason — click the status to write it.'}
       excelRef="RCM row 43 (D43:G43)"
     >
       <SheetGrid<CmpRow>
@@ -82,6 +85,7 @@ const RcmComparisonCard: React.FC = () => {
               portal: <FigLink to={annual ? portalG9T4('rchrg', 't') : rcmPartA('total', 't')}>{fmtMoney(W.partA.t)}</FigLink>,
               'd.t': W.diff.t,
               ...taxFooter('d', W.diff, withCess),
+              ...(yearLine ? { status: <JustifyControl lineKey="rcm.year" compact /> } : {}),
             },
           },
         ]}
