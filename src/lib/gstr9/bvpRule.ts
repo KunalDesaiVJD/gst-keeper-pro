@@ -17,6 +17,8 @@
 //   prev_fy     a supply of an earlier FY the books carry in this year, taken off Table 4 / 5 on Outward reco ›
 //               Previous FY supplies: that entry must hold the difference on this row, per head, and the portal's
 //               Table 4 must really have carried the supply (prevFyLeftOut; 24 Dec 2026)
+//               On a year's tax line (annual RCM, Annexure-1 payable vs paid, 4N vs Table 9; 25 Dec 2026) the same
+//               reason says the return paid an earlier FY's tax this year: only where the return shows more tax
 //   timing      a month line that evens out within the year (the year's total ties, leaving out
 //               month lines closed on their own, e.g. March's ITC claimed next FY in Table 13; 14 Dec 2026)
 // ITC lines (7J against the books, the monthly input tax against the 3B; 12 Dec 2026):
@@ -35,6 +37,9 @@
 // a reason is picked once; a "timing" part must even out within the year once the line's other parts and the months
 // closed on their own are left out (18 Dec 2026, Kunal: IGST on Table 12, CGST / SGST timing). Payables carries only
 // the DRC-03 part, Table 12 / 13 / 6A1 hold only their parts.
+// A part may run the other way (25 Dec 2026): one head can hold two matters of opposite direction, e.g. last year's
+// IGST 3,864 paid this year less RCM IGST 938 still to pay = 2,926. Its amount carries a minus, so the parts still add
+// up to the difference, and each is checked in its own direction.
 // A free-text remark alone no longer closes such a line. A books error is corrected in the books
 // (Duties & Taxes / Sales), which takes the difference away; it is not a disposition.
 //
@@ -92,14 +97,15 @@ const sgn = (n: number) => (n < 0 ? -1 : 1);
 
 /**
  * The line's difference by disposition, in the reading of `diff` (whatever sign it carries): one entry with the
- * whole difference for a single disposition, one per part for a split (the part's amount taking `diff`'s sign).
+ * whole difference for a single disposition, one per part for a split (the part's amount read along `diff`: a minus
+ * amount runs against it).
  */
 export function partDiffs(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, diff: VT): Array<{ disposition: BvpDisposition | undefined; diff: VT }> {
   const split = splitOf(j);
   if (!split) return [{ disposition: dispositionOf(j), diff }];
   return split.map((p) => ({
     disposition: p.disposition,
-    diff: { t: sgn(diff.t) * Math.abs(p.amount.t ?? 0), i: sgn(diff.i) * Math.abs(p.amount.i ?? 0), c: sgn(diff.c) * Math.abs(p.amount.c ?? 0), s: sgn(diff.s) * Math.abs(p.amount.s ?? 0), x: sgn(diff.x) * Math.abs(p.amount.x ?? 0) },
+    diff: { t: sgn(diff.t) * (p.amount.t ?? 0), i: sgn(diff.i) * (p.amount.i ?? 0), c: sgn(diff.c) * (p.amount.c ?? 0), s: sgn(diff.s) * (p.amount.s ?? 0), x: sgn(diff.x) * (p.amount.x ?? 0) },
   }));
 }
 
@@ -123,6 +129,29 @@ import { drc03View, isDeductedLine } from './sameMoney.ts';
 /** Lines Previous FY supplies can change: the Table 4 rows and the Table 5 rows it offers (§6 position 49). */
 const PREV_FY_LINE = /^(out\.(b2c|b2b|exp|sez|deemed|at|dr_nt|cr_nt|amd)|g9\.t5\.5[ABDEFHJK])$/;
 export const isPrevFyLine = (key: string): boolean => PREV_FY_LINE.test(key);
+
+/** The year's lines that compare tax with the GSTR-3Bs: an earlier FY's tax paid this year shows there (25 Dec 2026). */
+const PREV_FY_TAX_LINE = /^(rcm\.annual|ann1\.paid|g9\.4n9)$/;
+export const isPrevFyTaxLine = (key: string | undefined): boolean => !!key && PREV_FY_TAX_LINE.test(key);
+/** The year's whole tax against Table 9: tax alone, so neither "Value only" nor another row can explain it. */
+const isYearTaxLine = (key: string | undefined): boolean => key === 'ann1.paid' || key === 'g9.4n9';
+
+/**
+ * How much of the tax on Tables 10 − 11 the 4N vs Table 9 comparison counts, per head (25 Dec 2026). That tax is
+ * normally Table 14's (Table 10, paid in the next FY's return) or falls in the next FY's return (Table 11), so
+ * Table 9 does not hold it; but a supply left out of the GSTR-1 whose tax this FY's GSTR-3B did pay is in Table 9.
+ * `rest` is 4N less Table 9: tying alone counts none of it, tying only with it counts all of it. Where neither ties,
+ * what Table 14 already pays, and a reduction in Table 11, are not Table 9's. One rounding never hides the rest.
+ */
+export function t10TaxInTable9(rest: Tax4, net: Tax4, table14: Tax4, tolerance: number): Tax4 {
+  const tol = tolerance + 1e-9;
+  const of = (h: keyof Tax4): number => {
+    if (Math.abs(rest[h]) <= tol) return 0;
+    if (Math.abs(rest[h] + net[h]) <= tol) return net[h];
+    return net[h] > 0 ? net[h] - Math.min(net[h], Math.max(0, table14[h])) : 0;
+  };
+  return { i: of('i'), c: of('c'), s: of('s'), x: of('x') };
+}
 
 /** A line's difference as it moves the total: turned round on a deducted row. */
 export const asSupply = <V extends VT>(key: string | undefined, d: V): V =>
@@ -207,6 +236,12 @@ const DEDUCTED_HINT: Partial<Record<BvpDisposition, string>> = {
   paid_more: 'This row is deducted: the books hold more here than the portal, so the return shows more tax than the books and no tax is due. Not allowed while the return deducts more tax than the books on any head.',
 };
 
+const PREV_FY_TAX: (typeof BVP_DISPOSITIONS)[number] = {
+  key: 'prev_fy',
+  label: 'Previous FY tax paid this year',
+  hint: 'Tax of an earlier FY paid in this year\'s GSTR-3B, so the return shows more tax than this year\'s own supplies; it belongs to that year\'s GSTR-9 (Tables 10 and 14). Name the GSTR-3B month in the remark. Only for a head where the return shows more tax; split the line if another head differs for its own reason.',
+};
+
 /** The dispositions offered on a line (the rest cannot close it). */
 export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   // Table 7 against 4B(1): more reversed in GSTR-9 than in the 3Bs is paid by DRC-03; less is nothing due.
@@ -216,13 +251,15 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   const month = isMonthLine(key);
   return BVP_DISPOSITIONS.filter((d) => {
     if (d.key === 'timing') return month;
-    if (d.key === 'prev_fy') return isPrevFyLine(key);
+    if (d.key === 'prev_fy') return isPrevFyLine(key) || isPrevFyTaxLine(key);
     if (d.key === 'rev3b') return itc && month;
     if (d.key === 'prev6a1') return itc && month && !LATE_FOR_PREV_FY.test(key);
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
-    if (d.key === 't10' || d.key === 't11' || d.key === 'wrong_row' || d.key === 'value_only' || d.key === 'paid_more') return !itc;
+    if (d.key === 'wrong_row' || d.key === 'value_only') return !itc && !isYearTaxLine(key);
+    if (d.key === 't10' || d.key === 't11' || d.key === 'paid_more') return !itc;
     return true;
   }).map((d) => (d.key === 'drc03' && paidIn3bLine(key) ? DRC03_OR_3B
+    : d.key === 'prev_fy' && isPrevFyTaxLine(key) ? PREV_FY_TAX
     : isDeductedLine(key) && DEDUCTED_HINT[d.key] ? { ...d, hint: DEDUCTED_HINT[d.key]! } : d));
 }
 
@@ -280,12 +317,15 @@ export interface BvpCheckInput {
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
    *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
   key?: string;
-  /** Tables 4 and 5 rows together, books − portal, taxable value. */
+  /** Tables 4 and 5 rows together, books − portal, taxable value, less the rows (or parts of rows) closed by a
+   *  reason of their own (25 Dec 2026: other income in 5F, say, no longer keeps a move between two rows open). */
   rowsTogether: number;
-  /** Table 4 rows together (the outward total), books − portal, value and every tax head (15 Dec 2026):
+  /** The same for Table 4 alone (the outward total), books − portal, value and every tax head (15 Dec 2026):
    *  "another row" closes a line only while the rows together tie on tax too, and a move inside Table 4
    *  (e.g. the portal's original invoice in 4B and its amendment in 4K−4L) needs Table 4 alone to tie. */
   table4Diff?: { t: number; i: number; c: number; s: number; x: number };
+  /** Locked before 25 Dec 2026: a Table 5 row still closes as "another row" while Table 4 ties, as it did then. */
+  lockedBefore?: boolean;
   /** Month lines only: the year's total difference (books − portal) of the same comparison; null elsewhere. */
   yearDiff?: { t: number; i: number; c: number; s: number; x: number } | null;
   /** Month lines with a timing disposition: the other month lines of the year closed on their own
@@ -335,13 +375,24 @@ export function bvpProblem(x: BvpCheckInput): string | null {
   return problemOf({ ...x, diff: asSupply(x.key, x.diff), ...(x.prevFy ? { prevFy: { ...x.prevFy, off: asSupply(x.key, x.prevFy.off) } } : {}) });
 }
 
+function doesNotFit(d: BvpDisposition, key: string): string {
+  if (d === 'value_only' && isYearTaxLine(key)) return 'This line compares tax only, so "Value only, no tax" cannot explain it. Pick what happened to the tax on each head; split the line if the heads differ for different reasons.';
+  return `"${BVP_LABEL[d] ?? d}" does not fit this line. Pick one of the choices shown.`;
+}
+
+/** The head on which the difference runs against the reason picked, which it therefore does not explain. */
+function otherWay(x: BvpCheckInput, dir: 1 | -1, table: string, tol: number): string | null {
+  const h = x.hasTax && HEADS.find((k) => dir * x.diff[k] < -tol);
+  return h ? `The ${dir > 0 ? 'return shows more tax than the books' : 'books show more tax than the return'} on ${HEAD_NAME[h]} (${f2(Math.abs(x.diff[h]))}), which ${table} does not explain. Split the line and give that head its own reason.` : null;
+}
+
 /** bvpProblem with `diff` read as supply (books − portal, deducted rows already turned round). */
 function problemOf(x: BvpCheckInput): string | null {
   // The difference is only the Previous FY supplies entry, and the portal never carried those supplies: no reason fits.
   if (x.prevFy?.leftOut && !beyondPrevFy(x, x.tol + 1e-9)) return PREV_FY_LEFT_OUT;
   if (x.split && x.split.length >= 2) return splitProblem(x, x.split);
   if (x.disposition && x.key && !bvpDispositionsFor(x.key).some((d) => d.key === x.disposition)) {
-    return `"${BVP_LABEL[x.disposition]}" does not fit this line. Pick one of the choices shown.`;
+    return doesNotFit(x.disposition, x.key);
   }
   const taxMax = x.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(x.diff[h]))) : 0;
   const taxUp = x.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => x.diff[h])) : 0;
@@ -372,7 +423,7 @@ function problemOf(x: BvpCheckInput): string | null {
         const short = shortOf(need, x.t10v, x.hasTaxable, x.hasTax, tol);
         if (short) return `Table 10 holds less than this difference (${short}). Table 10 must hold the whole supply.`;
       }
-      return null;
+      return otherWay(x, 1, 'Table 10', tol);
     case 't11':
       if (x.hasTaxable && x.diff.t > tol) {
         return isDeductedLine(x.key) ? 'Books deduct less than the portal here, so the supply is higher; Table 11 reduces supplies. Use Table 10.'
@@ -384,7 +435,7 @@ function problemOf(x: BvpCheckInput): string | null {
         const short = shortOf(need, x.t11v, x.hasTaxable, x.hasTax, tol);
         if (short) return `Table 11 holds less than this difference (${short}). Table 11 must hold the whole reduction.`;
       }
-      return null;
+      return otherWay(x, -1, 'Table 11', tol);
     case 't12': {
       if (taxUp <= tol) return 'The return does not claim more than the books here; Table 12 is for ITC claimed above the books.';
       const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
@@ -430,13 +481,19 @@ function problemOf(x: BvpCheckInput): string | null {
       const t4 = x.table4Diff;
       if (t4) {
         const off = HEADS.filter((h) => Math.abs(t4[h]) > tol);
-        if (off.length) return `Table 4 rows together still differ in tax (${off.map((h) => `${HEAD_NAME[h]} ${f2(t4[h])}`).join(', ')}); another row only explains a move between rows, so dispose of the tax on its own line first.`;
-        // A move inside Table 4: Table 4 ties by itself, whatever Table 5 holds.
-        if (Math.abs(t4.t) <= tol) return null;
+        if (off.length) return `Table 4 rows not closed by a reason of their own still differ in tax (${off.map((h) => `${HEAD_NAME[h]} ${f2(t4[h])}`).join(', ')}); another row only explains a move between rows, so dispose of the tax on its own line first.`;
+        // A move inside Table 4: Table 4 ties by itself, whatever Table 5 holds. It says nothing about a Table 5 row.
+        if (Math.abs(t4.t) <= tol && (x.lockedBefore || !/^g9\.t5\./.test(x.key ?? ''))) return null;
       }
-      return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 together still differ by ${f2(x.rowsTogether)}; another row only explains a move between rows.`;
+      return Math.abs(x.rowsTogether) <= tol ? null : `Tables 4 and 5 rows not closed by a reason of their own still differ by ${f2(x.rowsTogether)}; another row only explains a move between rows.`;
     }
     case 'prev_fy': {
+      if (isPrevFyTaxLine(x.key)) {
+        const up = HEADS.find((h) => x.diff[h] > tol);
+        if (up) return `The books show more tax than the return on ${HEAD_NAME[up]} (${f2(x.diff[up])}), which an earlier FY's tax paid this year does not explain. Split the line and give that head its own reason.`;
+        if (taxMax <= tol) return 'The return shows no more tax than the books here, so no earlier FY\'s tax is in it.';
+        return namesGstr3b(x.text) ? null : 'The remark must name the GSTR-3B (month) that paid the earlier FY\'s tax.';
+      }
       if (!x.prevFy) return 'Previous FY supplies holds nothing on this row. Enter the earlier year\'s supply on Outward reco › Previous FY supplies first.';
       if (x.prevFy.leftOut) return PREV_FY_LEFT_OUT;
       const short = beyondPrevFy(x, tol);
@@ -482,7 +539,7 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
   if (!x.text.trim()) return 'Give the remark for this difference.';
   const seen = new Set<BvpDisposition>();
   for (const p of split) {
-    if (x.key && !bvpDispositionsFor(x.key).some((d) => d.key === p.disposition)) return `"${BVP_LABEL[p.disposition] ?? p.disposition}" does not fit this line. Pick one of the choices shown.`;
+    if (x.key && !bvpDispositionsFor(x.key).some((d) => d.key === p.disposition)) return doesNotFit(p.disposition, x.key);
     if (seen.has(p.disposition)) return `"${BVP_LABEL[p.disposition]}" is picked twice. Pick each reason once and put its whole amount on it.`;
     seen.add(p.disposition);
     const any = (x.hasTaxable && Math.abs(p.amount.t ?? 0) > tol) || (x.hasTax && HEADS.some((h) => Math.abs(p.amount[h] ?? 0) > tol));
@@ -491,10 +548,10 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
   // The parts add up to the whole difference, per head (and value).
   const keys: Array<'t' | (typeof HEADS)[number]> = [...(x.hasTaxable ? (['t'] as const) : []), ...(x.hasTax ? HEADS : [])];
   for (const k of keys) {
-    const placed = split.reduce((a, p) => a + Math.abs(p.amount[k] ?? 0), 0);
+    const placed = split.reduce((a, p) => a + (p.amount[k] ?? 0), 0);
     const whole = Math.abs(x.diff[k]);
     const name = k === 't' ? 'taxable value' : HEAD_NAME[k];
-    if (placed - whole > tol) return `The parts add up to ${name} ${f2(placed)}, more than the difference of ${f2(whole)}. Reduce a part.`;
+    if (placed - whole > tol) return `The parts add up to ${name} ${f2(placed)}, more than the difference of ${f2(whole)}. Reduce a part, or, if another matter runs the other way on this head, put the excess on its reason with a minus.`;
     if (whole - placed > tol) return `${name} ${f2(whole - placed)} of the difference is in no part. Put it on one of the reasons (e.g. "Paid through DRC-03").`;
   }
   const parts = partDiffs({ split }, x.diff);

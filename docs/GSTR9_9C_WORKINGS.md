@@ -1923,3 +1923,25 @@ and locked with it open. Rules in `src/lib/gstr9/itcStop.ts`:
 - **Checked workings.** Locked before `ITC_STOP_FROM`: unchanged while locked. Prepared or verified, not locked: the new
   rule applies at the next step; Return for changes (or the withdrawal of the sign-off) opens it for correction.
 - Check: `node scripts/verify-gstr9-itc-stop.mjs`; `supabase/tests/full_schema/test_92_annual_itc_hard_stop.sql`.
+
+## 35. A genuine reason saves; an unexplained difference still does not (Kunal, 25 Dec 2026)
+
+4N vs Table 9 of a client read IGST -3,864 (FY 2024-25 tax paid in the October 2025 GSTR-3B) and CGST / SGST +37,036
+(the tax on its Table 10 supplies, which Table 14 pays). No reason could be saved. What was wrong, and the rule now:
+
+- **Table 10 / 11 tax and Table 9** (`t10TaxInTable9`). Tax on Table 10 is normally paid in the next FY (Table 14) and a
+  Table 11 reduction falls in the next FY's return, so Table 9 never held it: 4N vs Table 9 no longer asks about it. It
+  is counted only where 4N ties with Table 9 because of it (a supply left out of the GSTR-1 whose tax this FY's GSTR-3B
+  did pay), or while neither reading ties and Table 14 does not pay it.
+- **"Previous FY tax paid this year"** (`prev_fy` on `g9.4n9`, `ann1.paid`, `rcm.annual`). Only where the return shows
+  more tax than the books on every head it covers, and the remark names the GSTR-3B. Nothing reaches Payables.
+- **Two matters on one head.** A split part may run the other way: its amount carries a minus (last year's IGST 3,864
+  paid, less RCM IGST 938 still due = 2,926). Parts must still add up to the difference, each is checked in its own
+  direction, and Payables takes the DRC-03 part as tax owed. Picking the next reason fills in the balance, minus included.
+- **"Reported in another row"** compares the rows of Tables 4 and 5 left after the rows, or parts of rows, closed by a
+  reason of their own (Table 10, value only in 5F, ...), 5I to 5K included. Before, such a row kept a genuine move open.
+- **Tighter.** Table 10 / 11 no longer close a head that differs the opposite way; a Table 5 row no longer closes as
+  another row merely because Table 4 ties (workings locked before 25 Dec 2026 keep this one); "Value only" and "Reported in another row" are not offered
+  on `g9.4n9` and `ann1.paid`, which compare tax only.
+- No role, database or export layout change. The phone offers the same reasons; a split is still made on the desktop.
+- Check: `node scripts/verify-gstr9-reason-saves.mjs`.

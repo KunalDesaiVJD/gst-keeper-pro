@@ -976,7 +976,7 @@ export interface Justification {
   /**
    * Books-vs-portal lines only: the difference split across two or more dispositions (18 Dec 2026), e.g. IGST
    * reversed next FY (Table 12) and CGST / SGST paid through DRC-03. Each part's `amount` is how much of the
-   * difference it covers per head (and value), as a positive figure, the sign following the line's difference;
+   * difference it covers per head (and value), read along the line's difference (a minus runs the other way);
    * the parts add up to the whole difference. When present, `disposition` is not set (bvpRule.ts splitOf).
    */
   split?: BvpSplitPart[];
