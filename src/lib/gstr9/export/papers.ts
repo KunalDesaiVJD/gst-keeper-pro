@@ -1200,11 +1200,12 @@ function gstr9Input(c: Ctx): WorkingPaper {
   vrow('data', 'OTHER REVERSALS (7A-7D, 7F, 7G, OTHER 7H)', null, I.otherReversals);
   if (nz(w.cg.reversal)) vrow('data', '   of which: reversal u/s 18(6), capital goods sold (C6 Annexure-5)', null, w.cg.reversal);
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 7(J) OF GSTR 9)', null, I.total7J).at('C2.total7J');
-  if (nz(I.cgNotInBooks)) {
+  if (nz(I.cgNotInBooks) || nz(I.prevFyInBooks)) {
     vrow('data', 'DUTIES & TAXES NET, AFTER LAST YEAR EFFECT', null, I.asPerBookLedger);
-    vrow('data', '   Less: s.18(6) reversal not yet in the ITC ledger (C6 Annexure-5)', null, I.cgNotInBooks);
+    if (nz(I.prevFyInBooks)) vrow('data', '   Less: previous-FY ITC claimed this year (6A1) that the books hold too', null, I.prevFyInBooks);
+    if (nz(I.cgNotInBooks)) vrow('data', '   Less: s.18(6) reversal not yet in the ITC ledger (C6 Annexure-5)', null, I.cgNotInBooks);
   }
-  vrow('data', nz(I.cgNotInBooks) ? 'AS PER BOOK (AFTER THE s.18(6) REVERSAL)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
+  vrow('data', nz(I.cgNotInBooks) || nz(I.prevFyInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
   vrow('subtotal', 'DIFFERENCE (7J - BOOK)', null, I.residual, just('itc.books'));
   if (I.t12Legacy) {
     vrow('data', 'ITC TO BE REVERSED IN NEXT YEAR (TABLE 12) — SUGGESTED (OLD RULE, LOCKED BEFORE 7 DEC 2026)', null, I.t12Suggested);

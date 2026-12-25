@@ -36,8 +36,9 @@ const nil = (): Tax => ({ i: 0, c: 0, s: 0, x: 0 });
 
 /**
  * Suspended ITC the books reversed that the GSTR-3B had already left out of Table 4A (no 4B(2) for it). Taking it off
- * again in 7H1 understates 7J. Shown by the return itself: in that period the GSTR-3B's net ITC is not above the
- * books' net ITC, which is after the reversal. Per head and period; a period whose GSTR-3B is not fetched shows nothing.
+ * again in 7H1 understates 7J. Shown by the return itself: in that period the GSTR-3B's net ITC equals the books' net
+ * ITC, which is after the reversal. Where the two differ for another reason (e.g. an import claimed next year), nothing
+ * is shown either way and no reversal is named. Per head and period; a period whose GSTR-3B is not fetched shows nothing.
  */
 export function reversedInside4A(
   periods: Array<{ fetched: boolean; reversed: Tax; rev4B2: Tax; booksNet: Tax; asPer3B: Tax }>, tolerance: number,
@@ -47,7 +48,7 @@ export function reversedInside4A(
     if (!p.fetched) return;
     HEADS.forEach((h) => {
       const more = p.reversed[h] - Math.max(0, p.rev4B2[h]);
-      if (more > 0.004 && p.asPer3B[h] - p.booksNet[h] <= tolerance + 1e-9) out[h] = r2(out[h] + more);
+      if (more > 0.004 && Math.abs(p.asPer3B[h] - p.booksNet[h]) <= tolerance + 1e-9) out[h] = r2(out[h] + more);
     });
   });
   return out;

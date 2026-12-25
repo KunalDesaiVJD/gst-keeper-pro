@@ -394,7 +394,10 @@ function problemOf(x: BvpCheckInput): string | null {
     case 't13': {
       const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
       if (taxDown <= tol) return 'The books do not hold more ITC than the return here; Table 13 is for ITC in the books claimed next year.';
-      if (taxUp > tol) return 'The return claims more than the books on another head; dispose of that part (Table 12 or DRC-03) first.';
+      if (taxUp > tol) {
+        return x.itcStop ? 'The return claims more than the books on another head, which Table 13 does not explain. Answer Yes or No for Table 13 on ITC reco: it puts that head on Table 12 or DRC-03 by itself.'
+          : 'The return claims more than the books on another head; dispose of that part (Table 12 or DRC-03) first.';
+      }
       const twice = takenOffTwice(x, tol);
       if (twice) return twice;
       const need = { i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };

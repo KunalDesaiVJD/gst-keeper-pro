@@ -1917,8 +1917,17 @@ and locked with it open. Rules in `src/lib/gstr9/itcStop.ts`:
   without a real remark. **DRC-03** is refused on a head where the return claims less than the books.
 - **A reversal taken off twice.** Some GSTR-3Bs leave suspended ITC out of Table 4A instead of showing it in 4B(2).
   6A is then already net and 7H1 takes it off again. It is recognised per period and head: the books' reversal is above
-  4B(2) while the GSTR-3B's net ITC is not above the books' net. "Take it out of 7H1" (`t7.revInside4A`) corrects it;
+  4B(2) while the GSTR-3B's net ITC equals the books' net (a month that differs for another reason names none). "Take it out of 7H1" (`t7.revInside4A`) corrects it;
   never automatic, and Table 13 is answered only after it. Duties & Taxes keeps its own figures, and 6H is not changed.
+- **Previous-FY ITC in the books (Pride Drugs, 25 Dec 2026).** 7J leaves out 6A1, but the books' months often hold that
+  ITC too, usually among the reclaims, so the whole of 6A1 showed as ITC "not claimed" and had no reason to go to; put
+  in Table 13 it would be claimed twice. The month lines decide it: a GSTR-3B that claimed 6A1 above its books is closed
+  as "Previous FY ITC claimed this year (6A1)", and whatever 6A1 no month needed is in the books. That part
+  (`prevFyInBooks`) is taken off the book figure on its own line, on screen and in the paper, so what remains is this
+  year's difference only. A reason saved against the earlier figure stands if it fits the new one. 6H still holds
+  every reclaim as Duties & Taxes has it; 6B is the balancing figure.
+- **Over-claimed heads in the same answer.** Where another head claims more than the books, the answer puts it on
+  Table 12 or DRC-03 and the one remark names the DRC-03.
 - **On screen and in the paper** the difference inside 6B is shown with what it is made of, never as "hidden".
 - **Checked workings.** Locked before `ITC_STOP_FROM`: unchanged while locked. Prepared or verified, not locked: the new
   rule applies at the next step; Return for changes (or the withdrawal of the sign-off) opens it for correction.
