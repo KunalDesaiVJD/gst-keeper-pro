@@ -1896,3 +1896,28 @@ should be available at the event of payment in next FY". Code `src/lib/gstr9/rcm
   offered to the next FY, as that GSTR-9 already shows it.
 - Exports: B5 RCM has the ITC walk and each expense's part paid. The phone's RCM step shows the figures. No database change.
 - Check: `node scripts/verify-gstr9-rcm-paid.mjs`.
+
+## 34. An unexplained ITC difference is a hard stop; Table 13 is Yes or No (Kunal, 25 Dec 2026)
+
+6B input services is the balancing figure, so Table 6 always ties. ITC the return and the books do not agree on shows
+only in 7J vs books. It used to close on "Not claimed, lapsed" with any remark, and a GSTR-9C client could be verified
+and locked with it open. Rules in `src/lib/gstr9/itcStop.ts`:
+
+- **The stop.** While 7J vs books, Table 13 vs unclaimed ITC, 6J, Table 7 vs 4B(1) or P&L vs Duties & Taxes is open,
+  Mark prepared, Verify and Review & lock are refused, for a GSTR-9C client too. This narrows the 11 Dec 2026 rule of
+  §16 for ITC only: a 9C client's other lines, and a DRC-03 not yet set off, are still held at the JSON. The database
+  holds it as well (`tieCheck.itcOpen`, `20261225160000`). No-ITC builders are not affected.
+- **Yes or No.** There is no "suggested" Table 13. ITC reco asks: is all the ITC not claimed this year (books − 7J)
+  claimed next year? Yes makes Table 13 that figure (a typed one within tolerance stays). No keeps Table 13 and needs a
+  remark saying why (at least 20 characters). Both write 7J vs books, so one matter has one remark. Table 13 above the
+  unclaimed ITC is its own line (`itc.t13`), closed by the same No.
+- **"Not claimed, lapsed"** is refused for ITC Table 13 says is claimed next FY, for a reversal taken off twice, and
+  without a real remark. **DRC-03** is refused on a head where the return claims less than the books.
+- **A reversal taken off twice.** Some GSTR-3Bs leave suspended ITC out of Table 4A instead of showing it in 4B(2).
+  6A is then already net and 7H1 takes it off again. It is recognised per period and head: the books' reversal is above
+  4B(2) while the GSTR-3B's net ITC is not above the books' net. "Take it out of 7H1" (`t7.revInside4A`) corrects it;
+  never automatic, and Table 13 is answered only after it. Duties & Taxes keeps its own figures, and 6H is not changed.
+- **On screen and in the paper** the difference inside 6B is shown with what it is made of, never as "hidden".
+- **Checked workings.** Locked before `ITC_STOP_FROM`: unchanged while locked. Prepared or verified, not locked: the new
+  rule applies at the next step; Return for changes (or the withdrawal of the sign-off) opens it for correction.
+- Check: `node scripts/verify-gstr9-itc-stop.mjs`; `supabase/tests/full_schema/test_92_annual_itc_hard_stop.sql`.

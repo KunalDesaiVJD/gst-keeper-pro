@@ -7,6 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
+import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
@@ -465,6 +466,9 @@ export interface Workings {
     asPer3B: Tax; // row 16 = 6A2
     total: ValTax; // row 18 (= 6O)
     reversal7H1: Tax; // row 20
+    /** Of the books' reversals, what the GSTR-3B had already left out of 4A (itcStop.ts), and what of it is kept out of 7H1. */
+    insideA: Tax;
+    insideAOut: Tax;
     /** s.18(6) shortfall in Table 7H that the books' ITC ledger does not carry (Annexure-5) — taken off the book figure. */
     cgNotInBooks: Tax;
     /** D&T net before that adjustment (row 25 as typed). */
@@ -903,6 +907,20 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const suspendedNet = subT(addT(dtiTotals.sr, dtiTotals.sr180), dtiTotals.rc, dtiTotals.rc180); // I+L−O−R
   const reversals = addT(dtiTotals.sr, dtiTotals.sr180);
   const reclaims = addT(dtiTotals.rc, dtiTotals.rc180);
+  // Reversals the GSTR-3B had already left out of 4A (no 4B(2) for them): 7H1 would take them off a second time
+  // (25 Dec 2026, itcStop.ts). Quarterly filers are read by quarter. Taken out only when the preparer says so.
+  const itcStop = !ctx.itcStopLegacy && !ctx.noItcBuilder;
+  const inQItc = new Set<MonthKey>(qItc.flatMap((e) => QUARTERS.find((x) => x[2] === e)!));
+  const revPeriods = [...FY_MONTHS.filter((m) => !inQItc.has(m)).map((m) => [m]), ...qItc.map((e) => [...QUARTERS.find((x) => x[2] === e)!])];
+  const insideA = itcStop ? reversedInside4A(revPeriods.map((ms) => ({
+    fetched: itcPresent[ms[ms.length - 1]],
+    reversed: addT(...ms.map((m) => addT(dtiMonths[m].sr, dtiMonths[m].sr180))),
+    rev4B2: addT(...ms.map((m) => P.months[m].itc4b2)),
+    booksNet: addT(...ms.map((m) => dtiMonths[m].net)),
+    asPer3B: addT(...ms.map((m) => dtiMonths[m].asPer3B)),
+  })), tol) : tax();
+  const insideAOut = itcStop && docs.gstr9.t7.revInside4A ? insideA : tax();
+  const rev7H1 = subT(reversals, insideAOut);
 
   // ------------------------------------------------------------ RCM
   const rcmCats: Workings['rcm']['categories'] = {};
@@ -1310,7 +1328,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     F: tin(G.t7.tran1), G: tin(G.t7.tran2),
   };
   const t7H: Workings['g9']['t7H'] = [
-    { id: 'h1', description: G.t7.otherDesc || 'Other reversal', tax: reversals, computed: true }, // 7H1 = 9-INPUT D20 = D&T I+L
+    { id: 'h1', description: G.t7.otherDesc || 'Other reversal', tax: rev7H1, computed: true }, // 7H1 = 9-INPUT D20 = D&T I+L
     ...G.t7.otherExtra.map((o) => ({ id: o.id, description: o.description, tax: tin(o), computed: false })),
   ];
   // s.18(6): the shortfall on capital goods sold, unless it was paid as output tax on the invoice (then Table 4).
@@ -1453,8 +1471,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   ann2.D = residual; // D31 = 9-INPUT D27 + D28
   ann2.E = addT(ann2.C, ann2.D); // D32
   ann2.F = t6A; // D33 = GSTR-9 6A
-  ann2.G1 = reversals; // D34 = 7H1
-  ann2.G2 = subT(t7I, reversals); // POSITION: rest of Table 7 (7A–7G + other 7H lines) — the sheet leaves it out
+  ann2.G1 = rev7H1; // D34 = 7H1
+  ann2.G2 = subT(t7I, rev7H1); // POSITION: rest of Table 7 (7A–7G + other 7H lines) — the sheet leaves it out
   ann2.H = lye; // D35 = D&T U25
   ann2.I = subT(ann2.F, ann2.G1, ann2.G2, ann2.H); // D36
   ann2.J = subT(ann2.E, ann2.I); // D37
@@ -1835,6 +1853,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       direction: string; aLabel: string; bLabel: string; hasTaxable?: boolean; hasTax?: boolean; informational?: boolean; legacyFlip?: boolean;
       /** The form's own reasons box for this line (GSTR-9C) and its table: blank = open. */
       remark?: { table: string; text: string | null | undefined };
+      /** The remark must say why, not one word (itcStop.ts). */
+      sayWhy?: boolean;
       /** The part of the difference the form itself makes, and the reason the working writes for it (12B in 12F). */
       explained?: { text: string; residual: ValTax };
       /** The portal checks this line for equality: open on any difference, whatever reason is given. */
@@ -1901,6 +1921,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
           t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, prevFy: prevFyByKey[key],
+          ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
         : null;
@@ -1943,7 +1964,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ...(opts.explained ? { explained: opts.explained } : {}),
       ...(remarkMissing ? { remarkMissing } : {}),
       ...(remarkDiffers ? { remarkDiffers } : {}),
-      open: requiresReason && (!hasText || stale || !!remarkMissing || !!remarkDiffers),
+      open: requiresReason && (!hasText || stale || !!remarkMissing || !!remarkDiffers || (!!opts.sayWhy && !saysWhy(j?.text))),
     });
   };
 
@@ -2133,6 +2154,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   push('itc.books', 'itc', 'ITC for the year: GSTR-9 7J vs books', withT(0, t7J), withT(0, asPerBook), {
     direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: bvpLegacy, bvp: !ctx.noItcBuilder,
   });
+  // Table 13 above the ITC left unclaimed (25 Dec 2026): the answer is No, and the remark says why. Below it, 7J vs
+  // books above asks. Only the heads above are compared.
+  if (itcStop) {
+    const above = (['i', 'c', 's', 'x'] as const).filter((h) => t13[h] - t13Suggested[h] > tol + 1e-9);
+    const only = (t: Tax) => tax(...(['i', 'c', 's', 'x'] as const).map((h) => (above.includes(h) ? t[h] : 0)) as [number, number, number, number]);
+    if (above.length) {
+      push('itc.t13', 'itc', 'Table 13 vs ITC left unclaimed this year (books − 7J)', withT(0, only(t13)), withT(0, only(t13Suggested)), {
+        direction: 'Table 13 − unclaimed', aLabel: 'Table 13', bLabel: 'Books − 7J', sayWhy: true,
+      });
+    }
+  }
   // 4B(1) of the GSTR-3Bs against what GSTR-9 says it held (7A2, Rule 42 / 43 as reversed, 7E): equal unless
   // 7E (or 7A2 / 7C / 7D above 4B(1)) was typed.
   const t7In4B1 = addT(t7.A2, r42In4B1, r43In4B1, t7.E);
@@ -2538,7 +2570,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     itc: {
       inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
-      reversal7H1: reversals, cgNotInBooks: cg.notInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, reversals, t7.E), total7J: t7J,
+      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
@@ -2644,11 +2676,12 @@ export const G9_PROVISIONAL_NOTE = 'Provisional: shows the working’s GSTR-9 un
 
 /**
  * The lines that stop Verify and Review & lock (11 Dec 2026): for a client filing GSTR-9 alone, every line
- * not tied yet (open, or a DRC-03 not set off); for a client filing GSTR-9C too, none, since the GSTR-9C
- * portal JSON is where everything must tie. Mark prepared still stops on any open line.
+ * not tied yet (open, or a DRC-03 not set off); for a client filing GSTR-9C too the GSTR-9C
+ * portal JSON is where everything must tie, except an open ITC line, which stops them too (25 Dec 2026,
+ * itcStop.ts). Mark prepared still stops on any open line.
  */
 export function signoffBlockers(w: Pick<Workings, 'diffs' | 'ctx'>): DiffLine[] {
-  if (!w.ctx.no9c) return [];
+  if (!w.ctx.no9c) return w.ctx.itcStopLegacy ? [] : w.diffs.filter(isItcStop);
   return w.diffs.filter((d) => d.open || d.untied);
 }
 

@@ -624,6 +624,8 @@ export interface Gstr9ManualDoc {
     tran2: TaxIn;
     /** Description of the computed 7H1 line (suspended-ITC reversals from Duties & Taxes). */
     otherDesc: string;
+    /** The books' suspended-ITC reversals the GSTR-3B had already left out of 4A are kept out of 7H1 (itcStop.ts). */
+    revInside4A?: boolean;
     /** Further 7H lines staff add by hand. */
     otherExtra: OtherReversalRow[];
   };
@@ -1039,7 +1041,7 @@ export interface SelfCheckDoc {
    * Verify / Lock of a GSTR-9-only client (file9c false) while open or untied is above nil, and checks
    * Table 17 only for such a client (20261211170000).
    */
-  tieCheck?: { file9c: boolean; open: number; untied: number; hsnOk: boolean; at: string; by: string | null };
+  tieCheck?: { file9c: boolean; open: number; untied: number; itcOpen?: number; hsnOk: boolean; at: string; by: string | null };
 }
 
 // ---------------------------------------------------------------------------
@@ -1162,6 +1164,8 @@ export interface WorkspaceContext {
   r86bLegacy?: boolean;
   /** Locked before C9_AUTO_FROM (c9Additional.ts): GSTR-9C Tables 11 and 16 stay as typed. */
   c9AutoLegacy?: boolean;
+  /** Locked before ITC_STOP_FROM (itcStop.ts): ITC differences close as when it was reviewed. */
+  itcStopLegacy?: boolean;
   /** Verified or locked before RCM_PAID_FROM (rcmPaid.ts): ITC of the whole books RCM, paid in the year or not. */
   rcmPaidLegacy?: boolean;
   /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */

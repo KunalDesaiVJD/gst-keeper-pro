@@ -71,7 +71,7 @@ export const Tables10to13: React.FC = () => {
       label: 'ITC of the financial year availed in the next financial year',
       value: g.t13,
       link: (h) => (h === 't' ? undefined : itcNextYear('t13', h)),
-      note: <RowSrc step="itc" src={<Src kind="typed" title="Typed in ITC reco (suggestion shown there)" />} />,
+      note: <RowSrc step="itc" src={<Src kind="typed" title="Typed in ITC reco, answered Yes or No there" />} />,
     },
     {
       key: 'tt',

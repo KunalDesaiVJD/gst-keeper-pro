@@ -19,6 +19,7 @@ import { r86bClientDecisionText } from '../rule86b';
 import {
   addT,
   diffStatus,
+  maxAbs,
   subT,
   EXPENSE_HEAD_LABEL,
   NON_TAX_NATURE_LABEL,
@@ -1185,6 +1186,7 @@ function gstr9Input(c: Ctx): WorkingPaper {
   vrow('data', 'INPUT (6B INPUTS)', I.inputs, I.inputs).at('C2.inputs');
   vrow('data', 'INPUT SERVICES (6B INPUT SERVICES — BALANCING FIGURE)', I.inputServices, I.inputServices, muted('Tax = 6A2 less every other row, so 6(O) ties to 6A2')).at('C2.inputServices');
   vrow('data', '   of which: ITC booked on these ledgers (for reference)', null, I.inputServicesBooks);
+  vrow('data', '   Difference: 6B less books ITC', null, subT(I.inputServices, I.inputServicesBooks), maxAbs(subT(I.inputServices, I.inputServicesBooks)) > w.tolerance ? 'Explained on DIFFERENCE (7J - BOOK) and P&L vs Duties & Taxes' : '');
   vrow('data', 'IMPORT OF GOODS (6E)', I.importGoods, I.importGoods).at('C2.importGoods');
   vrow('data', 'CAPITAL GOODS (6B CAPITAL GOODS)', I.capitalGoods, I.capitalGoods).at('C2.capitalGoods');
   vrow('data', 'RCM (RCM SHEET PART B, PAID IN THE YEAR)', I.rcm, I.rcm).at('C2.rcm');
@@ -1193,7 +1195,7 @@ function gstr9Input(c: Ctx): WorkingPaper {
   vrow('data', 'TRAN-1 / TRAN-2 / ITC-01, 02, 02A (6N)', null, I.t6N).at('C2.t6N');
   vrow('subtotal', 'AS PER 3B (6A2 = 6A - 6A1)', null, I.asPer3B).at('C2.asPer3B');
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 6(O) OF GSTR 9)', I.total, I.total).at('C2.total');
-  vrow('data', 'ITC REVERSAL (7H1 - SUSPENDED ITC REVERSED)', null, I.reversal7H1).at('C2.reversal7H1');
+  vrow('data', 'ITC REVERSAL (7H1 - SUSPENDED ITC REVERSED)', null, I.reversal7H1, nz(I.insideAOut) ? muted('Less the reversals the GSTR-3B had already left out of Table 4A') : '').at('C2.reversal7H1');
   vrow('data', 'AS PER SECTION 17(5) (7E)', null, I.s17_5).at('C2.s17_5');
   vrow('data', 'OTHER REVERSALS (7A-7D, 7F, 7G, OTHER 7H)', null, I.otherReversals);
   if (nz(w.cg.reversal)) vrow('data', '   of which: reversal u/s 18(6), capital goods sold (C6 Annexure-5)', null, w.cg.reversal);
@@ -1212,8 +1214,8 @@ function gstr9Input(c: Ctx): WorkingPaper {
     vrow('data', '   of which: reversed in next FY GSTR-3B 4B (TABLE 12, typed)', null, w.g9.t12, '', 'typed').at('C2.t12');
     vrow('data', '   of which: not reversed — DRC-03 (Annexure-3 row 3) unless a books error', null, I.gapNotReversed);
   }
-  vrow('data', 'ITC TO BE CLAIMED IN NEXT YEAR (TABLE 13; 8C FOLLOWS IT UNLESS TYPED) — SUGGESTED', null, I.t13Suggested);
-  vrow('data', '   Table 13 typed', null, w.g9.t13, '', 'typed').at('C2.t13');
+  vrow('data', 'ITC IN THE BOOKS NOT CLAIMED THIS YEAR (BOOK - 7J, WHERE POSITIVE)', null, I.t13Suggested);
+  vrow('data', '   Claimed in the next FY (TABLE 13; 8C follows it unless typed)', null, w.g9.t13, w.diffs.some((d) => d.key === 'itc.t13') ? just('itc.t13') : '', 'typed').at('C2.t13');
   return paper(c, {
     ref: 'C2', title: 'GSTR 9-INPUT — ITC working for GSTR-9', sheet: 'C2 GSTR 9-INPUT', phase: 'reconcile', master: 'GSTR 9-INPUT',
     source: 'Source: books ITC (B2 PL-INPUT, B4 D&T INPUT, B5 RCM) against GSTR-9 6A from the portal — GSTR 9-INPUT of MASTER_PMS',
@@ -1667,6 +1669,7 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
         const h = /^H(\d+)$/.exec(code);
         const line = h ? w.g9.t7H[Number(h[1]) - 1] : undefined;
         // 7H1 is the suspended ITC reversed (D&T input, both columns); the s.18(6) line is Annexure-5's.
+        if (line?.id === 'h1' && nz(w.itc.insideAOut)) return linkTo(c, head, 'C2.reversal7H1');
         if (line?.id === 'h1') return linkTo(c, `sr.${head}`, 'B4.total');
         if (line?.id === 'cg186') return linkTo(c, head, 'C6.reversal');
         return undefined;

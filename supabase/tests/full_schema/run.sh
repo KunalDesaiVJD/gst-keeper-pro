@@ -31,7 +31,7 @@ rm -f "/tmp/$db.schema.sql"
 psql_q -f "$base/seed.sql" >/dev/null || { echo "FAILED loading baseline/seed.sql"; exit 1; }
 echo "ok   baseline"
 
-ours="20261217100000_trusted_identity.sql 20261217110000_duties.sql 20261217120000_approvals.sql 20261217130000_policies.sql 20261218100000_helper_captcha_key.sql 20261219150000_session_identity_cache.sql 20261219200000_annual_return_verified_freeze.sql 20261219220000_annual_return_review_lock.sql 20261219230500_phone_app_foundations.sql 20261220060000_passkeys_and_push.sql 20261220060100_push_vapid_keys.sql 20261220110000_annual_return_signed_edit.sql 20261222130000_live_updates.sql 20261223150000_annual_return_source_duty.sql"
+ours="20261217100000_trusted_identity.sql 20261217110000_duties.sql 20261217120000_approvals.sql 20261217130000_policies.sql 20261218100000_helper_captcha_key.sql 20261219150000_session_identity_cache.sql 20261219200000_annual_return_verified_freeze.sql 20261219220000_annual_return_review_lock.sql 20261219230500_phone_app_foundations.sql 20261220060000_passkeys_and_push.sql 20261220060100_push_vapid_keys.sql 20261220110000_annual_return_signed_edit.sql 20261222130000_live_updates.sql 20261223150000_annual_return_source_duty.sql 20261225160000_annual_return_itc_hard_stop.sql"
 for f in $(ls "$migs" | grep '\.sql$' | sort); do
   grep -qxF "$f" "$base/manifest.txt" && continue
   psql_q -f "$migs/$f" >/dev/null 2>"/tmp/$db.err" || { echo "FAIL $f"; cat "/tmp/$db.err"; exit 1; }

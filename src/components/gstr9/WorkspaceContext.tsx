@@ -20,6 +20,7 @@ import { isNilPlan, leftToCheck, noteOpenTables, planSolvedReasons } from '@/lib
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
 import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
 import { c9AutoLegacyFor } from '@/lib/gstr9/c9Additional';
+import { isItcStop, itcStopLegacyFor } from '@/lib/gstr9/itcStop';
 import { rcmPaidLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { c9Itc12LegacyFor } from '@/lib/gstr9/c9Itc12';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
@@ -360,10 +361,11 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const c9Itc12Legacy = c9Itc12LegacyFor(period);
   // ITC on RCM goes with the payment (25 Dec 2026); a working verified or locked before keeps the whole books RCM.
   const rcmPaidLegacy = rcmPaidLegacyFor(period);
+  const itcStopLegacy = itcStopLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, itcStopLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, itcStopLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -886,20 +888,23 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    */
   const stampHsn = useCallback(async (w: Workings, what: string, partB?: NonTaxRow[]) => {
     const h = hsnCheck(w, partB);
-    // 11 Dec 2026: Verify and Review & lock of a client filing GSTR-9C too are never stopped (its JSON is the
-    // block); a GSTR-9-only client is stopped until everything ties, Table 17 included.
+    // 11 Dec 2026: Verify and Review & lock of a client filing GSTR-9C too wait only for its open ITC lines (25 Dec
+    // 2026; the rest is held at its JSON); a GSTR-9-only client is stopped until everything ties, Table 17 included.
     const gate = what === 'marked prepared' || !!no9c;
     if (!h.ok && gate && hsnRequired) throw new Error(`${h.detail} So it was not ${what}.`);
-    if (no9c && what !== 'marked prepared') {
+    if (what !== 'marked prepared') {
       const blockers = signoffBlockers(w);
       if (blockers.length) {
+        if (!no9c) {
+          throw new Error(`${blockers.length} ITC difference${blockers.length === 1 ? ' is' : 's are'} not explained (${blockers[0].label}: ${untiedReason(blockers[0])}${blockers.length > 1 ? ' The rest are listed on Review' : ''}), so it was not ${what}. Return it for changes to correct it.`);
+        }
         throw new Error(`${blockers.length} books-vs-portal difference${blockers.length === 1 ? ' is' : 's are'} not tied (${blockers[0].label}: ${untiedReason(blockers[0])}${blockers.length > 1 ? ' The rest are listed on Review' : ''}). This client files GSTR-9 alone, so it was not ${what}.`);
       }
     }
     update('selfcheck', (doc) => ({
       ...doc,
       hsnCheck: { expected: Math.round(h.expected * 100) / 100, tolerance: h.tolerance, at: new Date().toISOString(), by: me.name || null },
-      tieCheck: { file9c: !no9c, open: w.openCount, untied: w.untiedCount, hsnOk: h.ok, at: new Date().toISOString(), by: me.name || null },
+      tieCheck: { file9c: !no9c, open: w.openCount, untied: w.untiedCount, itcOpen: w.diffs.filter(isItcStop).length, hsnOk: h.ok, at: new Date().toISOString(), by: me.name || null },
     }), { action: `Table 17 (HSN) and books-vs-portal ties checked before it was ${what}`, stamp: true });
     const r2 = await flush();
     if (!r2.ok) throw new Error(`the Table 17 (HSN) check could not be saved, so it was not ${what}. Try again.`);
@@ -942,7 +947,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       const r = await flush();
       const what = action === 'prepare' ? 'marked prepared' : 'verified';
       if (!r.ok) throw new Error(`your latest changes could not be saved, so it was not ${what}. Check them and try again.`);
-      // Verify of a client filing GSTR-9C too is never stopped by a difference (11 Dec 2026); its JSON is.
+      // Verify of a client filing GSTR-9C too waits only for its ITC lines (stampHsn); the rest holds its JSON.
       if (r.workings && r.workings.openCount > 0 && (action === 'prepare' || no9c)) {
         throw new Error(`${r.workings.openCount} difference${r.workings.openCount === 1 ? ' still needs' : 's still need'} a reason, so it was not ${what}.`);
       }

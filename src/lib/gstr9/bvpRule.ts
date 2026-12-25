@@ -41,8 +41,10 @@
 // Gates: an undisposed line is open (stops Mark prepared). A DRC-03 line whose payment is not
 // set off is "untied": it stops Verify and Lock for a client filing GSTR-9 alone, and the
 // GSTR-9C JSON for a client filing both; Verify and Review & lock of a 9C client are never
-// stopped (the JSON is the block). Workings locked before BVP_FROM keep the earlier rule.
+// stopped by these lines (the JSON is the block). Workings locked before BVP_FROM keep the earlier rule.
+// ITC is stricter since 25 Dec 2026 (itcStop.ts, §34): its open lines stop Verify and Lock of every client.
 
+import { SAY_WHY, saysWhy } from './itcStop.ts';
 import { FY_MONTHS, type BvpDisposition, type BvpSplitPart, type Justification } from './types';
 
 /** When the rule took effect: workings locked before it keep the earlier (free-text) rule while locked. */
@@ -257,6 +259,11 @@ export interface BvpCheckInput {
   /** Tables 4 / 5 rows: what Previous FY supplies took off this row, as it moves books − return (value, tax), and
    *  whether the portal's Table 4 had left those supplies out by itself (prevFyLeftOut). Absent = nothing taken off. */
   prevFy?: { off: { t: number; i: number; c: number; s: number; x: number }; leftOut: boolean };
+  /** 7J vs books under the hard stop (itcStop.ts, 25 Dec 2026); absent = the earlier rule. `insideA`: reversals the
+   *  GSTR-3B already left out of 4A, still taken off again in 7H1. */
+  itcStop?: { insideA: { i: number; c: number; s: number; x: number } };
+  /** A split's whole difference, while one of its parts is checked. */
+  whole?: { i: number; c: number; s: number; x: number };
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
    *  On an ITC line `diff` is the return's ITC less the books' (positive = claimed above the books). */
   key?: string;
@@ -303,6 +310,12 @@ function beyondPrevFy(x: BvpCheckInput, tol: number): string | null {
 
 export const PREV_FY_LEFT_OUT = 'The portal had already left this supply out of its Table 4: its tax is short of Table 9 (the GSTR-3Bs) by the same amount. Taking it off again removes this year\'s own supplies. Clear the entry on Outward reco › Previous FY supplies; this line then ties and needs no reason.';
 
+/** Part of the difference is a reversal 7H1 takes off a second time (itcStop.ts): a figure to correct, not to explain. */
+function takenOffTwice(x: BvpCheckInput, tol: number): string | null {
+  const h = x.itcStop && HEADS.find((k) => Math.min(-x.diff[k], x.itcStop!.insideA[k]) > tol);
+  return h ? `${HEAD_NAME[h]} ${f2(x.itcStop!.insideA[h])} is not ITC left unclaimed: the GSTR-3B had already left this reversal out of Table 4A, and 7H1 takes it off again. Use "Take it out of 7H1" on ITC reco first.` : null;
+}
+
 export function bvpProblem(x: BvpCheckInput): string | null {
   // The difference is only the Previous FY supplies entry, and the portal never carried those supplies: no reason fits.
   if (x.prevFy?.leftOut && !beyondPrevFy(x, x.tol + 1e-9)) return PREV_FY_LEFT_OUT;
@@ -317,6 +330,11 @@ export function bvpProblem(x: BvpCheckInput): string | null {
   if (!x.text.trim()) return 'Give the remark for this difference.';
   switch (x.disposition) {
     case 'drc03':
+      if (x.itcStop) {
+        if (taxUp <= tol) return 'The return claims less ITC than the books here, so there is nothing to pay by DRC-03. Answer Yes or No for Table 13 on ITC reco.';
+        const less = HEADS.find((h) => -x.diff[h] > tol);
+        if (less) return `The return claims less than the books on ${HEAD_NAME[less]} (${f2(-x.diff[less])}), which a DRC-03 does not explain. Split the line and give that head its own reason.`;
+      }
       if (x.key === 'itc.7e4b1' && taxUp <= tol) return 'GSTR-9 reverses less than the GSTR-3Bs did. Correct 7E (or 7A2 / 7C / 7D) so Table 7 holds what 4B(1) reversed.';
       if (paidIn3bLine(x.key)) {
         return namesDrc03(x.text) || namesGstr3b(x.text) ? null
@@ -351,6 +369,8 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
       if (taxDown <= tol) return 'The books do not hold more ITC than the return here; Table 13 is for ITC in the books claimed next year.';
       if (taxUp > tol) return 'The return claims more than the books on another head; dispose of that part (Table 12 or DRC-03) first.';
+      const twice = takenOffTwice(x, tol);
+      if (twice) return twice;
       const need = { i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };
       const short = shortOf(need, x.t13, false, true, tol);
       return short ? `Table 13 holds less than this difference (${short}). If the rest is not to be claimed, pick "Not claimed, lapsed".` : null;
@@ -370,8 +390,16 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       const short = shortOf(need, x.prev6a1, false, true, tol);
       return short ? `GSTR-9 6A1 holds less than this difference (${short}, after earlier months on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco.` : null;
     }
-    case 'lapsed':
-      return taxUp <= tol ? null : 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
+    case 'lapsed': {
+      if (taxUp > tol) return 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
+      if (!x.itcStop) return null;
+      const lost = HEADS.filter((h) => -x.diff[h] > tol);
+      const twice = takenOffTwice(x, tol);
+      if (twice) return twice;
+      const next = lost.find((h) => (x.t13?.[h] ?? 0) + -x.diff[h] - Math.abs((x.whole ?? x.diff)[h]) > tol);
+      if (next) return `Table 13 says ${HEAD_NAME[next]} ${f2(x.t13?.[next] ?? 0)} is claimed next FY, so it is not lapsed too. Answer Yes or No for Table 13 on ITC reco; only the rest is not claimed.`;
+      return saysWhy(x.text) ? null : `This ITC is given up. ${SAY_WHY}`;
+    }
     case 'wrong_row': {
       const t4 = x.table4Diff;
       if (t4) {
@@ -454,7 +482,7 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
       yearCovered = { t: c.t, i: c.i, c: c.c, s: c.s, x: c.x };
       others.forEach((q) => { (['t', ...HEADS] as const).forEach((k) => { yearCovered![k] += q.diff[k]; }); });
     }
-    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, yearCovered });
+    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, whole: x.diff, yearCovered });
     if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
   }
   return null;

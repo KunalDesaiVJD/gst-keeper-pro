@@ -1,0 +1,88 @@
+// The one question on ITC the books hold above 7J (Kunal, 25 Dec 2026; docs §34): is Table 13 the whole of it? Yes or
+// No, with a remark, written on 7J vs books and Table 13 together. Shared by the desktop card and the phone.
+import { useCallback, useMemo } from 'react';
+import { itcAnswer, saysWhy, SAY_WHY } from '@/lib/gstr9/itcStop';
+import { hasDisposition } from '@/lib/gstr9/bvpRule';
+import type { Tax } from '@/lib/gstr9/types';
+import { useWorkspace } from '../WorkspaceContext';
+import { taxToIn } from './helpers';
+
+const HEADS = ['i', 'c', 's', 'x'] as const;
+
+/** "2025-26" → "2026-27". */
+const nextFy = (fy: string) => {
+  const y = Number(fy.slice(0, 4)) + 1;
+  return `${y}-${String((y + 1) % 100).padStart(2, '0')}`;
+};
+
+export interface ItcAnswerState {
+  /** The question applies: ITC is left unclaimed, or Table 13 holds more than that. */
+  asked: boolean;
+  /** ITC left unclaimed this year (books − 7J, where positive). */
+  unclaimed: Tax;
+  t13: Tax;
+  /** Unclaimed less Table 13. */
+  gap: Tax;
+  /** The answer that stands; null while a line is open. */
+  answer: 'yes' | 'no' | null;
+  remark: string;
+  yesRemark: string;
+  /** What is wrong with the answer that stands, in words. */
+  problem: string | null;
+  /** Reversals the GSTR-3B had already left out of 4A, still in 7H1. */
+  insideA: Tax | null;
+  insideAOut: Tax | null;
+  save: (yes: boolean, remark: string) => void;
+  /** Keep those reversals out of 7H1, or put them back. */
+  setInsideA: (on: boolean) => void;
+  /** Why this remark cannot be saved; null = it can. */
+  remarkProblem: (yes: boolean, remark: string) => string | null;
+}
+
+export function useItcAnswer(): ItcAnswerState {
+  const { workings: w, justify, update, financialYear } = useWorkspace();
+  const I = w.itc;
+  const tol = w.tolerance;
+  const books = w.diffs.find((d) => d.key === 'itc.books');
+  const over = w.diffs.find((d) => d.key === 'itc.t13');
+  const on = !w.ctx.itcStopLegacy && !w.ctx.noItcBuilder && !!books?.bvp;
+  const above = (t: Tax) => HEADS.some((h) => t[h] > tol + 1e-9);
+  const unclaimed = I.t13Suggested;
+  const t13 = w.g9.t13;
+  const short = above(unclaimed);
+
+  const save = useCallback((yes: boolean, remark: string) => {
+    if (!books) return;
+    const a = itcAnswer(yes, I.residual, w.g9.t12, w.g9.t13, tol);
+    const next = a.t13;
+    if (next && HEADS.some((h) => next[h] !== w.g9.t13[h])) update('gstr9', (d) => ({ ...d, t13: taxToIn(next) }), { action: 'Table 13 answered Yes' });
+    if (a.disposition || a.split) justify('itc.books', remark, books.diff, a.split ? null : a.disposition, a.split);
+    if (over && !yes) justify('itc.t13', remark, over.diff);
+  }, [books, over, I.residual, w.g9.t12, w.g9.t13, tol, justify, update]);
+
+  const setInsideA = useCallback((v: boolean) => {
+    update('gstr9', (d) => ({ ...d, t7: { ...d.t7, revInside4A: v } }), { action: v ? 'Reversals already out of 4A taken out of 7H1' : 'Reversals put back in 7H1' });
+  }, [update]);
+
+  return useMemo(() => {
+    const j = short ? books?.justification : over?.justification;
+    const open = (short && !!books?.open) || !!over?.open;
+    return {
+      asked: on && (short || !!over),
+      unclaimed, t13,
+      gap: { i: unclaimed.i - t13.i, c: unclaimed.c - t13.c, s: unclaimed.s - t13.s, x: unclaimed.x - t13.x },
+      answer: open ? null : over || hasDisposition(books?.justification, 'lapsed') ? 'no' : 'yes',
+      remark: j?.text ?? '',
+      yesRemark: `ITC of FY ${financialYear} not claimed in this year's GSTR-3B; claimed in the GSTR-3B of FY ${nextFy(financialYear)} (Table 13).`,
+      problem: open ? (j?.text && short ? books?.bvp?.problem ?? null : null) : null,
+      insideA: on && stillTwice(I.insideA, I.insideAOut, I.residual, tol) ? I.insideA : null,
+      insideAOut: on && above(I.insideAOut) ? I.insideAOut : null,
+      save, setInsideA,
+      remarkProblem: (yes, remark) => (!remark.trim() ? 'Write the remark.' : !yes && !saysWhy(remark) ? SAY_WHY : null),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [on, short, books, over, unclaimed, t13, financialYear, I.insideA, I.insideAOut, I.residual, tol, save, setInsideA]);
+}
+
+/** Some of it is still in 7H1, on a head where 7J is below the books (else nothing is understated). */
+const stillTwice = (found: Tax, out: Tax, residual: Tax, tol: number) => HEADS.some((h) => found[h] - out[h] > tol + 1e-9 && residual[h] < -tol);

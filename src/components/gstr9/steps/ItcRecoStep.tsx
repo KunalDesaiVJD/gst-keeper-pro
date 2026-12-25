@@ -3,7 +3,7 @@ import React from 'react';
 import { itcBuilderReversal } from '../gstr9form/sourceTargets';
 import Table14Card from '../reco/Table14Card';
 import { Table6Entries, Table8Entries } from '../gstr9form/ItcEntries';
-import { RotateCcw, Wand2 } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,8 @@ import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
 import BuilderCarpetCard from '../reco/BuilderCarpetCard';
 import WriteOffCard from '../reco/WriteOffCard';
+import ItcAnswerCard from '../reco/ItcAnswerCard';
+import { isItcStop } from '@/lib/gstr9/itcStop';
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { ann3Top, itcNextYear } from '../figure/targetsFinish';
 import {
@@ -100,7 +102,7 @@ interface WorkingLine {
   signed?: boolean;
   /** Figure link per head, for a line carried from another step or tab (figure/targetsReco.ts). */
   link?: (h: MatrixHead) => FigTarget | undefined;
-  /** A status in words for a line with no difference line of its own (e.g. what the balancing figure hides). */
+  /** A status in words for a line with no difference line of its own (e.g. the difference inside the balancing figure). */
   status?: React.ReactNode;
 }
 
@@ -134,6 +136,11 @@ const WorkingCard: React.FC = () => {
 
   const plugGap = subT(I.inputServices, I.inputServicesBooks);
   const plugFlag = maxAbs(plugGap) > tol;
+  // What that difference is made of, each part ending on the line that asks for its reason.
+  const pl = workings.diffs.find((d) => d.key === 'purchases.dt');
+  const plDt = pl ? pl.diff : { i: 0, c: 0, s: 0, x: 0 };
+  const plugRest = subT({ i: plugGap.i + plDt.i, c: plugGap.c + plDt.c, s: plugGap.s + plDt.s, x: plugGap.x + plDt.x }, I.residual, { i: -I.insideAOut.i, c: -I.insideAOut.c, s: -I.insideAOut.s, x: -I.insideAOut.x });
+  const stops = workings.ctx.noItcBuilder ? [] : workings.diffs.filter(isItcStop);
 
   const src6A =
     g9.t6ASource === 'gstr9' ? (
@@ -177,16 +184,24 @@ const WorkingCard: React.FC = () => {
       label: 'Input services — balancing figure',
       value: I.inputServices,
       note: <SmallBadge title="6A2 less every other line, so 6(O) ties to 6A2 — as the sheet's row 10 does">Balancing figure</SmallBadge>,
-      status: plugFlag ? <SmallBadge variant="warning" title={`The balancing figure absorbs ${fmtHeads(plugGap)}`}>Hides a difference</SmallBadge> : undefined,
     },
     { key: 'isBooks', indent: true, label: <span className="text-muted-foreground">Books ITC on these ledgers</span>, value: I.inputServicesBooks, link: () => purchasesHeadsTab },
     {
       key: 'isGap',
       indent: true,
-      label: <span className="text-muted-foreground">Difference hidden by the balancing figure</span>,
+      label: 'Difference: 6B less books ITC',
       value: plugGap,
-      note: plugFlag ? <SmallBadge variant="warning">Above ₹{tol}</SmallBadge> : undefined,
+      signed: true,
+      status: !plugFlag || workings.ctx.noItcBuilder ? undefined
+        : stops.length ? <Badge variant="destructive" className="whitespace-nowrap text-[10px] font-medium" title="Mark prepared, Verify and Lock wait for it">Stops sign-off</Badge>
+          : <SmallBadge variant="info">Explained</SmallBadge>,
     },
+    ...(plugFlag ? [
+      { key: 'gapBooks', indent: true, label: <span className="text-muted-foreground">of which: 7J less books (reason on that line below)</span>, value: I.residual, signed: true, link: (h: MatrixHead) => (h === 't' ? undefined : itcWorkingRow('res', h)) },
+      ...(maxAbs(plDt) > 0.004 ? [{ key: 'gapPl', indent: true, label: <span className="text-muted-foreground">of which: Duties &amp; Taxes less P&amp;L (Purchases step)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, plDt), signed: true, diffKey: pl ? 'purchases.dt' : undefined }] : []),
+      ...(maxAbs(I.insideAOut) > 0.004 ? [{ key: 'gap4A', indent: true, label: <span className="text-muted-foreground">of which: reversals the GSTR-3B left out of Table 4A</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.insideAOut), signed: true }] : []),
+      ...(maxAbs(plugRest) > 0.004 ? [{ key: 'gapT7', indent: true, label: <span className="text-muted-foreground">of which: Table 7 reversals and 6G / 6N credit not in the P&amp;L ledgers</span>, value: plugRest, signed: true, link: () => itcTable7Tab }] : []),
+    ] : []),
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => purchasesHead('imported_goods', h), note: <SmallBadge variant="outline">9C row D</SmallBadge> },
     { key: 'cg', code: '6B', label: 'Capital goods', value: I.capitalGoods, link: (h) => purchasesHead('capital_goods', h), note: <SmallBadge variant="outline">9C row O</SmallBadge> },
     { key: 'rcm', code: '6C–6F', label: 'RCM — as per books, paid in the year (RCM Part B)', value: I.rcm, link: (h) => rcmEligible(h) },
@@ -223,7 +238,8 @@ const WorkingCard: React.FC = () => {
         { key: 't12u', code: '12', indent: true, label: <span className="text-muted-foreground">of which: reversed in the next FY’s GSTR-3B → Table 12 (typed below)</span>, value: g9.t12, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t12', h)) },
         { key: 't12d', indent: true, label: <span className="text-muted-foreground">of which: not reversed — pay by DRC-03 with interest (Annexure-3 row 3), unless a books error</span>, value: I.gapNotReversed, link: (h: MatrixHead) => (h === 't' ? undefined : ann3Top('r3', h)) },
       ]),
-    { key: 't13s', code: '13', label: 'ITC claimed in the books above 7J (books − 7J, where positive) → Table 13 if availed in the next FY (suggestion)', value: I.t13Suggested },
+    { key: 't13s', label: 'ITC in the books not claimed this year (books − 7J, where positive)', value: I.t13Suggested },
+    { key: 't13u', code: '13', indent: true, label: <span className="text-muted-foreground">Table 13: claimed in the next FY’s GSTR-3B</span>, value: g9.t13, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t13', h)), status: hasLine('itc.t13') ? <JustifyControl lineKey="itc.t13" /> : undefined },
   ];
 
   return (
@@ -234,6 +250,11 @@ const WorkingCard: React.FC = () => {
     >
       {workings.ctx.noItcBuilder && (
         <Note>This client is a builder on the no-ITC scheme — nil ITC is expected, and ITC differences are for information only.</Note>
+      )}
+      {stops.length > 0 && (
+        <InfoBanner tone="error" className="py-1.5 text-xs" lead={`${stops.length === 1 ? '1 ITC difference stops' : `${stops.length} ITC differences stop`} Mark prepared, Verify and Lock.`}>
+          {stops.map((d) => `${d.label}: ${fmtHeads(d.diff)}`).join('; ')}. Correct the figures, or give each its reason.
+        </InfoBanner>
       )}
       <FigureTable
         label="GSTR 9-INPUT: ITC working for GSTR-9"
@@ -251,11 +272,6 @@ const WorkingCard: React.FC = () => {
           The input-services taxable value includes every ledger that is not inputs, imports or capital goods (the sheet’s C10 skips 9C rows B, C and N). RCM is the books’ Part B, all expense blocks added (the sheet’s RCM D28:D39 adds only two).
         </Note>
       </div>
-      {plugFlag && (
-        <InfoBanner tone="warn" className="py-1.5 text-xs" lead={`Input services is a balancing figure, so it absorbs ${fmtHeads(plugGap)}.`}>
-          Not in the input-service ledgers’ own ITC: usually a P&amp;L vs Duties &amp; Taxes gap or a mis-tagged ledger. Check the Purchases and Duties &amp; Taxes steps before relying on 6B.
-        </InfoBanner>
-      )}
     </SectionCard>
   );
 };
@@ -587,7 +603,7 @@ const NextYearCard: React.FC = () => {
     { id: 't12', kind: 't12', code: '12', label: 'ITC of the FY reversed in the next FY’s GSTR-3B (Table 4B)', v: G.t12, f: G.t12?.f, computed: t12Typed ? null : legacy ? I.t12Suggested : null },
     ...(legacy ? [] : [{ id: 'ref12', kind: 'ref' as const, code: '', label: 'Gap to explain — 7J − books, where positive (not a Table 12 figure by itself)', v: null, computed: I.t12Suggested }]),
     { id: 't13', kind: 't13', code: '13', label: 'ITC of the FY availed in the next FY', v: G.t13, f: G.t13?.f, computed: null },
-    { id: 'ref13', kind: 'ref', code: '', label: 'Suggestion for 13 — books − 7J, where positive', v: null, computed: sugg },
+    { id: 'ref13', kind: 'ref', code: '', label: 'ITC in the books not claimed this year (books − 7J)', v: null, computed: sugg },
   ];
 
   const columns: GridColumn<NextYearRow>[] = [
@@ -616,7 +632,7 @@ const NextYearCard: React.FC = () => {
     },
     ...overrideTaxCols<NextYearRow>({ editable: (r) => r.kind !== 'ref', computedHint: (r) =>
         r.id === 'ref12' ? 'Gap to explain: only what the next FY’s GSTR-3B reversed goes to Table 12; the rest is paid by DRC-03 (Annexure-3 row 3) or is a books error'
-          : r.kind === 'ref' ? 'Suggestion — “Table 13: use suggested” copies it into Table 13' : 'Computed MAX(7J − books, 0) (old rule, locked working) — type to override', order: FORM_ORDER, names: FORM_HEAD_NAME, group: FORM_GROUP }),
+          : r.kind === 'ref' ? 'ITC in the books not claimed this year. If Table 13 differs from it, answer No above and give the remark' : 'Computed MAX(7J − books, 0) (old rule, locked working) — type to override', order: FORM_ORDER, names: FORM_HEAD_NAME, group: FORM_GROUP }),
   ];
 
   const onRowsChange = (next: NextYearRow[]) =>
@@ -634,11 +650,6 @@ const NextYearCard: React.FC = () => {
     update('gstr9', (d) => ({ ...d, t12: null }));
     toast(legacy ? 'Table 12 is computed again' : 'Table 12 cleared (nil)', { action: { label: 'Undo', onClick: () => update('gstr9', (d) => ({ ...d, t12: prev })) } });
   };
-  const useSuggested13 = () => {
-    const prev = G.t13;
-    update('gstr9', (d) => ({ ...d, t13: taxToIn(sugg) }));
-    toast('Table 13 set to the suggestion', { action: { label: 'Undo', onClick: () => update('gstr9', (d) => ({ ...d, t13: prev })) } });
-  };
 
   return (
     <SectionCard
@@ -655,15 +666,12 @@ const NextYearCard: React.FC = () => {
                 <RotateCcw className="mr-1 h-3.5 w-3.5" /> {legacy ? 'Table 12: use computed' : 'Table 12: clear'}
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={useSuggested13} title={fmtHeads(sugg)}>
-              <Wand2 className="mr-1 h-3.5 w-3.5" /> Table 13: use suggested ({fmtMoney(totalTax(sugg))})
-            </Button>
           </>
         ) : undefined
       }
     >
       <Note tone="position">
-        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, with the books − 7J suggestion beside it. 8C is Table 13 unless typed on the GSTR-9 step (to leave out imports and RCM); the sheet took Table 13 − Table 12.
+        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, and answered Yes (it is the ITC not claimed this year) or No, with a remark. 8C is Table 13 unless typed on the GSTR-9 step (to leave out imports and RCM); the sheet took Table 13 − Table 12.
       </Note>
       <SheetGrid<NextYearRow>
         label="GSTR-9 Tables 12 and 13"
@@ -734,6 +742,7 @@ const ItcRecoStep: React.FC = () => {
         </StepTabsList>
         <TabsContent value="working" className="mt-0 space-y-3">
           <WorkingCard />
+          <ItcAnswerCard />
           <T6A1Card />
           <Table6Entries />
         </TabsContent>
@@ -751,6 +760,7 @@ const ItcRecoStep: React.FC = () => {
           <WriteOffCard />
         </TabsContent>
         <TabsContent value="next" className="mt-0 space-y-3">
+          <ItcAnswerCard />
           <NextYearCard />
           <Table8Entries />
         </TabsContent>
