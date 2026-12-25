@@ -32,7 +32,7 @@ export const PurchasesSummary: React.FC<{ onGo: (step: StepKey) => void }> = ({ 
   const { docs, workings, update, readOnly, financialYear } = useWorkspace();
   const p = workings.purchases;
   // Row 77 is RCM Part B less the expenses with no ITC; Part B's own total still holds them.
-  const rcmNoItc = Object.values(workings.rcm.byItcTable.none).some((v) => Math.abs(Number(v) || 0) > 0.004);
+  const rcmNoItc = [...Object.values(workings.rcm.byItcTable.none), ...Object.values(workings.rcm.unpaidItc)].some((v) => Math.abs(Number(v) || 0) > 0.004);
 
   const rows: MatrixRow[] = [
     { key: '71', code: '71', label: 'Total ITC as per P&L', value: p.totalPl, total: true },

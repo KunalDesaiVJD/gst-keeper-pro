@@ -189,7 +189,7 @@ const WorkingCard: React.FC = () => {
     },
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => purchasesHead('imported_goods', h), note: <SmallBadge variant="outline">9C row D</SmallBadge> },
     { key: 'cg', code: '6B', label: 'Capital goods', value: I.capitalGoods, link: (h) => purchasesHead('capital_goods', h), note: <SmallBadge variant="outline">9C row O</SmallBadge> },
-    { key: 'rcm', code: '6C–6F', label: 'RCM — as per books (RCM Part B)', value: I.rcm, link: (h) => rcmEligible(h) },
+    { key: 'rcm', code: '6C–6F', label: 'RCM — as per books, paid in the year (RCM Part B)', value: I.rcm, link: (h) => rcmEligible(h) },
     { key: 'reclaim', code: '6H', label: 'ITC reclaim (suspended ITC reclaimed, Duties & Taxes)', value: I.reclaim, link: (h) => (h === 't' ? undefined : dutiesSuspended('rec', h)) },
     ...optional,
     { key: 'total6O', code: '6O', label: 'TOTAL (should match 6(O) of GSTR-9)', value: I.total, total: true },

@@ -167,7 +167,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     c.periods.forEach((p) => { const last = p.months[p.months.length - 1]; if (last) m.set(last, p); });
     return m;
   }, [workings.carpet]);
-  const rcmNoItc = Object.values(workings.rcm.byItcTable.none).some((v) => Math.abs(Number(v) || 0) > 0.004);
+  const rcmNoItc = [...Object.values(workings.rcm.byItcTable.none), ...Object.values(workings.rcm.unpaidItc)].some((v) => Math.abs(Number(v) || 0) > 0.004);
   const rcmAnnual = workings.rcm.partASource === 'gstr9';
 
   // ------------------------------------------------------------------ Rate-wise breakup (Purchase / Debit note)

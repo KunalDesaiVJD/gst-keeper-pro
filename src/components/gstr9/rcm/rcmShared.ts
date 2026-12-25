@@ -95,6 +95,18 @@ export const previousFY = (financialYear: string): string => {
   return `${start}-${String(start + 1).slice(-2)}`;
 };
 
+/** The FY after "2024-25" → "2025-26". */
+export const nextFY = (financialYear: string): string => {
+  const start = Number(financialYear.slice(0, 4)) + 1;
+  return `${start}-${String(start + 1).slice(-2)}`;
+};
+
+export const PAID_FOR_OPTIONS = [
+  { value: '', label: 'This FY' },
+  { value: 'prev_3b', label: 'Previous FY, paid in 3B' },
+  { value: 'prev_drc03', label: 'Previous FY, paid by DRC-03' },
+];
+
 /** Jump to another step of the workspace, keeping the open client (and everything else) in the URL. */
 export const useGoToStep = () => {
   const [params, setParams] = useSearchParams();

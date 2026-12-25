@@ -1861,3 +1861,38 @@ respective working. Code `src/lib/gstr9/c9Itc12.ts`.
   keeps the earlier 12B. Prepared and verified workings follow the new rule.
 - The phone shows Table 12 and the automatic reason. No database change.
 - Check: `node scripts/verify-gstr9c-t12-tie.mjs`.
+
+## 33. ITC on RCM goes with the payment (25 Dec 2026)
+
+Kunal: "in RCM, if its paid in next FY then its corresponding ITC should not be disclosed anywhere in 9/9c and instead it
+should be available at the event of payment in next FY". Code `src/lib/gstr9/rcmPaid.ts`.
+
+- **Law.** CBIC press release of 3 July 2019, para (g), and GSTN FAQ 26 on GSTR-9 / 9C for FY 2024-25 (consolidated
+  17 Dec 2025): RCM of one FY paid in the next, liability and ITC, is reported in the GSTR-9 of the year of payment. So
+  it is in 4G and 6C / 6D / 6F of the next FY, not 6A1, and this FY does not disclose it in Table 8C or 13.
+- **Out of this FY.** Books RCM (Part B) above 3.1(d) of this FY's GSTR-3Bs (Part A), per head, when it is above the
+  tolerance. It leaves 6C / 6D / 6F, 6(O), 7J, 8 (through 6B), the books ITC (P&L, Duties & Taxes, 7J vs books),
+  Rule 42 / 43 tags, Annexure-2, GSTR-9C 12A and Table 14 P / R. 12C (Table 13 less Table 12, §32) needs no change:
+  12A, 12C and 12E all leave it out.
+- **March's RCM** paid in March's GSTR-3B, filed in April, is in Part A: paid for the year.
+- **Which expense.** The month's entry that is the whole difference (within a rupee), else the month shared by tax.
+  "Tax not paid this FY" on RCM › Expenses & flows corrects it (clear to go back). It matters only for the GSTR-9
+  table, the Rule 42 use and expenses with no ITC. RCM paid by DRC-03 within the same FY is typed as nil there.
+- **Not guessed.** A month with books RCM whose GSTR-3B is not fetched stops the working out, with a warning. Tax paid
+  under another head is paid; the step says so, since the extra may be last year's RCM hiding this year's short.
+- **The tax stays payable**: Part B, the RCM lines, Annexure-1, GSTR-9C Table 9 and 11 and Payables are unchanged, and
+  the DRC-03 / next-FY GSTR-3B set-off rules (§29) with them. FAQ 26 lets the liability go in the year of payment, so
+  4G is as the portal fills it.
+- **Into the next FY.** RCM step there shows what the previous FY left and Bring in adds it as a row marked "Previous
+  FY" (also typed by hand): in the month of the 3.1(d) set-off recorded in the previous FY's Payables, else the first
+  month the return pays more than the books, to be checked. It then counts in Part B, 4G's comparison and 6C / 6D / 6F.
+- **Paid by DRC-03** ("Previous FY, paid by DRC-03"): only the ITC counts in the year of payment; the tax is in no
+  3.1(d), so it stays out of Part B. Whether ITC is available on a DRC-03 payment is not settled: section 16 and Rule
+  36(1)(b) ask for the self-invoice and the payment, no provision bars a voluntary payment, but nothing auto-fills
+  4A(3) and the portal's RCM Liability / ITC Statement shows the claim as excess. Set the row to No ITC where not taken.
+- **Time limit** s.16(4): a registered supplier's invoice up to the November GSTR-3B; an unregistered supplier's by the
+  year of the self-invoice (Circular 211/5/2024). Not checked by the app.
+- **Checked workings.** Verified or locked before `RCM_PAID_FROM`: the whole books RCM keeps its ITC, and nothing is
+  offered to the next FY, as that GSTR-9 already shows it.
+- Exports: B5 RCM has the ITC walk and each expense's part paid. The phone's RCM step shows the figures. No database change.
+- Check: `node scripts/verify-gstr9-rcm-paid.mjs`.
