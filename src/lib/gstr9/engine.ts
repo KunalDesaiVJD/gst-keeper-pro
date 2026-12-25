@@ -471,6 +471,8 @@ export interface Workings {
     insideAOut: Tax;
     /** s.18(6) shortfall in Table 7H that the books' ITC ledger does not carry (Annexure-5) — taken off the book figure. */
     cgNotInBooks: Tax;
+    /** Previous-FY ITC (6A1) the books' months hold too — taken off the book figure, as 7J leaves it out. */
+    prevFyInBooks: Tax;
     /** D&T net before that adjustment (row 25 as typed). */
     asPerBookLedger: Tax;
     s17_5: Tax; // row 21
@@ -791,6 +793,7 @@ export const gstr9PortalPresent = (docs: AnnualReturnDocs): boolean => {
 
 export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): Workings {
   const tol = Math.max(0, num(docs.settings.tolerance));
+  const J = docs.justifications.lines || {};
   const P = docs.portal;
   const monthsPresent = byMonth((m) => portalMonthPresent(docs, m));
   // Per side: a pulled/filed 3B counts for every figure in the month (a filed zero is a real zero);
@@ -888,6 +891,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     q.slice(0, 2).forEach((m) => { dtiMonths[m].diff = tax(); });
     dtiMonths[e].diff = subT(addT(...q.map((m) => dtiMonths[m].net)), dtiMonths[e].asPer3B);
   });
+  const dtiBooksOf = (m: MonthKey) => {
+    const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
+    return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
+  };
   const lye = tin(DI.lastYearEffect);
   const dtiSum = (k: keyof DtiMonthCalc) => sumMonths(byMonth((m) => dtiMonths[m][k]));
   const dtiNetMonths = dtiSum('net');
@@ -1339,7 +1346,24 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // ------------------------------------------------------------ ITC reco (GSTR 9-INPUT) rows 25–28
   // POSITION: U26 (net of Last Year Effect) — the sheet reads U24. Less the s.18(6) shortfall in 7H that the
   // books' ITC ledger does not carry yet (Annexure-5), so it is not taken for ITC to be claimed next year.
-  const asPerBook = subT(dtiNet, cg.notInBooks);
+  // 6A1 is shared out month by month in FY order: each line disposed "Previous FY ITC claimed this year"
+  // takes what the earlier ones left (return − books, per head, only where the return claims more).
+  /** ITC month lines: 6A1 left for that disposition after earlier months. */
+  const prev6a1ByKey: Record<string, Tax> = {};
+  let left6A1 = t6A1;
+  FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
+    const key = `dti.${m}`;
+    prev6a1ByKey[key] = left6A1;
+    if (!hasDisposition(J[key], 'prev6a1')) return;
+    // A split line takes only its 6A1 part (18 Dec 2026).
+    const over = negT(partDiffs(J[key], withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B))).find((p) => p.disposition === 'prev6a1')!.diff);
+    left6A1 = subT(left6A1, maxT0(over));
+  });
+  // The previous FY's ITC the books' months hold too (25 Dec 2026, itcStop.ts): the GSTR-3Bs claimed 6A1, so a month
+  // whose books leave it out is short by it and is closed as 6A1; whatever 6A1 no month needed is in the books as well
+  // (usually among the reclaims). 7J leaves 6A1 out, so the books it is compared with leave the same ITC out.
+  const prevFyInBooks = itcStop ? maxT0(left6A1) : tax();
+  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks);
   const residual = subT(t7J, asPerBook);
   // ITC claimed above the books (7J > books): a gap to explain, not of itself a next-year reversal.
   const t12Suggested = maxT0(residual); // D27 = IF(D23 − D25 > 0, …, 0)
@@ -1787,7 +1811,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   inw.r9 = subT(inw.r7, inw.r6, inw.r8); // E31 = 7 − 6 − 8 (positive = ITC used in excess)
 
   // ------------------------------------------------------------ Difference lines (the review list)
-  const J = docs.justifications.lines || {};
   const diffs: DiffLine[] = [];
   const bvpLegacy = !!ctx.bvpLegacy;
   // Tables 4 and 5 rows together, books − portal (a supply in the wrong row nets off here).
@@ -1808,8 +1831,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
   /** ITC month lines: that GSTR-3B's 4B(1) + 4B(2), for a "Reversed in GSTR-3B" disposition (filled with the dti lines). */
   const rev3bByKey: Record<string, Tax> = {};
-  /** ITC month lines: 6A1 left for a "Previous FY ITC claimed this year" disposition after earlier months (filled with the dti lines). */
-  const prev6a1ByKey: Record<string, Tax> = {};
   /** Table 4 / 5 rows: what Previous FY supplies took off, as it moves books − return (a "Previous FY supply" disposition). */
   const prevFyByKey: Record<string, { off: ValTax; leftOut: boolean }> = {};
   if (pyInUse && gstr9Present) {
@@ -1871,6 +1892,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       yearLines?: Array<{ key: string; label: string; diff: ValTax }>;
       /** Month lines: months left out of the year's comparison because their GSTR-3B is not fetched (books figures). */
       yearUnfetched?: { label: string; books: ValTax };
+      /** What a change of rule moved this line by: a reason recorded against the earlier figure still fits. */
+      ruleMoved?: ValTax;
     },
   ) => {
     const hasTaxable = opts.hasTaxable ?? false;
@@ -1901,7 +1924,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       let staleB = false;
       if (jb && jb.diffAt && textB) {
         const at = { ...val(), ...jb.diffAt };
-        staleB = Math.max(hasTax ? maxAbs(subV(diff, at)) : 0, hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9;
+        const moved = (d: ValTax) => Math.max(hasTax ? maxAbs(subV(d, at)) : 0, hasTaxable ? Math.abs(d.t - at.t) : 0) > tol + 1e-9;
+        staleB = moved(diff) && (!opts.ruleMoved || moved(subV(diff, opts.ruleMoved)));
       }
       let yearCovered: ValTax | undefined;
       let yearCarriers: Array<{ label: string; diff: ValTax }> | undefined;
@@ -2053,10 +2077,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         direction: 'Books − 3B', aLabel: 'Books (months not active)', bLabel: 'As per GSTR-3B (excl. RCM)',
       });
   }
-  const dtiBooksOf = (m: MonthKey) => {
-    const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
-    return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
-  };
   // Months whose GSTR-3B is not fetched but whose books hold ITC (the "not fetched" line, dti.no3b) sit outside
   // the year's comparison. When the pulled GSTR-9's 6A (every filed GSTR-3B's 4A, auto-filled by the portal)
   // equals the fetched months' 4A on every head, those GSTR-3Bs claimed no ITC: they join the year's total
@@ -2074,19 +2094,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
     rev3bByKey[`dti.${m}`] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
   });
-  {
-    // 6A1 is shared out month by month in FY order: each line disposed "Previous FY ITC claimed this year"
-    // takes what the earlier ones left (return − books, per head, only where the return claims more).
-    let left = t6A1;
-    FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
-      const key = `dti.${m}`;
-      prev6a1ByKey[key] = left;
-      if (!hasDisposition(J[key], 'prev6a1')) return;
-      // A split line takes only its 6A1 part (18 Dec 2026).
-      const over = negT(partDiffs(J[key], withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B))).find((p) => p.disposition === 'prev6a1')!.diff);
-      left = subT(left, { i: Math.max(0, over.i), c: Math.max(0, over.c), s: Math.max(0, over.s), x: Math.max(0, over.x) });
-    });
-  }
   const dtiLines = FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({
     key: `dti.${m}`,
     label: qItc.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m],
@@ -2153,7 +2160,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // construction (6B input services balances to 6A2), so this is where a difference in ITC shows. Claimed above
   // the books: Table 12 or DRC-03 (Payables carries the gap not in Table 12); below: Table 13 or lapsed.
   push('itc.books', 'itc', 'ITC for the year: GSTR-9 7J vs books', withT(0, t7J), withT(0, asPerBook), {
-    direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: bvpLegacy, bvp: !ctx.noItcBuilder,
+    direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: bvpLegacy, bvp: !ctx.noItcBuilder, ruleMoved: withT(0, prevFyInBooks),
   });
   // Table 13 above the ITC left unclaimed (25 Dec 2026): the answer is No, and the remark says why. Below it, 7J vs
   // books above asks. Only the heads above are compared.
@@ -2571,7 +2578,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     itc: {
       inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
-      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
+      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },

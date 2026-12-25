@@ -2,12 +2,13 @@
 // No, with a remark, written on 7J vs books and Table 13 together. Shared by the desktop card and the phone.
 import { useCallback, useMemo } from 'react';
 import { itcAnswer, saysWhy, SAY_WHY } from '@/lib/gstr9/itcStop';
-import { hasDisposition } from '@/lib/gstr9/bvpRule';
+import { hasDisposition, namesDrc03 } from '@/lib/gstr9/bvpRule';
 import type { Tax } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { taxToIn } from './helpers';
 
 const HEADS = ['i', 'c', 's', 'x'] as const;
+const HEAD_NAME = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 
 /** "2025-26" → "2026-27". */
 const nextFy = (fy: string) => {
@@ -57,6 +58,13 @@ export function useItcAnswer(): ItcAnswerState {
     const next = a.t13;
     if (next && HEADS.some((h) => next[h] !== w.g9.t13[h])) update('gstr9', (d) => ({ ...d, t13: taxToIn(next) }), { action: 'Table 13 answered Yes' });
     if (a.disposition || a.split) justify('itc.books', remark, books.diff, a.split ? null : a.disposition, a.split);
+    // Table 13 is now the answer: an amount the GSTR-9 effect had added there is no longer its own to undo or carry forward.
+    if (next && books.justification?.effect?.status === 'applied' && books.justification.effect.kind === 'next_fy_t13') {
+      update('justifications', (j) => {
+        const { effect: _effect, ...rest } = j.lines['itc.books'];
+        return { ...j, lines: { ...j.lines, 'itc.books': rest } };
+      }, { action: 'Table 13 answered Yes' });
+    }
     if (over && !yes) justify('itc.t13', remark, over.diff);
   }, [books, over, I.residual, w.g9.t12, w.g9.t13, tol, justify, update]);
 
@@ -67,21 +75,26 @@ export function useItcAnswer(): ItcAnswerState {
   return useMemo(() => {
     const j = short ? books?.justification : over?.justification;
     const open = (short && !!books?.open) || !!over?.open;
+    // Heads where the return claims more than the books, not in Table 12: the same remark names their DRC-03.
+    const paid = HEADS.map((h) => ({ h, v: Math.max(0, I.residual[h] - w.g9.t12[h]) })).filter((p) => I.residual[p.h] > tol + 1e-9);
+    const aboveBooks = paid.some((p) => p.v > tol + 1e-9) ? paid.map((p) => `${HEAD_NAME[p.h]} ${I.residual[p.h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ') : '';
+    const drc03Said = w.diffs.some((d) => d.key.startsWith('dti.') && !d.open && hasDisposition(d.justification, 'drc03'));
     return {
       asked: on && (short || !!over),
       unclaimed, t13,
       gap: { i: unclaimed.i - t13.i, c: unclaimed.c - t13.c, s: unclaimed.s - t13.s, x: unclaimed.x - t13.x },
       answer: open ? null : over || hasDisposition(books?.justification, 'lapsed') ? 'no' : 'yes',
       remark: j?.text ?? '',
-      yesRemark: `ITC of FY ${financialYear} not claimed in this year's GSTR-3B; claimed in the GSTR-3B of FY ${nextFy(financialYear)} (Table 13).`,
+      yesRemark: `ITC of FY ${financialYear} not claimed in this year's GSTR-3B; claimed in the GSTR-3B of FY ${nextFy(financialYear)} (Table 13).${aboveBooks && drc03Said ? ` ${aboveBooks} claimed above the books is paid through DRC-03, as on Duties & Taxes.` : ''}`,
       problem: open ? (j?.text && short ? books?.bvp?.problem ?? null : null) : null,
       insideA: on && stillTwice(I.insideA, I.insideAOut, I.residual, tol) ? I.insideA : null,
       insideAOut: on && above(I.insideAOut) ? I.insideAOut : null,
       save, setInsideA,
-      remarkProblem: (yes, remark) => (!remark.trim() ? 'Write the remark.' : !yes && !saysWhy(remark) ? SAY_WHY : null),
+      remarkProblem: (yes, remark) => (!remark.trim() ? 'Write the remark.' : !yes && !saysWhy(remark) ? SAY_WHY
+        : aboveBooks && !namesDrc03(remark) ? `The return claims ${aboveBooks} above the books: name its DRC-03 in the remark too.` : null),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [on, short, books, over, unclaimed, t13, financialYear, I.insideA, I.insideAOut, I.residual, tol, save, setInsideA]);
+  }, [on, short, books, over, unclaimed, t13, financialYear, I.insideA, I.insideAOut, I.residual, w.g9.t12, w.diffs, tol, save, setInsideA]);
 }
 
 /** Some of it is still in 7H1, on a head where 7J is below the books (else nothing is understated). */

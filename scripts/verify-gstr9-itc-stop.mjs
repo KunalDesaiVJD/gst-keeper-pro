@@ -108,6 +108,28 @@ const answer = (d, w, yes, text = REMARK) => {
   is('Table 13 raised over a lapsed part: open again', stops(w), ['itc.books']);
 }
 {
+  // Previous-FY ITC (6A1) reclaimed through the books: not "unclaimed" (Pride Drugs, 25 Dec 2026).
+  const d = D.emptyDocs();
+  const ms = d.duties_input.months; const P = d.portal.months;
+  d.duties_input.lastYearEffect = T(1447, 2525);
+  ms.apr.purchase = T(5000, 6000); ms.apr.suspReclaim = T(1417, 2520);
+  P.apr.itc4aTotal = T(6447, 8525); P.apr.itcExclRcm = T(6447, 8525); // 30 / 5 of 6A1 not in the books
+  ms.mar.purchase = T(9000, 1000); ms.mar.suspRev = T(55, 0); // import IGST claimed next year; 55 reversed only in the books
+  P.mar.itc4aTotal = T(4300, 1050); P.mar.itcExclRcm = T(4300, 1050);
+  ['apr', 'mar'].forEach((m) => { d.portal.monthMeta[m] = { source: 'extension', status: 'Filed' }; });
+  let w = E.computeWorkings(d, ctx);
+  const just = (key, disposition, text) => { d.justifications.lines[key] = { text, disposition, diffAt: line(w, key).diff, by: 'A', at: 'x' }; w = E.computeWorkings(d, ctx); };
+  just('dti.apr', 'prev6a1', 'ITC of FY 2024-25 claimed in April 2025');
+  is('6A1 the April books leave out is not taken off again', r2(w.itc.prevFyInBooks), T(1417, 2520));
+  is('what is left is this year only', r2(w.itc.residual), T(-4700, 50));
+  is('a month that differs for another reason names no reversal', w.itc.insideA, T());
+  const a = answer(d, w, true, 'Import IGST of March 2026 claimed in April 2026. CGST / SGST 50 each paid through DRC-03.');
+  is('Yes: Table 13 is only this year\'s ITC, the over-claimed heads go to DRC-03', [a.t13, a.split.map((p) => p.disposition)], [T(4700, 0), ['t13', 'drc03']]);
+  w = E.computeWorkings(d, ctx);
+  is('and it saves', stops(w), []);
+  is('locked before the rule: books as they were', r2(E.computeWorkings(d, { ...ctx, itcStopLegacy: true }).itc.residual), T(-6117, -2470));
+}
+{
   // DRC-03 cannot answer ITC the return never claimed.
   const d = make();
   d.gstr9.t7.revInside4A = true;
