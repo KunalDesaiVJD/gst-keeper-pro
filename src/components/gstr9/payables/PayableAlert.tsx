@@ -39,12 +39,17 @@ export const PayableAlert: React.FC<{ where: 'overview' | 'review' | 'payables';
     .filter((s) => s.bal > PAYABLE_EPS);
 
   const warnings: React.ReactNode[] = [];
-  notCarried.forEach((n) => warnings.push(
+  notCarried.forEach((n) => warnings.push(n.key === 'r86b' ? (
+    <span key={n.key}>
+      {n.label}: <span className="font-semibold tabular-nums">{rupees(sumTax(n.value))}</span> is not in Payables.
+      <button type="button" className="ml-1 text-primary hover:underline" onClick={() => go('gstr9', { gstr9tab: '9' })}>Open Rule 86B</button>
+    </span>
+  ) : (
     <span key={n.key}>
       {n.label}: <span className="font-semibold tabular-nums">{rupees(sumTax(n.value))}</span> is not in Payables. Switch the working on, or confirm the client owes nothing under it.
       <button type="button" className="ml-1 text-primary hover:underline" onClick={() => go('itc', { itctab: 'rule42' })}>Open Rule 42/43</button>
-    </span>,
-  ));
+    </span>
+  )));
   if (drc03Short) {
     warnings.push(
       <span key="drc03">

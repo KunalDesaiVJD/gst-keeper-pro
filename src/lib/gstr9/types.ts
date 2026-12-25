@@ -589,6 +589,8 @@ export interface Rule42Doc {
 export interface Gstr9ManualDoc {
   /** Rule 86B (rule86b.ts): the AI's reading of the kind of body, and an exception recorded with its evidence. */
   r86b?: import('./rule86b').R86bDoc | null;
+  /** Rule 86B: the client's decision not to pay the shortfall, with its mail (duty exempt_annual_rule86b; not an exception). */
+  r86bClient?: import('./rule86b').R86bClientDecision | null;
   /** 6A1 — ITC of a preceding FY availed in this FY (other than reclaim). null = use Last Year Effect. */
   t6A1: TaxIn | null;
   /** 6G override — null = portal 6G. */

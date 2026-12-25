@@ -97,6 +97,16 @@ eq('filed 15 Feb 2024 (within 60 days of FY 2024-25), partly sanctioned: lifts',
 r = R.computeRule86B({ ...base, gstin: '24AAAFM1234A1Z5', returns: apr, doc: { recorded: { kind: 'income_tax', note: 'Partners A and B, ITR acks', by: 'Kunal', at: '2026-12-18T10:00:00Z' } } });
 eq('income tax recorded: nothing short', tot(r.shortfall), 0);
 
+// 8b. The client's decision not to pay (25 Dec 2026): still worked, not carried, not an exception.
+const cd = { mailDate: '2026-12-24', mailFrom: 'accounts@client.example', mailSubject: 'Rule 86B', note: 'Does not wish to pay the shortfall', by: 'Kunal', at: '2026-12-25T05:00:00Z' };
+r = R.computeRule86B({ ...base, gstin: '24AAAFM1234A1Z5', returns: apr, clientDecision: cd });
+is('client decision: shortfall still worked', tot(r.shortfall) > 0);
+is('client decision: not carried', r.carried === false && r.clientDecision !== null);
+is('client decision: no exception met', r.yearException === null && r.exceptions.every((e) => e.met !== true));
+is('client decision: summary says so', /client chose not to pay/.test(r.summary));
+r = R.computeRule86B({ ...base, gstin: '24AAAFM1234A1Z5', returns: apr });
+is('no decision: carried', r.carried === true);
+
 // 9. Before 1 Jan 2021; summaries without tt_val; quarterly.
 r = R.computeRule86B({ ...base, financialYear: '2020-21', gstin: '24AAAFM1234A1Z5', returns: [ret('04/2020', sum({ value: 60_000_000, tax: 10_000_000, cash: 0, itc: 10_000_000 }))] });
 is('Apr 2020 before the rule', r.months[0].status === 'before_rule' && tot(r.shortfall) === 0);
