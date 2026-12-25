@@ -155,7 +155,7 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   const wq = E.computeWorkings(d, { ...c25, quarterly: true, quarterlyEnds: Q.qrmpQuarterEnds('2025-26', 'Regular', hist) });
   eq('quarter lines: none open', wq.diffs.filter((x) => x.key.startsWith('dto.') && x.key !== 'dto.pl' && x.open).length, 0);
   eq('Jan–Mar off by 0.40 only', wq.diffs.find((x) => x.key === 'dto.mar').diff.c, -0.4);
-  const wr = E.computeWorkings(d, { ...c25, quarterlyEnds: [] });
+  const wr = E.computeWorkings(d, { ...c25, quarterlyEnds: [], yearTotalLegacy: true });
   eq('read as monthly: quarter months open', wr.diffs.filter((x) => /^dto\.(jun|sep|dec|mar)$/.test(x.key) && x.open).length, 4);
 }
 
@@ -185,11 +185,11 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   d.portal.monthMeta.jun = { source: 'as_filed_3b' };
   const c25 = { ...ctx, financialYear: '2025-26', quarterlyEnds: ['jun'] };
   const w = E.computeWorkings(d, c25);
-  same('RCM lines: the quarter and July only', w.diffs.filter((x) => /^rcm\./.test(x.key)).map((x) => x.key).join(), 'rcm.jun,rcm.jul');
+  same('RCM lines: the quarter and July only', w.diffs.filter((x) => /^rcm\./.test(x.key)).map((x) => x.key).join(), 'rcm.jun,rcm.jul,rcm.year');
   eq('RCM quarter ties', w.diffs.find((x) => x.key === 'rcm.jun').diff.t, 0);
   eq('RCM Apr shows no difference', w.rcm.diffMonths.apr.t, 0);
   eq('RCM months still add up to the year', Object.values(w.rcm.diffMonths).reduce((s, v) => s + v.t, 0), w.rcm.diff.t);
-  eq('verified earlier: RCM month by month', E.computeWorkings(d, { ...c25, rcmMonthwise: true }).diffs.filter((x) => /^rcm\./.test(x.key)).length, 4);
+  eq('verified earlier: RCM month by month', E.computeWorkings(d, { ...c25, rcmMonthwise: true }).diffs.filter((x) => /^rcm\./.test(x.key) && x.key !== 'rcm.year').length, 4);
 }
 
 // 8G typed from the bills of entry: what was paid and not availed lapses in 8J.

@@ -671,6 +671,15 @@ const groupHead = (first: string, groups: string[], heads: Head[], last?: string
 /** Where a month's as-filed GSTR-3B figure came from. */
 const monthSrc = (c: Ctx, m: MonthKey, field: keyof PortalMonth) => (h: string): Src => c.portalSrc(`months.${m}.${field}.${h}`);
 
+/** The reason on the year's total, or where it is given (yearTotal.ts). */
+const justYear = (c: Ctx, fam: 'dto' | 'dti' | 'rcm'): string => {
+  const d = c.w.diffs.find((x) => x.key === `${fam}.year`);
+  if (!d) return '';
+  const own = c.just(d.key);
+  if (own || !d.bvp?.covered) return own;
+  return d.bvp.askedOn ? 'EXPLAINED ON 7J VS BOOKS (ITC RECO)' : 'EXPLAINED MONTH BY MONTH ABOVE';
+};
+
 function dto(c: Ctx): WorkingPaper {
   const { w, docs, heads, just } = c;
   const n = heads.length;
@@ -688,7 +697,7 @@ function dto(c: Ctx): WorkingPaper {
     );
   });
   const T = w.dto.totals;
-  t.total('TOTAL', ...[T.sales, T.cn, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads)));
+  t.total('TOTAL', ...[T.sales, T.cn, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dto'));
   t.data(lbl('AS PER P & L (PL-OUTPUT PART A)', 1 + 2 * n), ...taxCells(w.dto.asPerPl, heads));
   t.sub(lbl('DIFF WITH REASON? (P&L - NET SALES)', 1 + 2 * n), ...taxCells(w.dto.plDiff, heads), ...Array(2 * n).fill(null), just('dto.pl'));
   adjustmentBlock(c, p, 'OTHER ADJUSTMENTS IN CR SIDE', docs.duties_output.adjustments, w.dto.adjustments, 'REASON OF ADJ.', ['TOTAL CR SIDE', w.dto.totalCrSide]);
@@ -732,6 +741,9 @@ function dti(c: Ctx): WorkingPaper {
   });
   const T = w.dti.totals;
   t.total('TOTAL', ...[T.purchase, T.dn, T.sr, T.sr180, T.rc, T.rc180, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads))).at('B4.total');
+  // The year's total asks for the reason; it leaves Last Year Effect out, as no GSTR-3B month holds it.
+  const year = w.diffs.find((d) => d.key === 'dti.year');
+  if (year) t.sub(lbl('BOOKS VS GSTR-3B FOR THE YEAR (MONTHS ONLY)', 1 + 6 * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
   t.data(lbl('RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...taxCells(w.dti.rcmPortal, heads), ...taxCells(w.dti.rcmDiff, heads));
   t.sub(lbl('TOTAL ITC FOR THE YEAR (TO BE MATCHED WITH ANNUAL GSTR-3B)', 1 + 6 * n), ...taxCells(w.dti.totalItcBooks, heads), ...taxCells(w.dti.totalItcPortal, heads), ...taxCells(w.dti.totalItcDiff, heads));
   t.data(lbl('LAST YEAR EFFECT', 1 + 6 * n), ...taxCells(w.dti.lye, heads));
@@ -776,7 +788,7 @@ function rcm(c: Ctx): WorkingPaper {
   const d = p.table(hdr('JUSTIFICATION'), { keyCols: 2 });
   if (source === 'gstr9') d.data('', 'ANNUAL', ...valCells(w.rcm.diff, heads), just('rcm.annual'));
   else months(d, (m) => w.rcm.diffMonths[m], (m) => just(`rcm.${m}`));
-  d.total(lbl('TOTAL'), ...valCells(w.rcm.diff, heads));
+  d.total(lbl('TOTAL'), ...valCells(w.rcm.diff, heads), source === 'gstr9' ? '' : justYear(c, 'rcm'));
   p.note('NOTE - PART B IS THE SUM OF THE EXPENSE CATEGORIES BELOW (ALL CATEGORIES, TAXABLE VALUE INCLUDED).');
   const cut = w.rcm.unpaidItc;
   const some = (v: ValTax) => allV.some((h) => Math.abs(v[h]) > 0.004);
@@ -1309,8 +1321,9 @@ function annexure(c: Ctx): WorkingPaper {
   a2('data', 'A1', 'RCM - ITC', A2.A1);
   a2('data', 'A2', 'DEBIT NOTE', A2.A2);
   if (nz(A2.A3)) a2('data', 'A3', 's.18(6) REVERSAL ON CAPITAL GOODS SOLD, NOT YET IN THE ITC LEDGER (C6)', A2.A3);
+  if (nz(A2.A4)) a2('data', 'A4', 'PREVIOUS YEAR ITC ALSO BOOKED IN THIS YEAR\'S MONTHS (6A1, NOT IN 7J)', A2.A4);
   a2('data', 'B', 'OTHER ADJUSTMENT IN DR./CR. SIDE', A2.B);
-  a2('subtotal', nz(A2.A3) ? 'C=A+A1-A2-A3-B' : 'C=A+A1-A2-B', 'NET ITC AVAILED', A2.C);
+  a2('subtotal', `C=A+A1-A2${nz(A2.A3) ? '-A3' : ''}${nz(A2.A4) ? '-A4' : ''}-B`, 'NET ITC AVAILED', A2.C);
   a2('data', 'D', 'ITC OF THIS YEAR CLAIMED IN NEXT YEAR (EFFECT TO BE GIVEN IN CLAUSE 11 & 12 OF GSTR-09)', A2.D);
   a2('subtotal', 'E=C+D', 'TOTAL', A2.E);
   a2('data', 'F', 'AS PER PORTAL (CLAUSE 6A AUTO POPULATED, WHICH INCLUDES ITC OF PREVIOUS YEAR CLAIMED IN THIS YEAR & ITC OF THIS YEAR)', A2.F);

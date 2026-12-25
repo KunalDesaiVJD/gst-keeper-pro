@@ -1,4 +1,5 @@
 import { itcStopLegacyFor } from '@/lib/gstr9/itcStop';
+import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -29,7 +30,7 @@ export function useCarriedEffects(): { carried: CarriedEffect[]; prevFy: string;
       const prev = await loadPreviousYear(client.id, financialYear);
       if (!prev) return [] as CarriedEffect[];
       const prevPeriod = await loadPeriod(client.id, prevFy).catch(() => null);
-      const w = computeWorkings(prev.docs, { ...workings.ctx, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod) });
+      const w = computeWorkings(prev.docs, { ...workings.ctx, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod) });
       return carriedEffects(prev.docs.justifications, w.diffs);
     },
   });

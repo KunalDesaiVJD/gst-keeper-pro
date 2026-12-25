@@ -8,7 +8,8 @@
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
-import { asSupply, BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets } from './bvpRule';
+import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
+import { asSupply, BVP_LABEL, bvpProblem, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -251,6 +252,12 @@ export interface DiffLine {
   /** requiresReason && (no justification || stale || remarkMissing); a mustTie line: any difference. */
   open: boolean;
   /**
+   * A month of Duties & Taxes or RCM (25 Dec 2026, yearTotal.ts): its year's total asks for the reason, so this line
+   * never has to be answered. A reason given on it still counts, and takes its difference off the total. Only a
+   * "Paid through DRC-03" that does not hold keeps it open, as that puts tax in Payables.
+   */
+  optional?: boolean;
+  /**
    * A books-vs-portal line (bvpRule.ts, 11 Dec 2026): it closes by tie or by a disposition, never by a remark alone.
    * Absent on other lines and on workings locked before the rule (ctx.bvpLegacy).
    */
@@ -268,6 +275,8 @@ export interface DiffLine {
      * it closes with (table4Offsets). Absent elsewhere.
      */
     autoOffset?: string;
+    /** The line that asks for this same difference (yearTotal.ts): this one needs no reason of its own. */
+    askedOn?: string;
   };
   /**
    * Not tied yet, though it may be closed: open, or paid through DRC-03 (RCM: or the next FY's GSTR-3B) with the
@@ -581,7 +590,7 @@ export interface Workings {
     payDiff: Tax;
   };
 
-  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'I' | 'J', Tax>;
+  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'I' | 'J', Tax>;
 
   ann3: {
     clause9: Tax;
@@ -1350,15 +1359,58 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // takes what the earlier ones left (return − books, per head, only where the return claims more).
   /** ITC month lines: 6A1 left for that disposition after earlier months. */
   const prev6a1ByKey: Record<string, Tax> = {};
+  /** ITC month lines: reversed in that period's GSTR-3B (4B(1) + 4B(2)). */
+  const rev3bByKey: Record<string, Tax> = {};
+  // The year's total asks, a month's reason being optional (25 Dec 2026, yearTotal.ts, docs §36).
+  const yearAsks = !ctx.yearTotalLegacy && !ctx.bvpLegacy;
+  const itcMonths = FY_MONTHS.filter((m) => itcPresent[m]);
+  const dtiDiffOf = (m: MonthKey) => withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B));
+  // Months whose GSTR-3B is not fetched but whose books hold ITC (the "not fetched" line, dti.no3b) sit outside
+  // the year's comparison. When the pulled GSTR-9's 6A (every filed GSTR-3B's 4A, auto-filled by the portal)
+  // equals the fetched months' 4A on every head, those GSTR-3Bs claimed no ITC: they join the year's total
+  // at nil, so a month's timing reason can lean on them (16 Dec 2026). Otherwise a timing reason names them.
+  const dtiMissing = active.filter((m) => !itcPresent[m] && !inQuarter(qItc, m) && isNonZeroT(dtiMonths[m].net));
+  const dti3bNilProven = dtiMissing.length > 0 && gstr9Present && isNonZeroT(P.gstr9.t6A)
+    && !Object.keys(P.manual || {}).some((k) => k.startsWith('gstr9.t6A.'))
+    && maxAbs(withT(0, subT(P.gstr9.t6A, addT(...itcMonths.map((m) => P.months[m].itc4aTotal))))) <= tol + 1e-9;
+  const dtiMissingBooks = withT(0, addT(...dtiMissing.map((m) => dtiMonths[m].net)));
+  const dtiYear = withT(0, addT(...itcMonths.map((m) => taxOf(dtiDiffOf(m))), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : [])));
   let left6A1 = t6A1;
-  FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
+  /** What the months' own reasons explain of the input total, and what of the GSTR-3Bs' reversals they use. */
+  const dtiExplained: MonthDiff[] = [];
+  let rev3bUsed = tax();
+  itcMonths.forEach((m) => {
     const key = `dti.${m}`;
     prev6a1ByKey[key] = left6A1;
-    if (!hasDisposition(J[key], 'prev6a1')) return;
-    // A split line takes only its 6A1 part (18 Dec 2026).
-    const over = negT(partDiffs(J[key], withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B))).find((p) => p.disposition === 'prev6a1')!.diff);
-    left6A1 = subT(left6A1, maxT0(over));
+    const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
+    rev3bByKey[key] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
+    const closed = yearAsks ? closedOnItsOwn(J[key], dtiDiffOf(m), true, {
+      key, hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12: tin(G.t12), t13: tin(G.t13), rev3b: rev3bByKey[key], prev6a1: left6A1, rowsTogether: 0,
+    }) : null;
+    dtiExplained.push({ diff: dtiDiffOf(m), explained: closed });
+    // A month's reason is optional, so one that does not hold uses nothing.
+    if (yearAsks && !closed) return;
+    /** A split line's own part of a reason, return − books (18 Dec 2026). */
+    const partOf = (d: 'prev6a1' | 'rev3b'): Tax => (hasDisposition(J[key], d) ? negT(partDiffs(J[key], dtiDiffOf(m)).find((p) => p.disposition === d)!.diff) : tax());
+    left6A1 = subT(left6A1, maxT0(partOf('prev6a1')));
+    rev3bUsed = addT(rev3bUsed, maxT0(negT(partOf('rev3b'))));
   });
+  if (dti3bNilProven) dtiExplained.push({ diff: dtiMissingBooks, explained: null });
+  const dtiRest = yearResidual(dtiYear, dtiExplained, tol);
+  if (yearAsks) {
+    // The total's own 6A1: what the months left, and no more than the GSTR-3Bs up to November (a quarterly filer's
+    // October to December return) claimed above the books (s.16(4)).
+    const upToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
+      .map((m) => maxT0(negT(taxOf(dtiDiffOf(m))))));
+    prev6a1ByKey['dti.year'] = tax(Math.min(left6A1.i, upToNov.i), Math.min(left6A1.c, upToNov.c), Math.min(left6A1.s, upToNov.s), Math.min(left6A1.x, upToNov.x));
+    rev3bByKey['dti.year'] = maxT0(subT(addT(...itcMonths.map((m) => rev3bByKey[`dti.${m}`])), rev3bUsed));
+    const jy = J['dti.year'];
+    if (hasDisposition(jy, 'prev6a1') && maxAbs(dtiRest) > tol) {
+      const over = maxT0(negT(partDiffs(jy, dtiRest).find((p) => p.disposition === 'prev6a1')!.diff));
+      const have = prev6a1ByKey['dti.year'];
+      if (maxAbs(withT(0, maxT0(subT(over, have)))) <= tol + 1e-9) left6A1 = subT(left6A1, over);
+    }
+  }
   // The previous FY's ITC the books' months hold too (25 Dec 2026, itcStop.ts): the GSTR-3Bs claimed 6A1, so a month
   // whose books leave it out is short by it and is closed as 6A1; whatever 6A1 no month needed is in the books as well
   // (usually among the reclaims). 7J leaves 6A1 out, so the books it is compared with leave the same ITC out.
@@ -1490,8 +1542,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   ann2.A1 = dtiRcmBooks; // D27 = D&T U23
   ann2.A2 = dtiTotals.dn; // D28 = D&T F22
   ann2.A3 = cg.notInBooks; // s.18(6) shortfall in 7H not in the ITC ledger (Annexure-5)
+  ann2.A4 = prevFyInBooks; // the previous FY's ITC the books' months hold too: out of 7J, so out of here (25 Dec 2026)
   ann2.B = suspendedNet; // D29
-  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.B); // D30
+  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.B); // D30
   ann2.D = residual; // D31 = 9-INPUT D27 + D28
   ann2.E = addT(ann2.C, ann2.D); // D32
   ann2.F = t6A; // D33 = GSTR-9 6A
@@ -1823,7 +1876,6 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // A month line closed on its own by a disposition other than timing (e.g. March's ITC claimed next FY,
   // Table 13): its difference no longer has to even out within the year (14 Dec 2026).
   /** ITC month lines: that GSTR-3B's 4B(1) + 4B(2), for a "Reversed in GSTR-3B" disposition (filled with the dti lines). */
-  const rev3bByKey: Record<string, Tax> = {};
   /** Table 4 / 5 rows: what Previous FY supplies took off, as it moves books − return (a "Previous FY supply" disposition). */
   const prevFyByKey: Record<string, { off: ValTax; leftOut: boolean }> = {};
   if (pyInUse && gstr9Present) {
@@ -1866,27 +1918,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const table4Diff = gstr9Present ? t4Rest : undefined;
   /** The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
    *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
-  const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => {
-    const jb = J[key] || null;
-    const disp = dispositionOf(jb);
-    const split = splitOf(jb);
-    const text = (jb?.text ?? '').trim();
-    if ((!disp && !split) || disp === 'timing' || !text) return null;
-    if (jb?.diffAt) {
-      const at = { ...val(), ...jb.diffAt };
-      if (Math.max(maxAbs(subV(diff, at)), hasTaxable ? Math.abs(diff.t - at.t) : 0) > tol + 1e-9) return null;
-    }
-    const base = {
-      key, text, hasTax: true, hasTaxable, tol,
-      t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], yearDiff: null,
-    };
-    if (split && split.some((p) => p.disposition === 'timing')) {
-      const own = partDiffs(jb, diff).filter((p) => p.disposition !== 'timing');
-      if (own.some((p) => bvpProblem({ ...base, disposition: p.disposition, diff: itcFlip ? negV(p.diff as ValTax) : (p.diff as ValTax) }))) return null;
-      return own.length ? addV(...own.map((p) => p.diff as ValTax)) : null;
-    }
-    return bvpProblem({ ...base, disposition: disp, split, diff: itcFlip ? negV(diff) : diff }) ? null : diff;
-  };
+  const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => closedOnItsOwn(J[key], diff, itcFlip, {
+    key, hasTax: true, hasTaxable, tol,
+    t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], yearDiff: null,
+  });
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
   const push = (
     key: string,
@@ -1916,6 +1951,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       yearLines?: Array<{ key: string; label: string; diff: ValTax }>;
       /** Month lines: months left out of the year's comparison because their GSTR-3B is not fetched (books figures). */
       yearUnfetched?: { label: string; books: ValTax };
+      /** Month lines whose year's total asks: a reason here is optional. */
+      optional?: boolean;
+      /** The year's total: what its months' own reasons leave, per head (yearResidual). */
+      residual?: ValTax;
+      /** The part of a difference another line already asks for: what is left here without it, used only while this
+       *  line has no reason of its own that holds. */
+      elsewhere?: { on: string; less: (rest: ValTax) => ValTax };
       /** What a change of rule moved this line by: a reason recorded against the earlier figure still fits. */
       ruleMoved?: ValTax;
     },
@@ -1940,9 +1982,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       // Books vs portal (11 Dec 2026): closes by tie or by a disposition, never by a remark alone.
       // A deducted row (credit notes, 4I) moves the total the other way round (25 Dec 2026).
       const kids = opts.children ? diffs.filter((d) => opts.children!(d.key) && !d.open) : [];
-      const residual = kids.length ? subV(diff, ...kids.map((d) => asSupply(d.key, d.diff))) : diff;
-      const resMag = Math.max(hasTax ? maxAbs(residual) : 0, hasTaxable ? Math.abs(residual.t) : 0);
-      const needs = resMag > tol + 1e-9;
+      const whole = opts.residual ?? (kids.length ? subV(diff, ...kids.map((d) => asSupply(d.key, d.diff))) : diff);
+      const differs = (v: ValTax) => Math.max(hasTax ? maxAbs(v) : 0, hasTaxable ? Math.abs(v.t) : 0) > tol + 1e-9;
       const jb = J[key] || null;
       const textB = (jb?.text ?? '').trim();
       let staleB = false;
@@ -1953,7 +1994,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       }
       let yearCovered: ValTax | undefined;
       let yearCarriers: Array<{ label: string; diff: ValTax }> | undefined;
-      if (needs && opts.yearLines && hasDisposition(jb, 'timing')) {
+      if (!yearAsks && differs(whole) && opts.yearLines && hasDisposition(jb, 'timing')) {
         const others = opts.yearLines.filter((l) => l.key !== key);
         const cover = others.map((l) => ({ l, c: coveredOnItsOwn(l.key, l.diff, hasTaxable, !!opts.itcFlip) }));
         const closed = cover.filter((x) => x.c).map((x) => x.l);
@@ -1964,8 +2005,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           .filter((l) => !fully.includes(l) && Math.max(maxAbs(l.diff), hasTaxable ? Math.abs(l.diff.t) : 0) > tol + 1e-9)
           .map((l) => ({ label: l.label, diff: opts.itcFlip ? negV(l.diff) : l.diff }));
       }
-      const problem = needs
+      const problemWith = (residual: ValTax) => (differs(residual)
         ? bvpProblem({
+          yearAsks: yearAsks && opts.optional,
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
@@ -1973,16 +2015,37 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
-        : null;
+        : null);
+      let residual = whole;
+      let problem = problemWith(whole);
+      let askedOn: string | undefined;
+      if (opts.elsewhere && differs(whole) && (problem || staleB)) {
+        // Asked once: the heads the other line already asks for come off (25 Dec 2026, docs §36).
+        const rest = opts.elsewhere.less(whole);
+        if (maxAbs(subV(whole, rest), true) > tol + 1e-9) {
+          residual = rest;
+          problem = problemWith(rest);
+          askedOn = opts.elsewhere.on;
+        }
+      }
+      // A month's reason is optional: with none given nothing is asked, and one that does not hold is only not counted
+      // (the total asks for it), but for a DRC-03, which puts tax in Payables.
+      const optional = !!opts.optional && yearAsks;
+      const needs = differs(residual) && (!optional || !!textB);
       const autoOffset = needs && t4Offset && isOutRow(key) && t4Offset.keys.includes(key) ? t4Offset.text : undefined;
-      const open = !autoOffset && needs && (!!problem || staleB);
+      const open = !autoOffset && needs && (!!problem || staleB) && (!optional || hasDisposition(jb, 'drc03'));
       diffs.push({
         key, step, label, a, b, diff,
         direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
         hasTaxable, hasTax, informational: false, requiresReason: needs,
         justification: jb, stale: autoOffset ? false : staleB,
         open,
-        bvp: { problem: autoOffset ? null : problem, residual, covered: kids.length > 0 && mag > tol + 1e-9 && !needs, ...(autoOffset ? { autoOffset } : {}) },
+        ...(optional ? { optional } : {}),
+        bvp: {
+          problem: autoOffset || (optional && !needs) ? null : problem, residual,
+          covered: (kids.length > 0 || !!opts.residual || !!askedOn) && mag > tol + 1e-9 && !needs,
+          ...(autoOffset ? { autoOffset } : {}), ...(askedOn ? { askedOn } : {}),
+        },
         untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
       });
       return;
@@ -2080,13 +2143,22 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dto.${m}`, 'duties', `Output tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtoMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net sales tax (books, quarter)' : 'Net sales tax (books)', bLabel: 'As per GSTR-3B',
-      bvp: true, yearDiff: dtoYear, yearLines: dtoLines,
+      bvp: true, yearDiff: dtoYear, yearLines: dtoLines, optional: true,
     });
   });
+  /** The year's total of the month lines: the line that asks, less what the months explain by their own reasons. */
+  const explainedBy = (lines: Array<{ key: string; diff: ValTax }>, hasTaxable: boolean): MonthDiff[] =>
+    lines.map((l) => ({ diff: l.diff, explained: coveredOnItsOwn(l.key, l.diff, hasTaxable, false) }));
+  if (yearAsks && dtoLines.length) {
+    const months = FY_MONTHS.filter((m) => outPresent[m]);
+    push('dto.year', 'duties', 'Output tax for the year: books vs GSTR-3B', withT(0, addT(...months.map(dtoBooksOf))), withT(0, addT(...months.map((m) => dtoMonths[m].asPer3B))), {
+      direction: 'Books − 3B', aLabel: 'Net sales tax (books, year)', bLabel: 'As per GSTR-3B (year)',
+      bvp: true, residual: yearResidual(dtoYear, explainedBy(dtoLines, false), tol),
+    });
+  }
   push('dto.pl', 'duties', 'Output tax: P&L vs Duties & Taxes (annual)', withT(0, dtoAsPerPl), withT(0, dtoTotals.net), {
     direction: 'P&L − D&T', aLabel: 'As per P&L (Part A)', bLabel: 'Duties & Taxes net',
   });
-  const dtiMissing = active.filter((m) => !itcPresent[m] && !inQuarter(qItc, m) && isNonZeroT(dtiMonths[m].net));
   missingLine('dti.no3b', 'portal', 'Input tax', dtiMissing, addT(...dtiMissing.map((m) => dtiMonths[m].net)));
   // A part-year working (client inactive or cancelled during the year): figures after the active
   // period are not dropped; they open a line to explain (e.g. a final return period) or remove.
@@ -2101,23 +2173,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         direction: 'Books − 3B', aLabel: 'Books (months not active)', bLabel: 'As per GSTR-3B (excl. RCM)',
       });
   }
-  // Months whose GSTR-3B is not fetched but whose books hold ITC (the "not fetched" line, dti.no3b) sit outside
-  // the year's comparison. When the pulled GSTR-9's 6A (every filed GSTR-3B's 4A, auto-filled by the portal)
-  // equals the fetched months' 4A on every head, those GSTR-3Bs claimed no ITC: they join the year's total
-  // at nil, so a month's timing reason can lean on them (16 Dec 2026). Otherwise a timing reason names them.
-  const dti3bNilProven = dtiMissing.length > 0 && gstr9Present && isNonZeroT(P.gstr9.t6A)
-    && !Object.keys(P.manual || {}).some((k) => k.startsWith('gstr9.t6A.'))
-    && maxAbs(withT(0, subT(P.gstr9.t6A, addT(...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => P.months[m].itc4aTotal))))) <= tol + 1e-9;
-  const dtiMissingBooks = withT(0, addT(...dtiMissing.map((m) => dtiMonths[m].net)));
   const dtiMissingLabel = dtiMissing.map((m) => MONTH_LABEL[m]).join(', ');
-  const dtiYear = withT(0, addT(
-    ...FY_MONTHS.filter((m) => itcPresent[m]).map((m) => subT(dtiBooksOf(m), dtiMonths[m].asPer3B)),
-    ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []),
-  ));
-  FY_MONTHS.filter((m) => itcPresent[m]).forEach((m) => {
-    const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
-    rev3bByKey[`dti.${m}`] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
-  });
   const dtiLines = FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({
     key: `dti.${m}`,
     label: qItc.includes(m) ? `${MONTH_LABEL[QUARTERS.find((x) => x[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m],
@@ -2130,10 +2186,25 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dti.${m}`, 'duties', `Input tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtiMonths[m].asPer3B), {
       direction: 'Books − 3B', aLabel: q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)', bLabel: 'As per GSTR-3B (excl. RCM)',
-      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, yearLines: dtiLines, itcFlip: true,
+      bvp: !ctx.noItcBuilder, yearDiff: dtiYear, yearLines: dtiLines, itcFlip: true, optional: true,
       yearUnfetched: dtiMissing.length && !dti3bNilProven ? { label: dtiMissingLabel, books: dtiMissingBooks } : undefined,
     });
   });
+  if (yearAsks && !ctx.noItcBuilder && itcMonths.length) {
+    // One difference is asked once: 7J vs books (the hard stop) holds the same ITC wherever it differs the same way
+    // round by as much. A head the GSTR-3Bs over-claim while 6A1 is still free is asked here too, as only this line
+    // can say it was the previous FY's; once 7J vs books has its own reason, that stands for both.
+    const gap = subT(t7J, asPerBook);
+    const booksClosed = !!closedOnItsOwn(J['itc.books'], withT(0, gap), false, {
+      key: 'itc.books', hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12, t13, rowsTogether: 0, ...(itcStop ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
+    });
+    const free6A1 = prev6a1ByKey['dti.year'];
+    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, addT(...itcMonths.map(dtiBooksOf), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []))), withT(0, addT(...itcMonths.map((m) => dtiMonths[m].asPer3B))), {
+      direction: 'Books − 3B', aLabel: 'Net purchase ITC (books, year)', bLabel: 'As per GSTR-3B (year, excl. RCM)',
+      bvp: true, itcFlip: true, residual: dtiRest,
+      elsewhere: { on: 'itc.books', less: (v) => lessAskedOnBooks(v, gap, tol, (h) => !booksClosed && v[h] < 0 && free6A1[h] > tol) },
+    });
+  }
   if (isNonZeroT(lye)) {
     push('dti.lye', 'duties', 'Last year effect (books; no 3B month)', withT(0, lye), val(), {
       direction: 'Books − 3B', aLabel: 'Last year effect', bLabel: '—', informational: true,
@@ -2151,9 +2222,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const m = key.slice(4) as MonthKey;
     const q = qRcm.includes(m);
     push(key, 'rcm', `RCM ${label}${q ? ' (quarterly GSTR-3B)' : ''}: books vs portal`, rcmBooksOf(m), partAMonths[m], {
-      direction: 'Books − Portal', aLabel: q ? 'Part B (books, quarter)' : 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff, yearLines: rcmLines,
+      direction: 'Books − Portal', aLabel: q ? 'Part B (books, quarter)' : 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff, yearLines: rcmLines, optional: true,
     });
   });
+  if (yearAsks && rcmLines.length) {
+    push('rcm.year', 'rcm', 'RCM for the year: books vs portal', rcmPartB, rcmPartA, {
+      direction: 'Books − Portal', aLabel: 'Part B (books, year)', bLabel: 'Part A (portal, year)', hasTaxable: true,
+      bvp: true, residual: yearResidual(rcmDiff, explainedBy(rcmLines, true), tol),
+    });
+  }
   if (partASource === 'gstr9') {
     push('rcm.annual', 'rcm', 'RCM (annual): books vs GSTR-9 4G', rcmPartB, rcmPartA, {
       direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'GSTR-9 4G', hasTaxable: true, bvp: true,
@@ -2207,10 +2284,19 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   }
   push('ann1.income', 'annexures', 'Annexure-1: income as per books vs GSTR-9', ann1E, ann1F, {
     direction: 'Books − GSTR-9', aLabel: 'Total as per books (E)', bLabel: 'Auto-calculated GSTR-9 (F)', hasTaxable: true,
-    bvp: true, children: (k) => isOutRow(k) || /^rcm\./.test(k),
+    bvp: true, children: (k) => isOutRow(k) || (yearAsks ? /^rcm\.(year|annual)$/ : /^rcm\./).test(k),
   });
   push('ann1.paid', 'annexures', 'Annexure-1: tax payable (books) vs paid (Table 9)', withT(0, ann1Payable), withT(0, ann1Paid), {
     direction: 'Payable − Paid', aLabel: 'Payable (books)', bLabel: 'Paid (GSTR-9 Table 9)', bvp: true,
+    // The year's output tax and RCM against the GSTR-3Bs, seen once more: explained there, it is not asked again.
+    ...(yearAsks ? { elsewhere: { on: 'dto.year', less: (v: ValTax) => {
+      const year = diffs.filter((d) => /^(dto\.year|rcm\.(year|annual))$/.test(d.key));
+      if (!year.some((d) => d.key === 'dto.year') || year.some((d) => d.open)) return v;
+      const said = addV(...year.map((d) => d.diff));
+      const rest = { ...v };
+      (['i', 'c', 's', 'x'] as const).forEach((h) => { if (Math.abs(v[h] - said[h]) <= tol + 1e-9) rest[h] = 0; });
+      return rest;
+    } } } : {}),
   });
   push('ann2.J', 'annexures', 'Annexure-2: excess ITC claimed / to be claimed (J)', withT(0, ann2.E), withT(0, ann2.I), {
     direction: 'E − I', aLabel: 'Total (E)', bLabel: 'Net ITC as per portal (I)',
@@ -2446,7 +2532,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // not paid by DRC-03 (and Annexure-3 row 3 already carries only the rest), so it is taken off once (18 Dec 2026):
   // the part of Table 12 not already standing for ITC lines closed as "Reversed next FY (Table 12)".
   const t12Used = drc03TaxOnce(diffs
-    .filter((d) => d.bvp && d.requiresReason && isItcLine(d.key) && hasDisposition(d.justification, 't12'))
+    .filter((d) => d.bvp && d.requiresReason && !(d.optional && d.bvp.problem) && isItcLine(d.key) && hasDisposition(d.justification, 't12'))
     .map((d) => ({ key: d.key, tax: drc03Owed(d.key, partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 't12')!.diff) })));
   const drc03LessItc = ctx.payDrc03Legacy || t12Legacy ? undefined : maxT0(subT(t12, t12Used));
   const isInputLine = (k: string) => /^(dti|itc|ann2)\./.test(k);
@@ -2737,12 +2823,20 @@ export type DiffStatusKind = 'recheck' | 'open' | 'justified' | 'matched' | 'inf
 export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKind; label: string } {
   const text = d.justification?.text?.trim() ?? '';
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
-  if (d.stale) return { kind: 'recheck', label: 'Re-check' };
+  if (d.stale && !(d.optional && !d.open) && !d.bvp?.covered) return { kind: 'recheck', label: 'Re-check' };
   if (!d.open && d.mustTie === G9_PROVISIONAL_NOTE) return { kind: 'info', label: 'Provisional · GSTR-9 not filed' };
   if (d.open && d.mustTie) {
     // A not-yet-pulled cell says "Pull filed GSTR-9"; a legacy (locked before 10 Dec 2026) one still asks to confirm it.
     const g9 = d.key.startsWith('gstr9c.g9filed.');
     return { kind: 'open', label: !g9 ? (d.key.startsWith('gstr9c.') ? 'Must match GSTR-9' : 'Must tie') : /^Pull/.test(d.mustTie) ? 'Pull filed GSTR-9' : 'Confirm from filed GSTR-9' };
+  }
+  if (d.optional && !d.open) {
+    // A month whose year's total asks (yearTotal.ts): a reason here counts only while it holds.
+    if (mag < 0.005) return { kind: 'matched', label: 'Matched' };
+    if (mag <= tolerance + 1e-9) return { kind: 'within', label: `Within ₹${tolerance}` };
+    if (!text) return { kind: 'info', label: 'Reason optional' };
+    if (d.stale) return { kind: 'info', label: 'Figures moved, not counted' };
+    if (d.bvp?.problem) return { kind: 'info', label: dispositionOf(d.justification) || splitOf(d.justification) ? 'Reason not counted' : 'Noted' };
   }
   if (d.bvp) {
     // Books vs portal (bvpRule.ts): what happened to the difference, never just "Justified".
@@ -2754,6 +2848,8 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     if (d.paidIn3b && !split) return { kind: 'justified', label: 'Paid through next FY GSTR-3B' };
     if (d.requiresReason && split) return { kind: 'justified', label: `Split: ${split.map((p) => BVP_LABEL[p.disposition]).join(' + ')}` };
     if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
+    if (d.bvp.covered && isYearTotalLine(d.key)) return { kind: 'info', label: d.bvp.askedOn ? 'Asked on 7J vs books' : 'Explained by the months' };
+    if (d.bvp.askedOn && !d.requiresReason) return { kind: 'info', label: 'Explained on Duties & Taxes / RCM' };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }
   if (d.open && d.remarkDiffers && !d.stale) return { kind: 'open', label: `${d.remarkDiffers} differ` };

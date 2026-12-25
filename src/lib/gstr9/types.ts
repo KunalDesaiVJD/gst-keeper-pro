@@ -1166,6 +1166,8 @@ export interface WorkspaceContext {
   c9AutoLegacy?: boolean;
   /** Locked before ITC_STOP_FROM (itcStop.ts): ITC differences close as when it was reviewed. */
   itcStopLegacy?: boolean;
+  /** Locked before YEAR_TOTAL_FROM (yearTotal.ts): each month of Duties & Taxes and RCM asks for its reason, as when it was reviewed. */
+  yearTotalLegacy?: boolean;
   /** Verified or locked before RCM_PAID_FROM (rcmPaid.ts): ITC of the whole books RCM, paid in the year or not. */
   rcmPaidLegacy?: boolean;
   /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */

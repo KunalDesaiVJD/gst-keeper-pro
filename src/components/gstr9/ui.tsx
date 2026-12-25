@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { diffStatus, G9_PROVISIONAL_NOTE, MONTH_LABEL, untiedReason } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, isYearTotalLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { useWorkspace } from './WorkspaceContext';
@@ -308,6 +308,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   };
   const status = { label: st.label, ...STATUS_LOOK[st.kind] };
 
+  /** A month's reason is optional, so there a remark alone may stand; the parts of a split always add up. */
+  const needPick = !!d.bvp && (split ? (d.requiresReason || !!d.optional) && !splitReady(d.bvp.residual, d, split) : d.requiresReason && !d.optional && !disp);
   const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
   // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
   const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
@@ -401,7 +403,20 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             {d.explained.text} {d.requiresReason ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
           </Note>
         )}
-        {d.stale && (
+        {d.optional && !d.open && (
+          <Note tone="info">
+            {!text ? 'A reason here is optional: the year\'s total asks for it. One given here takes this month off the total.'
+              : d.stale || d.bvp?.problem ? 'This reason is not counted, so the year\'s total asks for this month\'s difference too.'
+                : disp === 'timing' ? 'Kept for the file. What does not even out over the year is asked on the total.'
+                  : 'This reason counts: the year\'s total asks only for the rest.'}
+          </Note>
+        )}
+        {isYearTotalLine(d.key) && d.requiresReason && diffSummaryOf(d.bvp!.residual) !== diffSummaryOf(d.diff) && (
+          <Note tone="info">
+            Left to explain here: {diffSummaryOf(d.bvp!.residual)}. {d.bvp!.askedOn ? 'The other heads are asked on 7J vs books (ITC reco), or explained by the months.' : 'The rest is explained by the months\' own reasons.'}
+          </Note>
+        )}
+        {d.stale && !(d.optional && !d.open) && (
           <Note tone="warn">
             This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
           </Note>
@@ -431,14 +446,22 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         {d.bvp && (
           <div className="space-y-1.5">
             {d.bvp.covered && !d.requiresReason ? (
-              <Note tone="info">The rows under this line close it: their differences are tied or disposed, and what is left is within tolerance.</Note>
+              <Note tone="info">
+                {d.bvp.askedOn === 'itc.books' ? (
+                  <>The same ITC is asked once, on 7J vs books.{' '}
+                    <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
+                  </>
+                ) : d.bvp.askedOn ? 'The same tax is explained on the year\'s totals of Duties & Taxes (output) and RCM.'
+                  : isYearTotalLine(d.key) ? 'The months\' own reasons explain the whole of it.'
+                    : 'The rows under this line close it: their differences are tied or disposed, and what is left is within tolerance.'}
+              </Note>
             ) : d.bvp.autoOffset ? (
               <Note tone="info">Closed by itself: {d.bvp.autoOffset} Nothing to pick here.</Note>
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">What happened to this difference</div>
-                  {!readOnly && d.requiresReason && (
+                  {!readOnly && (d.requiresReason || d.optional) && (
                     <button
                       type="button"
                       className="text-[11px] font-medium text-primary hover:underline"
@@ -560,8 +583,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 // The remark is read at once (rules, then the GST Assistant); the pop-over stays open to show the effect.
                 if (draft.trim() && draft.trim() !== text) void readRemark(d, draft);
               }}
-              disabled={!draft.trim() || (!!d.bvp && d.requiresReason && (split ? !splitReady(d.bvp.residual, d, split) : !disp))}
-              title={d.bvp && d.requiresReason && (split ? !splitReady(d.bvp.residual, d, split) : !disp)
+              disabled={!draft.trim() || needPick}
+              title={needPick
                 ? (split ? 'Pick at least two reasons and place the whole difference across them' : 'Pick what happened to the difference first')
                 : undefined}
             >

@@ -118,6 +118,8 @@ export function planSolvedReasons(
   Object.entries(lines).forEach(([key, j]) => {
     if (!j?.text?.trim() || heldByEffect(j)) return;
     const d = byKey.get(key);
+    // Asked on another line (docs §36): the difference stands, and a reason written here is left as it is.
+    if (d?.bvp?.askedOn) return;
     if (d ? !isSolved(d, tol) : !goneMeansSolved(key, w)) {
       const cut = d ? prunedSplit(j, d, tol) : null;
       if (cut) plan.prune.push({ key, label: d!.label, ...cut });

@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// GSTR-9: on Duties & Taxes (output, input) and RCM the year's total asks for the reason, per tax head, and a month's
+// reason is optional (Kunal, 25 Dec 2026; §36 of docs/GSTR9_9C_WORKINGS.md, src/lib/gstr9/yearTotal.ts).
+//
+//   node scripts/verify-gstr9-year-total.mjs
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const load = async (rel) => {
+  const out = buildSync({ entryPoints: [path.join(root, rel)], bundle: true, format: 'esm', platform: 'node', write: false });
+  return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
+};
+const E = await load('src/lib/gstr9/engine.ts');
+const D = await load('src/lib/gstr9/defaults.ts');
+const B = await load('src/lib/gstr9/bvpRule.ts');
+const Y = await load('src/lib/gstr9/yearTotal.ts');
+const S = await load('src/lib/gstr9/solvedReasons.ts');
+
+let failed = 0;
+const is = (label, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${JSON.stringify(got)}${ok ? '' : ` (want ${JSON.stringify(want)})`}`);
+};
+const MONTHS = ['apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec', 'jan', 'feb', 'mar'];
+const T = (i = 0, c = 0, s = c) => ({ i, c, s, x: 0 });
+const v = (t, i = 0, c = 0, s = c) => ({ t, i, c, s, x: 0 });
+const ctx = { clientName: 'CLIENT', gstin: '24AAAAA0000A1Z5', financialYear: '2025-26' };
+const run = (d, more = {}) => E.computeWorkings(d, { ...ctx, ...more });
+const stops = (w) => E.signoffBlockers(w).map((x) => x.key).filter((k) => k !== 'purchases.dt');
+const line = (w, k) => w.diffs.find((x) => x.key === k);
+const why = (d, key, diff, rest) => { d.justifications.lines[key] = { text: 'Explained in full for the file and the officer', diffAt: diff, by: 'T', at: 'x', ...rest }; };
+
+/** Books and GSTR-3B of 1,000 a head each month, on input, output and RCM, moved by `off` (books − 3B). */
+const base = ({ dti = {}, dto = {}, rcm = {} } = {}) => {
+  const d = D.emptyDocs();
+  const cat = { id: 'f', name: 'Freight', rate: 5, supplyType: 'intra', itcTable: '6C', months: {} };
+  MONTHS.forEach((m) => {
+    const bi = dti[m] ?? [0, 0]; const bo = dto[m] ?? [0, 0];
+    d.duties_input.months[m].purchase = { i: 1000 + bi[0], c: 1000 + bi[1], s: null, x: 0 };
+    d.duties_output.months[m].sales = { i: 1000 + bo[0], c: 1000 + bo[1], s: null, x: 0 };
+    cat.months[m] = { taxable: 10000 + (rcm[m] ?? 0) };
+    d.portal.months[m] = { ...d.portal.months[m], itcExclRcm: T(1000, 1000), itc4aTotal: T(1000, 1250), outTax: T(1000, 1000), rcm: v(10000, 0, 250) };
+    d.portal.monthMeta[m] = { source: 'as_filed_3b' };
+  });
+  d.rcm.categories = [cat];
+  return d;
+};
+// The fixture has no P&L, so the P&L lines are left out.
+const open = (w, re) => w.diffs.filter((x) => x.open && x.key !== 'dto.pl' && re.test(x.key))
+  .map((x) => x.key);
+const MONTH = /^(dto|dti|rcm)\.(?!year)/;
+
+// ---- Months up and down, the year ties
+{
+  const w = run(base({ dti: { apr: [500, 0], sep: [-500, 0] }, dto: { may: [0, 300], jun: [0, -300] }, rcm: { jul: 4000, aug: -4000 } }));
+  is('the year ties: nothing is asked', open(w, /^(dto|dti|rcm)\./), []);
+  is('... and each month still shows its difference', [line(w, 'dti.apr').diff.i, line(w, 'dto.may').diff.c, line(w, 'rcm.jul').diff.t], [500, 300, 4000]);
+  is('... marked optional', E.diffStatus(line(w, 'dti.apr'), w.tolerance).label, 'Reason optional');
+  is('a working locked before still asks each month', open(run(base({ dti: { apr: [500, 0], sep: [-500, 0] } }), { yearTotalLegacy: true }), MONTH), ['dti.apr', 'dti.sep']);
+  is('... and has no year line', !!line(run(base(), { yearTotalLegacy: true }), 'dti.year'), false);
+}
+// ---- The total does not tie: one line asks, per head
+{
+  const d = base({ dto: { may: [900, 0], jun: [0, -900] }, rcm: { jul: 4000 } });
+  let w = run(d);
+  is('output and RCM: only the year asks', open(w, /^(dto|rcm)\./), ['dto.year', 'rcm.year']);
+  is('heads never net: IGST +900 and CGST −900 both stand', [line(w, 'dto.year').diff.i, line(w, 'dto.year').diff.c], [900, -900]);
+  why(d, 'dto.year', v(0, 900, -900), { disposition: 'paid_more' });
+  is('a reason that fits one head does not close the other', line(run(d), 'dto.year').open, true);
+  why(d, 'dto.year', v(0, 900, -900), { text: 'IGST by DRC-03 AD2412250001234; CGST of FY 2024-25 paid in GSTR-3B of June 2025', split: [{ disposition: 'drc03', amount: v(0, 900) }, { disposition: 'prev_fy', amount: v(0, 0, 900) }] });
+  w = run(d);
+  is('a reason for each head closes it', line(w, 'dto.year').open, false);
+  is('... and Payables carries only the DRC-03 part', w.payables.drc03Tax, T(900, 0));
+  is('a remark alone does not close the total', (() => { why(d, 'rcm.year', v(4000, 0, 100), {}); return line(run(d), 'rcm.year').open; })(), true);
+}
+// ---- A month's reason comes off the total
+{
+  const d = base({ dto: { may: [0, 500], dec: [0, 200] } });
+  why(d, 'dto.may', v(0, 0, 500), { disposition: 'drc03', text: 'Paid through DRC-03 AD2412250001234 dated 20-12-2026' });
+  let w = run(d);
+  is('May explained: the total asks for the rest', [line(w, 'dto.year').open, line(w, 'dto.year').bvp.residual.c], [true, 200]);
+  is('May reads its own reason', E.diffStatus(line(w, 'dto.may'), w.tolerance).label !== 'Reason optional', true);
+  why(d, 'dto.dec', v(0, 0, 200), { disposition: 'drc03', text: 'Paid through DRC-03 AD2412250001235 dated 20-12-2026' });
+  w = run(d);
+  is('both explained: the total needs nothing', [line(w, 'dto.year').open, line(w, 'dto.year').bvp.covered], [false, true]);
+  is('... and the tax is in Payables once', w.payables.drc03Tax, T(0, 700));
+  why(d, 'dto.dec', v(0, 0, 200), { text: 'Noted for the file only' });
+  is('a month with a remark alone is not open, and not counted', [line(run(d), 'dto.dec').open, line(run(d), 'dto.year').bvp.residual.c], [false, 200]);
+  why(d, 'dto.dec', v(0, 0, 200), { disposition: 'timing' });
+  is('a timing month never blocks; the total asks for it', [line(run(d), 'dto.dec').open, line(run(d), 'dto.year').open], [false, true]);
+  why(d, 'dto.dec', v(0, 0, 200), { disposition: 'drc03', text: 'paid later' });
+  is('a DRC-03 month that names no DRC-03 stays open', line(run(d), 'dto.dec').open, true);
+  const many = base({ dto: Object.fromEntries(MONTHS.map((m) => [m, [0, m === 'may' ? 5000 : 1.5]])) });
+  many.settings.tolerance = 10;
+  why(many, 'dto.may', v(0, 0, 5000), { disposition: 'drc03', text: 'Paid through DRC-03 AD2412250001234' });
+  is('paise left on explained months ask nothing', line(run(many), 'dto.year').open, false);
+}
+// ---- Input: asked once, on 7J vs books, and still a hard stop
+{
+  const d = base({ dti: { may: [0, 800], jan: [0, -300] } });
+  let w = run(d);
+  is('7J vs books asks, the total points to it', [line(w, 'itc.books').open, line(w, 'dti.year').open, line(w, 'dti.year').bvp.askedOn], [true, false, 'itc.books']);
+  is('a 9C client is still stopped', stops(w), ['itc.books']);
+  d.gstr9.t13 = T(0, 500);
+  why(d, 'itc.books', v(0, 0, -500), { disposition: 't13' });
+  w = run(d);
+  is('answered there: nothing is left', [open(w, /^(dti|itc)\./), stops(w)], [[], []]);
+  // The whole difference explained on the total itself, where 7J vs books does not show it.
+  const p = base({ dti: { may: [0, -700] } });
+  p.duties_input.lastYearEffect = { i: 0, c: 700, s: null, x: 0 };
+  w = run(p);
+  is('the return over-claims while 6A1 is free: the total asks', [line(w, 'dti.year').open, E.signoffBlockers(w).some((x) => x.key === 'dti.year')], [true, true]);
+  why(p, 'dti.year', v(0, 0, -700), { disposition: 'prev6a1' });
+  w = run(p);
+  is('previous FY ITC (6A1) closes both', [line(w, 'dti.year').open, line(w, 'itc.books').open, line(w, 'ann2.J').open], [false, false, false]);
+  const late = base({ dti: { feb: [0, -700] } });
+  late.duties_input.lastYearEffect = { i: 0, c: 700, s: null, x: 0 };
+  why(late, 'dti.year', v(0, 0, -700), { disposition: 'prev6a1' });
+  is('claimed in February it is time-barred (s.16(4)): 7J vs books still asks and stops', stops(run(late)), ['itc.books']);
+  is('timing does not fit the total', B.bvpDispositionsFor('dti.year').some((o) => o.key === 'timing'), false);
+}
+// ---- The previous FY's ITC booked in the months too: Annexure-2 leaves it out as 7J does
+{
+  const d = base(); d.duties_input.lastYearEffect = { i: 0, c: 400, s: null, x: 0 };
+  const w = run(d);
+  is('Annexure-2 J is nil', [w.ann2.A4.c, Math.abs(w.ann2.J.c) < 0.005], [400, true]);
+}
+// ---- Annexure-1 counts RCM only once its total is explained
+{
+  const d = base({ rcm: { jul: 4000 } });
+  is('RCM total open: its months are not taken as explained', line(run(d), 'rcm.year').open && line(run(d), 'rcm.jul').open === false, true);
+  is('Annexure-1 still asks', line(run(d), 'ann1.income').bvp.residual.t >= 4000, true);
+}
+// ---- A reason goes only when its own difference goes
+{
+  const d = base({ dti: { may: [0, 800] } });
+  why(d, 'dti.year', v(0, 0, 800), { disposition: 'lapsed' });
+  is('a standing reason on the total is not taken off', S.planSolvedReasons(d, run(d)).clear.length, 0);
+  const done = base(); why(done, 'dti.year', v(0, 0, 800), { disposition: 'lapsed' });
+  is('once the year ties it is', S.planSolvedReasons(done, run(done)).clear.map((c) => c.key), ['dti.year']);
+}
+is('locked before / after the rule', [Y.yearTotalLegacyFor({ status: 'locked', locked_at: '2026-12-20T00:00:00Z' }), Y.yearTotalLegacyFor({ status: 'locked', locked_at: '2027-01-02T00:00:00Z' }), Y.yearTotalLegacyFor({ status: 'in_progress' })], [true, false, false]);
+
+console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
+process.exit(failed ? 1 : 0);
