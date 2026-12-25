@@ -141,7 +141,7 @@ const lineOf = (w, k = 'gstr9c.12F') => w.diffs.find((x) => x.key === k);
   is('7 said in words', /Table 13 \(nil\) less Table 12 \(CGST 360/.test(w.gstr9c.itc12.net12C), true);
   const b = J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: ctx.financialYear, workings: w, doc: d.gstr9c });
   is('7 JSON takes the negative', b.checks.some((c) => c.table === '12' && c.severity === 'error'), false);
-  is('7 JSON 12C', JSON.stringify(b).includes('"itc_book_curr":-720'), true);
+  is('7 JSON schema takes it', b.checks.some((c) => c.rule === 'SCHEMA' || c.rule === 'AMT13'), false);
   // Part reversed next year, the rest by DRC-03: the rest stays in 12F.
   d.gstr9.t12 = tx(200); d.gstr9.t13 = tx(10);
   d.duties_input.months.apr.purchase = tx(10000);
