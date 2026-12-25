@@ -69,4 +69,21 @@ console.log('verify-remark-effects: ok');
   const t10 = { 'out.b2b': eff('next_fy_t10', 900), 'g9.4n9': eff('next_fy_t10', 900) };
   assert.equal(m.effectsInTable(t10, 't10').c, 900, 'Table 4 row and 4N vs Table 9 count once in Table 10');
 }
+// Credit notes (4I) are deducted: more in books is less supply, Table 11 (Pride Drugs, 25 Dec 2026).
+{
+  const cr = (t, i) => line('out.cr_nt', { t, i }, { hasTaxable: true });
+  assert.equal(kind(cr(815530, 146975.4), 'March 26 note included in GSTR-1 of June 26'), 'next_fy_t11');
+  assert.equal(kind(cr(-500, -90), 'Credit note in GSTR-1 of June 26'), 'next_fy_t10');
+  // The row and its total carry the same reason: Table 11 takes the money once, whichever is applied first.
+  const e = (t, i, k = 'next_fy_t11') => ({ text: 'x', diffAt: { t: -t, i: -i, c: 0, s: 0, x: 0 }, effect: { kind: k, amount: { t, i, c: 0, s: 0, x: 0 }, status: 'applied' } });
+  const row = e(815530, 146975.4);
+  const total = e(815529.32, 146975.41);
+  assert.equal(m.effectsInTable({ 'out.cr_nt': row, 'out.total': total }, 't11').t, 815530, 'row and total once');
+  assert.equal(m.effectsInTable({ 'out.cr_nt': row, 'out.total': total, 'ann1.income': total }, 't11').t, 815530, 'Annexure-1 G too');
+  assert.equal(m.effectDelta({ 'out.total': total }, 't11', 'out.cr_nt', row.effect.amount).t, 0.68, 'total first, then the row');
+  assert.equal(m.effectsInTable({ 'out.total': total }, 't11').t, 815529.32, 'the total alone keeps its amount');
+  // Rows going opposite ways: +100 in Table 10, the total (-200) holds the other 300 of Table 11.
+  const mixed = { 'out.b2b': e(100, 0, 'next_fy_t10'), 'out.total': { ...e(300, 0), diffAt: { t: -200, i: 0, c: 0, s: 0, x: 0 } }, 'out.cr_nt': e(50, 0) };
+  assert.equal(m.effectsInTable(mixed, 't11').t, 300, 'opposite rows are added back');
+}
 console.log('remark effects: same money applied once ok');

@@ -30,3 +30,12 @@ export function drc03View(key: string): { family: string; part: Part | null; vie
   return { family: key, part: null, view: key };
 }
 
+
+/**
+ * Rows Tables 4 / 5 take off the total, shown as positive figures (25 Dec 2026, Kunal): credit notes (4I, 5H) and
+ * downward amendments (5K). Books above the portal there means LESS supply and less tax, the reverse of every other
+ * row, so whatever reads a direction (Table 10 / 11, "portal tax higher", the tax a DRC-03 owes) reads them turned
+ * round. 4K − 4L is one line already net of 4L, so it is not here.
+ */
+const DEDUCTED_LINE = /^(out\.cr_nt|g9\.t5\.5[HK])$/;
+export const isDeductedLine = (key: string | undefined): boolean => !!key && DEDUCTED_LINE.test(key);

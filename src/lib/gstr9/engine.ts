@@ -8,7 +8,7 @@
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
-import { BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, table4Offsets } from './bvpRule';
+import { asSupply, BVP_LABEL, bvpProblem, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, table4Offsets } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -1891,8 +1891,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }
     if (opts.bvp && !bvpLegacy) {
       // Books vs portal (11 Dec 2026): closes by tie or by a disposition, never by a remark alone.
+      // A deducted row (credit notes, 4I) moves the total the other way round (25 Dec 2026).
       const kids = opts.children ? diffs.filter((d) => opts.children!(d.key) && !d.open) : [];
-      const residual = kids.length ? subV(diff, ...kids.map((d) => d.diff)) : diff;
+      const residual = kids.length ? subV(diff, ...kids.map((d) => asSupply(d.key, d.diff))) : diff;
       const resMag = Math.max(hasTax ? maxAbs(residual) : 0, hasTaxable ? Math.abs(residual.t) : 0);
       const needs = resMag > tol + 1e-9;
       const jb = J[key] || null;

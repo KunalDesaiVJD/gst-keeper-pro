@@ -118,11 +118,15 @@ const LATE_FOR_PREV_FY = /^dti\.(jan|feb|mar)$/;
 /** An ITC line: Table 12 / 13 / lapsed apply, Tables 10 / 11 and another row do not. */
 export const isItcLine = (key: string): boolean => key === 'itc.books' || /^dti\./.test(key);
 
-import { drc03View } from './sameMoney.ts';
+import { drc03View, isDeductedLine } from './sameMoney.ts';
 
 /** Lines Previous FY supplies can change: the Table 4 rows and the Table 5 rows it offers (§6 position 49). */
 const PREV_FY_LINE = /^(out\.(b2c|b2b|exp|sez|deemed|at|dr_nt|cr_nt|amd)|g9\.t5\.5[ABDEFHJK])$/;
 export const isPrevFyLine = (key: string): boolean => PREV_FY_LINE.test(key);
+
+/** A line's difference as it moves the total: turned round on a deducted row. */
+export const asSupply = <V extends VT>(key: string | undefined, d: V): V =>
+  (isDeductedLine(key) ? { ...d, t: -d.t, i: -d.i, c: -d.c, s: -d.s, x: -d.x } : d);
 
 /**
  * The portal's Table 4 never carried the supplies typed on Previous FY supplies (24 Dec 2026): its own tax already
@@ -142,11 +146,12 @@ const T4_HEADS = ['i', 'c', 's', 'x'] as const;
  * The tax a line closed as "Paid through DRC-03" holds in the direction that is owed, per head (18 Dec 2026).
  * `residual` is the line's a − b: books − return on output, RCM and Annexure-1 lines and on 4N vs Table 9; return − books
  * on 7J vs books and Table 7 vs 4B(1); books − return on a GSTR-3B month's input tax (dti.*), which owes when the return
- * claimed more, so it is read the other way round. A head running the other way (the return paid more output tax, or
+ * claimed more, so it is read the other way round, as is a deducted row (4I: more credit notes on the return than in the
+ * books is tax owed). A head running the other way (the return paid more output tax, or
  * claimed less ITC; or a payment made under the wrong head) owes nothing and is never turned into tax due.
  */
 export function drc03Owed(key: string, residual: T4): T4 {
-  const flip = /^dti\./.test(key) ? -1 : 1;
+  const flip = /^dti\./.test(key) || isDeductedLine(key) ? -1 : 1;
   const o = { i: 0, c: 0, s: 0, x: 0 };
   T4_HEADS.forEach((h) => { o[h] = Math.max(0, flip * residual[h]); });
   return o;
@@ -195,6 +200,13 @@ const DRC03_OR_3B: (typeof BVP_DISPOSITIONS)[number] = {
   hint: 'Stays out of GSTR-9. Say in the remark how it was paid, and record it in Payables as a set-off: the DRC-03, or, for RCM, the next FY\'s GSTR-3B (Table 3.1(d), with the filed copy).',
 };
 
+/** How the direction reads on a deducted row (isDeductedLine). */
+const DEDUCTED_HINT: Partial<Record<BvpDisposition, string>> = {
+  t10: 'This row is deducted: the books hold less here than the portal, so the supply is higher. It is shown in Table 10, which must hold it.',
+  t11: 'This row is deducted: the books hold more here than the portal (e.g. a March credit note reported in the next FY\'s GSTR-1), so the supply is lower. It is reduced in Table 11, which must hold it.',
+  paid_more: 'This row is deducted: the books hold more here than the portal, so the return shows more tax than the books and no tax is due. Not allowed while the return deducts more tax than the books on any head.',
+};
+
 /** The dispositions offered on a line (the rest cannot close it). */
 export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   // Table 7 against 4B(1): more reversed in GSTR-9 than in the 3Bs is paid by DRC-03; less is nothing due.
@@ -210,7 +222,8 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
     if (d.key === 't10' || d.key === 't11' || d.key === 'wrong_row' || d.key === 'value_only' || d.key === 'paid_more') return !itc;
     return true;
-  }).map((d) => (d.key === 'drc03' && paidIn3bLine(key) ? DRC03_OR_3B : d));
+  }).map((d) => (d.key === 'drc03' && paidIn3bLine(key) ? DRC03_OR_3B
+    : isDeductedLine(key) && DEDUCTED_HINT[d.key] ? { ...d, hint: DEDUCTED_HINT[d.key]! } : d));
 }
 
 export const BVP_LABEL: Record<BvpDisposition, string> = Object.fromEntries(BVP_DISPOSITIONS.map((d) => [d.key, d.label])) as Record<BvpDisposition, string>;
@@ -317,6 +330,13 @@ function takenOffTwice(x: BvpCheckInput, tol: number): string | null {
 }
 
 export function bvpProblem(x: BvpCheckInput): string | null {
+  // A deducted row is judged as it moves the supply; Previous FY supplies' entry on it turns round with it.
+  if (!isDeductedLine(x.key)) return problemOf(x);
+  return problemOf({ ...x, diff: asSupply(x.key, x.diff), ...(x.prevFy ? { prevFy: { ...x.prevFy, off: asSupply(x.key, x.prevFy.off) } } : {}) });
+}
+
+/** bvpProblem with `diff` read as supply (books − portal, deducted rows already turned round). */
+function problemOf(x: BvpCheckInput): string | null {
   // The difference is only the Previous FY supplies entry, and the portal never carried those supplies: no reason fits.
   if (x.prevFy?.leftOut && !beyondPrevFy(x, x.tol + 1e-9)) return PREV_FY_LEFT_OUT;
   if (x.split && x.split.length >= 2) return splitProblem(x, x.split);
@@ -342,7 +362,10 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       }
       return namesDrc03(x.text) ? null : 'The remark must name the DRC-03 (ARN, date and amount).';
     case 't10':
-      if (x.hasTaxable && x.diff.t < -tol) return 'Books are lower than the portal here; Table 10 adds supplies. Use Table 11.';
+      if (x.hasTaxable && x.diff.t < -tol) {
+        return isDeductedLine(x.key) ? 'Books deduct more than the portal here, so the supply is lower; Table 10 adds supplies. Use Table 11.'
+          : 'Books are lower than the portal here; Table 10 adds supplies. Use Table 11.';
+      }
       if (Math.abs(x.t10) <= 0.004) return 'Table 10 is nil. Enter the supply in GSTR-9 Table 10 first.';
       if (x.t10v) {
         const need = { t: Math.max(0, x.diff.t), i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
@@ -351,7 +374,10 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       }
       return null;
     case 't11':
-      if (x.hasTaxable && x.diff.t > tol) return 'Books are higher than the portal here; Table 11 reduces supplies. Use Table 10.';
+      if (x.hasTaxable && x.diff.t > tol) {
+        return isDeductedLine(x.key) ? 'Books deduct less than the portal here, so the supply is higher; Table 11 reduces supplies. Use Table 10.'
+          : 'Books are higher than the portal here; Table 11 reduces supplies. Use Table 10.';
+      }
       if (Math.abs(x.t11) <= 0.004) return 'Table 11 is nil. Enter the reduction in GSTR-9 Table 11 first.';
       if (x.t11v) {
         const need = { t: Math.max(0, -x.diff.t), i: Math.max(0, -x.diff.i), c: Math.max(0, -x.diff.c), s: Math.max(0, -x.diff.s), x: Math.max(0, -x.diff.x) };
@@ -444,7 +470,7 @@ export function bvpProblem(x: BvpCheckInput): string | null {
       return `After the months closed on their own, the year still differs by ${gap}, so this does not even out within the year. ${where}`;
     }
     case 'paid_more':
-      return taxUp <= tol ? null : 'The books show more tax than the return on this line, so tax may be due.';
+      return taxUp <= tol ? null : (isDeductedLine(x.key) ? 'The return deducts more tax than the books on this line, so tax may be due.' : 'The books show more tax than the return on this line, so tax may be due.');
     default:
       return 'Pick what happened to this difference.';
   }
@@ -482,7 +508,7 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
       yearCovered = { t: c.t, i: c.i, c: c.c, s: c.s, x: c.x };
       others.forEach((q) => { (['t', ...HEADS] as const).forEach((k) => { yearCovered![k] += q.diff[k]; }); });
     }
-    const problem = bvpProblem({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, whole: x.diff, yearCovered });
+    const problem = problemOf({ ...x, split: undefined, disposition: p.disposition, diff: p.diff, whole: x.diff, yearCovered });
     if (problem) return `${BVP_LABEL[p.disposition!]} part: ${problem}`;
   }
   return null;
