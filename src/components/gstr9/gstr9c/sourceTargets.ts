@@ -126,7 +126,7 @@ export const itcTable13 = (h: FormHead): FigTarget => ({
   table: 'GSTR-9 Tables 12 and 13',
   row: 't13',
   col: taxCol(h),
-  label: 'ITC reco › Table 13',
+  label: 'ITC reco › Tables 12 & 13',
 });
 
 /** ITC reco › 9C Table 14 (reco/Table14Card.tsx FigureTable, rows A … R, columns t i c s x). */

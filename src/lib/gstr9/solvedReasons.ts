@@ -54,6 +54,7 @@ function goneMeansSolved(key: string, w: Pick<Workings, 'diffs' | 'ctx'>): boole
   if (key === 'dto.no3b' || key === 'dti.no3b') return month3b();
   if (key === 'itc.7e4b1') return !w.ctx.noItcBuilder && !w.ctx.bvpLegacy && month3b();
   if (/^rcm\./.test(key) && key !== 'rcm.annual') return !has((k) => k === 'rcm.annual') && month3b();
+  if (/^gstr9c\.12[BC]$/.test(key)) return !w.ctx.no9c;
   if (/^(typed|out|g9\.t5)\./.test(key)) return gstr9();
   return false;
 }

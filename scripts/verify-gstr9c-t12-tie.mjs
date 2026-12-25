@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// GSTR-9C 12B = GSTR-9 Table 6A1 and 12C = Table 13 (§32 of docs/GSTR9_9C_WORKINGS.md, Kunal 25 Dec 2026): from the
+// GSTR-9C 12B = GSTR-9 Table 6A1 and 12C = Table 13 less Table 12 (§32 of docs/GSTR9_9C_WORKINGS.md, Kunal 25 Dec 2026): from the
 // filed GSTR-9 once pulled, 12B explained in Table 13 by itself, only the rest of 12F needing a reason.
 //
 //   node scripts/verify-gstr9c-t12-tie.mjs
@@ -90,14 +90,17 @@ const lineOf = (w, k = 'gstr9c.12F') => w.diffs.find((x) => x.key === k);
 // 4. The filed GSTR-9's figures once pulled.
 {
   const h = (c) => ({ iamt: 0, camt: c, samt: c, csamt: 0, txval: 0 });
-  const row = { arn: 'A', filed_date: null, status: 'F', summary: { table6: { itc_3b: h(9549), itc_otr: h(500), itc_net: h(9049) }, table7: { net_itc_aval: h(9049) }, g9cSections: { table10: { dbn_amd: h(0), cdn_amd: h(0), itc_availd: h(1200) } } } };
+  const row = { arn: 'A', filed_date: null, status: 'F', summary: { table6: { itc_3b: h(9549), itc_otr: h(500), itc_net: h(9049) }, table7: { net_itc_aval: h(9049) }, g9cSections: { table10: { dbn_amd: h(0), cdn_amd: h(0), itc_availd: h(1200), itc_rvsl: h(200) } } } };
   const f = T.filedG9Ties(row, '2025-26');
   is('4 filed 6A1', f.t6A1.c, 500);
   is('4 filed Table 13', f.t13.c, 1200);
   const d = make({ books: 10000, prev: 549, claimed: 9000, next: 1000 });
   const w = E.computeWorkings(d, { ...ctx, filedG9: f });
   is('4 12B as filed', w.gstr9c.t12.B.c, 500);
-  is('4 12C as filed', w.gstr9c.t12.C.c, 1200);
+  is('4 filed Table 12', f.t12.c, 200);
+  is('4 12C as filed', w.gstr9c.t12.C.c, 1000);
+  const half = { ...f, t12: null };
+  is('4 Table 12 unread: both from the working', E.computeWorkings(d, { ...ctx, filedG9: half }).gstr9c.itc12.from.C, 'working');
   is('4 marked filed', w.gstr9c.itc12.from.B, 'filed');
   is('4 working vs filed shown', lineOf(w, 'gstr9c.g9vsfiled.13')?.diff.c, -200);
   const none = T.filedG9Ties({ ...row, summary: { table7: { net_itc_aval: h(9049) }, g9cSections: { table10: { tab4n: h(0) } } } }, '2025-26');
@@ -126,6 +129,35 @@ const lineOf = (w, k = 'gstr9c.12F') => w.diffs.find((x) => x.key === k);
   is('6 12C as reported', w.gstr9c.t12.C.c, 400);
   is('6 pointer', w.gstr9c.itc12.reclaimIn13?.c, 400);
   is('6 12F still needs a reason', lineOf(w).open, true);
+}
+
+// 7. ITC claimed above the books and reversed next FY (Table 12) is netted in 12C.
+{
+  const d = make({ books: 10000, prev: 0, claimed: 10360, next: 0 });
+  d.gstr9.t12 = tx(360);
+  let w = E.computeWorkings(d, ctx);
+  is('7 12C negative', w.gstr9c.t12.C.c, -360);
+  is('7 12F nil', w.gstr9c.t12.F.c, 0);
+  is('7 said in words', /Table 13 \(nil\) less Table 12 \(CGST 360/.test(w.gstr9c.itc12.net12C), true);
+  const b = J.buildGstr9cPortalJson({ gstin: GSTIN, financialYear: ctx.financialYear, workings: w, doc: d.gstr9c });
+  is('7 JSON takes the negative', b.checks.some((c) => c.table === '12' && c.severity === 'error'), false);
+  is('7 JSON schema takes it', b.checks.some((c) => c.rule === 'SCHEMA' || c.rule === 'AMT13'), false);
+  // Part reversed next year, the rest by DRC-03: the rest stays in 12F.
+  d.gstr9.t12 = tx(200); d.gstr9.t13 = tx(10);
+  d.duties_input.months.apr.purchase = tx(10000);
+  w = E.computeWorkings(d, ctx);
+  is('7 12C net', w.gstr9c.t12.C.c, -190);
+  is('7 12F the rest', w.gstr9c.t12.F.c, 170);
+  is('7 rest needs a reason', lineOf(w).open, true);
+  // 12C typed by hand to the rupee: no open line; cleared, its line goes with its reason.
+  d.gstr9c.t12C = tx(-190.4);
+  is('7 typed to the rupee ties', !!lineOf(E.computeWorkings(d, ctx), 'gstr9c.12C')?.open, false);
+  d.gstr9c.t12C = tx(-500);
+  d.justifications.lines['gstr9c.12C'] = { text: 'As audited', diffAt: { t: 0, i: 0, c: -310, s: -310, x: 0 }, by: null, at: '2026-12-25T00:00:00Z' };
+  is('7 typed otherwise: reason kept', S.planSolvedReasons(d, E.computeWorkings(d, ctx)).clear.length, 0);
+  d.gstr9c.t12C = null;
+  is('7 cleared: reason goes', S.planSolvedReasons(d, E.computeWorkings(d, ctx)).clear.some((c) => c.key === 'gstr9c.12C'), true);
+  is('7 locked early: Table 13 alone', E.computeWorkings(d, { ...ctx, c9Itc12Legacy: true }).gstr9c.t12.C.c, 10);
 }
 if (failed) { console.error(`${failed} check(s) failed`); process.exit(1); }
 console.log('verify-gstr9c-t12-tie: all checks passed');

@@ -59,7 +59,7 @@ import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule86B, type Rule86BResult } from './rule86b';
 import { fmtDay, type InterestLine } from './interest50';
 import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9Additional } from './c9Additional';
-import { hasTable6A1, reason12B, reclaimIn13, table13Text } from './c9Itc12';
+import { hasTable6A1, net12CText, reason12B, reclaimIn13, table13Text } from './c9Itc12';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
@@ -633,8 +633,8 @@ export interface Workings {
     /** Tables 11 and 16 are filled by the working (false: GSTR-9 only, or locked before C9_AUTO_FROM). */
     addAuto: boolean;
     t12: { A: Tax; B: Tax; C: Tax; D: Tax; E: Tax; F: Tax };
-    /** 12B / 12C follow GSTR-9 Table 6A1 / 13 (false: locked before C9_ITC12_FROM, or an FY whose form has no 6A1). */
-    itc12: { on: boolean; from: { B: 'filed' | 'working'; C: 'filed' | 'working' }; autoReason: string | null; reclaimIn13: Tax | null };
+    /** 12B / 12C follow GSTR-9 Table 6A1 / 13 less 12 (false: locked before C9_ITC12_FROM, or an FY whose form has no 6A1). */
+    itc12: { on: boolean; from: { B: 'filed' | 'working'; C: 'filed' | 'working' }; autoReason: string | null; /** What 12C nets, when Table 12 holds something and 12C is not typed. */ net12C: string | null; reclaimIn13: Tax | null };
     /** Table 13 as filed: the working's own reason for 12B, then the typed text. */
     t13Reasons: string;
     t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax };
@@ -1662,13 +1662,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const c9Q = !g9Legacy || C.t9Q === null || C.t9Q === undefined ? c9QDefault : tin(C.t9Q);
   const c9R = subT(c9Q, taxOf(c9P));
 
-  // POSITION (25 Dec 2026, Kunal; c9Itc12.ts): 12B is GSTR-9 Table 6A1 and 12C is Table 13, from the filed GSTR-9
-  // once pulled. 12E (7J) leaves 6A1 out, so 12F carries 12B and Table 13 says why (GSTN FAQ 28). Before, and for
+  // POSITION (25 Dec 2026, Kunal; c9Itc12.ts): 12B is GSTR-9 Table 6A1 and 12C is Table 13 less Table 12, from the
+  // filed GSTR-9 once pulled. 12E (7J) leaves 6A1 out, so 12F carries 12B and Table 13 says why (GSTN FAQ 28). Before, and for
   // a form with no 6A1, 12B was the last-year effect not already in 6A1.
   const itc12On = !ctx.c9Itc12Legacy && hasTable6A1(ctx.financialYear);
   const filed6A1 = itc12On && PF?.t6A1 ? tin(PF.t6A1) : null;
-  const filed13 = itc12On && PF?.t13 ? tin(PF.t13) : null;
-  const c12Default = { A: taxOf(netItc), B: itc12On ? filed6A1 ?? t6A1 : subT(lye, t6A1), C: filed13 ?? t13 };
+  // Tables 12 and 13 are taken from one place: both as filed, or both the working's.
+  const filedNext = itc12On && PF?.t13 && PF?.t12 ? { t13: tin(PF.t13), t12: tin(PF.t12) } : null;
+  const next12C = filedNext ?? { t13, t12: ctx.c9Itc12Legacy ? tax() : t12 };
+  const c12Default = { A: taxOf(netItc), B: itc12On ? filed6A1 ?? t6A1 : subT(lye, t6A1), C: subT(next12C.t13, next12C.t12) };
   const c12A = C.t12A === null || C.t12A === undefined ? c12Default.A : tin(C.t12A);
   const c12B = C.t12B === null || C.t12B === undefined ? c12Default.B : tin(C.t12B);
   const c12C = C.t12C === null || C.t12C === undefined ? c12Default.C : tin(C.t12C);
@@ -2292,14 +2294,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   });
   if (!ctx.no9c && itc12On) {
     // A typed-over 12B / 12C that no longer says what GSTR-9 reports needs its own reason.
-    ([['B', 'Table 6A1', c12B, c12Default.B, C.t12B], ['C', 'Table 13', c12C, c12Default.C, C.t12C]] as const).forEach(([k, tbl, v, g9v, typed]) => {
+    ([['B', 'Table 6A1', c12B, c12Default.B, C.t12B], ['C', 'Table 13 less Table 12', c12C, c12Default.C, C.t12C]] as const).forEach(([k, tbl, v, g9v, typed]) => {
       if (typed === null || typed === undefined) return;
       push(`gstr9c.12${k}`, 'gstr9c', `GSTR-9C 12${k} (typed) vs GSTR-9 ${tbl}`, withT(0, v), withT(0, g9v), {
         direction: `12${k} − ${tbl}`, aLabel: `12${k} as typed`, bLabel: `GSTR-9 ${tbl}`,
       });
     });
     // GSTR-9 as filed against the working, as for the figures the portal checks.
-    ([['6A1', 'preceding FY ITC claimed this FY (6A1)', t6A1, filed6A1], ['13', 'ITC availed in the next FY (Table 13)', t13, filed13]] as const).forEach(([k, what, w9, f9]) => {
+    ([['6A1', 'preceding FY ITC claimed this FY (6A1)', t6A1, filed6A1], ['13', 'ITC availed in the next FY (Table 13)', t13, filedNext?.t13], ['12', 'ITC reversed in the next FY (Table 12)', t12, filedNext?.t12]] as const).forEach(([k, what, w9, f9]) => {
       if (!f9) return;
       push(`gstr9c.g9vsfiled.${k}`, 'gstr9c', `GSTR-9 working vs GSTR-9 as filed: ${what}`, withT(0, w9), withT(0, f9), {
         direction: 'Working − filed', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed', informational: true,
@@ -2540,9 +2542,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       t12: { A: c12A, B: c12B, C: c12C, D: c12D, E: c12E, F: c12F },
       itc12: {
         on: itc12On,
-        from: { B: filed6A1 ? 'filed' : 'working', C: filed13 ? 'filed' : 'working' },
+        from: { B: filed6A1 ? 'filed' : 'working', C: filedNext ? 'filed' : 'working' },
         autoReason: c13Auto,
-        reclaimIn13: itc12On ? reclaimIn13(c12Left, c12C, suspendedNet, tol) : null,
+        net12C: C.t12C === null || C.t12C === undefined ? net12CText(next12C.t13, next12C.t12) : null,
+        reclaimIn13: itc12On ? reclaimIn13(c12Left, next12C.t13, suspendedNet, tol) : null,
       },
       t13Reasons: table13Text(c13Auto, C.t13Reasons),
       t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },

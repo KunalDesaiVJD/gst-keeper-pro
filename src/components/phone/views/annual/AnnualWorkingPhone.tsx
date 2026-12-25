@@ -382,7 +382,7 @@ const TablesView: React.FC = () => {
             { label: '12C To be claimed later', value: inr(sumTax(c12.C)), numeric: true },
             { label: '12E Claimed in GSTR-9 (7J)', value: inr(sumTax(c12.E)), numeric: true },
             { label: '12F Unreconciled', value: <span className="font-semibold">{inr(sumTax(c12.F))}</span>, numeric: true },
-          ]} note={w.gstr9c.itc12.on ? `12B is GSTR-9 Table 6A1 and 12C is Table 13.${w.gstr9c.itc12.autoReason ? ` ${w.gstr9c.itc12.autoReason}` : ''}` : undefined} />
+          ]} note={w.gstr9c.itc12.on ? `12B is GSTR-9 Table 6A1 and 12C is Table 13 less Table 12.${w.gstr9c.itc12.net12C ? ` 12C here: ${w.gstr9c.itc12.net12C}.` : ''}${w.gstr9c.itc12.autoReason ? ` ${w.gstr9c.itc12.autoReason}` : ''}` : undefined} />
           <DeskOnlyNote kind="push" fact="The GSTR-9C JSON for the portal is made on the desktop, from the GSTR-9C step’s Portal JSON tab." />
           <DeskOnlyNote kind="pull" fact={filedG9 ? 'Filed GSTR-9 pulled.' : 'Filed GSTR-9 not pulled yet.'} />
         </>

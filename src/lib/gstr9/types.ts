@@ -843,7 +843,7 @@ export interface Gstr9cDoc {
   t11: Record<Gstr9cT11Key, RateWiseRow>;
   /** Table 11 rate rows typed over the working (absent = filled from Payables). */
   t11Over?: Partial<Record<Gstr9cT11Key, RateWiseRow>> | null;
-  /** 12A/12B/12C overrides — null = books NET ITC / Last Year Effect / Table 13. */
+  /** 12A/12B/12C overrides — null = books NET ITC / GSTR-9 6A1 / Table 13 less Table 12. */
   t12A: Tax | null;
   t12B: Tax | null;
   t12C: Tax | null;
