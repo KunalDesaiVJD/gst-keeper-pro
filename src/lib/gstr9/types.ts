@@ -1078,6 +1078,11 @@ export interface WorkspaceContext {
   /** Quarter-end months of the FY whose GSTR-3B is quarterly, from the scheme in force then
    *  (client_scheme_history, qrmpQuarters.ts). Given, it decides per quarter in place of `quarterly`. */
   quarterlyEnds?: MonthKey[];
+  /** Those of `quarterlyEnds` only the portal's filing record shows, against the client master's scheme
+   *  (portalQuarterEnds, qrmpQuarters.ts): the screens say so. */
+  quarterlyFromPortal?: MonthKey[];
+  /** Verified or locked before 25 Dec 2026: RCM is still compared month by month for a quarterly filer. */
+  rcmMonthwise?: boolean;
   /**
    * GSTR-9C is not being filed for this FY (applicability.ts says so): its form reasons
    * (Tables 6, 8, 10, 13, 15) are then not required. Unknown or omitted = required.

@@ -70,6 +70,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
   const goStep = useGoStep();
   const dti = workings.dti;
   const tol = workings.tolerance;
+  const qEnds = workings.quarterly.itc;
 
   // ------------------------------------------------------------------ Last year effect
   const lyeRows = useMemo<LyeRow[]>(() => {
@@ -229,6 +230,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cess,
         group: 'As per 3B',
         what: WHAT_3B,
+        quarterEnds: qEnds,
       }),
       ...diffCols<DtiRow>((r) => dti.months[r.id].diff, { cess, tolerance: tol, group: 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dti.${m}`) }),
     );
@@ -243,7 +245,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       );
     }
     return cols;
-  }, [compact, recon, cess, dti, docs.portal, tol, lineKeys, carpetByMonth]);
+  }, [compact, recon, cess, dti, docs.portal, tol, lineKeys, qEnds, carpetByMonth]);
 
   const footer = useMemo<GridFooterRow[]>(() => {
     const t = dti.totals;
@@ -429,7 +431,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         description="Purchases, debit notes and suspended ITC from the ITC ledgers, against the as-filed GSTR-3B."
         excelRef="DUTIES & TAXES-INPUT B7:AC29"
       >
-        <PortalNote what={WHAT_3B} missingKey="dti.no3b" />
+        <PortalNote what={WHAT_3B} missingKey="dti.no3b" quarterEnds={workings.quarterly.itc} />
         <SixABridgeNote />
         {workings.carpet && (
           <p className="text-xs text-muted-foreground">

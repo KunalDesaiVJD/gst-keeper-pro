@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { coveredByQuarter } from '@/lib/gstr9/qrmpQuarters';
 import { FY_MONTHS, type Formulas, type MonthKey, type ValTax } from '@/lib/gstr9/types';
 import { SheetGrid, type GridColumn } from '../grid/SheetGrid';
 import { moneyCol } from '../grid/columns';
@@ -62,7 +63,7 @@ const RcmPartACard: React.FC = () => {
       // The month's row on Portal data › As-filed GSTR-3B (the link a duty holder, who types the cells, still has).
       render: (r) => (
         <FigLink to={portal3b('rcm', r.id)} className="text-left no-underline">
-          <SourceChip meta={P.monthMeta[r.id]} manual={monthTyped(r.id)} />
+          <SourceChip meta={P.monthMeta[r.id]} manual={monthTyped(r.id)} coveredBy={coveredByQuarter(workings.quarterly.rcm, r.id)} />
         </FigLink>
       ),
     },

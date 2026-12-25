@@ -3,7 +3,7 @@ import { Info } from 'lucide-react';
 import { Portal as TooltipPortal } from '@radix-ui/react-tooltip';
 import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import type { PortalMeta } from '@/lib/gstr9/types';
+import type { MonthKey, PortalMeta } from '@/lib/gstr9/types';
 import { diffTone } from '../grid/columns';
 import { fmtMoney } from '../grid/money';
 import { SourceChip } from '../ui';
@@ -29,9 +29,9 @@ export const DiffValue: React.FC<{ value: number; tolerance: number }> = ({ valu
 };
 
 /** Where a month's "As per 3B" came from, plus a marker when some heads were typed over a fetched figure. */
-export const MonthSource: React.FC<{ meta?: PortalMeta | null; typedHeads: number }> = ({ meta, typedHeads }) => (
+export const MonthSource: React.FC<{ meta?: PortalMeta | null; typedHeads: number; coveredBy?: MonthKey | null }> = ({ meta, typedHeads, coveredBy }) => (
   <span className="inline-flex items-center gap-1">
-    <SourceChip meta={meta} />
+    <SourceChip meta={meta} coveredBy={coveredBy} />
     {typedHeads > 0 && meta?.source !== 'manual' && (
       <span className="text-[10px] text-muted-foreground" title={`${typedHeads} head${typedHeads === 1 ? '' : 's'} typed by hand over the fetched figure`}>
         + typed

@@ -21,6 +21,7 @@ const AP = await load('src/lib/gstr9/applicability.ts');
 const ctx = { clientName: 'Test', gstin: '27AAAAA0000A1Z5', financialYear: '2024-25', noItcBuilder: false };
 
 let failed = 0;
+const same = (what, got, want) => eq(`${what} (${got})`, got === want ? 1 : 0, 1);
 const eq = (label, got, want) => {
   const ok = Math.abs(got - want) < 0.005;
   if (!ok) failed += 1;
@@ -156,6 +157,39 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   eq('Jan–Mar off by 0.40 only', wq.diffs.find((x) => x.key === 'dto.mar').diff.c, -0.4);
   const wr = E.computeWorkings(d, { ...c25, quarterlyEnds: [] });
   eq('read as monthly: quarter months open', wr.diffs.filter((x) => /^dto\.(jun|sep|dec|mar)$/.test(x.key) && x.open).length, 4);
+}
+
+// QRMP by the portal's own filing record (25 Dec 2026): the client master says Regular, the portal shows Apr and May unfiled.
+{
+  const Q = await load('src/lib/gstr9/qrmpQuarters.ts');
+  const st = (o) => Object.entries(o).map(([period, status]) => ({ period, status }));
+  const q1 = { '04/2025': 'NF', '05/2025': 'NF', '06/2025': 'Filed' };
+  const n = (o, reg) => Q.portalQuarterEnds('2025-26', st(o), reg).join();
+  same('Apr, May not filed and Jun filed: quarterly', n(q1, '2017-07-01'), 'jun');
+  same('Jan–Mar of the FY reads the next year', n({ '01/2026': 'NF', '02/2026': 'NF', '03/2026': 'Filed' }), 'mar');
+  same('a month never pulled proves nothing', n({ '05/2025': 'NF', '06/2025': 'Filed' }), '');
+  same('a failed pull proves nothing', n({ ...q1, '04/2025': 'PULL FAILED: timeout' }), '');
+  same('a month filed: monthly', n({ ...q1, '05/2025': 'Filed' }), '');
+  same('the quarter not filed yet', n({ ...q1, '06/2025': 'NF' }), '');
+  same('registered in the last month of the quarter: no proof', n(q1, '2025-06-24'), '');
+  same('registered in its second month: May had to be filed first', n(q1, '2025-05-10'), 'jun');
+  same('Apr is covered by Jun', Q.coveredByQuarter(['jun'], 'apr'), 'jun');
+  same('Jun is its own', Q.coveredByQuarter(['jun'], 'jun'), null);
+  same('Jul is not covered', Q.coveredByQuarter(['jun'], 'jul'), null);
+  eq('verified before the rule: kept', Q.portalQuartersLegacyFor({ status: 'in_progress', verified_at: '2026-12-24T11:00:00Z' }) ? 1 : 0, 1);
+  eq('open working: new rule', Q.portalQuartersLegacyFor({ status: 'in_progress', verified_at: null }) ? 1 : 0, 0);
+  // RCM of a quarterly 3B: the quarter's three months of books against its 3.1(d).
+  const d = D.emptyDocs();
+  d.rcm.categories = [{ id: 'f', name: 'Freight', rate: 5, supplyType: 'intra', itcTable: '6C', months: { apr: { taxable: 1000 }, may: { taxable: 2000 }, jun: { taxable: 3000 }, jul: { taxable: 500 } } }];
+  d.portal.months.jun.rcm = { t: 6000, i: 0, c: 150, s: 150, x: 0 };
+  d.portal.monthMeta.jun = { source: 'as_filed_3b' };
+  const c25 = { ...ctx, financialYear: '2025-26', quarterlyEnds: ['jun'] };
+  const w = E.computeWorkings(d, c25);
+  same('RCM lines: the quarter and July only', w.diffs.filter((x) => /^rcm\./.test(x.key)).map((x) => x.key).join(), 'rcm.jun,rcm.jul');
+  eq('RCM quarter ties', w.diffs.find((x) => x.key === 'rcm.jun').diff.t, 0);
+  eq('RCM Apr shows no difference', w.rcm.diffMonths.apr.t, 0);
+  eq('RCM months still add up to the year', Object.values(w.rcm.diffMonths).reduce((s, v) => s + v.t, 0), w.rcm.diff.t);
+  eq('verified earlier: RCM month by month', E.computeWorkings(d, { ...c25, rcmMonthwise: true }).diffs.filter((x) => /^rcm\./.test(x.key)).length, 4);
 }
 
 // 8G typed from the bills of entry: what was paid and not availed lapses in 8J.
