@@ -5,6 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/gstr9/badge';
 import { InfoBanner } from '@/components/page';
 import type { Tax } from '@/lib/gstr9/types';
+import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
 import { useWorkspace } from '../WorkspaceContext';
 import { SectionCard } from '../ui';
 import { fmtMoney } from '../grid/money';
@@ -19,7 +20,8 @@ const words = (t: Tax) => HEADS.filter(([h]) => Math.abs(t[h]) > 0.004).map(([h,
  * the typed one: either Table 13 is the ITC left unclaimed, or the remark says why it is not.
  */
 export const ItcAnswerCard: React.FC = () => {
-  const { readOnly, financialYear } = useWorkspace();
+  const { readOnly, financialYear, workings } = useWorkspace();
+  const line = workings.diffs.find((d) => d.key === 'itc.t13');
   const a = useItcAnswer();
   const [pick, setPick] = useState<'yes' | 'no' | null>(a.answer);
   const [draft, setDraft] = useState(a.remark);
@@ -93,6 +95,7 @@ export const ItcAnswerCard: React.FC = () => {
                 aria-label="Remark"
                 placeholder={pick === 'no' ? 'Why Table 13 differs, e.g. which invoices will not be claimed and why' : 'Remark'}
               />
+              {pick === 'no' && line && <RemarkTallyNote line={line} remark={draft} />}
               {!readOnly && (
                 <div className="flex items-center justify-end gap-3">
                   {why && <span className="text-xs text-muted-foreground">{why}</span>}

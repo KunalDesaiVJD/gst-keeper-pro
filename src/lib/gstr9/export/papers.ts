@@ -34,6 +34,7 @@ import {
   type StepKey,
   type Workings,
 } from '../engine';
+import { tallyLine, tallyNeedsLook } from '../remarkTally';
 import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff } from '../payables';
 import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGoods';
 import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
@@ -1460,12 +1461,20 @@ function effectCells(text: string | undefined, e: RemarkEffect | undefined): [st
   return [what, m.nextFy ? e.nextFy || m.nextFy : '', effectOutOfDate(text, e) ? `${status}; remark changed since` : status];
 }
 
+/** The remark's own figures against the difference (remarkTally.ts), as the screens show it. */
+const tallyCell = (d: DiffLine, tolerance: number): WpCell => {
+  const t = tallyLine(d, tolerance);
+  if (!t) return { v: '' };
+  const v = [t.text, t.hint].filter(Boolean).join(' ');
+  return tallyNeedsLook(t) ? { v, fill: 'bad' } : t.status === 'tallies' ? { v, fill: 'good' } : { v };
+};
+
 function differences(c: Ctx): WorkingPaper {
   const { w } = c;
   const p = new PaperBuilder();
   p.h1(`EVERY DIFFERENCE LINE — a line needs a reason when any head exceeds ₹${w.tolerance}. Open lines: ${w.openCount}.`);
-  const t = p.table([['STEP', 'LINE', 'DIRECTION', 'LEFT SIDE', 'RIGHT SIDE', 'VALUE DIFF', 'IGST', 'CGST', 'SGST', 'CESS', 'STATUS', 'JUSTIFICATION', 'EFFECT OF THE REMARK', 'NEXT FY', 'EFFECT STATUS', 'BY', 'WHEN', 'LINE KEY']], {
-    freeze: true, autoFilter: true, keyCols: 2, groups: [[2, 3, 4], [5, 6, 7, 8, 9], [10, 11], [12, 13, 14], [15, 16, 17]],
+  const t = p.table([['STEP', 'LINE', 'DIRECTION', 'LEFT SIDE', 'RIGHT SIDE', 'VALUE DIFF', 'IGST', 'CGST', 'SGST', 'CESS', 'STATUS', 'JUSTIFICATION', 'REMARK FIGURES VS DIFFERENCE', 'EFFECT OF THE REMARK', 'NEXT FY', 'EFFECT STATUS', 'BY', 'WHEN', 'LINE KEY']], {
+    freeze: true, autoFilter: true, keyCols: 2, groups: [[2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18]],
   });
   w.diffs.forEach((d) => {
     const j = d.justification;
@@ -1479,6 +1488,7 @@ function differences(c: Ctx): WorkingPaper {
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
       d.bvp?.autoOffset ?? [d.explained?.text, j?.text?.trim()].filter(Boolean).join(' '),
+      tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
       j?.text?.trim() ? fmtDateTime(j.at) : '',
@@ -1488,7 +1498,7 @@ function differences(c: Ctx): WorkingPaper {
   return paper(c, {
     ref: 'C5', title: 'Differences and reasons', sheet: 'C5 DIFFERENCES', phase: 'reconcile', master: 'DIFFERENCES',
     source: 'Source: every difference line of the working (books − portal), its status and the reason recorded against it',
-    widths: [30, 60, 18, 26, 26, 16, 16, 16, 16, 14, 26, 70, 48, 48, 26, 16, 20, 18],
+    widths: [30, 60, 18, 26, 26, 16, 16, 16, 16, 14, 26, 70, 48, 48, 48, 26, 16, 20, 18],
   }, p);
 }
 
