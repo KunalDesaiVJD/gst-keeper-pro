@@ -12,6 +12,7 @@ import { toChangeLogEntry, type ChangeLogEntry } from './audit';
 import { normalizeDoc, normalizeDocs } from './defaults';
 import type { Drc03Filing, PayableSide, SetOff, SetOffMethod } from './payables';
 import { gstr9Fp, periodsForFY } from './portalParser';
+import type { Gstr3bState } from './qrmpQuarters';
 import { nextFyAmendPeriods, type FiledG1Month } from './portalBridge';
 import { AnnualReturnDocs, DocKey, DOC_KEYS } from './types';
 
@@ -654,6 +655,18 @@ export async function loadAsFiledGstr3b(clientId: string, financialYear: string)
     summary: r.summary,
     updatedAt: r.updated_at,
   }));
+}
+
+/** What the portal answered for each GSTR-3B period of the FY ("Filed", "NF"), without the figures (qrmpQuarters.ts). */
+export async function loadGstr3bStates(clientId: string, financialYear: string): Promise<Gstr3bState[]> {
+  const { data, error } = await supabase
+    .from('gst_filed_returns')
+    .select('period_month, status')
+    .eq('client_id', clientId)
+    .eq('return_type', 'GSTR3B')
+    .in('period_month', periodsForFY(financialYear));
+  if (error) throw error;
+  return (data || []).map((r) => ({ period: r.period_month, status: r.status }));
 }
 
 /**

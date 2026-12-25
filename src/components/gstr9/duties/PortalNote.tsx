@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { FY_MONTHS } from '@/lib/gstr9/types';
+import { coveredByQuarter } from '@/lib/gstr9/qrmpQuarters';
+import { FY_MONTHS, type MonthKey } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { InfoBanner } from '@/components/page';
 import { JustifyControl, useDiffLine } from '../ui';
@@ -14,7 +15,7 @@ import { useGoStep } from './helpers';
  * place those figures are fetched or edited; they are read-only here), and the engine's
  * single "GSTR-3B not fetched for …" line (`missingKey`) when there is one.
  */
-const PortalNote: React.FC<{ what: string; missingKey: 'dto.no3b' | 'dti.no3b' }> = ({ what, missingKey }) => {
+const PortalNote: React.FC<{ what: string; missingKey: 'dto.no3b' | 'dti.no3b'; quarterEnds: MonthKey[] }> = ({ what, missingKey, quarterEnds }) => {
   const { docs } = useWorkspace();
   const goStep = useGoStep();
   const missingLine = useDiffLine(missingKey);
@@ -22,17 +23,19 @@ const PortalNote: React.FC<{ what: string; missingKey: 'dto.no3b' | 'dti.no3b' }
     let fetched = 0;
     let typed = 0;
     let missing = 0;
+    let covered = 0;
     FY_MONTHS.forEach((m) => {
       const src = docs.portal.monthMeta[m]?.source;
-      if (!src) missing += 1;
+      if (!src && coveredByQuarter(quarterEnds, m)) covered += 1;
+      else if (!src) missing += 1;
       else if (src === 'manual') typed += 1;
       else fetched += 1;
     });
-    return { fetched, typed, missing };
-  }, [docs.portal.monthMeta]);
+    return { fetched, typed, missing, covered };
+  }, [docs.portal.monthMeta, quarterEnds]);
 
   const parts = [
-    `${counts.fetched} of 12 months from the portal`,
+    counts.covered ? `${counts.fetched} GSTR-3Bs from the portal, ${counts.covered} more months in a quarterly one` : `${counts.fetched} of 12 months from the portal`,
     counts.typed ? `${counts.typed} typed` : null,
     counts.missing ? `${counts.missing} not fetched` : null,
   ].filter(Boolean);

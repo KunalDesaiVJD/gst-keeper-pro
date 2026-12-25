@@ -13,6 +13,7 @@ import RcmPartBCard from '../rcm/RcmPartBCard';
 import { useRcmTab } from '../rcm/rcmShared';
 import { CountBadge, OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
 import { KpiStrip } from '@/components/page';
+import { QuarterNote } from '../QuarterNote';
 import { Money, OpenDifferences } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { FigLink } from '../figure/FigLink';
@@ -107,6 +108,7 @@ const RcmStep: React.FC = () => {
         </StepTabsList>
 
         <TabsContent value="compare" className="mt-0 space-y-3">
+          <QuarterNote ends={workings.quarterly.rcm} />
           <RcmComparisonCard />
         </TabsContent>
         <TabsContent value="books" className="mt-0 space-y-3">

@@ -5,7 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { computeWorkings, signoffBlockers, untiedReason, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
-import { qrmpQuarterEnds } from '@/lib/gstr9/qrmpQuarters';
+import { mergeQuarterEnds, portalQuarterEnds, portalQuartersLegacyFor, qrmpQuarterEnds, type Gstr3bState } from '@/lib/gstr9/qrmpQuarters';
 import { filedG9Ties, g9TieLegacyFor, type FiledG9Ties } from '@/lib/gstr9/filedG9Ties';
 import { useApplicability } from './register/useApplicability';
 import { activePeriod, type ActivePeriod } from '@/lib/gstr9/activePeriod';
@@ -37,6 +37,7 @@ import {
   loadDocVersions,
   loadDrc03s,
   loadFiledGstr9,
+  loadGstr3bStates,
   loadPeriod,
   loadSetOffs,
   loadInterestDate,
@@ -273,8 +274,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
   const [interestDate, setInterestDateRow] = useState<InterestDateRow | null>(null);
   /** What outside the sheets feeds the differences, once read without an error: until then none counts as solved. */
-  const [inputsRead, setInputsRead] = useState<{ setOffs?: boolean; capitalGoods?: boolean; filedG9?: boolean; reversals?: boolean; carpet?: boolean }>({});
-  const markRead = useCallback((k: 'setOffs' | 'capitalGoods' | 'filedG9' | 'reversals' | 'carpet', ok: boolean) => {
+  const [inputsRead, setInputsRead] = useState<{ setOffs?: boolean; capitalGoods?: boolean; filedG9?: boolean; reversals?: boolean; carpet?: boolean; gstr3bStates?: boolean }>({});
+  /** What the portal answered for each GSTR-3B period of the FY: a quarterly filer shows in it (qrmpQuarters.ts). */
+  const [gstr3bStates, setGstr3bStates] = useState<Gstr3bState[] | null>(null);
+  const markRead = useCallback((k: 'setOffs' | 'capitalGoods' | 'filedG9' | 'reversals' | 'carpet' | 'gstr3bStates', ok: boolean) => {
     setInputsRead((x) => (x[k] === ok ? x : { ...x, [k]: ok }));
   }, []);
   /** The user changed something in this session (a signed-off working is never touched just by opening it). */
@@ -316,11 +319,18 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const hsnRequired = useHsnRequired(client.id, financialYear);
   const no9c = !!applicable && applicable.gstr9 !== 'unknown' && !applicable.file9c;
   // QRMP quarters from the scheme in force in the year (a client that left QRMP later still filed this FY
-  // quarterly), so a quarterly GSTR-3B is compared with the quarter's three months of books.
-  const quarterlyEnds = useMemo(
+  // quarterly), so a quarterly GSTR-3B is compared with the quarter's three months of books. A quarter the portal
+  // itself shows was filed quarterly counts too, whatever the client master says (25 Dec 2026).
+  const rcmMonthwise = portalQuartersLegacyFor(period);
+  const schemeEnds = useMemo(
     () => qrmpQuarterEnds(financialYear, client.registration_type, schemes),
     [financialYear, client.registration_type, schemes],
   );
+  const quarterlyFromPortal = useMemo(
+    () => (rcmMonthwise ? [] : portalQuarterEnds(financialYear, gstr3bStates, client.registration_date).filter((m) => !schemeEnds.includes(m))),
+    [rcmMonthwise, financialYear, gstr3bStates, client.registration_date, schemeEnds],
+  );
+  const quarterlyEnds = useMemo(() => mergeQuarterEnds(schemeEnds, quarterlyFromPortal), [schemeEnds, quarterlyFromPortal]);
   const quarterly = quarterlyEnds.length > 0;
   const liveSetOffs = useMemo(() => setOffs.filter((o) => !o.deletedAt).map((o) => ({ side: o.side, method: o.method, tax: o.tax, gstr3bPeriod: o.gstr3bPeriod, gstr3bTable: o.gstr3bTable })), [setOffs]);
   // The part of the year the client was active (deactivated or cancelled during it: a part-year working).
@@ -349,8 +359,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const c9Itc12Legacy = c9Itc12LegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -401,6 +411,21 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     if (drc.status === 'fulfilled') setDrc03s(drc.value);
   }, [client.id, financialYear, markRead]);
 
+  /** Which GSTR-3B periods the portal holds as filed. A failure keeps the client master's scheme. */
+  const reloadGstr3bStates = useCallback(async () => {
+    const want = `${client.id}|${financialYear}`;
+    try {
+      const list = await loadGstr3bStates(client.id, financialYear);
+      if (scope.current === want) { setGstr3bStates(list); markRead('gstr3bStates', true); }
+    } catch (e) {
+      if (scope.current === want) markRead('gstr3bStates', false);
+      toast.error('Could not read which GSTR-3Bs the portal shows as filed: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }, [client.id, financialYear, markRead]);
+  useEffect(() => {
+    setGstr3bStates(null);
+    void reloadGstr3bStates();
+  }, [reloadGstr3bStates]);
   /** Rule 86B's inputs: the FY's GSTR-3Bs pulled from the portal and the refunds. A failure never blocks the working. */
   const reloadRule86b = useCallback(async () => {
     const want = `${client.id}|${financialYear}`;
@@ -712,9 +737,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const refreshLive = useCallback(async () => {
     if (cgTimer.current) { clearTimeout(cgTimer.current); cgTimer.current = null; }
     const cgOk = await saveCapitalGoodsNow();
-    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b(), reloadInterestDate()]);
+    await Promise.all([reloadPayables(), cgOk ? reloadCapitalGoods() : Promise.resolve(), reloadRule86b(), reloadGstr3bStates(), reloadInterestDate()]);
     setLiveReadAt(new Date());
-  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b, reloadInterestDate]);
+  }, [saveCapitalGoodsNow, reloadPayables, reloadCapitalGoods, reloadRule86b, reloadGstr3bStates, reloadInterestDate]);
 
   // Save whatever is pending when switching client/FY or leaving the page.
   useEffect(() => () => { if (dirty.current.size) void saveDirty(); }, [saveDirty]);
@@ -1005,7 +1030,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   useLiveChanges(['annual_return_payable_setoffs', 'gst_drc03_filings'], { ...what, own: true }, reloadPayables);
   useLiveChanges(['annual_return_interest_dates'], what, reloadInterestDate);
   useLiveChanges(['gst_filed_returns', 'gst_refund_applications'], { ...what, own: true, minGapMs: 15_000 }, async () => {
-    await Promise.all([reloadFiledG9(), reloadRule86b()]);
+    await Promise.all([reloadFiledG9(), reloadRule86b(), reloadGstr3bStates()]);
   });
   useLiveChanges(['capital_goods_register', 'capital_goods_use_history'], { clientId: client.id }, async (e: LiveEvent) => {
     while (alive.current && (heldEdit() || cgSaving.current)) {
@@ -1067,7 +1092,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    * the working is read only, a source is not read yet, a save is pending, or another user's newer sheet is not
    * loaded here. The old wording stays in the revision history under its own action. True when something was taken off.
    */
-  const solvedReady = !loading && !readOnly && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9
+  const solvedReady = !loading && !readOnly && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates
     && (!isBuilder || !!inputsRead.reversals) && (!partialItcBuilder || !!inputsRead.carpet);
   const planNow = useCallback(() => {
     const d = docsRef.current;

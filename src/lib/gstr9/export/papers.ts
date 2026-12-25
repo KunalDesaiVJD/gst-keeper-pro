@@ -36,6 +36,7 @@ import {
 import { drc03MatchesFY, METHOD_LABEL, SIDE_LABEL, type Drc03Filing, type SetOff } from '../payables';
 import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGoods';
 import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
+import { coveredByQuarter } from '../qrmpQuarters';
 import { fmtDay, type InterestLine } from '../interest50';
 import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
@@ -847,10 +848,11 @@ function portalData(c: Ctx): WorkingPaper {
   });
 
   p.h2('AS-FILED GSTR-3B, MONTH BY MONTH (gst_filed_returns · GSTR3B)');
+  const coveredBy3b = (k: MonthKey) => coveredByQuarter([...w.quarterly.out, ...w.quarterly.itc], k);
   const mm = p.table([[lbl('MONTH'), 'SOURCE', 'ARN', 'FILED ON', 'STATUS', 'FETCHED ON']], { keyCols: 1 });
   FY_MONTHS.forEach((k) => {
     const meta3b = P.monthMeta[k];
-    mm.data(lbl(monthTitle(k, meta.financialYear)), meta3b?.source ? PORTAL_SOURCE_LABEL[meta3b.source] ?? meta3b.source : w.activeMonths.includes(k) ? 'Not fetched' : 'Not active', meta3b?.arn ?? '', fmtDate(meta3b?.filedDate), meta3b?.status ?? '', fmtDateTime(meta3b?.fetchedAt));
+    mm.data(lbl(monthTitle(k, meta.financialYear)), meta3b?.source ? PORTAL_SOURCE_LABEL[meta3b.source] ?? meta3b.source : coveredBy3b(k) ? `In the ${MONTH_SHORT[coveredBy3b(k)!]} quarterly GSTR-3B` : w.activeMonths.includes(k) ? 'Not fetched' : 'Not active', meta3b?.arn ?? '', fmtDate(meta3b?.filedDate), meta3b?.status ?? '', fmtDateTime(meta3b?.fetchedAt));
   });
 
   const field = (k: keyof PortalMonth) => MONTH_FIELDS.find((f) => f.key === k);

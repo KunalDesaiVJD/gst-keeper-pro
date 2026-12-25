@@ -7,6 +7,7 @@ import React, { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { MONTH_LABEL, type DiffLine, type StepKey } from '@/lib/gstr9/engine';
 import { FY_MONTHS, type Formulas, type MonthKey, type PortalDoc, type Tax, type TaxIn } from '@/lib/gstr9/types';
+import { coveredByQuarter } from '@/lib/gstr9/qrmpQuarters';
 import type { GridColumn } from '../grid/SheetGrid';
 import { diffTone, moneyCol, taxDisplayCols, taxInCols, type TaxColsOpts } from '../grid/columns';
 import { JustifyControl } from '../ui';
@@ -199,8 +200,10 @@ export function portal3bCols<R extends { id: MonthKey }>(opts: {
   group: string;
   /** What the figure is, for the header tooltip and cell titles. */
   what: string;
+  /** Quarter-end months whose quarterly GSTR-3B covers the quarter (workings.quarterly). */
+  quarterEnds: MonthKey[];
 }): GridColumn<R>[] {
-  const { field, get, portal, cess, group, what } = opts;
+  const { field, get, portal, cess, group, what, quarterEnds } = opts;
   const source: GridColumn<R> = {
     key: `${field}.src`,
     header: (
@@ -223,13 +226,15 @@ export function portal3bCols<R extends { id: MonthKey }>(opts: {
     // The month's row on Portal data › As-filed GSTR-3B, where the figures are edited.
     render: (r) => (
       <FigLink to={portal3b(field, r.id)} className="text-left no-underline">
-        <MonthSource meta={portal.monthMeta[r.id]} typedHeads={typedHeadCount(portal, r.id, field)} />
+        <MonthSource meta={portal.monthMeta[r.id]} typedHeads={typedHeadCount(portal, r.id, field)} coveredBy={coveredByQuarter(quarterEnds, r.id)} />
       </FigLink>
     ),
   };
   const lockNote = ' Read-only here — edit on Portal › As-filed 3B.';
   const cellTitle = (r: R, h: keyof Tax): string => {
     if (portal.manual[portalPath(r.id, field, h)]) return `${what} — typed by hand. A portal re-import will ask before replacing it.${lockNote}`;
+    const end = coveredByQuarter(quarterEnds, r.id);
+    if (end && !portal.monthMeta[r.id]?.source) return `${what} — filed quarterly: this month is in the ${MONTH_LABEL[end]} GSTR-3B.${lockNote}`;
     if (!portal.monthMeta[r.id]?.source) return `${what} — not fetched yet. Fetch it on the Portal data step.${lockNote}`;
     return `${what} of the as-filed GSTR-3B.${lockNote}`;
   };

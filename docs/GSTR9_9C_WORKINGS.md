@@ -647,6 +647,18 @@ screen where it applies.
     client that moved to Regular after the year (e.g. from 10 Apr 2026)
     still filed that FY quarterly, so its quarters are compared as quarters
     and a quarter within the tolerance needs no reason.
+    The portal's filing record counts too (25 Dec 2026): a later period's
+    GSTR-3B cannot be filed while an earlier one is unfiled (s.39(10)), so a
+    quarter whose last month is Filed and whose first two the portal
+    answered "not filed" (`gst_filed_returns.status` = NF) was filed
+    quarterly even when the client master says Regular
+    (`portalQuarterEnds`). A month never pulled, a failed pull, or a client
+    registered in the quarter's last month proves nothing. The Duties and
+    RCM steps say when only the portal shows it, so the scheme is corrected
+    in Edit Client. RCM (`rcm.<month>`) is compared by quarter in the same
+    way. The quarter's first two months read "In Jun 3B", not "Not fetched".
+    Workings verified or locked before this keep their earlier reading
+    (`portalQuartersLegacyFor`).
 27. **GSTR-9C 9K2** takes the Sales ledgers tagged 4G1 (an e-commerce
     operator's u/s 9(5) supplies), whatever their rate.
 28. **GSTR-3B 4(D) from July 2022 is 4D(2) only.** Notification 14/2022-CT

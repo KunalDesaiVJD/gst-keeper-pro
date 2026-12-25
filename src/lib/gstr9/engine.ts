@@ -681,7 +681,7 @@ export interface Workings {
   /** Months outside the active period that still hold books or GSTR-3B figures. */
   outsidePeriod: MonthKey[];
   /** Quarter-end months whose quarterly GSTR-3B (QRMP) is compared with three months of books, per side. */
-  quarterly: { out: MonthKey[]; itc: MonthKey[] };
+  quarterly: { out: MonthKey[]; itc: MonthKey[]; rcm: MonthKey[] };
   /** Capital goods sold in the year — s.18(6) (Annexure-5, capitalGoods.ts). */
   cg: CgYearSummary;
   diffs: DiffLine[];
@@ -916,12 +916,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const rcmPartB = sumMonthsV(partBMonths); // RCM D41:G41 — POSITION: all blocks (the sheet's D28:D39 adds only two)
   // RCM 3.1(d) is its own side: a pulled 3B counts (a filed zero is a real zero); a hand-typed
   // month counts only if its RCM figures were typed — typing that month's output 3B doesn't.
-  const rcmMonthlyPresent = FY_MONTHS.some((m) => {
+  const rcmPresent = byMonth((m) => {
     const src = P.monthMeta[m]?.source;
     if (src && src !== 'manual') return true;
     if (isNonZeroV(P.months[m].rcm)) return true;
     return Object.keys(P.manual || {}).some((k) => k.startsWith(`months.${m}.rcm.`));
   });
+  const rcmMonthlyPresent = FY_MONTHS.some((m) => rcmPresent[m]);
   let partASource: Workings['rcm']['partASource'] = 'none';
   let partAMonths = byMonth((m) => P.months[m].rcm);
   let rcmPartA = sumMonthsV(partAMonths);
@@ -931,7 +932,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     rcmPartA = P.gstr9.table4.rchrg;
     partAMonths = byMonth(() => val());
   }
-  const rcmDiffMonths = byMonth((m) => subV(partBMonths[m], partAMonths[m]));
+  // A quarterly GSTR-3B's 3.1(d) holds the quarter's RCM: compared with its three months of books, as output and input tax.
+  const qRcm = partASource === 'monthly' && !ctx.rcmMonthwise ? quarterEnds(rcmPresent) : [];
+  const rcmBooksOf = (m: MonthKey): ValTax =>
+    (qRcm.includes(m) ? addV(...QUARTERS.find((q) => q[2] === m)!.map((k) => partBMonths[k])) : partBMonths[m]);
+  const rcmDiffMonths = byMonth((m) => (inQuarter(qRcm, m) && !qRcm.includes(m) ? val() : subV(rcmBooksOf(m), partAMonths[m])));
   const rcmDiff = subV(rcmPartB, rcmPartA);
   // POSITION: RCM paid with no ITC (category "No ITC") is liability only — out of every ITC figure.
   const rcmBlocked = byItcTable.none;
@@ -2048,13 +2053,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   });
   // ITC P&L vs Duties & Taxes is one line, 'purchases.dt' (PL-INPUT row 81); the D&T input sheet's U29 is the same figure.
   const rcmLines = partASource === 'gstr9' ? [] : FY_MONTHS
-    .filter((m) => isNonZeroV(partBMonths[m]) || isNonZeroV(partAMonths[m]))
-    .map((m) => ({ key: `rcm.${m}`, label: MONTH_LABEL[m], diff: subV(partBMonths[m], partAMonths[m]) }));
-  FY_MONTHS.forEach((m) => {
-    if (partASource === 'gstr9') return; // only the annual 4G figure exists — compared once, by rcm.annual
-    if (!isNonZeroV(partBMonths[m]) && !isNonZeroV(partAMonths[m])) return;
-    push(`rcm.${m}`, 'rcm', `RCM ${MONTH_LABEL[m]}: books vs portal`, partBMonths[m], partAMonths[m], {
-      direction: 'Books − Portal', aLabel: 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff, yearLines: rcmLines,
+    .filter((m) => (qRcm.includes(m) || !inQuarter(qRcm, m)) && (isNonZeroV(rcmBooksOf(m)) || isNonZeroV(partAMonths[m])))
+    .map((m) => ({ key: `rcm.${m}`, label: qRcm.includes(m) ? `${MONTH_LABEL[QUARTERS.find((q) => q[2] === m)![0]]}–${MONTH_LABEL[m]}` : MONTH_LABEL[m], diff: rcmDiffMonths[m] }));
+  // Only the annual 4G figure exists (partASource 'gstr9'): no month lines, compared once by rcm.annual.
+  rcmLines.forEach(({ key, label }) => {
+    const m = key.slice(4) as MonthKey;
+    const q = qRcm.includes(m);
+    push(key, 'rcm', `RCM ${label}${q ? ' (quarterly GSTR-3B)' : ''}: books vs portal`, rcmBooksOf(m), partAMonths[m], {
+      direction: 'Books − Portal', aLabel: q ? 'Part B (books, quarter)' : 'Part B (books)', bLabel: 'Part A (portal)', hasTaxable: true, bvp: true, yearDiff: rcmDiff, yearLines: rcmLines,
     });
   });
   if (partASource === 'gstr9') {
@@ -2563,7 +2569,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     monthsPresent: byMonth((m) => ({ any: monthsPresent[m], out: outPresent[m], itc: itcPresent[m] })),
     activeMonths: active,
     outsidePeriod,
-    quarterly: { out: qOut, itc: qItc },
+    quarterly: { out: qOut, itc: qItc, rcm: qRcm },
     cg,
     diffs,
     openCount: stepOpen.review,

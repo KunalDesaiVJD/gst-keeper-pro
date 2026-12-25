@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { gstr9PortalPresent, MONTH_LABEL } from '@/lib/gstr9/engine';
+import { coveredByQuarter } from '@/lib/gstr9/qrmpQuarters';
 import { FY_MONTHS } from '@/lib/gstr9/types';
 import { SectionCard, SourceChip } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
@@ -20,6 +21,7 @@ export const PortalStatusCard: React.FC = () => {
   const meta = docs.portal.gstr9Meta;
   const gstr9 = gstr9PortalPresent(docs);
   const applied = monthsApplied(w);
+  const qEnds = [...w.quarterly.out, ...w.quarterly.itc];
 
   return (
     <SectionCard
@@ -56,17 +58,18 @@ export const PortalStatusCard: React.FC = () => {
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium">As-filed GSTR-3B</span>
-          <span className="text-sm font-semibold tabular-nums">{applied.length}/{w.activeMonths.length} months</span>
+          <span className="text-sm font-semibold tabular-nums">{FY_MONTHS.filter((m) => applied.includes(m) || coveredByQuarter(qEnds, m)).length}/{w.activeMonths.length} months</span>
         </div>
         <div className="grid grid-cols-6 gap-1">
           {FY_MONTHS.map((m) => {
-            const ok = applied.includes(m);
+            const end = applied.includes(m) ? null : coveredByQuarter(qEnds, m);
+            const ok = applied.includes(m) || !!end;
             const off = !ok && !w.activeMonths.includes(m);
             const src = docs.portal.monthMeta[m]?.source;
             return (
               <span
                 key={m}
-                title={ok ? `${MONTH_LABEL[m]}: applied${src ? ` (${src.replace(/_/g, ' ')})` : ''}` : off ? `${MONTH_LABEL[m]}: not active (after the client's active period)` : `${MONTH_LABEL[m]}: not fetched`}
+                title={end ? `${MONTH_LABEL[m]}: in the quarterly GSTR-3B of ${MONTH_LABEL[end]}` : ok ? `${MONTH_LABEL[m]}: applied${src ? ` (${src.replace(/_/g, ' ')})` : ''}` : off ? `${MONTH_LABEL[m]}: not active (after the client's active period)` : `${MONTH_LABEL[m]}: not fetched`}
                 className={cn(
                   'rounded border px-1 py-0.5 text-center text-[10px] font-medium',
                   ok ? 'border-success/40 bg-success/10 text-foreground' : off ? 'border-dashed bg-muted/50 text-muted-foreground/60 line-through' : 'border-dashed text-muted-foreground',

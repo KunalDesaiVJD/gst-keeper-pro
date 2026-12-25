@@ -62,7 +62,7 @@ const RcmComparisonCard: React.FC = () => {
   return (
     <SectionCard
       title="Difference — books vs portal"
-      description="Month by month. A difference beyond the tolerance needs a reason — click the status to write it."
+      description="Month by month (by quarter where the GSTR-3B is quarterly). A difference beyond the tolerance needs a reason — click the status to write it."
       excelRef="RCM row 43 (D43:G43)"
     >
       <SheetGrid<CmpRow>

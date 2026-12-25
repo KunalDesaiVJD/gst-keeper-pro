@@ -13,9 +13,9 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Textarea } from '@/components/ui/textarea';
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { diffStatus, G9_PROVISIONAL_NOTE, untiedReason } from '@/lib/gstr9/engine';
+import { diffStatus, G9_PROVISIONAL_NOTE, MONTH_LABEL, untiedReason } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
-import type { BvpDisposition, BvpSplitPart, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
+import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
@@ -135,8 +135,11 @@ const SOURCE_LABEL: Record<string, string> = {
   manual: 'Typed',
 };
 
-export const SourceChip: React.FC<{ meta?: PortalMeta | null; manual?: boolean; className?: string }> = ({ meta, manual, className }) => {
+export const SourceChip: React.FC<{ meta?: PortalMeta | null; manual?: boolean; className?: string; /** The quarter-end month whose quarterly GSTR-3B covers this one. */ coveredBy?: MonthKey | null }> = ({ meta, manual, className, coveredBy }) => {
   const src = manual ? 'manual' : meta?.source ?? null;
+  if (!src && coveredBy) {
+    return <Badge variant="outline" className={cn('text-[10px] font-normal', className)} title={`Filed quarterly: this month is in the ${MONTH_LABEL[coveredBy]} GSTR-3B`}>In {MONTH_LABEL[coveredBy]} 3B</Badge>;
+  }
   if (!src) return <Badge variant="outline" className={cn('text-[10px] font-normal text-muted-foreground', className)}>Not fetched</Badge>;
   const detail = [
     meta?.fetchedAt && `fetched ${new Date(meta.fetchedAt).toLocaleString('en-IN')}`,

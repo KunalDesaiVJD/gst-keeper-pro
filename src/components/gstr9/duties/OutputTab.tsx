@@ -62,6 +62,7 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
   }, [client.id, isBuilder]);
   const dto = workings.dto;
   const tol = workings.tolerance;
+  const qEnds = workings.quarterly.out;
 
   const lineKeys = useMemo(() => new Set(workings.diffs.map((d) => d.key)), [workings.diffs]);
 
@@ -164,10 +165,11 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
         cess,
         group: 'As per 3B',
         what: WHAT_3B,
+        quarterEnds: qEnds,
       }),
       ...diffCols<DtoRow>((r) => dto.months[r.id].diff, { cess, tolerance: tol, group: 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dto.${m}`) }),
     ],
-    [recon, cess, dto, docs.portal, tol, lineKeys],
+    [recon, cess, dto, docs.portal, tol, lineKeys, qEnds],
   );
 
   const footer = useMemo<GridFooterRow[]>(
@@ -265,7 +267,7 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
           </span>
         }
       >
-        <PortalNote what={WHAT_3B} missingKey="dto.no3b" />
+        <PortalNote what={WHAT_3B} missingKey="dto.no3b" quarterEnds={workings.quarterly.out} />
         <SheetGrid<DtoRow>
           label="Output tax by month"
           rows={rows}

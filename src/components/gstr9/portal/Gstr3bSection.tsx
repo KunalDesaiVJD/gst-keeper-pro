@@ -29,6 +29,7 @@ import {
   typedCount,
 } from '@/lib/gstr9/portalImport';
 import { AsFiledReturn, loadAsFiledGstr3b } from '@/lib/gstr9/store';
+import { coveredByQuarter } from '@/lib/gstr9/qrmpQuarters';
 import { FY_MONTHS } from '@/lib/gstr9/types';
 import type { MonthKey, PortalDoc, PortalMeta, PortalMonth } from '@/lib/gstr9/types';
 import type { GridFooterRow } from '../grid/SheetGrid';
@@ -300,7 +301,7 @@ export const Gstr3bSection: React.FC<{ bridge: PullBridge; linkRef?: React.Mutab
       const n = typedCount(portal, `months.${m}.`);
       return (
         <span className="inline-flex items-center gap-1">
-          <SourceChip meta={meta} />
+          <SourceChip meta={meta} coveredBy={coveredByQuarter(workings.quarterly.out.length ? workings.quarterly.out : workings.quarterly.itc, m)} />
           {n > 0 && meta?.source !== 'manual' && <Badge variant="secondary" className="px-1 py-0 text-[10px] font-normal">{n} typed</Badge>}
         </span>
       );
