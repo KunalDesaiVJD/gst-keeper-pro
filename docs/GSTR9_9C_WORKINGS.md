@@ -1615,6 +1615,14 @@ Kunal (18 Dec 2026): Rule 86B is checked with no human effort, and any shortfall
   on the quarter. Months before January 2021 are out.
 - **Shown** on GSTR-9 › Table 9 (Rule86BCard: exceptions with their reasons, the month table, the totals), and as a
   line on Overview and Review.
+- **Client's decision not to pay (Kunal, 25 Dec 2026):** a client may decide, and confirm by mail, not to pay the
+  shortfall. The card records it (mail date, sender, subject and what the client said) as `gstr9.r86bClient`, under
+  the duty Rule 86B: client's decision (`exempt_annual_rule86b`, Firm Admin on day one; held in the database by
+  `annual_return_docs_role_lock`, `20261225100000`). It is **not** an exception of Rule 86B: the months, the
+  shortfall and the interest stay worked on the card and on C2B, marked as the client's decision; only Payables
+  stops carrying them (`Rule86BResult.carried`), and they are listed under Payables' "not carried" lines (E1, the
+  alert, the phone). If the mail shows income tax above ₹1 lakh in each of the last two years, exception (a) is the
+  right record instead.
 - Workings locked before `R86B_FROM` (`payables.ts`) keep no Rule 86B line while locked.
 - Check: `node scripts/verify-gstr9-rule86b.mjs`.
 

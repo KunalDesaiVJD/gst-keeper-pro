@@ -1465,11 +1465,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // it (sameMoney below names only clause 9, Table 11 and row 4). Locked before R86B_FROM: not checked.
   const r86b = ctx.r86bLegacy ? null : computeRule86B({
     financialYear: ctx.financialYear, gstin: ctx.gstin, legalName: ctx.clientName,
-    returns: ctx.r86bReturns, refunds: ctx.r86bRefunds, doc: G.r86b ?? null,
+    returns: ctx.r86bReturns, refunds: ctx.r86bRefunds, doc: G.r86b ?? null, clientDecision: G.r86bClient ?? null,
     quarterlyEnds: ctx.quarterlyEnds ?? (ctx.quarterly ? ['jun', 'sep', 'dec', 'mar'] : []), activeMonths: ctx.activeMonths,
     interestTo: ctx.interestTo,
   });
-  if (r86b && isNonZeroT(r86b.shortfall)) {
+  // A client's recorded decision not to pay (gstr9.r86bClient, 25 Dec 2026) keeps the line off Payables; the
+  // shortfall stays worked on the card and the paper.
+  if (r86b && r86b.carried && isNonZeroT(r86b.shortfall)) {
     outputComponents.push(
       { key: 'r86b', label: 'Rule 86B: output tax paid from the credit ledger above 99% in months above ₹50 lakh, to be paid in cash', value: r86b.shortfall, own: true },
       { key: 'r86bInterest', label: `Interest u/s 50 on the Rule 86B shortfall (each month from its GSTR-3B due date to ${fmtDay(r86b.interestTo)})`, value: r86b.interest, own: true, lines: r86b.interestLines },
@@ -1498,6 +1500,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         ? 'Rule 42 reversal still due with its interest u/s 50: Table 7C is typed but the Rule 42 working shows less reversed in the GSTR-3Bs; type each period’s reversal (ITC reco › 7C/7D · Rule 42/43) to carry it'
         : 'Rule 42 reversal still due with its interest u/s 50 (ITC reco › 7C/7D · Rule 42/43), working switched off', value: v });
     }
+  }
+  // Rule 86B with the client's decision not to pay recorded (gstr9.r86bClient, 25 Dec 2026): worked, not carried.
+  if (r86b && !r86b.carried && r86b.clientDecision && isNonZeroT(addT(r86b.shortfall, r86b.interest))) {
+    payNotCarried.push({ key: 'r86b', label: `Rule 86B shortfall in cash with its interest u/s 50: the client chose not to pay it (mail of ${r86b.clientDecision.mailDate} from ${r86b.clientDecision.mailFrom}); not an exception of the rule`, value: addT(r86b.shortfall, r86b.interest) });
   }
   // ITC on kasar / vatav, discounts received and balances written off (18 Dec 2026, §21): what is paid back by
   // DRC-03 or reversed in the next FY's GSTR-3B reaches Payables once, with its interest u/s 50; what was reversed

@@ -71,10 +71,11 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
  * Admin and GST Managers on day one, Kunal, 11 Dec 2026). The database holds the same list by
  * level (annual_return_docs_role_lock, 20261211150000). An earlier FY's supplies taken off Tables 4 and 5
  * (gstr9.prevFy, 17 Dec 2026) likewise, under the duty Previous FY supplies in GSTR-9; the database holds both
- * by duty since 20261219110000.
+ * by duty since 20261219110000. The client's decision not to pay the Rule 86B shortfall (gstr9.r86bClient, 25 Dec
+ * 2026) under the duty Rule 86B: client's decision, held by the database since 20261225100000.
  */
 export const DUTY_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, string>>> = {
-  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies', addl: 'edit_annual_additional_liability' },
+  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies', addl: 'edit_annual_additional_liability', r86bClient: 'exempt_annual_rule86b' },
 };
 
 /** The duty-locked fields (dot paths) a change touches that this user may not make; empty when none. */

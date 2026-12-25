@@ -15,6 +15,7 @@
 import { KIND_META, amountText, effectOutOfDate } from '../remarkEffects';
 import type { RemarkEffect } from '../types';
 import { describeChange, hiddenFromClients, SHEET_LABEL, type ChangeLogEntry } from '../audit';
+import { r86bClientDecisionText } from '../rule86b';
 import {
   addT,
   diffStatus,
@@ -1017,6 +1018,7 @@ function rule86bPaper(c: Ctx): WorkingPaper {
   p.h1('RULE 86B — AT LEAST 1% OF THE OUTPUT TAX IN CASH');
   p.note('Rule 86B (N/N 94/2020-CT, from 1 January 2021): where the value of taxable supply other than exempt and zero-rated supply in a month exceeds ₹50 lakh, the electronic credit ledger may pay at most 99% of the output tax, unless an exception of the first proviso applies or the Commissioner removed the restriction.');
   p.note(R.summary);
+  if (R.clientDecision) p.note(`CLIENT'S DECISION (NOT AN EXCEPTION OF RULE 86B, NOT CARRIED TO PAYABLES): ${r86bClientDecisionText(R.clientDecision)}`);
   p.h2('EXCEPTIONS');
   const ex = p.table([['EXCEPTION', 'MET', 'HOW IT WAS DECIDED']], { keyCols: 1 });
   R.exceptions.forEach((e) => ex.data(e.label, e.met === true ? 'Yes' : e.met === false ? 'No' : 'Pending', e.reason));
@@ -1030,8 +1032,9 @@ function rule86bPaper(c: Ctx): WorkingPaper {
   });
   t.total('TOTAL', null, null, null, null, null, null, tsum(R.shortfall), null, tsum(R.interest), '');
   const q = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
-  q.total('SHORT IN CASH (PAYABLES, OUTPUT SIDE)', ...taxCells(R.shortfall, heads), 'Split over the heads in the proportion of each month’s output tax');
-  q.total('INTEREST U/S 50 (PAYABLES, OUTPUT SIDE)', ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${fmtDay(R.interestTo)}${R.interestToEntered ? ' (date entered)' : ''}; recompute to the day of payment on the DRC-03`);
+  const where = R.carried ? 'PAYABLES, OUTPUT SIDE' : "CLIENT'S DECISION, NOT IN PAYABLES";
+  q.total(`SHORT IN CASH (${where})`, ...taxCells(R.shortfall, heads), 'Split over the heads in the proportion of each month’s output tax');
+  q.total(`INTEREST U/S 50 (${where})`, ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${fmtDay(R.interestTo)}${R.interestToEntered ? ' (date entered)' : ''}; recompute to the day of payment on the DRC-03`);
   R.gaps.forEach((g) => p.note(`Not judged: ${g}.`));
   interestWorkingTable(p, 'RULE 86B — INTEREST U/S 50, LINE BY LINE', R.interestLines, heads, R.interestToEntered);
   return paper(c, {

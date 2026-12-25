@@ -2,9 +2,12 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertOctagon, ArrowRight, CheckCircle2, Info, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
+import { useAuth } from '@/contexts/AuthContext';
+import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
 import { cn } from '@/lib/utils';
 import { readRule86bEntityWithAi } from '@/lib/gstr9/rule86bAi';
-import type { R86bDoc, R86bMonth, Rule86BResult } from '@/lib/gstr9/rule86b';
+import { r86bClientDecisionText, type R86bClientDecision, type R86bDoc, type R86bMonth, type Rule86BResult } from '@/lib/gstr9/rule86b';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { rupees, sumTax, useGoToStep } from '../overview/steps';
@@ -49,12 +52,13 @@ export const Rule86BNote: React.FC<{ className?: string }> = ({ className }) => 
   const R = w.r86b;
   if (!R || !R.loaded || !R.crossed) return null;
   const short = sumTax(R.shortfall) > 0.005;
+  const waived = short && !R.carried;
   return (
-    <div className={cn('flex flex-wrap items-start gap-2 rounded-md border px-3 py-1.5 text-xs', short ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-muted/30', className)} role={short ? 'alert' : 'status'}>
+    <div className={cn('flex flex-wrap items-start gap-2 rounded-md border px-3 py-1.5 text-xs', waived ? 'border-warning/50 bg-warning/10' : short ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-muted/30', className)} role={short ? 'alert' : 'status'}>
       {short ? <AlertOctagon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive-strong" aria-hidden /> : <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-strong" aria-hidden />}
       <span className="min-w-0 flex-1">
         <span className="font-medium">Rule 86B:</span> {R.summary}
-        {short && ' It is in Payables (output side) to be paid by DRC-03 in cash.'}
+        {short && R.carried && ' It is in Payables (output side) to be paid by DRC-03 in cash.'}
         {R.gaps.length > 0 && <span className="text-muted-foreground"> Not judged: {R.gaps.join('; ')}.</span>}
       </span>
       <button type="button" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={() => go('gstr9', { gstr9tab: '9' })}>
@@ -142,6 +146,75 @@ const RecordException: React.FC<{ doc: R86bDoc | null | undefined }> = ({ doc })
   );
 };
 
+/**
+ * The client's decision not to pay (gstr9.r86bClient, 25 Dec 2026): kept apart from the exceptions, because a
+ * client's wish is not one of them. Recorded with the confirming mail, by the duty Rule 86B: client's decision;
+ * the shortfall stays worked and shown, only Payables stops carrying it.
+ */
+const ClientDecision: React.FC<{ decision: R86bClientDecision | null | undefined; short: boolean }> = ({ decision, short }) => {
+  const { readOnly, update, userName } = useWorkspace();
+  const { can } = useAuth();
+  const locked = readOnly || !dutyMayEdit('gstr9', 'r86bClient', can);
+  const [mailDate, setMailDate] = useState('');
+  const [mailFrom, setMailFrom] = useState('');
+  const [mailSubject, setMailSubject] = useState('');
+  const [note, setNote] = useState('');
+  const [open, setOpen] = useState(false);
+  if (decision) {
+    return (
+      <div className="flex flex-wrap items-start gap-2 rounded-md border border-warning/50 bg-warning/10 p-2 text-xs" role="status">
+        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-foreground" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium">Client’s decision, not carried to Payables.</span> {r86bClientDecisionText(decision)}
+          <span className="block text-muted-foreground">This is not an exception of Rule 86B: the shortfall and interest above are what the rule asks, and stay on the working and its papers.</span>
+        </span>
+        {!locked && (
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => update('gstr9', (g) => ({ ...g, r86bClient: null }), { action: 'Rule 86B: client’s decision taken off', archive: true })}>
+            Take it off
+          </Button>
+        )}
+      </div>
+    );
+  }
+  if (!short || locked) return null;
+  if (!open) {
+    return (
+      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setOpen(true)}>
+        Client does not want to pay this (record the client’s mail)
+      </Button>
+    );
+  }
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(mailDate) && mailFrom.trim().length >= 3 && mailSubject.trim().length >= 3 && note.trim().length >= 8;
+  return (
+    <div className="space-y-1.5 rounded-md border p-2 text-xs">
+      <div className="text-muted-foreground">
+        Record the client’s decision not to pay the Rule 86B shortfall, with the mail that confirms it. The shortfall and interest stay worked here and on the C2B paper, marked as the client’s decision; they come off Payables. A client’s wish is not an exception of Rule 86B: if the mail shows income tax above ₹1 lakh in each of the last two years, record exception (a) above instead.
+      </div>
+      <div className="flex flex-wrap items-start gap-2">
+        <Input type="date" className="h-8 w-[150px] text-xs" value={mailDate} onChange={(e) => setMailDate(e.target.value)} aria-label="Date of the client’s mail" />
+        <Input className="h-8 w-[220px] text-xs" value={mailFrom} onChange={(e) => setMailFrom(e.target.value)} placeholder="From (name / e-mail of the client)" aria-label="Who sent the mail" />
+        <Input className="h-8 min-w-[220px] flex-1 text-xs" value={mailSubject} onChange={(e) => setMailSubject(e.target.value)} placeholder="Subject of the mail" aria-label="Subject of the mail" />
+      </div>
+      <Textarea className="min-h-8 text-xs" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What the client confirmed, e.g. does not wish to pay the Rule 86B shortfall for FY 2025-26 and accepts the risk" aria-label="What the client confirmed" />
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          className="h-8"
+          disabled={!ok}
+          onClick={() => {
+            const d: R86bClientDecision = { mailDate, mailFrom: mailFrom.trim(), mailSubject: mailSubject.trim(), note: note.trim(), by: userName, at: new Date().toISOString() };
+            update('gstr9', (g) => ({ ...g, r86bClient: d }), { action: 'Rule 86B: client’s decision recorded', archive: true });
+            setOpen(false);
+          }}
+        >
+          Record the client’s decision
+        </Button>
+        <Button size="sm" variant="ghost" className="h-8" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </div>
+  );
+};
+
 export const Rule86BCard: React.FC = () => {
   const { workings: w, docs } = useWorkspace();
   const go = useGoToStep();
@@ -162,7 +235,7 @@ export const Rule86BCard: React.FC = () => {
     <SectionCard
       title="Rule 86B — at least 1% of the output tax in cash"
       description="In a month whose taxable value (other than exempt and zero-rated) is above ₹50 lakh, the credit ledger may pay at most 99% of the output tax, unless an exception applies. Checked automatically from the as-filed GSTR-3Bs pulled from the portal; any shortfall goes to Payables with interest u/s 50."
-      actions={shortT > 0.005 ? (
+      actions={shortT > 0.005 && R.carried ? (
         <Button size="sm" variant="outline" className="h-7" onClick={() => go('payables', { payablestab: 'disclosure' })}>
           Open Payables <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden />
         </Button>
@@ -202,6 +275,8 @@ export const Rule86BCard: React.FC = () => {
           <div className="mt-2 rounded-md border bg-muted/20 p-2"><RecordException doc={docs?.gstr9.r86b} /></div>
         </div>
 
+        <ClientDecision decision={docs?.gstr9.r86bClient} short={shortT > 0.005 || R.clientDecision !== null} />
+
         <div className="overflow-x-auto rounded-md border">
           <table className="w-full min-w-[980px] border-collapse text-xs" aria-label="Rule 86B month by month">
             <thead className="bg-muted text-muted-foreground">
@@ -237,7 +312,7 @@ export const Rule86BCard: React.FC = () => {
               <tfoot>
                 {heads.filter(([h]) => Math.abs(R.shortfall[h]) > 0.005).map(([h, l]) => (
                   <tr key={h} className="bg-muted/40">
-                    <td className="border-b px-2 py-1 font-semibold" colSpan={7}>{l}: short in cash and interest (Payables, output side)</td>
+                    <td className="border-b px-2 py-1 font-semibold" colSpan={7}>{l}: short in cash and interest ({R.carried ? 'Payables, output side' : 'client’s decision, not in Payables'})</td>
                     <td className="border-b px-2 py-1 text-right font-semibold tabular-nums">{fmtMoney(R.shortfall[h])}</td>
                     <td className="border-b px-2 py-1 text-right font-semibold tabular-nums">{fmtMoney(R.interest[h])}</td>
                     <td className="border-b px-2 py-1" />

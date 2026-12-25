@@ -159,6 +159,28 @@ export interface R86bDoc {
   recorded?: { kind: 'income_tax' | 'commissioner'; note: string; by: string; at: string } | null;
 }
 
+/**
+ * The client's own decision not to pay the Rule 86B shortfall (Kunal, 25 Dec 2026), kept on the GSTR-9 sheet as
+ * gstr9.r86bClient under the duty exempt_annual_rule86b. It is NOT an exception of Rule 86B: the months, the
+ * shortfall and the interest are still worked and shown, but they are not carried to Payables, and the papers
+ * say whose decision it was and the mail that confirmed it.
+ */
+export interface R86bClientDecision {
+  /** The client's confirming mail: its date (ISO yyyy-mm-dd), sender and subject. */
+  mailDate: string;
+  mailFrom: string;
+  mailSubject: string;
+  /** What the client said, in the preparer's words. */
+  note: string;
+  by: string;
+  at: string;
+}
+
+/** The plain sentence for a client's decision (cards, papers, Payables). */
+export function r86bClientDecisionText(d: R86bClientDecision): string {
+  return `The client chose not to pay the Rule 86B shortfall (mail of ${d.mailDate} from ${d.mailFrom}, "${d.mailSubject}"; recorded by ${d.by} on ${d.at.slice(0, 10)}): ${d.note}`;
+}
+
 export interface R86bInput {
   financialYear: string;
   gstin: string;
@@ -167,6 +189,8 @@ export interface R86bInput {
   returns?: R86bReturn[];
   refunds?: R86bRefund[];
   doc?: R86bDoc | null;
+  /** The client's decision not to pay (gstr9.r86bClient): the shortfall is worked but not carried to Payables. */
+  clientDecision?: R86bClientDecision | null;
   /** Quarter-end months whose GSTR-3B is quarterly (QRMP). */
   quarterlyEnds?: MonthKey[];
   /** Months the client was active; all when omitted. */
@@ -313,6 +337,10 @@ export interface Rule86BResult {
   /** One plain sentence for the cards and exports. */
   summary: string;
   loaded: boolean;
+  /** The client's decision not to pay, when recorded (not an exception of the rule). */
+  clientDecision: R86bClientDecision | null;
+  /** The shortfall and its interest go to Payables: a shortfall, and no client's decision recorded. */
+  carried: boolean;
 }
 
 const rupee = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -418,9 +446,15 @@ export function computeRule86B(input: R86bInput): Rule86BResult {
     : shortMonths.length
       ? `${shortMonths.length === 1 ? '1 month' : `${shortMonths.length} months`} above ₹50 lakh paid less than 1% of the output tax in cash: ${rupee(total(shortfall))} short in cash, with ${rupee(total(interest))} interest u/s 50 to ${fmtDay(interestTo)}.`
       : 'Every month above ₹50 lakh paid at least 1% of its output tax in cash, or was covered by an exception.';
+  const clientDecision = input.clientDecision ?? null;
+  const hasShort = total(shortfall) > 0.005 || total(interest) > 0.005;
+  const summaryOut = loaded && hasShort && clientDecision
+    ? `${summary} Not carried to Payables: the client chose not to pay it (mail of ${clientDecision.mailDate} from ${clientDecision.mailFrom}). This is the client's decision, not an exception of Rule 86B; the liability stays as worked here.`
+    : summary;
   return {
     months, exceptions, yearException, crossed, shortfall, interest, interestTo, interestToEntered: to.entered, interestLines,
     needsEntityAi: ent.needsAi && crossed && !yearException && shortMonths.length > 0,
-    gaps, summary, loaded,
+    gaps, summary: summaryOut, loaded,
+    clientDecision, carried: hasShort && !clientDecision,
   };
 }

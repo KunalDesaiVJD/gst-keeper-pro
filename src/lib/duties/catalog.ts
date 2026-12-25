@@ -225,6 +225,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   // Annual return: seeded by 20261220110000_annual_return_signed_edit.sql
   ['edit_annual_prepared', 'annual', 'sensitive', 'Edit a prepared working', 'module_annual_return', FA_GM, 'Change a GSTR-9 / 9C working after it is marked prepared, without taking it back; every change is logged and shown to the verifier'],
   ['edit_annual_verified', 'annual', 'critical', 'Edit a verified working', 'module_annual_return', FA, 'Change a GSTR-9 / 9C working after it is verified, without withdrawing the verification; every change is logged and shown to the reviewer'],
+  // Annual return: seeded by 20261225100000_annual_return_r86b_client.sql
+  ['exempt_annual_rule86b', 'annual', 'critical', "Rule 86B: client's decision", 'module_annual_return', FA, "Record a client's mailed decision not to pay the Rule 86B shortfall; it is shown but no longer carried to Payables (not an exception of the rule)"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({
