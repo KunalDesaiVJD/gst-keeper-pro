@@ -168,7 +168,7 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
 
 // ── ITC: is all of it claimed next year? Yes or No, with a remark (as the desktop's card) ──
 const ItcAnswerPhone: React.FC = () => {
-  const { readOnly } = useWorkspace();
+  const { readOnly, workings: w } = useWorkspace();
   const a = useItcAnswer();
   const [pick, setPick] = useState<'yes' | 'no' | null>(a.answer);
   const [draft, setDraft] = useState(a.remark);
@@ -192,6 +192,7 @@ const ItcAnswerPhone: React.FC = () => {
         <>
           <h2 className="text-[15px] font-semibold">ITC not claimed this year: is all of it claimed next year?</h2>
           <KeyValueCard rows={[
+            ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Previous-FY ITC (6A1) left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
             { label: 'Books − 7J', value: inr(sumTax(a.unclaimed)), numeric: true },
             { label: 'Table 13 as typed', value: inr(sumTax(a.t13)), numeric: true },
             { label: 'Answer', value: <ToneBadge tone={a.answer ? 'ok' : 'bad'}>{a.answer === 'yes' ? 'Yes' : a.answer === 'no' ? 'No, reason given' : 'Needed'}</ToneBadge> },
