@@ -485,5 +485,59 @@ is('G: not for a GSTR-9-only client', w2.payables.output.components.some((c) => 
   is('outward line closed DRC-03 with only a 3B set-off is held', line(wo3, 'out.b2c').untied || line(wo3, 'out.b2c').open, true);
 }
 
+// Credit notes (4I) are deducted in Table 4 (Kunal, 25 Dec 2026; Pride Drugs FY 2025-26): a March credit note in the
+// books, reported in June's GSTR-1, makes 4I higher in books and the supply lower, so Table 11 is the right reason.
+{
+  const dc = D.emptyDocs();
+  const P = dc.portal.gstr9;
+  P.table4.b2b = v(10000000, 1800000); P.table4.cr_nt = v(1000, 0);
+  P.table9.igst.payable = 1800000; P.table9.igst.cash = 1800000;
+  dc.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-25T05:00:00Z', arn: null, filedDate: null };
+  const L = (id, taxable, igst) => ({ id, ledger: id, taxable, rate: 18, igst, cgst: 0, sgst: null, cess: 0, category: 'b2b', supplyType: 'inter' });
+  dc.sales.partA = [L('Sales', 10000000, 1800000), L('Sales return', -816530, -146975.4)];
+  const cw = () => E.computeWorkings(dc, ctx);
+  const why = (k, disposition, extra = {}) => { dc.justifications.lines[k] = { text: 'March 26 credit note in GSTR-1 of June 26, tax by DRC-03 ARN X', disposition, diffAt: line(cw(), k).diff, by: 'x', at: '2026-12-25T00:00:00Z', ...extra }; };
+  const problem = (k) => line(cw(), k).bvp.problem ?? '';
+  is('4I: books above the portal', line(cw(), 'out.cr_nt').diff.t, 815530);
+  why('out.cr_nt', 't11');
+  is('4I: Table 11 nil still refused', /Table 11 is nil/.test(problem('out.cr_nt')), true);
+  dc.gstr9.t11 = v(800000, 146975.4);
+  is('4I: Table 11 short refused', /Table 11 holds less/.test(problem('out.cr_nt')), true);
+  dc.gstr9.t11 = v(815530, 146975.4);
+  is('4I: Table 11 closes it', line(cw(), 'out.cr_nt').open, false);
+  is('4I closed: the total is covered, not doubled', [line(cw(), 'out.total').open, Math.abs(line(cw(), 'out.total').bvp.residual.t) < 0.005, Math.abs(line(cw(), 'out.total').bvp.residual.i) < 0.005].join(), 'false,true,true');
+  is('4I closed: Annexure-1 G is covered', line(cw(), 'ann1.income').open, false);
+  why('out.total', 't11');
+  is('4I and the total both with Table 11 stay closed', line(cw(), 'out.cr_nt').open || line(cw(), 'out.total').open, false);
+  dc.gstr9.t10 = v(815530, 146975.4);
+  why('out.cr_nt', 't10');
+  is('4I: Table 10 refused, names Table 11', /Use Table 11/.test(problem('out.cr_nt')), true);
+  why('out.cr_nt', 'paid_more');
+  is('4I: "portal tax higher" fits', line(cw(), 'out.cr_nt').open, false);
+  why('out.cr_nt', 'drc03');
+  const owed = (k) => cw().payables.drc03Lines.find((l) => l.key === k)?.tax.i;
+  is('4I: more credit notes in books owe nothing by DRC-03', owed('out.cr_nt'), 0);
+  why('out.cr_nt', undefined, { split: [{ disposition: 't11', amount: v(815530, 100000) }, { disposition: 'paid_more', amount: v(0, 46975.4) }] });
+  is('4I: a split with Table 11 closes', problem('out.cr_nt'), '');
+  // The other way round: the portal holds more credit notes than the books.
+  P.table4.cr_nt = v(1632060, 293950.8);
+  delete dc.justifications.lines['out.total'];
+  why('out.cr_nt', 't11');
+  is('4I lower in books: Table 11 refused, names Table 10', /Use Table 10/.test(problem('out.cr_nt')), true);
+  why('out.cr_nt', 't10');
+  is('4I lower in books: Table 10 closes it', line(cw(), 'out.cr_nt').open, false);
+  why('out.cr_nt', 'paid_more');
+  is('4I lower in books: "portal tax higher" refused', line(cw(), 'out.cr_nt').open, true);
+  why('out.cr_nt', 'drc03');
+  is('4I lower in books: the tax is owed by DRC-03', owed('out.cr_nt'), 146975.4);
+  // Previous FY supplies on 4I keep closing the line.
+  is('prev FY on 4I', B.bvpProblem({ key: 'out.cr_nt', disposition: 'prev_fy', text: 'x', diff: v(500, 90), hasTax: true, hasTaxable: true, tol: 10, t10: 0, t11: 0, rowsTogether: 0, prevFy: { off: v(500, 90), leftOut: false } }), null);
+  // Table 5: 5H and 5K are deducted, the other rows are not.
+  const t5 = (key, disposition, t) => B.bvpProblem({ key, disposition, text: 'x', diff: v(t), hasTax: false, hasTaxable: true, tol: 10, t10: 9999, t11: 9999, rowsTogether: 0 });
+  is('5H / 5K above the portal: Table 11', t5('g9.t5.5H', 't11', 500) ?? t5('g9.t5.5K', 't11', 500), null);
+  is('5H below the portal: Table 10', t5('g9.t5.5H', 't10', -500), null);
+  is('5D and 4K−4L keep the plain direction', !!t5('g9.t5.5D', 't11', 500) && !!t5('out.amd', 't11', 500), true);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nall books-vs-portal checks passed');

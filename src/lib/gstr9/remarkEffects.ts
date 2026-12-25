@@ -13,7 +13,7 @@
 // and a ready reason for its own difference lines.
 
 import type { DiffLine } from './engine';
-import { drc03View } from './sameMoney.ts';
+import { drc03View, isDeductedLine } from './sameMoney.ts';
 import type { Gstr9ManualDoc, JustificationsDoc, RemarkEffect, RemarkEffectKind, TaxIn, ValTax } from './types';
 
 export type { RemarkEffect, RemarkEffectKind } from './types';
@@ -235,8 +235,10 @@ export function suggestFromRules(line: DiffLine, remark: string, fy: string): Ef
         ? draft('next_fy_t12', "The remark says this FY's ITC was reversed in next FY's return.", 'medium')
         : draft('next_fy_t13', "The remark says this FY's ITC was availed in next FY's return.", 'medium');
     }
+    // A deducted row (credit notes, 4I) says by its sign which way the supply moved: more in books is less supply.
+    const down = isDeductedLine(line.key) ? Math.max(line.diff.t, line.diff.i, line.diff.c, line.diff.x) >= 0.005 : reduced;
     if (family === 'outward') {
-      return reduced
+      return down
         ? draft('next_fy_t11', "The remark says this FY's supplies were reduced in next FY's returns (credit note or amendment).", 'medium')
         : draft('next_fy_t10', "The remark says this FY's supplies were declared in next FY's returns.", 'medium');
     }
@@ -391,11 +393,45 @@ export function carriedReason(items: CarriedEffect[], prevFy: string): string {
 
 const VT_KEYS = ['t', 'i', 'c', 's', 'x'] as const;
 
+/** The lines that are totals of the Table 4 rows (out.*); they compare the same money with each other. */
+const TOTAL_LINES = ['out.total', 'ann1.income'] as const;
+
+/**
+ * Takes off a total line's amount what its rows (or the other total) already hold in this table. The total's whole
+ * difference, with what its rows put in the opposite table (10 against 11) added back, is all that can stand here.
+ * A total with nothing applied under it keeps its amount as the person entered it.
+ */
+function capTotals(amounts: Map<string, ValTax>, lines: JustificationsDoc['lines'], target: EffectTarget): void {
+  if (target !== 't10' && target !== 't11') return;
+  const opposite: EffectTarget = target === 't10' ? 't11' : 't10';
+  const isRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
+  const held = zero();
+  const against = zero();
+  amounts.forEach((a, k) => { if (isRow(k)) VT_KEYS.forEach((h) => { held[h] += a[h]; }); });
+  Object.entries(lines).forEach(([k, j]) => {
+    const e = j?.effect;
+    if (isRow(k) && e?.status === 'applied' && KIND_META[e.kind]?.target === opposite) VT_KEYS.forEach((h) => { against[h] += e.amount[h]; });
+  });
+  TOTAL_LINES.forEach((k) => {
+    const a = amounts.get(k);
+    if (!a) return;
+    const whole = lines[k]?.diffAt;
+    const left = zero();
+    VT_KEYS.forEach((h) => {
+      const w = whole ? Math.abs(Number(whole[h]) || 0) + against[h] : a[h];
+      left[h] = held[h] > 0.004 ? r2(Math.min(a[h], Math.max(0, w - held[h]))) : a[h];
+    });
+    amounts.set(k, left);
+    VT_KEYS.forEach((h) => { held[h] += left[h]; });
+  });
+}
+
 /**
  * What the applied effects of one table stand for, each difference once: a month line and the year line of the same
  * ITC (dti.may and itc.books), or an output month, its Table 4 row and 4N vs Table 9, are views of the same money, so
  * the table holds the largest view, not their sum (drc03View, as Payables counts DRC-03 lines). Effects recorded as
- * already in the table count too. `swap` replaces (or, with null, removes) one line's effect.
+ * already in the table count too. A total line (Table 4 total, Annexure-1 G) applied beside its rows adds only what they
+ * leave, in whichever order they were applied (25 Dec 2026). `swap` replaces (or, with null, removes) one line's effect.
  */
 export function effectsInTable(lines: JustificationsDoc['lines'], target: EffectTarget, swap?: { key: string; amount: ValTax | null }): ValTax {
   const amounts = new Map<string, ValTax>();
@@ -407,6 +443,7 @@ export function effectsInTable(lines: JustificationsDoc['lines'], target: Effect
     if (swap.amount) amounts.set(swap.key, swap.amount);
     else amounts.delete(swap.key);
   }
+  capTotals(amounts, lines, target);
   const fam = new Map<string, Map<string, Map<string, ValTax>>>();
   amounts.forEach((a, key) => {
     const { family, part, view } = drc03View(key);

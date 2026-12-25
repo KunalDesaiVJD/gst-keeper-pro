@@ -1378,6 +1378,8 @@ family as one view and counts the largest view per head; Payables' alert compare
 plain sum of the lines, with what Payables carries (Hatish FY 2025-26: May's 20,116.95 CGST + SGST on both lines,
 40,233.90 once, not 80,467.80). The lines table still lists every line and shows the once-only total below.
 
+**Deducted rows read the other way round (Kunal, 25 Dec 2026).** Credit notes (4I, 5H) and downward amendments (5K) are shown as positive figures but taken off the total, so books above the portal there means less supply and less tax. Every reason that has a direction reads them turned round (`isDeductedLine`, `sameMoney.ts`; `asSupply`, `bvpRule.ts`): a March credit note in the books, reported in June's GSTR-1, is "Reduced in Table 11"; fewer credit notes in the books is "Declared in Table 10"; "Portal tax higher, nothing due", the tax a DRC-03 owes and split parts follow. 4K − 4L is one line already net of 4L and keeps the plain direction. A closed 4I moves the Table 4 total and Annexure-1 G the same way round, so they are covered by it. A remark effect applied on a row and on its total adds to Table 10 / 11 once, in either order (`capTotals`, `remarkEffects.ts`).
+
 ## 17. Payables are live, and say what the client still owes (12 Dec 2026)
 
 Kunal (12 Dec 2026, Shyam Girdhar FY 2025-26): the Payables step must follow every change on the other steps, and
