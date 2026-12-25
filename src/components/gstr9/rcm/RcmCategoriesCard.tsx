@@ -3,17 +3,18 @@ import { Copy, Loader2, Rows3 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { num, STANDARD_RATES, totalTax } from '@/lib/gstr9/engine';
+import { isPrevFy } from '@/lib/gstr9/rcmPaid';
 import { loadPreviousYear } from '@/lib/gstr9/store';
 import type { RcmCategory, RcmItcType, SupplyType } from '@/lib/gstr9/types';
 import { SheetGrid, type CellTone, type GridColumn } from '../grid/SheetGrid';
-import { displayCol } from '../grid/columns';
+import { displayCol, moneyCol } from '../grid/columns';
 import { fmtRate } from '../grid/money';
 import { Note, SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { linkedMoney, rcmPartB } from '../figure/targetsData';
 import { CREDIT_USE_LABEL } from '@/lib/gstr9/rule42';
 import type { CreditUse } from '@/lib/gstr9/types';
-import { ITC_TABLE_OPTIONS, ITC_TYPE_OPTIONS, itcTableOf, newRcmCategory, previousFY, SHEET_BLOCKS, SUPPLY_OPTIONS } from './rcmShared';
+import { ITC_TABLE_OPTIONS, ITC_TYPE_OPTIONS, itcTableOf, newRcmCategory, PAID_FOR_OPTIONS, previousFY, SHEET_BLOCKS, SUPPLY_OPTIONS } from './rcmShared';
 
 const rateTone = (rate: number): CellTone => (num(rate) <= 0 || !STANDARD_RATES.includes(num(rate)) ? 'warn' : undefined);
 const rateTitle = (rate: number): string => {
@@ -44,7 +45,7 @@ const RcmCategoriesCard: React.FC = () => {
     setCopying(true);
     try {
       const prev = await loadPreviousYear(client.id, financialYear);
-      const list = prev?.docs.rcm.categories ?? [];
+      const list = (prev?.docs.rcm.categories ?? []).filter((c) => !isPrevFy(c));
       if (!list.length) {
         toast.info(`No RCM expenses were saved for FY ${prevFy}.`);
         return;
@@ -151,6 +152,33 @@ const RcmCategoriesCard: React.FC = () => {
       const t = workings.rcm.categories[r.id]?.total;
       return t ? totalTax(t) : 0;
     }, { width: 120 }),
+    moneyCol<RcmCategory>('unpaidTax', 'Tax not paid this FY', (r) => r.unpaidTax, (r, v) => {
+        const { unpaidTax: _drop, ...rest } = r;
+        return v === null ? rest : { ...rest, unpaidTax: v };
+      }, {
+        width: 140,
+        nullable: true,
+        editable: (r) => !isPrevFy(r) && !workings.ctx.rcmPaidLegacy,
+        placeholder: (r) => { const u = workings.rcm.unpaid.byCategory[r.id]; return u ? totalTax(u) : null; },
+        title: (r) => (isPrevFy(r) ? 'Previous FY’s RCM, paid in this year'
+          : workings.ctx.rcmPaidLegacy ? 'This working was checked before ITC followed the payment: the whole books RCM carries ITC'
+            : 'Total tax of this expense not paid in this FY’s GSTR-3Bs. Its ITC goes to the next FY. Worked out from books against 3.1(d); type to correct which expense it is, clear to go back.'),
+      }),
+    {
+      key: 'paidFor',
+      header: 'RCM of',
+      type: 'select',
+      width: 190,
+      options: PAID_FOR_OPTIONS,
+      value: (r) => r.paidFor ?? '',
+      title: () => 'Previous FY: RCM of last year paid in this one, entered in the month it was paid; its ITC is this year’s. By DRC-03: only the ITC counts here, the tax is not in this year’s 3.1(d).',
+      onEdit: (r, e) => {
+        const { paidFor: _drop, ...rest } = r;
+        if (e.text !== 'prev_3b' && e.text !== 'prev_drc03') return rest;
+        const { unpaidTax: _u, ...prevRow } = rest;
+        return { ...prevRow, paidFor: e.text };
+      },
+    },
   ];
 
   const empty = readOnly ? (
@@ -191,13 +219,16 @@ const RcmCategoriesCard: React.FC = () => {
         emptyText={empty}
         footer={
           cats.length
-            ? [{ key: 'total', label: 'Total (Part B)', tone: 'total', cells: { taxable: workings.rcm.partB.t, tax: totalTax(workings.rcm.partB) } }]
+            ? [{ key: 'total', label: 'Total (Part B)', tone: 'total', cells: { taxable: workings.rcm.partB.t, tax: totalTax(workings.rcm.partB), unpaidTax: totalTax(workings.rcm.unpaid.total) } }]
             : undefined
         }
       />
       <Note tone="position">
         All RCM ITC is reported in <strong>6C</strong> (unregistered supplier, input services), as the sheet does, unless an expense is
-        set to 6D (registered supplier) or 6F (import of services).
+        set to 6D (registered supplier) or 6F (import of services). ITC goes with the payment: RCM not paid in this FY’s GSTR-3Bs (March’s,
+        filed in April, counts as paid) has no ITC in this GSTR-9 / 9C, not in Table 8C or 13 either, and is the next FY’s ITC once paid
+        (GSTN FAQ 26 on GSTR-9 / 9C). The unpaid tax itself stays payable. If this year’s returns also paid last year’s RCM, add it as a
+        “Previous FY” row, or it hides RCM of this year still unpaid.
       </Note>
     </SectionCard>
   );

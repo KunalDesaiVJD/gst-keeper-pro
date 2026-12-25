@@ -175,6 +175,14 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
       {st ? <KeyValueCard rows={[{ label: 'Status', value: <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> }, { label: 'Holds', value: st.detail }]} /> : null}
+      {step === 'rcm' && w.rcm.partASource !== 'none' ? (
+        <KeyValueCard rows={[
+          { label: 'RCM tax, books', value: inr(sumTax(w.rcm.partB)) },
+          { label: 'RCM tax paid, 3.1(d)', value: inr(sumTax(w.rcm.partA)) },
+          { label: 'ITC taken this FY', value: inr(sumTax(w.rcm.eligible)) },
+          ...(sumTax(w.rcm.unpaidItc) > 0.004 ? [{ label: 'Unpaid: ITC next FY, on payment', value: inr(sumTax(w.rcm.unpaidItc)) }] : []),
+        ]} />
+      ) : null}
       {step === 'portal' ? <DeskOnlyNote kind="pull" fact="Seeing what was pulled is fine; a Pull starts only on the desktop." /> : null}
       <ListGroup label={`Differences · ${lines.length}`}>
         {lines.length ? lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)

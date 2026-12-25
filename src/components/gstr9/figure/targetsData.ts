@@ -247,7 +247,7 @@ export const rcmPartB = (row: MonthKey | 'total', col: string, lessNoItc = false
   table: RCM_B,
   row: row === 'total' ? 'footer:total' : row,
   col,
-  label: lessNoItc ? 'RCM › Part B · books (less the No ITC expenses)' : 'RCM › Part B · books',
+  label: lessNoItc ? 'RCM › Part B · books (less RCM with no ITC this year)' : 'RCM › Part B · books',
 });
 
 /** RCM Part A (3.1(d) of the as-filed 3B): a month or the Total row; columns t / i / c / s / x. */

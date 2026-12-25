@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { newId } from '@/lib/gstr9/defaults';
+import { isPrevFy } from '@/lib/gstr9/rcmPaid';
 import { loadPreviousYear } from '@/lib/gstr9/store';
 import { FY_MONTHS, type MonthKey, type RcmCell } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
@@ -37,7 +38,7 @@ export const CarryForwardCard: React.FC = () => {
         toast.info(`No working is saved for FY ${prev}. Start by entering the ledgers in Sales and Purchases.`);
         return;
       }
-      const p = ws.docs;
+      const p = { ...ws.docs, rcm: { categories: ws.docs.rcm.categories.filter((c) => !isPrevFy(c)) } };
       const n = { a: p.sales.partA.length, b: p.sales.partB.length, pr: p.purchases.rows.length, rcm: p.rcm.categories.length };
       if (!n.a && !n.b && !n.pr && !n.rcm) {
         toast.info(`The FY ${prev} working has no ledgers to copy.`);

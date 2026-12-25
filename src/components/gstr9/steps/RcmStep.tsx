@@ -9,6 +9,7 @@ import RcmCategoryDetailCard from '../rcm/RcmCategoryDetailCard';
 import RcmComparisonCard from '../rcm/RcmComparisonCard';
 import RcmFlowsCard from '../rcm/RcmFlowsCard';
 import RcmPartACard from '../rcm/RcmPartACard';
+import RcmPaidBanners from '../rcm/RcmPaidBanners';
 import RcmPartBCard from '../rcm/RcmPartBCard';
 import { useRcmTab } from '../rcm/rcmShared';
 import { CountBadge, OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
@@ -83,6 +84,7 @@ const RcmStep: React.FC = () => {
     <div className="space-y-3">
       <OpenDifferences step="rcm" />
       <BridgeHints tab="rcm" />
+      <RcmPaidBanners />
       <RcmSummary />
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="RCM working" value={tab}>
