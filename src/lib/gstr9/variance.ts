@@ -268,7 +268,7 @@ export function effectText(e: RemarkEffect): string {
 export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRemark[] {
   const out: VarianceRemark[] = [];
   w.diffs.forEach((d) => {
-    const text = d.bvp?.autoOffset ?? d.justification?.text?.trim();
+    const text = d.bvp?.autoOffset ?? ([d.explained?.text, d.justification?.text?.trim()].filter(Boolean).join(' ') || undefined);
     if (!text) return;
     const e = d.justification?.effect;
     out.push({ id: `reason:${d.key}`, kind: 'reason', label: d.label, text, lineKey: d.key, tables: lineTables(d.key), ...(e ? { effect: effectText(e) } : {}) });

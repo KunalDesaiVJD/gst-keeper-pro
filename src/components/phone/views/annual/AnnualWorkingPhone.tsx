@@ -196,7 +196,7 @@ const DiffRow: React.FC<{ d: DiffLine; onOpen: () => void }> = ({ d, onOpen }) =
   const text = d.justification?.text?.trim();
   return (
     <ListRow onClick={onOpen} title={d.label}
-      sub={text ? `“${text}”` : `${d.aLabel} − ${d.bLabel}`}
+      sub={text ? `“${text}”` : d.explained && !d.requiresReason ? d.explained.text : `${d.aLabel} − ${d.bLabel}`}
       trailing={<span className="flex flex-col items-end gap-1"><span className="font-semibold">{inr(gapOf(d))}</span><ToneBadge tone={DIFF_TONE[st.kind]}>{st.label}</ToneBadge></span>} />
   );
 };
@@ -288,6 +288,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         { label: d.bLabel, value: figure(d.b), numeric: true },
         { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
+      {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
       {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
       {d.bvp && !desk ? (
@@ -331,6 +332,7 @@ const TablesView: React.FC = () => {
   const hsnTotal = hsn.reduce((s, r) => s + (Number(r.taxable) || 0), 0);
   const target = w.g9.t5.N.t - w.g9.t5.F.t;
   const c5 = w.gstr9c.t5;
+  const c12 = w.gstr9c.t12;
   const n = (x: number) => x.toLocaleString('en-IN', { maximumFractionDigits: 0 });
   return (
     <PhonePage title={tab === 'gstr9' ? 'GSTR-9' : 'GSTR-9C'} back>
@@ -374,6 +376,13 @@ const TablesView: React.FC = () => {
             { label: '5Q As per GSTR-9', value: inr(c5.Q), numeric: true },
             { label: '5R Unreconciled', value: <span className="font-semibold">{inr(c5.R)}</span>, numeric: true },
           ]} note={filedG9 ? 'Ties are read from the filed GSTR-9 pulled from the portal.' : 'Provisional: the filed GSTR-9 is not pulled yet; 5Q shows this working’s GSTR-9.'} />
+          <KeyValueCard title="Table 12 · net ITC" rows={[
+            { label: '12A Books', value: inr(sumTax(c12.A)), numeric: true },
+            { label: '12B Earlier years, claimed now', value: inr(sumTax(c12.B)), numeric: true },
+            { label: '12C To be claimed later', value: inr(sumTax(c12.C)), numeric: true },
+            { label: '12E Claimed in GSTR-9 (7J)', value: inr(sumTax(c12.E)), numeric: true },
+            { label: '12F Unreconciled', value: <span className="font-semibold">{inr(sumTax(c12.F))}</span>, numeric: true },
+          ]} note={w.gstr9c.itc12.on ? `12B is GSTR-9 Table 6A1 and 12C is Table 13.${w.gstr9c.itc12.autoReason ? ` ${w.gstr9c.itc12.autoReason}` : ''}` : undefined} />
           <DeskOnlyNote kind="push" fact="The GSTR-9C JSON for the portal is made on the desktop, from the GSTR-9C step’s Portal JSON tab." />
           <DeskOnlyNote kind="pull" fact={filedG9 ? 'Filed GSTR-9 pulled.' : 'Filed GSTR-9 not pulled yet.'} />
         </>

@@ -109,6 +109,16 @@ export const dutiesLye = (h: FormHead): FigTarget => ({
   label: 'Duties & Taxes › Last year effect',
 });
 
+/** ITC reco › 6A1 (steps/ItcRecoStep.tsx): the preceding FY's ITC claimed this FY. */
+export const itcTable6A1 = (h: FormHead): FigTarget => ({
+  step: 'itc',
+  tab: { itctab: 'working' },
+  table: 'GSTR-9 6A1',
+  row: 't6A1',
+  col: taxCol(h),
+  label: 'ITC reco › 6A1',
+});
+
 /** ITC reco › Tables 12 & 13 · 8C, the typed Table 13 (steps/ItcRecoStep.tsx). */
 export const itcTable13 = (h: FormHead): FigTarget => ({
   step: 'itc',

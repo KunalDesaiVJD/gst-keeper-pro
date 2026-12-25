@@ -59,6 +59,7 @@ import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule86B, type Rule86BResult } from './rule86b';
 import { fmtDay, type InterestLine } from './interest50';
 import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9Additional } from './c9Additional';
+import { hasTable6A1, reason12B, reclaimIn13, table13Text } from './c9Itc12';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
@@ -240,6 +241,11 @@ export interface DiffLine {
    * reason closes it, only the figure. Holds what to fix, shown instead of the reason editor.
    */
   mustTie?: string;
+  /**
+   * 12F only (c9Itc12.ts): the part of the difference the form itself makes (12B), with the reason the working
+   * writes in Table 13. Only `residual` is judged, justified or solved; `diff` stays the form's figure.
+   */
+  explained?: { text: string; residual: ValTax };
   /** requiresReason && (no justification || stale || remarkMissing); a mustTie line: any difference. */
   open: boolean;
   /**
@@ -627,6 +633,10 @@ export interface Workings {
     /** Tables 11 and 16 are filled by the working (false: GSTR-9 only, or locked before C9_AUTO_FROM). */
     addAuto: boolean;
     t12: { A: Tax; B: Tax; C: Tax; D: Tax; E: Tax; F: Tax };
+    /** 12B / 12C follow GSTR-9 Table 6A1 / 13 (false: locked before C9_ITC12_FROM, or an FY whose form has no 6A1). */
+    itc12: { on: boolean; from: { B: 'filed' | 'working'; C: 'filed' | 'working' }; autoReason: string | null; reclaimIn13: Tax | null };
+    /** Table 13 as filed: the working's own reason for 12B, then the typed text. */
+    t13Reasons: string;
     t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax };
     /** The computed value of every "computed unless typed" 9C cell, whether or not it is overridden. */
     defaults: {
@@ -1652,15 +1662,23 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const c9Q = !g9Legacy || C.t9Q === null || C.t9Q === undefined ? c9QDefault : tin(C.t9Q);
   const c9R = subT(c9Q, taxOf(c9P));
 
-  // POSITION: 12E is 7J, which excludes 6A1 (prior-year ITC). 12B therefore defaults to the
-  // last-year effect not already reported in 6A1 — nil when 6A1 follows the last-year effect.
-  const c12Default = { A: taxOf(netItc), B: subT(lye, t6A1), C: t13 };
+  // POSITION (25 Dec 2026, Kunal; c9Itc12.ts): 12B is GSTR-9 Table 6A1 and 12C is Table 13, from the filed GSTR-9
+  // once pulled. 12E (7J) leaves 6A1 out, so 12F carries 12B and Table 13 says why (GSTN FAQ 28). Before, and for
+  // a form with no 6A1, 12B was the last-year effect not already in 6A1.
+  const itc12On = !ctx.c9Itc12Legacy && hasTable6A1(ctx.financialYear);
+  const filed6A1 = itc12On && PF?.t6A1 ? tin(PF.t6A1) : null;
+  const filed13 = itc12On && PF?.t13 ? tin(PF.t13) : null;
+  const c12Default = { A: taxOf(netItc), B: itc12On ? filed6A1 ?? t6A1 : subT(lye, t6A1), C: filed13 ?? t13 };
   const c12A = C.t12A === null || C.t12A === undefined ? c12Default.A : tin(C.t12A);
   const c12B = C.t12B === null || C.t12B === undefined ? c12Default.B : tin(C.t12B);
   const c12C = C.t12C === null || C.t12C === undefined ? c12Default.C : tin(C.t12C);
   const c12D = subT(addT(c12A, c12B), c12C);
   const c12E = pulledItc ?? t7J;
   const c12F = subT(c12E, c12D);
+  // Only a 12B that follows GSTR-9 is explained by itself; a typed-over one is the person's to explain.
+  const c12BAuto = itc12On && (C.t12B === null || C.t12B === undefined);
+  const c13Auto = c12BAuto ? reason12B(c12B, ctx.financialYear) : null;
+  const c12Left = c13Auto ? addT(c12F, c12B) : c12F;
 
   // ------------------------------------------------------------ Notice format
   const N = docs.notice;
@@ -1772,6 +1790,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       direction: string; aLabel: string; bLabel: string; hasTaxable?: boolean; hasTax?: boolean; informational?: boolean; legacyFlip?: boolean;
       /** The form's own reasons box for this line (GSTR-9C) and its table: blank = open. */
       remark?: { table: string; text: string | null | undefined };
+      /** The part of the difference the form itself makes, and the reason the working writes for it (12B in 12F). */
+      explained?: { text: string; residual: ValTax };
       /** The portal checks this line for equality: open on any difference, whatever reason is given. */
       mustTie?: string;
       /** A books-vs-portal line: closes by tie or by a disposition (bvpRule.ts). */
@@ -1852,7 +1872,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       });
       return;
     }
-    const requiresReason = !informational && mag > tol + 1e-9;
+    const left = opts.explained?.residual ?? diff;
+    const requiresReason = !informational && Math.max(hasTax ? maxAbs(left) : 0, hasTaxable ? Math.abs(left.t) : 0) > tol + 1e-9;
     const j = J[key] || null;
     let stale = false;
     if (j && j.diffAt) {
@@ -1861,6 +1882,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       stale = movedBy(subV(diff, at)) > tol + 1e-9;
       // A line whose direction was turned round: a reason recorded against the old sign still fits.
       if (stale && opts.legacyFlip) stale = movedBy(addV(diff, at)) > tol + 1e-9;
+      // Written before 12B was explained by itself: it was a reason for what is left.
+      if (stale && opts.explained) stale = movedBy(subV(left, at)) > tol + 1e-9;
     }
     const hasText = !!j && !!j.text && !!j.text.trim();
     const remarkMissing = requiresReason && opts.remark && !ctx.no9c && !(opts.remark.text ?? '').trim() ? `Table ${opts.remark.table}` : undefined;
@@ -1872,6 +1895,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
       hasTaxable, hasTax, informational, requiresReason,
       justification: j, stale: hasText && stale,
+      ...(opts.explained ? { explained: opts.explained } : {}),
       ...(remarkMissing ? { remarkMissing } : {}),
       ...(remarkDiffers ? { remarkDiffers } : {}),
       open: requiresReason && (!hasText || stale || !!remarkMissing || !!remarkDiffers),
@@ -2264,7 +2288,24 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   });
   push('gstr9c.12F', 'gstr9c', 'GSTR-9C 12F: un-reconciled ITC (E − D)', withT(0, c12E), withT(0, c12D), {
     direction: 'E − D', aLabel: 'Claimed in GSTR-9 (E)', bLabel: 'As per books (D)', remark: { table: '13', text: C.t13Reasons },
+    ...(c13Auto ? { explained: { text: c13Auto, residual: withT(0, c12Left) } } : {}),
   });
+  if (!ctx.no9c && itc12On) {
+    // A typed-over 12B / 12C that no longer says what GSTR-9 reports needs its own reason.
+    ([['B', 'Table 6A1', c12B, c12Default.B, C.t12B], ['C', 'Table 13', c12C, c12Default.C, C.t12C]] as const).forEach(([k, tbl, v, g9v, typed]) => {
+      if (typed === null || typed === undefined) return;
+      push(`gstr9c.12${k}`, 'gstr9c', `GSTR-9C 12${k} (typed) vs GSTR-9 ${tbl}`, withT(0, v), withT(0, g9v), {
+        direction: `12${k} − ${tbl}`, aLabel: `12${k} as typed`, bLabel: `GSTR-9 ${tbl}`,
+      });
+    });
+    // GSTR-9 as filed against the working, as for the figures the portal checks.
+    ([['6A1', 'preceding FY ITC claimed this FY (6A1)', t6A1, filed6A1], ['13', 'ITC availed in the next FY (Table 13)', t13, filed13]] as const).forEach(([k, what, w9, f9]) => {
+      if (!f9) return;
+      push(`gstr9c.g9vsfiled.${k}`, 'gstr9c', `GSTR-9 working vs GSTR-9 as filed: ${what}`, withT(0, w9), withT(0, f9), {
+        direction: 'Working − filed', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed', informational: true,
+      });
+    });
+  }
   // 14T is S − R as the form and the 9C utility read it (it was R − S before 23 Nov 2026; a
   // justification recorded against the old sign still stands, see `legacyFlip`).
   push('gstr9c.14T', 'gstr9c', 'GSTR-9C 14T: un-reconciled ITC by expense head (S − R)', withT(0, c14S), withT(0, taxOf(c14.R)), {
@@ -2497,6 +2538,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       t16: c9Add.t16,
       addAuto: c9Add.on,
       t12: { A: c12A, B: c12B, C: c12C, D: c12D, E: c12E, F: c12F },
+      itc12: {
+        on: itc12On,
+        from: { B: filed6A1 ? 'filed' : 'working', C: filed13 ? 'filed' : 'working' },
+        autoReason: c13Auto,
+        reclaimIn13: itc12On ? reclaimIn13(c12Left, c12C, suspendedNet, tol) : null,
+      },
+      t13Reasons: table13Text(c13Auto, C.t13Reasons),
       t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },
       g9Tie: {
         turnover: t5QDefault, paid: c9QDefault, taxable: t7Default.F, itc: c12E,
@@ -2592,6 +2640,7 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   if (d.open && d.remarkDiffers && !d.stale) return { kind: 'open', label: `${d.remarkDiffers} differ` };
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
   if (text) return { kind: 'justified', label: 'Justified' };
+  if (d.explained && !d.informational) return { kind: 'justified', label: 'Explained by 12B' };
   if (mag < 0.005) return { kind: 'matched', label: 'Matched' };
   if (d.informational) return { kind: 'info', label: 'For information' };
   return { kind: 'within', label: `Within ₹${tolerance}` };

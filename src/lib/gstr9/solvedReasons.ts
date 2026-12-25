@@ -26,7 +26,7 @@ const TAX = ['i', 'c', 's', 'x'] as const;
 const ALL = ['t', ...TAX] as const;
 const EPS = 1e-9;
 
-type Line = Pick<DiffLine, 'diff' | 'hasTax' | 'hasTaxable'>;
+type Line = Pick<DiffLine, 'diff' | 'hasTax' | 'hasTaxable' | 'explained'>;
 
 const magOf = (v: Partial<ValTax>, line: Pick<Line, 'hasTax' | 'hasTaxable'>): number => Math.max(
   line.hasTax ? Math.max(...TAX.map((h) => Math.abs(Number(v[h]) || 0))) : 0,
@@ -34,7 +34,7 @@ const magOf = (v: Partial<ValTax>, line: Pick<Line, 'hasTax' | 'hasTaxable'>): n
 );
 
 /** The line's own difference is nil or within the tolerance on every head that counts. */
-export const isSolved = (line: Line, tolerance: number): boolean => magOf(line.diff, line) <= tolerance + EPS;
+export const isSolved = (line: Line, tolerance: number): boolean => magOf(line.explained?.residual ?? line.diff, line) <= tolerance + EPS;
 
 /** The reason's effect stands in Table 10, 11, 12 or 13: the table, else null. */
 export function heldByEffect(j: Pick<Justification, 'effect'> | null | undefined): string | null {

@@ -595,8 +595,9 @@ screen where it applies.
     working; the sheet has no cell for it.
 19. **GSTR-9C defaults.** Table 7B–7D1 default to the *net* Part B figure
     of each nature (credit notes included), as filed in Table 5. Table 12B
-    (ITC booked in earlier years, claimed this year) defaults to the Last
-    Year Effect less 6A1. Table 9 groups each ledger by its stated rate
+    (ITC booked in earlier years, claimed this year) is GSTR-9 Table 6A1 and
+    12C is Table 13 (§32; before 25 Dec 2026 12B was the Last Year Effect
+    less 6A1). Table 9 groups each ledger by its stated rate
     when that is a standard slab, else by the nearest slab to the stated
     (or, untyped, implied) rate. Each default can be overridden on the
     9C step.
@@ -1816,3 +1817,29 @@ Outward reco › Previous FY supplies, books then exceeded GSTR-9 by it, and no 
   tax paid for the earlier year ("Portal tax higher, nothing due"). An entry with no tax cannot be tested so.
 - No role, database or export layout changes; exports print the reason as they do every other. The phone offers it too.
 - Check: `node scripts/verify-gstr9-prev-fy-supplies.mjs`.
+
+## 32. GSTR-9C 12B and 12C are GSTR-9 Tables 6A1 and 13 (25 Dec 2026)
+
+Kunal: "Clause-12B & 12C of 9C has to be tallied logically with GSTR-09 reporting", fetched automatically from the
+respective working. Code `src/lib/gstr9/c9Itc12.ts`.
+
+- **Source.** 12B = Table 6A1 (preceding FY's ITC claimed this FY). 12C = Table 13 (this FY's ITC availed in the next).
+  Both are the filed GSTR-9's once it is pulled (`table6.itc_otr`, Table 10 section `itc_availd`), as 12E is; else the
+  working's. A figure the pull does not hold falls back to the working's. Filed against working is shown for information
+  (`gstr9c.g9vsfiled.6A1`, `.13`).
+- **12F carries 12B by the form's design.** 7J leaves 6A1 out from FY 2024-25 and the year's books ITC (12A) does not
+  hold it, so A + B − C is above E by 12B. GSTN FAQ 28 on GSTR-9 / 9C for FY 2024-25 (consolidated 17 Dec 2025) says so
+  and asks for the reason in Table 13. That is why 12B was kept nil before: it hid the figure to make 12F nil.
+- **The reason writes itself.** The working puts the reason for 12B in Table 13 (screen, PDF, Excel, portal JSON); the
+  12F line shows the form's figure and reads "Explained by 12B". Only the rest of 12F (`DiffLine.explained.residual`)
+  is judged against the tolerance, needs a person's reason, or counts as solved (§28).
+- **Not forced.** 12A may already hold earlier-year ITC where the client booked it this year (GSTN FAQ 31 leaves 12A to
+  12C to the client's accounting). Then the rest of 12F shows it, and 12B is typed over.
+- **Reclaims.** Table 13 also holds ITC reversed this FY and reclaimed in the next (FAQ 9), while 12A is after
+  reversals, so 12C takes it off twice. The card points to the amount that may be this; it changes no figure.
+- **Typing over** keeps the duty Type over source figures. A typed 12B / 12C that differs from GSTR-9 is its own line
+  (`gstr9c.12B`, `gstr9c.12C`) and needs a reason; a typed 12B gets no automatic reason.
+- **Locked workings.** Locked before `C9_ITC12_FROM`: as before, while locked. An FY before 2024-25 (no 6A1 on the form)
+  keeps the earlier 12B. Prepared and verified workings follow the new rule.
+- The phone shows Table 12 and the automatic reason. No database change.
+- Check: `node scripts/verify-gstr9c-t12-tie.mjs`.
