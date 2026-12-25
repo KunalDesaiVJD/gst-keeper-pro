@@ -596,7 +596,7 @@ screen where it applies.
 19. **GSTR-9C defaults.** Table 7B–7D1 default to the *net* Part B figure
     of each nature (credit notes included), as filed in Table 5. Table 12B
     (ITC booked in earlier years, claimed this year) is GSTR-9 Table 6A1 and
-    12C is Table 13 (§32; before 25 Dec 2026 12B was the Last Year Effect
+    12C is Table 13 less Table 12 (§32; before 25 Dec 2026 12B was the Last Year Effect
     less 6A1). Table 9 groups each ledger by its stated rate
     when that is a standard slab, else by the nearest slab to the stated
     (or, untyped, implied) rate. Each default can be overridden on the
@@ -1818,15 +1818,21 @@ Outward reco › Previous FY supplies, books then exceeded GSTR-9 by it, and no 
 - No role, database or export layout changes; exports print the reason as they do every other. The phone offers it too.
 - Check: `node scripts/verify-gstr9-prev-fy-supplies.mjs`.
 
-## 32. GSTR-9C 12B and 12C are GSTR-9 Tables 6A1 and 13 (25 Dec 2026)
+## 32. GSTR-9C 12B is GSTR-9 Table 6A1, 12C is Table 13 less Table 12 (25 Dec 2026)
 
 Kunal: "Clause-12B & 12C of 9C has to be tallied logically with GSTR-09 reporting", fetched automatically from the
 respective working. Code `src/lib/gstr9/c9Itc12.ts`.
 
-- **Source.** 12B = Table 6A1 (preceding FY's ITC claimed this FY). 12C = Table 13 (this FY's ITC availed in the next).
-  Both are the filed GSTR-9's once it is pulled (`table6.itc_otr`, Table 10 section `itc_availd`), as 12E is; else the
+- **Source.** 12B = Table 6A1 (preceding FY's ITC claimed this FY). 12C = Table 13 (this FY's ITC availed in the next)
+  less Table 12 (this FY's ITC reversed in the next).
+  They are the filed GSTR-9's once it is pulled (`table6.itc_otr`, Table 10 section `itc_availd` and `itc_rvsl`, these two together or not at all), as 12E is; else the
   working's. A figure the pull does not hold falls back to the working's. Filed against working is shown for information
-  (`gstr9c.g9vsfiled.6A1`, `.13`).
+  (`gstr9c.g9vsfiled.6A1`, `.13`, `.12`).
+- **Why Table 12 is netted** (Kunal, 25 Dec 2026, on REVTI INFRA: "its net effect of claimed & reversal of gstr-09").
+  ITC claimed this FY above the books and reversed in the next FY is in 7J but not in 12A, so 12F would show it though
+  GSTR-9 Table 12 reports it. 12C may be negative; the 9C utility takes it. Table 12 stays what the next FY's GSTR-3B
+  reversed: ITC to be paid by DRC-03 is never in it, so it stays in 12F with its reason. Where the client's books of
+  this year still hold the ITC reversed next year, 12F shows the reversal and 12C is typed over.
 - **12F carries 12B by the form's design.** 7J leaves 6A1 out from FY 2024-25 and the year's books ITC (12A) does not
   hold it, so A + B − C is above E by 12B. GSTN FAQ 28 on GSTR-9 / 9C for FY 2024-25 (consolidated 17 Dec 2025) says so
   and asks for the reason in Table 13. That is why 12B was kept nil before: it hid the figure to make 12F nil.

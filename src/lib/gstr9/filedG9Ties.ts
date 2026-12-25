@@ -55,8 +55,10 @@ export interface FiledG9Ties {
   itc: Tax | null;
   /** 6A1 as filed (preceding FY's ITC claimed this FY), per head: GSTR-9C 12B. Not a portal check. */
   t6A1?: Tax | null;
-  /** Table 13 as filed (this FY's ITC availed in the next FY), per head: GSTR-9C 12C. Not a portal check. */
+  /** Table 13 as filed (this FY's ITC availed in the next FY), per head: GSTR-9C 12C with Table 12. Not a portal check. */
   t13?: Tax | null;
+  /** Table 12 as filed (this FY's ITC reversed in the next FY), per head: taken off Table 13 for 12C. */
+  t12?: Tax | null;
   /** The parts of the filed return each figure is made of, as read (for the cell's title). */
   parts: { t4N: number | null; t4G: number | null; t4G1: number | null; t5N: number | null; t10: number | null; t11: number | null; paid9: Tax | null; paid14: Tax | null };
   /** The tables that could not be read, by their form name ("Table 10"), for the Pull prompt. */
@@ -214,13 +216,13 @@ function filedTable6A1(summary: unknown): Tax | null {
   return isObj(t6) && isObj(t6.itc_otr) ? roundTax(ptax(t6.itc_otr)) : null;
 }
 
-/** Table 13 as filed: `itc_availd` in the portal's Tables 10 to 13 section; a left-out row is unread, not nil. */
-function filedTable13(secs: Obj | null): Tax | null {
+/** Table 12 (`itc_rvsl`) or 13 (`itc_availd`) as filed, in the portal's Tables 10 to 13 section; a left-out row is unread, not nil. */
+function filedTable12or13(secs: Obj | null, row: 'itc_rvsl' | 'itc_availd'): Tax | null {
   const st = stateOf(secs, 'table10');
   if (st === 'none') return zTax();
   if (st !== 'ok') return null;
   const t = secs!.table10 as Obj;
-  return isObj(t.itc_availd) ? roundTax(ptax(t.itc_availd)) : null;
+  return isObj(t[row]) ? roundTax(ptax(t[row])) : null;
 }
 
 /** Table 7's reversal rows 7A to 7H as the portal names them (7H "other" is a list). */
@@ -253,7 +255,8 @@ export function filedG9Ties(row: FiledG9Row | null | undefined, financialYear: s
     paid: p9 && p14 ? roundTax(addTax(p9, p14)) : null,
     itc: t7J ? roundTax(t7J) : null,
     t6A1: filedTable6A1(summary),
-    t13: filedTable13(secs),
+    t13: filedTable12or13(secs, 'itc_availd'),
+    t12: filedTable12or13(secs, 'itc_rvsl'),
     parts: {
       t4N: t4 ? r2(t4.N) : null, t4G: t4 ? r2(t4.G) : null, t4G1: t4 ? r2(t4.G1) : null, t5N: t5N !== null ? r2(t5N) : null,
       t10: t10 ? r2(t10.t10) : null, t11: t10 ? r2(t10.t11) : null, paid9: p9 ? roundTax(p9) : null, paid14: p14 ? roundTax(p14) : null,

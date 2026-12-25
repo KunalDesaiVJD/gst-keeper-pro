@@ -31,7 +31,7 @@ const T12_LINK: Record<'A' | 'B' | 'C', (h: FormHead) => FigTarget> = { A: purch
 const T12_SOURCE: Record<'A' | 'B' | 'C', { short: string; title: string }> = {
   A: { short: 'Books net ITC', title: 'Net ITC as per books — PL-INPUT row 79 (P&L ITC − suspended ITC − other adjustments + RCM)' },
   B: { short: 'GSTR-9 6A1', title: 'GSTR-9 Table 6A1: ITC of the preceding FY claimed in this FY’s GSTR-3B (ITC reco, from the Last Year Effect on Duties & Taxes unless typed)' },
-  C: { short: 'GSTR-9 Table 13', title: 'GSTR-9 Table 13: ITC of this FY availed in the next FY (ITC reco)' },
+  C: { short: 'GSTR-9 Table 13 − 12', title: 'GSTR-9 Table 13 (ITC of this FY availed in the next FY) less Table 12 (ITC of this FY reversed in the next FY), both on ITC reco' },
 };
 
 /** 12B on a working locked before 25 Dec 2026, or an FY whose GSTR-9 has no 6A1. */
@@ -129,9 +129,10 @@ export const Table12Card: React.FC = () => {
       <FormGrid label="GSTR-9C Table 12" lines={t12Lines} heads={TAX_HEADS} labelWidth={320} />
       <Note tone="position">
         {I.on
-          ? '12B is GSTR-9 Table 6A1 and 12C is GSTR-9 Table 13, from the filed GSTR-9 once it is pulled. Table 7J leaves 6A1 out, so 12B shows up in 12F: its reason is written in Table 13 by itself, and only the rest of 12F needs yours.'
+          ? '12B is GSTR-9 Table 6A1 and 12C is GSTR-9 Table 13 less Table 12 (claimed next year, net of what was reversed next year), from the filed GSTR-9 once it is pulled. Table 7J leaves 6A1 out, so 12B shows up in 12F: its reason is written in Table 13 by itself, and only the rest of 12F needs yours.'
           : '12B is the Last Year Effect less 6A1 and 12C is GSTR-9 Table 13.'}
       </Note>
+      {I.net12C && <Note tone="info">12C here: {I.net12C}.</Note>}
       {I.reclaimIn13 && (
         <Note tone="info">
           Check 12C: {headsText(I.reclaimIn13)} of Table 13 may be ITC suspended this year and reclaimed next year. 12A is already after that reversal, so 12C takes it off again and 12F rises by it.

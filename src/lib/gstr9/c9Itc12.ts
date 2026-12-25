@@ -2,7 +2,11 @@
 // "12B & 12C of 9C has to be tallied logically with GSTR-09 reporting", fetched from the respective working).
 //
 //   12B  ITC booked in earlier FYs, claimed in this FY   = GSTR-9 Table 6A1 (preceding FY's ITC claimed this FY)
-//   12C  ITC booked in this FY, to be claimed later      = GSTR-9 Table 13 (this FY's ITC availed in the next FY)
+//   12C  ITC booked in this FY, to be claimed later      = GSTR-9 Table 13 less Table 12: this FY's ITC availed in
+//        the next FY, net of this FY's ITC reversed in the next FY. ITC claimed this FY above the books and reversed
+//        next year stands in 7J but not in 12A, so without Table 12 it would sit in 12F though GSTR-9 already reports
+//        it (Kunal, 25 Dec 2026: "its net effect of claimed & reversal of gstr-09"). Negative when Table 12 is more;
+//        the 9C utility takes negatives.
 //
 // Both come from the filed GSTR-9 once it is pulled (as 12E does), else from the working's GSTR-9.
 //
@@ -31,6 +35,12 @@ const HEADS = ['i', 'c', 's', 'x'] as const;
 const NAME = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 const amount = (v: number) => v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const headsWords = (t: Tax) => HEADS.filter((h) => Math.abs(t[h]) >= 0.005).map((h) => `${NAME[h]} ${amount(t[h])}`).join(', ');
+
+/** What 12C nets, in words; null when Table 12 is nil (12C is then Table 13 alone). */
+export function net12CText(t13: Tax, t12: Tax): string | null {
+  const less = headsWords(t12);
+  return less ? `GSTR-9 Table 13 (${headsWords(t13) || 'nil'}) less Table 12 (${less})` : null;
+}
 
 /** The Table 13 reason for the part of 12F that is 12B, in the characters the 9C utility takes; null when 12B is nil. */
 export function reason12B(t: Tax, financialYear: string): string | null {
