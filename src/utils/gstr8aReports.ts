@@ -10,6 +10,8 @@
 // extension 0.18.0 and read here, eightAPull.ts) and the GSTR-9 system figures
 // (GSTR9_CALC) when pulled. The only write is the 8A upload.
 // Positions: docs/GSTR8A_RECO_POSITIONS.md.
+import { ownFigures } from '@/lib/heldReturns';
+import { shortOf2A } from '@/lib/pullState';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import { compareVersions } from '@/lib/extensionVersion';
@@ -70,7 +72,7 @@ async function loadYear(clientId: string, fy: string): Promise<YearRows> {
   ]);
   if (main.error) throw main.error;
   if (extra.error) throw extra.error;
-  const all = [...(main.data || []), ...(extra.data || [])];
+  const all = await ownFigures(clientId, [...(main.data || []), ...(extra.data || [])]);
   const rows: StatementRow[] = all
     .filter((r) => SOURCE_OF[r.return_type])
     .map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: pulledAtOf(r) }));
@@ -223,7 +225,7 @@ function planFy2a2bJobs({ fys, rows, calcPulled, today, extVersion, missingOnly 
         if (!isDue(s, p, today)) continue;
         const m = statementFromRow(findRow(rows, s, p), s, p).meta;
         if (m.state === 'not_generated') { if (s === '2B') recheck.push(p); continue; }
-        if (m.state !== 'ready' || m.suspectEmpty || m.summaryOnly) ask(p, s);
+        if (m.state !== 'ready' || m.suspectEmpty || m.summaryOnly || shortOf2A(m)) ask(p, s);
       }
     }
   }

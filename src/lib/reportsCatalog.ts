@@ -564,7 +564,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'ledger-register',
     periodScope: 'fy',
-    pull: { mode: 'revrclm_pull', needsMonth: true, plan: planOncePerFy('revrclm_pull', 'Credit Reversal and Re-claimed Statement') },
+    pull: { mode: 'revrclm_pull', needsMonth: true, plan: planOncePerFy('revrclm_pull', 'Credit Reversal and Re-claimed Statement', 'credit_reversal') },
     build: ({ clientId, month }) => buildCreditReversalReclaimStatement(clientId!, month),
   },
   {
@@ -577,7 +577,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'ledger-register',
     periodScope: 'fy',
-    pull: { mode: 'rcmliab_pull', needsMonth: true, plan: planOncePerFy('rcmliab_pull', 'RCM Liability/ITC Statement') },
+    pull: { mode: 'rcmliab_pull', needsMonth: true, plan: planOncePerFy('rcmliab_pull', 'RCM Liability/ITC Statement', 'rcm_statement') },
     build: ({ clientId, month }) => buildRcmLedgerPerClient(clientId!, month),
   },
   {

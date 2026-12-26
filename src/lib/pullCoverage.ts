@@ -12,8 +12,10 @@ import { supabase } from '@/integrations/supabase/client';
 import type { PullJob, PullPlan, ReportDefinition } from '@/lib/reportRegistry';
 import type { ReportPullStamp } from '@/utils/allClientsReports';
 import { fyMonthsForKey } from '@/utils/allClientsReports';
-import { fyMonthsUpTo, hollowGstr1, oneMonthPerFy, panSiblings } from '@/lib/reportPullPlans';
+import { fyMonthsUpTo, oneMonthPerFy, panSiblings } from '@/lib/reportPullPlans';
 import { compareVersions } from '@/lib/extensionVersion';
+import { classifyGstr1Json, classifyHeld, type HeldVerdict } from '@/lib/pullState';
+import { areaStatus, classifyArea, GSTR1_JSON_COLS, gstr1JsonProbe, heldRows, rawTable as raw, readAll, yearKey, type PullArea } from '@/lib/heldReturns';
 
 /** Every source a report can read from a portal pull. */
 export type PullSourceKey =
@@ -103,53 +105,11 @@ export interface PullCoverage {
 
 type Got = { state: ReportPullStamp['state']; pulledAt: string | null; triedAt?: string | null; note?: string | null };
 
-const FAILED_RE = /^(PULL FAILED|NOT FILED|NOT GENERATED|NOT FOUND)/i;
-const usableObj = (v: unknown) => !!v && typeof v === 'object' && Object.keys(v as object).length > 0;
 const later = (a: string | null | undefined, b: string | null | undefined) => (a && (!b || Date.parse(a) > Date.parse(b)) ? a : b ?? null);
 
-type FiledRow = { client_id: string; period_month: string; return_type: string; status: string | null; updated_at: string | null; pulled_at?: string | null; fc?: unknown; fc2?: unknown; first?: unknown; first2?: unknown; complete?: boolean | null; fj?: string | null; src?: string | null; secs?: Record<string, { problem?: string } | null> | null };
-
-
-/** A GSTR-1 row's status while the portal was still preparing its file (extension 0.21.3 writes the time asked). */
-export const PREPARING_RE = /^PENDING/i;
-type Q = { in: (c: string, v: string[]) => Q; eq: (c: string, v: string) => Q } & PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>;
-const raw = (table: string) => supabase.from(table as 'gst_filed_returns') as unknown as { select: (cols: string) => Q };
-
-/** gst_filed_returns rows of these types, with only their pull record (never the figures). */
-async function filedRows(clientIds: string[], periods: string[], types: string[], extra = ''): Promise<FiledRow[]> {
-  if (!clientIds.length || !periods.length) return [];
-  const base = 'client_id, period_month, return_type, status, updated_at';
-  // `ok`: the summary has figures. The 2B's file count and first document tell a large 2B saved as its summary only.
-  const cols = `${base}, pulled_at, fc:summary->>fc, fc2:summary->data->>fc, first:summary->docdata->b2b->0->>ctin, first2:summary->data->docdata->b2b->0->>ctin${extra}`;
-  let res = await raw('gst_filed_returns').select(cols).in('client_id', clientIds).in('return_type', types).in('period_month', periods);
-  if (res.error && /pulled_at/.test(res.error.message)) {
-    // The pulled_at column is not on this database yet: the time of the last write stands in.
-    res = await raw('gst_filed_returns').select(`${base}, fc:summary->>fc, fc2:summary->data->>fc, first:summary->docdata->b2b->0->>ctin, first2:summary->data->docdata->b2b->0->>ctin${extra}`)
-      .in('client_id', clientIds).in('return_type', types).in('period_month', periods);
-  }
-  if (res.error) throw new Error(res.error.message);
-  return (res.data || []) as FiledRow[];
-}
-
-function fromFiled(r: FiledRow | undefined, opts: { json?: boolean; partial2B?: boolean } = {}): Got {
-  if (!r) return { state: 'missing', pulledAt: null };
-  const failed = FAILED_RE.test(r.status || '');
-  // pulled_at (20261130120000) is the last pull that brought figures; before that column, the last write that did not fail.
-  const good = opts.json ? (r.fj ?? null) : 'pulled_at' in r ? (r.pulled_at ?? null) : (failed ? null : r.updated_at);
-  if (!good) {
-    // The portal was still preparing the month's file at the last Pull: missing, and said so.
-    const preparing = opts.json && PREPARING_RE.test(r.status || '');
-    return { state: failed ? 'failed' : 'missing', pulledAt: null, triedAt: r.updated_at, note: failed ? r.status : preparing ? `Last Pull: ${(r.status || '').replace(/^PENDING:\s*/i, '')}` : null };
-  }
-  if (opts.json && hollowGstr1(r.src, r.secs)) return { state: 'missing', pulledAt: null, triedAt: good, note: 'The last pull saved no section of this month (the portal answered with web pages); Pull again.' };
-  const tried = r.updated_at && Date.parse(r.updated_at) - Date.parse(good) > 60_000 && failed ? r.updated_at : null;
-  if (opts.json && r.complete === false) return { state: 'partial', pulledAt: good, triedAt: tried, note: 'Some GSTR-1 sections came short in the last pull.' };
-  if (opts.partial2B) {
-    const fc = Number(r.fc ?? r.fc2);
-    if (Number.isFinite(fc) && fc > 0 && !r.first && !r.first2) return { state: 'partial', pulledAt: good, triedAt: tried, note: `Large 2B saved as its summary only (${fc} files); documents not read.` };
-  }
-  return { state: 'saved', pulledAt: good, triedAt: tried, note: tried ? r.status : null };
-}
+/** pullState.ts's verdict as a stamp: 'incomplete' is the stamps' `partial`. */
+const STAMP: Record<HeldVerdict['state'], Got['state']> = { complete: 'saved', incomplete: 'partial', failed: 'failed', none: 'missing' };
+const got = (v: HeldVerdict): Got => ({ state: STAMP[v.state], pulledAt: v.pulledAt, triedAt: v.triedAt, note: v.reason });
 
 const RETURN_TYPE: Partial<Record<PullSourceKey, string>> = { gstr3b: 'GSTR3B', gstr1: 'GSTR1', gstr2a: 'GSTR2A', gstr2b: 'GSTR2B' };
 
@@ -159,21 +119,15 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
   const k = (c: string, p: string) => `${c}|${p}`;
   const rt = RETURN_TYPE[key];
   if (rt) {
-    const rows = await filedRows(clientIds, periods, [rt]);
-    for (const r of rows) out.set(k(r.client_id, r.period_month), fromFiled(r, { partial2B: key === 'gstr2b' }));
+    for (const r of await heldRows(clientIds, periods, [rt])) out.set(k(r.clientId, r.period), got(classifyHeld(r.probe)));
     return out;
   }
   if (key === 'gstr1json') {
-    const rows = await filedRows(clientIds, periods, ['GSTR1'], ', fj:full_json_pulled_at, complete:full_json->_gstk->complete, src:full_json->_gstk->>source, secs:full_json->_gstk->sections');
-    for (const r of rows) {
-      const g = fromFiled({ ...r, complete: r.complete === null || r.complete === undefined ? null : String(r.complete) === 'true' }, { json: true });
-      out.set(k(r.client_id, r.period_month), g);
-    }
+    for (const r of await heldRows(clientIds, periods, ['GSTR1'], GSTR1_JSON_COLS)) out.set(k(r.clientId, r.period), got(classifyGstr1Json(gstr1JsonProbe(r))));
     return out;
   }
   if (key === 'gstr9_8a' || key === 'gstr9_calc') {
-    const rows = await filedRows(clientIds, periods, [key === 'gstr9_8a' ? 'GSTR9_8A' : 'GSTR9_CALC']);
-    for (const r of rows) out.set(k(r.client_id, r.period_month), fromFiled(r));
+    for (const r of await heldRows(clientIds, periods, [key === 'gstr9_8a' ? 'GSTR9_8A' : 'GSTR9_CALC'])) out.set(k(r.clientId, r.period), got(classifyHeld(r.probe)));
     return out;
   }
   if (key === 'einvoice') {
@@ -191,42 +145,57 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
     }
     return out;
   }
+  // A ledger or statement: its rows, and its last pull's result (gst_pull_status) where the database has it.
+  type Held = { at: string | null; failedNote: string | null; failedAt: string | null };
+  const entries = async (table: string, keyCol: string, clientFilter: (q: ReturnType<ReturnType<typeof raw>['select']>) => ReturnType<ReturnType<typeof raw>['select']>) => {
+    const res = await readAll(() => clientFilter(raw(table).select(`client_id, ${keyCol}, description, pulled_at, created_at`).in('client_id', clientIds)));
+    if (res.error) throw new Error(res.error.message);
+    const held = new Map<string, Held>();
+    for (const r of res.data) {
+      const kk = k(String(r.client_id), yearKey(String(r[keyCol] ?? '')));
+      const cur = held.get(kk) ?? { at: null, failedNote: null, failedAt: null };
+      const at = (r.pulled_at || r.created_at) as string | null;
+      const d = String(r.description || '');
+      if (d.startsWith('PULL FAILED')) { cur.failedNote = d; cur.failedAt = later(at, cur.failedAt); } else cur.at = later(at, cur.at);
+      held.set(kk, cur);
+    }
+    return held;
+  };
   if (key === 'credit_ledger' || key === 'liability_ledger' || key === 'cash_ledger') {
     const table = key === 'credit_ledger' ? 'gst_credit_ledger_transactions' : key === 'liability_ledger' ? 'gst_liability_ledger_entries' : 'gst_cash_ledger_entries';
-    const res = await raw(table).select('client_id, period_month, description, pulled_at, created_at').in('client_id', clientIds).in('period_month', periods);
-    if (res.error) throw new Error(res.error.message);
-    for (const r of (res.data || []) as { client_id: string; period_month: string; description: string | null; pulled_at: string | null; created_at: string | null }[]) {
-      const kk = k(r.client_id, r.period_month);
-      const at = r.pulled_at || r.created_at;
-      const failed = String(r.description || '').startsWith('PULL FAILED');
-      const cur = out.get(kk);
-      if (failed) { if (!cur) out.set(kk, { state: 'failed', pulledAt: null, triedAt: at, note: r.description }); continue; }
-      out.set(kk, { state: 'saved', pulledAt: later(at, cur?.pulledAt ?? null) });
+    const [held, tried] = await Promise.all([entries(table, 'period_month', (q) => q.in('period_month', periods)), areaStatus(key, clientIds)]);
+    for (const c of clientIds) for (const p of periods) {
+      const kk = k(c, p);
+      if (held.has(kk) || tried.has(kk)) out.set(kk, got(classifyArea(tried.get(kk), held.get(kk))));
     }
     return out;
   }
   if (key === 'revrclm' || key === 'rcmliab') {
-    const table = key === 'revrclm' ? 'gst_credit_reversal_reclaim_entries' : 'gst_rcm_liability_itc_entries';
-    // Kept per FY: `periods` here are one month per FY; the FY label is the key's period.
-    const fys = [...new Set(periods.map((p) => fyOf(p).replace(/^FY /, '')))];
-    const res = await raw(table).select('client_id, financial_year, pulled_at, created_at').in('client_id', clientIds);
-    if (res.error) throw new Error(res.error.message);
-    for (const r of (res.data || []) as { client_id: string; financial_year: string | null; pulled_at: string | null; created_at: string | null }[]) {
-      const fy = String(r.financial_year || '');
-      const p = periods.find((pp) => { const lab = fyOf(pp).replace(/^FY /, ''); return fy === lab || fy.replace(/^(\d{4})-(\d{4})$/, (_, a, b) => `${a}-${String(b).slice(-2)}`) === lab; });
-      if (!p || !fys.length) continue;
-      const kk = k(r.client_id, p);
-      out.set(kk, { state: 'saved', pulledAt: later(r.pulled_at || r.created_at, out.get(kk)?.pulledAt ?? null) });
+    // Kept per FY: `periods` here are one month per FY.
+    const [held, tried] = await Promise.all([
+      entries(key === 'revrclm' ? 'gst_credit_reversal_reclaim_entries' : 'gst_rcm_liability_itc_entries', 'financial_year', (q) => q),
+      areaStatus(key === 'revrclm' ? 'credit_reversal' : 'rcm_statement', clientIds),
+    ]);
+    for (const c of clientIds) for (const p of periods) {
+      const kk = k(c, yearKey(fyOf(p)));
+      if (held.has(kk) || tried.has(kk)) out.set(k(c, p), got(classifyArea(tried.get(kk), held.get(kk))));
     }
     return out;
   }
   // Not kept by period: the client's last pull of the section, under the period key ''.
-  const lifetime = async (table: string) => {
-    const res = await raw(table).select('client_id, pulled_at').in('client_id', clientIds);
+  const lifetime = async (table: string, area: PullArea | null) => {
+    const [res, tried] = await Promise.all([
+      readAll(() => raw(table).select('client_id, pulled_at').in('client_id', clientIds)),
+      area ? areaStatus(area, clientIds) : Promise.resolve(new Map<string, never>()),
+    ]);
     if (res.error) throw new Error(res.error.message);
-    for (const r of (res.data || []) as { client_id: string; pulled_at: string | null }[]) {
-      const kk = k(r.client_id, '');
-      out.set(kk, { state: 'saved', pulledAt: later(r.pulled_at, out.get(kk)?.pulledAt ?? null) });
+    const held = new Map<string, Held>();
+    for (const r of res.data) held.set(String(r.client_id), { at: later(r.pulled_at as string | null, held.get(String(r.client_id))?.at ?? null), failedNote: null, failedAt: null });
+    for (const c of clientIds) {
+      // Whole-history pulls: whatever period key the pull wrote, the latest try speaks for the client.
+      const last = [...tried.entries()].filter(([kk]) => kk.startsWith(`${c}|`)).map(([, v]) => v)
+        .sort((a, b) => String(b.lastAttemptAt ?? '').localeCompare(String(a.lastAttemptAt ?? '')))[0];
+      if (held.has(c) || last) out.set(k(c, ''), got(classifyArea(last, held.get(c))));
     }
   };
   if (key === 'notices') {
@@ -240,19 +209,23 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
     }
     return out;
   }
-  if (key === 'refunds') { await lifetime('gst_refund_applications'); return out; }
-  if (key === 'drc03') { await lifetime('gst_drc03_filings'); return out; }
-  if (key === 'profile') { await lifetime('gst_taxpayer_profile'); return out; }
-  if (key === 'challans') { await lifetime('gst_challans'); return out; }
+  if (key === 'refunds') { await lifetime('gst_refund_applications', 'refunds'); return out; }
+  if (key === 'drc03') { await lifetime('gst_drc03_filings', 'drc03'); return out; }
+  if (key === 'profile') { await lifetime('gst_taxpayer_profile', null); return out; }
+  if (key === 'challans') { await lifetime('gst_challans', 'challans'); return out; }
   if (key === 'vendor_lookups') {
-    const { data, error } = await supabase.from('vendor_lookup_runs').select('client_id, fy, kind, status, requested_at, finished_at, stop_reason')
+    const { data, error } = await supabase.from('vendor_lookup_runs').select('client_id, fy, kind, status, requested_at, heartbeat_at, finished_at, stop_reason')
       .in('client_id', clientIds).order('requested_at', { ascending: false }).limit(50);
     if (error) throw error;
     for (const r of data || []) {
       const kk = k(r.client_id, '');
       if (out.has(kk)) continue;
       const done = r.status === 'done' || r.status === 'finished' || r.status === 'completed';
-      out.set(kk, done
+      // Open and silent for half an hour: the extension's tab was closed or lost.
+      const silent = !done && !r.finished_at && /^(planned|started|running)$/.test(r.status) && Date.now() - Date.parse(r.heartbeat_at || r.requested_at) > 30 * 60_000;
+      out.set(kk, silent
+        ? { state: 'failed', pulledAt: null, triedAt: r.heartbeat_at || r.requested_at, note: 'The last run stopped without a word from the extension; Pull again.' }
+        : done
         ? { state: 'saved', pulledAt: r.finished_at || r.requested_at }
         : { state: r.status === 'refused' || r.status === 'failed' || r.status === 'stalled' ? 'failed' : 'partial', pulledAt: null, triedAt: r.requested_at, note: `Last run ${r.status}${r.stop_reason ? `: ${r.stop_reason}` : ''}` });
     }

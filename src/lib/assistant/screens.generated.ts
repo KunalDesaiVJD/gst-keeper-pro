@@ -306,7 +306,8 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
      "Save",
      "Email bills not in books",
      "Download the Excel",
-     "Same as filed"
+     "Same as filed",
+     "Try again"
     ]
    }
   ]

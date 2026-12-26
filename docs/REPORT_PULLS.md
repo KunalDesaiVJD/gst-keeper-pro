@@ -25,14 +25,27 @@
 
 | Source | Where it is read from |
 |---|---|
-| Filed returns | `gst_filed_returns.pulled_at`. A 2B saved as its summary only counts as partial. |
+| Filed returns | `gst_filed_returns.pulled_at`, judged whole or not by `src/lib/pullState.ts` (below) |
 | GSTR-1 JSON | `full_json_pulled_at`, with `_gstk.complete`. |
 | E-invoice details | `einvoice_pulls` |
-| Ledgers | `pulled_at` |
+| Ledgers, year statements, challans, refunds, DRC-03 | `gst_pull_status` where the database has it (how the last pull ended), else the rows' own `pulled_at` |
 | Year statements | by FY |
 | Notices | `client_sync_status` |
 | Refunds, DRC-03, profile, challans | latest `pulled_at` |
 | Vendor lookups | `vendor_lookup_runs` |
+
+**Pulled or incomplete: one rule (26 Dec 2026).** `src/lib/pullState.ts` (pure, `node --experimental-strip-types scripts/verify-pull-state.mjs`) judges every held return; `src/lib/heldReturns.ts` reads what it needs (never the documents). The dialog, "Fetch only what is missing", the strip on screen and the Excel / PDF Data pulls section all use it:
+
+| Verdict | When |
+|---|---|
+| Complete | every part the pull should bring is held |
+| Incomplete, with the reason | a 2A with suppliers whose invoices, notes or amendments were not read, or without its notes; a large 2B saved as its summary only, or with some files missing; a GSTR-3B pulled as a draft; a GSTR-1 file with sections missing or still being prepared again; figures held whose latest pull failed (`last_error`, or `PULL FAILED` in the status) |
+| Failed | the last pull ended in an error and nothing is held; filed on the portal but no figures came; **the figures are of another GSTIN** (`foreignGstin`) |
+| Not pulled | never pulled, not filed, or not generated (said in words) |
+
+- Incomplete and failed months are asked for again by the next Pull, and the note names them. A pull is always started by a person, so a month the portal cannot give is not asked in a loop.
+- A 2A whose amendment sections (0.21.12) the portal refused is still complete, with a note: those sections are not confirmed live.
+- **Another GSTIN's figures.** On 25 Dec 2026 two clients' 2A and 2B were pulled while the portal was signed in as another client (16 months of 2B). The 2B states its GSTIN, so `ownFigures()` takes such a 2B out of the 2A vs 2B, 8A, Vendor Risk and Reply figures, and it is asked again. A 2A states no GSTIN: it cannot be told, so pull it again with the 2B.
 
 **A new add to a report's Pull** must declare `pull.reads` when it reads more than its mode, so the confirmation and the stamps list every source.
 

@@ -3,6 +3,7 @@
 // table for the whole range of months (never a round trip per month). A table
 // the app cannot read (an optional statement) is noted, not fatal; the
 // returns themselves (gst_filed_returns) must be readable.
+import { ownFigures } from '@/lib/heldReturns';
 import { supabase } from '@/integrations/supabase/client';
 import { istToday } from '@/lib/noticeFacts';
 import { pnum } from '@/lib/gstr9/portalParser';
@@ -199,7 +200,7 @@ export async function loadPortalData(clientId: string, needs: ReturnType<typeof 
     byFy.set(d.fy, w);
   }
   return {
-    filed: (((filed as { data: unknown }).data ?? []) as Obj[]).map(toFiled),
+    filed: await ownFigures(clientId, (((filed as { data: unknown }).data ?? []) as Obj[]).map(toFiled)),
     gstr9: gstr9 ?? [],
     filingStatus,
     reclaims,

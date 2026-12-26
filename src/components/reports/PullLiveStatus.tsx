@@ -34,6 +34,9 @@ function stateOf(cells: CoverageCell[], startedAt: number): { state: MonthState;
   const tried = cells.filter((c) => after(c.triedAt, startedAt));
   const failed = tried.find((c) => c.state === 'failed');
   if (failed) return { state: 'failed', text: failed.note || 'Failed' };
+  // An older file is held, and this Pull has not brought the new one: say how its own try stands.
+  const over = tried.find((c) => c.state === 'partial' && !after(c.pulledAt, startedAt));
+  if (over) return { state: /still preparing/i.test(over.note || '') ? 'preparing' : 'failed', text: over.note || 'The earlier pull is kept' };
   const prep = tried.find((c) => /^Last Pull:/i.test(c.note || ''));
   if (prep) return { state: 'preparing', text: (prep.note || '').replace(/^Last Pull:\s*/i, '') };
   return { state: 'waiting', text: 'Not reached yet' };

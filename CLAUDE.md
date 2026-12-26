@@ -210,6 +210,8 @@ Prior months (§13, `20261021100000`): a month is prior once its GSTR-3B, its qu
 "Email bills not in books" (Import 2B header, §11) mails the client its open Not in Books list as an
 Excel working paper via `email_outbox` (`attachments`, `cc_email`) and `send-gst-email` v5 (`src/lib/billsNotInBooksMail.ts`).
 
+Import 2B is compared with the portal's pulled 2B document by document (26 Dec 2026, §16 of the doc, `src/lib/twobPortalCheck.ts`), on Import 2B and before the GSTR-3B push: a warning, never a stop; run `node scripts/verify-twob-portal-check.mjs`. Whether a held return is whole is one rule for every Pull and export (`src/lib/pullState.ts`, `docs/REPORT_PULLS.md`): incomplete, failed or another GSTIN's figures are asked again.
+
 GSTR-3B Table 3.1 / 3.2 from GSTR-1: which row a document goes to (SEZ SEWP/SEWOP, exports and their notes 3.1(b); R, DE, CBW, B2C 3.1(a)) is decided only in `src/lib/gstr1/supplyKind.ts`; total liability is 3.1(a) + (b) + (d) everywhere; amendments are flagged, never folded. Read `docs/GSTR3B_OUTWARD_POSITIONS.md` and run `node scripts/verify-gstr3b-outward.mjs` after any change there.
 
 ## GSTR-2A vs GSTR-2B reconciliation (Reports Hub)

@@ -40,7 +40,7 @@ export interface PullConfirmDialogProps {
   onConfirm: (plan: PullPlan, choice: PullChoice) => void;
 }
 
-const STATE_WORDS: Record<CoverageCell['state'], string> = { saved: 'Pulled', partial: 'Partly pulled', failed: 'Last pull failed', missing: 'Not pulled' };
+const STATE_WORDS: Record<CoverageCell['state'], string> = { saved: 'Pulled', partial: 'Incomplete', failed: 'Last pull failed', missing: 'Not pulled' };
 const STATE_TONE: Record<CoverageCell['state'], string> = {
   saved: 'bg-emerald-50 text-emerald-800 ring-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:ring-emerald-900',
   partial: 'bg-amber-50 text-amber-900 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900',
@@ -55,6 +55,9 @@ const Cell: React.FC<{ c: CoverageCell | undefined }> = ({ c }) => {
       <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset', STATE_TONE[c.state])}>{STATE_WORDS[c.state]}</span>
       {c.pulledAt && <span className="text-[10px] tabular-nums text-muted-foreground">{formatPulledAt(c.pulledAt)}</span>}
       {!c.pulledAt && c.triedAt && <span className="text-[10px] tabular-nums text-muted-foreground">tried {formatPulledAt(c.triedAt)}</span>}
+      {(c.state === 'partial' || c.state === 'failed' || (c.state === 'missing' && c.note)) && c.note && (
+        <span className={cn('max-w-[16rem] text-[10px] leading-snug', c.state === 'partial' ? 'text-amber-800 dark:text-amber-300' : c.state === 'failed' ? 'text-red-700 dark:text-red-300' : 'text-muted-foreground')}>{c.note}</span>
+      )}
       {c.pulledAt && c.triedAt && <span className="text-[10px] tabular-nums text-red-700 dark:text-red-300">failed again {formatPulledAt(c.triedAt)}</span>}
     </div>
   );

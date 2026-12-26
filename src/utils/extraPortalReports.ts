@@ -128,7 +128,7 @@ export const buildChallanSummaryReport = async (clientId: string): Promise<Repor
   if (error) throw error;
   const rows = data || [];
   if (rows.length === 0) {
-    throw new Error(`No challans on record for ${client.name}. This report has no automated portal pull yet — enter records directly, or check back once the extension's Challan Summary pull is verified against the real portal.`);
+    throw new Error(`No challans on record for ${client.name}. Click Pull to fetch them from the portal; when the last pull found none, there are none to show.`);
   }
 
   let tot = 0;

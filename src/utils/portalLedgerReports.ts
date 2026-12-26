@@ -4,9 +4,8 @@
 // gst_credit_ledger_transactions, populated by extending the already-proven
 // handleLedger extension flow (see content.js — readLedgerRows() was
 // already scraping every row, just not persisting it). Liability Ledger and
-// Cash Ledger read tables that exist but have NO automated pull yet — same
-// "schema + report first, unverified portal page later" reasoning as the
-// Notice/Refund/DRC-03 batch.
+// Cash Ledger are pulled too (reportPullPlans.ts); how each pull ended is in
+// gst_pull_status, where the database has it.
 //
 // Each covers a financial year of monthly pulls, so the rows are put in the
 // ledger's own order by ./ledgerOrder (month by month, each month's Opening

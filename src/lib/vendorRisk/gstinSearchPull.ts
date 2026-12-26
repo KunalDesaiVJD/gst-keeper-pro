@@ -23,6 +23,8 @@
 // rides on the job as run_id, and the extension updates it as it goes), or a
 // 'refused' row when the extension is missing or too old, so a Pull that
 // never started still leaves a trace the report shows.
+import { ownFigures } from '@/lib/heldReturns';
+import { shortOf2A } from '@/lib/pullState';
 import { supabase } from '@/integrations/supabase/client';
 import type { PullJob, PullPlan, PullRun } from '@/lib/reportRegistry';
 import { fyMonthsForKey } from '@/utils/allClientsReports';
@@ -158,7 +160,8 @@ const fyMonthsOf = (periods: string[]): string[] =>
 
 /**
  * The FY's GSTR-2A / 2B months the report reads that are due and not usable
- * (not pulled, failed, or pulled empty when it should hold documents), as one
+ * (not pulled, failed, pulled empty when it should hold documents, or held with
+ * a gap: suppliers of the 2A skipped, a large 2B without its documents), as one
  * gstr2a2b_pull (0.13.0 and later) or one pull per return; the same reading
  * of a stored month as the report's (statementFromRow). A 2B the portal did
  * not generate is not asked again.
@@ -171,14 +174,14 @@ export async function planVendorStatements(clientId: string, months: string[], e
     .in('return_type', ['GSTR2A', 'GSTR2B'])
     .in('period_month', months);
   if (error) throw error;
-  const rows: StatementRow[] = (data || []).map((r) => ({ source: r.return_type === 'GSTR2A' ? '2A' : '2B', period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
+  const rows: StatementRow[] = (await ownFigures(clientId, data || [])).map((r) => ({ source: r.return_type === 'GSTR2A' ? '2A' : '2B', period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
   const want = new Map<string, ('2A' | '2B')[]>();
   for (const p of months) {
     for (const s of ['2A', '2B'] as const) {
       if (!isDue(s, p, today)) continue;
       const m = statementFromRow(findRow(rows, s, p), s, p).meta;
       if (m.state === 'not_generated') continue;
-      if (m.state !== 'ready' || m.suspectEmpty) want.set(p, [...(want.get(p) ?? []), s]);
+      if (m.state !== 'ready' || m.suspectEmpty || m.summaryOnly || shortOf2A(m)) want.set(p, [...(want.get(p) ?? []), s]);
     }
   }
   const sorted = [...want.keys()].sort((a, b) => pIdx(a) - pIdx(b));

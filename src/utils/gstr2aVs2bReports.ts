@@ -5,6 +5,8 @@
 // pulled, to confirm the reasons that depend on them; Pull fetches whatever of
 // these is missing. Nothing here writes to the database.
 // Positions: docs/GSTR2A_2B_RECO_POSITIONS.md.
+import { ownFigures } from '@/lib/heldReturns';
+import { shortOf2A } from '@/lib/pullState';
 import { supabase } from '@/integrations/supabase/client';
 import { compareVersions } from '@/lib/extensionVersion';
 import { addMonths, due2BDate, istToday, monthLabel } from '@/lib/itcReco/dates';
@@ -35,7 +37,7 @@ async function loadRows(clientId: string, periods: string[], sources: ('2A' | '2
     .in('return_type', sources.map((s) => RETURN_TYPE[s]))
     .in('period_month', periods));
   if (error) throw error;
-  return (data || []).map((r) => ({
+  return (await ownFigures(clientId, data || [])).map((r) => ({
     source: SOURCE_OF[r.return_type],
     period: r.period_month,
     status: r.status,
@@ -81,7 +83,7 @@ const byPeriod = (a: string, b: string) => {
 
 /**
  * For each selected month M: the 2A of M when not usable (missing, failed, an
- * old extension's empty pull) or stale (older than the 2B, or than 15 days); the
+ * old extension's empty pull, or a pull that skipped suppliers) or stale (older than the 2B, or than 15 days); the
  * 2B of M and the next 2B (M+1; a quarterly 2B: M+3) once due and not usable;
  * the 2A of each earlier month M's 2B points to, and of the quarter's months for
  * a quarterly 2B. A 2B the portal did not generate is asked again only when
@@ -95,13 +97,13 @@ export function planPullJobs({ periods, rows, today, extVersion }: PlanInput): P
   const ask = (p: string, s: '2A' | '2B') => want.set(p, new Set([...(want.get(p) ?? []), s]));
   const state = (s: '2A' | '2B', p: string) => statementFromRow(findRow(rows, s, p), s, p);
   const isDue = (p: string) => today >= due2BDate(p);
-  const usable2A = (p: string) => { const a = state('2A', p).meta; return a.state === 'ready' && !a.suspectEmpty; };
+  const usable2A = (p: string) => { const a = state('2A', p).meta; return a.state === 'ready' && !a.suspectEmpty && !shortOf2A(a); };
   const recheck = new Set<string>();
   const want2B = (p: string) => {
     if (!isDue(p)) return;
     const st = state('2B', p).meta.state;
     if (st === 'not_generated') recheck.add(p);
-    else if (st !== 'ready') ask(p, '2B');
+    else if (st !== 'ready' || state('2B', p).meta.summaryOnly) ask(p, '2B');
   };
   for (const m of periods) {
     const a = state('2A', m).meta;

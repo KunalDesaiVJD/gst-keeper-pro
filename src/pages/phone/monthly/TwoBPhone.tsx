@@ -36,6 +36,9 @@ import { useLiveChanges } from '@/lib/live/useLive';
 import { GSTR3B_GATE_TABLES } from '@/lib/gstr3bLive';
 import { ChooseClient, HeadsGrid, Pill, dayLabel, figure, rupee, usePhoneClient, whenLabel, type Tone } from './common';
 
+import { TwobPortalCheckPhone } from '@/components/reco/TwobPortalCheckCard';
+import { useTwobPortalCheck } from '@/lib/useTwobPortalCheck';
+
 export type TwoBView = 'import' | 'reco' | 'suspended';
 
 const IMPORT_RUNNING_MSG = 'This month is being imported, posted, saved or deleted. Wait for that to finish, then try again.';
@@ -99,6 +102,8 @@ const ImportView: React.FC<{ clientId: string; month: string }> = ({ clientId, m
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [expenseFor, setExpenseFor] = useState<Pending2B | null>(null);
   const [loadKey, setLoadKey] = useState(`${clientId}|${month}`);
+
+  const portalCheck = useTwobPortalCheck(docs ? clientId : null, month);
 
   const seq = useRef(0);
   const load = useCallback(async (quiet = false) => {
@@ -210,6 +215,7 @@ const ImportView: React.FC<{ clientId: string; month: string }> = ({ clientId, m
             <KpiTile label="Counted in ITC summary, 5.1 less 5.3" value={rupee(total)}
               sub={`${docs.length} documents${lastImport ? ` · imported ${whenLabel(lastImport)}` : ''}`} />
             {counted ? <HeadsGrid heads={counted} /> : null}
+            <TwobPortalCheckPhone state={portalCheck} quiet />
             <ListGroup label="By treatment">
               {byAction.map((a) => (
                 <ListRow key={a.action} onClick={() => { setActionFilter(a.action); setTab('documents'); }}

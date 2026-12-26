@@ -50,7 +50,7 @@ export function formatPulledDate(iso: string | null | undefined): string {
 /** A pull state in words. */
 export const PULL_STATE_LABEL: Record<ReportPullStamp['state'], string> = {
   saved: 'Pulled',
-  partial: 'Partial',
+  partial: 'Incomplete',
   failed: 'Failed',
   missing: 'Not pulled',
 };
@@ -174,7 +174,7 @@ export function pullSummaryLine(s: SourcePullSummary): string {
     if (s.total === 1 && !withWho) parts.push(s.stamps[0].periodLabel);
     else parts.push(`${s.held} of ${s.total} ${s.unit === 'months' && s.total === 1 ? 'month' : s.unit === 'years' && s.total === 1 ? 'year' : s.unit}${across}`);
   }
-  if (s.partial.length) parts.push(`${s.partial.length} partial (${listOf(s.partial, withWho)})`);
+  if (s.partial.length) parts.push(`${s.partial.length} incomplete (${listOf(s.partial, withWho)}${s.partial.length === 1 && s.partial[0].note ? `: ${s.partial[0].note.replace(/\.$/, '')}` : ''})`);
   const lone = s.total === 1 && !withWho;
   if (s.failed.length && !lone) parts.push(`${s.failed.length} failed (${listOf(s.failed, withWho)})`);
   if (s.missing.length && !lone) parts.push(`${s.missing.length} not pulled (${listOf(s.missing, withWho)})`);
@@ -251,7 +251,7 @@ export function pullsSheet(stamps: ReportPullStamp[]): ReportSheet {
     toneColumn: headers.indexOf('Status'),
     notes: [
       ...pullSummaryLines(stamps),
-      'Times are India Standard Time. "Last pulled" is the last pull from the portal that brought figures; "Last try" a later attempt that did not.',
+      '"Incomplete" means figures are held but some are missing or may be out of date: the Note says which, and Fetch missing asks for the month again. Times are India Standard Time. "Last pulled" is the last pull from the portal that brought figures; "Last try" a later attempt that did not.',
     ],
   };
 }
