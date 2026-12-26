@@ -2,6 +2,17 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-26 — 0.21.13: a failed pull never takes away figures held (v0.21.13)
+
+- **Ledgers, challans, credit reversal and RCM statements are replaced in one database call** (`portal_pull_replace`, `20261226210000_portal_pull_safe.sql`): the rows of before go only when the new ones are saved. An answer that is an error in the portal's own words (HTTP 200 included) or an empty answer the portal did not call "no data" saves nothing, and its reason is kept in `gst_pull_status` (`recordPullFailure`). On a database without the migration the pull works as before, without the new columns, and a failure still writes nothing.
+- **More is kept of each row:** credit ledger cess, entry date, reference and balance; cash and liability ledger return period and tax, interest, late fee, penalty and other per head (`heads`); refund `source_ledger` and `sanctioned_amount`.
+- **A failed GSTR-1 / 2A / 2B / 3B month keeps the figures held** (`last_error`, `last_error_at`); a portal or server error is never written as "Not filed" or "Not generated", and a save the database refused is never reported as saved.
+- **"Filed" needs proof** (the portal's own filed status for the return); without it the figures are saved as "Figures pulled (filing not confirmed)".
+- **GSTR-2A suppliers that did not answer are asked again**, two rounds; those still missing are named on the row.
+- **A large GSTR-2B (summary only, `fc`)**: besides the known part requests, the pull learns from the requests the portal's own page makes (`inject.js` keeps their shape, not their content) and presses the page's own details download once as a last resort. **Not proven live**: what was tried and seen is on the row (`_gstk.tried`, `seen`, `hints`).
+- GSTR-1 files in several parts are joined whole, sections that are objects included; a challan window that fails is asked again; a client marked "login failed" is cleared by its next good login.
+- Tests: `32-pull-keeps-data` new; `14`, `15`, `16`, `17`, `24`, `31-gstr1-json-collect` updated.
+
 ## 2026-12-26 — 0.21.12: the GSTR-2A pull also reads the amendments (v0.21.12)
 
 - **Amended invoices (B2BA) and amended credit / debit notes (CDNA, else CDNRA) are read** after the invoices and notes, the same way: the supplier list (`gstr2a/ctin`), then each supplier (`gstr2a/b2ba`, `gstr2a/cdna`). They are saved as `summary.b2ba` and `summary.cdna` and named in `_meta.sections`, which the 2A vs 2B report already compares. No earlier version ever asked for them.

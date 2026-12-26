@@ -81,3 +81,17 @@ SBL-GJ stopped at Nov 2025 when its session dropped (11 Dec 2026). It looked lik
   got no answer at all (every section a web page, as live since 4 Dec 2026); such a record saved before is
   counted as not held (`hollowGstr1`), so Fetch missing asks for it again.
 - Test: `extension/test/31-gstr1-json-collect.test.mjs`.
+
+## A failed pull keeps what is held (extension 0.21.13, `20261226210000`, 26 Dec 2026)
+
+- **One door for list areas.** `portal_pull_replace(p_area, p_client_id, p_period, p_rows, p_error)` replaces a
+  client's rows of one area and period in one transaction (credit, cash and liability ledger, challans, credit
+  reversal, RCM statement). With `p_error` it changes no row and only records the failure.
+- **`gst_pull_status`** holds, per client, area and period: `ok`, `last_ok_at`, `last_attempt_at`, `error`,
+  `rows_saved`. A report must read it to tell "nothing on the portal" from "not pulled" or "last pull failed".
+- **`gst_filed_returns`** (GSTR-1, 2A, 2B, 3B): the trigger `gst_filed_returns_z_keep_good` refuses to let a failed
+  or empty answer replace figures; the failure goes to `last_error` / `last_error_at`, and `pulled_at` stays the
+  last pull that brought figures.
+- **Status `Figures pulled (filing not confirmed)`**: the figures came, but the portal's filed status did not.
+  It is never to be read as Filed.
+- Tests: `extension/test/32-pull-keeps-data.test.mjs`, `supabase/tests/full_schema/test_99_portal_pull_safe.sql`.

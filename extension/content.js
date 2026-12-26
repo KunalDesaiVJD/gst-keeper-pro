@@ -441,22 +441,23 @@
       if (job.mode === 'filing') { try { await GSTKdb.focusTab(); } catch (e) { /* non-fatal */ } }
       banner('Session kept dropping for ' + cur.creds.name + ' — moving on.', '#dc2626');
       job.pqFail = 'The portal session kept dropping on ' + job.step + (job.period ? ' (' + job.period + ')' : '') + '.'; // 0.20.0
-      // Leave a trace in the table itself (delete-then-insert, so a later
-      // successful pull overwrites it) — this job's tab is usually not being
-      // watched live, so a silent give-up here would look identical to "ran
-      // fine, portal just had nothing to report."
-      if (job.step === 'liabilityledger') await writeLedgerFailureRow(GSTKdb.replaceLiabilityLedgerEntries, cur, job, 'session kept dropping (bounced to login/error page 3x) while reading the Liability Register');
-      else if (job.step === 'cashledger') await writeLedgerFailureRow(GSTKdb.replaceCashLedgerEntries, cur, job, 'session kept dropping (bounced to login/error page 3x) while reading the Cash Ledger');
+      // Leave a trace (the pull's own status row) — this job's tab is usually not
+      // being watched live, so a silent give-up here would look identical to "ran
+      // fine, portal just had nothing to report." 0.21.13: never over the rows held.
+      if (job.step === 'liabilityledger') await notePullFailure(job, cur, 'liability_ledger', job.period, 'session kept dropping (bounced to login/error page 3x) while reading the Liability Register');
+      else if (job.step === 'cashledger') await notePullFailure(job, cur, 'cash_ledger', job.period, 'session kept dropping (bounced to login/error page 3x) while reading the Cash Ledger');
       else if (job.step === 'notices') {
         try { await GSTKdb.logClientSync(cur.clientId, 'notices', 'failed', 'PULL FAILED: session kept dropping (bounced to login/error page 3x)'); } catch (e2) { /* diagnostic only */ }
         try { await GSTKdb.logStep(job.runId, cur.clientId, 'notices', 'failed', 'portal_error', 'Session kept dropping (bounced to login/error page 3x).'); } catch (e2) { /* diagnostic only */ }
         await logSyncAttempt(job, cur, 'failed', 'Session kept dropping (bounced to login/error page 3x) while reading Notices & Orders.');
       } else if (job.step === 'refunds') {
         try { await GSTKdb.logClientSync(cur.clientId, 'refunds', 'failed', 'PULL FAILED: session kept dropping (bounced to login/error page 3x)'); } catch (e2) { /* diagnostic only */ }
+        await notePullFailure(job, cur, 'refunds', 'all', 'session kept dropping (bounced to login/error page 3x) while reading Refunds');
       } else if (job.step === 'drc03') {
         try { await GSTKdb.logClientSync(cur.clientId, 'drc03', 'failed', 'PULL FAILED: session kept dropping (bounced to login/error page 3x)'); } catch (e2) { /* diagnostic only */ }
+        await notePullFailure(job, cur, 'drc03', 'all', 'session kept dropping (bounced to login/error page 3x) while reading DRC-03');
       } else if (job.step === 'challans') {
-        try { await GSTKdb.replaceChallans(cur.clientId, [{ client_id: cur.clientId, status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Challan Summary' }]); } catch (e2) { /* diagnostic only */ }
+        await notePullFailure(job, cur, 'challans', 'all', 'session kept dropping (bounced to login/error page 3x) while reading the Challan Summary');
       } else if (job.step === 'gstr3b_pull') {
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-3B', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'gstr9_pull') {
@@ -482,7 +483,7 @@
       } else if (job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull') {
         try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading GSTR-2B', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
       } else if (job.step === 'creditledgertxn') {
-        try { await GSTKdb.replaceCreditLedgerTxns(cur.clientId, job.period, [{ client_id: cur.clientId, period_month: job.period, is_debit: false, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading Credit Ledger' }]); } catch (e2) { /* diagnostic only */ }
+        await notePullFailure(job, cur, 'credit_ledger', job.period, 'session kept dropping (bounced to login/error page 3x) while reading the Credit Ledger');
       } else if (job.step === 'gstr1_json_pull') {
         // 0.21.3: a year's Pull (job.g1j) marks every month not yet saved in advance(), never one it saved.
         if (!job.g1j) { try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the filed GSTR-1 JSON', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ } }
@@ -493,10 +494,10 @@
         await g1aRecordFailure(job, cur, 'session kept dropping (bounced to login/error page 3x) while reading GSTR-1A');
       } else if (job.step === 'revrclm_pull') {
         const fy = (fyRangeForPull(job.period) || {}).fy || job.period;
-        try { await GSTKdb.replaceCreditReversalReclaimEntries(cur.clientId, fy, [{ client_id: cur.clientId, financial_year: fy, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the Credit Reversal and Re-claimed Statement' }]); } catch (e2) { /* diagnostic only */ }
+        await notePullFailure(job, cur, 'credit_reversal', fy, 'session kept dropping (bounced to login/error page 3x) while reading the Credit Reversal and Re-claimed Statement');
       } else if (job.step === 'rcmliab_pull') {
         const fy = (fyRangeForPull(job.period) || {}).fy || job.period;
-        try { await GSTKdb.replaceRcmLiabilityItcEntries(cur.clientId, fy, [{ client_id: cur.clientId, financial_year: fy, description: 'PULL FAILED: session kept dropping (bounced to login/error page 3x) while reading the RCM Liability/ITC Statement' }]); } catch (e2) { /* diagnostic only */ }
+        await notePullFailure(job, cur, 'rcm_statement', fy, 'session kept dropping (bounced to login/error page 3x) while reading the RCM Liability/ITC Statement');
       }
       // 'taxpayerprofile' has no diagnostic row: it's a single-row upsert
       // per client, so a failed pull just leaves any prior good data as-is
@@ -992,6 +993,8 @@
       // 0.8.1: the portal took this password: any earlier refusal is over.
       try { await GSTKdb.pwRefusalClear(cur.clientId); } catch (e) { /* only a later skip would notice */ }
       try { await GSTKdb.loginIssueSet(cur.clientId, null, null); } catch (e) { /* older database */ }
+      // 0.21.13: a failed login on record is over too (only a failure was ever logged).
+      try { await GSTKdb.loginOk(cur.clientId, ledgerJob(job) ? job.runId : null); } catch (e) { /* a status line only */ }
       try { await GSTKdb.clearCaptchaNotice(); } catch (e) { /* optional */ }
       if (job.mode === 'returnpdf') {
         banner('Logged in — fetching the return + PDF…' + progress);
@@ -3863,6 +3866,7 @@
       // The ledger grid is the one whose rows carry a Debit/Credit transaction type.
       if (!dataRows.some((tr) => /\b(debit|credit)\b/i.test(tr.textContent || ''))) continue;
       const out = [];
+      out.unread = 0; // 0.21.13: entry rows whose figures could not be read
       for (const tr of dataRows) {
         const text = tr.textContent || '';
         if (/opening\s*balance|closing\s*balance/i.test(text)) continue;
@@ -3876,17 +3880,21 @@
         for (let i = tds.length - 1; i >= 0; i--) {
           const raw = clean(tds[i]);
           if (isNum(raw)) run.unshift(Number(raw));
+          else if (raw === '-') run.unshift(0); // 0.21.13: a dash is a nil head, not the end of the figures
           else if (run.length) break;
         }
-        if (run.length < 6 || run.length % 2 !== 0) continue; // need equal amount + balance blocks
+        while (run.length && run.length % 2 !== 0 && clean(tds[tds.length - 1]) === '-') run.pop(); // a dash after the figures
+        if (run.length < 6 || run.length % 2 !== 0) { out.unread += 1; continue; } // need equal amount + balance blocks
         const amt = run.slice(0, run.length / 2); // [IGST, CGST, SGST, Cess, (Total)]
+        const balBlock = run.slice(run.length / 2);
+        const balance = balBlock.length >= 5 ? balBlock[4] : balBlock.reduce((a, x) => a + x, 0);
         // 0.18.7: the row's own date and Tax Period ("Sep-26"), so a return's
         // set-off is found by the period it pays, not by the day it was filed.
         const cells = tds.map((td) => (td.textContent || '').trim());
         const date = cells.find((c) => /^\d{2}\/\d{2}\/\d{4}$/.test(c)) || null;
         const taxPeriod = cells.find((c) => /^[A-Za-z]{3}-\d{2}$/.test(c)) || null;
         const ref = cells.find((c) => /^[A-Z]{2}\d{6,}[A-Z0-9]*$/.test(c)) || null;
-        out.push({ isDebit, text, igst: amt[0] || 0, cgst: amt[1] || 0, sgst: amt[2] || 0, date, taxPeriod, ref });
+        out.push({ isDebit, text, igst: amt[0] || 0, cgst: amt[1] || 0, sgst: amt[2] || 0, cess: amt[3] || 0, balance, date, taxPeriod, ref });
       }
       return out;
     }
@@ -3939,8 +3947,9 @@
   async function readAllLedgerRows() {
     const seen = new Set();
     const all = [];
-    const keyOf = (r) => [r.date, r.ref, r.taxPeriod, r.text.replace(/\s+/g, ' ').trim(), r.igst, r.cgst, r.sgst].join('|');
-    const take = (rows) => { for (const r of rows) { const k = keyOf(r); if (!seen.has(k)) { seen.add(k); all.push(r); } } };
+    const keyOf = (r) => [r.date, r.ref, r.taxPeriod, r.text.replace(/\s+/g, ' ').trim(), r.igst, r.cgst, r.sgst, r.cess, r.balance].join('|');
+    let unread = 0;
+    const take = (rows) => { unread += rows.unread || 0; for (const r of rows) { const k = keyOf(r); if (!seen.has(k)) { seen.add(k); all.push(r); } } };
     const pagerLink = (n) => $$('ul.pagination a, .pagination a').find((a) => (a.textContent || '').trim() === String(n));
     take(readLedgerRows());
     for (let page = 2; page <= 40; page++) {
@@ -3955,7 +3964,72 @@
     }
     const first = pagerLink(1);
     if (first) { first.click(); await sleep(400); }
+    all.unread = unread;
     return all;
+  }
+
+  // 0.21.13: the credit ledger's rows as they are saved, and the save itself.
+  // Returns '' or why nothing was saved (the rows held then stay).
+  async function saveCreditLedgerRows(job, cur, rows, unread) {
+    if (unread) {
+      const why = unread + ' ledger row(s) could not be read (their figures were not in the usual columns)';
+      await notePullFailure(job, cur, 'credit_ledger', job.period, why);
+      return why;
+    }
+    return savePullRows(job, cur, 'credit_ledger', job.period, () => GSTKdb.replaceCreditLedgerTxns(cur.clientId, job.period, rows.map((r) => ({
+      client_id: cur.clientId, period_month: job.period,
+      is_debit: r.isDebit, description: r.text, igst: r.igst, cgst: r.cgst, sgst: r.sgst, cess: r.cess || 0,
+      entry_date: r.date ? ddmmyyyyToIso(r.date) : null, reference_no: r.ref || null, balance: r.balance == null ? null : r.balance,
+    }))));
+  }
+
+  // 0.21.13: a pull that brought nothing, or could not be saved, is written to
+  // gst_pull_status and fails the job; the rows held are never touched. A
+  // database without that table keeps its rows all the same.
+  async function notePullFailure(job, cur, area, period, reason) {
+    const why = String(reason || 'unknown error').slice(0, 500);
+    if (job) job.pqFail = area.replace(/_/g, ' ') + (period && period !== 'all' ? ' ' + period : '') + ': ' + why;
+    try { await GSTKdb.recordPullFailure(area, cur.clientId, period, why); } catch (e) { /* a note only: nothing was overwritten */ }
+  }
+  // Runs a save. '' when saved, else what the database said (noted as above).
+  async function savePullRows(job, cur, area, period, save) {
+    try { await save(); return ''; } catch (e) {
+      const why = 'read, but not saved: ' + ((e && e.message) || 'unknown error');
+      await notePullFailure(job, cur, area, period, why);
+      return why;
+    }
+  }
+  // The same for a gst_filed_returns row: '' when saved, else the reason, and the job fails.
+  async function saveFiledReturn(job, cur, returnType, patchObj) {
+    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, returnType, patchObj); return ''; } catch (e) {
+      const why = (e && e.message) || 'unknown error';
+      if (job) job.pqFail = returnType + ' ' + job.period + ': read, but not saved: ' + why;
+      return why;
+    }
+  }
+  // What the portal's JSON answer says went wrong, in its own words ('' when it says nothing).
+  function portalWords(j) {
+    if (!j || typeof j !== 'object') return '';
+    const e = j.error || j.errors || null;
+    const parts = [e && typeof e === 'object' ? [e.errorCode || e.error_cd || e.code, e.detailMessage || e.detail_message || e.message || e.desc].filter(Boolean).join(' ') : e,
+      j.message, j.msg, j.errorMessage, j.errorMsg, j.status_desc].filter((x) => typeof x === 'string' && x.trim());
+    const t = parts[0] || (e ? JSON.stringify(e) : '');
+    return String(t).replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+  function saysNoData(words) {
+    return ledgerSaysNoRecords(words) || /\bno\s+(?:\w+\s+)?(?:records?|data|transactions?|invoices?|documents?|details?|challans?)\b|\bnot\s+found\b/i.test(String(words || ''));
+  }
+  // The transaction list of a ledger / statement answer. An answer without one
+  // is an empty list only when the portal says there is nothing; anything else
+  // (an error in a 200 answer, a shape not known) throws, so it is never saved
+  // as an empty ledger.
+  function transactionsOf(json, api) {
+    const root = json && Array.isArray(json.tr) ? json : json && json.data && typeof json.data === 'object' ? json.data : json;
+    if (root && Array.isArray(root.tr)) return root.tr;
+    const words = portalWords(json);
+    if (words && saysNoData(words)) return [];
+    const keys = json && typeof json === 'object' ? Object.keys(json).slice(0, 12).join(', ') : typeof json;
+    throw new Error(words ? 'the portal answered: ' + words : 'no transaction list in the answer of ' + api + ' (it holds: ' + (keys || 'nothing') + ')');
   }
 
   // 0.16.0: whether the ledger page says the range has nothing in it ("No
@@ -4003,6 +4077,7 @@
     if (!(await waitFor('#sumlg_frdt', 20000))) {
       banner('Ledger form did not load — moving on.' + progress, '#f59e0b');
       await reportRecoPullFailed(job, cur, 'receivable', 'The credit ledger form did not load.');
+      await notePullFailure(job, cur, 'credit_ledger', job.period, 'the credit ledger form did not load');
       job.step = 'reversal';
       await setJob(job);
       location.href = 'https://return.gst.gov.in/returns/auth/ledger/revreclaimdetledger';
@@ -4026,6 +4101,7 @@
     if (!per.ok) {
       banner('Credit ledger: could not load ' + per.from + ' – ' + per.to + ' (' + per.why + '). Skipped so a wrong period is not saved.', '#dc2626');
       await reportRecoPullFailed(job, cur, 'receivable', 'Could not load ' + per.from + ' to ' + per.to + ': ' + per.why + '.');
+      await notePullFailure(job, cur, 'credit_ledger', job.period, 'could not load ' + per.from + ' to ' + per.to + ' (' + per.why + ')');
       await sleep(2000);
       job.step = 'reversal';
       await setJob(job);
@@ -4048,15 +4124,9 @@
     const monthTail = '/' + String(job.period).split('/')[0].padStart(2, '0') + '/' + String(job.period).split('/')[1];
     const monthRows = ledgerRows.filter((r) => !r.date || r.date.endsWith(monthTail));
     // Persist every row (not just the utilised/DRC-03 totals above) for the
-    // "Credit Ledger" full-detail report. Best-effort — a failure here must
-    // not block the GST Receivable Reco write below, which the rest of this
-    // handler already depends on.
-    try {
-      await GSTKdb.replaceCreditLedgerTxns(cur.clientId, job.period, monthRows.map((r) => ({
-        client_id: cur.clientId, period_month: job.period,
-        is_debit: r.isDebit, description: r.text, igst: r.igst, cgst: r.cgst, sgst: r.sgst,
-      })));
-    } catch (e) { /* non-fatal — the reco write below is what actually matters */ }
+    // "Credit Ledger" full-detail report. A failure here must not block the
+    // GST Receivable Reco write below, but it is said (0.21.13).
+    const txnProblem = await saveCreditLedgerRows(job, cur, monthRows, ledgerRows.unread);
     debugPanel([
       'STEP: Electronic Credit ledger  (' + location.pathname + ')',
       'requested period : ' + per.from + ' – ' + per.to,
@@ -4064,6 +4134,7 @@
       'OPENING row cells: ' + (bal && bal.raw ? JSON.stringify(bal.raw) : '(NO Opening Balance data row found)'),
       'parsed opening   : IGST=' + (bal ? bal.igst : '?') + '  CGST=' + (bal ? bal.cgst : '?') + '  SGST=' + (bal ? bal.sgst : '?') + '  Cess=' + (bal ? bal.cess : '?'),
       'ledger rows read : ' + ledgerRows.length + ' (all pages; ' + monthRows.length + ' dated in the month)',
+      'ledger rows saved: ' + (txnProblem ? 'NO: ' + txnProblem : monthRows.length),
       'ITC utilised     : ' + (utilised ? ('IGST=' + utilised.igst + '  CGST=' + utilised.cgst + '  SGST=' + utilised.sgst) : '(no ledger rows read: ITC utilised not saved)'),
       'DRC-03 / other   : IGST=' + drc.igst + '  CGST=' + drc.cgst + '  SGST=' + drc.sgst,
       '-> GST Receivable Reco gets Opening + ITC utilised + DRC-03 above.',
@@ -4201,20 +4272,6 @@
     await chainOrStop(job, 'ledgers', proceedToLiabilityLedger);
   }
 
-  // Best-effort diagnostic breadcrumb for the two new ledger pulls: on any
-  // failure, write ONE row saying so instead of leaving the table silently
-  // empty (which is indistinguishable from "portal genuinely had nothing").
-  // A later successful pull naturally overwrites it (delete-then-insert).
-  async function writeLedgerFailureRow(replaceFn, cur, job, reason) {
-    try {
-      await replaceFn(cur.clientId, job.period, [{
-        client_id: cur.clientId, period_month: job.period,
-        description: 'PULL FAILED: ' + reason, is_debit: null,
-        igst: 0, cgst: 0, sgst: 0, cess: 0, balance: 0,
-      }]);
-    } catch (e) { /* diagnostic only — nothing else to do if even this fails */ }
-  }
-
   // A standalone Reports Hub "Pull" (job.mode one of the 7 section modes
   // below) must stop right after its own section instead of continuing the
   // full ledger->reversal->...->challans chain that GST Receivable Reco's
@@ -4257,22 +4314,22 @@
       const r = await fetch('https://return.gst.gov.in/returns/auth/api/retdtl?fdate=' + mmyyyy + '&to_dt=' + mmyyyy + '&gstin=' + encodeURIComponent(cur.creds.gstin || ''), { credentials: 'include' });
       if (!r.ok) throw new Error('HTTP ' + r.status + ' from retdtl');
       const j = await r.json();
-      rows = parseLedgerTxns(j, 'dt').map((row) => Object.assign({ client_id: cur.clientId, period_month: job.period }, row));
+      rows = parseLedgerTxns(j, 'dt', 'retdtl').map((row) => Object.assign({ client_id: cur.clientId, period_month: job.period }, row));
     } catch (e) {
       debugPanel(['STEP: Electronic Liability Register  (' + location.pathname + ')', 'fetch failed: ' + (e && e.message)]);
       banner('Liability Register: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      await writeLedgerFailureRow(GSTKdb.replaceLiabilityLedgerEntries, cur, job, (e && e.message) || 'unknown error');
+      await notePullFailure(job, cur, 'liability_ledger', job.period, (e && e.message) || 'unknown error');
       await sleep(1500);
       await chainOrStop(job, 'liabilityledger', proceedToCashLedger);
       return;
     }
-    try { await GSTKdb.replaceLiabilityLedgerEntries(cur.clientId, job.period, rows); } catch (e) { /* non-fatal — still move on to the cash ledger */ }
+    const unsaved = await savePullRows(job, cur, 'liability_ledger', job.period, () => GSTKdb.replaceLiabilityLedgerEntries(cur.clientId, job.period, rows));
     debugPanel([
       'STEP: Electronic Liability Register  (' + location.pathname + ')',
       'period            : ' + job.period + '  (fdate=to_dt=' + mmyyyy + ')',
       'rows read         : ' + rows.length,
     ]);
-    banner('Liability Register → ' + rows.length + ' entries saved. Now the cash ledger…' + progress, '#16a34a');
+    banner(unsaved ? 'Liability Register: ' + unsaved + '. The entries held earlier stay. Now the cash ledger…' + progress : 'Liability Register → ' + rows.length + ' entries saved. Now the cash ledger…' + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(1000);
     await chainOrStop(job, 'liabilityledger', proceedToCashLedger);
   }
@@ -4305,22 +4362,22 @@
       const r = await fetch('https://payment.gst.gov.in/payment/auth/api/cashdetls?fdate=' + from + '&tdate=' + to, { credentials: 'include' });
       if (!r.ok) throw new Error('HTTP ' + r.status + ' from cashdetls');
       const j = await r.json();
-      rows = parseLedgerTxns(j, 'dpt_dt').map((row) => Object.assign({ client_id: cur.clientId, period_month: job.period }, row));
+      rows = parseLedgerTxns(j, 'dpt_dt', 'cashdetls').map((row) => Object.assign({ client_id: cur.clientId, period_month: job.period }, row));
     } catch (e) {
       debugPanel(['STEP: Electronic Cash Ledger  (' + location.pathname + ')', 'fetch failed: ' + (e && e.message)]);
       banner('Cash Ledger: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      await writeLedgerFailureRow(GSTKdb.replaceCashLedgerEntries, cur, job, (e && e.message) || 'unknown error');
+      await notePullFailure(job, cur, 'cash_ledger', job.period, (e && e.message) || 'unknown error');
       await sleep(1500);
       await chainOrStop(job, 'cashledger', proceedToNotices);
       return;
     }
-    try { await GSTKdb.replaceCashLedgerEntries(cur.clientId, job.period, rows); } catch (e) { /* non-fatal */ }
+    const unsaved = await savePullRows(job, cur, 'cash_ledger', job.period, () => GSTKdb.replaceCashLedgerEntries(cur.clientId, job.period, rows));
     debugPanel([
       'STEP: Electronic Cash Ledger  (' + location.pathname + ')',
       'period            : ' + from + ' – ' + to,
       'rows read         : ' + rows.length,
     ]);
-    banner('Cash Ledger → ' + rows.length + ' entries saved. Now Notices & Orders…' + progress, '#16a34a');
+    banner(unsaved ? 'Cash Ledger: ' + unsaved + '. The entries held earlier stay. Now Notices & Orders…' + progress : 'Cash Ledger → ' + rows.length + ' entries saved. Now Notices & Orders…' + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(1000);
     await chainOrStop(job, 'cashledger', proceedToNotices);
   }
@@ -4337,26 +4394,22 @@
       return;
     }
     banner('Reading Credit Ledger (transaction detail)…' + progress);
-    if (!(await waitFor('#sumlg_frdt', 20000))) { banner('Ledger form did not load — skipped.' + progress, '#dc2626'); await advance(job); return; }
+    if (!(await waitFor('#sumlg_frdt', 20000))) { banner('Ledger form did not load — skipped.' + progress, '#dc2626'); await notePullFailure(job, cur, 'credit_ledger', job.period, 'the ledger form did not load'); await advance(job); return; }
     const per = await loadLedgerPeriod(job.period);
     if (!per.ok) {
       banner('Credit Ledger: could not load ' + per.from + ' – ' + per.to + ' (' + per.why + ') — skipped.' + progress, '#dc2626');
+      await notePullFailure(job, cur, 'credit_ledger', job.period, 'could not load ' + per.from + ' to ' + per.to + ' (' + per.why + ')');
       await advance(job);
       return;
     }
     const ledgerRows = await readAllLedgerRows(); // 0.18.7: every page
-    try {
-      await GSTKdb.replaceCreditLedgerTxns(cur.clientId, job.period, ledgerRows.map((r) => ({
-        client_id: cur.clientId, period_month: job.period,
-        is_debit: r.isDebit, description: r.text, igst: r.igst, cgst: r.cgst, sgst: r.sgst,
-      })));
-    } catch (e) { /* non-fatal */ }
+    const unsaved = await saveCreditLedgerRows(job, cur, ledgerRows, ledgerRows.unread);
     debugPanel([
       'STEP: Credit Ledger (Transaction Detail)  (' + location.pathname + ')',
       'period            : ' + per.from + ' – ' + per.to,
       'rows read         : ' + ledgerRows.length,
     ]);
-    banner('Credit Ledger (Transaction Detail) → ' + ledgerRows.length + ' entries saved.' + progress, '#16a34a');
+    banner('Credit Ledger (Transaction Detail) → ' + (unsaved ? unsaved + '. The entries held earlier stay.' : ledgerRows.length + ' entries saved.') + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(800);
     await advance(job);
   }
@@ -5075,12 +5128,34 @@
   // reason, filing date) sit inside two JSON-encoded strings on the row
   // (appItem.itemJson and caseJson), per that same controller's response
   // handling — not flat top-level fields.
+  // 0.21.13: which ledger the refund is claimed from, by the portal's own type
+  // code: excess cash balance is the cash ledger; accumulated ITC (inverted
+  // duty, exports or SEZ without payment) the credit ledger. The other types
+  // are left to the debit entry on the RFD-01, which the database reads.
+  function refundLedger(code) {
+    return { EXBCL: 'Cash', INVITC: 'ITC', EXPWOP: 'ITC' }[String(code || '').toUpperCase()] || null;
+  }
+  // Saves a refunds / DRC-03 list through the ingest door, once more if the
+  // database was slow, and records the try. '' when saved, else why not.
+  async function ingestSection(job, cur, step, rows) {
+    let why = '';
+    for (let i = 0; i < 2; i++) {
+      try {
+        await GSTKdb.ingest(cur.clientId, job.runId, step, rows, { complete: true });
+        try { await GSTKdb.recordPullDone(step, cur.clientId, 'all', rows.length); } catch (e) { /* a note only: the rows are saved */ }
+        return '';
+      } catch (e) { why = (e && e.message) || 'save failed'; }
+      if (i === 0) await sleep(4000);
+    }
+    try { await GSTKdb.logStep(job.runId, cur.clientId, step, 'failed', 'save_failed', why); } catch (e2) { /* diagnostic */ }
+    await notePullFailure(job, cur, step, 'all', 'read, but not saved: ' + why);
+    return 'read, but not saved: ' + why;
+  }
   async function handleRefunds(job, cur, progress) {
     if (!/litserv\/auth\/case\/search/.test(url)) { location.href = 'https://services.gst.gov.in/litserv/auth/case/search'; return; }
     banner('Reading Refund applications…' + progress);
     const pullTs = new Date().toISOString();
     let cases = [];
-    let refundsComplete = true;
     try {
       const r = await withTimeout(fetch('https://services.gst.gov.in/litserv/auth/api/case/search', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -5088,13 +5163,15 @@
       }), 45000, 'case/search RFUND');
       if (!r.ok) throw new Error('HTTP ' + r.status + ' from case/search');
       cases = await r.json();
-      // An error envelope is not "no refunds": nothing is marked missing.
-      if (!Array.isArray(cases)) { cases = []; refundsComplete = false; }
+      // An error envelope is not "no refunds": the portal answers those with an
+      // empty list. 0.21.13: said as the failure it is, not as 0 entries saved.
+      if (!Array.isArray(cases)) throw new Error(portalWords(cases) ? 'the portal answered: ' + portalWords(cases) : 'no list of applications in the answer');
     } catch (e) {
       try { await GSTKdb.logStep(job.runId, cur.clientId, 'refunds', 'failed', /timed out/.test(String(e && e.message)) ? 'timeout' : 'portal_error', (e && e.message) || 'unknown error'); } catch (e2) { /* diagnostic */ }
       debugPanel(['STEP: Refund Applications  (' + location.pathname + ')', 'fetch failed: ' + (e && e.message)]);
       banner('Refund applications: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
       try { await GSTKdb.logClientSync(cur.clientId, 'refunds', 'failed', 'PULL FAILED: ' + ((e && e.message) || 'unknown error')); } catch (e2) { /* diagnostic only */ }
+      await notePullFailure(job, cur, 'refunds', 'all', (e && e.message) || 'unknown error');
       await chainOrStop(job, 'refunds', proceedToDrc03);
       return;
     }
@@ -5111,7 +5188,7 @@
         portal_key: c.arn || ('legacy:' + simpleHash(JSON.stringify(c))),
         arn: c.arn || null,
         refund_type: category,
-        source_ledger: category && /\bITC\b/i.test(category) ? 'ITC' : null,
+        source_ledger: refundLedger(category),
         filed_date: ddmmyyyyToIso(String(c.caseCreationDate || '').split(' ')[0]),
         claimed_amount: Number(itemJson.ttlRfdAmt) || 0,
         sanctioned_amount: null,
@@ -5120,8 +5197,7 @@
       });
     }
 
-    try { await GSTKdb.ingest(cur.clientId, job.runId, 'refunds', allRows, { complete: refundsComplete }); }
-    catch (e) { try { await GSTKdb.logStep(job.runId, cur.clientId, 'refunds', 'failed', 'save_failed', (e && e.message) || 'save failed'); } catch (e2) { /* diagnostic */ } }
+    const unsaved = await ingestSection(job, cur, 'refunds', allRows);
     debugPanel([
       'STEP: Refund Applications  (' + location.pathname + ')',
       'rows read         : ' + allRows.length,
@@ -5129,8 +5205,8 @@
     // Same durable-logging pattern as before (see git history for why) —
     // keeps a queryable trail in client_sync_log even though this step no
     // longer has a fragile multi-stage DOM flow to diagnose.
-    try { await GSTKdb.logClientSync(cur.clientId, 'refunds_debug', 'success', 'build=0.2.0 (JSON API) | rows: ' + allRows.length + ' | arns: ' + allRows.map((r) => r.arn).filter(Boolean).join(',')); } catch (e) { /* diagnostic only */ }
-    banner('Refund applications → ' + allRows.length + ' entries saved. Now Refund documents…' + progress, '#16a34a');
+    try { await GSTKdb.logClientSync(cur.clientId, 'refunds_debug', unsaved ? 'failed' : 'success', 'build=0.2.0 (JSON API) | rows: ' + allRows.length + ' | arns: ' + allRows.map((r) => r.arn).filter(Boolean).join(',')); } catch (e) { /* diagnostic only */ }
+    banner(unsaved ? 'Refund applications: ' + unsaved + '. The entries held earlier stay. Now Refund documents…' + progress : 'Refund applications → ' + allRows.length + ' entries saved. Now Refund documents…' + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(500);
     // Document capture (My Applications — ARN-by-ARN, a full page reload
     // per application) used to always run right after this, chained
@@ -5343,11 +5419,11 @@
       } catch (e) { casesFailed++; continue; }
 
       if (arnDocs.length) {
-        try { await GSTKdb.patchRefundDocument(cur.clientId, arn, { documents: arnDocs }); arnsWithDocs++; } catch (e) { /* non-fatal */ }
+        try { await GSTKdb.patchRefundDocument(cur.clientId, arn, { documents: arnDocs }); arnsWithDocs++; } catch (e) { caseComplete = false; /* read again next run */ }
       }
       if (folderItems.length) {
         // A folder that failed to read removes nothing (the same guard as the notices folders).
-        try { await GSTKdb.replaceCaseFolderItems(cur.clientId, arn, folderItems, pullTs, { complete: caseComplete }); casesWithFolderItems++; } catch (e) { /* non-fatal */ }
+        try { await GSTKdb.replaceCaseFolderItems(cur.clientId, arn, folderItems, pullTs, { complete: caseComplete }); casesWithFolderItems++; } catch (e) { caseComplete = false; /* 0.21.13: not saved, so read again next run */ }
       }
       // Read again next run unless every list and document came through.
       if (caseComplete && !docsMissing) readStatus[arn] = status;
@@ -5450,7 +5526,6 @@
     banner('Reading DRC-03 filings…' + progress);
     const pullTs = new Date().toISOString();
     let cases = [];
-    let drc03Complete = true;
     try {
       const r = await withTimeout(fetch('https://services.gst.gov.in/litserv/auth/api/case/search', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -5458,12 +5533,13 @@
       }), 45000, 'case/search ADJVP');
       if (!r.ok) throw new Error('HTTP ' + r.status + ' from case/search');
       cases = await r.json();
-      if (!Array.isArray(cases)) { cases = []; drc03Complete = false; }
+      if (!Array.isArray(cases)) throw new Error(portalWords(cases) ? 'the portal answered: ' + portalWords(cases) : 'no list of filings in the answer');
     } catch (e) {
       try { await GSTKdb.logStep(job.runId, cur.clientId, 'drc03', 'failed', /timed out/.test(String(e && e.message)) ? 'timeout' : 'portal_error', (e && e.message) || 'unknown error'); } catch (e2) { /* diagnostic */ }
       debugPanel(['STEP: DRC-03 Filings  (' + location.pathname + ')', 'fetch failed: ' + (e && e.message)]);
       banner('DRC-03: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
       try { await GSTKdb.logClientSync(cur.clientId, 'drc03', 'failed', 'PULL FAILED: ' + ((e && e.message) || 'unknown error')); } catch (e2) { /* diagnostic only */ }
+      await notePullFailure(job, cur, 'drc03', 'all', (e && e.message) || 'unknown error');
       await sleep(1500);
       if (job.mode === 'notices_bundle') { await proceedToApplications(job); return; }
       await chainOrStop(job, 'drc03', proceedToTaxpayerProfile);
@@ -5508,15 +5584,14 @@
     stopHeartbeat();
     // The ingest also runs the closing sweep (acknowledged DRC-03 payments
     // close their voluntary-payment case rows).
-    try { await GSTKdb.ingest(cur.clientId, job.runId, 'drc03', rows, { complete: drc03Complete }); }
-    catch (e) { try { await GSTKdb.logStep(job.runId, cur.clientId, 'drc03', 'failed', 'save_failed', (e && e.message) || 'save failed'); } catch (e2) { /* diagnostic */ } }
+    const unsaved = await ingestSection(job, cur, 'drc03', rows);
     debugPanel([
       'STEP: DRC-03 Filings  (' + location.pathname + ')',
       'cases read        : ' + cases.length,
       'rows saved        : ' + rows.length,
       'PDFs              : ' + pdfOk + ' downloaded, ' + pdfSkipped + ' already stored, ' + pdfFail + ' failed',
     ]);
-    banner('DRC-03 filings → ' + rows.length + ' entries saved (' + pdfOk + ' new PDFs, ' + pdfSkipped + ' already stored).' + progress, '#16a34a');
+    banner(unsaved ? 'DRC-03: ' + unsaved + '. The entries held earlier stay.' + progress : 'DRC-03 filings → ' + rows.length + ' entries saved (' + pdfOk + ' new PDFs, ' + pdfSkipped + ' already stored).' + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(1000);
     if (job.mode === 'notices_bundle') { await proceedToApplications(job); return; }
     await chainOrStop(job, 'drc03', proceedToTaxpayerProfile);
@@ -5747,13 +5822,14 @@
       }
     } catch (e) { /* non-fatal */ }
 
-    try { await GSTKdb.upsertTaxpayerProfile(cur.clientId, patchObj); } catch (e) { /* non-fatal */ }
+    let unsaved = '';
+    try { await GSTKdb.upsertTaxpayerProfile(cur.clientId, patchObj); } catch (e) { unsaved = (e && e.message) || 'unknown error'; job.pqFail = 'Taxpayer Profile: read, but not saved: ' + unsaved; }
     debugPanel([
       'STEP: Taxpayer Profile  (' + location.pathname + ')',
       'legal name        : ' + (patchObj.legal_name || '(none)'),
       'registration cert : ' + (patchObj.registration_certificate_url ? 'saved' : 'not captured'),
     ]);
-    banner('Taxpayer Profile → saved.' + progress, '#16a34a');
+    banner(unsaved ? 'Taxpayer Profile read, but NOT saved: ' + unsaved + '.' + progress : 'Taxpayer Profile → saved.' + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(1000);
     await chainOrStop(job, ['taxpayerprofile', 'notices_bundle'], proceedToChallans);
   }
@@ -5762,6 +5838,15 @@
     job.step = 'challans';
     await setJob(job);
     location.href = 'https://payment.gst.gov.in/payment/auth/challanhistory';
+  }
+
+  // 0.21.13: S and F are confirmed live (paid, failed). C, X, N and U come too
+  // and the portal's own words for them were never seen next to the code, so
+  // the code is kept, as text a reader can tell from a status we know.
+  function challanStatus(code) {
+    const c = String(code == null ? '' : code).trim();
+    if (!c) return null;
+    return c === 'S' ? 'PAID' : c === 'F' ? 'FAILED' : c;
   }
 
   // Challan Summary. payment.gst.gov.in's own JSON API
@@ -5792,13 +5877,21 @@
     }
 
     const seen = new Map();
-    let windowsFailed = 0;
-    for (const [fm, to] of windows) {
+    // 0.21.13: a window that fails is tried again, twice, after the others; if
+    // one still fails nothing is replaced (a list short of some months would
+    // take the challans held for them off).
+    let lastProblem = '';
+    const readWindow = async ([fm, to]) => {
       try {
         const r = await fetch('https://payment.gst.gov.in/payment/auth/challan/getlist?fm_dt=' + fm + '&to_dt=' + to + '&gstin=' + encodeURIComponent(gstin), { credentials: 'include' });
-        if (!r.ok) { windowsFailed++; continue; }
+        if (!r.ok) { lastProblem = 'HTTP ' + r.status; return false; }
         const list = await r.json();
-        if (!Array.isArray(list)) { windowsFailed++; continue; }
+        if (!Array.isArray(list)) {
+          const words = portalWords(list);
+          if (words && saysNoData(words)) return true;
+          lastProblem = words || 'no challan list in the answer';
+          return false;
+        }
         for (const c of list) {
           if (!c.cpin || seen.has(c.cpin)) continue;
           seen.set(c.cpin, {
@@ -5808,23 +5901,77 @@
             total_amount: Number(c.total_amt) || 0,
             cgst_amount: Number(c.cgst_tot_amt) || 0, sgst_amount: Number(c.sgst_tot_amt) || 0,
             igst_amount: Number(c.igst_tot_amt) || 0, cess_amount: Number(c.cess_tot_amt) || 0,
-            status: c.status === 'S' ? 'PAID' : c.status === 'F' ? 'FAILED' : (c.status || null),
+            status: challanStatus(c.status),
           });
         }
-      } catch (e) { windowsFailed++; }
+        return true;
+      } catch (e) { lastProblem = (e && e.message) || 'network error'; return false; }
+    };
+    let left = [];
+    for (const w of windows) if (!(await readWindow(w))) left.push(w);
+    for (let round = 1; round <= 2 && left.length; round++) {
+      banner('Challan Summary: ' + left.length + ' of ' + windows.length + ' date windows did not answer; trying them again (' + round + ' of 2)…' + progress, '#f59e0b');
+      await sleep(3000 * round);
+      const again = left;
+      left = [];
+      for (const w of again) if (!(await readWindow(w))) left.push(w);
     }
+    const windowsFailed = left.length;
 
     const rows = [...seen.values()];
-    try { await GSTKdb.replaceChallans(cur.clientId, rows); } catch (e) { /* non-fatal */ }
+    let unsaved = '';
+    if (windowsFailed) {
+      unsaved = windowsFailed + ' of ' + windows.length + ' date windows could not be read (' + left.slice(0, 3).map((w) => w[0] + ' to ' + w[1]).join('; ') + '; ' + lastProblem + ')';
+      await notePullFailure(job, cur, 'challans', 'all', unsaved);
+    } else unsaved = await savePullRows(job, cur, 'challans', 'all', () => GSTKdb.replaceChallans(cur.clientId, rows));
     debugPanel([
       'STEP: Challan Summary  (' + location.pathname + ')',
       'windows checked   : ' + windows.length + ' (150-day steps back to 01/07/2017)',
       'windows failed    : ' + windowsFailed,
-      'rows saved        : ' + rows.length,
+      'rows saved        : ' + (unsaved ? '0 (' + rows.length + ' read)' : rows.length),
     ]);
-    banner('Challan Summary → ' + rows.length + ' entries saved.' + progress, '#16a34a');
+    banner(unsaved ? 'Challan Summary: ' + unsaved + '. The challans held earlier stay.' + progress : 'Challan Summary → ' + rows.length + ' entries saved.' + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(1000);
     await advance(job);
+  }
+
+  // 0.21.13: one portal answer for a filed-return pull: { json } or { problem }
+  // (g1Get's three tries; a lost session is a problem here, never "not filed").
+  async function portalJson(u) {
+    try { return await g1Get(u); } catch (e) { return { problem: (e && e.message) || 'network error' }; }
+  }
+  // What the portal's form details say of a return: { data } or { problem }.
+  async function formDetailsOf(rtnPrd, rtnTyp) {
+    const a = await portalJson('https://return.gst.gov.in/returns/auth/api/formdetails?rtn_prd=' + rtnPrd + '&rtn_typ=' + rtnTyp);
+    if (a.problem) return { problem: a.problem };
+    if (a.json && a.json.status === 1 && a.json.data && typeof a.json.data === 'object') return { data: a.json.data };
+    const words = portalWords(a.json);
+    return { problem: words || 'form details without data', noData: saysNoData(words) };
+  }
+  // The filing as the form details prove it. A GSTR-1 whose filing the portal
+  // did not confirm is never called Filed: its figures are saved as such, and
+  // an ARN or date is sent only when there is one.
+  function filingOf(form, unproven) {
+    const out = { status: form && form.status === 'FIL' ? 'Filed' : ((form && form.status) || unproven) };
+    if (form && form.arn) out.arn = form.arn;
+    if (form && form.fil_dt) out.filed_date = ddmmyyyyToIso(String(form.fil_dt).replace(/-/g, '/'));
+    return out;
+  }
+  function unprovenFiling() { return 'Figures pulled (filing not confirmed)'; }
+  // No figures came: what the row says. Not filed only when the portal says so;
+  // everything else is a failed pull, in the portal's words.
+  function noFiguresPatch(what, sum, form) {
+    const f = form.data;
+    const now = { updated_at: new Date().toISOString() };
+    const words = sum.problem || portalWords(sum.json) || 'the portal gave no figures';
+    if (f && f.status === 'FIL') {
+      const filed = filingOf(f);
+      return { ...now, ...(filed.arn ? { arn: filed.arn } : {}), ...(filed.filed_date ? { filed_date: filed.filed_date } : {}),
+        status: ('PULL FAILED: ' + what + ' is filed' + (f.arn ? ' (ARN ' + f.arn + ')' : '') + ' but its figures did not come (' + words + ')').slice(0, 500) };
+    }
+    if (f && f.status) return { ...now, status: 'NOT FILED / NOT FOUND (portal status ' + f.status + ')' };
+    if (!sum.problem && saysNoData(words)) return { ...now, status: 'NOT FILED / NOT FOUND' };
+    return { ...now, status: ('PULL FAILED: ' + what + ' could not be read (' + words + (form.problem ? '; form details: ' + form.problem : '') + ')').slice(0, 500) };
   }
 
   // GSTR-3B (filed) — as-filed figures pulled directly from the portal's own
@@ -5850,46 +5997,40 @@
     const rtnPrd = String(mm).padStart(2, '0') + yyyy;
     banner('Reading filed GSTR-3B for ' + job.period + '…' + progress);
 
-    let summary = null, form = null;
-    try {
-      const [sr, fr] = await Promise.all([
-        fetch('https://return.gst.gov.in/returns/auth/api/gstr3b/summary?rtn_prd=' + rtnPrd, { credentials: 'include' }),
-        fetch('https://return.gst.gov.in/returns/auth/api/formdetails?rtn_prd=' + rtnPrd + '&rtn_typ=GSTR3B', { credentials: 'include' }),
-      ]);
-      if (sr.ok) { const sj = await sr.json(); if (sj && sj.status === 1) summary = sj.data; }
-      if (fr.ok) { const fj = await fr.json(); if (fj && fj.status === 1) form = fj.data; }
-    } catch (e) {
-      banner('GSTR-3B: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
-      await sleep(1200);
-      await advance(job);
-      return;
-    }
+    const [sum, form] = await Promise.all([
+      portalJson('https://return.gst.gov.in/returns/auth/api/gstr3b/summary?rtn_prd=' + rtnPrd),
+      formDetailsOf(rtnPrd, 'GSTR3B'),
+    ]);
+    const summary = sum.json && sum.json.status === 1 && sum.json.data && typeof sum.json.data === 'object' ? sum.json.data : null;
 
-    if (!summary && !form) {
-      banner('GSTR-3B not found on the portal for ' + job.period + ' — has it been filed?' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', { status: 'NOT FILED / NOT FOUND', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
-      await sleep(1200);
-      await advance(job);
-      return;
-    }
-
-    const patchObj = {
-      arn: (form && form.arn) || null,
-      filed_date: form && form.fil_dt ? ddmmyyyyToIso(form.fil_dt.replace(/-/g, '/')) : null,
-      status: form && form.status === 'FIL' ? 'Filed' : ((form && form.status) || null),
-      summary: summary || {},
-      updated_at: new Date().toISOString(),
-      // 0.20.0: a pull that wrote figures says when (gst_filed_returns.pulled_at); failures never set it.
-      pulled_at: new Date().toISOString(),
-    };
-    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR3B', patchObj); } catch (e) { /* non-fatal */ }
+    // 0.21.13: figures whose filing could not be read are not saved as a filed
+    // return; a return not filed keeps the portal's own status (NF) as before.
+    let patchObj;
+    if (summary && form.data) {
+      patchObj = {
+        ...{ arn: null, filed_date: null }, ...filingOf(form.data, null),
+        summary,
+        updated_at: new Date().toISOString(),
+        // 0.20.0: a pull that wrote figures says when (gst_filed_returns.pulled_at); failures never set it.
+        pulled_at: new Date().toISOString(),
+      };
+    } else if (summary) {
+      patchObj = { status: ('PULL FAILED: GSTR-3B figures came, but not whether it is filed (form details: ' + form.problem + ')').slice(0, 500), updated_at: new Date().toISOString() };
+    } else if (form.data && form.data.status && form.data.status !== 'FIL' && !sum.problem) {
+      patchObj = { ...filingOf(form.data, null), summary: {}, updated_at: new Date().toISOString() };
+    } else patchObj = noFiguresPatch('GSTR-3B', sum, form);
+    const unsaved = await saveFiledReturn(job, cur, 'GSTR3B', patchObj);
+    const failed = /^PULL FAILED/.test(patchObj.status || '');
+    if (failed) job.pqFail = 'GSTR-3B ' + job.period + ': ' + patchObj.status;
     debugPanel([
       'STEP: GSTR-3B (filed)  (' + location.pathname + ')',
       'ARN               : ' + (patchObj.arn || '(none)'),
       'status            : ' + (patchObj.status || '(unknown)'),
     ]);
-    banner('GSTR-3B ' + job.period + ' → saved ✓.' + progress, '#16a34a');
+    if (unsaved) banner('GSTR-3B ' + job.period + ' read, but NOT saved: ' + unsaved + '.' + progress, '#dc2626');
+    else if (failed) banner('GSTR-3B ' + job.period + ': ' + patchObj.status + '. Figures held earlier stay.' + progress, '#dc2626');
+    else if (!summary || patchObj.status !== 'Filed') banner('GSTR-3B ' + job.period + ' is not filed on the portal (' + (patchObj.status || 'no status') + ').' + progress, '#f59e0b');
+    else banner('GSTR-3B ' + job.period + ' → saved ✓.' + progress, '#16a34a');
     await sleep(800);
     await advance(job);
   }
@@ -6938,10 +7079,9 @@
   // rtn_prd=MMYYYY returns the full section-wise breakdown (B2B, B2CL, B2CS,
   // EXP, CDNR, HSN, NIL, DOC_ISSUE, TTL_LIAB…) with tax values per section,
   // confirmed live matching GSTR-3B's own outward-supply figures exactly.
-  // formdetails?rtn_typ=GSTR1 for the ARN/filed date is INFERRED from the
-  // GSTR-3B pattern, not separately confirmed live — a failure there is
-  // caught and treated as non-fatal (the summary figures still save) rather
-  // than dropping the whole pull.
+  // formdetails?rtn_typ=GSTR1 gives the ARN and filed date (it answers live).
+  // 0.21.13: when it does not answer the figures are saved, but the return is
+  // not called Filed.
   async function handleGstr1Pull(job, cur, progress) {
     if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
     const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
@@ -6949,47 +7089,36 @@
     const rtnPrd = String(mm).padStart(2, '0') + yyyy;
     banner('Reading filed GSTR-1 for ' + job.period + '…' + progress);
 
-    let summary = null, form = null;
-    try {
-      const sr = await fetch('https://return.gst.gov.in/returns/auth/api/gstr1/summary?rtn_prd=' + rtnPrd, { credentials: 'include' });
-      if (sr.ok) { const sj = await sr.json(); if (sj && sj.status === 1) summary = sj.data; }
-    } catch (e) {
-      banner('GSTR-1: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
-      await sleep(1200);
-      await advance(job);
-      return;
-    }
-    // Best-effort ARN/filed-date — non-fatal if this endpoint differs from
-    // the GSTR-3B one (unverified, see comment above).
-    try {
-      const fr = await fetch('https://return.gst.gov.in/returns/auth/api/formdetails?rtn_prd=' + rtnPrd + '&rtn_typ=GSTR1', { credentials: 'include' });
-      if (fr.ok) { const fj = await fr.json(); if (fj && fj.status === 1) form = fj.data; }
-    } catch (e) { /* non-fatal, see comment above */ }
+    const sum = await portalJson('https://return.gst.gov.in/returns/auth/api/gstr1/summary?rtn_prd=' + rtnPrd);
+    const form = await formDetailsOf(rtnPrd, 'GSTR1');
+    const summary = sum.json && sum.json.status === 1 && sum.json.data && typeof sum.json.data === 'object' ? sum.json.data : null;
 
     if (!summary) {
-      banner('GSTR-1 not found on the portal for ' + job.period + ' — has it been filed?' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: 'NOT FILED / NOT FOUND', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+      const none = noFiguresPatch('GSTR-1', sum, form);
+      const bad = /^PULL FAILED/.test(none.status);
+      if (bad) job.pqFail = 'GSTR-1 ' + job.period + ': ' + none.status;
+      banner('GSTR-1 ' + job.period + ': ' + (bad ? none.status + '. Figures held earlier stay.' : 'not filed / not found on the portal.') + progress, bad ? '#dc2626' : '#f59e0b');
+      await saveFiledReturn(job, cur, 'GSTR1', none);
       await sleep(1200);
       await advance(job);
       return;
     }
 
     const patchObj = {
-      arn: (form && form.arn) || null,
-      filed_date: form && form.fil_dt ? ddmmyyyyToIso(form.fil_dt.replace(/-/g, '/')) : null,
-      status: form && form.status === 'FIL' ? 'Filed' : ((form && form.status) || 'Filed'),
-      summary: summary || {},
+      ...filingOf(form.data, unprovenFiling()),
+      summary,
       updated_at: new Date().toISOString(),
       pulled_at: new Date().toISOString(),
     };
-    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', patchObj); } catch (e) { /* non-fatal */ }
+    const unsaved = await saveFiledReturn(job, cur, 'GSTR1', patchObj);
     debugPanel([
       'STEP: GSTR-1 (filed)  (' + location.pathname + ')',
-      'ARN               : ' + (patchObj.arn || '(none — formdetails rtn_typ=GSTR1 unverified)'),
+      'ARN               : ' + (patchObj.arn || '(none' + (form.problem ? ': ' + form.problem : '') + ')'),
       'status            : ' + (patchObj.status || '(unknown)'),
     ]);
-    banner('GSTR-1 ' + job.period + ' → saved ✓.' + progress, '#16a34a');
+    if (unsaved) banner('GSTR-1 ' + job.period + ' read, but NOT saved: ' + unsaved + '.' + progress, '#dc2626');
+    else if (patchObj.status !== 'Filed') banner('GSTR-1 ' + job.period + ' → figures saved; filing not confirmed (' + (form.problem || patchObj.status) + ').' + progress, '#f59e0b');
+    else banner('GSTR-1 ' + job.period + ' → saved ✓.' + progress, '#16a34a');
     await sleep(800);
     await advance(job);
   }
@@ -7009,7 +7138,30 @@
   // One section's supplier list (api/gstr2a/ctin): { list } (empty, with
   // noData, when the portal says the month has none) or { problem }. A fetch
   // that throws is left to the caller.
+  // 0.21.13: a passing fault (5xx, 429, a web page) is asked again, twice.
   async function gstr2aSupplierList(rtnPrd, section) {
+    for (let i = 0; ; i++) {
+      let ans, err = null;
+      try { ans = await gstr2aSupplierListOnce(rtnPrd, section); } catch (e) { err = e; ans = { problem: 'HTTP 5xx' }; }
+      if (!ans.problem || i >= 2 || !/HTTP (5|429)|not JSON/.test(ans.problem)) { if (err) throw err; return ans; }
+      await sleep(1500 * (i + 1));
+    }
+  }
+  // The suppliers that did not answer, asked again at the end: two rounds, with
+  // a pause before each. readOne(i) reads the i-th supplier and says whether it
+  // answered. Returns the places still failing.
+  async function retrySuppliers(failedAt, readOne, what) {
+    let left = failedAt;
+    for (let round = 1; round <= 2 && left.length; round++) {
+      banner('Reading ' + what + ': ' + left.length + ' supplier(s) did not answer; asking them again (' + round + ' of 2)…', '#f59e0b');
+      await sleep(4000 * round);
+      const again = left;
+      left = [];
+      for (const i of again) { if (!(await readOne(i))) left.push(i); await sleep(400); }
+    }
+    return left;
+  }
+  async function gstr2aSupplierListOnce(rtnPrd, section) {
     const cr = await fetch('https://return.gst.gov.in/returns/auth/api/gstr2a/ctin?rtn_prd=' + rtnPrd + '&section_name=' + section, { credentials: 'include' });
     if (!cr.ok) return { problem: 'HTTP ' + cr.status };
     const cj = await cr.json().catch(() => null);
@@ -7062,12 +7214,11 @@
 
     const base = 'https://return.gst.gov.in/returns/auth/api/gstr2a/';
     const nameByCtin = new Map(list.map((c) => [c.stin, c.cname]));
-    const docs = [];
-    const failedCtins = [];
+    const byPlace = [];
     let api = 'cdn';
     let firstError = null;
     let count = 0;
-    for (let i = 0; i < list.length; i++) {
+    const readOne = async (i) => {
       const c = list[i];
       const url = (a) => base + a + '?rtn_prd=' + rtnPrd + '&ctin=' + encodeURIComponent(c.stin);
       let ok = false;
@@ -7085,17 +7236,25 @@
           // A supplier wrapper without its nt list is a shape not understood: a failure, not "no notes".
           if (wrappers && wrappers.every((d) => Array.isArray(d.nt))) {
             ok = true;
+            byPlace[i] = [];
             for (const d of wrappers) {
               const ctin = d.ctin || c.stin;
-              docs.push({ ...d, ctin, trdnm: nameByCtin.get(ctin) || c.cname || null, supfildt: d.fldtr1 || null, nt: d.nt });
+              byPlace[i].push({ ...d, ctin, trdnm: nameByCtin.get(ctin) || c.cname || null, supfildt: d.fldtr1 || null, nt: d.nt });
               count += d.nt.length;
             }
           } else firstError = firstError || api + ': no notes in the answer';
         } else firstError = firstError || api + ' HTTP ' + r.status;
       } catch (e) { firstError = firstError || short(e && e.message) || 'network error'; }
-      if (!ok) failedCtins.push(c.stin);
+      return ok;
+    };
+    let failedAt = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!(await readOne(i))) failedAt.push(i);
       await sleep(150); // same throttle as the invoices
     }
+    failedAt = await retrySuppliers(failedAt, readOne, 'GSTR-2A credit/debit notes for ' + period);
+    const failedCtins = failedAt.map((i) => list[i].stin);
+    const docs = byPlace.flat();
     if (list.length && failedCtins.length === list.length) return { problem: 'the notes of every supplier failed (' + firstError + ')' };
     return { docs, suppliers: list.length, notes: count, failedCtins, list: listName, api: list.length ? api : null };
   }
@@ -7122,11 +7281,11 @@
       await sleep(150);
     }
     if (!list) return noData ? { noData: true } : { problem: 'no supplier list: ' + tried.join('; ') };
-    const docs = [];
-    const failedCtins = [];
+    const byPlace = [];
     let firstError = null;
     let count = 0;
-    for (const c of list) {
+    const readOne = async (i) => {
+      const c = list[i];
       let ok = false;
       try {
         const r = await fetch('https://return.gst.gov.in/returns/auth/api/gstr2a/' + api + '?rtn_prd=' + rtnPrd + '&ctin=' + encodeURIComponent(c.stin), { credentials: 'include' });
@@ -7135,16 +7294,24 @@
           const got = j && Array.isArray(j[api]) ? j[api].filter((d) => d && typeof d === 'object') : null;
           if (got && got.every((d) => Array.isArray(d[spec.field]))) {
             ok = true;
+            byPlace[i] = [];
             for (const d of got) {
-              docs.push({ ...d, ctin: d.ctin || c.stin, trdnm: c.cname || null, supfildt: d.fldtr1 || null });
+              byPlace[i].push({ ...d, ctin: d.ctin || c.stin, trdnm: c.cname || null, supfildt: d.fldtr1 || null });
               count += d[spec.field].length;
             }
           } else firstError = firstError || api + ': no documents in the answer';
         } else firstError = firstError || api + ' HTTP ' + r.status;
       } catch (e) { firstError = firstError || short(e && e.message) || 'network error'; }
-      if (!ok) failedCtins.push(c.stin);
+      return ok;
+    };
+    let failedAt = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!(await readOne(i))) failedAt.push(i);
       await sleep(150); // same throttle as the invoices
     }
+    failedAt = await retrySuppliers(failedAt, readOne, 'GSTR-2A ' + spec.what + ' for ' + period);
+    const failedCtins = failedAt.map((i) => list[i].stin);
+    const docs = byPlace.flat();
     if (list.length && failedCtins.length === list.length) return { problem: 'every supplier failed (' + firstError + ')' };
     return { docs, suppliers: list.length, count, failedCtins };
   }
@@ -7225,7 +7392,14 @@
     };
     // A month can take longer than the 10-minute idle rule: keep the job fresh meanwhile.
     const stopBeat = startHeartbeat();
-    try { await Promise.all([worker(), worker(), worker()]); } finally { stopBeat(); }
+    try {
+      await Promise.all([worker(), worker(), worker()]);
+      // 0.21.13: the suppliers that did not answer, once more, one at a time.
+      await retrySuppliers(ctinList.map((c, i) => i).filter((i) => !results[i] || !results[i].ok), async (i) => {
+        results[i] = await readOne(ctinList[i]);
+        return results[i].ok;
+      }, 'GSTR-2A (B2B) for ' + job.period);
+    } finally { stopBeat(); }
     for (let i = 0; i < ctinList.length; i++) {
       const res = results[i] || { ok: false, docs: [] };
       if (res.ok) for (const d of res.docs) docs.push(d);
@@ -7277,7 +7451,9 @@
       updated_at: new Date().toISOString(),
       pulled_at: new Date().toISOString(),
     };
-    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2A', patchObj); } catch (e) { /* non-fatal */ }
+    const unsaved = await saveFiledReturn(job, cur, 'GSTR2A', patchObj);
+    const shortOf = [failed ? failed + ' supplier(s)' : '', cdnFailed ? cdnFailed + ' supplier(s) of the notes' : '', meta.cdnProblem ? 'the notes (' + meta.cdnProblem + ')' : ''].filter(Boolean);
+    if (shortOf.length) job.pqFail = 'GSTR-2A ' + job.period + ': not read after three tries: ' + shortOf.join(', ');
     const notesWords = summary.cdn
       ? notes.notes + ' note' + (notes.notes === 1 ? '' : 's') + ' from ' + noteSuppliers + ' supplier' + (noteSuppliers === 1 ? '' : 's') + (cdnFailed ? ', ' + cdnFailed + ' failed' : '')
       : 'notes not read: ' + meta.cdnProblem;
@@ -7287,7 +7463,8 @@
       'notes (CDN)        : ' + (summary.cdn ? noteSuppliers + ' suppliers (' + cdnFailed + ' failed), list ' + notes.list + ', api ' + (notes.api || '-') : meta.cdnProblem),
       'amendments         : ' + amendedWords.join('; '),
     ]);
-    if (patchObj.status !== 'Pulled') banner('No GSTR-2A B2B counterparties' + (summary.cdn ? ' or notes for ' + job.period : ' for ' + job.period + '; ' + notesWords) + '.' + progress, '#f59e0b');
+    if (unsaved) banner('GSTR-2A ' + job.period + ' read, but NOT saved: ' + unsaved + '.' + progress, '#dc2626');
+    else if (patchObj.status !== 'Pulled') banner('No GSTR-2A B2B counterparties' + (summary.cdn ? ' or notes for ' + job.period : ' for ' + job.period + '; ' + notesWords) + '.' + progress, '#f59e0b');
     else banner('GSTR-2A ' + job.period + ' → saved ✓ (' + ctinList.length + ' counterparties' + (failed ? ', ' + failed + ' failed' : '') + '; ' + notesWords + (amendedCount ? '; ' + amendedCount + ' amended' : '') + ').' + progress, failed || cdnFailed || !summary.cdn ? '#d97706' : '#16a34a');
     await sleep(800);
     await afterGstr2a(job);
@@ -7340,6 +7517,14 @@
   }
 
 
+  // 0.21.13: a year's statement: an opening balance, a transaction list, or the
+  // portal's word that there is nothing. Anything else throws (never saved as empty).
+  function statementOf(json, api) {
+    const root = json && !json.opnbal && !Array.isArray(json.tr) && json.data && typeof json.data === 'object' ? json.data : json;
+    if (root && root.opnbal && typeof root.opnbal === 'object') return root;
+    return { ...(root && typeof root === 'object' ? root : {}), tr: transactionsOf(json, api) };
+  }
+
   // Electronic Credit Reversal and Re-claimed Statement — a REAL Dashboard
   // Quick Link (Services > Ledger > "Electronic Credit Reversal and
   // Re-claimed Statement"), confirmed live 2026-08-22:
@@ -7357,10 +7542,10 @@
     try {
       const r = await fetch('https://return.gst.gov.in/returns/auth/internalapi/getRevRclmDetls?fdate=' + range.fdate + '&tdate=' + range.tdate, { credentials: 'include' });
       if (!r.ok) throw new Error('HTTP ' + r.status + ' from getRevRclmDetls');
-      data = await r.json();
+      data = statementOf(await r.json(), 'getRevRclmDetls');
     } catch (e) {
       banner('Credit Reversal and Re-claimed Statement: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.replaceCreditReversalReclaimEntries(cur.clientId, range.fy, [{ client_id: cur.clientId, financial_year: range.fy, description: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }]); } catch (e2) { /* diagnostic only */ }
+      await notePullFailure(job, cur, 'credit_reversal', range.fy, (e && e.message) || 'unknown error');
       await sleep(1200);
       await advance(job);
       return;
@@ -7388,13 +7573,13 @@
       });
     });
 
-    try { await GSTKdb.replaceCreditReversalReclaimEntries(cur.clientId, range.fy, rows); } catch (e) { /* non-fatal */ }
+    const unsaved = await savePullRows(job, cur, 'credit_reversal', range.fy, () => GSTKdb.replaceCreditReversalReclaimEntries(cur.clientId, range.fy, rows));
     debugPanel([
       'STEP: Electronic Credit Reversal and Re-claimed Statement  (' + location.pathname + ')',
       'FY                : ' + range.fy + '  (' + range.fdate + ' – ' + range.tdate + ')',
       'rows read         : ' + rows.length,
     ]);
-    banner('Credit Reversal and Re-claimed Statement (FY ' + range.fy + ') → ' + rows.length + ' rows saved.' + progress, '#16a34a');
+    banner('Credit Reversal and Re-claimed Statement (FY ' + range.fy + ') → ' + (unsaved ? unsaved + '. The rows held earlier stay.' : rows.length + ' rows saved.') + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(800);
     await advance(job);
   }
@@ -7416,10 +7601,10 @@
     try {
       const r = await fetch('https://return.gst.gov.in/returns/auth/internalapi/getRcmDetls?fdate=' + range.fdate + '&tdate=' + range.tdate, { credentials: 'include' });
       if (!r.ok) throw new Error('HTTP ' + r.status + ' from getRcmDetls');
-      data = await r.json();
+      data = statementOf(await r.json(), 'getRcmDetls');
     } catch (e) {
       banner('RCM Liability/ITC Statement: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.replaceRcmLiabilityItcEntries(cur.clientId, range.fy, [{ client_id: cur.clientId, financial_year: range.fy, description: 'PULL FAILED: ' + ((e && e.message) || 'unknown error') }]); } catch (e2) { /* diagnostic only */ }
+      await notePullFailure(job, cur, 'rcm_statement', range.fy, (e && e.message) || 'unknown error');
       await sleep(1200);
       await advance(job);
       return;
@@ -7447,13 +7632,13 @@
       });
     });
 
-    try { await GSTKdb.replaceRcmLiabilityItcEntries(cur.clientId, range.fy, rows); } catch (e) { /* non-fatal */ }
+    const unsaved = await savePullRows(job, cur, 'rcm_statement', range.fy, () => GSTKdb.replaceRcmLiabilityItcEntries(cur.clientId, range.fy, rows));
     debugPanel([
       'STEP: RCM Liability/ITC Statement  (' + location.pathname + ')',
       'FY                : ' + range.fy + '  (' + range.fdate + ' – ' + range.tdate + ')',
       'rows read         : ' + rows.length,
     ]);
-    banner('RCM Liability/ITC Statement (FY ' + range.fy + ') → ' + rows.length + ' rows saved.' + progress, '#16a34a');
+    banner('RCM Liability/ITC Statement (FY ' + range.fy + ') → ' + (unsaved ? unsaved + '. The rows held earlier stay.' : rows.length + ' rows saved.') + progress, unsaved ? '#dc2626' : '#16a34a');
     await sleep(800);
     await advance(job);
   }
@@ -7473,7 +7658,10 @@
   // manual Excel import for, in one JSON call.
   async function handleGstr2bPullDash(job, cur, progress) {
     if (!/returns\/auth\/dashboard/.test(url)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
-    if (!(await waitFor('select', 20000))) { banner('Returns dashboard did not load.', '#dc2626'); await clearJob(); return; }
+    // 0.21.13: a dashboard that did not answer is this month's failure, not the
+    // end of the queue and never "not generated".
+    const fail2b = (why) => gstr2bFailed(job, cur, why, progress);
+    if (!(await waitFor('select', 20000))) { await fail2b('the returns dashboard did not load'); return; }
     const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
     const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
     if (!mm || !yyyy) { banner('Bad GSTR-2B period.', '#dc2626'); await clearJob(); return; }
@@ -7483,14 +7671,14 @@
     const q = mm >= 4 ? Math.ceil((mm - 3) / 3) : 4;
 
     banner('Selecting ' + monthName + ' ' + yyyy + ' on the dashboard…' + progress);
-    if (!(await selectWhereOption(fyShort))) { banner('Could not set the financial year on the dashboard.', '#dc2626'); await clearJob(); return; }
+    if (!(await selectWhereOption(fyShort))) { await fail2b('the financial year could not be chosen on the returns dashboard'); return; }
     await sleep(700);
     await selectWhereOption('Quarter ' + q, { startsWith: true, timeout: 8000 });
     await sleep(700);
-    if (!(await selectWhereOption(monthName, { timeout: 12000 }))) { banner('Could not set the month on the dashboard.', '#dc2626'); await clearJob(); return; }
+    if (!(await selectWhereOption(monthName, { timeout: 12000 }))) { await fail2b('the month could not be chosen on the returns dashboard'); return; }
     await sleep(300);
     const search = $('button.srchbtn') || $$('button').find((b) => /^search$/i.test((b.textContent || '').trim()));
-    if (!search) { banner('Could not find the dashboard Search button.', '#dc2626'); await clearJob(); return; }
+    if (!search) { await fail2b('the Search button was not found on the returns dashboard'); return; }
     search.click();
 
     let viewBtn = null;
@@ -7498,6 +7686,10 @@
     while (Date.now() - t0 < 15000 && !viewBtn) {
       await sleep(400);
       viewBtn = findTileButton(/gstr[\s-]*2b/i, /^view$/i, [/gstr[\s-]*1\b/i, /gstr[\s-]*2a/i, /gstr[\s-]*3b/i]);
+    }
+    if (!viewBtn && !$$('button, a').some((b) => /^(view|download|prepare online|prepare offline)$/i.test((b.textContent || '').trim()))) {
+      await fail2b('the returns dashboard showed no return at all for ' + monthName + ' ' + yyyy);
+      return;
     }
     if (!viewBtn) {
       // 0.13.0: a month without a GSTR-2B (not generated: a quarterly taxpayer's
@@ -7516,6 +7708,17 @@
     viewBtn.click();
   }
 
+  // 0.21.13: a month whose GSTR-2B was not read: recorded in the portal's words
+  // (the 2B held earlier stays), the job reports it, and the queue moves on.
+  async function gstr2bFailed(job, cur, why, progress) {
+    const text = String(why || 'unknown error').slice(0, 400);
+    job.pqFail = 'GSTR-2B ' + job.period + ': ' + text;
+    banner('GSTR-2B ' + job.period + ': ' + text + '. The GSTR-2B held earlier stays.' + progress, '#dc2626');
+    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: ' + text, updated_at: new Date().toISOString() }); } catch (e) { /* the job already reports it */ }
+    await sleep(1500);
+    await advance(job);
+  }
+
   // ── 2B parts (0.19.8) ──
   // A large GSTR-2B: getdata answers with the summary, a file count `fc` and no
   // docdata (seen live 26 Nov 2026: PBW BEARINGS, 2B of Jun 2025, Dec 2025,
@@ -7532,30 +7735,100 @@
     }
     return into;
   }
-  async function fetch2bParts(rtnPrd, fc, fetchJson) {
-    const n = Math.min(Number(fc) || 0, 50);
-    if (!n) return { problem: 'no file count' };
-    const urlOf = (param, i) => 'https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getdata?rtnprd=' + rtnPrd + '&' + param + '=' + i;
-    const docsOf = (j) => (j && j.data && j.data.docdata && typeof j.data.docdata === 'object' ? j.data.docdata : null);
-    let param = null;
-    let first = null;
+  // 0.21.13: first the way the portal's own page asks (`learned`: requests
+  // inject.js saw on this host, then the names its scripts use), then the
+  // guesses. A learned request is { method, url, body, param }: the value of
+  // `param` (in the query, or in a JSON body) is the part number. Every part
+  // must bring documents and differ from the first, or nothing is kept.
+  // Refused documents (docRejdata) are merged beside docdata.
+  function part2bRequests(rtnPrd, learned) {
+    const base = 'https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getdata?rtnprd=' + rtnPrd;
+    const out = [];
+    const seen = new Set();
+    const add = (t) => { const k = t.param + '|' + (t.url || '').split('?')[0]; if (!seen.has(k)) { seen.add(k); out.push(t); } };
+    for (const t of learned || []) add(t);
+    for (const p of ['file_number', 'file_num', 'fn', 'fileNum', 'filenum', 'file_no', 'fileno']) add({ param: p, url: base });
+    return out;
+  }
+  function part2bAsk(t, i) {
+    const set = (u) => {
+      const re = new RegExp('([?&]' + t.param + '=)[^&]*');
+      return re.test(u) ? u.replace(re, '$1' + i) : u + (u.indexOf('?') < 0 ? '?' : '&') + t.param + '=' + i;
+    };
+    if (t.method === 'POST') return [t.url, { method: 'POST', body: JSON.stringify({ ...(t.body || {}), [t.param]: i }) }];
+    return [set(t.url), undefined];
+  }
+  async function fetch2bParts(rtnPrd, fc, fetchJson, learned) {
+    const n = Math.floor(Number(fc) || 0);
+    if (n < 1) return { problem: 'no file count' };
+    const partOf = (j) => {
+      const root = j && j.data && typeof j.data === 'object' ? j.data : j;
+      const d = root && root.docdata && typeof root.docdata === 'object' && Object.keys(root.docdata).length ? root.docdata : null;
+      return d ? { docdata: d, docRejdata: root.docRejdata && typeof root.docRejdata === 'object' ? root.docRejdata : null } : null;
+    };
     const tried = [];
-    for (const p of ['file_number', 'file_num', 'fn']) {
-      try {
-        const d = docsOf(await fetchJson(urlOf(p, 1)));
-        if (d && Object.keys(d).length) { param = p; first = d; break; }
-        tried.push(p + ': no documents');
-      } catch (e) { tried.push(p + ': ' + ((e && e.message) || e)); }
+    let worst = null;
+    for (const t of part2bRequests(rtnPrd, learned)) {
+      let first = null;
+      try { first = partOf(await fetchJson(...part2bAsk(t, 1))); } catch (e) { tried.push(t.param + ': ' + ((e && e.message) || e)); continue; }
+      if (!first) { tried.push(t.param + ': no documents'); continue; }
+      const docdata = merge2bDocdata({}, first.docdata);
+      const docRejdata = first.docRejdata ? merge2bDocdata({}, first.docRejdata) : {};
+      const firstText = n > 1 ? JSON.stringify(first.docdata) : '';
+      let problem = null;
+      for (let i = 2; i <= n && !problem; i++) {
+        let d = null;
+        try { d = partOf(await fetchJson(...part2bAsk(t, i))); } catch (e) { problem = 'part ' + i + ' of ' + n + ' failed: ' + ((e && e.message) || e); break; }
+        if (!d) problem = 'part ' + i + ' of ' + n + ' came back without documents';
+        else if (JSON.stringify(d.docdata) === firstText) problem = 'part ' + i + ' of ' + n + ' was part 1 again (the portal does not take ' + t.param + ')';
+        else { merge2bDocdata(docdata, d.docdata); if (d.docRejdata) merge2bDocdata(docRejdata, d.docRejdata); }
+      }
+      if (!problem) return { docdata, ...(Object.keys(docRejdata).length ? { docRejdata } : {}), parts: n, param: t.param, tried };
+      tried.push(t.param + ': ' + problem);
+      worst = worst || problem;
     }
-    if (!param) return { problem: 'the portal gave no documents for part 1 of ' + n + ' (' + tried.join('; ') + ')' };
-    const docdata = merge2bDocdata({}, first);
-    for (let i = 2; i <= n; i++) {
-      let d = null;
-      try { d = docsOf(await fetchJson(urlOf(param, i))); } catch (e) { return { problem: 'part ' + i + ' of ' + n + ' failed: ' + ((e && e.message) || e) }; }
-      if (!d) return { problem: 'part ' + i + ' of ' + n + ' came back without documents' };
-      merge2bDocdata(docdata, d);
+    if (worst) return { problem: worst, tried };
+    return { problem: 'the portal gave no documents for part 1 of ' + n + ' (' + tried.join('; ') + ')', tried };
+  }
+  // A request the page made, as a pattern to ask the other parts by: the one
+  // parameter (query or JSON body) that holds a part number (1 to fc).
+  function learned2bRequests(seen, rtnPrd, fc) {
+    const out = [];
+    const isPart = (k, v) => !/rtn|prd|period|fy|year|gstin|_$/i.test(k) && /^\d{1,4}$/.test(String(v)) && Number(v) >= 1 && Number(v) <= Math.max(1, Number(fc) || 1);
+    for (const r of seen || []) {
+      let u = null;
+      try { u = new URL(r.url, 'https://gstr2b.gst.gov.in/'); } catch (e) { continue; }
+      if (u.host !== 'gstr2b.gst.gov.in' || !/\/api\//.test(u.pathname) || /summary|download|generate|save/i.test(u.pathname)) continue;
+      if (String(r.url).indexOf(rtnPrd) < 0 && String(r.body || '').indexOf(rtnPrd) < 0) continue;
+      if ((r.method || 'GET') === 'GET') {
+        for (const [k, v] of u.searchParams) if (isPart(k, v)) out.push({ method: 'GET', url: u.origin + u.pathname + u.search, param: k });
+      } else {
+        let b = null;
+        try { b = JSON.parse(r.body); } catch (e) { b = null; }
+        if (b && typeof b === 'object') for (const [k, v] of Object.entries(b)) if (isPart(k, v)) out.push({ method: 'POST', url: u.origin + u.pathname + u.search, body: b, param: k });
+      }
     }
-    return { docdata, parts: n, param };
+    return out;
+  }
+  // The names the page's own scripts put after getdata?…rtnprd=.
+  function hinted2bParams(scriptText) {
+    const names = [];
+    const calls = [];
+    for (const m of String(scriptText || '').matchAll(/getdata\b[^;]{0,220}/g)) {
+      calls.push(m[0].slice(0, 160));
+      for (const p of m[0].matchAll(/[?&]([A-Za-z_]{1,24})=/g)) if (!/^(rtnprd|rtn_prd|gstin)$/i.test(p[1]) && !names.includes(p[1])) names.push(p[1]);
+    }
+    return { names, calls: calls.slice(0, 5) };
+  }
+  // A request's address without its values: what is kept in _gstk for a person to read.
+  function shapeOf2b(r) {
+    let u = null;
+    try { u = new URL(r.url, 'https://gstr2b.gst.gov.in/'); } catch (e) { return ''; }
+    const mask = (v) => (/^\d+$/.test(v) ? '<' + v.length + ' digits>' : v ? '<text>' : '');
+    let body = '';
+    try { const b = JSON.parse(r.body); body = b && typeof b === 'object' ? ' {' + Object.keys(b).slice(0, 10).join(', ') + '}' : ''; } catch (e) { body = ''; }
+    return ((r.method || 'GET') + ' ' + u.pathname.replace(/\d{2}[A-Z]{5}\d{4}[A-Z][A-Z0-9]{3}/g, '<gstin>') + (u.search ? '?' + [...u.searchParams].map(([k, v]) => k + '=' + mask(v)).join('&') : '') + body
+      + ' -> ' + (r.status || '?') + (r.dd ? ' documents' : '') + (r.keys ? ' [' + r.keys + ']' : '')).slice(0, 300);
   }
   // ── end 2B parts ──
 
@@ -7566,21 +7839,20 @@
     const rtnPrd = String(mm).padStart(2, '0') + yyyy;
     banner('Reading GSTR-2B for ' + job.period + '…' + progress);
 
-    let data = null;
-    try {
-      const r = await fetch('https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getdata?rtnprd=' + rtnPrd, { credentials: 'include' });
-      if (r.ok) { const j = await r.json(); if (j && j.data) data = j.data; }
-    } catch (e) {
-      banner('GSTR-2B: could not read the portal API (' + (e && e.message) + ') — skipped.' + progress, '#dc2626');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'PULL FAILED: ' + ((e && e.message) || 'unknown error'), updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
-      await sleep(1200);
-      await advance(job);
-      return;
-    }
+    const ans = await portalJson('https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getdata?rtnprd=' + rtnPrd);
+    const data = ans.json && ans.json.data && typeof ans.json.data === 'object' && Object.keys(ans.json.data).length ? ans.json.data : null;
 
     if (!data) {
+      // 0.21.13: not generated only when the portal says so (or answers with
+      // nothing at all); an error is a failed pull, in its own words.
+      const words = portalWords(ans.json);
+      const plain = !ans.problem && !words && String(ans.json && ans.json.status) !== '0';
+      if (ans.problem || !(plain || saysNoData(words) || /\bnot\s+(?:yet\s+)?(?:been\s+)?(?:generated|available)\b|\bwill\s+be\s+(?:generated|available)\b/i.test(words))) {
+        await gstr2bFailed(job, cur, ans.problem || 'the portal answered: ' + (words || JSON.stringify(ans.json).slice(0, 160)), progress);
+        return;
+      }
       banner('GSTR-2B not generated on the portal for ' + job.period + '.' + progress, '#f59e0b');
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', { status: 'NOT GENERATED / NOT FOUND', updated_at: new Date().toISOString() }); } catch (e2) { /* diagnostic only */ }
+      await saveFiledReturn(job, cur, 'GSTR2B', { status: 'NOT GENERATED / NOT FOUND', updated_at: new Date().toISOString() });
       await sleep(1200);
       await advance(job);
       return;
@@ -7590,27 +7862,92 @@
     let partsNote = '';
     if (data.fc && (!data.docdata || !Object.keys(data.docdata).length)) {
       banner('GSTR-2B ' + job.period + ' is large (' + data.fc + ' file(s)); reading each part…' + progress);
-      const fetchJson = async (u) => { const r = await fetch(u, { credentials: 'include' }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
-      const got = await fetch2bParts(rtnPrd, data.fc, fetchJson);
+      const stopBeat = startHeartbeat();
+      let got;
+      try { got = await read2bParts(rtnPrd, data.fc, progress); } finally { stopBeat(); }
       if (got.docdata) {
         data.docdata = got.docdata;
+        if (got.docRejdata && !(data.docRejdata && Object.keys(data.docRejdata).length)) data.docRejdata = got.docRejdata;
         data._gstk = { parts: got.parts, param: got.param };
         partsNote = ' (' + got.parts + ' part(s))';
       } else {
-        data._gstk = { parts: 0, problem: got.problem };
+        data._gstk = { parts: 0, problem: got.problem, ...(got.tried && got.tried.length ? { tried: got.tried.slice(0, 20) } : {}), ...(got.seen && got.seen.length ? { seen: got.seen } : {}), ...(got.hints && got.hints.length ? { hints: got.hints } : {}), v: EXT_VERSION };
         partsNote = ' — SUMMARY ONLY: ' + got.problem;
+        job.pqFail = 'GSTR-2B ' + job.period + ': summary only, ' + got.problem;
       }
     }
     const patchObj = { status: 'Generated', summary: data, updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() };
-    try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR2B', patchObj); } catch (e) { /* non-fatal */ }
+    const unsaved = await saveFiledReturn(job, cur, 'GSTR2B', patchObj);
     const docCount = (data.docdata && data.docdata.b2b && data.docdata.b2b.length) || 0;
     debugPanel([
       'STEP: GSTR-2B  (' + location.pathname + ')',
       'B2B counterparties: ' + docCount,
+      ...(data._gstk && data._gstk.problem ? ['large 2B not read : ' + data._gstk.problem, ...(data._gstk.seen || []).map((x) => '  page asked      : ' + x)] : []),
     ]);
-    banner('GSTR-2B ' + job.period + ' → saved ✓ (' + docCount + ' B2B counterparties)' + partsNote + '.' + progress, partsNote.indexOf('SUMMARY ONLY') >= 0 ? '#f59e0b' : '#16a34a');
+    if (unsaved) banner('GSTR-2B ' + job.period + ' read, but NOT saved: ' + unsaved + '.' + progress, '#dc2626');
+    else banner('GSTR-2B ' + job.period + ' → saved' + (partsNote.indexOf('SUMMARY ONLY') >= 0 ? '' : ' ✓') + ' (' + docCount + ' B2B counterparties)' + partsNote + '.' + progress, partsNote.indexOf('SUMMARY ONLY') >= 0 ? '#f59e0b' : '#16a34a');
     await sleep(800);
     await advance(job);
+  }
+
+  // 0.21.13: the parts of a large 2B. In order: the requests this page made by
+  // itself, the names its scripts use, the guesses; and when none brings the
+  // documents, the page's own button for the details is pressed once and what
+  // it then asks is learned from. What was tried and seen goes with the result.
+  function captured2b() {
+    try { const l = JSON.parse(sessionStorage.getItem('__gstk2B') || '[]'); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+  }
+  async function scripts2b() {
+    const names = [], calls = [];
+    const srcs = $$('script[src]').map((x) => x.src).filter((u) => /^https:\/\/[\w.-]*gst\.gov\.in\//.test(u) && !/jquery|angular(?!.*app)|bootstrap|analytics/i.test(u)).slice(0, 15);
+    for (const u of srcs) {
+      let text = '';
+      try {
+        if (new URL(u).origin === location.origin) { const r = await fetch(u, { credentials: 'include' }); text = r.ok ? await r.text() : ''; }
+        else text = new TextDecoder().decode(base64ToArrayBuffer((await GSTKdb.fetchCrossOriginAsBase64(u)).base64));
+      } catch (e) { continue; }
+      const h = hinted2bParams(text);
+      for (const n of h.names) if (!names.includes(n)) names.push(n);
+      calls.push(...h.calls);
+    }
+    return { names, calls: calls.slice(0, 5) };
+  }
+  async function read2bParts(rtnPrd, fc, progress) {
+    const fetchJson = async (u, init) => {
+      let last = null;
+      for (let i = 0; i < 3; i++) {
+        try {
+          const r = await fetch(u, { credentials: 'include', ...(init ? { ...init, headers: { 'Content-Type': 'application/json' } } : {}) });
+          if (r.ok) return await r.json();
+          last = new Error('HTTP ' + r.status);
+          if (r.status < 500 && r.status !== 429) throw Object.assign(last, { final: true });
+        } catch (e) { last = e; if (e && e.final) throw e; }
+        await sleep(1200 * (i + 1));
+      }
+      throw last;
+    };
+    const base = 'https://gstr2b.gst.gov.in/gstr2b/auth/api/gstr2b/getdata?rtnprd=' + rtnPrd;
+    let hints = { names: [], calls: [] };
+    try { hints = await scripts2b(); } catch (e) { /* hints only */ }
+    const learned = learned2bRequests(captured2b(), rtnPrd, fc).concat(hints.names.map((param) => ({ method: 'GET', url: base, param })));
+    let got = await fetch2bParts(rtnPrd, fc, fetchJson, learned);
+    if (!got.docdata) {
+      const before = captured2b().length;
+      const btn = $$('button, a').find((b) => /download/i.test(b.textContent || '') && /details/i.test(b.textContent || '') && /2b/i.test(b.textContent || '') && !/advisory|manual|help/i.test(b.textContent || ''));
+      if (btn) {
+        banner('GSTR-2B is large; asking for its details the way the portal\'s page does…' + progress);
+        btn.click();
+        const t0 = Date.now();
+        while (Date.now() - t0 < 20000 && captured2b().length <= before) await sleep(500);
+        await sleep(2000);
+        const more = learned2bRequests(captured2b().slice(before), rtnPrd, fc);
+        if (more.length) {
+          const again = await fetch2bParts(rtnPrd, fc, fetchJson, more);
+          if (again.docdata) got = again;
+        }
+      }
+    }
+    return { ...got, seen: [...new Set(captured2b().map(shapeOf2b).filter(Boolean))].slice(-15), hints: hints.calls };
   }
 
   // GSTR-1 filed JSON — the SAME invoice-level JSON schema this app already
@@ -7653,6 +7990,23 @@
   async function g1jStatus(cur, period, status) {
     try { await GSTKdb.upsertFiledReturn(cur.clientId, period, 'GSTR1', { status, updated_at: new Date().toISOString() }); return true; } catch (e) { return false; }
   }
+  // 0.21.13: a large GSTR-1 comes as several files. Their lists are joined, the
+  // lists inside a section too (hsn.data / hsn_b2b / hsn_b2c, nil.inv,
+  // doc_issue.doc_det, supeco.*): before, only the first file's HSN, nil and
+  // documents issued were kept. The documents issued and the nil rows are
+  // whole-return tables, so a row a second file repeats exactly is kept once.
+  function joinReturnParts(into, part, inside) {
+    const out = { ...(into || {}) };
+    for (const [k, v] of Object.entries(part || {})) {
+      const held = out[k];
+      if (held === undefined || held === null) out[k] = v;
+      else if (Array.isArray(held) && Array.isArray(v)) {
+        const seen = inside ? new Set(held.map((x) => JSON.stringify(x))) : null;
+        out[k] = held.concat(seen ? v.filter((x) => !seen.has(JSON.stringify(x))) : v);
+      } else if (typeof held === 'object' && !Array.isArray(held) && v && typeof v === 'object' && !Array.isArray(v)) out[k] = joinReturnParts(held, v, true);
+    }
+    return out;
+  }
   // One month, one call: { saved } | { preparing } | { failed, why } | { gone, why }; a lost session throws.
   async function g1jAsk(cur, period, m) {
     const rtnPrd = g1jRtnPrd(period);
@@ -7671,18 +8025,16 @@
       for (const u of urls) {
         const { base64 } = await GSTKdb.fetchCrossOriginAsBase64(u);
         const part = (await extractJsonFromZip(base64ToArrayBuffer(base64))).json;
-        if (!json) json = part;
-        else for (const [k, v] of Object.entries(part || {})) {
-          if (Array.isArray(v) && Array.isArray(json[k])) json[k] = json[k].concat(v);
-          else if (json[k] === undefined) json[k] = v;
-        }
+        json = json ? joinReturnParts(json, part) : part;
       }
     } catch (e) { return { failed: true, why: 'the file could not be downloaded or opened (' + ((e && e.message) || 'unknown') + ')' }; }
     if (!json) return { failed: true, why: 'the portal gave an empty file' };
     if (json.fp && String(json.fp) !== rtnPrd) return { failed: true, why: 'the portal gave the file of ' + json.fp + ', not ' + rtnPrd };
+    // 0.21.13: Filed, the ARN and the date come from the form details, never from the file alone.
+    const form = await formDetailsOf(rtnPrd, 'GSTR1');
     const now = new Date().toISOString();
     try {
-      await GSTKdb.upsertFiledReturn(cur.clientId, period, 'GSTR1', { full_json: json, full_json_pulled_at: now, updated_at: now, pulled_at: now, status: 'Filed' });
+      await GSTKdb.upsertFiledReturn(cur.clientId, period, 'GSTR1', { full_json: json, full_json_pulled_at: now, updated_at: now, pulled_at: now, ...filingOf(form.data, unprovenFiling()) });
     } catch (e) { return { failed: true, why: 'downloaded, but GST Keeper could not save it (' + ((e && e.message) || 'unknown') + ')' }; }
     return { saved: true };
   }
@@ -7968,11 +8320,7 @@
           for (const u of urls) {
             const { base64 } = await GSTKdb.fetchCrossOriginAsBase64(u);
             const part = (await extractJsonFromZip(base64ToArrayBuffer(base64))).json;
-            if (!out) out = part;
-            else for (const [k, v] of Object.entries(part || {})) {
-              if (Array.isArray(v) && Array.isArray(out[k])) out[k] = out[k].concat(v);
-              else if (out[k] === undefined) out[k] = v;
-            }
+            out = out ? joinReturnParts(out, part) : part;
           }
           if (!out) return { problem: 'the file was empty' };
           // Never another period's file.
@@ -8023,9 +8371,11 @@
       const sa = await g1Get(g1Base() + 'gstr1/summary?rtn_prd=' + rtnPrd);
       const summary = sa.json && sa.json.status === 1 ? sa.json.data : null;
       if (!summary) {
-        const why = sa.problem ? 'PULL FAILED: GSTR-1 summary unavailable (' + sa.problem + ')' : 'NOT FILED / NOT FOUND';
-        banner('GSTR-1 ' + job.period + ': ' + (sa.problem ? 'the summary could not be read (' + sa.problem + ')' : 'not filed / not found on the portal') + ' — next month.' + progress, '#f59e0b');
-        try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', { status: why, updated_at: new Date().toISOString() }); } catch (e) { /* diagnostic only */ }
+        const none = noFiguresPatch('GSTR-1', sa, sa.problem ? {} : await formDetailsOf(rtnPrd, 'GSTR1'));
+        const bad = /^PULL FAILED/.test(none.status);
+        if (bad) job.pqFail = 'GSTR-1 ' + job.period + ': ' + none.status;
+        banner('GSTR-1 ' + job.period + ': ' + (bad ? none.status : 'not filed / not found on the portal') + ' — next month.' + progress, '#f59e0b');
+        await saveFiledReturn(job, cur, 'GSTR1', none);
         await sleep(1000);
         await g1Next(job);
         return;
@@ -8078,19 +8428,14 @@
         sections: check.sections,
       };
       const patch = {
-        arn: (form && form.arn) || null,
-        filed_date: form && form.fil_dt ? ddmmyyyyToIso(String(form.fil_dt).replace(/-/g, '/')) : null,
-        status: form && form.status === 'FIL' ? 'Filed' : ((form && form.status) || 'Filed'),
+        ...filingOf(form, unprovenFiling()),
         summary,
         full_json: json,
         full_json_pulled_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         pulled_at: new Date().toISOString(),
       };
-      if (!patch.arn) delete patch.arn;
-      if (!patch.filed_date) delete patch.filed_date;
-      let saved = true;
-      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR1', patch); } catch (e) { saved = false; }
+      const saved = !(await saveFiledReturn(job, cur, 'GSTR1', patch));
       const short = Object.entries(check.sections).filter(([, x]) => !x.ok).map(([k, x]) => k + (x.read !== null && x.expected ? ' ' + x.read + '/' + x.expected : ''));
       if (!check.complete && !sweep) {
         job.g1Later = [...new Set([...(job.g1Later || []), job.period])];
@@ -9154,18 +9499,36 @@
   // and tot_rng_bal as the running balance after the row. The lead "Opening
   // Balance" row carries no tr_typ — kept (is_debit: null) rather than
   // dropped, so the report shows the same starting point the portal does.
-  function parseLedgerTxns(json, dateField) {
-    const rows = Array.isArray(json && json.tr) ? json.tr : [];
-    return rows.map((r) => ({
-      entry_date: ddmmyyyyToIso(r[dateField] || ''),
-      description: r.desc || '',
-      is_debit: r.tr_typ === 'Dr' ? true : r.tr_typ === 'Cr' ? false : null,
-      igst: (r.igst && r.igst.tx) || 0,
-      cgst: (r.cgst && r.cgst.tx) || 0,
-      sgst: (r.sgst && r.sgst.tx) || 0,
-      cess: (r.cess && r.cess.tx) || 0,
-      balance: r.tot_rng_bal || 0,
-    }));
+  // 0.21.13: also interest, late fee, penalty and other per head (`heads`) and
+  // in total, the reference and the return period. Those keys were not seen
+  // live beside the tax (tx); every name the portal uses elsewhere is read, and
+  // a head without them reads 0. An answer without the list throws.
+  function parseLedgerTxns(json, dateField, api) {
+    const pick = (o, names) => { for (const n of names) if (o && o[n] !== undefined && o[n] !== null && o[n] !== '') return o[n]; return null; };
+    const num = (v) => { const n = Number(String(v == null ? 0 : v).replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };
+    const PARTS = { tx: ['tx', 'tax'], intr: ['intr', 'int', 'interest'], fee: ['fee', 'fees', 'lfee', 'latefee', 'late_fee'], pen: ['pen', 'pnlty', 'penalty'], oth: ['oth', 'othr', 'other', 'others'] };
+    return transactionsOf(json, api || 'the ledger').map((r) => {
+      const heads = {};
+      const total = { tx: 0, intr: 0, fee: 0, pen: 0, oth: 0 };
+      for (const h of ['igst', 'cgst', 'sgst', 'cess']) {
+        const o = r[h] && typeof r[h] === 'object' ? r[h] : { tx: r[h] };
+        heads[h] = {};
+        for (const [k, names] of Object.entries(PARTS)) { heads[h][k] = num(pick(o, names)); total[k] += heads[h][k]; }
+      }
+      const two = (n) => Math.round(n * 100) / 100;
+      const prd = pick(r, ['rtn_prd', 'ret_prd', 'ret_period', 'rtnprd', 'tax_prd', 'taxprd', 'tx_prd']);
+      return {
+        entry_date: ddmmyyyyToIso(r[dateField] || ''),
+        description: r.desc || '',
+        is_debit: r.tr_typ === 'Dr' ? true : r.tr_typ === 'Cr' ? false : null,
+        igst: heads.igst.tx, cgst: heads.cgst.tx, sgst: heads.sgst.tx, cess: heads.cess.tx,
+        interest: two(total.intr), late_fee: two(total.fee), penalty: two(total.pen), other_amount: two(total.oth),
+        heads,
+        reference_no: pick(r, ['ref_no', 'refno', 'refNo', 'arn']) == null ? null : String(pick(r, ['ref_no', 'refno', 'refNo', 'arn'])),
+        return_period: prd == null ? null : String(prd).trim().replace(/^(0[1-9]|1[0-2])(20\d\d)$/, '$1/$2').replace(/^(20\d\d)(0[1-9]|1[0-2])$/, '$2/$1'),
+        balance: num(r.tot_rng_bal),
+      };
+    });
   }
 
   // ── 0.19.0 / 0.19.2: Search Taxpayer for vendor GSTINs (mode gstin_search) ──

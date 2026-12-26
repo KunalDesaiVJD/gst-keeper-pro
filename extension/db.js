@@ -31,6 +31,11 @@
     // 0.21.8: why a reco pull saved nothing (reco_pull_failed).
     recordRecoPullFailed: (info) => call('recordRecoPullFailed', info),
     replaceTwob: (clientId, period, rows) => call('replaceTwob', clientId, period, rows),
+    // 0.21.13: clears a failed login on record once a login works.
+    loginOk: (clientId, runId) => call('loginOk', clientId, runId),
+    // 0.21.13: a pull that failed (the rows held stay) / a pull saved elsewhere, in gst_pull_status.
+    recordPullFailure: (area, clientId, period, reason) => call('recordPullFailure', area, clientId, period, reason),
+    recordPullDone: (area, clientId, period, count) => call('recordPullDone', area, clientId, period, count),
     replaceCreditLedgerTxns: (clientId, period, rows) => call('replaceCreditLedgerTxns', clientId, period, rows),
     replaceLiabilityLedgerEntries: (clientId, period, rows) => call('replaceLiabilityLedgerEntries', clientId, period, rows),
     replaceCashLedgerEntries: (clientId, period, rows) => call('replaceCashLedgerEntries', clientId, period, rows),

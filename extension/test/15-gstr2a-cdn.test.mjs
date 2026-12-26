@@ -82,7 +82,7 @@ async function runPage(href, fetchFn) {
   const document = makeDocument();
   const location = { get href() { return href; }, set href(v) { /* navigation is not followed */ }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} };
   const sandbox = {
-    console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, fetch: fetchFn, Number, String, Object, Array,
+    console, setTimeout: (f, ms, ...a) => setTimeout(f, (ms || 0) / 40, ...a), clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, fetch: fetchFn, Number, String, Object, Array,
     Map, Set, RegExp, Error, isFinite, parseInt, parseFloat, URL, encodeURIComponent, Blob: class {}, File: class {},
     DataTransfer: class { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } },
     Event: class { constructor(t) { this.type = t; } }, KeyboardEvent: class { constructor(t) { this.type = t; } },
