@@ -33,6 +33,10 @@ Taxpayer (20-Nov-2026)]"), and the Data Source column lists every source the row
   `books_register`, the open items of `bills_not_in_2b` / `bills_not_in_books` and the
   uploaded vendor master (`vendor_master_entries`). The client's own GSTIN is left out.
   A vendor only in the master is a row with "No purchases seen in FY".
+- **Months held in part (26 Dec 2026).** A large 2B saved as its summary only counts as
+  not pulled, with the reason; a 2A that missed suppliers is named incomplete; both are
+  asked again by the next Pull. 2B ITC and prior purchases count an amended document by
+  its change only (`Statement.offsets`), and a credit note as minus.
 - **Names.** Vendor master, else the books (most frequent), else the 2B / 2A trade name.
 - **Portal lookups.** `vendor_gstin_latest` (one row per GSTIN), from the extension's
   Pull or from an uploaded vendor lookup sheet (§6). When the view is not there
@@ -349,6 +353,12 @@ lets the portal's own page do the search instead.
    `status` `ok` / `not_found` / `error`, `error` (the reason or the portal's
    words), `looked_up_by` (the app user), `via_client_id`, `extension_version`,
    `payload` as above. `looked_up_at` is the database's clock.
+
+### Runs that went silent (26 Dec 2026, `20261226211000`)
+
+A run whose tab closed never wrote its end. `vendor_lookup_runs_close_silent()` closes
+every open run with no word for 2 hours as `stopped`, with the reason, whenever a new run
+is asked for. What it had saved stays; the next Pull asks for the rest.
 
 ### Guardrails (`gsConf`)
 

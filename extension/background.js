@@ -167,6 +167,37 @@ const NOT_PAIRED = 'This Chrome is not paired with GST Keeper, so it cannot read
 // 0.21.6: the database refuses a request carrying no device key.
 const NOT_PAIRED_DB = 'This Chrome is not paired with GST Keeper, so GST Keeper\'s database refused it. '
   + `Open GST Keeper (${String((GSTK_CONFIG.APP_ORIGINS || [])[0] || 'the app').replace(/^https?:\/\//, '')}) in this Chrome, reload the page and sign in; it pairs by itself. Then try again.`;
+// 0.21.13: the ledgers, challans, credit reversal and RCM statement are saved
+// through portal_pull_replace(): the rows held go only in the transaction that
+// brings the new ones, and a failed pull is recorded in gst_pull_status and
+// touches nothing. A database without it (migration 20261226210000 not applied)
+// gets the rows the old way, without the columns it does not have, and a
+// failure then writes nothing: the rows held stay.
+const PULL_TABLES = {
+  credit_ledger: ['gst_credit_ledger_transactions', 'period_month'],
+  cash_ledger: ['gst_cash_ledger_entries', 'period_month'],
+  liability_ledger: ['gst_liability_ledger_entries', 'period_month'],
+  challans: ['gst_challans', null],
+  credit_reversal: ['gst_credit_reversal_reclaim_entries', 'financial_year'],
+  rcm_statement: ['gst_rcm_liability_itc_entries', 'financial_year'],
+};
+const PULL_NEW_COLUMNS = {
+  credit_ledger: ['cess', 'entry_date', 'reference_no', 'balance'],
+  cash_ledger: ['reference_no', 'return_period', 'interest', 'late_fee', 'penalty', 'other_amount', 'heads'],
+  liability_ledger: ['reference_no', 'return_period', 'interest', 'late_fee', 'penalty', 'other_amount', 'heads'],
+};
+const pullReplace = async (area, clientId, period, rows, error) => {
+  try {
+    return await rpc('portal_pull_replace', { p_area: area, p_client_id: clientId, p_period: period, p_rows: error ? null : rows, p_error: error || null });
+  } catch (e) { if (!isMissingRpc(e)) throw e; }
+  if (error || !PULL_TABLES[area]) return { ok: false, kept: true };
+  const [table, col] = PULL_TABLES[area];
+  const drop = PULL_NEW_COLUMNS[area] || [];
+  const old = rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !drop.includes(k))));
+  await del(table, `client_id=eq.${clientId}` + (col ? `&${col}=eq.${enc(period)}` : ''));
+  if (old.length) await post(table, old);
+  return { ok: true, rows: old.length };
+};
 const isMissingRpc = (e) => e && (e.status === 404 || /PGRST202|Could not find the function/.test(String(e.message)));
 
 // ── The job slot (0.7.0) ────────────────────────────────────────────────────
@@ -269,12 +300,14 @@ const PULL_QUEUE_MODES = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
   'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
+  'ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull',
 ]);
 // Modes that read a period: a queued job of one of these needs its months.
 const PULL_QUEUE_NEEDS_PERIODS = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
   'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
+  'ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull',
 ]);
 // 0.20.2: the GSTR-9 / 9C filed status reads a FY by its closing March (03/YYYY).
 const ANNUAL_PERIOD_RE = /^03\/\d{4}$/;
@@ -525,24 +558,19 @@ const API = {
   // scrapes (readLedgerRows() in content.js) but previously only used to
   // derive ITC-utilised/DRC-03 totals for GST Receivable Reco, discarding
   // the individual rows afterward. Feeds the "Credit Ledger" (full detail)
-  // report. Delete-then-insert per client+period, same pattern as 2B.
-  replaceCreditLedgerTxns: async (clientId, period, rows) => {
-    await del('gst_credit_ledger_transactions', `client_id=eq.${clientId}&period_month=eq.${enc(period)}`);
-    return rows.length ? post('gst_credit_ledger_transactions', rows) : true;
-  },
+  // report. Replaced per client+period by pullReplace above.
+  recordPullFailure: (area, clientId, period, reason) => pullReplace(area, clientId, period, null, String(reason || 'the pull failed')),
+  // Refunds and DRC-03 are saved by the notices door; here only their try is
+  // recorded, with how many rows the portal listed.
+  recordPullDone: (area, clientId, period, count) => pullReplace(area, clientId, period, Array.from({ length: Number(count) || 0 }, () => ({}))),
+  replaceCreditLedgerTxns: (clientId, period, rows) => pullReplace('credit_ledger', clientId, period, rows),
 
   // Electronic Liability Register (Part-I, return-related) and Electronic Cash
-  // Ledger — same delete-then-insert pattern as the credit ledger, fed by the
+  // Ledger — replaced the same way as the credit ledger, fed by the
   // 'liabilityledger'/'cashledger' job steps in content.js (direct fetch of
   // the portal's own JSON APIs, not DOM scraping).
-  replaceLiabilityLedgerEntries: async (clientId, period, rows) => {
-    await del('gst_liability_ledger_entries', `client_id=eq.${clientId}&period_month=eq.${enc(period)}`);
-    return rows.length ? post('gst_liability_ledger_entries', rows) : true;
-  },
-  replaceCashLedgerEntries: async (clientId, period, rows) => {
-    await del('gst_cash_ledger_entries', `client_id=eq.${clientId}&period_month=eq.${enc(period)}`);
-    return rows.length ? post('gst_cash_ledger_entries', rows) : true;
-  },
+  replaceLiabilityLedgerEntries: (clientId, period, rows) => pullReplace('liability_ledger', clientId, period, rows),
+  replaceCashLedgerEntries: (clientId, period, rows) => pullReplace('cash_ledger', clientId, period, rows),
 
   // View Notices and Orders — upsert on (client_id, source, portal_key).
   // Staff workflow columns (staff_status, priority, reply_*, etc.) are NOT
@@ -634,6 +662,16 @@ const API = {
   // 'notices' Sync All job only.
   logClientSync: (clientId, action, status, message) =>
     post('client_sync_log', [{ client_id: clientId, action, status, message: message || null }]),
+
+  // 0.21.13: a login that worked, written only where the client's last login on
+  // record failed (client_sync_status then read "failed" for good).
+  loginOk: async (clientId, runId) => {
+    const rows = await sel(`client_sync_status?client_id=eq.${enc(clientId)}&step=eq.login&select=last_status&limit=1`);
+    if (!rows[0] || rows[0].last_status !== 'failed') return false;
+    await API.logStep(runId || null, clientId, 'login', 'ok', null, 'Logged in to the GST portal.');
+    await API.logClientSync(clientId, 'login_failed', 'success', 'Logged in to the GST portal.');
+    return true;
+  },
 
   // Case folder items — upsert on (client_id, case_id, portal_key).
   replaceCaseFolderItems: async (clientId, caseId, rows, pullTs, opts) => {
@@ -982,12 +1020,9 @@ const API = {
     return (rows[0] && rows[0].registration_date) || null;
   },
 
-  // Challans. Also not period-scoped — delete-all-then-insert per client,
+  // Challans. Also not period-scoped — the client's whole list is replaced,
   // fed by the 'challans' job step.
-  replaceChallans: async (clientId, rows) => {
-    await del('gst_challans', `client_id=eq.${clientId}`);
-    return rows.length ? post('gst_challans', rows) : true;
-  },
+  replaceChallans: (clientId, rows) => pullReplace('challans', clientId, 'all', rows),
 
   // Filed GSTR-3B / GSTR-1 / GSTR-2B — as-filed figures pulled directly from
   // the portal's own JSON APIs (see content.js handleGstr3bPull/handleGstr1Pull/
@@ -1024,14 +1059,8 @@ const API = {
   // rcm_credit_reversal_statements migration for the full endpoint shapes).
   // A pull fetches a client's WHOLE financial year in one call, so replace is
   // scoped to client+financial_year rather than client+period_month.
-  replaceCreditReversalReclaimEntries: async (clientId, financialYear, rows) => {
-    await del('gst_credit_reversal_reclaim_entries', `client_id=eq.${clientId}&financial_year=eq.${enc(financialYear)}`);
-    return rows.length ? post('gst_credit_reversal_reclaim_entries', rows) : true;
-  },
-  replaceRcmLiabilityItcEntries: async (clientId, financialYear, rows) => {
-    await del('gst_rcm_liability_itc_entries', `client_id=eq.${clientId}&financial_year=eq.${enc(financialYear)}`);
-    return rows.length ? post('gst_rcm_liability_itc_entries', rows) : true;
-  },
+  replaceCreditReversalReclaimEntries: (clientId, financialYear, rows) => pullReplace('credit_reversal', clientId, financialYear, rows),
+  replaceRcmLiabilityItcEntries: (clientId, financialYear, rows) => pullReplace('rcm_statement', clientId, financialYear, rows),
 
   // Cross-origin fetch relay. content.js's own fetch() is same-origin only
   // (it runs in the page's security context, subject to the page's CORS
@@ -2738,9 +2767,9 @@ const PORTAL_FNS = new Set([
   'whoami', 'focusTab', 'backgroundTab',
   'clearCaptchaNotice', 'einvoiceExcelLatest', 'endReturnPull', 'fetchCrossOriginAsBase64', 'getDnrDebug',
   'getFiledReturnHead', 'getPortalPassword', 'ingest', 'ingestApplications', 'knownDocs', 'logClientSync', 'logStep',
-  'loginIssueSet', 'markGstr1NilPushed', 'noticeDetails', 'noticesNeedingDetail', 'notifyCaptcha', 'patchNoticeFields',
+  'loginIssueSet', 'loginOk', 'markGstr1NilPushed', 'noticeDetails', 'noticesNeedingDetail', 'notifyCaptcha', 'patchNoticeFields',
   'patchRefundDocument', 'pullQueueNext', 'pwRefusalCheck', 'pwRefusalClear', 'pwRefusalMark', 'recordFiledPull',
-  'recordRecoPull', 'recordRecoPullFailed', 'replaceCaseFolderItems', 'replaceCashLedgerEntries', 'replaceChallans', 'replaceCreditLedgerTxns',
+  'recordPullDone', 'recordPullFailure', 'recordRecoPull', 'recordRecoPullFailed', 'replaceCaseFolderItems', 'replaceCashLedgerEntries', 'replaceChallans', 'replaceCreditLedgerTxns',
   'replaceCreditReversalReclaimEntries', 'replaceLiabilityLedgerEntries', 'replaceRcmLiabilityItcEntries',
   'reportFiledPull', 'runFinish', 'runnerEndJob', 'saveVendorEinvoiceLookup', 'saveVendorGstinLookup',
   'updateVendorLookupRun', 'uploadPdf', 'upsertFiledReturn', 'upsertTaxpayerProfile',

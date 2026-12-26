@@ -74,8 +74,12 @@ const isPdfRow = (row: Row): boolean => row.some((c) => typeof c === 'string' &&
 
 const T31 = 'Table 3.1: Outward supplies and inward supplies liable to reverse charge';
 const T4 = 'Table 4: Eligible ITC';
+const T311 = 'Table 3.1.1: Supplies u/s 9(5) through e-commerce operators';
+const T32 = 'Table 3.2: Inter-State supplies to unregistered persons, composition taxable persons and UIN holders';
+const T5 = 'Table 5: Exempt, nil rated and non-GST inward supplies';
 const T51 = 'Table 5.1: Interest and late fee';
 const PAID = 'Payment of tax (as filed, aggregate)';
+const T61 = 'Table 6.1: Payment of tax (as filed, aggregate)';
 const FILED = 'Filed return';
 
 /**
@@ -87,10 +91,13 @@ const FILED = 'Filed return';
 const SECTION_OF: Record<string, (row: Row) => string | null> = {
   'gstr3b-filed': (row) => {
     const l = cellText(row[0]);
+    if (/^3\.1\.1/.test(l)) return T311;
     if (/^3\.1/.test(l)) return T31;
+    if (/^3\.2/.test(l)) return T32;
     if (/^4\(/.test(l)) return T4;
+    if (/^5 /.test(l)) return T5;
     if (/^5\.1/.test(l)) return T51;
-    if (/^total (cash paid|itc utili[sz]ed|payable)/i.test(l)) return PAID;
+    if (/^total (cash paid|itc utili[sz]ed|payable)/i.test(l)) return T61;
     return null;
   },
   'gstr3b-liability': (row) => {
@@ -116,7 +123,13 @@ const SECTION_OF: Record<string, (row: Row) => string | null> = {
     if (n === 11) return 'Advances (Table 11)';
     return 'Memo: HSN summary and documents issued (Tables 12 and 13)';
   },
-  'gstr1-filed': (row) => (/^total liability$/i.test(cellText(row[0])) ? 'Total liability (as filed)' : 'Sections as filed'),
+  'gstr1-filed': (row) => {
+    const l = cellText(row[0]);
+    if (/^total liability$/i.test(l)) return 'Total liability (as filed)';
+    if (/^amended\b/i.test(l)) return 'Amendments, at what they change';
+    if (/^(hsn summary|documents issued|table 1[45])/i.test(l)) return 'Memo: HSN, documents and e-commerce operators (not in the total)';
+    return 'Sections as filed';
+  },
 };
 
 /** A row's own words: its first text that is not a table number. */

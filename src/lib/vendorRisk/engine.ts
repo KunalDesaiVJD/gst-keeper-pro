@@ -99,7 +99,10 @@ export interface StatementInfo {
   source: '2A' | '2B';
   /** 'MM/YYYY'. */
   period: string;
-  state: 'ready' | 'not_pulled' | 'not_generated' | 'failed';
+  /** 'incomplete': a large 2B saved as its summary only, no documents read: counted as not pulled. */
+  state: 'ready' | 'not_pulled' | 'not_generated' | 'failed' | 'incomplete';
+  /** Suppliers of a 2A whose documents did not come in the pull. */
+  failedSuppliers?: number;
   /** ISO date the statement was pulled. */
   pulledAt: string | null;
 }
@@ -122,6 +125,8 @@ export interface VendorRiskInput {
   /** Documents of the FY's 2A / 2B statements (April to March). */
   docs2A: RecoDoc[];
   docs2B: RecoDoc[];
+  /** What the 2B's amended documents were first reported at, negative (itcReco/amendments2b.ts): never documents, only in the totals. */
+  offsets2B?: RecoDoc[];
   importDocs: ImportDocLite[];
   books: BookLite[];
   /** The open items of the 2B ledgers at `ledgerAsOf` (the FY's latest month holding any). */
@@ -445,6 +450,7 @@ interface Bag {
   code: string | null;
   in2A: RecoDoc[];
   in2B: RecoDoc[];
+  offsets2B: RecoDoc[];
   imp: ImportDocLite[];
   books: BookLite[];
   notIn2B: LedgerLite[];
@@ -470,12 +476,13 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     if (!g) return null;
     let b = bags.get(g);
     if (!b) {
-      b = { gstin: g, names: { books: [], twoB: [], twoA: [], imp: [] }, code: null, in2A: [], in2B: [], imp: [], books: [], notIn2B: [], notInBooks: [], reco: [], inMaster: false };
+      b = { gstin: g, names: { books: [], twoB: [], twoA: [], imp: [] }, code: null, in2A: [], in2B: [], offsets2B: [], imp: [], books: [], notIn2B: [], notInBooks: [], reco: [], inMaster: false };
       bags.set(g, b);
     }
     return b;
   };
   for (const d of input.docs2B) { const b = d.ctin ? bag(d.ctin) : null; if (b) { b.in2B.push(d); if (d.supplierName) b.names.twoB.push(d.supplierName); } }
+  for (const d of input.offsets2B ?? []) bags.get(normGstin(d.ctin))?.offsets2B.push(d);
   for (const d of input.docs2A) { const b = d.ctin ? bag(d.ctin) : null; if (b) { b.in2A.push(d); if (d.supplierName) b.names.twoA.push(d.supplierName); } }
   for (const d of input.importDocs) { const b = bag(d.gstin); if (b) { b.imp.push(d); if (d.name) b.names.imp.push(d.name); } }
   for (const d of input.books) { const b = bag(d.gstin); if (b) { b.books.push(d); if (d.name) b.names.books.push(d.name); } }
@@ -571,6 +578,8 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   const src2A = ready('2A').length ? `GSTR-2A (portal pull, ${ready('2A').length} of 12 months, last pulled ${dmy(pulledOn('2A')) || 'date not recorded'})` : null;
   const src2B = ready('2B').length ? `GSTR-2B (portal pull, ${ready('2B').length} of 12 months, last pulled ${dmy(pulledOn('2B')) || 'date not recorded'})` : null;
   const twoBMissing = fyPeriods(fy).filter((p) => dueOn(p, 1, 14) <= today && !ready('2B').some((x) => x.period === p));
+  const twoBSummaryOnly = input.statements.filter((x) => x.source === '2B' && x.state === 'incomplete' && fyMonths.has(x.period)).map((x) => x.period);
+  const twoAShort = input.statements.filter((x) => x.source === '2A' && x.state === 'ready' && (x.failedSuppliers ?? 0) > 0 && fyMonths.has(x.period));
   const twoADue = fyPeriods(fy).filter((p) => dueOn(p, 1, 12) <= today);
   const twoAMissing = twoADue.filter((p) => !ready('2A').some((x) => x.period === p));
   /** Why 2A / 2B could not give a vendor's filing, in words. */
@@ -618,7 +627,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       seen.add(k);
       docs.push(d);
     }
-    const itc2B = r2(b.in2B.filter((d) => d.bucket === 'available').reduce((s, d) => s + docTax(d), 0));
+    const itc2B = r2([...b.in2B, ...b.offsets2B].filter((d) => d.bucket === 'available').reduce((s, d) => s + (d.family === 'CN' ? -1 : 1) * docTax(d), 0));
     const booksTax = r2(b.books.reduce((s, d) => s + d.tax, 0));
     const itc = itc2B || booksTax;
     const datedDocs = [
@@ -1011,7 +1020,10 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   else if (!rows.some((r) => r.lookedUp)) notes.push(`No vendor GSTIN has a lookup yet${runs[0] ? ` (latest Pull: ${runs[0].words})` : ': use Pull (Search Taxpayer), or upload a vendor lookup sheet'}.`);
   else if (coverage.notLookedUp) notes.push(`${plural(coverage.notLookedUp, 'vendor GSTIN')} without a lookup${coverage.lookupFailed ? ` (${coverage.lookupFailed} whose last lookup failed)` : ''}: each says why in its cells; Re-pull missing asks only those.`);
   if (twoAMissing.length) notes.push(`GSTR-2A not pulled for ${listPeriods(twoAMissing, 12)} of FY ${fy}: the supplier filing flags (cfs, cfs3b) and cancellation dates come from it. Pull fetches it.`);
-  if (twoBMissing.length) notes.push(`GSTR-2B not pulled for ${listPeriods(twoBMissing, 12)}. Pull fetches it.`);
+  const twoBNever = twoBMissing.filter((p) => !twoBSummaryOnly.includes(p));
+  if (twoBNever.length) notes.push(`GSTR-2B not pulled for ${listPeriods(twoBNever, 12)}. Pull fetches it.`);
+  if (twoBSummaryOnly.length) notes.push(`GSTR-2B of ${listPeriods(twoBSummaryOnly, 12)} is large and was saved as its summary only: its documents are not read, so the month is counted as not pulled.`);
+  if (twoAShort.length) notes.push(`GSTR-2A incomplete for ${listPeriods(twoAShort.map((x) => x.period), 12)}: the documents of ${plural(twoAShort.reduce((n, x) => n + (x.failedSuppliers ?? 0), 0), 'supplier')} did not come in the pull. Pull asks again.`);
   if (input.einvLookups === null) notes.push('IRP e-invoice checks are not set up yet (vendor_einvoice_latest is missing): e-invoice enablement reads "Not retrieved" and is judged from the IRNs on the documents only.');
   else if (coverage.irpNotChecked && rows.length) notes.push(`${plural(coverage.irpNotChecked, 'vendor GSTIN')} without an IRP e-invoice status${coverage.einvRun ? ` (latest IRP check run: ${coverage.einvRun.words})` : ''}: use Pull → Check e-invoice on IRP (extension 0.19.9), or the lookup sheet.`);
   if (!input.masterFile) notes.push('No vendor master uploaded: names are compared with the books only.');

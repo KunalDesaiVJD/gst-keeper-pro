@@ -499,7 +499,7 @@ await run('as-filed reports', async () => {
 
   const pan1 = await PAN.buildPanOutputLiabilityReport(CLIENT.id, '09/2026');
   const panRow = pan1.rows.find((r) => r[0] === CLIENT.name);
-  check(g, 'PAN output liability: GSTR-3B 3.1(a) + 3.1(b) equals GSTR-1 TTL_LIAB, no variance', panRow && near(panRow[3], IGST_ALL + 18000) && near(panRow[4], 0), J(panRow));
+  check(g, 'PAN output liability: GSTR-3B 3.1(a) + 3.1(b) equals GSTR-1 TTL_LIAB, no variance', panRow && near(panRow[3], IGST_ALL + 18000) && near(panRow[pan1.headers.findIndex((h) => /variance|difference/i.test(h))], 0), J(panRow));
   const pan4 = await PAN.buildPanNetOutputLiabilityReport(CLIENT.id, '09/2026');
   const pan4Row = pan4.rows.find((r) => r[0] === CLIENT.name);
   check(g, 'PAN net output liability: total liability = 3.1(a) + 3.1(b) + 3.1(d)', pan4Row && near(pan4Row[2], IGST_ALL + 18000 + 4860), J(pan4Row));

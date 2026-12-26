@@ -12,7 +12,9 @@
 //    clients still missing it are pulled in one run;
 //  - a statement the portal gives for a whole year at once (credit reversal and
 //    re-claimed, RCM liability / ITC) is pulled once a year, not once a month.
-// Only what is missing is fetched; with nothing missing the months picked are
+// Only what is not held in full is fetched (src/lib/pullState.ts: never pulled,
+// failed, or held with a gap: suppliers of the 2A skipped, a large 2B without its
+// documents, a draft GSTR-3B); with nothing missing the months picked are
 // pulled again (a refresh), as a plain Pull does. Every job uses a mode the
 // extension already runs (0.17.0 and later), so nothing here needs a new
 // extension: jobs[0] starts now and the next click fetches the rest.
@@ -21,6 +23,8 @@ import type { PullJob, PullPlan } from '@/lib/reportRegistry';
 import { fyMonthsForKey } from '@/utils/allClientsReports';
 import { istToday } from '@/lib/itcReco/dates';
 import { compareVersions } from '@/lib/extensionVersion';
+import { areaStatus, classifyArea, GSTR1_JSON_COLS, gstr1JsonProbe, heldInFull, heldRows, rawTable, readAll, yearKey, type PullArea } from '@/lib/heldReturns';
+import { classifyGstr1Json, classifyHeld } from '@/lib/pullState';
 
 type Source = { mode: string; returnType: string; label: string };
 
@@ -62,30 +66,23 @@ const ranges = (periods: string[]) => {
   return `${periods.length} months, ${monthLabel(periods[0])} to ${monthLabel(periods[periods.length - 1])}`;
 };
 
-/** A pulled return the reports can read: its summary holds figures (a failed, pending or not-found pull leaves it empty). */
-const usable = (summary: unknown) => !!summary && typeof summary === 'object' && Object.keys(summary as object).length > 0;
-
-/** For each client, the periods of a return already pulled with figures. */
-const pulledReturns = async (clientIds: string[], periods: string[], returnType: string): Promise<Map<string, Set<string>>> => {
-  const have = new Map<string, Set<string>>();
-  if (!clientIds.length || !periods.length) return have;
-  const { data, error } = await supabase
-    .from('gst_filed_returns')
-    .select('client_id, period_month, summary')
-    .in('client_id', clientIds).in('period_month', periods).eq('return_type', returnType);
-  if (error) throw error;
-  for (const r of data || []) {
-    if (!usable(r.summary)) continue;
-    if (!have.has(r.client_id)) have.set(r.client_id, new Set());
-    have.get(r.client_id)!.add(r.period_month);
-  }
-  return have;
-};
-
 const clientNames = async (ids: string[]): Promise<Map<string, string>> => {
   if (!ids.length) return new Map();
   const { data } = await supabase.from('clients').select('id, name').in('id', ids);
   return new Map((data || []).map((c) => [c.id, c.name]));
+};
+
+/** " Incomplete, asked again: GSTR-2A Apr 2025 (...)": why a month already held is in the Pull. */
+const againNote = async (ids: string[], periods: string[], sources: Source[], names: Map<string, string>, selected: string): Promise<string | undefined> => {
+  const lines: string[] = [];
+  for (const src of sources) {
+    for (const r of await heldRows(ids, periods, [src.returnType])) {
+      const v = classifyHeld(r.probe);
+      if (v.state === 'incomplete') lines.push(`${r.clientId === selected ? '' : `${names.get(r.clientId) ?? 'another GSTIN'}, `}${src.label} ${monthLabel(r.period)} (${(v.reason ?? '').replace(/\.$/, '')})`);
+    }
+  }
+  if (!lines.length) return undefined;
+  return `Held but incomplete, asked again: ${lines.slice(0, 6).join('; ')}${lines.length > 6 ? `; and ${lines.length - 6} more, marked in the list` : ''}.`;
 };
 
 /**
@@ -99,15 +96,19 @@ export const planReturns = async (args: {
   periods: string[];
   sources: Source[];
   refresh: string[];
+  /** The months of one return where they are not `periods` (GSTR3B, GSTR1, …). */
+  periodsOf?: Record<string, string[]>;
 }): Promise<PullPlan> => {
+  const monthsOf = (src: Source, all: string[]) => valid(args.periodsOf?.[src.returnType] ?? all);
   const ids = [args.selectedClientId, ...(args.clientIds ?? []).filter((id) => id !== args.selectedClientId)];
   const periods = valid(args.periods);
   const names = ids.length > 1 ? await clientNames(ids) : new Map<string, string>();
   const jobs: PullJob[] = [];
   for (const src of args.sources) {
-    const have = await pulledReturns(ids, periods, src.returnType);
+    const wanted = monthsOf(src, periods);
+    const have = await heldInFull(ids, wanted, src.returnType);
     for (const id of ids) {
-      const missing = periods.filter((p) => !have.get(id)?.has(p));
+      const missing = wanted.filter((p) => !have.get(id)?.has(p));
       if (!missing.length) continue;
       const who = id === args.selectedClientId ? '' : `${names.get(id) ?? 'another GSTIN of the PAN'}: `;
       jobs.push({
@@ -119,12 +120,24 @@ export const planReturns = async (args: {
   }
   // The selected client's jobs first: they need no switch of login.
   jobs.sort((a, b) => Number(!!a.clientId) - Number(!!b.clientId));
-  if (jobs.length) return { jobs };
-  const refresh = valid(args.refresh);
+  if (jobs.length) {
+    const note = await againNote(ids, periods, args.sources, names, args.selectedClientId);
+    return { jobs, ...(note ? { note } : {}) };
+  }
   return {
-    jobs: args.sources.map((src) => ({ mode: src.mode, periods: refresh, label: `${src.label} of ${ranges(refresh)}` })),
+    jobs: args.sources.map((src) => { const again = monthsOf(src, args.refresh); return { mode: src.mode, periods: again, label: `${src.label} of ${ranges(again)}` }; }),
     note: 'Everything this report reads was pulled; pulling the selected months again.',
   };
+};
+
+/** GSTR-3B vs GSTR-1: a quarterly filer's one GSTR-3B of the quarter and its three GSTR-1 / IFF months; else each month's own. */
+export const planGstr3bVsGstr1 = async ({ clientId, periods }: { clientId: string; periods: string[] }): Promise<PullPlan> => {
+  const { returnScope } = await import('@/utils/gstr1Outward');
+  const scopes = await Promise.all(valid(periods).map((p) => returnScope(clientId, p)));
+  return planReturns({
+    selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods,
+    periodsOf: { GSTR3B: scopes.map((s) => s.period3b), GSTR1: scopes.flatMap((s) => s.months) },
+  });
 };
 
 /** The other GSTINs of the selected client's PAN (characters 3 to 12 of the GSTIN). */
@@ -134,6 +147,10 @@ export const panSiblings = async (clientId: string): Promise<string[]> => {
   if (pan.length !== 10) return [];
   const { data } = await supabase.from('clients').select('id, gstin');
   return (data || []).filter((c) => (c.gstin || '').trim().toUpperCase().slice(2, 12) === pan && c.id !== clientId).map((c) => c.id);
+};
+
+const LEDGER_AREA: Record<'gst_credit_ledger_transactions' | 'gst_liability_ledger_entries' | 'gst_cash_ledger_entries', PullArea> = {
+  gst_credit_ledger_transactions: 'credit_ledger', gst_liability_ledger_entries: 'liability_ledger', gst_cash_ledger_entries: 'cash_ledger',
 };
 
 /**
@@ -150,21 +167,35 @@ export const planLedgerMonths = async (args: {
 }): Promise<PullPlan> => {
   const months = fyMonthsUpTo(args.periods, 'this-month');
   if (!months.length) return { jobs: [], note: 'No month of that financial year has started yet.' };
-  const { data, error } = await supabase.from(args.table).select('period_month, description').eq('client_id', args.clientId).in('period_month', months);
-  if (error) throw error;
+  // A year of a ledger can pass a thousand rows, more than the API gives in one answer.
+  const [rows, tried] = await Promise.all([
+    readAll(() => rawTable(args.table).select('period_month, description').eq('client_id', args.clientId).in('period_month', months)),
+    areaStatus(LEDGER_AREA[args.table], [args.clientId]),
+  ]);
+  if (rows.error) throw new Error(rows.error.message);
   const good = new Set<string>();
   const failed = new Set<string>();
-  for (const r of data || []) (String(r.description || '').startsWith('PULL FAILED') ? failed : good).add(r.period_month);
-  const missing = months.filter((p) => !good.has(p) || failed.has(p));
+  for (const r of rows.data) (String(r.description || '').startsWith('PULL FAILED') ? failed : good).add(String(r.period_month));
+  const missing = months.filter((p) => {
+    const t = tried.get(`${args.clientId}|${p}`);
+    // A month pulled with no entry holds no row: its last pull says it was read.
+    return t ? !t.ok : !good.has(p) || failed.has(p);
+  });
   if (missing.length) return { jobs: [{ mode: args.mode, periods: missing, label: `${args.label} of ${ranges(missing)}` }] };
   const refresh = valid(args.periods);
   return { jobs: [{ mode: args.mode, periods: refresh, label: `${args.label} of ${ranges(refresh)}` }], note: 'Every month of the year was pulled; pulling the selected months again.' };
 };
 
-/** A statement the portal gives for a whole FY: one pull per FY picked. */
-export const planOncePerFy = (mode: string, label: string) => async ({ periods }: { periods: string[] }): Promise<PullPlan> => {
+/** A statement the portal gives for a whole FY: one pull per FY picked, always asked again (it grows with each return filed). */
+export const planOncePerFy = (mode: string, label: string, area?: PullArea) => async ({ clientId, periods }: { clientId: string; periods: string[] }): Promise<PullPlan> => {
   const one = oneMonthPerFy(periods);
-  return { jobs: one.length ? [{ mode, periods: one, label: `${label} of ${one.map((p) => fyMonthsForKey(p).fyLabel).join(', ')}` }] : [] };
+  if (!one.length) return { jobs: [] };
+  const tried = area ? await areaStatus(area, [clientId]) : new Map();
+  const bad = one.map((p) => ({ fy: fyMonthsForKey(p).fyLabel, v: classifyArea(tried.get(`${clientId}|${yearKey(fyMonthsForKey(p).fyLabel)}`), undefined) })).filter((x) => x.v.reason);
+  return {
+    jobs: [{ mode, periods: one, label: `${label} of ${one.map((p) => fyMonthsForKey(p).fyLabel).join(', ')}` }],
+    ...(bad.length ? { note: bad.map((x) => `${x.fy}: ${x.v.reason}`).join(' ') } : {}),
+  };
 };
 
 /**
@@ -188,7 +219,7 @@ export const planAllClientsGstr3b = async ({ periods }: { periods: string[] }): 
     const { data: cl } = await supabase.from('clients').select('id, gst_user_id, portal_login_issue').in('id', inFiling);
     const able = (cl || []).filter((c) => c.gst_user_id && !c.portal_login_issue).map((c) => c.id);
     skipped += inFiling.length - able.length;
-    const have = await pulledReturns(able, [month], 'GSTR3B');
+    const have = await heldInFull(able, [month], 'GSTR3B');
     const missing = able.filter((id) => !have.get(id)?.has(month));
     if (missing.length) jobs.push({ mode: 'gstr3b_pull', periods: [month], clientIds: missing, label: `GSTR-3B of ${monthLabel(month)} for ${missing.length} client${missing.length === 1 ? '' : 's'}` });
   }
@@ -197,21 +228,15 @@ export const planAllClientsGstr3b = async ({ periods }: { periods: string[] }): 
   return { jobs, note: `Each client needs its own CAPTCHA in the portal tab.${left}` };
 };
 
-/**
- * A GSTR-1 record read "section by section" in which no section answered
- * (extension 0.19.1 to 0.21.2 saved those as complete: every section gave the
- * portal's web page instead of data): it holds no document and no HSN line.
- */
-export const hollowGstr1 = (src: string | null | undefined, secs: Record<string, { problem?: string } | null> | null | undefined): boolean =>
-  src === 'sections' && !!secs && typeof secs === 'object' && Object.values(secs).every((x) => !!x && !!x.problem);
+export { hollowGstr1 } from '@/lib/pullState';
 
 /** The extension that reads GSTR-1 section by section (gstr1_full_pull). */
 export const GSTR1_FULL_PULL_VERSION = '0.19.1';
 
 /**
  * The full-year GSTR-1 documents report: each month of the FY (up to last
- * month) not held in full: no stored JSON, or a 0.19.1 pull whose record says
- * a section came short. Extension 0.19.1 reads them all in one run
+ * month) not held in full: no stored JSON, a pull whose record says
+ * a section came short, or a later pull that did not bring the file. Extension 0.19.1 reads them all in one run
  * (gstr1_full_pull: the portal's file when ready, else every section); an
  * older extension gets 0.18.7's file pull, with a note to update. With every
  * month complete, the months picked are pulled again.
@@ -219,20 +244,17 @@ export const GSTR1_FULL_PULL_VERSION = '0.19.1';
 export const planGstr1JsonYear = async ({ clientId, periods, extVersion }: { clientId: string; periods: string[]; extVersion?: string | null }): Promise<PullPlan> => {
   const months = fyMonthsUpTo(periods, 'last-month');
   if (!months.length) return { jobs: [], note: 'No GSTR-1 of that financial year can be filed yet.' };
-  // Only the pull record out of each JSON (a year of JSON is tens of MB); the typed client cannot type a JSON path.
-  type G1Query = { eq: (c: string, v: string) => G1Query; in: (c: string, v: string[]) => PromiseLike<{ data: unknown[] | null; error: Error | null }> };
-  const table = supabase.from('gst_filed_returns') as unknown as { select: (cols: string) => G1Query };
-  const { data, error } = await table.select('period_month, full_json_pulled_at, gstk:full_json->_gstk')
-    .eq('client_id', clientId).eq('return_type', 'GSTR1').in('period_month', months);
-  if (error) throw error;
-  const rows = (data || []) as { period_month: string; full_json_pulled_at: string | null; gstk: { complete?: boolean; source?: string; sections?: Record<string, { problem?: string } | null> } | null }[];
-  const have = new Set(rows.filter((r) => r.full_json_pulled_at && (!r.gstk || (r.gstk.complete !== false && !hollowGstr1(r.gstk.source, r.gstk.sections)))).map((r) => r.period_month));
+  const rows = await heldRows([clientId], months, ['GSTR1'], GSTR1_JSON_COLS);
+  const verdicts = rows.map((r) => ({ period: r.period, v: classifyGstr1Json(gstr1JsonProbe(r)) }));
+  const have = new Set(verdicts.filter((x) => x.v.state === 'complete').map((x) => x.period));
+  const gaps = verdicts.filter((x) => x.v.state === 'incomplete').map((x) => `${monthLabel(x.period)} (${(x.v.reason ?? '').replace(/\.$/, '')})`);
   const full = !!extVersion && compareVersions(extVersion, GSTR1_FULL_PULL_VERSION) >= 0;
   const mode = full ? 'gstr1_full_pull' : 'gstr1_json_pull';
   const what = full ? 'GSTR-1, every section,' : 'Filed GSTR-1 JSON';
   const update = full ? undefined : `Extension ${extVersion ?? '(not found)'} waits on the portal's file month by month; update to ${GSTR1_FULL_PULL_VERSION} or later to read every section in one run.`;
+  const again = gaps.length ? `Held but incomplete, asked again: ${gaps.join('; ')}.` : '';
   const missing = months.filter((p) => !have.has(p));
-  if (missing.length) return { jobs: [{ mode, periods: missing, label: `${what} of ${ranges(missing)}` }], ...(update ? { note: update } : {}) };
+  if (missing.length) return { jobs: [{ mode, periods: missing, label: `${what} of ${ranges(missing)}` }], ...(update || again ? { note: [again, update].filter(Boolean).join(' ') } : {}) };
   const refresh = valid(periods);
   return { jobs: [{ mode, periods: refresh, label: `${what} of ${ranges(refresh)}` }], note: 'Every month of the year is complete; pulling the selected months again.' };
 };

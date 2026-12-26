@@ -92,6 +92,21 @@ From extension 0.21.12 the 2A pull asks for amended invoices and notes too
 (`summary.b2ba`, `summary.cdna`; names not confirmed live); a section not read,
 or answered only "no data", stays "Not compared".
 
+### Amendments: the 2A does not say what changed (26 Dec 2026)
+
+The GSTR-2A reports (document level, Rate Wise, Supplier Wise, P.Y. in C.Y.), GSTR 3B vs GSTR 2A and the PAN
+2A / 2B report add up the 2A through `src/utils/gstr2aLines.ts`. The 2A lists an amended document at its
+revised value and, unlike the 2B, states the earlier one nowhere, so:
+
+- the earlier document is looked for in the client's GSTR-2A of the earlier months held (its latest amendment
+  first) and taken off;
+- where none is held the amendment is **listed on its own sheet and left out of the totals**, and the report
+  says so (elected: in full it would count the document twice);
+- a section the pull did not read is named with its reason, never taken as nil.
+
+In the 2B, credit the portal marks not available has a column of its own and is never in the claimable total.
+The PAN report compares only the sections the 2A read; ISD and imports stand apart.
+
 ## 3. Identity (how two documents are "the same")
 
 Supplier GSTIN + document family (invoice, debit note, credit note, ISD,

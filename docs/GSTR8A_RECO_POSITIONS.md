@@ -27,6 +27,7 @@ GSTR-1 / IFF / GSTR-5 / GSTR-1A. On the portal it is "Table 8A document
 details" (Annual Return → GSTR-9 → Download Table 8A document details). It
 holds B2B invoices, debit and credit notes and their amendments, ITC
 available, not reverse charge. Imports (Table 6E) and ISD (6G) are never in it.
+Supplies through an e-commerce operator (ECO) belong to Table 6B, not 6G (elected, 26 Dec 2026).
 
 ## 2. Where the 8A comes from
 

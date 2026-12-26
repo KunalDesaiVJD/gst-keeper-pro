@@ -386,14 +386,15 @@ ok(eq(c3.utilised, { igst: 10, cgst: 200, sgst: 200 }) && eq(c3.drc, { igst: 0, 
       classifyLedgerRows: () => ({ utilised: null, drc: { igst: 0, cgst: 0, sgst: 0 } }),
       ledgerSaysNoRecords: () => false, shownPeriod: () => '01/09/2026 - 30/09/2026', debugPanel: () => {}, banner: () => {},
       sleep: async () => {}, inr: (n) => String(n), setJob: async () => {}, chainOrStop: async () => {}, proceedToLiabilityLedger: async () => {},
-      headerGstin: () => shown,
+      headerGstin: () => shown, otherLogin: async () => '',
       stopForIdentity: async (job, cur, progress, message) => { stopped.push(message); return 'stopped'; },
       GSTKdb: {
         recordRecoPull: async (x) => { saved.push(x); return { ok: true }; },
         replaceCreditLedgerTxns: async (...a) => { replaced.push(a); },
+        recordPullFailure: async () => {},
       },
     });
-    vm.runInContext(cut('headerShowsOther') + '\n' + cut(fn) + '\nthis.fn = ' + fn + ';', ctx);
+    vm.runInContext(cut('headerShowsOther') + cut("saveCreditLedgerRows") + "\n" + cut("savePullRows") + "\n" + cut("notePullFailure") + '\n' + cut(fn) + '\nthis.fn = ' + fn + ';', ctx);
     await ctx.fn({ period: '09/2026', actorId: 'u-1', mode: 'ledgers' }, { clientId: 'c1', creds: { gstin: '24AAAAA0000A1Z5', name: 'CLIENT A' } }, '');
     return { saved, stopped, replaced };
   };

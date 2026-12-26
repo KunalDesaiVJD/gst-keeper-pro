@@ -40,6 +40,8 @@ import { askGateForClick, checkGstr3bPushGate, gateReasonsText, type Gstr3bGateR
 import { draftMismatch, forSelection, selectionKey, tagForSelection, type ForSelection } from '@/lib/gstr3bSelection';
 import { extensionCanPull, needsExtensionMessage } from '@/lib/recoSources';
 import Gstr3bGateNote from '@/components/reco/Gstr3bGateNote';
+import { TwobPortalCheckCard } from '@/components/reco/TwobPortalCheckCard';
+import { useTwobPortalCheck } from '@/lib/useTwobPortalCheck';
 import AdvanceSetoffGateDialog from '@/components/advances/AdvanceSetoffGateDialog';
 import { useAdvanceSetoffGate } from '@/hooks/useAdvanceSetoffGate';
 import { effectiveFilingReturnType } from '@/lib/markFilingPushed';
@@ -615,6 +617,9 @@ const Gstr3bDesktop: React.FC = () => {
     },
   );
 
+  // Import 2B against the portal's 2B, before the push: a warning, not part of the gate (docs §16).
+  const portalCheck = useTwobPortalCheck(isFiled ? null : selectedClient, selectedMonth);
+
   const gateBlocks = gateLoading || !gate || !gate.ok;
 
   // Asks the gate again at the moment of a push or download, for the client
@@ -981,6 +986,7 @@ const Gstr3bDesktop: React.FC = () => {
               )}
             </div>
           )}
+          <TwobPortalCheckCard key={`${selectedClient}|${selectedMonth}`} state={portalCheck} />
         </div>
       )}
 

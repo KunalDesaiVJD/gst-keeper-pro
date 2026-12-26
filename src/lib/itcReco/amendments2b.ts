@@ -4,7 +4,7 @@
 // and counts only the CHANGE from what was first reported. The change is not on
 // the document: it is only in the 2B's supplier-wise summary, cpsumm.b2ba /
 // cpsumm.cdnra, one line per supplier and supplier period (and note type).
-// ATC Logistics, Apr 2025: two invoices revised to 5,000 each, first reported
+// A live month: two invoices revised to 5,000 each, first reported
 // at 8,47,458 in all, so the portal shows 8,37,458 less, not 10,000 more.
 //
 // So each such group gets one offset: minus what was first reported (the change

@@ -55,7 +55,7 @@ export const REASONS: Record<ReasonCode, ReasonInfo> = {
   TWO_B_NOT_PULLED: { label: 'Not in the 2Bs pulled; some 2Bs of the year are not pulled', action: 'Pull the 2Bs named, then build the report again.' },
   EIGHT_A_BEFORE: { label: '8A downloaded before this was reported', action: 'Download the Table 8A document details again and upload it.' },
   IN_2B_NOT_IN_8A: { label: 'In a 2B of the year with ITC, but not in the 8A', action: "Check the portal's 8A for this document; download the 8A again if it is older than that 2B." },
-  NOT_IN_8A_SECTION: { label: 'A section 8A never holds: not compared', action: 'Not part of 8A: imports go to Table 6E and ISD credits to Table 6G of GSTR-9; claim them as the 2B shows them.' },
+  NOT_IN_8A_SECTION: { label: 'A section 8A never holds: not compared', action: 'Not part of 8A: imports go to Table 6E, ISD credits to Table 6G and supplies through an e-commerce operator (tax paid by it u/s 9(5)) to Table 6B of GSTR-9; claim them as the 2B shows them.' },
   ONLY_LEFT_8A_UNEXPLAINED: { label: 'Not in 8A: no reason found', action: "Check the portal's 8A for this document and ask the supplier." },
   EIGHT_A_2A_NOT_PULLED: { label: 'In 8A; the 2A of its month is not pulled', action: 'Pull the 2A of that month to compare it.' },
   EIGHT_A_2B_NOT_PULLED: { label: 'In 8A; the 2B that holds it is not pulled', action: 'Pull the 2Bs named to compare it.' },

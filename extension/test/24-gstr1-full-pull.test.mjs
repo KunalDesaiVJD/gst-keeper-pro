@@ -158,7 +158,7 @@ const portal = (opts = {}) => async (url) => {
   const u = String(url);
   hits.push(u);
   if (u.includes('/api/gstr1/summary')) return opts.noSummary ? json({ status: 0, error: { message: 'No data found' } }) : json(opts.summary || SUMMARY);
-  if (u.includes('/api/formdetails')) return json({ status: 1, data: { arn: 'AA240726123456', fil_dt: '11-08-2026', status: 'FIL' } });
+  if (u.includes('/api/formdetails')) return opts.notFiled ? json({ status: 0, error: { message: 'No data found' } }) : json({ status: 1, data: { arn: 'AA240726123456', fil_dt: '11-08-2026', status: 'FIL' } });
   if (u.includes('/offline/download/generate')) return opts.fileUrl ? json({ status: 1, data: { url: [opts.fileUrl] } }) : json({ status: 0, message: 'Request accepted, file will be generated in 20 minutes' });
   if (opts.sessionLost) return new Response('nope', { status: 401 });
   if (u.includes('/api/gstr1/b2b?') && u.includes(A)) return json({ b2b: [{ ctin: A, inv: [inv('INV-1'), inv('INV-2')] }] });
@@ -239,10 +239,16 @@ await runPage(DASH, { fetch: portal({ sessionLost: true }) });
 ok(/services\/login/.test(lastHref || '') && storage.gstk_active_job.period === '07/2026' && storage.gstk_active_job.step === 'gstr1_full_pull', 'a dropped session: login again, same month', { lastHref, job: storage.gstk_active_job });
 ok(!upserts.some((a) => a[3].full_json), 'nothing half-read is saved over the month');
 
-// 7. No summary: NOT FILED, next month.
+// 7. No summary, and the form details know no filing: NOT FILED, next month.
+// 0.21.13: a return the form details call filed is never written NOT FILED.
 reset();
 storage.gstk_active_job = job({ mode: 'gstr1_full_pull', step: 'gstr1_full_pull', period: '07/2026', periods: ['07/2026', '08/2026'] });
 await runPage(DASH, { fetch: portal({ noSummary: true }) });
+const ff = upserts.find((a) => a[1] === '07/2026');
+ok(ff && /^PULL FAILED: GSTR-1 is filed/.test(ff[3].status) && ff[3].arn && !('full_json' in ff[3]) && !('summary' in ff[3]), 'filed, but no summary came: PULL FAILED, never NOT FILED', ff);
+reset();
+storage.gstk_active_job = job({ mode: 'gstr1_full_pull', step: 'gstr1_full_pull', period: '07/2026', periods: ['07/2026', '08/2026'] });
+await runPage(DASH, { fetch: portal({ noSummary: true, notFiled: true }) });
 const nf = upserts.find((a) => a[1] === '07/2026');
 ok(nf && nf[3].status === 'NOT FILED / NOT FOUND' && !('full_json' in nf[3]), 'no summary: NOT FILED, status only', nf);
 ok(storage.gstk_active_job.period === '08/2026', 'and the run moves on');

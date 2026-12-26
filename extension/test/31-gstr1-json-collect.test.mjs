@@ -181,7 +181,7 @@ reset(); asks = {};
 storage.gstk_active_job = job();
 const order = [];
 const p1 = portal({ '042025': 1, '052025': 3, '062025': 'gone', '072025': 2 });
-await runPage(DASH, { fetch: async (u) => { const m = /rtn_prd=(\d{6})/.exec(String(u)); if (m) order.push(m[1]); return p1(u); } });
+await runPage(DASH, { fetch: async (u) => { const m = /rtn_prd=(\d{6})/.exec(String(u)); if (m && String(u).includes('/offline/download/generate')) order.push(m[1]); return p1(u); } });
 ok(order.slice(0, 4).join() === '042025,052025,062025,072025', 'every month is asked once before the first wait', order);
 ok(['04/2025', '05/2025', '07/2025'].every((p) => saved().includes(p)) && saved().length === 3, 'ready, second-round and third-round months are all saved', saved());
 ok(/^NOT FILED/.test(statusOf('06/2025') || ''), 'a month the portal keeps saying is not filed is written NOT FILED', statusOf('06/2025'));

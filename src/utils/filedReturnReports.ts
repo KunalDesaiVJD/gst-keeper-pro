@@ -8,11 +8,14 @@
 // authoritative labels a reviewer would expect to see.
 
 import { supabase } from '@/integrations/supabase/client';
+import { selectOptional } from '@/lib/optionalColumns';
 import { fetchFilingSourceTexts } from '@/lib/filingPull';
 import type { ReportTable } from './allClientsReports';
 import { docsFrom2B } from '@/lib/itcReco/sources';
 import { OFFSET_LABEL } from './gstr2bInvoiceSheets';
-import { portalDate, summaryCheckWords, twoBLines } from './gstr2bLines';
+import { portalDate, summaryCheckWords, twoBLines, type TwoBLine } from './gstr2bLines';
+import { gstinInside, stateWords, withNotes, wrongGstinWords } from './pullState';
+import { GST_STATE_CODES } from './gstr1ManualBuild';
 import { formatMonthLabel } from './allClientsReports';
 
 interface ClientLite { id: string; name: string; gstin: string; }
@@ -30,6 +33,11 @@ export interface FiledReturnRow {
   filed_date: string | null;
   status: string | null;
   summary: Record<string, unknown>;
+  updated_at?: string | null;
+  pulled_at?: string | null;
+  /** The last pull that failed, kept beside the figures of the one before it (absent on an older database). */
+  last_error?: string | null;
+  last_error_at?: string | null;
 }
 
 // Loose shapes for the pieces of each portal JSON blob this file actually
@@ -37,7 +45,14 @@ export interface FiledReturnRow {
 // checksums, IRNs…), so these are deliberately partial, not a full model.
 export interface HeadAmt { txval?: number; iamt?: number; camt?: number; samt?: number; csamt?: number; tx?: number; }
 export interface TypedAmt extends HeadAmt { ty?: string; }
+export interface PosAmt { pos?: string | number; txval?: number; iamt?: number }
 export interface Gstr3bSummary {
+  /** Table 3.1.1, supplies u/s 9(5): (i) reported by the operator, (ii) by the supplier through one. */
+  eco_dtls?: { eco_sup?: HeadAmt; eco_reg_sup?: HeadAmt };
+  /** Table 3.2, by place of supply. */
+  inter_sup?: { unreg_details?: PosAmt[]; comp_details?: PosAmt[]; uin_details?: PosAmt[] };
+  /** Table 5, value of inward supplies carrying no credit. */
+  inward_sup?: { isup_details?: { ty?: string; inter?: number; intra?: number }[] };
   sup_details?: { osup_det?: HeadAmt; osup_zero?: HeadAmt; osup_nil_exmp?: HeadAmt; osup_nongst?: HeadAmt; isup_rev?: HeadAmt };
   itc_elg?: { itc_avl?: TypedAmt[]; itc_rev?: TypedAmt[]; itc_inelg?: TypedAmt[]; itc_net?: HeadAmt };
   intr_ltfee?: { intr_details?: HeadAmt; ltfee_details?: HeadAmt };
@@ -132,15 +147,31 @@ export interface Gstr2aInvoice { inum?: string; idt?: string; txval?: number; ia
 export interface Gstr2aSupplier { ctin?: string; trdnm?: string | null; supfildt?: string | null; inv?: Gstr2aInvoice[]; }
 export interface Gstr2aSummary { b2b?: Gstr2aSupplier[] }
 
-export const fetchFiledReturn = async (clientId: string, period: string, returnType: string): Promise<FiledReturnRow | null> => {
-  const { data, error } = await supabase
-    .from('gst_filed_returns')
-    .select('arn, filed_date, status, summary')
-    .eq('client_id', clientId).eq('period_month', period).eq('return_type', returnType)
-    .maybeSingle();
-  if (error) throw error;
-  return (data as FiledReturnRow) || null;
+export const FILED_ROW_OPTIONAL = ['pulled_at', 'last_error', 'last_error_at'] as const;
+
+/** Another GSTIN's file saved under this client (seen live, Dec 2026) is said and never read as its own. */
+export const foreignReturn = async (clientId: string, row: { summary?: unknown; full_json?: unknown } | null, label: string): Promise<string | null> => {
+  if (!gstinInside(row)) return null;
+  const { data } = await supabase.from('clients').select('gstin').eq('id', clientId).maybeSingle();
+  return wrongGstinWords(row, (data as { gstin?: string | null } | null)?.gstin, label);
 };
+
+export const fetchFiledReturn = async (clientId: string, period: string, returnType: string): Promise<FiledReturnRow | null> => {
+  const { data, error } = await selectOptional('gst_filed_returns', 'arn, filed_date, status, summary, updated_at', FILED_ROW_OPTIONAL, (cols) => supabase
+    .from('gst_filed_returns')
+    .select(cols)
+    .eq('client_id', clientId).eq('period_month', period).eq('return_type', returnType)
+    .maybeSingle());
+  if (error) throw error;
+  const row = (data as unknown as FiledReturnRow) || null;
+  const wrong = await foreignReturn(clientId, row, `${returnType.replace(/^GSTR/, 'GSTR-')} of ${formatMonthLabel(period)}`);
+  if (wrong) throw new Error(`${wrong[0].toUpperCase()}${wrong.slice(1)}.`);
+  return row;
+};
+
+/** Whether a row holds a pulled summary at all. */
+export const hasSummary = (row: Pick<FiledReturnRow, 'summary'> | null | undefined): boolean =>
+  !!row?.summary && typeof row.summary === 'object' && Object.keys(row.summary).length > 0;
 
 // The filed-return PDF (captured via the Filing Status page's own "Portal"
 // pull — handleReturnPdf/handleReturnView in content.js, a separate flow
@@ -174,6 +205,37 @@ export const notPulledMsg = (client: ClientLite, period: string, label: string) 
 
 // ─────────────────── GSTR-3B (filed) ───────────────────────────────────────
 
+const stateName = (pos: unknown): string => {
+  const code = String(pos ?? '').trim().padStart(2, '0');
+  const known = GST_STATE_CODES.find((x) => x.code === code);
+  return known ? `${code} ${known.name}` : code;
+};
+
+/** Table 3.2: one row a place of supply, a nil row where the part is nil or not in the pull. */
+const table32 = (s: Gstr3bSummary): (string | number)[][] => ([
+  ['unregistered persons', s.inter_sup?.unreg_details],
+  ['composition taxable persons', s.inter_sup?.comp_details],
+  ['UIN holders', s.inter_sup?.uin_details],
+] as [string, PosAmt[] | undefined][]).flatMap(([who, list]) => {
+  const held = (Array.isArray(list) ? list : []).filter((x) => num(x.txval) || num(x.iamt));
+  if (!s.inter_sup) return [[`3.2 Inter-State supplies to ${who}`, 'Not in this pull', '', '', '', '']];
+  if (!held.length) return [[`3.2 Inter-State supplies to ${who}`, 0, 0, '', '', '']];
+  return held.map((x) => [`3.2 Inter-State supplies to ${who}: ${stateName(x.pos)}`, num(x.txval), num(x.iamt), '', '', '']);
+});
+
+/** Table 5: value only, no tax. */
+const table5 = (s: Gstr3bSummary): (string | number)[][] => {
+  const list = s.inward_sup?.isup_details;
+  const of = (ty: string) => (Array.isArray(list) ? list.find((x) => String(x.ty ?? '').toUpperCase() === ty) : undefined);
+  const row = (label: string, v: number | undefined): (string | number)[] => [label, list ? num(v) : 'Not in this pull', '', '', '', ''];
+  return [
+    row('5 Inward from composition suppliers, exempt and nil rated: inter-State', of('GST')?.inter),
+    row('5 Inward from composition suppliers, exempt and nil rated: intra-State', of('GST')?.intra),
+    row('5 Inward non-GST supplies: inter-State', of('NONGST')?.inter),
+    row('5 Inward non-GST supplies: intra-State', of('NONGST')?.intra),
+  ];
+};
+
 export const buildFiledGstr3bReport = async (clientId: string, period: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
   const row = await fetchFiledReturn(clientId, period, 'GSTR3B');
@@ -195,6 +257,9 @@ export const buildFiledGstr3bReport = async (clientId: string, period: string): 
     ['3.1(c) Nil rated / exempt outward', ...head(sup.osup_nil_exmp)],
     ['3.1(d) Inward liable to reverse charge', ...head(sup.isup_rev)],
     ['3.1(e) Non-GST outward', ...head(sup.osup_nongst)],
+    ['3.1.1(i) Supplies on which an e-commerce operator pays tax u/s 9(5), reported by the operator', ...head(s.eco_dtls?.eco_sup)],
+    ['3.1.1(ii) Supplies made through an e-commerce operator who pays the tax u/s 9(5)', ...head(s.eco_dtls?.eco_reg_sup)],
+    ...table32(s),
     ['4(A) ITC Available — Import of goods', ...head(findItc(itc.itc_avl, 'IMPG'))],
     ['4(A) ITC Available — Import of services', ...head(findItc(itc.itc_avl, 'IMPS'))],
     ['4(A) ITC Available — Inward reverse charge', ...head(findItc(itc.itc_avl, 'ISRC'))],
@@ -205,22 +270,23 @@ export const buildFiledGstr3bReport = async (clientId: string, period: string): 
     ['4(C) Net ITC available', ...head(itc.itc_net)],
     ['4(D) Ineligible ITC — As per rules', ...head(findItc(itc.itc_inelg, 'RUL'))],
     ['4(D) Ineligible ITC — Others', ...head(findItc(itc.itc_inelg, 'OTH'))],
+    ...table5(s),
     ['5.1 Interest', num(intr.intr_details?.tx ?? intr.intr_details?.iamt ?? 0), num(intr.intr_details?.iamt), num(intr.intr_details?.camt), num(intr.intr_details?.samt), num(intr.intr_details?.csamt)],
     ['5.1 Late fee', num(intr.ltfee_details?.tx ?? 0), num(intr.ltfee_details?.iamt), num(intr.ltfee_details?.camt), num(intr.ltfee_details?.samt), num(intr.ltfee_details?.csamt)],
   ];
-  rows.push(['Total cash paid', num(tt.tt_csh_pd), '', '', '', '']);
-  rows.push(['Total ITC utilised', num(tt.tt_itc_pd), '', '', '', '']);
   rows.push(['Total payable', num(tt.tt_pay), '', '', '', '']);
+  rows.push(['Total ITC utilised', num(tt.tt_itc_pd), '', '', '', '']);
+  rows.push(['Total cash paid', num(tt.tt_csh_pd), '', '', '', '']);
   const pdf = await fetchFiledPdf(clientId, period, ['GSTR-3B', 'GSTR-3B (Q)']);
   rows.push(['', 'Filed Return PDF', pdf?.url || 'Not captured yet — pull it from Filing Status', pdf?.note ? `Source: ${pdf.note}` : '', '', '']);
 
   return {
     title: 'GSTR-3B (Filed on Portal)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   ARN: ${row.arn || '—'}   |   Filed: ${row.filed_date || '—'}   |   Status: ${row.status || '—'}`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   ARN: ${row.arn || '—'}   |   Filed: ${row.filed_date || '—'}   |   Status: ${row.status || '—'}   |   Table 6.1 is shown as the portal's summary gives it, in total: payable, paid through ITC, paid in cash. The summary does not say which head's credit paid which head's tax.`, [stateWords(row, `GSTR-3B of ${formatMonthLabel(period)}`)]),
     headers: ['Table / Head', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess'],
     rows,
     fileNameBase: `GSTR3B_Filed_${fileSafe(client.name)}_${period.replace('/', '-')}`,
-    columnWidths: [42, 16, 14, 14, 14, 12],
+    columnWidths: [56, 16, 14, 14, 14, 12],
   };
 };
 
@@ -236,11 +302,31 @@ const GSTR1_SECTION_ORDER: [string, string][] = [
   ['NIL', 'Nil Rated / Exempt / Non-GST'],
   ['AT', 'Advances Received'],
   ['TXPD', 'Advances Adjusted'],
+  // Amendments at their NET change, the ttl_* of these sections (act_* is the
+  // revised value); a row only where the month amends something.
+  ['B2BA', 'Amended B2B Invoices (9A), net change'],
+  ['B2CLA', 'Amended B2C Large (9A), net change'],
+  ['EXPA', 'Amended Exports (9A), net change'],
+  ['CDNRA', 'Amended Registered Notes (9C), net change'],
+  ['CDNURA', 'Amended Unregistered Notes (9C), net change'],
+  ['B2CSA', 'Amended B2C Small (10), net change'],
+  ['ATA', 'Amended Advances Received (11(2)), net change'],
+  ['TXPDA', 'Amended Advances Adjusted (11(2)), net change'],
   ['HSN', 'HSN Summary'],
   ['DOC_ISSUE', 'Documents Issued'],
-  ['SUPECOM', 'Supplies via E-Commerce Operator'],
+  // Memo: Table 14 repeats supplies of the tables above; the tax of Table 15 is the operator's (GSTR-3B 3.1.1).
+  ['SUPECOM', 'Table 14: Supplies via E-Commerce Operator (already above)'],
+  ['SUPECO', 'Table 14: Supplies via E-Commerce Operator (already above)'],
+  ['SUPECOMA', 'Table 14A: Amended Supplies via E-Commerce Operator'],
+  ['SUPECOA', 'Table 14A: Amended Supplies via E-Commerce Operator'],
+  ['ECOM', 'Table 15: Supplies u/s 9(5), Operator Pays Tax'],
+  ['ECO', 'Table 15: Supplies u/s 9(5), Operator Pays Tax'],
+  ['ECOMA', 'Table 15A: Amended Supplies u/s 9(5)'],
+  ['ECOA', 'Table 15A: Amended Supplies u/s 9(5)'],
   ['TTL_LIAB', 'TOTAL LIABILITY'],
 ];
+
+const ONLY_WITH_FIGURES = /^(B2BA|B2CLA|EXPA|CDNRA|CDNURA|B2CSA|ATA|TXPDA|SUPECOA?|SUPECOMA|ECOM?A?)$/;
 
 export const buildFiledGstr1Report = async (clientId: string, period: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
@@ -264,6 +350,7 @@ export const buildFiledGstr1Report = async (clientId: string, period: string): P
         return [`${label}: ${issued} issued, ${cancelled} cancelled, ${net} net`, num(sec.ttl_rec), '', '', '', '', '', ''];
       }
       const invoice = gstr1InvoiceValue(sec);
+      if (ONLY_WITH_FIGURES.test(code) && !num(sec.ttl_rec) && !gstr1Taxable(sec) && !invoice && !taxOn(sec)) return null;
       return [
         label,
         num(sec.ttl_rec), gstr1Taxable(sec), invoice ?? '',
@@ -280,19 +367,15 @@ export const buildFiledGstr1Report = async (clientId: string, period: string): P
 
   return {
     title: 'GSTR-1 (Filed on Portal)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   ARN: ${row.arn || '—'}   |   Filed: ${row.filed_date || '—'}   |   Status: ${row.status || '—'}   |   Current period only — amendment (…A) sections not shown. Invoice Value is the taxable value plus tax, as the portal states it; HSN rows state no invoice value.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   ARN: ${row.arn || '—'}   |   Filed: ${row.filed_date || '—'}   |   Status: ${row.status || '—'}   |   An amendment is shown at what it changes, as the portal's total liability counts it, and only where the month has one. Invoice Value is the taxable value plus tax, as the portal states it; HSN rows state no invoice value.`, [stateWords(row, `GSTR-1 of ${formatMonthLabel(period)}`)]),
     headers: ['Section', 'Records', 'Taxable Value', 'Invoice Value', 'IGST', 'CGST', 'SGST', 'Cess'],
     rows,
     fileNameBase: `GSTR1_Filed_${fileSafe(client.name)}_${period.replace('/', '-')}`,
-    columnWidths: [34, 10, 16, 16, 14, 14, 14, 12],
+    columnWidths: [46, 10, 16, 16, 14, 14, 14, 12],
   };
 };
 
-// Flattened B2B document shape shared by both 2A and 2B — used here and by
-// the rate-wise/supplier-wise/PY-in-CY reports (gstr2aReports.ts/
-// gstr2bReports.ts), which used to read the Excel-imported twob_import_docs/
-// gstr2a_import_docs but now read this same portal-pulled document data
-// instead, so every 2A/2B report in the Reports Hub is portal-sourced.
+// The B2B invoices of a pulled statement, flat. The reports read every section, netted: gstr2aLines.ts and gstr2bLines.ts.
 export interface FlatB2bDoc { ctin: string; trdnm: string; inum: string; date: string; txval: number; igst: number; cgst: number; sgst: number; cess: number; itcavl?: string; }
 
 export const flattenGstr2bDocs = (s: Gstr2bSummary): FlatB2bDoc[] => {
@@ -310,61 +393,12 @@ export const flattenGstr2bDocs = (s: Gstr2bSummary): FlatB2bDoc[] => {
   return out;
 };
 
-export const flattenGstr2aDocs = (s: Gstr2aSummary): FlatB2bDoc[] => {
-  const out: FlatB2bDoc[] = [];
-  for (const supplier of s.b2b || []) {
-    for (const inv of supplier.inv || []) {
-      out.push({
-        ctin: supplier.ctin || '—', trdnm: supplier.trdnm || '—',
-        inum: inv.inum || '—', date: inv.idt || '—',
-        txval: num(inv.txval), igst: num(inv.iamt), cgst: num(inv.camt), sgst: num(inv.samt), cess: num(inv.csamt),
-      });
-    }
-  }
-  return out;
-};
-
-// ─────────────────── GSTR-2A (document-level, B2B only) ────────────────────
-
-export const buildFiledGstr2aReport = async (clientId: string, period: string): Promise<ReportTable> => {
-  const client = await fetchClient(clientId);
-  const row = await fetchFiledReturn(clientId, period, 'GSTR2A');
-  if (!row || !row.summary || Object.keys(row.summary).length === 0) {
-    throw new Error(notPulledMsg(client, period, 'GSTR-2A'));
-  }
-  const s = row.summary as Gstr2aSummary;
-  const b2b: Gstr2aSupplier[] = Array.isArray(s.b2b) ? s.b2b : [];
-
-  const rows: (string | number)[][] = [];
-  for (const supplier of b2b) {
-    const invs: Gstr2aInvoice[] = Array.isArray(supplier.inv) ? supplier.inv : [];
-    for (const inv of invs) {
-      rows.push([
-        supplier.ctin || '—', supplier.trdnm || '—',
-        inv.inum || '—', inv.idt || '—',
-        num(inv.txval), num(inv.iamt), num(inv.camt), num(inv.samt),
-        supplier.supfildt || '—',
-      ]);
-    }
-  }
-
-  if (rows.length === 0) {
-    throw new Error(`GSTR-2A was pulled for ${client.name} in ${formatMonthLabel(period)} but had no B2B documents to show.`);
-  }
-
-  let totTx = 0, totI = 0, totC = 0, totS = 0;
-  for (const r of rows) { totTx += num(r[4]); totI += num(r[5]); totC += num(r[6]); totS += num(r[7]); }
-  rows.push(['', '', '', 'TOTAL', totTx, totI, totC, totS, '']);
-
-  return {
-    title: 'GSTR-2A (Portal, Document-Level)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   Status: ${row.status || '—'}   |   B2B only — CDNR/ISD/TDS/TCS sections not yet flattened.`,
-    headers: ['Supplier GSTIN', 'Supplier Name', 'Invoice No.', 'Invoice Date', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Supplier Filed On'],
-    rows,
-    fileNameBase: `GSTR2A_Portal_${fileSafe(client.name)}_${period.replace('/', '-')}`,
-    columnWidths: [18, 30, 18, 14, 16, 14, 14, 14, 16],
-  };
-};
+/** The invoices of a GSTR-2A as the portal lists them (no notes, no amendments: gstr2aLines.ts nets those). */
+export const flattenGstr2aDocs = (s: Gstr2aSummary): FlatB2bDoc[] => (s.b2b || []).flatMap((supplier) => (supplier.inv || []).map((inv) => ({
+  ctin: supplier.ctin || '—', trdnm: supplier.trdnm || '—',
+  inum: inv.inum || '—', date: inv.idt || '—',
+  txval: num(inv.txval), igst: num(inv.iamt), cgst: num(inv.camt), sgst: num(inv.samt), cess: num(inv.csamt),
+})));
 
 // ─────────────────── GSTR-2B (document-level) ──────────────────────────────
 
@@ -381,25 +415,32 @@ export const buildFiledGstr2bReport = async (clientId: string, period: string): 
       : `GSTR-2B was pulled for ${client.name} in ${formatMonthLabel(period)} but had no documents to show.`);
   }
   const lines = twoBLines(statement);
+  // Credit the 2B marks not available stays in the list and apart in the totals.
+  const isAvail = (l: TwoBLine) => l.doc.bucket === 'available';
+  const taxWhere = (want: boolean) => r2(lines.filter((l) => isAvail(l) === want).reduce((a, l) => a + l.tax, 0));
   const rows: (string | number)[][] = lines.map((l) => {
     const d = l.doc;
     return [
       d.section, d.ctin || '—', d.supplierName || '—',
       d.offsetOf ? OFFSET_LABEL : d.number || '—', d.offsetOf ? '' : portalDate(d.date) || '—',
       l.txval, l.igst, l.cgst, l.sgst, l.cess,
-      d.bucket === 'available' ? 'Yes' : 'No',
+      isAvail(l) ? l.tax : 0, isAvail(l) ? 0 : l.tax,
+      isAvail(l) ? 'Yes' : 'No',
       portalDate(d.supplierFiledOn) || '—',
     ];
   });
   const sum = (k: 'txval' | 'igst' | 'cgst' | 'sgst' | 'cess') => r2(lines.reduce((a, l) => a + l[k], 0));
-  rows.push(['', '', '', '', 'TOTAL', sum('txval'), sum('igst'), sum('cgst'), sum('sgst'), sum('cess'), '', '']);
+  rows.push(['', '', '', '', 'TOTAL', sum('txval'), sum('igst'), sum('cgst'), sum('sgst'), sum('cess'), taxWhere(true), taxWhere(false), '', '']);
 
   return {
     title: 'GSTR-2B (Portal, Document-Level)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   Status: ${row.status || '—'}   |   Check with the 2B's own ITC summary: ${summaryCheckWords(statement, lines)}   |   Every section. Credit notes carry a minus sign. An amended document is shown at its revised value, with "${OFFSET_LABEL}" taking off what was first reported, so the total is what the GSTR-2B counts.`,
-    headers: ['Section', 'Supplier GSTIN', 'Supplier Name', 'Document No.', 'Document Date', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'ITC Available', 'Supplier Filed On'],
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   Status: ${row.status || '—'}   |   Check with the 2B's own ITC summary: ${summaryCheckWords(statement, lines)}   |   Every section. Tax whose credit the GSTR-2B marks not available is in its own column, never in the claimable one. Credit notes carry a minus sign. An amended document is shown at its revised value, with "${OFFSET_LABEL}" taking off what was first reported, so the total is what the GSTR-2B counts.`, [stateWords(row, `GSTR-2B of ${formatMonthLabel(period)}`)]),
+    headers: ['Section', 'Supplier GSTIN', 'Supplier Name', 'Document No.', 'Document Date', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Tax: ITC Available', 'Tax: ITC Not Available', 'ITC Available', 'Supplier Filed On'],
     rows,
     fileNameBase: `GSTR2B_Portal_${fileSafe(client.name)}_${period.replace('/', '-')}`,
-    columnWidths: [9, 18, 30, 22, 14, 16, 14, 14, 14, 11, 14, 16],
+    columnWidths: [9, 18, 30, 22, 14, 16, 14, 14, 14, 11, 14, 14, 14, 16],
   };
 };
+
+// The document-level GSTR-2A report lives with the other GSTR-2A reports.
+export { buildFiledGstr2aReport } from './gstr2aReports';

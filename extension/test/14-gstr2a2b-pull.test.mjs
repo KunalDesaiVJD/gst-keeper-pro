@@ -83,7 +83,7 @@ function makeDocument(opts) {
     getElementById: (id) => byId[id] || null,
     createElement: () => el(),
     querySelector: (s) => (s === 'select' && opts.dashboard ? select : s === 'button.srchbtn' && opts.dashboard ? el() : null),
-    querySelectorAll: (s) => (s === 'select' && opts.dashboard ? [select] : []),
+    querySelectorAll: (s) => (s === 'select' && opts.dashboard ? [select] : s === 'button, a' && opts.otherTile ? [Object.assign(el(), { textContent: 'VIEW' })] : []),
     documentElement: { appendChild: (e) => { if (e && e.id) byId[e.id] = e; } },
     body: { appendChild() {}, innerText: '' },
     addEventListener() {},
@@ -97,7 +97,7 @@ async function runPage(href, opts = {}) {
   const document = makeDocument(opts);
   const location = { get href() { return href; }, set href(v) { lastHref = v; }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} };
   const sandbox = {
-    console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date: opts.Date || Date, fetch: opts.fetch, Number, String, Object, Array,
+    console, setTimeout: (f, ms, ...a) => setTimeout(f, (ms || 0) / 40, ...a), clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date: opts.Date || Date, fetch: opts.fetch, Number, String, Object, Array,
     Map, Set, RegExp, Error, isFinite, parseInt, parseFloat, URL, encodeURIComponent, Blob: class {}, File: class {},
     DataTransfer: class { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } },
     Event: class { constructor(t) { this.type = t; } }, KeyboardEvent: class { constructor(t) { this.type = t; } },
@@ -233,10 +233,15 @@ ok(p && p.url.includes('gst_filed_returns?id=eq.r9') && !('summary' in p.body), 
 // 10. No GSTR-2B tile: NOT GENERATED recorded (status only) and the queue moves on.
 reset();
 storage.gstk_active_job = job({ mode: 'gstr2b_pull', step: 'gstr2b_pull_dash', period: '07/2026', periods: ['07/2026', '08/2026'] });
-await runPage(DASH, { dashboard: true, Date: fastDate(), fetch: async () => json({}) });
+await runPage(DASH, { dashboard: true, otherTile: true, Date: fastDate(), fetch: async () => json({}) });
 const ng = upserts.find((a) => a[2] === 'GSTR2B');
 ok(ng && /^NOT GENERATED \/ NOT FOUND/.test(ng[3].status) && !('summary' in ng[3]), 'no 2B tile: NOT GENERATED, status only', ng);
 ok(storage.gstk_active_job && storage.gstk_active_job.period === '08/2026' && storage.gstk_active_job.step === 'gstr2b_pull_dash', 'no 2B tile: the job moves to the next month instead of ending', storage.gstk_active_job);
+// 0.21.13: a dashboard that shows no return at all did not answer; that is never "not generated".
+reset();
+storage.gstk_active_job = job({ mode: 'gstr2b_pull', step: 'gstr2b_pull_dash', period: '07/2026', periods: ['07/2026', '08/2026'] });
+await runPage(DASH, { dashboard: true, Date: fastDate(), fetch: async () => json({}) });
+ok(/^PULL FAILED: the returns dashboard showed no return/.test((upserts[0] || [])[3] && upserts[0][3].status) && storage.gstk_active_job.period === '08/2026', 'an empty dashboard: PULL FAILED, and the next month', upserts);
 
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

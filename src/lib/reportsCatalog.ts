@@ -48,7 +48,8 @@ import {
   buildGstr2aPyInCyReport,
 } from '@/utils/gstr2aReports';
 import { buildGstr2aVs2bRecoReport, planGstr2a2bPull } from '@/utils/gstr2aVs2bReports';
-import { SRC, fyMonthsUpTo, panSiblings, planAllClientsGstr3b, planGstr1JsonYear, planLedgerMonths, planOncePerFy, planReturns } from '@/lib/reportPullPlans';
+import { SRC, fyMonthsUpTo, panSiblings, planAllClientsGstr3b, planGstr1JsonYear, planLedgerMonths, planOncePerFy, planReturns, planGstr3bVsGstr1 } from '@/lib/reportPullPlans';
+import { buildBlockedCreditReport, buildImsReport, buildLiabilityPart2Report, buildTdsTcsCreditReport, planNewPortalPull } from '@/utils/newPortalReports';
 import { buildGstr1YearDocumentsReport } from '@/utils/gstr1YearDocuments';
 import { buildEinvoiceVsGstr1YearReport, planEinvoiceVsGstr1Year } from '@/utils/einvoiceVsGstr1Year';
 import { uploadEinvoiceExcelForYear } from '@/lib/einvoiceYear/importExcel';
@@ -305,25 +306,25 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr3b-vs-gstr1-tax',
     title: 'GSTR 3B vs GSTR 1 Tax Report',
-    description: 'As-filed tax total from GSTR-1 vs as-filed GSTR-3B Table 3.1, with a variance column — both pulled directly from the portal. This Pull fetches GSTR-3B only — pull GSTR-1 (Filed on Portal) separately too.',
+    description: 'As-filed tax total from GSTR-1 vs as-filed GSTR-3B Table 3.1, with a variance column — both pulled directly from the portal by this Pull. A quarterly filer is compared quarter with quarter, amendments at their net change.',
     icon: ArrowRightLeft,
     category: 'gstr3b',
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr1'], plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr1'], plan: planGstr3bVsGstr1 },
     build: ({ clientId, month }) => buildGstr3bVsGstr1TaxReport(clientId!, month),
   },
   {
     key: 'gstr3b-vs-gstr1-comparison',
     title: 'GSTR 3B vs GSTR 1 Comparison Report',
-    description: 'Every GSTR-1 section alongside the GSTR-3B Table 3.1 row it feeds, so a mismatch traces to its source section — both as filed on the portal. This Pull fetches GSTR-3B only — pull GSTR-1 (Filed on Portal) separately too.',
+    description: 'Every GSTR-1 section alongside the GSTR-3B Table 3.1 row it feeds, so a mismatch traces to its source section — both as filed on the portal and fetched by this Pull. A quarterly filer is compared quarter with quarter.',
     icon: Rows3,
     category: 'gstr3b',
     status: 'extends-login',
     needs: 'client+month',
     viewKind: 'variance-comparison',
-    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr1'], plan: ({ clientId, periods }) => planReturns({ selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods }) },
+    pull: { mode: 'gstr3b_pull', needsMonth: true, reads: ['gstr3b', 'gstr1'], plan: planGstr3bVsGstr1 },
     build: ({ clientId, month }) => buildGstr3bVsGstr1ComparisonReport(clientId!, month),
   },
   {
@@ -412,6 +413,18 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     build: ({ clientId, month }) => buildGstr2bSupplierWiseReport(clientId!, month),
   },
   {
+    key: 'ims-inward',
+    title: 'IMS: Inward Invoices and Action Taken',
+    description: 'Every inward document on the portal\'s Invoice Management System as it stands now, with its action (accepted, rejected, pending, no action), supplier and tax. Read only: the action itself is taken on the portal. New in extension 0.21.13.',
+    icon: ListChecks,
+    category: 'gstr2a2b',
+    status: 'extends-login',
+    needs: 'client',
+    viewKind: 'gstr1-year-documents',
+    pull: { mode: 'ims_pull', plan: planNewPortalPull('IMS') },
+    build: ({ clientId }) => buildImsReport(clientId!),
+  },
+  {
     key: 'purchase-rate-wise',
     title: 'Purchase Rate Wise Report',
     description: "The client's own books register (not GSTR-2B) broken down by tax rate for the selected client and period.",
@@ -449,7 +462,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr2a-filed',
     title: 'GSTR-2A (Portal, Document-Level)',
-    description: 'Every B2B document in the portal\'s GSTR-2A — supplier, invoice, tax split, IRN — pulled directly via the portal\'s own JSON API. Use Pull to fetch the selected period.',
+    description: 'Every document in the portal\'s GSTR-2A: invoices, credit and debit notes and amendments (at their net change), with supplier, tax split and IRN. A section the pull could not read is named. Use Pull to fetch the selected period.',
     icon: FileStack,
     category: 'gstr2a2b',
     status: 'extends-login',
@@ -545,7 +558,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'rcm-liability-vs-itc',
     title: 'Reverse Charge Liability Declared and ITC Claimed Thereon',
-    description: 'Table 3.1(d) RCM liability vs Table 4(A)(3) RCM ITC claimed, both as filed on the portal — a variance here is real, not a computation artifact.',
+    description: 'Table 3.1(d) RCM liability vs Table 4(A)(2) (import of services) and 4(A)(3) RCM ITC claimed, both as filed on the portal — a variance here is real, not a computation artifact.',
     icon: ArrowLeftRight,
     category: 'tax-liability',
     status: 'extends-login',
@@ -553,6 +566,44 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     viewKind: 'variance-comparison',
     pull: { mode: 'gstr3b_pull', needsMonth: true },
     build: ({ clientId, month }) => buildRcmLiabilityVsItcReport(clientId!, month),
+  },
+  {
+    key: 'tds-tcs-credit',
+    title: 'TDS and TCS Credit Received',
+    description: 'The month\'s TDS (GSTR-7) and TCS (GSTR-8) credit the portal shows for the client, record by record, and what is still to be accepted before it reaches the cash ledger. New in extension 0.21.13.',
+    icon: HandCoins,
+    category: 'ledgers',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    pull: { mode: 'tdstcs_pull', needsMonth: true, plan: planNewPortalPull('TDS_TCS_CREDIT') },
+    build: ({ clientId, month }) => buildTdsTcsCreditReport(clientId!, month),
+  },
+  {
+    key: 'liability-register-part-2',
+    title: 'Electronic Liability Register, Part II (Demands)',
+    description: 'The liabilities other than return related: each demand ID with what was raised, paid, reduced or stayed in the financial year, tax, interest, penalty and fee apart. New in extension 0.21.13.',
+    icon: Landmark,
+    category: 'ledgers',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    pull: { mode: 'liability2_pull', needsMonth: true, monthScope: 'once-per-fy', plan: planNewPortalPull('LIABILITY_REG_2') },
+    build: ({ clientId, month }) => buildLiabilityPart2Report(clientId!, month),
+  },
+  {
+    key: 'blocked-credit-86a',
+    title: 'Blocked Credit (Rule 86A)',
+    description: 'Input tax credit an officer has blocked or unblocked in the electronic credit ledger in the financial year. New in extension 0.21.13.',
+    icon: ShieldAlert,
+    category: 'ledgers',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    pull: { mode: 'blockedcredit_pull', needsMonth: true, monthScope: 'once-per-fy', plan: planNewPortalPull('BLOCKED_CREDIT') },
+    build: ({ clientId, month }) => buildBlockedCreditReport(clientId!, month),
   },
   {
     key: 'credit-reversal-reclaim-statement',
@@ -564,7 +615,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'ledger-register',
     periodScope: 'fy',
-    pull: { mode: 'revrclm_pull', needsMonth: true, plan: planOncePerFy('revrclm_pull', 'Credit Reversal and Re-claimed Statement') },
+    pull: { mode: 'revrclm_pull', needsMonth: true, plan: planOncePerFy('revrclm_pull', 'Credit Reversal and Re-claimed Statement', 'credit_reversal') },
     build: ({ clientId, month }) => buildCreditReversalReclaimStatement(clientId!, month),
   },
   {
@@ -577,7 +628,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     needs: 'client+month',
     viewKind: 'ledger-register',
     periodScope: 'fy',
-    pull: { mode: 'rcmliab_pull', needsMonth: true, plan: planOncePerFy('rcmliab_pull', 'RCM Liability/ITC Statement') },
+    pull: { mode: 'rcmliab_pull', needsMonth: true, plan: planOncePerFy('rcmliab_pull', 'RCM Liability/ITC Statement', 'rcm_statement') },
     build: ({ clientId, month }) => buildRcmLedgerPerClient(clientId!, month),
   },
   {
@@ -776,7 +827,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'additional-notices-and-orders',
     title: 'Additional Notices and Orders',
-    description: 'The portal itself merged this into "View Notice and Orders" (confirmed live) — there is no longer a separate data source, so this correctly stays empty.',
+    description: 'The department\'s papers found in the case folders that "View Notice and Orders" does not list. Use Pull to fetch the case folders from the portal.',
     icon: BellRing,
     category: 'notice',
     status: 'extends-login',
@@ -872,7 +923,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'credit-ledger-transaction-detail',
     title: 'Credit Ledger (Transaction Detail)',
-    description: 'Every portal transaction row for the picked client across the financial year — not just the opening balance the other Credit Ledger reports use. Use Pull to fetch that month from the portal.',
+    description: 'Every portal transaction row for the picked client across the financial year — not just the opening balance the other Credit Ledger reports use. Shows date, reference, cess and running balance. Use Pull to fetch the months from the portal.',
     icon: BookOpen,
     category: 'ledgers',
     status: 'extends-login',
@@ -885,7 +936,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'liability-ledger',
     title: 'Liability Ledger',
-    description: 'Electronic Liability Register entries for the picked client across the financial year. Use Pull to fetch that month from the portal.',
+    description: 'Electronic Liability Register entries for the picked client across the financial year. Shows date, reference, cess and running balance. Use Pull to fetch the months from the portal.',
     icon: Landmark,
     category: 'ledgers',
     status: 'extends-login',
@@ -898,7 +949,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'cash-ledger',
     title: 'Cash Ledger',
-    description: 'Electronic Cash Ledger entries for the picked client across the financial year. Use Pull to fetch that month from the portal.',
+    description: 'Electronic Cash Ledger entries for the picked client across the financial year. Shows date, reference, cess and running balance. Use Pull to fetch the months from the portal.',
     icon: PiggyBank,
     category: 'ledgers',
     status: 'extends-login',

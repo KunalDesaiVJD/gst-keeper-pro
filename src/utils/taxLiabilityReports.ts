@@ -15,6 +15,7 @@ import {
   fetchFiledReturn, notPulledMsg, gstr1Taxable, gstr1InvoiceValue,
   type Gstr3bSummary, type Gstr1Summary, type Gstr1Section, type HeadAmt, type TypedAmt,
 } from './filedReturnReports';
+import { stateWords, withNotes } from './pullState';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -32,13 +33,13 @@ const fetchClient = async (clientId: string): Promise<ClientLite> => {
 const fetchFiledGstr3b = async (clientId: string, client: ClientLite, month: string) => {
   const row = await fetchFiledReturn(clientId, month, 'GSTR3B');
   if (!row || !row.summary || Object.keys(row.summary).length === 0) throw new Error(notPulledMsg(client, month, 'GSTR-3B'));
-  return { row, s: row.summary as Gstr3bSummary };
+  return { row, s: row.summary as Gstr3bSummary, note: stateWords(row, `GSTR-3B of ${formatMonthLabel(month)}`) };
 };
 
 const fetchFiledGstr1 = async (clientId: string, client: ClientLite, month: string) => {
   const row = await fetchFiledReturn(clientId, month, 'GSTR1');
   if (!row || !row.summary || Object.keys(row.summary).length === 0) throw new Error(notPulledMsg(client, month, 'GSTR-1'));
-  return { row, s: row.summary as Gstr1Summary };
+  return { row, s: row.summary as Gstr1Summary, note: stateWords(row, `GSTR-1 of ${formatMonthLabel(month)}`) };
 };
 
 const findItc = (arr: TypedAmt[] | undefined, ty: string): HeadAmt =>
@@ -62,7 +63,7 @@ const ITC_AVL_ROWS: [string, string][] = [
 
 export const buildLiabilityDeclaredVsPaidReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr3b(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr3b(clientId, client, month);
   // 3.1(b) carries the IGST on exports and SEZ supplies with payment, payable like the rest.
   const declared = headSum(s.sup_details?.osup_det, s.sup_details?.osup_zero, s.sup_details?.isup_rev);
   const tt = s.tt_val || {};
@@ -81,7 +82,7 @@ export const buildLiabilityDeclaredVsPaidReport = async (clientId: string, month
 
   return {
     title: 'Difference in Liability Declared and Paid',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   "Declared" is the as-filed Total Output Liability (3.1a + 3.1b + 3.1d), from the portal's own GSTR-3B. "Paid" is the return's own as-filed cash/ITC/total-payable — the portal doesn't split it per tax head, so it's shown as one aggregate block instead of a per-head column.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   "Declared" is the as-filed Total Output Liability (3.1a + 3.1b + 3.1d), from the portal's own GSTR-3B. "Paid" is the return's own as-filed cash/ITC/total-payable — the portal doesn't split it per tax head, so it's shown as one aggregate block instead of a per-head column.`, [note]),
     headers: ['Tax Head', 'Amount'],
     rows,
     fileNameBase: `Liability_Declared_vs_Paid_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -93,7 +94,7 @@ export const buildLiabilityDeclaredVsPaidReport = async (clientId: string, month
 
 export const buildTaxLiabilityAndItcSummaryReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr3b(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr3b(clientId, client, month);
   const outward = headSum(s.sup_details?.osup_det);
   const zeroRated = headSum(s.sup_details?.osup_zero);
   const rcm = headSum(s.sup_details?.isup_rev);
@@ -117,7 +118,7 @@ export const buildTaxLiabilityAndItcSummaryReport = async (clientId: string, mon
 
   return {
     title: 'Tax Liability and ITC Summary',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   One-page digest of the as-filed GSTR-3B, pulled directly from the portal — see GSTR-3B (Filed on Portal) for the full table-wise breakdown. The last two rows are aggregate-only (the portal doesn't split cash paid / total payable by tax head).`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   One-page digest of the as-filed GSTR-3B, pulled directly from the portal — see GSTR-3B (Filed on Portal) for the full table-wise breakdown. The last two rows are aggregate-only (the portal doesn't split cash paid / total payable by tax head).`, [note]),
     headers: ['Component', 'IGST', 'CGST', 'SGST', 'Total'],
     rows,
     fileNameBase: `Tax_Liability_ITC_Summary_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -138,13 +139,25 @@ const DOMESTIC_SECTIONS: [string, string, string[]][] = [
   ['B2CS', 'B2C (Small)', []],
   ['CDNR', 'Credit/Debit Notes (Registered)', ['CDNR_4B', 'CDNR_SEZWP', 'CDNR_SEZWOP']],
   ['CDNUR', 'Credit/Debit Notes (Unregistered)', ['EXPWP', 'EXPWOP']],
+  ['AT', 'Advances Received', []],
+  ['TXPD', 'Advances Adjusted', []],
+  // Amendments at what they change (the portal's ttl_* of these sections), exports (EXPA) left out.
+  ['B2BA', 'Amended B2B Invoices, net change', ['B2BA_4B', 'B2BA_SEZWP', 'B2BA_SEZWOP']],
+  ['B2CLA', 'Amended B2C (Large), net change', []],
+  ['B2CSA', 'Amended B2C (Small), net change', []],
+  ['CDNRA', 'Amended Notes (Registered), net change', ['CDNRA_4B', 'CDNRA_SEZWP', 'CDNRA_SEZWOP']],
+  ['CDNURA', 'Amended Notes (Unregistered), net change', ['EXPWP', 'EXPWOP']],
+  ['ATA', 'Amended Advances Received, net change', []],
+  ['TXPDA', 'Amended Advances Adjusted, net change', []],
 ];
+/** Printed only where the month has any: the rest are always listed. */
+const ONLY_WITH_FIGURES = /^(AT|TXPD|.*A)$/;
 const partOf = (byName: Map<string | undefined, Gstr1Section>, sec: Gstr1Section, part: string): Gstr1Section | undefined =>
   byName.get(part) ?? (sec.sub_sections || []).find((x) => x.sec_nm === part || x.typ === part);
 
 export const buildTaxLiabilityExclExportRcmReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr1(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr1(clientId, client, month);
   const byName = new Map((s.sec_sum || []).map((sec) => [sec.sec_nm, sec]));
 
   let totTx = 0, totI = 0, totC = 0, totS = 0, totCess = 0;
@@ -156,6 +169,7 @@ export const buildTaxLiabilityExclExportRcmReport = async (clientId: string, mon
       const less = (f: (x: Gstr1Section) => number) => f(sec) - parts.reduce((a, p) => a + f(p), 0);
       // ttl_val is the invoice value, tax included; the taxable value is ttl_tax (see gstr1Taxable).
       const tx = less(gstr1Taxable), i = less((x) => num(x.ttl_igst)), c = less((x) => num(x.ttl_cgst)), sg = less((x) => num(x.ttl_sgst)), cess = less((x) => num(x.ttl_cess));
+      if (ONLY_WITH_FIGURES.test(code) && ![tx, i, c, sg, cess].some((v) => Math.abs(v) >= 0.005)) return null;
       totTx += tx; totI += i; totC += c; totS += sg; totCess += cess;
       return [label, tx, i, c, sg, cess, i + c + sg + cess];
     })
@@ -164,7 +178,7 @@ export const buildTaxLiabilityExclExportRcmReport = async (clientId: string, mon
 
   return {
     title: 'Tax Liability Other Than Export/Reverse Charge',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   Domestic taxable supplies from the as-filed GSTR-1, by SECTION — the portal's own summary API totals each section but doesn't expose a rate-wise split within it, so this is grouped by section instead of by rate (the earlier computed-draft version of this report was rate-wise). B2B and the notes leave out reverse charge (4B), supplies to an SEZ and notes against exports, where the pull has those parts. Excludes exports/SEZ (their own report) and Nil-rated/Exempt.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   Domestic taxable supplies from the as-filed GSTR-1, by SECTION — the portal's own summary API totals each section but doesn't expose a rate-wise split within it, so this is grouped by section instead of by rate (the earlier computed-draft version of this report was rate-wise). B2B and the notes leave out reverse charge (4B), supplies to an SEZ and notes against exports, where the pull has those parts. Amendments count at what they change. Excludes exports/SEZ (their own report) and Nil-rated/Exempt.`, [note]),
     headers: ['Section', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax'],
     rows,
     fileNameBase: `Tax_Liability_Excl_Export_RCM_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -178,7 +192,7 @@ interface BuilderRcmRow { taxable_value: number | null; cgst: number | null; sgs
 
 export const buildTaxLiabilityRcmReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr3b(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr3b(clientId, client, month);
   const rcm = s.sup_details?.isup_rev || {};
   const fsiRes = await supabase.from('builder_rcm_postings').select('taxable_value, cgst, sgst').eq('client_id', clientId).eq('period_month', month);
   const fsiRows = (fsiRes.data || []) as BuilderRcmRow[];
@@ -198,7 +212,7 @@ export const buildTaxLiabilityRcmReport = async (clientId: string, month: string
 
   return {
     title: 'Tax Liability Due to Reverse Charge',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   RCM liability as filed on the portal's GSTR-3B (Table 3.1(d)) — the portal reports this as one aggregate figure, not rate-wise, so the earlier computed-draft version's rate breakdown (5%/18% inter/intra-state) isn't reproducible from portal data and has been dropped. Builder TDR/FSI stays as a separate line since it's the firm's own books entry, not GST-portal data.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   RCM liability as filed on the portal's GSTR-3B (Table 3.1(d)) — the portal reports this as one aggregate figure, not rate-wise, so the earlier computed-draft version's rate breakdown (5%/18% inter/intra-state) isn't reproducible from portal data and has been dropped. Builder TDR/FSI stays as a separate line since it's the firm's own books entry, not GST-portal data.`, [note]),
     headers: ['Head', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Total Tax'],
     rows,
     fileNameBase: `Tax_Liability_RCM_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -220,11 +234,18 @@ const ZERO_RATED_PARTS: [string, string, string, string?][] = [
   ['9B', 'Credit/debit notes, SEZ without payment', 'CDNR', 'CDNR_SEZWOP'],
   ['9B', 'Credit/debit notes, exports with payment', 'CDNUR', 'EXPWP'],
   ['9B', 'Credit/debit notes, exports without payment', 'CDNUR', 'EXPWOP'],
+  ['9A', 'Amended exports, net change', 'EXPA'],
+  ['9A', 'Amended supplies to SEZ with payment, net change', 'B2BA_SEZWP'],
+  ['9A', 'Amended supplies to SEZ without payment, net change', 'B2BA_SEZWOP'],
+  ['9C', 'Amended notes, SEZ with payment, net change', 'CDNRA', 'CDNRA_SEZWP'],
+  ['9C', 'Amended notes, SEZ without payment, net change', 'CDNRA', 'CDNRA_SEZWOP'],
+  ['9C', 'Amended notes, exports with payment, net change', 'CDNURA', 'EXPWP'],
+  ['9C', 'Amended notes, exports without payment, net change', 'CDNURA', 'EXPWOP'],
 ];
 
 export const buildTaxLiabilityExportSezReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr1(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr1(clientId, client, month);
   const byName = new Map((s.sec_sum || []).map((sec) => [sec.sec_nm, sec]));
 
   const rows: (string | number)[][] = [];
@@ -236,7 +257,7 @@ export const buildTaxLiabilityExportSezReport = async (clientId: string, month: 
     const sec = top && part ? (top.sub_sections || []).find((x) => x.sec_nm === part || x.typ === part) : top;
     if (!sec) continue;
     // A note line only when there is a note: most months have none.
-    if (part && !num(sec.ttl_rec) && !gstr1Taxable(sec) && !num(sec.ttl_igst) && !num(sec.ttl_cess)) continue;
+    if ((part || table === '9A') && !num(sec.ttl_rec) && !gstr1Taxable(sec) && !num(sec.ttl_igst) && !num(sec.ttl_cess)) continue;
     rows.push([table, label, num(sec.ttl_rec), gstr1Taxable(sec), gstr1InvoiceValue(sec) ?? '', num(sec.ttl_igst), num(sec.ttl_cgst), num(sec.ttl_sgst), num(sec.ttl_cess)]);
   }
   const tot = (c: number) => rows.reduce((a, r) => a + num(r[c]), 0);
@@ -244,7 +265,7 @@ export const buildTaxLiabilityExportSezReport = async (clientId: string, month: 
 
   return {
     title: 'Tax Liability Due to Export and SEZ Supplies',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   The zero rated supplies of GSTR-3B Table 3.1(b), from the as-filed GSTR-1: exports (6A), supplies to an SEZ unit or developer (6B, from the portal's B2B_SEZWP and B2B_SEZWOP), and the credit and debit notes against them (9B), shown as the portal states them. Deemed exports (6C) are not zero rated and stay in 3.1(a). An older pull without the B2B parts shows exports only.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   The zero rated supplies of GSTR-3B Table 3.1(b), from the as-filed GSTR-1: exports (6A), supplies to an SEZ unit or developer (6B, from the portal's B2B_SEZWP and B2B_SEZWOP), and the credit and debit notes against them (9B), shown as the portal states them, amendments at what they change. Deemed exports (6C) are not zero rated and stay in 3.1(a). An older pull without the B2B parts shows exports only.`, [note]),
     headers: ['Table', 'Description', 'Count', 'Taxable Value', 'Invoice Value', 'IGST', 'CGST', 'SGST', 'Cess'],
     rows,
     fileNameBase: `Tax_Liability_Export_SEZ_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -256,7 +277,7 @@ export const buildTaxLiabilityExportSezReport = async (clientId: string, month: 
 
 export const buildItcClaimedExclImportGoodsReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr3b(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr3b(clientId, client, month);
   const srNoOf = ['(1)', '(2)', '(3)', '(4)', '(5)'];
 
   let totI = 0, totC = 0, totS = 0;
@@ -270,7 +291,7 @@ export const buildItcClaimedExclImportGoodsReport = async (clientId: string, mon
 
   return {
     title: 'ITC Claimed and Due (Other Than Import of Goods)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   GSTR-3B Table 4(A) rows (2)-(5), as filed on the portal.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   GSTR-3B Table 4(A) rows (2)-(5), as filed on the portal.`, [note]),
     headers: ['Row', 'Description', 'IGST', 'CGST', 'SGST', 'Total'],
     rows,
     fileNameBase: `ITC_Claimed_Excl_Import_Goods_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -282,7 +303,7 @@ export const buildItcClaimedExclImportGoodsReport = async (clientId: string, mon
 
 export const buildItcClaimedImportGoodsReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr3b(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr3b(clientId, client, month);
   const impg = findItc(s.itc_elg?.itc_avl, 'IMPG');
   const i = num(impg.iamt), c = num(impg.camt), sg = num(impg.samt);
 
@@ -292,7 +313,7 @@ export const buildItcClaimedImportGoodsReport = async (clientId: string, month: 
 
   return {
     title: 'ITC Claimed and Due (Import of Goods)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   GSTR-3B Table 4(A)(1) — import of goods, as filed on the portal.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   GSTR-3B Table 4(A)(1) — import of goods, as filed on the portal.`, [note]),
     headers: ['Row', 'Description', 'IGST', 'CGST', 'SGST', 'Total'],
     rows,
     fileNameBase: `ITC_Claimed_Import_Goods_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -304,26 +325,27 @@ export const buildItcClaimedImportGoodsReport = async (clientId: string, month: 
 
 export const buildRcmLiabilityVsItcReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { row, s } = await fetchFiledGstr3b(clientId, client, month);
+  const { row, s, note } = await fetchFiledGstr3b(clientId, client, month);
   const rcmLiab = s.sup_details?.isup_rev || {};
   const rcmItc = findItc(s.itc_elg?.itc_avl, 'ISRC');
+  // Reverse charge on imported services is in 3.1(d) too, but its credit goes to 4(A)(2).
+  const imps = findItc(s.itc_elg?.itc_avl, 'IMPS');
 
-  const li = num(rcmLiab.iamt), lc = num(rcmLiab.camt), ls = num(rcmLiab.samt);
-  const ii = num(rcmItc.iamt), ic = num(rcmItc.camt), is = num(rcmItc.samt);
-
-  const rows: (string | number)[][] = [
-    ['IGST', li, ii, li - ii],
-    ['CGST', lc, ic, lc - ic],
-    ['SGST', ls, is, ls - is],
-    ['Total', li + lc + ls, ii + ic + is, (li + lc + ls) - (ii + ic + is)],
-  ];
+  const line = (label: string, liab: number, own: number, service: number): (string | number)[] => {
+    const r2 = (n: number) => Math.round(n * 100) / 100 || 0;
+    return [label, r2(liab), r2(own), r2(service), r2(liab - own - service)];
+  };
+  const heads: [string, 'iamt' | 'camt' | 'samt' | 'csamt'][] = [['IGST', 'iamt'], ['CGST', 'camt'], ['SGST', 'samt'], ['Cess', 'csamt']];
+  const rows: (string | number)[][] = heads.map(([label, k]) => line(label, num(rcmLiab[k]), num(rcmItc[k]), num(imps[k])));
+  const sum = (h: HeadAmt) => heads.reduce((a, [, k]) => a + num(h[k]), 0);
+  rows.push(line('Total', sum(rcmLiab), sum(rcmItc), sum(imps)));
 
   return {
     title: 'Reverse Charge Liability Declared and ITC Claimed Thereon',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   Table 3.1(d) RCM liability vs Table 4(A)(3) RCM ITC, both as filed on the portal's GSTR-3B. A variance here is real — it means the return itself declared RCM liability and RCM ITC that don't match, not a computation artifact.`,
-    headers: ['Tax Head', 'RCM Liability Declared (3.1d)', 'RCM ITC Claimed (4A(3))', 'Variance'],
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ARN: ${row.arn || '—'}   |   Table 3.1(d) RCM liability vs the ITC claimed on it: Table 4(A)(3), and Table 4(A)(2) for the tax paid on imported services, all as filed on the portal's GSTR-3B. A variance here is real: the return itself declared RCM liability and RCM ITC that don't match, for example credit that is blocked, or claimed in another month.`, [note]),
+    headers: ['Tax Head', 'RCM Liability Declared (3.1d)', 'RCM ITC Claimed (4A(3))', 'Import of Services ITC (4A(2))', 'Variance'],
     rows,
     fileNameBase: `RCM_Liability_vs_ITC_${fileSafe(client.name)}_${month.replace('/', '-')}`,
-    columnWidths: [12, 22, 20, 14],
+    columnWidths: [12, 22, 20, 22, 14],
   };
 };

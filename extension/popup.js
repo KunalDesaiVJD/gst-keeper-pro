@@ -33,6 +33,7 @@
     gstr1a_pull: 'Reading filed GSTR-1A, every section',
     annual_status: 'Reading the GSTR-9 / 9C filed status',
     annual_pdf: 'Downloading the filed GSTR-9 / 9C PDF',
+    newportal: 'Reading a portal register',
     einvyr_dash: 'Downloading e-invoice details (full year)', einvyr_excel: 'Downloading e-invoice details (full year)',
   };
   const MODES = {
@@ -46,6 +47,8 @@
     gstr1_full_pull: 'GSTR-1, every section (full year)',
     gstr1a_pull: 'GSTR-1A figures, every section (for GSTR-9)',
     einvoice_year_pull: 'E-invoice details, every month (full year)',
+    ims_pull: 'Invoice Management System (IMS)', tdstcs_pull: 'TDS and TCS credit received',
+    liability2_pull: 'Liability Register Part II', blockedcredit_pull: 'Blocked credit balance',
   };
 
   const cmpVer = (a, b) => {

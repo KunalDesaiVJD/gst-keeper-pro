@@ -207,6 +207,18 @@ const check = (name, actual, expected) => {
   check('s.16(4): to pay per head', heads(c), { igst: 5400, cgst: 900, sgst: 900 });
   check('s.16(4): GSTR-9 date used', c.result.tables[0].rows[0].cells.last, '15 Oct 2023 (GSTR-9 filed)');
 }
+// 9b. An amended invoice counts only what it adds (cpsumm), at the original's date; none stated, none taken; a summary-only 2B is not nil.
+{
+  const amended = (cpsumm) => ({ ...data, filed: data.filed.map((r) => (r.type === 'GSTR2B' && r.period === '10/2023'
+    ? { ...r, summary: { ...r.summary, cpsumm, docdata: { ...r.summary.docdata, b2ba: [{ ctin: '24BBBBB1111B1Z1', trdnm: 'Supplier One', supprd: '102023', inv: [inv('R-1', '12-10-2023', 9000, 0, 0, { oinum: 'O-1', oidt: '05-01-2022' })] }] } } } : r)) });
+  const c = card(notice({}), [issue('ITC_16_4')], 'itc_16_4', amended({ b2ba: [{ ctin: '24BBBBB1111B1Z1', supprd: '102023', txval: 5000, igst: 1000, cgst: 0, sgst: 0, cess: 0 }] }));
+  check('s.16(4): an amendment counts only its change', heads(c).igst, 6400);
+  check('s.16(4): named with the original', c.result.tables[0].rows.some((r) => /Amended invoice.*O-1/.test(String(r.cells.doc))), true);
+  const none = card(notice({}), [issue('ITC_16_4')], 'itc_16_4', amended({}));
+  check('s.16(4): change not stated, not counted', heads(none).igst, 5400);
+  const so = card(notice({}), [issue('ITC_2B_V_3B')], 'gstr3b_vs_2b', { ...data, filed: data.filed.map((r) => (r.type === 'GSTR2B' && r.period === '10/2023' ? { ...r, summary: { gstin: 'X', rtnprd: '102023', fc: 3 } } : r)) });
+  check('2B vs 3B: a summary-only 2B is said, not nil', /summary only/i.test(JSON.stringify(so.result)), true);
+}
 // 10. Filing status: Feb 3B not fetched, Mar GSTR-1 not filed.
 {
   const c = card(notice({ formCode: 'GSTR-3A' }), [], 'filing_status');

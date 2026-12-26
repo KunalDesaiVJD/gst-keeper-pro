@@ -162,3 +162,124 @@
     }
   } catch (e) { /* ignore */ }
 })();
+
+// 0.21.13: GSTR-2B — how the portal's own page asks for a large month. Only on
+// gstr2b.gst.gov.in, and only the shape of each request: address, method, body
+// (short), status, the names of the answer's keys and whether it held documents.
+// Never the documents themselves. Kept in sessionStorage under '__gstk2B',
+// newest last, capped; the content script learns the file parameter from it.
+(() => {
+  if (location.hostname !== 'gstr2b.gst.gov.in') return;
+  const KEY = '__gstk2B';
+  const WANT = /\/api\//i;
+  const keep = (method, url, body, status, text) => {
+    try {
+      let keys = '', dd = false;
+      try {
+        const j = JSON.parse(text);
+        const d = j && j.data && typeof j.data === 'object' ? j.data : null;
+        keys = Object.keys(j || {}).slice(0, 8).join(',') + (d ? '/data:' + Object.keys(d).slice(0, 14).join(',') : '');
+        dd = !!((d && d.docdata) || (j && j.docdata));
+      } catch (e) { keys = 'not JSON'; }
+      let list = [];
+      try { list = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) { list = []; }
+      list.push({ method: String(method || 'GET').toUpperCase(), url: new URL(url, location.href).href, body: typeof body === 'string' ? body.slice(0, 500) : '', status, keys, dd, at: Date.now() });
+      while (list.length > 30) list.shift();
+      sessionStorage.setItem(KEY, JSON.stringify(list));
+    } catch (e) { /* never disturb the page */ }
+  };
+  try {
+    const open = XMLHttpRequest.prototype.open;
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url) { this.__gstk2B = { method, url }; return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function (body) {
+      const q = this.__gstk2B;
+      if (q && WANT.test(String(q.url || ''))) {
+        this.addEventListener('load', () => {
+          try {
+            const text = this.responseType === '' || this.responseType === 'text' ? this.responseText : this.responseType === 'json' ? JSON.stringify(this.response) : '';
+            keep(q.method, q.url, body, this.status, text);
+          } catch (e) { /* ignore */ }
+        });
+      }
+      return send.apply(this, arguments);
+    };
+  } catch (e) { /* ignore */ }
+  try {
+    const orig = window.fetch;
+    if (orig) window.fetch = function (input, init) {
+      const p = orig.apply(this, arguments);
+      try {
+        const url = typeof input === 'string' ? input : input && input.url;
+        if (WANT.test(String(url || ''))) p.then((r) => r.clone().text().then((text) => keep((init && init.method) || (input && input.method), url, init && init.body, r.status, text))).catch(() => {});
+      } catch (e) { /* ignore */ }
+      return p;
+    };
+  } catch (e) { /* ignore */ }
+})();
+
+// IMS, TDS / TCS credit received, Liability Register Part II and blocked
+// credit (step newportal): keep a copy of every JSON answer the portal's own
+// page loads while one of those pulls runs in this tab, so the extension reads
+// what the page shows instead of guessing API addresses. Off at every other
+// time: it copies only while the pull has armed this tab (sessionStorage
+// '__gstkNPon', or window.name, which goes with the tab to the portal's other
+// hosts). Read-only: the requests are the page's own. Kept in sessionStorage
+// under '__gstkNP', newest last; an answer too large to keep is noted
+// ('__gstkNPlost'), never dropped in silence.
+(() => {
+  const KEY = '__gstkNP';
+  const armed = () => {
+    try { return sessionStorage.getItem('__gstkNPon') === '1' || String(window.name || '').indexOf('gstknp:') === 0; } catch (e) { return false; }
+  };
+  try { if (armed()) document.documentElement.setAttribute('data-gstknp', '1'); } catch (e) { /* the content script loads the page once more */ }
+  const keep = (url, status, text) => {
+    try {
+      if (!armed() || !text) return;
+      const t = String(text).trim();
+      if (t[0] !== '{' && t[0] !== '[') return;
+      let j = null;
+      try { j = JSON.parse(t); } catch (e) { return; }
+      if (!j || typeof j !== 'object') return;
+      let list = [];
+      try { list = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (e) { list = []; }
+      list.push({ url: String(url || ''), status: status || 0, at: Date.now(), body: j });
+      try { sessionStorage.setItem(KEY, JSON.stringify(list)); }
+      catch (e) { sessionStorage.setItem('__gstkNPlost', String(Number(sessionStorage.getItem('__gstkNPlost') || 0) + 1)); }
+    } catch (e) { /* never disturb the page */ }
+  };
+  try {
+    const open = XMLHttpRequest.prototype.open;
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.open = function (method, url) { this.__gstkNpUrl = url; return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.send = function () {
+      try {
+        if (armed()) {
+          this.addEventListener('load', () => {
+            try {
+              const t = this.responseType === '' || this.responseType === 'text' ? this.responseText
+                : this.responseType === 'json' ? JSON.stringify(this.response) : null;
+              keep(this.responseURL || this.__gstkNpUrl, this.status, t);
+            } catch (e) { /* ignore */ }
+          });
+        }
+      } catch (e) { /* ignore */ }
+      return send.apply(this, arguments);
+    };
+  } catch (e) { /* ignore */ }
+  try {
+    const f = window.fetch;
+    if (typeof f === 'function') {
+      window.fetch = function (input) {
+        const p = f.apply(this, arguments);
+        try {
+          if (armed()) {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            p.then((r) => r.clone().text().then((t) => keep(r.url || url, r.status, t))).catch(() => {});
+          }
+        } catch (e) { /* ignore */ }
+        return p;
+      };
+    }
+  } catch (e) { /* ignore */ }
+})();

@@ -82,7 +82,7 @@ async function runPage(href, fetchFn) {
   const document = makeDocument();
   const location = { get href() { return href; }, set href(v) { /* navigation is not followed */ }, get hostname() { return new URL(href).hostname; }, get pathname() { return new URL(href).pathname; }, reload() {} };
   const sandbox = {
-    console, setTimeout, clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, fetch: fetchFn, Number, String, Object, Array,
+    console, setTimeout: (f, ms, ...a) => setTimeout(f, (ms || 0) / 40, ...a), clearTimeout, setInterval, clearInterval, Promise, JSON, Math, Date, fetch: fetchFn, Number, String, Object, Array,
     Map, Set, RegExp, Error, isFinite, parseInt, parseFloat, URL, encodeURIComponent, Blob: class {}, File: class {},
     DataTransfer: class { constructor() { this.files = []; this.items = { add: (f) => this.files.push(f) }; } },
     Event: class { constructor(t) { this.type = t; } }, KeyboardEvent: class { constructor(t) { this.type = t; } },
@@ -149,7 +149,7 @@ const bothList = () => json({ cpty: [{ stin: ALPHA, cname: 'ALPHA TRADERS' }, { 
 const notesOf = (key) => (ctin) => (ctin === ALPHA ? json({ [key]: [ALPHA_CDN] }) : ctin === GAMMA ? json({ [key]: [GAMMA_CDN] }) : null);
 
 // 0.21.12: the amendments' supplier lists, asked after the notes (404 unless a case answers them).
-const AMENDED_LISTS = ['B2BA', 'CDNA', 'CDNRA'].map((n) => 'ctin?rtn_prd=072026&section_name=' + n);
+const AMENDED_LISTS = ['B2BA', 'CDNA', 'CDNRA', 'ISD', 'ISDA'].map((n) => 'ctin?rtn_prd=072026&section_name=' + n);
 
 // One 2A pull of July 2026, alone (mode gstr2a_pull); returns the saved patch.
 async function pull(cdn, period = '07/2026') {
@@ -176,7 +176,7 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
   ok(g && g.trdnm === 'GAMMA PACKAGING' && g.nt.length === 2 && g.cfs3b === 'N', '(a) GAMMA: two notes', g);
   ok(m && JSON.stringify(m.sections) === '["b2b","cdn"]' && m.noteCounterparties === 2 && m.cdnFailed === 0 && m.cdnFailedCtins.length === 0 && m.cdnList === 'CDN' && m.cdnApi === 'cdn' && !('cdnProblem' in m), '(a) _meta: sections b2b + cdn, nothing failed, CDN / cdn used', m);
   const want = ['ctin?rtn_prd=072026&section_name=B2B', 'b2b?rtn_prd=072026&ctin=' + ALPHA, 'ctin?rtn_prd=072026&section_name=CDN', 'cdn?rtn_prd=072026&ctin=' + ALPHA, 'cdn?rtn_prd=072026&ctin=' + GAMMA, ...AMENDED_LISTS];
-  ok(JSON.stringify(seen) === JSON.stringify(want), '(a) endpoints: B2B list, b2b, CDN list, cdn per supplier (no CDNR call)', seen);
+  ok(JSON.stringify(seen.filter((u) => !/gstr3b\/summary/.test(u))) === JSON.stringify(want), '(a) endpoints: B2B list, b2b, CDN list, cdn per supplier (no CDNR call)', seen);
   ok(/saved ✓ \(1 counterparties; 3 notes from 2 suppliers\)/.test(banner), '(a) the banner counts the notes', banner);
   ok(banners.some((b) => /Reading GSTR-2A credit\/debit notes for 07\/2026/.test(b)), '(a) a progress banner while the notes are read', banners);
 }
@@ -250,7 +250,7 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
   ok(b2bAsBefore(patch) && patch.summary.cdn.length === 2 && m.cdnList === 'CDNR' && m.cdnApi === 'cdnr' && m.cdnFailed === 0, '(d) list from CDNR, notes from cdnr, nothing failed', m);
   const want = ['ctin?rtn_prd=072026&section_name=B2B', 'b2b?rtn_prd=072026&ctin=' + ALPHA, 'ctin?rtn_prd=072026&section_name=CDN', 'ctin?rtn_prd=072026&section_name=CDNR',
     'cdn?rtn_prd=072026&ctin=' + ALPHA, 'cdnr?rtn_prd=072026&ctin=' + ALPHA, 'cdnr?rtn_prd=072026&ctin=' + GAMMA, ...AMENDED_LISTS];
-  ok(JSON.stringify(seen) === JSON.stringify(want), '(d) endpoints: CDN then CDNR list; cdn once, then cdnr for every supplier', seen);
+  ok(JSON.stringify(seen.filter((u) => !/gstr3b\/summary/.test(u))) === JSON.stringify(want), '(d) endpoints: CDN then CDNR list; cdn once, then cdnr for every supplier', seen);
 }
 
 // (d2) cdn answers 404 and cdnr fails too: cdn is kept, the first supplier counts as failed.

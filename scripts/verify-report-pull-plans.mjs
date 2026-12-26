@@ -180,7 +180,7 @@ globalThis.__db = {
   ];
   const fy = ['04/2025', '05/2025', '06/2025', '07/2025', '08/2025', '09/2025', '10/2025', '11/2025', '12/2025', '01/2026', '02/2026', '03/2026'];
   const a = await P.planGstr1JsonYear({ clientId: C, periods: ['09/2025'], extVersion: '0.19.1' });
-  check('GSTR-1 year: 0.19.1 reads the incomplete and missing months in one run', a.jobs.length === 1 && a.jobs[0].mode === 'gstr1_full_pull' && same(a.jobs[0].periods, fy.filter((m) => !['04/2025', '05/2025'].includes(m))) && !a.note, JSON.stringify(a));
+  check('GSTR-1 year: 0.19.1 reads the incomplete and missing months in one run', a.jobs.length === 1 && a.jobs[0].mode === 'gstr1_full_pull' && same(a.jobs[0].periods, fy.filter((m) => !['04/2025', '05/2025'].includes(m))) && /Jun 2025/.test(a.note) && !/update to/.test(a.note), JSON.stringify(a));
   const b = await P.planGstr1JsonYear({ clientId: C, periods: ['09/2025'], extVersion: '0.18.7' });
   check('GSTR-1 year: an older extension gets the file pull and a note to update', b.jobs[0].mode === 'gstr1_json_pull' && /0\.19\.1/.test(b.note || ''), JSON.stringify(b));
   const report = REPORTS_CATALOG.find((r) => r.key === 'gstr1-documents-full-year');
@@ -236,6 +236,8 @@ globalThis.__db = {
 {
   const content = readFileSync(path.join(root, 'extension/content.js'), 'utf8');
   const modes = new Set([...content.matchAll(/job\.mode === '([a-z0-9_]+)'/g)].map((m) => m[1]));
+  // The pulls of npKinds() are dispatched by their key there, `<mode>: { rt: '…'`.
+  if (/npKinds\(\)\[job\.mode\]/.test(content)) for (const m of content.matchAll(/^\s+([a-z0-9_]+): \{\s*rt: '/gm)) modes.add(m[1]);
   const named = [...new Set(REPORTS_CATALOG.filter((r) => r.pull).map((r) => r.pull.mode).concat(Object.values(P.SRC).map((s) => s.mode)))];
   const unknown = named.filter((m) => !modes.has(m));
   check('every Pull mode is run by the extension', unknown.length === 0, unknown.join(', '));

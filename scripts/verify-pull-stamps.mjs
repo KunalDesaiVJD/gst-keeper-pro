@@ -47,7 +47,7 @@ const mixed = [
   stamp('GSTR-2B', '05/2025', 'partial', '2026-11-01T04:00:00Z', { note: 'Summary only' }),
   stamp('GSTR-2B', '06/2025', 'failed', null, { triedAt: '2026-11-02T04:00:00Z', note: 'Portal timed out' }),
 ];
-assert.equal(m.pullSummaryLines(mixed)[0], 'GSTR-2B: 2 of 3 months · 1 partial (May 2025) · 1 failed (Jun 2025) · last pulled 1 Nov 2026, 9:30 am IST');
+assert.equal(m.pullSummaryLines(mixed)[0], 'GSTR-2B: 2 of 3 months · 1 incomplete (May 2025: Summary only) · 1 failed (Jun 2025) · last pulled 1 Nov 2026, 9:30 am IST');
 
 // Nothing pulled; a source not kept by period; a single FY.
 assert.equal(m.pullSummaryLines([stamp('GSTR-1', '04/2025', 'missing'), stamp('GSTR-1', '05/2025', 'missing')])[0], 'GSTR-1: 0 of 2 months · 2 not pulled (Apr 2025, May 2025)');

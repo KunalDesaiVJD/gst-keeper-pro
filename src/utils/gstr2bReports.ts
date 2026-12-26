@@ -18,6 +18,7 @@ import { fetchFiledReturn, notPulledMsg } from './filedReturnReports';
 import { docsFrom2B } from '@/lib/itcReco/sources';
 import { mergeTables } from '@/lib/reportPeriodMerge';
 import { portalDate, summaryCheckWords, twoBLines } from './gstr2bLines';
+import { stateWords, withNotes } from './pullState';
 import { buildInvoiceSheets, OFFSET_LABEL, mergeInvoiceSheets } from './gstr2bInvoiceSheets';
 
 interface ClientLite { id: string; name: string; gstin: string; }
@@ -60,41 +61,43 @@ const fetchTwoBLines = async (clientId: string, client: ClientLite, month: strin
       ? `GSTR-2B for ${client.name} in ${formatMonthLabel(month)} was saved as its summary only (a large 2B the portal gives as files): pull it again to read its documents.`
       : `GSTR-2B was pulled for ${client.name} in ${formatMonthLabel(month)} but had no documents to show.`);
   }
-  return { statement, lines: twoBLines(statement) };
+  return { statement, lines: twoBLines(statement), note: stateWords(row, `GSTR-2B of ${formatMonthLabel(month)}`) };
 };
 
 // ─────────────────── REPORT 1: GSTR 2B Rate Wise ──────────────────────────
 
 export const buildGstr2bRateWiseReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { lines } = await fetchTwoBLines(clientId, client, month);
+  const { lines, note } = await fetchTwoBLines(clientId, client, month);
 
-  interface Bucket { txval: number; igst: number; cgst: number; sgst: number; }
+  interface Bucket { txval: number; igst: number; cgst: number; sgst: number; na: number }
   const byRate = new Map<number, Bucket>();
   // ISD credits and imports carry no rate of supply and are left to the Supplier Wise report.
   lines.filter((l) => /^(B2B|CDNR|ECO)A?$/.test(l.doc.section)).forEach((l) => {
     const rate = deriveRate(Math.abs(l.txval), Math.abs(l.igst + l.cgst + l.sgst));
-    const cur = byRate.get(rate) || { txval: 0, igst: 0, cgst: 0, sgst: 0 };
+    const cur = byRate.get(rate) || { txval: 0, igst: 0, cgst: 0, sgst: 0, na: 0 };
     cur.txval += l.txval; cur.igst += l.igst; cur.cgst += l.cgst; cur.sgst += l.sgst;
+    if (l.doc.bucket !== 'available') cur.na += l.igst + l.cgst + l.sgst;
     byRate.set(rate, cur);
   });
   if (byRate.size === 0) throw new Error(`GSTR-2B for ${client.name} in ${formatMonthLabel(month)} has no invoices or notes to split by rate.`);
 
   const sorted = Array.from(byRate.entries()).map(([rate, v]) => ({ rate, ...v })).sort((a, b) => a.rate - b.rate);
-  let totTx = 0, totI = 0, totC = 0, totS = 0;
+  let totTx = 0, totI = 0, totC = 0, totS = 0, totNa = 0;
   const rows: (string | number)[][] = sorted.map((r) => {
-    totTx += r.txval; totI += r.igst; totC += r.cgst; totS += r.sgst;
-    return [`${r.rate}%`, r2(r.txval), r2(r.igst), r2(r.cgst), r2(r.sgst), r2(r.igst + r.cgst + r.sgst)];
+    totTx += r.txval; totI += r.igst; totC += r.cgst; totS += r.sgst; totNa += r.na;
+    const tax = r.igst + r.cgst + r.sgst;
+    return [`${r.rate}%`, r2(r.txval), r2(r.igst), r2(r.cgst), r2(r.sgst), r2(tax), r2(tax - r.na), r2(r.na)];
   });
-  rows.push(['TOTAL', r2(totTx), r2(totI), r2(totC), r2(totS), r2(totI + totC + totS)]);
+  rows.push(['TOTAL', r2(totTx), r2(totI), r2(totC), r2(totS), r2(totI + totC + totS), r2(totI + totC + totS - totNa), r2(totNa)]);
 
   return {
     title: 'GSTR 2B Rate Wise Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Pulled directly from the portal: invoices, credit and debit notes and amendments, net. Credit notes reduce, and an amendment counts only by what it changes, as the GSTR-2B counts it. Not the Excel-imported 2B used by 2B Reconciliation. Rate is derived from tax ÷ taxable value and snapped to the nearest standard GST slab.`,
-    headers: ['Rate', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Total Tax'],
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Pulled directly from the portal: invoices, credit and debit notes and amendments, net. Tax whose credit the GSTR-2B marks not available is in its own column. Credit notes reduce, and an amendment counts only by what it changes, as the GSTR-2B counts it. Not the Excel-imported 2B used by 2B Reconciliation. Rate is derived from tax ÷ taxable value and snapped to the nearest standard GST slab.`, [note]),
+    headers: ['Rate', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Total Tax', 'Tax: ITC Available', 'Tax: ITC Not Available'],
     rows,
     fileNameBase: `GSTR2B_Rate_Wise_${fileSafe(client.name)}_${month.replace('/', '-')}`,
-    columnWidths: [10, 18, 14, 14, 14, 14],
+    columnWidths: [10, 18, 14, 14, 14, 14, 16, 16],
   };
 };
 
@@ -105,10 +108,10 @@ export const buildGstr2bRateWiseReport = async (clientId: string, month: string)
 // B2BA, CDNRA, ISD, ISDA, imports, e-commerce: gstr2bInvoiceSheets.ts).
 export const buildGstr2bSupplierWiseReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { statement, lines } = await fetchTwoBLines(clientId, client, month);
+  const { statement, lines, note } = await fetchTwoBLines(clientId, client, month);
 
-  interface Agg { name: string; count: number; txval: number; igst: number; cgst: number; sgst: number; cess: number; b2b: number; notes: number; amended: number; other: number }
-  const zero = (name: string): Agg => ({ name, count: 0, txval: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, b2b: 0, notes: 0, amended: 0, other: 0 });
+  interface Agg { name: string; count: number; txval: number; igst: number; cgst: number; sgst: number; cess: number; b2b: number; notes: number; amended: number; other: number; na: number }
+  const zero = (name: string): Agg => ({ name, count: 0, txval: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, b2b: 0, notes: 0, amended: 0, other: 0, na: 0 });
   const byGstin = new Map<string, Agg>();
   const total = zero('TOTAL');
   lines.forEach((l) => {
@@ -120,11 +123,12 @@ export const buildGstr2bSupplierWiseReport = async (clientId: string, month: str
       if (!d.offsetOf) a.count += 1;
       a.txval += l.txval; a.igst += l.igst; a.cgst += l.cgst; a.sgst += l.sgst; a.cess += l.cess;
       a[kind] += l.tax;
+      if (d.bucket !== 'available') a.na += l.tax;
     }
     byGstin.set(gstin, cur);
   });
 
-  const cells = (a: Agg) => [a.count, r2(a.txval), r2(a.igst), r2(a.cgst), r2(a.sgst), r2(a.cess), r2(a.igst + a.cgst + a.sgst + a.cess), r2(a.b2b), r2(a.notes), r2(a.amended), r2(a.other)];
+  const cells = (a: Agg) => [a.count, r2(a.txval), r2(a.igst), r2(a.cgst), r2(a.sgst), r2(a.cess), r2(a.igst + a.cgst + a.sgst + a.cess), r2(a.b2b), r2(a.notes), r2(a.amended), r2(a.other), r2(a.igst + a.cgst + a.sgst + a.cess - a.na), r2(a.na)];
   const rows: (string | number)[][] = [...byGstin.entries()]
     .sort(([, a], [, b]) => b.txval - a.txval)
     .map(([gstin, a], i) => [i + 1, a.name, gstin, ...cells(a)]);
@@ -132,13 +136,13 @@ export const buildGstr2bSupplierWiseReport = async (clientId: string, month: str
 
   return {
     title: 'GSTR 2B Supplier Wise Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Check with the 2B's own ITC summary: ${summaryCheckWords(statement, lines)}   |   Pulled directly from the portal, not the Excel-imported 2B. Each supplier net of every section, highest taxable value first: credit notes reduce, and an amendment counts only by what it changes, as the GSTR-2B counts it. Every section is document-wise on its own sheet.`,
-    headers: ['Sr No.', 'Supplier Name', 'Supplier GSTIN', 'Document Count', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax', 'Tax: B2B Invoices', 'Tax: Credit / Debit Notes', 'Tax: Amendments', 'Tax: ISD, Imports, Others'],
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Check with the 2B's own ITC summary: ${summaryCheckWords(statement, lines)}   |   Pulled directly from the portal, not the Excel-imported 2B. Each supplier net of every section, highest taxable value first: credit notes reduce, and an amendment counts only by what it changes, as the GSTR-2B counts it. Tax whose credit the GSTR-2B marks not available is in its own column. Every section is document-wise on its own sheet.`, [note]),
+    headers: ['Sr No.', 'Supplier Name', 'Supplier GSTIN', 'Document Count', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax', 'Tax: B2B Invoices', 'Tax: Credit / Debit Notes', 'Tax: Amendments', 'Tax: ISD, Imports, Others', 'Tax: ITC Available', 'Tax: ITC Not Available'],
     rows,
     sheetName: 'Supplier Wise',
     extraSheets: buildInvoiceSheets([...statement.docs, ...(statement.offsets ?? [])]),
     fileNameBase: `GSTR2B_Supplier_Wise_${fileSafe(client.name)}_${month.replace('/', '-')}`,
-    columnWidths: [6, 30, 20, 12, 16, 14, 14, 14, 12, 14, 14, 14, 14, 14],
+    columnWidths: [6, 30, 20, 12, 16, 14, 14, 14, 12, 14, 14, 14, 14, 14, 14, 14],
     // Several months: the summary keeps its month bands; each invoice sheet is
     // one continuous list across the months (Month and FY columns), one TOTAL.
     merge: (tables, periods) => ({
@@ -198,7 +202,7 @@ export const buildPurchaseRateWiseReport = async (clientId: string, month: strin
 
 export const buildGstr2bPyInCyReport = async (clientId: string, month: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { lines } = await fetchTwoBLines(clientId, client, month);
+  const { lines, note } = await fetchTwoBLines(clientId, client, month);
 
   const [mm, yyyy] = month.split('/').map(Number);
   const periodFy = mm >= 4 ? yyyy : yyyy - 1;
@@ -220,7 +224,7 @@ export const buildGstr2bPyInCyReport = async (clientId: string, month: string): 
 
   return {
     title: 'GSTR 2B (P.Y Invoices showing in C.Y)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Return Period: ${formatMonthLabel(month)} (FY ${periodFy}-${String(periodFy + 1).slice(-2)})   |   Pulled directly from the portal, every section, not the Excel-imported 2B. Credit notes carry a minus sign. An amended document is shown at its revised value, with "${OFFSET_LABEL}" taking off what was first reported, so the total is the change this GSTR-2B makes to earlier years' credit.`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Return Period: ${formatMonthLabel(month)} (FY ${periodFy}-${String(periodFy + 1).slice(-2)})   |   Pulled directly from the portal, every section, not the Excel-imported 2B. Credit notes carry a minus sign. An amended document is shown at its revised value, with "${OFFSET_LABEL}" taking off what was first reported, so the total is the change this GSTR-2B makes to earlier years' credit.`, [note]),
     headers: ['Sr No.', 'Supplier Name', 'Supplier GSTIN', 'Section', 'Document No.', 'Document Date', 'Taxable Value', 'Total Tax'],
     rows,
     fileNameBase: `GSTR2B_PY_in_CY_${fileSafe(client.name)}_${month.replace('/', '-')}`,

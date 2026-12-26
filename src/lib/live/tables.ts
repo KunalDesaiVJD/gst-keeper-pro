@@ -25,6 +25,7 @@ export const LIVE_TABLES = {
     'gst_liability_ledger_entries',
     'gst_credit_reversal_reclaim_entries',
     'gst_rcm_liability_itc_entries',
+    'gst_pull_status',
     'gstr2a_import_docs',
     'vendor_lookup_runs',
     'vendor_gstin_lookups',
