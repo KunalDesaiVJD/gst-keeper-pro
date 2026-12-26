@@ -122,9 +122,11 @@ export async function runPullChecks(c: PullCtx) {
   await check('pull: Electronic Cash Ledger (cashledger) crosses to payment.gst.gov.in and saves 2 entries', async () => {
     const s = c.dbCalls.length;
     await runMode('cashledger', { __gstkPullSection: { clientId: c.client.id, mode: 'cashledger', period_months: ['05/2025'] } },
-      () => wrote(s, /gst_cash_ledger_entries/, /Utilisation/));
-    const w = wrote(s, /gst_cash_ledger_entries/, /Utilisation/)!;
-    return `${w.method} ${w.url.split('?')[0]}, ${JSON.parse(w.body || '[]').length} rows`;
+      () => wrote(s, /rpc\/portal_pull_replace/, /Utilisation/));
+    const w = wrote(s, /rpc\/portal_pull_replace/, /Utilisation/)!;
+    const sent = JSON.parse(w.body || '{}');
+    if (sent.p_area !== 'cash_ledger' || sent.p_period !== '05/2025' || sent.p_error || (sent.p_rows || []).length !== 2) throw new Error('unexpected save: ' + String(w.body).slice(0, 400));
+    return `portal_pull_replace ${sent.p_area} ${sent.p_period}, ${sent.p_rows.length} rows in one call`;
   });
 
   // ── Notices & Orders (portal JSON + the notice PDF uploaded to storage) ──
