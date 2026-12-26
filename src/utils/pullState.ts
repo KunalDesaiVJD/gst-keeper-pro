@@ -1,0 +1,61 @@
+// What a stored return's own state says to a reader of its figures: a draft
+// the portal shows as not filed, or older figures kept while the latest pull is
+// waiting or failed. Pure.
+export interface PullStateRow {
+  status?: string | null;
+  arn?: string | null;
+  pulled_at?: string | null;
+  updated_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** A timestamp as its day in India, "05 Nov 2026"; '' when unreadable. */
+export const istDay = (ts: string | null | undefined): string => {
+  const ms = ts ? Date.parse(ts) : NaN;
+  if (!Number.isFinite(ms)) return '';
+  const d = new Date(ms + 330 * 60_000);
+  return `${String(d.getUTCDate()).padStart(2, '0')} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+};
+
+/** The portal's own "not filed" for a period. */
+export const isNotFiled = (row: PullStateRow | null | undefined): boolean =>
+  !!row && !row.arn && /^(nf|not filed)\b/i.test((row.status ?? '').trim());
+
+export const isFiled = (row: PullStateRow | null | undefined): boolean =>
+  !!row && (!!row.arn || /^fil(ed)?$/i.test((row.status ?? '').trim()));
+
+const FAILED_RE = /^\s*(PENDING|PULL FAILED)\s*:?\s*/i;
+
+/**
+ * Why the figures held may not be the portal's latest, in words; null when the
+ * last pull brought them. `label` names the return and month.
+ */
+export function staleWords(row: PullStateRow | null | undefined, label: string): string | null {
+  if (!row) return null;
+  const s = (row.status ?? '').trim();
+  const pending = /^PENDING/i.test(s);
+  const failed = /^PULL FAILED/i.test(s);
+  // An error older than the last good pull has been overcome.
+  const at = Date.parse(row.last_error_at ?? ''), got = Date.parse(row.pulled_at ?? '');
+  const laterError = !!row.last_error && !(Number.isFinite(at) && Number.isFinite(got) && at <= got);
+  if (!pending && !failed && !laterError) return null;
+  const why = String(row.last_error || s).replace(FAILED_RE, '').replace(/\|/g, '/').replace(/\s*\.\s*$/, '').trim().slice(0, 160);
+  const day = istDay(row.pulled_at);
+  return `${label}: the latest pull ${pending && !laterError ? 'is still waiting for the portal' : 'did not complete'}${why ? ` (${why})` : ''}, so these figures are from an earlier pull${day ? ` of ${day}` : ''}`;
+}
+
+/** Both states as one sentence for a report, or null. */
+export function stateWords(row: PullStateRow | null | undefined, label: string): string | null {
+  const parts = [
+    isNotFiled(row) ? `${label} is not filed on the portal: the figures are its saved draft` : null,
+    staleWords(row, label),
+  ].filter((x): x is string => !!x);
+  return parts.length ? parts.join('. ') : null;
+}
+
+/** A subtitle with its notes as segments of their own ("Note: …"), blanks left out. */
+export const withNotes = (subtitle: string, notes: (string | null | undefined)[]): string =>
+  [subtitle, ...notes.filter((n): n is string => !!n).map((n) => `Note: ${n.replace(/\s*\|\s*/g, ' / ')}`)].join('   |   ');

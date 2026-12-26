@@ -456,3 +456,19 @@ export function readCreditLedgerText(text: string | null | undefined): CreditLed
   }
   return { serial, date, amount, balance };
 }
+
+export interface CreditLedgerDetails { reference: string; words: string; cess: number | null }
+
+/**
+ * The credit ledger row text's own parts: serial, date, reference number, tax
+ * period, what the entry is, Credit or Debit, then the figures (IGST, CGST,
+ * SGST, cess, total; then the balance the same way). Null when the text is not
+ * so laid out: it is then shown as it came.
+ */
+export function creditLedgerDetails(text: string | null | undefined): CreditLedgerDetails | null {
+  const t = String(text ?? '').replace(/₹/g, ' ').replace(/\s+/g, ' ').trim();
+  const m = /^(?:\d{1,6} )?\d{1,2}\/\d{1,2}\/\d{4} (?:([A-Z0-9]*\d[A-Z0-9]*) )?(.*?) ?(?:Credit|Debit)((?: -?[\d,]+(?:\.\d+)?)+)$/i.exec(t);
+  if (!m) return null;
+  const figures = m[3].trim().split(' ').map((x) => Number(x.replace(/,/g, '')));
+  return { reference: m[1] ?? '', words: m[2].trim(), cess: figures.length === 10 && Number.isFinite(figures[3]) ? figures[3] : null };
+}

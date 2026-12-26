@@ -6125,6 +6125,13 @@ export type Database = {
       }
       gst_cash_ledger_entries: {
         Row: {
+          reference_no: string | null
+          return_period: string | null
+          interest: number | null
+          late_fee: number | null
+          penalty: number | null
+          other_amount: number | null
+          heads: Json | null
           balance: number | null
           cess: number | null
           cgst: number | null
@@ -6140,6 +6147,13 @@ export type Database = {
           sgst: number | null
         }
         Insert: {
+          reference_no?: string | null
+          return_period?: string | null
+          interest?: number | null
+          late_fee?: number | null
+          penalty?: number | null
+          other_amount?: number | null
+          heads?: Json | null
           balance?: number | null
           cess?: number | null
           cgst?: number | null
@@ -6155,6 +6169,13 @@ export type Database = {
           sgst?: number | null
         }
         Update: {
+          reference_no?: string | null
+          return_period?: string | null
+          interest?: number | null
+          late_fee?: number | null
+          penalty?: number | null
+          other_amount?: number | null
+          heads?: Json | null
           balance?: number | null
           cess?: number | null
           cgst?: number | null
@@ -6351,6 +6372,10 @@ export type Database = {
       }
       gst_credit_ledger_transactions: {
         Row: {
+          cess: number | null
+          entry_date: string | null
+          reference_no: string | null
+          balance: number | null
           cgst: number | null
           client_id: string
           created_at: string
@@ -6363,6 +6388,10 @@ export type Database = {
           sgst: number | null
         }
         Insert: {
+          cess?: number | null
+          entry_date?: string | null
+          reference_no?: string | null
+          balance?: number | null
           cgst?: number | null
           client_id: string
           created_at?: string
@@ -6375,6 +6404,10 @@ export type Database = {
           sgst?: number | null
         }
         Update: {
+          cess?: number | null
+          entry_date?: string | null
+          reference_no?: string | null
+          balance?: number | null
           cgst?: number | null
           client_id?: string
           created_at?: string
@@ -6600,6 +6633,8 @@ export type Database = {
       }
       gst_filed_returns: {
         Row: {
+          last_error: string | null
+          last_error_at: string | null
           arn: string | null
           client_id: string
           created_at: string
@@ -6615,6 +6650,8 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          last_error?: string | null
+          last_error_at?: string | null
           arn?: string | null
           client_id: string
           created_at?: string
@@ -6630,6 +6667,8 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          last_error?: string | null
+          last_error_at?: string | null
           arn?: string | null
           client_id?: string
           created_at?: string
@@ -6656,6 +6695,13 @@ export type Database = {
       }
       gst_liability_ledger_entries: {
         Row: {
+          reference_no: string | null
+          return_period: string | null
+          interest: number | null
+          late_fee: number | null
+          penalty: number | null
+          other_amount: number | null
+          heads: Json | null
           balance: number | null
           cess: number | null
           cgst: number | null
@@ -6671,6 +6717,13 @@ export type Database = {
           sgst: number | null
         }
         Insert: {
+          reference_no?: string | null
+          return_period?: string | null
+          interest?: number | null
+          late_fee?: number | null
+          penalty?: number | null
+          other_amount?: number | null
+          heads?: Json | null
           balance?: number | null
           cess?: number | null
           cgst?: number | null
@@ -6686,6 +6739,13 @@ export type Database = {
           sgst?: number | null
         }
         Update: {
+          reference_no?: string | null
+          return_period?: string | null
+          interest?: number | null
+          late_fee?: number | null
+          penalty?: number | null
+          other_amount?: number | null
+          heads?: Json | null
           balance?: number | null
           cess?: number | null
           cgst?: number | null
@@ -7093,6 +7153,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      gst_pull_status: {
+        Row: {
+          area: string
+          client_id: string
+          error: string | null
+          last_attempt_at: string | null
+          last_ok_at: string | null
+          ok: boolean
+          period_key: string
+          rows_saved: number | null
+        }
+        Insert: {
+          area: string
+          client_id: string
+          error?: string | null
+          last_attempt_at?: string | null
+          last_ok_at?: string | null
+          ok: boolean
+          period_key: string
+          rows_saved?: number | null
+        }
+        Update: {
+          area?: string
+          client_id?: string
+          error?: string | null
+          last_attempt_at?: string | null
+          last_ok_at?: string | null
+          ok?: boolean
+          period_key?: string
+          rows_saved?: number | null
+        }
+        Relationships: []
       }
       gst_refund_applications: {
         Row: {

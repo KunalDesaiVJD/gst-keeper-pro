@@ -4,6 +4,7 @@
 // Utilized, Client Master).
 
 import { supabase } from '@/integrations/supabase/client';
+import { fetchAllRows } from '@/lib/fetchAllRows';
 import { fetchFilingSourceTexts } from '@/lib/filingPull';
 import type { ReportTable } from './allClientsReports';
 import { fyMonthsForKey, formatMonthLabel } from './allClientsReports';
@@ -62,14 +63,9 @@ export const buildCreditReversalReclaimStatement = async (clientId: string, anyM
   const { fyLabel } = fyMonthsForKey(anyMonthInFy);
   const fy = fyKeyOf(anyMonthInFy);
   const client = await fetchClient(clientId);
-  const { data } = await supabase
-    .from('gst_credit_reversal_reclaim_entries' as any)
-    .select('*')
-    .eq('client_id', clientId)
-    .eq('financial_year', fy)
-    .order('is_opening_balance', { ascending: false })
-    .order('transaction_date', { ascending: true });
-  const entries = (data || []) as unknown as CreditReversalReclaimEntry[];
+  const entries = await fetchAllRows<CreditReversalReclaimEntry>('gst_credit_reversal_reclaim_entries' as never, '*', (q) => q
+    .eq('client_id', clientId).eq('financial_year', fy)
+    .order('is_opening_balance', { ascending: false }).order('transaction_date', { ascending: true }).order('id'));
 
   const rows: (string | number)[][] = entries.map((e, idx) => {
     const bal = num(e.closing_balance_igst) + num(e.closing_balance_cgst) + num(e.closing_balance_sgst) + num(e.closing_balance_cess);
@@ -128,14 +124,9 @@ export const buildRcmLedgerPerClient = async (clientId: string, anyMonthInFy: st
   const { fyLabel } = fyMonthsForKey(anyMonthInFy);
   const fy = fyKeyOf(anyMonthInFy);
   const client = await fetchClient(clientId);
-  const { data } = await supabase
-    .from('gst_rcm_liability_itc_entries' as any)
-    .select('*')
-    .eq('client_id', clientId)
-    .eq('financial_year', fy)
-    .order('is_opening_balance', { ascending: false })
-    .order('transaction_date', { ascending: true });
-  const entries = (data || []) as unknown as RcmLiabilityItcEntry[];
+  const entries = await fetchAllRows<RcmLiabilityItcEntry>('gst_rcm_liability_itc_entries' as never, '*', (q) => q
+    .eq('client_id', clientId).eq('financial_year', fy)
+    .order('is_opening_balance', { ascending: false }).order('transaction_date', { ascending: true }).order('id'));
 
   const rows: (string | number)[][] = entries.map((e, idx) => {
     const bal = num(e.closing_balance_igst) + num(e.closing_balance_cgst) + num(e.closing_balance_sgst) + num(e.closing_balance_cess);
@@ -208,48 +199,54 @@ export const buildFilingStatusReport = async (month: string): Promise<ReportTabl
   };
 };
 
+/** Every client with its filed GSTR-3B of the month, read in pages. */
+const filedGstr3bOfAll = async (month: string) => {
+  const [clients, filed] = await Promise.all([
+    fetchAllRows<ClientLite>('clients', 'id, name, gstin', (q) => q.order('name').order('id')),
+    fetchAllRows<{ client_id: string; summary: unknown }>('gst_filed_returns', 'client_id, summary', (q) => q.eq('period_month', month).eq('return_type', 'GSTR3B').order('client_id')),
+  ]);
+  return { clients, byClient: new Map(filed.map((r) => [r.client_id, r.summary as Gstr3bSummary])) };
+};
+
 // ────── EXTRA 2: Tax Paid under RCM vs ITC Claimed (all clients) ─────────
 
 const findItc = (arr: TypedAmt[] | undefined, ty: string): TypedAmt =>
   (Array.isArray(arr) ? arr.find((x) => x.ty === ty) : undefined) || {};
 
 export const buildRcmTaxPaidVsItcClaimedAllClients = async (month: string): Promise<ReportTable> => {
-  const { data: clientsData } = await supabase.from('clients').select('id, name, gstin').order('name');
-  const clients: ClientLite[] = (clientsData || []) as any;
-  const { data: filedRows } = await supabase.from('gst_filed_returns' as any).select('client_id, summary').eq('period_month', month).eq('return_type', 'GSTR3B');
-  const byClient = new Map((filedRows || []).map((r: any) => [r.client_id, r.summary as Gstr3bSummary]));
+  const { clients, byClient } = await filedGstr3bOfAll(month);
 
-  let totLiab = 0, totItc = 0, pulled = 0;
+  let totLiab = 0, totItc = 0, totImps = 0, pulled = 0;
   const rows: (string | number)[][] = clients.map((client, idx) => {
     const s = byClient.get(client.id);
-    if (!s || Object.keys(s).length === 0) return [idx + 1, client.name, client.gstin || '—', 'NOT PULLED', '', ''];
+    if (!s || Object.keys(s).length === 0) return [idx + 1, client.name, client.gstin || '—', 'NOT PULLED', '', '', ''];
     pulled++;
     const rcm = s.sup_details?.isup_rev || {};
     const liab = num(rcm.iamt) + num(rcm.camt) + num(rcm.samt);
     const itcRow = findItc(s.itc_elg?.itc_avl, 'ISRC');
     const itc = num(itcRow.iamt) + num(itcRow.camt) + num(itcRow.samt);
-    totLiab += liab; totItc += itc;
-    return [idx + 1, client.name, client.gstin || '—', liab, itc, liab - itc];
+    // Reverse charge on imported services: in 3.1(d), its credit in 4(A)(2) (IGST only).
+    const impsRow = findItc(s.itc_elg?.itc_avl, 'IMPS');
+    const imps = num(impsRow.iamt) + num(impsRow.camt) + num(impsRow.samt);
+    totLiab += liab; totItc += itc; totImps += imps;
+    return [idx + 1, client.name, client.gstin || '—', liab, itc, imps, Math.round((liab - itc - imps) * 100) / 100 || 0];
   });
-  rows.push(['', 'TOTAL', '', totLiab, totItc, totLiab - totItc]);
+  rows.push(['', 'TOTAL', '', totLiab, totItc, totImps, Math.round((totLiab - totItc - totImps) * 100) / 100 || 0]);
 
   return {
     title: 'Tax Paid under RCM vs ITC Claimed',
-    subtitle: `Month: ${formatMonthLabel(month)}   |   RCM liability (Table 3.1d) vs RCM ITC claimed (Table 4A(3)) per client, as filed on the portal's GSTR-3B (${pulled}/${clients.length} clients pulled for this period — the rest show NOT PULLED; use GSTR-3B (Filed on Portal)'s Pull button per client).`,
-    headers: ['Sr No.', 'Client Name', 'GSTIN', 'RCM Tax Paid', 'ITC Claimed', 'Variance'],
+    subtitle: `Month: ${formatMonthLabel(month)}   |   RCM liability (Table 3.1d) vs the ITC claimed on it (Table 4A(3), and 4A(2) for imported services) per client, as filed on the portal's GSTR-3B (${pulled}/${clients.length} clients pulled for this period — the rest show NOT PULLED; use GSTR-3B (Filed on Portal)'s Pull button per client).`,
+    headers: ['Sr No.', 'Client Name', 'GSTIN', 'RCM Tax Paid', 'ITC Claimed (4A(3))', 'Import of Services ITC (4A(2))', 'Variance'],
     rows,
     fileNameBase: `RCM_Tax_Paid_vs_ITC_Claimed_${month.replace('/', '-')}`,
-    columnWidths: [6, 35, 18, 16, 16, 14],
+    columnWidths: [6, 35, 18, 16, 16, 18, 14],
   };
 };
 
 // ────── EXTRA 3: ITC Claimed vs ITC Utilized (all clients) ───────────────
 
 export const buildItcClaimedVsUtilizedAllClients = async (month: string): Promise<ReportTable> => {
-  const { data: clientsData } = await supabase.from('clients').select('id, name, gstin').order('name');
-  const clients: ClientLite[] = (clientsData || []) as any;
-  const { data: filedRows } = await supabase.from('gst_filed_returns' as any).select('client_id, summary').eq('period_month', month).eq('return_type', 'GSTR3B');
-  const byClient = new Map((filedRows || []).map((r: any) => [r.client_id, r.summary as Gstr3bSummary]));
+  const { clients, byClient } = await filedGstr3bOfAll(month);
 
   let totClaimed = 0, totUtilized = 0, pulled = 0;
   const rows: (string | number)[][] = clients.map((client, idx) => {

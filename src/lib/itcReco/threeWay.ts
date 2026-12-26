@@ -38,6 +38,13 @@ const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+
 // ── Rows ────────────────────────────────────────────────────────────────────
 
 /** Where the document is: in which of the three statements, and whether their figures agree. */
+/** The GSTR-9 table a credit outside Table 8A belongs to. */
+const gstr9TableOf = (section: string): string =>
+  section.startsWith('IMPG') ? 'GSTR-9 Table 6E (imports)'
+    : section.startsWith('ISD') ? 'GSTR-9 Table 6G (ISD)'
+      : /^ECOA?$/.test(section) ? 'GSTR-9 Table 6B (supplies through an e-commerce operator, tax paid by it u/s 9(5))'
+        : 'GSTR-9 Table 6B';
+
 export type ThreeStatus = 'in_all' | 'in_all_differs' | 'not_in_8a' | 'not_in_2a' | 'not_in_2b' | 'only_2a' | 'only_2b' | 'only_8a' | 'outside_8a';
 
 export const THREE_STATUS_LABEL: Record<ThreeStatus, string> = {
@@ -172,7 +179,7 @@ function judge(st: FyStatements, a: RecoDoc | undefined, b: RecoDoc | undefined,
   }
   if (b && !EIGHT_A_SECTIONS.includes(b.section)) {
     return out('eligible_outside_8a', [`${sectionLabel(b.section).charAt(0).toUpperCase()}${sectionLabel(b.section).slice(1)}: never in 8A`, `2B of ${monthLabel(b.statementPeriod)}`],
-      b.section.startsWith('IMPG') ? 'Eligible as the 2B shows it: GSTR-9 Table 6E (imports).' : 'Eligible as the 2B shows it: GSTR-9 Table 6G (ISD).', `2B of ${monthLabel(b.statementPeriod)}`, true);
+      `Eligible as the 2B shows it: ${gstr9TableOf(b.section)}.`, `2B of ${monthLabel(b.statementPeriod)}`, true);
   }
   if (b) {
     const where = `2B of ${monthLabel(b.statementPeriod)}`;
@@ -439,7 +446,7 @@ export function judgement(res: ThreeWayResult, st: FyStatements, portal8A: Porta
   const deadline = dayLabel(rule37ADeadline(st.fy));
   line('h2', 'Final ITC', null, '', 'section');
   line('A', 'A. Eligible: B2B invoices and notes (8A basis)', P.A, 'In a 2B of the window with ITC available, no reverse charge; at the 2B figures; credit notes reduce it. Proof 3 walks the 8A to it.', 'data', 'good');
-  line('B', 'B. Eligible outside 8A: imports and ISD', P.B, P.B.n ? 'GSTR-9 Table 6E (imports) and 6G (ISD).' : 'None in the 2Bs read.', 'data', 'good');
+  line('B', 'B. Eligible outside 8A: imports and ISD', P.B, P.B.n ? 'GSTR-9 Table 6E (imports), 6G (ISD) and 6B (e-commerce operators).' : 'None in the 2Bs read.', 'data', 'good');
   line('C', 'C1. Less: ITC reversal entries in 2B (Rule 37A)', P.C1, P.C1.n ? "The 2B's ITC reversal section, shown negative." : "None: no 2B read holds an ITC reversal entry.", 'data', P.C1.n ? 'warn' : null);
   line('C2', `C2. Less: Rule 37A, supplier's GSTR-3B not filed by ${deadline}`, P.C2,
     P.C2.n ? `Eligible in 2B, but the 2A pulled after ${deadline} shows the supplier's GSTR-3B not filed; shown negative.` : `None: no 2A pulled after ${deadline} shows a supplier's GSTR-3B not filed for an eligible document.`, 'data', P.C2.n ? 'warn' : null);
