@@ -16,6 +16,12 @@ import { reloadToNewBuild } from "@/lib/pwa/swUpdate";
 
 const RELOAD_KEY = "gstk_chunk_reload_at";
 const RELOAD_WINDOW_MS = 60_000;
+/** How long a page waits for a reload under way before it says so (a reload the person refused, or no newer build found). */
+const RELOAD_WAIT_MS = 30_000;
+
+/** Set once this tab has started its reload, until the page is replaced. */
+let reloadStartedAt = 0;
+const reloadUnderWay = (): boolean => Date.now() - reloadStartedAt < RELOAD_WAIT_MS;
 
 export function isChunkLoadError(error: unknown): boolean {
   if (!error) return false;
@@ -41,16 +47,32 @@ export function reloadOnceForNewBuild(): boolean {
     if ((window as unknown as { __gstkReloaded?: boolean }).__gstkReloaded) return false;
     (window as unknown as { __gstkReloaded?: boolean }).__gstkReloaded = true;
   }
+  reloadStartedAt = Date.now();
   // With the service worker (PWA), a waiting newer build takes over first;
   // otherwise, or with nothing newer, a plain reload.
   void reloadToNewBuild().then((ok) => { if (!ok) window.location.reload(); });
   return true;
 }
 
-/** Vite's own signal that a preloaded chunk or stylesheet failed to load. */
+/**
+ * Vite's own signal that a preloaded chunk or stylesheet failed to load.
+ *
+ * Never preventDefault() here: Vite then resolves the import with undefined
+ * instead of rejecting it, React.lazy fails on it with an error that names no
+ * chunk, and "This page could not be shown" flashed for the seconds until the
+ * reload came (seen on Clients, 26 Dec 2026). The rejection reaches
+ * lazyWithReload, which keeps the loading screen up meanwhile.
+ */
 export function installChunkReloadHandler(): void {
-  window.addEventListener("vite:preloadError", (event) => {
-    if (reloadOnceForNewBuild()) event.preventDefault();
+  window.addEventListener("vite:preloadError", () => {
+    reloadOnceForNewBuild();
+  });
+}
+
+/** Stays pending (the loading screen) while the page reloads; gives the error up if it never does. */
+function waitForReload(error: unknown): Promise<never> {
+  return new Promise((_, reject) => {
+    window.setTimeout(() => reject(error), RELOAD_WAIT_MS);
   });
 }
 
@@ -66,13 +88,12 @@ export function lazyWithReload<T extends ComponentType<any>>(factory: () => Prom
       return await factory();
     } catch (first) {
       if (!isChunkLoadError(first)) throw first;
+      if (reloadUnderWay()) return waitForReload(first);
       try {
         return await factory();
       } catch (second) {
-        if (reloadOnceForNewBuild()) {
-          // The page is reloading; never resolve so nothing renders in between.
-          return new Promise<{ default: T }>(() => {});
-        }
+        // The page is reloading: nothing but the loading screen in between.
+        if (reloadOnceForNewBuild() || reloadUnderWay()) return waitForReload(second);
         throw second;
       }
     }
