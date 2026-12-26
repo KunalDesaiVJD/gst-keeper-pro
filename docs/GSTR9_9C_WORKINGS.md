@@ -1035,7 +1035,9 @@ interest/FD income is Non-GST (5F).
     and total carpet with their shares and the reversal share E ÷ F
     (`carpetSplits` / `carpetSplitRows`), one pair of columns per run of months
     when a dated area changes it, and project by project when there are several.
-    A due figure's tooltip shows common credit × share. The same split and the
+    A due figure's tooltip shows common credit × share, and the RCM ITC inside
+    it: the base is the as-filed 3B's whole 4A, RCM included in the month it was
+    taken, though the grid's books columns beside it leave RCM out. The same split and the
     period-wise due / reversed / short go into export paper B4 and the phone's
     Duties & Taxes step. Every other client sees none of it.
 

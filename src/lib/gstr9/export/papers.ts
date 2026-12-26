@@ -639,7 +639,7 @@ function carpetBlock(c: Ctx, p: PaperBuilder): void {
   const Y = w.carpet;
   t.total('TOTAL', null, ...taxCells(addT(...Y.periods.map((x) => x.c2)), heads), ...taxCells(addT(Y.due42, Y.due43), heads),
     ...taxCells(addT(Y.reversed42, Y.reversed43), heads), ...taxCells(addT(Y.payable42, Y.payable43), heads));
-  p.note('Due = common credit × E ÷ F, plus credit for residential units only and Rule 43. An excess settles the year’s other short months, so Short is what is left after that.');
+  p.note('Common credit = 4A of the as-filed GSTR-3B, RCM credit included in the month it was taken, less 4B(2), blocked credit and credit for commercial units only. Due = common credit × E ÷ F, plus credit for residential units only and Rule 43. An excess settles the year’s other short months, so Short is what is left after that.');
 }
 
 /**
