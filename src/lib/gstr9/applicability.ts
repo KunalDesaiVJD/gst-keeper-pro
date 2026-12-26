@@ -181,6 +181,13 @@ export function applicability(i: ApplicabilityInput): Applicability {
   };
 }
 
+/**
+ * GSTR-9C is not enabled for this client and year (the firm, 26 Dec 2026): its step is closed and none of its
+ * differences, counts or questions show (docs/GSTR9_9C_WORKINGS.md §38). While it is not yet known (no turnover
+ * typed and no override), GSTR-9C stays open.
+ */
+export const gstr9cOff = (a: Pick<Applicability, 'gstr9c' | 'file9c'> | null | undefined): boolean => !!a && a.gstr9c !== 'unknown' && !a.file9c;
+
 const DAY = 86_400_000;
 const dmy = (t: number): string => {
   const d = new Date(t);

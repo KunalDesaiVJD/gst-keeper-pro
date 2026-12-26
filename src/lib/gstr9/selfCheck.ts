@@ -254,7 +254,7 @@ export function selfCheckStatus(c: SelfCheckContext, doc: SelfCheckDoc | null | 
   const auto: SelfCheckAuto[] = [
     {
       key: 'differences', step: 'review', ok: open === 0,
-      label: 'Every difference is matched, within tolerance or explained, and a GSTR-9C difference has its reasons in the form',
+      label: `Every difference is matched, within tolerance or explained${c.file9c ? ', and a GSTR-9C difference has its reasons in the form' : ''}`,
       detail: open === 0 ? 'No difference is open.' : `${open} difference${open === 1 ? ' is' : 's are'} open.`,
     },
   ];

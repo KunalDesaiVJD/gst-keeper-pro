@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import { useStaffList } from '@/hooks/useStaffList';
-import { REVIEW_CHECKLIST, ROLE_LABEL } from '@/lib/gstr9/signoff';
+import { reviewChecklist, ROLE_LABEL } from '@/lib/gstr9/signoff';
 import {
   allotBlock, can, changesSinceSignoff, clientStage, clientView, currentStep, displayName, MIN_REVIEW_NOTE, nextSentence, SKIP_TEXT, SLOT_WORD, STAGE_META,
   type SignoffState, type Slot, type Step,
@@ -260,7 +260,7 @@ export const LockPanel: React.FC = () => {
         <>
           {period?.review_checklist && (
             <ul className="mt-1 space-y-0.5 text-[11px]">
-              {REVIEW_CHECKLIST.map((c) => (
+              {reviewChecklist(w.ctx.no9c).map((c) => (
                 <li key={c.key} className="flex items-start gap-1.5">
                   {checklist[c.key]
                     ? <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-success-strong" aria-label="Checked" />
@@ -467,7 +467,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
     next.set(REVIEW_TAB_PARAM, 'history');
     setParams(next, { replace: true });
   };
-  const manual = useMemo(() => REVIEW_CHECKLIST.filter((c) => !c.auto), []);
+  const manual = useMemo(() => reviewChecklist(w.ctx.no9c).filter((c) => !c.auto), [w.ctx.no9c]);
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [seen, setSeen] = useState(false);
   const [checkedChanges, setCheckedChanges] = useState(false);
@@ -507,7 +507,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
     setBusy(true);
     try {
       if (kind === 'verify') await signoff('verify', { note: override ? [reason.trim(), note.trim()].filter(Boolean).join(' — ') : note.trim(), changesAck: unacked ?? 0 });
-      else await setStatus('locked', { note: note.trim(), checklist: Object.fromEntries(REVIEW_CHECKLIST.map((x) => [x.key, x.auto ? true : !!ticks[x.key]])), changesAck: unacked ?? 0, overrideReason: override ? reason.trim() : undefined });
+      else await setStatus('locked', { note: note.trim(), checklist: Object.fromEntries(reviewChecklist(w.ctx.no9c).map((x) => [x.key, x.auto ? true : !!ticks[x.key]])), changesAck: unacked ?? 0, overrideReason: override ? reason.trim() : undefined });
       toast.success(kind === 'verify' ? 'Verified.' : `FY ${financialYear} is reviewed and locked.`);
       onOpenChange(false);
     } catch (e) {
@@ -538,7 +538,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
           </label>
         ) : (
           <ul className="space-y-2 text-sm">
-            {REVIEW_CHECKLIST.map((x) => (
+            {reviewChecklist(w.ctx.no9c).map((x) => (
               <li key={x.key} className="flex items-start gap-2">
                 {x.auto ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success-strong" aria-label="Checked by the app" />
                   : <Checkbox id={`chk-${x.key}`} checked={!!ticks[x.key]} onCheckedChange={(v) => setTicks((t) => ({ ...t, [x.key]: v === true }))} className="mt-0.5" />}

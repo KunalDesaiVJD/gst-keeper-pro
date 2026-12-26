@@ -2043,3 +2043,23 @@ GSTR-9 and 9C, the GSTR-9C reasons tables (6, 8, 10, 13, 15) and the Table 13 an
 - **GSTR-9C.** The check only reads. The text of the reasons tables, the D2 paper and the portal JSON are as before.
 - Rules only, no AI; no SQL, no role or duty.
 - Check: `node scripts/verify-gstr9-remark-tally.mjs`.
+
+## 38. GSTR-9C not enabled: its step is closed and nothing of it shows (Kunal, 26 Dec 2026)
+
+A client that files GSTR-9 only (turnover up to the limit without the client's wish, or the Firm Admin's "Not required") still
+had step 10 open, with red counts and 9C lines under Review. `gstr9cOff()` (`src/lib/gstr9/applicability.ts`) now decides it
+once, as `ctx.no9c`:
+
+- **Off** when it is known that no 9C is filed. **Not off** while it is not known (turnover not typed and no override): GSTR-9C
+  stays open, as an unknown client may still file it. An override alone settles it, turnover typed or not.
+- **The step.** Greyed as "9C not enabled" in the step bar, the Overview and the phone; step numbers do not move. An old link,
+  Back and Next pass over it (`stepOff`, `overview/steps.ts`); a link to it opens GSTR-9 with a line saying why.
+- **The lines.** The engine makes no `gstr9c.*` line, so every count, list, alert, self-check, the C5 paper and the
+  stamp the database reads at Prepare, Verify and Lock (`selfcheck.tieCheck`) leave them out together. No SQL.
+- **Also gone.** ITC reco's 9C Table 14 tab, a builder's Sales > Advances tab (it fills 9C Table 5 only), the review
+  checklist's 9C item, 9C remarks in the variance report, the 9C JSON, and papers C3, D2 and D2A.
+- **What stays.** GSTR-9, Payables, books-vs-portal and ITC are the same to the paisa. The "9C expense head" column of Purchases
+  stays, as GSTR-9 Table 6 reads inputs, imports and capital goods from it.
+- **Nothing is deleted.** Reasons, tables and roll-forwards typed for 9C stay saved and come back when 9C is enabled. An
+  amount a 9C line's remark had written into Tables 10 to 13 stays there, and is changed in that table.
+- Check: `node scripts/verify-gstr9c-not-enabled.mjs`.

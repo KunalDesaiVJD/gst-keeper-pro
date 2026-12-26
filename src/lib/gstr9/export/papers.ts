@@ -44,7 +44,7 @@ import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '.
 import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
-import { REVIEW_CHECKLIST, ROLE_LABEL } from '../signoff';
+import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
@@ -203,12 +203,18 @@ const MONTH_SHORT: Record<MonthKey, string> = {
 };
 
 /** Step names for the DIFFERENCES paper (mirrors src/components/gstr9/steps/registry.ts). */
+/** The set's name on its cover: GSTR-9 alone when GSTR-9C is not enabled (§38). */
+const papersTitle = (no9c: boolean | undefined): string => (no9c ? 'GSTR-9 working papers' : 'GSTR-9 & GSTR-9C working papers');
+
 const STEP_NAME: Record<string, string> = {
   overview: '0 · Overview', portal: '1 · Portal data', sales: '2 · Sales (PL-OUTPUT)', purchases: '3 · Purchases & ITC (PL-INPUT)',
   duties: '4 · Duties & Taxes', rcm: '5 · RCM', outward: '6 · Outward reco (GSTR 9-OUTPUT)', itc: '7 · ITC reco (GSTR 9-INPUT, incl. 9C Table 14)',
   annexures: '8 · Annexures', gstr9: '9 · GSTR-9', gstr9c: '10 · GSTR-9C',
   notice: '11 · Notice format', review: '12 · Review & lock', payables: '13 · Payables & set-off',
 };
+
+/** A step's name in the papers; ITC reco holds GSTR-9C Table 14 only when GSTR-9C is enabled (§38). */
+const stepName = (k: string, no9c: boolean | undefined): string => (k === 'itc' && no9c ? '7 · ITC reco (GSTR 9-INPUT)' : STEP_NAME[k] ?? k);
 
 const PORTAL_SOURCE_LABEL: Record<string, string> = {
   extension: 'Portal (browser extension)',
@@ -320,7 +326,7 @@ const paper = (c: Ctx, s: Spec, p: PaperBuilder): WorkingPaper => {
 function cover(c: Ctx): WorkingPaper {
   const { meta, w } = c;
   const p = new PaperBuilder();
-  p.h1('Annual Return — GSTR-9 & GSTR-9C working papers');
+  p.h1(`Annual Return — ${papersTitle(w.ctx.no9c)}`);
   p.note('Reproduces the firm’s MASTER_PMS.xlsx working; every figure comes from the working’s computation, never typed into these papers.');
   const t = p.table([], { plain: true });
   t.data('FIRM', firmName());
@@ -336,7 +342,7 @@ function cover(c: Ctx): WorkingPaper {
   t.data('VERIFIED BY', c.verifiedText);
   t.data('REVIEWED BY', c.reviewedText);
   t.data('EXPORTED ON', c.printed);
-  if (c.steps.length) t.data('PAPERS IN THIS FILE', `Only ${c.steps.map((k) => STEP_NAME[k] ?? k).join(', ')} (${c.steps.flatMap((k) => STEP_PAPERS[k] ?? []).join(', ')}); the full set has every paper`);
+  if (c.steps.length) t.data('PAPERS IN THIS FILE', `Only ${c.steps.map((k) => stepName(k, w.ctx.no9c)).join(', ')} (${c.steps.flatMap((k) => STEP_PAPERS[k] ?? []).join(', ')}); the full set has every paper`);
   return paper(c, {
     ref: 'A1', title: 'Cover', sheet: 'A1 COVER', phase: 'summary', master: 'MASTER',
     source: 'Source: party details and status of the working — MASTER of MASTER_PMS', widths: [30, 90],
@@ -421,7 +427,7 @@ function signOff(c: Ctx): WorkingPaper {
   p.h2('Review checklist');
   const ticked = period?.review_checklist ?? {};
   const k = p.table([['#', wide('CHECK', 2), 'DONE', 'BASIS']]);
-  REVIEW_CHECKLIST.forEach((item, i) => {
+  reviewChecklist(w.ctx.no9c).forEach((item, i) => {
     const done = item.auto ? w.openCount === 0 : !!ticked[item.key];
     const basis = item.auto
       ? w.openCount === 0 ? 'Checked by the app: no difference is open' : `Checked by the app: ${w.openCount} difference${w.openCount === 1 ? ' is' : 's are'} open`
@@ -1513,7 +1519,7 @@ function differences(c: Ctx): WorkingPaper {
   w.diffs.forEach((d) => {
     const j = d.justification;
     t.data(
-      STEP_NAME[d.step] ?? d.step,
+      stepName(d.step, w.ctx.no9c),
       d.label,
       d.direction,
       d.aLabel,
@@ -2313,18 +2319,20 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   };
   // Built in this order so a form's links find the rows they point at (paper() registers them): the
   // sources first, then GSTR-9 (D1), the builder roll-forward (D2A), GSTR-9C (D2, reads both) and the Notice format (D3).
+  // GSTR-9C not enabled: its papers (C3, D2, D2A) are left out (§38).
+  const no9c = !!w.ctx.no9c;
   const head = [
     cover(ctx),
     signOff(ctx),
     plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx),
-    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), gstr9cHeads(ctx), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
+    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), ...(no9c ? [] : [gstr9cHeads(ctx)]), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);
-  const d2a = w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];
-  const d2 = gstr9c(ctx);
+  const d2a = !no9c && w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];
+  const d2 = no9c ? [] : [gstr9c(ctx)];
   const papers = [
     ...head,
-    d1, d2, ...d2a, notice(ctx),
+    d1, ...d2, ...d2a, notice(ctx),
     payables(ctx),
     revisionHistory(ctx),
   ];
@@ -2338,6 +2346,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   return {
     papers: ordered,
     firm: firmName(),
+    title: papersTitle(no9c),
     meta,
     status,
     printed: ctx.printed,

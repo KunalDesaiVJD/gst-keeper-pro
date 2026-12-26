@@ -51,6 +51,11 @@ export const STEP_ALIASES: Record<string, (params: URLSearchParams) => { step: S
       : { step: 'itc', extra: { itctab: 'table14' } },
 };
 
+/** Step 10 while GSTR-9C is not enabled for the client and year (the firm, 26 Dec 2026, §38): greyed out, never opened. */
+export const NO_9C_LABEL = '9C not enabled';
+export const NO_9C_TITLE = 'GSTR-9C is not enabled for this client and year. It opens by itself when the turnover crosses the limit, or when the client’s wish or an override is set for it on the Annual Return home. Anything typed in it is kept.';
+export const stepOff = (key: string, no9c: boolean | undefined): boolean => key === 'gstr9c' && !!no9c;
+
 export const PHASES: Phase[] = ['Collect', 'Reconcile', 'Returns', 'Finish'];
 
 /** The Review & lock step's tabs, kept in the URL as ?reviewtab=. */
@@ -284,7 +289,7 @@ export function stepStatuses(docs: AnnualReturnDocs, w: Workings, period: Annual
   base.itc = {
     state: tri(hasPurch && t6A, hasPurch || t6A),
     detail: t6A
-      ? `6A ${w.g9.t6ASource === 'gstr9' ? 'from GSTR-9' : 'from the monthly 3B'} · 7J ${rupees(sumTax(w.g9.t7J))}${hasPurch ? ` · 9C 14R ${rupees(sumTax(w.c14.rows.R ?? { i: 0, c: 0, s: 0, x: 0 }))}` : ''}`
+      ? `6A ${w.g9.t6ASource === 'gstr9' ? 'from GSTR-9' : 'from the monthly 3B'} · 7J ${rupees(sumTax(w.g9.t7J))}${hasPurch && !w.ctx.no9c ? ` · 9C 14R ${rupees(sumTax(w.c14.rows.R ?? { i: 0, c: 0, s: 0, x: 0 }))}` : ''}`
       : 'Needs 6A (GSTR-9 or the as-filed 3B) from Portal data',
   };
 
@@ -346,6 +351,8 @@ export function stepStatuses(docs: AnnualReturnDocs, w: Workings, period: Annual
   }
 
   base.overview = { state: 'done', detail: '' };
+
+  if (w.ctx.no9c) base.gstr9c = { state: 'nil', label: 'Not enabled', detail: '' };
 
   const out = {} as Record<StepKey, StepStatus>;
   STEP_META.forEach(({ key }) => {

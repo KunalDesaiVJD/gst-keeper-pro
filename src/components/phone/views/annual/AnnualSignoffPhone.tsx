@@ -11,7 +11,7 @@ import { ActionBar, KeyValueCard, ListGroup, ListRow, PhonePage, Stepper, type B
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import { useIdentityConfirm } from '@/components/auth/IdentityConfirm';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
-import { REVIEW_CHECKLIST, ROLE_LABEL } from '@/lib/gstr9/signoff';
+import { reviewChecklist, ROLE_LABEL } from '@/lib/gstr9/signoff';
 import { signoffBlockers } from '@/lib/gstr9/engine';
 import { ANSWER_LABEL, SELF_CHECK_NOTE_MIN, type SelfCheckItem } from '@/lib/gstr9/selfCheck';
 import type { SelfCheckAnswer } from '@/lib/gstr9/types';
@@ -222,7 +222,7 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
     : kind === 'withdraw_verified' ? can(s, me, 'withdraw_verified') : kind === 'unlock' ? can(s, me, 'unlock') : { ok: true } as ReturnType<typeof can>;
   const override = c.override;
   const needsNote = kind === 'prepare' || kind === 'verify' ? c.needsNote ?? null : null;
-  const manual = REVIEW_CHECKLIST.filter((x) => !x.auto);
+  const manual = reviewChecklist(w.ctx.no9c).filter((x) => !x.auto);
   const who = (t: 'preparer' | 'verifier') => displayName((t === 'preparer' ? s.preparer?.name ?? s.prepared?.name : s.verifier?.name ?? s.verified?.name) ?? `the ${t}`);
   const blockers = signoffBlockers(w).length;
 
@@ -271,7 +271,7 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
         <>
           <p className="text-[13px]">The database snapshots every sheet and refuses any edit until the year is unlocked.</p>
           <ul className="flex flex-col gap-2">
-            {REVIEW_CHECKLIST.map((x) => (
+            {reviewChecklist(w.ctx.no9c).map((x) => (
               <li key={x.key}>
                 <label className="flex items-start gap-2 text-[14px]">
                   {x.auto ? <CheckCircle2 className="mt-0.5 h-5 w-5 flex-none text-success" aria-label="Checked by the app" />
@@ -349,7 +349,7 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
         case 'prepare': await signoff('prepare', { note: note.trim() }); toast.success('Marked prepared.'); break;
         case 'verify': await signoff('verify', { note: override ? [reason.trim(), note.trim()].filter(Boolean).join(' — ') : note.trim(), changesAck: unacked ?? 0 }); toast.success('Verified.'); break;
         case 'lock':
-          await setStatus('locked', { note: note.trim(), checklist: Object.fromEntries(REVIEW_CHECKLIST.map((x) => [x.key, x.auto ? true : !!ticks[x.key]])), changesAck: unacked ?? 0, overrideReason: override ? reason.trim() : undefined });
+          await setStatus('locked', { note: note.trim(), checklist: Object.fromEntries(reviewChecklist(w.ctx.no9c).map((x) => [x.key, x.auto ? true : !!ticks[x.key]])), changesAck: unacked ?? 0, overrideReason: override ? reason.trim() : undefined });
           toast.success(`FY ${financialYear} is reviewed and locked.`); break;
         case 'send_back': {
           const t = s.verified ? to : 'preparer';

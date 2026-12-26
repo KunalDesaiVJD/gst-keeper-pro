@@ -612,7 +612,7 @@ function renderCover(st: St, p: WorkingPaper): void {
   setFont(doc, 26, 'bold', NAVY);
   doc.text('Annual Return', M + 8, 63);
   setFont(doc, 15, 'normal', INK);
-  doc.text('GSTR-9 & GSTR-9C working papers', M + 8, 72.5);
+  doc.text(set.title, M + 8, 72.5);
   setFont(doc, 9.5, 'normal', GREY);
   doc.text(pdfText(`Financial year ${set.meta.financialYear}${set.meta.period ? ` · Period ${set.meta.period}` : ''}`), M + 8, 80);
   st.y = 96;

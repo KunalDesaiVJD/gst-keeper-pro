@@ -151,7 +151,7 @@ const PurchasesStep: React.FC = () => {
                     {plural(f, 'rate check')}
                   </span>
                 )}
-                {s === 'expense' && untagged > 0 && (
+                {s === 'expense' && untagged > 0 && !workings.ctx.no9c && (
                   <span className="text-[10px] font-normal text-muted-foreground" title="Expense ledgers with no 9C head: they fall into Q “Any other expense 2”">
                     · {untagged} untagged
                   </span>
