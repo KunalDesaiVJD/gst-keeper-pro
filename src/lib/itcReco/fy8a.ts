@@ -125,10 +125,10 @@ const sideOf = (source: '2A' | '2B', fy: string, rows: StatementRow[], today: st
     all.push(...st.docs);
     // What the statement's documents give as ITC available, any year: checked against the 2B's own summary.
     const t = { n: 0, igst: 0, cgst: 0, sgst: 0, cess: 0 };
-    for (const d of st.docs) {
+    for (const d of [...st.docs, ...(st.offsets ?? [])]) {
       if (source === '2B' && (d.bucket !== 'available' || d.itcAvailable === false)) continue;
       const s = docSign(d);
-      t.n += 1;
+      if (!d.offsetOf) t.n += 1;
       t.igst += s * d.igst; t.cgst += s * d.cgst; t.sgst += s * d.sgst; t.cess += s * d.cess;
     }
     readAvail.set(p, t);

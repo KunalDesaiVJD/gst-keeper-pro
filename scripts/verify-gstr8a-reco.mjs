@@ -345,6 +345,14 @@ check('three-way table', 'KPI final ITC', t3Table.kpis.find((k) => k.label.start
   check('large 2B', 'its 2A document is To confirm, never refused', tS.rows.find((r) => r.a?.number === 'INV-1')?.verdict === 'to_confirm');
   const ch = new Map(R.twoBSummaryChecks(stS).map((c) => [c.period, c]));
   check('large 2B', 'the 2B summary check: May short by 1800, June and October agree', near(ch.get('05/2025').diff, -1800) && near(ch.get('06/2025').diff, 0) && near(ch.get('10/2025').diff, 0), JSON.stringify([...ch.values()]));
+  // An amendment of last year's invoice, first reported at 1,800 of tax and revised to 180: the 2B counts -1,620.
+  const amd = { ctin: '24AAAPV0001A1Z1', trdnm: 'VISTA MOTOR GARAGE', supprd: '062025', supfildt: '11-07-2025' };
+  const stA = R.assembleFy({ fy: FY, today: TODAY, rows: rows.map((r) => (r.source === '2B' && r.period === '06/2025' ? { ...r, summary: { ...r.summary,
+    docdata: { ...r.summary.docdata, b2ba: [{ ...amd, inv: [{ inum: 'V-1', dt: '17-01-2025', oinum: 'V-1', oidt: '17-01-2025', val: 1180, rev: 'N', itcavl: 'Y', txval: 1000, igst: 0, cgst: 90, sgst: 90, cess: 0 }] }] },
+    cpsumm: { b2ba: [{ ...amd, txval: -9000, igst: 0, cgst: -810, sgst: -810, cess: 0, ttldocs: 1 }] },
+    itcsumm: { itcavl: { nonrevsup: { igst: 0, cgst: 450 - 810, sgst: 450 - 810, cess: 0 } } } } } : r)) });
+  const chA = R.twoBSummaryChecks(stA).find((c) => c.period === '06/2025');
+  check('large 2B', 'an amended document is read by its change: June still agrees with the 2B summary', near(chA.diff, 0) && near(chA.read, 900 - 1620), JSON.stringify(chA));
   const so = R.sourcesOf(stS, null);
   check('large 2B', 'the Sources sheet says summary only', so.months.some((r) => r[0] === 'May 2025' && /Summary only/.test(r[5])));
   const tw = R.threeWayReportTable(tS, stS, { client, portal8A: null });

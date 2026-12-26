@@ -14,8 +14,10 @@ import { formatMonthLabel, fyMonthsForKey } from './allClientsReports';
 import {
   fetchFiledReturn, notPulledMsg, gstr1Taxable,
   type Gstr3bSummary, type Gstr1Summary, type Gstr1Section, type HeadAmt, type TypedAmt,
-  type Gstr2bSummary, type Gstr2aSummary,
+  type Gstr2aSummary,
 } from './filedReturnReports';
+import { docsFrom2B } from '@/lib/itcReco/sources';
+import { twoBLines } from './gstr2bLines';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -234,16 +236,11 @@ export const buildGstr3bVsGstr2bItcReport = async (clientId: string, month: stri
     fetchFiledReturn(clientId, month, 'GSTR2B'),
   ]);
   if (!g2bRow || !g2bRow.summary || Object.keys(g2bRow.summary).length === 0) throw new Error(notPulledMsg(client, month, 'GSTR-2B'));
-  const g2b = g2bRow.summary as Gstr2bSummary;
-  const b2b = g2b.docdata?.b2b || [];
-
-  let eIgst = 0, eCgst = 0, eSgst = 0;
-  for (const supplier of b2b) {
-    for (const inv of supplier.inv || []) {
-      if (inv.itcavl !== 'Y') continue;
-      eIgst += num(inv.igst ?? inv.iamt); eCgst += num(inv.cgst ?? inv.camt); eSgst += num(inv.sgst ?? inv.samt);
-    }
-  }
+  const statement = docsFrom2B(g2bRow.summary, month);
+  // The 2B's own ITC-available figures; its documents only where the pull has no summary.
+  const avail = (statement ? twoBLines(statement) : []).filter((l) => l.doc.bucket === 'available');
+  const sumOf = (k: 'igst' | 'cgst' | 'sgst') => avail.reduce((a, l) => a + l[k], 0);
+  const { igst: eIgst, cgst: eCgst, sgst: eSgst } = statement?.meta.portalItc ?? { igst: sumOf('igst'), cgst: sumOf('cgst'), sgst: sumOf('sgst') };
   const g2bTotal = eIgst + eCgst + eSgst;
   const itcAvail = headSum(...ITC_AVL_TYPES.map((ty) => findItc(g3.itc_elg?.itc_avl, ty)));
   const g3bTotal = itcAvail.igst + itcAvail.cgst + itcAvail.sgst;
@@ -257,8 +254,8 @@ export const buildGstr3bVsGstr2bItcReport = async (clientId: string, month: stri
 
   return {
     title: 'GSTR 3B vs GSTR 2B ITC Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Both sides pulled directly from the portal — not the Excel-imported 2B used by 2B Reconciliation. "As per GSTR-2B" sums B2B documents flagged ITC-eligible (itcavl='Y') in the as-filed 2B; "As per GSTR-3B" is Table 4(A) ITC Available (gross), which also includes import of goods/services, RCM ITC and ISD, so it will legitimately run higher whenever those rows are non-zero. B2B only — CDNR/ISD/IMPG sections of 2B aren't in this comparison yet.`,
-    headers: ['Tax Head', 'As per GSTR-2B (B2B, ITC-eligible)', 'As per GSTR-3B (Table 4A, gross ITC available)', 'Variance'],
+    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Both sides pulled directly from the portal — not the Excel-imported 2B used by 2B Reconciliation. "As per GSTR-2B" is the 2B's own ITC available: invoices, notes, ISD, imports and reverse charge, less credit notes, and amendments by what they change. "As per GSTR-3B" is Table 4(A) ITC Available (gross), which also includes import of services and reverse charge on unregistered suppliers, and earlier months' credit reclaimed, so it can run higher by those.`,
+    headers: ['Tax Head', 'As per GSTR-2B (ITC available, net)', 'As per GSTR-3B (Table 4A, gross ITC available)', 'Variance'],
     rows,
     fileNameBase: `GSTR3B_vs_GSTR2B_ITC_${fileSafe(client.name)}_${month.replace('/', '-')}`,
     columnWidths: [12, 26, 32, 14],

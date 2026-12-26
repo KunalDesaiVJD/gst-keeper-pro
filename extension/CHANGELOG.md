@@ -2,6 +2,12 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-26 — 0.21.12: the GSTR-2A pull also reads the amendments (v0.21.12)
+
+- **Amended invoices (B2BA) and amended credit / debit notes (CDNA, else CDNRA) are read** after the invoices and notes, the same way: the supplier list (`gstr2a/ctin`), then each supplier (`gstr2a/b2ba`, `gstr2a/cdna`). They are saved as `summary.b2ba` and `summary.cdna` and named in `_meta.sections`, which the 2A vs 2B report already compares. No earlier version ever asked for them.
+- The section names follow the 2A's own layout and are **not confirmed live**. A failure (`_meta.b2baProblem` / `cdnaProblem`) or a bare "no data" (`b2baNoData` / `cdnaNoData`) saves the invoices and notes as before and does not declare the section read, so the report says "Not compared", never "Only in 2B".
+- `test/15-gstr2a-cdn.test.mjs` covers both; `test/17-actor-headers.test.mjs` expects 0.21.12.
+
 ## 2026-12-19 — 0.21.11: the GSTR-9 pull also saves the HSN summary (v0.21.11)
 
 - **`gstr9_pull` keeps the portal's auto-populated HSN summary**: GSTR-9 Table 17 (outward, from GSTR-1 / 1A Table 12) and Table 18 (inward) go into the `GSTR9_CALC` row's summary as `table17` / `table18`, taken from the system-computed answer or the page's own answers when they carry them, else asked by `getDetails` with `sec_name` TABLE17 / TABLE18 (the spelling of Tables 4 to 9; not yet confirmed live). How each went is on `summary._hsnRead` ('ok …', 'none' for a nil table, or the error). The app fills the working's Tables 17 / 18 from it, where they stay editable.

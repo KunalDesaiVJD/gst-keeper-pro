@@ -169,7 +169,11 @@ const flag = (v: unknown): boolean | null => (v === 'Y' ? true : v === 'N' ? fal
 
 export interface Gstr2bParsed {
   docs: PortalDoc[];
-  /** Amendment sections (B2BA, CDNRA, ISDA, IMPGA): listed, not compared. */
+  /**
+   * Amendment sections (B2BA, CDNRA, ISDA, IMPGA): listed, not compared. Tax is
+   * the change the 2B counts (cpsumm), a credit note's with a minus sign; the
+   * revised value only where the 2B's summary does not state the change.
+   */
   amendments: { count: number; tax: HeadAmounts };
   /** Other non-empty sections this parser does not read. */
   otherSections: string[];
@@ -216,12 +220,17 @@ export function parseGstr2b(summary: unknown): Gstr2bParsed | null {
   for (const s of arr(dd.impgsez)) for (const b of arr(s.boe)) boe(b, s);
 
   const amendments = { count: 0, tax: zeroHeads() };
+  const cp = isObj(d.cpsumm) ? d.cpsumm : {};
+  const isCredit = (x: AnyObj, key: string) => key === 'cdnra' && String(x.typ ?? x.nttyp ?? '').toUpperCase() !== 'D';
+  const signed = (x: AnyObj, key: string): HeadAmounts => (isCredit(x, key) ? subHeads(zeroHeads(), taxOf2b(x)) : taxOf2b(x));
   for (const key of ['b2ba', 'cdnra', 'isda', 'impga', 'impgasez']) {
+    const change = arr(cp[key]);
     for (const s of arr(dd[key])) {
       const list = [...arr(s.inv), ...arr(s.nt), ...arr(s.doclist), ...arr(s.boe)];
       const own = list.length ? list : [s];
-      for (const x of own) { amendments.count += 1; amendments.tax = addHeads(amendments.tax, taxOf2b(x)); }
+      for (const x of own) { amendments.count += 1; if (!change.length) amendments.tax = addHeads(amendments.tax, signed(x, key)); }
     }
+    for (const x of change) amendments.tax = addHeads(amendments.tax, signed(x, key));
   }
   const otherSections = Object.keys(dd).filter((k) => !KNOWN_2B.has(k) && Array.isArray(dd[k]) && (dd[k] as unknown[]).length > 0);
   return { docs, amendments, otherSections };
