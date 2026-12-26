@@ -7,7 +7,10 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
+import { fetchAllRows } from '@/lib/fetchAllRows';
+import { folderSignals, portalDate, type FolderItemLite } from '@/components/notices/reports/ledgerStatus';
 import type { ReportTable } from './allClientsReports';
+import { withNotes } from './pullState';
 import { isoDateToDMY } from './formatDate';
 
 interface ClientLite { id: string; name: string; gstin: string; }
@@ -22,30 +25,68 @@ const fetchClient = async (clientId: string): Promise<ClientLite> => {
 
 // ─────────────────── NOTICE & ORDER (2 reports) ───────────────────────────
 
-// "Additional Notices and Orders" stays a plain read-only mirror — the
-// portal itself merged this source into "View Notice and Orders" (see the
-// report's own description), so it correctly always reads back empty.
+// The portal merged its "Additional Notices and Orders" menu into "View Notice
+// and Orders", whose list names a case's main notices only; the rest of the
+// department's papers sit inside the case folders (gst_case_folder_items, read
+// by the notices pull). So this report lists those: every notice,
+// acknowledgement, intimation and order in a case folder whose reference is
+// not in the client's list of notices.
+const DEPARTMENT_SECTIONS: Record<string, string> = {
+  NOTCE: 'Notice', NOTAC: 'Notice or acknowledgement', INTIM: 'Intimation', ORDRS: 'Order', CLOSR: 'Closure', CLSR: 'Closure',
+  DRC7A: 'Demand order (DRC-07A)', PRCED: 'Proceeding', RTAUD: 'Audit',
+};
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : {});
+const words = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
+
+/** What the portal calls a case folder paper, from its own record. */
+const paperName = (raw: Obj): string => {
+  const s = obj(raw.sdtls);
+  const inner = Object.values(s).map(obj);
+  const own = [s.tynotice, s.type, ...inner.flatMap((o) => [o.ordertype, o.type, o.tynotice]), raw.type].map(words).find(Boolean) ?? '';
+  return own.replace(/^GST\s+/i, '');
+};
+const paperDue = (raw: Obj): string | null => {
+  const s = obj(raw.sdtls);
+  return [raw.duedt, s.duedate, ...Object.values(s).map(obj).flatMap((o) => [o.replyDuedt, o.duedt])].map(portalDate).find(Boolean) ?? null;
+};
+
+interface FolderPaper { id: string; case_id: string; folder_section: string | null; reference_number: string | null; raw_json: Json | null; attachments: Json }
+
 export const buildAdditionalNoticesAndOrdersReport = async (clientId: string): Promise<ReportTable> => {
   const title = 'Additional Notices and Orders';
   const client = await fetchClient(clientId);
-  const { data, error } = await supabase
-    .from('gst_notices')
-    .select('reference_number, notice_type, description, issue_date, due_date, status, pdf_url')
-    .eq('client_id', clientId).eq('source', 'additional_notices').is('deleted_at', null)
-    .order('issue_date', { ascending: false });
-  if (error) throw error;
-  const rows = data || [];
-  if (rows.length === 0) {
-    throw new Error(`No ${title.toLowerCase()} on record for ${client.name}. Use "Pull" on this report to fetch it directly from the GST portal.`);
+  const [papers, listed] = await Promise.all([
+    fetchAllRows<FolderPaper>('gst_case_folder_items', 'id, case_id, folder_section, reference_number, raw_json, attachments',
+      (q) => q.eq('client_id', clientId).is('deleted_at', null).order('id')),
+    fetchAllRows<{ reference_number: string | null }>('gst_notices', 'reference_number',
+      (q) => q.eq('client_id', clientId).is('deleted_at', null).order('id')),
+  ]);
+  const known = new Set(listed.map((r) => (r.reference_number ?? '').trim().toUpperCase()).filter(Boolean));
+  const own = papers.filter((p) => DEPARTMENT_SECTIONS[(p.folder_section ?? '').toUpperCase()]);
+  const more = own.filter((p) => !known.has((p.reference_number ?? '').trim().toUpperCase()));
+  const lines = more.map((p) => {
+    const raw = obj(p.raw_json);
+    const files = (Array.isArray(p.attachments) ? p.attachments : []).map(obj).map((x) => words(x.url)).filter(Boolean);
+    return { p, raw, date: portalDate(raw.refdt), files };
+  }).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.p.case_id.localeCompare(b.p.case_id));
+
+  if (lines.length === 0) {
+    throw new Error(own.length
+      ? `No additional notices or orders for ${client.name}: every department paper in its case folders (${own.length}) is already in View Notice and Orders.`
+      : `No additional notices or orders on record for ${client.name}. The portal keeps them inside the case folders, and none is held for this client: use "Pull" on this report to read them, or see View Notice and Orders.`);
   }
 
   return {
     title,
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   All periods on record, most recent first`,
-    headers: ['Reference No.', 'Type', 'Description', 'Issue Date', 'Due Date', 'Status', 'PDF'],
-    rows: rows.map((r) => [r.reference_number || '—', r.notice_type || '—', r.description || '—', isoDateToDMY(r.issue_date), isoDateToDMY(r.due_date), r.status || '—', r.pdf_url || '—']),
+    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   The department's papers inside the portal's case folders that View Notice and Orders does not list, most recent first (${lines.length} of ${own.length} held)`,
+    headers: ['Reference No.', 'Case ID', 'Type', 'Description', 'Issue Date', 'Due Date', 'Files', 'PDF'],
+    rows: lines.map(({ p, raw, date, files }) => {
+      const type = DEPARTMENT_SECTIONS[(p.folder_section ?? '').toUpperCase()];
+      return [p.reference_number || '—', p.case_id || '—', type, paperName(raw) || type, isoDateToDMY(date), isoDateToDMY(paperDue(raw)), files.length, files[0] ?? '—'];
+    }),
     fileNameBase: `${fileSafe(title)}_${fileSafe(client.name)}`,
-    columnWidths: [16, 16, 40, 12, 12, 14, 12],
+    columnWidths: [18, 18, 20, 44, 12, 12, 8, 12],
   };
 };
 
@@ -102,57 +143,90 @@ export const buildViewNoticesAndOrdersReport = async (clientId: string): Promise
 
 // ─────────────────── REFUND (3 reports) ────────────────────────────────────
 
-const REFUND_SELECT = 'arn, refund_type, filed_date, claimed_amount, sanctioned_amount, status, documents';
-const REFUND_HEADERS = ['ARN', 'Refund Type', 'Filed Date', 'Claimed Amount', 'Sanctioned Amount', 'Status', 'Documents'];
-const REFUND_WIDTHS = [18, 20, 12, 16, 18, 14, 12];
+const REFUND_SELECT = 'arn, refund_type, source_ledger, filed_date, claimed_amount, sanctioned_amount, status, documents';
+const REFUND_HEADERS = ['ARN', 'Refund Type', 'Source Ledger', 'Filed Date', 'Claimed Amount', 'Sanctioned Amount', 'Sanctioned As Per', 'Status', 'Documents'];
+const REFUND_WIDTHS = [18, 34, 26, 12, 16, 18, 24, 24, 12];
+const NOT_READ = 'Not read';
+
+/** The portal's refund type codes (RFD-01), in words. */
+const REFUND_TYPE: Record<string, string> = {
+  EXPWP: 'Export with payment of tax', EXPWOP: 'Export without payment of tax (ITC)', INVITC: 'Inverted duty structure (ITC)',
+  EXBCL: 'Excess balance in the cash ledger', XSPAY: 'Excess payment of tax', ASSORD: 'On an assessment, appeal or other order', ANYOTH: 'Any other',
+};
+const refundTypeWords = (t: string | null): string => (t ? (REFUND_TYPE[t] ? `${REFUND_TYPE[t]} (${t})` : t) : '—');
+
+/** The ledger the claim is debited from; by the form's own design for three types, else not said by the portal. */
+const LEDGER_OF_TYPE: Record<string, 'ITC' | 'Cash'> = { EXBCL: 'Cash', EXPWOP: 'ITC', INVITC: 'ITC' };
+const ledgerOf = (r: { source_ledger: string | null; refund_type: string | null }): { ledger: 'ITC' | 'Cash' | null; words: string } => {
+  const read = (r.source_ledger ?? '').trim();
+  if (read) return { ledger: /cash/i.test(read) ? 'Cash' : /itc|credit/i.test(read) ? 'ITC' : null, words: read };
+  const by = LEDGER_OF_TYPE[r.refund_type ?? ''] ?? null;
+  return { ledger: by, words: by ? `${by} (by refund type)` : NOT_READ };
+};
 
 interface RefundDocument { tab: string; label: string; url: string; }
+interface RefundRecord {
+  arn: string | null; refund_type: string | null; source_ledger: string | null; filed_date: string | null;
+  claimed_amount: number | null; sanctioned_amount: number | null; status: string | null; documents: Json | null;
+}
+interface RefundLine { r: RefundRecord; sanctioned: number | null; per: string }
+
+/**
+ * The client's refunds, each with its sanctioned amount: the portal's refund
+ * list where it gives one, else the figures of the sanction order (RFD-06) in
+ * the refund's case folder. Neither held: not read, never nil.
+ */
+const loadRefunds = async (clientId: string): Promise<RefundLine[]> => {
+  const [rows, items] = await Promise.all([
+    fetchAllRows<RefundRecord>('gst_refund_applications', REFUND_SELECT,
+      (q) => q.eq('client_id', clientId).is('deleted_at', null).order('filed_date', { ascending: false }).order('id')),
+    fetchAllRows<FolderItemLite>('gst_case_folder_items', 'client_id, case_id, folder_section, reference_number, raw_json',
+      (q) => q.eq('client_id', clientId).is('deleted_at', null).order('id')),
+  ]);
+  const byCase = new Map<string, FolderItemLite[]>();
+  items.forEach((i) => { const k = String(i.case_id ?? ''); byCase.set(k, [...(byCase.get(k) ?? []), i]); });
+  return rows.map((r) => {
+    if (r.sanctioned_amount !== null) return { r, sanctioned: num(r.sanctioned_amount), per: 'Refund application' };
+    const order = folderSignals(byCase.get(r.arn ?? '') ?? []).order?.figures ?? null;
+    return order ? { r, sanctioned: order.sanctioned, per: 'Sanction order (RFD-06)' } : { r, sanctioned: null, per: '—' };
+  });
+};
 
 // One representative link (the first captured document) so the on-screen
 // preview's generic isUrl() cell renderer picks it up as a clickable "View"
 // automatically — the full {tab, label, url} breakdown per application
 // lives in the `documents` jsonb column itself for anything that needs all
 // of them, not just this report's flat table.
-const refundRow = (r: {
-  arn: string | null; refund_type: string | null; filed_date: string | null;
-  claimed_amount: number | null; sanctioned_amount: number | null; status: string | null;
-  documents: Json | null; // jsonb array of RefundDocument
-}): (string | number)[] => {
-  const docs = (Array.isArray(r.documents) ? r.documents : []) as unknown as RefundDocument[];
-  // Cell must be a bare URL (or '—') — the on-screen preview's isUrl() check
-  // only tests the string's start, so appending "(+2 more)" text here would
-  // still render as a clickable link but with that suffix baked into the
-  // broken href. The count lives in the ARN's own documents array for
-  // anything that needs the rest, not squeezed into this one flat cell.
-  const docsCell = docs.length === 0 ? '—' : docs[0].url;
-  return [r.arn || '—', r.refund_type || '—', isoDateToDMY(r.filed_date), num(r.claimed_amount), num(r.sanctioned_amount), r.status || '—', docsCell];
+const refundTable = (lines: RefundLine[]): { rows: (string | number)[][]; note: string | null } => {
+  const rows: (string | number)[][] = lines.map(({ r, sanctioned, per }) => {
+    const docs = (Array.isArray(r.documents) ? r.documents : []) as unknown as RefundDocument[];
+    // Cell must be a bare URL (or '—'): text after it would end up in the link.
+    return [
+      r.arn || '—', refundTypeWords(r.refund_type), ledgerOf(r).words, isoDateToDMY(r.filed_date),
+      r.claimed_amount === null ? NOT_READ : num(r.claimed_amount), sanctioned ?? NOT_READ, per, r.status || '—', docs[0]?.url ?? '—',
+    ];
+  });
+  const claimed = lines.filter((l) => l.r.claimed_amount !== null), sanc = lines.filter((l) => l.sanctioned !== null);
+  rows.push(['', 'TOTAL', '', '',
+    claimed.length ? claimed.reduce((a, l) => a + num(l.r.claimed_amount), 0) : NOT_READ,
+    sanc.length ? sanc.reduce((a, l) => a + num(l.sanctioned), 0) : NOT_READ, '', '', '']);
+  // "Granted" and not read: the figures a reader would miss.
+  const missing = lines.filter((l) => l.sanctioned === null && /sanction/i.test(l.r.status ?? '')).length;
+  return { rows, note: missing ? `the sanctioned amount of ${missing} refund${missing === 1 ? '' : 's'} the portal shows as sanctioned was not read, so the total of that column is short: open ${missing === 1 ? 'its' : 'their'} RFD-06` : null };
 };
 
 export const buildRefundFiledOnPortalReport = async (clientId: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { data, error } = await supabase
-    .from('gst_refund_applications')
-    .select(REFUND_SELECT)
-    .eq('client_id', clientId).is('deleted_at', null)
-    .order('filed_date', { ascending: false });
-  if (error) throw error;
-  const rows = data || [];
-  if (rows.length === 0) {
+  const lines = await loadRefunds(clientId);
+  if (lines.length === 0) {
     throw new Error(`No refund applications on record for ${client.name}. Use Pull to fetch it from the portal.`);
   }
-
-  let totClaimed = 0, totSanctioned = 0;
-  const tableRows: (string | number)[][] = rows.map((r) => {
-    totClaimed += num(r.claimed_amount); totSanctioned += num(r.sanctioned_amount);
-    return refundRow(r);
-  });
-  tableRows.push(['', 'TOTAL', '', totClaimed, totSanctioned, '', '']);
-
+  const { rows, note } = refundTable(lines);
   return {
     title: 'Refund Filed On Portal',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   All periods on record, most recent first`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   All periods on record, most recent first   |   "${NOT_READ}" means the portal's record held here does not give the figure, not that it is nil`, [note]),
     headers: REFUND_HEADERS,
-    rows: tableRows,
+    rows,
     fileNameBase: `Refund_Filed_On_Portal_${fileSafe(client.name)}`,
     columnWidths: REFUND_WIDTHS,
   };
@@ -160,29 +234,21 @@ export const buildRefundFiledOnPortalReport = async (clientId: string): Promise<
 
 const buildRefundByLedgerReport = async (clientId: string, ledger: 'ITC' | 'Cash', title: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
-  const { data, error } = await supabase
-    .from('gst_refund_applications')
-    .select(REFUND_SELECT)
-    .eq('client_id', clientId).eq('source_ledger', ledger).is('deleted_at', null)
-    .order('filed_date', { ascending: false });
-  if (error) throw error;
-  const rows = data || [];
-  if (rows.length === 0) {
-    throw new Error(`No ${ledger}-ledger refund applications on record for ${client.name}. Use Pull (on "Refund Filed On Portal") to fetch it from the portal.`);
+  const all = await loadRefunds(clientId);
+  const lines = all.filter((l) => ledgerOf(l.r).ledger === ledger);
+  const unknown = all.filter((l) => ledgerOf(l.r).ledger === null).length;
+  const others = unknown ? `${unknown} other refund${unknown === 1 ? '' : 's'} of types that do not say which ledger they are paid from ${unknown === 1 ? 'is' : 'are'} only in Refund Filed On Portal` : null;
+  if (lines.length === 0) {
+    throw new Error(all.length
+      ? `No refund claimed from the ${ledger} ledger for ${client.name}, out of ${all.length} on record${others ? ` (${others})` : ''}.`
+      : `No refund applications on record for ${client.name}. Use Pull (on "Refund Filed On Portal") to fetch it from the portal.`);
   }
-
-  let totClaimed = 0, totSanctioned = 0;
-  const tableRows: (string | number)[][] = rows.map((r) => {
-    totClaimed += num(r.claimed_amount); totSanctioned += num(r.sanctioned_amount);
-    return refundRow(r);
-  });
-  tableRows.push(['', 'TOTAL', '', totClaimed, totSanctioned, '', '']);
-
+  const { rows, note } = refundTable(lines);
   return {
     title,
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Refunds claimed from the ${ledger} ledger, most recent first`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Refunds claimed from the ${ledger} ledger, most recent first   |   Where the portal's record does not name the ledger it is taken from the refund type: excess balance is the cash ledger; export without payment and inverted duty are the credit ledger`, [note, others]),
     headers: REFUND_HEADERS,
-    rows: tableRows,
+    rows,
     fileNameBase: `${fileSafe(title)}_${fileSafe(client.name)}`,
     columnWidths: REFUND_WIDTHS,
   };
@@ -230,7 +296,7 @@ export const buildDrc03FiledOnPortalReport = async (clientId: string): Promise<R
   if (error) throw error;
   const rows = data || [];
   if (rows.length === 0) {
-    throw new Error(`No DRC-03 filings on record for ${client.name}. This report has no automated portal pull yet — enter records directly, or check back once the extension's DRC-03 pull is verified against the real portal.`);
+    throw new Error(`No DRC-03 filings on record for ${client.name}. Use "Pull" to fetch them from the GST portal.`);
   }
 
   let totTaxable = 0, totIgst = 0, totCgst = 0, totSgst = 0, totCess = 0, totIntr = 0, totFee = 0, totPnlty = 0, totCash = 0, totCredit = 0;
@@ -263,7 +329,7 @@ const buildDrc03VoluntaryPaymentReport = async (clientId: string, head: 'cash' |
   if (error) throw error;
   const rows = data || [];
   if (rows.length === 0) {
-    throw new Error(`No voluntary DRC-03 payments from the ${head} ledger on record for ${client.name}. This report has no automated portal pull yet — enter records directly, or check back once the extension's DRC-03 pull is verified against the real portal.`);
+    throw new Error(`No voluntary DRC-03 payments from the ${head} ledger on record for ${client.name}. Use "Pull" to fetch them from the GST portal.`);
   }
 
   let totTaxable = 0, totIgst = 0, totCgst = 0, totSgst = 0, totCess = 0, totIntr = 0, totFee = 0, totPnlty = 0, totCash = 0, totCredit = 0;

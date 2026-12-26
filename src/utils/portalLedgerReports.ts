@@ -1,12 +1,14 @@
 // The 3 remaining Ledger reports. Credit Ledger (full transaction detail —
 // distinct from the existing opening-balance-only "Credit Ledger — All
-// Clients"/"— One Client" reports on this Hub) is HIGH confidence: it reads
-// gst_credit_ledger_transactions, populated by extending the already-proven
-// handleLedger extension flow (see content.js — readLedgerRows() was
-// already scraping every row, just not persisting it). Liability Ledger and
-// Cash Ledger read tables that exist but have NO automated pull yet — same
-// "schema + report first, unverified portal page later" reasoning as the
-// Notice/Refund/DRC-03 batch.
+// Clients"/"— One Client" reports on this Hub) reads
+// gst_credit_ledger_transactions; the Liability Ledger and the Cash Ledger
+// read gst_liability_ledger_entries and gst_cash_ledger_entries. All three are
+// filled by the extension's pulls.
+//
+// The reference number, return period, interest, late fee, penalty and other
+// amounts came with a later release: a database or a pull without them still
+// builds the report, which says they were not read. A row a failed pull left
+// ("PULL FAILED: …") is never an entry: it is said as a problem.
 //
 // Each covers a financial year of monthly pulls, so the rows are put in the
 // ledger's own order by ./ledgerOrder (month by month, each month's Opening
@@ -18,7 +20,10 @@
 import { supabase } from '@/integrations/supabase/client';
 import type { ReportTable } from './allClientsReports';
 import { fyMonthsForKey, formatMonthLabel } from './allClientsReports';
-import { orderLedger, readCreditLedgerText, type LedgerLine, type LedgerOrderOptions, type UnsettledDay } from './ledgerOrder';
+import { fetchAllRows } from '@/lib/fetchAllRows';
+import { readOptional } from '@/lib/optionalColumns';
+import { withNotes } from './pullState';
+import { creditLedgerDetails, orderLedger, readCreditLedgerText, type LedgerLine, type LedgerOrderOptions, type UnsettledDay } from './ledgerOrder';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -46,50 +51,92 @@ const unsettledNote = (days: UnsettledDay[]): string => {
   return `Same-day order: ${days.length} ${days.length === 1 ? 'day' : 'days'} the running balance does not put in one order (${named}${days.length > 3 ? ', …' : ''}), listed as the portal gave them unless the balances fit another order better`;
 };
 
+type LedgerTable = 'gst_credit_ledger_transactions' | 'gst_liability_ledger_entries' | 'gst_cash_ledger_entries';
+
+/**
+ * A client's rows of a year. No order is asked of the database: the rows are
+ * ordered below, and the order they come back in (as the pull wrote them) is
+ * only the last tie-break. Past one page they are read again in pages, which
+ * need an order of their own.
+ */
+const readLedger = async <R,>(table: LedgerTable, base: string, optional: readonly string[], clientId: string, months: string[]): Promise<R[]> =>
+  readOptional(table, base, optional, async (cols) => {
+    const { data, error } = await supabase.from(table).select(cols).eq('client_id', clientId).in('period_month', months);
+    if (error) throw error;
+    if ((data?.length ?? 0) < 1000) return (data ?? []) as unknown as R[];
+    return fetchAllRows<R>(table, cols, (q) => q.eq('client_id', clientId).in('period_month', months).order('id'));
+  });
+
+const FAILED_RE = /^\s*PULL FAILED\s*:?\s*/i;
+
+/** The entries, and what the rows a failed pull left say. */
+const splitFailed = <R extends { period_month: string; description: string | null }>(rows: R[]): { entries: R[]; problem: string | null } => {
+  const failed = rows.filter((r) => FAILED_RE.test(r.description ?? ''));
+  if (!failed.length) return { entries: rows, problem: null };
+  const named = failed.map((r) => `${formatMonthLabel(r.period_month)} (${(r.description ?? '').replace(FAILED_RE, '').replace(/\s+/g, ' ').trim().slice(0, 140) || 'no reason given'})`);
+  return {
+    entries: rows.filter((r) => !failed.includes(r)),
+    problem: `the pull of ${[...new Set(named)].slice(0, 4).join('; ')} did not complete, so ${failed.length === 1 ? 'that month' : 'those months'} may be short: pull again`,
+  };
+};
+
 // ─────────────────── Credit Ledger (full transaction detail) ──────────────
+
+interface CreditRow {
+  period_month: string; is_debit: boolean; description: string | null;
+  igst: number | null; cgst: number | null; sgst: number | null;
+  cess?: number | null; entry_date?: string | null; reference_no?: string | null; balance?: number | null;
+}
+const has = (v: unknown): boolean => v !== null && v !== undefined;
 
 export const buildCreditLedgerTransactionsReport = async (clientId: string, anyMonthInFy: string): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
   const { fyLabel, months } = fyMonthsForKey(anyMonthInFy);
-  // No order asked of the database: the rows are ordered below, and the order
-  // they come back in (as the pull wrote them) is only the last tie-break.
-  const { data, error } = await supabase
-    .from('gst_credit_ledger_transactions')
-    .select('period_month, is_debit, description, igst, cgst, sgst')
-    .eq('client_id', clientId).in('period_month', months);
-  if (error) throw error;
-  const fetched = data || [];
-  if (fetched.length === 0) {
-    throw new Error(`No credit-ledger transaction detail on record for ${client.name} in ${fyLabel}. Use "Pull" on this report: it fetches every month of the year not yet pulled.`);
+  const { entries, problem } = splitFailed(await readLedger<CreditRow>('gst_credit_ledger_transactions',
+    'period_month, is_debit, description, igst, cgst, sgst', ['cess', 'entry_date', 'reference_no', 'balance'], clientId, months));
+  if (entries.length === 0) {
+    throw new Error(`No credit-ledger transaction detail on record for ${client.name} in ${fyLabel}${problem ? `: ${problem}.` : '. Use "Pull" on this report: it fetches every month of the year not yet pulled.'}`);
   }
 
   // The scraped row text carries the portal's serial number, date and running
   // balance; they order the rows (the serial first, as the portal printed it).
-  const order = orderLedger(fetched.map((r): LedgerLine<typeof r> => {
+  // It carries the reference and the cess too, for a pull made before they had
+  // columns of their own.
+  const order = orderLedger(entries.map((r): LedgerLine<CreditRow> => {
     const t = readCreditLedgerText(r.description);
     return {
-      row: r, period: r.period_month, role: 'entry', date: t.date, isDebit: !!r.is_debit,
-      amount: t.amount ?? num(r.igst) + num(r.cgst) + num(r.sgst), balance: t.balance, serial: t.serial,
+      row: r, period: r.period_month, role: 'entry', date: r.entry_date ?? t.date, isDebit: !!r.is_debit,
+      amount: t.amount ?? num(r.igst) + num(r.cgst) + num(r.sgst) + num(r.cess), balance: has(r.balance) ? num(r.balance) : t.balance, serial: t.serial,
     };
   }), { convention: 'credit-adds' });
-  const rows = order.lines.map((l) => l.row);
 
-  let totI = 0, totC = 0, totS = 0;
-  const tableRows: (string | number)[][] = rows.map((r) => {
+  let noCess = 0;
+  const tot = { i: 0, c: 0, s: 0, x: 0 };
+  const tableRows: (string | number)[][] = order.lines.map((l) => {
+    const r = l.row;
+    const read = creditLedgerDetails(r.description);
+    const cess = has(r.cess) ? num(r.cess) : read?.cess ?? null;
+    if (cess === null) noCess += 1;
     const i = num(r.igst), c = num(r.cgst), s = num(r.sgst);
-    if (r.is_debit) { totI -= i; totC -= c; totS -= s; } else { totI += i; totC += c; totS += s; }
-    return [formatMonthLabel(r.period_month), r.is_debit ? 'Debit' : 'Credit', r.description || '—', i, c, s];
+    const m = r.is_debit ? -1 : 1;
+    tot.i += m * i; tot.c += m * c; tot.s += m * s; tot.x += m * (cess ?? 0);
+    return [
+      formatMonthLabel(r.period_month), r.is_debit ? 'Debit' : 'Credit', read?.words || r.description || '—',
+      l.date ? dayLabel(l.date) : '—', r.reference_no || read?.reference || '—', i, c, s, cess ?? 'Not read', l.balance ?? '',
+    ];
   });
-  tableRows.push(['', '', 'NET (Credit − Debit)', totI, totC, totS]);
+  tableRows.push(['', '', 'NET (Credit − Debit)', '', '', tot.i, tot.c, tot.s, tot.x, '']);
 
   const note = unsettledNote(order.unsettled);
   return {
     title: 'Credit Ledger (Transaction Detail)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${fyLabel}   |   Every transaction row from the portal's Electronic Credit Ledger, not just the opening balance the other Credit Ledger reports use.${note ? `   |   ${note}` : ''}`,
-    headers: ['Month', 'Type', 'Description', 'IGST', 'CGST', 'SGST'],
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${fyLabel}   |   Every transaction row from the portal's Electronic Credit Ledger, not just the opening balance the other Credit Ledger reports use. Balance is the credit of all heads together after the entry.${note ? `   |   ${note}` : ''}`, [
+      problem, noCess ? `the cess of ${noCess} ${noCess === 1 ? 'entry' : 'entries'} was not read by the pull` : null,
+    ]),
+    headers: ['Month', 'Type', 'Description', 'Date', 'Reference No.', 'IGST', 'CGST', 'SGST', 'Cess', 'Balance'],
     rows: tableRows,
     fileNameBase: `Credit_Ledger_Detail_${fileSafe(client.name)}_${fyLabel.replace(/\s+/g, '_')}`,
-    columnWidths: [14, 10, 40, 14, 14, 14],
+    columnWidths: [14, 10, 40, 13, 20, 14, 14, 14, 12, 16],
   };
 };
 
@@ -106,7 +153,13 @@ interface RegisterRow {
   is_debit: boolean | null;
   igst: number | null; cgst: number | null; sgst: number | null; cess: number | null;
   balance: number | null;
+  /** From a later release: absent on an older database, null on an older pull. */
+  reference_no?: string | null; return_period?: string | null;
+  interest?: number | null; late_fee?: number | null; penalty?: number | null; other_amount?: number | null;
 }
+const EXTRA_AMOUNTS = ['interest', 'late_fee', 'penalty', 'other_amount'] as const;
+const REGISTER_OPTIONAL = ['reference_no', 'return_period', ...EXTRA_AMOUNTS] as const;
+const hasExtras = (r: RegisterRow): boolean => REGISTER_OPTIONAL.some((k) => has(r[k]));
 
 const OPENING_RE = /^opening\s+balance\b/i;
 const CLOSING_RE = /^closing\s+balance\b/i;
@@ -127,19 +180,28 @@ export const orderRegisterRows = <R extends RegisterRow>(rows: R[], options: Led
   role: roleOf(r),
   date: r.entry_date,
   isDebit: r.is_debit,
-  amount: num(r.igst) + num(r.cgst) + num(r.sgst) + num(r.cess),
+  amount: num(r.igst) + num(r.cgst) + num(r.sgst) + num(r.cess) + EXTRA_AMOUNTS.reduce((a, k) => a + num(r[k]), 0),
   balance: r.balance === null || r.balance === undefined ? null : num(r.balance),
 })), options);
 
-/** The register's table rows: Month first, so every row (a balance row too) names its month. */
-export const registerTableRows = (rows: RegisterRow[]): (string | number)[][] => rows.map((r) => [
-  formatMonthLabel(r.period_month), r.entry_date || '—', r.description || '—',
-  r.is_debit === true ? 'Debit' : r.is_debit === false ? 'Credit' : '',
-  num(r.igst), num(r.cgst), num(r.sgst), num(r.cess), num(r.balance),
-]);
+/**
+ * The register's table rows: Month first, so every row (a balance row too)
+ * names its month. `wide`: with the reference, the return period and the
+ * amounts beside the tax, "Not read" where an older pull did not bring them.
+ */
+export const registerTableRows = (rows: RegisterRow[], wide = false): (string | number)[][] => rows.map((r) => {
+  const head = [formatMonthLabel(r.period_month), r.entry_date || '—', r.description || '—', r.is_debit === true ? 'Debit' : r.is_debit === false ? 'Credit' : ''];
+  const tax = [num(r.igst), num(r.cgst), num(r.sgst), num(r.cess)];
+  if (!wide) return [...head, ...tax, num(r.balance)];
+  const missing = roleOf(r) === 'entry' ? 'Not read' : '';
+  const more = hasExtras(r) ? EXTRA_AMOUNTS.map((k) => num(r[k])) : EXTRA_AMOUNTS.map(() => missing);
+  return [...head, r.reference_no || '—', r.return_period || '—', ...tax, ...more, num(r.balance)];
+});
 
 const REGISTER_HEADERS = ['Month', 'Date', 'Description', 'Type', 'IGST', 'CGST', 'SGST', 'Cess', 'Balance'];
 const REGISTER_WIDTHS = [11, 12, 34, 10, 14, 14, 14, 12, 14];
+const WIDE_HEADERS = ['Month', 'Date', 'Description', 'Type', 'Reference No.', 'Return Period', 'IGST', 'CGST', 'SGST', 'Cess', 'Interest', 'Late Fee', 'Penalty', 'Other', 'Balance'];
+const WIDE_WIDTHS = [11, 12, 34, 10, 20, 14, 14, 14, 14, 12, 12, 12, 12, 12, 14];
 
 const buildRegister = async (
   clientId: string, anyMonthInFy: string,
@@ -147,24 +209,24 @@ const buildRegister = async (
 ): Promise<ReportTable> => {
   const client = await fetchClient(clientId);
   const { fyLabel, months } = fyMonthsForKey(anyMonthInFy);
-  // No order asked of the database (see the credit ledger above).
-  const { data, error } = await supabase
-    .from(spec.table)
-    .select('period_month, entry_date, description, is_debit, igst, cgst, sgst, cess, balance')
-    .eq('client_id', clientId).in('period_month', months);
-  if (error) throw error;
-  const fetched = (data || []) as RegisterRow[];
-  if (fetched.length === 0) throw new Error(spec.empty(client.name, fyLabel));
+  const { entries: fetched, problem } = splitFailed(await readLedger<RegisterRow>(spec.table,
+    'period_month, entry_date, description, is_debit, igst, cgst, sgst, cess, balance', REGISTER_OPTIONAL, clientId, months));
+  if (fetched.length === 0) throw new Error(problem ? `No ${spec.title} entries on record for ${client.name} in ${fyLabel}: ${problem}.` : spec.empty(client.name, fyLabel));
+  const wide = fetched.some(hasExtras);
+  const short = [...new Set(fetched.filter((r) => roleOf(r) === 'entry' && !hasExtras(r)).map((r) => r.period_month))];
 
   const order = orderRegisterRows(fetched, spec.options);
   const note = unsettledNote(order.unsettled);
   return {
     title: spec.title,
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${fyLabel}${note ? `   |   ${note}` : ''}`,
-    headers: REGISTER_HEADERS,
-    rows: registerTableRows(order.lines.map((l) => l.row)),
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${fyLabel}${note ? `   |   ${note}` : ''}`, [
+      problem,
+      short.length ? `interest, late fee, penalty, other amounts and reference numbers were not read for ${short.length === months.length ? 'any month' : short.map(formatMonthLabel).join(', ')}, though the Balance includes them: pull again to see them` : null,
+    ]),
+    headers: wide ? WIDE_HEADERS : REGISTER_HEADERS,
+    rows: registerTableRows(order.lines.map((l) => l.row), wide),
     fileNameBase: `${spec.file}_${fileSafe(client.name)}_${fyLabel.replace(/\s+/g, '_')}`,
-    columnWidths: REGISTER_WIDTHS,
+    columnWidths: wide ? WIDE_WIDTHS : REGISTER_WIDTHS,
   };
 };
 

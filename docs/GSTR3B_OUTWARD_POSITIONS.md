@@ -148,3 +148,25 @@ moves from 3.1(a) to 3.1(b), and total liability stays the same.
 - **Amendment differences** are flagged, not computed. Computing them needs
   the original period's stored GSTR-1 and the right original document; not
   built.
+
+## 5. The as-filed comparisons (26 Dec 2026)
+
+`src/utils/gstr1Outward.ts` gives the GSTR-1 side of GSTR 3B vs GSTR 1 (Tax and Comparison) and of the PAN
+reports. Elected positions:
+
+- **A quarterly filer is compared by the quarter**: its two IFFs and the quarter's GSTR-1 together against its
+  one GSTR-3B. Quarterly = the portal shows the quarter's first two months not filed and the last filed, or
+  Filing Status holds a GSTR-3B (Q). While any of the three is not pulled no variance is shown.
+- **An amendment counts at its net change.** In the portal's summary that is the amendment section's `ttl_*`
+  (`act_*` is the revised value): checked on all 147 summaries held. From the filed JSON it is the revised
+  figure less what was last reported; where that month is not held the revised figure counts in full and is
+  named in the report.
+- **Table 8 stands apart**, against 3.1(c) + 3.1(e). **Tables 14 and 15 are never added**: 14 repeats other
+  tables, 15 is paid by the operator (3.1.1). Both old and new section names are read (SUPECO, SUPECOM).
+- **A GSTR-1A held is added**; one filed and not pulled is said.
+- A month whose tables do not add up to the portal's TTL_LIAB uses TTL_LIAB for the tax and says so.
+- **A file of another GSTIN is never read as the client's own** (`foreignReturn`): the report says which GSTIN
+  is inside. A GSTR-2A names no GSTIN, so it cannot be checked this way.
+
+Rate Wise and Customer Wise take the same net amendments and the advances (11A plus, 11B minus); Tables 14
+and 15 are on a sheet of their own. Check: `node scripts/verify-portal-reports.mjs`.

@@ -24,6 +24,12 @@ import type { ReportTable, RowTone } from './allClientsReports';
 import { mmYyyyToShort, formatMonthLabel } from './allClientsReports';
 import { hydrateManualEntriesFromJson } from './gstr1ManualBuild';
 import { buildGstr1Summary } from './buildGstr1Summary';
+import { amendmentDifferences, b2csaLines } from '@/lib/gstr1/amendments';
+import { loadGstr1History } from '@/lib/gstr1/loadGstr1History';
+import { flattenGstr1, sectionInfo } from '@/lib/gstr1Year/flatten';
+import { selectOptional } from '@/lib/optionalColumns';
+import { isB2csaDifference } from './buildGstr3bJson';
+import { stateWords, withNotes, wrongGstinWords } from './pullState';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -51,46 +57,105 @@ const fetchGstr1Row = async (clientId: string, month: string) => {
   const shortMonth = mmYyyyToShort(month);
   const [clientRes, filedRes, draftRes] = await Promise.all([
     supabase.from('clients').select('id, name, gstin').eq('id', clientId).maybeSingle(),
-    supabase.from('gst_filed_returns').select('full_json').eq('client_id', clientId).eq('period_month', month).eq('return_type', 'GSTR1').maybeSingle(),
+    selectOptional('gst_filed_returns', 'full_json, status, arn, updated_at', ['pulled_at', 'last_error', 'last_error_at'], (cols) => supabase
+      .from('gst_filed_returns').select(cols).eq('client_id', clientId).eq('period_month', month).eq('return_type', 'GSTR1').maybeSingle()),
     supabase.from('gstr1_data').select('raw_json').eq('client_id', clientId).eq('period_month', shortMonth).maybeSingle(),
   ]);
   const client: ClientLite = (clientRes.data || { id: clientId, name: 'Unknown', gstin: '' }) as any;
-  const filedJson = filedRes.data?.full_json;
-  if (filedJson && typeof filedJson === 'object' && Object.keys(filedJson).length > 0) {
-    return { client, gstr1: { raw_json: filedJson }, source: 'filed' as Gstr1Source, shortMonth };
+  const filedRow = filedRes.data as unknown as { full_json: any; status: string | null } | null;
+  const wrong = wrongGstinWords(filedRow, client.gstin, `GSTR-1 of ${formatMonthLabel(month)}`);
+  const filedJson = wrong ? null : filedRow?.full_json;
+  if (filedJson && typeof filedJson === 'object' && Object.keys(filedJson).some((k) => !k.startsWith('_'))) {
+    return { client, gstr1: { raw_json: filedJson }, source: 'filed' as Gstr1Source, shortMonth, note: stateWords(filedRow, `GSTR-1 of ${formatMonthLabel(month)}`) };
   }
   if (draftRes.data) {
-    return { client, gstr1: { raw_json: draftRes.data.raw_json }, source: 'draft' as Gstr1Source, shortMonth };
+    return { client, gstr1: { raw_json: draftRes.data.raw_json }, source: 'draft' as Gstr1Source, shortMonth, note: wrong };
   }
+  if (wrong) throw new Error(`${wrong[0].toUpperCase()}${wrong.slice(1)}.`);
   throw new Error(`No filed GSTR-1 JSON pulled and no books draft imported for ${client.name} in ${formatMonthLabel(month)}. Use Pull to fetch the filed return from the portal, or import a draft from GSTR-1 Data.`);
+};
+
+// ─────────────────── Net lines (Rate Wise, Customer Wise) ────────────────
+
+interface NetLine { party: string; doc: string; rt: number; txval: number; igst: number; cgst: number; sgst: number; cess: number; amended: boolean }
+
+/** The rate lines of a GSTR-1 JSON's own tables: notes signed, advances received plus and adjusted minus. */
+const ownLines = (json: unknown, sign: 1 | -1, amended: boolean, ref = ''): NetLine[] => {
+  const { rowsBySection: s } = hydrateManualEntriesFromJson(json);
+  const line = (r: Record<string, unknown>, m: number, party: unknown, doc: string): NetLine => ({
+    party: String(party ?? '').trim(), doc: ref || doc, rt: num(r.rt), txval: m * num(r.txval ?? r.ad_amt),
+    igst: m * num(r.iamt), cgst: m * num(r.camt), sgst: m * num(r.samt), cess: m * num(r.csamt), amended,
+  });
+  return [
+    ...(['b2b', 'b2cl', 'b2cs', 'exp', 'at'] as const).flatMap((k) => (s[k] || []).map((r) => line(r, sign, r.ctin, `inv:${r.inum}`))),
+    ...(s.txpd || []).map((r) => line(r, -sign, '', '')),
+    ...(['cdnr', 'cdnur'] as const).flatMap((k) => (s[k] || []).map((r) => line(r, sign * noteSign(r.ntTyp), r.ctin, `nt:${r.ntNum}`))),
+  ];
+};
+
+/**
+ * Every line of the return with each amendment (9A, 9C, 10, 11(2)) at what it
+ * changes: the revised lines plus, what was last reported minus, looked for in
+ * the client's earlier GSTR-1s (amendments.ts). One whose earlier month is not
+ * held counts in full, as in GSTR-3B (position 12), and is named.
+ */
+const netLines = async (clientId: string, json: any): Promise<{ lines: NetLine[]; notes: string[] }> => {
+  const lines = ownLines(json, 1, false);
+  const notHeld: string[] = [];
+  const diffs = amendmentDifferences(json, await loadGstr1History(clientId, json), (a) => !isB2csaDifference(a));
+  for (const d of diffs) {
+    const ref = `am:${d.table}:${d.ref}`;
+    lines.push(...ownLines(d.revised, 1, true, ref), ...(d.earlier ? ownLines(d.earlier, -1, true, ref) : []));
+    if (!d.earlier) notHeld.push(d.ref);
+  }
+  // The Builder's Table 10 re-rating states the change itself.
+  for (const a of (json?.b2csa || []).filter(isB2csaDifference)) {
+    lines.push(...ownLines({ b2cs: b2csaLines(a).map((l) => ({ ...l, pos: a.pos })) }, 1, true, 'am:b2csa'));
+  }
+  const notes = notHeld.length
+    ? [`${notHeld.slice(0, 3).join(', ')}${notHeld.length > 3 ? ` and ${notHeld.length - 3} more` : ''} amended, but the GSTR-1 first reporting ${notHeld.length === 1 ? 'it' : 'them'} is not held, so the revised figure is counted in full: pull the earlier months`]
+    : [];
+  return { lines, notes };
+};
+
+/** Tables 14 and 15 on a sheet of their own: 14 repeats supplies of the other tables, and the operator pays the tax of 15. */
+const ecoSheets = (json: unknown): ReportTable['extraSheets'] => {
+  const by = new Map<string, (string | number)[]>();
+  for (const { section, sub, row } of flattenGstr1(json)) {
+    if (!/^(supeco|ecom)a?$/.test(section)) continue;
+    const info = sectionInfo(section);
+    const who = String(row.etin ?? row.ctin ?? row.rtin ?? '—');
+    const key = [section, sub, who].join('|');
+    const cur = by.get(key) || [`Table ${info.table}`, sub || info.name, who, 0, 0, 0, 0, 0];
+    [row.suppval ?? row.txval, row.igst ?? row.iamt, row.cgst ?? row.camt, row.sgst ?? row.samt, row.cess ?? row.csamt]
+      .forEach((v, i) => { cur[3 + i] = Math.round((num(cur[3 + i]) + num(v)) * 100) / 100; });
+    by.set(key, cur);
+  }
+  if (!by.size) return undefined;
+  return [{
+    name: 'Tables 14 and 15',
+    title: 'Supplies through e-commerce operators, as reported. Not added to the report: Table 14 repeats supplies already in the other tables, and the tax of Table 15 is paid by the operator (GSTR-3B 3.1.1)',
+    headers: ['Table', 'Part', 'Operator / Party GSTIN', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess'],
+    rows: [...by.values()],
+    columnWidths: [12, 40, 22, 16, 14, 14, 14, 12],
+  }];
 };
 
 // ─────────────────── REPORT 1: Rate Wise ─────────────────────────────────
 
 export const buildGstr1RateWiseReport = async (clientId: string, month: string): Promise<ReportTable> => {
-  const { client, gstr1, source } = await fetchGstr1Row(clientId, month);
-  const { rowsBySection } = hydrateManualEntriesFromJson(gstr1.raw_json);
+  const { client, gstr1, source, note } = await fetchGstr1Row(clientId, month);
+  const { lines, notes } = await netLines(clientId, gstr1.raw_json);
 
   interface Bucket { txval: number; igst: number; cgst: number; sgst: number; cess: number; }
   const byRate = new Map<number, Bucket>();
-  const bump = (rt: unknown, txval: number, igst: number, cgst: number, sgst: number, cess: number) => {
-    const key = num(rt);
-    const cur = byRate.get(key) || { txval: 0, igst: 0, cgst: 0, sgst: 0, cess: 0 };
-    cur.txval += txval; cur.igst += igst; cur.cgst += cgst; cur.sgst += sgst; cur.cess += cess;
-    byRate.set(key, cur);
-  };
-
   // Every outward-supply line, at whatever rate it carries — reverse-charge
   // and SEZ/deemed-export B2B invoices included, since this is a breakdown
   // of what's in the return, not a re-derivation of net output liability.
-  (['b2b', 'b2cl', 'b2cs', 'exp'] as const).forEach((section) => {
-    (rowsBySection[section] || []).forEach((r) => bump(r.rt, num(r.txval), num(r.iamt), num(r.camt), num(r.samt), num(r.csamt)));
-  });
-  (['cdnr', 'cdnur'] as const).forEach((section) => {
-    (rowsBySection[section] || []).forEach((r) => {
-      const sign = noteSign(r.ntTyp);
-      bump(r.rt, sign * num(r.txval), sign * num(r.iamt), sign * num(r.camt), sign * num(r.samt), sign * num(r.csamt));
-    });
+  lines.forEach((l) => {
+    const cur = byRate.get(l.rt) || { txval: 0, igst: 0, cgst: 0, sgst: 0, cess: 0 };
+    cur.txval += l.txval; cur.igst += l.igst; cur.cgst += l.cgst; cur.sgst += l.sgst; cur.cess += l.cess;
+    byRate.set(l.rt, cur);
   });
 
   const j = gstr1.raw_json || {};
@@ -111,7 +176,8 @@ export const buildGstr1RateWiseReport = async (clientId: string, month: string):
 
   return {
     title: 'GSTR-1 Rate Wise Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ${sourceNote(source)}`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Invoices, notes (credit notes reduce), amendments at what they change, and advances received less adjusted (Table 11), each at its own rate   |   ${sourceNote(source)}`, [note, ...notes]),
+    extraSheets: ecoSheets(gstr1.raw_json),
     headers: ['Rate', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax'],
     rows,
     fileNameBase: `GSTR1_Rate_Wise_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -122,7 +188,7 @@ export const buildGstr1RateWiseReport = async (clientId: string, month: string):
 // ─────────────────── REPORT 2: Summary ────────────────────────────────────
 
 export const buildGstr1SummaryReport = async (clientId: string, month: string): Promise<ReportTable> => {
-  const { client, gstr1, source } = await fetchGstr1Row(clientId, month);
+  const { client, gstr1, source, note } = await fetchGstr1Row(clientId, month);
   // A filed GSTR-1 (pulled as filed, or Filed on Filing Status) keeps the
   // total it always showed; see buildGstr1Summary's `filed`.
   const { data: fs } = await supabase.from('filing_status').select('status')
@@ -142,7 +208,7 @@ export const buildGstr1SummaryReport = async (clientId: string, month: string): 
 
   return {
     title: 'GSTR-1 Summary Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ${sourceNote(source)}`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ${sourceNote(source)}`, [note]),
     headers: ['Table', 'Description', 'Doc Type', 'Count', 'Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax'],
     rows,
     fileNameBase: `GSTR1_Summary_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -390,27 +456,19 @@ export const buildGstr1HsnSummaryReport = async (clientId: string, month: string
 // ─────────────────── REPORT 4: Customer Wise ──────────────────────────────
 
 export const buildGstr1CustomerWiseReport = async (clientId: string, month: string): Promise<ReportTable> => {
-  const { client, gstr1, source } = await fetchGstr1Row(clientId, month);
-  const { rowsBySection } = hydrateManualEntriesFromJson(gstr1.raw_json);
+  const { client, gstr1, source, note } = await fetchGstr1Row(clientId, month);
+  const { lines, notes } = await netLines(clientId, gstr1.raw_json);
 
   interface Agg { count: number; txval: number; igst: number; cgst: number; sgst: number; cess: number; docKeys: Set<string>; }
   const byGstin = new Map<string, Agg>();
-  const bump = (ctin: unknown, docKey: string, txval: number, igst: number, cgst: number, sgst: number, cess: number) => {
-    const gstin = String(ctin || '').trim();
-    if (!gstin) return;
-    const cur = byGstin.get(gstin) || { count: 0, txval: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, docKeys: new Set() };
-    if (!cur.docKeys.has(docKey)) { cur.docKeys.add(docKey); cur.count += 1; }
-    cur.txval += txval; cur.igst += igst; cur.cgst += cgst; cur.sgst += sgst; cur.cess += cess;
-    byGstin.set(gstin, cur);
-  };
-
   // Registered (B2B) counterparties only — B2CL/B2CS/CDNUR/EXP address the
   // recipient by place-of-supply, not GSTIN, so there's no customer to
   // group them under.
-  (rowsBySection.b2b || []).forEach((r) => bump(r.ctin, `inv:${r.inum}`, num(r.txval), num(r.iamt), num(r.camt), num(r.samt), num(r.csamt)));
-  (rowsBySection.cdnr || []).forEach((r) => {
-    const sign = noteSign(r.ntTyp);
-    bump(r.ctin, `nt:${r.ntNum}`, sign * num(r.txval), sign * num(r.iamt), sign * num(r.camt), sign * num(r.samt), sign * num(r.csamt));
+  lines.filter((l) => l.party).forEach((l) => {
+    const cur = byGstin.get(l.party) || { count: 0, txval: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, docKeys: new Set<string>() };
+    if (!cur.docKeys.has(l.doc)) { cur.docKeys.add(l.doc); cur.count += 1; }
+    cur.txval += l.txval; cur.igst += l.igst; cur.cgst += l.cgst; cur.sgst += l.sgst; cur.cess += l.cess;
+    byGstin.set(l.party, cur);
   });
 
   const sortedGstins = Array.from(byGstin.keys()).sort();
@@ -424,7 +482,8 @@ export const buildGstr1CustomerWiseReport = async (clientId: string, month: stri
 
   return {
     title: 'GSTR-1 Customer Wise Report',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Registered (B2B) customers only — the GSTR-1 JSON doesn't carry counterparty trade names   |   ${sourceNote(source)}`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   Registered (B2B) customers only — the GSTR-1 JSON doesn't carry counterparty trade names. Credit notes reduce, and an amendment counts at what it changes   |   ${sourceNote(source)}`, [note, ...notes]),
+    extraSheets: ecoSheets(gstr1.raw_json),
     headers: ['Sr No.', 'Customer GSTIN', 'Document Count', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax'],
     rows,
     fileNameBase: `GSTR1_Customer_Wise_${fileSafe(client.name)}_${month.replace('/', '-')}`,
@@ -490,8 +549,14 @@ const fyStartYearOfIso = (isoDate: string): number | null => {
   return monthNum >= 4 ? year : year - 1;
 };
 
+/** The one document an amendment's revised JSON holds. */
+const firstDoc = (json: any): any => {
+  const g = json?.b2b?.[0] ?? json?.b2cl?.[0] ?? json?.exp?.[0] ?? json?.cdnr?.[0];
+  return g?.inv?.[0] ?? g?.nt?.[0] ?? json?.cdnur?.[0] ?? null;
+};
+
 export const buildGstr1PyInCyReport = async (clientId: string, month: string): Promise<ReportTable> => {
-  const { client, gstr1, source } = await fetchGstr1Row(clientId, month);
+  const { client, gstr1, source, note } = await fetchGstr1Row(clientId, month);
   const { rowsBySection } = hydrateManualEntriesFromJson(gstr1.raw_json);
 
   const [mm, yyyy] = month.split('/').map(Number);
@@ -511,6 +576,24 @@ export const buildGstr1PyInCyReport = async (clientId: string, month: string): P
   (rowsBySection.cdnur || []).forEach((r) => check('CDNUR', r.pos, r.ntNum, r.ntDt, num(r.txval), num(r.iamt), 0, 0, num(r.csamt)));
   (rowsBySection.exp || []).forEach((r) => check('EXP', '—', r.inum, r.idt, num(r.txval), num(r.iamt), 0, 0, num(r.csamt)));
 
+  // A document or note of an earlier year amended in this month: at what the amendment changes.
+  const json = gstr1.raw_json;
+  const notHeld: string[] = [];
+  const PARTS = ['b2b', 'b2cl', 'cdnr', 'cdnur', 'exp'] as const;
+  amendmentDifferences(json, await loadGstr1History(clientId, json), (a) => !isB2csaDifference(a)).forEach((d) => {
+    const { rowsBySection: rev } = hydrateManualEntriesFromJson(d.revised);
+    const part = PARTS.find((k) => (rev[k] || []).length);
+    const first = part && rev[part][0];
+    const own: any = first && firstDoc(d.revised);
+    if (!first || !own) return;
+    const iso = String(own.oidt || own.ont_dt || '').replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$3-$2-$1') || first.idt || first.ntDt;
+    const net = [...ownLines(d.revised, 1, true), ...(d.earlier ? ownLines(d.earlier, -1, true) : [])];
+    const tot = (k: 'txval' | 'igst' | 'cgst' | 'sgst' | 'cess') => Math.round(net.reduce((a, l) => a + l[k], 0) * 100) / 100 || 0;
+    const before = flagged.length;
+    check(d.table.toUpperCase(), first.ctin || first.pos, `${own.oinum || own.ont_num || own.inum || own.nt_num} (amended)`, iso, tot('txval'), tot('igst'), tot('cgst'), tot('sgst'), tot('cess'));
+    if (flagged.length > before && !d.earlier) notHeld.push(d.ref);
+  });
+
   flagged.sort((a, b) => a.docDate.localeCompare(b.docDate));
 
   const rows: (string | number)[][] = flagged.map((f, idx) => [idx + 1, f.section, f.partyRef, f.docNo, f.docDate, f.txval, f.totalTax]);
@@ -520,7 +603,7 @@ export const buildGstr1PyInCyReport = async (clientId: string, month: string): P
 
   return {
     title: 'GSTR-1 — P.Y. Invoice Showing in C.Y.',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Return Period: ${formatMonthLabel(month)} (FY ${periodFy}-${String(periodFy + 1).slice(-2)})   |   ${sourceNote(source)}`,
+    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Return Period: ${formatMonthLabel(month)} (FY ${periodFy}-${String(periodFy + 1).slice(-2)})   |   An amended document is shown at what the amendment changes   |   ${sourceNote(source)}`, [note, notHeld.length ? `${notHeld.join(', ')}: the GSTR-1 first reporting ${notHeld.length === 1 ? 'it' : 'them'} is not held, so the revised figure is shown in full` : null]),
     headers: ['Sr No.', 'Section', 'GSTIN / POS', 'Doc No.', 'Doc Date', 'Taxable Value', 'Total Tax'],
     rows,
     fileNameBase: `GSTR1_PY_in_CY_${fileSafe(client.name)}_${month.replace('/', '-')}`,

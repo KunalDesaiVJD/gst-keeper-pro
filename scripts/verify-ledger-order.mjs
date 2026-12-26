@@ -119,8 +119,10 @@ await run('period order', async (g) => {
 // ── 2. Cash ledger: order, chain, labels, nothing lost ──────────────────────
 const cashTable = async (rows) => { serve('gst_cash_ledger_entries', rows); return M.buildCashLedgerReport('cash-1', '06/2026'); };
 await run('cash ledger', async (g) => {
+  // A row a failed pull left is no entry: it is said in the subtitle instead.
   const truth = F.cashFy2026();
-  const want = truth.map(regKeyOf);
+  const entries = truth.filter((r) => !r.description.startsWith('PULL FAILED'));
+  const want = entries.map(regKeyOf);
   let ordered = 0;
   let detail = '';
   for (const seed of SEEDS) {
@@ -137,10 +139,10 @@ await run('cash ledger', async (g) => {
   check(g, 'headers: Month first, then the register', t.headers.join(',') === 'Month,Date,Description,Type,IGST,CGST,SGST,Cess,Balance', t.headers.join(','));
   const counts = new Map();
   for (const k of t.rows.map(regKey)) counts.set(k, (counts.get(k) ?? 0) + 1);
-  const lost = truth.map(regKeyOf).filter((k) => !counts.has(k));
-  check(g, 'every row once: none lost, none repeated', t.rows.length === truth.length && !lost.length && [...counts.values()].every((n) => n === 1), JSON.stringify({ n: t.rows.length, lost }));
+  const lost = want.filter((k) => !counts.has(k));
+  check(g, 'every row once: none lost, none repeated', t.rows.length === entries.length && !lost.length && [...counts.values()].every((n) => n === 1), JSON.stringify({ n: t.rows.length, lost }));
   const months = [...new Set(t.rows.map((r) => r[0]))];
-  check(g, 'months in their own order (Jan 2027 after Sep 2026)', months.join(',') === 'Apr 2026,May 2026,Jun 2026,Sep 2026,Jan 2027,Mar 2027', months.join(','));
+  check(g, 'months in their own order (Jan 2027 after Sep 2026)', months.join(',') === 'Apr 2026,May 2026,Jun 2026,Jan 2027,Mar 2027', months.join(','));
   // Within each month: Opening first, Closing last, dates ascending between.
   let shape = true;
   let why = '';
@@ -154,8 +156,8 @@ await run('cash ledger', async (g) => {
   }
   check(g, 'each month: its Opening Balance first, entries by date, its Closing Balance last', shape, why);
   check(g, 'the month with balances only (Jun 2026) keeps both, in its place', t.rows.filter((r) => r[0] === 'Jun 2026').map((r) => r[2]).join(',') === 'Opening Balance,Closing Balance');
-  const sep = t.rows.findIndex((r) => r[2].startsWith('PULL FAILED'));
-  check(g, "a failed pull's breadcrumb kept once, in its month, with no direction", sep >= 0 && t.rows[sep][0] === 'Sep 2026' && t.rows[sep][3] === '' && t.rows.filter((r) => r[2].startsWith('PULL FAILED')).length === 1);
+  check(g, "a failed pull's row is no entry: the subtitle says which month is short, and why",
+    !t.rows.some((r) => String(r[2]).includes('PULL FAILED')) && /pull of Sep 2026 \(session kept dropping\) did not complete/.test(t.subtitle), t.subtitle);
   const balanceRows = t.rows.filter((r) => /^(Opening|Closing) Balance$/.test(r[2]));
   check(g, 'every Opening / Closing Balance row names its month and carries no Debit / Credit',
     balanceRows.length === 10 && balanceRows.every((r) => /^[A-Z][a-z]{2} 20\d\d$/.test(r[0]) && r[3] === ''), JSON.stringify(balanceRows.map((r) => [r[0], r[3]])));
@@ -299,13 +301,15 @@ await run('liability ledger', async (g) => {
 // ── 5. Credit ledger transaction detail ─────────────────────────────────────
 await run('credit ledger (transaction detail)', async (g) => {
   const truth = F.creditFy2026();
-  const want = truth.map((r) => `${monthOf(r.period_month)}|${fold(r.description)}`);
+  // Month, direction, words, date, reference: read out of the portal's row text.
+  const keyOf = (r) => { const d = M.creditLedgerDetails(r.description); const day = /(\d{2})\/(\d{2})\/(\d{4})/.exec(r.description); return `${monthOf(r.period_month)}|${r.is_debit ? 'Debit' : 'Credit'}|${d.words}|${day[1]}-${MON[+day[2] - 1]}-${day[3]}|${d.reference}`; };
+  const want = truth.map(keyOf);
   let ordered = 0;
   let detail = '';
   for (const seed of SEEDS) {
     serve('gst_credit_ledger_transactions', F.shuffled(truth, seed));
     const t = await M.buildCreditLedgerTransactionsReport('cred-1', '06/2026');
-    const got = t.rows.slice(0, -1).map((r) => `${r[0]}|${fold(r[2])}`);
+    const got = t.rows.slice(0, -1).map((r) => r.slice(0, 5).join('|'));
     const net = t.rows[t.rows.length - 1];
     if (sameList(got, want) && /^NET/.test(net[2]) && t.rows.length === truth.length + 1) ordered += 1;
     else if (!detail) detail = `seed ${seed} ${firstDiff(got, want)}`;
@@ -398,7 +402,10 @@ await run('view: merges and statements', async (g) => {
   const fy27 = await M.buildCashLedgerReport('cash-1', '06/2027');
   const merged = V.mergeTables([fy26, fy27], ['06/2026', '06/2027']);
   const r = draw(merged);
-  const text = r.text;
+  // From the first band on: the notes above the table name months too.
+  // From the table on: the notes above it name months too.
+  const text = r.text.slice(r.text.lastIndexOf('| Description'));
+  const start = text.lastIndexOf('Description');
   const at = (s) => text.indexOf(s);
   const lines = linesOf(r.html);
   const apr27 = seqOf(lines.filter((c) => c[0] === 'Apr 2027'));
@@ -406,7 +413,7 @@ await run('view: merges and statements', async (g) => {
     at('Jun 2026') >= 0 && at('Jun 2026') < at('Apr 2026') && at('Mar 2027 |') < at('Jun 2027') && at('Jun 2027') < at('Apr 2027 |')
     && sameList(apr27, ['Apr 2027:Opening balance', 'Apr 2027:Other than reverse charge (Apr 27)', 'Apr 2027:Closing balance']),
     apr27.join(' / '));
-  check(g, '… the Closing Balance tile the later year\'s last month (2,000.00)', /Closing Balance\s*2,000\.00/.test(text.replace(/\n/g, ' ')));
+  check(g, '… the Closing Balance tile the later year\'s last month (2,000.00)', /Closing Balance\s*2,000\.00/.test(r.text.replace(/\n/g, ' ')));
 
   // A financial-year statement without a Month column: one opening first, its last entry closing.
   const statement = {
