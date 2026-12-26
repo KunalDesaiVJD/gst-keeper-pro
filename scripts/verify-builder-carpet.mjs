@@ -136,5 +136,30 @@ if (B.defaultStartFy('2016-05-01', true) !== '2017-18') failed += 1;
   eq('no register warning', on.warnings.filter((x) => x.includes('not on the capital goods register')).length, 0);
 }
 
+// Area split shown on Duties & Taxes › Input and in export paper B4.
+{
+  const months = ['Apr', 'May', 'Jun', 'Jul'].map((label) => ({ label }));
+  const days = ['2025-04-30', '2025-05-31', '2025-06-30', '2025-07-31'];
+  const one = C.carpetSplits(months, days.map((d) => C.carpetRatioOn({ projects: [], profile: { residential: 20946.44, commercial: 18620.19 } }, d)));
+  eq('one split while the areas stay', one.length, 1);
+  const rows = C.carpetSplitRows(one);
+  eq('split: rows (residential, commercial, total)', rows.length, 3);
+  eq('split: residential', rows[0].cells[0].area, 20946.44);
+  eq('split: commercial', rows[1].cells[0].area, 18620.19);
+  eq('split: total', rows[2].cells[0].area, 39566.63);
+  eq('split: shares add to 100%', rows[0].cells[0].share + rows[1].cells[0].share, 1, 1e-9);
+  // `data` (above): two projects, project A re-dated from 1 June.
+  const two = C.carpetSplits(months, days.map((d) => C.carpetRatioOn(data, d)));
+  eq('dated areas: two splits', two.length, 2);
+  eq('dated areas: labels', two[0].label === 'Apr to May' && two[1].label === 'Jun to Jul' ? 1 : 0, 1);
+  const all = C.carpetSplitRows(two);
+  eq('several projects: a heading each and one for all', all.filter((r) => r.kind === 'project').length, 3);
+  const kept = all.find((r) => r.key === 'all.kept');
+  eq('kept to sell after completion, before the change', kept.cells[0].area, 100);
+  eq('kept to sell after completion, after it', kept.cells[1].area, 0);
+  eq('all projects total', all.find((r) => r.key === 'all.total').cells[1].area, 1800);
+  eq('no area: total nil, share nil', C.carpetSplitRows(C.carpetSplits(months, days.map((d) => C.carpetRatioOn(null, d))))[2].cells[0].share, 0);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nAll builder carpet checks passed.');

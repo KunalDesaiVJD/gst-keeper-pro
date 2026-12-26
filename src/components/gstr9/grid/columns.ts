@@ -129,12 +129,12 @@ export function taxInCols<R>(get: (row: R) => TaxIn, set: (row: R, t: TaxIn) => 
 /** Read-only IGST / CGST / SGST (/ Cess) columns for a computed Tax. */
 export function taxDisplayCols<R>(
   get: (row: R, index: number) => Tax,
-  opts: { group?: string; prefix: string; cess?: boolean; tone?: (row: R, head: keyof Tax) => CellTone },
+  opts: { group?: string; prefix: string; cess?: boolean; tone?: (row: R, head: keyof Tax) => CellTone; title?: (row: R, head: keyof Tax) => string | undefined },
 ): GridColumn<R>[] {
   const heads: Array<[keyof Tax, string]> = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST']];
   if (opts.cess) heads.push(['x', 'Cess']);
   return heads.map(([h, label]) =>
-    displayCol<R>(`${opts.prefix}.${h}`, label, (r, i) => get(r, i)[h], { group: opts.group, tone: opts.tone ? (r) => opts.tone!(r, h) : undefined }),
+    displayCol<R>(`${opts.prefix}.${h}`, label, (r, i) => get(r, i)[h], { group: opts.group, tone: opts.tone ? (r) => opts.tone!(r, h) : undefined, title: opts.title ? (r) => opts.title!(r, h) : undefined }),
   );
 }
 

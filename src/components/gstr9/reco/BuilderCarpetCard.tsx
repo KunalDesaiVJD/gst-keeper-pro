@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { emptyRule42, emptyRule42Month } from '@/lib/gstr9/defaults';
 import type { Rule42Period } from '@/lib/gstr9/rule42';
-import type { CarpetPeriod, CarpetRatio } from '@/lib/gstr9/builderCarpet';
+import { CARPET_SOURCE_LABEL as SOURCE, carpetPct as pct, type CarpetPeriod, type CarpetRatio } from '@/lib/gstr9/builderCarpet';
 import type { MonthKey, Rule42Doc, Rule42Month, Tax, TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { InterestWorking } from './InterestWorking';
@@ -39,10 +39,6 @@ interface Row {
 }
 
 const tot = (t: Tax) => t.i + t.c + t.s + t.x;
-const pct = (r: number) => `${(r * 100).toFixed(4)}%`;
-const SOURCE: Record<CarpetRatio['source'], string> = {
-  versions: 'dated project areas', master: 'project master', profile: 'client profile (one ratio for the GSTIN)', none: 'no carpet area',
-};
 
 const BuilderCarpetCard: React.FC = () => {
   const { docs, workings, update, readOnly } = useWorkspace();

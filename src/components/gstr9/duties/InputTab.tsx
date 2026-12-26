@@ -1,6 +1,8 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { hasRateLines, meaningfulLines, rollUpRateLines } from '@/lib/gstr9/rateWise';
 import { FY_MONTHS, type DtiMonth, type DtRateLine, type Formulas, type MonthKey, type Tax, type TaxIn } from '@/lib/gstr9/types';
+import { carpetPct } from '@/lib/gstr9/builderCarpet';
+import { fmtMoney } from '../grid/money';
 import { useWorkspace } from '../WorkspaceContext';
 import { JustifyControl, MatrixTable, Money, Note, SectionCard, useDiffLine, type MatrixHead } from '../ui';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
@@ -8,6 +10,7 @@ import { taxDisplayCols, taxFooter } from '../grid/columns';
 import AdjustmentsGrid from './AdjustmentsGrid';
 import PortalNote from './PortalNote';
 import SixABridgeNote from './SixABridgeNote';
+import CarpetSplitBox from './CarpetSplitBox';
 import RateWiseDialog, { rateWiseCol } from './RateWiseDialog';
 import { FooterLabel } from './parts';
 import { FigLink } from '../figure/FigLink';
@@ -241,7 +244,19 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       const Z = { i: 0, c: 0, s: 0, x: 0 };
       const sum = (a: { i: number; c: number; s: number; x: number }, b: { i: number; c: number; s: number; x: number }) => ({ i: a.i + b.i, c: a.c + b.c, s: a.s + b.s, x: a.x + b.x });
       cols.push(
-        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.due42, p.due43) : Z; }, { group: 'Carpet area: due (Rule 42 + 43)', prefix: 'carpetDue', cess }),
+        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.due42, p.due43) : Z; }, {
+          group: 'Carpet area: due (Rule 42 + 43)', prefix: 'carpetDue', cess,
+          title: (r, h) => {
+            const p = carpetByMonth.get(r.id);
+            if (!p || !(p.due42[h] || p.due43[h])) return undefined;
+            return [
+              `Common credit ${fmtMoney(p.c2[h])} × ${carpetPct(p.ratio)}`,
+              p.t2[h] ? ` + residential only ${fmtMoney(p.t2[h])}` : '',
+              p.due43[h] ? ` + Rule 43 ${fmtMoney(p.due43[h])}` : '',
+              ` = ${fmtMoney(p.due42[h] + p.due43[h])}`,
+            ].join('');
+          },
+        }),
         ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.reversed42, p.reversed43) : Z; }, { group: 'Carpet area: reversed in 3B 4(B)(1)', prefix: 'carpetRev', cess }),
         ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.payable42, p.payable43) : Z; }, { group: 'Carpet area: short → Payables', prefix: 'carpetShort', cess }),
       );
@@ -455,6 +470,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             &quot;Reversed in GSTR-3B&quot;. An excess first settles the year&rsquo;s earlier shorts (interest only); a short left goes to Payables with interest, an excess left is held to the completion working.
           </p>
         )}
+        <CarpetSplitBox />
         <SheetGrid<DtiRow>
           label="Input tax credit by month"
           rows={rows}

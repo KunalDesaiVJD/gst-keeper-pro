@@ -81,7 +81,9 @@ export interface CarpetRatio {
   e: number;
   f: number;
   source: CarpetRatioSource;
-  projects: Array<{ id: string; name: string; e: number; f: number; source: 'version' | 'master' }>;
+  /** The areas behind E and F, all projects added up (retained is part of commercial). */
+  areas: CarpetAreas;
+  projects: Array<{ id: string; name: string; e: number; f: number; areas: CarpetAreas; source: 'version' | 'master' }>;
 }
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -110,6 +112,14 @@ export const projectEF = (scheme: CarpetScheme | null, a: CarpetAreas): { e: num
   }
 };
 
+const cleanAreas = (a: CarpetAreas): CarpetAreas => {
+  const commercial = r2(Math.max(0, n0(a.commercial)));
+  return { residential: r2(Math.max(0, n0(a.residential))), commercial, retained: Math.min(commercial, r2(Math.max(0, n0(a.retained)))) };
+};
+const sumAreas = (xs: CarpetAreas[]): CarpetAreas => xs.reduce((a, b) => ({
+  residential: r2(a.residential + b.residential), commercial: r2(a.commercial + b.commercial), retained: r2(a.retained + b.retained),
+}), { residential: 0, commercial: 0, retained: 0 });
+
 /**
  * E ÷ F on a day (a period's last day, YYYY-MM-DD). Several projects: each project's E and F are
  * added up, which is the same as weighting each project's E ÷ F by its carpet (credit common to
@@ -124,21 +134,85 @@ export function carpetRatioOn(data: BuilderCarpetData | null | undefined, day: s
     const { e, f } = projectEF(p.scheme, areas);
     if (!(f > 0)) continue;
     if (v) usedVersion = true;
-    projects.push({ id: p.id, name: p.name, e: r2(e), f: r2(f), source: v ? 'version' : 'master' });
+    projects.push({ id: p.id, name: p.name, e: r2(e), f: r2(f), areas: cleanAreas(areas), source: v ? 'version' : 'master' });
   }
   if (projects.length) {
     const e = projects.reduce((s, p) => s + p.e, 0);
     const f = projects.reduce((s, p) => s + p.f, 0);
-    return { ratio: f > 0 ? Math.min(1, e / f) : 0, e: r2(e), f: r2(f), source: usedVersion ? 'versions' : 'master', projects };
+    return { ratio: f > 0 ? Math.min(1, e / f) : 0, e: r2(e), f: r2(f), source: usedVersion ? 'versions' : 'master', areas: sumAreas(projects.map((p) => p.areas)), projects };
   }
   const pr = data?.profile;
   const f = pr ? Math.max(0, n0(pr.residential)) + Math.max(0, n0(pr.commercial)) : 0;
   if (pr && f > 0) {
     const e = Math.max(0, n0(pr.residential));
-    return { ratio: e / f, e: r2(e), f: r2(f), source: 'profile', projects: [] };
+    return { ratio: e / f, e: r2(e), f: r2(f), source: 'profile', areas: cleanAreas({ ...pr, retained: 0 }), projects: [] };
   }
-  return { ratio: 0, e: 0, f: 0, source: 'none', projects: [] };
+  return { ratio: 0, e: 0, f: 0, source: 'none', areas: { residential: 0, commercial: 0, retained: 0 }, projects: [] };
 }
+
+/** The carpet area split in force over consecutive periods: one entry unless a dated area changed it in the year. */
+export interface CarpetSplit {
+  /** "Apr to Sep", or the one period's label. */
+  label: string;
+  ratio: CarpetRatio;
+}
+
+export function carpetSplits(periods: Array<{ label: string }>, ratios: CarpetRatio[]): CarpetSplit[] {
+  const same = (a: CarpetRatio, b: CarpetRatio) =>
+    a.ratio === b.ratio && JSON.stringify([a.areas, a.projects.map((p) => [p.id, p.areas])]) === JSON.stringify([b.areas, b.projects.map((p) => [p.id, p.areas])]);
+  const runs: Array<{ first: string; last: string; ratio: CarpetRatio }> = [];
+  periods.forEach((p, k) => {
+    const r = ratios[k];
+    if (!r) return;
+    const last = runs[runs.length - 1];
+    if (last && same(last.ratio, r)) last.last = p.label;
+    else runs.push({ first: p.label, last: p.label, ratio: r });
+  });
+  return runs.map((x) => ({ label: x.first === x.last ? x.first : `${x.first} to ${x.last}`, ratio: x.ratio }));
+}
+
+export interface CarpetSplitRow {
+  key: string;
+  label: string;
+  kind: 'data' | 'of' | 'total' | 'project';
+  /** sq m and share of the total carpet, one per split; null on a project's heading. */
+  cells: Array<{ area: number; share: number } | null>;
+}
+
+/** The residential / commercial / total lines of the splits, project by project when there are several. */
+export function carpetSplitRows(splits: CarpetSplit[]): CarpetSplitRow[] {
+  const lines = (key: string, get: (r: CarpetRatio) => CarpetAreas | null): CarpetSplitRow[] => {
+    const cell = (f: (a: CarpetAreas) => number) => splits.map((s) => {
+      const a = get(s.ratio) ?? { residential: 0, commercial: 0, retained: 0 };
+      const all = a.residential + a.commercial;
+      return { area: r2(f(a)), share: all > 0 ? f(a) / all : 0 };
+    });
+    const kept = cell((a) => a.retained);
+    return [
+      { key: `${key}.res`, label: 'Residential', kind: 'data', cells: cell((a) => a.residential) },
+      { key: `${key}.com`, label: 'Commercial', kind: 'data', cells: cell((a) => a.commercial) },
+      ...(kept.some((c) => c.area > 0) ? [{ key: `${key}.kept`, label: 'of it, kept to sell after completion', kind: 'of' as const, cells: kept }] : []),
+      { key: `${key}.total`, label: 'Total', kind: 'total', cells: cell((a) => a.residential + a.commercial) },
+    ];
+  };
+  const projects = new Map<string, string>();
+  splits.forEach((s) => s.ratio.projects.forEach((p) => projects.set(p.id, p.name)));
+  if (projects.size < 2) return lines('all', (r) => r.areas);
+  return [
+    ...[...projects].flatMap(([id, name]) => [
+      { key: id, label: name, kind: 'project' as const, cells: splits.map(() => null) },
+      ...lines(id, (r) => r.projects.find((p) => p.id === id)?.areas ?? null),
+    ]),
+    { key: 'all', label: 'All projects', kind: 'project', cells: splits.map(() => null) },
+    ...lines('all', (r) => r.areas),
+  ];
+}
+
+export const CARPET_SOURCE_LABEL: Record<CarpetRatioSource, string> = {
+  versions: 'dated project areas', master: 'project master', profile: 'client profile (one ratio for the GSTIN)', none: 'no carpet area',
+};
+
+export const carpetPct = (r: number): string => `${(r * 100).toFixed(4)}%`;
 
 /** Last day of a MM/YYYY period. */
 export const lastDayOf = (period: string): string => {

@@ -1030,6 +1030,14 @@ interest/FD income is Non-GST (5F).
     tax is in 7C / 7D once (as reversed) and out of Payables; its interest
     runs from the short period's due date to the day the settling GSTR-3B was
     filed (its due date when not known). Never across a year.
+    **The area split on Duties & Taxes › Input (26 Dec 2026).** For a Partial
+    ITC builder only, a box above the month grid shows residential, commercial
+    and total carpet with their shares and the reversal share E ÷ F
+    (`carpetSplits` / `carpetSplitRows`), one pair of columns per run of months
+    when a dated area changes it, and project by project when there are several.
+    A due figure's tooltip shows common credit × share. The same split and the
+    period-wise due / reversed / short go into export paper B4 and the phone's
+    Duties & Taxes step. Every other client sees none of it.
 
 ## 7. Portal fetch (browser extension)
 
