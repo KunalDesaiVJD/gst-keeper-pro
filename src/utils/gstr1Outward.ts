@@ -24,7 +24,7 @@ import { cdnurRow, invType, noteSign } from '@/lib/gstr1/supplyKind';
 import { portalQuarterEnds } from '@/lib/gstr9/qrmpQuarters';
 import { gstr1AmendmentDifferences, isB2csaDifference } from './buildGstr3bJson';
 import { formatMonthLabel, fyMonthsForKey } from './allClientsReports';
-import { FILED_ROW_OPTIONAL, gstr1Taxable, type FiledReturnRow, type Gstr1Section, type Gstr1Summary } from './filedReturnReports';
+import { FILED_ROW_OPTIONAL, foreignReturn, gstr1Taxable, type FiledReturnRow, type Gstr1Section, type Gstr1Summary } from './filedReturnReports';
 import { isFiled, isNotFiled, stateWords } from './pullState';
 
 export interface Fig { value: number; igst: number; cgst: number; sgst: number; cess: number; count: number }
@@ -183,8 +183,11 @@ const more = (list: string[], n = 3) => `${list.slice(0, n).join(', ')}${list.le
 /** One month's GSTR-1 (or IFF), with its GSTR-1A. */
 export async function loadGstr1Month(clientId: string, period: string): Promise<Gstr1Month> {
   const label = `GSTR-1 of ${formatMonthLabel(period)}`;
-  const [row, a] = await Promise.all([readRow(clientId, period, 'GSTR1'), readRow(clientId, period, 'GSTR1A')]);
+  const [held, heldA] = await Promise.all([readRow(clientId, period, 'GSTR1'), readRow(clientId, period, 'GSTR1A')]);
   const notes: string[] = [];
+  const [wrong, wrongA] = await Promise.all([foreignReturn(clientId, held, label), foreignReturn(clientId, heldA, `GSTR-1A of ${formatMonthLabel(period)}`)]);
+  [wrong, wrongA].forEach((w) => { if (w) notes.push(w); });
+  const row = wrong ? null : held, a = wrongA ? null : heldA;
   let sections: Sections = new Map();
   let basis: G1Basis = 'missing';
   const summary = secSumOf(row?.summary);
@@ -309,6 +312,8 @@ export async function loadGstr3bSide(clientId: string, scope: ReturnScope): Prom
     .from('gst_filed_returns').select(cols).eq('client_id', clientId).eq('period_month', scope.period3b).eq('return_type', 'GSTR3B').maybeSingle());
   if (error) throw error;
   const row = (data as unknown as FiledReturnRow) || null;
+  const wrong = await foreignReturn(clientId, row, `GSTR-3B of ${scope.label}`);
+  if (wrong) return { row: null, notes: [wrong] };
   const w = stateWords(row, `GSTR-3B of ${scope.label}`);
   return { row, notes: w ? [w] : [] };
 }

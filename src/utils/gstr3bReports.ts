@@ -48,6 +48,8 @@ const fetchFiledGstr3b = async (clientId: string, client: ClientLite, month: str
 const fetchOutwardPair = async (clientId: string, client: ClientLite, month: string) => {
   const g1 = await loadOutwardSide(clientId, month);
   const g3 = await loadGstr3bSide(clientId, g1.scope);
+  const wrong = [...g1.notes, ...g3.notes].find((n) => /is of another GSTIN/.test(n));
+  if (wrong && (!hasSummary(g3.row) || g1.months.every((m) => m.basis === 'missing'))) throw new Error(`${wrong[0].toUpperCase()}${wrong.slice(1)}.`);
   if (g1.months.every((m) => m.basis === 'missing')) throw new Error(notPulledMsg(client, month, 'GSTR-1'));
   if (!hasSummary(g3.row)) throw new Error(notPulledMsg(client, g1.scope.period3b, 'GSTR-3B'));
   return { g1, s3: g3.row!.summary as Gstr3bSummary, row3: g3.row!, notes: [...g1.notes, ...g3.notes] };

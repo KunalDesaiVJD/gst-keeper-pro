@@ -29,7 +29,7 @@ import { loadGstr1History } from '@/lib/gstr1/loadGstr1History';
 import { flattenGstr1, sectionInfo } from '@/lib/gstr1Year/flatten';
 import { selectOptional } from '@/lib/optionalColumns';
 import { isB2csaDifference } from './buildGstr3bJson';
-import { stateWords, withNotes } from './pullState';
+import { stateWords, withNotes, wrongGstinWords } from './pullState';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -63,13 +63,15 @@ const fetchGstr1Row = async (clientId: string, month: string) => {
   ]);
   const client: ClientLite = (clientRes.data || { id: clientId, name: 'Unknown', gstin: '' }) as any;
   const filedRow = filedRes.data as unknown as { full_json: any; status: string | null } | null;
-  const filedJson = filedRow?.full_json;
+  const wrong = wrongGstinWords(filedRow, client.gstin, `GSTR-1 of ${formatMonthLabel(month)}`);
+  const filedJson = wrong ? null : filedRow?.full_json;
   if (filedJson && typeof filedJson === 'object' && Object.keys(filedJson).some((k) => !k.startsWith('_'))) {
     return { client, gstr1: { raw_json: filedJson }, source: 'filed' as Gstr1Source, shortMonth, note: stateWords(filedRow, `GSTR-1 of ${formatMonthLabel(month)}`) };
   }
   if (draftRes.data) {
-    return { client, gstr1: { raw_json: draftRes.data.raw_json }, source: 'draft' as Gstr1Source, shortMonth, note: null };
+    return { client, gstr1: { raw_json: draftRes.data.raw_json }, source: 'draft' as Gstr1Source, shortMonth, note: wrong };
   }
+  if (wrong) throw new Error(`${wrong[0].toUpperCase()}${wrong.slice(1)}.`);
   throw new Error(`No filed GSTR-1 JSON pulled and no books draft imported for ${client.name} in ${formatMonthLabel(month)}. Use Pull to fetch the filed return from the portal, or import a draft from GSTR-1 Data.`);
 };
 

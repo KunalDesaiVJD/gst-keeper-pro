@@ -81,3 +81,23 @@ SBL-GJ stopped at Nov 2025 when its session dropped (11 Dec 2026). It looked lik
   got no answer at all (every section a web page, as live since 4 Dec 2026); such a record saved before is
   counted as not held (`hollowGstr1`), so Fetch missing asks for it again.
 - Test: `extension/test/31-gstr1-json-collect.test.mjs`.
+
+## What a report says about the data it read (26 Dec 2026)
+
+- `src/utils/pullState.ts`: a return the portal shows as not filed is called its saved draft; figures kept
+  while the latest pull waits or failed say so, with the reason and the date of the pull that brought them
+  (`last_error`, `last_error_at`, `pulled_at`). They are "Note:" parts of the subtitle, so they go into every
+  export.
+- `src/lib/optionalColumns.ts`: a column a firm's database does not have yet is left out of the read, and
+  the report says the figure was not read.
+- Ledgers: a row "PULL FAILED: …" is a note, never an entry. Reference number, return period, interest, late
+  fee, penalty and other amounts show once a pull has brought them; the credit ledger's cess and reference
+  are read from the portal's row text for older pulls.
+- Refunds: the sanctioned amount is the portal's, else the RFD-06's in the case folder, else "Not read",
+  never 0. The source ledger, where the portal gives none, follows the refund type for excess cash balance
+  (cash), exports without payment and inverted duty (ITC); other types read "Not read".
+- Challans: only PAID, FAILED, EXPIRED, INITIATED and NOT PAID are put in words; any other code is shown as
+  "Code X (not known)".
+- Additional Notices and Orders lists the department's papers in the case folders that View Notice and
+  Orders does not hold.
+- Check: `node scripts/verify-portal-reports.mjs`.

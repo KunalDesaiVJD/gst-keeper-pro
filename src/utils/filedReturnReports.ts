@@ -14,7 +14,7 @@ import type { ReportTable } from './allClientsReports';
 import { docsFrom2B } from '@/lib/itcReco/sources';
 import { OFFSET_LABEL } from './gstr2bInvoiceSheets';
 import { portalDate, summaryCheckWords, twoBLines, type TwoBLine } from './gstr2bLines';
-import { stateWords, withNotes } from './pullState';
+import { gstinInside, stateWords, withNotes, wrongGstinWords } from './pullState';
 import { GST_STATE_CODES } from './gstr1ManualBuild';
 import { formatMonthLabel } from './allClientsReports';
 
@@ -149,6 +149,13 @@ export interface Gstr2aSummary { b2b?: Gstr2aSupplier[] }
 
 export const FILED_ROW_OPTIONAL = ['pulled_at', 'last_error', 'last_error_at'] as const;
 
+/** Another GSTIN's file saved under this client (seen live, Dec 2026) is said and never read as its own. */
+export const foreignReturn = async (clientId: string, row: { summary?: unknown; full_json?: unknown } | null, label: string): Promise<string | null> => {
+  if (!gstinInside(row)) return null;
+  const { data } = await supabase.from('clients').select('gstin').eq('id', clientId).maybeSingle();
+  return wrongGstinWords(row, (data as { gstin?: string | null } | null)?.gstin, label);
+};
+
 export const fetchFiledReturn = async (clientId: string, period: string, returnType: string): Promise<FiledReturnRow | null> => {
   const { data, error } = await selectOptional('gst_filed_returns', 'arn, filed_date, status, summary, updated_at', FILED_ROW_OPTIONAL, (cols) => supabase
     .from('gst_filed_returns')
@@ -156,7 +163,10 @@ export const fetchFiledReturn = async (clientId: string, period: string, returnT
     .eq('client_id', clientId).eq('period_month', period).eq('return_type', returnType)
     .maybeSingle());
   if (error) throw error;
-  return (data as unknown as FiledReturnRow) || null;
+  const row = (data as unknown as FiledReturnRow) || null;
+  const wrong = await foreignReturn(clientId, row, `${returnType.replace(/^GSTR/, 'GSTR-')} of ${formatMonthLabel(period)}`);
+  if (wrong) throw new Error(`${wrong[0].toUpperCase()}${wrong.slice(1)}.`);
+  return row;
 };
 
 /** Whether a row holds a pulled summary at all. */

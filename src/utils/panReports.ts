@@ -47,6 +47,17 @@ const outputTax = (s: Gstr3bSummary) => taxOf(s.sup_details?.osup_det) + taxOf(s
 // Total liability, 3.1(a) + 3.1(b) + 3.1(d).
 const totalLiability = (s: Gstr3bSummary) => outputTax(s) + taxOf(s.sup_details?.isup_rev);
 
+/** One entity's return. A file of another GSTIN is noted and left out; it never stops the whole group. */
+const readOwn = async (c: ClientLite, month: string, type: 'GSTR2B' | 'GSTR3B', notes: string[]) => {
+  try {
+    return await fetchFiledReturn(c.id, month, type);
+  } catch (e) {
+    if (!/is of another GSTIN/.test(e instanceof Error ? e.message : '')) throw e;
+    notes.push((e as Error).message.replace(/\.$/, ''));
+    return null;
+  }
+};
+
 /**
  * The two returns of one entity for the period `month` is in: the month, or
  * for a quarterly filer the quarter's GSTR-1 / IFF months against its one
@@ -150,7 +161,7 @@ export const buildPanMultipleCompany2A2BReport = async (clientId: string, month:
   const notes: string[] = [];
   const tot = new Array<number>(9).fill(0);
   for (const c of group) {
-    const [a, bRow] = await Promise.all([loadTwoA(c.id, month), fetchFiledReturn(c.id, month, 'GSTR2B')]);
+    const [a, bRow] = await Promise.all([loadTwoA(c.id, month), readOwn(c, month, 'GSTR2B', notes)]);
     const st = hasSummary(bRow) ? docsFrom2B(bRow!.summary, month) : null;
     // A 2B saved as its summary only holds no documents to add up.
     const b = st && !(st.meta.summaryOnly && !st.docs.length) ? twoBLines(st) : null;
@@ -194,7 +205,7 @@ export const buildPanNetOutputLiabilityReport = async (clientId: string, month: 
   const rows: (string | number)[][] = [];
   const notes: string[] = [];
   for (const c of group) {
-    const g3row = await fetchFiledReturn(c.id, month, 'GSTR3B');
+    const g3row = await readOwn(c, month, 'GSTR3B', notes);
     if (!g3row?.summary || Object.keys(g3row.summary).length === 0) {
       rows.push([c.name, c.gstin || '—', 'NOT PULLED', '', '']);
       continue;
