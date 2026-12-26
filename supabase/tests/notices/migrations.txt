@@ -103,3 +103,7 @@
 20261028160000_ai_reading_follows_and_once.sql
 20261216100000_notice_reply_full_draft.sql
 20261216130000_notice_docs_coverage.sql
+# A pull works out the linked cases once, and only on news.
+20261226190000_sync_link_refresh_once.sql
+# What to do now is looked for only where something new arrived.
+20261226200000_advice_only_on_news.sql
