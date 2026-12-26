@@ -7100,6 +7100,55 @@
     return { docs, suppliers: list.length, notes: count, failedCtins, list: listName, api: list.length ? api : null };
   }
 
+  // 0.21.12: the 2A's amendments (Kunal, 26 Dec 2026: a supplier's amended
+  // invoices never showed in our 2A). Read like the notes above, one section at
+  // a time: amended invoices (B2BA) and amended notes (CDNA, else CDNRA), the
+  // supplier list first and then each supplier. The section names follow the
+  // GSTN 2A JSON and CDN, which answers live; these were NOT confirmed live.
+  // Returns { docs, suppliers, count, failedCtins }, { noData: true } when the
+  // portal only says it has nothing (it could also mean a name it does not
+  // know, so the app keeps the section "not compared"), or { problem }.
+  async function readGstr2aAmendments(spec, rtnPrd, period, progress) {
+    banner('Reading GSTR-2A ' + spec.what + ' for ' + period + '…' + progress);
+    const short = (s) => String(s || '').slice(0, 100);
+    const tried = [];
+    let list = null, api = null, noData = false;
+    for (const name of spec.names) {
+      let ans;
+      try { ans = await gstr2aSupplierList(rtnPrd, name); } catch (e) { ans = { problem: (e && e.message) || 'network error' }; }
+      if (ans.list && !ans.noData) { list = ans.list; api = name.toLowerCase(); break; }
+      if (ans.noData) noData = true;
+      else tried.push(name + ' ' + short(ans.problem));
+      await sleep(150);
+    }
+    if (!list) return noData ? { noData: true } : { problem: 'no supplier list: ' + tried.join('; ') };
+    const docs = [];
+    const failedCtins = [];
+    let firstError = null;
+    let count = 0;
+    for (const c of list) {
+      let ok = false;
+      try {
+        const r = await fetch('https://return.gst.gov.in/returns/auth/api/gstr2a/' + api + '?rtn_prd=' + rtnPrd + '&ctin=' + encodeURIComponent(c.stin), { credentials: 'include' });
+        if (r.ok) {
+          const j = await r.json();
+          const got = j && Array.isArray(j[api]) ? j[api].filter((d) => d && typeof d === 'object') : null;
+          if (got && got.every((d) => Array.isArray(d[spec.field]))) {
+            ok = true;
+            for (const d of got) {
+              docs.push({ ...d, ctin: d.ctin || c.stin, trdnm: c.cname || null, supfildt: d.fldtr1 || null });
+              count += d[spec.field].length;
+            }
+          } else firstError = firstError || api + ': no documents in the answer';
+        } else firstError = firstError || api + ' HTTP ' + r.status;
+      } catch (e) { firstError = firstError || short(e && e.message) || 'network error'; }
+      if (!ok) failedCtins.push(c.stin);
+      await sleep(150); // same throttle as the invoices
+    }
+    if (list.length && failedCtins.length === list.length) return { problem: 'every supplier failed (' + firstError + ')' };
+    return { docs, suppliers: list.length, count, failedCtins };
+  }
+
   async function handleGstr2aPull(job, cur, progress) {
     if (!/return\.gst\.gov\.in/.test(location.hostname)) { location.href = 'https://return.gst.gov.in/returns/auth/dashboard'; return; }
     const [mm, yyyy] = String(job.period || '').split('/').map((n) => parseInt(n, 10));
@@ -7198,10 +7247,32 @@
       // Not saved at all, so the app says "not compared" rather than "only in 2B".
       Object.assign(meta, { sections: ['b2b'], cdnProblem: (notes && notes.problem) || 'not read' });
     }
+    // 0.21.12: the amendments, after both. Whatever goes wrong there, the
+    // invoices and notes are saved as before, and the section is not declared
+    // read, so the app says "not compared" rather than "only in 2B".
+    const AMENDMENTS = [
+      { key: 'b2ba', names: ['B2BA'], field: 'inv', what: 'amended invoices' },
+      { key: 'cdna', names: ['CDNA', 'CDNRA'], field: 'nt', what: 'amended notes' },
+    ];
+    const amendedWords = [];
+    let amendedCount = 0;
+    for (const spec of AMENDMENTS) {
+      let a;
+      try { a = await readGstr2aAmendments(spec, rtnPrd, job.period, progress); } catch (e) { a = { problem: 'error: ' + ((e && e.message) || 'unknown') }; }
+      if (a.docs) {
+        summary[spec.key] = a.docs;
+        meta.sections.push(spec.key);
+        meta[spec.key + 'Failed'] = a.failedCtins.length;
+        meta[spec.key + 'FailedCtins'] = a.failedCtins;
+        amendedCount += a.count;
+        amendedWords.push(spec.what + ': ' + a.count + (a.failedCtins.length ? ' (' + a.failedCtins.length + ' suppliers failed)' : ''));
+      } else if (a.noData) { meta[spec.key + 'NoData'] = true; amendedWords.push(spec.what + ': no data'); }
+      else { meta[spec.key + 'Problem'] = a.problem; amendedWords.push(spec.what + ' not read: ' + a.problem); }
+    }
     const noteSuppliers = summary.cdn ? notes.suppliers : 0;
     const cdnFailed = summary.cdn ? notes.failedCtins.length : 0;
     const patchObj = {
-      status: ctinList.length === 0 && noteSuppliers === 0 ? 'NO DATA / NOT FOUND' : 'Pulled',
+      status: ctinList.length === 0 && noteSuppliers === 0 && amendedCount === 0 ? 'NO DATA / NOT FOUND' : 'Pulled',
       summary,
       updated_at: new Date().toISOString(),
       pulled_at: new Date().toISOString(),
@@ -7214,9 +7285,10 @@
       'STEP: GSTR-2A (B2B + notes)  (' + location.pathname + ')',
       'counterparties     : ' + ctinList.length + ' (' + failed + ' failed)',
       'notes (CDN)        : ' + (summary.cdn ? noteSuppliers + ' suppliers (' + cdnFailed + ' failed), list ' + notes.list + ', api ' + (notes.api || '-') : meta.cdnProblem),
+      'amendments         : ' + amendedWords.join('; '),
     ]);
     if (patchObj.status !== 'Pulled') banner('No GSTR-2A B2B counterparties' + (summary.cdn ? ' or notes for ' + job.period : ' for ' + job.period + '; ' + notesWords) + '.' + progress, '#f59e0b');
-    else banner('GSTR-2A ' + job.period + ' → saved ✓ (' + ctinList.length + ' counterparties' + (failed ? ', ' + failed + ' failed' : '') + '; ' + notesWords + ').' + progress, failed || cdnFailed || !summary.cdn ? '#d97706' : '#16a34a');
+    else banner('GSTR-2A ' + job.period + ' → saved ✓ (' + ctinList.length + ' counterparties' + (failed ? ', ' + failed + ' failed' : '') + '; ' + notesWords + (amendedCount ? '; ' + amendedCount + ' amended' : '') + ').' + progress, failed || cdnFailed || !summary.cdn ? '#d97706' : '#16a34a');
     await sleep(800);
     await afterGstr2a(job);
   }

@@ -30,7 +30,7 @@ const stubs = {
     b.onLoad({ filter: /.*/, namespace: 'stub' }, (a) => ({
       contents: a.path === 'exceljs' ? 'export default globalThis.__verifyExcelJS;'
         : a.path === 'png' ? `export default ${JSON.stringify(PNG_1PX)};`
-          : 'export const supabase = {};',
+          : `const q = (t) => { const f = {}; const o = { select: () => o, eq: (k, v) => { f[k] = v; return o; }, maybeSingle: async () => ({ data: globalThis.__verifyRow(t, f), error: null }) }; return o; }; export const supabase = { from: q };`,
       loader: 'js',
     }));
     b.onResolve({ filter: /^@\// }, (a) => b.resolve(`./${a.path.slice(2)}`, { resolveDir: path.join(root, 'src'), kind: a.kind }));
@@ -40,6 +40,10 @@ const out = await build({
   stdin: {
     contents: `
       export { buildInvoiceSheets, mergeInvoiceSheets } from './src/utils/gstr2bInvoiceSheets';
+      export { buildGstr2bRateWiseReport, buildGstr2bSupplierWiseReport, buildGstr2bPyInCyReport } from './src/utils/gstr2bReports';
+      export { buildFiledGstr2bReport } from './src/utils/filedReturnReports';
+      export { buildGstr3bVsGstr2bItcReport } from './src/utils/gstr3bReports';
+      export { parseGstr2b } from './src/lib/reply/portal';
       export { docsFrom2B } from './src/lib/itcReco/sources';
       export { buildReportWorkbook } from './src/lib/reportExport/excel';
       export { mergeTables } from './src/lib/reportPeriodMerge';
@@ -130,6 +134,61 @@ const mb2b = sheet(merged, 'B2B');
 check('merge: B2B one list of 4 + TOTAL, renumbered', mb2b.rows.length === 5 && mb2b.rows[3][0] === 4 && mb2b.rows[3][col(mb2b, 'Month')] === 'May');
 check('merge: B2B TOTAL across months', mb2b.rows[4][col(mb2b, 'Taxable Value')] === 21730 + 1500 + 1481.5 + 104643);
 check('merge: a column one month has (Reason) kept for all', col(mb2b, 'Reason') >= 0 && mb2b.rows[3][col(mb2b, 'Reason')] === '');
+
+// ── Amendments: the 2B counts the change, not the revised value (26 Dec 2026) ─
+// Two invoices of last year revised from 847,458 in all to 5,000 each, and an
+// amended credit note raised from 100 to 300: cpsumm states only the changes.
+const V = { ctin: '24AAAPV0001A1Z1', trdnm: 'VISTA MOTOR GARAGE', supprd: '042025', supfildt: '11-05-2025' };
+const K = { ctin: '24AAAPK0002B1Z2', trdnm: 'KITE PACKAGING', supprd: '042025', supfildt: '10-05-2025' };
+const amended = {
+  gendt: '14-05-2025', rtnprd: '042025',
+  docdata: {
+    b2b: [{ ...K, inv: [inv('K-1', '05-04-2025', [item(18, 10000, false)]), inv('K-2', '06-04-2025', [item(18, 1000, false)], { itcavl: 'N', rsn: 'P' })] }],
+    b2ba: [{ ...V, inv: [inv('26/24-25', '17-01-2025', [item(18, 5000, false)], { oinum: '26/24-25', oidt: '17-01-2025' }), inv('27/24-25', '20-01-2025', [item(18, 5000, false)], { oinum: '27/24-25', oidt: '20-01-2025' })] }],
+    cdnra: [{ ...K, nt: [{ ntnum: 'CN-5', typ: 'C', suptyp: 'R', dt: '10-04-2025', ontnum: 'CN-5', ontdt: '10-04-2025', val: 354, rev: 'N', itcavl: 'Y', txval: 300, igst: 0, cgst: 27, sgst: 27, cess: 0 }] }],
+  },
+  cpsumm: {
+    b2b: [{ ...K, txval: 11000, igst: 0, cgst: 990, sgst: 990, cess: 0, ttldocs: 2 }],
+    b2ba: [{ ...V, txval: -837458, igst: 0, cgst: -75371.22, sgst: -75371.22, cess: 0, ttldocs: 2 }],
+    cdnra: [{ ...K, nttyp: 'C', txval: 200, igst: 0, cgst: 18, sgst: 18, cess: 0, ttldocs: 1 }],
+  },
+  itcsumm: { itcavl: { nonrevsup: { igst: 0, cgst: 900 - 75371.22, sgst: 900 - 75371.22, cess: 0 }, othersup: { igst: 0, cgst: 18, sgst: 18, cess: 0 } } },
+};
+const NET = 900 - 75371.22 - 18;
+const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 0.011;
+const g3 = { itc_elg: { itc_avl: [{ ty: 'OTH', iamt: 0, camt: 900, samt: 900 }] } };
+const rowsFor = { GSTR2B: amended, GSTR3B: g3 };
+globalThis.__verifyRow = (t, f) => (t === 'clients' ? { id: 'c', name: 'Fictional Logistics', gstin: '24ABCDE1234F1Z5' } : { status: 'Generated', summary: rowsFor[f.return_type] });
+const cell = (tb, r, h) => r[tb.headers.indexOf(h)];
+{
+  const st = R.docsFrom2B(amended, '04/2025');
+  check('amendments: documents unchanged, one offset a group', st.docs.length === 5 && st.offsets.length === 2 && st.docs.every((d) => !d.offsetOf));
+  const [sup, rate, py, filed, vs] = await Promise.all([
+    R.buildGstr2bSupplierWiseReport('c', '04/2025'), R.buildGstr2bRateWiseReport('c', '04/2025'), R.buildGstr2bPyInCyReport('c', '04/2025'),
+    R.buildFiledGstr2bReport('c', '04/2025'), R.buildGstr3bVsGstr2bItcReport('c', '04/2025')]);
+  const a = sup.extraSheets.find((x) => x.name === 'B2BA');
+  const t = a.rows.at(-1);
+  check('B2BA sheet: total is the portal\'s change', cell(a, t, 'Taxable Value') === -837458 && cell(a, t, 'CGST') === -75371.22 && cell(a, t, 'Invoice No.') === '2 documents', JSON.stringify(t));
+  const off = a.rows[2];
+  check('B2BA sheet: offset row takes off 847,458, unnumbered', off[0] === '' && cell(a, off, 'Invoice No.') === 'Less: as first reported' && cell(a, off, 'Taxable Value') === -847458 && cell(a, off, 'Original Invoice No.') === '26/24-25, 27/24-25', JSON.stringify(off));
+  const c = sup.extraSheets.find((x) => x.name === 'CDNRA');
+  check('CDNRA sheet: a credit note raised by 200 nets to -200', cell(c, c.rows.at(-1), 'Taxable Value') === -200 && cell(c, c.rows.at(-1), 'CGST') === -18, JSON.stringify(c.rows));
+  const again = R.mergeInvoiceSheets([sup.extraSheets, may]).find((x) => x.name === 'B2BA');
+  check('merge: the offset row stays unnumbered, 3 documents', cell(again, again.rows.at(-1), 'Invoice No.') === '3 documents' && again.rows.filter((r) => r[0] === '').length === 2 && again.rows[3][0] === 3, JSON.stringify(again.rows.map((r) => r[0])));
+  const vista = sup.rows.find((r) => r[2] === V.ctin);
+  check('Supplier Wise: the supplier shows -8,37,458, 2 documents', cell(sup, vista, 'Taxable Value') === -837458 && cell(sup, vista, 'Tax: Amendments') === -150742.44 && cell(sup, vista, 'Document Count') === 2, JSON.stringify(vista));
+  check('Supplier Wise: agrees with the 2B\'s own summary', /summary: agrees/.test(sup.subtitle), sup.subtitle);
+  check('Rate Wise: net at 18%', rate.rows.length === 2 && rate.rows[0][0] === '18%' && near(rate.rows[0][1], 11000 - 837458 - 200), JSON.stringify(rate.rows));
+  check('P.Y in C.Y: the two invoices, the offset and the total', py.rows.length === 4 && cell(py, py.rows[3], 'Taxable Value') === -837458 && cell(py, py.rows[3], 'Total Tax') === -150742.44, JSON.stringify(py.rows));
+  check('Document-Level: every section, total as the 2B counts', filed.rows.length === 8 && near(cell(filed, filed.rows[7], 'CGST'), NET + 90) && cell(filed, filed.rows[1], 'ITC Available') === 'No' && /summary: agrees/.test(filed.subtitle), JSON.stringify(filed.rows));
+  check('3B vs 2B ITC: the unreversed amendment is the variance', near(vs.rows[1][1], NET) && near(vs.rows[1][3], 900 - NET), JSON.stringify(vs.rows));
+  const am = R.parseGstr2b(amended).amendments;
+  check('reply working: amendments at the change', am.count === 3 && near(am.tax.cgst, -75371.22 - 18), JSON.stringify(am));
+  const { cpsumm: _, ...bare } = amended;
+  check('no supplier summary in the pull: no offset is made up', R.docsFrom2B(bare, '04/2025').offsets.length === 0);
+  rowsFor.GSTR2B = { ...amended, itcsumm: { itcavl: { nonrevsup: { igst: 0, cgst: 1, sgst: 1, cess: 0 } } } };
+  check('a summary that disagrees is said to differ', /summary: differs/.test((await R.buildGstr2bSupplierWiseReport('c', '04/2025')).subtitle));
+}
 
 // ── The workbook: supplier summary first, then every sheet ─────────────────
 const base = (period, sheets) => ({

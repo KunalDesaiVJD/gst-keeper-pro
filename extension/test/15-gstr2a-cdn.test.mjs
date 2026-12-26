@@ -136,7 +136,7 @@ const portal = (cdn = {}) => async (url) => {
     return json({ status: 0, error: { error_cd: 'RT-404', message: 'no route in the fake portal for ' + section } }, 404);
   }
   if (short.startsWith('b2b?')) return json(ALPHA_B2B);
-  for (const api of ['cdn', 'cdnr']) {
+  for (const api of ['cdn', 'cdnr', 'b2ba', 'cdna', 'cdnra']) {
     if (short.startsWith(api + '?')) {
       const answer = cdn[api] && cdn[api](q.get('ctin'));
       if (answer) return answer;
@@ -147,6 +147,9 @@ const portal = (cdn = {}) => async (url) => {
 };
 const bothList = () => json({ cpty: [{ stin: ALPHA, cname: 'ALPHA TRADERS' }, { stin: GAMMA, cname: 'GAMMA PACKAGING' }] });
 const notesOf = (key) => (ctin) => (ctin === ALPHA ? json({ [key]: [ALPHA_CDN] }) : ctin === GAMMA ? json({ [key]: [GAMMA_CDN] }) : null);
+
+// 0.21.12: the amendments' supplier lists, asked after the notes (404 unless a case answers them).
+const AMENDED_LISTS = ['B2BA', 'CDNA', 'CDNRA'].map((n) => 'ctin?rtn_prd=072026&section_name=' + n);
 
 // One 2A pull of July 2026, alone (mode gstr2a_pull); returns the saved patch.
 async function pull(cdn, period = '07/2026') {
@@ -172,7 +175,7 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
   ok(a && a.trdnm === 'ALPHA TRADERS' && a.supfildt === '11-Aug-26' && a.cfs3b === 'Y' && a.flprdr1 === 'Jul-26' && a.nt.length === 1 && a.nt[0].nt_num === 'CN-1', '(a) wrapper: name from the list, supfildt from fldtr1, the portal\'s fields and nt kept', a);
   ok(g && g.trdnm === 'GAMMA PACKAGING' && g.nt.length === 2 && g.cfs3b === 'N', '(a) GAMMA: two notes', g);
   ok(m && JSON.stringify(m.sections) === '["b2b","cdn"]' && m.noteCounterparties === 2 && m.cdnFailed === 0 && m.cdnFailedCtins.length === 0 && m.cdnList === 'CDN' && m.cdnApi === 'cdn' && !('cdnProblem' in m), '(a) _meta: sections b2b + cdn, nothing failed, CDN / cdn used', m);
-  const want = ['ctin?rtn_prd=072026&section_name=B2B', 'b2b?rtn_prd=072026&ctin=' + ALPHA, 'ctin?rtn_prd=072026&section_name=CDN', 'cdn?rtn_prd=072026&ctin=' + ALPHA, 'cdn?rtn_prd=072026&ctin=' + GAMMA];
+  const want = ['ctin?rtn_prd=072026&section_name=B2B', 'b2b?rtn_prd=072026&ctin=' + ALPHA, 'ctin?rtn_prd=072026&section_name=CDN', 'cdn?rtn_prd=072026&ctin=' + ALPHA, 'cdn?rtn_prd=072026&ctin=' + GAMMA, ...AMENDED_LISTS];
   ok(JSON.stringify(seen) === JSON.stringify(want), '(a) endpoints: B2B list, b2b, CDN list, cdn per supplier (no CDNR call)', seen);
   ok(/saved ✓ \(1 counterparties; 3 notes from 2 suppliers\)/.test(banner), '(a) the banner counts the notes', banner);
   ok(banners.some((b) => /Reading GSTR-2A credit\/debit notes for 07\/2026/.test(b)), '(a) a progress banner while the notes are read', banners);
@@ -182,7 +185,7 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
 {
   const { patch } = await pull({ listCDN: () => json({ cpty: [] }) });
   ok(b2bAsBefore(patch) && Array.isArray(patch.summary.cdn) && patch.summary.cdn.length === 0 && patch.summary._meta.sections.join() === 'b2b,cdn' && patch.summary._meta.noteCounterparties === 0, '(a2) cpty [] under CDN: summary.cdn [] and sections b2b + cdn', patch && patch.summary);
-  ok(!seen.some((s) => /section_name=CDNR/.test(s)), '(a2) a list under CDN: CDNR not asked', seen);
+  ok(!seen.some((s) => /section_name=CDNR$/.test(s)), '(a2) a list under CDN: CDNR not asked', seen);
 }
 
 // (a3) "No Data Found" under both names: no notes that month (a read).
@@ -190,7 +193,7 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
   const noData = () => json({ status: 0, error: { error_cd: 'RET2A01', message: 'No Data Found' } });
   const { patch } = await pull({ listCDN: noData, listCDNR: noData });
   ok(b2bAsBefore(patch) && patch.summary.cdn.length === 0 && patch.summary._meta.sections.join() === 'b2b,cdn' && patch.summary._meta.cdnList === 'CDN', '(a3) no data under CDN and CDNR: an empty read', patch && patch.summary);
-  ok(seen.filter((s) => /section_name=CDN/.test(s)).length === 2, '(a3) no list under CDN: CDNR asked once', seen);
+  ok(seen.filter((s) => /section_name=CDNR?$/.test(s)).length === 2, '(a3) no list under CDN: CDNR asked once', seen);
 }
 
 // (b) No supplier list under either name: no notes saved, the reason kept, invoices as before.
@@ -246,7 +249,7 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
   const m = patch && patch.summary._meta;
   ok(b2bAsBefore(patch) && patch.summary.cdn.length === 2 && m.cdnList === 'CDNR' && m.cdnApi === 'cdnr' && m.cdnFailed === 0, '(d) list from CDNR, notes from cdnr, nothing failed', m);
   const want = ['ctin?rtn_prd=072026&section_name=B2B', 'b2b?rtn_prd=072026&ctin=' + ALPHA, 'ctin?rtn_prd=072026&section_name=CDN', 'ctin?rtn_prd=072026&section_name=CDNR',
-    'cdn?rtn_prd=072026&ctin=' + ALPHA, 'cdnr?rtn_prd=072026&ctin=' + ALPHA, 'cdnr?rtn_prd=072026&ctin=' + GAMMA];
+    'cdn?rtn_prd=072026&ctin=' + ALPHA, 'cdnr?rtn_prd=072026&ctin=' + ALPHA, 'cdnr?rtn_prd=072026&ctin=' + GAMMA, ...AMENDED_LISTS];
   ok(JSON.stringify(seen) === JSON.stringify(want), '(d) endpoints: CDN then CDNR list; cdn once, then cdnr for every supplier', seen);
 }
 
@@ -268,6 +271,28 @@ const b2bAsBefore = (patch) => patch && patch.status === 'Pulled' && JSON.string
   const { patch, banner } = await pull({ b2bList: () => json({ status: 0, error: { message: 'No Data Found' } }) });
   ok(patch && patch.status === 'NO DATA / NOT FOUND' && patch.summary.b2b.length === 0 && patch.summary._meta.counterparties === 0 && !('cdn' in patch.summary) && patch.summary._meta.cdnProblem, '(f) no suppliers, notes not read: NO DATA with the reason', patch);
   ok(/No GSTR-2A B2B counterparties for 07\/2026; notes not read/.test(banner), '(f) banner', banner);
+}
+
+// (g) 0.21.12: the amendments. Amended invoices and notes read and saved beside the rest.
+const ALPHA_B2BA = { ctin: ALPHA, cfs: 'Y', fldtr1: '10-Aug-26', flprdr1: 'Jul-26', inv: [{ inum: 'A-9', idt: '05-02-2026', oinum: 'A-9', oidt: '05-02-2026', val: 5900, itms: itm(5000, 18) }] };
+const GAMMA_CDNA = { ctin: GAMMA, fldtr1: '09-Aug-26', nt: [{ ntty: 'C', nt_num: 'CN-2', nt_dt: '01-03-2026', ont_num: 'CN-2', ont_dt: '01-03-2026', val: 118, itms: itm(100, 18) }] };
+const oneOf = (stin, cname) => () => json({ cpty: [{ stin, cname }] });
+{
+  const { saved, patch, banner } = await pull({ listCDN: bothList, cdn: notesOf('cdn'), listB2BA: oneOf(ALPHA, 'ALPHA TRADERS'), b2ba: () => json({ b2ba: [ALPHA_B2BA] }), listCDNA: oneOf(GAMMA, 'GAMMA PACKAGING'), cdna: () => json({ cdna: [GAMMA_CDNA] }) });
+  const m = patch && patch.summary._meta;
+  ok(saved.length === 1 && b2bAsBefore(patch) && patch.summary.cdn.length === 2, '(g) invoices and notes as before, one save', saved.length);
+  ok(patch.summary.b2ba.length === 1 && patch.summary.b2ba[0].trdnm === 'ALPHA TRADERS' && patch.summary.b2ba[0].supfildt === '10-Aug-26' && patch.summary.b2ba[0].inv[0].oinum === 'A-9', '(g) summary.b2ba holds the amended invoice', patch.summary.b2ba);
+  ok(patch.summary.cdna.length === 1 && patch.summary.cdna[0].nt[0].ont_num === 'CN-2', '(g) summary.cdna holds the amended note', patch.summary.cdna);
+  ok(m.sections.join() === 'b2b,cdn,b2ba,cdna' && m.b2baFailed === 0 && m.cdnaFailed === 0, '(g) all four sections declared read', m);
+  ok(/; 2 amended\)/.test(banner), '(g) the banner counts them', banner);
+  ok(!seen.some((s) => /section_name=CDNRA/.test(s)), '(g) a list under CDNA: CDNRA not asked', seen);
+}
+
+// (g2) "No data" and a failure: neither section declared read, so it stays "not compared".
+{
+  const { patch } = await pull({ listCDN: bothList, cdn: notesOf('cdn'), listB2BA: () => json({ status: 0, error: { message: 'No Data Found' } }), listCDNA: oneOf(GAMMA, 'GAMMA PACKAGING'), cdna: () => json({ error: 'boom' }, 500) });
+  const m = patch && patch.summary._meta;
+  ok(b2bAsBefore(patch) && m.sections.join() === 'b2b,cdn' && !('b2ba' in patch.summary) && !('cdna' in patch.summary) && m.b2baNoData === true && m.cdnaProblem === 'every supplier failed (cdna HTTP 500)', '(g2) no data and a failure are recorded, not compared', m);
 }
 
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');

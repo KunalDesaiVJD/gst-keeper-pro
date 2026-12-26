@@ -227,7 +227,7 @@ click; 0.14.0's 2A pull also reads the credit and debit notes (`summary.cdn`, no
 leaves them "Not compared" with `_meta.cdnProblem`). **Read `docs/GSTR2A_2B_RECO_POSITIONS.md` before changing a reason rule**; run
 `node scripts/verify-itc-reco.mjs` after any engine change.
 
-The GSTR 2B Supplier Wise report (`gstr2b-supplier-wise`, 4 Dec 2026) keeps its supplier summary (B2B) and adds every 2B section invoice-wise on its own sheet and tab (B2B, CDNR, B2BA, CDNRA, ISD, ISDA, imports; credit notes negative; several months one list), read through `docsFrom2B` (`src/utils/gstr2bInvoiceSheets.ts`); run `node scripts/verify-gstr2b-invoice-sheets.mjs`.
+The GSTR 2B Supplier Wise report (`gstr2b-supplier-wise`, 4 Dec 2026) keeps its supplier summary (B2B) and adds every 2B section invoice-wise on its own sheet and tab (B2B, CDNR, B2BA, CDNRA, ISD, ISDA, imports; credit notes negative; several months one list), read through `docsFrom2B` (`src/utils/gstr2bInvoiceSheets.ts`); an amendment (B2BA, CDNRA) is listed at its revised value but counted only by its change, which the 2B states only in `cpsumm` (`src/lib/itcReco/amendments2b.ts`, `src/utils/gstr2bLines.ts`, §2 of the reco positions; 26 Dec 2026), so never add up amended documents without `Statement.offsets`; run `node scripts/verify-gstr2b-invoice-sheets.mjs`.
 
 The view (`ReasonReconciliationView` + `views/reco/*`) reads `table.reco` (`viewModel.ts`: one signed row per
 pair, aggregates by supplier / month / reason) and filters every facet through `src/lib/itcReco/filters.ts`;

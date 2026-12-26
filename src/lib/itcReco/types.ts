@@ -64,6 +64,8 @@ export interface RecoDoc {
   irn: string | null;
   /** The tax rates its lines carry (2B items[].rt, 2A itms[].itm_det.rt), distinct, ascending; [] when none is stated. */
   rates?: number[];
+  /** Set on an amendment offset (amendments2b.ts), never on a document: minus what its group of this many amended documents was first reported at. */
+  offsetOf?: number;
   /** The supply type as sent: 2B invoice typ / note suptyp (R, SEZWP, SEZWOP, DE, CBW); null when absent. */
   supplyType?: string | null;
 }
@@ -118,6 +120,8 @@ export interface StatementMeta {
 export interface Statement {
   meta: StatementMeta;
   docs: RecoDoc[];
+  /** 2B only: what the amended documents were first reported at, negative, so documents + offsets = the 2B's own figures (amendments2b.ts). */
+  offsets?: RecoDoc[];
 }
 
 /** One gst_filed_returns row, as the report builder reads it. */

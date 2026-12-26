@@ -329,7 +329,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr3b-vs-gstr2b-itc',
     title: 'GSTR 3B vs GSTR 2B ITC Report',
-    description: 'ITC-eligible B2B documents per the portal-pulled GSTR-2B vs GSTR-3B Table 4(A) ITC Available, with a variance column — not the Excel-imported 2B. This Pull fetches GSTR-3B only — pull GSTR-2B (Portal, Document-Level) separately too.',
+    description: 'The ITC available in the portal-pulled GSTR-2B (net of credit notes, amendments by what they change) vs GSTR-3B Table 4(A) ITC Available, with a variance column. Not the Excel-imported 2B.',
     icon: BadgeCheck,
     category: 'gstr3b',
     status: 'extends-login',
@@ -390,7 +390,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr2b-rate-wise',
     title: 'GSTR 2B Rate Wise Report',
-    description: 'Portal-pulled GSTR-2B documents broken down by tax rate (derived from tax ÷ taxable value) — not the Excel import used by 2B Reconciliation.',
+    description: 'Portal-pulled GSTR-2B invoices, notes and amendments, net, broken down by tax rate (derived from tax ÷ taxable value) — not the Excel import used by 2B Reconciliation.',
     icon: Percent,
     category: 'gstr2a2b',
     status: 'extends-login',
@@ -402,7 +402,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr2b-supplier-wise',
     title: 'GSTR 2B Supplier Wise Report',
-    description: 'Portal-pulled GSTR-2B grouped by supplier GSTIN, sorted by taxable value, with every section invoice-wise (B2B, CDNR, B2BA, CDNRA, ISD, ISDA, imports) on its own sheet — not the Excel import used by 2B Reconciliation.',
+    description: 'Portal-pulled GSTR-2B grouped by supplier GSTIN, net of credit notes and amendments, sorted by taxable value, with every section invoice-wise (B2B, CDNR, B2BA, CDNRA, ISD, ISDA, imports) on its own sheet — not the Excel import used by 2B Reconciliation.',
     icon: Building2,
     category: 'gstr2a2b',
     status: 'extends-login',
@@ -437,7 +437,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr2b-filed',
     title: 'GSTR-2B (Portal, Document-Level)',
-    description: 'Every B2B document in the portal\'s GSTR-2B — supplier, invoice, tax split, ITC eligibility — pulled directly via the portal\'s own JSON API instead of the Excel import. Use Pull to fetch the selected period.',
+    description: 'Every document in the portal\'s GSTR-2B, notes and amendments included — supplier, number, tax split, ITC eligibility — pulled directly via the portal\'s own JSON API instead of the Excel import. Use Pull to fetch the selected period.',
     icon: FileStack,
     category: 'gstr2a2b',
     status: 'extends-login',

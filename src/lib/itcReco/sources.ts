@@ -18,6 +18,7 @@
 //    read, no cdn, _meta.sections ['b2b'] and _meta.cdnProblem.
 import { pnum, unwrap } from '@/lib/gstr9/portalParser';
 import { taxOf2b } from '@/lib/reply/portal';
+import { amendmentOffsets } from './amendments2b';
 import { parsePortalDate, parseSupplierPeriod } from './dates';
 import type { Bucket, DocFamily, RecoDoc, SourceKey, Statement, StatementMeta, StatementRow, StatementState } from './types';
 
@@ -226,6 +227,7 @@ export function docsFrom2B(summary: unknown, period: string): Statement | null {
   const summaryOnly = Number.isFinite(fc) && fc > 0 && !docs.length && !Object.keys(dd).length ? fc : null;
   return {
     docs,
+    offsets: amendmentOffsets(d.cpsumm, docs),
     meta: {
       ...emptyMeta('2B', period),
       state: 'ready',
@@ -426,7 +428,7 @@ export function statementFromRow(row: StatementRow | undefined, source: SourceKe
   const status = row.status ?? null;
   const pulledAt = istDateOf(row.updatedAt);
   const pulledAtTs = row.updatedAt ?? null;
-  if (parsed) return { docs: parsed.docs, meta: { ...parsed.meta, status, pulledAt, pulledAtTs } };
+  if (parsed) return { docs: parsed.docs, offsets: parsed.offsets, meta: { ...parsed.meta, status, pulledAt, pulledAtTs } };
   const s = (status ?? '').trim();
   const state: StatementState = NOT_GENERATED.test(s) ? 'not_generated' : FAILED.test(s) ? 'failed' : 'not_pulled';
   return { meta: { ...emptyMeta(source, period), state, status, pulledAt, pulledAtTs }, docs: [] };

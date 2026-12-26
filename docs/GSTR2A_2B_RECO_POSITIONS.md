@@ -69,6 +69,29 @@ Nothing is written to the database. Pull fetches only what is missing (§7).
   rewrites only the status, so the saved figures still count. A status
   `NOT GENERATED / NOT FOUND` without a summary means the portal had none.
 
+### Amendments: the 2B counts the change (26 Dec 2026)
+
+The 2B lists an amended invoice or note (B2BA, CDNRA) at its **revised value**
+and counts only the **change** from what was first reported. The change is not on
+the document; it is in the supplier summary, `cpsumm.b2ba` / `cpsumm.cdnra` (one
+line per supplier, supplier period and note type), and in `itcsumm`. Seen live:
+ATC Logistics, Apr 2025, two invoices of Jan 2025 revised to ₹5,000 each, change
+−₹8,37,458 (CGST −75,371.22, SGST −75,371.22).
+
+`src/lib/itcReco/amendments2b.ts` gives each such group one **offset**: minus what
+was first reported, so documents + offsets = the portal's own figure. Offsets are
+in `Statement.offsets`, never in `docs`: the matching engine compares revised
+values with revised values, as before. The 2B reports (Supplier Wise, Rate Wise,
+P.Y in C.Y, Document-Level) show the offset as "Less: as first reported"; the
+2B-against-its-own-summary check and the reply workings use it too, and GSTR 3B vs
+2B ITC reads the 2B's own ITC summary. No offset is made up when `cpsumm` is
+missing or does not name the group. PAN 2A vs 2B compares B2B invoices only on
+both sides.
+
+From extension 0.21.12 the 2A pull asks for amended invoices and notes too
+(`summary.b2ba`, `summary.cdna`; names not confirmed live); a section not read,
+or answered only "no data", stays "Not compared".
+
 ## 3. Identity (how two documents are "the same")
 
 Supplier GSTIN + document family (invoice, debit note, credit note, ISD,
@@ -301,8 +324,7 @@ the year's 2B and labelled so. Read `docs/GSTR8A_RECO_POSITIONS.md`.
 2. Should the "Not compared" rows stay in the document list, or appear only in
    the summary?
 3. (Answered by building it: an 8A rebuilt from 2B is used until the portal's 8A is uploaded.)
-4. Should the extension also pull 2A credit notes and amendments? Those
-   sections need a live check first.
+4. Answered: notes are pulled since 0.14.0 and amendments since 0.21.12 (§2).
 
 ## 12. Presentation
 

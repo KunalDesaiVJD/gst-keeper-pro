@@ -10,6 +10,9 @@
 import { supabase } from '@/integrations/supabase/client';
 import { fetchFilingSourceTexts } from '@/lib/filingPull';
 import type { ReportTable } from './allClientsReports';
+import { docsFrom2B } from '@/lib/itcReco/sources';
+import { OFFSET_LABEL } from './gstr2bInvoiceSheets';
+import { portalDate, summaryCheckWords, twoBLines } from './gstr2bLines';
 import { formatMonthLabel } from './allClientsReports';
 
 interface ClientLite { id: string; name: string; gstin: string; }
@@ -371,37 +374,32 @@ export const buildFiledGstr2bReport = async (clientId: string, period: string): 
   if (!row || !row.summary || Object.keys(row.summary).length === 0) {
     throw new Error(notPulledMsg(client, period, 'GSTR-2B'));
   }
-  const s = row.summary as Gstr2bSummary;
-  const b2b: Gstr2bSupplier[] = (s.docdata && Array.isArray(s.docdata.b2b)) ? s.docdata.b2b : [];
-
-  const rows: (string | number)[][] = [];
-  for (const supplier of b2b) {
-    const invs: Gstr2bInvoice[] = Array.isArray(supplier.inv) ? supplier.inv : [];
-    for (const inv of invs) {
-      rows.push([
-        supplier.ctin || '—', supplier.trdnm || '—',
-        inv.inum || '—', inv.dt || '—',
-        num(inv.txval), num(inv.igst ?? inv.iamt), num(inv.cgst ?? inv.camt), num(inv.sgst ?? inv.samt),
-        inv.itcavl === 'Y' ? 'Yes' : inv.itcavl === 'N' ? 'No' : (inv.itcavl || '—'),
-        supplier.supfildt || '—',
-      ]);
-    }
+  const statement = docsFrom2B(row.summary, period);
+  if (!statement?.docs.length) {
+    throw new Error(statement?.meta.summaryOnly
+      ? `GSTR-2B for ${client.name} in ${formatMonthLabel(period)} was saved as its summary only (a large 2B the portal gives as files): pull it again to read its documents.`
+      : `GSTR-2B was pulled for ${client.name} in ${formatMonthLabel(period)} but had no documents to show.`);
   }
-
-  if (rows.length === 0) {
-    throw new Error(`GSTR-2B was pulled for ${client.name} in ${formatMonthLabel(period)} but had no B2B documents to show.`);
-  }
-
-  let totTx = 0, totI = 0, totC = 0, totS = 0;
-  for (const r of rows) { totTx += num(r[4]); totI += num(r[5]); totC += num(r[6]); totS += num(r[7]); }
-  rows.push(['', '', '', 'TOTAL', totTx, totI, totC, totS, '', '']);
+  const lines = twoBLines(statement);
+  const rows: (string | number)[][] = lines.map((l) => {
+    const d = l.doc;
+    return [
+      d.section, d.ctin || '—', d.supplierName || '—',
+      d.offsetOf ? OFFSET_LABEL : d.number || '—', d.offsetOf ? '' : portalDate(d.date) || '—',
+      l.txval, l.igst, l.cgst, l.sgst, l.cess,
+      d.bucket === 'available' ? 'Yes' : 'No',
+      portalDate(d.supplierFiledOn) || '—',
+    ];
+  });
+  const sum = (k: 'txval' | 'igst' | 'cgst' | 'sgst' | 'cess') => r2(lines.reduce((a, l) => a + l[k], 0));
+  rows.push(['', '', '', '', 'TOTAL', sum('txval'), sum('igst'), sum('cgst'), sum('sgst'), sum('cess'), '', '']);
 
   return {
     title: 'GSTR-2B (Portal, Document-Level)',
-    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   Status: ${row.status || '—'}   |   B2B only — CDNR/ISD/IMPG sections not yet flattened.`,
-    headers: ['Supplier GSTIN', 'Supplier Name', 'Invoice No.', 'Invoice Date', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'ITC Available', 'Supplier Filed On'],
+    subtitle: `Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   ${formatMonthLabel(period)}   |   Status: ${row.status || '—'}   |   Check with the 2B's own ITC summary: ${summaryCheckWords(statement, lines)}   |   Every section. Credit notes carry a minus sign. An amended document is shown at its revised value, with "${OFFSET_LABEL}" taking off what was first reported, so the total is what the GSTR-2B counts.`,
+    headers: ['Section', 'Supplier GSTIN', 'Supplier Name', 'Document No.', 'Document Date', 'Taxable Value', 'IGST', 'CGST', 'SGST', 'Cess', 'ITC Available', 'Supplier Filed On'],
     rows,
     fileNameBase: `GSTR2B_Portal_${fileSafe(client.name)}_${period.replace('/', '-')}`,
-    columnWidths: [18, 30, 18, 14, 16, 14, 14, 14, 14, 16],
+    columnWidths: [9, 18, 30, 22, 14, 16, 14, 14, 14, 11, 14, 16],
   };
 };

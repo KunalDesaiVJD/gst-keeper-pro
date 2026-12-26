@@ -6,10 +6,14 @@
 //
 // Pure: it reads the documents docsFrom2B (src/lib/itcReco/sources.ts) makes
 // of gst_filed_returns.summary, so nothing here touches the database. A credit
-// note is shown with a minus sign, so a sheet's totals are net, as the 2B's own
-// ITC summary takes them.
+// note is shown with a minus sign, and amended documents carry a row taking off
+// what was first reported, so a sheet's totals are net, as the 2B's own ITC
+// summary takes them.
 import type { RecoDoc } from '@/lib/itcReco/types';
 import type { ReportSheet, RowKind } from './allClientsReports';
+
+/** In the number column of an amendment offset row (src/lib/itcReco/amendments2b.ts). */
+export const OFFSET_LABEL = 'Less: as first reported';
 
 /** The sections in the order their sheets appear. */
 export const INVOICE_SHEET_SECTIONS = ['B2B', 'CDNR', 'B2BA', 'CDNRA', 'ISD', 'ISDA', 'IMPG', 'IMPGSEZ', 'IMPGA', 'IMPGASEZ', 'ECO', 'ECOA'] as const;
@@ -131,11 +135,11 @@ const cellOf = (id: ColId, d: RecoDoc, sign: number): string | number => {
     case 'onum': return d.original?.number ?? '';
     case 'odate': return ddmmyyyy(d.original?.date ?? null);
     case 'type': return TYPE_LABEL[d.family] ?? d.family;
-    case 'num': return d.number;
-    case 'date': return ddmmyyyy(d.date);
+    case 'num': return d.offsetOf ? OFFSET_LABEL : d.number;
+    case 'date': return d.offsetOf ? '' : ddmmyyyy(d.date);
     case 'suptyp': return d.supplyType ? SUPPLY_LABEL[d.supplyType.toUpperCase()] ?? d.supplyType : '';
     case 'pos': return d.pos ?? '';
-    case 'rev': return d.section.startsWith('IMPG') || d.section.startsWith('ISD') ? '' : d.reverseCharge ? 'Yes' : 'No';
+    case 'rev': return d.offsetOf || d.section.startsWith('IMPG') || d.section.startsWith('ISD') ? '' : d.reverseCharge ? 'Yes' : 'No';
     case 'val': return round2(sign * d.docValue);
     case 'rate': return rateOf(d);
     case 'txval': return round2(sign * d.taxable);
@@ -158,16 +162,22 @@ const titleOf = (section: string) => `GSTR-2B ${SECTION_TITLE[section] ?? sectio
 const notesOf = (section: string): string[] => [
   'One row per document, as the GSTR-2B pulled from the portal lists it. Month is the GSTR-2B the document appears in.',
   ...(section.startsWith('CDNR') || section.startsWith('ISD') ? ['Credit notes are shown with a minus sign, so the totals are net of them.'] : []),
+  ...(section === 'B2BA' || section === 'CDNRA' ? [`The GSTR-2B lists an amended document at its revised value and counts only the change. "${OFFSET_LABEL}" takes off what the supplier's amended documents were first reported at, so the total is the change the portal shows.`] : []),
   'Rate is the rate the document\'s lines carry; where the portal states none it is tax ÷ taxable value, snapped to the nearest GST slab.',
 ];
 
 /** Sheet rows with a TOTAL row at the end, the Sr. No. numbered 1, 2, 3 … */
 const finish = (section: string, ids: ColId[], body: (string | number)[][]): ReportSheet => {
-  const rows = body.map((r, i) => r.map((c, k) => (ids[k] === 'sr' ? i + 1 : c)));
+  const numCol = ids.indexOf('num');
+  let count = 0;
+  const rows = body.map((r) => {
+    const sr = r[numCol] === OFFSET_LABEL ? '' : (count += 1);
+    return r.map((c, k) => (ids[k] === 'sr' ? sr : c));
+  });
   const total = ids.map((id, k) => {
     if (SUMMED.has(id)) return round2(rows.reduce((a, r) => a + (typeof r[k] === 'number' ? (r[k] as number) : 0), 0));
     if (id === 'month') return 'TOTAL';
-    if (id === 'num') return `${rows.length} document${rows.length === 1 ? '' : 's'}`;
+    if (id === 'num') return `${count} document${count === 1 ? '' : 's'}`;
     return '';
   });
   const rowKinds: (RowKind | null)[] = [...rows.map(() => null), 'total'];
@@ -187,9 +197,9 @@ const finish = (section: string, ids: ColId[], body: (string | number)[][]): Rep
 const docOrder = (a: RecoDoc, b: RecoDoc) =>
   a.statementPeriod.slice(3).localeCompare(b.statementPeriod.slice(3)) || a.statementPeriod.localeCompare(b.statementPeriod)
   || (a.supplierName ?? a.ctin).localeCompare(b.supplierName ?? b.ctin) || a.ctin.localeCompare(b.ctin)
-  || (a.date ?? '').localeCompare(b.date ?? '') || a.number.localeCompare(b.number, undefined, { numeric: true });
+  || (a.offsetOf ? 1 : 0) - (b.offsetOf ? 1 : 0) || (a.date ?? '').localeCompare(b.date ?? '') || a.number.localeCompare(b.number, undefined, { numeric: true });
 
-/** One sheet per section that holds documents, in INVOICE_SHEET_SECTIONS order (then any other section). */
+/** One sheet per section that holds documents (pass a 2B's offsets with its documents), in INVOICE_SHEET_SECTIONS order (then any other section). */
 export function buildInvoiceSheets(docs: RecoDoc[]): ReportSheet[] {
   const bySection = new Map<string, RecoDoc[]>();
   for (const d of docs) bySection.set(d.section, [...(bySection.get(d.section) ?? []), d]);
