@@ -109,6 +109,16 @@ SBL-GJ stopped at Nov 2025 when its session dropped (11 Dec 2026). It looked lik
   It is never to be read as Filed.
 - Tests: `extension/test/32-pull-keeps-data.test.mjs`, `supabase/tests/full_schema/test_99_portal_pull_safe.sql`.
 
+## Figures of another client are never saved (extension 0.21.13, `20261226212000`, 26 Dec 2026)
+
+- The portal keeps one login per browser. Logging another client in while a pull ran saved that client's returns under
+  the first one (found 26 Dec 2026). Never log in as another client in a browser that is pulling.
+- The extension checks before each save (`otherLogin`): the GSTIN inside the figures, else the portal's own answer to
+  whose login it is. The database refuses figures carrying another GSTIN (`gst_filed_returns_zz_own_gstin`), and the
+  app reads none (`foreignGstin`, `wrongGstinWords`).
+- What had been saved that way was set aside whole in `gst_filed_returns_set_aside` (SQL editor only); those months read
+  "PULL FAILED: the figures held were another client's" until pulled again.
+
 ## IMS, TDS / TCS credit, Liability Part II and blocked credit (extension 0.21.13, 26 Dec 2026)
 
 **Not confirmed on the live portal yet.** These four pulls were written from the portal's public manuals: the

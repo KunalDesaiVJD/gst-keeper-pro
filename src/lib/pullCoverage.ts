@@ -116,6 +116,13 @@ const got = (v: HeldVerdict): Got => ({ state: STAMP[v.state], pulledAt: v.pulle
 
 const RETURN_TYPE: Partial<Record<PullSourceKey, string>> = { gstr3b: 'GSTR3B', gstr1: 'GSTR1', gstr2a: 'GSTR2A', gstr2b: 'GSTR2B' };
 
+/** A row of the new portal registers: its last good reading, and a failure since. */
+function fromFiled(r: { status: string | null; updated_at: string | null; pulled_at: string | null }): Got {
+  const failed = /^PULL FAILED/i.test(r.status || '');
+  if (!r.pulled_at) return { state: failed ? 'failed' : 'missing', pulledAt: null, triedAt: r.updated_at, note: failed ? r.status : null };
+  return { state: 'saved', pulledAt: r.pulled_at, triedAt: failed ? r.updated_at : null, note: failed ? r.status : null };
+}
+
 /** The last pull of each (client, period) of a source. Keys: `${clientId}|${period}`. */
 async function loadSource(key: PullSourceKey, clientIds: string[], periods: string[]): Promise<Map<string, Got>> {
   const out = new Map<string, Got>();

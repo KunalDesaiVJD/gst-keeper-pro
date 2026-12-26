@@ -386,7 +386,7 @@ ok(eq(c3.utilised, { igst: 10, cgst: 200, sgst: 200 }) && eq(c3.drc, { igst: 0, 
       classifyLedgerRows: () => ({ utilised: null, drc: { igst: 0, cgst: 0, sgst: 0 } }),
       ledgerSaysNoRecords: () => false, shownPeriod: () => '01/09/2026 - 30/09/2026', debugPanel: () => {}, banner: () => {},
       sleep: async () => {}, inr: (n) => String(n), setJob: async () => {}, chainOrStop: async () => {}, proceedToLiabilityLedger: async () => {},
-      headerGstin: () => shown,
+      headerGstin: () => shown, otherLogin: async () => '',
       stopForIdentity: async (job, cur, progress, message) => { stopped.push(message); return 'stopped'; },
       GSTKdb: {
         recordRecoPull: async (x) => { saved.push(x); return { ok: true }; },

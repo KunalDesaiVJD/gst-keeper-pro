@@ -78,6 +78,8 @@ const SECTIONS_2A: Record<string, SectionSpec> = {
   cdnr: { section: 'CDNR', amendment: false },
   cdna: { section: 'CDNRA', amendment: true },
   cdnra: { section: 'CDNRA', amendment: true },
+  isd: { section: 'ISD', amendment: false },
+  isda: { section: 'ISDA', amendment: true },
 };
 
 /** A supplier wrapper with its document list, or a bare document (imports). */

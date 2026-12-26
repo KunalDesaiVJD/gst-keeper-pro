@@ -252,5 +252,20 @@ const cx = vm.createContext({ $$: () => [{ querySelectorAll: () => grid }] });
 vm.runInContext(fnOf('readLedgerRows') + '\nthis.r = readLedgerRows();', cx);
 ok(cx.r.length === 1 && cx.r[0].igst === 10 && cx.r[0].cgst === 0 && cx.r[0].cess === 3 && cx.r[0].balance === 13 && cx.r[0].ref === 'AC240726000001A' && cx.r.unread === 1, 'credit ledger: dashes, cess and balance read; a row not understood is counted', cx.r);
 
+// ── Another client logged in, in the same browser, while a pull ran ─────────
+const OTHER = '24ZZZZZ9999Z1Z5';
+const own3b = (g) => json({ status: 1, data: { gstin: g, x: 1 } });
+await pull('gstr3b_pull', RET, two(() => own3b(OTHER), FIL));
+ok(filed().length === 1 && !('summary' in filed()[0]) && st().includes('logged in as ' + OTHER), "3B carrying another GSTIN: not saved, said", filed());
+await pull('gstr3b_pull', RET, two(() => own3b(client.creds.gstin), FIL));
+ok(st() === 'Filed' && filed()[0].summary.x === 1, '3B carrying its own GSTIN: saved', filed());
+await pull('liabilityledger', LIAB, async (u) => (/gstr3b\/summary/.test(u) ? own3b(OTHER) : json({ tr: [] })));
+ok(door().length === 1 && door()[0].p_rows === null && door()[0].p_error.includes(OTHER), 'a ledger read in another login: the rows held stay', door());
+const TWOA = (g) => async (u) => (/gstr3b\/summary/.test(u) ? own3b(g) : /ctin\?/.test(u) ? json(/section_name=B2B$/.test(u) ? { cpty: [{ stin: '24SSSSS1111S1Z5', cname: 'S' }] } : { status: 0, error: { message: 'No Data Found' } }) : json({ b2b: [{ ctin: '24SSSSS1111S1Z5', inv: [{ inum: '1' }] }] }));
+await pull('gstr2a_pull', RET, TWOA(OTHER));
+ok(filed().length === 1 && !('summary' in filed()[0]) && /^PULL FAILED: .*another client/.test(st()), 'a GSTR-2A names no GSTIN: the login is asked, and it is not saved', filed());
+await pull('gstr2a_pull', RET, TWOA(client.creds.gstin));
+ok(st() === 'Pulled' && filed()[0].summary.b2b.length === 1, 'the same GSTR-2A in the right login: saved', filed());
+
 console.log(fail ? `\n${fail} check(s) FAILED` : '\nall checks passed');
 process.exit(fail ? 1 : 0);

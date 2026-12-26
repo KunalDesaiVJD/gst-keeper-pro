@@ -96,15 +96,19 @@ export const planReturns = async (args: {
   periods: string[];
   sources: Source[];
   refresh: string[];
+  /** The months of one return where they are not `periods` (GSTR3B, GSTR1, …). */
+  periodsOf?: Record<string, string[]>;
 }): Promise<PullPlan> => {
+  const monthsOf = (src: Source, all: string[]) => valid(args.periodsOf?.[src.returnType] ?? all);
   const ids = [args.selectedClientId, ...(args.clientIds ?? []).filter((id) => id !== args.selectedClientId)];
   const periods = valid(args.periods);
   const names = ids.length > 1 ? await clientNames(ids) : new Map<string, string>();
   const jobs: PullJob[] = [];
   for (const src of args.sources) {
-    const have = await heldInFull(ids, periods, src.returnType);
+    const wanted = monthsOf(src, periods);
+    const have = await heldInFull(ids, wanted, src.returnType);
     for (const id of ids) {
-      const missing = periods.filter((p) => !have.get(id)?.has(p));
+      const missing = wanted.filter((p) => !have.get(id)?.has(p));
       if (!missing.length) continue;
       const who = id === args.selectedClientId ? '' : `${names.get(id) ?? 'another GSTIN of the PAN'}: `;
       jobs.push({
@@ -120,11 +124,20 @@ export const planReturns = async (args: {
     const note = await againNote(ids, periods, args.sources, names, args.selectedClientId);
     return { jobs, ...(note ? { note } : {}) };
   }
-  const refresh = valid(args.refresh);
   return {
-    jobs: args.sources.map((src) => ({ mode: src.mode, periods: refresh, label: `${src.label} of ${ranges(refresh)}` })),
+    jobs: args.sources.map((src) => { const again = monthsOf(src, args.refresh); return { mode: src.mode, periods: again, label: `${src.label} of ${ranges(again)}` }; }),
     note: 'Everything this report reads was pulled; pulling the selected months again.',
   };
+};
+
+/** GSTR-3B vs GSTR-1: a quarterly filer's one GSTR-3B of the quarter and its three GSTR-1 / IFF months; else each month's own. */
+export const planGstr3bVsGstr1 = async ({ clientId, periods }: { clientId: string; periods: string[] }): Promise<PullPlan> => {
+  const { returnScope } = await import('@/utils/gstr1Outward');
+  const scopes = await Promise.all(valid(periods).map((p) => returnScope(clientId, p)));
+  return planReturns({
+    selectedClientId: clientId, periods, sources: [SRC.gstr3b, SRC.gstr1], refresh: periods,
+    periodsOf: { GSTR3B: scopes.map((s) => s.period3b), GSTR1: scopes.flatMap((s) => s.months) },
+  });
 };
 
 /** The other GSTINs of the selected client's PAN (characters 3 to 12 of the GSTIN). */

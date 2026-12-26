@@ -666,6 +666,12 @@
   // the dashboard for the next period). Only once every period is done does
   // this fall through to the next client (log out first), or finish.
   async function advance(job) {
+    // 0.21.13: another client's login was found while saving: this client's remaining months are not read from it.
+    if (job && job.otherLogin && job.clients && job.clients[job.idx || 0]) {
+      const why = job.otherLogin;
+      delete job.otherLogin;
+      if ((await stopForIdentity(job, job.clients[job.idx || 0], '', why)) === 'stopped') return;
+    }
     // 0.21.3: a GSTR-1 filed JSON Pull ended by its login (the session kept dropping, a refused
     // password) says so for every month it had not saved, then ends for this client.
     if (job && job.mode === 'gstr1_json_pull' && job.g1j && job.clients && job.clients[job.idx || 0]) {
@@ -4000,8 +4006,53 @@
     if (job) job.pqFail = area.replace(/_/g, ' ') + (period && period !== 'all' ? ' ' + period : '') + ': ' + why;
     try { await GSTKdb.recordPullFailure(area, cur.clientId, period, why); } catch (e) { /* a note only: nothing was overwritten */ }
   }
+  // ── 0.21.13: whose login is it now? ──
+  // The portal keeps one login per browser. Another client logged in, in this
+  // browser, while a pull runs makes the portal answer with that client's
+  // figures (18, 21 and 25 Dec 2026: four clients were saved with another's
+  // returns). So the login is read from the portal at the moment of each save.
+  // The GSTIN inside figures is proof by itself; a GSTR-2A, a ledger or a file
+  // read in sections names none, and is asked for by a call that does.
+  function gstinInside(patchObj) {
+    for (const o of [patchObj && patchObj.summary, patchObj && patchObj.full_json]) {
+      const g = String((o && (o.gstin || (o.data && o.data.gstin))) || '').trim().toUpperCase();
+      if (/^[0-9]{2}[0-9A-Z]{13}$/.test(g)) return g;
+    }
+    return '';
+  }
+  async function sessionGstinNow() {
+    if (/(^|\.)services\.gst\.gov\.in$/.test(location.hostname)) return readSessionGstin();
+    if (/(^|\.)return\.gst\.gov\.in$/.test(location.hostname)) {
+      // The GSTR-3B summary carries the GSTIN of the login: the last months, until one answers.
+      const d = new Date();
+      for (let back = 1; back <= 4; back++) {
+        const m = new Date(d.getFullYear(), d.getMonth() - back, 1);
+        try {
+          const r = await withTimeout(fetch('https://return.gst.gov.in/returns/auth/api/gstr3b/summary?rtn_prd=' + String(m.getMonth() + 1).padStart(2, '0') + m.getFullYear(), { credentials: 'include' }), 10000, 'gstr3b/summary');
+          const j = r && r.ok ? await r.json() : null;
+          const g = String((j && j.data && j.data.gstin) || '').trim().toUpperCase();
+          if (/^[0-9]{2}[0-9A-Z]{13}$/.test(g)) return g;
+        } catch (e) { /* the next month */ }
+      }
+    }
+    return headerGstin();
+  }
+  // '' when the login is this client's (or cannot be told), else why nothing
+  // may be saved; the job then ends for this client (advance).
+  async function otherLogin(job, cur, patchObj, ask) {
+    const expected = String((cur.creds && cur.creds.gstin) || '').trim().toUpperCase();
+    if (!/^[0-9]{2}[0-9A-Z]{13}$/.test(expected)) return '';
+    const inside = patchObj ? gstinInside(patchObj) : '';
+    const found = inside && inside !== expected ? inside : ask ? await sessionGstinNow() : inside;
+    if (!found || found === expected) return '';
+    const why = 'the GST portal is logged in as ' + found + ', not ' + expected + ': another client was logged in, in this browser, while the pull ran. Nothing of it was saved for this client; pull again.';
+    if (job) { job.otherLogin = why; job.pqFail = why; }
+    return why;
+  }
   // Runs a save. '' when saved, else what the database said (noted as above).
   async function savePullRows(job, cur, area, period, save) {
+    const other = await otherLogin(job, cur, null, true);
+    if (other) { await notePullFailure(job, cur, area, period, other); return other; }
     try { await save(); return ''; } catch (e) {
       const why = 'read, but not saved: ' + ((e && e.message) || 'unknown error');
       await notePullFailure(job, cur, area, period, why);
@@ -4010,6 +4061,12 @@
   }
   // The same for a gst_filed_returns row: '' when saved, else the reason, and the job fails.
   async function saveFiledReturn(job, cur, returnType, patchObj) {
+    const figures = patchObj && (patchObj.summary || patchObj.full_json);
+    const other = figures ? await otherLogin(job, cur, patchObj, returnType === 'GSTR2A' || returnType === 'GSTR1') : '';
+    if (other) {
+      try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, returnType, { status: ('PULL FAILED: ' + other).slice(0, 500), updated_at: new Date().toISOString() }); } catch (e) { /* the job says it */ }
+      return other;
+    }
     try { await GSTKdb.upsertFiledReturn(cur.clientId, job.period, returnType, patchObj); return ''; } catch (e) {
       const why = (e && e.message) || 'unknown error';
       if (job) job.pqFail = returnType + ' ' + job.period + ': read, but not saved: ' + why;
@@ -6482,6 +6539,8 @@
       await advance(job);
       return;
     }
+    const other9 = await otherLogin(job, cur, null, true);
+    if (other9) { banner(other9 + progress, '#dc2626'); await failGstr9(other9); await sleep(2500); await advance(job); return; }
     const base = { arn, filed_date: filedOn ? ddmmyyyyToIso(String(filedOn).replace(/-/g, '/')) : null, status, updated_at: new Date().toISOString(), pulled_at: new Date().toISOString() };
     try {
       if (calc) {
@@ -7059,6 +7118,8 @@
       await advance(job);
       return;
     }
+    const other8a = await otherLogin(job, cur, null, true);
+    if (other8a) { banner(other8a + progress, '#dc2626'); await fail8a('PULL FAILED: ' + other8a); await sleep(2000); await advance(job); return; }
     const kb = Math.max(1, Math.round(files.reduce((n, f) => n + f.dataUrl.length, 0) * 3 / 4 / 1024));
     try {
       await GSTKdb.upsertFiledReturn(cur.clientId, job.period, 'GSTR9_8A', {
@@ -7436,6 +7497,9 @@
     const AMENDMENTS = [
       { key: 'b2ba', names: ['B2BA'], field: 'inv', what: 'amended invoices' },
       { key: 'cdna', names: ['CDNA', 'CDNRA'], field: 'nt', what: 'amended notes' },
+      // 0.21.13: ISD credits, by the published 2A layout; not confirmed live, so a failed read stays "not compared".
+      { key: 'isd', names: ['ISD'], field: 'doclist', what: 'ISD credits' },
+      { key: 'isda', names: ['ISDA'], field: 'doclist', what: 'amended ISD credits' },
     ];
     const amendedWords = [];
     let amendedCount = 0;
@@ -8039,6 +8103,8 @@
     } catch (e) { return { failed: true, why: 'the file could not be downloaded or opened (' + ((e && e.message) || 'unknown') + ')' }; }
     if (!json) return { failed: true, why: 'the portal gave an empty file' };
     if (json.fp && String(json.fp) !== rtnPrd) return { failed: true, why: 'the portal gave the file of ' + json.fp + ', not ' + rtnPrd };
+    const other = await otherLogin(null, cur, { full_json: json }, false);
+    if (other) return { failed: true, why: other };
     // 0.21.13: Filed, the ARN and the date come from the form details, never from the file alone.
     const form = await formDetailsOf(rtnPrd, 'GSTR1');
     const now = new Date().toISOString();
@@ -8660,6 +8726,8 @@
         summary: summary || null,
         sections: check.sections,
       };
+      const other1a = await otherLogin(job, cur, { full_json: json }, true);
+      if (other1a) throw new Error(other1a);
       const head = await g1aHead(cur, job.period);
       const patch = {
         full_json: json, full_json_pulled_at: now, updated_at: now, pulled_at: now,
@@ -11679,6 +11747,8 @@
     }
     if (acc.notUnderstood.length) await npNote(cur, kind, 'read ' + acc.rows.length + ' rows; not understood: ' + acc.notUnderstood.map((n) => n.url + ' ' + n.shape).join(' | '));
     if (!v.ok && (await npEarlierGood(cur, kind.rt, period))) throw npErr('only partly read: ' + v.short.join('; '));
+    const other = await otherLogin(job, cur, null, true);
+    if (other) throw npErr(other);
     const now = new Date().toISOString();
     const summary = {
       rows: acc.rows,
