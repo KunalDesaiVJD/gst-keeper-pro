@@ -66,6 +66,22 @@ const y2 = C.computeCarpetYear({ periods: [per('04', ['04'], '04/2025', 1000, 70
 eq('held excess', y2.held42.c, 200);
 eq('no payable', y2.payable42.c, 0);
 
+// 4b. A later catch-up settles earlier shorts (26 Dec 2026): Apr and May short 500 each, June reverses 1,700 against 500.
+const c1 = C.computeCarpetYear({
+  periods: [per('04', ['04'], '04/2025', 1000, 0), per('05', ['05'], '05/2025', 1000, 0), { ...per('06', ['06'], '06/2025', 1000, 1700), filedOn: '2025-08-01' }, per('07', ['07'], '07/2025', 1000, 300)],
+  postingPeriod: '09/2026',
+});
+eq('April settled by June', c1.periods[0].settled42.c, 500);
+eq('no tax payable', c1.payable42.c, 0);
+eq('7C is the reversal once', c1.t7C.c, 2000);
+eq('July covered by the rest', c1.periods[3].covered42.c, 200);
+eq('nothing held', c1.held42.c, 0);
+eq('April interest days: 20 May to the filing on 1 Aug 2025', c1.periods[0].interestDays, 73);
+eq('interest CGST of both months', c1.interest.c, 18 + 10.36);
+const c2 = C.computeCarpetYear({ periods: [per('04', ['04'], '04/2025', 1000, 0), per('05', ['05'], '05/2025', 1000, 700)], postingPeriod: '09/2026' });
+eq('part settled: the rest stays payable', c2.payable42.c, 300);
+eq('two interest lines', c2.interestLines.length, 2);
+
 // 5. Completion working: credit 1,00,000 (CGST), ratio 52.94%, 52,940 reversed and reported in 7E.
 const year = (carpetIn7E) => ({
   financialYear: '2024-25', isBuYear: false,

@@ -33,6 +33,8 @@ export interface InterestLine {
   interest: Tax;
   /** No interest: the credit was not utilised (rule 88B(3)) — days 0. */
   notUtilised?: boolean;
+  /** Settled by a later GSTR-3B of the year: runs to that return's filing date, not to the date entered. */
+  settled?: boolean;
   /** The interest was typed over (write-offs): the formula is shown, the typed figure counts. */
   typed?: boolean;
 }

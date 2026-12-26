@@ -1015,6 +1015,12 @@ interest/FD income is Non-GST (5F).
     its yearly true-up settles it. The Rule 43 part read as reversed is never
     more than the period's carpet reversal (a month that reversed nothing has
     nil in both parts, so Short is never above Due).
+    **A later catch-up settles earlier months (Kunal, 26 Dec 2026; replaces
+    "never backwards" of A11).** A period's excess first settles the same
+    FY's earlier shorts, oldest first, then is carried forward. The settled
+    tax is in 7C / 7D once (as reversed) and out of Payables; its interest
+    runs from the short period's due date to the day the settling GSTR-3B was
+    filed (its due date when not known). Never across a year.
 
 ## 7. Portal fetch (browser extension)
 
