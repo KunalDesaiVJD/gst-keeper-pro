@@ -83,7 +83,7 @@ const BuilderCarpetCard: React.FC = () => {
       render: (r) => <FigLink to={portal3bMonth(r.m, 'itc4aTotal', head)}>{fmtMoney(r.p.itc[head])}</FigLink>,
     },
     displayCol<Row>('rev4b2', 'Less 4B(2)', (r) => r.p.rev4B2[head], { group: 'Credit', width: 100 }),
-    taxCell('cg', 'Capital goods', 'Credit', (r) => r.p.cg, 'Capital goods credit inside 4A: Rule 43\u2019s, out of C2 (spread from the Purchases tags; type to override)'),
+    taxCell('cg', 'Capital goods', 'Credit', (r) => r.p.cg, 'Capital goods credit inside 4A: Rule 43\u2019s, out of C2 (assets on the capital goods register, in their invoice month; type to override). Credit not on the register stays in C2'),
     taxCell('t2', 'T2 residential only', 'Credit', (r) => r.p.t2, 'Credit used only for the residential (exempt) units: reversed in full'),
     taxCell('t3', 'T3 s.17(5) / other in 4B(1)', 'Credit', (r) => r.p.t3, 'Blocked credit u/s 17(5) and any other reversal inside this 4(B)(1) that is not the carpet reversal (7E); the rest of 4(B)(1) is read as the carpet reversal'),
     taxCell('t4', 'T4 commercial only', 'Credit', (r) => r.p.t4, 'Credit used only for the commercial (taxable) units, the FSI commercial leg or a unit let out: kept in full'),
@@ -104,7 +104,7 @@ const BuilderCarpetCard: React.FC = () => {
     },
     displayCol<Row>('rev', 'Carpet reversed', (r) => r.c.reversed[head], { group: 'In the GSTR-3B', width: 108, title: () => '4(B)(1) less T3 and the completion working posted in this period' }),
     taxCell('reversed', 'of it R42', 'In the GSTR-3B', (r) => r.c.reversed42, 'The Rule 42 part reversed: carpet reversed less the Rule 43 part (type to override)'),
-    taxCell('reversed43', 'of it R43', 'In the GSTR-3B', (r) => r.c.reversed43, 'The Rule 43 part reversed: E ÷ F × capital goods credit, as ITC Summary reverses it upfront (type to override)'),
+    taxCell('reversed43', 'of it R43', 'In the GSTR-3B', (r) => r.c.reversed43, 'The Rule 43 part reversed: E ÷ F × capital goods credit, as ITC Summary reverses it upfront, never more than the carpet reversal of the period (type to override)'),
     displayCol<Row>('cov', 'Covered by earlier excess', (r) => r.c.covered42[head] + r.c.covered43[head], { group: 'Settle', width: 112 }),
     displayCol<Row>('pay', 'Short → Payables', (r) => r.c.payable42[head] + r.c.payable43[head], {
       group: 'Settle', width: 112, tone: (r) => (r.c.payable42[head] + r.c.payable43[head] > 0.5 ? 'warn' : undefined),

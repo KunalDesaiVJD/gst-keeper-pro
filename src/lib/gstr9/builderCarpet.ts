@@ -14,15 +14,23 @@
 //   due 42 = E ÷ F × C2 + T2          (C2 from the Rule 42 chain: T − T1 − T2 − T3 − T4)
 //   due 43 = Te at E ÷ F               (the Rule 43 register, run at the carpet ratio)
 //   reversed = 4(B)(1) as filed − typed other reversals (T3) − the completion working posted then
-//   reversed 43 = typed, else E ÷ F × the capital goods credit (ITC Summary reverses it upfront)
+//   reversed 43 = typed, else E ÷ F × the capital goods credit (ITC Summary reverses it upfront),
+//                 never more than the period's carpet reversal (nil reversed = nil in both parts)
 //   reversed 42 = typed, else reversed − reversed 43
+// Capital goods leave C2 only when they are on the capital goods register, in the month of their
+// invoice (carpetCgByMonth): Rule 43 then takes them. Credit not on the register stays in C2 and is
+// reversed at E ÷ F in its month, as the GSTR-3B does; it is never spread over the year, because
+// this working has no yearly true-up to put a wrong month right (26 Dec 2026).
 // Positions (Kunal, 18 Dec 2026, plan A1, A3, A11): an excess reversed in a period covers a
 // later period's short in the same FY (never backwards, never across a year); what is short
 // after that is payable with interest u/s 50 from the period's due date (Rule 88B: none when
 // marked not utilised); what is left over is held for the completion working, never re-credited
 // in a year before completion. GSTR-9 7C = reversed 42 + payable 42, 7D = reversed 43 + payable 43.
 
-import type { MonthKey, Tax } from './types';
+import { FY_MONTHS, type MonthKey, type Tax } from './types';
+import type { CapitalGoodsAsset } from './capitalGoods';
+import { periodOf } from './rule42';
+import { useClassOn } from './rule43';
 import { hasTax, interestLine, resolveInterestTo, type InterestLine } from './interest50';
 
 export type CarpetScheme = 'NEW_REP' | 'TRANSITIONED_REP' | 'OLD_RATES' | 'RREP' | 'COMMERCIAL';
@@ -138,6 +146,20 @@ export const lastDayOf = (period: string): string => {
   return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 };
 
+/**
+ * The capital goods credit Rule 43 takes out of the common credit, by month: the register's assets
+ * with credit taken, in the month of their invoice. An asset for the residential units only stays in C2
+ * (tag its credit T2 to reverse it in full); one for the commercial units only comes out and has no Te.
+ */
+export function carpetCgByMonth(assets: CapitalGoodsAsset[], financialYear: string): Record<MonthKey, Tax> {
+  return Object.fromEntries(FY_MONTHS.map((m) => {
+    const [mm, yyyy] = periodOf(financialYear, m).split('/');
+    const inMonth = assets.filter((a) => a.itcRoute === 'normal' && (a.invoiceDate ?? '').startsWith(`${yyyy}-${mm}`)
+      && useClassOn(a, lastDayOf(`${mm}/${yyyy}`)) !== 'exempt_or_non_business');
+    return [m, round(add(...inMonth.map((a) => T(n0(a.itc.i), n0(a.itc.c), n0(a.itc.s), n0(a.itc.x)))))];
+  })) as Record<MonthKey, Tax>;
+}
+
 // ─── The year ───────────────────────────────────────────────────────────────
 
 export interface CarpetPeriodIn {
@@ -206,8 +228,12 @@ const dueOf = (period: string, quarterly: boolean): number => {
   return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
 };
 
-export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource; interestTo?: string | null }): CarpetYear {
+export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource; interestTo?: string | null; cgNotOnRegister?: Tax }): CarpetYear {
   const warnings: string[] = [];
+  const offReg = pos(input.cgNotOnRegister ?? T());
+  if (HEADS.some((h) => offReg[h] > 0.5)) {
+    warnings.push(`Capital goods credit on Purchases that is not on the capital goods register (IGST ${offReg.i.toFixed(2)}, CGST ${offReg.c.toFixed(2)}, SGST ${offReg.s.toFixed(2)}): it stays in the common credit, so it is reversed at the carpet ratio in full in its month, as the GSTR-3B does. Add the assets to the register to work them under Rule 43 over 60 months.`);
+  }
   if (input.ratioSource === 'none') warnings.push('No carpet area: add the project areas (Builder › Projects) or the client profile areas; nothing is reversed by carpet until then.');
   if (input.ratioSource === 'profile') warnings.push('Carpet ratio taken from the client profile (one ratio for the whole GSTIN). Add the projects on Builder › Projects so each is apportioned on its own areas.');
   const to = resolveInterestTo(input.interestTo, dueOf(input.postingPeriod, false));
@@ -217,7 +243,7 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
   const periods: CarpetPeriod[] = input.periods.map((p) => {
     const due42 = round(add(scale(pos(p.c2), p.ratio), pos(p.t2)));
     const due43 = round(pos(p.te));
-    const reversed43 = round(p.reversed43Typed ?? scale(pos(p.cg), p.ratio));
+    const reversed43 = round(p.reversed43Typed ?? map(scale(pos(p.cg), p.ratio), (v, h) => Math.min(v, Math.max(0, p.reversed[h]))));
     const reversed42 = round(p.reversed42Typed ?? sub(p.reversed, reversed43));
     const diff42 = round(sub(due42, reversed42));
     const diff43 = round(sub(due43, reversed43));
