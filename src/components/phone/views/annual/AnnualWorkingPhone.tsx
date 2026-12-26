@@ -28,6 +28,7 @@ import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, Tax, ValTax } from '@/lib/gstr9/types';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
+import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '@/lib/gstr9/builderCarpet';
 import { STAGE_TONE } from './AnnualRegisterPhone';
 import { inr, NoteField, PhoneSheet, SheetButtons, ToneBadge, type Tone } from '../phase4Ui';
 
@@ -221,6 +222,33 @@ const ItcAnswerPhone: React.FC = () => {
   );
 };
 
+// ── Duties & Taxes: the carpet area split (builder on Partial ITC only) ──
+const CarpetSplitPhone: React.FC = () => {
+  const { workings: w } = useWorkspace();
+  const c = w.carpet;
+  if (!c || !w.ctx.builderCarpet) return null;
+  const splits = carpetSplits(c.periods, w.carpetRatios);
+  const sqm = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (
+    <>
+      {splits.map((s) => (
+        <ListGroup key={s.label} label={`Carpet area, sq m${splits.length > 1 ? ` · ${s.label}` : ''}`}>
+          {carpetSplitRows([s]).map((r) => {
+            const cell = r.cells[0];
+            return <ListRow key={r.key} title={r.label} sub={cell && r.kind !== 'total' ? `${carpetPct(cell.share)} of the total` : undefined} trailing={cell ? sqm(cell.area) : undefined} />;
+          })}
+          <ListRow title="Reversal share (E ÷ F)" sub={`From: ${CARPET_SOURCE_LABEL[s.ratio.source]}`} trailing={carpetPct(s.ratio.ratio)} />
+        </ListGroup>
+      ))}
+      <KeyValueCard rows={[
+        { label: 'Carpet reversal due', value: inr(sumTax(c.due42) + sumTax(c.due43)) },
+        { label: 'Reversed in 3B 4(B)(1)', value: inr(sumTax(c.reversed42) + sumTax(c.reversed43)) },
+        { label: 'Short, to Payables', value: inr(sumTax(c.payable42) + sumTax(c.payable43)) },
+      ]} />
+    </>
+  );
+};
+
 // ── One step: what it holds and its differences ──────────────────────────
 const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string, string>) => void }> = ({ step, onGo }) => {
   const { docs, workings: w, period } = useWorkspace();
@@ -240,6 +268,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
           ...(sumTax(w.rcm.unpaidItc) > 0.004 ? [{ label: 'Unpaid: ITC next FY, on payment', value: inr(sumTax(w.rcm.unpaidItc)) }] : []),
         ]} />
       ) : null}
+      {step === 'duties' ? <CarpetSplitPhone /> : null}
       {step === 'portal' ? <DeskOnlyNote kind="pull" fact="Seeing what was pulled is fine; a Pull starts only on the desktop." /> : null}
       <ListGroup label={`Differences · ${lines.length}`}>
         {lines.length ? lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)

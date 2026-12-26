@@ -40,6 +40,7 @@ import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGo
 import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
 import { coveredByQuarter } from '../qrmpQuarters';
 import { fmtDay, type InterestLine } from '../interest50';
+import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '../builderCarpet';
 import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
@@ -609,6 +610,38 @@ function adjustmentBlock(c: Ctx, p: PaperBuilder, title: string, rows: Adjustmen
   t.total(grand[0], ...taxCells(grand[1], heads));
 }
 
+/** Builder on Partial ITC only: the carpet area split and the reversal it gives, period by period. */
+function carpetBlock(c: Ctx, p: PaperBuilder): void {
+  const { w, heads } = c;
+  if (!w.carpet) return;
+  const splits = carpetSplits(w.carpet.periods, w.carpetRatios);
+  p.h2('CARPET AREA — RESIDENTIAL AND COMMERCIAL (PARTIAL ITC)');
+  const a = p.table([['CARPET AREA', ...splits.flatMap((s) => (splits.length > 1 ? [`${s.label.toUpperCase()}: SQ M`, 'SHARE'] : ['SQ M', 'SHARE']))]], { keyCols: 1 });
+  carpetSplitRows(splits).forEach((r) => {
+    if (r.kind === 'project') { a.band(r.label.toUpperCase()); return; }
+    const cells = r.cells.flatMap((x) => (x ? [x.area, carpetPct(x.share)] : [null, null]));
+    if (r.kind === 'total') a.sub(r.label.toUpperCase(), ...cells);
+    else a.data(r.label.toUpperCase(), ...cells);
+  });
+  a.total('REVERSAL SHARE (E ÷ F)', ...splits.flatMap((s) => [s.ratio.e, carpetPct(s.ratio.ratio)]));
+  p.note(`Areas from: ${[...new Set(splits.map((s) => CARPET_SOURCE_LABEL[s.ratio.source]))].join(', ')}. E = residential carpet + commercial kept to sell after completion; F = total carpet (Rule 42(1) and 43(1) provisos).`);
+  p.h2('REVERSAL BY CARPET AREA (RULE 42 + 43)');
+  const groups = ['COMMON CREDIT (C2)', 'DUE', 'REVERSED IN 3B 4(B)(1)', 'SHORT TO PAYABLES'];
+  const n = heads.length;
+  const t = p.table([
+    [{ v: 'PERIOD', rowSpan: 2 }, { v: 'E ÷ F', rowSpan: 2 }, ...groups.map((g) => ({ v: g, span: n, align: 'center' as const }))],
+    [null, null, ...groups.flatMap(() => headRow(heads))],
+  ], { keyCols: 1, groups: groupCols(groups.length, n, 0).map((g) => g.map((x) => x + 1)) });
+  w.carpet.periods.forEach((x) => t.data(
+    x.label, carpetPct(x.ratio), ...taxCells(x.c2, heads), ...taxCells(addT(x.due42, x.due43), heads),
+    ...taxCells(addT(x.reversed42, x.reversed43), heads), ...taxCells(addT(x.payable42, x.payable43), heads),
+  ));
+  const Y = w.carpet;
+  t.total('TOTAL', null, ...taxCells(addT(...Y.periods.map((x) => x.c2)), heads), ...taxCells(addT(Y.due42, Y.due43), heads),
+    ...taxCells(addT(Y.reversed42, Y.reversed43), heads), ...taxCells(addT(Y.payable42, Y.payable43), heads));
+  p.note('Due = common credit × E ÷ F, plus credit for residential units only and Rule 43. An excess settles the year’s other short months, so Short is what is left after that.');
+}
+
 /**
  * The rate-wise breakup of the months entered rate by rate (Duties & Taxes),
  * one line per month, side, rate and supply. Months typed directly are not
@@ -751,6 +784,7 @@ function dti(c: Ctx): WorkingPaper {
   t.total(lbl('NET', 1 + 6 * n), ...taxCells(w.dti.net, heads));
   t.data(lbl('AS PER P&L (PL-INPUT NET ITC)', 1 + 6 * n), ...taxCells(w.dti.asPerPl, heads));
   t.sub(lbl('DIFF (P&L - NET)', 1 + 6 * n), ...taxCells(w.dti.plDiff, heads), ...pad(2), just('purchases.dt'));
+  carpetBlock(c, p);
   adjustmentBlock(c, p, 'OTHER ADJUSTMENTS IN DR SIDE', docs.duties_input.adjustments, w.dti.adjustments, 'REASON OF ADJ.', ['TOTAL DR', w.dti.totalDr]);
   rateWiseBlock(c, p, 'RATE-WISE BREAKUP OF BOOKS FIGURES', [
     ['Purchase', (m) => docs.duties_input.months[m].rateWise?.purchase],
