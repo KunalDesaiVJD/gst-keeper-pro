@@ -69,7 +69,7 @@ const CarpetSplitBox: React.FC = () => {
       <div className="min-w-[16rem] flex-1 space-y-1 text-xs text-muted-foreground">
         <p>
           <span className="font-medium text-foreground">Carpet area: due = common credit × reversal share.</span>{' '}
-          Common credit is the month&rsquo;s 4A less 4B(2), without blocked credit and credit for commercial units only. Hover a due figure to see its own working.
+          Common credit is the month&rsquo;s 4A of the as-filed GSTR-3B, RCM credit included, less 4B(2), without blocked credit and credit for commercial units only. Hover a due figure to see its own working.
         </p>
         <p className={cn(none && 'font-medium text-warning')}>
           {none ? 'No carpet area is entered: add it on Builder › Projects or the client profile.' : `Areas from: ${sources}.`}

@@ -249,8 +249,13 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           title: (r, h) => {
             const p = carpetByMonth.get(r.id);
             if (!p || !(p.due42[h] || p.due43[h])) return undefined;
+            // 4A(2) + 4A(3) of the period: in the common credit, though this grid's books columns leave RCM out.
+            const rcm = p.months.reduce((a, m) => {
+              const pm = docs.portal.months[m];
+              return a + pm.itc4aTotal[h] - pm.itc4b1[h] - pm.itc4b2[h] - pm.itcExclRcm[h];
+            }, 0);
             return [
-              `Common credit ${fmtMoney(p.c2[h])} × ${carpetPct(p.ratio)}`,
+              `Common credit ${fmtMoney(p.c2[h])}${rcm > 0.004 ? ` (4A includes RCM ITC ${fmtMoney(rcm)})` : ''} × ${carpetPct(p.ratio)}`,
               p.t2[h] ? ` + residential only ${fmtMoney(p.t2[h])}` : '',
               p.due43[h] ? ` + Rule 43 ${fmtMoney(p.due43[h])}` : '',
               ` = ${fmtMoney(p.due42[h] + p.due43[h])}`,
