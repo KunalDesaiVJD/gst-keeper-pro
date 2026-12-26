@@ -7,7 +7,7 @@
 // was filed when that is earlier and on record.
 import type { AnnexureRow, FiledReturn, HeadAmounts, PortalData, RecipeContext, RecipeResult, SourceRef } from '../types';
 import { itcCutoffDate } from '@/components/gstr9/notice/cutoff';
-import { addHeads, docSign, mapHeads, zeroHeads, isNotFiledStatus } from '../portal';
+import { addHeads, amendedChanges2b, docSign, mapHeads, zeroHeads, isNotFiledStatus } from '../portal';
 import { dateLabel, fyMarch, fyOfDate, periodIndex, periodLabel, PERIOD_SOURCE_WORDS } from '../periods';
 import {
   activeHeads, buildHeads, cellState, fetchPlan, fmtHeadsWords, headCells, headColumns, inputsOf, line, lookup, missingWords,
@@ -34,6 +34,10 @@ export function gstr9FiledOn(data: PortalData, fy: string): { date: string; ref:
   return null;
 }
 
+/** One document (or one amended group) taken as claimed in the month's GSTR-3B. */
+interface Claim { ctin: string | null; name: string | null; date: string | null; rev: boolean; words: string; tax: HeadAmounts }
+const r2b = (l: ReturnType<typeof lookup>, p: string): unknown => l.filed('GSTR2B', p)?.summary;
+
 export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
   const title = 'ITC after the s.16(4) time limit';
   if (!ctx.period.periods.length) return needsPeriod(ctx, title);
@@ -42,7 +46,7 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
   const rows: AnnexureRow[] = [];
   const missing: string[] = [];
   let barred = zeroHeads();
-  let checked = 0, docsChecked = 0, withheld = 0;
+  let checked = 0, docsChecked = 0, withheld = 0, amendUnstated = 0, amendMixed = 0;
   const g9Used = new Map<string, string | null>();
   const bodies: { cells: AnnexureRow['cells']; tax: HeadAmounts; refs: SourceRef[] }[] = [];
   // A QRMP quarter: its GSTR-3B (and GSTR-2B) at the last month; GSTR-2A, monthly, over its three months.
@@ -68,7 +72,18 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
       })
       // GSTR-2A credit notes (extension 0.14.0) reduce credit; only invoices and debit notes are claims.
       : bMonths.flatMap((m) => l.g2a(m)!).filter((d) => d.type !== 'CN');
-    for (const d of docs) {
+    const amended = basis === 'GSTR2B' ? amendedChanges2b(r2b(l, p), p) : { changes: [], unstated: 0 };
+    amendUnstated += amended.unstated;
+    const claims: Claim[] = [
+      ...docs.map((d) => ({ ctin: d.ctin, name: d.name, date: d.date, rev: d.rev, words: `${d.type === 'DN' ? 'Debit note ' : ''}${d.number ?? '—'}`, tax: mapHeads(d.tax, (v) => v * docSign(d)) })),
+      // Only what the amendment adds, at the original's own date (the latest, when the group holds several years: the later last date).
+      ...amended.changes.map((c) => {
+        const dates = [...c.dates].sort();
+        if (new Set(dates.map(fyOfDate)).size > 1) amendMixed += 1;
+        return { ctin: c.ctin, name: c.name, date: dates[dates.length - 1] ?? null, rev: c.rev, words: `Amended ${c.type === 'DN' ? 'debit note' : 'invoice'}, added credit: ${c.numbers.slice(0, 4).join(', ')}${c.numbers.length > 4 ? ` and ${c.numbers.length - 4} more` : ''}`, tax: c.tax };
+      }),
+    ];
+    for (const d of claims) {
       if (!d.date) continue;
       docsChecked += 1;
       const fy = fyOfDate(d.date);
@@ -77,11 +92,11 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
       if (!g9Used.has(fy)) g9Used.set(fy, g9?.date ?? null);
       if (g9 && g9.date < last) last = g9.date;
       if (filed <= last) continue;
-      const tax = mapHeads(d.tax, (v) => v * docSign(d));
+      const tax = d.tax;
       barred = addHeads(barred, tax);
       bodies.push({
         cells: {
-          ctin: d.ctin ?? '—', name: d.name ?? '—', doc: `${d.type === 'DN' ? 'Debit note ' : ''}${d.number ?? '—'}${d.rev ? ' (reverse charge)' : ''}`,
+          ctin: d.ctin ?? '—', name: d.name ?? '—', doc: `${d.words}${d.rev ? ' (reverse charge)' : ''}`,
           date: dateLabel(d.date), fy: `FY ${fy}`, last: `${dateLabel(last)}${g9 && g9.date === last ? ' (GSTR-9 filed)' : ''}`,
           month: periodLabel(p), filed: dateLabel(filed),
         },
@@ -121,6 +136,10 @@ export function itc164(ctx: RecipeContext, data: PortalData): RecipeResult {
       notes: [
         'Assumption: the credit for a document is claimed in the GSTR-3B of the month whose GSTR-2B (GSTR-2A before January 2022) shows it, on the day that return was filed.',
         'Last date: 30 November after the document’s financial year (FY 2017-18 to 2020-21: 30 November 2021 under s.16(5)), or the day that year’s GSTR-9 was filed if earlier.',
+        'An amended invoice or debit note in GSTR-2B counts only the credit it adds, at the original document’s date.',
+        ...(amendMixed ? [`${amendMixed} amended group(s) hold originals of more than one financial year; the later year’s last date is used, as GSTR-2B does not split the change.`] : []),
+        ...(amendUnstated ? [`${amendUnstated} amended document(s) are not counted: GSTR-2B does not state what they change.`] : []),
+        ...(m2a.length ? ['Amended documents of GSTR-2A (before January 2022) are not counted: GSTR-2A gives the revised value, not the change.'] : []),
         ...(withheld ? [`${withheld} document(s) GSTR-2B already shows as not available for this reason are left out.`] : []),
         ...([...g9Used.values()].some((d) => !d) ? ['GSTR-9 filing dates not on record for some years: 30 November is used.'] : []),
       ],

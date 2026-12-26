@@ -20,6 +20,8 @@ import { useLiveChanges } from '@/lib/live/useLive';
 import { touched } from '@/lib/liveTouched';
 import { GSTR3B_DRAFT_TABLES, GSTR3B_GATE_TABLES, GSTR3B_LIVE_GAP_MS } from '@/lib/gstr3bLive';
 import { GatePartCard } from './TwoBPhone';
+import { TwobPortalCheckPhone } from '@/components/reco/TwobPortalCheckCard';
+import { useTwobPortalCheck } from '@/lib/useTwobPortalCheck';
 
 interface PushRow { id: string; version_number: number; action_at: string; status: string | null; summary: string | null }
 const t3 = (h: { igst: number; cgst: number; sgst: number }) => h.igst + h.cgst + h.sgst;
@@ -80,6 +82,9 @@ const Gstr3bPhone: React.FC = () => {
   const d = forSelection(draft, selectedClientId, selectedMonth);
   const g = forSelection(gate, selectedClientId, selectedMonth);
 
+  const filed = status === 'Filed';
+  const portalCheck = useTwobPortalCheck(client && pushes && !filed ? client.id : null, selectedMonth);
+
   const body = () => {
     if (!selectedClientId) return <ChooseClient what="GSTR-3B" />;
     if (view === 'gate') {
@@ -95,6 +100,7 @@ const Gstr3bPhone: React.FC = () => {
               {g.reasons.map((r, i) => <ListRow key={`${r.code}-${i}`} leading={<span className="flex h-7 w-7 items-center justify-center rounded-full bg-destructive/10 text-xs font-semibold">{i + 1}</span>} title={<span className="whitespace-normal">{r.message}</span>} />)}
             </ListGroup>
           ) : null}
+          {!filed ? <TwobPortalCheckPhone state={portalCheck} /> : null}
           <GatePartCard name="Suspended reco" part={g.suspended} />
           {g.receivable?.required !== false ? <GatePartCard name="GST receivable reco" part={g.receivable} /> : null}
           <div className="flex gap-2.5">

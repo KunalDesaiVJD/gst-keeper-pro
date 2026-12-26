@@ -296,7 +296,7 @@ export const buildDrc03FiledOnPortalReport = async (clientId: string): Promise<R
   if (error) throw error;
   const rows = data || [];
   if (rows.length === 0) {
-    throw new Error(`No DRC-03 filings on record for ${client.name}. Use "Pull" to fetch them from the GST portal.`);
+    throw new Error(`No DRC-03 filings on record for ${client.name}. Click Pull to fetch them from the portal; when the last pull found none, there are none to show.`);
   }
 
   let totTaxable = 0, totIgst = 0, totCgst = 0, totSgst = 0, totCess = 0, totIntr = 0, totFee = 0, totPnlty = 0, totCash = 0, totCredit = 0;
@@ -329,7 +329,7 @@ const buildDrc03VoluntaryPaymentReport = async (clientId: string, head: 'cash' |
   if (error) throw error;
   const rows = data || [];
   if (rows.length === 0) {
-    throw new Error(`No voluntary DRC-03 payments from the ${head} ledger on record for ${client.name}. Use "Pull" to fetch them from the GST portal.`);
+    throw new Error(`No voluntary DRC-03 payments from the ${head} ledger on record for ${client.name}. Click Pull to fetch them from the portal; when the last pull found none, there are none to show.`);
   }
 
   let totTaxable = 0, totIgst = 0, totCgst = 0, totSgst = 0, totCess = 0, totIntr = 0, totFee = 0, totPnlty = 0, totCash = 0, totCredit = 0;

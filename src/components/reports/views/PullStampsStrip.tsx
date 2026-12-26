@@ -28,7 +28,7 @@ const DOT: Record<ReportPullStamp['state'], string> = {
 /** The tint of one part of a summary line (the parts naming partial / failed / missing months). */
 const partState = (part: string): ReportPullStamp['state'] | null =>
   /^\d+ failed\b|last try failed/.test(part) ? 'failed'
-    : /^\d+ partial\b/.test(part) ? 'partial'
+    : /^\d+ incomplete\b/.test(part) ? 'partial'
       : /^\d+ not pulled\b|^not pulled$/.test(part) ? 'missing'
         : null;
 

@@ -2,6 +2,7 @@
 // needs for one client and one FY, read from Supabase and handed over as
 // plain data, plus the vendor master upload (the one write). Nothing else is
 // written. Positions: docs/VENDOR_GSTIN_RISK.md.
+import { ownFigures } from '@/lib/heldReturns';
 import * as XLSX from 'xlsx';
 import { supabase } from '@/integrations/supabase/client';
 import { pulledAtOf, selectWithPulledAt } from '@/lib/filedReturnPulledAt';
@@ -46,7 +47,7 @@ async function loadStatements(clientId: string, fy: string): Promise<StatementRo
       .in('period_month', periods),
   );
   if (error) throw error;
-  return (data || []).map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: pulledAtOf(r) }));
+  return (await ownFigures(clientId, data || [])).map((r) => ({ source: SOURCE_OF[r.return_type], period: r.period_month, status: r.status, summary: r.summary, updatedAt: pulledAtOf(r) }));
 }
 
 /**
@@ -54,7 +55,7 @@ async function loadStatements(clientId: string, fy: string): Promise<StatementRo
  * before `fy` (never before 2020-21): a floor of the supplier's aggregate
  * turnover, which proves e-invoice liability from the next FY where it
  * crosses the limit (docs/VENDOR_GSTIN_RISK.md §7). Credit notes are left
- * out; a year not pulled simply adds nothing.
+ * out, amendments count by their change; a year not pulled simply adds nothing.
  */
 async function loadPriorPurchases(clientId: string, fy: string): Promise<NonNullable<VendorRiskInput['priorPurchases']>> {
   const out: NonNullable<VendorRiskInput['priorPurchases']> = [];
@@ -65,10 +66,11 @@ async function loadPriorPurchases(clientId: string, fy: string): Promise<NonNull
     const { data, error } = await supabase.from('gst_filed_returns').select('period_month, return_type, status, summary, updated_at')
       .eq('client_id', clientId).eq('return_type', 'GSTR2B').in('period_month', months);
     if (error) throw error;
-    const rows: StatementRow[] = (data || []).map((r) => ({ source: '2B', period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
+    const rows: StatementRow[] = (await ownFigures(clientId, data || [])).map((r) => ({ source: '2B', period: r.period_month, status: r.status, summary: r.summary, updatedAt: r.updated_at }));
     const by = new Map<string, number>();
     for (const p of months) {
-      for (const d of statementFromRow(findRow(rows, '2B', p), '2B', p).docs) {
+      const st = statementFromRow(findRow(rows, '2B', p), '2B', p);
+      for (const d of [...st.docs, ...(st.offsets ?? [])]) {
         if (d.family === 'CN' || !d.ctin) continue;
         const g = normGstin(d.ctin);
         by.set(g, (by.get(g) ?? 0) + num(d.taxable));
@@ -312,11 +314,14 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
   const statements: StatementInfo[] = [];
   const docs2A: RecoDoc[] = [];
   const docs2B: RecoDoc[] = [];
+  const offsets2B: RecoDoc[] = [];
   for (const period of months) {
     for (const source of ['2A', '2B'] as const) {
       const s = statementFromRow(findRow(stmtRows, source, period), source, period);
-      statements.push({ source, period, state: s.meta.state, pulledAt: s.meta.pulledAt ?? istDateOf(findRow(stmtRows, source, period)?.updatedAt) });
+      const short = Math.max(s.meta.failedSuppliers ?? 0, s.meta.failedCtins?.length ?? 0);
+      statements.push({ source, period, state: s.meta.summaryOnly ? 'incomplete' : s.meta.state, ...(short ? { failedSuppliers: short } : {}), pulledAt: s.meta.pulledAt ?? istDateOf(findRow(stmtRows, source, period)?.updatedAt) });
       (source === '2A' ? docs2A : docs2B).push(...s.docs);
+      if (source === '2B') offsets2B.push(...(s.offsets ?? []));
     }
   }
   const { periods: recoPeriods, reco } = runReco(stmtRows, fy, clientLite, today);
@@ -343,7 +348,7 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
   const [lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases] = await Promise.all([loadLookups(gstins), loadLookupErrors(gstins), loadRuns(clientId, fy), loadEinvLookups(gstins), loadEinvErrors(gstins), loadRuns(clientId, fy, 'einvoice_status'), loadPriorPurchases(clientId, fy).catch((e) => { console.warn('vendor risk: prior-year 2B not read', e); return []; })]);
 
   return {
-    client: clientLite, fy, today, statements, docs2A, docs2B, importDocs, books, ledgerAsOf, notIn2B, notInBooks,
+    client: clientLite, fy, today, statements, docs2A, docs2B, offsets2B, importDocs, books, ledgerAsOf, notIn2B, notInBooks,
     recoPeriods, reco, master: master.master, masterFile: master.file, lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases, now: new Date().toISOString(),
   };
 }

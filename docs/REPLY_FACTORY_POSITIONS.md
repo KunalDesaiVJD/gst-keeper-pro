@@ -233,7 +233,11 @@ partner should confirm the current position before approving.
   - the rule 36(4) allowance (20%, 10%, 5%) is applied month by month for
     periods compared with GSTR-2A;
   - for s.16(4), credit is taken to be claimed in the GSTR-3B of the month whose
-    GSTR-2B shows the document;
+    GSTR-2B shows the document; an amended invoice or debit note counts only the
+    credit it adds (the 2B's `cpsumm`), at the original document's date, and is
+    named but not counted when the 2B does not state the change (26 Dec 2026);
+  - a GSTR-2B held as its summary only (a large one) is "not held", never nil;
+    so is a 2B of another GSTIN;
   - explained = the notice's figure less what is left to pay, per head;
   - interest and late fee already paid in GSTR-3B Table 5.1 are set against what
     the recipe computes.

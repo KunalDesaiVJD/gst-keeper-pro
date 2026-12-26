@@ -168,7 +168,7 @@ export const STATE_WORDS: Record<ReadyState, string> = {
 /** "GSTR-3B not fetched" / "GSTR-2B not generated" for a month that could not be compared. */
 export function missingWords(type: FiledType, state: ReadyState, why?: string | null): string {
   if (state === 'not_filed') return `${FILED_LABEL[type]} ${type === 'GSTR2B' ? 'not generated' : 'not filed'}`;
-  if (state === 'failed') return `${FILED_LABEL[type]} ${why && /TTL_LIAB/.test(why) ? 'unreadable (no total liability)' : 'pull failed'}`;
+  if (state === 'failed') return `${FILED_LABEL[type]} ${why && /TTL_LIAB/.test(why) ? 'unreadable (no total liability)' : why && /summary only|files not read/.test(why) ? 'held without its documents (a large 2B saved as its summary only)' : 'pull failed'}`;
   if (state === 'not_due') return `${FILED_LABEL[type]} not due yet`;
   return `${FILED_LABEL[type]} not fetched`;
 }

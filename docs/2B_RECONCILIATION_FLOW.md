@@ -2558,3 +2558,40 @@ insert too).
 - The 15 out-of-step client-months are left for staff to bring up to date
   (or not) one by one; the 12 filed months that differ only on their Not in
   Books side no longer show a line.
+
+## §16. Import 2B against the portal's own 2B (26 Dec 2026): a warning, not a stop
+
+Import 2B is filled from the portal's Excel (`twob_import_docs`); the Reports
+Hub's Pull stores the portal's 2B data itself (`gst_filed_returns`, GSTR2B).
+Nothing compared the two, so a 2B imported part way, for the wrong month, or
+before credit notes were read (§10) went unseen into the GSTR-3B.
+
+`src/lib/twobPortalCheck.ts` (pure, `node scripts/verify-twob-portal-check.mjs`)
+compares a client and month, document by document, matched as a re-import
+matches (`docKey`: type, amendment or not, supplier, number; never fuzzy):
+
+- **Missing in Import 2B**, **Not in the portal's 2B**, **Not the same**
+  (taxable value or a tax head by more than ₹1, ITC available or not, IMS
+  rejected, reverse charge, or the same number in as another kind).
+- **Net ITC available, head by head**: the portal's own summary
+  (`itcsumm.itcavl`) less ISD, imports and e-commerce, which never come into
+  Import 2B, against Import 2B's documents by `signedEffect`. A Held amendment
+  shows up here, and is said.
+- **Not compared, because …**: the 2B is not pulled, not generated, failed, a
+  large one held as its summary only or in part, another GSTIN's, or nothing is
+  imported for the month.
+
+It is shown on Import 2B and, before a return is Filed, on the GSTR-3B page
+under the push gate, desktop and phone, with the time the portal 2B was last
+pulled (`TwobPortalCheckCard`, `useTwobPortalCheck`; it follows live updates).
+
+**It locks nothing, on purpose.** What stops a push is the firm's decision (§14,
+`gstr3b_push_gate`), and this check has honest differences: a 2B regenerated
+after IMS actions, a month imported from the Excel days before the Pull. It
+changes no figure, treatment or ledger row. Making it a stop is the firm's call.
+
+On live data (read only, 26 Dec 2026): Import 2B starts with Jun 2026, so no
+month of FY 2025-26 can be compared. Of 53 client-months held on both sides
+(Jun to Nov 2026), 45 tie and 8 differ: 5 miss their credit notes (imported
+before §10), and 3 hold another client's 2B from the pull of 25 Dec 2026
+(`docs/REPORT_PULLS.md`), which the check now names instead of comparing.

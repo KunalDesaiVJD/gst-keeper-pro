@@ -176,7 +176,7 @@ export const buildChallanSummaryReport = async (clientId: string): Promise<Repor
     'cpin, challan_date, payment_mode, total_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, status',
     (q) => q.eq('client_id', clientId).order('challan_date', { ascending: false }).order('id'));
   if (rows.length === 0) {
-    throw new Error(`No challans on record for ${client.name}. Use "Pull" on this report to fetch them from the GST portal.`);
+    throw new Error(`No challans on record for ${client.name}. Click Pull to fetch them from the portal; when the last pull found none, there are none to show.`);
   }
 
   let tot = 0, paid = 0, paidCount = 0;

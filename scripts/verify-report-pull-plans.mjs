@@ -180,7 +180,7 @@ globalThis.__db = {
   ];
   const fy = ['04/2025', '05/2025', '06/2025', '07/2025', '08/2025', '09/2025', '10/2025', '11/2025', '12/2025', '01/2026', '02/2026', '03/2026'];
   const a = await P.planGstr1JsonYear({ clientId: C, periods: ['09/2025'], extVersion: '0.19.1' });
-  check('GSTR-1 year: 0.19.1 reads the incomplete and missing months in one run', a.jobs.length === 1 && a.jobs[0].mode === 'gstr1_full_pull' && same(a.jobs[0].periods, fy.filter((m) => !['04/2025', '05/2025'].includes(m))) && !a.note, JSON.stringify(a));
+  check('GSTR-1 year: 0.19.1 reads the incomplete and missing months in one run', a.jobs.length === 1 && a.jobs[0].mode === 'gstr1_full_pull' && same(a.jobs[0].periods, fy.filter((m) => !['04/2025', '05/2025'].includes(m))) && /Jun 2025/.test(a.note) && !/update to/.test(a.note), JSON.stringify(a));
   const b = await P.planGstr1JsonYear({ clientId: C, periods: ['09/2025'], extVersion: '0.18.7' });
   check('GSTR-1 year: an older extension gets the file pull and a note to update', b.jobs[0].mode === 'gstr1_json_pull' && /0\.19\.1/.test(b.note || ''), JSON.stringify(b));
   const report = REPORTS_CATALOG.find((r) => r.key === 'gstr1-documents-full-year');

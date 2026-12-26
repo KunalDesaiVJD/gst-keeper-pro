@@ -11,6 +11,8 @@
 // filedReturnReports.ts read iamt/camt on 2B invoices and invoice-level tax on
 // 2A, so they come out as zero on real data; this file reads both correctly.
 import { pnum, unwrap } from '@/lib/gstr9/portalParser';
+import { docsFrom2B } from '@/lib/itcReco/sources';
+import { gaps2B, probeOfRow } from '@/lib/pullState';
 import type { FiledReturn, FiledType, HeadAmounts, ReadyState, ReclaimRow } from './types';
 import { HEADS } from './types';
 import { toIsoDate } from './periods';
@@ -153,6 +155,44 @@ export interface PortalDoc {
   reason: string | null;
   value: number;
   tax: HeadAmounts;
+}
+
+/** What the amended invoices (or debit notes) of one supplier and one of its periods change, as the 2B counts them. */
+export interface AmendedChange {
+  ctin: string | null; name: string | null;
+  /** The original documents, as the 2B names them. */
+  numbers: string[];
+  /** The original documents' dates: the financial year the credit belongs to. */
+  dates: string[];
+  type: 'INV' | 'DN'; rev: boolean; tax: HeadAmounts;
+}
+
+/**
+ * The credit an amendment ADDS, per supplier and supplier period: the 2B states
+ * the change only for such a group (cpsumm), never per document. `unstated`
+ * counts the documents whose change the 2B's summary does not give: nothing is
+ * taken for them. Credit notes are left out, as for the documents themselves.
+ */
+export function amendedChanges2b(summary: unknown, period: string): { changes: AmendedChange[]; unstated: number } {
+  const st = docsFrom2B(summary, period);
+  const d = unwrap(summary, ['docdata', 'itcsumm', 'rtnprd']);
+  const cp = d && isObj(d.cpsumm) ? d.cpsumm : {};
+  const groups = new Map<string, { change: AmendedChange; docs: number }>();
+  let unstated = 0;
+  for (const x of [...(st?.docs ?? []), ...(st?.offsets ?? [])]) {
+    if ((x.section !== 'B2BA' && x.section !== 'CDNRA') || x.family === 'CN' || x.itcAvailable === false || (x.bucket && x.bucket !== 'available')) continue;
+    if (!arr(cp[x.section.toLowerCase()]).length) { if (!x.offsetOf) unstated += 1; continue; }
+    const k = `${x.section}|${x.ctin}|${x.supplierPeriod}|${x.family}`;
+    const g = groups.get(k) ?? { change: { ctin: x.ctin || null, name: x.supplierName, numbers: [], dates: [], type: x.family === 'DN' ? 'DN' as const : 'INV' as const, rev: x.reverseCharge, tax: zeroHeads() }, docs: 0 };
+    g.change.tax = addHeads(g.change.tax, { igst: x.igst, cgst: x.cgst, sgst: x.sgst, cess: x.cess });
+    if (!x.offsetOf) {
+      g.change.numbers.push(x.original?.number || x.number);
+      const at = x.original?.date ?? x.date;
+      if (at) g.change.dates.push(at);
+    }
+    groups.set(k, g);
+  }
+  return { changes: [...groups.values()].map((g) => ({ ...g.change, tax: roundHeads(g.change.tax) })).filter((c) => sumHeads(c.tax) > 0.005), unstated };
 }
 
 /** Signed tax: credit notes reduce. */
@@ -327,7 +367,12 @@ export function classifyFiled(row: FiledReturn | undefined, type: FiledType): Ro
     const g = parseGstr1(row.summary);
     usable = !!g && (g.hasTotal || g.empty);
     if (g && !usable) unreadable = 'pulled without a total-liability (TTL_LIAB) section';
-  } else if (type === 'GSTR2B') usable = !!parseGstr2b(row.summary);
+  } else if (type === 'GSTR2B') {
+    usable = !!parseGstr2b(row.summary);
+    // A large 2B comes as its summary and a file count: with no documents read it is not a nil 2B.
+    const gaps = usable ? gaps2B(probeOfRow('GSTR2B', { summary: row.summary })) : [];
+    if (gaps.length) { usable = false; unreadable = gaps[0]; }
+  }
   else if (type === 'GSTR2A') usable = !!parseGstr2a(row.summary);
   else usable = true;
   // A later failed re-pull rewrites only the status; the saved figures are still the filed ones.

@@ -66,6 +66,8 @@ import {
   WS_PAGE, WS_BTN, WS_TABLE, WS_TH, WS_TD, WS_TD_NUM, WS_TR, WS_TR_TOTAL, WS_FILTER_LABEL, WS_CONTROL,
 } from '@/components/workspace/theme';
 import { noPortalLinkToast } from '@/lib/portalLinkToast';
+import { TwobPortalCheckCard } from '@/components/reco/TwobPortalCheckCard';
+import { useTwobPortalCheck } from '@/lib/useTwobPortalCheck';
 
 // The "Import 2B" tab. Import the portal's GSTR-2B .xlsx into the
 // twob_import_docs staging table (the whole B2B family: invoices, supplier
@@ -971,6 +973,11 @@ const Import2BTab: React.FC = () => {
     setReclaimDialog(null);
     setBaseDialog(null);
   }, [selectedClient, selectedMonth]);
+
+  // This page's own imports and saves; other people's arrive as live updates.
+  const checkKey = useMemo(() => [twoBDocs.length, twoBDocs.reduce((a, d) => ((d.imported_at || '') > a ? d.imported_at! : a), ''),
+    twoBDocs.reduce((a, d) => a + (Number(d.base_input_igst) || 0) + (Number(d.base_input_cgst) || 0) + (Number(d.base_cess) || 0) + (d.itc_action === 'HELD' ? 1 : 0), 0)].join('|'), [twoBDocs]);
+  const portalCheck = useTwobPortalCheck(isLoading ? null : selectedClient, selectedMonth, checkKey);
 
   const twoBLites: TwoBLite[] = useMemo(() => twoBDocs.map(toTwoBLite), [twoBDocs]);
 
@@ -3343,6 +3350,9 @@ const Import2BTab: React.FC = () => {
           Could not check whether the 2B Reconciliation ledger follows this month's Import 2B: {stepError}. Reload to try again.
         </InfoBanner>
       )}
+
+      {/* Import 2B against the portal's own GSTR-2B: a warning, never a stop (docs §16). */}
+      {selectedClient && selectedMonth && !isLoading && <TwobPortalCheckCard key={`${selectedClient}|${selectedMonth}`} state={portalCheck} quiet />}
 
       {isLoading ? (
         <Card>
