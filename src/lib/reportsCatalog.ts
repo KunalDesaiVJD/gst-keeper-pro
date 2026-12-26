@@ -49,6 +49,7 @@ import {
 } from '@/utils/gstr2aReports';
 import { buildGstr2aVs2bRecoReport, planGstr2a2bPull } from '@/utils/gstr2aVs2bReports';
 import { SRC, fyMonthsUpTo, panSiblings, planAllClientsGstr3b, planGstr1JsonYear, planLedgerMonths, planOncePerFy, planReturns } from '@/lib/reportPullPlans';
+import { buildBlockedCreditReport, buildImsReport, buildLiabilityPart2Report, buildTdsTcsCreditReport, planNewPortalPull } from '@/utils/newPortalReports';
 import { buildGstr1YearDocumentsReport } from '@/utils/gstr1YearDocuments';
 import { buildEinvoiceVsGstr1YearReport, planEinvoiceVsGstr1Year } from '@/utils/einvoiceVsGstr1Year';
 import { uploadEinvoiceExcelForYear } from '@/lib/einvoiceYear/importExcel';
@@ -412,6 +413,18 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     build: ({ clientId, month }) => buildGstr2bSupplierWiseReport(clientId!, month),
   },
   {
+    key: 'ims-inward',
+    title: 'IMS: Inward Invoices and Action Taken',
+    description: 'Every inward document on the portal\'s Invoice Management System as it stands now, with its action (accepted, rejected, pending, no action), supplier and tax. Read only: the action itself is taken on the portal. New in extension 0.21.13.',
+    icon: ListChecks,
+    category: 'gstr2a2b',
+    status: 'extends-login',
+    needs: 'client',
+    viewKind: 'gstr1-year-documents',
+    pull: { mode: 'ims_pull', plan: planNewPortalPull('IMS') },
+    build: ({ clientId }) => buildImsReport(clientId!),
+  },
+  {
     key: 'purchase-rate-wise',
     title: 'Purchase Rate Wise Report',
     description: "The client's own books register (not GSTR-2B) broken down by tax rate for the selected client and period.",
@@ -553,6 +566,44 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     viewKind: 'variance-comparison',
     pull: { mode: 'gstr3b_pull', needsMonth: true },
     build: ({ clientId, month }) => buildRcmLiabilityVsItcReport(clientId!, month),
+  },
+  {
+    key: 'tds-tcs-credit',
+    title: 'TDS and TCS Credit Received',
+    description: 'The month\'s TDS (GSTR-7) and TCS (GSTR-8) credit the portal shows for the client, record by record, and what is still to be accepted before it reaches the cash ledger. New in extension 0.21.13.',
+    icon: HandCoins,
+    category: 'ledgers',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    pull: { mode: 'tdstcs_pull', needsMonth: true, plan: planNewPortalPull('TDS_TCS_CREDIT') },
+    build: ({ clientId, month }) => buildTdsTcsCreditReport(clientId!, month),
+  },
+  {
+    key: 'liability-register-part-2',
+    title: 'Electronic Liability Register, Part II (Demands)',
+    description: 'The liabilities other than return related: each demand ID with what was raised, paid, reduced or stayed in the financial year, tax, interest, penalty and fee apart. New in extension 0.21.13.',
+    icon: Landmark,
+    category: 'ledgers',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    pull: { mode: 'liability2_pull', needsMonth: true, monthScope: 'once-per-fy', plan: planNewPortalPull('LIABILITY_REG_2') },
+    build: ({ clientId, month }) => buildLiabilityPart2Report(clientId!, month),
+  },
+  {
+    key: 'blocked-credit-86a',
+    title: 'Blocked Credit (Rule 86A)',
+    description: 'Input tax credit an officer has blocked or unblocked in the electronic credit ledger in the financial year. New in extension 0.21.13.',
+    icon: ShieldAlert,
+    category: 'ledgers',
+    status: 'extends-login',
+    needs: 'client+month',
+    viewKind: 'gstr1-year-documents',
+    periodScope: 'fy',
+    pull: { mode: 'blockedcredit_pull', needsMonth: true, monthScope: 'once-per-fy', plan: planNewPortalPull('BLOCKED_CREDIT') },
+    build: ({ clientId, month }) => buildBlockedCreditReport(clientId!, month),
   },
   {
     key: 'credit-reversal-reclaim-statement',

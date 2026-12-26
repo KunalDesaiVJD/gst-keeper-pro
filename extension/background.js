@@ -269,12 +269,14 @@ const PULL_QUEUE_MODES = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
   'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
+  'ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull',
 ]);
 // Modes that read a period: a queued job of one of these needs its months.
 const PULL_QUEUE_NEEDS_PERIODS = new Set([
   'liabilityledger', 'cashledger', 'creditledgertxn', 'gstr3b_pull', 'gstr9_pull', 'gstr9_8a_pull', 'gstr1_pull',
   'gstr1_json_pull', 'gstr1_full_pull', 'gstr2a_pull', 'gstr2b_pull', 'gstr2a2b_pull', 'revrclm_pull', 'rcmliab_pull',
   'einvoice_year_pull', 'annual_status_pull', 'gstr1a_pull',
+  'ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull',
 ]);
 // 0.20.2: the GSTR-9 / 9C filed status reads a FY by its closing March (03/YYYY).
 const ANNUAL_PERIOD_RE = /^03\/\d{4}$/;

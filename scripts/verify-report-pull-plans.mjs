@@ -236,6 +236,8 @@ globalThis.__db = {
 {
   const content = readFileSync(path.join(root, 'extension/content.js'), 'utf8');
   const modes = new Set([...content.matchAll(/job\.mode === '([a-z0-9_]+)'/g)].map((m) => m[1]));
+  // The pulls of npKinds() are dispatched by their key there, `<mode>: { rt: '…'`.
+  if (/npKinds\(\)\[job\.mode\]/.test(content)) for (const m of content.matchAll(/^\s+([a-z0-9_]+): \{\s*rt: '/gm)) modes.add(m[1]);
   const named = [...new Set(REPORTS_CATALOG.filter((r) => r.pull).map((r) => r.pull.mode).concat(Object.values(P.SRC).map((s) => s.mode)))];
   const unknown = named.filter((m) => !modes.has(m));
   check('every Pull mode is run by the extension', unknown.length === 0, unknown.join(', '));

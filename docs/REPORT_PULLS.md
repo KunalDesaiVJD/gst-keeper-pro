@@ -81,3 +81,31 @@ SBL-GJ stopped at Nov 2025 when its session dropped (11 Dec 2026). It looked lik
   got no answer at all (every section a web page, as live since 4 Dec 2026); such a record saved before is
   counted as not held (`hollowGstr1`), so Fetch missing asks for it again.
 - Test: `extension/test/31-gstr1-json-collect.test.mjs`.
+
+## IMS, TDS / TCS credit, Liability Part II and blocked credit (extension 0.21.13, 26 Dec 2026)
+
+**Not confirmed on the live portal yet.** These four pulls were written from the portal's public manuals: the
+menu words are known, the page addresses and the names inside the answers are not published. The app says so in
+the Pull dialog and in the "not pulled" message until a pull of that kind has once brought a record
+(`pullConfirmed`: any `gst_filed_returns` row of the type with status `Pulled`). Compare the first one with the portal.
+
+| Report | Mode | `return_type` | Saved under | Portal page |
+|---|---|---|---|---|
+| IMS: Inward Invoices and Action Taken | `ims_pull` | `IMS` | the month of the pull (the list is as it stands, no month to choose) | Services › Returns › Invoice Management System, View under inward supplies |
+| TDS and TCS Credit Received | `tdstcs_pull` | `TDS_TCS_CREDIT` | the month | Services › Returns › TDS and TCS credit received |
+| Liability Register, Part II (Demands) | `liability2_pull` | `LIABILITY_REG_2` | the FY's March | Services › Ledgers › Electronic Liability Register › Part-II |
+| Blocked Credit (Rule 86A) | `blockedcredit_pull` | `BLOCKED_CREDIT` | the FY's March | Services › Ledgers › Electronic Credit Ledger › Blocked Credit Balance |
+
+- **How it reads.** The extension opens the page by the portal's own menu link, lets the page load its own data
+  and copies those answers (`inject.js`, only in the tab running such a pull); the table on screen is the second
+  source. No address of the portal's data is guessed.
+- **Read only.** Every press goes through `npPress`, which refuses anything that could accept, reject, save, reset,
+  generate, submit, sign or file (`npRefuses`). Where the portal shows TDS / TCS records only after GENERATE
+  SUMMARY, a person presses it on the portal first.
+- **What it says.** `Pulled` only when the records tie with the counts the page shows; `Pulled (the portal shows no
+  records)` only when the page says so; `PARTLY READ: <what is short>` when there was no earlier pull to protect;
+  else `PULL FAILED: <why>` and the earlier figures stay. What was not understood (names only, never figures) is in
+  `summary._meta.notUnderstood` and in the client's sync log, step `newportal`.
+- Extension older than 0.21.13: the Pull is refused with the reason, for it would open the wrong page.
+- Code: the block "IMS, TDS / TCS credit received…" in `extension/content.js`, `src/utils/newPortalReports.ts`. Tests:
+  `extension/test/32-new-portal-pulls.test.mjs`, `node scripts/verify-new-portal-reports.mjs`.
