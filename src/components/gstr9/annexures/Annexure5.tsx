@@ -98,7 +98,7 @@ const Annexure5: React.FC = () => {
               <dd className="tabular-nums">{byHead(cg.asOutputTax)}</dd>
               <dt className="text-muted-foreground">Not in the books' ITC ledger (ITC reco, Annexure-2 A3)</dt>
               <dd className="tabular-nums">{byHead(cg.notInBooks)}</dd>
-              <dt className="text-muted-foreground">Outside the P&amp;L (Annexure-1, GSTR-9C 5O)</dt>
+              <dt className="text-muted-foreground">Outside the P&amp;L (Annexure-1{workings.ctx.no9c ? '' : ', GSTR-9C 5O'})</dt>
               <dd className="tabular-nums">{fmtMoney(cg.valueOutsidePl)}</dd>
             </dl>
           </div>

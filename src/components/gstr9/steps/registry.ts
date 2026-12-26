@@ -23,6 +23,8 @@ export interface StepDef {
   short: string;
   /** One line under the title. */
   intro: string;
+  /** The intro while GSTR-9C is not enabled, where the usual one names it (§38). */
+  introNo9c?: string;
   /** The Excel sheet(s) this step reproduces. */
   excel: string;
   phase: 'Collect' | 'Reconcile' | 'Returns' | 'Finish';
@@ -45,7 +47,8 @@ export const STEPS: StepDef[] = [
   { key: 'outward', short: 'Outward reco', label: 'Outward reco', phase: 'Reconcile', excel: 'GSTR 9-OUTPUT', component: OutwardRecoStep,
     intro: 'Books against the GSTR-9 auto-populated Table 4, category by category.' },
   { key: 'itc', short: 'ITC reco', label: 'ITC reco', phase: 'Reconcile', excel: 'GSTR 9-INPUT · GSTR-9 Table 7/12/13 · GSTR 9C', component: ItcRecoStep,
-    intro: 'The ITC working for GSTR-9 Tables 6 and 7 (with Rule 42/43), next-year ITC (Tables 12/13) and 8C, and GSTR-9C Table 14 by expense head.' },
+    intro: 'The ITC working for GSTR-9 Tables 6 and 7 (with Rule 42/43), next-year ITC (Tables 12/13) and 8C, and GSTR-9C Table 14 by expense head.',
+    introNo9c: 'The ITC working for GSTR-9 Tables 6 and 7 (with Rule 42/43), next-year ITC (Tables 12/13) and 8C.' },
   { key: 'annexures', short: 'Annexures', label: 'Annexures', phase: 'Reconcile', excel: 'ANNEXURE 1–4', component: AnnexuresStep,
     intro: 'Income reco, ITC reco, DRC-03 working and the previous year’s GSTR-9 clauses.' },
   { key: 'gstr9', short: 'GSTR-9', label: 'GSTR-9', phase: 'Returns', excel: 'GSTR-9', component: Gstr9FormStep,

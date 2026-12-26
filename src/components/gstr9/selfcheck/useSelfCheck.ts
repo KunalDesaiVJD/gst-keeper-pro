@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '@/lib/gstr9/gstr9cJson';
 import { selfCheckStatus, type SelfCheckStatus } from '@/lib/gstr9/selfCheck';
 import type { SelfCheckAnswer } from '@/lib/gstr9/types';
-import { useApplicability } from '../register/useApplicability';
 import { useWorkspace } from '../WorkspaceContext';
 import { useHsnRequired } from '@/lib/policies';
 
@@ -19,9 +18,8 @@ export function useSelfCheck(): {
   const { workings, docs, client, financialYear, update, me, signoffState } = useWorkspace();
   const st = signoffState.stage;
   const asking = st === 'not_started' || st === 'preparing' || (st === 'sent_back' && signoffState.returned?.to !== 'verifier');
-  const { result: app } = useApplicability(client, financialYear);
   // Unknown applicability counts as filing 9C: the questions are asked rather than skipped.
-  const file9c = !app || app.gstr9 === 'unknown' || app.file9c;
+  const file9c = !workings.ctx.no9c;
   const jsonErrors = useMemo(
     () => (file9c
       ? prepareJsonErrors(buildGstr9cPortalJson({ gstin: client.gstin, financialYear, workings, doc: docs.gstr9c, tolerance: docs.settings?.tolerance ?? 0 }))

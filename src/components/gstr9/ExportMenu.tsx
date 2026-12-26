@@ -16,7 +16,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 import type { StepKey } from '@/lib/gstr9/engine';
 import { STEP_PAPERS, statusText, type WorkingPapersInput } from '@/lib/gstr9/export/model';
-import { STEP_META } from './overview/steps';
+import { STEP_META, stepOff } from './overview/steps';
 import { loadFullChangeLog } from '@/lib/gstr9/store';
 import { useWorkspace } from './WorkspaceContext';
 
@@ -48,10 +48,13 @@ const tabName = (k: StepKey): string => {
 export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default' }> = ({ only, size = 'sm' }) => {
   const ws = useWorkspace();
   const [busy, setBusy] = useState<ExportKind | null>(null);
-  const kinds = ORDER.filter((k) => !only || only.includes(k));
+  // GSTR-9C not enabled: no JSON and no paper of its step (§38).
+  const no9c = ws.workings.ctx.no9c;
+  const tabSteps = TAB_STEPS.filter((s) => !stepOff(s.key, no9c));
+  const kinds = ORDER.filter((k) => (!only || only.includes(k)) && !(k === 'gstr9cjson' && no9c));
   const [params] = useSearchParams();
   const openStep = params.get('step') as StepKey | null;
-  const currentTab = openStep && STEP_PAPERS[openStep] ? openStep : null;
+  const currentTab = openStep && STEP_PAPERS[openStep] && !stepOff(openStep, no9c) ? openStep : null;
 
   /** `steps` limits the working papers to those tabs; left out, every tab is exported. */
   const run = async (kind: ExportKind, steps?: StepKey[]) => {
@@ -140,12 +143,12 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
                 <span className="mt-0.5 text-muted-foreground">{KINDS[k].icon}</span>
                 <span className="flex flex-col">
                   <span className="text-sm">{KINDS[k].label}</span>
-                  <span className="text-[11px] text-muted-foreground">All tabs, or one tab of 1–14</span>
+                  <span className="text-[11px] text-muted-foreground">All tabs, or one tab of 1–13</span>
                 </span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="max-h-[70vh] w-64 overflow-y-auto">
                 <DropdownMenuItem onSelect={() => void run(k)} className="flex-col items-start gap-0">
-                  <span className="text-sm font-medium">All tabs (1–14)</span>
+                  <span className="text-sm font-medium">All tabs (1–13)</span>
                   <span className="text-[11px] text-muted-foreground">{KINDS[k].hint}</span>
                 </DropdownMenuItem>
                 {currentTab && (
@@ -156,7 +159,7 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
                 )}
                 <DropdownMenuSeparator />
                 <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">One tab, with the cover and index</DropdownMenuLabel>
-                {TAB_STEPS.map((s) => (
+                {tabSteps.map((s) => (
                   <DropdownMenuItem key={s.key} onSelect={() => void run(k, [s.key])} className="text-sm">
                     {tabName(s.key)}
                   </DropdownMenuItem>

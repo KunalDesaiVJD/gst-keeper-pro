@@ -5,7 +5,7 @@ import { Badge } from '@/components/gstr9/badge';
 import { Progress } from '@/components/ui/progress';
 import { SectionCard } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
-import { PHASES, STEP_META, stepStatuses, useGoToStep, type Phase } from './steps';
+import { NO_9C_LABEL, NO_9C_TITLE, PHASES, STEP_META, stepOff, stepStatuses, useGoToStep, type Phase } from './steps';
 
 /**
  * Where each phase sits in the grid. One column on narrow screens; two on a
@@ -24,7 +24,7 @@ export const StepChecklist: React.FC = () => {
   const { docs, workings, period } = useWorkspace();
   const go = useGoToStep();
   const statuses = useMemo(() => stepStatuses(docs, workings, period), [docs, workings, period]);
-  const work = STEP_META.filter((s) => s.key !== 'overview' && s.key !== 'review');
+  const work = STEP_META.filter((s) => s.key !== 'overview' && s.key !== 'review' && !stepOff(s.key, workings.ctx.no9c));
   const complete = work.filter((s) => ['done', 'nil'].includes(statuses[s.key].state)).length;
 
   return (
@@ -40,6 +40,15 @@ export const StepChecklist: React.FC = () => {
             <ul className="divide-y overflow-hidden rounded-md border">
               {STEP_META.filter((s) => s.phase === phase && s.key !== 'overview').map((s) => {
                 const st = statuses[s.key];
+                if (stepOff(s.key, workings.ctx.no9c)) {
+                  return (
+                    <li key={s.key} aria-disabled="true" title={NO_9C_TITLE} className="flex cursor-not-allowed items-center gap-2 px-2 py-1.5 text-muted-foreground">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold opacity-60" aria-hidden>{s.n}</span>
+                      <span className="min-w-0 flex-1 text-[13px] font-medium leading-tight opacity-60">{s.label}</span>
+                      <Badge variant="secondary" className="shrink-0 whitespace-nowrap px-1.5 text-[10px] font-medium">{NO_9C_LABEL}</Badge>
+                    </li>
+                  );
+                }
                 const ok = st.state === 'done' || st.state === 'nil' || st.state === 'locked';
                 return (
                   <li key={s.key}>
