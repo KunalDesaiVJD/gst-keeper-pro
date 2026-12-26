@@ -415,7 +415,7 @@
     location.href = 'https://services.gst.gov.in/services/login';
     return;
   }
-  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'annual_pdf' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'gstr1a_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || uploadSteps.includes(job.step)) && bounced) {
+  if ((job.step === 'ledger' || job.step === 'reversal' || job.step === 'liabilityledger' || job.step === 'cashledger' || job.step === 'notices' || job.step === 'refunds_reg_check' || job.step === 'refunds_warmup' || job.step === 'refunds' || job.step === 'refund_docs' || job.step === 'drc03' || job.step === 'applications' || job.step === 'taxpayerprofile' || job.step === 'challans' || job.step === 'efiledpdf' || job.step === 'efiledview' || job.step === 'twob' || job.step === 'twobdwld' || job.step === 'twoa' || job.step === 'twoadwld' || job.step === 'filing' || job.step === 'gstr3b_pull' || job.step === 'gstr9_pull' || job.step === 'gstr9_8a_pull' || job.step === 'annual_status' || job.step === 'annual_pdf' || job.step === 'gstr1_pull' || job.step === 'gstr2a_pull' || job.step === 'gstr2b_pull_dash' || job.step === 'gstr2b_pull' || job.step === 'creditledgertxn' || job.step === 'gstr1_json_pull' || job.step === 'gstr1_full_pull' || job.step === 'gstr1a_pull' || job.step === 'revrclm_pull' || job.step === 'rcmliab_pull' || job.step === 'newportal' || uploadSteps.includes(job.step)) && bounced) {
     job.retries = (job.retries || 0) + 1;
     if (job.retries > 2) {
       // 0.8.6: a GSTR-1 upload, NIL, Refresh errors or GSTR-3B push ends with a
@@ -499,6 +499,7 @@
         const fy = (fyRangeForPull(job.period) || {}).fy || job.period;
         await notePullFailure(job, cur, 'rcm_statement', fy, 'session kept dropping (bounced to login/error page 3x) while reading the RCM Liability/ITC Statement');
       }
+      else if (job.step === 'newportal') { const k = npKinds()[job.mode]; await npFail(job, cur, k, npPeriod(k, job.period), 'session kept dropping (sent back to the login or error page 3 times)', progress); }
       // 'taxpayerprofile' has no diagnostic row: it's a single-row upsert
       // per client, so a failed pull just leaves any prior good data as-is
       // rather than needing a "pull failed" marker.
@@ -563,6 +564,8 @@
     else if (job.step === 'gstr1a_pull') await handleGstr1aPull(job, cur, progress);
     else if (job.step === 'revrclm_pull') await handleRevRclmPull(job, cur, progress);
     else if (job.step === 'rcmliab_pull') await handleRcmLiabPull(job, cur, progress);
+    // IMS, TDS / TCS credit received, Liability Register Part II, blocked credit.
+    else if (job.step === 'newportal') await handleNewPortalPull(job, cur, progress);
     else if (job.step === 'gstr2b_pull_dash') await handleGstr2bPullDash(job, cur, progress);
     else if (job.step === 'gstr2b_pull') await handleGstr2bPull(job, cur, progress);
     else if (job.step === 'efiledpdf') await handleReturnPdf(job, cur, progress);
@@ -1150,6 +1153,12 @@
         job.step = 'rcmliab_pull';
         await setJob(job);
         location.href = 'https://return.gst.gov.in/returns/auth/dashboard';
+      } else if (npKinds()[job.mode]) {
+        banner('Logged in — opening ' + npKinds()[job.mode].label + '…' + progress);
+        job.step = 'newportal';
+        delete job.np;
+        await setJob(job);
+        location.href = 'https://services.gst.gov.in/services/auth/fowelcome';
       } else if (job.mode === 'creditledgertxn') {
         banner('Logged in — reading Credit Ledger (transaction detail)…' + progress);
         job.step = 'creditledgertxn';
@@ -11039,6 +11048,667 @@
     if (s.cur === null) s.cur = { gstin: gstins[s.idx], loads: 0, tries: 0, captchaRefused: 0, submitted: false, lastCaptcha: null, paced: true };
     await go(s.pageOk);
   }
+
+  // ── IMS, TDS / TCS credit received, Liability Register Part II, blocked
+  //    credit (modes ims_pull, tdstcs_pull, liability2_pull, blockedcredit_pull;
+  //    one step, newportal) ─────────────────────────────────────────────────
+  // NOT confirmed live (26 Dec 2026): written from the portal's public user
+  // manuals, without a login. So nothing here guesses an API address: the
+  // extension opens each page by the portal's own menu words (Services >
+  // Returns > Invoice Management System (IMS) Dashboard; Services > Returns >
+  // TDS and TCS credit received; Services > Ledgers > Electronic Liability
+  // Register > Part-II; Services > Ledgers > Electronic Credit Ledger > Blocked
+  // Credit Balance), lets the page load its own data, and reads the JSON the
+  // page got (inject.js, '__gstkNP') with the table on screen as the second
+  // source. A page it does not understand is a failure that says what it saw,
+  // never "nothing there".
+  // READ ONLY: every press goes through npPress, which refuses any control that
+  // could accept, reject, save, reset, generate, submit, sign or file.
+  // Function declarations only (test 13).
+  function npKinds() {
+    return {
+      ims_pull: {
+        rt: 'IMS', label: 'Invoice Management System (IMS)', period: 'now',
+        menu: /^(invoice\s+management\s+system|ims\b)/i,
+        tabs: [/^all\s+other\s+itc/i, /^(inward\s+supplies\s+from\s+)?isd\b|^inward\s+supplies\s+from\s+isd/i, /^import\s+of\s+goods/i],
+        cats: [
+          ['b2ba', /b2b.*invoices?.*amend|amend.*b2b.*invoices?/i], ['dna', /debit\s+notes?.*amend|amend.*debit\s+notes?/i],
+          ['cna', /credit\s+notes?.*amend|amend.*credit\s+notes?/i], ['ecoa', /(eco|9\s*\(5\)).*amend|amend.*(eco|9\s*\(5\))/i],
+          ['isda', /isd.*amend|amend.*isd/i], ['impga', /(impga|bill\s+of\s+entry|import).*amend|impga/i],
+          ['b2b', /b2b.*invoices?/i], ['dn', /debit\s+notes?/i], ['cn', /credit\s+notes?/i], ['eco', /\beco\b|9\s*\(5\)/i],
+          ['isd', /\bisd\b/i], ['impg', /impg|bill\s+of\s+entry/i],
+        ],
+      },
+      tdstcs_pull: {
+        rt: 'TDS_TCS_CREDIT', label: 'TDS and TCS credit received', period: 'month',
+        menu: /^tds\s*(and|&|\/)\s*tcs\s+credit/i, tile: /tds\s*(and|&|\/)\s*tcs\s+credit/i, tabs: [],
+        cats: [['tdsa', /amend.*tds/i], ['tcsa', /amend.*tcs/i], ['tds', /^tds\s+credit\s+received/i], ['tcs', /^tcs\s+credit\s+received/i]],
+      },
+      liability2_pull: {
+        rt: 'LIABILITY_REG_2', label: 'Electronic Liability Register Part II', period: 'fy',
+        menu: /^electronic\s+liability\s+register/i, link: /part\s*[-–:]?\s*(ii|2)\b|other\s+than\s+return/i,
+      },
+      blockedcredit_pull: {
+        rt: 'BLOCKED_CREDIT', label: 'Blocked credit balance', period: 'fy',
+        menu: /^electronic\s+credit\s+ledger/i, link: /blocked\s+credit/i,
+      },
+    };
+  }
+  function npRefuses(el) {
+    if (!el) return true;
+    const g = (a) => String((el.getAttribute && el.getAttribute(a)) || '');
+    const type = String(el.type || '').toLowerCase();
+    if (el.tagName === 'INPUT' && !/^(button|submit)$/.test(type)) return true;
+    if (el.tagName === 'SELECT' || el.tagName === 'TEXTAREA') return true;
+    const words = oneLine([el.tagName === 'INPUT' ? el.value : '', String(el.textContent || '').length < 200 ? el.textContent : '', el.title, g('aria-label')].join(' '));
+    const code = [el.id, g('ng-click'), g('data-ng-click'), g('onclick'), g('(click)')].join(' ');
+    // "Accepted 12" on a tile is a count; "Accept" is a press.
+    return /\b(accept|reject|save|submit|file|sign|reset|generate|re-?compute|compute|delete|proceed|pay|confirm|declar\w*|offset|set\s*off|apply|update)\b/i.test(words)
+      || /accept|reject|save|submit|filereturn|fileret|\bfile[A-Z_(]|sign[A-Z_(]|reset|generate|compute|delete|proceed|payment|offset/i.test(code);
+  }
+  function npPress(el) {
+    if (npRefuses(el)) throw new Error('GST Keeper only reads here and refused to press "' + oneLine(el && (el.textContent || el.value)).slice(0, 60) + '"');
+    try { if (el.tagName === 'A') el.removeAttribute('target'); } catch (e) { /* noop */ }
+    const h = el.tagName === 'A' ? gsHref(el) : null;
+    if (h && h.split('#')[0] !== location.href.split('#')[0]) location.href = h;
+    else el.click();
+  }
+  // The FY's closing March for a year register, this month for the IMS (a list
+  // as it stands now, not of a month), the month asked for otherwise.
+  function npPeriod(kind, period) {
+    if (kind.period === 'now') { const d = new Date(Date.now() + 330 * 60000); return String(d.getUTCMonth() + 1).padStart(2, '0') + '/' + d.getUTCFullYear(); }
+    if (kind.period === 'fy') { const r = fyRangeForPull(period); return r ? '03/' + r.fy.slice(5) : null; }
+    return /^(0[1-9]|1[0-2])\/\d{4}$/.test(String(period || '')) ? period : null;
+  }
+
+  // ── Reading ──
+  function npAlias() {
+    return {
+      gstin: ['ctin', 'stin', 'sgstin', 'suppliergstin', 'gstinofsupplier', 'gstinofdeductor', 'gstinofcollector', 'gstinded', 'dedgstin', 'etin', 'gstin'],
+      name: ['trdnm', 'tradename', 'tradelegalname', 'legalname', 'lglnm', 'cname', 'suppliername', 'nameofdeductor', 'nameofcollector'],
+      docNo: ['inum', 'invnum', 'invno', 'invoicenumber', 'invoiceno', 'ntnum', 'notenumber', 'docnum', 'docno', 'documentnumber', 'boenum', 'billofentrynumber'],
+      docDate: ['idt', 'invdt', 'invoicedate', 'ntdt', 'notedate', 'docdt', 'documentdate', 'boedt', 'billofentrydate'],
+      docType: ['invtyp', 'invoicetype', 'inptyp', 'ntty', 'notetype', 'doctyp', 'documenttype', 'typ'],
+      action: ['action', 'act', 'actiontaken', 'imsaction', 'imsstatus', 'status', 'sts', 'flag'],
+      form: ['srcform', 'sourceform', 'srcfrm', 'form'],
+      srcPeriod: ['rtnprd', 'retperiod', 'returnperiod', 'gstr1prd', 'supprd', 'taxperiod', 'month', 'retprd'],
+      pos: ['pos', 'placeofsupply'],
+      value: ['val', 'invval', 'invoicevalue', 'docval', 'totalvalue', 'totval', 'documentvalue', 'notevalue'],
+      taxable: ['txval', 'taxablevalue', 'totaltaxablevalue', 'taxval', 'amtded', 'amountded', 'netval', 'amountonwhichtdsdeducted', 'netamountliablefortcs', 'grossvalue'],
+      igst: ['iamt', 'igst', 'integratedtax', 'integratedtaxamount'], cgst: ['camt', 'cgst', 'centraltax', 'centraltaxamount'],
+      sgst: ['samt', 'sgst', 'stateuttax', 'statetax', 'stateuttaxamount', 'sgstutgst'], cess: ['csamt', 'cess', 'cessamount', 'cesstax'],
+      remarks: ['remarks', 'remark', 'rmk', 'rmks', 'reason', 'rsn'],
+      date: ['dt', 'trandt', 'transactiondate', 'trdt', 'date', 'entrydate', 'blkdt', 'blockeddate', 'dateofblocking', 'orderdate'],
+      refNo: ['refno', 'referenceno', 'referencenumber', 'refid', 'arn', 'orderno', 'ordno'],
+      demandId: ['demid', 'demandid', 'dmdid', 'dmndid'],
+      desc: ['desc', 'description', 'trandesc', 'particulars'],
+      side: ['trtyp', 'trantyp', 'trantype', 'transactiontype', 'typeoftransaction', 'drcr', 'debitcredit'],
+      balance: ['totrngbal', 'bal', 'balance', 'totbal', 'closingbalance', 'totalbalance'],
+      stay: ['stay', 'staysts', 'staystatus', 'stayed'],
+      officer: ['officername', 'offnm', 'blockedby', 'issuedby', 'empname', 'officer'],
+      total: ['tot', 'total', 'totamt', 'totalamount', 'amount', 'amt'],
+    };
+  }
+  function npNum(v) {
+    if (v && typeof v === 'object') return null;
+    const s = String(v == null ? '' : v).replace(/[,₹\s]/g, '').replace(/^\((.*)\)$/, '-$1');
+    return s !== '' && /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+  }
+  function npText(v) { return v == null || typeof v === 'object' ? '' : oneLine(v); }
+  // A head as the ledger APIs give it: a number, or { tx, intr, pen, fee, oth, tot }.
+  function npHead(v) {
+    if (!v || typeof v !== 'object') return npNum(v) === null ? null : { tax: npNum(v) };
+    const o = {}; for (const k of Object.keys(v)) o[normKey(k)] = v[k];
+    const pick = (ks) => { for (const k of ks) { const n = npNum(o[k]); if (n !== null) return n; } return null; };
+    const h = { tax: pick(['tx', 'tax']), interest: pick(['intr', 'interest', 'int']), penalty: pick(['pen', 'penalty']), fee: pick(['fee', 'latefee', 'lfee']), other: pick(['oth', 'others', 'other']) };
+    if (Object.values(h).every((x) => x === null)) { const t = pick(['tot', 'total']); return t === null ? null : { tax: t }; }
+    return h;
+  }
+  // One object read by the names above: { field: value } with only what it holds.
+  function npFields(obj) {
+    const A = npAlias();
+    const o = {}; for (const k of Object.keys(obj)) o[normKey(k)] = obj[k];
+    const out = {};
+    for (const f of Object.keys(A)) {
+      for (const a of A[f]) {
+        if (!(a in o)) continue;
+        if (/^(igst|cgst|sgst|cess)$/.test(f)) { const h = npHead(o[a]); if (h) { out[f] = h; break; } }
+        else if (/^(value|taxable|balance|total)$/.test(f)) { const n = npNum(o[a]); if (n !== null) { out[f] = n; break; } }
+        else { const t = npText(o[a]); if (t) { out[f] = t; break; } }
+      }
+    }
+    return out;
+  }
+  function npHasTax(f) { return ['igst', 'cgst', 'sgst', 'cess'].some((k) => f[k]); }
+  function npIsGstin(s) { return /^\d{2}[0-9A-Z]{13}$/i.test(String(s || '').trim()); }
+  function npAction(s) {
+    const t = String(s || '').trim();
+    if (/^(a|accept(ed)?|deemed\s*accept(ed)?)$/i.test(t)) return 'Accepted';
+    if (/^(r|reject(ed)?)$/i.test(t)) return 'Rejected';
+    if (/^(p|pending|kept?\s*pending)$/i.test(t)) return 'Pending';
+    if (/^(n|na|no\s*action(\s*taken)?)$/i.test(t)) return 'No action';
+    return '';
+  }
+  // Is this set of fields a record of the kind? Returns the row to keep, or null.
+  function npRecord(rt, f, section) {
+    const heads = {};
+    let minor = false;
+    for (const h of ['igst', 'cgst', 'sgst', 'cess']) {
+      const x = f[h];
+      heads[h] = x ? x.tax || 0 : 0;
+      if (x && rt !== 'IMS' && rt !== 'TDS_TCS_CREDIT') for (const m of ['interest', 'penalty', 'fee', 'other']) if (x[m]) { heads[m] = (heads[m] || 0) + x[m]; minor = true; }
+    }
+    if (rt === 'IMS') {
+      const imp = /^impg/.test(section || '');
+      if (!f.docNo || !(npIsGstin(f.gstin) || imp) || !(npHasTax(f) || f.taxable !== undefined || f.value !== undefined)) return null;
+      return { section: section || 'other', gstin: npIsGstin(f.gstin) ? f.gstin.toUpperCase() : '', name: f.name || '', docNo: f.docNo, docDate: f.docDate || '', docType: f.docType || '', action: npAction(f.action), actionRaw: f.action || '',
+        form: f.form || '', srcPeriod: f.srcPeriod || '', pos: f.pos || '', value: f.value === undefined ? null : f.value, taxable: f.taxable === undefined ? null : f.taxable, igst: heads.igst, cgst: heads.cgst, sgst: heads.sgst, cess: heads.cess, remarks: f.remarks || '' };
+    }
+    if (rt === 'TDS_TCS_CREDIT') {
+      if (!npIsGstin(f.gstin) || !npHasTax(f)) return null;
+      return { section: section || 'other', gstin: f.gstin.toUpperCase(), name: f.name || '', action: npAction(f.action), actionRaw: f.action || '', srcPeriod: f.srcPeriod || '', docNo: f.docNo || '', docDate: f.docDate || '', pos: f.pos || '',
+        value: f.value === undefined ? null : f.value, taxable: f.taxable === undefined ? null : f.taxable, igst: heads.igst, cgst: heads.cgst, sgst: heads.sgst, remarks: f.remarks || '' };
+    }
+    const amounts = npHasTax(f) || f.total !== undefined;
+    if (!amounts || !(f.date || f.refNo || f.demandId || (f.desc && /balance/i.test(f.desc)))) return null;
+    const row = { date: f.date || '', refNo: f.refNo || '', demandId: f.demandId || '', desc: f.desc || '', side: f.side || '', igst: heads.igst, cgst: heads.cgst, sgst: heads.sgst, cess: heads.cess,
+      total: f.total === undefined ? null : f.total, balance: f.balance === undefined ? null : f.balance };
+    if (rt === 'LIABILITY_REG_2') {
+      if (minor) for (const m of ['interest', 'penalty', 'fee', 'other']) row[m] = heads[m] || 0;
+      row.stay = f.stay || '';
+    } else {
+      row.officer = f.officer || ''; row.remarks = f.remarks || '';
+      const w = [f.side, f.desc, f.action].join(' ');
+      row.action = /un-?\s*block/i.test(w) ? 'Unblocked' : /block/i.test(w) ? 'Blocked' : '';
+    }
+    return row;
+  }
+  // The section a JSON key names.
+  function npSectionOf(rt, key) {
+    const k = normKey(key);
+    if (rt === 'IMS') {
+      const m = { b2b: 'b2b', b2ba: 'b2ba', b2bdn: 'dn', dn: 'dn', b2bdna: 'dna', dna: 'dna', b2bcn: 'cn', cn: 'cn', b2bcna: 'cna', cna: 'cna', ecom: 'eco', eco: 'eco', ecoma: 'ecoa', ecoa: 'ecoa', isd: 'isd', isda: 'isda', impg: 'impg', impgsez: 'impg', impga: 'impga', impgsez_a: 'impga', impgseza: 'impga' };
+      return m[k] || null;
+    }
+    if (rt === 'TDS_TCS_CREDIT') return /^(tds|tdsa|tcs|tcsa)$/.test(k) ? k : null;
+    return null;
+  }
+  // Every record in an answer. A supplier's own fields are carried down to its
+  // documents ({ ctin, trdnm, inv: [...] }); a document's lines are added up
+  // when it has no totals of its own.
+  function npRowsFromJson(rt, json, category) {
+    const out = [];
+    const walk = (o, inherit, section, depth) => {
+      if (!o || typeof o !== 'object' || depth > 9) return;
+      if (Array.isArray(o)) { for (const x of o) walk(x, inherit, section, depth + 1); return; }
+      const own = npFields(o);
+      const f = { ...inherit, ...own };
+      if (!npHasTax(own) && rt !== 'LIABILITY_REG_2' && rt !== 'BLOCKED_CREDIT') {
+        const items = Object.keys(o).filter((k) => /^(itms|items|itmdet)$/.test(normKey(k)) && Array.isArray(o[k])).flatMap((k) => o[k]);
+        if (items.length) {
+          const sum = {};
+          let tx = 0; let any = false;
+          for (const it of items) {
+            const d = npFields((it && (it.itm_det || it.itmdet)) || it || {});
+            if (d.taxable !== undefined) { tx += d.taxable; any = true; }
+            for (const h of ['igst', 'cgst', 'sgst', 'cess']) if (d[h]) { sum[h] = { tax: ((sum[h] && sum[h].tax) || 0) + (d[h].tax || 0) }; any = true; }
+          }
+          if (any) { Object.assign(f, sum); Object.assign(own, sum); if (own.taxable === undefined) { f.taxable = tx; own.taxable = tx; } }
+        }
+      }
+      // A record needs its own amounts: a supplier's block of totals is not one.
+      const ownAmounts = npHasTax(own) || own.taxable !== undefined || own.value !== undefined || own.total !== undefined;
+      const row = ownAmounts && (rt !== 'IMS' || own.docNo) ? npRecord(rt, f, category || section) : null;
+      if (row) { out.push(row); return; }
+      const down = {};
+      for (const k of ['gstin', 'name', 'srcPeriod', 'form', 'pos']) if (f[k] !== undefined) down[k] = f[k];
+      for (const k of Object.keys(o)) if (o[k] && typeof o[k] === 'object') walk(o[k], down, npSectionOf(rt, k) || section, depth + 1);
+    };
+    walk(json, {}, null, 0);
+    return out;
+  }
+  // The visible tables of the page, their headings (grouped ones joined, e.g.
+  // "Invoice details - No.") read by the same names.
+  function npRowsFromPage(rt, category) {
+    const out = [];
+    const nice = (h) => {
+      const t = oneLine(h).replace(/\((?:₹|rs\.?|inr)\)/ig, '').replace(/[₹*]/g, '');
+      if (/(invoice|document|note).*\b(no\.?|number)/i.test(t)) return 'docno';
+      if (/(invoice|document|note).*\bdate/i.test(t)) return 'docdt';
+      if (/(invoice|document|note).*\bvalue/i.test(t)) return 'docval';
+      if (/bill\s+of\s+entry.*(no\.?|number)/i.test(t)) return 'boenum';
+      if (/bill\s+of\s+entry.*date/i.test(t)) return 'boedt';
+      if (/gstin/i.test(t)) return 'gstin';
+      if (/demand\s*id/i.test(t)) return 'demandid';
+      if (/reference/i.test(t)) return 'refno';
+      if (/trade|legal/i.test(t)) return 'tradename';
+      if (/taxable|liable\s+for\s+tcs|tds\s+deducted/i.test(t)) return 'txval';
+      if (/integrated/i.test(t)) return 'igst';
+      if (/central/i.test(t)) return 'cgst';
+      if (/state|\but\b/i.test(t)) return 'sgst';
+      if (/\bcess\b/i.test(t)) return 'cess';
+      if (/debit.*credit|type\s+of\s+transaction|transaction\s+type/i.test(t)) return 'trtyp';
+      if (/stay/i.test(t)) return 'staysts';
+      if (/date/i.test(t)) return 'dt';
+      if (/balance/i.test(t)) return 'bal';
+      return t;
+    };
+    for (const table of $$('table').filter((t) => gsVisible(t) && !t.querySelector('table'))) {
+      const trs = [...table.querySelectorAll('tr')];
+      const headRows = trs.filter((tr) => tr.querySelector('th') && !tr.querySelector('td'));
+      if (!headRows.length) continue;
+      const grid = [];
+      headRows.forEach((tr, ri) => {
+        grid[ri] = grid[ri] || [];
+        let c = 0;
+        for (const th of tr.children) {
+          while (grid[ri][c] !== undefined) c++;
+          const cs = th.colSpan || 1; const rs = th.rowSpan || 1;
+          for (let r = 0; r < rs; r++) for (let k = 0; k < cs; k++) { grid[ri + r] = grid[ri + r] || []; grid[ri + r][c + k] = r === 0 ? oneLine(th.textContent) : ''; }
+          c += cs;
+        }
+      });
+      const width = Math.max(...grid.map((g) => g.length));
+      const heads = Array.from({ length: width }, (_, i) => nice(grid.map((g) => g[i]).filter(Boolean).join(' - ')));
+      for (const tr of trs) {
+        const tds = [...tr.children].filter((x) => x.tagName === 'TD');
+        if (tds.length < 3) continue;
+        const o = {};
+        tds.forEach((td, i) => { const k = heads[i]; if (k && !(k in o)) o[k] = oneLine(td.textContent); });
+        const row = npRecord(rt, npFields(o), category);
+        if (row) out.push(row);
+      }
+    }
+    return out;
+  }
+  function npKey(r) { return [r.section, r.gstin, r.docNo, r.docDate, r.docType, r.srcPeriod, r.date, r.refNo, r.demandId, r.desc, r.side, r.igst, r.cgst, r.sgst, r.cess, r.interest, r.penalty, r.balance].map((x) => (x == null ? '' : String(x))).join('|'); }
+  // The names an answer holds, never its figures: enough to correct the reading.
+  function npShape(o, depth) {
+    if (o === null || typeof o !== 'object') return typeof o === 'number' ? 'n' : typeof o === 'string' ? 's' : '-';
+    if ((depth || 0) > 5) return '…';
+    if (Array.isArray(o)) return '[' + (o.length ? npShape(o[0], (depth || 0) + 1) : '') + ']';
+    return '{' + Object.keys(o).slice(0, 40).map((k) => k + ':' + npShape(o[k], (depth || 0) + 1)).join(',') + '}';
+  }
+  function npSaysNone(text) {
+    return ledgerSaysNoRecords(text) || /\bno\s+(invoices?|documents?|demands?|liabilit(y|ies)|blocked\s+credit)\b[^.]{0,60}\b(found|available|exists?|pending)\b/i.test(String(text || ''));
+  }
+
+  // ── The walk ──
+  function npDrain() {
+    let list = [];
+    try { list = JSON.parse(sessionStorage.getItem('__gstkNP') || '[]'); sessionStorage.removeItem('__gstkNP'); } catch (e) { list = []; }
+    return Array.isArray(list) ? list : [];
+  }
+  async function npLoad() { const k = 'gstk_np_rows'; return (await store.get(k))[k] || { rows: [], urls: [], notUnderstood: [], pageUsed: false, saysNone: false, lost: 0 }; }
+  async function npKeep(acc) { await store.set({ gstk_np_rows: acc }); }
+  function npArm(on) {
+    try {
+      if (on) { sessionStorage.setItem('__gstkNPon', '1'); if (!window.name || /^gstknp:/.test(window.name)) window.name = 'gstknp:1'; }
+      else { for (const k of ['__gstkNPon', '__gstkNP', '__gstkNPlost']) sessionStorage.removeItem(k); if (/^gstknp:/.test(window.name)) window.name = ''; }
+    } catch (e) { /* the table on screen is still read */ }
+  }
+  // Waits until the page is quiet: no spinner, and its text unchanged for a while.
+  async function npSettle(ms) {
+    let last = null; let same = 0;
+    for (let t = 0; t < (ms || 15000); t += 400) {
+      await sleep(400);
+      const now = String((document.body && document.body.innerText) || '').length + '|' + String(sessionStorage.getItem('__gstkNP') || '').length;
+      const busy = $$('.loader, .loading, .spinner, .dimmer-holder, [class*="spinner"]').some(gsVisible);
+      same = now === last && !busy ? same + 1 : 0;
+      last = now;
+      if (same >= 4) return true;
+    }
+    return false;
+  }
+  // Reads what the page holds now into the store; returns how many new rows.
+  async function npCollect(rt, category) {
+    const acc = await npLoad();
+    const have = new Set(acc.rows.map(npKey));
+    const before = acc.rows.length;
+    let fromJson = 0;
+    for (const x of npDrain()) {
+      const rows = npRowsFromJson(rt, x.body, category);
+      const path = String(x.url).split('?')[0];
+      if (!acc.urls.includes(path) && acc.urls.length < 40) acc.urls.push(path);
+      if (rows.length) fromJson += rows.length;
+      else if (acc.notUnderstood.length < 12 && !acc.notUnderstood.some((n) => n.url === path)) acc.notUnderstood.push({ url: path, status: x.status, shape: npShape(x.body).slice(0, 700) });
+      for (const r of rows) { const k = npKey(r); if (!have.has(k)) { have.add(k); acc.rows.push(r); } }
+    }
+    acc.jsonFor = acc.jsonFor || {};
+    if (fromJson) acc.jsonFor[category || '-'] = true;
+    // The table on screen stands in only where the page's own answers gave no
+    // record of this list (the two never add up into one).
+    if (!acc.jsonFor[category || '-']) {
+      const rows = npRowsFromPage(rt, category);
+      for (const r of rows) { const k = npKey(r); if (!have.has(k)) { have.add(k); acc.rows.push(r); acc.pageUsed = true; } }
+    }
+    acc.lost = Number(sessionStorage.getItem('__gstkNPlost') || 0) || acc.lost;
+    await npKeep(acc);
+    return acc.rows.length - before;
+  }
+  // Every page of the list on screen: Next is pressed until it stops bringing anything new.
+  async function npCollectAll(rt, category) {
+    let n = await npCollect(rt, category);
+    for (let i = 0; i < 300; i++) {
+      const next = $$('a, button').find((b) => gsVisible(b) && /^(next|›|»|>)$/i.test(oneLine(b.textContent)) && !b.disabled && !/disabled/.test(b.className + ' ' + ((b.closest('li') || {}).className || '')));
+      if (!next) break;
+      npPress(next);
+      await npSettle(12000);
+      const got = await npCollect(rt, category);
+      if (!got) break;
+      n += got;
+    }
+    return n;
+  }
+  // The smallest clickable thing on the page whose words match.
+  function npFind(re, not) {
+    const c = $$('a, button, [ng-click], [data-ng-click], [role="button"], [role="tab"]')
+      .filter((e) => gsVisible(e) && !e.closest('#gstk-banner') && !npRefuses(e) && re.test(oneLine(e.textContent)) && oneLine(e.textContent).length < 160 && !(not && not.test(oneLine(e.textContent))));
+    c.sort((a, b) => oneLine(a.textContent).length - oneLine(b.textContent).length);
+    return c[0] || null;
+  }
+  // A category of the summary: its row or tile, how many records it says it
+  // has (null when it does not say), and what to press to open it.
+  function npCategory(kind, i) {
+    const re = kind.cats[i][1];
+    const earlier = kind.cats.slice(0, i).map((c) => c[1]); // the amendment of a name is listed before the name
+    const is = (t) => re.test(t) && !earlier.some((x) => x.test(t));
+    for (const tr of $$('table tr').filter(gsVisible)) {
+      const cells = [...tr.children];
+      if (cells.length < 2 || !is(oneLine(cells[0].textContent) || oneLine(cells[1].textContent))) continue;
+      const nums = cells.slice(1).map((c) => npNum(oneLine(c.textContent))).filter((n) => n !== null && Number.isInteger(n));
+      const count = nums.length ? nums.reduce((a, b) => a + b, 0) : null;
+      const press = [...tr.querySelectorAll('a, button, [ng-click], [data-ng-click]')].filter((e) => gsVisible(e) && !npRefuses(e));
+      return { count, press: press.find((e) => is(oneLine(e.textContent))) || press[0] || (tr.getAttribute('ng-click') && !npRefuses(tr) ? tr : null) };
+    }
+    const tiles = $$('a, button, [ng-click], [data-ng-click]').filter((e) => gsVisible(e) && !npRefuses(e) && oneLine(e.textContent).length < 400 && is(oneLine(e.textContent).slice(0, 60)));
+    if (!tiles.length) return null;
+    tiles.sort((a, b) => a.textContent.length - b.textContent.length);
+    const m = /(?:total\s+)?(?:no\.?|number)\s+of\s+records?\D{0,5}(\d+)/i.exec(oneLine(tiles[0].textContent));
+    return { count: m ? Number(m[1]) : null, press: tiles[0] };
+  }
+  async function npBack(kind, i) {
+    if (npCategory(kind, i)) return; // the list opened under the summary
+    const b = npFind(/^(<\s*|«\s*)?(go\s+)?back$/i);
+    if (b) npPress(b); else history.back();
+    await gsUntil(() => npCategory(kind, i), 12000, 400);
+    await npSettle(8000);
+  }
+  // The message box the IMS shows on the way in ("OKAY"): only a box that asks nothing.
+  async function npDismissNotice() {
+    const box = $$('.modal, [role="dialog"], .swal2-popup').find((m) => gsVisible(m) && !m.querySelector('input:not([type=hidden]), textarea, select'));
+    const ok = box && [...box.querySelectorAll('button, a')].find((b) => gsVisible(b) && /^(ok|okay|close|×)$/i.test(oneLine(b.textContent)));
+    if (ok) { ok.click(); await sleep(600); }
+  }
+
+  function npErr(msg) { const e = new Error(msg); e.np = true; return e; }
+  async function npHangIfLeaving(flag) { if (flag.leaving) { await sleep(60000); } }
+
+  async function handleNewPortalPull(job, cur, progress) {
+    const kind = npKinds()[job.mode];
+    const period = kind && npPeriod(kind, job.period);
+    if (!kind || !period) { banner('Bad month for this pull.', '#dc2626'); await advance(job); return; }
+    const key = job.mode + '|' + cur.clientId + '|' + job.period;
+    let np = job.np;
+    if (!np || np.key !== key) {
+      np = job.np = { key, at: 0, done: [], counts: {}, tab: 0, opening: null, homes: 0, reloads: 0 };
+      await store.remove('gstk_np_rows');
+      npArm(false);
+      await setJob(job);
+    }
+    npArm(true);
+    // The page is leaving: this run of the script stops there, the next page goes on.
+    const flag = { leaving: false };
+    window.addEventListener('beforeunload', () => { flag.leaving = true; });
+    const stopBeat = startHeartbeat();
+    try {
+      banner('Reading ' + kind.label + '…' + progress);
+      const walk = await npSteps(job, cur, kind, period, np, flag, progress);
+      if (flag.leaving) { await npHangIfLeaving(flag); return; }
+      await npFinish(job, cur, kind, period, np, walk, progress);
+    } catch (e) {
+      if (flag.leaving) { await npHangIfLeaving(flag); return; }
+      if (!e || !e.np) await npNote(cur, kind, 'error: ' + ((e && e.message) || e));
+      await npFail(job, cur, kind, period, (e && e.message) || 'unknown error', progress);
+    } finally { stopBeat(); }
+    if (flag.leaving) return;
+    npArm(false);
+    await store.remove('gstk_np_rows');
+    delete job.np;
+    await sleep(1000);
+    await advance(job);
+  }
+
+  // One step at a time; `np.at` is moved on BEFORE a press, so a page that
+  // loads afresh goes on from the next step.
+  async function npSteps(job, cur, kind, period, np, flag, progress) {
+    // What the page before loaded (Part I, the ordinary credit ledger) is not what is asked for.
+    const go = async (el) => { np.at++; await setJob(job); npDrain(); npPress(el); await sleep(1200); await npHangIfLeaving(flag); await npSettle(); await npHangIfLeaving(flag); };
+    const seen = () => 'the page was ' + location.hostname + location.pathname;
+    if (np.at === 0) {
+      // The copying is on in this page from here, before anything is pressed.
+      document.documentElement.setAttribute('data-gstknp', '1');
+      const link = await gsUntil(() => $$('a').find((a) => kind.menu.test(oneLine(a.textContent)) && !npRefuses(a)), 12000, 400);
+      if (!link) {
+        const homes = ['https://services.gst.gov.in/services/auth/fowelcome', 'https://return.gst.gov.in/returns/auth/dashboard'];
+        if (np.homes >= homes.length) throw npErr('the portal\'s menu showed no link to ' + kind.label + ' (' + seen() + ')');
+        np.homes++; await setJob(job);
+        location.href = homes[np.homes - 1];
+        await sleep(60000);
+        return null;
+      }
+      await go(link);
+    }
+    // The page began loading before the copying was on (a first visit to this
+    // host): once more, so its answers are read from the start.
+    if (document.documentElement.getAttribute('data-gstknp') !== '1' && np.reloads < 3) {
+      np.reloads++; await setJob(job);
+      location.reload();
+      await sleep(60000);
+      return null;
+    }
+    await npSettle();
+    await npDismissNotice();
+
+    if (kind.rt === 'IMS') {
+      if (np.at === 1) {
+        const view = await gsUntil(() => npTile(/inward\s+supplies/i, /^view$/i, /outward/i) || (npCategory(kind, 6) ? { already: true } : null), 15000, 500);
+        if (!view) throw npErr('the IMS dashboard showed no View for inward supplies (' + seen() + ')');
+        if (view.already) { np.at++; await setJob(job); } else await go(view);
+        await npDismissNotice();
+        await npSettle();
+      }
+      return npWalkCategories(job, kind, np, flag, progress);
+    }
+    if (kind.rt === 'TDS_TCS_CREDIT') {
+      if (np.at === 1) {
+        await npPickMonth(period);
+        const b = await gsUntil(() => npTile(kind.tile, /^(view|prepare\s+online)$/i), 15000, 500);
+        if (!b) throw npErr('the portal showed no TDS and TCS credit tile with View or Prepare online for ' + period);
+        await go(b);
+      }
+      if (np.at === 2) {
+        // Since the return of 09/2025 an information page comes first, with its own PREPARE ONLINE.
+        if (!npAnyCategory(kind)) {
+          const again = npFind(/^prepare\s+online$/i);
+          if (again) await go(again); else { np.at++; await setJob(job); }
+        } else { np.at++; await setJob(job); }
+      }
+      return npWalkCategories(job, kind, np, flag, progress);
+    }
+    // The two registers: their own link, the year's dates, GO.
+    if (np.at === 1) {
+      const link = await gsUntil(() => npFind(kind.link), 15000, 500);
+      if (!link) throw npErr('the page showed no "' + (kind.rt === 'BLOCKED_CREDIT' ? 'Blocked Credit Balance' : 'Part-II: Other than return related liabilities') + '" link (' + seen() + ')');
+      await go(link);
+    }
+    const range = fyRangeForPull(period);
+    const boxes = await gsUntil(() => { const d = npDateInputs(); return d[0] && d[1] ? d : null; }, 8000, 400);
+    if (boxes) {
+      npDrain(); // what the page showed for its own dates is not this year's
+      for (let i = 0; i < 5 && !(boxes[0].value === range.fdate && boxes[1].value === range.tdate); i++) { setDateInput(boxes[0], range.fdate); setDateInput(boxes[1], range.tdate); await sleep(350); }
+      if (boxes[0].value !== range.fdate || boxes[1].value !== range.tdate) throw npErr('the page would not take the dates ' + range.fdate + ' to ' + range.tdate);
+      const btn = $$('button, input[type=submit], input[type=button]').find((b) => gsVisible(b) && /^(go|search|view)$/i.test(oneLine(b.textContent || b.value)));
+      if (!btn) throw npErr('the page showed no GO button for its dates');
+      btn.click();
+      await sleep(800);
+      await npSettle(20000);
+      np.asked = { from: range.fdate, to: range.tdate };
+    }
+    await npCollectAll(kind.rt, null);
+    const acc = await npLoad();
+    acc.saysNone = npSaysNone(npPageWords());
+    await npKeep(acc);
+    const bad = boxes ? [] : ['the page showed no dates to choose, so the period it covers is not known'];
+    // Rows that could as well be the ordinary ledger's are not passed off as this register's.
+    if (kind.rt === 'LIABILITY_REG_2' && acc.rows.length && !acc.rows.some((r) => r.demandId)) bad.push('no row carries a demand ID, so Part II could not be told from Part I');
+    if (kind.rt === 'BLOCKED_CREDIT' && acc.rows.length && !acc.rows.some((r) => r.action) && !acc.urls.some((u) => /bl(oc)?k/i.test(u))) bad.push('no row says Blocked or Unblocked, so it could not be told from the ordinary credit ledger');
+    return { bad };
+  }
+  function npPageWords() { return $$('p, td, div, span, h3, h4, label, li').filter((e) => gsVisible(e) && !e.closest('#gstk-banner') && !e.closest('nav, header, footer') && e.children.length < 3 && oneLine(e.textContent).length < 300).map((e) => oneLine(e.textContent)).join(' \n '); }
+  function npDateInputs() {
+    const [f, t] = findDateInputs();
+    if (f && t) return [f, t];
+    const d = $$('input').filter((i) => gsVisible(i) && /date|\bfrom\b|\bto\b|frdt|todt|dd\/mm\/yyyy/i.test(gsAttrs(i)) && !/radio|checkbox|hidden/.test(i.type));
+    return [d[0] || null, d[1] || null];
+  }
+  // The button of the smallest box that holds the words.
+  function npTile(re, btnRe, not) {
+    const boxes = $$('div, section, li, tr').filter((d) => gsVisible(d) && re.test(d.textContent || '') && !(not && not.test(d.textContent || '')) && [...d.querySelectorAll('a, button')].some((b) => gsVisible(b) && btnRe.test(oneLine(b.textContent)) && !npRefuses(b)));
+    boxes.sort((a, b) => a.textContent.length - b.textContent.length);
+    return boxes[0] ? [...boxes[0].querySelectorAll('a, button')].find((b) => gsVisible(b) && btnRe.test(oneLine(b.textContent)) && !npRefuses(b)) : null;
+  }
+  async function npPickMonth(period) {
+    const names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const [mm, yyyy] = period.split('/').map(Number);
+    const y0 = mm >= 4 ? yyyy : yyyy - 1;
+    if (!(await waitFor('select', 15000))) throw npErr('the page to choose the month did not load');
+    if (!(await selectWhereOption(y0 + '-' + String((y0 + 1) % 100).padStart(2, '0')))) throw npErr('the financial year of ' + period + ' could not be chosen');
+    await sleep(600);
+    await selectWhereOption('Quarter ' + (mm >= 4 ? Math.ceil((mm - 3) / 3) : 4), { startsWith: true, timeout: 5000 });
+    await sleep(600);
+    if (!(await selectWhereOption(names[mm - 1]))) throw npErr('the month ' + period + ' could not be chosen');
+    await sleep(300);
+    const s = $('button.srchbtn') || $$('button').find((b) => gsVisible(b) && /^search$/i.test(oneLine(b.textContent)));
+    if (!s) throw npErr('the page showed no SEARCH button');
+    s.click();
+    await npSettle(10000);
+  }
+  function npAnyCategory(kind) { return kind.cats.some((c, i) => npCategory(kind, i)); }
+
+  // A list that gave no count and no record: the page must say it is empty.
+  async function npOpened(np, name) {
+    if (name in np.counts) return;
+    const acc = await npLoad();
+    if (acc.rows.some((r) => r.section === name)) return;
+    if (npSaysNone(npPageWords())) np.counts[name] = 0;
+    else (np.bad = np.bad || []).push(name + ': opened, no record understood');
+  }
+  async function npWalkCategories(job, kind, np, flag, progress) {
+    const tabs = kind.tabs.length ? kind.tabs : [null];
+    // A category opened on a page of its own: read it, then back to the summary.
+    if (np.opening !== null) {
+      const i = np.opening;
+      await npSettle();
+      await npCollectAll(kind.rt, kind.cats[i][0]);
+      await npOpened(np, kind.cats[i][0]);
+      np.done.push(kind.cats[i][0]); np.opening = null; await setJob(job);
+      await npBack(kind, i);
+      await npHangIfLeaving(flag);
+    } else if (!np.done.length) await npCollect(kind.rt, null);
+    const bad = np.bad = np.bad || []; // kept on the job: a list opened on its own page loads this script afresh
+    for (; np.tab < tabs.length; np.tab++) {
+      if (tabs[np.tab]) {
+        const t = npFind(tabs[np.tab]);
+        if (t) { npPress(t); await npSettle(); await npHangIfLeaving(flag); }
+        else if (np.tab > 0) continue; // a taxpayer with no ISD or import tab
+      }
+      for (let i = 0; i < kind.cats.length; i++) {
+        const name = kind.cats[i][0];
+        if (np.done.includes(name)) continue;
+        const c = npCategory(kind, i);
+        if (!c) continue;
+        if (c.count !== null) np.counts[name] = c.count;
+        if (c.count === 0) { np.done.push(name); continue; }
+        if (!c.press) { bad.push(name + ': nothing to open'); np.done.push(name); continue; }
+        banner('Reading ' + kind.label + ': ' + name.toUpperCase() + (c.count === null ? '' : ' (' + c.count + ')') + '…' + progress);
+        npDrain();
+        np.opening = i; await setJob(job);
+        npPress(c.press);
+        await sleep(1000);
+        await npHangIfLeaving(flag);
+        await npSettle();
+        await npHangIfLeaving(flag);
+        await npCollectAll(kind.rt, name);
+        await npOpened(np, name);
+        np.done.push(name); np.opening = null; await setJob(job);
+        await npBack(kind, i);
+        await npHangIfLeaving(flag);
+        if (tabs[np.tab] && !npAnyCategory(kind)) { const t = npFind(tabs[np.tab]); if (t) { npPress(t); await npSettle(); } }
+      }
+    }
+    if (!np.done.length) throw npErr('the page showed none of the lists GST Keeper knows (' + location.hostname + location.pathname + ')');
+    return { bad };
+  }
+
+  // What the pull amounts to: complete, or what is short.
+  function npVerdict(kind, np, acc, walk) {
+    const short = [...((walk && walk.bad) || [])];
+    for (const [name, n] of Object.entries(np.counts || {})) {
+      const got = acc.rows.filter((r) => r.section === name).length;
+      if (got !== n) short.push(name + ': ' + got + ' of ' + n + ' read');
+    }
+    if (acc.lost) short.push(acc.lost + ' answer(s) of the page were too large to copy');
+    const zero = Object.keys(np.counts || {}).length > 0 && Object.values(np.counts).every((n) => n === 0);
+    const none = !acc.rows.length && !short.length && (zero || acc.saysNone);
+    return { short, none, ok: !short.length && (acc.rows.length > 0 || none) };
+  }
+  async function npEarlierGood(cur, rt, period) {
+    try {
+      const h = await GSTKdb.getFiledReturnHead(cur.clientId, period, rt);
+      return !!h && /^(Pulled|PARTLY READ)|earlier figures kept/i.test(h.status || '');
+    } catch (e) { return true; } // not known: never write over it
+  }
+  async function npFinish(job, cur, kind, period, np, walk, progress) {
+    await npDrainInto(kind);
+    const acc = await npLoad();
+    const v = npVerdict(kind, np, acc, walk);
+    if (!v.ok && !acc.rows.length) {
+      await npNote(cur, kind, 'nothing understood. ' + acc.notUnderstood.map((n) => n.url + ' ' + n.shape).join(' | '));
+      throw npErr(v.short.length ? v.short.join('; ') : 'the page opened, but GST Keeper did not understand what it showed (' + location.hostname + location.pathname + '; ' + acc.urls.length + ' answers seen)');
+    }
+    if (acc.notUnderstood.length) await npNote(cur, kind, 'read ' + acc.rows.length + ' rows; not understood: ' + acc.notUnderstood.map((n) => n.url + ' ' + n.shape).join(' | '));
+    if (!v.ok && (await npEarlierGood(cur, kind.rt, period))) throw npErr('only partly read: ' + v.short.join('; '));
+    const now = new Date().toISOString();
+    const summary = {
+      rows: acc.rows,
+      _meta: {
+        kind: kind.rt, asOn: now, range: np.asked || null, complete: v.ok, short: v.short, counts: np.counts, noRecords: v.none,
+        source: acc.pageUsed ? (Object.keys(acc.jsonFor || {}).length ? 'json+page' : 'page') : 'json', page: location.origin + location.pathname, addresses: acc.urls, notUnderstood: acc.notUnderstood, ext_version: EXT_VERSION,
+      },
+    };
+    const status = v.ok ? (v.none ? 'Pulled (the portal shows no records)' : 'Pulled') : 'PARTLY READ: ' + v.short.join('; ').slice(0, 300);
+    try { await GSTKdb.upsertFiledReturn(cur.clientId, period, kind.rt, { status, summary, updated_at: now, pulled_at: now }); }
+    catch (e) {
+      job.pqFail = kind.label + ' was read but could not be saved: ' + ((e && e.message) || 'unknown error');
+      banner(job.pqFail + progress, '#dc2626');
+      return;
+    }
+    banner(kind.label + ': ' + (v.none ? 'the portal shows no records' : acc.rows.length + ' record(s) saved' + (v.ok ? '' : ', but not all: ' + v.short.join('; '))) + '.' + progress, v.ok ? '#16a34a' : '#d97706');
+  }
+  async function npDrainInto(kind) { if (sessionStorage.getItem('__gstkNP')) await npCollect(kind.rt, null); }
+  // The names of what was seen (never figures), kept in the sync log so the reading can be corrected.
+  async function npNote(cur, kind, words) {
+    try { await GSTKdb.logClientSync(cur.clientId, 'newportal', 'failed', kind.rt + ': ' + String(words).slice(0, 3500) + ' [ext ' + EXT_VERSION + ']'); } catch (e) { /* diagnostic only */ }
+  }
+  // Status only: figures of an earlier pull stay as they are.
+  async function npFail(job, cur, kind, period, why, progress) {
+    const kept = await npEarlierGood(cur, kind.rt, period);
+    job.pqFail = kind.label + ': ' + why;
+    banner(kind.label + ' not read: ' + why + (kept ? '. The earlier figures are kept.' : '.') + (progress || ''), '#dc2626');
+    try { await GSTKdb.upsertFiledReturn(cur.clientId, period, kind.rt, { status: ('PULL FAILED: ' + why).slice(0, 400) + (kept ? ' (earlier figures kept)' : ''), updated_at: new Date().toISOString() }); } catch (e) { /* the banner says it */ }
+  }
+  // ── end new portal pulls ──
 
   // --- mapping helpers (mirror the agent) ---
   function resolveReturnType(portalLabel, selectedReturns) {

@@ -20,6 +20,7 @@ export type PullSourceKey =
   | 'gstr3b' | 'gstr1' | 'gstr2a' | 'gstr2b' | 'gstr1json' | 'einvoice'
   | 'credit_ledger' | 'liability_ledger' | 'cash_ledger' | 'revrclm' | 'rcmliab'
   | 'gstr9_8a' | 'gstr9_calc'
+  | 'ims' | 'tdstcs' | 'liability2' | 'blocked_credit'
   | 'notices' | 'refunds' | 'drc03' | 'profile' | 'challans' | 'vendor_lookups';
 
 /** How a report's months are counted: the months picked, the whole FY, one statement a year, or none. */
@@ -30,6 +31,7 @@ const LABEL: Record<PullSourceKey, string> = {
   einvoice: 'E-invoice details', credit_ledger: 'Credit Ledger', liability_ledger: 'Liability Ledger', cash_ledger: 'Cash Ledger',
   revrclm: 'Credit Reversal and Re-claimed Statement', rcmliab: 'RCM Liability/ITC Statement',
   gstr9_8a: 'GSTR-9 Table 8A', gstr9_calc: 'GSTR-9 system figures',
+  ims: 'IMS', tdstcs: 'TDS and TCS credit received', liability2: 'Liability Register Part II', blocked_credit: 'Blocked credit',
   notices: 'Notices and orders', refunds: 'Refunds', drc03: 'DRC-03', profile: 'Taxpayer profile', challans: 'Challans',
   vendor_lookups: 'Vendor GSTIN lookups',
 };
@@ -41,6 +43,7 @@ const MODE_SOURCES: Record<string, PullSourceKey[]> = {
   einvoice_year_pull: ['einvoice', 'gstr1json'],
   creditledgertxn: ['credit_ledger'], liabilityledger: ['liability_ledger'], cashledger: ['cash_ledger'],
   revrclm_pull: ['revrclm'], rcmliab_pull: ['rcmliab'],
+  ims_pull: ['ims'], tdstcs_pull: ['tdstcs'], liability2_pull: ['liability2'], blockedcredit_pull: ['blocked_credit'],
   notices: ['notices'], refunds: ['refunds'], refund_docs: ['refunds'], drc03: ['drc03'],
   taxpayerprofile: ['profile'], challans: ['challans'], gstin_search: ['gstr2a', 'gstr2b', 'vendor_lookups'],
 };
@@ -176,6 +179,23 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
     for (const r of rows) out.set(k(r.client_id, r.period_month), fromFiled(r));
     return out;
   }
+  // The four registers read from the portal's own pages (src/utils/newPortalReports.ts).
+  if (key === 'ims' || key === 'tdstcs' || key === 'liability2' || key === 'blocked_credit') {
+    const type = { ims: 'IMS', tdstcs: 'TDS_TCS_CREDIT', liability2: 'LIABILITY_REG_2', blocked_credit: 'BLOCKED_CREDIT' }[key];
+    let q = supabase.from('gst_filed_returns').select('client_id, period_month, return_type, status, updated_at, pulled_at').in('client_id', clientIds).eq('return_type', type);
+    if (key !== 'ims') q = q.in('period_month', periods);
+    const { data, error } = await q.order('updated_at', { ascending: true });
+    if (error) throw error;
+    for (const r of data || []) {
+      const g = fromFiled(r);
+      const kk = k(r.client_id, key === 'ims' ? '' : r.period_month);
+      const prev = out.get(kk);
+      // The IMS is one list, kept under the month it was read in: the latest good reading, with a later failure noted.
+      if (!g.pulledAt && prev?.pulledAt) { out.set(kk, { ...prev, triedAt: g.triedAt, note: g.note }); continue; }
+      out.set(kk, g.pulledAt && /^PARTLY READ/i.test(r.status || '') ? { ...g, state: 'partial', note: r.status } : g);
+    }
+    return out;
+  }
   if (key === 'einvoice') {
     const { data, error } = await supabase.from('einvoice_pulls').select('client_id, period_month, status, message, pulled_at, recorded_at')
       .in('client_id', clientIds).eq('source', 'einvoice_excel').in('period_month', periods);
@@ -261,10 +281,10 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
   return out;
 }
 
-const LIFETIME: PullSourceKey[] = ['notices', 'refunds', 'drc03', 'profile', 'challans', 'vendor_lookups'];
+const LIFETIME: PullSourceKey[] = ['ims', 'notices', 'refunds', 'drc03', 'profile', 'challans', 'vendor_lookups'];
 const isLifetime = (k: PullSourceKey) => LIFETIME.includes(k);
 /** Year statements: kept once per FY (8A and GSTR-9 figures at the FY's March; the RCM / reversal statements by FY). */
-const YEARLY: PullSourceKey[] = ['gstr9_8a', 'gstr9_calc', 'revrclm', 'rcmliab'];
+const YEARLY: PullSourceKey[] = ['gstr9_8a', 'gstr9_calc', 'revrclm', 'rcmliab', 'liability2', 'blocked_credit'];
 
 const thisMonthIst = (): string => { const d = new Date(Date.now() + 330 * 60_000); return `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`; };
 
@@ -349,8 +369,16 @@ export type PullChoice = { kind: 'missing' } | { kind: 'all' } | { kind: 'pick';
 export const PULL_QUEUE_VERSION = '0.20.0';
 export const runsQueue = (extVersion: string | null): boolean => !!extVersion && compareVersions(extVersion, PULL_QUEUE_VERSION) >= 0;
 
+/** The first extension with the IMS, TDS / TCS credit, Liability Part II and blocked credit pulls; an older one would not know the page to open. */
+export const NEW_PULLS_VERSION = '0.21.13';
 const COMBINED_2A2B = '0.13.0';
 const GSTR1_FULL = '0.19.1';
+
+const NEW_PULL_MODES = new Set(['ims_pull', 'tdstcs_pull', 'liability2_pull', 'blockedcredit_pull']);
+/** Why one of the four new pulls cannot run on this PC's extension; null when it can. */
+export const newPullBlocked = (mode: string | undefined, extVersion: string | null): string | null =>
+  !NEW_PULL_MODES.has(mode ?? '') || (extVersion && compareVersions(extVersion, NEW_PULLS_VERSION) >= 0) ? null
+    : `This pull needs the GST Keeper Helper with extension ${NEW_PULLS_VERSION} or later${extVersion ? ` (this one is ${extVersion})` : ''}. Update the Helper, reload this page and Pull again.`;
 
 /**
  * The jobs that pull exactly `months` again, every source of the report,
@@ -361,6 +389,8 @@ export function forcedPlan(report: ReportDefinition, cov: PullCoverage, months: 
   if (report.pull?.mode === 'gstin_search') return null;
   const picked = sortPeriods(months);
   if (!picked.length) return { jobs: [], note: 'No month picked.' };
+  const old = newPullBlocked(report.pull?.mode, extVersion);
+  if (old) return { jobs: [], blocked: old };
   const jobs: PullJob[] = [];
   const others = cov.clients.filter((c) => c.id !== cov.clients[0]?.id);
   const forClients = (make: (clientId?: string, who?: string) => void) => {
@@ -400,6 +430,10 @@ export function forcedPlan(report: ReportDefinition, cov: PullCoverage, months: 
   for (const [key, mode] of [['revrclm', 'revrclm_pull'], ['rcmliab', 'rcmliab_pull']] as const) {
     if (src.has(key)) { const one = oneMonthPerFy(picked); jobs.push({ mode, periods: one, label: `${LABEL[key]} of ${one.map(fyOf).join(', ')}` }); }
   }
+  if (src.has('tdstcs')) jobs.push({ mode: 'tdstcs_pull', periods: picked, label: lab(LABEL.tdstcs, picked) });
+  for (const [key, mode] of [['liability2', 'liability2_pull'], ['blocked_credit', 'blockedcredit_pull']] as const) {
+    if (src.has(key)) { const one = oneMonthPerFy(picked); jobs.push({ mode, periods: one, label: `${LABEL[key]} of ${one.map(fyOf).join(', ')}` }); }
+  }
   // The selected client's jobs first: they need no switch of login.
   jobs.sort((a, b) => Number(!!a.clientId) - Number(!!b.clientId));
   return { jobs };
@@ -423,6 +457,7 @@ export const modeWords = (mode: string): string => ({
   gstr1_json_pull: 'GSTR-1 (filed JSON)', gstr1_full_pull: 'GSTR-1 (filed JSON)', einvoice_year_pull: 'E-invoice details',
   creditledgertxn: 'Credit Ledger', liabilityledger: 'Liability Ledger', cashledger: 'Cash Ledger',
   revrclm_pull: LABEL.revrclm, rcmliab_pull: LABEL.rcmliab, gstr9_8a_pull: 'GSTR-9 Table 8A', gstr9_pull: 'GSTR-9 system figures',
+  ims_pull: LABEL.ims, tdstcs_pull: LABEL.tdstcs, liability2_pull: LABEL.liability2, blockedcredit_pull: LABEL.blocked_credit,
   notices: 'Notices and orders', refunds: 'Refunds', refund_docs: 'Refund documents', drc03: 'DRC-03', taxpayerprofile: 'Taxpayer profile',
   challans: 'Challans', gstin_search: 'Vendor GSTIN lookups', einvoice_status: 'IRP e-invoice status',
 } as Record<string, string>)[mode] ?? mode;
