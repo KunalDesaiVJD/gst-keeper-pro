@@ -107,6 +107,11 @@ export interface Rule42Input {
   months: Record<MonthKey, Rule42MonthInput>;
   /** The year's credit tagged T1 to T4 on Purchases and RCM, and the capital goods credit (Purchases capital goods section). */
   tagged: Record<R42Tag, Tax>;
+  /**
+   * Carpet-area builders (builderCarpet.ts): the capital goods credit that Rule 43 takes, in the month it was
+   * credited. Given, it replaces the spread of `tagged.cg`; a typed month still wins.
+   */
+  cgByMonth?: Record<MonthKey, Tax>;
   /** E and F for the year from the Sales classification (Part A + Part B). */
   books: { e: number; f: number };
   /**
@@ -261,6 +266,10 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   const spread = Object.fromEntries(R42_TAGS.map((k) => {
     const typed: Partial<Record<MonthKey, Tax>> = {};
     FY_MONTHS.forEach((m) => { const v = mm(m)[k]; if (v) typed[m] = tin(v); });
+    if (k === 'cg' && input.cgByMonth) {
+      const dated = input.cgByMonth;
+      return [k, { values: Object.fromEntries(FY_MONTHS.map((m) => [m, round(typed[m] ?? dated[m] ?? T())])), typed }];
+    }
     return [k, { values: spreadTagged(input.tagged[k] ?? T(), typed, itcM), typed }];
   })) as Record<R42Tag, { values: Record<MonthKey, Tax>; typed: Partial<Record<MonthKey, Tax>> }>;
 

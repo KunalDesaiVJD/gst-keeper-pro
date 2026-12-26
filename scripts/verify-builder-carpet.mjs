@@ -88,5 +88,37 @@ eq('carpet rule: interest days from 1 Apr after completion FY', short.years[0].i
 console.log(`${B.defaultStartFy('2016-05-01', true) === '2017-18' ? 'ok  ' : 'FAIL'} transitioned start FY: ${B.defaultStartFy('2016-05-01', true)}`);
 if (B.defaultStartFy('2016-05-01', true) !== '2017-18') failed += 1;
 
+// 7. Capital goods through the whole engine (26 Dec 2026): two months of credit, nothing reversed in April, May reversed
+// as the GSTR-3B does (E/F × 4A net of 4B(2)). Purchases carries 6,000 of capital goods credit.
+{
+  const E = await load('src/lib/gstr9/engine.ts');
+  const D = await load('src/lib/gstr9/defaults.ts');
+  const G = await load('src/lib/gstr9/capitalGoods.ts');
+  const run = (assets) => {
+    const d = D.emptyDocs();
+    d.portal.months.apr = { ...d.portal.months.apr, itc4aTotal: T(100000), itc4b1: T(), itc4b2: T(10000) };
+    d.portal.months.may = { ...d.portal.months.may, itc4aTotal: T(300000), itc4b1: T(150000), itc4b2: T() };
+    ['apr', 'may'].forEach((m) => { d.portal.monthMeta[m] = { source: 'as_filed_3b' }; });
+    d.purchases.rows = [{ id: 'cg', ledger: 'Panel', head: null, section: 'capital_goods', taxable: 0, igst: 0, cgst: 6000, sgst: null, cess: 0, rate: 18, supplyType: 'intra' }];
+    return E.computeWorkings(d, {
+      clientName: 'C', gstin: '24AAAAA0000A1Z5', financialYear: '2025-26', partialItcBuilder: true, capitalGoods: assets,
+      builderCarpet: { projects: [], profile: { residential: 1000, commercial: 1000 } },
+    }).carpet;
+  };
+  const off = run([]);
+  eq('not on the register: April due = E/F × (4A − 4B(2))', off.periods[0].due42.c, 45000);
+  eq('not on the register: May due = the GSTR-3B reversal', off.periods[1].due42.c, 150000);
+  eq('April short = April due', off.periods[0].payable42.c + off.periods[0].payable43.c, 45000);
+  eq('nothing held from a month that reversed nothing', off.held43.c, 0);
+  eq('warned', off.warnings.filter((x) => x.includes('not on the capital goods register')).length, 1);
+  const on = run([{ ...G.newCgAsset('a'), description: 'Panel', invoiceDate: '2025-05-10', useClass: 'common', itcRoute: 'normal', itc: T(6000) }]);
+  eq('on the register: April untouched', on.periods[0].due42.c, 45000);
+  eq('on the register: May R42 due', on.periods[1].due42.c, 147000);
+  eq('on the register: May Te = 6000 ÷ 60 × E/F', on.periods[1].due43.c, 50);
+  eq('on the register: May R43 reversed upfront', on.periods[1].reversed43.c, 3000);
+  eq('later Te covered by the upfront reversal', on.payable43.c, 0);
+  eq('no register warning', on.warnings.filter((x) => x.includes('not on the capital goods register')).length, 0);
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nAll builder carpet checks passed.');

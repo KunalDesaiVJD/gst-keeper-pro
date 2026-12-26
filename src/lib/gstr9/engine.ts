@@ -64,7 +64,7 @@ import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9
 import { hasTable6A1, net12CText, reason12B, reclaimIn13, table13Text } from './c9Itc12';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
-import { carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
+import { carpetCgByMonth, carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
 import { periodOf as periodOfMonth } from './rule42';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
@@ -1267,6 +1267,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       reclaim4D1: P.months[m].itc4dReclaim,
     })),
     tagged: r42Tagged,
+    // POSITION (position 51, 26 Dec 2026): with no yearly true-up a spread of the capital goods credit over the months
+    // is never put right, so in carpet mode only assets on the register leave C2, in their invoice month.
+    cgByMonth: carpetOn ? carpetCgByMonth(ctx.capitalGoods ?? [], ctx.financialYear) : undefined,
     books: r42Books,
     legacyBase: !!ctx.r42BaseLegacy,
     builder4B1: addT(builderRev.r42, builderRev.r43, carpetRevYear),
@@ -1300,6 +1303,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     ? computeCarpetYear({
       postingPeriod: r42.postingPeriod,
       interestTo: ctx.interestTo,
+      cgNotOnRegister: subT(r42Tagged.cg, r42.annual.cg),
       ratioSource: carpetRatios.length ? carpetRatios[carpetRatios.length - 1].source : 'none',
       periods: r42.periods.map((p, k) => {
         const typed = (f: 'reversed' | 'reversed43') => {

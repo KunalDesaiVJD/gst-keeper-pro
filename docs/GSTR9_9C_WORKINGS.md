@@ -1004,6 +1004,17 @@ interest/FD income is Non-GST (5F).
     reversed under Rule 42 (A13) and runs interest from 1 April after the
     completion FY for every year (A2); workings approved before then keep
     their frozen figures. SQL `20261219210000_builder_carpet_rule42.sql`.
+    **Capital goods in the carpet working (26 Dec 2026).** Only assets on the
+    capital goods register leave C2, in the month of their invoice, and Rule
+    43 takes them (Te over 60 months). Capital goods credit tagged on
+    Purchases but not on the register stays in C2 and is reversed at E/F in
+    its month, as the GSTR-3B does (ITC Summary), with a warning on the card.
+    Before, the year's tagged credit was spread over every month by its share
+    of 4A and, with an empty register, reversed nowhere, so each month's due
+    fell short of the GSTR-3B's; the turnover method keeps the spread because
+    its yearly true-up settles it. The Rule 43 part read as reversed is never
+    more than the period's carpet reversal (a month that reversed nothing has
+    nil in both parts, so Short is never above Due).
 
 ## 7. Portal fetch (browser extension)
 
