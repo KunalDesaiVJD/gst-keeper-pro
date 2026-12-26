@@ -7,8 +7,10 @@
 //
 //   5Q  Turnover as declared in GSTR-9         = 5N + 10 − 11           (taxable value)
 //   7F  Taxable turnover as per GSTR-9         = 4N − 4G − 4G1 + 10 − 11 (taxable value)
-//   9Q  Total amount paid as declared in GSTR-9 = Table 9 paid + Table 14 paid, per head
-//       (POSITION, 27 Nov 2026: the portal refused a 9Q of Table 9 alone; docs §6)
+//   9Q  Total amount paid as declared in GSTR-9 = Table 9 tax PAYABLE + Table 14 paid, per head
+//       (the form's instruction and the utility's help: "the amount payable as declared in Table 9 ...
+//       It should also contain any differential tax paid on Table 10 or 11"; Table 9 paid was read here
+//       until 26 Dec 2026, the same figure unless the payable was edited; docs §6 item 8)
 //   12E ITC claimed in GSTR-9                  = 7J, per head
 //   14S ITC claimed in GSTR-9                  = 7J, per head
 //
@@ -49,7 +51,7 @@ export interface FiledG9Ties {
   turnover: number | null;
   /** 7F: 4N − 4G − 4G1 + 10 − 11. */
   taxable: number | null;
-  /** 9Q: Table 9 paid (cash + ITC) + Table 14 paid, per head. */
+  /** 9Q: Table 9 tax payable + Table 14 paid, per head. */
   paid: Tax | null;
   /** 12E and 14S: 7J (net ITC available for utilisation), per head. */
   itc: Tax | null;
@@ -60,7 +62,7 @@ export interface FiledG9Ties {
   /** Table 12 as filed (this FY's ITC reversed in the next FY), per head: taken off Table 13 for 12C. */
   t12?: Tax | null;
   /** The parts of the filed return each figure is made of, as read (for the cell's title). */
-  parts: { t4N: number | null; t4G: number | null; t4G1: number | null; t5N: number | null; t10: number | null; t11: number | null; paid9: Tax | null; paid14: Tax | null };
+  parts: { t4N: number | null; t4G: number | null; t4G1: number | null; t5N: number | null; t10: number | null; t11: number | null; payable9: Tax | null; paid14: Tax | null };
   /** The tables that could not be read, by their form name ("Table 10"), for the Pull prompt. */
   unread: string[];
   /** When the filed return was pulled, its ARN and filing date as the portal gave them. */
@@ -161,19 +163,20 @@ function table10(secs: Obj | null, t5N: number | null): { t10: number; t11: numb
   return Math.abs(t5N + read.t10 - read.t11 - total) < 0.01 ? read : null;
 }
 
-/** Table 9 paid (cash + ITC) per head, or null when not read. */
-function table9Paid(secs: Obj | null): Tax | null {
+/** Table 9 tax payable per head, or null when not read (a head that came without its payable is unread, never nil). */
+function table9Payable(secs: Obj | null): Tax | null {
   const st = stateOf(secs, 'table9');
   if (st === 'none') return zTax();
   if (st !== 'ok') return null;
   const t = secs!.table9 as Obj;
   if (!['iamt', 'camt', 'samt', 'csamt'].some((k) => k in t)) return null;
   const out = zTax();
-  (Object.keys(HEAD_KEY) as Array<keyof Tax>).forEach((h) => {
+  for (const h of Object.keys(HEAD_KEY) as Array<keyof Tax>) {
     const r = t[HEAD_KEY[h]];
-    if (!isObj(r)) return;
-    out[h] = n(r.txpaid_cash) + n(r.tax_paid_itc_iamt) + n(r.tax_paid_itc_camt) + n(r.tax_paid_itc_samt) + n(r.tax_paid_itc_csamt);
-  });
+    if (!isObj(r)) continue;
+    if (!('txpyble' in r)) return null;
+    out[h] = n(r.txpyble);
+  }
   return out;
 }
 
@@ -236,7 +239,7 @@ export function filedG9Ties(row: FiledG9Row | null | undefined, financialYear: s
   const secs = sectionsOf(summary);
   const t4 = table4(secs) ?? t4From5(secs);
   const m5 = table5M(secs);
-  const p9 = table9Paid(secs);
+  const p9 = table9Payable(secs);
   const p14 = table14Paid(secs);
   const t7J = table7J(summary);
   const t5N = t4 && m5 !== null ? t4.N + m5 - t4.G - t4.G1 : null;
@@ -259,7 +262,7 @@ export function filedG9Ties(row: FiledG9Row | null | undefined, financialYear: s
     t12: filedTable12or13(secs, 'itc_rvsl'),
     parts: {
       t4N: t4 ? r2(t4.N) : null, t4G: t4 ? r2(t4.G) : null, t4G1: t4 ? r2(t4.G1) : null, t5N: t5N !== null ? r2(t5N) : null,
-      t10: t10 ? r2(t10.t10) : null, t11: t10 ? r2(t10.t11) : null, paid9: p9 ? roundTax(p9) : null, paid14: p14 ? roundTax(p14) : null,
+      t10: t10 ? r2(t10.t10) : null, t11: t10 ? r2(t10.t11) : null, payable9: p9 ? roundTax(p9) : null, paid14: p14 ? roundTax(p14) : null,
     },
     unread: row ? unread : [],
     pulledAt: row?.pulled_at ?? row?.updated_at ?? null,

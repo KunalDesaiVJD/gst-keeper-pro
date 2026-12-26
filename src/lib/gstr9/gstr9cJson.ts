@@ -478,7 +478,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   const HEAD_NAME = { cgst: 'Central tax', sgst: 'State/UT tax', igst: 'Integrated tax', cess: 'Cess' } as const;
   (['cgst', 'sgst', 'igst', 'cess'] as const).forEach((h) => {
     if (Math.abs(Q9[h] - g9Paid[h]) >= 0.005) {
-      err('9', 'G9TIE', `9Q ${HEAD_NAME[h]} (total amount paid, ${Q9[h].toFixed(2)}) differs from the tax paid in the GSTR-9, Table 9 + Table 14 (${g9Paid[h].toFixed(2)}). The portal refuses this: "total amount paid (tot_amt_paid) does not match the declaration in GSTR-9", then "unreconciled payment is incorrect". Confirm 9Q from the filed GSTR-9 in its cell.`, '9Q');
+      err('9', 'G9TIE', `9Q ${HEAD_NAME[h]} (total amount paid, ${Q9[h].toFixed(2)}) differs from the GSTR-9, Table 9 tax payable + Table 14 paid (${g9Paid[h].toFixed(2)}). The portal refuses this: "total amount paid (tot_amt_paid) does not match the declaration in GSTR-9", then "unreconciled payment is incorrect". Confirm 9Q from the filed GSTR-9 in its cell.`, '9Q');
     }
   });
   tieHeads('9', '9P', P9, W.t9.P);

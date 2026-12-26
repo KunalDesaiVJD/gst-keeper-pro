@@ -809,7 +809,7 @@ export type Gstr9cT16Key = (typeof GSTR9C_T16_KEYS)[number];
 export interface Gstr9FiledFigures {
   /** 5Q as the filed GSTR-9 gives it (5N + 10 − 11), typed in the 5Q cell. */
   turnover?: number | null;
-  /** 9Q per head as the filed GSTR-9 gives it (Table 9 cash + ITC, plus Table 14), typed in the 9Q cell. */
+  /** 9Q per head as the filed GSTR-9 gives it (Table 9 tax payable, plus Table 14 paid), typed in the 9Q cell. */
   paid?: Tax | null;
   /** The first layout (28 Nov 2026, a separate box), read when the above are absent. */
   t5N?: number | null;
@@ -851,7 +851,7 @@ export interface Gstr9cDoc {
   t9: Record<Gstr9cT9RateKey, RateWiseRow | null>;
   /** Table 9 L–O (interest, late fee, penalty, others) — typed. */
   t9Other: Record<Gstr9cT9OtherKey, Tax>;
-  /** 9Q override — null = the GSTR-9 as filed (Table 9 + 14 paid), else the working's. */
+  /** 9Q override — null = the GSTR-9 as filed (Table 9 payable + Table 14 paid), else the working's. */
   t9Q: Tax | null;
   t10Reasons: string;
   /** 11H to 11K typed. The rate rows are filled from Payables (c9Additional.ts); a figure here is one typed before 24 Dec 2026. */
