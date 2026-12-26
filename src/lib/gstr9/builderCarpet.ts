@@ -22,16 +22,17 @@
 // reversed at E ÷ F in its month, as the GSTR-3B does; it is never spread over the year, because
 // this working has no yearly true-up to put a wrong month right (26 Dec 2026).
 // Positions (Kunal, 18 Dec 2026, plan A1, A3, A11): an excess reversed in a period covers a
-// later period's short in the same FY (never backwards, never across a year); what is short
-// after that is payable with interest u/s 50 from the period's due date (Rule 88B: none when
-// marked not utilised); what is left over is held for the completion working, never re-credited
+// later period's short in the same FY, never across a year. Since 26 Dec 2026 (Kunal) it first
+// settles the year's earlier shorts, oldest first: a catch-up reversal in a later GSTR-3B is that
+// tax paid, so only interest is left on it, to the day that GSTR-3B was filed. What is short after
+// that is payable with interest u/s 50 from the period's due date (Rule 88B: none when marked not utilised); what is left over is held for the completion working, never re-credited
 // in a year before completion. GSTR-9 7C = reversed 42 + payable 42, 7D = reversed 43 + payable 43.
 
 import { FY_MONTHS, type MonthKey, type Tax } from './types';
 import type { CapitalGoodsAsset } from './capitalGoods';
 import { periodOf } from './rule42';
 import { useClassOn } from './rule43';
-import { hasTax, interestLine, resolveInterestTo, type InterestLine } from './interest50';
+import { hasTax, interestLine, isoDate, resolveInterestTo, type InterestLine } from './interest50';
 
 export type CarpetScheme = 'NEW_REP' | 'TRANSITIONED_REP' | 'OLD_RATES' | 'RREP' | 'COMMERCIAL';
 
@@ -181,6 +182,8 @@ export interface CarpetPeriodIn {
   reversed42Typed: Tax | null;
   reversed43Typed: Tax | null;
   notUtilised: boolean;
+  /** Day the period's GSTR-3B was filed (YYYY-MM-DD); its due date when not known. */
+  filedOn?: string | null;
 }
 
 export interface CarpetPeriod extends CarpetPeriodIn {
@@ -194,6 +197,9 @@ export interface CarpetPeriod extends CarpetPeriodIn {
   /** Short covered by an earlier period's excess in the year. */
   covered42: Tax;
   covered43: Tax;
+  /** Short settled by a later GSTR-3B's excess of the year: interest only, to that return's filing. */
+  settled42: Tax;
+  settled43: Tax;
   /** Short left after that: payable. */
   payable42: Tax;
   payable43: Tax;
@@ -240,7 +246,9 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
   const interestLines: InterestLine[] = [];
   let held42 = T();
   let held43 = T();
-  const periods: CarpetPeriod[] = input.periods.map((p) => {
+  const done: CarpetPeriod[] = [];
+  const settles = new Map<string, { of: CarpetPeriod; by: CarpetPeriodIn; base: Tax }>();
+  input.periods.forEach((p) => {
     const due42 = round(add(scale(pos(p.c2), p.ratio), pos(p.t2)));
     const due43 = round(pos(p.te));
     const reversed43 = round(p.reversed43Typed ?? map(scale(pos(p.cg), p.ratio), (v, h) => Math.min(v, Math.max(0, p.reversed[h]))));
@@ -248,28 +256,63 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
     const diff42 = round(sub(due42, reversed42));
     const diff43 = round(sub(due43, reversed43));
     const covered42 = T(); const covered43 = T();
+    const settled42 = T(); const settled43 = T();
     const payable42 = T(); const payable43 = T();
     for (const h of HEADS) {
-      const run = (diff: number, held: Tax, covered: Tax, payable: Tax) => {
-        if (diff < 0) { held[h] = r2(held[h] - diff); return; }
-        const c = Math.min(diff, held[h]);
-        covered[h] = r2(c);
-        held[h] = r2(held[h] - c);
-        payable[h] = r2(diff - c);
+      const run = (rule: 42 | 43, diff: number, held: Tax, covered: Tax, payable: Tax) => {
+        if (diff >= 0) {
+          const c = Math.min(diff, held[h]);
+          covered[h] = r2(c);
+          held[h] = r2(held[h] - c);
+          payable[h] = r2(diff - c);
+          return;
+        }
+        // An excess settles the year's earlier shorts first, oldest first; the rest is held.
+        let left = -diff;
+        for (const e of done) {
+          const open = rule === 42 ? e.payable42 : e.payable43;
+          const settled = rule === 42 ? e.settled42 : e.settled43;
+          const c = r2(Math.min(open[h], left));
+          if (!(c > 0)) continue;
+          open[h] = r2(open[h] - c);
+          settled[h] = r2(settled[h] + c);
+          left = r2(left - c);
+          const k = `${e.key}|${p.key}`;
+          const s = settles.get(k) ?? { of: e, by: p, base: T() };
+          s.base[h] = r2(s.base[h] + c);
+          settles.set(k, s);
+        }
+        held[h] = r2(held[h] + left);
       };
-      run(diff42[h], held42, covered42, payable42);
-      run(diff43[h], held43, covered43, payable43);
+      run(42, diff42[h], held42, covered42, payable42);
+      run(43, diff43[h], held43, covered43, payable43);
     }
-    const quarterly = p.months.length > 1;
-    const payable = add(payable42, payable43);
-    const line = interestLine({
-      key: `carpet-${p.key}`, label: `${p.label} (${p.period}): carpet-area reversal short`, base: payable, fromMs: dueOf(p.period, quarterly),
-      fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
+    done.push({ ...p, due42, due43, reversed42, reversed43, diff42, diff43, covered42, covered43, settled42, settled43, payable42, payable43, interestDays: 0, interest: T() });
+  });
+  // Interest: a settled short to the day the settling GSTR-3B was filed, a short left to the interest date.
+  const periods: CarpetPeriod[] = done.map((p) => {
+    const fromMs = dueOf(p.period, p.months.length > 1);
+    const lines: InterestLine[] = [];
+    [...settles.values()].filter((s) => s.of.key === p.key).forEach((s) => {
+      const filed = isoDate(s.by.filedOn);
+      const end = resolveInterestTo(filed ? s.by.filedOn : null, dueOf(s.by.period, s.by.months.length > 1));
+      lines.push({
+        ...interestLine({
+          key: `carpet-${p.key}-${s.by.key}`, label: `${p.label} (${p.period}): carpet-area short, reversed in the ${s.by.period} GSTR-3B${filed ? '' : ' (filing date not known: its due date)'}`,
+          base: s.base, fromMs, fromNote: `${p.period} GSTR-3B due date`, to: end, notUtilised: p.notUtilised,
+        }),
+        settled: true,
+      });
     });
-    if (hasTax(payable)) interestLines.push(line);
-    const interestDays = hasTax(payable) ? line.days : 0;
-    const interest = hasTax(payable) ? line.interest : T();
-    return { ...p, due42, due43, reversed42, reversed43, diff42, diff43, covered42, covered43, payable42, payable43, interestDays, interest };
+    const payable = add(p.payable42, p.payable43);
+    if (hasTax(payable)) {
+      lines.push(interestLine({
+        key: `carpet-${p.key}`, label: `${p.label} (${p.period}): carpet-area reversal short`, base: payable, fromMs,
+        fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
+      }));
+    }
+    interestLines.push(...lines);
+    return { ...p, interestDays: Math.max(0, ...lines.map((l) => l.days)), interest: round(add(...lines.map((l) => l.interest))) };
   });
   const sum = (f: (x: CarpetPeriod) => Tax) => round(add(...periods.map(f)));
   const reversed42 = sum((x) => x.reversed42);

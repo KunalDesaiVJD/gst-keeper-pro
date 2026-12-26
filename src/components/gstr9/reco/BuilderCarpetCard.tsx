@@ -16,7 +16,7 @@ import { portal3bMonth } from '../figure/targetsReco';
 
 // ITC reco › Rule 42/43 — a builder on Partial ITC (src/lib/gstr9/builderCarpet.ts, §6 position 45):
 // Rules 42 and 43 by carpet area, project by project, period by period against what each GSTR-3B
-// reversed in 4(B)(1). No yearly true-up (Rule 42(2) excepts para 5(b)): an excess covers a later
+// reversed in 4(B)(1). No yearly true-up (Rule 42(2) excepts para 5(b)): an excess settles an earlier or later
 // short of the same year, a short left is payable with interest, an excess left is held for the
 // completion working (Builder › ITC Reversal). Edits go to docs.gstr9.r42.months (the same fields
 // as the Rule 42 working: T2, T3, T4, capital goods, reversed, reversed43, not utilised).
@@ -106,6 +106,7 @@ const BuilderCarpetCard: React.FC = () => {
     taxCell('reversed', 'of it R42', 'In the GSTR-3B', (r) => r.c.reversed42, 'The Rule 42 part reversed: carpet reversed less the Rule 43 part (type to override)'),
     taxCell('reversed43', 'of it R43', 'In the GSTR-3B', (r) => r.c.reversed43, 'The Rule 43 part reversed: E ÷ F × capital goods credit, as ITC Summary reverses it upfront, never more than the carpet reversal of the period (type to override)'),
     displayCol<Row>('cov', 'Covered by earlier excess', (r) => r.c.covered42[head] + r.c.covered43[head], { group: 'Settle', width: 112 }),
+    displayCol<Row>('set', 'Settled by a later 3B', (r) => r.c.settled42[head] + r.c.settled43[head], { group: 'Settle', width: 112, title: () => 'Short reversed in a later GSTR-3B of the year: no tax left, interest to the day that return was filed' }),
     displayCol<Row>('pay', 'Short → Payables', (r) => r.c.payable42[head] + r.c.payable43[head], {
       group: 'Settle', width: 112, tone: (r) => (r.c.payable42[head] + r.c.payable43[head] > 0.5 ? 'warn' : undefined),
     }),
@@ -145,7 +146,7 @@ const BuilderCarpetCard: React.FC = () => {
       [`t3.${head}`]: s((r) => r.p.t3[head]), [`t4.${head}`]: s((r) => r.p.t4[head]), c2: s((r) => r.p.c2[head]),
       due42: s((r) => r.c.due42[head]), due43: s((r) => r.c.due43[head]), rev: s((r) => r.c.reversed[head]),
       [`reversed.${head}`]: s((r) => r.c.reversed42[head]), [`reversed43.${head}`]: s((r) => r.c.reversed43[head]),
-      cov: s((r) => r.c.covered42[head] + r.c.covered43[head]), pay: s((r) => r.c.payable42[head] + r.c.payable43[head]), int: s((r) => r.c.interest[head]),
+      cov: s((r) => r.c.covered42[head] + r.c.covered43[head]), set: s((r) => r.c.settled42[head] + r.c.settled43[head]), pay: s((r) => r.c.payable42[head] + r.c.payable43[head]), int: s((r) => r.c.interest[head]),
     },
   }];
 
@@ -170,7 +171,7 @@ const BuilderCarpetCard: React.FC = () => {
       {on && W && (
         <>
           <Note tone="position">
-            E = residential carpet (1% / 5% without credit counts as exempt, Explanation 2) + commercial units kept to sell after completion; F = all units of the project; several projects add up (credit common to them shared by carpet, Rule 42(6)). The carpet reversal is the period’s 4(B)(1) as filed less T3 (s.17(5) and other) and the completion working posted then; it goes to 7C / 7D, never 7E. An excess covers a later short of the same year; a short left goes to Payables with interest at 18% from the period’s due date; an excess left is held for completion, never taken back before it. Every credit of the GSTIN is project credit here: tag credit used only for commercial units T4 and only for residential units T2.
+            E = residential carpet (1% / 5% without credit counts as exempt, Explanation 2) + commercial units kept to sell after completion; F = all units of the project; several projects add up (credit common to them shared by carpet, Rule 42(6)). The carpet reversal is the period’s 4(B)(1) as filed less T3 (s.17(5) and other) and the completion working posted then; it goes to 7C / 7D, never 7E. An excess first settles the year’s earlier shorts (interest only, to the day that GSTR-3B was filed), then covers later ones; a short left goes to Payables with interest at 18% from the period’s due date; an excess left is held for completion, never taken back before it. Every credit of the GSTIN is project credit here: tag credit used only for commercial units T4 and only for residential units T2.
           </Note>
           {W.warnings.map((w) => <Note key={w} tone="warn">{w}</Note>)}
           {B.workings.length > 0 && (

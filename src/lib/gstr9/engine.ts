@@ -1318,6 +1318,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           reversed42Typed: typed('reversed'),
           reversed43Typed: typed('reversed43'),
           notUtilised: p.notUtilised,
+          filedOn: P.monthMeta?.[p.months[p.months.length - 1]]?.filedDate ?? null,
         };
       }),
     })
@@ -1673,10 +1674,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       { key: 'r42Interest', label: `Interest u/s 50 on Rule 42 (true-up from 1 April, short months from their due dates) to ${fmtDay(r42.interestTo)}`, value: r42.interest, lines: r42.interestLines },
     ] : []),
     ...(carpet && isNonZeroT(addT(carpet.payable42, carpet.payable43)) ? [
-      { key: 'carpet', label: 'Rule 42 / 43 by carpet area (para 5(b)): reversed short in the GSTR-3Bs, after the year\u2019s earlier excess', value: addT(carpet.payable42, carpet.payable43) },
+      { key: 'carpet', label: 'Rule 42 / 43 by carpet area (para 5(b)): reversed short in the GSTR-3Bs, not settled by any other month of the year', value: addT(carpet.payable42, carpet.payable43) },
     ] : []),
     ...(carpet && isNonZeroT(carpet.interest) ? [
-      { key: 'carpetInterest', label: `Interest u/s 50 on the carpet-area short reversal (each period from its due date) to ${fmtDay(carpet.interestTo)}`, value: carpet.interest, lines: carpet.interestLines },
+      { key: 'carpetInterest', label: `Interest u/s 50 on the carpet-area short reversal (each period from its due date, to the filing of the GSTR-3B that settled it, else to ${fmtDay(carpet.interestTo)})`, value: carpet.interest, lines: carpet.interestLines },
     ] : []),
     ...(r43Carried ? [
       { key: 'r43', label: 'Rule 43 reversal still due: Σ Te less reversed in the GSTR-3Bs', value: r43.payable },

@@ -452,7 +452,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           <p className="text-xs text-muted-foreground">
             Builder, Partial ITC: the carpet-area reversal columns come from ITC reco › Rule 42/43 (carpet area method). The reversal sits in
             3B 4(B)(1), so &quot;As per 3B&quot; is already net of it; a monthly difference caused by it is closed with the disposition
-            &quot;Reversed in GSTR-3B&quot;. Short reversal goes to Payables with interest; excess is held to the completion working.
+            &quot;Reversed in GSTR-3B&quot;. An excess first settles the year&rsquo;s earlier shorts (interest only); a short left goes to Payables with interest, an excess left is held to the completion working.
           </p>
         )}
         <SheetGrid<DtiRow>

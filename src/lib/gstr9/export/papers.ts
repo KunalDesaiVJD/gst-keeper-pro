@@ -652,8 +652,8 @@ function interestWorkingTable(p: PaperBuilder, title: string, lines: InterestLin
     sumH(l.base), fmtDay(l.from), l.fromNote, fmtDay(l.to), l.days, `${(l.rate * 100).toFixed(0)}%`, sumH(l.interest),
   ));
   t.total('TOTAL', null, null, null, null, null, null, lines.reduce((a, l) => a + sumH(l.interest), 0));
-  p.note(`Interest = amount × 18% × days ÷ 365, per head, to the paisa; days = the “to” date less the “from” date. ${entered
-    ? `Runs to ${fmtDay(lines[lines.length - 1].to)}, the date entered on the working.`
+  p.note(`Interest = amount × 18% × days ÷ 365, per head, to the paisa; days = the “to” date less the “from” date. ${lines.some((l) => l.settled) ? 'A line settled by a later GSTR-3B runs to the day that return was filed. ' : ''}${entered
+    ? `${lines.some((l) => l.settled) ? 'The other lines run' : 'Runs'} to ${fmtDay(lines.find((l) => !l.settled)?.to ?? '')}, the date entered on the working.`
     : 'No interest date entered: each line runs to its default date (the due date of the GSTR-3B the true-up goes into; 31 December after the year for Rule 86B).'} Recompute to the day of payment on the DRC-03.`);
 }
 
