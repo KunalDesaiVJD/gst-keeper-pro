@@ -29,6 +29,9 @@ export const REVIEW_CHECKLIST: ChecklistItem[] = [
   { key: 'positions', label: 'The firm positions applied (docs/GSTR9_9C_WORKINGS.md §6) are appropriate for this client' },
 ];
 
+/** The checklist of this working: without the GSTR-9C item when GSTR-9C is not enabled (§38). */
+export const reviewChecklist = (no9c: boolean | undefined): ChecklistItem[] => (no9c ? REVIEW_CHECKLIST.filter((c) => c.key !== 'gstr9c') : REVIEW_CHECKLIST);
+
 export const ROLE_LABEL: Record<string, string> = {
   firm_admin: 'Firm Admin',
   gst_manager: 'GST manager',

@@ -227,7 +227,7 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
       actions={
         !readOnly && rows.length > 0 ? (
           <>
-            {suggestions.length > 0 && (
+            {suggestions.length > 0 && !workings.ctx.no9c && (
               <Button type="button" variant="outline" size="sm" onClick={applySuggestions} title="Tag untagged ledgers with a 9C head from their names (e.g. Freight → B, Repairs → M). Check them after.">
                 <Wand2 className="mr-1 h-3.5 w-3.5" /> Suggest 9C heads for {suggestions.length} untagged
               </Button>

@@ -39,6 +39,7 @@ import {
   portal3bTotal,
   portalItc,
   purchasesHead,
+  purchasesHeadLedgers,
   purchasesHeadsTab,
   rcmEligible,
   rule42Final7C,
@@ -176,9 +177,14 @@ const WorkingCard: React.FC = () => {
   if (anyTax(I.isd)) optional.push({ key: 'isd', code: '6G', label: 'ITC received from ISD', value: I.isd, link: (h) => (docs.gstr9.t6G == null ? portalItc('t6G', h) : gstr9Row('6', '6G', h)) });
   if (anyTax(I.t6N)) optional.push({ key: 't6N', code: '6N', label: 'TRAN-1 / TRAN-2 / ITC-01, 02, 02A (6K–6M)', value: I.t6N, link: (h) => gstr9Row('6', '6N', h) });
 
+  // The head links and "9C row" marks belong to GSTR-9C Table 14; without a 9C the figure opens its ledgers (§38).
+  const no9c = workings.ctx.no9c;
+  const headLink = (head: 'purchases' | 'imported_goods' | 'capital_goods', h: MatrixHead) => (no9c ? purchasesHeadLedgers(head) : purchasesHead(head, h));
+  const row9c = (r: string) => (no9c ? undefined : <SmallBadge variant="outline">9C row {r}</SmallBadge>);
+
   const rows: WorkingLine[] = [
     { key: 'h6', heading: true, code: '6', label: 'ITC availed — GSTR-9 Table 6' },
-    { key: 'inputs', code: '6B', label: 'Inputs', value: I.inputs, link: (h) => purchasesHead('purchases', h), note: <SmallBadge variant="outline">9C row A</SmallBadge> },
+    { key: 'inputs', code: '6B', label: 'Inputs', value: I.inputs, link: (h) => headLink('purchases', h), note: row9c('A') },
     {
       key: 'is',
       code: '6B',
@@ -186,7 +192,7 @@ const WorkingCard: React.FC = () => {
       value: I.inputServices,
       note: <SmallBadge title="6A2 less every other line, so 6(O) ties to 6A2 — as the sheet's row 10 does">Balancing figure</SmallBadge>,
     },
-    { key: 'isBooks', indent: true, label: <span className="text-muted-foreground">Books ITC on these ledgers</span>, value: I.inputServicesBooks, link: () => purchasesHeadsTab },
+    { key: 'isBooks', indent: true, label: <span className="text-muted-foreground">Books ITC on these ledgers</span>, value: I.inputServicesBooks, link: () => (no9c ? purchasesHeadLedgers('other2') : purchasesHeadsTab) },
     {
       key: 'isGap',
       indent: true,
@@ -204,8 +210,8 @@ const WorkingCard: React.FC = () => {
       ...(maxAbs(I.prevFyInBooks) > 0.004 ? [{ key: 'gap6A1', indent: true, label: <span className="text-muted-foreground">of which: previous-FY ITC, left out as 6A1 and also in the books</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.prevFyInBooks), signed: true }] : []),
       ...(maxAbs(plugRest) > 0.004 ? [{ key: 'gapT7', indent: true, label: <span className="text-muted-foreground">of which: Table 7 reversals and 6G / 6N credit not in the P&amp;L ledgers</span>, value: plugRest, signed: true, link: () => itcTable7Tab }] : []),
     ] : []),
-    { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => purchasesHead('imported_goods', h), note: <SmallBadge variant="outline">9C row D</SmallBadge> },
-    { key: 'cg', code: '6B', label: 'Capital goods', value: I.capitalGoods, link: (h) => purchasesHead('capital_goods', h), note: <SmallBadge variant="outline">9C row O</SmallBadge> },
+    { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => headLink('imported_goods', h), note: row9c('D') },
+    { key: 'cg', code: '6B', label: 'Capital goods', value: I.capitalGoods, link: (h) => headLink('capital_goods', h), note: row9c('O') },
     { key: 'rcm', code: '6C–6F', label: 'RCM — as per books, paid in the year (RCM Part B)', value: I.rcm, link: (h) => rcmEligible(h) },
     { key: 'reclaim', code: '6H', label: 'ITC reclaim (suspended ITC reclaimed, Duties & Taxes)', value: I.reclaim, link: (h) => (h === 't' ? undefined : dutiesSuspended('rec', h)) },
     ...optional,
@@ -707,6 +713,7 @@ const NextYearCard: React.FC = () => {
 // ---------------------------------------------------------------------------
 
 const TABS = ['working', 'rule42', 'table7', 'writeoff', 'next', 'table14'] as const;
+const TABS_NO_9C = TABS.filter((t) => t !== 'table14');
 
 /**
  * Step 7 — ITC reco, in working order: the working (Tables 6 and 7 against
@@ -717,7 +724,7 @@ const TABS = ['working', 'rule42', 'table7', 'writeoff', 'next', 'table14'] as c
  */
 const ItcRecoStep: React.FC = () => {
   const { workings } = useWorkspace();
-  const [tab, setTab] = useTabParam('itctab', TABS, 'working');
+  const [tab, setTab] = useTabParam<(typeof TABS)[number]>('itctab', workings.ctx.no9c ? TABS_NO_9C : TABS, 'working');
   return (
     <div className="space-y-3">
       <OpenDifferences step="itc" />
@@ -739,9 +746,11 @@ const ItcRecoStep: React.FC = () => {
           <StepTab value="next" title="Tables 12 and 13, and the typed Table 8 rows (8C, 8E, 8F, 8G, 8H1)">
             Tables 8, 12 &amp; 13
           </StepTab>
-          <StepTab value="table14" title="GSTR-9C Table 14: ITC by expense head, against 7J">
-            9C Table 14 · expense heads
-          </StepTab>
+          {!workings.ctx.no9c && (
+            <StepTab value="table14" title="GSTR-9C Table 14: ITC by expense head, against 7J">
+              9C Table 14 · expense heads
+            </StepTab>
+          )}
         </StepTabsList>
         <TabsContent value="working" className="mt-0 space-y-3">
           <WorkingCard />
@@ -767,9 +776,11 @@ const ItcRecoStep: React.FC = () => {
           <NextYearCard />
           <Table8Entries />
         </TabsContent>
-        <TabsContent value="table14" className="mt-0">
-          <Table14Card />
-        </TabsContent>
+        {!workings.ctx.no9c && (
+          <TabsContent value="table14" className="mt-0">
+            <Table14Card />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

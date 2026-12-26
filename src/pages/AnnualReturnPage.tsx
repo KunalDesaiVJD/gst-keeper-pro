@@ -14,7 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useClient } from '@/contexts/ClientContext';
 import { useWorkspace, WorkspaceClient, WorkspaceProvider } from '@/components/gstr9/WorkspaceContext';
 import { STEPS, stepByKey } from '@/components/gstr9/steps/registry';
-import { STEP_ALIASES } from '@/components/gstr9/overview/steps';
+import { NO_9C_LABEL, NO_9C_TITLE, STEP_ALIASES, stepOff } from '@/components/gstr9/overview/steps';
 import { FigureFocus } from '@/components/gstr9/figure/FigLink';
 import { CellLegend } from '@/components/gstr9/figure/CellLegend';
 import { StepSelfCheck } from '@/components/gstr9/selfcheck/SelfCheckList';
@@ -273,8 +273,22 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
     Object.entries(extra).forEach(([k, v]) => next.set(k, v));
     setParams(next, { replace: true });
   }, [alias, params, setParams]);
-  const step = stepByKey(alias ? alias(params).step : params.get('step'));
+  // GSTR-9C not enabled: its step cannot be visited, whatever the link; GSTR-9 opens instead (§38).
+  const no9c = workings.ctx.no9c;
+  const asked = alias ? alias(params).step : params.get('step');
+  const closed = stepOff(asked ?? '', no9c);
+  useEffect(() => {
+    if (!closed) return;
+    const next = new URLSearchParams(params);
+    next.set('step', 'gstr9');
+    next.delete('gstr9ctab');
+    setParams(next, { replace: true });
+    toast.info(NO_9C_TITLE, { id: 'gstr9c-off' });
+  }, [closed, params, setParams]);
+  const step = stepByKey(closed ? 'gstr9' : asked);
   const idx = STEPS.findIndex((s) => s.key === step.key);
+  const back = STEPS.slice(0, idx).reverse().find((s) => !stepOff(s.key, no9c));
+  const ahead = STEPS.slice(idx + 1).find((s) => !stepOff(s.key, no9c));
   const go = (key: string) => {
     const next = new URLSearchParams(params);
     next.set('step', key);
@@ -333,7 +347,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
             </div>
           </div>
           <div className="flex items-center border-t px-2 py-1">
-            <StepBar active={step.key} onGo={go} stepOpen={workings.stepOpen} phases={phases} />
+            <StepBar active={step.key} onGo={go} stepOpen={workings.stepOpen} no9c={no9c} phases={phases} />
           </div>
         </section>
       </div>
@@ -342,7 +356,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <h2 className="font-heading text-lg font-bold leading-tight">{idx}. {step.label}</h2>
         <p className="min-w-[14rem] flex-1 text-xs leading-snug text-muted-foreground sm:min-w-[26rem]">
-          {step.intro} <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
+          {(no9c && step.introNo9c) || step.intro} <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
         </p>
         {step.key !== 'overview' && step.key !== 'review' && (
           <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
@@ -370,11 +384,11 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
       <StepSelfCheck step={step.key} />
 
       <div className="flex items-center justify-between border-t pt-3">
-        <Button variant="outline" size="sm" disabled={idx === 0} onClick={() => go(STEPS[idx - 1].key)}>
-          <ChevronLeft className="mr-1 h-4 w-4" /> {idx > 0 ? `Back: ${STEPS[idx - 1].short}` : 'Back'}
+        <Button variant="outline" size="sm" disabled={!back} onClick={() => back && go(back.key)}>
+          <ChevronLeft className="mr-1 h-4 w-4" /> {back ? `Back: ${back.short}` : 'Back'}
         </Button>
-        <Button size="sm" disabled={idx === STEPS.length - 1} onClick={() => go(STEPS[idx + 1].key)}>
-          {idx < STEPS.length - 1 ? `Next: ${STEPS[idx + 1].label}` : 'Done'} <ChevronRight className="ml-1 h-4 w-4" />
+        <Button size="sm" disabled={!ahead} onClick={() => ahead && go(ahead.key)}>
+          {ahead ? `Next: ${ahead.label}` : 'Done'} <ChevronRight className="ml-1 h-4 w-4" />
         </Button>
       </div>
     </div>
@@ -386,8 +400,9 @@ const StepBar: React.FC<{
   active: string;
   onGo: (key: string) => void;
   stepOpen: Record<string, number>;
+  no9c?: boolean;
   phases: readonly ('Collect' | 'Reconcile' | 'Returns' | 'Finish')[];
-}> = ({ active, onGo, stepOpen, phases }) => {
+}> = ({ active, onGo, stepOpen, no9c, phases }) => {
   return (
     <nav aria-label="Annual return steps" className="min-w-0 flex-1">
       {/* Wraps onto a second row when the screen is narrow, so every step stays in sight. */}
@@ -400,6 +415,22 @@ const StepBar: React.FC<{
               const n = STEPS.indexOf(s);
               const open = s.key === 'overview' ? 0 : stepOpen[s.key] ?? 0;
               const on = s.key === active;
+              if (stepOff(s.key, no9c)) {
+                return (
+                  // Not `disabled`, so the reason still shows on hover; it does nothing.
+                  <span
+                    key={s.key}
+                    role="link"
+                    aria-disabled="true"
+                    aria-label={`${n}. ${s.label}: ${NO_9C_LABEL}`}
+                    title={NO_9C_TITLE}
+                    className="flex h-8 shrink-0 cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] text-muted-foreground"
+                  >
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1 text-[11px] font-semibold opacity-60">{n}</span>
+                    {NO_9C_LABEL}
+                  </span>
+                );
+              }
               return (
                 <button
                   key={s.key}

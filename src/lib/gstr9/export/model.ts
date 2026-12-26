@@ -231,6 +231,8 @@ export interface WorkingPaper {
 
 /** The paper plus what every page repeats. */
 export interface PaperSet {
+  /** What the set covers, for the cover: "GSTR-9 & GSTR-9C working papers", or GSTR-9 alone when no 9C is filed. */
+  title: string;
   papers: WorkingPaper[];
   firm: string;
   meta: ExportMeta;

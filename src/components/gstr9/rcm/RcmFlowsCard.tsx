@@ -1,7 +1,7 @@
 import React from 'react';
 import { Badge } from '@/components/gstr9/badge';
 import type { RcmItcTable } from '@/lib/gstr9/types';
-import { MatrixTable, SectionCard, type MatrixRow } from '../ui';
+import { MatrixTable, SectionCard, type MatrixHead, type MatrixRow } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 import { categoryName, ITC_TABLE_LABEL, itcTableOf, nextFY } from './rcmShared';
 import { portalG9T4, rcmPartA, rcmPartB } from '../figure/targetsData';
@@ -16,6 +16,7 @@ const Code: React.FC<{ children: React.ReactNode }> = ({ children }) => <span cl
 const RcmFlowsCard: React.FC = () => {
   const { docs, workings, financialYear } = useWorkspace();
   const W = workings.rcm;
+  const no9c = workings.ctx.no9c;
   const cats = docs.rcm.categories;
   const namesIn = (t: RcmItcTable) => cats.filter((c) => itcTableOf(c.itcTable) === t).map(categoryName).join(', ');
 
@@ -48,12 +49,12 @@ const RcmFlowsCard: React.FC = () => {
     ...(unpaid ? [{
       key: 'unpaid',
       code: <Code>Next FY</Code>,
-      label: `RCM not paid in this FY’s GSTR-3Bs: no ITC in this GSTR-9 / 9C, available in FY ${nextFY(financialYear)} on payment`,
+      label: `RCM not paid in this FY’s GSTR-3Bs: no ITC in this GSTR-9${no9c ? '' : ' / 9C'}, available in FY ${nextFY(financialYear)} on payment`,
       value: W.unpaidItc,
       note: <Src>{cats.filter((c) => W.unpaid.byCategory[c.id] && itcTableOf(c.itcTable) !== 'none').map(categoryName).join(', ')}</Src>,
     }] : []),
     { key: 'ann1D', code: <Code>Ann-1 D</Code>, label: 'Annexure-1 — tax paid on RCM as per books', value: workings.ann1.D, note: <Src>Part B · books</Src>, link: (h) => rcmPartB('total', `b.${h}`) },
-    { key: 'c14P', code: <Code>9C P</Code>, label: 'GSTR-9C expense heads — any other expense 1 (RCM)', value: workings.c14.rows.P, note: <Src>{unpaid ? 'Part B, paid in the year' : 'Part B · books'}</Src>, link: (h) => rcmPartB('total', `b.${h}`, noItc) },
+    ...(no9c ? [] : [{ key: 'c14P', code: <Code>9C P</Code>, label: 'GSTR-9C expense heads — any other expense 1 (RCM)', value: workings.c14.rows.P, note: <Src>{unpaid ? 'Part B, paid in the year' : 'Part B · books'}</Src>, link: (h: MatrixHead) => rcmPartB('total', `b.${h}`, noItc) }]),
     {
       key: 'ann3',
       code: <Code>Ann-3 2</Code>,
@@ -67,7 +68,7 @@ const RcmFlowsCard: React.FC = () => {
     <SectionCard
       title="Where RCM flows"
       description="Read-only — these follow from Part A and Part B. Change the figures on those tabs, not in the forms."
-      excelRef="GSTR-9 F13 · GSTR-9 row 49 · ANNEXURE D12 / D43 · GSTR 9C D25"
+      excelRef={`GSTR-9 F13 · GSTR-9 row 49 · ANNEXURE D12 / D43${no9c ? '' : ' · GSTR 9C D25'}`}
     >
       <MatrixTable label="Where the RCM figures are reported" rows={rows} heads={['t', 'i', 'c', 's', 'x']} headLabels={{ t: 'Value' }} />
     </SectionCard>

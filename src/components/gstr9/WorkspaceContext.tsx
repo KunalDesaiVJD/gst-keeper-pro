@@ -32,6 +32,7 @@ import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStor
 import { loadApprovedBuilderReversals } from '@/lib/gstr9/builderReversalStore';
 import { loadBuilderCarpet } from '@/lib/gstr9/builderCarpetStore';
 import { carpetLegacyFor, type BuilderCarpetData } from '@/lib/gstr9/builderCarpet';
+import { gstr9cOff } from '@/lib/gstr9/applicability';
 import type { BuilderReversalWorking } from '@/lib/gstr9/builderReversal';
 import {
   AnnualReturnPeriod,
@@ -320,7 +321,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const { result: applicable, schemes } = useApplicability(client, financialYear);
   // Table 17 compulsory or not (Settings → Controls, gstr9_hsn_required; the database checks the same).
   const hsnRequired = useHsnRequired(client.id, financialYear);
-  const no9c = !!applicable && applicable.gstr9 !== 'unknown' && !applicable.file9c;
+  const no9c = gstr9cOff(applicable);
   // QRMP quarters from the scheme in force in the year (a client that left QRMP later still filed this FY
   // quarterly), so a quarterly GSTR-3B is compared with the quarter's three months of books. A quarter the portal
   // itself shows was filed quarterly counts too, whatever the client master says (25 Dec 2026).

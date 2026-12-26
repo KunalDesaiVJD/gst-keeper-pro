@@ -99,8 +99,9 @@ const EmptyExplainer: React.FC = () => (
 /** Step 2 — Sales (PL-OUTPUT): Part A taxable income, Part B non-taxable income, audit-report match. */
 const SalesStep: React.FC = () => {
   const { docs, workings, client } = useWorkspace();
-  // The advances tab drives GSTR-9C Table 5: shown for a Builder, and whenever a roll-forward is already saved, so that data is never hidden.
-  const showAdvances = client.regular_sub_type === 'Builder' || !!docs.gstr9c.builderAdv;
+  // The advances tab drives GSTR-9C Table 5: shown for a Builder, and whenever a roll-forward is already saved, so that data is
+  // never hidden; but not while GSTR-9C is not enabled (§38), which keeps the roll-forward saved for when it is.
+  const showAdvances = !workings.ctx.no9c && (client.regular_sub_type === 'Builder' || !!docs.gstr9c.builderAdv);
   const [tab, setTab] = useTabParam<TabKey>(TAB_PARAM, showAdvances ? TABS : TABS_NO_ADV, 'a');
 
   const s = workings.sales;

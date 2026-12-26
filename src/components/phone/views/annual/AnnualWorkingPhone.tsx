@@ -18,7 +18,7 @@ import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
-import { STEP_META, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
+import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
 import { bvpDispositionsFor, dispositionOf, isYearTotalLine, table4Offsets } from '@/lib/gstr9/bvpRule';
@@ -68,6 +68,7 @@ export const AnnualWorkingPhone: React.FC<{ backTo?: string }> = ({ backTo }) =>
   if (view === 'diffs') return <DiffsView />;
   if (view === 'tables') return <TablesView />;
   if (view === 'payables') return <PayablesView />;
+  if (view === 'step' && stepOff(params.get('ps') ?? '', ws.workings.ctx.no9c)) return <HomeView onGo={go} backTo={backTo} />;
   if (view === 'step') return <StepView step={(params.get('ps') as StepKey) ?? 'overview'} onGo={go} />;
   return <HomeView onGo={go} backTo={backTo} />;
 };
@@ -94,7 +95,7 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
     { key: 'go', label: 'The working', items: [
       { key: 'signoff', label: 'Sign-off & lock', onSelect: () => onGo('signoff') },
       { key: 'diffs', label: 'Every difference', onSelect: () => onGo('diffs') },
-      { key: 'tables', label: 'GSTR-9 and 9C tables', onSelect: () => onGo('tables') },
+      { key: 'tables', label: w.ctx.no9c ? 'GSTR-9 tables' : 'GSTR-9 and 9C tables', onSelect: () => onGo('tables') },
       { key: 'pay', label: 'Payables & set-off', onSelect: () => onGo('payables') },
     ] },
   ];
@@ -126,7 +127,7 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
         : frozen ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>Verified by {displayName(period?.verified_by_name)}. Frozen for everyone until the verification is withdrawn or it is returned for changes.</Banner>
           : reviewBlock ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>{reviewBlock}</Banner> : null}
 
-      <KpiTile label="Turnover, Table 5N" value={inr(w.g9.t5.N.t)} sub={`9C 5R unreconciled ${inr(w.gstr9c.t5.R)}`} />
+      <KpiTile label="Turnover, Table 5N" value={inr(w.g9.t5.N.t)} sub={w.ctx.no9c ? undefined : `9C 5R unreconciled ${inr(w.gstr9c.t5.R)}`} />
       <div className="grid grid-cols-2 gap-2">
         <KpiTile label="Net ITC, 7J" value={inr(sumTax(w.g9.t7J))} />
         <KpiTile label="Still payable" value={inr(sumTax(w.payables.totals.balance))} onClick={() => onGo('payables')} />
@@ -144,6 +145,10 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
         {steps.map((m) => {
           const st = statuses[m.key];
           const n = w.stepOpen[m.key] ?? 0;
+          if (stepOff(m.key, w.ctx.no9c)) {
+            // GSTR-9C not enabled: listed so the numbers match the desktop, but it does not open (§38).
+            return <ListRow key={m.key} className="opacity-60" title={`${m.n}. ${m.label}`} trailing={<ToneBadge tone="muted">{NO_9C_LABEL}</ToneBadge>} />;
+          }
           return (
             <ListRow key={m.key} onClick={() => openStep(m.key)} title={`${m.n}. ${m.label}`} sub={st?.detail}
               trailing={n > 0 ? <ToneBadge tone="bad">{n} open</ToneBadge> : st ? <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> : undefined} />
@@ -436,9 +441,10 @@ const T4_LETTER: Record<string, string> = Object.fromEntries(T4_ROWS.map((r) => 
 
 const TablesView: React.FC = () => {
   const { workings: w, client, financialYear, filedG9 } = useWorkspace();
-  const { result: app } = useApplicability(client, financialYear);
   const [params] = useSearchParams();
-  const [tab, setTab] = useState<'gstr9' | 'gstr9c'>(params.get('pt') === 'gstr9c' ? 'gstr9c' : 'gstr9');
+  const [picked, setTab] = useState<'gstr9' | 'gstr9c'>(params.get('pt') === 'gstr9c' ? 'gstr9c' : 'gstr9');
+  // GSTR-9C not enabled: its tables do not open, whatever the link (§38).
+  const tab = w.ctx.no9c ? 'gstr9' : picked;
   const t4 = (['A', 'B', 'C', 'D', 'E', 'F', 'G', 'G1', 'H', 'I', 'J', 'K', 'L', 'M', 'N'] as const).map((k) => ({ k, v: w.g9.t4[k] }));
   const t7 = (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const).map((k) => ({ k, v: w.g9.t7[k] }));
   const hsn = w.g9.t17;
@@ -449,7 +455,7 @@ const TablesView: React.FC = () => {
   const n = (x: number) => x.toLocaleString('en-IN', { maximumFractionDigits: 0 });
   return (
     <PhonePage title={tab === 'gstr9' ? 'GSTR-9' : 'GSTR-9C'} back>
-      <ChipRow label="Return" value={tab} onChange={(k) => setTab(k as 'gstr9' | 'gstr9c')} chips={[{ key: 'gstr9', label: 'GSTR-9' }, ...(app?.file9c !== false ? [{ key: 'gstr9c' as const, label: 'GSTR-9C' }] : [])]} />
+      <ChipRow label="Return" value={tab} onChange={(k) => setTab(k as 'gstr9' | 'gstr9c')} chips={[{ key: 'gstr9', label: 'GSTR-9' }, ...(!w.ctx.no9c ? [{ key: 'gstr9c' as const, label: 'GSTR-9C' }] : [])]} />
       {tab === 'gstr9' ? (
         <>
           <TableCard title="Table 4 · outward, tax payable" rowKey={(r) => r.k} rows={t4}

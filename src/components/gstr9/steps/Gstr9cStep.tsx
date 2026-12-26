@@ -2,9 +2,6 @@ import React, { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { OpenDifferences } from '../ui';
-import { InfoBanner } from '@/components/page';
-import { useApplicability } from '../register/useApplicability';
-import { croreText } from '@/lib/gstr9/applicability';
 import { useWorkspace } from '../WorkspaceContext';
 import { DiffKpi } from '../gstr9c/bits';
 import { Table5Card, Table7Card } from '../gstr9c/TurnoverPart';
@@ -99,12 +96,11 @@ const OLD_TAB: Record<string, string> = { turnover: '5', tax: '9', itc: '12', li
  * Step 10 — GSTR-9C, the official reconciliation statement. Every figure is
  * prefilled from the working (engine `workings.gstr9c`); italic figures are
  * computed and can be typed over, and each un-reconciled line carries its
- * justification. One tab per table, so each opens in one screen.
+ * justification. One tab per table, so each opens in one screen. The page never
+ * opens this step while GSTR-9C is not enabled (stepOff, §38).
  */
 const Gstr9cStep: React.FC = () => {
   const { workings, client, financialYear, docs } = useWorkspace();
-  const { result: app, entry } = useApplicability(client, financialYear);
-  const turnover = entry?.aggregate_turnover ?? null;
   const [params, setParams] = useSearchParams();
   const fromUrl = params.get(TAB_PARAM) ?? OLD_TAB[params.get(OLD_TAB_PARAM) ?? ''] ?? null;
   const isBuilder = client.regular_sub_type === 'Builder';
@@ -129,13 +125,6 @@ const Gstr9cStep: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      {app && app.gstr9 !== 'unknown' && !app.file9c && (
-        <InfoBanner tone="info" lead="GSTR-9C not required.">
-          {app.notApplicable
-            ? <>GSTR-9C does not apply to this registration ({app.notApplicable}).</>
-            : <>GSTR-9C is not required for FY {financialYear}: aggregate turnover {turnover !== null ? `₹${(turnover / 1_00_00_000).toLocaleString('en-IN', { maximumFractionDigits: 2 })} crore` : ''} is not above {croreText(app.thresholds.gstr9c)}. Prepare it only if the client wishes — choose “Preparing” for this client on All clients.</>}
-        </InfoBanner>
-      )}
       {openElsewhere && <OpenDifferences step="gstr9c" />}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -144,7 +133,7 @@ const Gstr9cStep: React.FC = () => {
           return <DiffKpi key={k.key} lineKey={k.key} label={k.label} onOpen={table ? () => setTab(table.key) : undefined} />;
         })}
       </div>
-      {!workings.ctx.no9c && <FiledG9Strip />}
+      <FiledG9Strip />
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="Tables of Form GSTR-9C" value={tab}>

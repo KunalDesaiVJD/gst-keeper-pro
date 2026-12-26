@@ -2429,10 +2429,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       direction: 'Payable − Paid', aLabel: 'Tax payable', bLabel: 'Total paid', ...(adExplains ? { informational: true } : {}),
     });
   });
-  push('gstr9c.5R', 'gstr9c', 'GSTR-9C 5R: un-reconciled turnover (Q − P)', val(t5Q), val(t5P), {
+  // GSTR-9C not enabled for the client and year: none of its lines exist (§38). What is typed there stays saved.
+  if (!ctx.no9c) push('gstr9c.5R', 'gstr9c', 'GSTR-9C 5R: un-reconciled turnover (Q − P)', val(t5Q), val(t5P), {
     direction: 'Q − P', aLabel: 'As per GSTR-9 (Q)', bLabel: 'After adjustments (P)', hasTaxable: true, hasTax: false, remark: { table: '6', text: C.t6Reasons },
   });
-  if (builderAdv) {
+  if (!ctx.no9c && builderAdv) {
     // A builder's Table 5 turns the books into the advance received (closing − opening + revenue) only
     // when 5A is the revenue the roll-forward recognises; any gap lands in 5P unexplained (2 Dec 2026).
     push('gstr9c.builder.5A', 'gstr9c', 'Builder: 5A (audit report) vs revenue recognised in the advance roll-forward', val(t5A), val(builderAdv.revenue), {
@@ -2488,13 +2489,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       direction: 'Working − filed', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed', informational: true,
     });
   }
-  push('gstr9c.7G', 'gstr9c', 'GSTR-9C 7G: un-reconciled taxable turnover (F − E)', val(c7.F), val(c7.E), {
+  if (!ctx.no9c) push('gstr9c.7G', 'gstr9c', 'GSTR-9C 7G: un-reconciled taxable turnover (F − E)', val(c7.F), val(c7.E), {
     direction: 'F − E', aLabel: 'As per GSTR-9 (F)', bLabel: 'After adjustments (E)', hasTaxable: true, hasTax: false, remark: { table: '8', text: C.t8Reasons },
   });
-  push('gstr9c.9R', 'gstr9c', 'GSTR-9C 9R: un-reconciled payment (Q − P)', withT(0, c9Q), withT(0, taxOf(c9P)), {
+  if (!ctx.no9c) push('gstr9c.9R', 'gstr9c', 'GSTR-9C 9R: un-reconciled payment (Q − P)', withT(0, c9Q), withT(0, taxOf(c9P)), {
     direction: 'Q − P', aLabel: 'As per GSTR-9 (Q)', bLabel: 'Rate-wise (P)', remark: { table: '10', text: C.t10Reasons },
   });
-  push('gstr9c.12F', 'gstr9c', 'GSTR-9C 12F: un-reconciled ITC (E − D)', withT(0, c12E), withT(0, c12D), {
+  if (!ctx.no9c) push('gstr9c.12F', 'gstr9c', 'GSTR-9C 12F: un-reconciled ITC (E − D)', withT(0, c12E), withT(0, c12D), {
     direction: 'E − D', aLabel: 'Claimed in GSTR-9 (E)', bLabel: 'As per books (D)', remark: { table: '13', text: C.t13Reasons },
     ...(c13Auto ? { explained: { text: c13Auto, residual: withT(0, c12Left) } } : {}),
   });
@@ -2516,7 +2517,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   }
   // 14T is S − R as the form and the 9C utility read it (it was R − S before 23 Nov 2026; a
   // justification recorded against the old sign still stands, see `legacyFlip`).
-  push('gstr9c.14T', 'gstr9c', 'GSTR-9C 14T: un-reconciled ITC by expense head (S − R)', withT(0, c14S), withT(0, taxOf(c14.R)), {
+  if (!ctx.no9c) push('gstr9c.14T', 'gstr9c', 'GSTR-9C 14T: un-reconciled ITC by expense head (S − R)', withT(0, c14S), withT(0, taxOf(c14.R)), {
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 

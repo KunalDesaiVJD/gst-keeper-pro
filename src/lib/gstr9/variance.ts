@@ -323,7 +323,8 @@ export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRema
     });
   }
   const C = docs.gstr9c as unknown as Record<string, unknown>;
-  GSTR9C_REASONS.forEach((r) => {
+  // GSTR-9C not enabled: its form reasons and self-check answers stay saved but are not shown (§38).
+  if (!w.ctx.no9c) GSTR9C_REASONS.forEach((r) => {
     const text = typeof C[r.key] === 'string' ? (C[r.key] as string).trim() : '';
     if (text) out.push({ id: `gstr9c:${r.key}`, kind: 'gstr9c', label: r.label, text, tables: r.tables });
   });
@@ -331,6 +332,7 @@ export function gatherRemarks(docs: AnnualReturnDocs, w: Workings): VarianceRema
     const text = a?.answer === 'no' ? a.note?.trim() : '';
     if (!text) return;
     const q = SELF_CHECK_QUESTIONS.find((x) => x.key === key);
+    if (w.ctx.no9c && q?.step === 'gstr9c') return;
     out.push({ id: `selfcheck:${key}`, kind: 'selfcheck', label: q ? `Self-check: ${q.short}` : `Self-check: ${key}`, text, tables: q ? STEP_TABLES[q.step] ?? [] : [] });
   });
   return out;
