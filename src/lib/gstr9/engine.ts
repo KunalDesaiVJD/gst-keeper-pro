@@ -1794,14 +1794,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   });
   GSTR9C_T9_OTHER_KEYS.forEach((k) => { c9rows[k] = withT(0, C.t9Other[k] || tax()); });
   const c9P = addV(...Object.values(c9rows));
-  // POSITION: 9Q is the tax paid as declared in GSTR-9: Table 9 (cash + ITC) plus Table 14's differential
-  // tax paid on Tables 10 / 11, per head, which is what the portal checks tot_amt_paid against (the firm,
-  // 27 Nov 2026, after the portal refused a 9C that carried Table 9 alone); the sheet took the payable.
+  // POSITION (26 Dec 2026): 9Q is GSTR-9 Table 9's tax PAYABLE plus Table 14's differential tax paid on
+  // Tables 10 / 11, per head, as the form's instruction and the 9C utility's help say ("the amount payable as
+  // declared in Table 9"; the row label alone says "paid"). Table 9 paid was taken from 24 Oct 2026; the two
+  // are equal unless the payable is edited. Table 14 is in it: the portal refused a 9C without it (27 Nov 2026).
   const t14Paid = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
-  const g9TaxPaid = addT(tax(t9.igst.paid, t9.cgst.paid, t9.sgst.paid, t9.cess.paid), t14Paid);
+  const g9For9Q = addT(tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable), t14Paid);
   const filedPaid = !g9Legacy ? (PF?.paid ? tin(PF.paid) : null)
     : FG && FG.paid ? tin(FG.paid) : FG && FG.paid9 ? addT(tin(FG.paid9), tin(FG.paid14 ?? tax())) : null;
-  const c9QDefault = filedPaid ?? g9TaxPaid;
+  const c9QDefault = filedPaid ?? g9For9Q;
   const c9Q = !g9Legacy || C.t9Q === null || C.t9Q === undefined ? c9QDefault : tin(C.t9Q);
   const c9R = subT(c9Q, taxOf(c9P));
 
@@ -2446,8 +2447,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       direction: '9C 5Q − GSTR-9', aLabel: 'GSTR-9C 5Q', bLabel: `${asFiled} 5N + 10 − 11`, hasTaxable: true, hasTax: false,
       mustTie: '5Q was typed over and differs from the filed GSTR-9; the portal refuses it. Reset it.',
     });
-    push('gstr9c.9Q', 'gstr9c', 'GSTR-9C 9Q: total amount paid vs GSTR-9 (Table 9 + Table 14 paid)', withT(0, c9Q), withT(0, c9QDefault), {
-      direction: '9C 9Q − GSTR-9', aLabel: 'GSTR-9C 9Q', bLabel: `${filedPaid ? 'GSTR-9 as filed' : 'GSTR-9 working'} Table 9 + 14 paid`,
+    push('gstr9c.9Q', 'gstr9c', 'GSTR-9C 9Q: total amount paid vs GSTR-9 (Table 9 payable + Table 14 paid)', withT(0, c9Q), withT(0, c9QDefault), {
+      direction: '9C 9Q − GSTR-9', aLabel: 'GSTR-9C 9Q', bLabel: `${filedPaid ? 'GSTR-9 as filed' : 'GSTR-9 working'} Table 9 payable + 14 paid`,
       mustTie: '9Q was typed over and differs from the filed GSTR-9; the portal refuses it. Reset it.',
     });
   }
@@ -2463,7 +2464,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
     const verb = g9Legacy ? 'confirm' : 'pull';
     if (filedTurnover === null) missing('gstr9c.g9filed.5Q', `GSTR-9C 5Q: ${verb} the turnover from the filed GSTR-9`, val(totalTurnover.t), false);
-    if (!filedPaid) missing('gstr9c.g9filed.9Q', `GSTR-9C 9Q: ${verb} the amount paid from the filed GSTR-9`, withT(0, g9TaxPaid), true);
+    if (!filedPaid) missing('gstr9c.g9filed.9Q', `GSTR-9C 9Q: ${verb} the amount paid from the filed GSTR-9`, withT(0, g9For9Q), true);
     if (!g9Legacy && filedTaxable === null) missing('gstr9c.g9filed.7F', 'GSTR-9C 7F: pull the taxable turnover from the filed GSTR-9', val(workingTaxable), false);
     if (!g9Legacy && !pulledItc) missing('gstr9c.g9filed.12E', 'GSTR-9C 12E / 14S: pull the ITC claimed (7J) from the filed GSTR-9', withT(0, t7J), true);
   }
@@ -2483,7 +2484,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   }
   if (!ctx.no9c && filedPaid) {
-    push('gstr9c.g9vsfiled.paid', 'gstr9c', 'GSTR-9 working vs GSTR-9 as filed: tax paid (Table 9 + 14)', withT(0, g9TaxPaid), withT(0, filedPaid), {
+    push('gstr9c.g9vsfiled.paid', 'gstr9c', 'GSTR-9 working vs GSTR-9 as filed: 9Q (Table 9 payable + Table 14 paid)', withT(0, g9For9Q), withT(0, filedPaid), {
       direction: 'Working − filed', aLabel: 'GSTR-9 working', bLabel: 'GSTR-9 as filed', informational: true,
     });
   }
@@ -2757,7 +2758,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },
       g9Tie: {
         turnover: t5QDefault, paid: c9QDefault, taxable: t7Default.F, itc: c12E,
-        working: { turnover: totalTurnover.t, paid: g9TaxPaid, taxable: workingTaxable, itc: t7J },
+        working: { turnover: totalTurnover.t, paid: g9For9Q, taxable: workingTaxable, itc: t7J },
         filed: { turnover: filedTurnover, paid: filedPaid, taxable: g9Legacy ? null : filedTaxable, itc: g9Legacy ? null : pulledItc },
         missing: !ctx.no9c && (filedTurnover === null || !filedPaid || (!g9Legacy && (filedTaxable === null || !pulledItc))),
         legacy: g9Legacy,

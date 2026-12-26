@@ -115,7 +115,8 @@ written), `Validate_Functions` (checks), `Variable_Initialize` (regexes, row ran
 
 The portal compares the 9C with the GSTR-9 on upload; the offline utility does not. The app now
 refuses the file (rule `G9TIE`) when 5Q differs from the GSTR-9's 5N + 10 − 11, or 9Q, head by
-head, from GSTR-9 Table 9 paid (cash + ITC) plus Table 14 differential tax paid. 5R / 9R are
+head, from GSTR-9 Table 9 tax payable plus Table 14 differential tax paid (Table 9 paid until 26 Dec
+2026; §6 item 8 of `GSTR9_9C_WORKINGS.md`). 5R / 9R are
 always Q − P, so they follow. Since 28 Nov 2026 the GSTR-9 here is the one **as filed**, confirmed in
 the 5Q / 9Q cells (or "Same as filed"); until both are confirmed the file is refused (`G9FILED`).
 Since 10 Dec 2026 5Q, 7F, 9Q, 12E and 14S are read only from the filed GSTR-9 pulled from the

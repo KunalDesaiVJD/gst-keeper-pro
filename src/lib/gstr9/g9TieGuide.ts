@@ -28,7 +28,7 @@ export interface G9TieGuide {
 const CELL: Record<string, { cell: G9TieCell; table: G9TieGuide['table']; what: string; name: string }> = {
   '5Q': { cell: '5Q', table: '5', what: '5N + Table 10 − Table 11', name: 'turnover' },
   '7F': { cell: '7F', table: '7', what: '4N − 4G − 4G1 + Table 10 − Table 11', name: 'taxable turnover' },
-  '9Q': { cell: '9Q', table: '9', what: 'Table 9 paid (cash + ITC) + Table 14 paid, per head', name: 'amount paid' },
+  '9Q': { cell: '9Q', table: '9', what: 'Table 9 tax payable + Table 14 paid, per head', name: 'amount paid' },
   '12E': { cell: '12E', table: '12', what: '7J (also 14S)', name: 'ITC claimed' },
 };
 

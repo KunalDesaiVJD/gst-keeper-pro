@@ -1949,9 +1949,9 @@ function gstr9c(c: Ctx): WorkingPaper {
   GSTR9C_T9_RATE_KEYS.forEach((k) => t9.data(`9${k}`, T9_LABEL[k], ...(W.t9.derived[k] ? vt(W.t9.rows[k], undefined, true, from(`B1.partA.9c.${k}`, `B5.9c.${k}`)) : vt(W.t9.rows[k], 'typed'))));
   GSTR9C_T9_OTHER_KEYS.forEach((k) => t9.data(`9${k}`, T9_LABEL[k], ...vt(W.t9.rows[k], 'typed', false)));
   t9.total('9P', T9_LABEL.P, ...vt(W.t9.P));
-  // 9Q defaults to the tax paid of GSTR-9 Table 9, head by head.
-  const paid9: Record<string, string> = { i: 'D1.9.A', c: 'D1.9.B', s: 'D1.9.C', x: 'D1.9.D' };
-  const q9Working = () => vt(W.t9.Q, undefined, false, (h) => (h === 't' ? undefined : linkTo(c, 'paid', paid9[h])));
+  // 9Q defaults to the tax payable of GSTR-9 Table 9 (plus Table 14 paid), head by head.
+  const payable9: Record<string, string> = { i: 'D1.9.A', c: 'D1.9.B', s: 'D1.9.C', x: 'D1.9.D' };
+  const q9Working = () => vt(W.t9.Q, undefined, false, (h) => (h === 't' ? undefined : linkTo(c, 'payable', payable9[h])));
   t9.data('9Q', T9_LABEL.Q, ...(!W.g9Tie.legacy
     ? (W.g9Tie.filed.paid ? vt(W.t9.Q, 'portal', false) : q9Working())
     : unset(C.t9Q) ? q9Working() : vt(W.t9.Q, 'typed', false)));

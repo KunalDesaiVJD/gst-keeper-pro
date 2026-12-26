@@ -472,14 +472,23 @@ screen where it applies.
    books. The sheet types both rows.
 8. **Table 9 tax payable** is the portal's figure (what the portal
    pre-fills), else 4N tax, and can be overridden. The sheet mixes the two
-   (IGST from the portal, CGST/SGST from 4N). **GSTR-9C 9Q is the tax
-   paid** as declared in GSTR-9: Table 9 (cash + ITC) **plus Table 14's
-   differential tax paid**, per head, as the form reads ("total amount paid
-   as declared in annual return"); the sheet, and this app before 24 Oct
-   2026, took the tax payable, and until 27 Nov 2026 Table 14 was left out
-   (the portal refused Elenza Arista's 9C: `tot_amt_paid` CGST / SGST did
+   (IGST from the portal, CGST/SGST from 4N). **GSTR-9C 9Q is GSTR-9
+   Table 9's tax payable plus Table 14's differential tax paid**, per head
+   (26 Dec 2026, Dharti Enterprise). The form's instruction to 9Q reads "the
+   amount payable as declared in Table 9 of the Annual Return (GSTR9) shall
+   be declared here. It should also contain any differential tax paid on
+   Table 10 or 11"; the utility v2.9 help for FY 2024-25 onwards renames the
+   row "Total amount payable as declared"; the ICAI Technical Guide on
+   GSTR-9C (Dec 2025, §7.6 item 4) records that 9Q is derived from Table 9's
+   tax payable, though its own Table 9 chapter says to take the paid. From
+   24 Oct to 26 Dec 2026 the app took Table 9 paid from the row's label. The
+   two are equal unless the payable is edited, so no return filed until then
+   was affected (every filed GSTR-9 pulled had payable = paid), and the
+   portal's check of an edited payable is **not yet seen live**. What was
+   paid above the payable stays a line of GSTR-9 Table 9 (payable vs paid),
+   not of 9R. Until 27 Nov 2026 Table 14 was left out (the portal refused Elenza Arista's 9C: `tot_amt_paid` CGST / SGST did
    not match GSTR-9, the Table 14 amounts exactly). **5Q and 9Q must equal
-   the GSTR-9** (5N + 10 − 11; Table 9 + 14 paid): the portal refuses the
+   the GSTR-9** (5N + 10 − 11; Table 9 payable + 14 paid): the portal refuses the
    upload otherwise (`annul_turn_decl`, `tot_amt_paid`, then `unrec_turnovr`
    / 9R with them). The lines `gstr9c.5Q` / `gstr9c.9Q` are *must match*
    differences (`DiffLine.mustTie`): no reason closes them, so they block
@@ -502,8 +511,8 @@ screen where it applies.
    **From 10 Dec 2026 none of these is typed (the firm, Kunal).** The 9C
    utility's help (v2.9, "Read Me FY 25-26 onwards") names five cells to be
    filled from "GSTR-9C tables derived from GSTR-9": **5Q** (5N + 10 − 11),
-   **7F** (4N − 4G − 4G1 + 10 − 11), **9Q** (Table 9 + Table 14 paid, per
-   head, the position above), **12E** and **14S** (7J). They are read only
+   **7F** (4N − 4G − 4G1 + 10 − 11), **9Q** (Table 9 payable + Table 14 paid,
+   per head, the position above), **12E** and **14S** (7J). They are read only
    from the filed GSTR-9 pulled from the portal (`gst_filed_returns`
    `GSTR9_FILED`; extension 0.21.2 adds the filed return's Tables 4, 5, 9,
    10 and 14 under `summary.g9cSections`, Table 7 as before;

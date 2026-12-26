@@ -92,13 +92,13 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   eq('5C1 line difference', line ? line.diff.t : NaN, 50);
 }
 
-// 9C 9Q is the tax paid in GSTR-9 Table 9.
+// 9C 9Q is the tax payable in GSTR-9 Table 9 (the form's instruction; until 26 Dec 2026 the tax paid).
 {
   const d = D.emptyDocs();
   d.portal.gstr9Meta.source = 'upload';
   d.portal.gstr9.table9.cgst = { payable: 1000, cash: 300, itcI: 0, itcC: 500, itcS: 0, itcX: 0 };
   const w = E.computeWorkings(d, ctx);
-  eq('9Q CGST = paid', w.gstr9c.t9.Q.c, 800);
+  eq('9Q CGST = Table 9 tax payable', w.gstr9c.t9.Q.c, 1000);
 }
 
 // RCM: No ITC stays in the liability, out of ITC; 6C/6D split by inputs / capital goods / services.

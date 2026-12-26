@@ -78,10 +78,10 @@ export const g9TotalTurnover: FigTarget = {
 
 const T9_ROW: Record<TaxHead, Table9Head> = { i: 'igst', c: 'cgst', s: 'sgst', x: 'cess' };
 
-/** GSTR-9 › Table 9, total tax paid of the head's row (gstr9form/PartIV.tsx). */
-export const g9T9Paid = (h: FormHead): FigTarget | undefined => {
+/** GSTR-9 › Table 9, tax payable of the head's row: what 9Q carries (gstr9form/PartIV.tsx). */
+export const g9T9Payable = (h: FormHead): FigTarget | undefined => {
   const t = taxCol(h);
-  return t ? { step: 'gstr9', tab: { gstr9tab: '9' }, table: 'GSTR-9 Table 9', row: T9_ROW[t], col: 'paid', label: 'GSTR-9 › Table 9 tax paid' } : undefined;
+  return t ? { step: 'gstr9', tab: { gstr9tab: '9' }, table: 'GSTR-9 Table 9', row: T9_ROW[t], col: 'payable', label: 'GSTR-9 › Table 9 tax payable' } : undefined;
 };
 
 /** GSTR-9 › Table 7, row 7J (gstr9form/PartIII.tsx). */

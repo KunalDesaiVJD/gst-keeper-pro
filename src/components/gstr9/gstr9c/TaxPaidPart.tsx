@@ -16,7 +16,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { ReasonsBox, RefStrip } from './bits';
 import { FormGrid } from './FormGrid';
 import { FigLink } from '../figure/FigLink';
-import { c9Row, g9T9Paid, payablesSide, rcmPartB, salesPartA } from './sourceTargets';
+import { c9Row, g9T9Payable, payablesSide, rcmPartB, salesPartA } from './sourceTargets';
 import { typedT11, writeT11, type Gstr9cT11AutoKey } from '@/lib/gstr9/c9Additional';
 import { C9_GRID_MAX_H, columnTotals, figs, FORM_HEADS, FormLine, g9Line, headsText, n0, TAX_HEADS, toRateRow, toTax, useGoToStep } from './formLines';
 
@@ -96,7 +96,7 @@ export const Table9Card: React.FC = () => {
   const W = workings.gstr9c;
   const def = W.defaults;
 
-  const qSourceTitle = 'Type 9Q from the filed GSTR-9: Table 9 paid (cash + ITC) + Table 14 paid, per head';
+  const qSourceTitle = 'Type 9Q from the filed GSTR-9: Table 9 tax payable + Table 14 paid, per head';
 
   const t9Lines = useMemo<FormLine[]>(() => {
     const lines: FormLine[] = GSTR9C_T9_RATE_KEYS.map((k) => {
@@ -143,12 +143,12 @@ export const Table9Card: React.FC = () => {
         fKey: 'filedG9.paid',
         // t9Q (an old typed-over 9Q) is cleared with it: the cell now holds the filed figure.
         write: (d, v) => ({ ...d, t9Q: null, filedG9: { ...(d.filedG9 ?? {}), paid: v ? toTax(v) : null } }),
-        link: g9T9Paid,
+        link: g9T9Payable,
         source: 'GSTR-9 working',
         sourceTitle: qSourceTitle,
         tieKey: 'gstr9c.g9filed.9Q',
       }
-        : g9Line({ id: 'Q', code: '9Q', label: T9_LABEL.Q, heads: TAX_HEADS, shown: figs(W.t9.Q, false) ?? {}, filed: !!W.g9Tie.filed.paid, tieKey: 'gstr9c.g9filed.9Q', link: g9T9Paid, formula: 'Table 9 paid + Table 14 paid, per head' }),
+        : g9Line({ id: 'Q', code: '9Q', label: T9_LABEL.Q, heads: TAX_HEADS, shown: figs(W.t9.Q, false) ?? {}, filed: !!W.g9Tie.filed.paid, tieKey: 'gstr9c.g9filed.9Q', link: g9T9Payable, formula: 'Table 9 tax payable + Table 14 paid, per head' }),
       { id: 'R', code: '9R', label: T9_LABEL.R, hint: '(Q − P)', mode: 'computed', heads: TAX_HEADS, shown: figs(W.t9.R, false) ?? {}, emphasis: 'diff', diffKey: 'gstr9c.9R' },
     );
     return lines;
@@ -175,7 +175,7 @@ export const Table9Card: React.FC = () => {
       <FormGrid label="GSTR-9C Table 9" lines={t9Lines} heads={FORM_HEADS} labelWidth={260} maxHeight={C9_GRID_MAX_H} pinLast />
       <Note tone="position">
         RC rows add every RCM Part B expense block, taxable value included — the sheet’s Part B taxable total adds only two of the four blocks. 9Q is the filed
-        GSTR-9's Table 9 paid (cash and ITC) plus Table 14, read from the portal and never typed; the sheet took the tax payable.
+        GSTR-9's Table 9 tax payable plus Table 14 paid, as the form's instruction says, read from the portal and never typed.
       </Note>
       <ReasonsBox field="t10Reasons" code="10" title="Reasons for un-reconciled payment of amount" diffKey="gstr9c.9R" />
     </SectionCard>

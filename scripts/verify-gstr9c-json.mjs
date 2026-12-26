@@ -42,7 +42,7 @@ const fileAsWorking = (d, c = ctx) => {
   const g = E.computeWorkings(d, c).g9;
   d.gstr9c.filedG9 = {
     turnover: g.t5.N.t + g.t10.t - g.t11.t,
-    paid: { i: g.t9.igst.paid + g.t14.igst.paid, c: g.t9.cgst.paid + g.t14.cgst.paid, s: g.t9.sgst.paid + g.t14.sgst.paid, x: g.t9.cess.paid + g.t14.cess.paid },
+    paid: { i: g.t9.igst.payable + g.t14.igst.paid, c: g.t9.cgst.payable + g.t14.cgst.paid, s: g.t9.sgst.payable + g.t14.sgst.paid, x: g.t9.cess.payable + g.t14.cess.paid },
   };
   return d;
 };
@@ -88,7 +88,7 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   C.t9.K2 = { t: 500, i: 0, c: 45, s: 45, x: 0 };
   C.t9Other.L = { i: 100, c: 0, s: 0, x: 0 };
   C.t9Q = { i: 5_00_100, c: 4_00_060, s: 4_00_060, x: 0 };
-  // The GSTR-9 the portal checks 5Q and 9Q against (5N + 10 − 11; Table 9 + 14 paid) says the same.
+  // The GSTR-9 the portal checks 5Q and 9Q against (5N + 10 − 11; Table 9 payable + 14 paid) says the same.
   d.gstr9.t10 = { t: 1_24_90_000, i: 0, c: 0, s: 0, x: 0 };
   Object.assign(d.gstr9.t14, { igst: { payable: 5_00_100, paid: 5_00_100 }, cgst: { payable: 4_00_060, paid: 4_00_060 }, sgst: { payable: 4_00_060, paid: 4_00_060 } });
   C.t11.C = { t: 1000, i: 0, c: 90, s: 90, x: 0 };
@@ -250,7 +250,7 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   ok("7E / 7G from the utility's own sample tie with the formula", !probs.some((m) => m.includes('7E') || m.includes('7G')), probs.join('; '));
 }
 
-// 8. The portal's GSTR-9 checks (27 Nov 2026): 5Q = GSTR-9 5N + 10 − 11, 9Q = GSTR-9 Table 9 + 14 paid, per head.
+// 8. The portal's GSTR-9 checks (27 Nov 2026): 5Q = GSTR-9 5N + 10 − 11, 9Q = GSTR-9 Table 9 payable + 14 paid, per head.
 // As a working locked before 10 Dec 2026 keeps them (typed from the filed return): ctxL / buildL.
 {
   // Table 10 tax paid through Table 14 (the case the portal refused): 9Q's default carries it.
@@ -329,6 +329,24 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   ok('no 9C: no tie lines', !E.computeWorkings(D.emptyDocs(), { ...ctxL, no9c: true }).diffs.some((x) => x.key.startsWith('gstr9c.5Q') || x.key.startsWith('gstr9c.9Q') || x.key.startsWith('gstr9c.g9filed')));
 }
 
+// 8a. 26 Dec 2026, the case that showed it: Table 9 IGST payable edited to 95,891.02 (the portal's 99,755 less
+// 3,863.98 of last year's tax), paid 99,755. 9Q carries the payable, so 9R is only what the books owe above it.
+{
+  const d = D.emptyDocs();
+  d.portal.gstr9Meta.source = 'upload';
+  d.portal.gstr9.table9.igst = { payable: 99755, cash: 26737, itcI: 73018, itcC: 0, itcS: 0, itcX: 0 };
+  d.portal.gstr9.table9.cgst = { payable: 7382444, cash: 2339895, itcI: 3011808, itcC: 2030741, itcS: 0, itcX: 0 };
+  d.gstr9.t9Payable = { igst: 95891.02, cgst: null, sgst: null, cess: null };
+  Object.assign(d.gstr9.t14, { cgst: { payable: 37042, paid: 37042 } });
+  d.gstr9c.t9.E = { t: 0, i: 97226.42, c: 7419473.55, s: 0, x: 0 };
+  const w = E.computeWorkings(d, ctx);
+  eq('9Q IGST = Table 9 payable as edited', w.gstr9c.t9.Q.i, 95891.02);
+  eq('9R IGST = payable less books, last year\'s tax left out', w.gstr9c.t9.R.i, -1335.4);
+  eq('9Q CGST = Table 9 payable + Table 14 paid', w.gstr9c.t9.Q.c, 7419486);
+  eq('9R CGST', w.gstr9c.t9.R.c, 12.45);
+  eq('Table 9 payable vs paid still shows the excess paid', w.g9.t9.igst.diff, -3863.98);
+}
+
 // 8b. 10 Dec 2026: 5Q, 7F, 9Q, 12E and 14S come only from the filed GSTR-9 pulled from the portal (the 9C
 // utility's help names these five as "derived from GSTR-9"); nothing typed moves them.
 {
@@ -351,11 +369,17 @@ const rules = (b) => b.checks.filter((c) => c.severity === 'error').map((c) => c
   // 4N = 1,000,000.34 + 50,000 + 20,000 − 10,000 = 1,060,000.34; 5M = 6,000; 5N = 4N + 5M − 4G = 1,046,000.34.
   eq('parser: 5Q = 5N + 10 − 11', t.turnover, 1046000.34 + 300 - 100.1);
   eq('parser: 7F = 4N − 4G − 4G1 + 10 − 11', t.taxable, 1060000.34 - 20000 + 300 - 100.1);
-  eq('parser: 9Q CGST = Table 9 paid (cash + ITC) + Table 14 (nil: "No Records found")', t.paid.c, 90000);
+  eq('parser: 9Q CGST = Table 9 tax payable + Table 14 paid (nil: "No Records found")', t.paid.c, 90000);
   eq('parser: 12E / 14S = 7J (IGST)', t.itc.i, 100.5);
   ok('parser: nothing unread', t.unread.length === 0, t.unread.join(', '));
   const tNo14 = F.filedG9Ties({ ...row, summary: { ...row.summary, g9cSections: { ...row.summary.g9cSections, _read: {} } } }, FY);
   ok('parser: Table 14 not read → 9Q not taken, Table 14 named', tNo14.paid === null && tNo14.unread.includes('Table 14'));
+  // 26 Dec 2026: 9Q reads the tax payable, not the paid, when the two differ (form instruction to 9Q).
+  const t9As = (iamt, table14) => F.filedG9Ties({ ...row, summary: { ...row.summary, g9cSections: { ...row.summary.g9cSections, table9: { ...row.summary.g9cSections.table9, iamt }, ...(table14 ? { table14 } : {}) } } }, FY);
+  eq('parser: 9Q IGST is the filed payable, not the paid', t9As({ txpyble: 95891.02, txpaid_cash: 26737, tax_paid_itc_iamt: 73018 }).paid.i, 95891.02);
+  eq('parser: 9Q adds Table 14 paid, not its payable', t9As({ txpyble: 100 }, { iamt: { txpyble: 30, txpaid: 20 }, camt: {}, samt: {}, csamt: {} }).paid.i, 120);
+  const tNoPay = t9As({ txpaid_cash: 26737 });
+  ok('parser: a Table 9 head without its payable is unread, never nil', tNoPay.paid === null && tNoPay.unread.includes('Table 9'));
   ok('parser: a failed pull carries no figures', F.filedG9Ties({ ...row, status: 'PULL FAILED: x' }, FY).turnover === null);
   // Om Realty (10 Dec 2026, builder on no ITC): the portal's Table 7 had every row at 0 and no
   // net_itc_aval / tot_itc_revd; it is filed nil, not "did not come back".
