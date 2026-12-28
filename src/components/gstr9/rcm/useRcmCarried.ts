@@ -3,7 +3,7 @@ import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { useQuery } from '@tanstack/react-query';
 import { computeWorkings } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear, loadSetOffs } from '@/lib/gstr9/store';
-import { rcmCarried, rcmPaidLegacyFor, rcmPaymentOf, type RcmCarried } from '@/lib/gstr9/rcmPaid';
+import { rcmCarried, rcmPaidLegacyFor, rcmPortalLegacyFor, rcmPaymentOf, type RcmCarried } from '@/lib/gstr9/rcmPaid';
 import type { AnnualReturnDocs, MonthKey } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { previousFY } from './rcmShared';
@@ -34,7 +34,7 @@ export function useRcmCarried(): RcmCarriedIn {
       const [period, setOffs] = await Promise.all([loadPeriod(client.id, prevFy), loadSetOffs(client.id, prevFy)]);
       const w = computeWorkings(prev.docs, {
         clientName: client.name, gstin: client.gstin, financialYear: prevFy, noItcBuilder: false,
-        quarterlyEnds: quarterEndsIn(prev.docs), rcmPaidLegacy: rcmPaidLegacyFor(period), itcStopLegacy: itcStopLegacyFor(period), yearTotalLegacy: yearTotalLegacyFor(period),
+        quarterlyEnds: quarterEndsIn(prev.docs), rcmPaidLegacy: rcmPaidLegacyFor(period), rcmPortalLegacy: rcmPortalLegacyFor(period), itcStopLegacy: itcStopLegacyFor(period), yearTotalLegacy: yearTotalLegacyFor(period),
       });
       return { list: rcmCarried(prev.docs.rcm.categories, w.rcm.unpaid), payment: rcmPaymentOf(setOffs, financialYear) };
     },

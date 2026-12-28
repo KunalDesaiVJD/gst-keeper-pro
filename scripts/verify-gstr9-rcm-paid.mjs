@@ -88,7 +88,7 @@ const omCtx = { ...base, quarterlyEnds: ['jun', 'sep', 'dec', 'mar'] };
 // 2. Nothing unpaid: rounding within the tolerance moves nothing.
 {
   const w = E.computeWorkings(make([cat('gta', 5, { mar: 10010 })], { mar: [250, 10010] }), base);
-  is('2 6C the books', w.g9.t6.C_is.c, 250.25);
+  is('2 6C as per portal, not the books\' 250.25', w.g9.t6.C_is.c, 250);
   is('2 nothing left out', w.rcm.unpaidItc.c, 0);
 }
 
@@ -119,7 +119,7 @@ const omCtx = { ...base, quarterlyEnds: ['jun', 'sep', 'dec', 'mar'] };
   is('5 books and 3B ITC on RCM tie again', w2.dti.rcmDiff.c, 0);
   const typed = [{ ...cats[0], unpaidTax: 0 }, cats[1]];
   const w3 = E.computeWorkings(make(typed, { mar: [900, 10000] }), base);
-  is('5 typed nil on gta', w3.g9.t6.D_is.c, 1000);
+  is('5 typed nil on gta: still not above the portal', w3.g9.t6.D_is.c, 900);
   is('5 the rest is shown as not placed', w3.rcm.unpaid.left.c, 100);
   const w4 = E.computeWorkings(make([{ ...cats[0], unpaidTax: 500 }, cats[1]], { mar: [1650, 40000] }), base);
   is('5 typed 500 = 250 a head', w4.g9.t6.D_is.c, 750);
@@ -155,10 +155,8 @@ const omCtx = { ...base, quarterlyEnds: ['jun', 'sep', 'dec', 'mar'] };
   // Paid by DRC-03: ITC only.
   const drc = R.carriedCategory(carried[0], 'n2', 'prev_drc03', 'jun', '2025-26');
   const d3 = make([cat('gta', 5, { jun: 40000 }), drc], { jun: [1000, 40000] });
-  d3.portal.months.jun.itc4aTotal = tx(1989.42);
-  d3.portal.gstr9.t6A = tx(11989.42);
   const w3 = E.computeWorkings(d3, next);
-  is('7 DRC-03: ITC in 6C', w3.g9.t6.C_is.c, 1989.42);
+  is('7 DRC-03: no ITC in 6C', w3.g9.t6.C_is.c, 1000);
   is('7 DRC-03: not in Part B', w3.rcm.partB.c, 1000);
   is('7 DRC-03: Annexure-1 without it', w3.ann1.D.c, 1000);
   is('7 DRC-03: books and 3B ITC tie', w3.dti.rcmDiff.c, 0);
@@ -177,6 +175,72 @@ is('9 locked before', R.rcmPaidLegacyFor({ status: 'locked', locked_at: '2026-12
 is('9 verified before', R.rcmPaidLegacyFor({ status: 'in_progress', verified_at: '2026-12-20T00:00:00Z' }), true);
 is('9 in progress', R.rcmPaidLegacyFor({ status: 'in_progress' }), false);
 is('9 locked after', R.rcmPaidLegacyFor({ status: 'locked', locked_at: '2026-12-26T00:00:00Z' }), false);
+
+// 10. ITC is the RCM as per portal, both ways (28 Dec 2026, §39).
+{
+  // IGST: books above the portal; CGST / SGST: portal above the books.
+  const mix = [
+    cat('gta', 5, { apr: { taxable: 400.2, i: 20.01, c: 0, s: 0 }, may: 302989.4 }, {}),
+    cat('rent', 18, { may: 1000, jul: 50000 }, { itcTable: '6D' }),
+  ];
+  const d = make(mix, {});
+  const set = (m, t, i, c) => { d.portal.months[m].rcm = { t, i, c, s: c, x: 0 }; };
+  set('apr', 0, 0, 0); set('may', 303989, 0, 7665); set('jul', 50014, 0, 4502);
+  const w = E.computeWorkings(d, base);
+  is('10 basis', w.rcm.itcBasis, 'portal');
+  is('10 IGST: books above, nothing over the portal', w.rcm.eligible.i, 0);
+  is('10 CGST: portal above, not reversed', w.rcm.eligible.c, 12167);
+  is('10 value', w.rcm.eligible.t, 354003);
+  is('10 6C + 6D = Part A', w.g9.t6.C_is.c + w.g9.t6.D_is.c, 12167);
+  is('10 July difference on the July expense', w.g9.t6.D_is.c > 4590, true);
+  is('10 6(O) ties to 6A2', w.g9.t6.J.c, 0);
+  is('10 the liability check stays', line(w, 'rcm.year').diff.i, 20.01);
+  is('10 Annexure-1 keeps the books', w.ann1.D.c, w.rcm.partB.c);
+  is('10 9C row P', w.c14.rows.P.c, 12167);
+  is('10 P&L against Duties & Taxes ties', w.purchases.diffVsDt.c, 0);
+  is('10 Duties & Taxes RCM ties', w.dti.rcmDiff.c, 0);
+  const old = E.computeWorkings(d, { ...base, rcmPortalLegacy: true });
+  is('10 checked before: the books', old.rcm.eligible.c, w.rcm.partB.c);
+}
+{ // 7J vs books does not move with an RCM difference, either way.
+  for (const paid of [990, 1015]) {
+    const w = E.computeWorkings(make([cat('gta', 5, { mar: 40000 })], { mar: [paid, 40000] }), base);
+    is(`10 paid ${paid}: 6C`, w.g9.t6.C_is.c, paid);
+    is(`10 paid ${paid}: 7J = books`, w.itc.residual.c, 0);
+    is(`10 paid ${paid}: 6B not squeezed`, w.g9.t6.B_is.c, 0);
+  }
+}
+{ // No ITC expenses take their own share; the rest is ITC.
+  const cats = [cat('gta', 5, { mar: 40000 }), cat('blocked', 18, { feb: 10000 }, { itcTable: 'none' })];
+  const w = E.computeWorkings(make(cats, { feb: [900, 10000], mar: [1300, 52000] }), base);
+  is('10 extra paid goes to the ITC expense', w.g9.t6.C_is.c, 1300);
+  is('10 blocked paid', w.rcm.byItcTable.none.c, 900);
+  const w2 = E.computeWorkings(make(cats, { feb: [905, 10055], mar: [1000, 40000] }), base);
+  is('10 extra in a month of blocked RCM only stays blocked', w2.g9.t6.C_is.c, 1000);
+}
+{ // A tax head paid under another: as the portal has it.
+  const d = make([cat('gta', 5, { mar: 40000 })], {});
+  d.portal.months.mar.rcm = { t: 40000, i: 2000, c: 0, s: 0, x: 0 };
+  const w = E.computeWorkings(d, base);
+  is('10 other head: IGST', w.g9.t6.C_is.i, 2000);
+  is('10 other head: CGST', w.g9.t6.C_is.c, 0);
+}
+{ // Not fetched is not nil.
+  const cats = [cat('gta', 5, { may: 40000, mar: 40000 })];
+  const w = E.computeWorkings(make(cats, { may: [990, 39600] }, { fetched: MONTHS.slice(0, 6) }), base);
+  is('10 fetched month as paid, the other from the books', w.g9.t6.C_is.c, 1990);
+  is('10 not fetched named', w.rcm.notFetched.c, 1000);
+  const w2 = E.computeWorkings(make(cats, {}, { fetched: [] }), base);
+  is('10 nothing fetched: books', w2.rcm.eligible.c, 2000);
+  is('10 nothing fetched: basis', w2.rcm.itcBasis, 'books');
+}
+{ // Paid on the portal, no expense entered: 6C input services.
+  const w = E.computeWorkings(make([], { mar: [500, 20000] }), base);
+  is('10 no expense entered', w.g9.t6.C_is.c, 500);
+  is('10 no expense entered: 7J ties', w.itc.residual.c, 0);
+}
+is('10 verified before the rule', R.rcmPortalLegacyFor({ status: 'in_progress', verified_at: '2026-12-27T00:00:00Z' }), true);
+is('10 in progress', R.rcmPortalLegacyFor({ status: 'in_progress' }), false);
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

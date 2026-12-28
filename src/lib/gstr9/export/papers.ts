@@ -40,6 +40,7 @@ import { BASIS_LABEL, DISPOSAL_LABEL, SHORTFALL_ROUTE_LABEL } from '../capitalGo
 import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } from '../writeOffItc';
 import { coveredByQuarter } from '../qrmpQuarters';
 import { fmtDay, type InterestLine } from '../interest50';
+import { isPrevDrc03, rcmItcSource } from '../rcmPaid';
 import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '../builderCarpet';
 import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
@@ -595,7 +596,7 @@ function plInput(c: Ctx): WorkingPaper {
   t.total(lbl('TOTAL ITC AS PER P&L'), ...valRateCells(P.totalPl, heads));
   t.data(lbl('SUSPENDED ITC AS PER DUTIES & TAXES (Dr - Cr)'), 0, null, null, ...taxCells(P.suspended, heads));
   t.data(lbl('SUSPENDED ITC AS PER DUTIES & TAXES (OTHER ADJ)'), 0, null, null, ...srcTax(P.otherAdj, heads, () => 'typed'));
-  t.data(lbl('RCM CREDIT (RCM SHEET PART B, PAID IN THE YEAR)'), ...valRateCells(P.rcmCredit, heads));
+  t.data(lbl(`RCM CREDIT - ${rcmItcSource(w.rcm).toUpperCase()}`), ...valRateCells(P.rcmCredit, heads));
   t.total(lbl(`NET ITC FOR ${meta.financialYear}`), ...valRateCells(P.netItc, heads)).at('B2.netItc');
   t.data(lbl('AS PER DUTIES & TAXES-INPUT (NET)'), null, null, null, ...taxCells(P.dtNet, heads));
   t.sub(lbl('DIFFERENCE (P&L - D&T)'), null, null, null, ...taxCells(P.diffVsDt, heads), wide(just('purchases.dt'), 2));
@@ -784,7 +785,7 @@ function dti(c: Ctx): WorkingPaper {
   // The year's total asks for the reason; it leaves Last Year Effect out, as no GSTR-3B month holds it.
   const year = w.diffs.find((d) => d.key === 'dti.year');
   if (year) t.sub(lbl('BOOKS VS GSTR-3B FOR THE YEAR (MONTHS ONLY)', 1 + 6 * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
-  t.data(lbl('RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...taxCells(w.dti.rcmPortal, heads), ...taxCells(w.dti.rcmDiff, heads));
+  t.data(lbl(w.rcm.itcBasis === 'portal' ? 'RCM PAID IN GSTR-3B, WITH ITC (RCM PART A)' : 'RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...taxCells(w.dti.rcmPortal, heads), ...taxCells(w.dti.rcmDiff, heads));
   t.sub(lbl('TOTAL ITC FOR THE YEAR (TO BE MATCHED WITH ANNUAL GSTR-3B)', 1 + 6 * n), ...taxCells(w.dti.totalItcBooks, heads), ...taxCells(w.dti.totalItcPortal, heads), ...taxCells(w.dti.totalItcDiff, heads));
   t.data(lbl('LAST YEAR EFFECT', 1 + 6 * n), ...taxCells(w.dti.lye, heads));
   t.total(lbl('NET', 1 + 6 * n), ...taxCells(w.dti.net, heads));
@@ -833,7 +834,16 @@ function rcm(c: Ctx): WorkingPaper {
   p.note('NOTE - PART B IS THE SUM OF THE EXPENSE CATEGORIES BELOW (ALL CATEGORIES, TAXABLE VALUE INCLUDED).');
   const cut = w.rcm.unpaidItc;
   const some = (v: ValTax) => allV.some((h) => Math.abs(v[h]) > 0.004);
-  if (some(cut) || some(w.rcm.prevDrc03)) {
+  const onPortal = w.rcm.itcBasis === 'portal';
+  if (onPortal) {
+    p.h2('ITC ON RCM - AS PAID THROUGH THIS FY\'S GSTR-3B');
+    const e = p.table([[lbl('PARTICULARS'), 'TAXABLE', ...headRow(heads)]], { keyCols: 2, cols });
+    e.data(lbl('PART A - AS PER PORTAL'), ...valCells(w.rcm.partA, heads));
+    if (some(w.rcm.notFetched)) e.data(lbl('ADD: MONTHS WHOSE GSTR-3B IS NOT FETCHED, AS PER BOOKS'), ...valCells(w.rcm.notFetched, heads));
+    if (some(w.rcm.byItcTable.none)) e.data(lbl('LESS: RCM WITH NO ITC (BLOCKED / EXEMPT USE)'), ...valCells(w.rcm.byItcTable.none, heads));
+    e.total(lbl('ITC TAKEN THIS FY (GSTR-9 6C / 6D / 6F, GSTR-9C)'), ...valCells(w.rcm.eligible, heads)).at('B5.eligible');
+    if (some(cut)) p.note('NOTE - RCM IN THE BOOKS NOT PAID IN THIS FY\'S GSTR-3B HAS NO ITC HERE. IT IS THE NEXT FY\'S ITC ONLY IF PAID IN THAT FY\'S GSTR-3B, NOT WHEN PAID BY DRC-03.');
+  } else if (some(cut) || some(w.rcm.prevDrc03)) {
     p.h2('ITC ON RCM - TAKEN IN THE YEAR OF PAYMENT');
     const e = p.table([[lbl('PARTICULARS'), 'TAXABLE', ...headRow(heads)]], { keyCols: 2, cols });
     e.data(lbl('PART B - AS PER BOOKS'), ...valCells(w.rcm.partB, heads));
@@ -856,14 +866,17 @@ function rcm(c: Ctx): WorkingPaper {
     // Anchors (as the engine files the category): GSTR-9 6C / 6D by type, 6F, and the GSTR-9C 9x reverse-charge row by rate.
     const tbl = cat.itcTable && ['6C', '6D', '6F', 'none'].includes(cat.itcTable) ? cat.itcTable : '6C';
     const type = cat.itcType === 'ip' || cat.itcType === 'cg' ? cat.itcType : 'is';
-    const unpaid = w.rcm.unpaid.byCategory[cat.id];
+    const paidNow = w.rcm.paid[cat.id] ?? { t: 0, i: 0, c: 0, s: 0, x: 0 };
+    const less = (a: ValTax, b: ValTax): ValTax => ({ t: a.t - b.t, i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
+    const gap = onPortal ? less(calc.total, paidNow) : undefined;
+    const unpaid = onPortal ? (gap && some(gap) ? gap : undefined) : w.rcm.unpaid.byCategory[cat.id];
     const itcAt = [`B5.cat.${tbl}.${type}`, `B5.cat.${tbl}`];
     const rateAt = `B5.9c.${RC_9C[String(Number(cat.rate))] ?? 'K1'}`;
     k.total(lbl('TOTAL'), ...valCells(calc.total, heads)).at(unpaid ? [rateAt] : [...itcAt, rateAt]);
     if (unpaid) {
-      const paid = { t: calc.total.t - unpaid.t, i: calc.total.i - unpaid.i, c: calc.total.c - unpaid.c, s: calc.total.s - unpaid.s, x: calc.total.x - unpaid.x };
-      k.data(lbl('LESS: NOT PAID IN THIS FY'), ...valCells(unpaid, heads));
-      k.total(lbl('PAID IN THE YEAR'), ...valCells(paid, heads)).at(itcAt);
+      const paid = less(calc.total, unpaid);
+      k.data(lbl(onPortal ? (isPrevDrc03(cat) ? 'LESS: PAID BY DRC-03, NO ITC' : 'LESS: BOOKS ABOVE (BELOW) THE GSTR-3B') : 'LESS: NOT PAID IN THIS FY'), ...valCells(unpaid, heads));
+      k.total(lbl(onPortal ? 'PAID IN THE YEAR, AS PER PORTAL' : 'PAID IN THE YEAR'), ...valCells(paid, heads)).at(itcAt);
     }
   });
   return paper(c, {
@@ -1242,7 +1255,7 @@ function gstr9Input(c: Ctx): WorkingPaper {
   vrow('data', '   Difference: 6B less books ITC', null, subT(I.inputServices, I.inputServicesBooks), maxAbs(subT(I.inputServices, I.inputServicesBooks)) > w.tolerance ? 'Explained on DIFFERENCE (7J - BOOK) and P&L vs Duties & Taxes' : '');
   vrow('data', 'IMPORT OF GOODS (6E)', I.importGoods, I.importGoods).at('C2.importGoods');
   vrow('data', 'CAPITAL GOODS (6B CAPITAL GOODS)', I.capitalGoods, I.capitalGoods).at('C2.capitalGoods');
-  vrow('data', 'RCM (RCM SHEET PART B, PAID IN THE YEAR)', I.rcm, I.rcm).at('C2.rcm');
+  vrow('data', `RCM - ${rcmItcSource(w.rcm).toUpperCase()}`, I.rcm, I.rcm).at('C2.rcm');
   vrow('data', 'ITC RECLAIM (6H)', null, I.reclaim).at('C2.reclaim');
   vrow('data', 'ISD (6G)', null, I.isd).at('C2.isd');
   vrow('data', 'TRAN-1 / TRAN-2 / ITC-01, 02, 02A (6N)', null, I.t6N).at('C2.t6N');
@@ -1315,7 +1328,7 @@ function gstr9cHeads(c: Ctx): WorkingPaper {
     if (!v) return;
     let note = head ? (ledgers[head] ?? []).join(', ') : '';
     if (k === 'A1') note = 'Duties & Taxes suspended ITC (reversed - reclaimed)';
-    if (k === 'P') note = 'RCM sheet Part B, paid in the year';
+    if (k === 'P') note = `RCM, ${rcmItcSource(w.rcm)}`;
     if (k === 'Q') note = [note, `balancing figure ${round2(w.c14.qBalancing.t)} value / ${round2(sum(w.c14.qBalancing))} tax`].filter(Boolean).join(' · ');
     t.row(k === 'A2' ? 'subtotal' : 'data', [k, label, ...valCells(v, heads), sum(v), note]).at(`C3.${k}`);
   });

@@ -162,7 +162,7 @@ const RcmCategoriesCard: React.FC = () => {
         placeholder: (r) => { const u = workings.rcm.unpaid.byCategory[r.id]; return u ? totalTax(u) : null; },
         title: (r) => (isPrevFy(r) ? 'Previous FY’s RCM, paid in this year'
           : workings.ctx.rcmPaidLegacy ? 'This working was checked before ITC followed the payment: the whole books RCM carries ITC'
-            : 'Total tax of this expense not paid in this FY’s GSTR-3Bs. Its ITC goes to the next FY. Worked out from books against 3.1(d); type to correct which expense it is, clear to go back.'),
+            : 'Total tax of this expense not paid in this FY’s GSTR-3Bs. Its ITC is the next FY’s only if a GSTR-3B of that year pays it. Worked out from books against 3.1(d); type to correct which expense it is, clear to go back.'),
       }),
     {
       key: 'paidFor',
@@ -171,7 +171,7 @@ const RcmCategoriesCard: React.FC = () => {
       width: 190,
       options: PAID_FOR_OPTIONS,
       value: (r) => r.paidFor ?? '',
-      title: () => 'Previous FY: RCM of last year paid in this one, entered in the month it was paid; its ITC is this year’s. By DRC-03: only the ITC counts here, the tax is not in this year’s 3.1(d).',
+      title: () => 'Previous FY: RCM of last year paid in this one, entered in the month it was paid; its ITC is this year’s. By DRC-03: no ITC, and the tax is not in this year’s 3.1(d).',
       onEdit: (r, e) => {
         const { paidFor: _drop, ...rest } = r;
         if (e.text !== 'prev_3b' && e.text !== 'prev_drc03') return rest;
@@ -225,10 +225,10 @@ const RcmCategoriesCard: React.FC = () => {
       />
       <Note tone="position">
         All RCM ITC is reported in <strong>6C</strong> (unregistered supplier, input services), as the sheet does, unless an expense is
-        set to 6D (registered supplier) or 6F (import of services). ITC goes with the payment: RCM not paid in this FY’s GSTR-3Bs (March’s,
-        filed in April, counts as paid) has no ITC in this GSTR-9 / 9C, not in Table 8C or 13 either, and is the next FY’s ITC once paid
-        (GSTN FAQ 26 on GSTR-9 / 9C). The unpaid tax itself stays payable. If this year’s returns also paid last year’s RCM, add it as a
-        “Previous FY” row, or it hides RCM of this year still unpaid.
+        set to 6D (registered supplier) or 6F (import of services). The ITC is the RCM paid as per portal (Part A, 3.1(d) of this FY’s
+        GSTR-3Bs, March’s filed in April included), whether the books are above or below it; these expenses only say which table it goes to
+        and whether there is ITC. RCM not paid in them has no ITC in this GSTR-9 / 9C, nor in Table 8C or 13: it is the next FY’s only if
+        that year’s GSTR-3B pays it (GSTN FAQ 26 on GSTR-9 / 9C), and never when it is paid by DRC-03. The unpaid tax itself stays payable.
       </Note>
     </SectionCard>
   );

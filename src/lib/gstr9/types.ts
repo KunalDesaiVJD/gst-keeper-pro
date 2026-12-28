@@ -319,13 +319,13 @@ export interface RcmCategory {
   /** Rule 42 credit use of the category's ITC; null/undefined = common. */
   use?: CreditUse | null;
   /**
-   * Tax of this expense not paid in this FY's GSTR-3Bs, whose ITC is the next FY's (rcmPaid.ts).
+   * Tax of this expense not paid in this FY's GSTR-3Bs, whose ITC is the next FY's if its GSTR-3B pays it (rcmPaid.ts).
    * null/undefined = worked out from books against 3.1(d).
    */
   unpaidTax?: number | null;
   /**
    * The previous FY's RCM paid in this FY: through a GSTR-3B of this FY (3.1(d): liability and ITC here), or by
-   * DRC-03 (ITC only, the tax is in no 3.1(d)). undefined = RCM of this FY.
+   * DRC-03 (in no 3.1(d); no ITC either since 28 Dec 2026, ITC only before that). undefined = RCM of this FY.
    */
   paidFor?: 'prev_3b' | 'prev_drc03';
   /** The previous FY's expense this row was brought in from. */
@@ -1170,6 +1170,8 @@ export interface WorkspaceContext {
   yearTotalLegacy?: boolean;
   /** Verified or locked before RCM_PAID_FROM (rcmPaid.ts): ITC of the whole books RCM, paid in the year or not. */
   rcmPaidLegacy?: boolean;
+  /** Verified or locked before RCM_PORTAL_FROM (rcmPaid.ts): ITC of the books RCM less what was not paid, not of 3.1(d) itself. */
+  rcmPortalLegacy?: boolean;
   /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */
   c9Itc12Legacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */

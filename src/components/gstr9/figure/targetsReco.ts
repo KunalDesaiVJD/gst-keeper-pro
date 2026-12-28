@@ -134,14 +134,14 @@ export const dutiesNetItc = (head: string): FigTarget => {
 
 // --------------------------------------------------------------- RCM
 
-/** RCM › Where RCM flows, the RCM ITC with credit (row c14P = 9C row P = RCM Part B less blocked). */
+/** RCM › Where RCM flows, the RCM ITC with credit (row c14P = 9C row P = RCM paid in the year, less blocked). */
 export const rcmEligible = (head: Head | 'tot'): FigTarget => ({
   step: 'rcm',
   tab: { rcmtab: 'expenses' },
   table: 'Where the RCM figures are reported',
   row: 'c14P',
   col: head === 'tot' ? undefined : head,
-  label: 'RCM › Where RCM flows (Part B, with credit)',
+  label: 'RCM › Where RCM flows (paid in the year, with credit)',
 });
 
 // --------------------------------------------------------------- GSTR-9 step (gstr9form/PartIII.tsx)

@@ -126,8 +126,8 @@ const RcmPartBCard: React.FC = () => {
       )}
       <Note tone="position">
         Part B adds <strong>every</strong> expense block. The sheet’s taxable total (D28:D39 = D52+D71) adds only the first two blocks while
-        its tax columns add all four, which understated Part B’s value; the full total flows to PL-INPUT row 77, GSTR-9C row P, GSTR 9-INPUT
-        row 13 and Annexure-1 row D.
+        its tax columns add all four, which understated Part B’s value; the full total flows to Annexure-1 row D and
+        GSTR-9C Table 9. ITC does not follow Part B: it is the RCM paid as per Part A.
       </Note>
     </SectionCard>
   );

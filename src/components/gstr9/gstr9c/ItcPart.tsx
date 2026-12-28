@@ -240,7 +240,7 @@ export const Table14Card: React.FC = () => {
         </Note>
       )}
       <Note tone="position">
-        14P is the full RCM Part B (every expense block) — the sheet’s Part B taxable total adds only two of the four blocks.
+        14P is the RCM paid through the year’s GSTR-3Bs (RCM Part A), less RCM with no ITC; the sheet reads the books’ Part B.
       </Note>
       <ReasonsBox field="t15Reasons" code="15" title="Reasons for un-reconciled difference in ITC" diffKey="gstr9c.14T" />
       <div className="flex justify-end"><Rule4243ReasonButton field="t15Reasons" /></div>

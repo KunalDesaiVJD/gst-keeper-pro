@@ -1,3 +1,4 @@
+import { rcmItcSource } from '@/lib/gstr9/rcmPaid';
 import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
 import { itcBuilderReversal } from '../gstr9form/sourceTargets';
@@ -212,7 +213,7 @@ const WorkingCard: React.FC = () => {
     ] : []),
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => headLink('imported_goods', h), note: row9c('D') },
     { key: 'cg', code: '6B', label: 'Capital goods', value: I.capitalGoods, link: (h) => headLink('capital_goods', h), note: row9c('O') },
-    { key: 'rcm', code: '6C–6F', label: 'RCM — as per books, paid in the year (RCM Part B)', value: I.rcm, link: (h) => rcmEligible(h) },
+    { key: 'rcm', code: '6C–6F', label: `RCM — ${rcmItcSource(workings.rcm)}`, value: I.rcm, link: (h) => rcmEligible(h) },
     { key: 'reclaim', code: '6H', label: 'ITC reclaim (suspended ITC reclaimed, Duties & Taxes)', value: I.reclaim, link: (h) => (h === 't' ? undefined : dutiesSuspended('rec', h)) },
     ...optional,
     { key: 'total6O', code: '6O', label: 'TOTAL (should match 6(O) of GSTR-9)', value: I.total, total: true },
@@ -278,7 +279,7 @@ const WorkingCard: React.FC = () => {
           “As per book” is the Duties &amp; Taxes net <strong>after</strong> the last-year effect (D&amp;T-INPUT U26), not U24 as the sheet reads, and 6A1 defaults to the last-year effect. 7J is current-year ITC, so the book figure must be too; the sheet’s two agree only while the last-year effect is nil.
         </Note>
         <Note tone="position">
-          The input-services taxable value includes every ledger that is not inputs, imports or capital goods (the sheet’s C10 skips 9C rows B, C and N). RCM is the books’ Part B, all expense blocks added (the sheet’s RCM D28:D39 adds only two).
+          The input-services taxable value includes every ledger that is not inputs, imports or capital goods (the sheet’s C10 skips 9C rows B, C and N). RCM is what the year’s GSTR-3Bs paid in 3.1(d) (Part A), less RCM with no ITC, not the books’ Part B as in the sheet: an RCM difference between books and portal, either way, is no ITC difference. It is checked as a liability on RCM › Books vs portal.
         </Note>
       </div>
     </SectionCard>

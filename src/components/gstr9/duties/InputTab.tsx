@@ -14,7 +14,7 @@ import CarpetSplitBox from './CarpetSplitBox';
 import RateWiseDialog, { rateWiseCol } from './RateWiseDialog';
 import { FooterLabel } from './parts';
 import { FigLink } from '../figure/FigLink';
-import { dutiesLyeRow, itcReco6A1, portal3b, portalG9T4, purchasesSummaryRow, rcmDiffTotal, rcmPartA, rcmPartB } from '../figure/targetsData';
+import { dutiesLyeRow, itcReco6A1, portal3b, portalG9T4, purchasesSummaryRow, rcmDiffTotal, rcmItcAt, rcmPartA } from '../figure/targetsData';
 import {
   computedCols,
   diffCells,
@@ -173,6 +173,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     return m;
   }, [workings.carpet]);
   const rcmNoItc = [...Object.values(workings.rcm.byItcTable.none), ...Object.values(workings.rcm.unpaidItc)].some((v) => Math.abs(Number(v) || 0) > 0.004);
+  const rcmOnPortal = workings.rcm.itcBasis === 'portal';
   const rcmAnnual = workings.rcm.partASource === 'gstr9';
 
   // ------------------------------------------------------------------ Rate-wise breakup (Purchase / Debit note)
@@ -319,16 +320,18 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         // compared, and its difference justified, on RCM › Books vs portal only.
         key: 'rcm',
         label: (
-          <span title="RCM tax only: RCM Part B (books) and 3.1(d) of the as-filed 3B (RCM Part A) — the sheet's row 23. Compared and justified on RCM › Books vs portal.">
+          <span title={rcmOnPortal
+            ? "RCM ITC only: the RCM paid in 3.1(d) of the year's GSTR-3Bs (RCM Part A) on both sides, less RCM with no ITC. Books against portal is compared on RCM › Books vs portal, as tax payable, not as ITC."
+            : "RCM tax only: RCM Part B (books) and 3.1(d) of the as-filed 3B (RCM Part A) — the sheet's row 23. Compared and justified on RCM › Books vs portal."}>
             <FigLink to={rcmDiffTotal} className="text-left font-normal">
-              RCM tax figures only → RCM › Books vs portal
+              {rcmOnPortal ? 'RCM paid in GSTR-3B (as per portal) → RCM' : 'RCM tax figures only → RCM › Books vs portal'}
             </FigLink>
           </span>
         ),
         tone: 'total',
         cells: {
-          // RCM Part B / Part A totals; both leave out the expenses with no ITC (taken in neither 4A nor the books' ITC).
-          ...linkCells(taxFooter('net', dti.rcmBooks, cess), (h) => rcmPartB('total', `b.${h}`, rcmNoItc), true),
+          // Part A on both sides (Part B against Part A in a working still on the books); both leave out the expenses with no ITC (taken in neither 4A nor the books' ITC).
+          ...linkCells(taxFooter('net', dti.rcmBooks, cess), (h) => rcmItcAt(workings.rcm, h), true),
           ...linkCells(
             taxFooter('itcExclRcm', dti.rcmPortal, cess),
             (h) => (rcmAnnual ? portalG9T4('rchrg', h) : rcmPartA('total', h, rcmNoItc)),
@@ -387,7 +390,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {},
       },
     ];
-  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, workings.carpet, yearLine]);
+  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, rcmOnPortal, workings.rcm, workings.carpet, yearLine]);
 
   // ------------------------------------------------------------------ Suspended ITC strip
   const heads: MatrixHead[] = headsFor(cess).map(([h]) => h);

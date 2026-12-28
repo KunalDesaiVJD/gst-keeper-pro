@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { computeWorkings, type DiffLine } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
-import { rcmPaidLegacyFor } from '@/lib/gstr9/rcmPaid';
+import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import {
@@ -31,7 +31,7 @@ export function useCarriedEffects(): { carried: CarriedEffect[]; prevFy: string;
       if (!prev) return [] as CarriedEffect[];
       const prevPeriod = await loadPeriod(client.id, prevFy).catch(() => null);
       // Only the lines' names are read here: last year's 9C lines keep theirs even when this year files no GSTR-9C (§38).
-      const w = computeWorkings(prev.docs, { ...workings.ctx, no9c: false, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod) });
+      const w = computeWorkings(prev.docs, { ...workings.ctx, no9c: false, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod) });
       return carriedEffects(prev.docs.justifications, w.diffs);
     },
   });

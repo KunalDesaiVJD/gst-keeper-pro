@@ -29,7 +29,7 @@ const Annexure2: React.FC = () => {
   const link6A = src === 'monthly_3b' ? (h: 't' | TaxHead) => portal3bTotal('itc4aTotal', h) : src === 'gstr9' ? (h: 't' | TaxHead) => portalItc('t6A', h) : (h: 't' | TaxHead) => g9Row('6', '6A', h);
   const rows: MatrixRow[] = [
     { key: 'A', code: 'A', label: 'Dr. balance of ITC ledger', value: w.A, link: (h) => (tax(h) ? dtiFooter('total', 'purchase', h) : undefined), note: <Muted>Duties &amp; Taxes · purchases</Muted> },
-    { key: 'A1', code: 'A1', label: 'RCM — ITC', value: w.A1, link: (h) => (tax(h) ? dtiFooter('rcm', 'net', h) : undefined), note: <Muted>RCM · Part B</Muted> },
+    { key: 'A1', code: 'A1', label: 'RCM — ITC', value: w.A1, link: (h) => (tax(h) ? dtiFooter('rcm', 'net', h) : undefined), note: <Muted>{workings.rcm.itcBasis === 'portal' ? 'RCM · Part A' : 'RCM · Part B'}</Muted> },
     { key: 'A2', code: 'A2', label: 'Debit notes', value: w.A2, link: (h) => (tax(h) ? dtiFooter('total', 'debitNote', h) : undefined) },
     ...(w.A3.i || w.A3.c || w.A3.s || w.A3.x
       ? [{ key: 'A3', code: 'A3', label: 's.18(6) reversal on capital goods sold, not yet in the ITC ledger (Annexure-5)', value: w.A3, link: salesCg(), note: <Muted>Sales · Capital goods sold</Muted> } as MatrixRow]

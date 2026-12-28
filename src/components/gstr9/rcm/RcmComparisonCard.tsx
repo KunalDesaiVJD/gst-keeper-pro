@@ -102,7 +102,8 @@ const RcmComparisonCard: React.FC = () => {
       <Note tone="position">
         Differences read <strong>Books − Portal</strong>. The sheet’s D43 reads Part A − Part B, so its signs are the reverse of these. RCM tax
         is computed to the paisa, as the sheet does (=D52*2.5%); the portal rounds to the rupee, so differences of ±₹1–2 are normal and fall
-        within the ₹{tol} tolerance.
+        within the ₹{tol} tolerance. This is a check of the tax payable only: ITC on RCM is what the portal shows as paid (Part A), so no
+        difference here reaches ITC reco.
       </Note>
     </SectionCard>
   );
