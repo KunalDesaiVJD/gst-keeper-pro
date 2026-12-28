@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { computeWorkings, taxOf, tin } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
-import { rcmPaidLegacyFor } from '@/lib/gstr9/rcmPaid';
+import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
 import type { AnnexuresDoc } from '@/lib/gstr9/types';
@@ -57,7 +57,7 @@ const Annexure4: React.FC = () => {
         return;
       }
       const prevPeriod = await loadPeriod(client.id, pfy).catch(() => null);
-      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod) }).g9;
+      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod) }).g9;
       const next: AnnexuresDoc['a4'] = {
         c8: explicitTaxIn(g.t8.C),
         c10: explicitTaxIn(taxOf(g.t10)),

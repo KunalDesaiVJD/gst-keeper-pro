@@ -68,7 +68,7 @@ import { carpetCgByMonth, carpetRatioOn, computeCarpetYear, lastDayOf, type Carp
 import { periodOf as periodOfMonth } from './rule42';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
-import { computeRcmUnpaid, isPrevDrc03, noUnpaid, type RcmUnpaid } from './rcmPaid';
+import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer } from './linkedReasons';
 
@@ -439,7 +439,16 @@ export interface Workings {
     partASource: 'monthly' | 'gstr9' | 'none';
     diffMonths: Record<MonthKey, ValTax>; // books − portal
     diff: ValTax;
-    /** ITC by GSTR-9 table, after what was not paid in this FY; `none` is the whole tax with no ITC. */
+    /**
+     * What the ITC follows: 3.1(d) of the year's GSTR-3Bs ('portal', §39), or the books, when no GSTR-3B is fetched and
+     * in a working checked on an earlier rule.
+     */
+    itcBasis: 'portal' | 'books';
+    /** On the portal basis: books RCM of the months whose GSTR-3B is not fetched, taken until it is. */
+    notFetched: ValTax;
+    /** On the portal basis, per expense: the RCM paid through the year's GSTR-3Bs. */
+    paid: Record<string, ValTax>;
+    /** ITC by GSTR-9 table, as paid in this FY; `none` is the tax with no ITC (paid; on an earlier rule the whole of it). */
     byItcTable: Record<RcmItcTable, ValTax>;
     /** RCM on which ITC is taken this FY: paid in the year, every table but `none`. */
     eligible: ValTax;
@@ -980,23 +989,37 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const rcmMissing = partASource === 'monthly'
     ? FY_MONTHS.filter((m) => isNonZeroV(partBMonths[m]) && !rcmPresent[m] && !(!ctx.rcmMonthwise && inQuarter(qRcm, m)))
     : [];
+  const rcmGapLines = FY_MONTHS.filter((m) => qRcm.includes(m) || !inQuarter(qRcm, m))
+    .map((m) => ({ months: qRcm.includes(m) ? QUARTERS.find((q) => q[2] === m)! : [m], diff: partASource === 'gstr9' ? val() : rcmDiffMonths[m] }));
   const rcmUnpaid: RcmUnpaid = ctx.rcmPaidLegacy ? noUnpaid() : computeRcmUnpaid({
-    categories: docs.rcm.categories, figures: rcmCats, diff: rcmDiff,
-    lines: FY_MONTHS.filter((m) => qRcm.includes(m) || !inQuarter(qRcm, m))
-      .map((m) => ({ months: qRcm.includes(m) ? QUARTERS.find((q) => q[2] === m)! : [m], diff: partASource === 'gstr9' ? val() : rcmDiffMonths[m] })),
+    categories: docs.rcm.categories, figures: rcmCats, diff: rcmDiff, lines: rcmGapLines,
     portalKnown: partASource !== 'none', missing: rcmMissing, tolerance: tol,
   });
+  // POSITION (28 Dec 2026, Kunal, §39): the RCM whose ITC counts is Part A itself, what the year's GSTR-3Bs paid on each
+  // head, above or below the books alike. A month whose GSTR-3B is not fetched is not nil: its books stand until it is.
+  const rcmOnPortal = !ctx.rcmPaidLegacy && !ctx.rcmPortalLegacy && partASource !== 'none';
+  const rcmNotFetched = rcmOnPortal ? addV(...rcmMissing.map((m) => partBMonths[m])) : val();
+  const rcmPaid = rcmOnPortal
+    ? rcmAsPaid({
+      categories: docs.rcm.categories, figures: rcmCats, unpaid: rcmUnpaid, target: addV(rcmPartA, rcmNotFetched),
+      lines: rcmGapLines.filter((l) => !l.months.some((m) => rcmMissing.includes(m))),
+    })
+    : { byCategory: {} as Record<string, ValTax>, unplaced: val() };
+  const rcmPrevDrc03NoItc = !ctx.rcmPaidLegacy && !ctx.rcmPortalLegacy;
   /** An expense's RCM on which ITC may be taken this FY. */
-  const rcmPaidOf = (id: string): ValTax => subV(rcmCats[id].total, rcmUnpaid.byCategory[id] ?? val());
+  const rcmPaidOf = (id: string): ValTax => (rcmOnPortal
+    ? rcmPaid.byCategory[id] ?? val()
+    : subV(rcmCats[id].total, rcmUnpaid.byCategory[id] ?? val()));
   let rcmUnpaidItc = val();
   let rcmBlockedPaid = val();
   let rcmPrevDrc03 = val();
   docs.rcm.categories.forEach((cat) => {
+    if (rcmPrevDrc03NoItc && isPrevDrc03(cat)) return; // paid by DRC-03, not through a GSTR-3B: no ITC
     const tbl: RcmItcTable = cat.itcTable && cat.itcTable in byItcTable ? cat.itcTable : '6C';
     const paid = rcmPaidOf(cat.id);
     if (tbl === 'none') {
       if (isPrevDrc03(cat)) return; // neither a liability of this FY nor ITC
-      byItcTable.none = addV(byItcTable.none, rcmCats[cat.id].total);
+      byItcTable.none = addV(byItcTable.none, rcmOnPortal ? paid : rcmCats[cat.id].total);
       rcmBlockedPaid = addV(rcmBlockedPaid, paid);
       return;
     }
@@ -1009,6 +1032,14 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       rcmCols[k][col] = addT(rcmCols[k][col], taxOf(paid));
     }
   });
+  // RCM the returns paid with no expense entered: 6C input services, the sheet's default, until the expenses say otherwise.
+  if (isNonZeroV(rcmPaid.unplaced) && !ctx.noItcBuilder) {
+    byItcTable['6C'] = addV(byItcTable['6C'], rcmPaid.unplaced);
+    rcmCols.C.is = addT(rcmCols.C.is, taxOf(rcmPaid.unplaced));
+  } else if (ctx.noItcBuilder) {
+    byItcTable.none = addV(byItcTable.none, rcmPaid.unplaced);
+    rcmBlockedPaid = addV(rcmBlockedPaid, rcmPaid.unplaced);
+  }
   // POSITION: RCM paid with no ITC (category "No ITC") is liability only — out of every ITC figure.
   const rcmBlocked = byItcTable.none;
   const rcmEligible = addV(byItcTable['6C'], byItcTable['6D'], byItcTable['6F']);
@@ -1508,7 +1539,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   c14.A2 = subV(c14.A, c14.A1);
   (['freight', 'power_fuel', 'imported_goods', 'rent_insurance', 'goods_lost', 'royalty', 'employees_cost', 'conveyance', 'bank_charges', 'entertainment', 'stationery', 'repair_maintenance', 'other_misc', 'capital_goods'] as ExpenseHead[])
     .forEach((h) => { c14[EXPENSE_HEAD_ROW[h]] = byHead[h]; });
-  c14.P = rcmEligible; // D25 = PL-INPUT D77 = RCM Part B (with ITC)
+  c14.P = rcmEligible; // D25 = PL-INPUT D77 = RCM with ITC, as paid (§39; the sheet reads RCM Part B)
   const qTagged = byHead.other2;
   const beforeQ = addV(c14.A2, ...['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P'].map((k) => c14[k]));
   c14.Q = subV(netItc, beforeQ); // D26 = PL-INPUT D79 − SUM(D10:D25)
@@ -2217,7 +2248,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     });
   }
   push('dti.rcm', 'duties', 'RCM ITC: books vs GSTR-3B', withT(0, dtiRcmBooks), withT(0, dtiRcmPortal), {
-    direction: 'Books − 3B', aLabel: 'RCM with ITC, paid in the year (books)', bLabel: '3.1(d) less paid RCM with no ITC', informational: true,
+    direction: 'Books − 3B', aLabel: rcmOnPortal ? 'RCM with ITC, paid in the year' : 'RCM with ITC, paid in the year (books)', bLabel: '3.1(d) less paid RCM with no ITC', informational: true,
   });
   // ITC P&L vs Duties & Taxes is one line, 'purchases.dt' (PL-INPUT row 81); the D&T input sheet's U29 is the same figure.
   const rcmLines = partASource === 'gstr9' ? [] : FY_MONTHS
@@ -2694,7 +2725,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     },
     rcm: {
       categories: rcmCats, partBMonths, partB: rcmPartB, partAMonths, partA: rcmPartA, partASource,
-      diffMonths: rcmDiffMonths, diff: rcmDiff, byItcTable, eligible: rcmEligible, blocked: rcmBlocked,
+      diffMonths: rcmDiffMonths, diff: rcmDiff, itcBasis: rcmOnPortal ? 'portal' : 'books', notFetched: rcmNotFetched, paid: rcmPaid.byCategory, byItcTable, eligible: rcmEligible, blocked: rcmBlocked,
       unpaid: rcmUnpaid, unpaidItc: rcmUnpaidItc, prevDrc03: rcmPrevDrc03,
     },
     outward: { rows: outwardRows, booksTotal: outwardBooksTotal, portalTotal: outwardPortalTotal, diffTotal: outwardDiffTotal },

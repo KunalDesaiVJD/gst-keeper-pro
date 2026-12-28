@@ -269,8 +269,8 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
         <KeyValueCard rows={[
           { label: 'RCM tax, books', value: inr(sumTax(w.rcm.partB)) },
           { label: 'RCM tax paid, 3.1(d)', value: inr(sumTax(w.rcm.partA)) },
-          { label: 'ITC taken this FY', value: inr(sumTax(w.rcm.eligible)) },
-          ...(sumTax(w.rcm.unpaidItc) > 0.004 ? [{ label: 'Unpaid: ITC next FY, on payment', value: inr(sumTax(w.rcm.unpaidItc)) }] : []),
+          { label: w.rcm.itcBasis === 'portal' ? 'ITC taken this FY, as per portal' : 'ITC taken this FY', value: inr(sumTax(w.rcm.eligible)) },
+          ...(sumTax(w.rcm.unpaidItc) > 0.004 ? [{ label: 'Unpaid: ITC next FY, if paid in its GSTR-3B', value: inr(sumTax(w.rcm.unpaidItc)) }] : []),
         ]} />
       ) : null}
       {step === 'duties' ? <CarpetSplitPhone /> : null}

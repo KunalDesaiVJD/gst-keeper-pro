@@ -104,7 +104,7 @@ export const nextFY = (financialYear: string): string => {
 export const PAID_FOR_OPTIONS = [
   { value: '', label: 'This FY' },
   { value: 'prev_3b', label: 'Previous FY, paid in 3B' },
-  { value: 'prev_drc03', label: 'Previous FY, paid by DRC-03' },
+  { value: 'prev_drc03', label: 'Previous FY, paid by DRC-03 (no ITC)' },
 ];
 
 /** Jump to another step of the workspace, keeping the open client (and everything else) in the URL. */

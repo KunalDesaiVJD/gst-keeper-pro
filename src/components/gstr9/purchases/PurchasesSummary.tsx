@@ -1,3 +1,4 @@
+import { rcmItcSource } from '@/lib/gstr9/rcmPaid';
 import React, { useCallback, useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -7,7 +8,7 @@ import { SheetGrid, type GridColumn } from '../grid/SheetGrid';
 import { taxInCols } from '../grid/columns';
 import { MatrixTable, Note, SectionCard, type MatrixRow } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
-import { dutiesInputFooter, dutiesSuspendedNet, rcmPartB } from '../figure/targetsData';
+import { dutiesInputFooter, dutiesSuspendedNet, rcmItcAt } from '../figure/targetsData';
 
 /** Small inline link to another step (keeps the client in the URL — the caller builds the params). */
 export const StepLink: React.FC<{ onClick: () => void; children: React.ReactNode }> = ({ onClick, children }) => (
@@ -31,8 +32,6 @@ type AdjRow = { id: string; v: TaxIn; f?: Formulas };
 export const PurchasesSummary: React.FC<{ onGo: (step: StepKey) => void }> = ({ onGo }) => {
   const { docs, workings, update, readOnly, financialYear } = useWorkspace();
   const p = workings.purchases;
-  // Row 77 is RCM Part B less the expenses with no ITC; Part B's own total still holds them.
-  const rcmNoItc = [...Object.values(workings.rcm.byItcTable.none), ...Object.values(workings.rcm.unpaidItc)].some((v) => Math.abs(Number(v) || 0) > 0.004);
 
   const rows: MatrixRow[] = [
     { key: '71', code: '71', label: 'Total ITC as per P&L', value: p.totalPl, total: true },
@@ -56,10 +55,10 @@ export const PurchasesSummary: React.FC<{ onGo: (step: StepKey) => void }> = ({ 
     {
       key: '77',
       code: '77',
-      label: 'Add: RCM credit (books — RCM Part B)',
+      label: `Add: RCM credit — ${rcmItcSource(workings.rcm)}`,
       value: p.rcmCredit,
       indent: true,
-      link: (h) => rcmPartB('total', `b.${h}`, rcmNoItc),
+      link: (h) => rcmItcAt(workings.rcm, h),
       note: <StepLink onClick={() => onGo('rcm')}>from the RCM step</StepLink>,
     },
     { key: '79', code: '79', label: `Net ITC for FY ${financialYear}`, value: p.netItc, total: true },
@@ -129,8 +128,8 @@ export const PurchasesSummary: React.FC<{ onGo: (step: StepKey) => void }> = ({ 
       </div>
 
       <Note tone="position">
-        The sheet labels row 77 “RCM credit as per portal”, but it reads RCM Part B — the books. Part B here adds all four expense blocks for
-        both value and tax (the sheet’s taxable total adds only two), so the value in rows 77 and 79 can be higher than the sheet’s.
+        Row 77 is the RCM paid through this year’s GSTR-3Bs (RCM Part A), less RCM with no ITC, as the sheet’s label “RCM credit as per
+        portal” says; the sheet’s own cell reads the books (Part B). A working checked before 28 Dec 2026 keeps the books.
       </Note>
     </SectionCard>
   );

@@ -6,6 +6,7 @@
 
 import React from 'react';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
+import type { Workings } from '@/lib/gstr9/engine';
 import type { MonthKey, T5Key } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { FigLink } from './FigLink';
@@ -259,6 +260,13 @@ export const rcmPartA = (row: MonthKey | 'total', head?: Head, lessNoItc = false
   col: head,
   label: lessNoItc ? 'RCM › Part A · portal (less the No ITC expenses)' : 'RCM › Part A · portal',
 });
+
+/** The year's RCM ITC at its source: Part A (or 4G when only the GSTR-9 is there), Part B in a working still on the books. */
+export const rcmItcAt = (r: Workings['rcm'], head: Head): FigTarget => {
+  const noItc = [...Object.values(r.byItcTable.none), ...(r.itcBasis === 'books' ? Object.values(r.unpaidItc) : [])].some((v) => Math.abs(Number(v) || 0) > 0.004);
+  if (r.itcBasis === 'books') return rcmPartB('total', `b.${head}`, noItc);
+  return r.partASource === 'gstr9' ? portalG9T4('rchrg', head) : rcmPartA('total', head, noItc);
+};
 
 /** The RCM difference grid's Total row (Books − Portal). */
 export const rcmDiffTotal: FigTarget = {

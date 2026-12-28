@@ -67,7 +67,9 @@ export const Table6: React.FC = () => {
     );
   const computed = <Src kind="computed" />;
   const unused = <Src kind="unused" title="Nil in this working — RCM ITC is reported as input services" />;
-  const rcmBooks = <RowSrc step="rcm" src={<Src kind="books" title="RCM step — Part B categories set to this table and column" />} />;
+  const rcmBooks = <RowSrc step="rcm" src={workings.rcm.itcBasis === 'portal'
+    ? <Src kind="as_filed_3b" title="RCM paid in 3.1(d) of the year's GSTR-3Bs, on the RCM expenses set to this table and column" />
+    : <Src kind="books" title="RCM step — Part B categories set to this table and column" />} />;
   const typed = <Src kind="typed" title="Typed in ITC reco" />;
 
   // Figure links (sourceTargets.ts): 6C / 6D / 6F open RCM › Where RCM flows, whose 6D / 6F lines show only while an expense is set to them.

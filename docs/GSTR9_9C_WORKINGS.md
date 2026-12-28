@@ -1902,6 +1902,9 @@ respective working. Code `src/lib/gstr9/c9Itc12.ts`.
 
 ## 33. ITC on RCM goes with the payment (25 Dec 2026)
 
+**Changed in part on 28 Dec 2026 by §39**: the ITC is the RCM as per portal itself, not the books less what is unpaid, and RCM
+paid by DRC-03 carries no ITC in any year.
+
 Kunal: "in RCM, if its paid in next FY then its corresponding ITC should not be disclosed anywhere in 9/9c and instead it
 should be available at the event of payment in next FY". Code `src/lib/gstr9/rcmPaid.ts`.
 
@@ -2063,3 +2066,27 @@ once, as `ctx.no9c`:
 - **Nothing is deleted.** Reasons, tables and roll-forwards typed for 9C stay saved and come back when 9C is enabled. An
   amount a 9C line's remark had written into Tables 10 to 13 stays there, and is changed in that table.
 - Check: `node scripts/verify-gstr9c-not-enabled.mjs`.
+
+## 39. RCM ITC is the RCM as per portal (Kunal, 28 Dec 2026)
+
+Kunal: "Only ITC of RCM actually paid through GSTR 3B during the FY should be counted here", and the ITC reco row "should be
+RCM — as per portal, paid in the year (RCM Part A)". Where the books are above the portal, RCM paid now by DRC-03 cannot be
+claimed as ITC in the next FY; where the portal is above the books, the ITC is not reversed, since the RCM was paid. So a
+books-vs-portal difference in RCM is never an ITC difference. Code `rcmAsPaid` in `src/lib/gstr9/rcmPaid.ts`.
+
+- **The figure.** Part A (3.1(d) of the year's GSTR-3Bs, or GSTR-9 4G when only that is there), per head, to the rupee, less
+  the RCM paid on expenses with no ITC. No tolerance and no netting between heads. It is the one figure in 6C / 6D / 6F, 6B
+  (the balancing figure), P&L row 77, Duties & Taxes row 23, 7J vs books, Annexure-2 A1, Rule 42 / 43 tags, 9C 12A and row P.
+- **Which table.** 3.1(d) is one total, so the books' expenses say how it splits over 6C / 6D / 6F, inputs / capital goods /
+  services, credit use and No ITC. Each expense starts at its books figure less what is not paid (§33); the rest of the
+  difference goes to the expenses of the months that differ. More paid than booked goes to the expenses with ITC first.
+  No expense entered: 6C input services, the sheet's default.
+- **Not fetched is not nil.** A month whose GSTR-3B is not fetched keeps its books figure, with a warning; with none fetched
+  the whole figure is the books' and the row says so.
+- **DRC-03.** An RCM row "Previous FY, paid by DRC-03" has no ITC, and Bring in is not offered for it. RCM paid in a GSTR-3B of
+  the next FY is that year's ITC, as before (§33, FAQ 26).
+- **What stays.** RCM > Books vs portal is still compared and explained, as tax payable: Part B, Annexure-1, 9C Table 9 / 11
+  and Payables are unchanged.
+- **Table 12A / row P of GSTR-9C** read "as per books" on the form; they carry the paid figure, so they tie to GSTR-9 7J.
+- **Checked workings.** Verified or locked before `RCM_PORTAL_FROM` keep the figures they were checked with.
+- No SQL, no role or duty. Check: `node scripts/verify-gstr9-rcm-paid.mjs`.

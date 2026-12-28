@@ -23,7 +23,11 @@ const RcmPaidBanners: React.FC = () => {
   const cats = docs.rcm.categories;
 
   const broughtTax = (c: RcmCarried) => cats.filter((r) => r.prevId === c.id).reduce((a, r) => a + totalTax(W.categories[r.id]?.total ?? c.unpaid), 0);
-  const missing = list.filter((c) => !cats.some((r) => r.prevId === c.id));
+  // Paid by DRC-03: no GSTR-3B of this year holds it, so there is nothing to bring in and no ITC (28 Dec 2026, §39).
+  const byDrc03 = payment?.paidFor === 'prev_drc03';
+  const onPortal = W.itcBasis === 'portal';
+  const open = list.filter((c) => !cats.some((r) => r.prevId === c.id));
+  const missing = byDrc03 ? [] : open;
   const moved = list.filter((c) => cats.some((r) => r.prevId === c.id) && Math.abs(broughtTax(c) - totalTax(c.unpaid)) > 1);
   const sum = (rows: RcmCarried[]): Tax => rows.reduce((a, r) => ({ i: a.i + r.unpaid.i, c: a.c + r.unpaid.c, s: a.s + r.unpaid.s, x: a.x + r.unpaid.x }), { i: 0, c: 0, s: 0, x: 0 });
 
@@ -31,12 +35,11 @@ const RcmPaidBanners: React.FC = () => {
     // The month it was paid: as Payables of the previous FY records it, else the first month the return pays more than the books hold.
     const shows = FY_MONTHS.find((m) => totalTax(W.diffMonths[m]) < -workings.tolerance);
     const month: MonthKey = payment?.month ?? shows ?? 'apr';
-    const how = payment?.paidFor ?? 'prev_3b';
     update('rcm', (d) => ({
       ...d,
-      categories: [...d.categories, ...missing.filter((c) => !d.categories.some((r) => r.prevId === c.id)).map((c) => carriedCategory(c, newId(), how, month, prevFy))],
+      categories: [...d.categories, ...missing.filter((c) => !d.categories.some((r) => r.prevId === c.id)).map((c) => carriedCategory(c, newId(), 'prev_3b', month, prevFy))],
     }), { action: `Brought in FY ${prevFy} RCM paid this year` });
-    toast.success(`Added in ${MONTH_LABEL[month]}${payment?.month ? '' : '. Check the month it was paid on Part B'}${how === 'prev_drc03' ? ', as paid by DRC-03 (ITC only)' : ''}.`);
+    toast.success(`Added in ${MONTH_LABEL[month]}${payment?.month ? '' : '. Check the month it was paid on Part B'}.`);
   };
 
   return (
@@ -46,7 +49,12 @@ const RcmPaidBanners: React.FC = () => {
           lead={`FY ${prevFy} left RCM unpaid at the year end.`}
           action={!readOnly && <Button type="button" size="sm" onClick={bringIn}>Bring in</Button>}
         >
-          {headsText(sum(missing))}. Once paid in this year, its ITC is this year&apos;s (6C / 6D / 6F). Bring it in only if it has been paid.
+          {headsText(sum(missing))}. Paid in a GSTR-3B of this year, its ITC is this year&apos;s (6C / 6D / 6F). Bring it in only then: RCM paid by DRC-03 has no ITC.
+        </InfoBanner>
+      )}
+      {byDrc03 && open.length > 0 && (
+        <InfoBanner lead={`FY ${prevFy}'s unpaid RCM was paid by DRC-03.`}>
+          {headsText(sum(open))}. It is in no GSTR-3B of this year, so it has no ITC here.
         </InfoBanner>
       )}
       {moved.length > 0 && (
@@ -56,20 +64,25 @@ const RcmPaidBanners: React.FC = () => {
       )}
       {totalTax(W.unpaidItc) > 0.004 && (
         <InfoBanner lead="ITC on unpaid RCM is left out.">
-          {headsText(W.unpaidItc)} was not paid in FY {financialYear}&apos;s GSTR-3Bs, so its ITC is nowhere in this GSTR-9{workings.ctx.no9c ? '' : ' / 9C'}. It is available in FY {nextFY(financialYear)}, on payment.
+          {headsText(W.unpaidItc)} was not paid in FY {financialYear}&apos;s GSTR-3Bs, so its ITC is nowhere in this GSTR-9{workings.ctx.no9c ? '' : ' / 9C'}. It is available in FY {nextFY(financialYear)} only if a GSTR-3B of that year pays it, not when paid by DRC-03.
         </InfoBanner>
       )}
       {!workings.ctx.rcmPaidLegacy && W.unpaid.missing.length > 0 && (
         <InfoBanner tone="warn" lead="RCM paid is not known for every month.">
-          Fetch the GSTR-3B of {W.unpaid.missing.map((m) => MONTH_LABEL[m]).join(', ')}. Until then the ITC of the whole books RCM is taken.
+          Fetch the GSTR-3B of {W.unpaid.missing.map((m) => MONTH_LABEL[m]).join(', ')}. Until then {onPortal ? 'the ITC of those months is taken from the books' : 'the ITC of the whole books RCM is taken'}.
         </InfoBanner>
       )}
-      {totalTax(W.unpaid.offset) > workings.tolerance && (
+      {W.partASource === 'none' && totalTax(W.partB) > 0.004 && (
+        <InfoBanner tone="warn" lead="RCM paid is not known.">
+          No GSTR-3B of this year is fetched, so the ITC is taken from the books for now. It will be the RCM paid as per portal once they are.
+        </InfoBanner>
+      )}
+      {!onPortal && totalTax(W.unpaid.offset) > workings.tolerance && (
         <InfoBanner tone="warn" lead="RCM short on one head is covered by tax paid on another.">
           {headsText(W.unpaid.offset)} of the books is not in 3.1(d), and other heads were paid above the books, so its ITC is still taken. If the extra is last year&apos;s RCM, add it on Expenses &amp; flows as a Previous FY row; if not, type the unpaid tax there.
         </InfoBanner>
       )}
-      {totalTax(W.unpaid.left) > 1 && (
+      {!onPortal && totalTax(W.unpaid.left) > 1 && (
         <InfoBanner tone="warn" lead="ITC is taken on RCM the returns do not show as paid.">
           {headsText(W.unpaid.left)} more than typed under &quot;Tax not paid this FY&quot; is short in 3.1(d). Correct the typed figures, unless it was paid by DRC-03 within the year.
         </InfoBanner>

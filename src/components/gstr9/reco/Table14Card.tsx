@@ -122,7 +122,7 @@ const Table14Card: React.FC = () => {
         ) : k === 'A1' ? (
           <span className="text-[10px] text-muted-foreground">Duties &amp; Taxes, net of reclaims</span>
         ) : k === 'P' ? (
-          <span className="text-[10px] text-muted-foreground">RCM Part B (books)</span>
+          <span className="text-[10px] text-muted-foreground">{workings.rcm.itcBasis === 'portal' ? 'RCM Part A (portal)' : 'RCM Part B (books)'}</span>
         ) : undefined,
     });
     if (k === 'Q') {
@@ -195,7 +195,7 @@ const Table14Card: React.FC = () => {
           The sheet picked ledgers by fixed cell references (e.g. E = PL-INPUT D34 + D42 + …), which broke whenever a ledger moved. Here each ledger carries its head — set in the 9C expense head column of Purchases (A)–(C). Untagged expense ledgers go to Q.
         </Note>
         <Note tone="position">
-          Row P is the books’ RCM Part B with all expense blocks added; the sheet’s RCM D28:D39 adds only two, which understated P’s value.
+          Row P is the RCM paid through the year’s GSTR-3Bs (RCM Part A), less RCM with no ITC; the sheet reads the books’ Part B.
         </Note>
       </div>
       {balancingFlag && (

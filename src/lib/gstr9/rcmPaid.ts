@@ -8,6 +8,10 @@
 //   Into the next FY an RCM expense marked as the previous FY's (`paidFor`), entered in the month it was paid.
 //
 // March's RCM paid in March's GSTR-3B, filed in April, is in Part A and so is paid for the year.
+//
+// Since 28 Dec 2026 (Kunal, §39) the ITC is Part A itself, per tax head and in both directions, less what was paid on
+// the expenses with no ITC: `rcmAsPaid`. The books only say which GSTR-9 table and credit use it belongs to. RCM paid
+// by DRC-03 carries no ITC in any year. `computeRcmUnpaid` now decides only what the next FY may pay in its GSTR-3B.
 // Only ITC moves: the unpaid tax stays in Part B, Annexure-1, 9C Table 9 and Payables. Pure; no I/O.
 
 import { FY_MONTHS, type MonthKey, type RcmCategory, type Tax, type ValTax } from './types';
@@ -22,13 +26,23 @@ export function rcmPaidLegacyFor(period: { status?: string | null; locked_at?: s
   return !!period.verified_at && before(period.verified_at);
 }
 
+/** Workings verified or locked before this keep the ITC of the books RCM less what was not paid (§33), as when they were checked. */
+export const RCM_PORTAL_FROM = '2026-12-28T08:00:00Z';
+
+export function rcmPortalLegacyFor(period: { status?: string | null; locked_at?: string | null; verified_at?: string | null } | null | undefined): boolean {
+  if (!period) return false;
+  const before = (at: string) => new Date(at).getTime() < new Date(RCM_PORTAL_FROM).getTime();
+  if (period.status === 'locked') return !period.locked_at || before(period.locked_at);
+  return !!period.verified_at && before(period.verified_at);
+}
+
 type Head = keyof Tax;
 const HEADS: Head[] = ['i', 'c', 's', 'x'];
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const zeroV = (): ValTax => ({ t: 0, i: 0, c: 0, s: 0, x: 0 });
 const taxSum = (v: Tax) => v.i + v.c + v.s + v.x;
 
-/** Previous FY's RCM paid by DRC-03: only its ITC belongs to this FY, the tax is in no GSTR-3B 3.1(d). */
+/** Previous FY's RCM paid by DRC-03: in no GSTR-3B 3.1(d), so not in Part B and, since 28 Dec 2026, with no ITC. */
 export const isPrevDrc03 = (c: Pick<RcmCategory, 'paidFor'>): boolean => c.paidFor === 'prev_drc03';
 export const isPrevFy = (c: Pick<RcmCategory, 'paidFor'>): boolean => c.paidFor === 'prev_3b' || c.paidFor === 'prev_drc03';
 
@@ -144,6 +158,87 @@ export function computeRcmUnpaid(x: {
     (['t', ...HEADS] as const).forEach((h) => { out.total[h] = r2(out.total[h] + v[h]); });
   });
   return out;
+}
+
+type ItcBasis = { itcBasis: 'portal' | 'books'; partASource: string };
+/** What the RCM ITC figure is read from, for the rows that show it. */
+export const rcmItcSource = (r: ItcBasis): string =>
+  (r.itcBasis === 'portal' ? 'as per portal, paid in the year (RCM Part A)'
+    : r.partASource === 'none' ? 'as per books, GSTR-3B not fetched (RCM Part B)' : 'as per books, paid in the year (RCM Part B)');
+
+export interface RcmAsPaid {
+  /** Per expense id: its share of the RCM the year's GSTR-3Bs paid. */
+  byCategory: Record<string, ValTax>;
+  /** Paid on the portal with no expense in the books to carry it. */
+  unplaced: ValTax;
+}
+
+/**
+ * The RCM paid through the year's GSTR-3Bs, on the expenses of the books. The expenses add up to `target` on every
+ * head: each starts at its books figure less what is not paid, and what still differs (rounding, an entry of another
+ * amount, another tax head) goes to the expenses of the months that differ. More paid than booked goes to the
+ * expenses with ITC first, as that RCM was paid; less paid comes off the expenses nobody typed a figure for first.
+ */
+export function rcmAsPaid(x: {
+  categories: RcmCategory[];
+  figures: Record<string, { months: Record<MonthKey, ValTax>; total: ValTax }>;
+  unpaid: RcmUnpaid;
+  target: ValTax;
+  /** Books less portal, by compared period. */
+  lines: RcmGapLine[];
+}): RcmAsPaid {
+  const cats = x.categories.filter((c) => !isPrevDrc03(c) && x.figures[c.id]);
+  const cut = (c: RcmCategory) => x.unpaid.byCategory[c.id] ?? zeroV();
+  const paid = cats.map((c) => {
+    const v = zeroV();
+    (['t', ...HEADS] as const).forEach((h) => { v[h] = r2(x.figures[c.id].total[h] - cut(c)[h]); });
+    return v;
+  });
+  const unplaced = zeroV();
+  const withItc = cats.map((c) => c.itcTable !== 'none');
+  const typed = cats.map((c) => c.unpaidTax !== null && c.unpaidTax !== undefined);
+  const size = (v: ValTax) => Math.max(0, taxSum(v)) || Math.max(0, v.t);
+  // By the head itself where an expense has it, so CGST does not land on an inter-state expense.
+  const sized = (vs: ValTax[], h: 't' | Head) => (vs.some((v) => v[h] > 0) ? vs.map((v) => Math.max(0, v[h])) : vs.map(size));
+  const pick = (w: number[], ok: boolean[]) => (w.some((v, k) => v > 0 && ok[k]) ? w.map((v, k) => (ok[k] ? v : 0)) : w);
+
+  (['t', ...HEADS] as const).forEach((h) => {
+    const need = r2(x.target[h] - paid.reduce((a, v) => a + v[h], 0));
+    if (Math.abs(need) < 0.005) return;
+    if (!cats.length) { unplaced[h] = need; return; }
+    const more = need > 0;
+    const weights = cats.map(() => 0);
+    x.lines.forEach((l) => {
+      const d = l.diff[h];
+      if (more ? d >= -0.004 : d <= 0.004) return;
+      const sums = cats.map((c) => l.months.reduce((a, m) => {
+        (['t', ...HEADS] as const).forEach((k) => { a[k] += x.figures[c.id].months[m][k]; });
+        return a;
+      }, zeroV()));
+      const cells = more ? sized(sums, h) : sums.map((v) => Math.max(0, v[h]));
+      const of = more ? pick(cells, withItc) : cells;
+      const sum = of.reduce((a, b) => a + b, 0);
+      if (sum > 0) of.forEach((v, k) => { weights[k] += (Math.abs(d) * v) / sum; });
+    });
+    if (more) {
+      let w = weights;
+      if (!w.some((v) => v > 0)) w = pick(sized(cats.map((c) => x.figures[c.id].total), h), withItc);
+      if (!w.some((v) => v > 0)) w = withItc.map((v) => (v || !withItc.includes(true) ? 1 : 0));
+      share(need, w, w.map((v) => (v > 0 ? need : 0))).forEach((p, k) => { paid[k][h] = r2(paid[k][h] + p); });
+      return;
+    }
+    let left = -need;
+    [typed.map((v) => !v), typed.map(() => true)].forEach((ok) => {
+      if (left <= 0.004) return;
+      const parts = share(left, weights.map((v, k) => (ok[k] ? v : 0)), paid.map((v, k) => (ok[k] ? Math.max(0, v[h]) : 0)));
+      parts.forEach((p, k) => { paid[k][h] = r2(paid[k][h] - p); left = r2(left - p); });
+    });
+    if (left > 0.004) { // the returns' own figure is negative: it stays on the largest expense
+      const big = cats.reduce((a, c, k) => (size(x.figures[c.id].total) > size(x.figures[cats[a].id].total) ? k : a), 0);
+      paid[big][h] = r2(paid[big][h] - left);
+    }
+  });
+  return { byCategory: Object.fromEntries(cats.map((c, k) => [c.id, paid[k]])), unplaced };
 }
 
 /** What the previous FY's working leaves for this one: ITC-bearing RCM not paid in that FY, per expense. */
