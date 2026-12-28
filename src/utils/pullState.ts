@@ -1,6 +1,8 @@
 // What a stored return's own state says to a reader of its figures: a draft
 // the portal shows as not filed, or older figures kept while the latest pull is
 // waiting or failed. Pure.
+import { ABOUT_FILE_RE, plainPullError } from '@/lib/pullState';
+
 export interface PullStateRow {
   status?: string | null;
   arn?: string | null;
@@ -42,7 +44,7 @@ export function staleWords(row: PullStateRow | null | undefined, label: string):
   const at = Date.parse(row.last_error_at ?? ''), got = Date.parse(row.pulled_at ?? '');
   const laterError = !!row.last_error && !(Number.isFinite(at) && Number.isFinite(got) && at <= got);
   if (!pending && !failed && !laterError) return null;
-  const why = String(row.last_error || s).replace(FAILED_RE, '').replace(/\|/g, '/').replace(/\s*\.\s*$/, '').trim().slice(0, 160);
+  const why = plainPullError(String(row.last_error || s)).replace(FAILED_RE, '').replace(/\|/g, '/').replace(/\s*\.\s*$/, '').trim().slice(0, 160);
   const day = istDay(row.pulled_at);
   return `${label}: the latest pull ${pending && !laterError ? 'is still waiting for the portal' : 'did not complete'}${why ? ` (${why})` : ''}, so these figures are from an earlier pull${day ? ` of ${day}` : ''}`;
 }
@@ -70,6 +72,12 @@ export function stateWords(row: PullStateRow | null | undefined, label: string):
   ].filter((x): x is string => !!x);
   return parts.length ? parts.join('. ') : null;
 }
+
+/** The same for figures read from the portal's section summary: a pull that failed over the return's file says nothing about them. */
+export const summaryWords = (row: PullStateRow | null | undefined, label: string): string | null => {
+  const aboutFile = (s: string | null | undefined) => (s && FAILED_RE.test(s) && ABOUT_FILE_RE.test(s) ? null : s);
+  return stateWords(row && { ...row, status: aboutFile(row.status), last_error: ABOUT_FILE_RE.test(row.last_error ?? '') ? null : row.last_error }, label);
+};
 
 /** A subtitle with its notes as segments of their own ("Note: …"), blanks left out. */
 export const withNotes = (subtitle: string, notes: (string | null | undefined)[]): string =>

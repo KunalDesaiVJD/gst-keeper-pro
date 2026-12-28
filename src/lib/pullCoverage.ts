@@ -19,7 +19,7 @@ import { areaStatus, classifyArea, GSTR1_JSON_COLS, gstr1JsonProbe, heldRows, ra
 
 /** Every source a report can read from a portal pull. */
 export type PullSourceKey =
-  | 'gstr3b' | 'gstr1' | 'gstr2a' | 'gstr2b' | 'gstr1json' | 'einvoice'
+  | 'gstr3b' | 'gstr1' | 'gstr2a' | 'gstr2b' | 'gstr1json' | 'gstr1any' | 'einvoice'
   | 'credit_ledger' | 'liability_ledger' | 'cash_ledger' | 'revrclm' | 'rcmliab'
   | 'gstr9_8a' | 'gstr9_calc'
   | 'ims' | 'tdstcs' | 'liability2' | 'blocked_credit'
@@ -30,6 +30,8 @@ export type PullMonthScope = 'selected' | 'fy' | 'fy-ledger' | 'once-per-fy' | '
 
 const LABEL: Record<PullSourceKey, string> = {
   gstr3b: 'GSTR-3B', gstr1: 'GSTR-1', gstr2a: 'GSTR-2A', gstr2b: 'GSTR-2B', gstr1json: 'GSTR-1 (filed JSON)',
+  // The portal's section summary or the filed file, whichever is held in full.
+  gstr1any: 'GSTR-1',
   einvoice: 'E-invoice details', credit_ledger: 'Credit Ledger', liability_ledger: 'Liability Ledger', cash_ledger: 'Cash Ledger',
   revrclm: 'Credit Reversal and Re-claimed Statement', rcmliab: 'RCM Liability/ITC Statement',
   gstr9_8a: 'GSTR-9 Table 8A', gstr9_calc: 'GSTR-9 system figures',
@@ -134,6 +136,14 @@ async function loadSource(key: PullSourceKey, clientIds: string[], periods: stri
   }
   if (key === 'gstr1json') {
     for (const r of await heldRows(clientIds, periods, ['GSTR1'], GSTR1_JSON_COLS)) out.set(k(r.clientId, r.period), got(classifyGstr1Json(gstr1JsonProbe(r))));
+    return out;
+  }
+  if (key === 'gstr1any') {
+    for (const r of await heldRows(clientIds, periods, ['GSTR1'], GSTR1_JSON_COLS)) {
+      const bySummary = classifyHeld(r.probe), byFile = classifyGstr1Json(gstr1JsonProbe(r));
+      const rank = { complete: 3, incomplete: 2, failed: 1, none: 0 };
+      out.set(k(r.clientId, r.period), got(rank[byFile.state] > rank[bySummary.state] ? byFile : bySummary));
+    }
     return out;
   }
   if (key === 'gstr9_8a' || key === 'gstr9_calc') {
@@ -401,7 +411,7 @@ export function forcedPlan(report: ReportDefinition, cov: PullCoverage, months: 
     const mode = report.pull?.mode === 'gstr1_json_pull' ? 'gstr1_json_pull' : extVersion && compareVersions(extVersion, GSTR1_FULL) >= 0 ? 'gstr1_full_pull' : 'gstr1_json_pull';
     jobs.push({ mode, periods: picked, label: lab('filed GSTR-1', picked) });
   }
-  for (const [key, mode] of [['gstr3b', 'gstr3b_pull'], ['gstr1', 'gstr1_pull']] as const) {
+  for (const [key, mode] of [['gstr3b', 'gstr3b_pull'], ['gstr1', 'gstr1_pull'], ['gstr1any', 'gstr1_pull']] as const) {
     if (src.has(key)) forClients((clientId, who) => jobs.push({ mode, periods: picked, ...(clientId ? { clientId } : {}), label: lab(LABEL[key], picked, who) }));
   }
   for (const [key, mode] of [['credit_ledger', 'creditledgertxn'], ['liability_ledger', 'liabilityledger'], ['cash_ledger', 'cashledger']] as const) {

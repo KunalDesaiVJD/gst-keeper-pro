@@ -71,9 +71,12 @@ export const withoutForeign = <T extends { status: string | null; summary: unkno
   return g ? { ...r, summary: null, status: `PULL FAILED: ${FOREIGN(g)}` } : r;
 });
 
-const failText = (s: string) => s.replace(/^PULL FAILED:\s*/i, '').slice(0, 200);
+/** The extension's own wording of a file the portal has withdrawn, in plain words. */
+export const plainPullError = (s: string): string =>
+  s.replace(/the file could not be downloaded or opened \(fetchCrossOriginAsBase64 -> HTTP 404\)/i, 'the portal no longer serves the file it prepared earlier (HTTP 404)');
+const failText = (s: string) => plainPullError(s.replace(/^PULL FAILED:\s*/i, '')).slice(0, 200);
 /** A GSTR-1 row's status and last error may be about its JSON file, not its section summary. */
-const ABOUT_FILE_RE = /\b(file|json|sections?|offline|download)\b/i;
+export const ABOUT_FILE_RE = /\b(file|json|sections?|offline|download)\b/i;
 
 const words = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const failedIn = (meta: Obj, list: string, count: string): number => {

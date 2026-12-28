@@ -8,7 +8,7 @@ import type { LiveTable } from './tables';
 // comes from the report's own sources; what the app itself keeps is named here.
 const SOURCE_TABLES: Record<PullSourceKey, LiveTable> = {
   gstr3b: 'gst_filed_returns', gstr1: 'gst_filed_returns', gstr2a: 'gst_filed_returns', gstr2b: 'gst_filed_returns',
-  gstr1json: 'gst_filed_returns', gstr9_8a: 'gst_filed_returns', gstr9_calc: 'gst_filed_returns', einvoice: 'einvoice_docs',
+  gstr1json: 'gst_filed_returns', gstr1any: 'gst_filed_returns', gstr9_8a: 'gst_filed_returns', gstr9_calc: 'gst_filed_returns', einvoice: 'einvoice_docs',
   credit_ledger: 'gst_credit_ledger_transactions', liability_ledger: 'gst_liability_ledger_entries', cash_ledger: 'gst_cash_ledger_entries',
   revrclm: 'gst_credit_reversal_reclaim_entries', rcmliab: 'gst_rcm_liability_itc_entries',
   ims: 'gst_filed_returns', tdstcs: 'gst_filed_returns', liability2: 'gst_filed_returns', blocked_credit: 'gst_filed_returns',
