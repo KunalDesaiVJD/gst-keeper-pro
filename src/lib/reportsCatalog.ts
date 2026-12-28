@@ -187,13 +187,13 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'gstr1-summary',
     title: 'GSTR 1 Summary Report',
-    description: 'The portal-style table-wise consolidated summary (4A, 4B, 5, 6A-C, 7, 8, 9B, 10, 11A-B, 12, 13) — uses the real filed GSTR-1 JSON once pulled, falling back to the books draft otherwise.',
+    description: 'The portal-style table-wise consolidated summary (4A, 4B, 5, 6A-C, 7, 8, 9B, 10, 11A-B, 12, 13), all months added up and then month by month. Pull reads the portal\'s own summary of each filed GSTR-1, with no wait for its file; a month not pulled falls back to the books draft.',
     icon: ClipboardList,
     category: 'gstr1',
     status: 'ready',
     needs: 'client+month',
     viewKind: 'filed-return-summary',
-    pull: { mode: 'gstr1_json_pull', needsMonth: true },
+    pull: { mode: 'gstr1_pull', needsMonth: true, reads: ['gstr1any'] },
     build: ({ clientId, month }) => buildGstr1SummaryReport(clientId!, month),
   },
   {

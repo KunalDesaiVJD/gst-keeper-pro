@@ -29,7 +29,8 @@ import { loadGstr1History } from '@/lib/gstr1/loadGstr1History';
 import { flattenGstr1, sectionInfo } from '@/lib/gstr1Year/flatten';
 import { selectOptional } from '@/lib/optionalColumns';
 import { isB2csaDifference } from './buildGstr3bJson';
-import { stateWords, withNotes, wrongGstinWords } from './pullState';
+import { stateWords, summaryWords, withNotes, wrongGstinWords } from './pullState';
+import { DRAFT_TOTAL, DRAFT_TOTAL_NOTE, FILED_TOTAL, gstr1SummaryTable, hasGstr1Tables, hasPortalSections, sectionsFromPortal } from './gstr1SummaryTable';
 
 interface ClientLite { id: string; name: string; gstin: string; }
 
@@ -45,7 +46,7 @@ const fileSafe = (s: string) => s.replace(/\s+/g, '_');
 const noteSign = (ntTyp: unknown): 1 | -1 =>
   String(ntTyp ?? 'C').toUpperCase().startsWith('D') ? 1 : -1;
 
-type Gstr1Source = 'filed' | 'draft';
+type Gstr1Source = 'filed' | 'draft' | 'portal';
 
 // One line, appended to every report's subtitle, so it's never ambiguous
 // which JSON a figure came from.
@@ -53,18 +54,26 @@ const sourceNote = (source: Gstr1Source) => source === 'filed'
   ? 'As filed on the portal (real invoices, pulled via GSTR-1 (Filed on Portal)\'s Pull button)'
   : 'This app\'s pre-filing books draft — pull the filed GSTR-1 JSON (GSTR-1 (Filed on Portal) → Pull) to see the real return instead';
 
-const fetchGstr1Row = async (clientId: string, month: string) => {
+/**
+ * The month's GSTR-1. `orSummary`: a report that needs only each table's totals
+ * also takes the portal's section summary (source 'portal'), where no file is
+ * held or the one held is short.
+ */
+const fetchGstr1Row = async (clientId: string, month: string, orSummary = false) => {
   const shortMonth = mmYyyyToShort(month);
   const [clientRes, filedRes, draftRes] = await Promise.all([
     supabase.from('clients').select('id, name, gstin').eq('id', clientId).maybeSingle(),
-    selectOptional('gst_filed_returns', 'full_json, status, arn, updated_at', ['pulled_at', 'last_error', 'last_error_at'], (cols) => supabase
+    selectOptional('gst_filed_returns', `full_json, status, arn, updated_at${orSummary ? ', summary' : ''}`, ['pulled_at', 'last_error', 'last_error_at'], (cols) => supabase
       .from('gst_filed_returns').select(cols).eq('client_id', clientId).eq('period_month', month).eq('return_type', 'GSTR1').maybeSingle()),
     supabase.from('gstr1_data').select('raw_json').eq('client_id', clientId).eq('period_month', shortMonth).maybeSingle(),
   ]);
   const client: ClientLite = (clientRes.data || { id: clientId, name: 'Unknown', gstin: '' }) as any;
-  const filedRow = filedRes.data as unknown as { full_json: any; status: string | null } | null;
+  const filedRow = filedRes.data as unknown as { full_json: any; summary?: unknown; status: string | null } | null;
   const wrong = wrongGstinWords(filedRow, client.gstin, `GSTR-1 of ${formatMonthLabel(month)}`);
   const filedJson = wrong ? null : filedRow?.full_json;
+  if (orSummary && !wrong && hasPortalSections(filedRow?.summary) && (!hasGstr1Tables(filedJson) || filedJson?._gstk?.complete === false)) {
+    return { client, gstr1: { raw_json: filedRow!.summary as any }, source: 'portal' as Gstr1Source, shortMonth, note: summaryWords(filedRow, `GSTR-1 of ${formatMonthLabel(month)}`) };
+  }
   if (filedJson && typeof filedJson === 'object' && Object.keys(filedJson).some((k) => !k.startsWith('_'))) {
     return { client, gstr1: { raw_json: filedJson }, source: 'filed' as Gstr1Source, shortMonth, note: stateWords(filedRow, `GSTR-1 of ${formatMonthLabel(month)}`) };
   }
@@ -188,32 +197,21 @@ export const buildGstr1RateWiseReport = async (clientId: string, month: string):
 // ─────────────────── REPORT 2: Summary ────────────────────────────────────
 
 export const buildGstr1SummaryReport = async (clientId: string, month: string): Promise<ReportTable> => {
-  const { client, gstr1, source, note } = await fetchGstr1Row(clientId, month);
+  const { client, gstr1, source, note } = await fetchGstr1Row(clientId, month, true);
+  if (source === 'portal') {
+    return gstr1SummaryTable(client, { period: month, source, ...sectionsFromPortal(gstr1.raw_json), totalLabel: FILED_TOTAL, note });
+  }
   // A filed GSTR-1 (pulled as filed, or Filed on Filing Status) keeps the
   // total it always showed; see buildGstr1Summary's `filed`.
   const { data: fs } = await supabase.from('filing_status').select('status')
     .eq('client_id', clientId).eq('period_month', month).in('return_type', ['GSTR-1', 'GSTR-1 (IFF)']).eq('status', 'Filed').limit(1);
   const summary = buildGstr1Summary(gstr1.raw_json, { filed: source === 'filed' || (fs?.length ?? 0) > 0 });
-
-  const rows: (string | number)[][] = summary.sections.map((s) => [
-    s.code, s.title, s.docType, s.count, s.value, s.igst, s.cgst, s.sgst, s.cess, s.igst + s.cgst + s.sgst + s.cess,
-  ]);
-  rows.push([
-    '', summary.totalBasis === 'legacy'
-      ? 'TOTAL (liability-bearing tables only — HSN and Documents Issued are memo rows above, excluded here)'
-      : 'TOTAL LIABILITY (as GSTR-3B 3.1(a) + 3.1(b): 4B at value only, 11B deducted, amendments and Table 8 out; HSN and Documents are memo rows)', '', '',
-    summary.totals.value, summary.totals.igst, summary.totals.cgst, summary.totals.sgst, summary.totals.cess,
-    summary.totals.igst + summary.totals.cgst + summary.totals.sgst + summary.totals.cess,
-  ]);
-
-  return {
-    title: 'GSTR-1 Summary Report',
-    subtitle: withNotes(`Client: ${client.name}   |   GSTIN: ${client.gstin || '—'}   |   Period: ${formatMonthLabel(month)}   |   ${sourceNote(source)}`, [note]),
-    headers: ['Table', 'Description', 'Doc Type', 'Count', 'Value', 'IGST', 'CGST', 'SGST', 'Cess', 'Total Tax'],
-    rows,
-    fileNameBase: `GSTR1_Summary_${fileSafe(client.name)}_${month.replace('/', '-')}`,
-    columnWidths: [8, 60, 12, 10, 16, 14, 14, 14, 12, 14],
-  };
+  const nil = source === 'filed' && !hasGstr1Tables(gstr1.raw_json) ? `The filed GSTR-1 of ${formatMonthLabel(month)} lists no supplies: a nil return` : null;
+  return gstr1SummaryTable(client, {
+    period: month, source, sections: summary.sections, totals: summary.totals,
+    totalLabel: summary.totalBasis === 'legacy' ? FILED_TOTAL : DRAFT_TOTAL,
+    note: [note, nil, summary.totalBasis === 'legacy' ? null : DRAFT_TOTAL_NOTE].filter(Boolean).join('. ') || null,
+  });
 };
 
 // ─────────────────── REPORT 3: HSN Summary ────────────────────────────────

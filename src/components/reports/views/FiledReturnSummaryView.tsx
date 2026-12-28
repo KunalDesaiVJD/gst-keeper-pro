@@ -32,6 +32,7 @@ import { fmtNumber } from '@/lib/reportExport/layout';
 import { cn } from '@/lib/utils';
 import { FileText, Inbox } from 'lucide-react';
 import { TableKitPager, TableKitTable, TableKitToolbar, isUrlCell, useTableKit, type ModelRow } from './tableKit';
+import { CoverageStrip } from './CoverageStrip';
 import { NonZeroToggle, SectionFilter, TopDownHint } from './TopDownControls';
 import { cellText, splitPeriods, type Row } from './topDownRows';
 import { safeHref } from '@/lib/safeHref';
@@ -417,6 +418,7 @@ export const FiledReturnSummaryView: React.FC<FiledReturnSummaryViewProps> = ({ 
 
       <Card className="flex min-h-0 flex-1 flex-col">
         <CardContent className="flex min-h-0 flex-1 flex-col gap-2.5 px-4 pb-3 pt-3">
+          {table.coverage && <CoverageStrip coverage={table.coverage} />}
           <TableKitToolbar
             kit={kit}
             searchPlaceholder="Search this return: table, description, amount…"

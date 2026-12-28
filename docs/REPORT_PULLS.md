@@ -95,6 +95,23 @@ SBL-GJ stopped at Nov 2025 when its session dropped (11 Dec 2026). It looked lik
   counted as not held (`hollowGstr1`), so Fetch missing asks for it again.
 - Test: `extension/test/31-gstr1-json-collect.test.mjs`.
 
+## GSTR-1 Summary Report: the portal's own summary (28 Dec 2026)
+
+**What went wrong.** One client's FY 2025-26 Pull brought 2 of 12 months: two months answered HTTP 404 (the
+portal gives the address of a file it prepared days earlier and, it appears, no longer serves) and the rest
+stayed `PENDING`. The preview and Excel then printed a "Not built" block for each missing month and no total.
+
+**What happens now.**
+- The report's Pull is `gstr1_pull` (`api/gstr1/summary`), which answers at once; no file is waited for.
+- A month is read from the filed file when one is held, else from that summary (`sectionsFromPortal`; its
+  `ttl_tax` is the taxable value, amendments at `act_*`), else from the books draft, marked as a draft.
+  The Pull dialog counts a month as held by either (`gstr1any` in `src/lib/pullCoverage.ts`).
+- Several months: the months held added up first, then each month; the missing months are named once, on the
+  strip and in the heading; a "Month wise" sheet. A filed month's total keeps its rule (11B not deducted).
+- Rate Wise, HSN, Customer Wise and the other reports that need documents still read the file, so they can
+  still meet the wait or the 404.
+- Test: `node scripts/verify-gstr1-summary-report.mjs`.
+
 ## A failed pull keeps what is held (extension 0.21.13, `20261226210000`, 26 Dec 2026)
 
 - **One door for list areas.** `portal_pull_replace(p_area, p_client_id, p_period, p_rows, p_error)` replaces a
