@@ -406,6 +406,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
       {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.bvp?.askedOn ? 'The same ITC is asked once, on 7J vs books (ITC reco).' : 'The months\' own reasons explain the whole of it.'}</div>
         : isYearTotalLine(d.key) && d.requiresReason ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(d.bvp!.residual[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: inr(d.bvp!.residual[h]), numeric: true }))} /> : null}
+      {d.bvp?.askedOn === 'itc.books' && d.requiresReason ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The other heads are asked on 7J vs books (ITC reco): give their reason there.</div> : null}
       {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
       {d.bvp && !desk && !elsewhere ? (
@@ -419,11 +420,15 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
             </button>
           ))}
           {d.bvp.problem && d.requiresReason ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
+          <p className="text-xs text-muted-foreground">Two or more reasons on one difference: use Split across reasons on the desktop.</p>
           {paired ? <p className="text-xs text-muted-foreground">Closing it with the row that offsets it is done on the desktop.</p> : null}
         </div>
       ) : null}
       {canWrite ? (
-        <NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} />
+        <>
+          <NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} />
+          {needDisp || !draft.trim() ? <p role="status" className="text-xs text-muted-foreground">{needDisp ? 'To save, pick what happened to the difference.' : 'To save, write the reason.'}</p> : null}
+        </>
       ) : d.justification?.text ? (
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />
       ) : null}

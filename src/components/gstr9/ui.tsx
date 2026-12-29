@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { diffStatus, G9_PROVISIONAL_NOTE, MONTH_LABEL, untiedReason } from '@/lib/gstr9/engine';
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
-import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, isYearTotalLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, isYearTotalLine, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { useWorkspace } from './WorkspaceContext';
@@ -213,6 +213,8 @@ const splitLeft = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): ValTax => {
   splitKeys(r, d).forEach((k) => { a[k] = r2(a[k] - placedOn(split, k)); });
   return a;
 };
+/** "IGST 0.11 · CGST 42.00": what is still to place, value included. */
+const leftWords = (v: ValTax): string => (['t', 'i', 'c', 's', 'x'] as const).filter((k) => Math.abs(v[k]) > 0.004).map((k) => `${SPLIT_HEAD[k]} ${fmtMoney(v[k])}`).join(' · ') || '0.00';
 const splitReady = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): boolean =>
   split.length >= 2 && splitKeys(r, d).every((k) => Math.abs(Math.abs(r[k]) - placedOn(split, k)) < 0.005);
 
@@ -228,6 +230,12 @@ const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (
     setRaw((m) => ({ ...m, [`${split[i].disposition}.${k}`]: v }));
     const n = Number(v.replace(/,/g, ''));
     onChange(split.map((p, j) => (j === i ? { ...p, amount: { ...p.amount, [k]: Number.isFinite(n) ? n : 0 } } : p)));
+  };
+  // The typed text stands only while it is this part's amount: a reason taken out and picked again starts afresh.
+  const shown = (p: BvpSplitPart, k: SplitKey): string => {
+    const typed = raw[`${p.disposition}.${k}`];
+    if (typed !== undefined && (Number(typed.replace(/,/g, '')) || 0) === (p.amount[k] ?? 0)) return typed;
+    return p.amount[k] ? String(p.amount[k]) : '';
   };
   if (!split.length) return <div className="text-[11px] text-muted-foreground">Pick the first reason above.</div>;
   return (
@@ -248,7 +256,7 @@ const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (
                   <input
                     type="text"
                     disabled={readOnly}
-                    value={raw[`${p.disposition}.${k}`] ?? (p.amount[k] ? String(p.amount[k]) : '')}
+                    value={shown(p, k)}
                     placeholder="0.00"
                     onChange={(e) => set(i, k, e.target.value)}
                     aria-label={`${label(p.disposition)} ${SPLIT_HEAD[k]}`}
@@ -312,6 +320,16 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   /** A month's reason is optional, so there a remark alone may stand; the parts of a split always add up. */
   const needPick = !!d.bvp && (split ? (d.requiresReason || !!d.optional) && !splitReady(d.bvp.residual, d, split) : d.requiresReason && !d.optional && !disp);
   const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
+  /** What a reason picked on a split starts with: what its table holds on the year's ITC lines, else what is left. */
+  const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => {
+    const left = splitLeft(d.bvp!.residual, d, parts);
+    return splitPartFill(d.key, key, d.bvp!.residual, left, d.bvp!.held) ?? left;
+  };
+  /** Why Save is off, in words beside it. */
+  const saveWhy = needPick
+    ? (!split ? 'Pick what happened to the difference.' : split.length < 2 ? 'Pick at least two reasons, or "One reason only".'
+      : `Still to place: ${leftWords(splitLeft(d.bvp!.residual, d, split))}.`)
+    : !draft.trim() ? 'Write the remark.' : null;
   // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
   const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
     ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
@@ -414,9 +432,14 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </Note>
         )}
         {isYearTotalLine(d.key) && d.requiresReason && diffSummaryOf(d.bvp!.residual) !== diffSummaryOf(d.diff) && (
-          <Note tone="info">
-            Left to explain here: {diffSummaryOf(d.bvp!.residual)}. {d.bvp!.askedOn ? 'The other heads are asked on 7J vs books (ITC reco), or explained by the months.' : 'The rest is explained by the months\' own reasons.'}
-          </Note>
+          <div className="text-[11px] text-foreground">
+            Left to explain here: <span className="font-medium">{diffSummaryOf(d.bvp!.residual)}</span>.{' '}
+            {d.bvp!.askedOn === 'itc.books' ? (
+              <>The other heads are asked on ITC reco, 7J vs books.{' '}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
+              </>
+            ) : 'The rest is explained by the months\' own reasons.'}
+          </div>
         )}
         {d.stale && !(d.optional && !d.open) && (
           <Note tone="warn">
@@ -471,7 +494,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                       onClick={() => {
                         if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
                         // Start the split with the reason picked so far holding the whole difference.
-                        setSplit(disp ? [{ disposition: disp, amount: splitWhole(d.bvp!.residual, d) }] : []);
+                        setSplit(disp ? [{ disposition: disp, amount: startOf(disp, []) }] : []);
                       }}
                     >
                       {split ? 'One reason only' : 'Split across reasons'}
@@ -497,7 +520,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                           if (split) {
                             setSplit(on
                               ? split.filter((p) => p.disposition !== o.key)
-                              : [...split, { disposition: o.key, amount: splitLeft(d.bvp!.residual, d, split) }]);
+                              : [...split, { disposition: o.key, amount: startOf(o.key, split) }]);
                             return;
                           }
                           setDisp(o.key);
@@ -524,7 +547,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                     Table 4 ties in total, so saving closes {pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')} together with this remark.
                   </div>
                 )}
-                {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
+                {d.bvp.problem && d.requiresReason && (!!text || (!disp && !split)) && <Note tone="warn">{d.bvp.problem}</Note>}
                 {isPrevFyLine(d.key) && d.requiresReason && (workings.g9.prevFy.inUse || disp === 'prev_fy') && <PrevFyPointer onGo={() => setOpen(false)} />}
                 {!d.open && d.untied && (
                   <Note tone="warn">
@@ -559,7 +582,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         />
         <RemarkTallyNote line={d} remark={draft} />
         {!readOnly && (
-          <div className="flex justify-end gap-2">
+          <div className="flex items-center justify-end gap-2">
+            {saveWhy && <span className="mr-auto text-[11px] text-muted-foreground" role="status">{saveWhy}</span>}
             {text && (
               <Button
                 size="sm"
@@ -586,10 +610,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 // The remark is read at once (rules, then the GST Assistant); the pop-over stays open to show the effect.
                 if (draft.trim() && draft.trim() !== text) void readRemark(d, draft);
               }}
-              disabled={!draft.trim() || needPick}
-              title={needPick
-                ? (split ? 'Pick at least two reasons and place the whole difference across them' : 'Pick what happened to the difference first')
-                : undefined}
+              disabled={!!saveWhy}
             >
               Save reason
             </Button>
