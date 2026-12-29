@@ -77,6 +77,7 @@ export const ItcAnswerCard: React.FC = () => {
             columns={HEADS.map(([h, n]) => ({ key: h, header: n }))}
             rows={rows}
           />
+          {a.fromDuties && <InfoBanner tone="info" className="py-1.5 text-xs">Answered by the reason on Duties &amp; Taxes › Input for the year. An answer saved here takes its place on this line.</InfoBanner>}
           {a.problem && <InfoBanner tone="warn" className="py-1.5 text-xs">{a.problem}</InfoBanner>}
           <div role="radiogroup" aria-label="Is all of it claimed next year" className="flex flex-wrap gap-2">
             {(['yes', 'no'] as const).map((p) => (

@@ -1540,7 +1540,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      d.bvp?.autoOffset ?? [d.explained?.text, j?.text?.trim()].filter(Boolean).join(' '),
+      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, j?.text?.trim()].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
@@ -2308,7 +2308,11 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     w,
     meta,
     heads: hasCess(w) ? ['i', 'c', 's', 'x'] : ['i', 'c', 's'],
-    just: (key) => lines[key]?.text?.trim() ?? '',
+    // A line explained on another (7J vs books on Duties & Taxes, §41) carries that reason.
+    just: (key) => {
+      const d = w.diffs.find((x) => x.key === key);
+      return [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, lines[key]?.text?.trim()].filter(Boolean).join(' ');
+    },
     period,
     signoff,
     forClient,

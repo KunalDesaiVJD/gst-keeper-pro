@@ -9,7 +9,7 @@
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
-import { asSupply, BVP_LABEL, bvpProblem, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets, type SplitHeld } from './bvpRule';
+import { asSupply, BVP_LABEL, bvpProblem, claimedNextFy, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets, yearAnswerOnBooks, type SplitHeld } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -277,6 +277,13 @@ export interface DiffLine {
     autoOffset?: string;
     /** The line that asks for this same difference (yearTotal.ts): this one needs no reason of its own. */
     askedOn?: string;
+    /** The difference its box places, where that is more than what the line itself still asks (29 Dec 2026, docs §41): the
+     *  year's input tax shows every head, those 7J vs books asks included, so one answer can be given for all of them. */
+    box?: ValTax;
+    /** The reason on the other line (`askedOn`) that explains this one, as it is written there. */
+    said?: string;
+    /** 7J vs books: a reason given on Duties & Taxes that says how the same ITC is explained does not serve here, and why. */
+    notServed?: string;
     /** The year's ITC lines: what 6A1 and Tables 12 / 13 hold, offered as that part when the line is split (splitPartFill). */
     held?: SplitHeld;
   };
@@ -1995,8 +2002,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       /** The year's total: what its months' own reasons leave, per head (yearResidual). */
       residual?: ValTax;
       /** The part of a difference another line already asks for: what is left here without it, used only while this
-       *  line has no reason of its own that holds. */
-      elsewhere?: { on: string; less: (rest: ValTax) => ValTax };
+       *  line has no reason of its own that holds.
+       *  `box`: its box still places the whole difference. `said`: the other line's reason, as written there. */
+      elsewhere?: { on: string; less: (rest: ValTax) => ValTax; box?: boolean; said?: string };
+      /** 7J vs books: why the reason on Duties & Taxes does not serve here. */
+      notServed?: string;
       /** What a change of rule moved this line by: a reason recorded against the earlier figure still fits. */
       ruleMoved?: ValTax;
     },
@@ -2063,7 +2073,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         const rest = opts.elsewhere.less(whole);
         if (maxAbs(subV(whole, rest), true) > tol + 1e-9) {
           residual = rest;
-          problem = problemWith(rest);
+          // A reason that also speaks for a head shown in the box is judged on the whole of it, so what is wrong reads right.
+          const speaksForAll = !!opts.elsewhere.box && !!splitOf(jb)?.some((p) => (['i', 'c', 's', 'x'] as const).some((h) => whole[h] !== rest[h] && Math.abs(p.amount[h] ?? 0) > 0.004));
+          problem = speaksForAll ? problem : problemWith(rest);
           askedOn = opts.elsewhere.on;
         }
       }
@@ -2084,6 +2096,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           problem: autoOffset || (optional && !needs) ? null : problem, residual,
           covered: (kids.length > 0 || !!opts.residual || !!askedOn) && mag > tol + 1e-9 && !needs,
           ...(autoOffset ? { autoOffset } : {}), ...(askedOn ? { askedOn } : {}),
+          ...(askedOn && opts.elsewhere?.box ? { box: whole } : {}), ...(askedOn && opts.elsewhere?.said ? { said: opts.elsewhere.said } : {}), ...(opts.notServed && needs ? { notServed: opts.notServed } : {}),
           ...(key === 'dti.year' || key === 'itc.books' ? { held: { t12, t13, ...(prev6a1ByKey[key] ? { prev6a1: prev6a1ByKey[key] } : {}) } } : {}),
         },
         untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
@@ -2242,7 +2255,10 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, addT(...itcMonths.map(dtiBooksOf), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []))), withT(0, addT(...itcMonths.map((m) => dtiMonths[m].asPer3B))), {
       direction: 'Books − 3B', aLabel: 'Net purchase ITC (books, year)', bLabel: 'As per GSTR-3B (year, excl. RCM)',
       bvp: true, itcFlip: true, residual: dtiRest,
-      elsewhere: { on: 'itc.books', less: (v) => lessAskedOnBooks(v, gap, tol, (h) => !booksClosed && v[h] < 0 && free6A1[h] > tol) },
+      elsewhere: { on: 'itc.books', less: (v) => lessAskedOnBooks(v, gap, tol, (h) => !booksClosed && v[h] < 0 && free6A1[h] > tol),
+        // One answer serves both lines (29 Dec 2026, docs §41): the box shows every head until 7J vs books is answered.
+        box: !booksClosed,
+      },
     });
   }
   if (isNonZeroT(lye)) {
@@ -2300,8 +2316,29 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // 7J against the books is the ITC side's books-vs-portal line (12 Dec 2026): 6J and Annexure-2 J are nil by
   // construction (6B input services balances to 6A2), so this is where a difference in ITC shows. Claimed above
   // the books: Table 12 or DRC-03 (Payables carries the gap not in Table 12); below: Table 13 or lapsed.
+  // The reason on Duties & Taxes' year line serves here too, head by head, where it explains this same ITC and holds by
+  // this line's own rules (29 Dec 2026, Kunal; docs §41).
+  const books7J = withT(0, subT(t7J, asPerBook));
+  const yearLine = ctx.noItcBuilder || bvpLegacy ? undefined : diffs.find((d) => d.key === 'dti.year');
+  const yearHolds = !!yearLine && yearLine.requiresReason && !yearLine.open && !yearLine.bvp?.problem;
+  const checkBooks = (r: Pick<Parameters<typeof bvpProblem>[0], 'disposition' | 'split' | 'diff'>, text: string) => bvpProblem({
+    key: 'itc.books', hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12, t13, rowsTogether: 0, text, ...r,
+    ...(itcStop ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
+  });
+  const yearSays = yearHolds
+    ? yearAnswerOnBooks(yearLine!.justification, negV(yearLine!.bvp!.residual), taxOf(books7J), tol)
+      .map((x) => ({ ...x, problem: checkBooks({ disposition: x.disposition, split: x.split, diff: { ...val(), ...x.diff } }, yearLine!.justification?.text ?? '') }))
+    : [];
+  const served = yearSays.filter((x) => !x.problem);
+  const notServed = yearSays.find((x) => x.problem)?.problem ?? undefined;
   push('itc.books', 'itc', 'ITC for the year: GSTR-9 7J vs books', withT(0, t7J), withT(0, asPerBook), {
     direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: bvpLegacy, bvp: !ctx.noItcBuilder, ruleMoved: withT(0, prevFyInBooks),
+    ...(served.length ? { elsewhere: { on: 'dti.year', less: (v: ValTax) => {
+      const rest = { ...v };
+      served.forEach((x) => { rest[x.head] = 0; });
+      return rest;
+    }, said: (yearLine!.justification?.text ?? '').trim() } } : {}),
+    ...(notServed ? { notServed } : {}),
   });
   // Table 13 above the ITC left unclaimed (25 Dec 2026): the answer is No, and the remark says why. Below it, 7J vs
   // books above asks. Only the heads above are compared.
@@ -2309,8 +2346,24 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const above = (['i', 'c', 's', 'x'] as const).filter((h) => t13[h] - t13Suggested[h] > tol + 1e-9);
     const only = (t: Tax) => tax(...(['i', 'c', 's', 'x'] as const).map((h) => (above.includes(h) ? t[h] : 0)) as [number, number, number, number]);
     if (above.length) {
+      // A reason that puts the whole of a head's Table 13 on "claimed next FY" has said why already (29 Dec 2026): not
+      // asked again here, unless this line has a remark of its own.
+      const bl = diffs.find((d) => d.key === 'itc.books');
+      const ownSays = bl?.bvp && bl.requiresReason && !bl.open && !bl.bvp.problem ? claimedNextFy(bl.justification, bl.bvp.residual) : null;
+      const yearT13 = yearHolds ? claimedNextFy(yearLine!.justification, negV(yearLine!.bvp!.residual)) : null;
+      const by = (h: keyof Tax): string | null => {
+        const fits = (v: Tax | null) => !!v && Math.abs(v[h] - t13[h]) <= tol + 1e-9;
+        if (fits(ownSays) && saysWhy(bl!.justification?.text)) return bl!.justification!.text.trim();
+        return served.some((x) => x.head === h) && fits(yearT13) && saysWhy(yearLine!.justification?.text) ? yearLine!.justification!.text.trim() : null;
+      };
+      const said = above.filter((h) => by(h));
+      const saidRest = said.length && !(J['itc.t13']?.text ?? '').trim() ? {
+        text: [...new Set(said.map((h) => by(h)!))].join(' '),
+        residual: withT(0, tax(...(['i', 'c', 's', 'x'] as const).map((h) => (above.includes(h) && !said.includes(h) ? t13[h] - t13Suggested[h] : 0)) as [number, number, number, number])),
+      } : undefined;
       push('itc.t13', 'itc', 'Table 13 vs ITC left unclaimed this year (books − 7J)', withT(0, only(t13)), withT(0, only(t13Suggested)), {
         direction: 'Table 13 − unclaimed', aLabel: 'Table 13', bLabel: 'Books − 7J', sayWhy: true,
+        ...(saidRest ? { explained: saidRest } : {}),
       });
     }
   }
@@ -2890,13 +2943,13 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
     if (d.requiresReason && split) return { kind: 'justified', label: `Split: ${split.map((p) => BVP_LABEL[p.disposition]).join(' + ')}` };
     if (d.requiresReason && disp) return { kind: 'justified', label: BVP_LABEL[disp] };
     if (d.bvp.covered && isYearTotalLine(d.key)) return { kind: 'info', label: d.bvp.askedOn ? 'Asked on 7J vs books' : 'Explained by the months' };
-    if (d.bvp.askedOn && !d.requiresReason) return { kind: 'info', label: 'Explained on Duties & Taxes / RCM' };
+    if (d.bvp.askedOn && !d.requiresReason) return { kind: 'info', label: d.key === 'itc.books' ? 'Explained on Duties & Taxes' : 'Explained on Duties & Taxes / RCM' };
     if (d.bvp.covered) return { kind: 'info', label: 'Covered by the rows' };
   }
   if (d.open && d.remarkDiffers && !d.stale) return { kind: 'open', label: `${d.remarkDiffers} differ` };
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
   if (text) return { kind: 'justified', label: 'Justified' };
-  if (d.explained && !d.informational) return { kind: 'justified', label: 'Explained by 12B' };
+  if (d.explained && !d.informational) return { kind: 'justified', label: d.key === 'itc.t13' ? 'Explained by the ITC reason' : 'Explained by 12B' };
   if (mag < 0.005) return { kind: 'matched', label: 'Matched' };
   if (d.informational) return { kind: 'info', label: 'For information' };
   return { kind: 'within', label: `Within ₹${tolerance}` };

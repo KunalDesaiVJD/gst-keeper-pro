@@ -122,6 +122,39 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   is('claimed in February it is time-barred (s.16(4)): 7J vs books still asks and stops', stops(run(late)), ['itc.books']);
   is('timing does not fit the total', B.bvpDispositionsFor('dti.year').some((o) => o.key === 'timing'), false);
 }
+// ---- One answer serves the year's total and 7J vs books (docs §41; ACS Engitech, 29 Dec 2026)
+{
+  const V = (i, c, s = c) => ({ t: 0, i, c, s, x: 0 });
+  const p = (disposition, amount) => ({ disposition, amount });
+  const say = 'DRC-03 dated 28-12-2026 for the excess IGST; the rest is claimed in FY 2026-27 or has lapsed';
+  // Return − books: IGST +900 (950 paid back, 50 claimed next year); CGST +700 = 1,200 of last year − 400 next year − 100 lapsed.
+  const make = () => {
+    const d = base({ dti: { may: [-900, -1200], jan: [0, 500] } });
+    d.duties_input.lastYearEffect = { i: 0, c: 1200, s: null, x: 0 };
+    d.gstr9.t13 = T(50, 400);
+    return d;
+  };
+  const parts = (drc = 950) => [p('prev6a1', V(0, 1200)), p('t13', V(-50, -400)), p('lapsed', V(0, -100)), p('drc03', V(drc, 0))];
+  const saved = (split, text = say) => { const d = make(); why(d, 'dti.year', line(run(d), 'dti.year').diff, { text, split }); return run(d); };
+  let w = run(make());
+  is('unanswered: the box shows every head, IGST included', [line(w, 'dti.year').bvp.box?.i, line(w, 'dti.year').bvp.box?.c], [-900, -700]);
+  w = saved(parts());
+  is('answered on the total: nothing is asked on ITC reco, Table 13 included', [open(w, /^(dti|itc)\./), stops(w)], [[], []]);
+  is('... 7J vs books names where it is explained', [line(w, 'itc.books').bvp.askedOn, line(w, 'itc.books').bvp.said], ['dti.year', say]);
+  is('... and the DRC-03 is in Payables once', w.payables.drc03Tax, T(950, 0));
+  w = saved(parts(900));
+  is('parts that do not add up close neither, and the head is named', [line(w, 'dti.year').open, line(w, 'itc.books').open, /IGST 50\.00 of the difference/.test(line(w, 'dti.year').bvp.problem)], [true, true, true]);
+  w = saved(parts(), 'DRC-03 paid');
+  is('a lapse with no real remark still stops on ITC reco, and says why', [line(w, 'itc.books').open, /Say why/.test(line(w, 'itc.books').bvp.notServed ?? '')], [true, true]);
+  const few = [p('prev6a1', V(0, 1200)), p('t13', V(0, -400)), p('lapsed', V(0, -100))];
+  w = saved(few);
+  is('a reason without IGST leaves only IGST on ITC reco', [stops(w).includes('itc.books'), line(w, 'itc.books').bvp.residual.i, line(w, 'itc.books').bvp.residual.c], [true, 900, 0]);
+  // The other way round.
+  const b = base({ dti: { may: [-900, 0] } });
+  why(b, 'itc.books', v(0, 900), { disposition: 'drc03', text: 'Paid through DRC-03 AD2412250001234' });
+  w = run(b);
+  is('answered on 7J vs books: the total asks nothing and offers no box', [line(w, 'dti.year').open, line(w, 'dti.year').requiresReason, line(w, 'dti.year').bvp.box], [false, false, undefined]);
+}
 // ---- The previous FY's ITC booked in the months too: Annexure-2 leaves it out as 7J does
 {
   const d = base(); d.duties_input.lastYearEffect = { i: 0, c: 400, s: null, x: 0 };
