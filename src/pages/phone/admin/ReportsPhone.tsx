@@ -12,6 +12,7 @@ import {
 import { REPORT_CATEGORY_LABELS, REPORT_CATEGORY_ORDER, type ReportDefinition } from '@/lib/reportRegistry';
 import type { ReportTable } from '@/utils/allClientsReports';
 import { DataChangedLine, type DataChanged } from '@/components/reports/DataChangedLine';
+import { VendorRiskPhoneList } from '@/components/reports/VendorRiskPhoneList';
 import { Hint, IconTile, SearchField } from './parts';
 
 const ROW_CAP = 200;
@@ -103,6 +104,7 @@ export const ReportsPhone: React.FC<ReportsPhoneProps> = (p) => {
                 {built.kpis.slice(0, 6).map((k) => <KpiTile key={k.label} label={k.label} value={cellText(k.value)} sub={k.note} />)}
               </div>
             ) : null}
+            {open.viewKind === 'vendor-risk' ? <VendorRiskPhoneList table={built} /> : null}
             {dataRows.length === 0 ? <EmptyState title="Nothing in this report" body="No rows for the client and period chosen." /> : (
               <TableCard title={built.title} columns={cols} rows={dataRows.slice(0, ROW_CAP)} rowKey={(_, i) => String(i)}
                 footer={`${Math.min(dataRows.length, ROW_CAP)} of ${dataRows.length} rows · ${built.headers.length} columns in the Excel and PDF`} />

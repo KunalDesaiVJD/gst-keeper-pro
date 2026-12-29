@@ -285,12 +285,52 @@ async function loadMaster(clientId: string): Promise<{ master: MasterLite[]; fil
   };
 }
 
-interface LedgerRow { supplier_gstin: string | null; supplier_name: string | null; period_month: string; input_igst: number | null; input_cgst: number | null; input_sgst: number | null }
+interface LedgerRow { supplier_gstin: string | null; supplier_name: string | null; period_month: string; supplier_invoice_number: string | null; date: string | null; input_igst: number | null; input_cgst: number | null; input_sgst: number | null }
+
+const pIndex = (p: string) => Number(p.slice(3)) * 12 + Number(p.slice(0, 2)) - 1;
+const billKey = (r: LedgerRow) => `${normGstin(r.supplier_gstin ?? '')}|${(r.supplier_invoice_number ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '')}|${r.date ?? ''}`;
+
+/**
+ * The entries open in a ledger at the FY's latest month holding any, each
+ * with what the later months say: closed (reclaimed / booked) in a later
+ * month, or the last month that still lists it open. A bill listed twice is
+ * matched one to one. An entry a later month neither lists nor closes stays
+ * open (`openAt` tells how far it was seen).
+ */
+export function openAtYearEnd<T extends LedgerRow>(rows: T[], months: string[], closedOf: (r: T) => string | null): { asOf: string | null; open: LedgerLite[] } {
+  const inFy = new Set(months);
+  const asOf = rows.map((r) => r.period_month).filter((p) => inFy.has(p)).sort((a, b) => pIndex(a) - pIndex(b)).pop() ?? null;
+  if (!asOf) return { asOf, open: [] };
+  const later = rows.filter((r) => pIndex(r.period_month) > pIndex(asOf));
+  const closedBy = new Map<string, string[]>();
+  const openTill = new Map<string, string>();
+  for (const r of later) {
+    const k = billKey(r);
+    const c = closedOf(r);
+    // A closed entry stays on the lists after its month: one closing per bill of a month.
+    if (c) { const xs = closedBy.get(`${k}|${r.period_month}`); if (xs) xs.push(c); else closedBy.set(`${k}|${r.period_month}`, [c]); }
+    else { const cur = openTill.get(k); if (!cur || pIndex(r.period_month) > pIndex(cur)) openTill.set(k, r.period_month); }
+  }
+  const closings = new Map<string, string[]>();
+  for (const [k, xs] of closedBy) { const key = k.slice(0, k.lastIndexOf('|')); if ((closings.get(key)?.length ?? 0) < xs.length) closings.set(key, [...xs]); }
+  const open = rows.filter((r) => r.period_month === asOf && !closedOf(r) && r.supplier_gstin).map((r): LedgerLite => {
+    const k = billKey(r);
+    return {
+      gstin: r.supplier_gstin as string, name: r.supplier_name, tax: num(r.input_igst) + num(r.input_cgst) + num(r.input_sgst),
+      number: r.supplier_invoice_number, date: r.date, closedIn: closings.get(k)?.shift() ?? null, openAt: openTill.get(k) ?? null,
+    };
+  });
+  return { asOf, open };
+}
 
 /** Everything the engine reads for the client and the FY of `month`. */
 export async function loadVendorRiskInput(clientId: string, fy: string): Promise<VendorRiskInput> {
   const today = istToday();
   const months = fyPeriods(fy);
+  // The ledgers are read to today: what was open at the year end is often closed since.
+  const nowIdx = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1;
+  const ledgerMonths = [...months];
+  for (let i = pIndex(months[11]) + 1; i <= nowIdx && ledgerMonths.length < 36; i += 1) ledgerMonths.push(pFrom(i));
   const [client, stmtRows, importRows, bookRows, nib2b, nibBooks, master] = await Promise.all([
     fetchClient(clientId),
     loadStatements(clientId, fy),
@@ -301,11 +341,11 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
       'books_register', 'id, supplier_gstin, supplier_name, period_month, supplier_invoice_number, doc_type, date, input_igst, input_cgst, input_sgst',
       (q) => q.eq('client_id', clientId).in('period_month', months).order('id')),
     fetchAllRows<LedgerRow & { reclaim_month: string | null }>(
-      'bills_not_in_2b', 'supplier_gstin, supplier_name, period_month, input_igst, input_cgst, input_sgst, reclaim_month',
-      (q) => q.eq('client_id', clientId).in('period_month', months).order('id')),
+      'bills_not_in_2b', 'supplier_gstin, supplier_name, period_month, supplier_invoice_number, date, input_igst, input_cgst, input_sgst, reclaim_month',
+      (q) => q.eq('client_id', clientId).in('period_month', ledgerMonths).order('id')),
     fetchAllRows<LedgerRow & { book_entry_month: string | null }>(
-      'bills_not_in_books', 'supplier_gstin, supplier_name, period_month, input_igst, input_cgst, input_sgst, book_entry_month',
-      (q) => q.eq('client_id', clientId).in('period_month', months).order('id')),
+      'bills_not_in_books', 'supplier_gstin, supplier_name, period_month, supplier_invoice_number, date, input_igst, input_cgst, input_sgst, book_entry_month',
+      (q) => q.eq('client_id', clientId).in('period_month', ledgerMonths).order('id')),
     loadMaster(clientId),
   ]);
   const clientLite = { name: client.name, gstin: client.gstin || null };
@@ -333,13 +373,18 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
   const books: BookLite[] = bookRows.filter((r) => r.supplier_gstin).map((r) => ({
     id: r.id, gstin: r.supplier_gstin as string, name: r.supplier_name, period: r.period_month, number: r.supplier_invoice_number, docType: r.doc_type, date: r.date, tax: tax(r),
   }));
-  // The ledgers as they stand at the FY's latest month holding any entry.
-  const idx = (p: string) => Number(p.slice(3)) * 12 + Number(p.slice(0, 2));
-  const ledgerAsOf = [...nib2b, ...nibBooks].map((r) => r.period_month).sort((a, b) => idx(a) - idx(b)).pop() ?? null;
-  const notIn2B: LedgerLite[] = nib2b.filter((r) => r.period_month === ledgerAsOf && !r.reclaim_month && r.supplier_gstin)
-    .map((r) => ({ gstin: r.supplier_gstin as string, name: r.supplier_name, tax: tax(r) }));
-  const notInBooks: LedgerLite[] = nibBooks.filter((r) => r.period_month === ledgerAsOf && !r.book_entry_month && r.supplier_gstin)
-    .map((r) => ({ gstin: r.supplier_gstin as string, name: r.supplier_name, tax: tax(r) }));
+  // What was open at the FY's end, and what became of it since.
+  const nib2bOpen = openAtYearEnd(nib2b, months, (r) => r.reclaim_month || null);
+  const nibBooksOpen = openAtYearEnd(nibBooks, months, (r) => r.book_entry_month || null);
+  const ledgerAsOf = [nib2bOpen.asOf, nibBooksOpen.asOf].filter((p): p is string => !!p).sort((a, b) => pIndex(a) - pIndex(b)).pop() ?? null;
+  const notIn2B = nib2bOpen.asOf === ledgerAsOf ? nib2bOpen.open : [];
+  const notInBooks = nibBooksOpen.asOf === ledgerAsOf ? nibBooksOpen.open : [];
+  // The months around the FY: evidence of later returns and of bills reported late.
+  const nearDocs: RecoDoc[] = [];
+  for (const r of stmtRows) {
+    if (months.includes(r.period) || (r.source !== '2A' && r.source !== '2B')) continue;
+    nearDocs.push(...statementFromRow(r, r.source, r.period).docs);
+  }
 
   const gstins = [...new Set([
     ...docs2A.map((d) => d.ctin), ...docs2B.map((d) => d.ctin), ...importDocs.map((d) => d.gstin), ...books.map((d) => d.gstin),
@@ -348,7 +393,7 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
   const [lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases] = await Promise.all([loadLookups(gstins), loadLookupErrors(gstins), loadRuns(clientId, fy), loadEinvLookups(gstins), loadEinvErrors(gstins), loadRuns(clientId, fy, 'einvoice_status'), loadPriorPurchases(clientId, fy).catch((e) => { console.warn('vendor risk: prior-year 2B not read', e); return []; })]);
 
   return {
-    client: clientLite, fy, today, statements, docs2A, docs2B, offsets2B, importDocs, books, ledgerAsOf, notIn2B, notInBooks,
+    client: clientLite, fy, today, statements, docs2A, docs2B, offsets2B, nearDocs, importDocs, books, ledgerAsOf, notIn2B, notInBooks,
     recoPeriods, reco, master: master.master, masterFile: master.file, lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases, now: new Date().toISOString(),
   };
 }

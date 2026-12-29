@@ -48,7 +48,8 @@ Your browser (normal IP) ──logs in + reads──▶ GST portal
 - For the **Vendor GSTIN Risk** report (`gstin_search`, v0.19.0; v0.19.2 reads the
   portal's own Search Taxpayer page): after the client's login, opens Search Taxpayer >
   Search by GSTIN/UIN from the dashboard menu, types each supplier GSTIN the report's
-  Pull sends (`job.gstins`), presses Search and Show Filing Table, and writes one
+  Pull sends (`job.gstins`), presses Search and Show Filing Table (v0.21.14: then each
+  FY in its Financial Year dropdown and that dropdown's SEARCH), and writes one
   `vendor_gstin_lookups` row per GSTIN (`ok` / `not_found` / `error`) from the JSON the
   page's own requests returned (copied by `inject.js`) and the rendered labels, with
   the source of each column in `payload`. Paced 2 to 3 s apart. A refused request is

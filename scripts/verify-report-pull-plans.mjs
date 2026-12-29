@@ -195,7 +195,7 @@ globalThis.__db = {
   const S1 = '27AAACR5055K1ZK', S2 = '24AAACP5599F1ZB', S3 = '29AAAAA0000A1ZG';
   const valid = (g) => { const C = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'; let sum = 0; for (let i = 0; i < 14; i++) { const v = C.indexOf(g[i]) * (i % 2 ? 2 : 1); sum += Math.floor(v / 36) + (v % 36); } return g.slice(0, 14) + C[(36 - (sum % 36)) % 36]; };
   const [A1, A2, A3] = [S1, S2, S3].map(valid);
-  const twoB = (ctins) => ({ docdata: { b2b: ctins.map((ctin) => ({ ctin, trdnm: 'X', inv: [{ inum: 'I-' + ctin.slice(2, 6), dt: '10-05-2026', val: 100, txval: 100, igst: 18, cgst: 0, sgst: 0, cess: 0 }] })) } });
+  const twoB = (ctins) => ({ docdata: { b2b: ctins.map((ctin) => ({ ctin, trdnm: 'X', inv: [{ inum: 'I-' + ctin.slice(2, 6), dt: '10-05-2026', val: 100, txval: 100, igst: ctin === A3 ? 60000 : 18, cgst: 0, sgst: 0, cess: 0 }] })) } });
   const twoA = (ctins) => ({ b2b: ctins.map((ctin) => ({ ctin, cfs: 'Y', inv: [{ inum: 'I-' + ctin.slice(2, 6), idt: '10-05-2026', val: 100, itms: [] }] })), _meta: { sections: ['b2b'] } });
   globalThis.__db.clients.push({ id: V, name: 'Fictional Bearings', gstin: '24AAHCP5599F1Z2', gst_user_id: 'v', portal_login_issue: null });
   globalThis.__db.gst_filed_returns.push(
@@ -212,7 +212,7 @@ globalThis.__db = {
     && same(a.jobs[0].want['04/2026'], ['2A']) && !a.blocked, JSON.stringify(a.jobs));
   check('vendor risk: missing (never looked up, or errored after its answer) before stale', same(a.jobs[1].gstins, [A3, A1, A2]), JSON.stringify(a.jobs[1].gstins));
   const m = await plan('vendor-gstin-risk', { clientId: V, periods: ['09/2026'], extVersion: '0.19.3', action: 'missing' });
-  check('vendor risk: Re-pull missing asks the missing only (not the stale one)', same(m.jobs[m.jobs.length - 1].gstins, [A3, A1]), JSON.stringify(m.jobs));
+  check('vendor risk: "Pull only what is needed" asks only the GSTIN whose ITC is worth it, not every missing one', same(m.jobs[m.jobs.length - 1].gstins, [A3]), JSON.stringify(m.jobs));
   const old = await plan('vendor-gstin-risk', { clientId: V, periods: ['09/2026'], extVersion: '0.19.2' });
   check('vendor risk: an extension older than 0.19.3 still pulls the 2A, the lookups blocked with a message that stays',
     same(old.jobs.map((j) => j.mode), ['gstr2a2b_pull']) && /0\.19\.3/.test(old.blocked || '') && /this one is v0\.19\.2/.test(old.blocked), JSON.stringify(old));

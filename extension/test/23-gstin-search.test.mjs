@@ -1,3 +1,7 @@
+// 0.21.14: Show Filing Table opens a Financial Year dropdown with its own
+// SEARCH (one titled table a return type): each FY chosen, searched and read;
+// a table or a late answer of another GSTIN is never stored; nothing there can
+// cost the registration details.
 // 0.19.3: the run ledger (vendor_lookup_runs: started, stage, counts and a
 // heartbeat each GSTIN, the outcome, a snapshot of a page it could not read,
 // run_id on every row, a thrown error marking the run failed), the public
@@ -93,7 +97,7 @@ const banners = [];
 class TextNode { constructor(t) { this.t = String(t); this.parentElement = null; } get textContent() { return this.t; } }
 function parseSel(sel) {
   return sel.split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
-    const m = s.match(/^([a-zA-Z*]+)?(.*)$/);
+    const m = s.match(/^([a-zA-Z][a-zA-Z0-9]*|\*)?(.*)$/);
     const parts = { tag: m[1] && m[1] !== '*' ? m[1].toUpperCase() : null, ids: [], cls: [], attrs: [] };
     const rx = /#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]/g;
     let t;
@@ -207,6 +211,11 @@ const FILINGS = {
     { fy: '2025-2026', taxp: 'October', mof: 'ONLINE', dof: '20/11/2025', rtntype: 'GSTR3B', arn: 'AA2710250000002', status: 'Filed' },
     { fy: '2024-2025', taxp: 'March', mof: 'ONLINE', dof: '11/04/2025', rtntype: 'GSTR1', arn: 'AA2703250000003', status: 'Filed' },
   ],
+  '27FFFFF6666F1Z6': [ // V8: the portal's other spellings of the return names
+    { fy: '2025-2026', taxp: 'June', mof: 'ONLINE', dof: '13/07/2025', rtntype: 'GSTR-1/IFF', arn: 'AA8', status: 'Filed' },
+    { fy: '2025-2026', taxp: 'May', mof: 'ONLINE', dof: '13/06/2025', rtntype: 'IFF', arn: 'AA9', status: 'Filed' },
+    { fy: '2025-2026', taxp: 'June', mof: 'ONLINE', dof: '22/07/2025', rtntype: 'GSTR-3B', arn: 'AA10', status: 'Filed' },
+  ],
 };
 const NOT_FOUND = { errorCode: 'SWEB_9035', message: 'No records found for the provided GSTIN.' };
 const WAF = '<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. Please consult with your administrator.<br><br>Your support ID is: 1234567890123456789</body></html>';
@@ -221,7 +230,7 @@ const LOGIN = ORIGIN + '/services/login';
 // whether the page asks a CAPTCHA, and what a replay of the page's request gets.
 let P;
 // authHang (0.19.3): the logged-in page's Search never answers; the public page does.
-const resetPortal = (over = {}) => { P = { loggedIn: true, kind: {}, domOnly: false, captcha: false, replay: 'same', noSearchPage: false, authHang: false, pageXhr: [], presses: [], ...over }; };
+const resetPortal = (over = {}) => { P = { loggedIn: true, kind: {}, domOnly: false, captcha: false, replay: 'same', noSearchPage: false, authHang: false, fyForm: false, keepOpen: false, breakFy: false, retHold: {}, retNf: {}, held: [], releaseOn: null, fySearches: [], pageXhr: [], presses: [], ...over }; };
 const kindOf = (g) => P.kind[g] || (g === V2 ? 'nf' : 'ok');
 // The portal's answer to one request: { status, text } or null (never answers).
 function api(method, url, bodyText, from) {
@@ -255,12 +264,18 @@ function makeXHR() {
     addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
     send(body) {
       P.pageXhr.push({ url: this.u, body });
-      setTimeout(() => {
-        const r = api(this.m, this.u, body, 'page');
+      const g = String((JSON.parse(body || '{}')).gstin || '');
+      const answer = () => {
+        const r = this.u === API_RET && P.retNf[g] ? { status: 200, text: JSON.stringify(NOT_FOUND) } : api(this.m, this.u, body, 'page');
         if (!r) return;
         this.status = r.status; this.responseText = r.text; this.responseURL = this.u;
         for (const f of this.listeners.load || []) f.call(this);
-      }, 2);
+      };
+      // retHold: that GSTIN's filing answer waits, and lands when releaseOn's request of that address goes out.
+      if (this.u === API_RET && P.retHold[g]) { P.held.push(answer); return; }
+      const rel = P.releaseOn && P.releaseOn.gstin === g && P.releaseOn.url === this.u;
+      if (rel) for (const a of P.held.splice(0)) a();
+      setTimeout(answer, rel ? 45 : 2);
     }
   };
 }
@@ -287,7 +302,35 @@ function buildPage(href, W, nav) {
   const btn = h('button', { id: 'lotsearch', type: 'submit' }, 'Search');
   const err = h('span', { class: 'err', hidden: true }, '');
   const result = h('div', { id: 'result' });
-  doc.body.append(h('form', {}, h('label', {}, 'GSTIN/UIN of the Taxpayer'), input, err, cap, btn), result);
+  const section = h('div', { class: 'row', id: 'fySection' });
+  doc.body.append(h('form', {}, h('label', {}, 'GSTIN/UIN of the Taxpayer'), input, err, cap, btn), result, section);
+  // 0.21.14: the manual's page: a Financial Year dropdown, its SEARCH, then one table a return type.
+  const openFySection = () => {
+    if (section.children.length) return;
+    const sel = h('select', { id: 'finyr' }, h('option', { value: '' }, 'Select'), ...fyOptions.map(([v, t]) => h('option', { value: v }, t)));
+    if (P.breakFy) Object.defineProperty(sel, 'options', { get() { throw new Error('the dropdown broke'); } });
+    const go = h('button', { class: 'btn srchbtn' }, 'SEARCH');
+    const tables = h('div', { id: 'fyTables' });
+    go.addEventListener('click', () => {
+      const g = String(input.value || '').trim().toUpperCase();
+      const fy = sel.value;
+      P.fySearches.push({ g, fy });
+      const x = new W.XMLHttpRequest();
+      x.open('POST', API_RET);
+      x.addEventListener('load', () => {
+        if (P.retNf[g]) return;
+        tables.clear();
+        const long = fy.replace(/^(\d{4})-(\d{2})$/, (m, a) => a + '-' + (+a + 1));
+        const all = (FILINGS[g] || []).filter((r) => r.fy === long);
+        for (const [title, re] of [['GSTR3B', /3B/], ['GSTR-1/IFF', /1|IFF/]]) {
+          tables.append(h('h4', {}, title), h('table', { class: 'table' }, h('thead', {}, h('tr', {}, ...['Financial Year', 'Tax Period', 'Date of filing', 'Status'].map((t) => h('th', {}, t)))),
+            h('tbody', {}, ...all.filter((r) => re.test(r.rtntype)).map((r) => h('tr', {}, ...[r.fy, r.taxp, r.dof, r.status].map((t) => h('td', {}, t)))))));
+        }
+      });
+      x.send(JSON.stringify({ gstin: g, fy }));
+    });
+    section.append(h('label', {}, 'Financial Year'), sel, go, tables);
+  };
   W.captchaBox = cap;
   const field = (label, value) => h('div', { class: 'col-sm-4' }, h('p', {}, h('strong', {}, label)), h('p', {}, value || ''));
   const renderTable = (g, fy) => {
@@ -324,7 +367,7 @@ function buildPage(href, W, nav) {
     ];
     if (t.cxdt) kids.push(field('Date of Cancellation', t.cxdt));
     const show = h('button', { id: 'filingTable' }, 'Show Filing Table');
-    show.addEventListener('click', () => askReturns(g, '2025-26'));
+    show.addEventListener('click', () => (P.fyForm ? openFySection() : askReturns(g, '2025-26')));
     kids.push(show);
     result.append(...kids);
   };
@@ -335,7 +378,11 @@ function buildPage(href, W, nav) {
     if (cap && !String(cap.value || '').trim()) { err.textContent = 'Enter valid Letters shown.'; err.hidden = false; return; }
     if (cap) cap.value = '';
     err.hidden = true;
+    // keepOpen: the filing part (dropdown, last tables) stays from GSTIN to GSTIN.
+    const kept = P.keepOpen ? result.querySelector('#filings') : null;
     result.clear();
+    if (kept) result.append(kept);
+    if (!P.keepOpen) section.clear();
     const x = new W.XMLHttpRequest();
     x.open('POST', API_TP);
     x.setRequestHeader('Content-Type', 'application/json');
@@ -757,6 +804,91 @@ d = await drive(WELCOME);
 fin = lastRun();
 ok(fin.status === 'stopped' && /could not open the portal's Search Taxpayer page/.test(fin.stop_reason) && /under maintenance/.test(fin.page_snapshot) && fin.page_url === ORIGIN + PUBLIC_PATH,
   'no search page: the run stopped, the page it ended on kept', fin);
+
+// ── 0.21.14: the filing table behind a Financial Year dropdown and its SEARCH ──
+const V8 = '27FFFFF6666F1Z6';
+const BOTH = { period: '04/2024', periods: ['04/2024', '04/2025'] };
+const fyNotes = (x) => ((x.payload && x.payload.fys) || []).map((y) => y.fy + ':' + y.note).join('|');
+const noV1 = (x) => !/11\/11\/2025|2025-11-11|20\/11\/2025|2025-11-20|2025-04-11/.test(JSON.stringify([x.filings, x.payload && x.payload.dom, x.payload && x.payload.filing_snap]));
+
+// 22. JSON answers: both FYs chosen and searched; the names normalised; both replayed after.
+reset({ fyForm: true });
+storage.gstk_active_job = job({ gstins: [V1, V8], ...BOTH });
+d = await drive(WELCOME);
+r = rows();
+ok(d.end === 'done' && r.length === 2 && r[0].status === 'ok' && r[0].legal_name === TP1.lgnm && r[0].filings.length === 3 && r[0].payload.sources.filings === 'json'
+  && P.fySearches.map((x) => x.fy).join() === '2025-26,2024-25' && fyNotes(r[0]) === '2025-26:read|2024-25:read' && r[0].payload.json.returns.length === 2,
+  'FY dropdown: each FY chosen, its SEARCH pressed, the rows of both kept, the FYs recorded', { row: r[0], s: P.fySearches });
+ok(presses(V1) === 1 && pageSearches(V1) === 1, 'FY dropdown: the GSTIN\'s own Search is not pressed again', P.presses);
+ok(r[1].payload.flow === 'replay' && r[1].filings.map((f) => f.rtntype).join() === 'GSTR1,GSTR1,GSTR3B' && portalCalls.filter((c) => c.url === API_RET).length === 2
+  && /^2025-26:read .*\|2024-25:read /.test(fyNotes(r[1])),
+  'FY dropdown: both FYs replayed for the next GSTIN and recorded; GSTR-1/IFF and IFF saved as GSTR1, GSTR-3B as GSTR3B', { f: r[1].filings, fys: r[1].payload.fys });
+
+// 23. The page only: the titled tables read; a filed-nothing supplier stores no rows.
+reset({ fyForm: true, domOnly: true });
+storage.gstk_active_job = job({ gstins: [V1, V8, V3], ...BOTH });
+d = await drive(WELCOME);
+r = rows();
+ok(r.length === 3 && r.every((x) => x.status === 'ok') && r[0].filings.length === 3 && r[0].payload.sources.filings === 'page'
+  && r[0].filings.some((f) => f.rtntype === 'GSTR3B' && f.taxp === 'October' && f.dof === '2025-11-20') && r[0].filings.some((f) => f.rtntype === 'GSTR1' && f.fy === '2024-2025')
+  && fyNotes(r[0]) === '2025-26:read from the page|2024-25:read from the page',
+  'FY dropdown, page only: one table a return type, named by its heading', { f: r[0].filings, fys: r[0].payload.fys });
+ok(r[1].filings.length === 3 && r[1].filings.every((f) => /^GSTR(1|3B)$/.test(f.rtntype)), 'FY dropdown, page only: the heading GSTR-1/IFF saved as GSTR1', r[1].filings);
+ok(r[2].filings === null && /an empty table/.test(r[2].payload.note) && !!r[2].payload.filing_snap && /finyr/.test(r[2].payload.filing_snap.html) && !/<tr/.test(r[2].payload.filing_snap.html),
+  'FY dropdown: empty tables store nothing, say so, and keep a snapshot without rows', r[2].payload);
+
+// 24. The dropdown and the last GSTIN's tables left on the page, and no answer for this one.
+for (const domOnly of [true, false]) {
+  reset({ fyForm: true, keepOpen: true, domOnly, retHold: { [V4]: true }, replay: 'waf' });
+  storage.gstk_active_job = job({ gstins: [V1, V4, V8] });
+  d = await drive(WELCOME);
+  r = rows();
+  ok(r.length === 3 && r.every((x) => x.status === 'ok') && r[0].filings.length === 2 && r[1].filings === null && noV1(r[1])
+    && /no table within 15 s of SEARCH \(a table on the page did not change/.test(r[1].payload.note) && P.fySearches.some((x) => x.g === V4),
+    'stale table (' + (domOnly ? 'page only' : 'JSON') + '): the last GSTIN\'s rows never stored for this one; its details are', { f: r[1] && r[1].filings, p: r[1] && r[1].payload });
+  ok(domOnly ? r[2].filings === null && /may be another GSTIN/.test(r[2].payload.note) : r[2].filings.length === 3 && noV1(r[2]),
+    'after an answer that never came (' + (domOnly ? 'page only: not stored while it may still land' : 'JSON naming the GSTIN: read') + ')', { f: r[2] && r[2].filings, n: r[2] && r[2].payload.note });
+}
+
+// 25. V1's answer lands late, during V4's: drawn on the page and copied, never V4's.
+reset({ fyForm: true, keepOpen: true, retHold: { [V1]: true, [V4]: true }, domOnly: false });
+P.releaseOn = { gstin: V4, url: API_TP };
+storage.gstk_active_job = job({ gstins: [V1, V4] });
+d = await drive(WELCOME);
+r = rows();
+ok(r.length === 2 && r.every((x) => x.status === 'ok') && r[0].filings === null && r[1].filings === null && noV1(r[1]) && r[1].legal_name === 'VENDOR ' + V4,
+  'late answer: the last GSTIN\'s filings never stored for this one', r.map((x) => [x.gstin, x.filings, x.payload.note]));
+
+// 26. A late "no records" to the last GSTIN's filing SEARCH is not this GSTIN's not_found.
+reset({ fyForm: true, retHold: { [V1]: true }, retNf: { [V1]: true } });
+P.releaseOn = { gstin: V4, url: API_TP };
+storage.gstk_active_job = job({ gstins: [V1, V4] });
+d = await drive(WELCOME);
+r = rows();
+ok(r.length === 2 && r[1].gstin === V4 && r[1].status === 'ok' && r[1].legal_name === 'VENDOR ' + V4, 'late "no records" of a filing search: the next GSTIN is still found', r.map((x) => [x.gstin, x.status, x.error]));
+
+// 27. An error in the filing part, and a page loaded again during it: the details are kept.
+reset({ fyForm: true, breakFy: true });
+storage.gstk_active_job = job({ gstins: [V1] });
+d = await drive(WELCOME);
+r = rows();
+ok(d.end === 'done' && r.length === 1 && r[0].status === 'ok' && r[0].legal_name === TP1.lgnm && r[0].filings === null && /^filing table: the dropdown broke/.test(r[0].payload.note),
+  'filing part throws: the ok row intact, the reason in its note', r[0]);
+reset({ fyForm: true });
+storage.gstk_active_job = job({ gstins: [V1], gs: { idx: 0, ok: 0, not_found: 0, error: 0, errorsInRow: 0, saveFails: 0, relogins: 0, cur: { gstin: V1, tries: 0, loads: 1, cleaned: false, paced: false, filingAsked: true } } });
+d = await drive(SEARCH);
+r = rows();
+ok(r.length === 1 && r[0].status === 'ok' && r[0].filings === null && P.fySearches.length === 0 && /loaded again while the filing table was asked for/.test(r[0].payload.note),
+  'page loaded again during the filing part: looked up again, the filing table left alone', r[0]);
+
+// 28. The page of before (its table at once): the last GSTIN's table left on it is not this one's either; names normalised.
+reset({ keepOpen: true, domOnly: true, retHold: { [V4]: true } });
+storage.gstk_active_job = job({ gstins: [V8, V1, V4] });
+d = await drive(WELCOME);
+r = rows();
+ok(r.length === 3 && r.every((x) => x.status === 'ok') && r[0].filings.map((f) => f.rtntype).join() === 'GSTR1,GSTR1,GSTR3B' && r[1].filings.length === 2 && r[2].filings === null && noV1(r[2])
+  && /may be another GSTIN's: not stored/.test(r[2].payload.note),
+  'table at once: names normalised; a table left by the last GSTIN is never stored', r.map((x) => [x.gstin, x.filings, x.payload.note]));
 
 console.log(fail ? '\n' + fail + ' FAILED' : '\nall passed');
 process.exit(fail ? 1 : 0);

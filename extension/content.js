@@ -9654,6 +9654,9 @@
   // result labels, "Show Filing Table", the FY dropdown, the "no records"
   // wording) follow the portal's public Search Taxpayer page; the logged-in page
   // is believed to share them. The rows' payload shows what the page held.
+  // 0.21.14 (29 Dec 2026): Show Filing Table opens a Financial Year dropdown with
+  // its own SEARCH (the portal's manual); each FY of the job is chosen and
+  // searched there (gsFilingsByFy). Not confirmed live.
   // Everything here is new and used only by this mode: no other job reaches it.
   // Functions, not consts: the dispatcher above runs before a const declared
   // down here is initialised (see the note at the top of this file).
@@ -9820,6 +9823,7 @@
       if (tp) continue; // a late answer about another GSTIN
       const f = gsFilings(j);
       if (f) { out.filings = gsMergeFilings(out.filings, f); out.filingCaps.push(c); continue; }
+      if (gsNamesOther(c, gstin)) continue; // 0.21.14: a late filing answer about another GSTIN is never this one's "no records"
       const words = gsWords(j);
       if ((c.status < 400 || /gstin|taxpayer|record|detail|uin/i.test(words)) && gsNfRe().test(words)) out.notFound = { cap: c, words };
     }
@@ -9958,7 +9962,7 @@
         const rt = g('rtntype');
         if (!rt || /return\s*type/i.test(rt)) continue;
         const dof = g('dof');
-        out.push({ rtntype: rt, fy: g('fy') || fyHint || null, taxp: g('taxp'), dof: gsDate(dof) || dof, status: g('status'), mof: g('mof') });
+        out.push({ rtntype: gsRtnName(rt), fy: g('fy') || fyHint || null, taxp: g('taxp'), dof: gsDate(dof) || dof, status: g('status'), mof: g('mof') });
       }
     }
     return found ? out : null;
@@ -9976,6 +9980,8 @@
     return out;
   }
   function gsFilingButton() {
+    const byId = $('#filingTable');
+    if (byId && /^(BUTTON|A|INPUT)$/.test(byId.tagName) && gsVisible(byId) && !/hide/i.test(gsText(byId))) return byId;
     return [...$$('button'), ...$$('a'), ...$$('input')].find((b) => gsVisible(b) && !/hide/i.test(gsText(b))
       && /show\s*filing\s*table|view\s*filing\s*table|filing\s*table|return\s*filing/i.test(b.tagName === 'INPUT' ? (b.value || '') : gsText(b))) || null;
   }
@@ -10055,7 +10061,9 @@
     const returns = (res.filingCaps || []).map((c) => gsTemplate(c, gstin)).filter(Boolean);
     const uniq = [];
     for (const r of returns) if (!uniq.some((x) => x.url === r.url && x.body === r.body)) uniq.push(r);
-    return details && uniq.length ? { details, returns: uniq.slice(0, 3) } : null;
+    if (res.noFast) return null; // 0.21.14: an FY was not read from the page's own JSON: a replay would leave it out for every GSTIN
+    const fys = (res.fyTried || []).filter((x) => x.note === 'read' || x.note === 'shown').map((x) => ({ fy: x.fy, note: 'read (the page\'s request sent again)' }));
+    return details && uniq.length ? { details, returns: uniq.slice(0, 3), fys } : null;
   }
 
   // The taxpayer object in a Search Taxpayer answer: the answer itself, or its
@@ -10073,6 +10081,15 @@
     }
     return null;
   }
+  // A return's name as saved: "GSTR-3B" is GSTR3B; "GSTR-1/IFF", "GSTR1 (IFF)" and
+  // "IFF" are GSTR1 (the portal's own words stay in the payload).
+  function gsRtnName(v) {
+    const s = gsStr(v);
+    if (!s) return null;
+    const t = s.toUpperCase().replace(/[\s\-_/().]/g, '');
+    if (/^(GSTR1)?(IFF)$|^IFFGSTR1$|^GSTR1$/.test(t)) return 'GSTR1';
+    return /^GSTR\d/.test(t) ? t : s;
+  }
   // The filing table: every object carrying rtntype, from filingStatus ([[...]]
   // per return type) or any array the answer holds. Null when none is there.
   function gsFilings(j) {
@@ -10084,7 +10101,7 @@
       if (typeof n !== 'object') return;
       if (n.rtntype != null || n.rtnType != null) {
         out.push({
-          rtntype: gsStr(n.rtntype != null ? n.rtntype : n.rtnType),
+          rtntype: gsRtnName(n.rtntype != null ? n.rtntype : n.rtnType),
           fy: gsStr(n.fy),
           taxp: gsStr(n.taxp),
           dof: gsDate(n.dof) || gsStr(n.dof),
@@ -10254,49 +10271,240 @@
       await sleep(C.pollMs);
     }
   }
+  // ── 0.21.14: the filing table asked by financial year ──
+  // The portal's manual (Search Taxpayer, 2.2.5 to 2.2.7): Show Filing Table only
+  // opens a Financial Year dropdown; the table comes after its own SEARCH button,
+  // one table a return type under its heading. Not confirmed live on the
+  // logged-in page. A page that shows its table at once is read as before.
+  function gsFyAnySelect() {
+    return $$('select').find((s) => gsVisible(s) && !s.disabled && [...(s.options || [])].some((o) => /^\s*(fy\s*)?20\d{2}\s*[-–/]\s*(20)?\d{2}\s*$/i.test(oneLine(o.textContent)))) || null;
+  }
+  // The SEARCH beside that dropdown: after it on the page, the nearest above it
+  // in the tree, never the GSTIN's own.
+  function gsFySearchButton(select, form) {
+    if (!select) return null;
+    const own = [form && form.btn, $('#lotsearch'), $('#filingTable')];
+    const order = $$('select, button, input');
+    const from = order.indexOf(select);
+    for (let box = select.parentElement, d = 0; box && d < 8; box = box.parentElement, d++) {
+      const hit = [...box.querySelectorAll('button, input')].find((b) => !own.includes(b) && gsVisible(b) && order.indexOf(b) > from
+        && (b.tagName === 'BUTTON' || /^(submit|button)$/i.test(String(b.type || ''))) && /^\s*(search|go)\s*$/i.test(b.tagName === 'INPUT' ? (b.value || '') : (b.textContent || '')));
+      if (hit) return hit;
+    }
+    return null;
+  }
+  // One table a return type, named by the heading above it ("GSTR3B", "GSTR-1/IFF"),
+  // with no Return Type column: Financial Year, Tax Period, Date of filing, Status.
+  function gsDomFilingsTitled(fyHint) {
+    const out = [];
+    let found = false;
+    let title = '';
+    for (const el of $$('h1, h2, h3, h4, h5, h6, table')) {
+      if (el.tagName !== 'TABLE') { if (gsVisible(el)) title = gsText(el); continue; }
+      const m = title.toUpperCase().match(/\b(GSTR|CMP|ITC)[\s-]*(\d{1,2}[A-Z]?)\b|\bIFF\b/);
+      title = ''; // a heading names only the table right after it
+      if (!m || !gsVisible(el)) continue;
+      let idx = null;
+      for (const tr of [...el.querySelectorAll('tr')]) {
+        const cells = [...tr.children].filter((c) => /^(TH|TD)$/.test(c.tagName || '')).map((c) => oneLine(c.textContent));
+        if (!idx) {
+          const at = (rx) => { const i = cells.findIndex((c) => rx.test(c)); return i < 0 ? null : i; };
+          const x = { fy: at(/financial\s*year|^fy$/i), taxp: at(/tax\s*period|^period$|return\s*period/i), dof: at(/date\s*of\s*filing|filing\s*date|filed\s*on/i), status: at(/^status$/i), mof: at(/mode/i) };
+          if (x.taxp != null && x.dof != null) { idx = x; found = true; }
+          continue;
+        }
+        const g = (k) => (idx[k] != null ? gsStr(cells[idx[k]]) : null);
+        if (cells.length < 3 || !g('taxp')) continue;
+        const dof = g('dof');
+        out.push({ rtntype: gsRtnName(m[1] ? m[1] + m[2] : 'IFF'), fy: g('fy') || fyHint || null, taxp: g('taxp'), dof: gsDate(dof) || dof, status: g('status'), mof: g('mof') });
+      }
+    }
+    return found ? out : null;
+  }
+  function gsReadFilings(fyHint) { return gsDomFilings(fyHint) || gsDomFilingsTitled(fyHint); }
+  // A copied request that names a GSTIN / UIN, and not this one.
+  function gsRequestIds(c) {
+    return (String(c.url || '') + ' ' + String(c.reqBody || '')).toUpperCase().split(/[^0-9A-Z]+/).filter((x) => /^\d{2}[0-9A-Z]{13}$/.test(x) && /[A-Z]{3}/.test(x));
+  }
+  function gsNamesOther(c, gstin) { const ids = gsRequestIds(c); return ids.length > 0 && !ids.includes(gstin); }
+  // A filing answer that never came (this page load): it may still land and be
+  // drawn during the next GSTIN, so for a minute only an answer to a request
+  // naming the GSTIN is taken. On the function: no const is set yet when this runs.
+  function gsFilingLate(gstin) {
+    const l = gsFilingLate.last;
+    return !!l && l.gstin !== gstin && Date.now() - l.at < 60000;
+  }
+  function gsFilingTimedOut(gstin) { gsFilingLate.last = { gstin, at: Date.now() }; }
+  // The copies made since a moment, less any whose request names another GSTIN.
+  function gsFilingCaptures(since, gstin) {
+    const late = gsFilingLate(gstin);
+    return gsFromCaptures(gsCaptured(since).filter((c) => !gsNamesOther(c, gstin) && (!late || gsRequestIds(c).includes(gstin))), gstin);
+  }
+  // Whether a table drawn since a moment can only be this GSTIN's.
+  function gsDomTrusted(since, gstin) { return !gsFilingLate(gstin) && !gsCaptured(since).some((c) => gsNamesOther(c, gstin)); }
+  function gsAddCaptures(res, c) {
+    const same = (x, y) => x.at === y.at && x.url === y.url && x.reqBody === y.reqBody;
+    for (const x of c.filingCaps) if (!res.filingCaps.some((y) => same(x, y))) res.filingCaps.push(x);
+    for (const x of c.refused) if (!res.refused.some((y) => y.url === x.url && y.status === x.status && y.kind === x.kind)) res.refused.push(x);
+  }
+  // Each FY of the job: chosen, SEARCH pressed, read. `stale`: the tables seen
+  // before this GSTIN's were asked, which are never taken for its own.
+  async function gsFilingsByFy(res, gstin, fys, form, stale) {
+    const C = gsConf();
+    const secs = Math.round(C.filingsMs / 1000);
+    const sigOf = (d) => JSON.stringify(d);
+    const seen = [stale, sigOf(gsReadFilings(null))];
+    let missed = false; // an earlier FY of this GSTIN is unanswered: it may land under this one
+    for (const fy of fys) {
+      const pick = await gsUntil(() => gsFySelect(fy), 900);
+      if (!pick) { res.fyTried.push({ fy, note: 'not offered' }); continue; }
+      res.noFast = true; // until read from the page's own JSON
+      const since = Date.now();
+      const words = gsMessages();
+      const chosen = await selectWhereOption(fy, { accept: (txt) => gsFyMatch(txt, fy), timeout: 3000 });
+      if (!chosen) { res.fyTried.push({ fy, note: 'could not be chosen' }); continue; }
+      await sleep(800);
+      const isFy = (f) => !!f.fy && gsFyMatch(f.fy, fy);
+      const json = () => {
+        const c = gsFilingCaptures(since, gstin);
+        // Rows of another FY only: the answer to an earlier choice.
+        return { ...c, hit: !!c.filings && (!c.filings.length ? !missed : c.filings.some((f) => isFy(f) || (!f.fy && !missed))) };
+      };
+      const drawn = () => {
+        const d = gsReadFilings(null);
+        return d && d.length && !seen.includes(sigOf(d)) && d.every((f) => (f.fy ? isFy(f) : !missed)) ? d : null;
+      };
+      const said = () => gsMessages().find((m) => !words.includes(m) && gsNfRe().test(m));
+      const go = gsFySearchButton(pick.select, form);
+      if (go && !json().hit) { try { go.click(); } catch (e) { /* read what shows */ } }
+      const answered = await gsUntil(() => { const c = json(); return c.hit || c.refused.length || drawn() || said(); }, C.filingsMs);
+      if (answered) await sleep(300); // the JSON and the drawing land a moment apart
+      const c = json();
+      const d = drawn();
+      const trusted = gsDomTrusted(since, gstin);
+      let note;
+      if (c.hit) {
+        res.filingsJson = gsMergeFilings(res.filingsJson, c.filings.filter((f) => f.fy || !missed).map((f) => (f.fy ? f : { ...f, fy })));
+        res.noFast = false;
+        note = 'read';
+      } else if (d && trusted) {
+        res.filingsDom = gsMergeFilings(res.filingsDom, d.map((f) => (f.fy ? f : { ...f, fy })));
+        note = 'read from the page';
+      } else if (d) note = 'a table showed, but it may be another GSTIN\'s: not stored';
+      else if (c.refused.length) note = 'refused';
+      else if (said()) note = 'the page said "' + String(said()).slice(0, 120) + '"';
+      else {
+        const now = gsReadFilings(null);
+        note = (go ? 'no table within ' + secs + ' s of SEARCH' : 'no SEARCH button beside the dropdown, and no table')
+          + (now && now.length ? ' (a table on the page did not change, or is another year\'s: not stored)' : now ? ' (an empty table)' : '');
+        missed = true;
+        gsFilingTimedOut(gstin);
+      }
+      gsAddCaptures(res, c);
+      seen.push(sigOf(gsReadFilings(null)));
+      res.fyTried.push(c.hit ? { fy, note } : { fy, note, seen: c.seen.slice(-5) });
+      if (!c.hit && c.refused.length) break; // never press on after a refusal
+    }
+    if (res.fyTried.some((x) => !/^(read|not offered)$/.test(x.note))) res.noFast = true;
+    if (!res.filingsJson && !res.filingsDom) res.filingsNote = 'Financial Year dropdown shown; ' + (res.fyTried.map((x) => x.fy + ': ' + x.note).join('; ') || 'no FY on the job');
+  }
+  // What the filing part of the page held when no table was read (short; the
+  // rows of any table are left out, they may be another GSTIN's).
+  function gsFilingSnap(btn) {
+    try {
+      const s = gsFyAnySelect();
+      const box = (s && s.closest && s.closest('form, .row')) || (s && s.parentElement) || (btn && btn.parentElement);
+      const html = box ? String(box.outerHTML || '').replace(/<table[\s\S]*?(<\/table>|$)/gi, '<table>…</table>').slice(0, 2500) : null;
+      return { button: btn ? { id: btn.id || null, tag: btn.tagName, text: gsText(btn).slice(0, 60) } : null, html };
+    } catch (e) { return null; }
+  }
   // The result is on the page: read it, then the filing table (per FY).
   async function gsAfterResult(job, gstin, fys, form, since, caps0) {
-    const C = gsConf();
     // Let the page finish drawing (its JSON may land a moment before the panel).
     await gsUntil(() => gsDomTaxpayer().cols.legal_name, 3000);
     const dom = gsDomTaxpayer();
     let caps = gsFromCaptures(gsCaptured(since), gstin);
     if (!caps.tp && caps0.tp) caps = { ...caps, tp: caps0.tp, tpCap: caps0.tpCap };
     const res = { kind: 'ok', flow: 'page', page: location.href, tp: caps.tp, tpCap: caps.tpCap, dom, filingsJson: null, filingsDom: null, filingCaps: [], refused: caps.refused, fyTried: [] };
+    // Only an addition: whatever goes wrong here, the registration details are kept.
+    try { await gsFilingPart(job, res, gstin, fys, form); }
+    catch (e) {
+      if (e && e.message === 'cancelled') throw e;
+      res.noFast = true;
+      res.filingsNote = 'filing table: ' + String((e && e.message) || e).slice(0, 200);
+    }
+    return res;
+  }
+  async function gsFilingPart(job, res, gstin, fys, form) {
+    const C = gsConf();
     const btn = gsFilingButton();
-    if (!btn) { res.filingsNote = 'no Show Filing Table button on the page'; return res; }
+    // Left open by the last GSTIN: a press might close it.
+    const openAlready = !!gsFySearchButton(gsFyAnySelect(), form);
+    if (!btn && !openAlready) { res.filingsNote = 'no Show Filing Table button on the page'; return; }
+    // A press that takes the tab away ends this script before the row is saved:
+    // the next load looks the GSTIN up again and leaves the filing table alone.
+    const cur = job && job.gs && job.gs.cur && job.gs.cur.gstin === gstin ? job.gs.cur : null;
+    if (cur && cur.filingAsked) { res.noFast = true; res.filingsNote = 'the page was loaded again while the filing table was asked for: not asked again'; return; }
+    if (cur) { cur.filingAsked = true; await setJob(job); }
+    const stale = JSON.stringify(gsReadFilings(null)); // drawn before this GSTIN's was asked for
+    if (openAlready) {
+      await gsFilingsByFy(res, gstin, fys, form, stale);
+      if (!res.filingsJson && !res.filingsDom) res.filingsSnap = gsFilingSnap(btn);
+      return;
+    }
+    const before = gsFyAnySelect();
+    // The dropdown the press opened (one there already, with no SEARCH beside it, is not that).
+    const opened = () => { const s = gsFyAnySelect(); return !!s && (s !== before || !!gsFySearchButton(s, form)); };
     const sinceF = Date.now();
     try { btn.click(); } catch (e) { /* read what shows */ }
-    const shown = await gsUntil(() => gsDomFilings() || gsFromCaptures(gsCaptured(sinceF), gstin).filings, C.filingsMs);
+    // The table drawn since: not the last GSTIN's, and not the empty frame above a SEARCH not yet pressed.
+    const fresh = (fyHint) => {
+      const now = gsReadFilings(null);
+      if (!now || JSON.stringify(now) === stale || !gsDomTrusted(sinceF, gstin)) return null;
+      if (!now.length && gsFySearchButton(gsFyAnySelect(), form)) return null;
+      return gsReadFilings(fyHint);
+    };
+    const table = () => fresh(null) || gsFilingCaptures(sinceF, gstin).filings;
+    let shown = await gsUntil(() => table() || opened(), C.filingsMs);
+    if (shown && !table()) shown = await gsUntil(table, 1500); // a page that asks by itself
+    if (!shown && opened()) {
+      await gsFilingsByFy(res, gstin, fys, form, stale);
+      if (!res.filingsJson && !res.filingsDom) res.filingsSnap = gsFilingSnap(btn);
+      return;
+    }
     const collect = (from, fyHint) => {
-      const c = gsFromCaptures(gsCaptured(from), gstin);
+      const c = gsFilingCaptures(from, gstin);
       if (c.filings) res.filingsJson = gsMergeFilings(res.filingsJson, c.filings);
-      const same = (x, y) => x.at === y.at && x.url === y.url && x.reqBody === y.reqBody;
-      for (const x of c.filingCaps) if (!res.filingCaps.some((y) => same(x, y))) res.filingCaps.push(x);
-      for (const x of c.refused) if (!res.refused.some((y) => y.url === x.url && y.status === x.status && y.kind === x.kind)) res.refused.push(x);
-      const d = gsDomFilings(fyHint);
+      gsAddCaptures(res, c);
+      const d = fresh(fyHint);
       if (d) res.filingsDom = gsMergeFilings(res.filingsDom, d);
     };
-    if (!shown) { res.filingsNote = 'Show Filing Table pressed; no table within ' + Math.round(C.filingsMs / 1000) + ' s'; collect(sinceF, null); return res; }
+    if (!shown) {
+      gsFilingTimedOut(gstin);
+      res.filingsNote = 'Show Filing Table pressed; no table within ' + Math.round(C.filingsMs / 1000) + ' s' + (gsReadFilings(null) ? ' (the table on the page may be another GSTIN\'s: not stored)' : '');
+      res.filingsSnap = gsFilingSnap(btn);
+      collect(sinceF, null);
+      return;
+    }
     collect(sinceF, null);
     // Each FY of the job that the page's FY dropdown offers.
     for (const fy of fys) {
       const pick = gsFySelect(fy);
       if (!pick) { res.fyTried.push({ fy, note: 'not offered' }); continue; }
       if (pick.select.selectedIndex === pick.option.index) { res.fyTried.push({ fy, note: 'shown' }); collect(sinceF, fy); continue; }
-      const sig = JSON.stringify(gsDomFilings());
+      const sig = JSON.stringify(gsReadFilings());
       const sinceY = Date.now();
       await selectWhereOption(fy, { accept: (txt) => gsFyMatch(txt, fy), timeout: 3000 });
       // A Search / Go for the table, when the page has one (never the GSTIN's own Search).
       await sleep(600);
-      const go = [...$$('button'), ...$$('input')].find((b) => b !== form.btn && b !== btn && gsVisible(b)
+      const go = gsFySearchButton(pick.select, form) || [...$$('button'), ...$$('input')].find((b) => b !== form.btn && b !== btn && gsVisible(b)
         && /^\s*(search|go|view|show|submit)\s*$/i.test(b.tagName === 'INPUT' ? (b.value || '') : (b.textContent || '')));
-      if (go && JSON.stringify(gsDomFilings()) === sig) { try { go.click(); } catch (e) { /* noop */ } }
-      const changed = await gsUntil(() => JSON.stringify(gsDomFilings()) !== sig || gsFromCaptures(gsCaptured(sinceY), gstin).filings, C.filingsMs);
+      if (go && JSON.stringify(gsReadFilings()) === sig) { try { go.click(); } catch (e) { /* noop */ } }
+      const changed = await gsUntil(() => JSON.stringify(gsReadFilings()) !== sig || gsFilingCaptures(sinceY, gstin).filings, C.filingsMs);
       res.fyTried.push({ fy, note: changed ? 'read' : 'no change within ' + Math.round(C.filingsMs / 1000) + ' s' });
+      if (!changed) { gsFilingTimedOut(gstin); gsAddCaptures(res, gsFilingCaptures(sinceY, gstin)); continue; } // the table is still the other year's
       collect(sinceY, fy);
     }
-    return res;
   }
   // An ok row: the JSON's columns first, the page's where the JSON has none.
   function gsOkRow(job, cur, gstin, res) {
@@ -10318,6 +10526,7 @@
       replayOff: res.replayOff || undefined,
       fys: res.fyTried && res.fyTried.length ? res.fyTried : undefined,
       note: res.filingsNote || undefined,
+      filing_snap: res.filingsSnap || undefined,
     };
     const row = gsRow(job, cur, gstin, 'ok', null, res.tp || null, filings, payload);
     for (const k of ['legal_name', 'trade_name', 'reg_status', 'reg_date', 'cancel_date', 'cancel_reason', 'taxpayer_type', 'constitution',
@@ -10499,7 +10708,7 @@
         res = { kind: 'error', reason: gs.cur.firstTry ? gs.cur.firstTry.reason : (gs.cur.lastReason || 'the lookup failed'), page: location.href, snap: gs.cur.publicSnap || gsSnapshot() };
       } else if (gs.fast && !gs.fastOff && !onPublic) {
         const f = await gsFastLookup(gs.fast, gstin);
-        if (f.ok) res = f.kind === 'ok' ? { kind: 'ok', flow: 'replay', tp: f.tp, filingsJson: f.filings, tried: f.tried, page: location.href } : { kind: 'not_found', flow: 'replay', message: f.message, tried: f.tried };
+        if (f.ok) res = f.kind === 'ok' ? { kind: 'ok', flow: 'replay', tp: f.tp, filingsJson: f.filings, fyTried: gs.fast.fys, tried: f.tried, page: location.href } : { kind: 'not_found', flow: 'replay', message: f.message, tried: f.tried };
         else { gs.fastOff = f.reason; replayOff = { reason: f.reason, tried: f.tried }; }
       }
       if (!res) res = await gsUiLookup(job, gs, gstin, fys, where);

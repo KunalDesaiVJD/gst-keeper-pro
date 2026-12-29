@@ -1,48 +1,92 @@
 // Reports Hub: Vendor GSTIN Risk Report. One client, one FY: every supplier
-// GSTIN with its registration, filing, e-invoice and ITC risk, a management
-// summary and the three action lists, laid out for the Big4 Excel / PDF
-// (src/lib/reportExport). Reads only (src/lib/vendorRisk/load.ts); the engine
-// is src/lib/vendorRisk/engine.ts. Positions: docs/VENDOR_GSTIN_RISK.md.
+// GSTIN with the conclusion the evidence reaches (Act now, Your decision, Pull
+// needed, Monitor, Cleared), the work lists grouped by question, how each
+// vendor was checked, and the invoices to open, laid out for the Big4 Excel /
+// PDF (src/lib/reportExport). Reads only (src/lib/vendorRisk/load.ts); the
+// engine is src/lib/vendorRisk/engine.ts. Positions: docs/VENDOR_GSTIN_RISK.md.
 import { fyOfPeriod } from '@/lib/reply/periods';
-import { assessVendors, COLUMNS, dmy, dmyTime, rupees, type VendorCoverage, type VendorRiskResult, type VendorRow } from '@/lib/vendorRisk/engine';
+import { assessVendors, COLUMNS, LATER_NOTE, dmy, dmyTime, rupees, type Finding, type VendorCoverage, type VendorRiskResult, type VendorRow } from '@/lib/vendorRisk/engine';
 import { loadVendorRiskInput } from '@/lib/vendorRisk/load';
 import { EINVOICE_ERAS, IRP_30_DAY_RULE } from '@/lib/vendorRisk/einvoice';
-import { BAND_LABEL, BAND_ORDER, FINDINGS, LIMITATIONS, PRACTICAL, type RiskBand } from '@/lib/vendorRisk/rules';
-import type { ReportSheet, ReportTable, RowTone } from './allClientsReports';
+import { CHECKS, CONCLUSION_MEANING, CONCLUSION_ORDER, FINDINGS, LIMITATIONS, PRACTICAL, type Conclusion, type FindingCode } from '@/lib/vendorRisk/rules';
+import type { ReportSheet, ReportTable, RowKind, RowTone } from './allClientsReports';
 
-const TONE: Record<RiskBand, RowTone> = { Critical: 'bad', High: 'bad', Medium: 'warn', Low: 'good', 'No Data': 'muted' };
-const RISK_COL = COLUMNS.indexOf('ITC Risk Category');
+const TONE: Record<Conclusion, RowTone> = { 'Act now': 'bad', 'Your decision': 'warn', 'Pull needed': 'info', Monitor: 'muted', Cleared: 'good' };
+const CONCLUSION_COL = COLUMNS.indexOf('Conclusion');
 const fileSafe = (s: string) => s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+/** Whole rupees, short enough for a tile. */
+const inr = (n: number) => `ITC ₹${Math.round(n).toLocaleString('en-IN')}`;
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const nVendors = (n: number) => `${n} vendor${n === 1 ? '' : 's'}`;
 
-/** The PDF prints these (the Excel has all 26). */
-const PDF_COLUMNS = [
-  'Vendor Name', 'GSTIN', 'GST Registration Status', 'Composition Scheme (Yes/No)', 'E-Invoice Risk (Yes/No)', 'GSTR-3B Filing Status',
-  'GSTR-2B Availability/Matching Status', 'ITC Eligibility Status', 'ITC Risk Category', 'Reason for ITC Risk', 'Recommended Corrective Action',
-].map((h) => COLUMNS.indexOf(h as (typeof COLUMNS)[number]));
+/** The PDF prints these (the Excel has all 29). */
+const PDF_COLUMNS = ['Vendor Name', 'GSTIN', 'Conclusion', 'ITC for the Year', 'ITC in Question', 'What Was Found', 'What to Do', 'What the Checks Settled']
+  .map((h) => COLUMNS.indexOf(h as (typeof COLUMNS)[number]));
 
 const WIDTHS: Record<string, number> = {
-  'Vendor Name': 30, GSTIN: 17, State: 16, 'Reason for ITC Risk': 60, 'Recommended Corrective Action': 60,
+  'Vendor Name': 30, GSTIN: 17, Conclusion: 14, 'ITC for the Year': 16, 'ITC in Question': 16, 'What Was Found': 64, 'What to Do': 64, 'What the Checks Settled': 64, State: 16,
   'Relevant GST Section/Rule/Notification': 36, 'GSTR-2B Availability/Matching Status': 40, 'ITC Eligibility Status': 36,
-  'GSTR-1 Filing Status': 34, 'GSTR-3B Filing Status': 34, 'Data Source': 40, Remarks: 40, 'E-Invoice Enablement Status': 28,
+  'GSTR-1 Filing Status': 34, 'GSTR-3B Filing Status': 34, 'Data Source': 40, Remarks: 40, 'E-Invoice Applicable (Yes/No)': 44, 'E-Invoice Enablement Status': 36, 'Invoices without IRN': 24,
 };
 
-type Lists = { immediate: (string | number)[][]; clarify: (string | number)[][]; hold: (string | number)[][] };
-
-function actionLists(rows: VendorRow[]): Lists {
-  const out: Lists = { immediate: [], clarify: [], hold: [] };
-  for (const r of rows) {
-    for (const f of r.findings) {
-      const rule = FINDINGS[f.code];
-      const risk = r.cells['ITC Risk Category'];
-      const src = f.source && f.source !== '-' ? f.source : '';
-      if (rule.lists.includes('immediate')) out.immediate.push([r.name, r.gstin, risk, `${rule.label}: ${f.detail}`, rule.provision, rule.action, src]);
-      if (rule.lists.includes('clarify')) out.clarify.push([r.name, r.gstin, risk, `${rule.label}: ${f.detail}`, rule.action, src]);
-      if (rule.lists.includes('hold')) {
-        out.hold.push([r.name, r.gstin, risk, `Hold the ITC claim (and the tax portion of the payment) pending verification: ${rule.label.toLowerCase()}`, r.itc, rule.provision, src]);
-      }
+/**
+ * One work list: the findings at a level, grouped by the question they ask
+ * (the largest group first, each vendor once in a group), so that a person
+ * reads the question once and then goes down the vendors.
+ */
+function workList(rows: VendorRow[], level: Exclude<Conclusion, 'Cleared'>, title: string, notes: string[], empty: string, pdf: boolean): ReportSheet {
+  const groups = new Map<FindingCode, { r: VendorRow; f: Finding }[]>();
+  for (const r of rows) for (const f of r.findings) if (f.level === level) groups.set(f.code, [...(groups.get(f.code) ?? []), { r, f }]);
+  const sum = (xs: { f: Finding }[]) => r2(xs.reduce((s, x) => s + x.f.tax, 0));
+  const headers = ['Vendor Name', 'GSTIN', 'What Was Found', 'ITC in Question', 'What to Do', 'Provision', 'Source'];
+  const out: (string | number)[][] = [];
+  const kinds: RowKind[] = [];
+  const tones: (RowTone | null)[] = [];
+  for (const [code, xs] of [...groups].sort((a, b) => sum(b[1]) - sum(a[1]))) {
+    out.push([`${FINDINGS[code].label}: ${nVendors(xs.length)}, ITC ${rupees(sum(xs))}`, '', '', '', '', '', '']);
+    kinds.push('section'); tones.push(null);
+    for (const { r, f } of xs.sort((a, b) => b.f.tax - a.f.tax)) {
+      out.push([r.name, r.gstin, f.detail, f.tax, f.action, FINDINGS[code].provision.replace('(data)', '—'), f.source && f.source !== '-' ? f.source : '—']);
+      kinds.push('data'); tones.push(TONE[level]);
     }
   }
-  return out;
+  if (!out.length) { out.push([empty, '', '', '', '', '', '']); kinds.push('data'); tones.push('good'); }
+  return { name: level, title, headers, rows: out, rowKinds: kinds, rowTones: tones, toneColumn: 0, columnWidths: [30, 17, 62, 16, 62, 34, 34], freezeColumns: 2, notes, pdfColumns: [0, 1, 2, 3, 4], pdf };
+}
+
+/** Every vendor against the seven checks, each with its evidence: why it was cleared, or what stopped it. */
+function checksSheet(rows: VendorRow[]): ReportSheet {
+  return {
+    name: 'How each was checked', title: 'How each vendor was checked',
+    headers: ['Vendor Name', 'GSTIN', 'Conclusion', ...CHECKS],
+    rows: rows.map((r) => [r.name, r.gstin, r.conclusion, ...r.checks.map((c) => `${c.outcome === 'Cleared' ? '' : `${c.outcome}. `}${c.text.charAt(0).toUpperCase()}${c.text.slice(1)}`)]),
+    rowTones: rows.map((r) => TONE[r.conclusion]), toneColumn: 2, freezeColumns: 2, columnWidths: [30, 17, 14, 36, 40, 34, 34, 46, 46, 46], pdf: false,
+    notes: ['A check with no word in front of it passed on the evidence written there. The others open with their conclusion.'],
+  };
+}
+
+/** The invoices and bills the Act now and Your decision points turn on: those to open first, then those behind them. */
+function documentsSheet(rows: VendorRow[]): ReportSheet {
+  const all = rows.flatMap((r) => r.toCheck.filter((d) => d.level === 'Act now' || d.level === 'Your decision').map((d) => ({ r, d })));
+  const first = all.filter((x) => x.d.note !== LATER_NOTE);
+  const later = all.filter((x) => x.d.note === LATER_NOTE);
+  const headers = ['Vendor Name', 'GSTIN', 'Conclusion', 'Point', 'Number', 'Date', 'Tax Amount', 'What to Look For'];
+  const heading = (t: string): (string | number)[] => [t, '', '', '', '', '', '', ''];
+  const line = ({ r, d }: (typeof all)[number]) => [r.name, r.gstin, d.level, FINDINGS[d.code].label, d.number || '(no number)', dmy(d.date) || '—', d.tax, d.note];
+  const kinds: RowKind[] = []; const tones: (RowTone | null)[] = []; const out: (string | number)[][] = [];
+  const put = (title: string, xs: typeof all) => {
+    if (!xs.length) return;
+    out.push(heading(`${title}: ${xs.length}`)); kinds.push('section'); tones.push(null);
+    for (const x of xs) { out.push(line(x)); kinds.push('data'); tones.push(TONE[x.d.level]); }
+  };
+  put('Open these first', first);
+  put('Only if the first ones of the vendor carry no IRN', later);
+  if (!out.length) { out.push(heading('No invoice has to be opened.')); kinds.push('data'); tones.push('good'); }
+  return {
+    name: 'Invoices to open', title: 'Invoices and bills to open', headers, rows: out, rowKinds: kinds, rowTones: tones,
+    toneColumn: 2, freezeColumns: 2, columnWidths: [30, 17, 14, 40, 22, 13, 16, 60], pdf: false,
+    notes: ['For the IRN check, at most five of a vendor\'s largest invoices are asked for at first: if they carry an IRN, the vendor issues e-invoices and the rest need not be opened.'],
+  };
 }
 
 const sheet = (name: string, title: string, headers: string[], rows: (string | number)[][], columnWidths: number[], notes: string[], empty: string): ReportSheet => ({
@@ -67,7 +111,7 @@ export function coverageSheet(c: VendorCoverage, fy: string): ReportSheet {
     ['With e-invoice evidence', c.einvoice, n, 'The portal flag or turnover slab, or an IRN on a document'],
     ['Looked up on the portal', c.lookedUpPortal, n, ''],
     ['From the uploaded lookup sheet', c.lookedUpUpload, n, ''],
-    ['Last lookup failed, no answer since', c.lookupFailed, n, 'Re-pull missing asks these first; each row names the failure'],
+    ['Last lookup failed, no answer since', c.lookupFailed, n, 'Pull asks these first; each row names the failure'],
     ['No lookup at all', c.notLookedUp, n, 'Each row says why in its cells ("Not retrieved — …")'],
     [`Statements of FY ${fy}`, '', '', ''],
     ['GSTR-2A months pulled', c.months2A.pulled.length, c.months2A.due.length, c.months2A.missing.length ? `Not pulled: ${months(c.months2A.missing)}. Pull fetches them first.` : 'Every month due is pulled'],
@@ -97,27 +141,28 @@ export function coverageSheet(c: VendorCoverage, fy: string): ReportSheet {
   };
 }
 
-const EINV_TONE = (r: VendorRow): RowTone => (r.einvRisk === 'Yes' || r.einvNotEnabled ? 'bad'
-  : r.einv.applicability === 'verify' || r.einv.watch ? 'warn' : r.einv.applicability === 'exempt' || r.einv.applicability === 'not_required' ? 'muted' : 'good');
+const EINV_TONE = (r: VendorRow): RowTone => {
+  const f = r.findings.find((x) => FINDINGS[x.code].check === 'E-invoice');
+  return f ? TONE[f.level] : r.einv.applicability === 'required' ? 'good' : 'muted';
+};
 
 /** The E-Invoice Assessment sheet: one row per vendor GSTIN. */
 export function einvoiceSheet(res: VendorRiskResult): ReportSheet {
   const headers = ['Vendor Name', 'GSTIN', 'Applicability', 'Basis', 'Liable From', 'Threshold in Force', 'IRP Enablement (checked on)', 'Exemption',
-    'Approaching / Next FY', 'Documents without IRN (tax)', 'Tax at Risk', 'Recommended Action', 'Source'];
-  const order = [...res.rows].sort((a, b) => b.einv.atRiskTax - a.einv.atRiskTax || +b.einvNotEnabled - +a.einvNotEnabled || a.name.localeCompare(b.name));
+    'Approaching / Next FY', 'Invoices without IRN (tax)', 'Tax on Them', 'What to Do', 'Source'];
+  const order = [...res.rows].sort((a, b) => b.einv.atRiskTax - a.einv.atRiskTax || +b.einv.notEnabled - +a.einv.notEnabled || a.name.localeCompare(b.name));
   const rows = order.map((r) => {
     const e = r.einv;
-    const actions = [...new Set(e.findings.map((f) => FINDINGS[f.code].action))];
+    const actions = r.findings.filter((f) => FINDINGS[f.code].check === 'E-invoice').map((f) => f.action);
     return [
       r.name, r.gstin, e.applicabilityText, e.basis || '—', e.liableFromText || '—', e.eraText, e.irp.text, e.exemptionText, e.watchText,
-      e.atRiskText, e.atRiskTax, actions.length ? actions.map((a, i) => (actions.length > 1 ? `${i + 1}. ${a}` : a)).join(' ') : 'None: keep the routine checks.',
+      e.atRiskText, e.atRiskTax, actions.join(' ') || 'Nothing',
       [e.basisSource, e.irp.source].filter(Boolean).join('; ') || '—',
     ];
   });
   return {
-    name: 'E-Invoice Assessment', title: 'E-Invoice Eligibility & ITC Risk Assessment', headers, rows,
+    name: 'E-Invoice Assessment', title: 'E-invoice assessment', pdf: false, headers, rows,
     columnWidths: [30, 17, 30, 60, 30, 40, 44, 44, 40, 24, 14, 60, 40], rowTones: order.map(EINV_TONE), toneColumn: 2, freezeColumns: 2,
-    pdfColumns: [0, 1, 2, 4, 6, 9, 11],
     notes: [
       'E-invoicing applies to an invoice dated D when the supplier\'s aggregate turnover in ANY preceding FY from 2017-18 exceeded the limit in force on D (rule 48(4)): '
         + EINVOICE_ERAS.map((x) => `above ${x.limitText} from ${dmy(x.from)} (${x.notification})`).join('; ') + '.',
@@ -131,52 +176,50 @@ export function einvoiceSheet(res: VendorRiskResult): ReportSheet {
 }
 
 export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: string; gstin: string | null }; fy: string; today: string }): ReportTable {
-  const { rows } = res;
-  const table = rows.map((r) => COLUMNS.map((c) => r.cells[c]));
-  const lists = actionLists(rows);
-  const listSheets: ReportSheet[] = [
-    sheet('Immediate action', 'Immediate action', ['Vendor Name', 'GSTIN', 'ITC Risk Category', 'Finding', 'Provision', 'Action', 'Source'],
-      lists.immediate, [30, 17, 22, 60, 36, 60, 34], ['Critical findings and confirmed reversals: act before the next GSTR-3B.'], 'No vendor needs immediate action.'),
-    sheet('Obtain clarification', 'Obtain clarification / documents', ['Vendor Name', 'GSTIN', 'ITC Risk Category', 'Point to clarify', 'What to obtain or do', 'Source'],
-      lists.clarify, [30, 17, 22, 60, 60, 34], ['Ask the vendor for the document or explanation named; a point here is not a finding of non-compliance.'], 'Nothing to clarify.'),
-    sheet('Hold before ITC', 'Hold before payment / ITC claim', ['Vendor Name', 'GSTIN', 'ITC Risk Category', 'Hold', 'ITC involved (FY)', 'Provision', 'Source'],
-      lists.hold, [30, 17, 22, 60, 16, 40, 34],
-      ['Listed only where a provision supports withholding the ITC: hold pending verification, then release once the point is cleared.',
-        'Withholding the tax portion of a payment is a commercial step; the 180-day payment condition (s.16(2), second proviso) still runs.'],
-      'Nothing to hold.'),
+  const { rows, counts } = res;
+  const cov = res.coverage;
+  const run = cov.run;
+  const at = (c: Conclusion) => rows.filter((r) => r.conclusion === c);
+  const question = (c: Conclusion) => r2(at(c).reduce((s, r) => s + r.inQuestion, 0));
+  const itcOf = (xs: VendorRow[]) => r2(xs.reduce((s, r) => s + r.itc, 0));
+
+  const extraSheets: ReportSheet[] = [
+    workList(rows, 'Act now', 'Act now: the evidence is in hand', ['The step and the amount are named on each row. The amount is the ITC involved, not what was claimed or already reversed: compare it with the GSTR-3B first.'], 'Nothing to act on now.', true),
+    workList(rows, 'Your decision', 'Your decision: one question each, grouped by question', ['The app looked for the answer in everything it holds (2A, 2B, Import 2B, the books, later months, the portal lookup) and could not settle these. A vendor can stand under more than one question.'], 'No question is left for you.', true),
+    workList(rows, 'Pull needed', 'Pull needed: data the app can fetch', ['Run Pull on this report. This is missing data, not a finding against the vendor, and nothing has to be asked of anyone.'], 'No data has to be pulled.', false),
+    documentsSheet(rows),
+    checksSheet(rows),
+    workList(rows, 'Monitor', 'Monitor: known and small, or no longer open to action', ['No work is asked. Listed so that nothing found is left out.'], 'Nothing to monitor.', false),
     einvoiceSheet(res),
-    coverageSheet(res.coverage, info.fy),
+    coverageSheet(cov, info.fy),
     sheet('Recommendations', 'Practical recommendations and limitations', ['Kind', 'Point'],
       [...PRACTICAL.map((p) => ['Recommendation', p]), ...LIMITATIONS.map((l) => ['Limitation', l]), ...res.notes.map((n) => ['This report', n])],
       [18, 120], [], 'None.'),
   ];
 
-  const summaryRows: (string | number)[][] = res.summary.map((s) => [s.label, s.count, s.itc ?? '', s.note]);
-  summaryRows.push(['By risk band', '', '', '']);
-  for (const b of BAND_ORDER) {
-    const xs = rows.filter((r) => r.band === b);
-    summaryRows.push([BAND_LABEL[b], xs.length, Math.round(xs.reduce((s, r) => s + r.itc, 0) * 100) / 100, b === 'No Data' ? 'Run Pull (Search Taxpayer); never read as non-compliance' : '']);
-  }
-  const summaryKinds = summaryRows.map((r) => (r[0] === 'By risk band' ? 'section' as const : 'data' as const));
-  const summaryTones = summaryRows.map((r) => {
-    const b = BAND_ORDER.find((x) => BAND_LABEL[x] === r[0]);
-    return b ? TONE[b] : null;
-  });
+  // Management summary: the conclusions first, then what was found, by type.
+  const summaryRows: (string | number)[][] = CONCLUSION_ORDER.map((c) => [c, counts[c], itcOf(at(c)), c === 'Cleared' ? 0 : question(c), CONCLUSION_MEANING[c]]);
+  summaryRows.push(['All vendor GSTINs', rows.length, itcOf(rows), r2(CONCLUSION_ORDER.reduce((s, c) => s + question(c), 0)), '']);
+  summaryRows.push(['What was found', '', '', '', '']);
+  for (const s of res.summary) summaryRows.push([s.label, s.count, '', s.itc ?? 0, s.note]);
+  const summaryKinds: RowKind[] = summaryRows.map((r) => (r[0] === 'What was found' ? 'section' : r[0] === 'All vendor GSTINs' ? 'total' : 'data'));
+  const summaryTones = summaryRows.map((r, i) => (i < CONCLUSION_ORDER.length ? TONE[CONCLUSION_ORDER[i]] : null));
 
-  const lookedUp = rows.filter((r) => r.lookedUp).length;
-  const cov = res.coverage;
-  const run = cov.run;
   const alerts: { tone: RowTone; text: string }[] = [];
+  const todo = counts['Act now'] + counts['Your decision'];
+  alerts.push({
+    tone: counts['Act now'] ? 'bad' : todo ? 'warn' : 'good',
+    text: todo
+      ? `${todo} of ${rows.length} vendors need a person: ${counts['Act now']} to act on now (ITC ${rupees(question('Act now'))}), ${counts['Your decision']} with one question left (ITC ${rupees(question('Your decision'))}). The other ${rows.length - todo} need nothing from you${counts['Pull needed'] ? ` (${counts['Pull needed']} need a Pull)` : ''}.`
+      : `None of the ${rows.length} vendors needs a person${counts['Pull needed'] ? `; ${counts['Pull needed']} need a Pull` : ''}.`,
+  });
   if (run && RUN_BAD.includes(run.shown)) alerts.push({ tone: 'bad', text: `Latest vendor lookup ${run.shown}. ${run.words}` });
-  else if (run) alerts.push({ tone: run.shown === 'done' ? 'good' : 'info', text: `Latest vendor lookup: ${run.words}` });
-  if (cov.notLookedUp) {
-    alerts.push({ tone: 'warn', text: `${cov.notLookedUp} of ${cov.vendors} vendor GSTINs have no lookup${cov.lookupFailed ? ` (${cov.lookupFailed} whose last lookup failed)` : ''}: their cells say "Not retrieved" and why. Re-pull missing asks only those; when the portal will not answer, upload a vendor lookup sheet.` });
-  }
-  if (cov.months2A.missing.length) alerts.push({ tone: 'warn', text: `GSTR-2A not pulled for ${months(cov.months2A.missing)}: supplier filing flags and cancellation dates come from it. Pull fetches it first.` });
-  if (cov.einvRun && RUN_BAD.includes(cov.einvRun.shown)) alerts.push({ tone: 'bad', text: `Latest IRP e-invoice check ${cov.einvRun.shown}. ${cov.einvRun.words}` });
-  const einvBad = rows.filter((r) => r.einvRisk === 'Yes' || r.einvNotEnabled);
-  if (einvBad.length) alerts.push({ tone: 'bad', text: `${einvBad.length} vendor GSTIN${einvBad.length === 1 ? '' : 's'} liable for e-invoicing with documents at risk or not enabled: tax ${rupees(rows.reduce((s, r) => s + r.einv.atRiskTax, 0))} on documents without an IRN (rule 48(5)). See E-Invoice Assessment.` });
+  if (res.pullGstins.length) alerts.push({ tone: 'info', text: `A Pull (Search Taxpayer) of ${res.pullGstins.length} GSTIN${res.pullGstins.length === 1 ? '' : 's'} would settle the points still open for want of data. Pull only what is needed asks just those.` });
+  if (cov.months2A.missing.length) alerts.push({ tone: 'warn', text: `GSTR-2A not pulled for ${months(cov.months2A.missing)}: vendors' filing and cancellation dates come from it. Pull fetches it first.` });
   if (cov.months2B.missing.length) alerts.push({ tone: 'warn', text: `GSTR-2B not pulled for ${months(cov.months2B.missing)}. Pull fetches it first.` });
+  if (cov.einvRun && RUN_BAD.includes(cov.einvRun.shown)) alerts.push({ tone: 'bad', text: `Latest IRP e-invoice check ${cov.einvRun.shown}. ${cov.einvRun.words}` });
+
+  const tone = (covered: number, of: number): RowTone => (covered < of ? 'warn' : 'good');
   return {
     title: 'Vendor GSTIN Risk Report',
     subtitle: `Client: ${info.client.name} | GSTIN: ${info.client.gstin || '—'} | FY ${info.fy} | As on: ${dmy(info.today)}`,
@@ -189,51 +232,47 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
       { label: 'Latest lookup run', value: run ? `${run.shown}, ${dmyTime(run.run.requestedAt)}` : 'none recorded' },
     ],
     kpis: [
-      { label: 'Vendor GSTINs', value: rows.length },
-      ...BAND_ORDER.map((b) => ({ label: BAND_LABEL[b], value: res.bands[b], tone: TONE[b] })),
-      { label: 'ITC at Critical / High', value: rupees(rows.filter((r) => r.band === 'Critical' || r.band === 'High').reduce((s, r) => s + r.itc, 0)), tone: 'bad' as RowTone },
-      { label: 'Registration retrieved', value: `${cov.regStatus} of ${cov.vendors}`, tone: cov.regStatus < cov.vendors ? 'warn' as RowTone : 'good' as RowTone, note: `${lookedUp} with a lookup` },
-      { label: 'Filing data', value: `${cov.filing} of ${cov.vendors}`, tone: cov.filing < cov.vendors ? 'warn' as RowTone : 'good' as RowTone, note: 'portal or GSTR-2A' },
-      { label: 'GSTR-2A months', value: `${cov.months2A.pulled.length} of ${cov.months2A.due.length}`, tone: cov.months2A.missing.length ? 'warn' as RowTone : 'good' as RowTone },
-      { label: 'GSTR-2B months', value: `${cov.months2B.pulled.length} of ${cov.months2B.due.length}`, tone: cov.months2B.missing.length ? 'warn' as RowTone : 'good' as RowTone },
-      { label: 'E-invoice tax at risk', value: rupees(rows.reduce((s, r) => s + r.einv.atRiskTax, 0)), tone: rows.some((r) => r.einv.atRiskTax > 0) ? 'bad' as RowTone : 'good' as RowTone, note: `${rows.filter((r) => r.einvRisk === 'Yes').length} vendors, rule 48(5)` },
-      { label: 'IRP e-invoice status', value: `${cov.irpChecked} of ${cov.vendors}`, tone: cov.irpChecked < cov.vendors ? 'warn' as RowTone : 'good' as RowTone,
-        note: cov.einvRun ? `last IRP run ${cov.einvRun.shown}` : 'Check e-invoice on IRP' },
-      { label: 'Latest lookup run', value: run ? run.shown : 'none', tone: run && RUN_BAD.includes(run.shown) ? 'bad' as RowTone : run?.shown === 'done' ? 'good' as RowTone : 'muted' as RowTone, note: run ? dmyTime(run.run.requestedAt) : 'click Pull' },
+      { label: 'Vendor GSTINs', value: rows.length, note: inr(itcOf(rows)) },
+      ...CONCLUSION_ORDER.map((c) => ({ label: c, value: counts[c], tone: counts[c] || c === 'Cleared' ? TONE[c] : 'good' as RowTone, note: inr(c === 'Cleared' ? itcOf(at(c)) : question(c)) })),
+      { label: 'Registration known', value: `${cov.regStatus} of ${cov.vendors}`, tone: tone(cov.regStatus, cov.vendors), note: 'portal lookup or sheet' },
+      { label: 'Filing data', value: `${cov.filing} of ${cov.vendors}`, tone: tone(cov.filing, cov.vendors), note: 'portal or GSTR-2A' },
+      { label: 'GSTR-2A months', value: `${cov.months2A.pulled.length} of ${cov.months2A.due.length}`, tone: tone(cov.months2A.pulled.length, cov.months2A.due.length) },
+      { label: 'GSTR-2B months', value: `${cov.months2B.pulled.length} of ${cov.months2B.due.length}`, tone: tone(cov.months2B.pulled.length, cov.months2B.due.length) },
     ],
     alerts,
     headers: [...COLUMNS],
-    rows: table,
-    rowTones: rows.map((r) => TONE[r.band]),
+    rows: rows.map((r) => COLUMNS.map((c) => r.cells[c])),
+    rowTones: rows.map((r) => TONE[r.conclusion]),
     rowKinds: rows.map(() => 'data'),
-    toneColumn: RISK_COL,
+    toneColumn: CONCLUSION_COL,
     freezeColumns: 2,
     sheetName: 'Vendors',
     pdfColumns: PDF_COLUMNS,
     columnWidths: COLUMNS.map((c) => WIDTHS[c] ?? 20),
     columnGroups: [
-      { label: 'Vendor', span: 3 },
-      { label: 'Registration', span: 8 },
+      { label: 'Vendor', span: 2 },
+      { label: 'Conclusion', span: 6, tone: 'info' },
+      { label: 'Registration', span: 9 },
       { label: 'E-invoice', span: 3 },
       { label: 'Returns and 2B', span: 4 },
-      { label: 'ITC risk', span: 5, tone: 'bad' },
+      { label: 'ITC', span: 2 },
       { label: 'Verification', span: 3 },
     ],
     summary: {
       title: 'Management summary',
-      headers: ['Particulars', 'Count', 'ITC involved (FY)', 'Notes'],
+      headers: ['Particulars', 'Vendors', 'ITC for the Year', 'ITC in Question', 'Notes'],
       rows: summaryRows,
-      columnWidths: [44, 10, 18, 60],
+      columnWidths: [48, 10, 18, 18, 70],
       rowKinds: summaryKinds,
       rowTones: summaryTones,
       notes: [
         `Sources: ${res.sources.join('; ')}.`,
-        'ITC involved is the vendor\'s ITC available in the year\'s GSTR-2B, else its ITC in the books.',
-        'Confirmed: a portal record or the GSTIN itself shows it. Potential risk: the evidence points to it. Verification required: not enough data to say; never read as non-compliance.',
+        "ITC for the year is the vendor's ITC available in the year's GSTR-2B less credit notes, else its ITC in the books. ITC in question is what the open point turns on. It is not a finding that the ITC is wrong.",
+        'Under "What was found" a vendor counts once for each type, so those lines do not add up to the vendors.',
         ...res.notes,
       ],
     },
-    extraSheets: listSheets,
+    extraSheets,
     fileNameBase: `Vendor_GSTIN_Risk_${fileSafe(info.client.name)}_FY_${info.fy}`,
   };
 }

@@ -19,12 +19,17 @@
 //     PROVES the vendor's AATO for that year exceeded it;
 //   - the Search Taxpayer e-invoice flag; the IRP's enablement and IRNs seen
 //     (these show the vendor issues e-invoices, not that it must).
-// Positions (elected, docs/VENDOR_GSTIN_RISK.md "E-invoice assessment"): a
-// slab whose lower bound equals the limit counts as above it; "below" is only
-// "not required by the evidence held", never a clearance; a name or nature of
-// business suggesting an exempt class is a hint to verify, never an exemption.
+// Positions (elected, docs/VENDOR_GSTIN_RISK.md §7): a slab whose lower bound
+// equals the limit counts as above it; the portal flag "Yes" (GSTN's list of
+// enabled GSTINs, built from returned turnover) points to liability without
+// proving it; "No" with no IRN on any document reads as not required; a bank
+// or an insurer is exempt by its portal legal name or constitution (the words
+// need a licence); any other name is only a pointer.
+//
+// A blank IRN in 2A / 2B is NOT proof that no e-invoice exists (an invoice
+// edited in GSTR-1 loses its IRN there), so documents without one are a list
+// to check against the invoice copies, never a finding of non-compliance.
 import { EINVOICE_APPROACH_SHARE, EINVOICE_EXEMPTIONS } from '@/lib/einvoice/threshold';
-import type { FindingCode, RiskNature } from './rules';
 
 // ── Threshold history ───────────────────────────────────────────────────────
 
@@ -176,12 +181,22 @@ export interface ExemptionRead {
 
 const HINTS: { code: EinvExemptionCode; re: RegExp; word: string }[] = [
   { code: 'banking', re: /\b(BANK|BANKING|INSURANCE|ASSURANCE|NBFC|FINANCE|FINANCIAL|FINCORP|FINSERV)\b/i, word: 'banking / insurance / finance' },
-  { code: 'gta', re: /\b(ROADWAYS|ROADLINES|ROAD\s*LINES|TRANSPORTS?|LOGISTICS|CARRIERS?|CARGO|FREIGHT|GTA)\b/i, word: 'transport / logistics' },
+  { code: 'gta', re: /\b(ROADWAYS|ROADLINES|ROAD\s*LINES|TRANSPORTS?|LOGISTICS|CARRIERS?(?!\s+(?:AIR|REFRIG|MIDEA))|CARGO|FREIGHT|GTA)\b/i, word: 'transport / logistics' },
   { code: 'passenger_transport', re: /\b(TRAVELS|TOURS|AIRLINES?|AIRWAYS|AVIATION|BUS\s*SERVICES?)\b/i, word: 'travel / passenger transport' },
   { code: 'cinema', re: /\b(CINEMAS?|MULTIPLEX|PVR|INOX|THEATRES?|THEATERS?)\b/i, word: 'cinema' },
 ];
 
+/** "BANK" / "INSURANCE" in a company's portal legal name, when it is the bank or insurer itself (not a broker, agent or service company); else null. */
+export function licensedName(legalName: string | null | undefined, constitution: string | null | undefined): string | null {
+  const n = (legalName ?? '').toUpperCase();
+  if (!n || !/COMPANY|CORPORATION|SOCIETY|STATUTORY|PUBLIC\s*SECTOR/i.test(constitution ?? '') || !/\b(LTD|LIMITED|CORPORATION|BANK|COMPANY|CO)\b/.test(n)) return null;
+  if (/BROK|AGENC|ADVIS|SERVICES|SOLUTION|\bTPA\b|REPOSITOR|SURVEY|MARKETING|TECHNOLOG|INFOTECH|SOFTWARE|BLOOD|FOOD\s*BANK|POWER\s*BANK/.test(n)) return null;
+  return /\bBANK\b/.exec(n)?.[0] ?? /\b(INSURANCE|ASSURANCE)\b/.exec(n)?.[0] ?? null;
+}
+
 export function readExemption(args: {
+  /** The portal's legal name (never a name typed in the books). */
+  legalName?: string | null;
   taxpayerType: string | null | undefined;
   constitution: string | null | undefined;
   names: (string | null | undefined)[];
@@ -198,6 +213,9 @@ export function readExemption(args: {
   const tt = args.taxpayerType ?? '';
   const con = args.constitution ?? '';
   if (/sez\s*unit/i.test(tt)) { out.exempt = { code: 'sez_unit', label: EXEMPTION_LABEL.sez_unit, source: `${args.lookupSource}: taxpayer type "${tt}"`, authoritative: false, note: null }; return out; }
+  if (/\bbank(ing)?\b|financial\s*institution|\binsurance\b/i.test(con)) { out.exempt = { code: 'banking', label: EXEMPTION_LABEL.banking, source: `${args.lookupSource}: constitution "${con}"`, authoritative: false, note: null }; return out; }
+  const licensed = licensedName(args.legalName, con);
+  if (licensed) { out.exempt = { code: 'banking', label: EXEMPTION_LABEL.banking, source: `${args.lookupSource}: legal name "${args.legalName}" (the word "${licensed}" in a company's name needs a licence)`, authoritative: false, note: null }; return out; }
   if (/public\s*sector|\bpsu\b|government\s*company|statutory\s*body/i.test(con)) out.note = `Constitution "${con}": a public sector undertaking or statutory body is not an exempt class (only a government department or local authority is)`;
   else if (/government\s*department|local\s*authority/i.test(con)) { out.exempt = { code: 'government', label: EXEMPTION_LABEL.government, source: `${args.lookupSource}: constitution "${con}"`, authoritative: false, note: null }; return out; }
   if (/sez\s*developer/i.test(tt)) out.note = `Taxpayer type "${tt}": an SEZ developer is not exempt (only an SEZ unit is)`;
@@ -212,7 +230,9 @@ export function readExemption(args: {
 // ── The vendor ──────────────────────────────────────────────────────────────
 
 /** One B2B document of the vendor in the FY's 2A / 2B (each once). */
-export interface EinvoiceDoc { number: string; date: string | null; family: 'INV' | 'DN' | 'CN' | string; irn: string | null; tax: number; taxable: number }
+export interface EinvoiceDoc { number: string; date: string | null; family: 'INV' | 'DN' | 'CN' | string; irn: string | null; tax: number; taxable: number;
+  /** Why no ITC turns on its IRN (reverse charge, ITC not available, no tax): never at risk. */
+  outOfScope?: string | null }
 
 /** The vendor's IRP e-invoice status, as the engine reads it from vendor_einvoice_latest. */
 export interface IrpRead {
@@ -243,16 +263,14 @@ export interface EinvoiceJudgeInput {
   docsSource: string;
 }
 
-export interface EinvFinding { code: FindingCode; detail: string; source: string; nature?: RiskNature }
-
 export type EinvApplicability = 'required' | 'exempt' | 'not_required' | 'verify';
 
 export interface EinvoiceAssessment {
   applicability: EinvApplicability;
-  /** proven: turnover evidence or the portal flag; indicated: the vendor issues e-invoices (IRNs seen). */
+  /** proven: turnover of a preceding year; indicated: the portal flag, or IRNs on its other documents. */
   strength: 'proven' | 'indicated' | null;
-  yesNo: 'Yes' | 'No' | 'Verification required';
-  /** "Required", "Exempt (SEZ unit (not developer))", "Not required by the evidence held", "Verification required (<reason>)". */
+  yesNo: 'Yes' | 'No' | 'Not known yet';
+  /** "Required", "Exempt (SEZ unit (not developer))", "Not required by the evidence held", "Not known yet (<reason>)". */
   applicabilityText: string;
   basis: string;
   basisSource: string;
@@ -276,7 +294,8 @@ export interface EinvoiceAssessment {
   creditNotesWithoutIrn: number;
   /** Liable by the evidence but not enabled on the IRP, or no IRN on any document. */
   notEnabled: boolean;
-  findings: EinvFinding[];
+  /** The documents at risk are no question: the vendor is only enabled / the class has to be confirmed. */
+  hint: ExemptionRead['hint'];
   remarks: string[];
 }
 
@@ -289,10 +308,7 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
   const lastDay = today < fyEnd ? today : fyEnd;
   const nextFyStart = `${fyStartYear(fy) + 1}-04-01`;
   const era = thresholdOn(lastDay);
-  const findings: EinvFinding[] = [];
   const remarks: string[] = [];
-  const add = (code: FindingCode, detail: string, source: string, nature?: RiskNature) => findings.push({ code, detail, source, ...(nature ? { nature } : {}) });
-
   const nonCn = docs.filter((d) => d.family !== 'CN');
   const withIrn = docs.filter((d) => d.irn).length + input.extra.withIrn;
   const totalB2b = docs.length + input.extra.total;
@@ -303,7 +319,7 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
   const evidence: TurnoverEvidence[] = [];
   if (slab) {
     const sf = slabFy(slab.text);
-    evidence.push({ fy: sf ?? fyLabel(fyStartYear(fy) - 1), lo: slab.lo, hi: slab.hi, kind: 'slab', text: `turnover slab "${slab.text}"${sf ? '' : ' (its year not shown: read as the year before FY ' + fy + ')'}`, source: slab.source, fyAssumed: !sf });
+    evidence.push({ fy: sf ?? fyLabel(fyStartYear(fy) - 1), lo: slab.lo, hi: slab.hi, kind: 'slab', text: `turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}"${sf ? '' : ' (its year not shown: read as the year before FY ' + fy + ')'}`, source: slab.source, fyAssumed: !sf });
   }
   for (const p of input.purchases) {
     if (p.taxable > 0) evidence.push({ fy: p.fy, lo: p.taxable, hi: null, kind: 'purchases', text: `the client's own purchases from this vendor in FY ${p.fy}, taxable ${crore(p.taxable)} (a floor of its AATO)`, source: p.source });
@@ -313,7 +329,7 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
 
   const exemptionText = exemption.exempt
     ? `Exempt: ${exemption.exempt.label} [${exemption.exempt.source}]${exemption.exempt.note ? `; ${exemption.exempt.note}` : ''}`
-    : exemption.hint ? `Verify: possibly exempt (${exemption.hint.label}): ${exemption.hint.why}; not a clearance`
+    : exemption.hint ? `Possibly exempt (${exemption.hint.label}): ${exemption.hint.why}; to be confirmed`
       : exemption.note ?? 'No exempt class shown';
 
   let applicability: EinvApplicability = 'verify';
@@ -332,7 +348,7 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
     applicability = 'exempt'; basis = `${exemption.exempt.label} (${EXEMPTION_PROVISION[exemption.exempt.code]})`; basisSource = exemption.exempt.source;
     liableFromText = 'Not applicable (exempt class)';
   } else if (lf || portalFlag?.enabled) {
-    applicability = 'required'; strength = 'proven';
+    applicability = 'required'; strength = lf ? 'proven' : 'indicated';
     if (lf && (!portalFlag?.enabled || lf.date <= fyStart)) {
       const by = lf.verdict.by!;
       basis = `${by.text} exceeds the limit in force on ${dmy(lf.date)} (${lf.verdict.era!.limitText}, ${lf.verdict.era!.notification})`;
@@ -340,7 +356,7 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
       liableFrom = lf.date;
       liableFromText = `${dmy(lf.date)}${by.fyAssumed ? ' at the latest (the slab\'s year is not shown; an earlier year may have crossed)' : ' or earlier (an earlier year not held may have crossed)'}`;
     } else {
-      basis = `the portal shows e-invoice "${portalFlag!.text}"`;
+      basis = `the portal lists the GSTIN as e-invoice enabled ("${portalFlag!.text}")${slab ? `, turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}"` : ''}: a strong pointer, not proof of liability`;
       basisSource = portalFlag!.source;
       liableFrom = fyStart;
       liableFromText = `${dmy(fyStart)} or earlier (the portal flag carries no date)`;
@@ -360,17 +376,22 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
       liableFromText = firstIrnDate ? `${dmy(firstIrnDate)} (the first IRN seen; checked from it)` : 'Not shown (no dated IRN)';
     } else {
       voluntary = true;
-      verifyReason = `${how} (voluntary or auto-enabled: not proof of liability); ${slab ? `turnover slab "${slab.text}" does not decide it` : `turnover slab ${NR.toLowerCase()}${input.slabGap}`}`;
+      verifyReason = `${how} (voluntary or auto-enabled: not proof of liability); ${slab ? `turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}" does not decide it` : `turnover slab ${NR.toLowerCase()}${input.slabGap}`}`;
     }
+  } else if (portalFlag && !portalFlag.enabled) {
+    applicability = 'not_required';
+    basis = `the portal's e-invoice list shows "${portalFlag.text}"${slab ? `, turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}"` : ''}, and no document carries an IRN`;
+    basisSource = portalFlag.source;
+    liableFromText = 'Not liable by the evidence held';
   } else if (atEnd.state === 'below') {
     applicability = 'not_required';
-    basis = `${atEnd.by!.text} is at or below the limit in force (${era?.limitText}); never a clearance: an earlier year may have crossed`;
+    basis = `${atEnd.by!.text} is at or below the limit in force (${era?.limitText}); an earlier year may have crossed`;
     basisSource = atEnd.by!.source;
     liableFromText = 'Not shown by the evidence held';
   } else {
     verifyReason = !slab ? `turnover slab ${NR.toLowerCase()}${input.slabGap}`
-      : evidence[0].fy >= fy ? `turnover slab "${slab.text}" is of FY ${evidence[0].fy}, not a preceding year`
-        : `turnover slab "${slab.text}" spans the limit in force (${era?.limitText})`;
+      : evidence[0].fy >= fy ? `turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}" is of FY ${evidence[0].fy}, not a preceding year`
+        : `turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}" spans the limit in force (${era?.limitText})`;
     if (!withIrn && totalB2b) verifyReason += '; no IRN seen on its documents';
   }
   if (applicability === 'verify') { basis = verifyReason; liableFromText = `Not shown: ${verifyReason}`; }
@@ -378,35 +399,22 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
   // Documents at risk: B2B invoices and debit notes without an IRN dated on or after liability.
   const docRequired = (d: EinvoiceDoc): boolean => {
     if (applicability !== 'required') return false;
-    if (strength === 'indicated') return !liableFrom || !d.date || d.date >= liableFrom;
     if (!d.date) return !!liableFrom && liableFrom <= fyStart;
     if (lf && (!portalFlag?.enabled || lf.date <= fyStart)) return requiredOn(d.date, evidence).state === 'required';
     return !liableFrom || d.date >= liableFrom;
   };
-  const atRisk = nonCn.filter((d) => !d.irn && docRequired(d));
-  const before = applicability === 'required' ? nonCn.filter((d) => !d.irn && !docRequired(d)).length : 0;
+  const inScope = nonCn.filter((d) => !d.outOfScope);
+  const atRisk = inScope.filter((d) => !d.irn && docRequired(d));
+  const before = applicability === 'required' ? inScope.filter((d) => !d.irn && !docRequired(d)).length : 0;
+  const skipped = applicability === 'required' ? nonCn.filter((d) => !d.irn && d.outOfScope).length : 0;
   const atRiskTax = atRisk.reduce((s, d) => s + d.tax, 0);
-  const eraWords = (d: EinvoiceDoc) => (d.date ? thresholdOn(d.date) : era);
-  const eras = [...new Set(atRisk.map((d) => eraWords(d)?.notification).filter(Boolean))];
-  if (atRisk.length) {
-    const detail = `${plural(atRisk.length, 'B2B invoice / debit note', 'B2B invoices / debit notes')} in 2A / 2B without an IRN dated on or after ${liableFrom ? dmy(liableFrom) : 'the liability'} (tax ${rupees(atRiskTax)}); not a valid invoice (rule 48(5)), so the ITC is at risk (s.16(2)(a), rule 36(1)); basis: ${basis}${eras.length ? `; limit per ${eras.join(', ')}` : ''}${exemption.hint ? `; ${exemptionText}` : ''}`;
-    if (strength === 'proven') add('EINVOICE_MISSING_IRN', detail, `${basisSource}; ${input.docsSource}`);
-    else add('EINVOICE_VERIFY', detail, input.docsSource);
-  }
   if (before) remarks.push(`E-invoice: ${plural(before, 'document')} without an IRN dated before the liability (${liableFromText}) need none.`);
   if (cnNoIrn) remarks.push(`E-invoice: ${plural(cnNoIrn, 'credit note')} without an IRN: not an ITC risk for the client (it reduces the vendor's tax, not the client's credit).`);
 
-  // Required but not enabled.
-  let notEnabled = false;
-  if (applicability === 'required' && strength === 'proven') {
-    if (irp.state === 'not_enabled') {
-      notEnabled = true;
-      add('EINVOICE_NOT_ENABLED', `Liable by ${basis}, but the IRP shows the GSTIN not enabled for e-invoicing (checked ${dmy(irp.checkedOn)})${nonCn.length ? `; ${withIrn ? `IRN on ${withIrn} of ${totalB2b}` : 'no IRN on any'} B2B document` : ''}`, `${irp.source ?? 'IRP'}; ${basisSource}`);
-    } else if (withIrn === 0 && nonCn.length && irp.state !== 'enabled' && portalFlag?.enabled !== true) {
-      notEnabled = true;
-      add('EINVOICE_NOT_ENABLED', `Liable by ${basis}, and no IRN on any of ${plural(nonCn.length, 'B2B invoice / debit note', 'B2B invoices / debit notes')}; IRP enablement ${irp.text.replace(NR, 'not retrieved: ')}`, `${basisSource}; ${input.docsSource}`, 'Verification required');
-    }
-  }
+  if (skipped) remarks.push(`E-invoice: ${plural(skipped, 'document')} without an IRN left out: no ITC turns on them (reverse charge, no tax, or ITC not available in 2B).`);
+
+  // Liable by its turnover and the IRP itself says not enabled.
+  const notEnabled = applicability === 'required' && irp.state === 'not_enabled';
 
   // Watch: approaching the limit, or liable from the next 1 April.
   let watch: EinvoiceAssessment['watch'] = null;
@@ -417,43 +425,37 @@ export function judgeVendorEinvoice(input: EinvoiceJudgeInput): EinvoiceAssessme
     if (cur && cur.taxable > nextEra.limit) {
       watch = 'next_fy';
       watchText = `Liable from ${dmy(nextFyStart)}: purchases from this vendor in FY ${fy} are ${crore(cur.taxable)}, above ${nextEra.limitText}`;
-      add('EINVOICE_NEXT_FY', `The client's own purchases from this vendor in FY ${fy} (taxable ${crore(cur.taxable)}) exceed ${nextEra.limitText}: its AATO for FY ${fy} exceeds the limit, so its B2B invoices dated from ${dmy(nextFyStart)} must carry an IRN`, cur.source, 'Confirmed');
     } else {
       const share = EINVOICE_APPROACH_SHARE * era.limit;
       const why: string[] = [];
       if (cur && cur.taxable >= share) why.push(`purchases from this vendor in FY ${fy} are ${crore(cur.taxable)} (${Math.round((cur.taxable / era.limit) * 100)}% of ${era.limitText})`);
-      if (slab && slab.hi !== null && slab.hi <= era.limit && slab.hi >= share) why.push(`turnover slab "${slab.text}" reaches up to the limit`);
+      if (slab && slab.hi !== null && slab.hi <= era.limit && slab.hi >= share) why.push(`turnover slab "${slab.text.replace(/^Slab:\s*/i, '')}" reaches up to the limit`);
       if (why.length) {
         watch = 'approaching';
         watchText = `Approaching: ${why.join('; ')}`;
-        add('EINVOICE_APPROACHING', `${why.join('; ')}: watch for the IRN once a year's AATO exceeds ${era.limitText}`, [cur && cur.taxable >= share ? cur.source : null, slab && why.some((w) => w.startsWith('turnover')) ? slab.source : null].filter(Boolean).join('; '));
       }
     }
   }
 
-  // Exempt by a hint only: verify.
-  if (exemption.hint && !exemption.exempt && (applicability === 'required' || applicability === 'verify') && nonCn.length) {
-    add('EINVOICE_EXEMPT_VERIFY', `Possibly exempt as ${exemption.hint.label}: ${exemption.hint.why}. Not a clearance: confirm the class with the vendor and record it as the firm's e-invoice exemption`, 'Vendor name / nature of business', 'Verification required');
-  }
   if (exemption.note) remarks.push(`E-invoice: ${exemption.note}.`);
 
   // 30-day IRN reporting (information only).
   const big = evidence.some((e) => e.lo >= IRP_30_DAY_RULE.aato);
   if (big && lastDay >= IRP_30_DAY_RULE.from && applicability === 'required') remarks.push(`E-invoice: ${IRP_30_DAY_RULE.text}.`);
 
-  const yesNo = applicability === 'required' ? 'Yes' : applicability === 'verify' ? 'Verification required' : 'No';
-  const applicabilityText = applicability === 'required' ? `Required${strength === 'indicated' ? ' (indicated: the vendor issues e-invoices)' : ''}`
+  const yesNo = applicability === 'required' ? 'Yes' : applicability === 'verify' ? 'Not known yet' : 'No';
+  const applicabilityText = applicability === 'required' ? `Required${strength === 'indicated' ? ' (indicated)' : ''}`
     : applicability === 'exempt' ? `Exempt (${exemption.exempt!.label})`
       : applicability === 'not_required' ? `Not required by the evidence held${voluntary ? '; enabled (voluntary or auto-enabled)' : ''}`
-        : `Verification required (${verifyReason})`;
+        : `Not known yet (${verifyReason})`;
   const atRiskText = atRisk.length ? `${plural(atRisk.length, 'document')} (tax ${rupees(atRiskTax)})`
     : applicability === 'required' ? `None${nonCn.length ? ` of ${nonCn.length}` : ''}`
-      : applicability === 'verify' && nonCn.some((d) => !d.irn) ? `Verification required (${plural(nonCn.filter((d) => !d.irn).length, 'document')} without an IRN; applicability not known)`
+      : applicability === 'verify' && nonCn.some((d) => !d.irn) ? `${plural(nonCn.filter((d) => !d.irn).length, 'document')} without an IRN; applicability not known`
         : 'Not applicable';
 
   return {
     applicability, strength, yesNo, applicabilityText, basis, basisSource, liableFrom, liableFromText,
     era, eraText: eraText(era), irp, voluntary, exemptionText, watch, watchText, withIrn, totalB2b,
-    atRisk, atRiskTax: Math.round(atRiskTax * 100) / 100, atRiskText, creditNotesWithoutIrn: cnNoIrn, notEnabled, findings, remarks,
+    atRisk, atRiskTax: Math.round(atRiskTax * 100) / 100, atRiskText, creditNotesWithoutIrn: cnNoIrn, notEnabled, hint: exemption.exempt ? null : exemption.hint, remarks,
   };
 }

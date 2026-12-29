@@ -1,11 +1,11 @@
-// Vendor GSTIN Risk Report: the identification strip, the alerts (the latest
-// lookup run when it stalled, was refused or stopped; vendors with no lookup;
-// months of 2A / 2B not pulled) and the count per risk band and per data
-// source first, then tabs: the vendor list (the shared document view, the table
-// kit: filters, sort, group, hide columns, filtered export), the management
-// summary, and the three action lists with the recommendations. It reads the
-// report's own tables (rows, summary, extraSheets), the same ones the Excel
-// and the PDF print, so the screen and the files agree.
+// Vendor GSTIN Risk Report: the identification strip, the alerts (how many
+// vendors need a person, a lookup run that failed, months not pulled) and the
+// count per conclusion first, then tabs: the work lists in the order they are
+// to be worked (Act now, Your decision, Pull needed), the vendor list (the
+// shared document view, the table kit: filters, sort, group, hide columns,
+// filtered export), the invoices to open, how each vendor was checked, and the
+// rest. It reads the report's own tables (rows, summary, extraSheets), the same
+// ones the Excel and the PDF print, so the screen and the files agree.
 import React, { useMemo } from 'react';
 import type { ReportSheet, ReportSummary, ReportTable, RowTone } from '@/utils/allClientsReports';
 import type { ReportDefinition } from '@/lib/reportRegistry';
@@ -55,7 +55,7 @@ const SheetTable: React.FC<{ sheet: ReportSummary | ReportSheet }> = ({ sheet })
             <tr key={i} className={cn(tone && ROW_TONE[tone])}>
               {r.map((v, c) => (
                 <td key={c} className={cn('border-b px-2 py-1 align-top', typeof v === 'number' ? 'whitespace-nowrap text-right tabular-nums' : 'min-w-[110px]')}>
-                  {typeof v === 'number' ? fmtNumber(v, /itc|amount|₹/i.test(sheet.headers[c]) ? 'amount' : 'int') : v}
+                  {typeof v === 'number' ? fmtNumber(v, /itc|tax|amount|₹/i.test(sheet.headers[c]) ? 'amount' : 'int') : v}
                 </td>
               ))}
             </tr>
@@ -90,12 +90,21 @@ const ALERT_TONE: Record<RowTone, string> = {
   muted: 'bg-muted text-muted-foreground',
 };
 
-const countOf = (s: ReportSheet) => (s.rows.length === 1 && s.rows[0].slice(1).every((c) => c === '') ? 0 : s.rows.length);
+/** The vendors a list names (one can stand under two questions), or the lines of a sheet with no vendors; the "nothing here" line is not counted. */
+const countOf = (s: ReportSheet) => new Set(s.rows.filter((r, i) => s.rowKinds?.[i] !== 'section' && r.slice(1).some((c) => c !== '')).map((r) => r[1])).size;
+const WORK_LISTS = ['Act now', 'Your decision', 'Pull needed'];
+const NO_COUNT = ['Invoices to open', 'Recommendations', 'Data coverage', 'How each was checked', 'E-Invoice Assessment'];
 
 export const VendorRiskView: React.FC<VendorRiskViewProps> = ({ table, report }) => {
   // The vendor list alone, for the shared document view.
   const vendors = useMemo<ReportTable>(() => ({ ...table, summary: undefined, extraSheets: undefined }), [table]);
   const sheets = table.extraSheets ?? [];
+  const work = sheets.filter((s) => WORK_LISTS.includes(s.name));
+  const rest = sheets.filter((s) => !WORK_LISTS.includes(s.name));
+  const first = work.find((s) => s.name !== 'Pull needed' && countOf(s) > 0)?.name ?? 'vendors';
+  const trigger = (s: ReportSheet) => (
+    <TabsTrigger key={s.name} value={s.name} className="text-xs">{s.name}{NO_COUNT.includes(s.name) ? '' : ` (${countOf(s)})`}</TabsTrigger>
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
@@ -126,15 +135,12 @@ export const VendorRiskView: React.FC<VendorRiskViewProps> = ({ table, report })
         </div>
       )}
 
-      <Tabs defaultValue="vendors" className="flex min-h-0 flex-1 flex-col">
+      <Tabs defaultValue={first} className="flex min-h-0 flex-1 flex-col">
         <TabsList className="w-fit flex-wrap">
+          {work.map(trigger)}
           <TabsTrigger value="vendors" className="text-xs">Vendors ({table.rows.length})</TabsTrigger>
           {table.summary && <TabsTrigger value="summary" className="text-xs">Management summary</TabsTrigger>}
-          {sheets.map((s) => (
-            <TabsTrigger key={s.name} value={s.name} className="text-xs">
-              {s.name}{s.name !== 'Recommendations' && s.name !== 'Data coverage' ? ` (${countOf(s)})` : ''}
-            </TabsTrigger>
-          ))}
+          {rest.map(trigger)}
         </TabsList>
         <TabsContent value="vendors" className="mt-2 h-[70vh] min-h-[420px]">
           <DocumentLineItemsView table={vendors} report={report} />
