@@ -28,7 +28,7 @@
 //   rev3b       a month's ITC reversed straight in that GSTR-3B (4B(1) Rule 38 / 42 / 43 / s.17(5), or
 //               4B(2)) and not in the books; that month's 4B must hold at least the difference (14 Dec 2026)
 //   prev6a1     a month's GSTR-3B claimed ITC of the previous FY (reported in that FY's GSTR-9 Table 8C / 13);
-//               this FY shows it in 6A1, out of 6B, 7J and 8B. 6A1 must hold the difference after earlier
+//               this FY shows it in 6A1, out of 6B, 7J and 8B (year's total: docs §43). 6A1 must hold the difference after earlier
 //               months' share, and only a GSTR-3B up to November (s.16(4)) may carry it (15 Dec 2026)
 // Tables 10 / 11 must hold at least this line's own difference (12 Dec 2026), not merely a figure.
 // Split (18 Dec 2026, Kunal): one line may carry two or more dispositions, each for part of the difference per
@@ -384,8 +384,12 @@ export interface BvpCheckInput {
   /** ITC month lines: GSTR-9 6A1 per head left for this line after the earlier months disposed the same way
    *  (a prev6a1 disposition must be within it). */
   prev6a1?: { i: number; c: number; s: number; x: number };
-  /** The input year's total: 6A1 as entered, and what the months' own reasons leave of it before the November limit. */
-  prev6a1Year?: { held: { i: number; c: number; s: number; x: number }; left: { i: number; c: number; s: number; x: number } };
+  /** The input year's total: 6A1 as entered, what the months' own reasons leave of it before the November limit, the
+   *  previous FY's filed Table 13 (Annexure-4) and the ITC (4A) the GSTR-3Bs up to November claimed (docs §43). */
+  prev6a1Year?: {
+    held: { i: number; c: number; s: number; x: number }; left: { i: number; c: number; s: number; x: number };
+    prevT13?: { i: number; c: number; s: number; x: number }; claimed?: { i: number; c: number; s: number; x: number };
+  };
   /** Tables 4 / 5 rows: what Previous FY supplies took off this row, as it moves books − return (value, tax), and
    *  whether the portal's Table 4 had left those supplies out by itself (prevFyLeftOut). Absent = nothing taken off. */
   prevFy?: { off: { t: number; i: number; c: number; s: number; x: number }; leftOut: boolean };
@@ -440,7 +444,14 @@ function prev6a1YearShort(x: BvpCheckInput, need: { i: number; c: number; s: num
   const left = x.prev6a1Year?.left[h] ?? have;
   const onMonths = (x.prev6a1Year?.held[h] ?? left) - left > 0.005;
   if (left - have > 0.005) {
-    return `Too much on 6A1 (${short}). ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)), and the GSTR-3Bs up to November claimed only ${f2(have)} ${HEAD_NAME[h]} more than the books, though 6A1 ${onMonths ? 'still holds' : 'holds'} ${f2(left)}. Split the line: up to ${f2(have)} on 6A1, the rest on its own reason.`;
+    const claimed = x.prev6a1Year?.claimed?.[h];
+    if (claimed != null && need[h] - claimed > tol) {
+      return `Too much on 6A1 (${short}). The GSTR-3Bs up to November (s.16(4)) claimed only ${f2(claimed)} ${HEAD_NAME[h]} in all, so they cannot hold ${f2(need[h])} of the previous FY's ITC. Correct 6A1 (Last Year Effect on Duties & Taxes › Input).`;
+    }
+    const t13 = x.prev6a1Year?.prevT13?.[h] ?? 0;
+    const proof = t13 > 0.005 ? `The previous FY's Table 13 in Annexure-4 (clause 13) is ${f2(t13)}, so it supports no more.`
+      : 'If they claimed more of it, with this year\'s ITC left out in the same returns, enter the previous FY\'s filed Table 13 in Annexure-4 (clause 13) first.';
+    return `Too much on 6A1 (${short}). ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)), and the GSTR-3Bs up to November claimed only ${f2(have)} ${HEAD_NAME[h]} more than the books, though 6A1 ${onMonths ? 'still holds' : 'holds'} ${f2(left)}. ${proof} Otherwise split the line: up to ${f2(have)} on 6A1, the rest on its own reason.`;
   }
   return `GSTR-9 6A1 holds less than this difference (${short}${onMonths ? ', after the months already on 6A1' : ''}). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco, or split the line and give the rest its own reason.`;
 }
