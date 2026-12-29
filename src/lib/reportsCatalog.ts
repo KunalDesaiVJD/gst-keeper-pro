@@ -772,7 +772,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
   {
     key: 'vendor-gstin-risk',
     title: 'Vendor GSTIN Risk Report',
-    description: "Every supplier GSTIN of the client's financial year (portal GSTR-2A / 2B, Import 2B, the books and the vendor master) with its registration status, cancellation or suspension, taxpayer type and composition, reverse charge and TDS / TCS indicators, e-invoice applicability and IRNs, GSTR-1 / GSTR-3B filing, 2B matching and the ITC risk (Critical, High, Medium, Low or verification required), each finding with its source, date, provision and corrective action; a management summary and the lists to act on, clarify and hold. Pull fetches the year's GSTR-2A / 2B months not pulled, then looks the GSTINs up on the portal's Search Taxpayer (every run recorded, its outcome shown); every cell it could not fill says why; upload the vendor master to compare names, or a vendor lookup sheet when the portal will not answer.",
+    description: "Every supplier GSTIN of the client's financial year, investigated from what the app holds (portal GSTR-2A / 2B of the year and the months around it, Import 2B, the books, the portal's Search Taxpayer) and given one conclusion: Act now, Your decision, Pull needed, Monitor or Cleared, with the evidence and the reason. A person is asked only what the data cannot settle: invoices after a cancellation, a vendor's GSTR-3B not filed (rule 37A), bills never reported, large invoices without an IRN. The work lists are grouped by question, and one sheet shows how each vendor was checked. Pull fetches the year's GSTR-2A / 2B months not pulled, then looks the GSTINs up on the portal; upload the vendor master to compare names, or a vendor lookup sheet when the portal will not answer.",
     icon: ShieldCheck,
     category: 'gstr2a2b',
     status: 'extends-login',
@@ -782,7 +782,7 @@ export const REPORTS_CATALOG: ReportDefinition[] = [
     pull: {
       mode: 'gstin_search', needsMonth: true, plan: planVendorGstinSearch, recordsRuns: true,
       actions: [
-        { key: REPULL_MISSING, label: 'Re-pull missing', hint: 'Looks up only the vendor GSTINs with no portal answer, or whose last lookup failed (and the FY\'s GSTR-2A / 2B months not pulled).' },
+        { key: REPULL_MISSING, label: 'Pull only what is needed', hint: 'Looks up only the vendor GSTINs whose answer an open point of the report turns on, the largest ITC first (and the FY\'s GSTR-2A / 2B months not pulled).' },
         { key: EINVOICE_ACTION, label: 'Check e-invoice on IRP', hint: 'Checks each supplier GSTIN\'s e-invoice enablement on the IRP\'s public search (extension v0.19.9; no portal login; each CAPTCHA is filled by your CAPTCHA extension or by hand). Unchecked or failed first, then those older than 30 days.' },
       ],
     },

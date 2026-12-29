@@ -2,31 +2,39 @@
 
 Reports Hub → GSTR-2A/2B Reports → **Vendor GSTIN Risk Report** (`vendor-gstin-risk`,
 one client, the FY of the month picked, `periodScope: 'fy'`). One row per supplier
-GSTIN, 26 columns (registration, composition, RCM, TDS / TCS, e-invoice, GSTR-1 /
-GSTR-3B filing, 2B matching, ITC eligibility and risk, provision, action,
-verification date, source, remarks), a management summary and three action lists.
-The positions in §4 are **the firm's elected positions, set by engineering
-judgement, not confirmed in a firm sign-off**; change them in
-`src/lib/vendorRisk/rules.ts` and here together.
+GSTIN with **one conclusion**, the ITC in question, what was found, what to do and what the
+checks settled, then the evidence columns (29 in all); the work lists grouped by question;
+the invoices to open; how each vendor was checked. The positions in §4 are **the firm's
+elected positions, set by engineering judgement, not confirmed in a firm sign-off**; change
+them in `src/lib/vendorRisk/rules.ts` and here together.
+
+**Rebuilt on 29 Dec 2026: investigate first, ask last.** The firm found the report "asking
+humans to verify so many unnecessary things without investigation". Read on the firm's own
+59 clients for FY 2025-26 (6,259 vendor rows), the bands of before (Critical / High / Medium
+/ Low / No Data) flagged 2,843 vendors and left 1,164 "No Data"; the causes were a missing
+IRN taken as a fault whatever its size, the first two months of every quarterly filer read
+as not filed (598 vendors), no use of the months after March, and missing data shown as a
+risk. The rules below replace them.
 
 ## 1. Code
 
 | Part | File |
 | --- | --- |
 | GSTIN structure and check character (pure) | `src/lib/vendorRisk/gstin.ts` |
-| Findings: band, nature, provision, action; thresholds; limitations (pure data) | `src/lib/vendorRisk/rules.ts` |
+| The five conclusions, the seven checks, the findings (check, label, provision), thresholds, limitations (pure data) | `src/lib/vendorRisk/rules.ts` |
 | Engine (pure: plain data in, rows and summary out) | `src/lib/vendorRisk/engine.ts` |
 | E-invoice eligibility and ITC risk (pure: threshold eras, exempt classes, per-vendor judgement) | `src/lib/vendorRisk/einvoice.ts` (§7) |
 | Reads, the vendor master upload and the vendor lookup sheet upload | `src/lib/vendorRisk/load.ts` |
 | ReportTable for the Big4 Excel / PDF | `src/utils/vendorRiskReports.ts` |
-| Preview (tabs: Vendors, Management summary, the lists) | `src/components/reports/views/VendorRiskView.tsx` (`viewKind: 'vendor-risk'`) |
+| Preview (tabs: Act now, Your decision, Pull needed, Vendors, summary, the rest) | `src/components/reports/views/VendorRiskView.tsx` (`viewKind: 'vendor-risk'`) |
+| Phone: the two work lists as cards under the report's figures (no Pull) | `src/components/reports/VendorRiskPhoneList.tsx`, shown by `ReportsPhone` |
 | Pull (the FY's missing 2A / 2B, then Search Taxpayer; the run ledger) | `src/lib/vendorRisk/gstinSearchPull.ts` (below) |
 | Checks | `node scripts/verify-vendor-risk.mjs` |
 
 ## 2. Sources
 
-Every finding names its source and date in the Reason column ("[GST portal Search
-Taxpayer (20-Nov-2026)]"), and the Data Source column lists every source the row read.
+Every finding names its source and date (the Source column of the work lists), and the
+Data Source column lists every source the row read.
 
 - **Vendor universe.** Each `ctin` of the FY's portal GSTR-2A / 2B (April to March,
   `gst_filed_returns`, read by `src/lib/itcReco/sources.ts`), `twob_import_docs`,
@@ -41,13 +49,15 @@ Taxpayer (20-Nov-2026)]"), and the Data Source column lists every source the row
 - **Portal lookups.** `vendor_gstin_latest` (one row per GSTIN), from the extension's
   Pull or from an uploaded vendor lookup sheet (§6). When the view is not there
   (migration not applied) or a GSTIN has no row, the registration fields read
-  "Not retrieved — <reason>" (§6: never a blank cell) and the row is No Data unless
-  other evidence (the GSTIN itself, 2A's `dtcancel`, the ledgers) gives a finding.
+  "Not retrieved — <reason>" (§6: never a blank cell); the row is Pull needed only where
+  the ITC is worth it and GSTR-2A does not settle it (§4).
 - **Filing.** The lookup's filing table; else 2A / 2B (`cfs`, `cfs3b`, `supfildt`) and
   the GSTR-2A vs 2B reconciliation reasons (`NOT_FILED_BY_SUPPLIER`, filed after the
   cut-off, `VALUE_DIFFERENCE`), run per FY month with `reconcile2A2B` where both are pulled.
-- **2B matching.** The ledgers at the FY's latest month holding entries: open Not in 2B
-  (`reclaim_month` empty), open Not in books (`book_entry_month` empty); 2B's
+- **2B matching.** The ledgers as open at the year end (`openAtYearEnd`), read on to today's
+  month: an entry reclaimed or booked since is settled, and the month is named. `nearDocs`,
+  the 2A / 2B of February and March before the FY and April to June after it, are evidence of
+  late reporting and later filing, never purchases of the year; 2B's
   `itcavl = N` and Rule 37A reversal entries.
 - **E-invoice.** The lookup's turnover slab and e-invoice flag; the IRP e-invoice status
   check or the firm's own record per GSTIN (`vendor_einvoice_latest`, `einvLookups`; failed
@@ -72,48 +82,63 @@ GSTINs under one PAN are noted as "Multiple registrations" (never a risk by itse
 
 ## 4. Positions (elected)
 
-1. **Bands.** Critical: invalid GSTIN with ITC booked or documents (Medium when only in
-   the master), not found on the portal, cancelled, retrospective cancellation, suspended,
-   2A cancellation date. High: composition taxpayer with tax charged, e-invoice liable by
-   the portal (slab ≥ ₹5 crore or the e-invoice flag) with B2B documents lacking an IRN,
-   GSTR-1 / 3B missing for 2 or more due periods, Rule 37A reversal in 2B, material open
-   Not in 2B, booked with tax but in no 2B of the year. Medium: name mismatch, one period
-   not filed, late filing, saved-but-not-filed GSTR-1, 3B pending per 2A, value
-   differences, ITC not available in 2B, minor Not in 2B, duplicate booking, TDS / TCS
-   GSTIN, a non-Active status, some invoices with an IRN and some without, a lookup older
-   than 90 days. Low: active on the portal, with filing evidence, and nothing above.
-   No Data / Verification Required: anything else, in particular no lookup.
-2. **Confirmed / Potential risk / Verification required.** Confirmed: a portal record or
-   the GSTIN shows it. Potential: the evidence points to it. Verification required: not
-   enough data. The row's nature is the strongest among its top-band findings.
-3. **Missing data is never non-compliance.** A lookup not run or a return not pulled is
-   No Data; the filing table is judged only when it holds the FY (any return type); a
-   cancelled vendor's periods after the effective date are not due.
-4. **No blanket ineligibility.** Cancelled: documents before the date are "conditionally
-   eligible" (s.16(2)(c)); on or after: "potentially ineligible", with the note that courts
-   have allowed ITC where the supplier filed and paid. Composition: "no ITC arises" on a bill
-   of supply; tax charged after opting in is not ITC (s.10(4)), before opting in it is.
-   RCM: s.9(3) / 9(4), pay then claim. TDS / TCS GSTINs (s.51 / 52) are not supplier
-   registrations: "verify".
-5. **Material mismatch:** open Not in 2B tax ≥ ₹25,000, or ≥ 10% of the vendor's ITC in
-   the books for the year and at least ₹1,000 (`MATERIAL_*`).
-6. **Persistent non-filing:** 2 or more due periods without a filing (`PERSISTENT_MISSING`);
-   due dates GSTR-3B 20th (quarterly 24th), GSTR-1 11th (quarterly 13th); a vendor whose
-   filings are all quarter-end months is read as quarterly (an inference).
-7. **E-invoice:** see §7 (E-invoice assessment) for the positions.
-8. **Hold list:** only findings where a provision supports withholding the ITC (invalid /
-   not found GSTIN, retrospective cancellation, suspension, composition tax charged, e-invoice
-   without IRN, persistent non-filing, material mismatch, booked but in no 2B), phrased
-   "hold pending verification"; the 180-day payment condition still runs.
-9. **ITC involved** is the vendor's ITC available in the year's 2B, else in the books.
+**The five conclusions** (`Conclusion`; a vendor takes the highest of its findings, else Cleared):
+
+| Conclusion | Meaning |
+| --- | --- |
+| Act now | The evidence held shows ITC at risk; the step and the amount are named |
+| Your decision | The app checked what it holds; one question is left that only a person can answer |
+| Pull needed | Data the app can fetch is missing: never a question, never a risk of the vendor |
+| Monitor | Known and small, or no longer open to action; totalled, no work asked |
+| Cleared | Every check passed, and the row says on what evidence |
+
+**The seven checks** (`CHECKS`) run on every vendor; each leaves its words in "How each was
+checked", passed or not. **Thresholds** (`rules.ts`): a person is asked from ₹25,000 of ITC
+(`MATERIAL_TAX`); from ₹1,000 (`MATERIAL_FLOOR`) where the answer is already in hand or a loss
+is proven, or for bills not reported that are 10% of the vendor's ITC in the books
+(`MATERIAL_SHARE`); a lookup goes stale after 90 days only while the year is open.
+
+1. **GSTIN and name.** An invalid GSTIN is matched to the right one by the same bill (number
+   and tax) or by a character or two, and named. A name that differs is no question when a
+   booked bill stands under that GSTIN in 2A / 2B, or when ours is its initials.
+2. **Registration, by invoice date.** Only documents dated on or after the cancellation or
+   suspension count, net of their credit notes; a vendor cancelled after its last invoice is
+   Cleared. A past-dated cancellation alone does not defeat ITC, unpaid tax does
+   (s.16(2)(c)); a suspended person may not issue a tax invoice (rule 21A(3)). With no lookup,
+   GSTR-2A's own `dtcancel` is used, and a 2A pulled after the year with no such date settles
+   the point below ₹25,000 (the portal printed one for each of the 44 cancelled suppliers
+   checked): a pointer, so above that a lookup is still pulled.
+3. **Composition.** The portal gives today's scheme, not the date of opting in, so that date
+   is the only question.
+4. **GSTR-3B and rule 37A** (`judge3B`). A quarterly filer's first two months stay "N" for good
+   and are read by the quarter's month. A return is also taken as filed when the vendor filed a
+   later one: s.39(10), and rule 59(6) for a GSTR-1 / IFF; both are inferences and are worded
+   so. "Not filed" needs the quarter's own month, or a monthly filer's, with nothing later.
+   Reversal (Act now) only from data seen after 30 September following the FY; before that the
+   vendor is asked to file by the date; older data is a Pull. What cannot be seen is Pull needed,
+   never "not filed".
+5. **Bills not in 2B** are looked for in every pulled 2A / 2B: by number, by digits with the
+   same tax within 45 days, by date and tax, then under other GSTINs. The same amount in another
+   month (rent) is not a match, nor is a document another booked bill holds. Found = the place
+   is named and only the link is asked. Not found = the vendor is chased until 30 November
+   following the FY (s.16(4)), after that the tax is recovered or charged off.
+6. **2B not booked** is a matter of the books; asked only while the time limit is open.
+7. **E-invoice:** §7.
+8. **ITC for the year** is the vendor's ITC available in the year's 2B less credit notes (until
+   29 Dec 2026 credit notes were added by mistake), else in the books. **ITC in question** is
+   what the points at the row's own conclusion turn on, the same documents never twice. It is
+   the ITC involved, not what was claimed or already reversed.
+
+Law checked on 29 Dec 2026. Primary: rule 59(6) (CBIC), rule 48(4) / (5) and Notification
+10/2023-CT, the portal manual on IRNs going blank. From secondary reports only: the Supreme
+Court's order of 24 Jul 2026 on s.16(2)(c), and the High Courts on past-dated cancellation.
 
 ## 5. Limitations
 
-The IRP's e-invoice enablement search is CAPTCHA protected (Pull → Check e-invoice on IRP,
-extension 0.19.9, or the lookup sheet's e-invoice columns; else "Not retrieved"); the
-cancellation reason only where the portal search shows it; lookups not run are
-"Verification required"; the turnover slab is the latest year the portal shows; the
-filing table as last pulled (`LIMITATIONS` in `rules.ts`, printed on the report).
+Printed on the report (`LIMITATIONS` in `rules.ts`): a blank IRN is not proof; a filed GSTR-3B
+does not show that the tax on your invoice was in it; the amounts are the ITC involved; the
+portal's e-invoice flag is a pointer; TCS and OIDAR are told by shape; the cancellation reason
+only where the portal shows it.
 
 ## 6. No silent gaps (28 Nov 2026)
 
@@ -132,7 +157,7 @@ had run, failed or was never asked for. Since then:
   uploaded sheet names the file. GSTR-2A columns name the months not pulled ("Pull
   fetches it"). A GSTIN the portal does not know reads "Not applicable: the GSTIN was
   not found on the portal". The judgement columns (E-Invoice Applicable / Risk, ITC
-  Eligibility) keep "Verification required (<reason>)": a gap is never non-compliance.
+  Eligibility) say "Not known yet" with the reason: a gap is never non-compliance.
   Composition is judged only when the taxpayer type was read.
 - **Data coverage.** A sheet `Data coverage` (`coverageSheet()` in
   `vendorRiskReports.ts`, an `extraSheets` entry, so in the Excel and the PDF too):
@@ -160,10 +185,12 @@ had run, failed or was never asked for. Since then:
   generated) go first, as one `gstr2a2b_pull` with `want` on 0.13.0+ (else one pull per
   return); then the lookups. Only the lookups need 0.19.3; an older extension still
   pulls the statements and its lookup part is refused and recorded.
-- **Re-pull missing** (a Pull action, `REPULL_MISSING`): only the GSTINs with no answer:
-  never looked up first, then those whose last lookup is an error (oldest first), then
-  the stale ones (`lookupQueue`, `isMissingLookup`); a plain Pull takes the stale ones
-  as before.
+- **What the report needs goes first** (`neededFirst`, 29 Dec 2026): the engine's
+  `pullGstins` (an open point of enough ITC turns on the registration or the filing table),
+  the largest ITC first, then the missing, then the stale. **Pull only what is needed** (the
+  Pull action `REPULL_MISSING`, called Re-pull missing before) asks just those. A GSTIN
+  already answered is needed only for its filing table, so an extension before 0.21.14
+  (`FILING_TABLE_VERSION`), which cannot read it, is not sent back for it.
 - **Upload vendor lookup sheet** (a second upload of the report, `uploads: [...]` on the
   catalog entry; `parseVendorLookupSheet` / `uploadVendorLookupSheet` in `load.ts`): for
   when the portal cannot be reached. Columns (`LOOKUP_SHEET_COLUMNS`, headers matched
@@ -184,12 +211,10 @@ Layout), `node scripts/verify-report-pull-plans.mjs` (section 6c).
 Each vendor GSTIN gets an "E-Invoice Eligibility & ITC Risk Assessment"
 (`judgeVendorEinvoice` in `src/lib/vendorRisk/einvoice.ts`, called by the engine; the row's
 `einv`). It fills the three e-invoice columns of the Vendors sheet (which keeps its 26
-columns in their order) and the **E-Invoice Assessment** sheet (one row per vendor: GSTIN,
+columns together) and the **E-Invoice Assessment** sheet (one row per vendor: GSTIN,
 name, applicability, basis, liable from, threshold in force, IRP enablement with its check
-date, exemption, approaching / next FY, documents without IRN and tax at risk, action,
-source; Excel and PDF through the usual renderer). The management summary carries the
-exempt, not enabled, approaching and IRP-not-retrieved lines; the KPIs "E-invoice tax at
-risk" and "IRP e-invoice status"; Data coverage the IRP rows and the IRP check runs.
+date, exemption, approaching / next FY, invoices without an IRN and the tax on them, what to
+do, source; Excel only). Data coverage carries the IRP rows and the IRP check runs.
 
 **The law.** Rule 48(4): an invoice dated D must go through the IRP when the supplier's
 aggregate turnover in ANY preceding FY from 2017-18 exceeded the limit in force on D
@@ -219,49 +244,48 @@ invoice (rule 48(5)), so the ITC on it is at risk (s.16(2)(a), rule 36(1)).
    of a FY decides only invoices of later FYs (`requiredOn`).
 2. **A slab's lower bound equal to the limit counts as above it** ("5 Cr to 25 Cr" makes a
    vendor liable from 01-Aug-2023); purchases must be strictly above the limit.
-3. **Applicability.** Required (proven) when a preceding year's evidence exceeds the limit
-   in force, or the portal's e-invoice flag says so; liable from the first date the
-   evidence proves (`liableFromDate`), shown "or earlier" because an earlier year not held
-   may have crossed. Required (indicated) when IRNs are seen on its documents and nothing
-   says below (checked from the first IRN's date). **Not required by the evidence held**
-   when a preceding year's slab is wholly at or below the limit: never a clearance.
-   Verification required, with its reason, otherwise (no slab, a slab spanning the limit, a
-   slab of the same FY).
+3. **Applicability.** Required (proven) when a preceding year's evidence exceeds the limit in
+   force; liable from the first date the evidence proves (`liableFromDate`), shown "or earlier".
+   Required (indicated) when the portal's e-invoice flag says Yes or IRNs are seen on its
+   documents: a strong pointer, worded as one (GSTN enables GSTINs on returned turnover; the
+   flag is not proof of liability). **Not required** when the slab is wholly at or below the
+   limit, or the flag says No and no document carries an IRN. Otherwise not known yet.
 4. **Exempt classes** (Notification 13/2020-CT para 2 as amended; 71/2020 cinema, 13/2022
    government): SEZ unit (not developer), insurer / banking company / financial institution
    incl. NBFC, GTA, passenger transportation, multiplex cinema admission, government
    department and local authority. Taken from the firm's own record (`exemption` on
-   `vendor_einvoice_latest`, authoritative), or the portal's taxpayer type "SEZ Unit" /
-   constitution "Government Department" / "Local Authority". A PSU, statutory body or SEZ
-   developer is **not** exempt (a remark). A name or nature of business reading bank,
-   insurance, finance, transport, travels, cinema… is only **"Verify: possibly exempt"**
-   (`EINVOICE_EXEMPT_VERIFY`, Low), never a clearance: the vendor stays required and at risk.
-5. **IRP enablement.** Enabled (date) / Not enabled from the IRP check or the firm's
-   record; otherwise "Not retrieved — <reason>": not checked yet (Pull → Check e-invoice on
-   IRP, extension 0.19.9, or the lookup sheet's "E-invoice enabled from" / "E-invoice
-   exemption" columns), the last check failed (date, error), the GSTIN not found on the
-   IRP, the IRP check run stalled / stopped / refused, or the view not set up. **Enabled
-   without proven liability is "voluntary or auto-enabled"**, not proof of liability; with a
-   slab at or below the limit the vendor is Not required, voluntary.
-6. **Required but not enabled** (`EINVOICE_NOT_ENABLED`, High): liable by proven evidence
-   and the IRP says Not enabled (Potential risk), or liable with no IRN on any B2B invoice /
-   debit note and no IRP status (Verification required).
-7. **Documents at risk.** B2B invoices and debit notes without an IRN dated on or after the
-   date the evidence makes the vendor liable, judged per document date against the limit
-   then in force: `EINVOICE_MISSING_IRN` (High, Potential risk, hold list) when proven,
-   `EINVOICE_VERIFY` (Medium) when only indicated. Documents dated before the liability
-   need no IRN (a remark). **Credit notes without an IRN are never an ITC risk** for the
-   client (a remark).
-8. **Watch.** The client's purchases from the vendor in the report's FY above the limit in
-   force on the next 1 April: liable from that date (`EINVOICE_NEXT_FY`, Low, Confirmed,
-   clarify list). Purchases at `EINVOICE_APPROACH_SHARE` (80%) of the limit or more, or a slab
-   reaching up to the limit ("1.5 Cr to 5 Cr"): approaching (`EINVOICE_APPROACHING`, Low).
-   Neither for a vendor already required or exempt.
+   `vendor_einvoice_latest`, authoritative), the portal's taxpayer type or constitution, or a
+   **portal legal name with Bank or Insurance** (words that need a licence: Banking Regulation
+   Act s.7, Insurance Act s.3; from knowledge, not looked up). A PSU, statutory body or SEZ
+   developer is **not** exempt (a remark). Any other name or nature of business (finance,
+   transport, travels, cinema) is a pointer: with no IRN at all it becomes the one question
+   `EINVOICE_EXEMPT_CONFIRM`, and the firm's record ends it.
+5. **IRP enablement.** Enabled (date) / Not enabled from the IRP check or the firm's record,
+   else why it is not known. **Enabled without proven liability is "voluntary or
+   auto-enabled"**; with a slab at or below the limit the vendor is Not required, voluntary.
+6. **Invoices without an IRN** (`EINVOICE_NO_IRN`, `EINVOICE_NOT_ENABLED` when the IRP says so):
+   B2B invoices and debit notes dated on or after the liability, with no IRN on the 2B, 2A or
+   Import 2B copy, leaving out reverse charge, no tax and ITC not available, and never more
+   than the vendor's net ITC. **A blank IRN is not proof**: editing an auto-populated invoice in
+   GSTR-1 blanks its source, IRN and IRN date (portal manual; that 2A / 2B then show it blank
+   is an inference). So the vendor is never called non-compliant: from ₹25,000 the report asks
+   for at most five of its largest invoice copies (`OPEN_FIRST`), below that it is only totalled.
+7. **Credit notes without an IRN are never an ITC risk** for the client.
+8. **Watch.** Purchases above the limit in force on the next 1 April, or at
+   `EINVOICE_APPROACH_SHARE` (80%) of it, or a slab reaching up to it: a remark, not a finding.
 
 Checks: §7 of `scripts/verify-vendor-risk.mjs` (each era, Mar vs Apr 2022 for a ₹30 crore
 vendor, Jul vs Aug 2023 for a ₹7 crore vendor, SEZ unit, firm record, bank hint, PSU, IRP Not
 enabled, voluntary, approaching, next FY, Not retrieved wording, a stalled / failed IRP run,
 credit notes, the sheet, summary, KPIs and coverage).
+
+## The filing table (extension 0.21.14, 29 Dec 2026)
+
+The lookups work live, but no filing table was ever captured: *Show Filing Table* opens a
+Financial Year dropdown with **its own SEARCH**. 0.21.14 chooses each FY and presses it, and
+keeps only rows it can tie to this GSTIN; an error there leaves the registration row as it is.
+**Not confirmed live.** After the first run read `payload.fys`, `payload.note` and
+`payload.filing_snap` of a row.
 
 ## Search Taxpayer lookup (extension 0.19.0; the page flow since 0.19.2; the run ledger and the public page fallback since 0.19.3)
 
@@ -285,7 +309,7 @@ row has no `client_id`; `via_client_id` records only whose portal login made it.
 - **Only what is stale.** A GSTIN with an `ok` or `not_found` lookup in the last
   30 days (`vendor_gstin_latest.looked_up_at`) is left out; missing ones first (never
   looked up, then an error), then the oldest. With none, all of them again (a refresh,
-  said in a note). Re-pull missing takes only the missing and stale ones (§6).
+  said in a note). Pull only what is needed: §6.
 - **Statements first.** The FY's missing GSTR-2A / 2B months go before the lookup job (§6).
 - **At most 150 a Pull** (each looked up on the portal's page, about 10 to 15 seconds;
   `ReportsPage` waits about 15 seconds a GSTIN);

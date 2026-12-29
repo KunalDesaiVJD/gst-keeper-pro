@@ -2,6 +2,14 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-29 — 0.21.14: the vendor lookup reads the filing table behind its Financial Year dropdown (v0.21.14)
+
+- **`gstin_search`: Show Filing Table opens a Financial Year dropdown with its own SEARCH** (the portal's manual), so no filing table was ever captured. Each FY of the job is now chosen, that SEARCH pressed, and the answer read from the page's own JSON, else from the tables on the page (one a return type, named by its heading; a table with a Return Type column as before). A page that shows its table at once is read as before. **Not confirmed live.**
+- **Another GSTIN's rows are never stored:** a table already on the page before the press, an answer to a request naming another GSTIN, and a table drawn while an earlier GSTIN's answer may still land are left out; `payload.note` / `payload.fys` say so. A late "no records" to the last GSTIN's filing search no longer counts for the next GSTIN.
+- **The registration details never depend on it:** an error in the filing part, or a page loaded again during it, leaves the `ok` row with its reason in `payload.note`; `payload.filing_snap` keeps what the filing part looked like (no table rows).
+- Return names are saved as `GSTR1` / `GSTR3B` (`GSTR-1/IFF`, `IFF`, `GSTR-3B` included). A replayed lookup records its FYs in `payload.fys`, and the replay starts only when every FY offered was read from the page's JSON.
+- Tests: `23-gstin-search` (cases 22 to 28); `17-actor-headers` expects 0.21.14.
+
 ## 2026-12-26 — 0.21.13: a failed pull never takes away figures held (v0.21.13)
 
 - **Ledgers, challans, credit reversal and RCM statements are replaced in one database call** (`portal_pull_replace`, `20261226210000_portal_pull_safe.sql`): the rows of before go only when the new ones are saved. An answer that is an error in the portal's own words (HTTP 200 included) or an empty answer the portal did not call "no data" saves nothing, and its reason is kept in `gst_pull_status` (`recordPullFailure`). On a database without the migration the pull works as before, without the new columns, and a failure still writes nothing.

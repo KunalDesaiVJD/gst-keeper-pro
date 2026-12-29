@@ -12,10 +12,12 @@
 // (vendor_master_entries.gstin). Only well-formed GSTINs with a good check
 // character are asked (a mistyped one would only waste a portal request).
 //
-// Order of the lookups: missing first (no ok / not_found lookup, or the last
+// Order of the lookups: first the GSTINs whose answer the report still needs
+// (its own `pullGstins`: enough ITC turns on the registration or on the filing
+// table, the largest first), then missing (no ok / not_found lookup, or the last
 // attempt errored after the last answer), then stale (an answer older than
 // LOOKUP_FRESH_DAYS, the oldest first); with none of either, all of them again
-// (a refresh). The action 'missing' ("Re-pull missing") asks the missing only.
+// (a refresh). The action 'missing' ("Pull only what is needed") asks the first group only.
 // At most MAX_PER_PULL per click; the next click takes the rest.
 //
 // The plan also records the run (vendor_lookup_runs, migration
@@ -29,7 +31,9 @@ import { supabase } from '@/integrations/supabase/client';
 import type { PullJob, PullPlan, PullRun } from '@/lib/reportRegistry';
 import { fyMonthsForKey } from '@/utils/allClientsReports';
 import { compareVersions } from '@/lib/extensionVersion';
+import { assessVendors } from '@/lib/vendorRisk/engine';
 import { checkGstin, normGstin } from '@/lib/vendorRisk/gstin';
+import { loadVendorRiskInput } from '@/lib/vendorRisk/load';
 import { findRow, statementFromRow } from '@/lib/itcReco/sources';
 import { isDue } from '@/lib/itcReco/fy8a';
 import { istToday } from '@/lib/itcReco/dates';
@@ -43,7 +47,9 @@ export const GSTIN_SEARCH_MODE = 'gstin_search';
 export const LOOKUP_FRESH_DAYS = 30;
 /** GSTINs per Pull (each looked up on the portal's own Search Taxpayer page, about 10 to 15 seconds each). */
 export const MAX_PER_PULL = 150;
-/** The Pull action that asks only the GSTINs with no usable answer ("Re-pull missing"). */
+/** The first extension that reads the filing table behind its Financial Year dropdown. */
+export const FILING_TABLE_VERSION = '0.21.14';
+/** The Pull action that asks only the GSTINs the report still needs an answer for ("Pull only what is needed"). */
 export const REPULL_MISSING = 'missing';
 /** The extension that checks e-invoice enablement on the IRP's public search (mode einvoice_status). */
 export const EINVOICE_STATUS_VERSION = '0.19.9';
@@ -155,6 +161,25 @@ export function lookupQueue(gstins: string[], states: Map<string, LookupState>, 
   return { queue, missing: missing.length, stale: stale.length, refresh };
 }
 
+/** What the report itself still needs from the portal (null: it could not be worked out, so the plan falls back on the missing lookups). */
+async function neededLookups(clientId: string, fy: string): Promise<string[] | null> {
+  try { return assessVendors(await loadVendorRiskInput(clientId, fy)).pullGstins; }
+  catch (e) { console.warn('vendor risk: could not work out the lookups needed', e); return null; }
+}
+
+/**
+ * The needed GSTINs put first. One already answered is needed only for its
+ * filing table, which an extension before FILING_TABLE_VERSION cannot read:
+ * asking it again would bring nothing, so it is left out and counted.
+ */
+export function neededFirst(q: { queue: string[] }, needed: string[] | null, states: Map<string, LookupState>, extVersion: string | null | undefined, onlyNeeded: boolean): { queue: string[]; needed: number; tooOld: number } {
+  if (!needed) return { queue: q.queue, needed: 0, tooOld: 0 };
+  const reads = !extVersion || compareVersions(extVersion, FILING_TABLE_VERSION) >= 0;
+  const ask = needed.filter((g) => reads || isMissingLookup(states.get(g)));
+  const set = new Set(ask);
+  return { queue: onlyNeeded ? ask : [...ask, ...q.queue.filter((g) => !set.has(g))], needed: ask.length, tooOld: needed.length - ask.length };
+}
+
 const fyMonthsOf = (periods: string[]): string[] =>
   [...new Set(periods.filter((p) => /^\d{2}\/\d{4}$/.test(p)).flatMap((p) => fyMonthsForKey(p).months))].sort((a, b) => pIdx(a) - pIdx(b));
 
@@ -234,8 +259,11 @@ export const planVendorGstinSearch = async (args: { clientId: string; periods: s
   const gstins = await supplierGstins(args.clientId, months);
   const states = gstins.length ? await lookupStates(gstins) : new Map<string, LookupState>();
   const q = lookupQueue(gstins, states, Date.now(), args.action);
-  const batch = q.queue.slice(0, MAX_PER_PULL);
-  const more = q.queue.length - batch.length;
+  const only = args.action === REPULL_MISSING;
+  const n = neededFirst(q, gstins.length ? await neededLookups(args.clientId, fy) : null, states, args.extVersion, only);
+  const queue = n.queue;
+  const batch = queue.slice(0, MAX_PER_PULL);
+  const more = queue.length - batch.length;
   const lookupJob: PullJob | null = !refusal && batch.length ? {
     mode: GSTIN_SEARCH_MODE,
     // The FY's first month: the extension reads the FY from it (the filing table's ask by FY).
@@ -250,13 +278,17 @@ export const planVendorGstinSearch = async (args: { clientId: string; periods: s
     notes.push(st.jobs.length
       ? 'No supplier GSTIN is known yet: the suppliers are read from the 2A / 2B once pulled.'
       : 'No supplier GSTIN found for this client in the year (GSTR-2A / 2B, Import 2B, the books register or a vendor master). Pull the 2A / 2B or upload a vendor master first.');
-  } else if (args.action === REPULL_MISSING && !q.queue.length) {
-    notes.push('Every supplier GSTIN already has a portal answer (or an uploaded sheet row) and no failed attempt after it: nothing missing to look up.');
+  } else if (only && !queue.length) {
+    notes.push('Nothing to look up: no open point of the report turns on a portal answer it does not have. Pull asks the remaining GSTINs all the same.');
   } else if (lookupJob) {
-    if (q.refresh) notes.push(`Every supplier GSTIN was looked up in the last ${LOOKUP_FRESH_DAYS} days; looking them up again.`);
-    else notes.push(`${q.missing} GSTIN${q.missing === 1 ? '' : 's'} with no answer or a failed last attempt${args.action === REPULL_MISSING ? '' : `, ${q.stale} older than ${LOOKUP_FRESH_DAYS} days`}.`);
+    if (n.needed) notes.push(`${n.needed} GSTIN${n.needed === 1 ? '' : 's'} the report still needs an answer for${only ? ', the largest ITC first' : ' first'}.`);
+    if (!only) {
+      if (q.refresh) notes.push(`Every supplier GSTIN was looked up in the last ${LOOKUP_FRESH_DAYS} days; looking them up again.`);
+      else notes.push(`${q.missing} GSTIN${q.missing === 1 ? '' : 's'} with no answer or a failed last attempt, ${q.stale} older than ${LOOKUP_FRESH_DAYS} days.`);
+    }
     if (more > 0) notes.push(`${more} more GSTIN${more === 1 ? '' : 's'} left for the next Pull (at most ${MAX_PER_PULL} a Pull).`);
   }
+  if (n.tooOld) notes.push(`${n.tooOld} more need the vendor's filing table, which extension v${FILING_TABLE_VERSION} or later reads.`);
   const jobs = [...st.jobs, ...(lookupJob ? [lookupJob] : [])];
   const blocked = refusal && batch.length ? refusal : undefined;
 
@@ -276,7 +308,7 @@ export const planVendorGstinSearch = async (args: { clientId: string; periods: s
       status: isLookup && !refused ? 'planned' : 'refused',
       stop_reason: isLookup && !refused ? null : why ?? null,
       finished_at: isLookup && !refused ? null : new Date().toISOString(),
-      detail: { action: args.action ?? 'pull', missing: q.missing, stale: q.stale, refresh: q.refresh, left: more, gstr2a_missing: st.missing2A, gstr2b_missing: st.missing2B },
+      detail: { action: args.action ?? 'pull', missing: q.missing, stale: q.stale, refresh: q.refresh, needed: n.needed, left: more, gstr2a_missing: st.missing2A, gstr2b_missing: st.missing2B },
     }).select('id').single();
     if (error || !data) {
       // The ledger is a record, not a gate: a database without the migration still pulls.

@@ -2,11 +2,13 @@
 // Checks the Vendor GSTIN Risk Report (src/lib/vendorRisk): the GSTIN check
 // character (against the app's other implementation in notice-ai), the
 // structural classification, the filing table and turnover slab readers, the
-// risk banding (cancelled → Critical, retrospective cancellation, composition,
-// missing lookup → No Data, active filer → Low, e-invoice without IRN,
-// material 2B mismatch, invalid GSTIN), the e-invoice assessment (threshold
-// eras, exempt classes, IRP enablement, approaching / next FY, documents at
-// risk) and the report layout.
+// conclusions (Act now, Your decision, Pull needed, Monitor, Cleared) and what
+// each rests on: cancellation judged by invoice date, a quarterly filer's
+// months, a return implied by a later one, a true rule 37A default, credit
+// notes, bills looked for before a person is asked, missing data as a Pull,
+// the thresholds; the e-invoice assessment (threshold eras, exempt classes,
+// portal flag, IRP enablement, approaching / next FY, invoices without an IRN),
+// the lookup queue and the report layout.
 //
 //   node scripts/verify-vendor-risk.mjs
 //
@@ -38,7 +40,7 @@ const out = await build({
       export { thresholdOn, requiredOn, liableFromDate, readExemption, judgeVendorEinvoice, EINVOICE_ERAS } from './src/lib/vendorRisk/einvoice';
       export { vendorRiskTable } from './src/utils/vendorRiskReports';
       export { parseVendorLookupSheet } from './src/lib/vendorRisk/load';
-      export { lookupQueue, isMissingLookup, lookupRefusal, GSTIN_SEARCH_VERSION } from './src/lib/vendorRisk/gstinSearchPull';
+      export { lookupQueue, isMissingLookup, neededFirst, lookupRefusal, GSTIN_SEARCH_VERSION } from './src/lib/vendorRisk/gstinSearchPull';
       export { gstinValid } from './supabase/functions/notice-ai/gstin';
       export { buildReportWorkbook } from './src/lib/reportExport/excel';
       export { buildReportPdf } from './src/lib/reportExport/pdf';
@@ -190,45 +192,93 @@ const input = {
   ],
 };
 const res = V.assessVendors(input);
-const row = (g) => res.rows.find((r) => r.gstin === g);
-const has = (g, code) => row(g)?.findings.some((f) => f.code === code);
+const row = (g, r = res) => r.rows.find((x) => x.gstin === g);
+const has = (g, code, r = res) => !!row(g, r)?.findings.some((f) => f.code === code);
+const checkOf = (r, name) => r.checks.find((c) => c.name === name);
 {
-  const g = 'Banding';
+  const g = 'Conclusions';
+  const one = (docs, over = {}) => V.assessVendors({ ...input, docs2A: [], docs2B: docs, books: [], notIn2B: [], lookups: [], ...over });
   check(g, 'client\'s own GSTIN is not a vendor', !res.rows.some((r) => r.gstin === input.client.gstin));
-  check(g, 'cancelled (invoices before the date) → Critical, potential, conditionally eligible',
-    row(G.cancelled)?.band === 'Critical' && row(G.cancelled)?.nature === 'Potential risk' && has(G.cancelled, 'CANCELLED') && !has(G.cancelled, 'CANCELLED_RETRO')
-    && /conditionally eligible/i.test(row(G.cancelled).cells['ITC Eligibility Status']) && row(G.cancelled).cells['Cancellation Reason'] === 'Non-filing of returns', JSON.stringify(row(G.cancelled)?.cells));
-  check(g, 'retrospective cancellation → Critical, confirmed, potentially ineligible',
-    row(G.retro)?.band === 'Critical' && row(G.retro)?.nature === 'Confirmed' && has(G.retro, 'CANCELLED_RETRO') && /potentially ineligible/i.test(row(G.retro).cells['ITC Eligibility Status']), JSON.stringify(row(G.retro)?.findings));
-  check(g, 'composition with tax charged → High, potential', row(G.composition)?.band === 'High' && has(G.composition, 'COMPOSITION_TAX_CHARGED') && row(G.composition).composition === 'Yes', JSON.stringify(row(G.composition)?.findings));
-  check(g, 'composition without tax → not ineligible (no ITC arises), Low', row(G.compclean)?.band === 'Low' && /no itc arises/i.test(row(G.compclean).cells['ITC Eligibility Status']), JSON.stringify(row(G.compclean)?.cells['ITC Eligibility Status']));
-  check(g, 'missing lookup → No Data, verification required, never non-compliant; the data gap names its reason',
-    row(G.nolookup)?.band === 'No Data' && row(G.nolookup)?.nature === 'Verification required'
-    && /^Not retrieved — no portal lookup run yet\. Click Pull/.test(row(G.nolookup).cells['GST Registration Status']) && row(G.nolookup).cells['ITC Risk Category'] === 'No Data / Verification Required'
-    && /^Not retrieved — no portal lookup run yet/.test(row(G.nolookup).cells['Composition Scheme (Yes/No)']), JSON.stringify(row(G.nolookup)?.cells));
-  check(g, 'active filer → Low, eligible', row(G.good)?.band === 'Low' && /eligible, subject/i.test(row(G.good).cells['ITC Eligibility Status']) && /Filed 12 of 12/.test(row(G.good).cells['GSTR-3B Filing Status']), JSON.stringify(row(G.good)?.cells));
-  check(g, 'e-invoice liable by slab, no IRN → High, risk Yes', row(G.einv)?.band === 'High' && has(G.einv, 'EINVOICE_MISSING_IRN') && row(G.einv).einvRisk === 'Yes' && row(G.einv).einvApplicable === 'Yes' && row(G.einv).einvNotEnabled, JSON.stringify(row(G.einv)?.findings));
-  check(g, 'below-threshold slab → e-invoice No, risk No', row(G.good)?.einvApplicable === 'No' && row(G.good)?.einvRisk === 'No');
-  check(g, 'material open Not in 2B → High', row(G.mismatch)?.band === 'High' && has(G.mismatch, 'MISMATCH_MATERIAL'), JSON.stringify(row(G.mismatch)?.findings));
-  check(g, 'suspended with invoices after the date → Critical, hold list', row(G.suspended)?.band === 'Critical' && has(G.suspended, 'SUSPENDED_INVOICES'));
-  check(g, 'three months of 3B missing → High (persistent non-filing, confirmed)', row(G.nonfiler)?.band === 'High' && has(G.nonfiler, 'NON_FILING_PERSISTENT') && row(G.nonfiler)?.nature === 'Confirmed', JSON.stringify(row(G.nonfiler)?.findings));
-  check(g, 'invalid GSTIN with ITC booked → Critical', row(BAD)?.band === 'Critical' && has(BAD, 'INVALID_GSTIN'), JSON.stringify(row(BAD)?.findings));
-  check(g, 'every finding names its source', res.rows.every((r) => r.findings.every((f) => f.code === 'NO_LOOKUP' || (f.source && f.source !== '-'))));
-  check(g, 'portal findings carry the lookup date', /GST portal Search Taxpayer \(20-Nov-2026\)/.test(row(G.cancelled).cells['Reason for ITC Risk']), row(G.cancelled).cells['Reason for ITC Risk']);
-  check(g, 'Critical rows first', res.rows[0].band === 'Critical' && res.rows[res.rows.length - 1].band !== 'Critical');
-  check(g, 'counts per band add up', Object.values(res.bands).reduce((a, b) => a + b, 0) === res.rows.length);
+  check(g, 'cancelled after its last invoice → Cleared, and the row says why', row(G.cancelled).conclusion === 'Cleared' && /cancelled from 01-Aug-2025, after the last document/.test(checkOf(row(G.cancelled), 'Registration').text), JSON.stringify(row(G.cancelled).checks));
+  check(g, 'invoices dated on or after the cancellation → Act now, with the amount', row(G.retro).conclusion === 'Act now' && has(G.retro, 'CANCELLED_AFTER') && row(G.retro).inQuestion === 1800 && /Keep ₹1,800 out of ITC/.test(row(G.retro).cells['What to Do']), JSON.stringify(row(G.retro).findings));
+  check(g, 'the portal lookup and its date are the source', row(G.retro).findings[0].source === 'GST portal Search Taxpayer (20-Nov-2026)', row(G.retro).findings[0].source);
+  const cnDoc = doc(G.retro, { family: 'CN', section: 'CDNR', date: '2025-09-20' });
+  const netNil = one([doc(G.retro, { date: '2025-09-15' }), cnDoc], { lookups: [lookup(G.retro, { regStatus: 'Cancelled', cancelDate: '2025-06-01' })] });
+  check(g, 'invoice after the cancellation taken back by a credit note → no ITC turns on it, Cleared', row(G.retro, netNil).conclusion === 'Cleared' && row(G.retro, netNil).itc === 0, JSON.stringify([row(G.retro, netNil).itc, row(G.retro, netNil).findings]));
+  check(g, 'suspended with invoices after the date → Act now, on hold (rule 21A)', row(G.suspended).conclusion === 'Act now' && has(G.suspended, 'SUSPENDED_INVOICES') && /On hold/.test(row(G.suspended).cells['ITC Eligibility Status']));
+  check(g, 'composition with tax charged → Your decision: only the opt-in date is asked', row(G.composition).conclusion === 'Your decision' && has(G.composition, 'COMPOSITION_TAX_CHARGED') && /only for the date/.test(row(G.composition).cells['What to Do']));
+  check(g, 'composition without tax → Cleared, no ITC arises', row(G.compclean).conclusion === 'Cleared' && /no itc arises/i.test(row(G.compclean).cells['ITC Eligibility Status']));
+  check(g, 'active, filed, no IRN needed → Cleared with every check worded', row(G.good).conclusion === 'Cleared' && row(G.good).checks.length === V.CHECKS.length && row(G.good).checks.every((c) => c.text) && row(G.good).cells['What to Do'] === 'Nothing', JSON.stringify(row(G.good).checks));
+  check(g, 'below-threshold slab → e-invoice No', row(G.good).einvApplicable === 'No' && !row(G.good).findings.some((f) => /EINVOICE/.test(f.code)));
+  check(g, 'small ITC without an IRN → Monitor, no work asked', row(G.einv).conclusion === 'Monitor' && has(G.einv, 'EINVOICE_NO_IRN') && row(G.einv).itc === 3600, JSON.stringify(row(G.einv).findings));
+  check(g, 'every finding names its source, unless it is the missing lookup itself', res.rows.every((r) => r.findings.every((f) => f.code === 'NO_LOOKUP' || (f.source && f.source !== '-'))));
+  check(g, 'rows in the order of work; counts add up', res.rows.every((r, i) => !i || V.CONCLUSION_RANK[res.rows[i - 1].conclusion] >= V.CONCLUSION_RANK[r.conclusion]) && Object.values(res.counts).reduce((a, b) => a + b, 0) === res.rows.length);
+  check(g, 'a cleared vendor has nothing in question', res.rows.filter((r) => r.conclusion === 'Cleared').every((r) => r.inQuestion === 0 && !r.findings.length));
 
-  // View missing: every vendor verification required, unless the GSTIN / 2A shows something.
+  // Missing data is a Pull, never a question and never a risk; and only where the money is worth it.
+  const big = one([doc(G.nolookup, { cgst: 30000, sgst: 30000, taxable: 333333 })]);
+  check(g, 'no lookup, ITC 60,000 → Pull needed, in the list to pull, nothing asked of anyone', row(G.nolookup, big).conclusion === 'Pull needed' && big.pullGstins.join() === G.nolookup && /nothing to ask/.test(row(G.nolookup, big).cells['What to Do']), JSON.stringify(row(G.nolookup, big).findings));
+  const tiny = one([doc(G.nolookup, { cgst: 200, sgst: 200 })]);
+  check(g, 'no lookup, ITC 400 → not worth a pull', row(G.nolookup, tiny).conclusion === 'Cleared' && !tiny.pullGstins.length);
+  const silent = one([doc(G.nolookup)], { docs2A: [doc(G.nolookup, { source: '2A', number: 'S-1', bucket: null, itcAvailable: null, supplier3bFiled: true })] });
+  check(g, 'no lookup, but the 2A pulled after the year shows no cancellation → settled below the material amount', row(G.nolookup, silent).conclusion === 'Cleared' && /carries no cancellation date/.test(checkOf(row(G.nolookup, silent), 'Registration').text), JSON.stringify(row(G.nolookup, silent).checks));
   const noView = V.assessVendors({ ...input, lookups: null });
-  check(g, 'lookups view missing → good vendor is No Data, not Low', noView.rows.find((r) => r.gstin === G.good).band === 'No Data');
-  check(g, 'lookups view missing → a note says so', noView.notes.some((x) => /not set up/.test(x)));
-  const twoACancel = V.assessVendors({ ...input, lookups: [], docs2A: [doc(G.nolookup, { source: '2A', bucket: null, supplierCancelledFrom: '2025-06-01', date: '2025-07-01' })] });
-  check(g, '2A cancellation date without a lookup → Critical (potential)', twoACancel.rows.find((r) => r.gstin === G.nolookup).band === 'Critical' && twoACancel.rows.find((r) => r.gstin === G.nolookup).nature === 'Potential risk');
-  const masterOnly = V.assessVendors({ ...input, master: [{ gstin: V.withCheckChar('27AAACQ3434Q1Z'), name: 'Quiet Vendor', code: 'V001' }], masterFile: { fileName: 'vendors.xlsx', uploadedAt: '2026-11-27T05:00:00Z' } });
-  const mo = masterOnly.rows.find((r) => r.name === 'Quiet Vendor');
-  check(g, 'vendor master only → a row flagged "No purchases seen in FY"', mo && /No purchases seen in FY/.test(mo.cells.Remarks) && mo.band === 'No Data', JSON.stringify(mo?.cells));
-  const nameMis = V.assessVendors({ ...input, master: [{ gstin: G.good, name: 'Completely Different Industries', code: null }], masterFile: { fileName: 'v.csv', uploadedAt: '2026-11-27T05:00:00Z' } });
-  check(g, 'name differing from the portal → Medium', nameMis.rows.find((r) => r.gstin === G.good).band === 'Medium' && nameMis.rows.find((r) => r.gstin === G.good).findings.some((f) => f.code === 'NAME_MISMATCH'));
+  check(g, 'lookups view missing → a note says so, nobody is called non-compliant', noView.notes.some((x) => /not set up/.test(x)) && !noView.rows.some((r) => r.conclusion === 'Act now'), JSON.stringify(noView.rows.map((r) => r.conclusion)));
+  const twoACancel = one([], { docs2A: [doc(G.nolookup, { source: '2A', bucket: null, supplierCancelledFrom: '2025-06-01', date: '2025-07-01' })] });
+  check(g, 'no lookup, GSTR-2A prints a cancellation date before the invoice → Act now on 2A\'s own word', row(G.nolookup, twoACancel).conclusion === 'Act now' && /GSTR-2A/.test(row(G.nolookup, twoACancel).findings.find((f) => f.code === 'CANCELLED_AFTER').source));
+  const quiet = V.withCheckChar('27AAACQ3434Q1Z');
+  const mo = row(quiet, V.assessVendors({ ...input, master: [{ gstin: quiet, name: 'Quiet Vendor', code: 'V001' }], masterFile: { fileName: 'vendors.xlsx', uploadedAt: '2026-11-27T05:00:00Z' } }));
+  check(g, 'vendor master only → "No purchases seen in FY", nothing asked', mo && /No purchases seen in FY/.test(mo.cells.Remarks) && mo.conclusion === 'Cleared');
+}
+
+// ── 3b. GSTR-3B and rule 37A ───────────────────────────────────────────────
+{
+  const g = 'GSTR-3B';
+  const A = V.withCheckChar('27AAACQ1111Q1Z');
+  const two = (p, filed, over = {}) => doc(A, { source: '2A', number: `Q-${p}`, bucket: null, itcAvailable: null, statementPeriod: p, supplierPeriod: p, date: `${p.slice(3)}-${p.slice(0, 2)}-10`, supplier3bFiled: filed, supplierFiled: false, cgst: 20000, sgst: 20000, ...over });
+  const run3 = (docs2A, over = {}) => row(A, V.assessVendors({ ...input, docs2A, docs2B: docs2A.map((d) => ({ ...d, source: '2B', bucket: 'available' })), books: [], notIn2B: [], lookups: [lookup(A, { filings: null })], ...over }));
+  const q = run3([two('07/2025', false), two('08/2025', false), two('09/2025', true)]);
+  check(g, 'quarterly filer: July and August "N", September filed → filed for all three', !q.findings.some((f) => /RULE_37A|FILING|3B/.test(f.code)) && /quarterly/.test(checkOf(q, 'GSTR-3B (rule 37A)').text), JSON.stringify(checkOf(q, 'GSTR-3B (rule 37A)')));
+  const later = run3([two('09/2025', false), two('12/2025', true)]);
+  check(g, 'a later GSTR-3B filed implies the earlier one, and says it is an inference (s.39(10))', !later.findings.some((f) => f.code === 'RULE_37A_DUE') && /39\(10\)/.test(checkOf(later, 'GSTR-3B (rule 37A)').text), JSON.stringify(checkOf(later, 'GSTR-3B (rule 37A)')));
+  const due = run3([two('09/2025', false)]);
+  check(g, 'September not filed, nothing later, seen after 30 September 2026 → rule 37A, Act now, Table 4(B)(2)', due.conclusion === 'Act now' && due.findings[0].code === 'RULE_37A_DUE' && due.inQuestion === 40000 && /4\(B\)\(2\)/.test(due.findings[0].action), JSON.stringify(due.findings));
+  const unseen = run3([two('07/2025', false)]);
+  check(g, 'July alone "N": the quarter is not visible → Pull needed, never "not filed"', unseen.conclusion === 'Pull needed' && unseen.findings[0].code === 'FILING_UNSEEN', JSON.stringify(unseen.findings));
+  const early = run3([two('09/2025', false)], { today: '2026-01-15', statements: input.statements.map((s) => ({ ...s, pulledAt: '2026-01-10' })) });
+  check(g, 'the same before 30 September → no reversal yet: ask the vendor to file by the date', early.findings.some((f) => f.code === 'GSTR3B_PENDING' && /30-Sep-2026/.test(f.action)) && !early.findings.some((f) => f.code === 'RULE_37A_DUE'), JSON.stringify(early.findings));
+}
+
+// ── 3c. Bills looked for before a person is asked ──────────────────────────
+{
+  const g = 'Bills';
+  const A = V.withCheckChar('27AAACK1111K1Z'), B = V.withCheckChar('27AAACL2222L1Z');
+  const open = (over) => ({ gstin: A, name: 'Vendor', tax: 1800, number: 'KT/101', date: '2025-07-10', ...over });
+  const runB = (bills, over = {}) => row(A, V.assessVendors({ ...input, docs2A: [], docs2B: [doc(A, { number: 'KT/900' }), doc(B, { number: 'ZZ/55', cgst: 1500, sgst: 1500 })], books: [], notIn2B: bills, lookups: [lookup(A), lookup(B)], ...over }));
+  const codes = (r) => r.findings.map((f) => f.code).join();
+  const closed = runB([open({ tax: 90000, closedIn: 'May 2026' })]);
+  check(g, 'open at the year end, reclaimed since → settled', closed.conclusion === 'Cleared' && /reclaimed since \(May 2026\)/.test(checkOf(closed, 'Books and 2B').text), JSON.stringify(closed.findings));
+  const found = runB([open()], { nearDocs: [doc(A, { number: 'KT-101', statementPeriod: '05/2026', date: '2025-07-10' })] });
+  check(g, 'found in a later month\'s 2B → the month is named, only the link is asked', codes(found) === 'BILLS_FOUND' && /2B of May 2026/.test(found.findings[0].detail), JSON.stringify(found.findings));
+  const under = runB([open({ number: 'ZZ/55', tax: 3000 })]);
+  check(g, 'same number and tax under another GSTIN → that GSTIN is named', codes(under) === 'BILLS_OTHER_GSTIN' && under.findings[0].action.includes(B), JSON.stringify(under.findings));
+  const rent = runB([open({ number: 'R-2026-02-01', date: '2026-02-01' })], { nearDocs: [doc(A, { number: 'R-2025-10-1', date: '2025-10-01' })] });
+  check(g, 'the same rent of another month is not taken for the missing bill', codes(rent) === 'BILLS_NOT_REPORTED', JSON.stringify(rent.findings));
+  const typo = runB([open({ number: 'KT/24-25/1348', date: '2025-07-12' })], { nearDocs: [doc(A, { number: 'KT/25-26/1348', date: '2025-07-15' })] });
+  check(g, 'a number typed with the wrong year, same digits, tax and days → found', codes(typo) === 'BILLS_FOUND', JSON.stringify(typo.findings));
+  const lost = runB([open({ tax: 60000 })]);
+  check(g, 'found nowhere, 60,000 → Your decision; the vendor has until 30 November', lost.conclusion === 'Your decision' && /30-Nov-2026/.test(lost.findings[0].action));
+  const lapsed = runB([open({ tax: 60000 })], { today: '2026-12-29' });
+  check(g, 'after 30 November the ask is to recover, not to chase', /could report them only up to/.test(lapsed.findings[0].action), lapsed.findings[0].action);
+  const small = runB([open({ tax: 700 })]);
+  check(g, 'found nowhere, 700 → Monitor', small.conclusion === 'Monitor');
+  const badG = B.slice(0, 14) + (B[14] === 'A' ? 'B' : 'A');
+  const bad = V.assessVendors({ ...input, docs2A: [], docs2B: [doc(B, { number: 'ZZ/55', cgst: 1500, sgst: 1500, supplierName: 'Right Vendor' })], notIn2B: [], books: [{ id: 'z', gstin: badG, name: 'Right Vendor', period: '07/2025', number: 'ZZ/55', docType: 'Invoice', date: '2025-07-10', tax: 3000 }] });
+  check(g, 'mistyped GSTIN → the right one is found by the same bill', row(badG, bad).conclusion === 'Your decision' && row(badG, bad).cells['What to Do'].includes(B), JSON.stringify(row(badG, bad)?.findings));
+  const misname = (bills) => row(A, V.assessVendors({ ...input, docs2A: [], docs2B: [doc(A, { number: 'KT/900' })], notIn2B: [], books: bills, master: [{ gstin: A, name: 'Completely Different Industries', code: null }], masterFile: { fileName: 'v.csv', uploadedAt: '2026-11-27T05:00:00Z' }, lookups: [lookup(A)] }));
+  const bk = (number, tax) => ({ id: number, gstin: A, name: 'Completely Different Industries', period: '07/2025', number, docType: 'Invoice', date: '2025-07-10', tax });
+  check(g, 'another name, but its booked bill stands under the GSTIN in 2B → same vendor, no question', !misname([bk('KT/900', 1800)]).findings.some((f) => f.code === 'NAME_MISMATCH'));
+  check(g, 'another name and none of its bills there → look at one bill', misname([bk('XX/1', 1800)]).findings.some((f) => f.code === 'NAME_MISMATCH' && f.level === 'Your decision'));
 }
 
 // ── 4. Coverage and gaps: every cell not filled says why ───────────────────
@@ -289,7 +339,7 @@ const run = (over = {}) => ({
   const up = V.assessVendors({ ...input, lookups: [...input.lookups, lookup(G.nolookup, { source: 'manual_upload', uploadFile: 'pbw_lookup.xlsx', filings: null, lastGstr3bFiled: '2026-11-18', lastGstr1Filed: null, regDate: null })] });
   const u = up.rows.find((r) => r.gstin === G.nolookup);
   check(g, 'manual_upload: Data Source "Uploaded sheet (<file>, <date>)", its findings dated so', /Uploaded sheet \(pbw_lookup\.xlsx, 20-Nov-2026\)/.test(u.cells['Data Source']) && u.lookupSource === 'upload' && /uploaded sheet/.test(u.cells['Date of Verification']), JSON.stringify(u.cells));
-  check(g, 'manual_upload: the last GSTR-3B date shown, never a non-filing finding', /^Last GSTR-3B filed 18-Nov-2026/.test(u.cells['GSTR-3B Filing Status']) && !u.findings.some((f) => /NON_FILING/.test(f.code)) && u.cells['Last Return Filing Date'] === '18-Nov-2026', JSON.stringify([u.cells['GSTR-3B Filing Status'], u.findings.map((f) => f.code)]));
+  check(g, 'manual_upload: the last GSTR-3B date shown, never a non-filing finding', /^Last GSTR-3B filed 18-Nov-2026/.test(u.cells['GSTR-3B Filing Status']) && !u.findings.some((f) => /RULE_37A|GSTR3B/.test(f.code)) && u.cells['Last Return Filing Date'] === '18-Nov-2026', JSON.stringify([u.cells['GSTR-3B Filing Status'], u.findings.map((f) => f.code)]));
   check(g, 'manual_upload: a column the sheet left empty: "Not retrieved — not in the uploaded sheet (<file>)"', u.cells['Registration Date'] === 'Not retrieved — not in the uploaded sheet (pbw_lookup.xlsx)' && up.coverage.lookedUpUpload === 1, u.cells['Registration Date']);
   check(g, 'manual_upload: the report\'s sources name the sheet', up.sources.includes('Uploaded vendor lookup sheet'));
 }
@@ -342,6 +392,12 @@ const run = (over = {}) => ({
   check(g, 'an error older than the answer is not missing', !V.isMissingLookup(st.get('E')) && V.isMissingLookup(st.get('C')) && V.isMissingLookup(undefined));
   const r = V.lookupQueue(['A', 'E'], st, now);
   check(g, 'nothing missing or stale: a refresh of all', r.refresh && r.queue.length === 2);
+  const nf = V.neededFirst(q, ['E', 'F'], st, '0.21.14', false);
+  check(g, 'what the report needs goes first, then the missing and the stale, each once', nf.queue.join('') === 'EFDCB' && nf.needed === 2, JSON.stringify(nf));
+  check(g, 'only what is needed: nothing else', V.neededFirst(q, ['E', 'F'], st, '0.21.14', true).queue.join('') === 'EF');
+  const oldX = V.neededFirst(q, ['E', 'F'], st, '0.21.13', true);
+  check(g, 'an extension that cannot read the filing table is not sent back for it', oldX.queue.join('') === 'F' && oldX.tooOld === 1, JSON.stringify(oldX));
+  check(g, 'the needs not known: the plain queue', V.neededFirst(q, null, st, '0.21.14', false).queue === q.queue);
   check(g, 'refusal: none answered, too old, new enough', /No GST Keeper browser extension/.test(V.lookupRefusal(null)) && /this one is v0\.19\.2/.test(V.lookupRefusal('0.19.2')) && V.lookupRefusal(V.GSTIN_SEARCH_VERSION) === null && V.GSTIN_SEARCH_VERSION === '0.19.3');
 }
 
@@ -349,32 +405,36 @@ const run = (over = {}) => ({
 {
   const g = 'Layout';
   const t = V.vendorRiskTable(res, { client: input.client, fy: FY, today: TODAY });
-  check(g, '26 columns in the order asked', t.headers.length === 26 && t.headers[0] === 'Vendor Name' && t.headers[25] === 'Remarks' && t.headers[19] === 'ITC Risk Category');
+  check(g, 'what a person reads first stands first: conclusion, ITC, found, to do, settled', t.headers.slice(0, 8).join('|') === 'Vendor Name|GSTIN|Conclusion|ITC for the Year|ITC in Question|What Was Found|What to Do|What the Checks Settled' && t.headers.length === V.COLUMNS.length && t.headers[t.headers.length - 1] === 'Remarks');
   check(g, 'one row per GSTIN', t.rows.length === res.rows.length && new Set(t.rows.map((r) => r[1])).size === t.rows.length);
-  check(g, 'column groups span every column', t.columnGroups.reduce((s, x) => s + x.span, 0) === 26);
-  check(g, 'tones parallel to rows', t.rowTones.length === t.rows.length && t.toneColumn === 19);
-  check(g, 'management summary and the three lists', t.summary?.title === 'Management summary'
-    && ['Immediate action', 'Obtain clarification', 'Hold before ITC', 'Recommendations'].every((s) => t.extraSheets.some((x) => x.name === s)));
-  const hold = t.extraSheets.find((x) => x.name === 'Hold before ITC');
-  check(g, 'hold list phrased "pending verification"', hold.rows.length > 0 && hold.rows.every((r) => /pending verification/.test(String(r[3]))));
+  check(g, 'column groups span every column', t.columnGroups.reduce((s, x) => s + x.span, 0) === t.headers.length);
+  check(g, 'tones parallel to rows, on the Conclusion column', t.rowTones.length === t.rows.length && t.headers[t.toneColumn] === 'Conclusion');
+  const LISTS = ['Act now', 'Your decision', 'Pull needed', 'Invoices to open', 'How each was checked', 'Monitor', 'E-Invoice Assessment', 'Data coverage', 'Recommendations'];
+  check(g, 'management summary and the sheets, in the order of work', t.summary?.title === 'Management summary' && t.extraSheets.map((x) => x.name).join('|') === LISTS.join('|'), t.extraSheets.map((x) => x.name).join('|'));
+  const act = t.extraSheets[0];
+  const listed = act.rows.filter((_, i) => act.rowKinds[i] === 'data');
+  check(g, 'a work list is grouped by question: heading, then its vendors; every finding at that level listed', act.rowKinds[0] === 'section' && listed.length === res.rows.flatMap((r) => r.findings).filter((f) => f.level === 'Act now').length && act.rowKinds.length === act.rows.length && act.rowTones.length === act.rows.length);
+  const how = t.extraSheets.find((x) => x.name === 'How each was checked');
+  check(g, 'how each was checked: every vendor, every check, no blank', how.rows.length === res.rows.length && how.rows.every((r) => r.length === 3 + V.CHECKS.length && r.every((c) => c !== '')));
+  check(g, 'summary: the five conclusions add up to the vendors', t.summary.rows.slice(0, 5).map((r) => r[0]).join() === V.CONCLUSION_ORDER.join() && t.summary.rows.slice(0, 5).reduce((s, r) => s + r[1], 0) === res.rows.length);
+  check(g, 'the first alert says how many vendors need a person', /need a person|needs a person/.test(t.alerts[0].text), t.alerts[0].text);
   check(g, 'sheet names fit Excel (≤ 31)', t.extraSheets.every((s) => s.name.length <= 31));
   const wb = await V.buildReportWorkbook(t);
   const names = wb.worksheets.map((w) => w.name);
-  check(g, 'Excel: Vendors, Summary and the list sheets', ['Vendors', 'Immediate action', 'Obtain clarification', 'Hold before ITC', 'Recommendations'].every((x) => names.includes(x)) && names.some((x) => /summary/i.test(x)), names.join(', '));
+  check(g, 'Excel: Vendors, Summary and the list sheets', ['Vendors', ...LISTS].every((x) => names.includes(x)) && names.some((x) => /summary/i.test(x)), names.join(', '));
   const pdf = await V.buildReportPdf(t);
   check(g, 'PDF builds', pdf.getNumberOfPages() >= 2, pdf.getNumberOfPages());
   const cov = t.extraSheets.find((x) => x.name === 'Data coverage');
   check(g, 'a Data coverage sheet: fields, months, runs', cov && cov.rows.some((r) => r[0] === 'With registration status' && r[1] === 9 && r[2] === 11) && cov.rows.some((r) => r[0] === 'GSTR-2A months pulled') && cov.rows.some((r) => /Lookup runs/.test(String(r[0]))), JSON.stringify(cov?.rows));
-  check(g, 'KPIs: registration retrieved, filing data, 2A / 2B months, the latest run', ['Registration retrieved', 'Filing data', 'GSTR-2A months', 'GSTR-2B months', 'Latest lookup run'].every((k) => t.kpis.some((x) => x.label === k)));
+  check(g, 'KPIs: registration known, filing data, 2A / 2B months', ['Registration known', 'Filing data', 'GSTR-2A months', 'GSTR-2B months'].every((k) => t.kpis.some((x) => x.label === k)));
   check(g, 'Excel carries the Data coverage sheet', names.includes('Data coverage'), names.join(', '));
   const st = V.vendorRiskTable(V.assessVendors({ ...input, now: NOW, runs: [run({ status: 'planned', heartbeatAt: null, finishedAt: null, requestedAt: '2026-11-27T09:00:00Z' })] }), { client: input.client, fy: FY, today: TODAY });
-  check(g, 'a stalled run: a bad alert on the report, the header and the KPI say stalled', st.alerts.some((a) => a.tone === 'bad' && /stalled/.test(a.text)) && st.meta.some((m) => m.label === 'Latest lookup run' && /^stalled/.test(m.value))
-    && st.kpis.find((k) => k.label === 'Latest lookup run').tone === 'bad', JSON.stringify(st.alerts));
+  check(g, 'a stalled run: a bad alert on the report, and the header say stalled', st.alerts.some((a) => a.tone === 'bad' && /stalled/.test(a.text)) && st.meta.some((m) => m.label === 'Latest lookup run' && /^stalled/.test(m.value)), JSON.stringify(st.alerts));
   const stc = st.extraSheets.find((x) => x.name === 'Data coverage');
   check(g, 'the run is listed on the Data coverage sheet with who and the outcome', stc.rows.some((r) => /: stalled$/.test(String(r[0])) && /by Gita/.test(String(r[3]))), JSON.stringify(stc.rows.slice(-2)));
   const stPdf = await V.buildReportPdf(st);
   check(g, 'PDF builds with the coverage sheet', stPdf.getNumberOfPages() >= 2);
-  check(g, 'limitations name the IRP CAPTCHA', t.extraSheets.find((x) => x.name === 'Recommendations').rows.some((r) => /CAPTCHA/.test(String(r[1]))));
+check(g, 'limitations: a blank IRN is not proof; a later return is an inference', ['blank IRN', '39\\(10\\)'].every((x) => t.extraSheets.find((y) => y.name === 'Recommendations').rows.some((r) => new RegExp(x).test(String(r[1])))));
 }
 
 // ── 7. E-invoice assessment ────────────────────────────────────────────────
@@ -424,63 +484,66 @@ const run = (over = {}) => ({
     ],
     einvErrors: [], einvRuns: [],
   };
+  // Every document large enough for a person's time.
+  ein.docs2B = ein.docs2B.map((d) => (d.taxable === 10000 ? { ...d, taxable: 1e6, cgst: d.family === 'CN' ? 20000 : 90000, sgst: d.family === 'CN' ? 20000 : 90000 } : d));
   const er = V.assessVendors(ein);
-  const R = (x) => er.rows.find((r) => r.gstin === x);
-  const H = (x, code) => R(x).findings.some((f) => f.code === code);
-  check(g, 'SEZ unit (portal taxpayer type) → exempt, no ITC risk', R(E.sez).einv.applicability === 'exempt' && R(E.sez).einvRisk === 'No' && !H(E.sez, 'EINVOICE_MISSING_IRN') && /^No — Exempt \(SEZ unit/.test(R(E.sez).cells['E-Invoice Applicable (Yes/No)']), JSON.stringify(R(E.sez).einv));
-  check(g, "the firm's record of an exempt class (GTA) is authoritative", R(E.firm).einv.applicability === 'exempt' && /Firm record \(vendors_einv\.xlsx/.test(R(E.firm).einv.exemptionText) && !H(E.firm, 'EINVOICE_MISSING_IRN'), JSON.stringify(R(E.firm).einv.exemptionText));
-  check(g, '"Bank" in the name → Verify: possibly exempt, never a clearance (still required, still at risk)', R(E.bank).einv.applicability === 'required' && H(E.bank, 'EINVOICE_EXEMPT_VERIFY') && H(E.bank, 'EINVOICE_MISSING_IRN')
-    && /^Verify: possibly exempt \(Insurer, banking/.test(R(E.bank).einv.exemptionText), JSON.stringify(R(E.bank).einv.exemptionText));
+  const R = (x, r = er) => r.rows.find((y) => y.gstin === x);
+  const H = (x, code, r = er) => R(x, r).findings.some((f) => f.code === code);
+  const asks = (x, r = er) => R(x, r).findings.some((f) => /^EINVOICE/.test(f.code) && f.level === 'Your decision');
+  check(g, 'SEZ unit (portal taxpayer type) → exempt, nothing asked', R(E.sez).einv.applicability === 'exempt' && !asks(E.sez) && /^No — Exempt \(SEZ unit/.test(R(E.sez).cells['E-Invoice Applicable (Yes/No)']), JSON.stringify(R(E.sez).einv));
+  check(g, "the firm's record of an exempt class (GTA) is authoritative and is not asked again", R(E.firm).einv.applicability === 'exempt' && /Firm record \(vendors_einv\.xlsx/.test(R(E.firm).einv.exemptionText) && !asks(E.firm), JSON.stringify(R(E.firm).einv.exemptionText));
+  check(g, '"Bank" in the portal legal name → a licensed word: exempt, with the reason on the row', R(E.bank).einv.applicability === 'exempt' && !asks(E.bank) && /exempt/i.test(checkOf(R(E.bank), 'E-invoice').text), JSON.stringify(R(E.bank).einv));
+  const finance = V.assessVendors({ ...ein, lookups: ein.lookups.map((l) => (l.gstin === E.bank ? { ...l, legalName: 'FICTIONAL FINANCIAL SERVICES LIMITED', tradeName: 'Fictional Finance' } : l)) });
+  check(g, 'a finance company\'s name is only a pointer → one question: is it an exempt class?', H(E.bank, 'EINVOICE_EXEMPT_CONFIRM', finance) && !H(E.bank, 'EINVOICE_NO_IRN', finance) && /E-invoice exemption/.test(R(E.bank, finance).findings.find((f) => f.code === 'EINVOICE_EXEMPT_CONFIRM').action), JSON.stringify(R(E.bank, finance).findings));
   check(g, 'a PSU is not exempt (remark), required by slab', R(E.psu).einv.applicability === 'required' && /not an exempt class/.test(R(E.psu).cells.Remarks), R(E.psu).cells.Remarks);
   const ne = R(E.notEn);
-  check(g, 'IRP Not enabled while slab 5–25 crore → required but not enabled (High, potential)', ne.einv.applicability === 'required' && H(E.notEn, 'EINVOICE_NOT_ENABLED') && ne.einvNotEnabled && ne.band === 'High'
-    && ne.findings.find((f) => f.code === 'EINVOICE_NOT_ENABLED').nature === undefined && /^Not enabled \("Not Enabled"\) \[IRP e-invoice status check \(25-Nov-2026\)\]/.test(ne.cells['E-Invoice Enablement Status'])
-    && /01-Apr-2025/.test(ne.einv.liableFromText), JSON.stringify([ne.findings, ne.einv.liableFromText]));
+  check(g, 'IRP Not enabled while slab 5–25 crore → required but not enabled, asked', ne.einv.applicability === 'required' && H(E.notEn, 'EINVOICE_NOT_ENABLED') && ne.einv.notEnabled && ne.conclusion === 'Your decision'
+    && /^Not enabled \("Not Enabled"\) \[IRP e-invoice status check \(25-Nov-2026\)\]/.test(ne.cells['E-Invoice Enablement Status']) && /01-Apr-2025/.test(ne.einv.liableFromText), JSON.stringify([ne.findings, ne.einv.liableFromText]));
   const vo = R(E.vol);
-  check(g, 'IRP enabled with slab 1.5–5 crore → voluntary, not required, no risk', vo.einv.applicability === 'not_required' && vo.einv.voluntary && vo.einvRisk === 'No' && /voluntary or auto-enabled/.test(vo.cells['E-Invoice Enablement Status'])
-    && !vo.findings.some((f) => /EINVOICE_(MISSING|NOT_ENABLED|VERIFY)/.test(f.code)), JSON.stringify(vo.einv));
-  check(g, 'approaching: purchases of FY at 84% of ₹5 crore → watch (Low)', H(E.appr, 'EINVOICE_APPROACHING') && R(E.appr).einv.watch === 'approaching' && /Approaching: purchases/.test(R(E.appr).einv.watchText), JSON.stringify(R(E.appr).einv.watchText));
-  check(g, 'approaching: slab 1.5–5 crore → watch', H(E.vol, 'EINVOICE_APPROACHING') || R(G.good).einv.watch === 'approaching');
-  check(g, 'next FY: purchases of FY above ₹5 crore → liable from 01-Apr-2026', H(E.next, 'EINVOICE_NEXT_FY') && R(E.next).einv.watch === 'next_fy' && /01-Apr-2026/.test(R(E.next).einv.watchText), JSON.stringify(R(E.next).findings));
-  const ni = R(E.noirp);
-  check(g, 'no IRP check → "Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.9) …"',
-    ni.cells['E-Invoice Enablement Status'].startsWith("Not retrieved — not checked on the IRP yet: use Pull → Check e-invoice on IRP (extension 0.19.9), or the lookup sheet's 'E-invoice enabled from' / 'E-invoice exemption' columns")
-    && ni.findings.find((f) => f.code === 'EINVOICE_NOT_ENABLED')?.nature === 'Verification required', JSON.stringify([ni.cells['E-Invoice Enablement Status'], ni.findings]));
+  check(g, 'IRP enabled with slab 1.5–5 crore → voluntary, not required, nothing asked', vo.einv.applicability === 'not_required' && vo.einv.voluntary && !asks(E.vol) && /voluntary or auto-enabled/.test(vo.cells['E-Invoice Enablement Status']), JSON.stringify(vo.einv));
+  check(g, 'approaching: purchases of FY at 84% of ₹5 crore → a remark, not a finding', R(E.appr).einv.watch === 'approaching' && /Approaching: purchases/.test(R(E.appr).cells.Remarks) && !asks(E.appr), JSON.stringify(R(E.appr).einv.watchText));
+  check(g, 'next FY: purchases of FY above ₹5 crore → liable from 01-Apr-2026, a remark', R(E.next).einv.watch === 'next_fy' && /01-Apr-2026/.test(R(E.next).cells.Remarks) && !asks(E.next), JSON.stringify(R(E.next).findings));
+  const flag = (status, over = {}) => V.assessVendors({ ...ein, lookups: [lookup(E.noirp, { atoSlab: null, einvoiceStatus: status })], docs2B: [doc(E.noirp, { number: 'F-1', taxable: 1e6, cgst: 90000, sgst: 90000 })], ...over });
+  check(g, "portal flag Yes, no IRN → asked, worded as a pointer and not proof", H(E.noirp, 'EINVOICE_NO_IRN', flag('Yes')) && /not proof/.test(R(E.noirp, flag('Yes')).findings[0].detail), JSON.stringify(R(E.noirp, flag('Yes')).findings));
+  check(g, 'portal flag No and no IRN anywhere → not required, Cleared', R(E.noirp, flag('No')).conclusion === 'Cleared' && /not required/.test(checkOf(R(E.noirp, flag('No')), 'E-invoice').text), JSON.stringify(R(E.noirp, flag('No')).findings));
+  const on2A = flag('Yes', { docs2A: [doc(E.noirp, { source: '2A', number: 'F-1', taxable: 1e6, cgst: 90000, sgst: 90000, bucket: null, itcAvailable: null, irn: 'IRN-F1', supplier3bFiled: true })] });
+  check(g, 'IRN on the 2A copy only → counted, nothing asked', !asks(E.noirp, on2A) && R(E.noirp, on2A).conclusion === 'Cleared', JSON.stringify(R(E.noirp, on2A).findings));
+  const rcm = flag('Yes', { docs2B: [doc(E.noirp, { number: 'F-1', taxable: 1e6, cgst: 90000, sgst: 90000, reverseCharge: true })] });
+  check(g, 'a reverse charge document is no IRN question', !asks(E.noirp, rcm));
+  const asked = R(E.noirp, flag('Yes')).toCheck;
+  check(g, 'the invoice to open is listed with its number, date and tax', asked.length === 1 && asked[0].number === 'F-1' && asked[0].date === '2025-07-10' && asked[0].tax === 180000, JSON.stringify(asked));
   const cn = R(E.cn);
-  check(g, 'credit note without IRN is not an ITC risk; the invoice without IRN is', cn.einv.atRisk.length === 1 && cn.einv.atRisk[0].family === 'INV' && cn.einv.creditNotesWithoutIrn === 1 && /credit note without an IRN: not an ITC risk/.test(cn.cells.Remarks), JSON.stringify(cn.einv.atRisk));
+  check(g, 'credit note without IRN is not an ITC risk; the invoice without IRN is', cn.einv.atRisk.length === 1 && cn.einv.atRisk[0].family === 'INV' && cn.einv.creditNotesWithoutIrn === 1, JSON.stringify(cn.einv.atRisk));
+  check(g, 'a credit note takes the year\'s ITC down, not up', cn.itc === 180000 * 2 - 40000, cn.itc);
   check(g, 'no cell is a bare "Verification required"', er.rows.every((r) => !Object.values(r.cells).some((v) => v === 'Verification required' || v === '')), JSON.stringify(er.rows.map((r) => Object.entries(r.cells).filter(([, v]) => v === 'Verification required' || v === ''))));
 
   // The IRP check run stalled / failed: the reason names it.
   const stalledIrp = V.assessVendors({ ...ein, now: NOW, einvRuns: [run({ id: 'e1', status: 'running', heartbeatAt: '2026-11-27T09:10:00Z', finishedAt: null, gstins: [E.noirp] })] });
-  check(g, 'IRP check run stalled → the enablement reason names the run', /^Not retrieved — the IRP check run of 27-Nov-2026 stalled/.test(stalledIrp.rows.find((r) => r.gstin === E.noirp).cells['E-Invoice Enablement Status']) && stalledIrp.coverage.einvRun.shown === 'stalled',
-    stalledIrp.rows.find((r) => r.gstin === E.noirp).cells['E-Invoice Enablement Status']);
+  check(g, 'IRP check run stalled → the assessment names the run', /IRP check run of 27-Nov-2026 stalled/.test(R(E.noirp, stalledIrp).einv.irp.text) && stalledIrp.coverage.einvRun.shown === 'stalled',
+    R(E.noirp, stalledIrp).einv.irp.text);
   const failedIrp = V.assessVendors({ ...ein, einvErrors: [{ gstin: E.noirp, at: '2026-11-26T08:00:00Z', error: 'CAPTCHA not entered' }] });
-  check(g, 'IRP check failed → "the last IRP check failed on <date>: <error>"', /^Not retrieved — the last IRP check failed on 26-Nov-2026: CAPTCHA not entered/.test(failedIrp.rows.find((r) => r.gstin === E.noirp).cells['E-Invoice Enablement Status']) && failedIrp.coverage.irpFailed === 1);
+  check(g, 'IRP check failed → "the last IRP check failed on <date>: <error>"', /the last IRP check failed on 26-Nov-2026: CAPTCHA not entered/.test(R(E.noirp, failedIrp).einv.irp.text) && failedIrp.coverage.irpFailed === 1);
   const noView = V.assessVendors({ ...ein, einvLookups: null });
-  check(g, 'vendor_einvoice_latest missing → "not set up yet" and a note', /not set up yet/.test(noView.rows.find((r) => r.gstin === E.notEn).cells['E-Invoice Enablement Status']) && noView.notes.some((x) => /vendor_einvoice_latest/.test(x)));
+  check(g, 'vendor_einvoice_latest missing → "not set up yet" and a note', /not set up yet/.test(R(E.notEn, noView).einv.irp.text) && noView.notes.some((x) => /vendor_einvoice_latest/.test(x)));
 
   // Eras through the engine: a ₹30 crore vendor by the client's own purchases of FY 2020-21.
   const V30 = V.withCheckChar('27AAACT3030T1Z');
-  const era = (fy, date) => V.assessVendors({ ...input, fy, today: TODAY, docs2A: [], docs2B: [doc(V30, { date, statementPeriod: `${date.slice(5, 7)}/${date.slice(0, 4)}` })], books: [], notIn2B: [], lookups: [lookup(V30, { atoSlab: null })], priorPurchases: [{ gstin: V30, fy: '2020-21', taxable: 30e7 }] }).rows.find((r) => r.gstin === V30);
+  const era = (fy, date) => V.assessVendors({ ...input, fy, today: TODAY, docs2A: [], docs2B: [doc(V30, { taxable: 1e6, cgst: 90000, sgst: 90000, date, statementPeriod: `${date.slice(5, 7)}/${date.slice(0, 4)}` })], books: [], notIn2B: [], lookups: [lookup(V30, { atoSlab: null })], priorPurchases: [{ gstin: V30, fy: '2020-21', taxable: 30e7 }] }).rows.find((r) => r.gstin === V30);
   const mar = era('2021-22', '2022-03-15');
   const apr = era('2022-23', '2022-04-10');
-  check(g, 'engine: invoice of Mar 2022 from a ₹30 crore vendor needs no IRN; Apr 2022 is at risk (Notification 1/2022-CT)', mar.einv.applicability !== 'required' && !mar.findings.some((f) => f.code === 'EINVOICE_MISSING_IRN')
-    && apr.einv.applicability === 'required' && apr.einv.atRisk.length === 1 && apr.findings.some((f) => f.code === 'EINVOICE_MISSING_IRN' && /1\/2022-CT/.test(f.detail)), JSON.stringify([mar.einv.applicabilityText, apr.findings]));
+  check(g, 'engine: invoice of Mar 2022 from a ₹30 crore vendor needs no IRN; Apr 2022 is at risk (Notification 1/2022-CT)', mar.einv.applicability !== 'required' && !mar.findings.some((f) => f.code === 'EINVOICE_NO_IRN')
+    && apr.einv.applicability === 'required' && apr.einv.atRisk.length === 1 && apr.findings.some((f) => f.code === 'EINVOICE_NO_IRN' && /1\/2022-CT/.test(f.detail)), JSON.stringify([mar.einv.applicabilityText, apr.findings]));
 
   // The sheet, the summary, the KPIs and the coverage rows.
   const t = V.vendorRiskTable(er, { client: input.client, fy: FY, today: TODAY });
   const es = t.extraSheets.find((x) => x.name === 'E-Invoice Assessment');
-  check(g, 'E-Invoice Assessment sheet: one row per vendor, the columns asked', es && es.rows.length === er.rows.length && ['Applicability', 'Basis', 'Liable From', 'Threshold in Force', 'IRP Enablement (checked on)', 'Exemption', 'Approaching / Next FY', 'Documents without IRN (tax)', 'Tax at Risk', 'Recommended Action'].every((h) => es.headers.includes(h))
+  check(g, 'E-Invoice Assessment sheet: one row per vendor, the columns asked', es && es.rows.length === er.rows.length && ['Applicability', 'Basis', 'Liable From', 'Threshold in Force', 'IRP Enablement (checked on)', 'Exemption', 'Approaching / Next FY', 'Invoices without IRN (tax)', 'Tax on Them', 'What to Do'].every((h) => es.headers.includes(h))
     && es.rowTones.length === es.rows.length && es.notes.some((x) => /10\/2023-CT/.test(x) && /88\/2020-CT/.test(x)), JSON.stringify(es?.headers));
-  check(g, 'still 26 columns on the Vendors sheet', t.headers.length === 26);
-  check(g, 'summary: exempt, not enabled, approaching, IRP not retrieved', ['E-invoice exempt class', 'E-invoice liable, not enabled on the IRP / no IRN seen', 'E-invoice: approaching the limit / liable next FY', 'E-invoice: IRP enablement not retrieved'].every((l) => er.summary.some((x) => x.label === l))
-    && er.summary.find((x) => x.label === 'E-invoice exempt class').count === 2, JSON.stringify(er.summary));
-  check(g, 'KPIs and Data coverage carry the IRP status', t.kpis.some((k) => k.label === 'IRP e-invoice status' && k.value === `${er.coverage.irpChecked} of ${er.coverage.vendors}`) && er.coverage.irpChecked === 3
-    && t.extraSheets.find((x) => x.name === 'Data coverage').rows.some((r) => r[0] === 'With IRP e-invoice status' && r[1] === 3), JSON.stringify(er.coverage));
+  check(g, 'Data coverage carries the IRP status', er.coverage.irpChecked === 3 && t.extraSheets.find((x) => x.name === 'Data coverage').rows.some((r) => r[0] === 'With IRP e-invoice status' && r[1] === 3), JSON.stringify(er.coverage));
   const wb = await V.buildReportWorkbook(t);
   check(g, 'Excel carries the E-Invoice Assessment sheet', wb.worksheets.some((w) => w.name === 'E-Invoice Assessment'), wb.worksheets.map((w) => w.name).join(', '));
   const pdf = await V.buildReportPdf(t);
-  check(g, 'PDF builds with the E-Invoice Assessment', pdf.getNumberOfPages() >= 2);
+  check(g, 'PDF builds', pdf.getNumberOfPages() >= 2);
 }
 
 // A lookup's or run's time prints by its date in India (19:00 UTC on 30 Nov is 1 Dec in India).
