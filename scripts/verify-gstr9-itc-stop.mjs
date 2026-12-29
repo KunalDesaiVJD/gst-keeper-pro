@@ -15,6 +15,7 @@ const load = async (rel) => {
 const E = await load('src/lib/gstr9/engine.ts');
 const D = await load('src/lib/gstr9/defaults.ts');
 const S = await load('src/lib/gstr9/itcStop.ts');
+const B = await load('src/lib/gstr9/bvpRule.ts');
 
 let failed = 0;
 const is = (label, got, want) => {
@@ -150,6 +151,28 @@ const answer = (d, w, yes, text = REMARK) => {
   is('return claims it still: not twice', p({ asPer3B: T(500) }), 0);
   is('GSTR-3B not fetched: nothing said', p({ fetched: false }), 0);
   is('left out of 4A: twice', p({}), 100);
+}
+{
+  // Over-claimed head with some of the books' ITC claimed next year too (ACS Engitech, 29 Dec 2026).
+  const a = S.itcAnswer(false, T(49060.11, -68240.7), T(), T(825, 42228.7), 10);
+  const amt = (k) => { const p = a.split.find((x) => x.disposition === k).amount; return [p.i, p.c, p.s]; };
+  is('No: the DRC-03 is the excess plus what Table 13 claims next year', amt('drc03'), [49885.11, 0, 0]);
+  is('... Table 13 keeps its own part, IGST with a minus', amt('t13'), [-825, 42228.7, 42228.7]);
+  is('... and the rest lapses', amt('lapsed'), [0, 26012, 26012]);
+  is('Table 13 not on that head: DRC-03 as before', S.itcAnswer(false, T(500, -2000), T(), T(0, 1500), 10).split.find((x) => x.disposition === 'drc03').amount.i, 500);
+}
+{
+  // What a picked reason starts with on a split: 6A1 1,61,520 on Duties & Taxes' year line, books − 3B.
+  const V = (i, c) => ({ t: 0, i, c, s: c, x: 0 });
+  const held = { prev6a1: T(0, 161520), t12: T(), t13: T(825, 42228.7) };
+  const n2 = (n) => Math.round(n * 100) / 100 || 0;
+  const fill = (key, res, picks) => {
+    let left = V(Math.abs(res.i), Math.abs(res.c));
+    return picks.map((k) => { const f = B.splitPartFill(key, k, res, left, held); left = V(n2(left.i - f.i), n2(left.c - f.c)); return [n2(f.i), n2(f.c)]; }).concat([[left.i, left.c]]);
+  };
+  is('year line: 6A1 whole, Table 13 and the lapse with a minus, nothing left', fill('dti.year', V(0, -93279.3), ['prev6a1', 't13', 'lapsed']), [[0, 161520], [0, -42228.7], [0, -26012], [0, 0]]);
+  is('7J vs books: each reason only on the heads it can explain', fill('itc.books', V(49060.11, -68240.7), ['t13', 'lapsed', 'drc03']), [[-825, 42228.7], [0, 26012], [49885.11, 0], [0, 0]]);
+  is('any other line: what is left, as before', B.splitPartFill('dto.year', 'drc03', V(5, 5), V(5, 5), undefined), null);
 }
 is('locked before the rule', S.itcStopLegacyFor({ status: 'locked', locked_at: '2026-12-20T00:00:00Z' }), true);
 is('verified, not locked: the new rule', S.itcStopLegacyFor({ status: 'in_progress', locked_at: null }), false);

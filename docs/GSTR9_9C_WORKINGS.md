@@ -2090,3 +2090,18 @@ books-vs-portal difference in RCM is never an ITC difference. Code `rcmAsPaid` i
 - **Table 12A / row P of GSTR-9C** read "as per books" on the form; they carry the paid figure, so they tie to GSTR-9 7J.
 - **Checked workings.** Verified or locked before `RCM_PORTAL_FROM` keep the figures they were checked with.
 - No SQL, no role or duty. Check: `node scripts/verify-gstr9-rcm-paid.mjs`.
+
+## 40. Splitting the year's ITC difference: the box helps place it (Kunal, 29 Dec 2026)
+
+ACS Engitech FY 2025-26: "Months: books vs 3B" read CGST / SGST -93,279.30, made of 1,61,520 of last year's ITC claimed this
+year, less 42,228.70 claimed next year and 26,012 lapsed; IGST -49,060.11 was 49,885.11 to pay back less 825 claimed next year.
+It could be saved, but only by typing every part, and a grey Save did not say why. No rule on what closes a line changed.
+
+- **What a reason starts with** (`splitPartFill`, only on `dti.year` and `itc.books`). Picking 6A1, Table 12 or Table 13 on a
+  split fills what that table holds, with a minus where it runs against the difference; the other reasons take what is left on
+  the heads they can explain. It is a start: every amount is typed over freely and the parts must still add up to the paisa.
+- **Why Save is off** is written beside the button ("Still to place: IGST 0.11."), on the phone too.
+- **Heads asked elsewhere.** The year line's note opens ITC reco, where IGST is asked. Splitting itself stays on the desktop.
+- **"No" on Table 13** with ITC of an over-claimed head in Table 13: that part is kept with a minus and the DRC-03 part is the
+  excess plus it (825 claimed next year means 49,885.11 is paid back, not 49,060.11). Saved answers are not changed.
+- No SQL, no role or duty. Check: `node scripts/verify-gstr9-itc-stop.mjs`.

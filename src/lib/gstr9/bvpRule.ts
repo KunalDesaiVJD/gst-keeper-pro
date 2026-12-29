@@ -112,6 +112,35 @@ export function partDiffs(j: Pick<Justification, 'disposition' | 'effect' | 'spl
   }));
 }
 
+/** What GSTR-9 6A1 and Tables 12 / 13 hold, per head. */
+export type SplitHeld = Partial<Record<'prev6a1' | 't12' | 't13', { i: number; c: number; s: number; x: number }>>;
+
+/** ITC reasons by the side they explain: the return claims more than the books (1), or less (-1). */
+const ITC_SIDE: Partial<Record<BvpDisposition, 1 | -1>> = { prev6a1: 1, t12: 1, drc03: 1, t13: -1, rev3b: -1, lapsed: -1 };
+
+/**
+ * The amount a reason starts with when it is picked on a split of the year's ITC (dti.year, itc.books; 29 Dec 2026):
+ * what its table holds, a minus where it runs against the difference (ACS Engitech: 6A1 1,61,520 on a difference of
+ * 93,279.30, so Table 13 and the lapse come off it), else what is left on the heads that side can explain. Only a
+ * starting figure: it is typed over freely, and the parts must still add up. null = not such a line: what is left.
+ */
+export function splitPartFill(key: string, disposition: BvpDisposition, residual: VT, left: VT, held: SplitHeld | undefined): VT | null {
+  if (!held) return null;
+  const side = ITC_SIDE[disposition];
+  if (!side) return null;
+  const out: VT = { t: 0, i: 0, c: 0, s: 0, x: 0 };
+  const table = held[disposition as keyof SplitHeld];
+  (['i', 'c', 's', 'x'] as const).forEach((h) => {
+    if (Math.abs(residual[h]) <= 0.004) return;
+    // The side of a positive amount on this head: the return above the books, or below.
+    const up = sgn(residual[h]) * (/^dti\./.test(key) ? -1 : 1);
+    const has = Math.max(0, table?.[h] ?? 0);
+    if (has > 0.004) out[h] = Math.round(side * up * has * 100) / 100;
+    else if (side * up * left[h] > 0) out[h] = left[h];
+  });
+  return out;
+}
+
 /** The line is closed (wholly or in part) with this disposition. */
 export function hasDisposition(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, key: BvpDisposition): boolean {
   const split = splitOf(j);

@@ -64,7 +64,9 @@ export interface ItcAnswer {
 /**
  * What a Yes or No writes on 7J vs books. `residual` is 7J − books. Yes: the ITC left unclaimed is Table 13 (a typed
  * figure within tolerance stays). No: Table 13 keeps what it holds and the rest is not claimed. Heads where the
- * return claims more than the books are never part of the question: Table 12 if it holds them, else DRC-03.
+ * return claims more than the books are never part of the question: Table 12 if it holds them, else DRC-03. On a No,
+ * ITC such a head still has in Table 13 is kept as its own part with a minus, and the excess is that much more (29 Dec
+ * 2026: IGST 49,060 over, 825 of the books claimed next year, so 49,885 is paid back).
  */
 export function itcAnswer(yes: boolean, residual: Tax, t12: Tax, t13: Tax, tolerance: number): ItcAnswer {
   const tol = tolerance + 1e-9;
@@ -73,12 +75,17 @@ export function itcAnswer(yes: boolean, residual: Tax, t12: Tax, t13: Tax, toler
     const need = Math.max(0, -residual[h]);
     next[h] = r2(Math.abs(t13[h] - need) <= tol ? t13[h] : need);
     if (residual[h] > tol) above[h] = r2(residual[h]);
+    if (!yes && residual[h] > tol && t13[h] > 0.004) {
+      above[h] = r2(residual[h] + t13[h]);
+      claimed[h] = -r2(t13[h]);
+      return;
+    }
     claimed[h] = yes ? r2(need) : r2(Math.min(need, Math.max(0, t13[h])));
     lapsed[h] = r2(need - claimed[h]);
     // Paise left beside Table 13 are not a lapse of their own.
     if (lapsed[h] <= tol && claimed[h] > tol) { claimed[h] = r2(need); lapsed[h] = 0; }
   });
-  const holds = (x: Tax) => HEADS.some((h) => x[h] > tol);
+  const holds = (x: Tax) => HEADS.some((h) => Math.abs(x[h]) > tol);
   const parts: BvpSplitPart[] = [];
   if (holds(claimed)) parts.push({ disposition: 't13', amount: { t: 0, ...claimed } });
   if (holds(lapsed)) parts.push({ disposition: 'lapsed', amount: { t: 0, ...lapsed } });

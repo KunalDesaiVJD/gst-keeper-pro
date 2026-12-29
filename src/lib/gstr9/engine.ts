@@ -9,7 +9,7 @@
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
-import { asSupply, BVP_LABEL, bvpProblem, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets } from './bvpRule';
+import { asSupply, BVP_LABEL, bvpProblem, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets, type SplitHeld } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -277,6 +277,8 @@ export interface DiffLine {
     autoOffset?: string;
     /** The line that asks for this same difference (yearTotal.ts): this one needs no reason of its own. */
     askedOn?: string;
+    /** The year's ITC lines: what 6A1 and Tables 12 / 13 hold, offered as that part when the line is split (splitPartFill). */
+    held?: SplitHeld;
   };
   /**
    * Not tied yet, though it may be closed: open, or paid through DRC-03 (RCM: or the next FY's GSTR-3B) with the
@@ -2082,6 +2084,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           problem: autoOffset || (optional && !needs) ? null : problem, residual,
           covered: (kids.length > 0 || !!opts.residual || !!askedOn) && mag > tol + 1e-9 && !needs,
           ...(autoOffset ? { autoOffset } : {}), ...(askedOn ? { askedOn } : {}),
+          ...(key === 'dti.year' || key === 'itc.books' ? { held: { t12, t13, ...(prev6a1ByKey[key] ? { prev6a1: prev6a1ByKey[key] } : {}) } } : {}),
         },
         untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
       });
