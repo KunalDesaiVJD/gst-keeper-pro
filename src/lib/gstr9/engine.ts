@@ -1404,7 +1404,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // takes what the earlier ones left (return − books, per head, only where the return claims more).
   /** ITC month lines: 6A1 left for that disposition after earlier months. */
   const prev6a1ByKey: Record<string, Tax> = {};
-  let prev6a1Year: { held: Tax; left: Tax } | undefined;
+  let prev6a1Year: { held: Tax; left: Tax; prevT13: Tax; claimed: Tax } | undefined;
   /** ITC month lines: reversed in that period's GSTR-3B (4B(1) + 4B(2)). */
   const rev3bByKey: Record<string, Tax> = {};
   // The year's total asks, a month's reason being optional (25 Dec 2026, yearTotal.ts, docs §36).
@@ -1448,8 +1448,15 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     // October to December return) claimed above the books (s.16(4)).
     const upToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
       .map((m) => maxT0(negT(taxOf(dtiDiffOf(m))))));
-    prev6a1Year = { held: t6A1, left: left6A1 };
-    prev6a1ByKey['dti.year'] = tax(Math.min(left6A1.i, upToNov.i), Math.min(left6A1.c, upToNov.c), Math.min(left6A1.s, upToNov.s), Math.min(left6A1.x, upToNov.x));
+    // A month's excess is net: this year's ITC the same GSTR-3B left out hides part of last year's (Sorath, 29 Dec 2026).
+    // The previous FY's filed Table 13 (Annexure-4, clause 13) shows the gross figure, so it counts too, less what the
+    // months' own reasons use, and never above the ITC those GSTR-3Bs claimed in all (4A).
+    const toNov = itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)));
+    const claimedToNov = maxT0(addT(...toNov.map((m) => P.months[m].itc4aTotal)));
+    const prevT13 = maxT0(subT(maxT0(tin(docs.annexures.a4.c13)), subT(t6A1, left6A1)));
+    const cap6A1 = (h: 'i' | 'c' | 's' | 'x') => Math.min(left6A1[h], Math.max(upToNov[h], Math.min(prevT13[h], claimedToNov[h])));
+    prev6a1Year = { held: t6A1, left: left6A1, prevT13: maxT0(tin(docs.annexures.a4.c13)), claimed: claimedToNov };
+    prev6a1ByKey['dti.year'] = tax(cap6A1('i'), cap6A1('c'), cap6A1('s'), cap6A1('x'));
     rev3bByKey['dti.year'] = maxT0(subT(addT(...itcMonths.map((m) => rev3bByKey[`dti.${m}`])), rev3bUsed));
     const jy = J['dti.year'];
     if (hasDisposition(jy, 'prev6a1') && maxAbs(dtiRest) > tol) {

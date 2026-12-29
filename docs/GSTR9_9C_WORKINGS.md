@@ -2133,3 +2133,17 @@ reasons explained it, and no month had one.
 - **A lapse on a line where the return claims more than the books** now also says what to pick instead.
 - Wording only: what is asked, what is accepted, the tolerance and saved reasons are unchanged. No SQL, no role or duty.
   Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 43. Last year's filed Table 13 supports 6A1 on the year's total (Sorath Builders, 29 Dec 2026)
+
+The limit on 6A1 for "Input tax for the year" took each month's **net** excess over the books up to November. Sorath's April
+GSTR-3B claimed last year's ITC and left out invoices of its own month, so 10,415.91 showed where 19,634.93 had been claimed,
+and a genuine reason was refused.
+
+- **The limit now** (per head): 6A1 not used by a month's own reason, up to the higher of the net excess up to November, and
+  the previous FY's **filed Table 13** (Annexure-4, clause 13) less what the months use.
+- **It cannot let more through**: the Table 13 route never goes above the ITC (4A) those GSTR-3Bs claimed in all, 6A1 must hold
+  the part, the parts must still add up, and this year's ITC left out needs its own part and reason (Table 13, or lapsed).
+- **The message** says which limit applies and to enter last year's Table 13 in Annexure-4 when it is not there.
+- The engine decides, so desktop and phone behave the same. Annexure-4 itself is typed on a computer.
+- No SQL, no role or duty. Check: `node scripts/verify-gstr9-year-total.mjs`.

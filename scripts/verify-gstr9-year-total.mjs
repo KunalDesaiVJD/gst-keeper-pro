@@ -168,6 +168,14 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   why(d, 'dti.year', v(0, 0, -1500), { disposition: 'prev6a1' });
   const said = line(run(d), 'dti.year').bvp.problem ?? '';
   is('6A1 past the November limit: refused, names the limit and what fits', [/up to the November GSTR-3B/.test(said), /up to 900\.00 on 6A1/.test(said), /months already on 6A1/.test(said)], [true, true, false]);
+  // The previous FY's filed Table 13 (Annexure-4) proves the gross claim a month's net difference hides (docs §43).
+  const t13d = (c13) => { const x = structuredClone(d); x.duties_input.lastYearEffect = { i: 0, c: 1500, s: null, x: 0 }; x.annexures.a4.c13 = { i: 0, c: c13, s: null, x: 0 }; why(x, 'dti.year', v(0, 0, -1500), { disposition: 'prev6a1' }); return line(run(x), 'dti.year'); };
+  is('6A1 up to last year\'s filed Table 13: accepted', t13d(1500).open, false);
+  is('Table 13 lower than the claim: refused, names Annexure-4', [t13d(1200).open, /clause 13\) is 1,200\.00/.test(t13d(1200).bvp.problem ?? '')], [true, true]);
+  is('no Table 13: refused, says where to enter it', [t13d(0).open, /Annexure-4 \(clause 13\) first/.test(t13d(0).bvp.problem ?? '')], [true, true]);
+  const big = structuredClone(d); big.duties_input.lastYearEffect = { i: 0, c: 9e8, s: null, x: 0 }; big.annexures.a4.c13 = { i: 0, c: 9e8, s: null, x: 0 };
+  why(big, 'dti.year', v(0, 0, -1500), { split: [{ disposition: 'prev6a1', amount: v(0, 0, 9e8) }, { disposition: 'lapsed', amount: v(0, 0, 1500 - 9e8) }] });
+  is('never above the ITC the GSTR-3Bs up to November claimed in all', /in all, so they cannot hold/.test(line(run(big), 'dti.year').bvp.problem ?? ''), true);
   const ask = (held, left) => B.bvpProblem({ key: 'dti.year', disposition: 'prev6a1', text: 'ITC of FY 2024-25', diff: v(0, 0, 900), hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, prev6a1: T(0, left), prev6a1Year: { held: T(0, held), left: T(0, left) } }) ?? '';
   const none = ask(500, 500);
   is('6A1 too small: says so without naming months', [/6A1 holds less/.test(none), /months already on 6A1/.test(none)], [true, false]);
