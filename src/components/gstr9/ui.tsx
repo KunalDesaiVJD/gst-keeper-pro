@@ -432,13 +432,14 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </Note>
         )}
         {isYearTotalLine(d.key) && d.requiresReason && diffSummaryOf(d.bvp!.residual) !== diffSummaryOf(d.diff) && (
-          <Note tone="info">
-            Left to explain here: {diffSummaryOf(d.bvp!.residual)}. {d.bvp!.askedOn === 'itc.books' ? (
-              <>The other heads are asked on ITC reco (7J vs books): give their reason there.{' '}
+          <div className="text-[11px] text-foreground">
+            Left to explain here: <span className="font-medium">{diffSummaryOf(d.bvp!.residual)}</span>.{' '}
+            {d.bvp!.askedOn === 'itc.books' ? (
+              <>The other heads are asked on ITC reco, 7J vs books.{' '}
                 <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
               </>
             ) : 'The rest is explained by the months\' own reasons.'}
-          </Note>
+          </div>
         )}
         {d.stale && !(d.optional && !d.open) && (
           <Note tone="warn">
@@ -546,7 +547,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                     Table 4 ties in total, so saving closes {pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')} together with this remark.
                   </div>
                 )}
-                {d.bvp.problem && d.requiresReason && <Note tone="warn">{d.bvp.problem}</Note>}
+                {d.bvp.problem && d.requiresReason && (!!text || (!disp && !split)) && <Note tone="warn">{d.bvp.problem}</Note>}
                 {isPrevFyLine(d.key) && d.requiresReason && (workings.g9.prevFy.inUse || disp === 'prev_fy') && <PrevFyPointer onGo={() => setOpen(false)} />}
                 {!d.open && d.untied && (
                   <Note tone="warn">
