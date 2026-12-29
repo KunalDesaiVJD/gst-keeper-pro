@@ -1404,6 +1404,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // takes what the earlier ones left (return − books, per head, only where the return claims more).
   /** ITC month lines: 6A1 left for that disposition after earlier months. */
   const prev6a1ByKey: Record<string, Tax> = {};
+  let prev6a1Year: { held: Tax; left: Tax } | undefined;
   /** ITC month lines: reversed in that period's GSTR-3B (4B(1) + 4B(2)). */
   const rev3bByKey: Record<string, Tax> = {};
   // The year's total asks, a month's reason being optional (25 Dec 2026, yearTotal.ts, docs §36).
@@ -1447,6 +1448,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     // October to December return) claimed above the books (s.16(4)).
     const upToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
       .map((m) => maxT0(negT(taxOf(dtiDiffOf(m))))));
+    prev6a1Year = { held: t6A1, left: left6A1 };
     prev6a1ByKey['dti.year'] = tax(Math.min(left6A1.i, upToNov.i), Math.min(left6A1.c, upToNov.c), Math.min(left6A1.s, upToNov.s), Math.min(left6A1.x, upToNov.x));
     rev3bByKey['dti.year'] = maxT0(subT(addT(...itcMonths.map((m) => rev3bByKey[`dti.${m}`])), rev3bUsed));
     const jy = J['dti.year'];
@@ -2061,6 +2063,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
           t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key],
+          ...(key === 'dti.year' ? { prev6a1Year } : {}),
           ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })

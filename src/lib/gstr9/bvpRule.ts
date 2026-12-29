@@ -384,6 +384,8 @@ export interface BvpCheckInput {
   /** ITC month lines: GSTR-9 6A1 per head left for this line after the earlier months disposed the same way
    *  (a prev6a1 disposition must be within it). */
   prev6a1?: { i: number; c: number; s: number; x: number };
+  /** The input year's total: 6A1 as entered, and what the months' own reasons leave of it before the November limit. */
+  prev6a1Year?: { held: { i: number; c: number; s: number; x: number }; left: { i: number; c: number; s: number; x: number } };
   /** Tables 4 / 5 rows: what Previous FY supplies took off this row, as it moves books − return (value, tax), and
    *  whether the portal's Table 4 had left those supplies out by itself (prevFyLeftOut). Absent = nothing taken off. */
   prevFy?: { off: { t: number; i: number; c: number; s: number; x: number }; leftOut: boolean };
@@ -429,6 +431,18 @@ function shortOf(need: { t?: number; i: number; c: number; s: number; x: number 
   if (withValue && (need.t ?? 0) - (h.t ?? 0) > tol) return `taxable value ${f2(h.t ?? 0)} against ${f2(need.t ?? 0)}`;
   if (withTax) for (const k of HEADS) if (need[k] - h[k] > tol) return `${HEAD_NAME[k]} ${f2(h[k])} against ${f2(need[k])}`;
   return null;
+}
+
+/** Why the input year's total cannot take this much as 6A1: the November limit, the months already on 6A1, or 6A1 itself. */
+function prev6a1YearShort(x: BvpCheckInput, need: { i: number; c: number; s: number; x: number }, short: string, tol: number): string {
+  const h = HEADS.find((k) => need[k] - (x.prev6a1?.[k] ?? 0) > tol)!;
+  const have = x.prev6a1?.[h] ?? 0;
+  const left = x.prev6a1Year?.left[h] ?? have;
+  const onMonths = (x.prev6a1Year?.held[h] ?? left) - left > 0.005;
+  if (left - have > 0.005) {
+    return `Too much on 6A1 (${short}). ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)), and the GSTR-3Bs up to November claimed only ${f2(have)} ${HEAD_NAME[h]} more than the books, though 6A1 ${onMonths ? 'still holds' : 'holds'} ${f2(left)}. Split the line: up to ${f2(have)} on 6A1, the rest on its own reason.`;
+  }
+  return `GSTR-9 6A1 holds less than this difference (${short}${onMonths ? ', after the months already on 6A1' : ''}). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco, or split the line and give the rest its own reason.`;
 }
 
 /** The first head (or the value) of `diff` that `off` does not hold the same way round, or null. */
@@ -549,11 +563,11 @@ function problemOf(x: BvpCheckInput): string | null {
       if (x.key && LATE_FOR_PREV_FY.test(x.key)) return 'ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)); claimed later it is time-barred. Pick "Paid through DRC-03".';
       const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
       const short = shortOf(need, x.prev6a1, false, true, tol);
-      if (short && isYearTotalLine(x.key)) return `GSTR-9 6A1, in the GSTR-3Bs up to November, holds less than this difference (${short}, after the months already on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco, or split the line and give the rest its own reason.`;
+      if (short && isYearTotalLine(x.key)) return prev6a1YearShort(x, need, short, tol);
       return short ? `GSTR-9 6A1 holds less than this difference (${short}, after earlier months on 6A1). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco.` : null;
     }
     case 'lapsed': {
-      if (taxUp > tol) return 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due.';
+      if (taxUp > tol) return 'The return claims more ITC than the books on this line, so it is not a lapse: tax may be due. A lapse is ITC claimed less than the books. Pick "Paid through DRC-03", or the reason that explains the extra claim.';
       if (!x.itcStop) return null;
       const lost = HEADS.filter((h) => -x.diff[h] > tol);
       const twice = takenOffTwice(x, tol);
