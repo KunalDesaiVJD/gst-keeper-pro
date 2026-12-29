@@ -26,6 +26,8 @@ export interface ItcAnswerState {
   gap: Tax;
   /** The answer that stands; null while a line is open. */
   answer: 'yes' | 'no' | null;
+  /** The answer is the reason given on Duties & Taxes (docs §41). */
+  fromDuties: boolean;
   remark: string;
   yesRemark: string;
   /** What is wrong with the answer that stands, in words. */
@@ -73,7 +75,11 @@ export function useItcAnswer(): ItcAnswerState {
   }, [update]);
 
   return useMemo(() => {
-    const j = short ? books?.justification : over?.justification;
+    // Answered on Duties & Taxes: that reason is the answer here, until one is given on this card.
+    const year = w.diffs.find((d) => d.key === 'dti.year')?.justification ?? null;
+    const served = books?.bvp?.askedOn === 'dti.year' && !books.requiresReason;
+    const by = served ? year : books?.justification ?? null;
+    const j = short ? by : over?.justification ?? (over?.explained ? by : null);
     const open = (short && !!books?.open) || !!over?.open;
     // Heads where the return claims more than the books, not in Table 12: the same remark names their DRC-03.
     const paid = HEADS.map((h) => ({ h, v: Math.max(0, I.residual[h] - w.g9.t12[h]) })).filter((p) => I.residual[p.h] > tol + 1e-9);
@@ -83,7 +89,8 @@ export function useItcAnswer(): ItcAnswerState {
       asked: on && (short || !!over),
       unclaimed, t13,
       gap: { i: unclaimed.i - t13.i, c: unclaimed.c - t13.c, s: unclaimed.s - t13.s, x: unclaimed.x - t13.x },
-      answer: open ? null : over || hasDisposition(books?.justification, 'lapsed') ? 'no' : 'yes',
+      answer: open ? null : over || hasDisposition(by, 'lapsed') ? 'no' : 'yes',
+      fromDuties: !open && served && j === year,
       remark: j?.text ?? '',
       yesRemark: `ITC of FY ${financialYear} not claimed in this year's GSTR-3B; claimed in the GSTR-3B of FY ${nextFy(financialYear)} (Table 13).${aboveBooks && drc03Said ? ` ${aboveBooks} claimed above the books is paid through DRC-03, as on Duties & Taxes.` : ''}`,
       problem: open ? (j?.text && short ? books?.bvp?.problem ?? null : null) : null,

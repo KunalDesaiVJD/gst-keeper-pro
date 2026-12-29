@@ -171,6 +171,7 @@ const answer = (d, w, yes, text = REMARK) => {
     return picks.map((k) => { const f = B.splitPartFill(key, k, res, left, held); left = V(n2(left.i - f.i), n2(left.c - f.c)); return [n2(f.i), n2(f.c)]; }).concat([[left.i, left.c]]);
   };
   is('year line: 6A1 whole, Table 13 and the lapse with a minus, nothing left', fill('dti.year', V(0, -93279.3), ['prev6a1', 't13', 'lapsed']), [[0, 161520], [0, -42228.7], [0, -26012], [0, 0]]);
+  is('year line with IGST shown: 6A1 takes no IGST it does not hold, DRC-03 takes it all', fill('dti.year', V(-49060.11, -93279.3), ['prev6a1', 't13', 'lapsed', 'drc03']), [[0, 161520], [-825, -42228.7], [0, -26012], [49885.11, 0], [0, 0]]);
   is('7J vs books: each reason only on the heads it can explain', fill('itc.books', V(49060.11, -68240.7), ['t13', 'lapsed', 'drc03']), [[-825, 42228.7], [0, 26012], [49885.11, 0], [0, 0]]);
   is('any other line: what is left, as before', B.splitPartFill('dto.year', 'drc03', V(5, 5), V(5, 5), undefined), null);
 }

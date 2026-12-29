@@ -130,15 +130,51 @@ export function splitPartFill(key: string, disposition: BvpDisposition, residual
   if (!side) return null;
   const out: VT = { t: 0, i: 0, c: 0, s: 0, x: 0 };
   const table = held[disposition as keyof SplitHeld];
+  // A table that holds some heads says nothing of the others: they wait for their own reason.
+  const holds = !!table && (['i', 'c', 's', 'x'] as const).some((h) => table[h] > 0.004 && Math.abs(residual[h]) > 0.004);
   (['i', 'c', 's', 'x'] as const).forEach((h) => {
     if (Math.abs(residual[h]) <= 0.004) return;
     // The side of a positive amount on this head: the return above the books, or below.
     const up = sgn(residual[h]) * (/^dti\./.test(key) ? -1 : 1);
     const has = Math.max(0, table?.[h] ?? 0);
     if (has > 0.004) out[h] = Math.round(side * up * has * 100) / 100;
-    else if (side * up * left[h] > 0) out[h] = left[h];
+    else if (!holds && side * up * left[h] > 0) out[h] = left[h];
   });
   return out;
+}
+
+type TaxOnly = { i: number; c: number; s: number; x: number };
+
+/**
+ * One answer serves both of the year's ITC lines (Kunal, 29 Dec 2026; docs §41). The reason given on Duties & Taxes'
+ * year line, read as an answer to 7J vs books: `diff` is the year's difference as return − books, `books` is 7J − books.
+ * Previous FY ITC (6A1) is out of 7J, so its part stays behind; a head is served only while its other parts add up to
+ * 7J − books. Each head comes back as a reason of its own (whole = one disposition, else signed parts), to be checked
+ * by the rules of 7J vs books. A head with a GSTR-3B reversal (rev3b) is not served: that line does not take it.
+ */
+export function yearAnswerOnBooks(
+  j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, diff: VT, books: TaxOnly, tolerance: number,
+): Array<{ head: keyof TaxOnly; diff: VT; disposition?: BvpDisposition; split?: BvpSplitPart[] }> {
+  const tol = tolerance + 1e-9;
+  const zero = (): VT => ({ t: 0, i: 0, c: 0, s: 0, x: 0 });
+  const parts = partDiffs(j, diff);
+  return (['i', 'c', 's', 'x'] as const).flatMap((h) => {
+    if (Math.abs(books[h]) <= tol) return [];
+    const on = parts.filter((p) => Math.abs(p.diff[h]) > 0.004);
+    if (on.some((p) => !p.disposition || !['prev6a1', 't12', 't13', 'lapsed', 'drc03'].includes(p.disposition))) return [];
+    const own = on.filter((p) => p.disposition !== 'prev6a1' && Math.abs(p.diff[h]) > tol);
+    const sum = own.reduce((a, p) => a + p.diff[h], 0);
+    if (!own.length || Math.abs(sum - books[h]) > tol) return [];
+    const d = { ...zero(), [h]: books[h] };
+    return [own.length === 1 ? { head: h, diff: d, disposition: own[0].disposition }
+      : { head: h, diff: d, split: own.map((p) => ({ disposition: p.disposition!, amount: { ...zero(), [h]: sgn(books[h]) * p.diff[h] } })) }];
+  });
+}
+
+/** ITC a reason says is claimed next FY (Table 13), per head; `diff` as return − books. */
+export function claimedNextFy(j: Pick<Justification, 'disposition' | 'effect' | 'split'> | null | undefined, diff: VT): TaxOnly {
+  const p = partDiffs(j, diff).find((x) => x.disposition === 't13')?.diff;
+  return { i: -(p?.i ?? 0), c: -(p?.c ?? 0), s: -(p?.s ?? 0), x: -(p?.x ?? 0) };
 }
 
 /** The line is closed (wholly or in part) with this disposition. */

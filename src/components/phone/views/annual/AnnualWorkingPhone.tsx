@@ -21,12 +21,13 @@ import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
-import { bvpDispositionsFor, dispositionOf, isYearTotalLine, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BOX_NOTE, boxOf, lapseNote, pickProblem, SplitEditor, splitStart } from '@/components/gstr9/ui';
+import { bvpDispositionsFor, dispositionOf, isYearTotalLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
-import type { BvpDisposition, Tax, ValTax } from '@/lib/gstr9/types';
+import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
 import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '@/lib/gstr9/builderCarpet';
 import { STAGE_TONE } from './AnnualRegisterPhone';
@@ -203,6 +204,7 @@ const ItcAnswerPhone: React.FC = () => {
             ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Previous-FY ITC (6A1) left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
             { label: 'Books − 7J', value: inr(sumTax(a.unclaimed)), numeric: true },
             { label: 'Table 13 as typed', value: inr(sumTax(a.t13)), numeric: true },
+            ...(a.fromDuties ? [{ label: 'Answered on', value: 'Duties & Taxes › Input, for the year' }] : []),
             { label: 'Answer', value: <ToneBadge tone={a.answer ? 'ok' : 'bad'}>{a.answer === 'yes' ? 'Yes' : a.answer === 'no' ? 'No, reason given' : 'Needed'}</ToneBadge> },
           ]} />
           {a.problem ? <p className="text-xs text-destructive">{a.problem}</p> : null}
@@ -344,11 +346,11 @@ const DiffsView: React.FC = () => {
 };
 
 /**
- * A difference's reason (and, for a books-vs-portal line, its one disposition),
+ * A difference's reason (and, for a books-vs-portal line, its dispositions),
  * saved through the working's own justify (the versioned save the desktop
- * uses), then read for its GSTR-9 effect as the desktop does. A split across
- * reasons, a 9C line linked to its form table, a Table 4 pair closed together
- * and a must-tie line are done on the desktop.
+ * uses), then read for its GSTR-9 effect as the desktop does. A difference is
+ * split across reasons here too (29 Dec 2026, docs §41); a 9C line linked to its
+ * form table, a Table 4 pair closed together and a must-tie line are done on the desktop.
  */
 const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({ line, onClose }) => {
   const { justify, readOnly, workings: w } = useWorkspace();
@@ -356,30 +358,32 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   const d = line ? w.diffs.find((x) => x.key === line.key) ?? line : null;
   const [draft, setDraft] = useState('');
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
+  const [split, setSplit] = useState<BvpSplitPart[] | null>(null);
   const [seen, setSeen] = useState<string | null>(null);
   if (d && seen !== d.key) {
     setSeen(d.key);
     setDraft(d.justification?.text ?? '');
     setDisp(dispositionOf(d.justification) ?? null);
+    setSplit(splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } })) ?? null);
   }
   if (!d) return <PhoneSheet open={false} onOpenChange={() => onClose()} title="">{null}</PhoneSheet>;
   const st = diffStatus(d, w.tolerance);
-  const split = !!d.justification?.split?.length;
   const linked = !!GSTR9C_LINKED_REASONS[d.key];
   const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
     ? table4Offsets(w.outward.rows, w.outward.diffTotal, w.tolerance) : null;
   const paired = !!offsets && offsets.keys.includes(d.key);
   const desk = d.mustTie ? `It must tie: ${d.mustTie}`
     : d.key === 'pay.balance' ? 'Record the DRC-03 or GSTR-3B effect on Payables, on the desktop.'
-      : split ? 'This reason is split across dispositions; change it on the desktop.'
-        : linked ? 'This reason is also a GSTR-9C form table text; change it on the desktop.'
-          : null;
+      : linked ? 'This reason is also a GSTR-9C form table text; change it on the desktop.'
+        : null;
   const options = d.bvp ? bvpDispositionsFor(d.key).filter((o) => !(paired && o.key === 'wrong_row')) : [];
   const canWrite = !readOnly && !desk;
-  const needDisp = !!d.bvp && d.requiresReason && !d.optional && !disp;
-  const elsewhere = !!d.bvp?.covered && !d.requiresReason && isYearTotalLine(d.key);
+  const saveWhy = pickProblem(d, disp, split) ?? (!draft.trim() ? 'Write the reason.' : null);
+  const served = d.bvp?.askedOn === 'dti.year' && !d.requiresReason;
+  const elsewhere = !!d.bvp?.covered && !d.requiresReason && !d.bvp.box && (isYearTotalLine(d.key) || served);
   const save = () => {
-    justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
+    if (d.bvp && split) justify(d.key, draft, d.diff, null, split);
+    else justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
     if (draft.trim() && draft.trim() !== (d.justification?.text ?? '').trim()) void read(d, draft);
     onClose();
   };
@@ -393,7 +397,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
             <button type="button" disabled={d.justification?.effect?.status === 'applied'} onClick={() => { justify(d.key, '', d.diff); onClose(); }}
               className="h-12 flex-1 rounded-xl border border-destructive/50 bg-card text-base font-semibold text-destructive disabled:opacity-50">Clear</button>
           ) : null}
-          <button type="button" onClick={save} disabled={!draft.trim() || needDisp}
+          <button type="button" onClick={save} disabled={!!saveWhy}
             className="h-12 flex-1 rounded-xl bg-primary text-base font-semibold text-primary-foreground disabled:opacity-50">Save reason</button>
         </>
       ) : undefined}>
@@ -404,30 +408,49 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       ]} />
       {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
       {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
-      {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.bvp?.askedOn ? 'The same ITC is asked once, on 7J vs books (ITC reco).' : 'The months\' own reasons explain the whole of it.'}</div>
-        : isYearTotalLine(d.key) && d.requiresReason ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(d.bvp!.residual[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: inr(d.bvp!.residual[h]), numeric: true }))} /> : null}
-      {d.bvp?.askedOn === 'itc.books' && d.requiresReason ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The other heads are asked on 7J vs books (ITC reco): give their reason there.</div> : null}
+      {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too: “${d.bvp?.said ?? ''}”` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>
+        : isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(boxOf(d)[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: inr(boxOf(d)[h]), numeric: true }))} /> : null}
+      {d.bvp?.box ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{BOX_NOTE}</div>
+        : d.bvp?.askedOn === 'itc.books' && d.requiresReason ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The other heads have their reason on 7J vs books (ITC reco).</div> : null}
+      {d.bvp?.notServed ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</div> : null}
       {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
       {d.bvp && !desk && !elsewhere ? (
-        <div role="radiogroup" aria-label="What happened to the difference" className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium">What happened to the difference</span>
-          {options.map((o) => (
-            <button key={o.key} type="button" role="radio" aria-checked={disp === o.key} disabled={!canWrite} onClick={() => setDisp(o.key)}
-              className={`flex min-h-[48px] flex-col rounded-xl border px-3 py-2 text-left ${disp === o.key ? 'border-primary bg-primary/10' : 'border-border bg-card'}`}>
-              <span className="text-[15px] font-medium">{o.label}</span>
-              <span className="text-xs text-muted-foreground">{o.hint}</span>
-            </button>
-          ))}
-          {d.bvp.problem && d.requiresReason ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
-          <p className="text-xs text-muted-foreground">Two or more reasons on one difference: use Split across reasons on the desktop.</p>
+        <div role={split ? 'group' : 'radiogroup'} aria-label="What happened to the difference" className="flex flex-col gap-1.5">
+          <div className="flex min-h-[44px] items-center justify-between gap-2">
+            <span className="text-[13px] font-medium">What happened to the difference</span>
+            {canWrite && (d.requiresReason || d.optional || d.bvp.box) ? (
+              <button type="button" className="min-h-[44px] text-[13px] font-semibold text-primary"
+                onClick={() => {
+                  if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
+                  setSplit(disp ? [{ disposition: disp, amount: splitStart(d, disp, []) }] : []);
+                }}>{split ? 'One reason only' : 'Split across reasons'}</button>
+            ) : null}
+          </div>
+          {options.map((o) => {
+            const on = split ? split.some((p) => p.disposition === o.key) : disp === o.key;
+            const tap = () => {
+              if (!split) { setDisp(o.key); return; }
+              setSplit(on ? split.filter((p) => p.disposition !== o.key) : [...split, { disposition: o.key, amount: splitStart(d, o.key, split) }]);
+            };
+            return (
+              <button key={o.key} type="button" role={split ? 'checkbox' : 'radio'} aria-checked={on} disabled={!canWrite} onClick={tap}
+                className={`flex min-h-[48px] flex-col justify-center rounded-xl border px-3 py-2 text-left ${on ? 'border-primary bg-primary/10' : 'border-border bg-card'}`}>
+                <span className="text-[15px] font-medium">{o.label}</span>
+                {split ? null : <span className="text-xs text-muted-foreground">{o.hint}</span>}
+              </button>
+            );
+          })}
+          {split ? <SplitEditor line={d} split={split} onChange={setSplit} readOnly={!canWrite} phone /> : null}
+          {d.bvp.problem && d.requiresReason && (!!d.justification?.text || (!disp && !split)) ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
           {paired ? <p className="text-xs text-muted-foreground">Closing it with the row that offsets it is done on the desktop.</p> : null}
         </div>
       ) : null}
       {canWrite ? (
         <>
           <NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} />
-          {needDisp || !draft.trim() ? <p role="status" className="text-xs text-muted-foreground">{needDisp ? 'To save, pick what happened to the difference.' : 'To save, write the reason.'}</p> : null}
+          {lapseNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{lapseNote(d, disp, split, draft)}</p> : null}
+          {saveWhy ? <p role="status" className="text-xs text-muted-foreground">{saveWhy}</p> : null}
         </>
       ) : d.justification?.text ? (
         <KeyValueCard title="Reason" rows={[{ label: d.justification.by ? displayName(d.justification.by) : 'Reason', value: d.justification.text }]} />

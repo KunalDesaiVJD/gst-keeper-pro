@@ -2101,7 +2101,22 @@ It could be saved, but only by typing every part, and a grey Save did not say wh
   split fills what that table holds, with a minus where it runs against the difference; the other reasons take what is left on
   the heads they can explain. It is a start: every amount is typed over freely and the parts must still add up to the paisa.
 - **Why Save is off** is written beside the button ("Still to place: IGST 0.11."), on the phone too.
-- **Heads asked elsewhere.** The year line's note opens ITC reco, where IGST is asked. Splitting itself stays on the desktop.
+- **Heads asked elsewhere.** Replaced the same day by §41: the box shows every head, and the phone splits too.
 - **"No" on Table 13** with ITC of an over-claimed head in Table 13: that part is kept with a minus and the DRC-03 part is the
   excess plus it (825 claimed next year means 49,885.11 is paid back, not 49,060.11). Saved answers are not changed.
 - No SQL, no role or duty. Check: `node scripts/verify-gstr9-itc-stop.mjs`.
+
+## 41. One answer for the year's ITC: every head in the Duties & Taxes box (Kunal, 29 Dec 2026)
+
+"I still didn't get IGST column to write the reason." IGST was left out of the year's box because 7J vs books asked for it.
+
+- **The box shows every head that differs** (`bvp.box` on `dti.year`) until 7J vs books has its own reason. The parts must add
+  up on every head shown. What the line itself asks (open or not) has not changed, so one difference is still counted once.
+- **A reason on the year's total serves 7J vs books** (`yearAnswerOnBooks`), head by head. The 6A1 part stays behind, as 7J
+  leaves last year's ITC out; the other parts must then add up to 7J − books within the tolerance, and pass that line's own
+  rules (Table 12 / 13 hold them, a lapse has a full remark). Otherwise ITC reco still asks, and says why (`notServed`).
+- **Table 13 is not asked again** where the reason puts the whole of that head's Table 13 on "claimed next FY" and says why.
+- **The reverse** is §36's rule: a reason on 7J vs books serves the total. A line's own reason that holds always comes first.
+- Payables takes the DRC-03 part once. ITC reco, exports and the phone show the reason with where it was given. The hard stop
+  (§34), the tolerance and saved reasons are unchanged. The phone splits a difference across reasons on every such line.
+- No SQL, no role or duty. Check: `node scripts/verify-gstr9-year-total.mjs`.
