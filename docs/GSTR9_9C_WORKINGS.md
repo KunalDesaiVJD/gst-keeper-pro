@@ -2120,3 +2120,16 @@ It could be saved, but only by typing every part, and a grey Save did not say wh
 - Payables takes the DRC-03 part once. ITC reco, exports and the phone show the reason with where it was given. The hard stop
   (§34), the tolerance and saved reasons are unchanged. The phone splits a difference across reasons on every such line.
 - No SQL, no role or duty. Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 42. The year box says why a head is not asked (Kunal, 29 Dec 2026)
+
+"Why IGST Bifurcation is not coming in Sorath now ?" IGST differed by 0.96, within ₹10, but the box said the months' own
+reasons explained it, and no month had one.
+
+- **One line per head left out** (`headsNotAsked` in `yearTotal.ts`, desktop and phone): it ties; it is within the tolerance
+  (with the amount); its reason is on 7J vs books; or the months' own reasons explain it, in whole or how much of it.
+- **6A1 on the year's total** (`prev6a1YearShort`): when the November limit (s.16(4)) is what holds it back, the message says
+  so and gives the most that fits. "After the months already on 6A1" shows only when a month uses 6A1.
+- **A lapse on a line where the return claims more than the books** now also says what to pick instead.
+- Wording only: what is asked, what is accepted, the tolerance and saved reasons are unchanged. No SQL, no role or duty.
+  Check: `node scripts/verify-gstr9-year-total.mjs`.

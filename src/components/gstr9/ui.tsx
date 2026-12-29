@@ -18,6 +18,7 @@ import { diffStatus, G9_PROVISIONAL_NOTE, MONTH_LABEL, untiedReason } from '@/li
 import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { saysWhy } from '@/lib/gstr9/itcStop';
+import { headsNotAsked } from '@/lib/gstr9/yearTotal';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, isYearTotalLine, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
@@ -243,6 +244,10 @@ const splitReady = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): boolean =>
 /** On the year's input tax while 7J vs books is not answered. */
 export const BOX_NOTE = 'Every head is shown. The reason given here also serves ITC reco, 7J vs books, so it is written once.';
 
+/** The year's total: why each head not in the box is not there, one line per cause (Kunal, 29 Dec 2026). */
+export const yearHeadNotes = (d: DiffLine, tolerance: number): string[] =>
+  (isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? headsNotAsked(d.diff, boxOf(d), tolerance, d.bvp?.askedOn === 'itc.books') : []);
+
 /** The parts of a split difference: one row per reason, an amount per head that differs, and what is left to place. */
 export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (s: BvpSplitPart[]) => void; readOnly: boolean; phone?: boolean }> = ({ line, split, onChange, readOnly, phone }) => {
   const r = boxOf(line);
@@ -362,6 +367,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const mag = Math.max(d.hasTax ? Math.max(...(['i', 'c', 's', 'x'] as const).map((h) => Math.abs(d.diff[h]))) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
 
   const st = diffStatus(d, workings.tolerance);
+  const headNotes = yearHeadNotes(d, workings.tolerance);
   const STATUS_LOOK: Record<DiffStatusKind, { variant: 'success' | 'secondary' | 'destructive' | 'warning' | 'info'; icon: React.ReactNode }> = {
     recheck: { variant: 'warning', icon: <RotateCcw className="h-3 w-3" /> },
     open: { variant: 'destructive', icon: <AlertTriangle className="h-3 w-3 text-destructive-strong" /> },
@@ -479,14 +485,13 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </Note>
         )}
         {d.bvp?.box && <div className="text-[11px] text-foreground">{BOX_NOTE}</div>}
-        {isYearTotalLine(d.key) && !d.bvp?.box && d.requiresReason && diffSummaryOf(d.bvp!.residual) !== diffSummaryOf(d.diff) && (
-          <div className="text-[11px] text-foreground">
-            Left to explain here: <span className="font-medium">{diffSummaryOf(d.bvp!.residual)}</span>.{' '}
-            {d.bvp!.askedOn === 'itc.books' ? (
-              <>The other heads have their reason on ITC reco, 7J vs books.{' '}
-                <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
-              </>
-            ) : 'The rest is explained by the months\' own reasons.'}
+        {headNotes.length > 0 && (
+          <div className="space-y-0.5 text-[11px] text-foreground">
+            <div>Left to explain here: <span className="font-medium">{diffSummaryOf(boxOf(d))}</span>.</div>
+            {headNotes.map((n) => <div key={n} className="text-muted-foreground">{n}</div>)}
+            {!d.bvp?.box && d.bvp?.askedOn === 'itc.books' && (
+              <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
+            )}
           </div>
         )}
         {d.stale && !(d.optional && !d.open) && (

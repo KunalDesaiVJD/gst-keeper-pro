@@ -155,6 +155,24 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   w = run(b);
   is('answered on 7J vs books: the total asks nothing and offers no box', [line(w, 'dti.year').open, line(w, 'dti.year').requiresReason, line(w, 'dti.year').bvp.box], [false, false, undefined]);
 }
+// ---- Why a head is not asked, and what holds 6A1 back (Kunal, 29 Dec 2026, §42)
+{
+  const heads = (d, onBooks = false) => { const l = line(run(d), 'dti.year'); return Y.headsNotAsked(l.diff, l.bvp.box ?? l.bvp.residual, 10, onBooks); };
+  is('IGST within ₹10: said so, never "the months explain it"', heads(base({ dti: { apr: [0.96, -900] } })), ['IGST: the difference is only 0.96, within ₹10, so no reason is needed.']);
+  is('IGST ties: said so', heads(base({ dti: { apr: [0, -900] } })), ['IGST: books and return agree, so no reason is needed.']);
+  is('every head asked: nothing to say', heads(base({ dti: { apr: [500, -900] } })), []);
+  is('months explain part, and the whole', Y.headsNotAsked(v(0, 300, -900, -900), v(0, 0, -500, -900), 10, false), ["IGST: the months' own reasons explain the whole of it.", "CGST: the months' own reasons explain -400.00 of -900.00."]);
+  is('reason on ITC reco', Y.headsNotAsked(v(0, 300, -900), v(0, 0, -900), 10, true), ['IGST: the reason is on ITC reco, 7J vs books.']);
+  const d = base({ dti: { apr: [0, -900], jan: [0, -600] } });
+  d.duties_input.lastYearEffect = { i: 0, c: 2000, s: null, x: 0 };
+  why(d, 'dti.year', v(0, 0, -1500), { disposition: 'prev6a1' });
+  const said = line(run(d), 'dti.year').bvp.problem ?? '';
+  is('6A1 past the November limit: refused, names the limit and what fits', [/up to the November GSTR-3B/.test(said), /up to 900\.00 on 6A1/.test(said), /months already on 6A1/.test(said)], [true, true, false]);
+  const ask = (held, left) => B.bvpProblem({ key: 'dti.year', disposition: 'prev6a1', text: 'ITC of FY 2024-25', diff: v(0, 0, 900), hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, prev6a1: T(0, left), prev6a1Year: { held: T(0, held), left: T(0, left) } }) ?? '';
+  const none = ask(500, 500);
+  is('6A1 too small: says so without naming months', [/6A1 holds less/.test(none), /months already on 6A1/.test(none)], [true, false]);
+  is('months already on 6A1: named only then', /months already on 6A1/.test(ask(700, 500)), true);
+}
 // ---- The previous FY's ITC booked in the months too: Annexure-2 leaves it out as 7J does
 {
   const d = base(); d.duties_input.lastYearEffect = { i: 0, c: 400, s: null, x: 0 };

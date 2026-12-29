@@ -19,6 +19,8 @@ export function yearTotalLegacyFor(period: { status?: string | null; locked_at?:
 
 const KEYS = ['t', 'i', 'c', 's', 'x'] as const;
 const TAX = ['i', 'c', 's', 'x'] as const;
+const HEAD = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
+const rs = (n: number) => new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
 /** One month line's difference and the part its own reason explains (null = none, or one that does not hold). */
@@ -54,5 +56,26 @@ export function lessAskedOnBooks(rest: ValTax, books: Tax, tolerance: number, ap
     if (Math.abs(claimed) <= tol || apart(h)) return;
     if (Math.sign(books[h]) === Math.sign(claimed) && Math.abs(books[h]) >= Math.abs(claimed) - tol) out[h] = 0;
   });
+  return out;
+}
+
+/**
+ * Why a head is asked for less than its difference, or not at all, on the year's total (Kunal, 29 Dec 2026): it ties,
+ * it is within the tolerance, its reason is on 7J vs books, or the months' own reasons explain it. One line per cause.
+ */
+export function headsNotAsked(total: ValTax, residual: ValTax, tolerance: number, onBooks: boolean): string[] {
+  const tol = tolerance + 1e-9;
+  const names = (hs: Array<(typeof TAX)[number]>) => hs.map((h) => HEAD[h]).join(' and ');
+  const out: string[] = [];
+  const ties = TAX.filter((h) => h !== 'x' && Math.abs(total[h]) < 0.005 && Math.abs(residual[h]) < 0.005);
+  if (ties.length) out.push(`${names(ties)}: books and return agree, so no reason is needed.`);
+  TAX.filter((h) => Math.abs(total[h]) >= 0.005 && Math.abs(total[h]) <= tol && Math.abs(residual[h]) < 0.005)
+    .forEach((h) => out.push(`${HEAD[h]}: the difference is only ${rs(total[h])}, within ₹${tolerance}, so no reason is needed.`));
+  const less = TAX.filter((h) => Math.abs(total[h]) > tol && Math.abs(total[h] - residual[h]) >= 0.005);
+  const elsewhere = onBooks ? less.filter((h) => Math.abs(residual[h]) < 0.005) : [];
+  if (elsewhere.length) out.push(`${names(elsewhere)}: the reason is on ITC reco, 7J vs books.`);
+  less.filter((h) => !elsewhere.includes(h)).forEach((h) => out.push(Math.abs(residual[h]) < 0.005
+    ? `${HEAD[h]}: the months' own reasons explain the whole of it.`
+    : `${HEAD[h]}: the months' own reasons explain ${rs(r2(total[h] - residual[h]))} of ${rs(total[h])}.`));
   return out;
 }
