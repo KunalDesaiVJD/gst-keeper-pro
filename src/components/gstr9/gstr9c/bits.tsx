@@ -22,7 +22,8 @@ type ReasonField = Gstr9cReasonField;
  * that says two different things is shown side by side until one is kept.
  */
 export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: string; diffKey?: string }> = ({ field, code, title, diffKey }) => {
-  const { docs, update, justify, readOnly, frozen } = useWorkspace();
+  const { docs, update, justify, canEditReasons, frozen } = useWorkspace();
+  const readOnly = !canEditReasons;
   const d = useDiffLine(diffKey ?? '');
   const value = docs.gstr9c[field] ?? '';
   /** 12F: the working's own reason for 12B (c9Itc12.ts); with nothing left to explain there is nothing to type. */

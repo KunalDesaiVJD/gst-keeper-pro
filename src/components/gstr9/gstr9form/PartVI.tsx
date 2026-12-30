@@ -226,7 +226,7 @@ const blankHsn = (): HsnRow => ({
 });
 
 const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, label }) => {
-  const { docs, update, readOnly } = useWorkspace();
+  const { docs, update, canEditHsn } = useWorkspace();
   const rows = docs.gstr9[field];
   const implied = (r: HsnRow) => impliedRate(r.taxable, rowTax(r));
 
@@ -305,7 +305,7 @@ const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, lab
       columns={marked}
       getRowId={(r) => r.id}
       onRowsChange={(next) => update('gstr9', (d) => ({ ...d, [field]: next }))}
-      readOnly={readOnly}
+      readOnly={!canEditHsn}
       newRow={blankHsn}
       canDelete
       addLabel="Add HSN"
@@ -331,7 +331,7 @@ const HsnGrid: React.FC<{ field: 't17' | 't18'; label: string }> = ({ field, lab
  * (exempt interest income, typically) is named, with a button that adds their rows.
  */
 const HsnTieLine: React.FC = () => {
-  const { workings, docs, update, readOnly } = useWorkspace();
+  const { workings, docs, update, canEditHsn } = useWorkspace();
   const h = hsnCheck(workings, docs.sales.partB);
   const addRows = () =>
     update('gstr9', (d) => ({ ...d, t17: [...d.t17, ...h.gapLedgers.map((l) => hsnRowForLedger(l, newId()))] }));
@@ -353,7 +353,7 @@ const HsnTieLine: React.FC = () => {
           Table 17 rows with no tax hold ₹{fmtMoney(noTaxRows)}.
         </p>
       ) : null}
-      {!readOnly && h.gapLedgers.length > 0 && (
+      {canEditHsn && h.gapLedgers.length > 0 && (
         <Button size="sm" variant="outline" onClick={addRows}>
           <Plus className="mr-1 h-3.5 w-3.5" />
           {h.gapLedgers.length === 1

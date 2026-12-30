@@ -227,6 +227,10 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['edit_annual_verified', 'annual', 'critical', 'Edit a verified working', 'module_annual_return', FA, 'Change a GSTR-9 / 9C working after it is verified, without withdrawing the verification; every change is logged and shown to the reviewer'],
   // Annual return: seeded by 20261225100000_annual_return_r86b_client.sql
   ['exempt_annual_rule86b', 'annual', 'critical', "Rule 86B: client's decision", 'module_annual_return', FA, "Record a client's mailed decision not to pay the Rule 86B shortfall; it is shown but no longer carried to Payables (not an exception of the rule)"],
+  // Annual return: seeded by 20261231100000_annual_return_after_pull_edits.sql
+  ['edit_annual_hsn_signed', 'annual', 'sensitive', 'Edit HSN after sign-off', 'module_annual_return', FA_GM, 'Add or change GSTR-9 Tables 17 and 18 (HSN) in a prepared, verified or locked working; no other figure opens, and every change is logged and shown'],
+  ['edit_annual_reasons_signed', 'annual', 'sensitive', 'Edit reasons after sign-off', 'module_annual_return', FA_GM, 'Write or change the reasons of differences and the GSTR-9C reasons tables in a prepared, verified or locked working; no figure opens, and every change is logged and shown'],
+  ['remove_annual_setoff_locked', 'annual', 'sensitive', 'Remove a DRC-03 after the lock', 'module_annual_return', FA_GM, 'Remove a DRC-03 or GSTR-3B set-off of a locked GSTR-9 / 9C working, with a reason; the payable opens again at once'],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

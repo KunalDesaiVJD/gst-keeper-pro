@@ -24,10 +24,10 @@ export const LawRefs: React.FC<{ refs: LawRef[]; none?: string }> = ({ refs, non
 
 /** Put a ready remark in place of the saved one: the reason picked and its amounts stay as they are. */
 export function useReadyRemark() {
-  const { workings: w, justify, readOnly } = useWorkspace();
+  const { workings: w, justify, canEditReasons } = useWorkspace();
   return (v: CaseVerdict): (() => void) | null => {
     const d = w.diffs.find((x) => x.key === v.remark.id);
-    if (readOnly || !d?.justification || !v.ready || hasBlanks(v.ready) || v.ready === d.justification.text) return null;
+    if (!canEditReasons || !d?.justification || !v.ready || hasBlanks(v.ready) || v.ready === d.justification.text) return null;
     return () => { justify(d.key, v.ready, d.diff); toast.success('The remark was replaced. The reason picked and its amounts are unchanged.'); };
   };
 }

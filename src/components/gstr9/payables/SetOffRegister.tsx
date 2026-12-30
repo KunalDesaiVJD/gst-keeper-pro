@@ -21,9 +21,8 @@ const fmtDate = (d: string | null) => (d ? new Date(`${d}T00:00:00`).toLocaleDat
 
 /** Every set-off of the year with its evidence; removed ones stay listed, struck through, with who and why. */
 export const SetOffRegister: React.FC = () => {
-  const { setOffs, isStaff, locked, canVerify, userName, reloadPayables } = useWorkspace();
+  const { setOffs, canRemoveSetOff: canRemove, userName, reloadPayables } = useWorkspace();
   const [removing, setRemoving] = useState<SetOff | null>(null);
-  const canRemove = isStaff && (!locked || canVerify);
 
   if (!setOffs.length) {
     return <p className="text-xs text-muted-foreground">No set-off recorded yet.</p>;

@@ -52,7 +52,7 @@ const ReviewStep: React.FC = () => {
             <Lock className="h-3 w-3 shrink-0" aria-hidden />
             <span>
               <span className="font-medium text-foreground">Locked</span>
-              {period?.locked_by ? ` by ${displayName(period.locked_by)}` : ''}{period?.locked_at ? ` on ${fmtWhen(period.locked_at)}` : ''}. Nothing can be edited until the year is unlocked.
+              {period?.locked_by ? ` by ${displayName(period.locked_by)}` : ''}{period?.locked_at ? ` on ${fmtWhen(period.locked_at)}` : ''}. No figure can be edited until the year is unlocked; HSN, reasons and DRC-03 set-offs stay open to those who hold their permission.
             </span>
           </p>
         ) : (

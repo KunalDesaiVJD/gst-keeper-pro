@@ -13,6 +13,10 @@ import {
   ActionBar, ActionSheet, ChipRow, DeskOnlyNote, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, SkeletonList,
   Stepper, TableCard, type BarAction, type SheetGroup,
 } from '@/components/phone';
+import { useSignedEdits } from '@/components/gstr9/signoff/useSignedEdits';
+import { hsnFigure, stillOpenWords } from '@/components/gstr9/signoff/SignedEditsBanner';
+import { signedEditsWords } from '@/lib/gstr9/afterSignoff';
+import { dmy } from '@/lib/gstr9/filedStatus';
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
@@ -80,7 +84,8 @@ export const AnnualWorkingPhone: React.FC<{ backTo?: string }> = ({ backTo }) =>
 
 // ── The working ──────────────────────────────────────────────────────────
 const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => void; backTo?: string }> = ({ onGo, backTo }) => {
-  const { client, financialYear, workings: w, docs, period, signoffState: s, isStaff, locked, frozen, reviewBlock, saveState, lastSavedAt } = useWorkspace();
+  const { client, financialYear, workings: w, docs, period, signoffState: s, isStaff, locked, frozen, reviewBlock, saveState, lastSavedAt, canEditReasons } = useWorkspace();
+  const signed = useSignedEdits();
   const { result: app } = useApplicability(client, financialYear);
   const [more, setMore] = useState(false);
   const statuses = useMemo(() => stepStatuses(docs, w, period), [docs, w, period]);
@@ -128,9 +133,19 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
         <Stepper className="mt-3" steps={['Prepare', 'Verify', 'Review & lock']} current={step} />
       </section>
 
-      {locked ? <Banner icon={<Lock className="h-4 w-4" />}>Locked. Nothing changes until it is unlocked.</Banner>
+      {locked ? <Banner icon={<Lock className="h-4 w-4" />}>{canEditReasons ? 'Locked. Reasons stay open to you; HSN and DRC-03 are changed on the desktop. The other figures stay until it is unlocked.' : 'Locked. Nothing changes until it is unlocked.'}</Banner>
         : frozen ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>Verified by {displayName(period?.verified_by_name)}. Frozen for everyone until the verification is withdrawn or it is returned for changes.</Banner>
           : reviewBlock ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>{reviewBlock}</Banner> : null}
+      {signed?.filed && signed.filedHsn.length ? (
+        <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">
+          HSN here differs from the GSTR-9 filed on {dmy(signed.filed.filedOn)}: {signed.filedHsn.slice(0, 3).map((h) => `${h.hsn || 'no code'} was ${hsnFigure(h.was)}, now ${hsnFigure(h.now)}`).join('; ')}{signed.filedHsn.length > 3 ? ` and ${signed.filedHsn.length - 3} more` : ''}. A filed GSTR-9 cannot be revised.
+        </div>
+      ) : null}
+      {signed && signedEditsWords(signed.edits) ? (
+        <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">
+          Changed since the sign-off: {signedEditsWords(signed.edits)}.{stillOpenWords(signed, w.tolerance).length ? ` Now ${stillOpenWords(signed, w.tolerance).join('; ')}.` : ''}
+        </div>
+      ) : null}
 
       <KpiTile label="Turnover, Table 5N" value={inr(w.g9.t5.N.t)} sub={w.ctx.no9c ? undefined : `9C 5R unreconciled ${inr(w.gstr9c.t5.R)}`} />
       <div className="grid grid-cols-2 gap-2">
@@ -257,7 +272,7 @@ const ItcPlainPhone: React.FC = () => {
 
 // ── ITC: is all of it claimed next year? Yes or No, with a remark (as the desktop's card) ──
 const ItcAnswerPhone: React.FC = () => {
-  const { readOnly, workings: w } = useWorkspace();
+  const { readOnly, canEditReasons, workings: w } = useWorkspace();
   const a = useItcAnswer();
   const t13Line = w.diffs.find((d) => d.key === 'itc.t13');
   const [pick, setPick] = useState<'yes' | 'no' | null>(a.answer);
@@ -292,11 +307,11 @@ const ItcAnswerPhone: React.FC = () => {
           {a.problem ? <p className="text-xs text-destructive">{a.problem}</p> : null}
           <div role="radiogroup" aria-label="Is all of it claimed next year" className="grid grid-cols-2 gap-2">
             {(['yes', 'no'] as const).map((p) => (
-              <button key={p} type="button" role="radio" aria-checked={pick === p} disabled={readOnly || !!a.insideA} onClick={() => choose(p)}
+              <button key={p} type="button" role="radio" aria-checked={pick === p} disabled={!canEditReasons || (readOnly && p === 'yes') || !!a.insideA} onClick={() => choose(p)}
                 className={`min-h-[48px] rounded-xl border px-3 text-[15px] font-medium ${pick === p ? 'border-primary bg-primary/10' : 'border-border bg-card'}`}>{p === 'yes' ? 'Yes' : 'No, it differs'}</button>
             ))}
           </div>
-          {pick && !readOnly ? (
+          {pick && canEditReasons && !(readOnly && pick === 'yes') ? (
             <>
               <NoteField label={pick === 'no' ? 'Why Table 13 differs' : 'Remark'} value={draft} onChange={setDraft} rows={3} />
               {pick === 'no' && t13Line ? <TallyNote d={t13Line} remark={draft} /> : null}
@@ -444,7 +459,9 @@ const DiffsView: React.FC = () => {
  * form table, a Table 4 pair closed together and a must-tie line are done on the desktop.
  */
 const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({ line, onClose }) => {
-  const { justify, readOnly, workings: w } = useWorkspace();
+  const { justify, readOnly: held, canEditReasons, workings: w } = useWorkspace();
+  // Open after the sign-off to the duty Edit reasons after sign-off (afterSignoff.ts).
+  const readOnly = !canEditReasons;
   const { read } = useRemarkEffects();
   const d = line ? w.diffs.find((x) => x.key === line.key) ?? line : null;
   const [draft, setDraft] = useState('');
@@ -554,6 +571,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       {d.justification?.effect ? (
         <p className="text-xs text-muted-foreground">Effect read from the reason: {d.justification.effect.status}. Apply or undo it on the desktop.{heldByEffect(d.justification) && isSolved(d, w.tolerance) ? ` This difference is solved, but ${heldByEffect(d.justification)} still holds the effect: once it is undone the reason goes by itself.` : ''}</p>
       ) : null}
+      {held && canEditReasons ? <p className="text-xs text-muted-foreground">The working is signed off: you may still change the reason. It is recorded and shown as changed since; the figures stay as signed.</p> : null}
       {readOnly ? <p className="text-xs text-muted-foreground">Read only: the working is locked, verified, under review or with someone else.</p> : null}
     </PhoneSheet>
   );

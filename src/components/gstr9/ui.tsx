@@ -494,7 +494,9 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
  * after it was justified), and opens a small editor for the reason.
  */
 export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; className?: string }> = ({ lineKey, compact, className }) => {
-  const { justify, readOnly, locked, frozen, reviewBlock, period, canUnlock, workings, update, docs } = useWorkspace();
+  const { justify, readOnly: heldAll, canEditReasons, locked, frozen, reviewBlock, period, canUnlock, workings, update, docs } = useWorkspace();
+  // A reason stays open after the sign-off to its duty (afterSignoff.ts); the figures (heldAll) do not.
+  const readOnly = !canEditReasons;
   const { read: readRemark } = useRemarkEffects();
   const goStep = useGoStep();
   const d = useDiffLine(lineKey);
@@ -575,7 +577,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             <div className="text-xs text-muted-foreground">{d.key.startsWith('gstr9c.') ? 'Matches the filed GSTR-9, as the portal checks.' : 'Ties.'}</div>
           ) : isG9TieKey(d.key) ? (
             <G9TieGuideView lineKey={d.key}>
-              {confirmable && !readOnly && (
+              {confirmable && !heldAll && (
                 <div className="flex items-center justify-between gap-2 rounded-md bg-muted/60 px-2 py-1.5">
                   <span className="text-muted-foreground">
                     Working: <span className="font-medium tabular-nums text-foreground">{is5Q ? fmtMoney(d.a.t) : diffSummaryOf(d.a)}</span>
@@ -643,12 +645,17 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             This difference has changed since it was justified by {d.justification?.by ?? 'someone'} ({d.justification?.at ? new Date(d.justification.at).toLocaleDateString('en-IN') : ''}). Re-check the reason.
           </Note>
         )}
-        {frozen && (
+        {heldAll && !readOnly && (
+          <Note tone="info">
+            {locked ? 'Reviewed and locked' : frozen ? 'Verified' : 'Under review'}: you may still change the reason. It is recorded in the revision history and shown as changed since; the figures stay as signed.
+          </Note>
+        )}
+        {readOnly && frozen && (
           <Note tone="info">
             Verified by {period?.verified_by_name ?? 'the verifier'}, so its reasons cannot be changed until {period?.verified_by_name ?? 'the verifier'} withdraws the verification on Review.
           </Note>
         )}
-        {locked && (
+        {readOnly && locked && (
           <Note tone="info">
             This year is locked (reviewed), so its reasons cannot be changed.{' '}
             {canUnlock ? (
@@ -664,7 +671,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
             )}
           </Note>
         )}
-        {!locked && reviewBlock && <Note tone="info">{reviewBlock}</Note>}
+        {readOnly && !locked && reviewBlock && <Note tone="info">{reviewBlock}</Note>}
         {d.bvp && (
           <div className="space-y-1.5">
             {d.bvp.covered && !d.requiresReason && !d.bvp.box ? (

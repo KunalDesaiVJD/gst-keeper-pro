@@ -20,7 +20,7 @@ const words = (t: Tax) => HEADS.filter(([h]) => Math.abs(t[h]) > 0.004).map(([h,
  * the typed one: either Table 13 is the ITC left unclaimed, or the remark says why it is not.
  */
 export const ItcAnswerCard: React.FC = () => {
-  const { readOnly, financialYear, workings } = useWorkspace();
+  const { readOnly, canEditReasons, financialYear, workings } = useWorkspace();
   const line = workings.diffs.find((d) => d.key === 'itc.t13');
   const a = useItcAnswer();
   const [pick, setPick] = useState<'yes' | 'no' | null>(a.answer);
@@ -81,7 +81,8 @@ export const ItcAnswerCard: React.FC = () => {
           {a.problem && <InfoBanner tone="warn" className="py-1.5 text-xs">{a.problem}</InfoBanner>}
           <div role="radiogroup" aria-label="Is all of it claimed next year" className="flex flex-wrap gap-2">
             {(['yes', 'no'] as const).map((p) => (
-              <Button key={p} type="button" size="sm" role="radio" aria-checked={pick === p} variant={pick === p ? 'default' : 'outline'} disabled={readOnly || !!a.insideA} onClick={() => choose(p)}>
+              <Button key={p} type="button" size="sm" role="radio" aria-checked={pick === p} variant={pick === p ? 'default' : 'outline'} disabled={!canEditReasons || (readOnly && p === 'yes') || !!a.insideA}
+                title={readOnly && canEditReasons && p === 'yes' ? 'Yes fills Table 13, a figure: unlock the year on Review first' : undefined} onClick={() => choose(p)}>
                 {p === 'yes' ? `Yes, Table 13 is ${words(a.unclaimed)}` : 'No, it differs'}
               </Button>
             ))}
@@ -91,13 +92,13 @@ export const ItcAnswerCard: React.FC = () => {
               <Textarea
                 rows={3}
                 value={draft}
-                readOnly={readOnly}
+                readOnly={!canEditReasons || (readOnly && pick === 'yes')}
                 onChange={(e) => setDraft(e.target.value)}
                 aria-label="Remark"
                 placeholder={pick === 'no' ? 'Why Table 13 differs, e.g. which invoices will not be claimed and why' : 'Remark'}
               />
               {pick === 'no' && line && <RemarkTallyNote line={line} remark={draft} />}
-              {!readOnly && (
+              {canEditReasons && !(readOnly && pick === 'yes') && (
                 <div className="flex items-center justify-end gap-3">
                   {why && <span className="text-xs text-muted-foreground">{why}</span>}
                   <Button size="sm" disabled={!!why || same} onClick={() => { a.save(pick === 'yes', draft.trim()); toast.success('Answer saved'); }}>Save answer</Button>

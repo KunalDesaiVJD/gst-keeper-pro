@@ -67,6 +67,7 @@ import { heldEdit, typedDraft } from '@/lib/live/heldEdit';
 import { noteLiveUpdate, useLiveChanges, useLiveQueries, whoChanged, type LiveEvent } from '@/lib/live/useLive';
 import { STAGE_META, displayName } from '@/lib/gstr9/signoffFlow';
 import { LiveEditNotices, type UnsavedChange, type UnsavedChanges } from './LiveEditNotices';
+import { HSN_SIGNED_DUTY, REASONS_SIGNED_DUTY, SETOFF_REMOVE_DUTY, SIGNED_PARTS, signedChangeAllowed } from '@/lib/gstr9/afterSignoff';
 import { dutyLockedChanges, lockedChanges, lockedMessage, SOURCE_EDITOR_DUTY } from '@/lib/gstr9/sourceLock';
 
 const DOC_LABEL: Record<DocKey, string> = {
@@ -147,6 +148,14 @@ export interface WorkspaceValue {
   frozen: boolean;
   /** Locked, verified, under review (not returned to me), or a client login: nothing is editable. */
   readOnly: boolean;
+  /**
+   * HSN (Tables 17 / 18) and reasons stay open after the sign-off, the lock included, to a holder of
+   * their duty (30 Dec 2026, afterSignoff.ts): true when the working is open or that duty is held.
+   */
+  canEditHsn: boolean;
+  canEditReasons: boolean;
+  /** May take a set-off (DRC-03 or GSTR-3B effect) off: anyone on staff until the lock, then the duty's holder. */
+  canRemoveSetOff: boolean;
   /**
    * Why a staff user cannot edit the open working now (20261219220000): it is
    * submitted / verified and under review, or returned to someone else for
@@ -314,6 +323,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saving = useRef<Promise<boolean> | null>(null);
   const forceHistory = useRef<Set<DocKey>>(new Set());
+  /** Sheets changed only in the parts that stay open after the sign-off: saved as those parts alone (afterSignoff.ts). */
+  const partOnly = useRef<Set<DocKey>>(new Set());
   /** Revision-log labels of the changes waiting to be saved, per sheet. */
   const pendingActions = useRef<Map<DocKey, Set<string>>>(new Map());
   const periodRef = useRef<AnnualReturnPeriod | null>(null);
@@ -567,6 +578,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       versions.current = ws.versions;
       dirty.current.clear();
       forceHistory.current.clear();
+      partOnly.current.clear();
       pendingActions.current.clear();
       docsRef.current = ws.docs;
       savedDocs.current = ws.docs;
@@ -642,15 +654,18 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         const labels = pendingActions.current.get(key);
         pendingActions.current.delete(key);
         const action = labels && labels.size ? [...labels].join(' · ') : undefined;
+        const parts = partOnly.current.delete(key) ? SIGNED_PARTS[key]?.keys : undefined;
         setSaveState('saving');
         try {
-          const v = await saveDoc(client.id, financialYear, key, data, versions.current[key], userName, archive, action, role);
+          const v = await saveDoc(client.id, financialYear, key, data, versions.current[key], userName, archive, action, role, parts);
           if (mine !== scope.current) return false;
           versions.current[key] = v;
           if (savedDocs.current) savedDocs.current = { ...savedDocs.current, [key]: data } as AnnualReturnDocs;
           forceHistory.current.delete(key);
         } catch (e) {
           if (mine !== scope.current) return false;
+          // Saved again as those parts alone, unless the whole sheet was changed meanwhile.
+          const partAgain = !!parts && !dirty.current.has(key);
           if (e instanceof SourceLockedError) {
             // The database refused a change to a locked figure: show the stored sheet again.
             ok = false;
@@ -682,6 +697,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
               if (takeInDoc(key, fresh)) {
                 // Mine on top of theirs still has to be saved: the loop does it next, under the same label.
                 if (labels) pendingActions.current.set(key, new Set([...labels, ...(pendingActions.current.get(key) ?? [])]));
+                if (partAgain) partOnly.current.add(key);
               } else forceHistory.current.delete(key);
               const who = fresh.updatedBy ? displayName(fresh.updatedBy) : 'Someone else';
               toast.info(`${who} changed "${DOC_LABEL[key]}" at the same time. Both changes are kept.`, { id: 'gst-live-note' });
@@ -707,6 +723,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
           }
           dirty.current.add(key);
           if (labels) pendingActions.current.set(key, labels);
+          if (partAgain) partOnly.current.add(key);
           setSaveState('error');
           toast.error('Autosave failed — it will retry on your next change. ' + (e instanceof Error ? e.message : ''));
           return false;
@@ -794,12 +811,23 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const signedEdit = !locked && isStaff && access.ok ? access.signed ?? null : null;
   const readOnly = locked || frozen || !isStaff || !!reviewBlock;
   const canEditSource = !readOnly && can(SOURCE_EDITOR_DUTY);
+  const canEditHsn = !readOnly || (isStaff && can(HSN_SIGNED_DUTY, client.id));
+  const canEditReasons = !readOnly || (isStaff && can(REASONS_SIGNED_DUTY, client.id));
+  // canVerify: as before the duty existed; the database refuses a removal after the lock without it.
+  const canRemoveSetOff = isStaff && (!locked || canVerify || can(SETOFF_REMOVE_DUTY, client.id));
 
   const update = useCallback<WorkspaceValue['update']>((key, updater, opts) => {
     if (!docsRef.current) return;
     // Verify's and Review & lock's own check stamps may land on a working under review (the database lets that alone through).
-    if (readOnly && !(opts?.stamp && key === 'selfcheck' && isStaff && !locked)) return;
+    const stamp = opts?.stamp && key === 'selfcheck' && isStaff && !locked;
+    // HSN and reasons stay open after the sign-off to their duties, and nothing else with them (afterSignoff.ts).
+    const part = readOnly && !stamp;
+    if (part && !(SIGNED_PARTS[key]?.part === 'hsn' ? canEditHsn : SIGNED_PARTS[key] ? canEditReasons : false)) return;
     const changed = updater(docsRef.current[key]);
+    if (part && !signedChangeAllowed(key, docsRef.current[key], changed, { hsn: canEditHsn, reasons: canEditReasons })) {
+      toast.error('This working is signed off: only HSN, reasons and DRC-03 set-offs stay open. Your change was not made.', { id: 'gstr9-signed-part' });
+      return;
+    }
     // The grids already keep these cells read-only; this catches any other way in (paste, a reset, a restore).
     if (!canEditSource && lockedChanges(key, docsRef.current[key], changed).length) {
       toast.error(`${lockedMessage(key)} Your change was not made.`);
@@ -813,6 +841,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     if (!opts?.stamp) { edited.current = true; theirsLast.current = false; }
     docsRef.current = next;
     setDocs(next);
+    if (!part) partOnly.current.delete(key);
+    else if (!dirty.current.has(key)) partOnly.current.add(key);
     dirty.current.add(key);
     if (opts?.archive) forceHistory.current.add(key);
     if (opts?.action) {
@@ -821,7 +851,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       pendingActions.current.set(key, set);
     }
     schedule();
-  }, [readOnly, isStaff, locked, canEditSource, can, schedule]);
+  }, [readOnly, isStaff, locked, canEditSource, canEditHsn, canEditReasons, can, schedule]);
 
   const updateCapitalGoods = useCallback<WorkspaceValue['updateCapitalGoods']>((next) => {
     if (readOnly) return;
@@ -1096,7 +1126,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const keepClash = (group: string) => {
     const list = conflictGroups.get(group) ?? [];
     if (!list.length) return;
-    if (readOnly) { toast.error('This working is no longer open for changes, so the saved figure stays.'); return; }
+    const part = SIGNED_PARTS[list[0].key]?.part;
+    if (readOnly && !(part === 'hsn' ? canEditHsn : part ? canEditReasons : false)) { toast.error('This working is no longer open for changes, so the saved figure stays.'); return; }
     if (list[0].key === 'capital_goods') updateCapitalGoods(list.reduce((d, c) => keepMine(d, c), cgRef.current));
     else update(list[0].key, (doc) => list.reduce((d, c) => keepMine(d, c), doc));
     dropClash(group);
@@ -1218,6 +1249,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     locked,
     frozen,
     readOnly,
+    canEditHsn,
+    canEditReasons,
+    canRemoveSetOff,
     reviewBlock,
     signedEdit,
     isStaff,

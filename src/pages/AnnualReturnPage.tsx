@@ -22,6 +22,7 @@ import RevisionHistory from '@/components/gstr9/overview/RevisionHistory';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import ApplicabilityRegister from '@/components/gstr9/register/ApplicabilityRegister';
 import ApplicabilityChip from '@/components/gstr9/register/ApplicabilityChip';
+import SignedEditsBanner from '@/components/gstr9/signoff/SignedEditsBanner';
 import FiledStatusChip from '@/components/gstr9/register/FiledStatusChip';
 import { PAGE_ROOT_ATTR, STEPBAR_H_VAR } from '@/components/gstr9/reco/StepTabs';
 import { useDevice } from '@/lib/device';
@@ -260,7 +261,7 @@ const HistoryButton: React.FC = () => (
 );
 
 const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
-  const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock, signedEdit } = useWorkspace();
+  const { workings, client, financialYear, period, activeSpan, periodChange, frozen, reviewBlock, signedEdit, readOnly, isStaff, canEditHsn, canEditReasons, canRemoveSetOff } = useWorkspace();
   const [params, setParams] = useSearchParams();
   // A folded step (?step=expense) opens where it now lives, in place of the old link.
   const alias = STEP_ALIASES[params.get('step') ?? ''];
@@ -314,6 +315,9 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
   }, []);
 
   const verifier = period?.verified_by_name ?? 'the verifier';
+  /** HSN, reasons and DRC-03 that this person may still change on a signed-off working (afterSignoff.ts). */
+  const stillOpen = readOnly && isStaff ? [canEditHsn && 'HSN (Tables 17 / 18)', canEditReasons && 'reasons', canRemoveSetOff && 'DRC-03 set-offs'].filter((x): x is string => !!x) : [];
+  const openToYou = canEditHsn || canEditReasons ? stillOpen.join(', ').replace(/, ([^,]*)$/, ' and $1') : '';
 
   return (
     <div ref={rootRef} {...{ [PAGE_ROOT_ATTR]: '' }} className="space-y-3">
@@ -327,7 +331,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
               <ApplicabilityChip />
               <FiledStatusChip />
               {period?.status === 'locked' ? (
-                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={`${client.name} FY ${financialYear} is read-only until it is unlocked.`}>
+                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={`${client.name} FY ${financialYear} is read-only until it is unlocked${openToYou ? `, except ${openToYou}` : ''}.`}>
                   <Lock className="h-3.5 w-3.5" aria-hidden /> Locked{period.locked_by ? ` by ${period.locked_by}` : ''} · read-only
                 </span>
               ) : frozen && period ? (
@@ -362,6 +366,10 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
           <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
         )}
       </div>
+      <SignedEditsBanner />
+      {openToYou && step.key !== 'payables' && (
+        <p className="text-xs text-muted-foreground">Still open to you: {openToYou}. Every change is recorded and shown as changed since the sign-off; the other figures stay as signed.</p>
+      )}
       {signedEdit && step.key !== 'payables' && (
         <InfoBanner tone="warn">{signedEdit}</InfoBanner>
       )}

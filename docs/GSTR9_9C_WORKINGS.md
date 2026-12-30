@@ -2318,3 +2318,27 @@ if it needs to be allowed or not".
   table stands with the app's logic and checks.
 - Phone: the same hook and verdicts. Exports: staff working papers get paper C2D; a client login's do not.
 - Check: `node scripts/verify-gstr9-itc-case.mjs`; `supabase/tests/full_schema/test_93_annual_ai_tables.sql`.
+
+## 52. HSN, reasons and DRC-03 after the sign-off (Kunal, 30 Dec 2026)
+
+Kunal: "after pulling GSTR-09, GST manager or firm admin can add HSN, reasons to write/edit & DRC-03 to be removed & add."
+The filed GSTR-9 is pulled only once a working is locked, and a locked working refused every save.
+
+- **Three duties, three things, whatever the stage (prepared, verified, returned to someone else, locked):**
+  `edit_annual_hsn_signed` (GSTR-9 Tables 17 and 18), `edit_annual_reasons_signed` (every difference's reason and the
+  GSTR-9C reasons tables 6, 8, 10, 13, 15) and `remove_annual_setoff_locked` (take a DRC-03 or GSTR-3B set-off off after
+  the lock). Ticked for the Firm Admin and the GST Manager. Recording a set-off stays open to all staff, as before.
+- **Nothing else opens, and the sign-offs stand.** The app saves only those parts (`save_annual_return_doc_part`), and both
+  save triggers let a save through only when no other part of the sheet differs (`annual_return_signed_part_ok`,
+  `20261231100000`; the same list is `SIGNED_PARTS` in `src/lib/gstr9/afterSignoff.ts`). A reason whose effect is applied to
+  Tables 10 to 13 cannot be cleared, nor an effect applied or undone. "Yes" on the Table 13 question fills a figure, so it waits
+  for an unlock; "No" with a remark does not. A pull never fills Table 17 / 18 by itself on a signed working: Replace does.
+- **It shows.** `SignedEditsBanner` (desktop) and the working's home (phone) say what was changed since the sign-off, who
+  changed it last, and what is open now: differences without a reason, Table 17 not tying, and payables not set off
+  (a removed DRC-03 opens its payable at once). Read from the revision log, which also keeps the old and new figures.
+- **HSN after filing.** A filed GSTR-9 cannot be revised. The HSN lines changed on or after the filing date the portal gave
+  are listed then and now, by HSN and rate. If the working was locked that same day, from the lock. This compares with the
+  working as it stood, not with the filed Table 17 itself, which the filed-return pull does not read.
+- On the phone reasons are edited as on the desktop; HSN and set-offs are read there and changed on the desktop, as before.
+
+Checks: `node scripts/verify-after-signoff.mjs`, `supabase/tests/full_schema/test_94_annual_after_pull_edits.sql`.

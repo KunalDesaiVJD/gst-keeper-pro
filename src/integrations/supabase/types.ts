@@ -13202,6 +13202,19 @@ export type Database = {
         Args: { p_client_id?: string }
         Returns: Json
       }
+      save_annual_return_doc_part: {
+        Args: {
+          p_action?: string
+          p_client_id: string
+          p_data: Json
+          p_doc_key: string
+          p_expected_version: number
+          p_financial_year: string
+          p_keys: string[]
+          p_updated_by: string
+        }
+        Returns: number
+      }
       save_annual_return_doc: {
         Args: {
           p_client_id: string

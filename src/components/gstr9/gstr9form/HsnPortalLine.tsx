@@ -21,7 +21,7 @@ import { usePortalHsn } from '../portal/usePortalHsn';
  * table holds rows of its own. The rows stay editable; every save is in the working's change log.
  */
 export const HsnPortalLine: React.FC<{ table: HsnKey }> = ({ table }) => {
-  const { client, financialYear, docs, readOnly } = useWorkspace();
+  const { client, financialYear, docs, canEditHsn } = useWorkspace();
   const { replace } = usePortalHsn();
   const [row, setRow] = useState<AsFiledReturn | null>(null);
   const [asking, setAsking] = useState(false);
@@ -52,7 +52,7 @@ export const HsnPortalLine: React.FC<{ table: HsnKey }> = ({ table }) => {
     if (read?.read) return <>The portal&apos;s HSN summary for Table {no} came back with no rows.</>;
     return <>The portal&apos;s HSN summary comes with the GSTR-9 Pull (Portal data › GSTR-9 system computed); rows can also be typed, pasted or imported.</>;
   })();
-  const canReplace = !readOnly && !!row && !!read?.read && read.rows.length > 0 && plan?.kind !== 'same';
+  const canReplace = canEditHsn && !!row && !!read?.read && read.rows.length > 0 && plan?.kind !== 'same';
 
   return (
     <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
