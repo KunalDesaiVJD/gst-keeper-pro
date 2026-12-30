@@ -2,12 +2,14 @@ import React from 'react';
 import { Gavel } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { VERDICT_LABEL, type CaseVerdict, type Verdict } from '@/lib/gstr9/itcCase';
+import { remarksToAnswer, wrongRemarks } from '@/lib/gstr9/itcRemarkAnswers';
 import { LAW_READ_ON, type LawRef } from '@/lib/gstr9/itcLaw';
 import { useWorkspace } from '../WorkspaceContext';
+import { RemarkKeep } from './RemarkAnswers';
 import { RemarkLeads, RemarkReplace } from './RemarkReplace';
 import { useItcCase } from './useItcCase';
 
-const TONE: Record<Verdict, 'success' | 'warning' | 'destructive'> = { allowed: 'success', needs_proof: 'warning', not_allowed: 'destructive' };
+const TONE: Record<Verdict, 'success' | 'destructive'> = { allowed: 'success', not_allowed: 'destructive' };
 const readOn = new Date(`${LAW_READ_ON}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** The law a row stands on, each opening its source. */
@@ -21,12 +23,12 @@ export const LawRefs: React.FC<{ refs: LawRef[] }> = ({ refs }) => (
   )
 );
 
-/** Every ITC remark with Allowed, Needs proof or Not allowed (docs §51), replaced right here; no law is quoted beside it (§52). A warning only: the sign-off gates are unchanged. */
+/** Every ITC remark, correct or to be corrected (docs §51, §57), replaced or kept with a reason right here; no law is quoted beside it (§52). */
 export const RemarkVerdicts: React.FC<{ verdicts: CaseVerdict[] }> = ({ verdicts }) => {
   if (!verdicts.length) return null;
   return (
-    <section aria-label="Can each remark be allowed" className="space-y-2">
-      <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Gavel className="h-3.5 w-3.5" aria-hidden />Can each remark be allowed?</h4>
+    <section aria-label="Is each remark correct" className="space-y-2">
+      <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Gavel className="h-3.5 w-3.5" aria-hidden />Is each remark correct?</h4>
       <ul className="divide-y rounded-md border">
         {verdicts.map((v) => (
             <li key={v.remark.id} className="space-y-1.5 px-3 py-2.5 text-sm">
@@ -36,31 +38,32 @@ export const RemarkVerdicts: React.FC<{ verdicts: CaseVerdict[] }> = ({ verdicts
               </div>
               <p className="text-xs text-muted-foreground">{v.remark.text ? <>Remark: &ldquo;{v.remark.text}&rdquo;</> : 'No remark is written.'}</p>
               {v.why && <p>{v.why}</p>}
-              {v.need && <p><span className="font-medium">What is needed:</span> {v.need}</p>}
+              {v.need && <p><span className="font-medium">What to correct:</span> {v.need}</p>}
               <RemarkLeads leads={v.remark.leads} />
               <RemarkReplace verdict={v} />
+              <RemarkKeep verdict={v} />
             </li>
         ))}
       </ul>
-      <p className="text-xs text-muted-foreground">These verdicts are a warning. They do not stop the sign-off, and a partner decides.</p>
+      <p className="text-xs text-muted-foreground">A remark to be corrected is corrected, or kept with a reason, before Mark prepared. Verify and Lock are not held by it: the senior reads the reason and decides.</p>
     </section>
   );
 };
 
-/** On Review: how many ITC remarks are not allowed or need proof. */
+/** On Review: how many ITC remarks are to be corrected, and how many of those the preparer kept. */
 export const ItcVerdictAlert: React.FC = () => {
-  const { isStaff } = useWorkspace();
+  const { isStaff, readOnly } = useWorkspace();
   const { view } = useItcCase();
-  const no = view.verdicts.filter((v) => v.verdict === 'not_allowed').length;
-  const proof = view.verdicts.filter((v) => v.verdict === 'needs_proof').length;
-  if (!isStaff || !(no + proof)) return null;
-  const say = [no ? `${no} not allowed` : '', proof ? `${proof} need${proof === 1 ? 's' : ''} proof` : ''].filter(Boolean).join(', ');
+  const left = remarksToAnswer(view.verdicts).length;
+  const kept = wrongRemarks(view.verdicts).length - left;
+  if (!isStaff || !(left + kept)) return null;
+  const say = [left ? `${left} to be corrected` : '', kept ? `${kept} kept with a reason` : ''].filter(Boolean).join(', ');
   return (
     <div role="status" className="flex items-start gap-1.5 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-xs">
       <Gavel className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
       <span>
         <span className="font-medium">ITC remarks: {say}.</span>{' '}
-        See ITC reco &rsaquo; Can each remark be allowed. This is a warning; it does not stop the sign-off.
+        See ITC reco &rsaquo; Is each remark correct.{left > 0 && !readOnly ? ' Correct each one, or keep it with a reason, before Mark prepared.' : ''}
       </span>
     </div>
   );

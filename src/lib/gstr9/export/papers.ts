@@ -1272,11 +1272,11 @@ function itcCasePaper(c: Ctx, k: NonNullable<WorkingPapersInput['itcCase']>): Wo
   part('WHAT HAPPENS TO THE DIFFERENCE', k.rows.filter((r) => r.section === 'outcome'));
   k.blocks.forEach((b) => part(b.title.toUpperCase(), k.rows.filter((r) => r.block === b.id)));
   if (k.verdicts.length) {
-    p.h2('CAN EACH REMARK BE ALLOWED');
+    p.h2('IS EACH REMARK CORRECT');
     const span = heads.length;
-    const v = p.table([['LINE AND REMARK', wide('VERDICT', span), '', 'WHY, WHERE THE AMOUNT IS FOUND, AND WHAT IS NEEDED']], { keyCols: 1 });
+    const v = p.table([['LINE AND REMARK', wide('VERDICT', span), '', 'WHY, WHERE THE AMOUNT IS FOUND, WHAT TO CORRECT, AND WHY IT WAS KEPT']], { keyCols: 1 });
     k.verdicts.forEach((x) => v.data(`${x.remark.label}: ${x.remark.text || 'no remark'}`, wide(x.verdict ? VERDICT_LABEL[x.verdict] : 'Not read by AI', span), '',
-      [x.why, x.remark.leads.length ? `Same amount found: ${x.remark.leads.join(' ')}` : '', x.need ? `Needed: ${x.need}` : ''].filter(Boolean).join(' ')));
+      [x.why, x.remark.leads.length ? `Same amount found: ${x.remark.leads.join(' ')}` : '', x.need ? `To correct: ${x.need}` : '', x.kept ? `Kept by ${x.kept.by ?? 'the preparer'} on ${fmtDateTime(x.kept.at)}: ${x.kept.note}` : ''].filter(Boolean).join(' ')));
   }
   return paper(c, {
     ref: 'C2D', title: 'ITC table with logic, law and verdict on remarks', sheet: 'C2D ITC LOGIC', phase: 'reconcile', master: '—',

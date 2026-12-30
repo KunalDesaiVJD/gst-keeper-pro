@@ -92,7 +92,7 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
   ];
 
   const stops = p.todo.filter((t) => t.tone === 'stop');
-  const dos = [...p.todo.filter((t) => t.tone === 'do').map((t) => t.text), ...(c.itcCase.toPull ? [c.itcCase.toPull] : [])];
+  const dos = p.todo.filter((t) => t.tone === 'do').map((t) => t.text);
 
   return (
     <SectionCard
@@ -128,6 +128,7 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
       {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
         <InfoBanner tone="ok" className="py-1.5 text-xs" lead={p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}>Nothing left to do here.</InfoBanner>
       )}
+      {c.itcCase.toPull && <p className="text-xs text-muted-foreground">{c.itcCase.toPull}</p>}
       {c.outdated && c.state === 'rules' && (
         <InfoBanner tone="warn" className="py-1.5 text-xs" lead="The AI table is out of date.">{outdatedText(c.outdated)}</InfoBanner>
       )}

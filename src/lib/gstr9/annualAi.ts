@@ -1,5 +1,5 @@
 // The one way the GSTR-9 / 9C tabs reach the AI (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md §54): a person's
-// button, or once by itself after Mark prepared. Never from opening a tab, a refresh, typing or a save. The Edge
+// button, or once by itself at Mark prepared. Never from opening a tab, a refresh, typing or a save. The Edge
 // Function gst-assistant (annualGate.ts) gives the kept answer when nothing changed and makes one call when two people
 // ask together. scripts/verify-annual-ai-gate.mjs holds every caller to it.
 import { supabase } from '@/integrations/supabase/client';

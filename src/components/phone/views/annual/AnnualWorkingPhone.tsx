@@ -35,6 +35,7 @@ import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
 import { itcPlain, list as itcList } from '@/lib/gstr9/itcPlain';
 import { VERDICT_LABEL, type Verdict } from '@/lib/gstr9/itcCase';
+import { RemarkKeep } from '@/components/gstr9/reco/RemarkAnswers';
 import { LawRefs } from '@/components/gstr9/reco/RemarkVerdicts';
 import { RemarkLeads, RemarkReplace } from '@/components/gstr9/reco/RemarkReplace';
 import { outdatedText, useItcCase } from '@/components/gstr9/reco/useItcCase';
@@ -199,7 +200,7 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
 );
 
 // ── ITC in plain words: books, GSTR-3B, the difference and what happens to it (as the desktop's card, docs §49) ──
-const VERDICT_TONE: Record<Verdict, Tone> = { allowed: 'ok', needs_proof: 'warn', not_allowed: 'bad' };
+const VERDICT_TONE: Record<Verdict, Tone> = { allowed: 'ok', not_allowed: 'bad' };
 const ItcPlainPhone: React.FC = () => {
   const { workings: w } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
@@ -213,7 +214,7 @@ const ItcPlainPhone: React.FC = () => {
     return on.length ? on.map((h) => `${h.key === 'c' && view.csSame ? 'CGST, SGST each' : h.label} ${amount(r.value[h.key])}`).join(' · ') : 'Nil';
   };
   const stops = p.todo.filter((t) => t.tone === 'stop');
-  const dos = [...p.todo.filter((t) => t.tone === 'do').map((t) => t.text), ...(c.itcCase.toPull ? [c.itcCase.toPull] : [])];
+  const dos = p.todo.filter((t) => t.tone === 'do').map((t) => t.text);
   const groups = [
     { id: 'figures', title: 'Books and GSTR-3B', rows: view.rows.filter((r) => r.section === 'figures' || r.section === 'difference') },
     { id: 'outcome', title: 'What happens to the difference', rows: view.rows.filter((r) => r.section === 'outcome') },
@@ -225,6 +226,7 @@ const ItcPlainPhone: React.FC = () => {
       {dos.length ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>Still to do:</b> {dos.join(' ')}</div> : null}
       {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
       {p.payablesGap ? <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">Payables does not carry the same DRC-03 amount as the reason: it differs by {itcList(p.payablesGap)}.</div> : null}
+      {c.itcCase.toPull ? <p className="px-1 text-[13px] text-muted-foreground">{c.itcCase.toPull}</p> : null}
       {c.state === 'working' ? <p role="status" className="px-1 text-[13px] text-muted-foreground">The assistant is preparing this table for this client.</p> : null}
       {c.outdated && c.state === 'rules' ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>The AI table is out of date.</b> {outdatedText(c.outdated)}</div> : null}
       {c.error ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The AI could not prepare this table, so it shows the app’s own logic and checks. {c.error}</div> : null}
@@ -234,7 +236,7 @@ const ItcPlainPhone: React.FC = () => {
           {g.rows.map((r) => <ListRow key={r.id} title={<span className={`block whitespace-normal leading-snug ${r.kind === 'total' ? '' : 'font-medium'}`}>{r.label}</span>} sub={<span className="block whitespace-normal"><span className="block tabular-nums text-foreground">{figures(r)}</span><span className="mt-0.5 block leading-snug">{r.logic}</span></span>} onClick={() => setRow(r)} />)}
         </ListGroup>
       ))}
-      {view.verdicts.length ? <h2 className="px-1 text-[15px] font-semibold">Can each remark be allowed?</h2> : null}
+      {view.verdicts.length ? <h2 className="px-1 text-[15px] font-semibold">Is each remark correct?</h2> : null}
       {view.verdicts.map((v) => (
           <section key={v.remark.id} className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card px-4 py-3.5 text-[13px] leading-snug">
             <div className="flex items-start justify-between gap-2">
@@ -243,12 +245,13 @@ const ItcPlainPhone: React.FC = () => {
             </div>
             <p className="text-muted-foreground">{v.remark.text ? <>Remark: “{v.remark.text}”</> : 'No remark is written.'}</p>
             {v.why ? <p>{v.why}</p> : null}
-            {v.need ? <p><b>What is needed:</b> {v.need}</p> : null}
+            {v.need ? <p><b>What to correct:</b> {v.need}</p> : null}
             <RemarkLeads leads={v.remark.leads} />
             <RemarkReplace verdict={v} phone />
+            <RemarkKeep verdict={v} phone />
           </section>
       ))}
-      {view.verdicts.length ? <p className="px-1 text-xs text-muted-foreground">These verdicts are a warning. They do not stop the sign-off, and a partner decides.</p> : null}
+      {view.verdicts.length ? <p className="px-1 text-xs text-muted-foreground">A remark to be corrected is corrected, or kept with a reason, before Mark prepared. Verify and Lock are not held by it.</p> : null}
       {c.ask ? <button type="button" onClick={c.ask} className="h-12 rounded-xl border border-border bg-card text-[15px] font-medium">{c.state === 'ready' || c.outdated ? 'Prepare again' : 'Prepare with AI'}</button> : null}
       <PhoneSheet open={!!row} onOpenChange={(o) => { if (!o) setRow(null); }} title={row?.label ?? ''}>
         {row ? (

@@ -1030,12 +1030,30 @@ export interface SelfCheckSubmitted {
   hsn?: { expected: number; tolerance: number; ok: boolean };
   /** Write-off ledgers (kasar / vatav, discounts, creditors written back) not yet decided, and rows or checks still open (writeOffItc.ts); the database refuses Mark prepared above nil. Absent before 18 Dec 2026. */
   writeoffOpen?: number;
+  /** The ITC remarks as checked at Mark prepared (docs §57); the database refuses one to be corrected without an answer, and a check of earlier sheets. Absent before 31 Dec 2026. */
+  itcRemarks?: ItcRemarksSubmitted;
+}
+
+/** An ITC remark the check calls wrong, kept by the preparer with a reason (docs §57). */
+export interface RemarkAnswer { note: string; by: string | null; at: string; /** remarkPrint of the remark it was given for. */ of: string }
+
+export interface ItcRemarksSubmitted {
+  /** Every remark still to be corrected, with why the preparer keeps it. */
+  wrong: Array<{ key: string; label: string; remark: string; why: string; answer: string }>;
+  /** read = the assistant read these very remarks; not_read = it could not, so only the app's checks stand; none = nothing to read. */
+  ai: 'read' | 'not_read' | 'none';
+  /** Why it could not. */
+  aiNote?: string;
+  /** The version of each sheet it was checked on. */
+  versions: Partial<Record<DocKey, number>>;
 }
 
 export interface SelfCheckDoc {
   answers: Record<string, SelfCheckEntry>;
   /** Written by Mark prepared; read by the database. */
   submitted: SelfCheckSubmitted | null;
+  /** By difference line: ITC remarks kept although the check calls them wrong, and why. */
+  remarkAnswers?: Record<string, RemarkAnswer>;
   /** Table 17 check stamped just before Verify and Lock (and Mark prepared): 5N − 5F and the tolerance; the database re-sums Table 17 against it (20261202120000). */
   hsnCheck?: { expected: number; tolerance: number; at: string; by: string | null };
   /**

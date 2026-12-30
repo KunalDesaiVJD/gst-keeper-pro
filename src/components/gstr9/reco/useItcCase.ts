@@ -63,7 +63,7 @@ export function useItcCase(): UseItcCase {
     [docs, workings, setOffs, next3b, leadDocs, financialYear],
   );
   const current = saved && saved.digest === itcCase.digest ? saved : null;
-  const view = useMemo(() => itcCaseView(itcCase, current?.answer ?? null), [itcCase, current]);
+  const view = useMemo(() => itcCaseView(itcCase, current?.answer ?? null, docs.selfcheck?.remarkAnswers), [itcCase, current, docs.selfcheck?.remarkAnswers]);
 
   const can = isStaff && !itcCase.quiet && next3b !== null && leadDocs !== null && inputsReady;
   const caseRef = useRef(itcCase);

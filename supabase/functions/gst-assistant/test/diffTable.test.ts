@@ -9,7 +9,7 @@ const body = {
     financialYear: '2025-26',
     rows: [{ id: 'more', block: 'main', section: 'difference', label: 'Claimed more than the books', value: T(50000), logic: 'x', law: ['s50_3', 'nope'] }],
     blocks: [], facts: [{ id: 'drc03', text: 'No DRC-03 is recorded.' }],
-    remarks: [{ id: 'dti.year', label: 'Year', text: 'paid', reason: 'Paid through DRC-03', diff: T(-50000), floor: { verdict: 'needs_proof', why: 'none recorded' } }],
+    remarks: [{ id: 'dti.year', label: 'Year', text: 'paid', reason: 'Paid through DRC-03', diff: T(-50000), side: 'The GSTR-3B claims IGST 50,000.00 more than the books.', floor: { why: 'none recorded', fix: 'record it' } }],
   },
 };
 const answer = (verdict: string, summary = 'IGST of ₹50,000 is in excess.') => ({
@@ -24,7 +24,7 @@ Deno.test('the request keeps only known law and needs a client', () => {
 });
 Deno.test('a figure of its own, or a verdict softer than the check, is refused', () => {
   const r = parseCaseRequest(body) as CaseRequest;
-  assert(!('error' in validateCase(answer('needs_proof'), r)));
+  assert(!('error' in validateCase(answer('not_allowed'), r)));
   assert('error' in validateCase(answer('allowed'), r));
-  assert('error' in validateCase(answer('needs_proof', 'IGST of ₹51,000 is in excess.'), r));
+  assert('error' in validateCase(answer('not_allowed', 'IGST of ₹51,000 is in excess.'), r));
 });

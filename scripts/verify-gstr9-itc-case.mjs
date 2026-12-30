@@ -12,7 +12,7 @@ const load = async (rel) => {
   const out = buildSync({ entryPoints: [path.join(root, rel)], bundle: true, format: 'esm', platform: 'node', write: false, alias: { '@supabase/supabase-js': 'node:util' } });
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
 };
-const [E, D, C, L, F, LD, LK, FI] = await Promise.all(['src/lib/gstr9/engine.ts', 'src/lib/gstr9/defaults.ts', 'src/lib/gstr9/itcCase.ts', 'supabase/functions/_shared/itcLaw.ts', 'supabase/functions/gst-assistant/diffTable.ts', 'src/lib/gstr9/itcLeads.ts', 'src/lib/gstr9/linkedReasons.ts', 'src/lib/assistant/fill.ts'].map(load));
+const [E, D, C, L, F, LD, LK, FI, A] = await Promise.all(['src/lib/gstr9/engine.ts', 'src/lib/gstr9/defaults.ts', 'src/lib/gstr9/itcCase.ts', 'supabase/functions/_shared/itcLaw.ts', 'supabase/functions/gst-assistant/diffTable.ts', 'src/lib/gstr9/itcLeads.ts', 'src/lib/gstr9/linkedReasons.ts', 'src/lib/assistant/fill.ts', 'src/lib/gstr9/itcRemarkAnswers.ts'].map(load));
 
 let failed = 0;
 const is = (label, got, want) => {
@@ -66,30 +66,30 @@ const all7 = (claimed) => ['04', '05', '06', '07', '08', '09', '10'].map((m, k) 
 {
   const text = 'Excess IGST of 50,000 paid through DRC-03 with interest';
   const d = () => reason(make(T(50000)), 'drc03', text);
-  is('DRC-03 said, none recorded: needs proof', floor(run(d())), 'needs_proof');
-  is('DRC-03 recorded for less: needs proof', floor(run(d(), { setOffs: [drc(T(20000))] })), 'needs_proof');
+  is('DRC-03 said, none recorded: wrong effect', floor(run(d())), 'not_allowed');
+  is('DRC-03 recorded for less: wrong effect', floor(run(d(), { setOffs: [drc(T(20000))] })), 'not_allowed');
   is('DRC-03 recorded in full: left to the assistant', floor(run(d(), { setOffs: [drc(T(50000))] })), null);
-  is('a removed DRC-03 does not count', floor(run(d(), { setOffs: [{ ...drc(T(50000)), deletedAt: '2026-12-01' }] })), 'needs_proof');
+  is('a removed DRC-03 does not count', floor(run(d(), { setOffs: [{ ...drc(T(50000)), deletedAt: '2026-12-01' }] })), 'not_allowed');
 }
 // 4. Table 13 against the next year's GSTR-3Bs.
 {
   const text = 'ITC not claimed in the year, claimed in the GSTR-3B of May 2026';
   const d = (t = text) => reason(make(T(-30000), T(30000)), 't13', t);
-  is('Table 13, no next-year GSTR-3B read: needs proof', floor(run(d())), 'needs_proof');
+  is('Table 13, no next-year GSTR-3B read: nothing against it, only a pointer', [floor(run(d())), /May 2026/.test(run(d()).toPull)], [null, true]);
   is('Table 13, the named month claims enough: left to the assistant', floor(run(d(), { next3b: [g3b('05/2026', T(90000))] })), null);
   is('Table 13, the named month claims less: not allowed', floor(run(d(), { next3b: [g3b('05/2026', T(10000))] })), 'not_allowed');
-  is('Table 13, no month named, some read: needs proof', floor(run(d('ITC not claimed in the year, claimed next year'), { next3b: [g3b('05/2026', T(90000))] })), 'needs_proof');
+  is('Table 13, no month named, some read: nothing against it', floor(run(d('ITC not claimed in the year, claimed next year'), { next3b: [g3b('05/2026', T(90000))] })), null);
   is('Table 13, all seven read and too little: not allowed', floor(run(d('ITC not claimed in the year, claimed next year'), { next3b: all7(T(10)) })), 'not_allowed');
   is('months named in a remark', C.monthsNamed('claimed in June-26 and May 2026, not 08/2026 or 2025-26', '2025-26'), ['05/2026', '06/2026', '08/2026']);
 }
 // 4a. Table 12 against the next year's GSTR-3Bs, and ITC that lapsed.
 {
   const d = () => { const x = make(T(30000)); x.gstr9.t12 = T(30000); return reason(x, 't12', 'Excess ITC reversed in the GSTR-3B of June 2026'); };
-  is('Table 12, June not read: needs proof', floor(run(d())), 'needs_proof');
+  is('Table 12, June not read: nothing against it', floor(run(d())), null);
   is('Table 12, June reversed it: left to the assistant', floor(run(d(), { next3b: [g3b('06/2026', T(), T(30000))] })), null);
   is('Table 12, June reversed nothing: not allowed', floor(run(d(), { next3b: [g3b('06/2026', T(90000))] })), 'not_allowed');
   is('ITC below the books that lapsed, with a clear remark: left to the assistant', floor(run(reason(make(T(-30000)), 'lapsed', 'Not claimed by 30 November 2026, so it is given up by the client'))), null);
-  is('ITC above the books can never lapse: not allowed', floor(run(reason(make(T(30000)), 'lapsed', 'Not claimed by 30 November 2026, so it is given up by the client'))), 'not_allowed');
+  is('ITC above the books can never lapse: to be corrected', run(reason(make(T(30000)), 'lapsed', 'Not claimed by 30 November 2026, so it is given up by the client')).remarks.map((x) => x.floor?.verdict), ['not_allowed']);
 }
 // 5. The blocks add up.
 {
@@ -131,7 +131,7 @@ is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
   is('ready remark with a blank is not usable as it stands', C.hasBlanks(view.verdicts[0].ready), true);
   // A soft answer that slipped through is still held by the app.
   const soft = good(); soft.remarks.forEach((r) => { r.verdict = 'allowed'; });
-  is('the app’s check wins over a softer verdict', C.itcCaseView(c, soft).verdicts.find((x) => x.remark.id === 'dti.year').verdict, 'needs_proof');
+  is('the app’s check wins over a softer verdict', C.itcCaseView(c, soft).verdicts.find((x) => x.remark.id === 'dti.year').verdict, 'not_allowed');
   const bare = good(); bare.rows.forEach((r) => { r.law = []; });
   is('a row left without law keeps the app’s own', C.itcCaseView(c, bare).rows.find((r) => r.id === 'more').refs.map((l) => l.id), ['s16_2', 's50_3']);
   is('the side reaches the assistant', F.caseUserText(parsed).includes('more than the books'), true);
@@ -172,7 +172,7 @@ is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
   const doc = bill({ period: '04/2025', tax: T(-0, 0) }); doc.tax = T(50000);
   const d = () => reason(make(T(50000)), 'drc03', 'Excess IGST of 50,000 paid through DRC-03 with interest');
   const c = run(d(), { leadDocs: [doc] });
-  is('a lead reaches the remark, and the verdict floor stays', [has(c.remarks.find((r) => r.id === 'dti.year').leads, 'A/12'), floor(c)], [true, 'needs_proof']);
+  is('a lead reaches the remark, and the verdict floor stays', [has(c.remarks.find((r) => r.id === 'dti.year').leads, 'A/12'), floor(c)], [true, 'not_allowed']);
   is('a lead changes no amount', c.rows.map((r) => r.value), run(d()).rows.map((r) => r.value));
   const parsed = F.parseCaseRequest({ clientId: '00000000-0000-4000-8000-000000000001', case: JSON.parse(JSON.stringify(C.caseBody(c))) });
   is('leads are in the fingerprint of both sides', [parsed.digest === c.digest, c.digest !== run(d()).digest], [true, true]);
@@ -202,6 +202,46 @@ is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
   is('what is new is kept', ans('Alpha bill looks duplicated.'), `${r.floor.why} Alpha bill looks duplicated.`);
   is('GSTR-9C lines are a person\'s', ['gstr9c.t12F', 'itc.books', 'dti.year', 'purchases.dt'].map(LK.isGstr9cLine), [true, false, false, false]);
   is('the mark the assistant never fills', FI.PERSON_ONLY, { 'data-person-only': 'true' });
+}
+// 11. Correct or to be corrected, and answered before Mark prepared (§57).
+{
+  const x = make(T(-30000, -20000), T(4000, 3000));
+  const l = E.computeWorkings(x, ctx).diffs.find((q) => q.key === 'itc.books');
+  const part = (disposition, i, c) => ({ disposition, amount: { t: 0, i, c, s: c, x: 0 } });
+  const text = 'IGST 4,000 and CGST and SGST 3,000 each claimed next year; the rest, IGST 26,000 and CGST and SGST 17,000 each, is lapsed';
+  x.justifications.lines['itc.books'] = { text, split: [part('t13', 4000, 3000), part('lapsed', 26000, 17000)], diffAt: l.diff, by: 'T', at: '2026-12-30T00:00:00Z' };
+  // The year's line still holds a split written for an earlier difference, signs and all.
+  x.justifications.lines['dti.year'] = { text, split: [part('t13', -900, -700), part('lapsed', -50, -40)], diffAt: { ...l.diff, i: 950 }, by: 'T', at: '2026-12-01T00:00:00Z' };
+  const c = run(x);
+  is('one matter is judged once, claimed next year plus the exact rest lapsed is correct', c.remarks.map((r) => [r.id, r.floor]), [['itc.books', null]]);
+  is('a blank left in the remark is to be corrected', floor(run(reason(make(T(-30000)), 'lapsed', 'Not claimed by [month], so it is given up by the client')), 'itc.books'), 'not_allowed');
+
+  const bad = run(reason(make(T(50000)), 'drc03', 'Excess IGST of 50,000 paid through DRC-03 with interest'));
+  const r = bad.remarks.find((q) => q.id === 'dti.year');
+  const v = (answers, cc = bad) => A.remarksToAnswer(C.itcCaseView(cc, null, answers).verdicts).length;
+  const ans = (note, of = C.remarkPrint(r)) => ({ 'dti.year': { note, by: 'T', at: '2026-12-30T00:00:00Z', of } });
+  is('a remark to be corrected waits for an answer', v(null), 1);
+  is('kept with a reason: answered', v(ans('Paid on 29 December, being recorded today')), 0);
+  is('a few letters are no reason', v(ans('ok')), 1);
+  is('an answer to another remark does not count', v(ans('Paid on 29 December, being recorded today', 'x')), 1);
+  is('an answer changes neither the figures nor the fingerprint', run(reason(make(T(50000)), 'drc03', r.text)).digest, bad.digest);
+  const sub = A.submittedRemarks(C.itcCaseView(bad, null, ans('Paid on 29 December, being recorded today')).verdicts, 'not_read', 'Off', { justifications: 3, selfcheck: 8 });
+  is('what the senior and the database get', [sub.wrong.length, sub.wrong[0].answer.length > 9, sub.ai, sub.versions], [1, true, 'not_read', { justifications: 3 }]);
+}
+// 12. The assistant may not turn the side round, nor ask for proof.
+{
+  const less = 'The GSTR-3B claims IGST 2,500.00 less than the books.';
+  is('the opposite side is refused', !!F.sideProblem('The GSTR-3B claims more ITC than the books here, so it cannot lapse.', less), true);
+  is('its own side is not', F.sideProblem('The GSTR-3B claims less ITC than the books, and the rest is lapsed.', less), null);
+  is('another month may run the other way', F.sideProblem('In March the return claimed more than the books, and April evens it out.', less), null);
+  is('both ways on different heads: left alone', F.sideProblem('It claims more than the books.', `${less} The GSTR-3B claims CGST 5.00 more than the books.`), null);
+  const c = run(reason(make(T(-30000)), 'lapsed', 'Not claimed by 30 November 2026, so it is given up by the client'));
+  const parsed = F.parseCaseRequest({ clientId: '00000000-0000-4000-8000-000000000001', case: JSON.parse(JSON.stringify(C.caseBody(c))) });
+  const a = (why, need) => F.validateCase({ summary: 'ITC of the year.', blocks: [], columns: [], order: [], rows: c.rows.map((r) => ({ id: r.id, logic: 'As the books show.', law: [] })),
+    remarks: c.remarks.map((r) => ({ id: r.id, verdict: 'not_allowed', why, need, ready: '', law: [] })) }, parsed).error ?? null;
+  is('asking for proof is refused', /do not ask for proof/.test(a('No proof of the lapse is held.', 'Attach the client letter.')), true);
+  is('saying what to correct is taken', a('The lapse is written for the wrong head.', 'Correct the head in the remark.'), null);
+  is('there is no third verdict', F.VERDICTS, ['allowed', 'not_allowed']);
 }
 console.log(failed ? `\n${failed} failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

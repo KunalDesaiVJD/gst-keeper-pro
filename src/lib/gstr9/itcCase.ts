@@ -2,20 +2,22 @@
 //
 // The app makes the case: every row with its amount, the evidence it holds, and each remark. The GST Assistant
 // (itcCaseApi.ts) decides what this client's table shows besides the rows that must be there, writes the logic of each
-// row and calls each remark Allowed, Needs proof or Not allowed. It never gives a figure, cites only the law listed in
-// _shared/itcLaw.ts, and cannot be softer than the checks made here (`floor`). Without it the same table stands with
-// the logic written here. Nothing here changes a figure, a reason or a stop.
+// row and says of each remark whether it is correct or what to correct (§57: nobody is asked for proof). It never gives
+// a figure, cites only the law listed in _shared/itcLaw.ts, and cannot be softer than the checks made here (`floor`).
+// Without it the same table stands with the logic written here. Nothing here changes a figure or a reason. A remark to
+// be corrected is replaced, or kept with a reason, before Mark prepared (itcRemarkAnswers.ts).
 
 import { digestOf, lawById, type LawRef } from './itcLaw';
 import { hasDisposition, partDiffs, splitWords, BVP_LABEL, dispositionOf, isItcLine, itcAbove, itcSideOf } from './bvpRule';
 import type { DiffLine, Workings } from './engine';
 import { leadsFor, type LeadDoc } from './itcLeads';
+import { hasBlanks } from './remarkBlanks';
 import { itcPlain, list, type ItcPlainKey } from './itcPlain';
 import { saysWhy } from './itcStop';
 import type { SetOff } from './payables';
 import { parseGstr3bSummary } from './portalParser';
 import { tallyLine } from './remarkTally';
-import { FY_MONTHS, type AnnualReturnDocs, type MonthKey, type Tax, type ValTax } from './types';
+import { FY_MONTHS, type AnnualReturnDocs, type MonthKey, type RemarkAnswer, type Tax, type ValTax } from './types';
 
 const HEADS = ['i', 'c', 's', 'x'] as const;
 const r2 = (n: number) => Math.round(n * 100) / 100 || 0;
@@ -27,9 +29,11 @@ const abs = (t: Tax) => map((h) => Math.abs(t[h]));
 /** Every head `need` holds is held by `have`. */
 const covers = (have: Tax, need: Tax, tol: number) => HEADS.every((h) => need[h] - have[h] <= tol);
 
-export type Verdict = 'allowed' | 'needs_proof' | 'not_allowed';
-export const VERDICT_LABEL: Record<Verdict, string> = { allowed: 'Allowed', needs_proof: 'Needs proof', not_allowed: 'Not allowed' };
-const STRICT: Record<Verdict, number> = { allowed: 0, needs_proof: 1, not_allowed: 2 };
+/** Correct, or to be corrected. "Needs proof" is gone (Kunal, 30 Dec 2026): the effect and the remark must be right, nothing is attached. */
+export type Verdict = 'allowed' | 'not_allowed';
+export const VERDICT_LABEL: Record<Verdict, string> = { allowed: 'Correct', not_allowed: 'To be corrected' };
+/** The rules of the verdicts, in the fingerprint: an answer given under earlier ones is asked again. */
+const CASE_RULES = 2;
 
 export interface CaseRow {
   id: string;
@@ -59,8 +63,8 @@ export interface CaseRemark {
   side: string;
   /** What else held here carries the same amount (itcLeads.ts): where to look, never a proof. */
   leads: string[];
-  /** The softest verdict the app's own checks allow, and why; null = left to the assistant. */
-  floor: { verdict: Exclude<Verdict, 'allowed'>; why: string; law: string[] } | null;
+  /** What the app's own checks find wrong, and what to correct; null = nothing, left to the assistant. */
+  floor: { verdict: 'not_allowed'; why: string; fix: string; law: string[] } | null;
 }
 export interface ItcCase {
   financialYear: string;
@@ -68,7 +72,7 @@ export interface ItcCase {
   blocks: CaseBlock[];
   facts: CaseFact[];
   remarks: CaseRemark[];
-  /** The next year's GSTR-3Bs still to be pulled before Table 12 or 13 is proved; null when none is needed. */
+  /** The next year's GSTR-3Bs still to be pulled to check Table 12 or 13: a pointer, never against a remark; null when none is needed. */
   toPull: string | null;
   /** Nothing differs and nothing is written: no table needs drawing by the assistant. */
   quiet: boolean;
@@ -152,6 +156,9 @@ const T7_ROWS: Array<[keyof Workings['g9']['t7'], string, string[]]> = [
 ];
 const MONTH_LABEL: Record<MonthKey, string> = Object.fromEntries(FY_MONTHS.map((m, k) => [m, MONTH_NAMES[(k + 3) % 12]])) as Record<MonthKey, string>;
 
+/** Words that say last year's ITC was taken again, not claimed late. */
+const TAKEN_AGAIN = /\bre-?\s?(?:claim|avail|tak)|taken again|claimed again|180 days|rule 37|paid late|supplier (?:was )?paid|earlier reversed|reversed earlier/i;
+
 /** The lines whose remarks the ITC table judges. */
 const ITC_LINE = /^(itc\.|dti\.|purchases\.dt$)/;
 
@@ -232,7 +239,7 @@ export function buildItcCase(input: {
   const want = nextFyItcPeriods(fy);
   fact('next_3b', filed.length
     ? `GSTR-3Bs of the next year read from the portal, April to October: ${filed.map((n) => `${periodName(n.period)} (ITC taken ${list(n.claimed) || 'nil'}; reversed ${list(n.reversed) || 'nil'})`).join('; ')}. Not read: ${want.filter((x) => !filed.some((n) => n.period === x)).map(periodName).join(', ') || 'none'}.`
-    : 'No GSTR-3B of the next year (April to October) has been read from the portal, so nothing held here proves a claim or a reversal in it.');
+    : 'No GSTR-3B of the next year (April to October) has been read from the portal yet. That is not a fault of any remark.');
   const t12 = map((h) => w.g9.t12[h]);
   const t13 = map((h) => w.g9.t13[h]);
   fact('t12', `GSTR-9 Table 12 (reversed next year) holds: ${list(t12) || 'nil'}.`);
@@ -258,6 +265,9 @@ export function buildItcCase(input: {
     const text = d.justification?.text?.trim() ?? '';
     const month = /^dti\.(?!year)/.test(d.key);
     if (!text && !(d.open && !d.optional)) return;
+    // One matter is judged once: a line with nothing left to explain, or answered on another line (the year's line and 7J
+    // vs books are the same ITC), keeps its old words but is not asked about.
+    if (!d.requiresReason && !d.open) return;
     // A month's "evens out in the year" asks for nothing: the year's line does.
     if (month && !['drc03', 't12', 't13', 'lapsed', 'prev6a1'].some((k) => hasDisposition(d.justification, k as never))) return;
     const disp = dispositionOf(d.justification);
@@ -275,51 +285,55 @@ export function buildItcCase(input: {
   });
 
   function floorOf(d: DiffLine, text: string, residual: ValTax): CaseRemark['floor'] {
-    if (!text) return { verdict: 'not_allowed', why: 'No reason is given for this difference.', law: [] };
-    if (d.open) return { verdict: 'not_allowed', why: d.bvp?.problem ?? (d.stale ? 'The difference has changed since this was written.' : 'The working does not accept this reason yet.'), law: [] };
+    const wrong = (why: string, fix: string, law: string[] = []) => ({ verdict: 'not_allowed' as const, why, fix, law });
+    if (!text && d.key === 'itc.books' && hasBlanks(w.diffs.find((x) => x.key === 'dti.year')?.justification?.text)) {
+      return wrong('The remark written on the year’s total (Duties & Taxes, Input) still has a blank in [brackets], so it explains nothing yet.', 'Fill the blank there, or write the remark here.');
+    }
+    if (!text) return wrong('No reason is given for this difference.', 'Pick the reason and write the remark.');
+    if (d.open) return wrong(d.bvp?.problem ?? (d.stale ? 'The difference has changed since this was written.' : 'The working does not accept this reason yet.'), 'Put the reason and its amounts right for the difference as it is now.');
+    if (hasBlanks(text)) return wrong('The remark still has a blank in [brackets].', 'Fill the blank, or write the remark without it.');
     // A reason on the wrong side: ITC above the books cannot lapse or wait for next year, ITC below them is not paid back.
-    for (const x of partDiffs(d.justification, residual)) {
+    // Parts that no longer add up to the difference say nothing about its side: they were written for another figure.
+    const parts = partDiffs(d.justification, residual);
+    const fits = HEADS.every((h) => Math.abs(parts.reduce((x, q) => x + q.diff[h], 0) - residual[h]) <= Math.max(1, tol));
+    for (const x of fits ? parts : []) {
       const side = x.disposition ? itcSideOf(d.key, x.disposition) : null;
       const h = side ? HEADS.find((k) => Math.abs(x.diff[k]) > Math.max(1, tol) && itcAbove(d.key, x.diff[k]) !== side) : undefined;
       if (h && x.disposition) {
-        return { verdict: 'not_allowed', law: side === -1 ? ['s16_4', 's50_3'] : ['s16_4'], why: side === -1
-          ? `The GSTR-3B claims more ITC than the books here, so "${BVP_LABEL[x.disposition]}" cannot explain it. Excess ITC is reversed or paid back.`
-          : `The GSTR-3B claims less ITC than the books here, so "${BVP_LABEL[x.disposition]}" cannot explain it.` };
+        return side === -1
+          ? wrong(`The GSTR-3B claims more ITC than the books here, so "${BVP_LABEL[x.disposition]}" cannot explain it. Excess ITC is reversed or paid back.`, 'Pick reversed next year or DRC-03, whichever was done.', ['s16_4', 's50_3'])
+          : wrong(`The GSTR-3B claims less ITC than the books here, so "${BVP_LABEL[x.disposition]}" cannot explain it.`, 'Pick claimed next year or not claimed, whichever is true.', ['s16_4']);
       }
     }
     // Last year's ITC is in time only in a GSTR-3B filed by 30 November: April to October.
     const m = d.key.slice(4) as MonthKey;
-    if (/^dti\.(?!year)/.test(d.key) && ['nov', 'dec', 'jan', 'feb', 'mar'].includes(m) && hasDisposition(d.justification, 'prev6a1')) {
-      return { verdict: 'needs_proof', law: ['s16_4', 'r37'], why: `ITC of FY ${prevFy} could be taken only up to 30 November ${y0}, and the GSTR-3B of ${MONTH_LABEL[m]} was filed after that. Only ITC taken again, such as on a supplier paid late, stands.` };
+    if (/^dti\.(?!year)/.test(d.key) && ['nov', 'dec', 'jan', 'feb', 'mar'].includes(m) && hasDisposition(d.justification, 'prev6a1') && !TAKEN_AGAIN.test(text)) {
+      return wrong(`ITC of FY ${prevFy} could be taken only up to 30 November ${y0}, and the GSTR-3B of ${MONTH_LABEL[m]} was filed after that. Only ITC taken again, such as on a supplier paid late, stands.`, 'If it was ITC taken again, say so in the remark. If not, it is excess ITC: change the reason.', ['s16_4', 'r37']);
     }
     // Amounts as claimed or paid, whichever way the line is read.
-    const of = (k: string) => partDiffs(d.justification, residual).filter((x) => x.disposition === k).reduce((a, x) => add(a, abs(x.diff)), nil());
+    const of = (k: string) => parts.filter((x) => x.disposition === k).reduce((a, x) => add(a, abs(x.diff)), nil());
     const drcPart = of('drc03');
     const says = /\bdrc[\s-]?0?3\b/i.test(text);
     if ((holds(drcPart) || says) && (!drc.length || d.untied || !covers(paidDrc, drcPart, tol))) {
-      return { verdict: 'needs_proof', why: drc.length
+      return wrong(drc.length
         ? `The DRC-03s recorded on Payables come to ${list(paidDrc) || 'nil'}, less than this reason needs (${list(drcPart) || 'see the working'}).`
-        : `It says the tax is paid by DRC-03${holds(drcPart) ? ` (${list(drcPart)})` : ''}, but no DRC-03 is recorded on Payables.`, law: ['r142_2'] };
+        : `It says the tax is paid by DRC-03${holds(drcPart) ? ` (${list(drcPart)})` : ''}, but no DRC-03 is recorded on Payables.`, 'Record the DRC-03 on Payables, or change the reason to what was done.', ['r142_2']);
     }
-    for (const [k, table, field, word] of [['t13', 'Table 13', 'claimed', 'claim'], ['t12', 'Table 12', 'reversed', 'reversal']] as const) {
+    // Only a GSTR-3B that has been read can contradict Table 12 or 13; one not pulled yet is a pointer (toPull), never a fault.
+    for (const [k, table, field] of [['t13', 'Table 13', 'claimed'], ['t12', 'Table 12', 'reversed']] as const) {
       const part = of(k);
       if (!holds(part)) continue;
-      const law = k === 't13' ? ['s16_4', 'g9_12_13'] : ['g9_12_13'];
       const named = monthsNamed(text, fy);
       const seen = named.length ? filed.filter((n) => named.includes(n.period)) : filed;
       const total = seen.reduce((a, n) => add(a, n[field]), nil());
       const all = named.length ? seen.length === named.length : seen.length === want.length;
       if (all && !covers(total, part, tol)) {
-        return { verdict: 'not_allowed', why: `The GSTR-3B${seen.length === 1 ? ` of ${periodName(seen[0].period)} shows` : 's of the next year show'} ${field === 'claimed' ? 'ITC taken' : 'ITC reversed'} of ${list(total) || 'nil'}, less than the ${list(part)} this reason puts on ${table}.`, law };
-      }
-      if (!all) {
-        const miss = named.length ? named.filter((x) => !seen.some((n) => n.period === x)).map(periodName).join(', ') : '';
-        return { verdict: 'needs_proof', why: `${table} says ${list(part)}, but ${miss ? `the GSTR-3B of ${miss} is not read from the portal` : 'the remark names no month and the next year\'s GSTR-3Bs are not all read from the portal'}, so the ${word} is not proved.`, law };
+        return wrong(`The GSTR-3B${seen.length === 1 ? ` of ${periodName(seen[0].period)} shows` : 's of the next year show'} ${field === 'claimed' ? 'ITC taken' : 'ITC reversed'} of ${list(total) || 'nil'}, less than the ${list(part)} this reason puts on ${table}.`, `Correct the month in the remark, or the amount on ${table}.`, k === 't13' ? ['s16_4', 'g9_12_13'] : ['g9_12_13']);
       }
     }
-    if (!saysWhy(text)) return { verdict: 'needs_proof', why: 'The remark is too short to tell an officer what happened.', law: [] };
+    if (!saysWhy(text)) return wrong('The remark is too short to say what happened.', 'Write in a sentence what happened.');
     const tally = tallyLine(d, w.tolerance);
-    if (tally?.status === 'differs') return { verdict: 'needs_proof', why: `The amounts in the remark do not come to the difference. ${tally.text}`, law: [] };
+    if (tally?.status === 'differs') return wrong(`The amounts in the remark do not come to the difference. ${tally.text}`, 'Correct the amounts in the remark.');
     return null;
   }
 
@@ -329,7 +343,7 @@ export function buildItcCase(input: {
   if (due.length) {
     const said = [...new Set(w.diffs.filter((d) => ITC_LINE.test(d.key)).flatMap((d) => monthsNamed(d.justification?.text ?? '', fy)))];
     const miss = (said.length ? said : want).filter((x) => !filed.some((n) => n.period === x));
-    if (miss.length) toPull = `Pull the GSTR-3B of ${miss.length > 2 && miss.length === want.length ? `${periodName(want[0])} to ${periodName(want[want.length - 1])}` : miss.map(periodName).join(', ')}: ${[holds(t13) ? `Table 13 (${list(t13)})` : '', holds(t12) ? `Table 12 (${list(t12)})` : ''].filter(Boolean).join(' and ')} is proved only by ${miss.length === 1 ? 'it' : 'them'}.`;
+    if (miss.length) toPull = `Pull the GSTR-3B of ${miss.length > 2 && miss.length === want.length ? `${periodName(want[0])} to ${periodName(want[want.length - 1])}` : miss.map(periodName).join(', ')}: ${[holds(t13) ? `Table 13 (${list(t13)})` : '', holds(t12) ? `Table 12 (${list(t12)})` : ''].filter(Boolean).join(' and ')} can then be checked against ${miss.length === 1 ? 'it' : 'them'}.`;
   }
 
   const c = { financialYear: fy, rows, blocks, facts, remarks };
@@ -338,6 +352,7 @@ export function buildItcCase(input: {
 
 /** What is sent to the assistant, and what the fingerprint is taken of. */
 export const caseBody = (c: Pick<ItcCase, 'financialYear' | 'rows' | 'blocks' | 'facts' | 'remarks'>) => ({
+  rules: CASE_RULES,
   financialYear: c.financialYear,
   rows: c.rows.map((r) => ({ id: r.id, block: r.block, section: r.section, label: r.label, value: r.value, logic: r.logic, law: r.law })),
   blocks: c.blocks, facts: c.facts, remarks: c.remarks,
@@ -351,6 +366,8 @@ export interface CaseVerdict {
   need: string;
   ready: string;
   law: LawRef[];
+  /** To be corrected, but kept as it is by the preparer, who said why (only for this very remark and difference). */
+  kept: RemarkAnswer | null;
 }
 
 export interface ItcCaseView {
@@ -379,9 +396,9 @@ const refs = (ids: readonly string[]): LawRef[] => [...new Set(ids)].map(lawById
 
 /**
  * The table to draw: the app's rows and amounts, laid out and explained as the assistant said where its answer is for
- * this very case, and the stricter of the two verdicts on each remark.
+ * this very case, and the stricter of the two verdicts on each remark, with what the preparer answered.
  */
-export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null): ItcCaseView {
+export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null, answers?: Record<string, RemarkAnswer> | null): ItcCaseView {
   const said = new Map((answer?.rows ?? []).map((r) => [r.id, r]));
   const open = answer ? c.blocks.filter((b) => answer.blocks.includes(b.id)) : [];
   const shown = c.rows.filter((r) => r.block === 'main' || open.some((b) => b.id === r.block));
@@ -405,13 +422,15 @@ export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null): ItcCaseVi
   const verdicts = c.remarks.map((r): CaseVerdict => {
     const a = answer?.remarks.find((x) => x.id === r.id);
     const f = r.floor;
-    if (!a) return { remark: r, verdict: f?.verdict ?? null, why: f?.why ?? '', need: '', ready: '', law: refs(f?.law ?? []) };
+    const said = answers?.[r.id];
+    const keptIf = (wrong: boolean) => (wrong && said && said.of === remarkPrint(r) ? said : null);
+    if (!a) return { remark: r, verdict: f?.verdict ?? null, why: f?.why ?? '', need: f?.fix ?? '', ready: '', law: refs(f?.law ?? []), kept: keptIf(!!f) };
     // The assistant may be stricter than the app's checks, never softer.
-    const floorWins = !!f && STRICT[f.verdict] >= STRICT[a.verdict];
+    const aiWrong = a.verdict === 'not_allowed';
     return {
-      remark: r, verdict: floorWins ? f!.verdict : a.verdict,
-      why: floorWins ? (a.verdict === f!.verdict ? [f!.why, newIn(a.why, f!.why)].filter(Boolean).join(' ') : f!.why) : a.why,
-      need: a.need, ready: a.ready, law: refs([...(floorWins ? f!.law : []), ...a.law]),
+      remark: r, verdict: f || aiWrong ? 'not_allowed' : 'allowed',
+      why: f ? (aiWrong ? [f.why, newIn(a.why, f.why)].filter(Boolean).join(' ') : f.why) : a.why,
+      need: a.need || (f?.fix ?? ''), ready: a.ready, law: refs([...(f?.law ?? []), ...a.law]), kept: keptIf(!!f || aiWrong),
     };
   });
   return {
@@ -420,6 +439,9 @@ export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null): ItcCaseVi
   };
 }
 
+/** The remark as answered: another remark, reason or difference is another matter, and is asked again. */
+export const remarkPrint = (r: Pick<CaseRemark, 'text' | 'reason' | 'diff'>): string => digestOf(JSON.stringify([r.text, r.reason, r.diff]));
+
 /** A ready remark with a gap to fill ("[ARN]") is not saved as it stands (remarkBlanks.ts). */
-export { hasBlanks } from './remarkBlanks';
+export { hasBlanks };
 

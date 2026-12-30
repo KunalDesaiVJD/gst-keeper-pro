@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Circle, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { ActionBar, KeyValueCard, ListGroup, ListRow, PhonePage, Stepper, type BarAction } from '@/components/phone';
+import { ItcRemarksToAnswer, KeptRemarks, useRemarksGate } from '@/components/gstr9/reco/RemarkAnswers';
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import { useIdentityConfirm } from '@/components/auth/IdentityConfirm';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
@@ -205,6 +206,7 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
   const [unacked, setUnacked] = useState<number | null>(0);
   const [to, setTo] = useState<'preparer' | 'verifier'>('preparer');
   const [busy, setBusy] = useState(false);
+  const itc = useRemarksGate(kind === 'prepare', busy);
 
   useEffect(() => {
     if (!kind) return;
@@ -239,11 +241,12 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
   switch (kind) {
     case 'prepare':
       title = s.prepared ? 'Mark prepared again' : 'Mark prepared'; confirm = 'Mark prepared';
-      ready = ready && status.ok && (!needsNote || note.trim().length >= MIN_REVIEW_NOTE);
+      ready = ready && status.ok && !itc.left && (!needsNote || note.trim().length >= MIN_REVIEW_NOTE);
       body = (
         <>
           <p className="text-[13px]">{status.ok ? `Self-validation complete: ${status.items.length} questions answered, every check passed.` : `${status.pending} question${status.pending === 1 ? '' : 's'} open${status.auto.some((a) => !a.ok) ? ', and a check fails' : ''}. Answer them first.`}</p>
           <p className="text-xs text-muted-foreground">Once prepared, nobody edits it until a reviewer returns it for changes. {s.verifier ? displayName(s.verifier.name) : 'A GST manager'} verifies it.</p>
+          <ItcRemarksToAnswer key={itc.round} busy={busy} phone onCount={itc.setLeft} />
           <NoteField label={needsNote ?? 'Note for the verifier (optional)'} value={note} onChange={setNote} min={needsNote ? MIN_REVIEW_NOTE : undefined} />
         </>
       );
@@ -258,6 +261,7 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
             <input type="checkbox" className="mt-1 h-5 w-5" checked={seen} onChange={(e) => setSeen(e.target.checked)} />
             <span>I have gone through the working as prepared by {displayName(s.prepared?.name)}{s.prepared?.at ? ` on ${dayText(s.prepared.at)}` : ''}.</span>
           </label>
+          <KeptRemarks phone />
           {changesBox}
           {override ? <NoteField label={`${override} Reason`} value={reason} onChange={setReason} min={5} /> : null}
           <NoteField label={needsNote ?? 'Verification note (optional, printed on the sign-off page)'} value={note} onChange={setNote} min={needsNote ? MIN_REVIEW_NOTE : undefined} rows={2} />
@@ -281,6 +285,7 @@ const ActSheet: React.FC<{ kind: Kind | null; onClose: () => void; meName: strin
               </li>
             ))}
           </ul>
+          <KeptRemarks phone />
           {changesBox}
           {override ? <NoteField label={`${override} Override reason`} value={reason} onChange={setReason} min={MIN_REVIEW_NOTE} /> : null}
           <NoteField label="Review note (optional, printed on the sign-off page)" value={note} onChange={setNote} rows={2} />
