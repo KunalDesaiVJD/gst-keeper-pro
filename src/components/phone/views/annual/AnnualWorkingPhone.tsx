@@ -378,7 +378,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         : null;
   const options = d.bvp ? bvpDispositionsFor(d.key).filter((o) => !(paired && o.key === 'wrong_row')) : [];
   const canWrite = !readOnly && !desk;
-  const saveWhy = pickProblem(d, disp, split) ?? (!draft.trim() ? 'Write the reason.' : null);
+  const saveWhy = pickProblem(d, disp, split, w.tolerance) ?? (!draft.trim() ? 'Write the reason.' : null);
   const served = d.bvp?.askedOn === 'dti.year' && !d.requiresReason;
   const elsewhere = !!d.bvp?.covered && !d.requiresReason && !d.bvp.box && (isYearTotalLine(d.key) || served);
   const save = () => {
@@ -424,7 +424,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
               <button type="button" className="min-h-[44px] text-[13px] font-semibold text-primary"
                 onClick={() => {
                   if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
-                  setSplit(disp ? [{ disposition: disp, amount: splitStart(d, disp, []) }] : []);
+                  setSplit(disp ? [{ disposition: disp, amount: splitStart(d, disp, [], w.tolerance) }] : []);
                 }}>{split ? 'One reason only' : 'Split across reasons'}</button>
             ) : null}
           </div>
@@ -432,7 +432,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
             const on = split ? split.some((p) => p.disposition === o.key) : disp === o.key;
             const tap = () => {
               if (!split) { setDisp(o.key); return; }
-              setSplit(on ? split.filter((p) => p.disposition !== o.key) : [...split, { disposition: o.key, amount: splitStart(d, o.key, split) }]);
+              setSplit(on ? split.filter((p) => p.disposition !== o.key) : [...split, { disposition: o.key, amount: splitStart(d, o.key, split, w.tolerance) }]);
             };
             return (
               <button key={o.key} type="button" role={split ? 'checkbox' : 'radio'} aria-checked={on} disabled={!canWrite} onClick={tap}
@@ -442,7 +442,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
               </button>
             );
           })}
-          {split ? <SplitEditor line={d} split={split} onChange={setSplit} readOnly={!canWrite} phone /> : null}
+          {split ? <SplitEditor line={d} split={split} onChange={setSplit} readOnly={!canWrite} tolerance={w.tolerance} phone /> : null}
           {d.bvp.problem && d.requiresReason && (!!d.justification?.text || (!disp && !split)) ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
           {paired ? <p className="text-xs text-muted-foreground">Closing it with the row that offsets it is done on the desktop.</p> : null}
         </div>

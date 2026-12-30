@@ -201,6 +201,16 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   const done = base(); why(done, 'dti.year', v(0, 0, 800), { disposition: 'lapsed' });
   is('once the year ties it is', S.planSolvedReasons(done, run(done)).clear.map((c) => c.key), ['dti.year']);
 }
+// ---- Rounding in a split (Softqube, 30 Dec 2026): paise need no part, and a part holding only paise stops nothing
+{
+  const S = (split, diff = v(0, 3532.21, -0.69)) => B.bvpProblem({ key: 'itc.books', split, text: 'IGST reversed next FY, the rest is rounding', diff, hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, t12: { i: 3532.21, c: 0, s: 0, x: 0 }, t13: { i: 0, c: 0, s: 0, x: 0 } });
+  const p = (disposition, i, c = 0) => ({ disposition, amount: v(0, i, c) });
+  is('paise on a reason of their own', S([p('t12', 3532.21), p('lapsed', 0, 0.69)]), null);
+  is('paise left out', S([p('t12', 3530), p('lapsed', 2.21)]), null);
+  is('an empty part is still refused', /holds no amount/.test(S([p('t12', 3532.21), p('lapsed', 0)]) ?? ''), true);
+  is('an amount above the tolerance still needs its part', /in no part/.test(S([p('t12', 3500), p('lapsed', 0, 0.69)]) ?? ''), true);
+  is('and still passes its own rule', /Table 12 holds less/.test(S([p('t12', 3600), p('lapsed', 0, 0.69)], v(0, 3600, -0.69)) ?? ''), true);
+}
 is('locked before / after the rule', [Y.yearTotalLegacyFor({ status: 'locked', locked_at: '2026-12-20T00:00:00Z' }), Y.yearTotalLegacyFor({ status: 'locked', locked_at: '2027-01-02T00:00:00Z' }), Y.yearTotalLegacyFor({ status: 'in_progress' })], [true, false, false]);
 
 console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');

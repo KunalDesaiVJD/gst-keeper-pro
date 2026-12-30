@@ -2147,3 +2147,16 @@ and a genuine reason was refused.
 - **The message** says which limit applies and to enter last year's Table 13 in Annexure-4 when it is not there.
 - The engine decides, so desktop and phone behave the same. Annexure-4 itself is typed on a computer.
 - No SQL, no role or duty. Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 44. Rounding in a split needs no reason (Softqube Technologies, 30 Dec 2026)
+
+7J less books was IGST 3,532.21 with CGST / SGST -0.69. The split box asked for every paisa, so the 0.69 was put on "Not
+claimed, lapsed"; the rule then said that part "holds no amount" and the line stayed on "Disposition incomplete".
+
+- **A head within the tolerance (₹10) needs no part.** The box leaves it out and says so ("rounding, within ₹10"); Save waits
+  only for the heads above the tolerance, still to the paisa.
+- **A part that holds only paise is accepted** and asked nothing more, so splits saved this way close by themselves. A part
+  with no amount at all is refused in the box and by the rule.
+- Unchanged: an amount above the tolerance needs its part, and that part its own rule (Table 12, Table 13, DRC-03, lapse).
+- Desktop and phone (`SplitEditor`, `pickProblem` in `ui.tsx`; `splitProblem` in `bvpRule.ts`). No SQL, no role or duty.
+  Check: `node scripts/verify-gstr9-year-total.mjs`.
