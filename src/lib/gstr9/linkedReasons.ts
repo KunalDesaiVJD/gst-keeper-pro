@@ -17,6 +17,9 @@ export const GSTR9C_LINKED_REASONS: Record<string, { field: Gstr9cReasonField; t
   'gstr9c.14T': { field: 't15Reasons', table: '15', line: '14T' },
 };
 
+/** A line of GSTR-9C: its remark is a person's own words, never the assistant's (Kunal, 30 Dec 2026; docs §52). */
+export const isGstr9cLine = (key: string): boolean => key.startsWith('gstr9c.');
+
 /** The same remark, whatever the spacing or line breaks. */
 export function sameReason(a: string | null | undefined, b: string | null | undefined): boolean {
   const n = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();

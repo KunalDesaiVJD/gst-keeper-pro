@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
 import { sessionsEndedAt } from '@/lib/assistant/api';
 import { buildItcCase, caseBody, itcCaseView, next3bFrom, nextFyItcPeriods, type ItcCase, type ItcCaseAnswer, type ItcCaseView, type Next3b } from './itcCase';
+import { loadLeadDocs } from './itcLeadsLoad';
 import type { Workings } from './engine';
 import type { SetOff } from './payables';
 import type { AnnualReturnDocs } from './types';
@@ -63,8 +64,8 @@ export async function prepareItcCase(clientId: string, c: ItcCase): Promise<{ ok
 export async function itcCaseForPapers(clientId: string, financialYear: string, docs: AnnualReturnDocs, workings: Workings, setOffs: SetOff[]):
 Promise<(ItcCaseView & { by: string | null; at: string | null }) | undefined> {
   try {
-    const [saved, next3b] = await Promise.all([loadItcCase(clientId, financialYear), loadNext3b(clientId, financialYear)]);
-    const c = buildItcCase({ docs, workings, setOffs, next3b, financialYear });
+    const [saved, next3b, leadDocs] = await Promise.all([loadItcCase(clientId, financialYear), loadNext3b(clientId, financialYear), loadLeadDocs(clientId, financialYear)]);
+    const c = buildItcCase({ docs, workings, setOffs, next3b, leadDocs, financialYear });
     const now = saved && saved.digest === c.digest ? saved : null;
     return { ...itcCaseView(c, now?.answer ?? null), by: now?.by ?? null, at: now?.at ?? null };
   } catch { return undefined; }

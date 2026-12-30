@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveChanges } from '@/lib/live/useLive';
 import { buildItcCase, itcCaseView, type ItcCase, type ItcCaseView, type Next3b } from '@/lib/gstr9/itcCase';
 import { loadItcCase, loadNext3b, prepareItcCase, type SavedItcCase } from '@/lib/gstr9/itcCaseApi';
+import { loadLeadDocs } from '@/lib/gstr9/itcLeadsLoad';
+import type { LeadDoc } from '@/lib/gstr9/itcLeads';
 import { useWorkspace } from '../WorkspaceContext';
 
 /** The figures must stand still this long, with nobody typing, before the assistant is asked. */
@@ -31,6 +33,7 @@ export interface UseItcCase {
 export function useItcCase(auto: boolean): UseItcCase {
   const { docs, workings, client, financialYear, setOffs, isStaff, saveState, inputsReady } = useWorkspace();
   const [next3b, setNext3b] = useState<Next3b[] | null>(null);
+  const [leadDocs, setLeadDocs] = useState<LeadDoc[] | null>(null);
   const [saved, setSaved] = useState<SavedItcCase | null>(null);
   const [read, setRead] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
@@ -42,26 +45,28 @@ export function useItcCase(auto: boolean): UseItcCase {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const reload = useCallback(async () => {
-    if (!isStaff) { setNext3b([]); setRead(true); return; }
+    if (!isStaff) { setNext3b([]); setLeadDocs([]); setRead(true); return; }
     const mine = scope;
-    const [k, n] = await Promise.allSettled([loadItcCase(client.id, financialYear), loadNext3b(client.id, financialYear)]);
+    const [k, n, l] = await Promise.allSettled([loadItcCase(client.id, financialYear), loadNext3b(client.id, financialYear), loadLeadDocs(client.id, financialYear)]);
     if (!alive.current || scopeRef.current !== mine) return;
     if (k.status === 'fulfilled') setSaved(k.value);
     // A failed read is not "none pulled": the assistant is not asked on it.
     if (n.status === 'fulfilled') setNext3b(n.value);
+    // Bills are pointers only: without them the table is still prepared.
+    setLeadDocs(l.status === 'fulfilled' ? l.value : []);
     setRead(true);
   }, [scope, client.id, financialYear, isStaff]);
-  useEffect(() => { setSaved(null); setNext3b(null); setRead(false); setError(null); void reload(); }, [reload]);
+  useEffect(() => { setSaved(null); setNext3b(null); setLeadDocs(null); setRead(false); setError(null); void reload(); }, [reload]);
   useLiveChanges(['annual_return_ai_tables', 'gst_filed_returns'], { clientId: client.id, own: true, minGapMs: 5_000 }, reload);
 
   const itcCase = useMemo(
-    () => buildItcCase({ docs, workings, setOffs, next3b: next3b ?? [], financialYear }),
-    [docs, workings, setOffs, next3b, financialYear],
+    () => buildItcCase({ docs, workings, setOffs, next3b: next3b ?? [], leadDocs: leadDocs ?? [], financialYear }),
+    [docs, workings, setOffs, next3b, leadDocs, financialYear],
   );
   const current = saved && saved.digest === itcCase.digest ? saved : null;
   const view = useMemo(() => itcCaseView(itcCase, current?.answer ?? null), [itcCase, current]);
 
-  const can = isStaff && !itcCase.quiet && next3b !== null && inputsReady;
+  const can = isStaff && !itcCase.quiet && next3b !== null && leadDocs !== null && inputsReady;
   const caseRef = useRef(itcCase);
   caseRef.current = itcCase;
   const run = useCallback(async () => {
