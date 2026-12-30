@@ -99,6 +99,11 @@ const all7 = (claimed) => ['04', '05', '06', '07', '08', '09', '10'].map((m, k) 
   const pay = (id) => c.rows.find((r) => r.id === id)?.value.i ?? 0;
   is('Payables: to pay less paid = balance', Math.abs(pay('p.payable') - pay('p.setoff') - pay('p.balance')) < 0.01, true);
 }
+// 5b. Which way a difference runs, in words: a month's sign is the other way round from the year's 7J line.
+is('a month with less claimed says less', C.sideWords('dti.feb', T(750.50, -0.25)), 'The GSTR-3B claims IGST 750.50 less than the books. A head within ₹1 is rounding.');
+is('7J with less claimed says less', C.sideWords('itc.books', T(-120000.8)), 'The GSTR-3B claims IGST 1,20,000.80 less than the books.');
+is('7J with more claimed says more', C.sideWords('itc.books', T(500)), 'The GSTR-3B claims IGST 500.00 more than the books.');
+is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
 // 6. The answer: accepted only with the case's own figures and law, and never softer than the floor.
 {
   const c = run(reason(make(T(50000)), 'drc03', 'Excess IGST of 50,000 paid through DRC-03 with interest'));
@@ -127,6 +132,9 @@ const all7 = (claimed) => ['04', '05', '06', '07', '08', '09', '10'].map((m, k) 
   // A soft answer that slipped through is still held by the app.
   const soft = good(); soft.remarks.forEach((r) => { r.verdict = 'allowed'; });
   is('the app’s check wins over a softer verdict', C.itcCaseView(c, soft).verdicts.find((x) => x.remark.id === 'dti.year').verdict, 'needs_proof');
+  const bare = good(); bare.rows.forEach((r) => { r.law = []; });
+  is('a row left without law keeps the app’s own', C.itcCaseView(c, bare).rows.find((r) => r.id === 'more').refs.map((l) => l.id), ['s16_2', 's50_3']);
+  is('the side reaches the assistant', F.caseUserText(parsed).includes('more than the books'), true);
   const strict = good(); strict.remarks.forEach((r) => { r.verdict = 'not_allowed'; });
   is('a stricter verdict stands', C.itcCaseView(c, strict).verdicts.find((x) => x.remark.id === 'dti.year').verdict, 'not_allowed');
   // A changed remark or figure is another case.

@@ -2307,6 +2307,10 @@ if it needs to be allowed or not".
   may be stricter, never softer. A 3B shows a total, not the year of the ITC, so even a covering one is for a person to accept.
 - **A warning only.** No gate, stop, figure or saved reason changes; Review shows a count. Making Not allowed a stop, with a duty
   to override it with a reason, waits for Kunal's word after the FY 2025-26 filing.
+- **First live answers** (30 Dec 2026): amounts right, but one refused a sound "lapsed" on ITC claimed less than the
+  books. Each remark now carries its side in words (`sideWords`; the sign of `diff` differs by line), a head within ₹1 is
+  rounding, every amount in a remark is compared with the figures, today's date is
+  given (the cut-off is past), and a row the assistant gives no law keeps the app's own.
 - **Kept** in `annual_return_ai_tables` (`20261230160000`; staff read, only the function writes) under a fingerprint of the case:
   a changed figure, payment or remark makes it stale and it is prepared again, once, six seconds after the figures stand still
   while the ITC tab is open. A locked working is prepared the same way (30 Dec 2026): most

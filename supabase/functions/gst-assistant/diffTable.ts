@@ -18,7 +18,7 @@ type Tax = Record<Head, number>;
 const HEADS: Head[] = ['i', 'c', 's', 'x'];
 
 export interface CaseRowIn { id: string; block: string; section: string; label: string; value: Tax; logic: string; law: string[] }
-export interface CaseRemarkIn { id: string; label: string; text: string; reason: string; diff: Tax; floor: { verdict: string; why: string } | null }
+export interface CaseRemarkIn { id: string; label: string; text: string; reason: string; diff: Tax; side: string; floor: { verdict: string; why: string } | null }
 export interface CaseRequest {
   clientId: string; financialYear: string; digest: string;
   rows: CaseRowIn[]; blocks: Array<{ id: string; title: string }>; facts: Array<{ id: string; text: string }>; remarks: CaseRemarkIn[];
@@ -58,7 +58,7 @@ export function parseCaseRequest(body: Record<string, unknown>): CaseRequest | {
     facts: arr(c.facts, 20).map(obj).map((f) => ({ id: str(f.id, 20), text: str(f.text, 1500) })).filter((f) => f.text),
     remarks: arr(c.remarks, 30).map(obj).filter((r) => ID_RE.test(str(r.id, 60))).map((r) => {
       const f = obj(r.floor);
-      return { id: str(r.id, 60), label: str(r.label, 200), text: str(r.text, 1500), reason: str(r.reason, 1000), diff: tax(r.diff), floor: r.floor ? { verdict: str(f.verdict, 20), why: str(f.why, 700) } : null };
+      return { id: str(r.id, 60), label: str(r.label, 200), text: str(r.text, 1500), reason: str(r.reason, 1000), diff: tax(r.diff), side: str(r.side, 400), floor: r.floor ? { verdict: str(f.verdict, 20), why: str(f.why, 700) } : null };
     }),
   };
 }
@@ -114,6 +114,10 @@ The verdict on each remark
 - needs_proof: the reason could be right, but the facts given do not prove it, or the remark is too vague for an officer.
 - not_allowed: the law does not permit it, or the facts contradict it, or there is no reason.
 - checked, where present, is what the app has already found. Your verdict may be stricter than it, never softer.
+- side says in words which way the difference runs. Go by it, never by the sign of diff. The app has already checked that each reason fits its side: when it does not, checked says so. Never refuse a reason for its side when checked does not. ITC claimed less than the books may be given up as lapsed or claimed next year; ITC claimed more is reversed or paid back.
+- A head within ₹1 is rounding. Never raise it, and never let it change a verdict.
+- A reason the law permits but whose remark lacks the invoice, the month or the cause is needs_proof, not not_allowed.
+- Compare every amount written in the remark with <rows> and <facts>, last year's ITC included. Where one does not match, say which, and what the working holds.
 - Judge the remark, the reason picked and the facts together. A remark that says a payment was made proves nothing by itself: the payment must be in the facts. A claim or reversal in next year's GSTR-3B is proved only by that GSTR-3B in the facts, and even then the GSTR-3B shows a total, not which year's ITC it was: say so when it matters.
 - ITC that lapses needs no payment, so a clear remark that it was not claimed in time can be allowed. ITC claimed above the books can never lapse: it is reversed or paid back.
 - need says exactly what to do next, in one sentence. ready is the remark as it should read, using only the facts and figures given. Write [ARN], [date] or [month] where a detail is missing. Never write in ready that something was done when the facts do not show it.
@@ -122,7 +126,7 @@ The law
 - Cite only from <law>, by id, and only where it supports the point. When nothing in the list supports it, leave law empty. Never name a section, rule, notification, circular or judgment that is not in the list or in the data. The list is current; do not add law from memory.
 
 Writing
-- Plain, short English a junior can follow. No emoji, no markdown, no dashes used as punctuation.
+- Plain, short English a junior can follow, in full sentences. Say what is true of the client, never talk about the table, the rows or the app. No emoji, no markdown, no dashes used as punctuation.
 - Write amounts exactly as given, with ₹ and Indian commas, never in lakhs or crores and never a sum you worked out. Head by head where heads differ.
 
 Call record_case exactly once, with no other text.
@@ -133,9 +137,10 @@ ${ITC_LAW.map((l) => `${l.id}: ${l.cite}. ${l.says}`).join('\n')}
   return [{ type: 'text', text, cache_control: { type: 'ephemeral' } }];
 }
 
-export function caseUserText(r: CaseRequest): string {
+export function caseUserText(r: CaseRequest, today = new Date()): string {
   const remarks = r.remarks.map(({ floor, ...x }) => ({ ...x, ...(floor ? { checked: floor } : {}) }));
-  return `<rows>\n${JSON.stringify(r.rows.map(({ law: _l, ...x }) => x))}\n</rows>\n\n<blocks>\n${JSON.stringify(r.blocks)}\n</blocks>\n\n<facts>\n${r.facts.map((f) => f.text).join('\n')}\n</facts>\n\n<remarks>\n${JSON.stringify(remarks)}\n</remarks>\n\nPrepare the table and the verdicts, and call record_case.`;
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long', year: 'numeric' }).format(today);
+  return `Today is ${day}. Where a date limit is already past, write of it as past.\n\n<rows>\n${JSON.stringify(r.rows.map(({ law: _l, ...x }) => x))}\n</rows>\n\n<blocks>\n${JSON.stringify(r.blocks)}\n</blocks>\n\n<facts>\n${r.facts.map((f) => f.text).join('\n')}\n</facts>\n\n<remarks>\n${JSON.stringify(remarks)}\n</remarks>\n\nPrepare the table and the verdicts, and call record_case.`;
 }
 
 const RANK: Record<string, number> = { allowed: 0, needs_proof: 1, not_allowed: 2 };
