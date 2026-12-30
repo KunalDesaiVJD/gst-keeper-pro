@@ -406,7 +406,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         { label: d.bLabel, value: figure(d.b), numeric: true },
         { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
-      {itcDiffWords(d, d.diff) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{itcDiffWords(d, d.diff)}{d.key === 'dti.year' && lastYearItcNote(w.dti.lastYearOff) ? <div className="mt-1">{lastYearItcNote(w.dti.lastYearOff)}</div> : null}</div> : null}
+      {itcDiffWords(d, d.diff) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{itcDiffWords(d, d.diff)}{d.key === 'dti.year' && lastYearItcNote(w.dti) ? <div className="mt-1">{lastYearItcNote(w.dti)}</div> : null}</div> : null}
       {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
       {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
       {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too: “${d.bvp?.said ?? ''}”` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>

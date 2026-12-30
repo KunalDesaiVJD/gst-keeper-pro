@@ -255,13 +255,23 @@ export const itcDiffWords = (d: DiffLine, v: ValTax): string | null => {
   return heads.length ? `${returnName(d.key)} compared with books: ${heads.map((h) => `${SPLIT_HEAD[h]} ${sideWords(itcAbove(d.key, v[h]) * Math.abs(v[h]))}`).join(' · ')}` : null;
 };
 /** Last year's ITC on the year's input total: claimed in this year's GSTR-3Bs, so it comes off the 3B (docs §46). */
-export const lastYearItcNote = (off: Tax | undefined): string | null => {
-  const words = (hs: Array<keyof Tax>) => hs.map((h) => `${SPLIT_HEAD[h]} ${fmtMoney(Math.abs(off![h]))}`).join(', ');
-  const heads = off ? (['i', 'c', 's', 'x'] as const).filter((h) => off[h] > 0.004) : [];
-  const less = off ? (['i', 'c', 's', 'x'] as const).filter((h) => off[h] < -0.004) : [];
+export const lastYearItcNote = (dti: { lastYearOff: Tax; lye: Tax; yearOnTotal: boolean }): string | null => {
+  const HS = ['i', 'c', 's', 'x'] as const;
+  const words = (t: Tax, hs: ReadonlyArray<keyof Tax>) => hs.map((h) => `${SPLIT_HEAD[h]} ${fmtMoney(Math.abs(t[h]))}`).join(', ');
+  const { lastYearOff: off, lye } = dti;
+  if (dti.yearOnTotal) {
+    const heads = HS.filter((h) => lye[h] > 0.004);
+    const less = HS.filter((h) => lye[h] < -0.004);
+    return [
+      heads.length ? `Last year's ITC (${words(lye, heads)}) is in both books and the 3B here, so the difference is this year's only. Explain only this year's difference.` : '',
+      less.length ? `Last year's excess ITC (${words(lye, less)}) is taken off both books and the 3B here, so the difference is this year's only.` : '',
+    ].filter(Boolean).join(' ') || null;
+  }
+  const heads = HS.filter((h) => off[h] > 0.004);
+  const twice = HS.filter((h) => lye[h] - Math.max(0, off[h]) > 1);
   return [
-    heads.length ? `Last year's ITC (${words(heads)}, 6A1) is taken off the 3B in this row, so only this year's ITC is compared with this year's books. It needs no reason.` : '',
-    less.length ? `Last year's excess ITC that this year's 3Bs adjusted (${words(less)}, 6A1) is added back to the 3B in this row. It needs no reason.` : '',
+    heads.length ? `Last year's ITC (${words(off, heads)}, 6A1) is taken off the 3B in this row. It needs no reason.` : '',
+    twice.length ? `On ${twice.map((h) => SPLIT_HEAD[h]).join(', ')} the 3B does not show last year's ITC over the months' books, so it is read as booked in the months too. Total (incl. LYE) would count it twice, so give the reason here.` : '',
   ].filter(Boolean).join(' ') || null;
 };
 /** The GSTR-9 table a reason stands on, and where that figure goes on: Table 13 feeds 8C and 9C 12C (30 Dec 2026, docs §46). */
@@ -604,7 +614,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         <div className="text-xs text-muted-foreground">
           {itcDiffWords(d, d.diff) ? <span className="font-medium text-foreground">{itcDiffWords(d, d.diff)}</span> : <>{d.direction}: <span className="font-medium text-foreground">{diffSummary(d)}</span></>}
         </div>
-        {d.key === 'dti.year' && lastYearItcNote(workings.dti.lastYearOff) && <Note tone="info">{lastYearItcNote(workings.dti.lastYearOff)}</Note>}
+        {d.key === 'dti.year' && lastYearItcNote(workings.dti) && <Note tone="info">{lastYearItcNote(workings.dti)}</Note>}
         {d.explained && (
           <Note tone="info">
             {d.explained.text} {d.requiresReason ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}

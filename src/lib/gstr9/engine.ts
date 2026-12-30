@@ -421,8 +421,10 @@ export interface Workings {
 
   dti: {
     lye: Tax; // row 9
-    /** Last year's ITC taken off the GSTR-3B on the year's row (dti.year; docs §46). */
+    /** Last year's ITC (6A1) the year's difference leaves out, the months' own 6A1 included (dti.year; docs §46, §47). */
     lastYearOff: Tax;
+    /** The year's difference (dti.year) is the one on Total (incl. LYE), so its reason sits on that row (docs §47). */
+    yearOnTotal: boolean;
     months: Record<MonthKey, DtiMonthCalc>;
     totals: DtiMonthCalc; // row 22 (net includes LYE, as U22 = SUM(U9:U21))
     rcmBooks: Tax; // U23
@@ -1450,6 +1452,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   let dtiRest = yearResidual(dtiYear, dtiExplained, tol);
   // Last year's ITC taken off the 3B on the year's row, per head (30 Dec 2026, Kunal; docs §46).
   let lastYearOff = tax();
+  /** The same with what the months' own reasons put on 6A1. */
+  let lastYearOut = tax();
   if (yearAsks) {
     // The total's own 6A1: what the months left, and no more than the GSTR-3Bs up to November (a quarterly filer's
     // October to December return) claimed above the books (s.16(4)).
@@ -1465,15 +1469,18 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const prevT13 = maxT0(subT(maxT0(tin(docs.annexures.a4.c13)), subT(t6A1, left6A1)));
     const cap6A1 = (h: 'i' | 'c' | 's' | 'x') => Math.min(left6A1[h], Math.max(upToNov[h], Math.min(prevT13[h], claimedToNov[h])));
     if (!ctx.reasonSideLegacy && !ctx.noItcBuilder) {
+      const used = maxT0(subT(t6A1, left6A1));
+      const onMonths = tax(...(['i', 'c', 's', 'x'] as const).map((h) => Math.min(used[h], Math.max(0, t6A1[h]))) as [number, number, number, number]); // paise over 6A1 are not last year's
       const off = (h: 'i' | 'c' | 's' | 'x') => (left6A1[h] > 0 && dtiRest[h] < -tol ? Math.max(0, cap6A1(h))
         // Typed with a minus: last year's excess, which this year's GSTR-3B left out of its claim.
-        : left6A1[h] < 0 && dtiRest[h] > tol ? left6A1[h] : 0);
+        : left6A1[h] < -tol && dtiRest[h] > tol ? left6A1[h] : 0);
       lastYearOff = tax(off('i'), off('c'), off('s'), off('x'));
-      if (isNonZeroT(lastYearOff)) {
+      lastYearOut = addT(onMonths, lastYearOff);
+      if (isNonZeroT(lastYearOut)) {
         const was = dtiRest;
         dtiRest = addV(dtiRest, withT(0, lastYearOff));
         left6A1 = subT(left6A1, lastYearOff);
-        if (J['dti.year']) J['dti.year'] = withoutLastYear(J['dti.year'], was, dtiRest, withT(0, lastYearOff));
+        if (J['dti.year']) J['dti.year'] = withoutLastYear(J['dti.year'], was, dtiRest, withT(0, lastYearOff), dtiYear, withT(0, onMonths));
       }
     }
     prev6a1Year = { held: t6A1, left: left6A1, off: lastYearOff, prevT13: maxT0(tin(docs.annexures.a4.c13)), claimed: claimedToNov };
@@ -2288,6 +2295,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       yearUnfetched: dtiMissing.length && !dti3bNilProven ? { label: dtiMissingLabel, books: dtiMissingBooks } : undefined,
     });
   });
+  let yearOnTotal = false;
   if (yearAsks && !ctx.noItcBuilder && itcMonths.length) {
     // One difference is asked once: 7J vs books (the hard stop) holds the same ITC wherever it differs the same way
     // round by as much. A head the GSTR-3Bs over-claim while 6A1 is still free is asked here too, as only this line
@@ -2299,8 +2307,12 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     // Where part of last year's ITC came off the 3B but the rest is not proved, this line says why.
     const proved = prev6a1ByKey['dti.year'];
     const free6A1 = tax(...(['i', 'c', 's', 'x'] as const).map((h) => (lastYearOff[h] > 0 ? left6A1[h] : proved[h])) as [number, number, number, number]);
-    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, addT(...itcMonths.map(dtiBooksOf), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []))), withT(0, subT(addT(...itcMonths.map((m) => dtiMonths[m].asPer3B)), lastYearOff)), {
-      direction: 'Books − 3B', aLabel: 'Net purchase ITC (books, year)', bLabel: isNonZeroT(lastYearOff) ? 'As per GSTR-3B (year, excl. RCM), less last year\'s ITC' : 'As per GSTR-3B (year, excl. RCM)',
+    const books = addT(...itcMonths.map(dtiBooksOf), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []));
+    const per3B = addT(...itcMonths.map((m) => dtiMonths[m].asPer3B));
+    // Total (incl. LYE) holds last year's ITC on both sides, so its difference is this year's own: the reason sits there.
+    yearOnTotal = maxAbs(withT(0, subT(dtiTotals.diff, subT(addT(books, lastYearOut), per3B)))) < 0.01;
+    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, yearOnTotal ? dtiTotals.net : books), withT(0, yearOnTotal ? dtiTotals.asPer3B : subT(per3B, lastYearOut)), {
+      direction: 'Books − 3B', aLabel: yearOnTotal && isNonZeroT(lye) ? 'Net purchase ITC (books, year, incl. last year effect)' : 'Net purchase ITC (books, year)', bLabel: isNonZeroT(lastYearOut) && !yearOnTotal ? 'As per GSTR-3B (year, excl. RCM), less last year\'s ITC' : 'As per GSTR-3B (year, excl. RCM)',
       bvp: true, itcFlip: true, residual: dtiRest,
       elsewhere: { on: 'itc.books', less: (v) => lessAskedOnBooks(v, gap, tol, (h) => !booksClosed && v[h] < 0 && free6A1[h] > tol),
         // One answer serves both lines (29 Dec 2026, docs §41): the box shows every head until 7J vs books is answered.
@@ -2819,7 +2831,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     },
     dto: { months: dtoMonths, totals: dtoTotals, adjustments: dtoAdj, totalCrSide: addT(dtoTotals.sales, dtoAdj), asPerPl: dtoAsPerPl, plDiff: dtoPlDiff },
     dti: {
-      lye, lastYearOff, months: dtiMonths, totals: dtiTotals,
+      lye, lastYearOff: lastYearOut, yearOnTotal, months: dtiMonths, totals: dtiTotals,
       rcmBooks: dtiRcmBooks, rcmPortal: dtiRcmPortal, rcmDiff: subT(dtiRcmBooks, dtiRcmPortal),
       totalItcBooks, totalItcPortal, totalItcDiff: subT(totalItcBooks, totalItcPortal),
       net: dtiNet, asPerPl: taxOf(netItc), plDiff: subT(taxOf(netItc), dtiNet),

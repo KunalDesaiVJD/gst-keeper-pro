@@ -782,13 +782,14 @@ function dti(c: Ctx): WorkingPaper {
     );
   });
   const T = w.dti.totals;
-  t.total('TOTAL', ...[T.purchase, T.dn, T.sr, T.sr180, T.rc, T.rc180, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads))).at('B4.total');
-  // The year's total asks for the reason; last year's ITC the GSTR-3Bs claimed (6A1) comes off the 3B.
+  // The year's total asks for the reason: on TOTAL where its difference is this year's own (docs §47), else on a row of its own.
   const year = w.diffs.find((d) => d.key === 'dti.year');
-  if (year) {
+  const onTotal = !!year && w.dti.yearOnTotal;
+  t.total(onTotal && heads.some((h) => Math.abs(w.dti.lye[h]) > 0.004) ? 'TOTAL (INCL. LAST YEAR EFFECT)' : 'TOTAL', ...[T.purchase, T.dn, T.sr, T.sr180, T.rc, T.rc180, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads)), ...(onTotal ? [justYear(c, 'dti')] : [])).at('B4.total');
+  if (year && !onTotal) {
     const off = heads.filter((h) => Math.abs(w.dti.lastYearOff[h]) > 0.004);
     const note = off.length ? ` GSTR-3B LESS LAST YEAR'S ITC (6A1): ${off.map((h) => `${h === 'i' ? 'IGST' : h === 'c' ? 'CGST' : h === 's' ? 'SGST' : 'CESS'} ${w.dti.lastYearOff[h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ')}` : '';
-    t.sub(lbl(`BOOKS VS GSTR-3B FOR THE YEAR (MONTHS ONLY).${note}`, 1 + 6 * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
+    t.sub(lbl(`CURRENT YEAR: BOOKS VS GSTR-3B.${note}`, 1 + 6 * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
   }
   t.data(lbl(w.rcm.itcBasis === 'portal' ? 'RCM PAID IN GSTR-3B, WITH ITC (RCM PART A)' : 'RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...taxCells(w.dti.rcmPortal, heads), ...taxCells(w.dti.rcmDiff, heads));
   t.sub(lbl('TOTAL ITC FOR THE YEAR (TO BE MATCHED WITH ANNUAL GSTR-3B)', 1 + 6 * n), ...taxCells(w.dti.totalItcBooks, heads), ...taxCells(w.dti.totalItcPortal, heads), ...taxCells(w.dti.totalItcDiff, heads));
