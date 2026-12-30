@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileJson, Loader2, Sparkles, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, FileJson, Loader2, Lock, Sparkles, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,8 @@ import { downloadBlob } from '@/lib/gstr9/export/download';
 import type { Gstr9cDoc } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { KpiTile, Note, SectionCard } from '../ui';
+import { filingHold } from '@/lib/gstr9/filingLock';
+import { useFilingException } from '../signoff/useFilingException';
 import { useWorkspace } from '../WorkspaceContext';
 import { G9TieGuideView } from './G9TieGuide';
 import { isG9TieKey, type G9TieKey } from '@/lib/gstr9/g9TieGuide';
@@ -33,10 +35,13 @@ const tableText = (t: string) => (t === 'Home' ? 'Home' : t === 'JSON' ? 'JSON' 
  * The GSTR-9C JSON for upload on the GST portal, built from the working with
  * the checks of the government's offline utility (v2.9). Errors stop the file,
  * as they stop the utility's "Generate JSON File to upload"; warnings don't.
+ * The file itself opens only once the working is Reviewed & locked, or while an
+ * exception stands (30 Dec 2026, §61); the checks show at every stage.
  */
 const PortalJsonPart: React.FC<{ onOpenTable?: (tab: string) => void }> = ({ onOpenTable }) => {
   const ws = useWorkspace();
   const { docs, workings, client, financialYear, update, readOnly } = ws;
+  const { hold, exception } = useFilingException();
   const [busy, setBusy] = useState(false);
   const [showJson, setShowJson] = useState(false);
   const tolerance = docs.settings?.tolerance ?? 0;
@@ -75,6 +80,9 @@ const PortalJsonPart: React.FC<{ onOpenTable?: (tab: string) => void }> = ({ onO
         toast.error('The JSON was not generated: your latest changes could not be saved (or someone else changed the same sheet). Check the figures and try again.');
         return;
       }
+      // The lock as it stands now, not as it was when the page was drawn.
+      const held = filingHold(financialYear, r.period?.status === 'locked', exception);
+      if (held) { toast.error(held); return; }
       const b = buildGstr9cPortalJson({ gstin: client.gstin, financialYear, workings: r.workings, doc: r.docs.gstr9c, tolerance: r.docs.settings?.tolerance ?? 0 });
       if (!b.text) {
         toast.error(`${b.errors} check${b.errors === 1 ? '' : 's'} stop the JSON. Correct ${b.errors === 1 ? 'it' : 'them'} and generate again.`);
@@ -101,15 +109,20 @@ const PortalJsonPart: React.FC<{ onOpenTable?: (tab: string) => void }> = ({ onO
               <Sparkles className="mr-1 h-3.5 w-3.5" /> Fix characters in reasons
             </Button>
           )}
-          <Button type="button" size="sm" onClick={() => void download()} disabled={busy || errors.length > 0} title={errors.length ? 'Correct the errors below first' : 'Saves pending changes first'}>
+          <Button type="button" size="sm" onClick={() => void download()} disabled={busy || !!hold || errors.length > 0} title={hold ?? (errors.length ? 'Correct the errors below first' : 'Saves pending changes first')}>
             {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FileJson className="mr-1 h-3.5 w-3.5" />}
             Generate JSON
           </Button>
         </>
       }
     >
+      {hold && (
+        <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-xs">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden /> {hold}
+        </div>
+      )}
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Errors (stop the JSON)" value={errors.length} tone={errors.length ? 'error' : 'ok'} hint={errors.length ? 'As the utility stops on them' : 'None, the JSON can be generated'} />
+        <KpiTile label="Errors (stop the JSON)" value={errors.length} tone={errors.length ? 'error' : 'ok'} hint={errors.length ? 'As the utility stops on them' : hold ? 'None; the JSON waits for the lock' : 'None, the JSON can be generated'} />
         <KpiTile label="Warnings" value={warnings.length} tone={warnings.length ? 'warn' : 'ok'} hint="Worth reading; they don't stop the file" />
         <KpiTile label="5R · 7G (JSON)" value={totals ? `${fmtMoney(totals.r5)} · ${fmtMoney(totals.g7)}` : '—'} hint="Un-reconciled turnover · taxable turnover" />
         <KpiTile label="9R · 12F · 14T (JSON)" value={totals ? `${fmtMoney(totals.r9)} · ${fmtMoney(totals.f12)} · ${fmtMoney(totals.t14)}` : '—'} hint="Payment · net ITC · ITC by head (S − R)" />
@@ -204,7 +217,7 @@ const PortalJsonPart: React.FC<{ onOpenTable?: (tab: string) => void }> = ({ onO
         EM13 / EM14 are warnings here because a figure in this app is never blank (the utility accepts 0).
       </Note>
 
-      {build.text && (
+      {build.text && !hold && (
         <div className="space-y-1">
           <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setShowJson((s) => !s)} aria-expanded={showJson}>
             {showJson ? 'Hide' : 'Show'} the JSON

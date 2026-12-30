@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { heldEdit } from '@/lib/live/heldEdit';
 import { useLiveChanges } from '@/lib/live/useLive';
-import { CalendarClock, CheckCheck, Circle, CircleDashed, Clock, CloudDownload, CloudOff, Download, FileSearch, Info, Landmark, Loader2, Lock, MoreHorizontal, PencilLine, RefreshCw, Search, ShieldAlert, ShieldCheck, Undo2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, CheckCheck, Circle, CircleDashed, Clock, CloudDownload, CloudOff, Download, FileSearch, Info, Landmark, Loader2, Lock, LockOpen, MoreHorizontal, PencilLine, RefreshCw, Search, ShieldAlert, ShieldCheck, Undo2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
@@ -14,11 +14,12 @@ import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { formatPulledAt } from '@/lib/pullStamp';
 import {
-  ANNUAL_PULL_NOT_LOCKED, dmy, filingVerdict, PORTAL_FILTER_LABEL, portalFilterCounts, portalFiltersOf,
+  dmy, filingVerdict, PORTAL_FILTER_LABEL, portalFilterCounts, portalFiltersOf,
   type AnnualPdf, type FilingTone, type FilingVerdict, type PortalFilter, type PortalFilterRow, type PortalFiling,
 } from '@/lib/gstr9/filedStatus';
 import { loadAnnualFilings, type AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
-import { accentClass, FiledPdfLink, FilingStatusCell, filingTitle } from './FilingStatusCell';
+import { lockMarkDetail, lockMarkLabel, lockMarkTone, type LockMark } from '@/lib/gstr9/filingLock';
+import { accentClass, FiledPdfLink, FilingStatusCell, filingTitle, LockMarkBadge } from './FilingStatusCell';
 import { FilingPullDialog, type FilingPullRow } from './FilingPullDialog';
 import { useAnnualStatusPull } from './useAnnualStatusPull';
 import { applicability, croreText, panOf, thresholdsFor, type Applicability, type ApplicabilityInput, type Override, type SchemeChange } from '@/lib/gstr9/applicability';
@@ -71,20 +72,26 @@ interface Row extends Entry, SignoffRowInfo {
   /** The filed PDFs a one-client Pull stored (extension 0.20.3). */
   p9: AnnualPdf | null;
   p9c: AnnualPdf | null;
+  /** Filed while the working was not locked, or open again since (§61). */
+  m9: LockMark | null;
+  m9c: LockMark | null;
   v9: FilingVerdict;
   v9c: FilingVerdict;
 }
 
 const TONE_RANK: Record<FilingTone, number> = { bad: 4, warn: 3, good: 2, info: 1, muted: 0 };
 /** The worse of a row's two returns, for its accent. */
-const rowFilingTone = (r: Pick<Row, 'v9' | 'v9c'>): FilingTone | null => {
+const rowFilingTone = (r: Pick<Row, 'v9' | 'v9c' | 'm9' | 'm9c'>): FilingTone | null => {
+  const marks = [r.m9, r.m9c].filter((m): m is LockMark => !!m).map(lockMarkTone);
+  if (marks.includes('bad')) return 'bad';
   const t = TONE_RANK[r.v9.tone] >= TONE_RANK[r.v9c.tone] ? r.v9.tone : r.v9c.tone;
+  if (marks.length && t !== 'bad') return 'warn';
   return t === 'muted' || t === 'info' ? null : t;
 };
 /** A row as the portal filters read it: each return on its own (3 Dec 2026). */
-const portalRowOf = (r: Pick<Row, 'v9' | 'v9c' | 'a'>): PortalFilterRow => ({ v9: r.v9.key, v9c: r.v9c.key, files9: r.a.file9, files9c: r.a.file9c });
+const portalRowOf = (r: Pick<Row, 'v9' | 'v9c' | 'a' | 'm9' | 'm9c'>): PortalFilterRow => ({ v9: r.v9.key, v9c: r.v9c.key, files9: r.a.file9, files9c: r.a.file9c, m9: r.m9, m9c: r.m9c });
 const TONE_DOT: Record<FilingTone, string> = { good: 'bg-success', warn: 'bg-warning', bad: 'bg-destructive', info: 'bg-primary', muted: 'bg-muted-foreground/50' };
-const inPortalFilter = (r: Pick<Row, 'v9' | 'v9c' | 'a'>, f: PortalFilter): boolean => portalFiltersOf(portalRowOf(r)).has(f);
+const inPortalFilter = (r: Pick<Row, 'v9' | 'v9c' | 'a' | 'm9' | 'm9c'>, f: PortalFilter): boolean => portalFiltersOf(portalRowOf(r)).has(f);
 
 type Filter = 'all' | 'file' | 'needed' | 'exempt' | 'na';
 /** Whose work: everyone's, allotted to me, or waiting on me now. */
@@ -290,7 +297,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     }
   }, [financialYear]);
   useEffect(() => { setFilings(new Map()); void loadFilings(); }, [loadFilings]);
-  useLiveChanges(['gst_filed_returns'], { minGapMs: 15_000 }, async () => setFilings(await loadAnnualFilings(financialYear)));
+  // A lock, an unlock or an exception changes what is marked as filed without the lock (§61).
+  useLiveChanges(['gst_filed_returns', 'annual_return_periods', 'annual_filing_exceptions'], { own: true, minGapMs: 15_000 }, async () => setFilings(await loadAnnualFilings(financialYear)));
   const pull = useAnnualStatusPull(financialYear, filings, loadFilings);
   const { pulling } = pull;
 
@@ -330,6 +338,8 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       f9c,
       p9: fl?.p9 ?? null,
       p9c: fl?.p9c ?? null,
+      m9: fl?.m9 ?? null,
+      m9c: fl?.m9c ?? null,
       v9: filingVerdict('GSTR-9', a, f9, financialYear),
       v9c: filingVerdict('GSTR-9C', a, f9c, financialYear),
       ...e,
@@ -474,9 +484,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       onMouseDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
       onClick={() => void pull.open([pullRowOf(r)])}
-      disabled={!!pulling || r.s.stage !== 'locked'}
+      disabled={!!pulling}
       className="inline-flex h-6 shrink-0 items-center gap-1 rounded border border-primary/30 px-1.5 text-[10px] font-medium text-primary hover:bg-primary/10 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      title={r.s.stage !== 'locked' ? ANNUAL_PULL_NOT_LOCKED : `Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status (and filed PDFs) from the GST portal`}
+      title={`Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status ${r.s.stage === 'locked' ? '(and filed PDFs) ' : ''}from the GST portal${r.s.stage === 'locked' ? '' : ' (the filed PDFs wait for the lock)'}`}
       aria-label={`Pull ${r.c.name}'s GSTR-9 and GSTR-9C filed status from the GST portal`}
     >
       {pulling?.ids.includes(r.id) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CloudDownload className="h-3.5 w-3.5" />}
@@ -556,6 +566,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
     }
   };
 
+  // Room for the lock mark next to the status, only while a client has one.
+  const marked9 = allRows.some((r) => r.m9);
+  const marked9c = allRows.some((r) => r.m9c);
   const columns = useMemo<GridColumn<Row>[]>(() => [
     {
       key: 'client',
@@ -700,13 +713,13 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       header: 'GSTR-9 on portal',
       type: 'display',
       align: 'left',
-      width: 250,
+      width: marked9 ? 370 : 250,
       value: (r) => r.v9.label,
-      title: (r) => filingTitle(r.v9, r.f9, r.p9),
+      title: (r) => filingTitle(r.v9, r.f9, r.p9, r.m9),
       // The row's own Pull sits in this cell, in view without scrolling (Kunal, 2 Dec 2026).
       render: (r) => (
         <span className="flex items-center justify-between gap-1">
-          <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9} f={r.f9} /><FiledPdfLink pdf={r.p9} label="GSTR-9" /></span>
+          <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9} f={r.f9} /><LockMarkBadge m={r.m9} /><FiledPdfLink pdf={r.p9} label="GSTR-9" /></span>
           {rowPull(r)}
         </span>
       ),
@@ -716,13 +729,13 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       header: 'GSTR-9C on portal',
       type: 'display',
       align: 'left',
-      width: 250,
+      width: marked9c ? 370 : 250,
       value: (r) => r.v9c.label,
-      title: (r) => filingTitle(r.v9c, r.f9c, r.p9c),
+      title: (r) => filingTitle(r.v9c, r.f9c, r.p9c, r.m9c),
       // The same Pull as the GSTR-9 cell: one pull reads both returns' status and filed PDFs (Kunal, 7 Dec 2026).
       render: (r) => (
         <span className="flex items-center justify-between gap-1">
-          <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9c} f={r.f9c} /><FiledPdfLink pdf={r.p9c} label="GSTR-9C" /></span>
+          <span className="inline-flex items-center gap-1"><FilingStatusCell v={r.v9c} f={r.f9c} /><LockMarkBadge m={r.m9c} /><FiledPdfLink pdf={r.p9c} label="GSTR-9C" /></span>
           {rowPull(r)}
         </span>
       ),
@@ -767,7 +780,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       title: (r) => r.note || 'e.g. why the client wishes the return filed',
     },
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [th, onOpen, entries, clients, openSignoff, isSuper, openOverride, pulling, readOnly, pull.open]);
+  ], [th, onOpen, entries, clients, openSignoff, isSuper, openOverride, pulling, readOnly, pull.open, marked9, marked9c]);
 
   /** The sign-off as spreadsheet columns (no notes — they stay in the working). */
   const signoffExport = (r: Row): Record<string, string | number> => {
@@ -814,8 +827,9 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       'GSTR-9C on portal': r.v9c.label,
       'GSTR-9C ARN': r.f9c?.state === 'filed' ? r.f9c.arn ?? '' : '',
       'GSTR-9C filed on': r.f9c?.state === 'filed' ? dmy(r.f9c.filedOn) : '',
+      'Lock at filing': [r.m9 ? `GSTR-9: ${lockMarkLabel(r.m9)}` : '', r.m9c ? `GSTR-9C: ${lockMarkLabel(r.m9c)}` : ''].filter(Boolean).join('; '),
       'Portal read (IST)': formatPulledAt([r.f9?.pulledAt, r.f9c?.pulledAt].filter(Boolean).sort().pop() ?? null, ''),
-      'Filing remark': [r.v9.key === 'not_pulled' || r.v9.key === 'exempt' || r.v9.key === 'not_applicable' ? '' : r.v9.detail, r.a.file9c && r.v9c.key !== 'not_pulled' ? `9C: ${r.v9c.detail}` : ''].filter(Boolean).join(' '),
+      'Filing remark': [r.v9.key === 'not_pulled' || r.v9.key === 'exempt' || r.v9.key === 'not_applicable' ? '' : r.v9.detail, r.a.file9c && r.v9c.key !== 'not_pulled' ? `9C: ${r.v9c.detail}` : '', ...[r.m9, r.m9c].map((m) => (m ? `${lockMarkDetail(m)}.` : ''))].filter(Boolean).join(' '),
       Note: r.note,
       ...signoffExport(r),
     }));
@@ -827,7 +841,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
       headers,
       rows: data.map((d) => Object.values(d) as (string | number)[]),
       fileNameBase: `GSTR-9 9C applicability FY ${financialYear}`,
-      columnWidths: [40, 17, 12, 22, 20, 30, 26, 22, 36, 16, 12, 16, 18, 14, 16, 18, 14, 24, 60, 30,
+      columnWidths: [40, 17, 12, 22, 20, 30, 26, 22, 36, 16, 12, 16, 18, 14, 16, 18, 14, 34, 24, 60, 30,
         12, 18, 8, 14, 14, 12, 14, 14, 12, 14, 14, 12, 10, 36, 18],
       // The GSTR-9 portal status cell carries the row's colour (the worse of 9 and 9C), as on the screen.
       toneColumn: headers.indexOf('GSTR-9 on portal'),
@@ -841,6 +855,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
         { label: 'GSTR-9C not pulled', value: pc.g9c_not_pulled, tone: pc.g9c_not_pulled ? 'warn' : 'good' },
         { label: 'Every return filed', value: `${pc.all_filed} / ${filingRows.length}`, tone: filingRows.length && pc.all_filed === filingRows.length ? 'good' : 'info' },
         { label: 'Overdue (9 + 9C)', value: overdueN, tone: overdueN ? 'bad' : 'good' },
+        { label: 'Filed, working not locked', value: pc.lock_issue, tone: pc.no_lock ? 'bad' : pc.lock_issue ? 'warn' : 'good' },
         { label: 'Portal last read', value: lastRead ? formatPulledAt(lastRead) : 'Never' },
       ],
     };
@@ -1031,7 +1046,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
             {lastRead ? <>Read <span className="font-medium text-foreground">{formatPulledAt(lastRead)}</span></> : 'Never pulled'}
           </span>
         </div>
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
           <SummaryTile
             compact
             icon={Landmark}
@@ -1097,6 +1112,17 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
             tone={filingRows.length && pc.all_filed === filingRows.length ? 'ok' : 'neutral'}
             pressed={isFocus({ portal: 'all_filed' })}
             onClick={() => toggleFocus({ portal: 'all_filed' })}
+          />
+          <SummaryTile
+            compact
+            icon={LockOpen}
+            label="Filed, not locked"
+            value={pc.lock_issue}
+            sub={pc.lock_issue ? `${pc.no_lock} no lock · ${pc.open_after} opened` : 'Every one filed was locked'}
+            tone={pc.no_lock ? 'error' : pc.lock_issue ? 'warn' : 'ok'}
+            pressed={isFocus({ portal: 'lock_issue' })}
+            onClick={() => toggleFocus({ portal: 'lock_issue' })}
+            title="Filed on a day the working was not reviewed and locked, or unlocked since it was filed (FY 2025-26 onwards)"
           />
         </div>
       </section>
@@ -1181,6 +1207,7 @@ export const ApplicabilityRegister: React.FC<{ financialYear: string; onOpen: (c
                 ['GSTR-9 on the portal', [['g9_filed', 'Filed', pc.g9_filed, 'good'], ['g9_pending', 'Pending', pc.g9_pending, 'warn'], ['g9_overdue', 'Overdue', pc.g9_overdue, 'bad'], ['g9_not_pulled', 'Not pulled', pc.g9_not_pulled, 'muted']]],
                 ['GSTR-9C on the portal', [['g9c_filed', 'Filed', pc.g9c_filed, 'good'], ['g9c_pending', 'Pending', pc.g9c_pending, 'warn'], ['g9c_overdue', 'Overdue', pc.g9c_overdue, 'bad'], ['g9c_not_pulled', 'Not pulled', pc.g9c_not_pulled, 'muted']]],
                 ['Together', [['all_filed', 'Every return filed', pc.all_filed, 'good'], ['g9_filed_9c_open', 'GSTR-9 filed, 9C pending', pc.g9_filed_9c_open, 'warn']]],
+                ['Working not locked', [['no_lock', 'Filed without lock', pc.no_lock, 'bad'], ['open_after', 'Open after filing', pc.open_after, 'warn']]],
               ] as Array<[string, Array<[PortalFilter, string, number, FilingTone]>]>).map(([group, chips], gi) => (
                 <React.Fragment key={group}>
                   {gi > 0 && <SelectSeparator />}

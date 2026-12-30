@@ -16,6 +16,7 @@
 //
 // Pure (the read is filedStatusLoad.ts), checked by scripts/verify-annual-filed-status.mjs.
 import type { Applicability } from './applicability';
+import type { LockMark } from './filingLock';
 
 export type AnnualReturnKind = 'GSTR-9' | 'GSTR-9C';
 
@@ -52,11 +53,12 @@ export interface FilingRow {
 
 /** The FY's closing March as the portal names the annual period: '2025-26' → '03/2026'. */
 /**
- * The filed GSTR-9 / 9C, their filed status and filed PDFs are pulled only once the client's
- * working for the year is Reviewed & locked (the firm, 16 Dec 2026). The database refuses the
- * rows too (migration 20261218130000, trigger gst_filed_returns_annual_lock_guard).
+ * The filed GSTR-9 / 9C's figures and PDFs are pulled only once the client's working for the
+ * year is Reviewed & locked (the firm, 16 Dec 2026). The database refuses the rows too (trigger
+ * gst_filed_returns_annual_lock_guard). The filed STATUS is read for an open working as well
+ * (30 Dec 2026, 20261231140000): a return filed without the lock must be seen (§61).
  */
-export const ANNUAL_PULL_NOT_LOCKED = 'Working not reviewed & locked: lock it first, then pull the filed return and status';
+export const ANNUAL_PULL_NOT_LOCKED = 'Working not reviewed & locked: lock it first, then pull the filed return';
 
 export const annualPeriodOf = (financialYear: string): string | null => {
   const y = Number(/^(\d{4})/.exec(financialYear)?.[1]);
@@ -214,12 +216,15 @@ export type PortalReturnBucket = 'filed' | 'pending' | 'not_pulled';
 export type PortalFilter =
   | 'g9_filed' | 'g9_pending' | 'g9_overdue' | 'g9_not_pulled'
   | 'g9c_filed' | 'g9c_pending' | 'g9c_overdue' | 'g9c_not_pulled'
-  | 'all_filed' | 'g9_filed_9c_open';
+  | 'all_filed' | 'g9_filed_9c_open'
+  // Filed while the working was not locked, or open again since (30 Dec 2026, §61); lock_issue is either.
+  | 'lock_issue' | 'no_lock' | 'open_after';
 
 export const PORTAL_FILTER_LABEL: Record<PortalFilter, string> = {
   g9_filed: 'GSTR-9 filed', g9_pending: 'GSTR-9 pending', g9_overdue: 'GSTR-9 overdue', g9_not_pulled: 'GSTR-9 not pulled',
   g9c_filed: 'GSTR-9C filed', g9c_pending: 'GSTR-9C pending', g9c_overdue: 'GSTR-9C overdue', g9c_not_pulled: 'GSTR-9C not pulled',
   all_filed: 'Every return filed', g9_filed_9c_open: 'GSTR-9 filed, 9C pending',
+  lock_issue: 'Filed, working not locked', no_lock: 'Filed without lock', open_after: 'Open after filing',
 };
 
 /** filed / pending (incl. due soon and overdue) / not pulled (incl. pull failed); null when the return is not filed by this client. */
@@ -234,6 +239,9 @@ export interface PortalFilterRow {
   /** The client files the return this year (or the portal shows it filed anyway). */
   files9: boolean;
   files9c: boolean;
+  /** Each return's lock mark (filingLock.ts). */
+  m9?: LockMark | null;
+  m9c?: LockMark | null;
 }
 
 /** Whether a return counts for a client: it files it, or the portal shows it filed anyway. */
@@ -251,6 +259,11 @@ export function portalFiltersOf(r: PortalFilterRow): Set<PortalFilter> {
   if (b9c && r.v9c === 'overdue') out.add('g9c_overdue');
   if (b9 === 'filed' && (b9c === null || b9c === 'filed')) out.add('all_filed');
   if (b9 === 'filed' && b9c !== null && b9c !== 'filed') out.add('g9_filed_9c_open');
+  [r.m9, r.m9c].forEach((m) => {
+    if (!m) return;
+    out.add('lock_issue');
+    out.add(m.mark === 'without_lock' ? 'no_lock' : 'open_after');
+  });
   return out;
 }
 

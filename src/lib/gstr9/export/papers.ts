@@ -12,6 +12,7 @@
 // Only a figure the working takes over unchanged, or totals from, links; a
 // figure typed on the GSTR-9 / 9C step itself, or added up on the form, does not.
 
+import { paperStatus } from '../filingLock';
 import { KIND_META, amountText, effectOutOfDate } from '../remarkEffects';
 import type { RemarkEffect } from '../types';
 import { describeChange, hiddenFromClients, SHEET_LABEL, type ChangeLogEntry } from '../audit';
@@ -2341,7 +2342,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   const lines = docs.justifications?.lines ?? {};
   const printedAt = input.printedAt ?? new Date();
   const forClient = input.audience === 'client';
-  const status = statusText(period, { forClient, sheets: input.sheets });
+  const status = paperStatus(statusText(period, { forClient, sheets: input.sheets }), meta.financialYear, period?.status === 'locked');
   const signoff = toSignoffState(period, { sheets: input.sheets });
   // "Verified by Amit (GST manager) on 14 Oct 2026", or a line to sign on.
   const preparedText = signedText(signoff.prepared) || SIGN_HERE;

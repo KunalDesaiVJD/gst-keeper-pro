@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { currentActorId } from '@/lib/changeLogHeaders';
 import { compareVersions } from '@/lib/extensionVersion';
-import { ANNUAL_PDF_PULL_VERSION, ANNUAL_PULL_NOT_LOCKED, annualPeriodOf } from '@/lib/gstr9/filedStatus';
+import { ANNUAL_PDF_PULL_VERSION, annualPeriodOf } from '@/lib/gstr9/filedStatus';
 import type { AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
 import type { FilingPullRow } from './FilingPullDialog';
 
@@ -14,9 +14,9 @@ type Filings = Map<string, AnnualFilings>;
  * client, or one row's button) and a client's working: the extension's
  * answer, the confirmation dialog (with each client's saved portal login),
  * the start, and re-reading the status every 15 s until every client picked
- * has been tried. One client with extension 0.20.3 or later also downloads
+ * has been tried. One client whose working is locked, with extension 0.20.3 or later also downloads
  * the filed GSTR-9 / 9C PDF (mode annual_pdf_pull, 2 Dec 2026); several
- * clients read the status only (annual_status_pull).
+ * clients, or one whose working is still open, read the status only (annual_status_pull).
  */
 export function useAnnualStatusPull(financialYear: string, filings: Filings, reload: () => void | Promise<void>) {
   const [ext, setExt] = useState<{ ready: boolean; version: string | null }>({ ready: false, version: null });
@@ -94,8 +94,8 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
         const { data, error } = await supabase.from('clients').select('id, gst_user_id, portal_login_issue').in('id', part);
         if (error) throw new Error(error.message);
         (data ?? []).forEach((c) => creds.set(c.id, c));
-        // The filed return and its status are pulled only once the working is Reviewed & locked
-        // (16 Dec 2026; the database refuses the rows too, trigger gst_filed_returns_annual_lock_guard).
+        // The filed PDF is pulled only once the working is Reviewed & locked (16 Dec 2026; the database
+        // refuses it too); the status is read for an open one as well (30 Dec 2026, §61).
         const { data: per, error: perr } = await supabase.from('annual_return_periods').select('client_id, status')
           .eq('financial_year', financialYear).in('client_id', part);
         if (perr) throw new Error(perr.message);
@@ -108,8 +108,8 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
           const c = creds.get(r.id);
           return {
             ...r,
-            blocked: !locked.has(r.id) ? ANNUAL_PULL_NOT_LOCKED
-              : !c?.gst_user_id ? 'No saved GST portal login' : c.portal_login_issue ? 'Portal password refused: fix it in Notices · Settings' : null,
+            locked: locked.has(r.id),
+            blocked: !c?.gst_user_id ? 'No saved GST portal login' : c.portal_login_issue ? 'Portal password refused: fix it in Notices · Settings' : null,
           };
         }),
       });
@@ -124,7 +124,7 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
     setDialog(null);
     const period = annualPeriodOf(financialYear);
     if (!period || !ids.length) return;
-    const pdf = ids.length === 1 && pdfCapable;
+    const pdf = ids.length === 1 && pdfCapable && !!dialog?.rows.find((r) => r.id === ids[0])?.locked;
     setPulling({ ids, since: Date.now(), pdf });
     if (pdf) {
       window.postMessage({ __gstkPullSection: { clientId: ids[0], mode: 'annual_pdf_pull', period_month: period, period_months: [period], actorId: currentActorId() } }, window.location.origin);
@@ -133,7 +133,7 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
     }
     window.postMessage({ __gstkPullSectionAllClients: { mode: 'annual_status_pull', period_month: period, clientIds: ids, actorId: currentActorId() } }, window.location.origin);
     toast.info(`Pulling the GSTR-9 / 9C filed status of ${ids.length === 1 ? 'this client' : `${ids.length} clients`} in a portal tab: type the CAPTCHA at login.`);
-  }, [financialYear, pdfCapable]);
+  }, [financialYear, pdfCapable, dialog]);
 
   return {
     ext,
@@ -143,7 +143,7 @@ export function useAnnualStatusPull(financialYear: string, filings: Filings, rel
       open: !!dialog,
       loading: !!dialog?.loading,
       single: !!dialog?.single,
-      pdfCapable,
+      pdfCapable: pdfCapable && !!dialog?.rows[0]?.locked,
       financialYear,
       rows: dialog?.rows ?? [],
       extReady: ext.ready,

@@ -1,8 +1,9 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, CloudOff, FileText } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, CloudOff, FileText, LockOpen } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { cn } from '@/lib/utils';
 import { dmy, type AnnualPdf, type FilingVerdict, type PortalFiling } from '@/lib/gstr9/filedStatus';
+import { lockMarkDetail, lockMarkLabel, lockMarkTone, type LockMark } from '@/lib/gstr9/filingLock';
 import { docHref } from '@/lib/docLinks';
 import { formatPulledAt } from '@/lib/pullStamp';
 import { safeHref } from '@/lib/safeHref';
@@ -46,13 +47,22 @@ export const FilingStatusCell: React.FC<{ v: FilingVerdict; f: PortalFiling | nu
 };
 
 /** The cell's tooltip: the verdict, then when the portal was last read, then the filed PDF's state. */
-export const filingTitle = (v: FilingVerdict, f: PortalFiling | null, pdf?: AnnualPdf | null): string =>
+export const filingTitle = (v: FilingVerdict, f: PortalFiling | null, pdf?: AnnualPdf | null, mark?: LockMark | null): string =>
   [
     v.detail,
+    mark ? lockMarkDetail(mark) : '',
     f?.pulledAt ? `Portal read ${formatPulledAt(f.pulledAt)} (${f.source})` : '',
     f?.note && f.state !== 'failed' ? f.note : '',
     pdf?.url ? `Filed PDF downloaded ${formatPulledAt(pdf.triedAt)}` : pdf?.note ? `Filed PDF not downloaded: ${pdf.note}` : '',
   ].filter(Boolean).join(' · ');
+
+/** Filed while the working was not locked, or open again since (30 Dec 2026, §61). */
+export const LockMarkBadge: React.FC<{ m: LockMark | null | undefined }> = ({ m }) =>
+  m ? (
+    <Badge variant={lockMarkTone(m) === 'bad' ? 'destructive' : 'warning'} className="gap-1 whitespace-nowrap text-[10px]" title={lockMarkDetail(m)}>
+      <LockOpen className="h-3 w-3" aria-hidden />{lockMarkLabel(m)}
+    </Badge>
+  ) : null;
 
 /** The filed return's PDF a one-client Pull stored (extension 0.20.3), opened through its short link. */
 export const FiledPdfLink: React.FC<{ pdf: AnnualPdf | null | undefined; label: string }> = ({ pdf, label }) =>

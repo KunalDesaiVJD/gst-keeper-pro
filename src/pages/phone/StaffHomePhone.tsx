@@ -6,14 +6,14 @@
 // comes from the portal pull, which is desktop only.
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BellRing, Building2, CheckCheck, FileWarning, Globe2, UserPlus } from 'lucide-react';
+import { BellRing, Building2, CheckCheck, FileWarning, Globe2, LockOpen, UserPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { APPROVAL_TABLES } from '@/lib/live/approvalTables';
 import { useLiveChanges } from '@/lib/live/useLive';
 import { ChipRow, DeskOnlyNote, KpiTile, ListGroup, ListRow, PhonePage, SkeletonList } from '@/components/phone';
 import { periodLabel } from '@/components/phone/shell/ClientPeriodSheet';
 import { countToDecide, loadApprovalInbox } from '@/lib/approvals';
-import { loadAdminAlerts, type AdminAlert } from '@/lib/authSession';
+import { annualAlertPath, loadAdminAlerts, type AdminAlert } from '@/lib/authSession';
 import { cn } from '@/lib/utils';
 
 export interface PhoneReturnRow { returnType: string; totalClients: number; pending: number; filed: number }
@@ -97,9 +97,9 @@ export const StaffHomePhone: React.FC<{
           ) : null}
           {showAlerts ? alerts.slice(0, 4).map((a) => (
             <ListRow key={a.id}
-              to={a.kind === 'new_client' && a.client_id ? `/edit-client/${a.client_id}` : a.kind === 'new_user' ? '/user-control' : '/user-control?tab=security'}
-              leading={icon(a.kind === 'new_client' ? <Building2 /> : a.kind === 'new_user' ? <UserPlus /> : <Globe2 />,
-                a.kind === 'many_ips' ? 'bg-warning/15 text-foreground' : undefined)}
+              to={a.kind === 'new_client' && a.client_id ? `/edit-client/${a.client_id}` : a.kind === 'new_user' ? '/user-control' : a.kind === 'annual_lock' ? annualAlertPath(a) : '/user-control?tab=security'}
+              leading={icon(a.kind === 'new_client' ? <Building2 /> : a.kind === 'new_user' ? <UserPlus /> : a.kind === 'annual_lock' ? <LockOpen /> : <Globe2 />,
+                a.kind === 'annual_lock' ? 'bg-destructive/10 text-destructive' : a.kind === 'many_ips' ? 'bg-warning/15 text-foreground' : undefined)}
               title={a.title} sub={a.detail ?? new Date(a.at).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} />
           )) : null}
           {showAlerts && alerts.length > 4 ? (

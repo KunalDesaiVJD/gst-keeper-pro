@@ -33,6 +33,7 @@ import { useSelfCheck } from '../selfcheck/useSelfCheck';
 import { useGoFigure } from '../figure/FigLink';
 import { diffTarget } from '../figure/targetsFinish';
 import { fmtWhen, REVIEW_TAB_PARAM, rupees, rupeesShort, stepMeta, sumTax } from './steps';
+import { FilingExceptionRow } from './FilingExceptionRow';
 import { useIdentityConfirm } from '@/components/auth/IdentityConfirm';
 
 const SHOW_BLOCKERS = 6;
@@ -324,6 +325,8 @@ export const LockPanel: React.FC = () => {
       <div className="rounded-md border px-3 py-2.5">
         <SignoffRail state={s} meId={me.id} forClient={!isStaff} renderChip={renderChip} renderActions={renderActions} renderExtra={renderExtra} />
       </div>
+
+      {isStaff && <FilingExceptionRow />}
 
       {isStaff && s.stage !== 'locked' && (cur === 'verify' || cur === 'review') && (
         blockers.length > 0 ? (
