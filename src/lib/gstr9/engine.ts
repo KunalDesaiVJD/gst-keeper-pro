@@ -70,7 +70,9 @@ import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
-import { GSTR9C_LINKED_REASONS, reasonsDiffer } from './linkedReasons';
+import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from './linkedReasons';
+import { blanksWhy } from './remarkBlanks';
+import { shareRemarks, sharedTableText, type SharedRemark } from './sharedRemarks';
 
 // ---------------------------------------------------------------------------
 // Arithmetic helpers
@@ -298,6 +300,10 @@ export interface DiffLine {
   untiedWhy?: string;
   /** Closed as "Paid through DRC-03" and answered by the next FY's GSTR-3B 3.1(d) set-off, no DRC-03 (RCM, 24 Dec 2026). */
   paidIn3b?: boolean;
+  /** The remark written on another line for the same money (sharedRemarks.ts, 30 Dec 2026, docs §55). Only while this line has none of its own. */
+  shared?: SharedRemark;
+  /** The remark still holds a blank ("[ARN]"), so it closes nothing (remarkBlanks.ts, docs §56): what to fill. */
+  blanks?: string;
 }
 
 export interface SalesRowCalc {
@@ -698,6 +704,8 @@ export interface Workings {
     itc12: { on: boolean; from: { B: 'filed' | 'working'; C: 'filed' | 'working' }; autoReason: string | null; /** What 12C nets, when Table 12 holds something and 12C is not typed. */ net12C: string | null; reclaimIn13: Tax | null };
     /** Table 13 as filed: the working's own reason for 12B, then the typed text. */
     t13Reasons: string;
+    /** What each reasons table (6, 8, 10, 13, 15) left blank reads from the same difference elsewhere (docs §55); '' = nothing. */
+    sharedReasons: Record<Gstr9cReasonField, string>;
     t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax };
     /** The computed value of every "computed unless typed" 9C cell, whether or not it is overridden. */
     defaults: {
@@ -2174,8 +2182,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           .filter((l) => !fully.includes(l) && Math.max(maxAbs(l.diff), hasTaxable ? Math.abs(l.diff.t) : 0) > tol + 1e-9)
           .map((l) => ({ label: l.label, diff: opts.itcFlip ? negV(l.diff) : l.diff }));
       }
+      const blanksB = blanksWhy(textB);
       const problemWith = (residual: ValTax) => (differs(residual)
-        ? bvpProblem({
+        ? blanksB ?? bvpProblem({
           yearAsks: yearAsks && opts.optional,
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
@@ -2214,6 +2223,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         justification: jb, stale: autoOffset ? false : staleB,
         open,
         ...(optional ? { optional } : {}),
+        ...(blanksB && differs(residual) ? { blanks: blanksB } : {}),
         bvp: {
           problem: autoOffset || (optional && !needs) ? null : problem, residual,
           covered: (kids.length > 0 || !!opts.residual || !!askedOn) && mag > tol + 1e-9 && !needs,
@@ -2243,6 +2253,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
     const remarkDiffers = requiresReason && opts.remark && !ctx.no9c && !bvpLegacy && hasText && reasonsDiffer(j!.text, opts.remark.text)
       ? `${GSTR9C_LINKED_REASONS[key]?.line ?? 'Line'} and Table ${opts.remark.table}` : undefined;
+    const blanks = requiresReason ? blanksWhy(j?.text) ?? (ctx.no9c ? null : blanksWhy(opts.remark?.text)) : null;
     diffs.push({
       key, step, label, a, b, diff,
       direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
@@ -2251,7 +2262,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       ...(opts.explained ? { explained: opts.explained } : {}),
       ...(remarkMissing ? { remarkMissing } : {}),
       ...(remarkDiffers ? { remarkDiffers } : {}),
-      open: requiresReason && (!hasText || stale || !!remarkMissing || !!remarkDiffers || (!!opts.sayWhy && !saysWhy(j?.text))),
+      ...(blanks ? { blanks } : {}),
+      open: requiresReason && (!hasText || stale || !!blanks || !!remarkMissing || !!remarkDiffers || (!!opts.sayWhy && !saysWhy(j?.text))),
     });
   };
 
@@ -2738,6 +2750,26 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 
+  // One remark for one difference (30 Dec 2026, docs §55): a line with none reads the one written where the same money
+  // shows. Before the DRC-03 lines are taken, which read a line's own reason only, so nothing is paid twice.
+  // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
+  if (!bvpLegacy) shareRemarks(diffs, {
+    tolerance: tol,
+    tableText: (key) => { const f = GSTR9C_LINKED_REASONS[key]?.field; return f ? C[f] ?? '' : ''; },
+    check: (d, j) => {
+      const flip = /^dti\./.test(d.key);
+      const read = (v: ValTax) => (flip ? negV(v) : v);
+      return bvpProblem({
+        key: d.key, disposition: j.disposition, split: j.split, text: j.text, diff: read(d.bvp!.residual), hasTax: d.hasTax, hasTaxable: d.hasTaxable, tol,
+        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[d.key], prev6a1: prev6a1ByKey[d.key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[d.key],
+        ...(d.key === 'dti.year' ? { prev6a1Year } : {}),
+        ...sideRule, ...(!ctx.reasonSideLegacy && d.key === 'itc.books' ? { reasonSide: { t12Months } } : {}),
+        ...(itcStop && d.key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
+        yearDiff: null,
+      });
+    },
+  });
+
   // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03.
   // Each line's tax is the part owed, per head (drc03Owed, 18 Dec 2026): a head running the other way (output
   // paid above the books, ITC claimed below them, a payment under the wrong head) is never tax due. Workings
@@ -2972,7 +3004,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         net12C: C.t12C === null || C.t12C === undefined ? net12CText(next12C.t13, next12C.t12) : null,
         reclaimIn13: itc12On ? reclaimIn13(c12Left, next12C.t13, suspendedNet, tol) : null,
       },
-      t13Reasons: table13Text(c13Auto, C.t13Reasons),
+      t13Reasons: table13Text(c13Auto, C.t13Reasons?.trim() ? C.t13Reasons : sharedTableText(diffs, 'gstr9c.12F')),
+      sharedReasons: Object.fromEntries(Object.entries(GSTR9C_LINKED_REASONS).map(([k, l]) => [l.field, sharedTableText(diffs, k)])) as Record<Gstr9cReasonField, string>,
       t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },
       g9Tie: {
         turnover: t5QDefault, paid: c9QDefault, taxable: t7Default.F, itc: c12E,
@@ -3037,6 +3070,7 @@ export function signoffBlockers(w: Pick<Workings, 'diffs' | 'ctx'>): DiffLine[] 
 export function untiedReason(d: DiffLine): string {
   if (d.key === 'pay.balance') return 'Record the DRC-03 or the GSTR-3B effect on Payables.';
   if (!d.open) return d.untiedWhy ?? 'Not set off in Payables.';
+  if (d.blanks) return d.blanks;
   if (d.stale) return 'The figures moved since the reason was given: check it again.';
   return d.bvp?.problem ?? d.mustTie ?? 'It needs a reason.';
 }
@@ -3046,7 +3080,10 @@ export type DiffStatusKind = 'recheck' | 'open' | 'justified' | 'matched' | 'inf
 /** The one definition of a difference line's status, shared by the screen and the exports. */
 export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKind; label: string } {
   const text = d.justification?.text?.trim() ?? '';
+  // The remark of the same money elsewhere: the line is explained, and says so. A line others already closed keeps its own words.
+  if (d.shared?.closes && !d.open && !d.bvp?.covered && !d.bvp?.askedOn) return { kind: 'justified', label: 'Same remark' };
   const mag = Math.max(d.hasTax ? maxAbs(d.diff) : 0, d.hasTaxable ? Math.abs(d.diff.t) : 0);
+  if (d.blanks && d.open) return { kind: 'open', label: 'Fill the blanks' };
   if (d.stale && !(d.optional && !d.open) && !d.bvp?.covered) return { kind: 'recheck', label: 'Re-check' };
   if (!d.open && d.mustTie === G9_PROVISIONAL_NOTE) return { kind: 'info', label: 'Provisional · GSTR-9 not filed' };
   if (d.open && d.mustTie) {

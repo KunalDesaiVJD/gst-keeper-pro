@@ -32,7 +32,7 @@ const StatusStrip: React.FC = () => {
     st.locked && `Locked ${displayName(st.locked.name)} ${day(st.locked.at)}`,
   ].filter(Boolean).join(' · ');
   const next = isStaff ? nextSentence(st) : null;
-  const justified = w.diffs.filter((d) => d.justification?.text?.trim()).length;
+  const justified = w.diffs.filter((d) => d.justification?.text?.trim() || d.shared?.closes).length;
   const sep = <span aria-hidden className="text-muted-foreground/60">·</span>;
 
   return (

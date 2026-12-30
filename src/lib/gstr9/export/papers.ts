@@ -47,7 +47,9 @@ import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalI
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
-import { splitWords } from '../bvpRule';
+import { isYearTotalLine, splitWords } from '../bvpRule';
+import { GSTR9C_LINKED_REASONS } from '../linkedReasons';
+import { sharedFrom, sharedText } from '../sharedRemarks';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
   gatherRemarks, remarksForCell, rulesSummary, systemVariances, varianceByCode, varianceDigest, varianceTitle,
@@ -1585,7 +1587,8 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, j?.text?.trim(), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : ''].filter(Boolean).join(' '),
+      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, j?.text?.trim(), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
+        !j?.text?.trim() && !d.bvp?.said && d.shared ? `${sharedText(d.shared)} (${d.shared.partial ? 'part of the difference, ' : ''}entered on ${sharedFrom(d.shared)})` : ''].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
@@ -2001,8 +2004,12 @@ function gstr9c(c: Ctx): WorkingPaper {
   const reasons = (code: string, title: string, text: string | undefined, diffKey: string) => {
     p.h3(title, code);
     const r = p.table([], { plain: true });
-    r.data('', { v: text?.trim() || '—', span: 7 });
-    const j = just(diffKey);
+    const typed = text?.trim() ?? '';
+    const field = GSTR9C_LINKED_REASONS[diffKey]?.field;
+    const shared = field ? W.sharedReasons[field] : '';
+    r.data('', { v: typed || shared || '—', span: 7 });
+    // The table read from elsewhere is that remark already.
+    const j = shared && (!typed || typed.includes(shared)) ? '' : just(diffKey);
     if (j && !(text ?? '').includes(j)) r.data('', { v: `Justification recorded on the difference line: ${j}`, span: 7, italic: true, muted: true });
   };
 
@@ -2356,7 +2363,9 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     // A line explained on another (7J vs books on Duties & Taxes, §41) carries that reason.
     just: (key) => {
       const d = w.diffs.find((x) => x.key === key);
-      return [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, lines[key]?.text?.trim()].filter(Boolean).join(' ');
+      const own = [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, lines[key]?.text?.trim()].filter(Boolean).join(' ');
+      // The remark of the same money elsewhere (§55). A year's total its months explain says so instead (justYear).
+      return own || !d?.shared || (d.bvp?.covered && isYearTotalLine(key)) ? own : `${sharedText(d.shared)}${d.shared.partial ? ' (part of the difference)' : ''}`;
     },
     period,
     signoff,

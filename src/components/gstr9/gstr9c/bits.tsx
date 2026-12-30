@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { Link2, MessageSquareText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -6,8 +6,11 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { totalTax } from '@/lib/gstr9/engine';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
+import { twinLines } from '@/lib/gstr9/sharedRemarks';
+import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { fmtMoney } from '../grid/money';
+import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
 import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
 import { JustifyControl, useDiffLine } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
@@ -23,13 +26,13 @@ type ReasonField = Gstr9cReasonField;
  * that says two different things is shown side by side until one is kept.
  */
 export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: string; diffKey?: string }> = ({ field, code, title, diffKey }) => {
-  const { docs, update, justify, canEditReasons, frozen } = useWorkspace();
+  const { docs, update, justify, canEditReasons, frozen, workings } = useWorkspace();
   const readOnly = !canEditReasons;
   const d = useDiffLine(diffKey ?? '');
   const value = docs.gstr9c[field] ?? '';
   /** 12F: the working's own reason for 12B (c9Itc12.ts); with nothing left to explain there is nothing to type. */
   const auto = d?.explained?.text ?? '';
-  const autoOnly = !!d?.explained && !d.requiresReason;
+  const autoOnly = !!d?.explained && !d.requiresReason && !d.shared;
   const just = d?.justification?.text ?? '';
   const line = (diffKey && GSTR9C_LINKED_REASONS[diffKey]?.line) || 'the difference line';
   const differ = !!d && reasonsDiffer(just, value);
@@ -40,9 +43,14 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
   const required = !!d?.remarkMissing;
   const id = `gstr9c-${field}`;
   const keep = (text: string) => { if (d) justify(d.key, text, d.diff); };
+  /** Its own words are being typed over the ones read from elsewhere: the box stays while it is empty. */
+  const [writing, setWriting] = useState(false);
+  const shared = !!d?.shared && !value.trim() && !just.trim() && !writing;
+  /** Each letter is saved, so the lines that carry the same words are the ones of when typing began. */
+  const twins = useRef<string[]>([]);
   const write = (v: string) => {
     // Clearing the table never clears a justification whose effect was applied (undo the effect first).
-    if (d && !(effectApplied && !v.trim())) justify(d.key, v, d.diff);
+    if (d && !(effectApplied && !v.trim())) justify(d.key, v, d.diff, undefined, undefined, { twins: twins.current });
     else update('gstr9c', (doc) => ({ ...doc, [field]: v }));
   };
   return (
@@ -98,6 +106,11 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
             </div>
           )}
         </div>
+      ) : shared ? (
+        <div className="space-y-1.5">
+          <SharedRemarkCard line={d!} />
+          {!readOnly && <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setWriting(true)}>Write a different remark here</button>}
+        </div>
       ) : autoOnly && !value.trim() ? null : (
         <Textarea
           {...PERSON_ONLY}
@@ -110,10 +123,13 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           disabled={readOnly}
           placeholder={readOnly ? '' : auto ? 'Reason for the rest of 12F, as it should read in the filed GSTR-9C' : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
           onChange={(e) => write(e.target.value)}
+          onFocus={() => { twins.current = d ? twinLines(workings.diffs, d.key, workings.tolerance, false).map((x) => x.key) : []; }}
+          onBlur={() => { if (!value.trim()) setWriting(false); }}
         />
       )}
       {/* Reads the text only: what is typed goes to the filed GSTR-9C exactly as it stands. */}
       {d && !differ && <RemarkTallyNote line={d} remark={value} />}
+      {blanksWhy(value) && <p role="status" className="text-[11px] leading-snug text-destructive-strong">{blanksWhy(value)}</p>}
       {required && (
         <p id={`${id}-req`} className="text-[11px] leading-snug text-destructive-strong">
           Required: there is a difference in this table, so give its reasons here. The working cannot be marked prepared until they are typed.

@@ -986,6 +986,8 @@ export interface Justification {
   at: string;
   /** The effect read from the remark (suggested, applied or dismissed). Optional: older reasons have none. */
   effect?: RemarkEffect;
+  /** Saved word for word as the assistant's ready remark: never read into GSTR-9C (docs §52, §55). */
+  ready?: true;
 }
 
 export interface JustificationsDoc {
