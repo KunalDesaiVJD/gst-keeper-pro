@@ -37,6 +37,8 @@ export const STEP_META: StepMeta[] = [
   { key: 'notice', n: 11, label: 'Notice format', phase: 'Returns' },
   { key: 'review', n: 12, label: 'Review & lock', phase: 'Finish' },
   { key: 'payables', n: 13, label: 'Payables & set-off', phase: 'Finish' },
+  // Suggestions only (docs §58): never counted in a difference count, a gate or the step checklist.
+  { key: 'help', n: 14, label: 'Help', phase: 'Finish' },
 ];
 
 /**
@@ -351,6 +353,7 @@ export function stepStatuses(docs: AnnualReturnDocs, w: Workings, period: Annual
   }
 
   base.overview = { state: 'done', detail: '' };
+  base.help = { state: 'nil', label: 'Suggestions', detail: 'What looks wrong on any step, and how to correct it' };
 
   if (w.ctx.no9c) base.gstr9c = { state: 'nil', label: 'Not enabled', detail: '' };
 

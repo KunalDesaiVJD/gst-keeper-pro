@@ -24,7 +24,7 @@ export const StepChecklist: React.FC = () => {
   const { docs, workings, period } = useWorkspace();
   const go = useGoToStep();
   const statuses = useMemo(() => stepStatuses(docs, workings, period), [docs, workings, period]);
-  const work = STEP_META.filter((s) => s.key !== 'overview' && s.key !== 'review' && !stepOff(s.key, workings.ctx.no9c));
+  const work = STEP_META.filter((s) => s.key !== 'overview' && s.key !== 'review' && s.key !== 'help' && !stepOff(s.key, workings.ctx.no9c));
   const complete = work.filter((s) => ['done', 'nil'].includes(statuses[s.key].state)).length;
 
   return (

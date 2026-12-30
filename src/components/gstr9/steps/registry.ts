@@ -13,6 +13,7 @@ import Gstr9FormStep from './Gstr9FormStep';
 import Gstr9cStep from './Gstr9cStep';
 import NoticeStep from './NoticeStep';
 import ReviewStep from './ReviewStep';
+import HelpStep from './HelpStep';
 import PayablesStep from './PayablesStep';
 
 export interface StepDef {
@@ -61,6 +62,8 @@ export const STEPS: StepDef[] = [
     intro: 'Every difference in one list, the revision history, and sign-off: prepared, verified by a second person, then reviewed and locked by a GST manager or the Firm Admin.' },
   { key: 'payables', short: 'Payables', label: 'Payables & set-off', phase: 'Finish', excel: 'ANNEXURE-3 · DRC-03', component: PayablesStep,
     intro: 'What is left payable, output-wise and input-wise, and how each part is set off — only by a DRC-03 in the system or a GSTR-3B effect with its copy.' },
+  { key: 'help', short: 'Help', label: 'Help', phase: 'Finish', excel: '—', component: HelpStep,
+    intro: 'Everything that looks wrongly entered on any step, with a button that corrects it there. Suggestions only: nothing here stops the sign-off, the lock or the filing.' },
 ];
 
 export const stepByKey = (key: string | null | undefined): StepDef => STEPS.find((s) => s.key === key) ?? STEPS[0];

@@ -52,6 +52,7 @@ import { RECORD_WRITEOFF_TOOL, parseWriteOffRequest, validateWriteOff, writeOffS
 import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSystemPrompt, varianceUserText, type VarianceAnswer } from './varianceSummary.ts';
 import { caseSystemPrompt, caseUserText, parseCaseRequest, RECORD_CASE_TOOL, validateCase, type CaseAnswer } from './diffTable.ts';
 import { askOnce, CLAIM_MS, claimKey, OLD_PAGE, sha256, triggerOf, type AnnualAnswer, type AnnualStore } from './annualGate.ts';
+import { helpSystemPrompt, helpUserText, parseHelpRequest, parseMark, RECORD_HELP_TOOL, validateHelp, withMark, type HelpAnswer } from './helpReview.ts';
 import { entitySystemPrompt, entityUserText, parseEntityRequest, RECORD_ENTITY_TOOL, validateEntity, type EntityReading } from './rule86bEntity.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -309,7 +310,7 @@ function compactHistory(msgs: Msg[]): Msg[] {
 interface Gate { session: Session; actorId: string; role: string; who: { name: string; role: string }; settings: { enabled?: boolean; allow_fill?: boolean } | null }
 
 /** A live staff session (never an actorId from the body), and the assistant switched on. */
-async function staffGate(sb: SupabaseClient, req: Request, body: Record<string, unknown>): Promise<Gate | Response> {
+async function staffGate(sb: SupabaseClient, req: Request, body: Record<string, unknown>, needsAi = true): Promise<Gate | Response> {
   let session: Session;
   try {
     session = await requireSession(req, body, { staff: true, forbidden: 'The GST Assistant is for the firm’s staff.' });
@@ -323,7 +324,7 @@ async function staffGate(sb: SupabaseClient, req: Request, body: Record<string, 
   const who = { name: (prof?.first_name as string) || session.name || 'staff member', role };
 
   const { data: settings } = await sb.from('assistant_settings').select('enabled, allow_fill').eq('id', true).maybeSingle();
-  if (settings && !settings.enabled) return json(200, { ok: false, error: 'The GST Assistant is switched off (Settings → AI Assistant).' });
+  if (needsAi && settings && !settings.enabled) return json(200, { ok: false, error: 'The GST Assistant is switched off (Settings → AI Assistant).' });
   return { session, actorId, role, who, settings: settings ?? null };
 }
 
@@ -502,6 +503,42 @@ async function itcCaseMode(sb: SupabaseClient, body: Record<string, unknown>, ga
   return json(200, { ok: true, answer: r.value, digest: parsed.digest, at: r.at, by: r.by });
 }
 
+// ── Mode 'help_review': one review of every tab, asked for on 14 Help (helpReview.ts).
+async function helpReviewMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const parsed = parseHelpRequest(body);
+  if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
+  const blocked = await optedOut(sb);
+  if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: its figures are not sent to the assistant.' });
+  const r = await annualAsk<HelpAnswer>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: 'help', digest: parsed.digest }, {
+    system: helpSystemPrompt(parsed.financialYear), tool: RECORD_HELP_TOOL, user: helpUserText(parsed), validate: (i) => validateHelp(i, parsed), what: 'a review',
+  });
+  if ('error' in r) return json(200, { ok: false, error: `The assistant could not review the working: ${r.error}` });
+  return json(200, { ok: true, answer: r.value, digest: parsed.digest, at: r.at, by: r.by });
+}
+
+/** Mode 'help_mark': a finding set aside as not a mistake, with the reason, or put back. No AI. */
+async function helpMarkMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const m = parseMark(body);
+  if ('error' in m) return json(200, { ok: false, error: m.error });
+  if (!(await clientInScope(gate.session, m.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
+  const key = { client_id: m.clientId, financial_year: m.financialYear, table_key: 'help_marks' };
+  for (let i = 0; i < 4; i += 1) {
+    const { data: was, error: e1 } = await sb.from('annual_return_ai_tables').select('answer, prepared_at').match(key).maybeSingle();
+    if (e1) return json(200, { ok: false, error: `It could not be saved: ${e1.message}` });
+    const at = new Date().toISOString();
+    const marks = withMark(was?.answer, m, gate.who.name, at);
+    const row = { digest: 'marks', answer: { marks }, model: null, prepared_by: gate.actorId, prepared_by_name: gate.who.name, prepared_at: at };
+    // Only over what was read: another person's mark made meanwhile is read again, never lost.
+    const { data, error } = was
+      ? await sb.from('annual_return_ai_tables').update(row).match(key).eq('prepared_at', was.prepared_at).select('digest')
+      : await sb.from('annual_return_ai_tables').insert({ ...key, ...row }).select('digest');
+    if (!error && data?.length) return json(200, { ok: true, marks });
+    if (error && error.code !== '23505') return json(200, { ok: false, error: `It could not be saved: ${error.message}` });
+  }
+  return json(200, { ok: false, error: 'Someone else is changing this list. Try again.' });
+}
+
 // ── Mode 'rule86b_entity' (18 Dec 2026): whether the client is a Government Department, PSU, local authority or
 // statutory body (rule 86B first proviso (e)), from its own record (rule86bEntity.ts). The app keeps the reading
 // on the working and shows its reason; the name is read here, never taken from the request.
@@ -533,12 +570,15 @@ Deno.serve(async (req) => {
   try { body = await req.json(); } catch { return json(400, { ok: false, error: 'The request was not JSON.' }); }
 
   const sb = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
-  const gate = await staffGate(sb, req, body);
+  // "Not a mistake" on 14 Help calls no AI, so it works with the assistant switched off too.
+  const gate = await staffGate(sb, req, body, body.mode !== 'help_mark');
   if (gate instanceof Response) return gate;
   const { actorId, role, who, settings } = gate;
   if (body.mode === 'remark_effect') return remarkEffectMode(sb, body, gate);
   if (body.mode === 'variance_summary') return varianceSummaryMode(sb, body, gate);
   if (body.mode === 'itc_case') return itcCaseMode(sb, body, gate);
+  if (body.mode === 'help_review') return helpReviewMode(sb, body, gate);
+  if (body.mode === 'help_mark') return helpMarkMode(sb, body, gate);
   if (body.mode === 'rule86b_entity') return rule86bEntityMode(sb, body, gate);
   if (body.mode === 'writeoff_effect') return writeOffEffectMode(sb, body, gate);
   const allowFill = settings?.allow_fill !== false;

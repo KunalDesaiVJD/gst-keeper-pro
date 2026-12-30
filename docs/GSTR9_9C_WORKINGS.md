@@ -2455,3 +2455,32 @@ but the effect should be correct & remarks should be correct". This replaces the
   a remark without an answer, or was made on other versions of the sheets (so the home's Mark prepared cannot pass it by).
 
 Checks: `node scripts/verify-gstr9-itc-case.mjs`, `node scripts/verify-annual-ai-gate.mjs`, `supabase/tests/full_schema/test_94b_annual_itc_remarks.sql`.
+
+## 58. Step 14, Help (Kunal, 30 Dec 2026)
+
+Kunal: "i need help(14) tab ... it would show everything which is wrongly entered in any tab of gstr-9/9c and on clicking
+recommended button as suggested by AI, it would change automatically in relevant section", and "this will not prevent in terms of
+filing or locking any data. But suggestions would be displayed."
+
+- **The list is the app's own** (`src/lib/gstr9/help.ts`), worked out again on every change, with no AI call: open and untied
+  difference lines, remarks with blanks, whose figures do not tally, or whose effect is not in the table they mean, Table 17,
+  Table 14, Table 15, a reversal taken twice, negative Tables 12 / 13, Payables not carried, and ledgers with the wrong rate,
+  head, category or a double entry. Three levels: Open difference, Wrong entry, Please check.
+- **A remark is never listed only because its proof is missing** (Kunal: "need proof remarks is not needed but the effect should
+  be correct & remarks should be correct").
+- **Kept out as ordinary** (found on real workings, read only): a ledger of both inter-state and within-State supplies, a mixed or
+  rounded rate, less than ₹100 of tax, and the same figures month after month where the GSTR-3B agrees.
+- **A correction is data** (`HelpFix`): which field gets which value, every amount from the working or the portal. Pressing it shows
+  old and new, what it closes and opens and which main figures move; it is saved only on **Make this change**, one at a time,
+  through the same save, duties and locks as typing, in the revision history under the presser. Undo while nobody has changed it since.
+  There is no "correct all".
+- **Check with AI** is a button (§54, key `help`): one review of all steps, kept for everyone. It ranks the findings, says the
+  cause, picks among the corrections and reasons the app itself found to hold, writes a ready GSTR-9 remark, and names what the
+  checks do not see. Its own correction can only move a ledger to another category, nature, section or head. It gives no amount,
+  hides no finding, and writes no GSTR-9C remark: those say "a person writes it".
+- Each part of an answer stands while what it was said about is unchanged, so one correction does not make the rest stale.
+- **Not a mistake** (with a reason, not on an open difference) sets a finding aside until its figures change. Kept in
+  `annual_return_ai_tables`, key `help_marks`, no AI call.
+- **It holds nothing up**: Mark prepared, Verify, Review & lock, the JSON and the open counts never read it. Staff only.
+
+Checks: `node scripts/verify-gstr9-help.mjs`, `deno test supabase/functions/gst-assistant/test/helpReview.test.ts`.

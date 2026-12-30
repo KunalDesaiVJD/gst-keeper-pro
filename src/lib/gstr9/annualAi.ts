@@ -6,14 +6,22 @@ import { supabase } from '@/integrations/supabase/client';
 import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
 import { sessionsEndedAt } from '@/lib/assistant/api';
 
-export type AnnualAiMode = 'itc_case' | 'remark_effect' | 'variance_summary' | 'writeoff_effect' | 'rule86b_entity';
+export type AnnualAiMode = 'itc_case' | 'remark_effect' | 'variance_summary' | 'writeoff_effect' | 'rule86b_entity' | 'help_review';
 /** What started it. `again`: the person asks afresh although nothing changed. */
 export type AnnualAiStart = { trigger: 'button'; again?: boolean } | { trigger: 'prepared' };
 
 export async function askAnnualAi<T extends object>(mode: AnnualAiMode, start: AnnualAiStart, body: Record<string, unknown>):
 Promise<{ ok: true; data: Partial<T> } | { ok: false; error: string }> {
+  return await send<T>({ ...body, mode, ...start });
+}
+
+/** Set a finding of 14 Help aside as not a mistake, or put it back (`reason` null). The function calls no AI for it (§58). */
+export const markAnnualHelp = <T extends object>(body: { clientId: string; financialYear: string; id: string; sig: string; reason: string | null }) =>
+  send<T>({ ...body, mode: 'help_mark' });
+
+async function send<T extends object>(body: Record<string, unknown>): Promise<{ ok: true; data: Partial<T> } | { ok: false; error: string }> {
   const { data, error } = await supabase.functions.invoke('gst-assistant', {
-    body: { actorId: currentActorId(), sessionToken: currentSessionToken(), sessionsEndedAt: sessionsEndedAt(), ...body, mode, ...start },
+    body: { actorId: currentActorId(), sessionToken: currentSessionToken(), sessionsEndedAt: sessionsEndedAt(), ...body },
   });
   if (error) {
     let msg = error.message;
