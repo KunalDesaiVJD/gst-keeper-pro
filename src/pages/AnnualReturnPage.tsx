@@ -1,3 +1,4 @@
+import { HelpProvider, useHelp } from '@/components/gstr9/help/HelpProvider';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, CalendarRange, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText } from 'lucide-react';
@@ -154,7 +155,7 @@ const AnnualReturnPage: React.FC = () => {
     }
     return (
       <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
-        <AnnualWorkingPhone backTo={isStaff ? `/annual-return?fy=${financialYear}` : undefined} />
+        <HelpProvider><AnnualWorkingPhone backTo={isStaff ? `/annual-return?fy=${financialYear}` : undefined} /></HelpProvider>
       </WorkspaceProvider>
     );
   }
@@ -216,7 +217,7 @@ const AnnualReturnPage: React.FC = () => {
         </Card>
       ) : (
         <WorkspaceProvider key={`${client.id}|${financialYear}`} client={client} financialYear={financialYear}>
-          <Workspace pickers={<>{clientPicker}{fyPicker}</>} />
+          <HelpProvider><Workspace pickers={<>{clientPicker}{fyPicker}</>} /></HelpProvider>
         </WorkspaceProvider>
       )}
     </div>
@@ -289,7 +290,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
   const step = stepByKey(closed ? 'gstr9' : asked);
   const idx = STEPS.findIndex((s) => s.key === step.key);
   const back = STEPS.slice(0, idx).reverse().find((s) => !stepOff(s.key, no9c));
-  const ahead = STEPS.slice(idx + 1).find((s) => !stepOff(s.key, no9c));
+  const ahead = STEPS.slice(idx + 1).find((s) => !stepOff(s.key, no9c) && (s.key !== 'help' || isStaff));
   const go = (key: string) => {
     const next = new URLSearchParams(params);
     next.set('step', key);
@@ -360,9 +361,9 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <h2 className="font-heading text-lg font-bold leading-tight">{idx}. {step.label}</h2>
         <p className="min-w-[14rem] flex-1 text-xs leading-snug text-muted-foreground sm:min-w-[26rem]">
-          {(no9c && step.introNo9c) || step.intro} <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
+          {(no9c && step.introNo9c) || step.intro} {step.excel !== '—' && <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>}
         </p>
-        {step.key !== 'overview' && step.key !== 'review' && (
+        {step.key !== 'overview' && step.key !== 'review' && step.key !== 'help' && (
           <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
         )}
       </div>
@@ -411,6 +412,8 @@ const StepBar: React.FC<{
   no9c?: boolean;
   phases: readonly ('Collect' | 'Reconcile' | 'Returns' | 'Finish')[];
 }> = ({ active, onGo, stepOpen, no9c, phases }) => {
+  const { isStaff } = useWorkspace();
+  const help = useHelp();
   return (
     <nav aria-label="Annual return steps" className="min-w-0 flex-1">
       {/* Wraps onto a second row when the screen is narrow, so every step stays in sight. */}
@@ -419,8 +422,9 @@ const StepBar: React.FC<{
           // `contents`: chips wrap one by one; a thin rule marks where a phase starts.
           <div key={phase} role="group" aria-label={phase} className="contents">
             {pi > 0 && <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-border" />}
-            {STEPS.filter((s) => s.phase === phase).map((s) => {
+            {STEPS.filter((s) => s.phase === phase && (s.key !== 'help' || isStaff)).map((s) => {
               const n = STEPS.indexOf(s);
+              const hints = s.key === 'help' ? help?.items.length ?? 0 : 0;
               const open = s.key === 'overview' ? 0 : stepOpen[s.key] ?? 0;
               const on = s.key === active;
               if (stepOff(s.key, no9c)) {
@@ -432,7 +436,7 @@ const StepBar: React.FC<{
                     aria-disabled="true"
                     aria-label={`${n}. ${s.label}: ${NO_9C_LABEL}`}
                     title={NO_9C_TITLE}
-                    className="flex h-8 shrink-0 cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] text-muted-foreground"
+                    className="flex h-8 shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-md px-1 text-[13px] text-muted-foreground"
                   >
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1 text-[11px] font-semibold opacity-60">{n}</span>
                     {NO_9C_LABEL}
@@ -445,9 +449,9 @@ const StepBar: React.FC<{
                   type="button"
                   onClick={() => onGo(s.key)}
                   aria-current={on ? 'step' : undefined}
-                  title={`${n}. ${s.label}${open ? ` — ${open} open` : ''}`}
+                  title={`${n}. ${s.label}${open ? ` — ${open} open` : hints ? `: ${hints} to look at` : ''}`}
                   className={cn(
-                    'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     on ? 'bg-primary font-medium text-primary-foreground' : 'text-foreground hover:bg-muted',
                   )}
                 >
@@ -455,6 +459,10 @@ const StepBar: React.FC<{
                   {s.short}
                   {open > 0 && (
                     <Badge variant="destructive" className="h-4 min-w-4 justify-center rounded-full px-1 text-[10px] leading-none" aria-label={`${open} open`}>{open}</Badge>
+                  )}
+                  {hints > 0 && (
+                    // Amber, never red: suggestions hold nothing up.
+                    <Badge variant="warning" className={cn('h-4 min-w-4 justify-center rounded-full px-1 text-[10px] leading-none', on && 'border-transparent bg-primary-foreground text-primary')} aria-label={`${hints} to look at`}>{hints}</Badge>
                   )}
                 </button>
               );

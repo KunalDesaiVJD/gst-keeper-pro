@@ -17,8 +17,9 @@ import { useWorkspace } from '../WorkspaceContext';
 /**
  * Write or replace a remark where its verdict is read (Kunal, 30 Dec 2026; docs §52), desktop and phone. It is the same
  * save as the line's own box. GSTR-9 lines only: a GSTR-9C remark is a person's and is typed on its own table.
+ * `pick`: the reason already chosen when it opens (14 Help).
  */
-export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> = ({ verdict: v, phone }) => {
+export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean; pick?: BvpDisposition | null }> = ({ verdict: v, phone, pick }) => {
   const { workings: w, justify, canEditReasons } = useWorkspace();
   const { suggest } = useRemarkEffects();
   const [open, setOpen] = useState(false);
@@ -46,8 +47,8 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
         )}
         {canWrite && (
           <Button type="button" size="sm" variant="outline" className={small}
-            onClick={() => { setDraft(ready || saved); setFromReady(!!ready); setWas(saved); setDisp(dispositionOf(d.justification) ?? null); setOpen(true); }}>
-            <PencilLine className="mr-1 h-3.5 w-3.5" />{saved ? 'Replace remark' : 'Write remark'}
+            onClick={() => { setDraft(ready || saved); setFromReady(!!ready); setWas(saved); setDisp(pick ?? dispositionOf(d.justification) ?? null); setOpen(true); }}>
+            <PencilLine className="mr-1 h-3.5 w-3.5" />{pick !== undefined && (pick || ready) ? 'Use the recommendation' : saved ? 'Replace remark' : 'Write remark'}
           </Button>
         )}
       </>
@@ -70,7 +71,7 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
     else justify(d.key, draft.trim(), d.diff, undefined, undefined, opts);
     if (draft.trim() !== saved) suggest(d, draft);
     setOpen(false);
-    toast.success(saved ? 'The remark was replaced. Press Prepare again when your changes are complete.' : 'The remark was saved. Press Prepare again when your changes are complete.');
+    toast.success(pick !== undefined ? 'The remark was saved.' : saved ? 'The remark was replaced. Press Prepare again when your changes are complete.' : 'The remark was saved. Press Prepare again when your changes are complete.');
   };
   return (
     <div className={cn('space-y-2 border border-primary/40', phone ? 'rounded-xl p-3' : 'rounded-md p-2.5')}>

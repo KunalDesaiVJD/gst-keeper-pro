@@ -7,7 +7,7 @@
 // This file holds what can be tested without the network.
 
 import { FIRM } from '../_shared/firm.ts';
-import { amountsIn, digestOf, ITC_LAW, textProblem } from '../_shared/itcLaw.ts';
+import { amountsIn, digestOf, groupAmounts, ITC_LAW, textProblem } from '../_shared/itcLaw.ts';
 import type { SystemBlock, Tool } from './claude.ts';
 import { fyYears, UUID_RE } from './remarkEffect.ts';
 
@@ -179,7 +179,7 @@ export function validateCase(input: unknown, r: CaseRequest): CaseAnswer | { err
     const t = plain(str(v, n));
     const bad = t && textProblem(t, amounts, given);
     if (bad) problems.push(`${what}: ${bad}`);
-    return t;
+    return groupAmounts(t);
   };
   const law = (v: unknown, what: string): string[] => {
     const ids = [...new Set(arr(v, 6).map((x) => str(x, 20)))];

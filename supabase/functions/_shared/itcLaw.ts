@@ -76,6 +76,18 @@ export function amountsIn(text: string): number[] {
   return out;
 }
 
+/** Amounts of a thousand and more in Indian grouping: 1523016.78 and 1,523,016.78 read as 15,23,016.78. Words around them stay. */
+export function groupAmounts(text: string): string {
+  // Names, dates and references are set aside first, so "Table 10", "05/06/2026" or an ARN is never touched.
+  return text.replace(/(₹\s?|\bRs\.?\s?|\bINR\s?)?(?<![\w/.,-])(\d{1,3}(?:,\d{2,3})+|\d{4,})(\.\d+)?(?![\w/]|[.,]\d)/g, (all, cur: string | undefined, whole: string, dec: string | undefined) => {
+    // A bare whole number may be a year, a bill or a code: only money is regrouped.
+    if (!cur && !dec && !whole.includes(',')) return all;
+    const d = whole.replace(/,/g, '');
+    const g = d.length <= 3 ? d : `${d.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ',')},${d.slice(-3)}`;
+    return `${cur ?? ''}${g}${dec ? (dec.length === 2 ? `${dec}0` : dec) : ''}`;
+  });
+}
+
 /** Why a text may not be shown, or null: an amount that is not the working's, or law outside the list (`given`: the case's own words, which may be repeated). */
 export function textProblem(text: string, amounts: readonly number[], given = ''): string | null {
   if (/\b(?:lakhs?|lacs?|crores?)\b/i.test(text)) return 'write amounts in full rupees, as given';

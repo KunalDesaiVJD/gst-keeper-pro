@@ -203,7 +203,9 @@ export type StepKey =
   | 'gstr9c'
   | 'notice'
   | 'review'
-  | 'payables';
+  | 'payables'
+  // 14 Help (docs §58) lists what looks wrong on the other steps; no difference line sits on it.
+  | 'help';
 
 export interface DiffLine {
   /** Stable key — justifications are stored against it. */
@@ -2909,7 +2911,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
 
   const stepOpen = {
     overview: 0, portal: 0, sales: 0, purchases: 0, duties: 0, rcm: 0, outward: 0, itc: 0,
-    annexures: 0, gstr9: 0, gstr9c: 0, notice: 0, review: 0, payables: 0,
+    annexures: 0, gstr9: 0, gstr9c: 0, notice: 0, review: 0, payables: 0, help: 0,
   } as Record<StepKey, number>;
   diffs.forEach((d) => { if (d.open) { stepOpen[d.step] += 1; stepOpen.review += 1; } });
   const untiedCount = diffs.filter((d) => d.open || d.untied).length;

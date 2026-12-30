@@ -42,6 +42,8 @@ import { outdatedText, useItcCase } from '@/components/gstr9/reco/useItcCase';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
+import { AnnualHelpPhone } from './AnnualHelpPhone';
+import { useHelp } from '@/components/gstr9/help/HelpProvider';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
 import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '@/lib/gstr9/builderCarpet';
 import { STAGE_TONE } from './AnnualRegisterPhone';
@@ -58,7 +60,7 @@ const gapOf = (d: DiffLine): number => {
   return all.reduce((m, v) => (Math.abs(v) > Math.abs(m) ? v : m), 0);
 };
 
-type View = 'home' | 'diffs' | 'tables' | 'payables' | 'signoff' | 'step';
+type View = 'home' | 'diffs' | 'tables' | 'payables' | 'signoff' | 'step' | 'help';
 
 export const AnnualWorkingPhone: React.FC<{ backTo?: string }> = ({ backTo }) => {
   const ws = useWorkspace();
@@ -83,6 +85,7 @@ export const AnnualWorkingPhone: React.FC<{ backTo?: string }> = ({ backTo }) =>
   if (view === 'diffs') return <DiffsView />;
   if (view === 'tables') return <TablesView />;
   if (view === 'payables') return <PayablesView />;
+  if (view === 'help' && ws.isStaff) return <AnnualHelpPhone />;
   if (view === 'step' && stepOff(params.get('ps') ?? '', ws.workings.ctx.no9c)) return <HomeView onGo={go} backTo={backTo} />;
   if (view === 'step') return <StepView step={(params.get('ps') as StepKey) ?? 'overview'} onGo={go} />;
   return <HomeView onGo={go} backTo={backTo} />;
@@ -98,11 +101,12 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
   const open = w.diffs.filter((d) => d.open);
   const primary = useSignoffPrimary();
   const step = s.stage === 'locked' ? 3 : s.verified ? 2 : s.prepared ? 1 : 0;
-  const steps = STEP_META.filter((m) => m.key !== 'overview');
+  const steps = STEP_META.filter((m) => m.key !== 'overview' && (m.key !== 'help' || isStaff));
+  const hints = useHelp()?.items.length ?? 0;
 
   const openStep = (k: StepKey) => {
     if (k === 'review') onGo('signoff');
-    else if (k === 'payables') onGo('payables');
+    else if (k === 'payables' || k === 'help') onGo(k);
     else if (k === 'gstr9' || k === 'gstr9c') onGo('tables', { pt: k });
     else onGo('step', { ps: k });
   };
@@ -177,7 +181,7 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
           }
           return (
             <ListRow key={m.key} onClick={() => openStep(m.key)} title={`${m.n}. ${m.label}`} sub={st?.detail}
-              trailing={n > 0 ? <ToneBadge tone="bad">{n} open</ToneBadge> : st ? <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> : undefined} />
+              trailing={m.key === 'help' && hints ? <ToneBadge tone="warn">{hints} to look at</ToneBadge> : n > 0 ? <ToneBadge tone="bad">{n} open</ToneBadge> : st ? <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> : undefined} />
           );
         })}
       </ListGroup>
