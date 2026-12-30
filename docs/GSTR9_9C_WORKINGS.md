@@ -2369,3 +2369,35 @@ The filed GSTR-9 is pulled only once a working is locked, and a locked working r
 - On the phone reasons are edited as on the desktop; HSN and set-offs are read there and changed on the desktop, as before.
 
 Checks: `node scripts/verify-after-signoff.mjs`, `supabase/tests/full_schema/test_94_annual_after_pull_edits.sql`.
+
+## 54. One remark for one difference (30 Dec 2026)
+
+Kunal: "whenever there is similar difference, a remark should be auto populated everywhere once entered at 1 place, to
+avoid duplication". `src/lib/gstr9/sharedRemarks.ts`, run at the end of the engine; check with
+`node scripts/verify-gstr9-shared-remarks.mjs`.
+
+- **Read, never copied.** A line with no remark of its own reads the one written where the same money shows
+  (`DiffLine.shared`). It is stored once, on the line it was entered on, so a change there changes it everywhere, and a
+  locked working shows it without anything being written.
+- **The same money** is one comparison seen at two places (`viewOf`: output tax and RCM with Annexure-1, 4N vs Table 9 and
+  9R; input tax with 7J vs books, P&L vs D&T, 12F and 14T; 5R with 7G and the audit report line; one head of Table 9; the
+  CGST and SGST of one typed-over row), equal on every head within the tolerance and the same way round. Two months, or
+  two rows, are never the same money.
+- **Only the amount is equal:** the remark is offered under the box ("Use this remark"), never filled.
+- **A person's own remark is never replaced.** Where two wordings stand for the same money the other one is offered.
+  Words typed twice before this rule, word for word the same, move together when either is changed (`twinLines`).
+- **It closes a line only where the line's own rules accept it.** A books-vs-portal or ITC line still needs a reason that
+  `bvpProblem` accepts; if it does not, the words are in the box and the line stays open. A remark that explains a part says so.
+- **DRC-03 is counted once:** only the line the remark was entered on puts tax in Payables.
+- **GSTR-9C** takes a person's words only (§52). Remarks saved from the assistant's ready remark, or typed by it, carry
+  `Justification.ready` and are neither read nor offered on a 9C line. Tables 6, 8, 10, 13 and 15 left blank read the shared
+  remark (`gstr9c.sharedReasons`), on screen, in the working papers and in the portal JSON, in the characters the form takes.
+- Workings locked before the 11 Dec 2026 rule keep the earlier reading.
+
+## 55. A remark with a blank is not accepted (30 Dec 2026)
+
+Kunal: suggested remarks "cant be used directly unless user fill up the blank details". A blank is anything in square
+brackets ("[month]", "[ARN]") or a run of underscores (`src/lib/gstr9/remarkBlanks.ts`). The ready remark shows its blanks
+marked, and every remark box names what is left to fill and keeps Save off. Whatever way one gets in (typed on a 9C reasons
+table, pasted, restored), the line stays open with "Fill the blanks", it is never shared, and the GSTR-9C JSON stops on it (`BLANK`).
+No saved remark held a blank on 30 Dec 2026, so no closed line opened.

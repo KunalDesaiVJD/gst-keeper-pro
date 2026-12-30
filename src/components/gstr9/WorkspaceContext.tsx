@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
+import { assistantWrote } from '@/lib/assistant/fill';
+import { twinLines } from '@/lib/gstr9/sharedRemarks';
 import { computeWorkings, signoffBlockers, untiedReason, Workings } from '@/lib/gstr9/engine';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
 import { r42BaseLegacyFor } from '@/lib/gstr9/r42BaseRule';
@@ -15,7 +17,7 @@ import { hsnCheck } from '@/lib/gstr9/hsnCheck';
 import { useHsnRequired } from '@/lib/policies';
 import { AnnualReturnDocs, BvpDisposition, BvpSplitPart, DocKey, DOC_KEYS, Justification, NonTaxRow, ValTax } from '@/lib/gstr9/types';
 import { bvpLegacyFor, reasonSideLegacyFor } from '@/lib/gstr9/bvpRule';
-import { linkedReasonField, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
+import { linkedReasonField, sameReason, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
 import { isNilPlan, leftToCheck, noteOpenTables, planSolvedReasons } from '@/lib/gstr9/solvedReasons';
 import { cgDrc03LegacyFor, payDrc03LegacyFor, payR42LegacyFor, payR43LegacyFor, r86bLegacyFor } from '@/lib/gstr9/payables';
 import { woffLegacyFor } from '@/lib/gstr9/writeOffItc';
@@ -109,6 +111,13 @@ export interface WorkspaceClient {
 
 export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
 
+export interface JustifyOpts {
+  /** The words are the assistant's ready remark. */
+  ready?: boolean;
+  /** The lines that carry the same words now, where the text is saved as it is typed (twinLines); else they are looked up. */
+  twins?: string[];
+}
+
 export interface WorkspaceValue {
   client: WorkspaceClient;
   /** The part of the FY the client was active (activePeriod.ts); `partial` for a client deactivated or cancelled in the year. */
@@ -135,7 +144,7 @@ export interface WorkspaceValue {
   update: <K extends DocKey>(key: K, updater: (doc: AnnualReturnDocs[K]) => AnnualReturnDocs[K], opts?: { archive?: boolean; action?: string; stamp?: boolean }) => void;
   /** Write (or clear, with empty text) the justification for a difference line. */
   /** `disposition`: books-vs-portal lines only (bvpRule.ts); undefined keeps the one saved. */
-  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null, split?: BvpSplitPart[] | null) => void;
+  justify: (lineKey: string, text: string, diffAt: ValTax, disposition?: BvpDisposition | null, split?: BvpSplitPart[] | null, opts?: JustifyOpts) => void;
   saveState: SaveState;
   lastSavedAt: Date | null;
   period: AnnualReturnPeriod | null;
@@ -866,9 +875,25 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     }, SAVE_DELAY_MS);
   }, [readOnly, saveCapitalGoodsNow]);
 
-  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition, split) => {
+  /** The figures as last worked out, for `justify` (defined before them). */
+  const workingsRef = useRef<Workings | null>(null);
+  const justify = useCallback<WorkspaceValue['justify']>((lineKey, text, diffAt, disposition, split, opts) => {
+    const w = workingsRef.current;
+    const old = docsRef.current?.justifications.lines[lineKey];
+    // The assistant's own words stay marked, so they never reach GSTR-9C (docs §54); a person's rewording takes the mark off.
+    const ready = !!opts?.ready || assistantWrote(text) || (!!old?.ready && sameReason(old.text, text));
+    // The same words typed twice for the same money before the remark was shared: changing one changes the other.
+    const twins = !text.trim() || sameReason(old?.text, text) || !w ? []
+      : opts?.twins ? w.diffs.filter((x) => opts.twins!.includes(x.key)) : twinLines(w.diffs, lineKey, w.tolerance, ready);
     update('justifications', (j) => {
       const lines = { ...j.lines };
+      const stamp = { by: userName, at: new Date().toISOString() };
+      twins.forEach(({ key }) => {
+        if (!lines[key]) return;
+        const { ready: _was, ...rest } = lines[key];
+        void _was;
+        lines[key] = { ...rest, text, ...stamp, ...(ready ? { ready: true as const } : {}) };
+      });
       // The effect read from the remark stays with it (an applied one can only be undone from there); a changed remark is read again.
       const effect = lines[lineKey]?.effect;
       // A split (two or more parts) replaces a single disposition; picking one disposition drops the split (18 Dec 2026).
@@ -876,14 +901,16 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         : split === undefined && disposition === undefined ? lines[lineKey]?.split : undefined;
       const disp = parts ? undefined : disposition === undefined ? lines[lineKey]?.disposition : disposition ?? undefined;
       if (!text.trim()) delete lines[lineKey];
-      else lines[lineKey] = { text, diffAt, by: userName, at: new Date().toISOString(), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}), ...(parts ? { split: parts } : {}) } satisfies Justification;
+      else lines[lineKey] = { text, diffAt, ...stamp, ...(ready ? { ready: true as const } : {}), ...(effect ? { effect } : {}), ...(disp ? { disposition: disp } : {}), ...(parts ? { split: parts } : {}) } satisfies Justification;
       return { ...j, lines };
     }, { action: text.trim() ? 'Reason written' : 'Reason cleared' });
     // A GSTR-9C line and its form reasons table are one remark (18 Dec 2026): the table follows.
-    const field = linkedReasonField(lineKey);
-    if (field && (docsRef.current?.gstr9c?.[field] ?? '') !== text) {
-      update('gstr9c', (doc) => ({ ...doc, [field]: text }), { action: text.trim() ? 'Reason written' : 'Reason cleared' });
-    }
+    [lineKey, ...twins.map((x) => x.key)].forEach((key) => {
+      const field = linkedReasonField(key);
+      if (field && (docsRef.current?.gstr9c?.[field] ?? '') !== text) {
+        update('gstr9c', (doc) => ({ ...doc, [field]: text }), { action: text.trim() ? 'Reason written' : 'Reason cleared' });
+      }
+    });
   }, [update, userName]);
 
   /** The period (with the payables snapshot) and the figure changes since sign-off, fresh. */
@@ -1134,6 +1161,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   };
 
   const workings = useMemo(() => (docs ? compute(docs) : null), [docs, compute]);
+  workingsRef.current = workings;
 
   /**
    * A difference solved by whatever the user did takes its reason with it (solvedReasons.ts, 22 Dec 2026). Never while

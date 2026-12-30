@@ -10,6 +10,7 @@ import { SheetGrid, type GridColumn } from '../grid/SheetGrid';
 import { moneyCol, lockSgst } from '../grid/columns';
 import { fmtMoney } from '../grid/money';
 import { HEAD_NAME, pickFormulas, putFormulas } from './taxRows';
+import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
 import { StepLink } from './StepLink';
 import { ann1Entry, ann1Income, g9T9, g9T9Table, portalT4Total, rcmPartBTotal, salesCg, salesPartA } from '../figure/targetsFinish';
 
@@ -63,6 +64,7 @@ const Annexure1: React.FC = () => {
   const rcmPartASource = workings.rcm.partASource;
   const paidLine = useDiffLine('ann1.paid');
   const paidReason = paidLine?.justification?.text?.trim();
+  const paidShared = !paidReason && paidLine?.shared ? paidLine : null;
 
   // ------------------------------------------------------------ Income reco (ANNEXURE B5:G15)
   const incomeRows: MatrixRow[] = [
@@ -229,6 +231,8 @@ const Annexure1: React.FC = () => {
             <div className="mb-0.5 font-semibold text-muted-foreground">Reason for the difference (sheet note G19)</div>
             {paidReason ? (
               <p className="whitespace-pre-wrap">{paidReason}</p>
+            ) : paidShared ? (
+              <SharedRemarkCard line={paidShared} className="bg-transparent p-0" />
             ) : (
               <p className="text-muted-foreground">
                 Not written yet — use the status button on the Total line, e.g. &quot;export liability for October paid twice, under 3.1(a) and 3.1(b)&quot;.

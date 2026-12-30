@@ -4,7 +4,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { hasBlanks, type CaseVerdict } from '@/lib/gstr9/itcCase';
+import type { CaseVerdict } from '@/lib/gstr9/itcCase';
+import { BLANK, blanksIn, blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { bvpDispositionsFor, dispositionOf } from '@/lib/gstr9/bvpRule';
 import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import type { BvpDisposition } from '@/lib/gstr9/types';
@@ -25,6 +26,8 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
   /** The remark as it stood when the box was opened. */
   const [was, setWas] = useState('');
+  /** The box still holds the assistant's words, edited or not (emptied, what follows is the person's own). */
+  const [fromReady, setFromReady] = useState(false);
   const d = w.diffs.find((x) => x.key === v.remark.id);
   const saved = d?.justification?.text?.trim() ?? '';
   const ready = v.ready && v.ready !== saved ? v.ready : '';
@@ -37,12 +40,13 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
         {ready && (
           <div className={cn('bg-muted/50', phone ? 'rounded-xl px-3 py-2.5' : 'rounded-md px-2.5 py-2 text-xs')}>
             <p className="font-medium">Ready remark for GSTR-9</p>
-            <p className="mt-0.5 whitespace-pre-line">{ready}</p>
+            <p className="mt-0.5 whitespace-pre-line"><WithBlanks text={ready} /></p>
+            {blanksIn(ready).length > 0 && <p className="mt-1 text-destructive">{blanksWhy(ready)}</p>}
           </div>
         )}
         {canWrite && (
           <Button type="button" size="sm" variant="outline" className={small}
-            onClick={() => { setDraft(ready || saved); setWas(saved); setDisp(dispositionOf(d.justification) ?? null); setOpen(true); }}>
+            onClick={() => { setDraft(ready || saved); setFromReady(!!ready); setWas(saved); setDisp(dispositionOf(d.justification) ?? null); setOpen(true); }}>
             <PencilLine className="mr-1 h-3.5 w-3.5" />{saved ? 'Replace remark' : 'Write remark'}
           </Button>
         )}
@@ -55,12 +59,15 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
   const picks = d.bvp && !split && !d.bvp.autoOffset && !(d.bvp.covered && !d.requiresReason && !d.bvp.box) ? bvpDispositionsFor(d.key) : [];
   const pickWhy = split ? pickProblem(d, null, split, w.tolerance) : picks.length ? pickProblem(d, disp, null, w.tolerance) : null;
   const why = split && pickWhy ? `The parts no longer add up. Open the status of this line and set them again. ${pickWhy}`
-    : pickWhy ?? (!draft.trim() ? 'Write the remark.' : hasBlanks(draft) ? 'Fill the details in [brackets].' : null);
+    : pickWhy ?? (!draft.trim() ? 'Write the remark.' : null);
+  const blank = blanksWhy(draft);
   const same = draft.trim() === saved && (!picks.length || disp === (dispositionOf(d.justification) ?? null));
   const save = () => {
     // Without a pick here the reason and its amounts stay as they are.
-    if (picks.length) justify(d.key, draft.trim(), d.diff, disp, null);
-    else justify(d.key, draft.trim(), d.diff);
+    if (blank) return;
+    const opts = { ready: fromReady };
+    if (picks.length) justify(d.key, draft.trim(), d.diff, disp, null, opts);
+    else justify(d.key, draft.trim(), d.diff, undefined, undefined, opts);
     if (draft.trim() !== saved) void read(d, draft);
     setOpen(false);
     toast.success(saved ? 'The remark was replaced. It is checked again now.' : 'The remark was saved. It is checked now.');
@@ -79,17 +86,25 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
         </div>
       )}
       {split && <p className="text-xs text-muted-foreground">This reason is split. Its parts stay as they are; only the words change here.</p>}
-      <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={phone ? 6 : 4} autoFocus aria-label={`Remark: ${v.remark.label}`} className={phone ? 'text-base' : 'text-sm'} />
+      <Textarea value={draft} onChange={(e) => { setDraft(e.target.value); if (!e.target.value.trim()) setFromReady(false); }}
+        onFocus={(e) => { const m = e.target.value.match(BLANK)?.[0]; if (m) { const at = e.target.value.indexOf(m); e.target.setSelectionRange(at, at + m.length); } }} rows={phone ? 6 : 4} autoFocus aria-label={`Remark: ${v.remark.label}`} className={phone ? 'text-base' : 'text-sm'} />
       <RemarkTallyNote line={d} remark={draft} />
       {saved !== was && <p role="alert" className="text-xs text-destructive">This remark was changed by someone else while you were writing. It now reads: &ldquo;{saved || 'nothing'}&rdquo;. Saving puts yours in its place.</p>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" className={small} disabled={!!why || same} onClick={save}>Save remark</Button>
+        <Button type="button" size="sm" className={small} disabled={!!blank || !!why || same} onClick={save}>Save remark</Button>
         <Button type="button" size="sm" variant="ghost" className={small} onClick={() => setOpen(false)}>Cancel</Button>
-        <span role="status" className="text-xs text-muted-foreground">{why ?? 'For GSTR-9 only. It does not go into GSTR-9C.'}</span>
+        <span role="status" className={cn('text-xs', blank ? 'text-destructive' : 'text-muted-foreground')}>{blank ?? why ?? (fromReady ? 'For GSTR-9 only. It does not go into GSTR-9C.' : 'The same difference elsewhere reads this remark too.')}</span>
       </div>
     </div>
   );
 };
+
+/** A ready remark with its blanks marked. */
+const WithBlanks: React.FC<{ text: string }> = ({ text }) => (
+  <>
+    {text.split(new RegExp(`(${BLANK.source})`)).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-warning/30 px-0.5 font-medium text-foreground">{x}</mark> : x))}
+  </>
+);
 
 /** Where the same amount was found: a place to look, never a proof. */
 export const RemarkLeads: React.FC<{ leads: string[] }> = ({ leads }) => (leads.length === 0 ? null : (

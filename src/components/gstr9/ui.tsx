@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RemarkEffectPanel } from './remarks/RemarkEffectPanel';
+import { SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
 import { RemarkTallyMark, RemarkTallyNote } from './remarks/RemarkTallyNote';
 import { useRemarkEffects } from './remarks/useRemarkEffects';
 import { AlertTriangle, CheckCircle2, CircleDot, EqualApproximately, Info, MessageSquareText, RotateCcw } from 'lucide-react';
@@ -21,6 +22,8 @@ import { saysWhy } from '@/lib/gstr9/itcStop';
 import { headsNotAsked } from '@/lib/gstr9/yearTotal';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
+import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useWorkspace } from './WorkspaceContext';
@@ -218,7 +221,7 @@ export const splitStart = (d: DiffLine, key: BvpDisposition, parts: BvpSplitPart
 /** Why a reason cannot be saved yet, in words; null = it can. */
 export const pickProblem = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPart[] | null, tolerance: number): string | null => {
   if (!d.bvp) return null;
-  const asks = d.requiresReason || !!d.bvp.box;
+  const asks = d.requiresReason || !!d.bvp.box || !!d.shared?.closes;
   if (split) {
     if (!(asks || d.optional)) return null;
     if (split.length < 2) return 'Pick at least two reasons, or "One reason only".';
@@ -506,6 +509,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
   /** Split across reasons (18 Dec 2026): null = one reason for the whole difference. */
   const [split, setSplit] = useState<BvpSplitPart[] | null>(null);
+  /** Writing a remark of its own on a line that reads another line's (sharedRemarks.ts). */
+  const [ownWords, setOwnWords] = useState(false);
   if (!d) return null;
   const text = d.justification?.text?.trim() ?? '';
   /** A GSTR-9C line's own form reasons table (18 Dec 2026): one remark with this justification. */
@@ -528,7 +533,17 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
   const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => splitStart(d, key, parts, workings.tolerance);
   /** Why Save is off, in words beside it. */
-  const saveWhy = pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
+  const saveWhy = (!draft.trim() ? null : blanksWhy(draft)) ?? pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
+  /** The remark of the same money elsewhere answers here: nothing to write, unless this line is to say something else. */
+  const served = !!d.shared?.closes && !text && !ownWords;
+  /** What the box starts with: this line's own words, else those of the same money elsewhere that this line still asks to be picked. */
+  const opened = () => {
+    const s = d.shared && !d.shared.closes && !d.shared.partial ? d.shared : null;
+    setDraft(d.justification?.text ?? ((linked ? docs.gstr9c[linked.field]?.trim() : '') || (s ? sharedText(s) : '')));
+    setDisp(dispositionOf(d.justification) ?? null);
+    setSplit(splitOpened(d));
+    setOwnWords(false);
+  };
   // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
   const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
     ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
@@ -596,11 +611,11 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   }
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? (linked ? docs.gstr9c[linked.field] ?? '' : '')); setDisp(dispositionOf(d.justification) ?? null); setSplit(splitOpened(d)); } }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) opened(); }}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          disabled={!canWrite && !text && !d.explained && !d.bvp?.said}
+          disabled={!canWrite && !text && !d.explained && !d.bvp?.said && !d.shared}
           className={cn('inline-flex items-center', className)}
           aria-label={`${d.label}: ${status.label}`}
           title={compact ? status.label : undefined}
@@ -620,7 +635,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         {d.key === 'dti.year' && lastYearItcNote(workings.dti) && <Note tone="info">{lastYearItcNote(workings.dti)}</Note>}
         {d.explained && (
           <Note tone="info">
-            {d.explained.text} {d.requiresReason ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
+            {d.explained.text} {d.requiresReason || d.shared ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
           </Note>
         )}
         {d.optional && !d.open && (
@@ -673,7 +688,11 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </Note>
         )}
         {readOnly && !locked && reviewBlock && <Note tone="info">{reviewBlock}</Note>}
-        {d.bvp && (
+        {d.shared && !text && <SharedRemarkCard line={d} onLeave={() => setOpen(false)} />}
+        {served && !readOnly && (d.requiresReason || !d.bvp || !d.bvp.covered) && (
+          <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOwnWords(true)}>Write a different remark here</button>
+        )}
+        {d.bvp && !(served && !d.bvp.covered) && (
           <div className="space-y-1.5">
             {d.bvp.covered && !d.requiresReason && !d.bvp.box ? (
               <Note tone="info">
@@ -682,7 +701,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                     <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
                   </>
                 ) : d.bvp.askedOn === 'dti.year' ? (
-                  <>Explained on Duties &amp; Taxes › Input for the year, which serves here too: &ldquo;{d.bvp.said}&rdquo;{' '}
+                  <>Explained on Duties &amp; Taxes › Input for the year, which serves here too{d.shared ? '.' : <>: &ldquo;{d.bvp.said}&rdquo;</>}{' '}
                     <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('duties'); }}>Open Duties &amp; Taxes</button>
                   </>
                 ) : d.bvp.askedOn ? 'The same tax is explained on the year\'s totals of Duties & Taxes (output) and RCM.'
@@ -695,7 +714,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
               <>
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">What happened to this difference</div>
-                  {!readOnly && (d.requiresReason || d.optional || d.bvp.box) && (
+                  {!readOnly && (d.requiresReason || d.optional || d.bvp.box || d.shared?.closes) && (
                     <button
                       type="button"
                       className="text-[11px] font-medium text-primary hover:underline"
@@ -773,7 +792,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </div>
         )}
         {/* Nothing left to explain (12B in 12F): no reason to type. */}
-        {!(d.explained && !d.requiresReason && !text) && (<>
+        {!(d.explained && !d.requiresReason && !text && !ownWords) && !served && (<>
         {linked && (d.remarkDiffers ? (
           <Note tone="warn">
             Table {linked.table} says something else: &ldquo;{(docs.gstr9c[linked.field] ?? '').trim()}&rdquo;. One matter has one remark, so saving here makes Table {linked.table} read this reason too (or choose on the Table {linked.table} box).
@@ -793,6 +812,12 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           aria-label="Justification"
         />
         <RemarkTallyNote line={d} remark={draft} />
+        {!readOnly && (
+          <SameAmountOffers line={d} draft={draft} onUse={(o) => {
+            setDraft(o.text);
+            if (d.bvp && !split && !disp && o.disposition && bvpDispositionsFor(d.key).some((x) => x.key === o.disposition)) setDisp(o.disposition);
+          }} />
+        )}
         {lapseNote(d, disp, split, draft) && <div className="text-[11px] text-muted-foreground">{lapseNote(d, disp, split, draft)}</div>}
         {prevYearNote(d, disp, split, draft) && <div className="text-[11px] text-muted-foreground">{prevYearNote(d, disp, split, draft)}</div>}
         {!readOnly && (

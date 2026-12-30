@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from 'react';
 import { itcAnswer, saysWhy, SAY_WHY } from '@/lib/gstr9/itcStop';
 import { hasDisposition, namesDrc03 } from '@/lib/gstr9/bvpRule';
+import { blanksWhy, hasBlanks } from '@/lib/gstr9/remarkBlanks';
 import type { Tax } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { taxToIn } from './helpers';
@@ -78,7 +79,9 @@ export function useItcAnswer(): ItcAnswerState {
     // Answered on Duties & Taxes: that reason is the answer here, until one is given on this card.
     const year = w.diffs.find((d) => d.key === 'dti.year')?.justification ?? null;
     const served = books?.bvp?.askedOn === 'dti.year' && !books.requiresReason;
-    const by = served ? year : books?.justification ?? null;
+    // The reason of the same money on another line serves here too (sharedRemarks.ts).
+    const shared = books?.shared?.closes && !books.requiresReason ? w.diffs.find((d) => d.key === books.shared!.sources[0]?.key)?.justification ?? null : null;
+    const by = served ? year : books?.justification ?? shared;
     const j = short ? by : over?.justification ?? (over?.explained ? by : null);
     const open = (short && !!books?.open) || !!over?.open;
     // Heads where the return claims more than the books, not in Table 12: the same remark names their DRC-03.
@@ -90,14 +93,14 @@ export function useItcAnswer(): ItcAnswerState {
       unclaimed, t13,
       gap: { i: unclaimed.i - t13.i, c: unclaimed.c - t13.c, s: unclaimed.s - t13.s, x: unclaimed.x - t13.x },
       answer: open ? null : over || hasDisposition(by, 'lapsed') ? 'no' : 'yes',
-      fromDuties: !open && served && j === year,
+      fromDuties: !open && !!j && (served ? j === year : j === shared),
       remark: j?.text ?? '',
       yesRemark: `ITC of FY ${financialYear} not claimed in this year's GSTR-3B; claimed in the GSTR-3B of FY ${nextFy(financialYear)} (Table 13).${aboveBooks && drc03Said ? ` ${aboveBooks} claimed above the books is paid through DRC-03, as on Duties & Taxes.` : ''}`,
       problem: open ? (j?.text && short ? books?.bvp?.problem ?? null : null) : null,
       insideA: on && stillTwice(I.insideA, I.insideAOut, I.residual, tol) ? I.insideA : null,
       insideAOut: on && above(I.insideAOut) ? I.insideAOut : null,
       save, setInsideA,
-      remarkProblem: (yes, remark) => (!remark.trim() ? 'Write the remark.' : !yes && !saysWhy(remark) ? SAY_WHY
+      remarkProblem: (yes, remark) => (!remark.trim() ? 'Write the remark.' : hasBlanks(remark) ? blanksWhy(remark) : !yes && !saysWhy(remark) ? SAY_WHY
         : aboveBooks && !namesDrc03(remark) ? `The return claims ${aboveBooks} above the books: name its DRC-03 in the remark too.` : null),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

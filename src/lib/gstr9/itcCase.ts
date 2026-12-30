@@ -420,6 +420,6 @@ export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null): ItcCaseVi
   };
 }
 
-/** A ready remark with a gap to fill ("[ARN]") is not saved as it stands. */
-export const hasBlanks = (s: string): boolean => /\[[^\]]*\]/.test(s);
+/** A ready remark with a gap to fill ("[ARN]") is not saved as it stands (remarkBlanks.ts). */
+export { hasBlanks } from './remarkBlanks';
 
