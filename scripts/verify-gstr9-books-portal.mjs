@@ -71,7 +71,10 @@ J1('out.b2c', 'Short reported, tax paid', 'drc03');
 w = E.computeWorkings(docs, ctx);
 is('DRC-03 disposition without naming it stays open', line(w, 'out.b2c').open, true);
 J1('out.b2c', 'Short reported in GSTR-1; tax paid by DRC-03 ARN AD2412250001234 dt 10.12.2026, Rs 1,440', 'drc03');
+// Table 9 holds more than Table 4 here, so nothing is due on this line: a DRC-03 is refused (docs §45).
 J1('g9.4n9', 'Same 8,000: tax paid in GSTR-3B and by DRC-03 ARN AD2412250001234', 'drc03');
+is('DRC-03 refused where the return shows more tax', /nothing to pay by DRC-03/.test(line(E.computeWorkings(docs, ctx), 'g9.4n9').bvp.problem ?? ''), true);
+J1('g9.4n9', 'Same 8,000: its tax is in the GSTR-3B already, so Table 9 is higher', 'paid_more');
 w = E.computeWorkings(docs, ctx);
 is('DRC-03 named: 4A closes', line(w, 'out.b2c').open, false);
 is('the Table 4 total is covered by the row', line(w, 'out.total').open, false);

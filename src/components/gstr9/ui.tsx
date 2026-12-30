@@ -19,7 +19,7 @@ import type { DiffLine, DiffStatusKind } from '@/lib/gstr9/engine';
 import type { BvpDisposition, BvpSplitPart, MonthKey, PortalMeta, Tax, ValTax } from '@/lib/gstr9/types';
 import { saysWhy } from '@/lib/gstr9/itcStop';
 import { headsNotAsked } from '@/lib/gstr9/yearTotal';
-import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isPrevFyLine, isYearTotalLine, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { useWorkspace } from './WorkspaceContext';
@@ -225,6 +225,7 @@ export const pickProblem = (d: DiffLine, disp: BvpDisposition | null, split: Bvp
     if (empty) return `"${BVP_LABEL[empty.disposition]}" holds no amount. Enter its part, or take it out.`;
     const left = splitLeft(boxOf(d), d, split);
     const open = splitOpen(boxOf(d), d, split, tolerance);
+    if (open.length && isItcLine(d.key)) return `Still to place: ${open.map((k) => `${SPLIT_HEAD[k]} ${sideWords(itcAbove(d.key, boxOf(d)[k]) * left[k])}`).join(', ')}.`;
     return open.length ? `Still to place: ${leftWords({ t: 0, i: 0, c: 0, s: 0, x: 0, ...Object.fromEntries(open.map((k) => [k, left[k]])) })}.` : null;
   }
   return asks && !d.optional && !disp ? 'Pick what happened to the difference.' : null;
@@ -233,6 +234,69 @@ export const pickProblem = (d: DiffLine, disp: BvpDisposition | null, split: Bvp
 export const lapseNote = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPart[] | null, text: string): string | null =>
   (d.key === 'dti.year' && !!text.trim() && !saysWhy(text) && (split ? split.some((p) => p.disposition === 'lapsed') : disp === 'lapsed')
     ? 'ITC reco takes this answer too once the remark says why the ITC is given up (at least 20 characters).' : null);
+/** ITC of the previous FY claimed in time is allowed: it is 6A1, not a payment (30 Dec 2026, docs §45). A note, not a stop. */
+export const prevYearNote = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPart[] | null, text: string): string | null =>
+  (isItcLine(d.key) && !/^dti\.(jan|feb|mar)$/.test(d.key) && (split ? split.some((p) => p.disposition === 'drc03') : disp === 'drc03')
+    && /\b(previous|prior|last|preceding)\s*(f\.?y\.?|year|financial)|\bpy\b/i.test(text)
+    ? 'Previous FY ITC claimed up to the November GSTR-3B is allowed under s.16(4): it is shown in 6A1 and nothing is paid. Use DRC-03 only if that ITC was not eligible or was claimed twice.' : null);
+/** A saved split as the box opens it (docs §45). */
+export const splitOpened = (d: DiffLine): BvpSplitPart[] | null => {
+  const saved = splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } }));
+  return saved ? (isItcLine(d.key) ? itcPartsOpened(d.key, boxOf(d), saved) : saved) : null;
+};
+/** What an ITC line's return is called beside the books. */
+const returnName = (key: string) => (key === 'itc.books' ? 'GSTR-9 (7J)' : '3B');
+/** "49,060.11 higher": an ITC difference in words, never with a minus. */
+const sideWords = (v: number): string => (Math.abs(v) < 0.005 ? '0.00' : `${fmtMoney(Math.abs(v))} ${v > 0 ? 'higher' : 'lower'}`);
+/** An ITC line's difference, head by head: "3B compared with books: IGST 49,060.11 higher". */
+export const itcDiffWords = (d: DiffLine, v: ValTax): string | null => {
+  if (!isItcLine(d.key)) return null;
+  const heads = (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(v[h]) > 0.004);
+  return heads.length ? `${returnName(d.key)} compared with books: ${heads.map((h) => `${SPLIT_HEAD[h]} ${sideWords(itcAbove(d.key, v[h]) * Math.abs(v[h]))}`).join(' · ')}` : null;
+};
+/** Last year's ITC on the year's input total: claimed in this year's GSTR-3Bs, so it comes off the 3B (docs §46). */
+export const lastYearItcNote = (off: Tax | undefined): string | null => {
+  const words = (hs: Array<keyof Tax>) => hs.map((h) => `${SPLIT_HEAD[h]} ${fmtMoney(Math.abs(off![h]))}`).join(', ');
+  const heads = off ? (['i', 'c', 's', 'x'] as const).filter((h) => off[h] > 0.004) : [];
+  const less = off ? (['i', 'c', 's', 'x'] as const).filter((h) => off[h] < -0.004) : [];
+  return [
+    heads.length ? `Last year's ITC (${words(heads)}, 6A1) is taken off the 3B in this row, so only this year's ITC is compared with this year's books. It needs no reason.` : '',
+    less.length ? `Last year's excess ITC that this year's 3Bs adjusted (${words(less)}, 6A1) is added back to the 3B in this row. It needs no reason.` : '',
+  ].filter(Boolean).join(' ') || null;
+};
+/** The GSTR-9 table a reason stands on, and where that figure goes on: Table 13 feeds 8C and 9C 12C (30 Dec 2026, docs §46). */
+const TABLE_OF: Partial<Record<BvpDisposition, { name: string; goes: string }>> = {
+  t13: { name: 'GSTR-9 Table 13', goes: 'Table 8C and GSTR-9C 12C take it from there' },
+  t12: { name: 'GSTR-9 Table 12', goes: 'GSTR-9C 12C is Table 13 less it' },
+};
+/** What the reasons picked stand on in GSTR-9 / 9C, one line each, with what the table holds now. */
+const tableLinks = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPart[] | null, no9c: boolean): Array<{ key: BvpDisposition; text: string; differs: boolean }> => {
+  if (!isItcLine(d.key) || !d.bvp?.held) return [];
+  const r = boxOf(d);
+  const parts: BvpSplitPart[] = split ?? (disp ? [{ disposition: disp, amount: splitWhole(r, d) }] : []);
+  return parts.flatMap((p) => {
+    const t = TABLE_OF[p.disposition];
+    const held = d.bvp?.held?.[p.disposition as keyof typeof d.bvp.held];
+    if (!t || !held) return [];
+    const heads = (['i', 'c', 's', 'x'] as const).filter((h) => held[h] > 0.004 || Math.abs(p.amount[h] ?? 0) > 0.004);
+    if (!heads.length) return [];
+    const on = (h: 'i' | 'c' | 's' | 'x') => itcPartShown(d.key, p.disposition, r[h], p.amount[h] ?? 0);
+    const goes = no9c ? (p.disposition === 't13' ? 'Table 8C takes it from there' : '') : t.goes;
+    return [{ key: p.disposition, differs: heads.some((h) => Math.abs(held[h] - on(h)) >= 1),
+      text: `${t.name} holds ${heads.map((h) => `${SPLIT_HEAD[h]} ${fmtMoney(held[h])}`).join(', ')}${goes ? `. ${goes}.` : '.'}` }];
+  });
+};
+/** Under the reasons: the GSTR-9 table each one stands on, what it holds, and a way to it. */
+export const TableLinks: React.FC<{ line: DiffLine; disp: BvpDisposition | null; split: BvpSplitPart[] | null; no9c: boolean; onOpen?: () => void; phone?: boolean }> = ({ line, disp, split, no9c, onOpen, phone }) => {
+  const rows = tableLinks(line, disp, split, no9c);
+  if (!rows.length) return null;
+  return (
+    <div className={cn('space-y-0.5 text-muted-foreground', phone ? 'text-xs' : 'text-[11px]')}>
+      {rows.map((x) => <div key={x.key} className={x.differs ? 'text-warning-strong' : undefined}>{x.text}{x.differs ? ' The amount here is different: put one of them right.' : ''}</div>)}
+      {onOpen && <button type="button" className="font-medium text-primary hover:underline" onClick={onOpen}>Open ITC reco</button>}
+    </div>
+  );
+};
 /** The whole difference as positive amounts. */
 const splitWhole = (r: ValTax, d: DiffLine): ValTax => {
   const a: ValTax = { t: 0, i: 0, c: 0, s: 0, x: 0 };
@@ -248,10 +312,12 @@ const splitLeft = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): ValTax => {
 };
 /** "IGST 0.11 · CGST 42.00": what is still to place, value included. */
 const leftWords = (v: ValTax): string => (['t', 'i', 'c', 's', 'x'] as const).filter((k) => Math.abs(v[k]) > 0.004).map((k) => `${SPLIT_HEAD[k]} ${fmtMoney(v[k])}`).join(' · ') || '0.00';
-/** The figures still to place: to the paisa on a head that needs a reason, within the tolerance on one that is rounding. */
+/** A GSTR-3B is filed in whole rupees, so on an ITC line less than a rupee left on a head is rounding, not a reason (docs §45). */
+const ITC_ROUNDING = 0.995;
+/** The figures still to place: to the paisa on a head that needs a reason (an ITC line to the rupee), within the tolerance on one that is rounding. */
 const splitOpen = (r: ValTax, d: DiffLine, split: BvpSplitPart[], tolerance: number): SplitKey[] => {
   const asked = splitAsked(r, d, tolerance);
-  return splitKeys(r, d).filter((k) => Math.abs(Math.abs(r[k]) - placedOn(split, k)) >= (asked.includes(k) ? 0.005 : tolerance + 0.005));
+  return splitKeys(r, d).filter((k) => Math.abs(Math.abs(r[k]) - placedOn(split, k)) >= (asked.includes(k) ? (isItcLine(d.key) ? ITC_ROUNDING : 0.005) : tolerance + 0.005));
 };
 /** "CGST -0.69 and SGST -0.69 are rounding": the heads a split leaves alone, or null. */
 const roundingNote = (r: ValTax, d: DiffLine, tolerance: number): string | null => {
@@ -277,25 +343,43 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
   const rounding = roundingNote(r, line, tolerance);
   const left = splitLeft(r, line, split);
   const label = (key: BvpDisposition) => bvpDispositionsFor(line.key).find((o) => o.key === key)?.label ?? BVP_LABEL[key];
+  // ITC lines (30 Dec 2026, Kunal; docs §45): amounts are typed plain, under the side their reason belongs to.
+  const itc = isItcLine(line.key);
+  const ret = returnName(line.key);
+  const amountOf = (p: BvpSplitPart, k: SplitKey) => (itc && k !== 't' ? itcPartShown(line.key, p.disposition, r[k], p.amount[k] ?? 0) : p.amount[k] ?? 0);
+  const groups: Array<{ title: string | null; at: number[] }> = itc
+    ? ([[1, `Makes the ${ret} higher than books`], [-1, `Makes the ${ret} lower than books`], [null, 'Either way']] as const)
+      .map(([side, title]) => ({ title, at: split.map((_, i) => i).filter((i) => itcSideOf(line.key, split[i].disposition) === side) })).filter((g) => g.at.length)
+    : [{ title: null, at: split.map((_, i) => i) }];
+  const above = (k: SplitKey) => itcAbove(line.key, r[k]);
+  const placedWords = (k: SplitKey) => sideWords(above(k) * placedOn(split, k));
+  const wholeWords = (k: SplitKey) => sideWords(above(k) * Math.abs(r[k]));
+  const itcLeftWords = (k: SplitKey) => sideWords(above(k) * left[k]);
   // What is being typed, so "6104." keeps its point while the amount is read as a number.
   const [raw, setRaw] = useState<Record<string, string>>({});
   const set = (i: number, k: SplitKey, v: string) => {
-    setRaw((m) => ({ ...m, [`${split[i].disposition}.${k}`]: v }));
-    const n = Number(v.replace(/,/g, ''));
-    onChange(split.map((p, j) => (j === i ? { ...p, amount: { ...p.amount, [k]: Number.isFinite(n) ? n : 0 } } : p)));
+    const text = itc && itcSideOf(line.key, split[i].disposition) ? v.replace(/^\s*-/, '') : v;
+    setRaw((m) => ({ ...m, [`${split[i].disposition}.${k}`]: text }));
+    const typed = Number(v.replace(/,/g, ''));
+    const n = Number.isFinite(typed) ? typed : 0;
+    // The side says which way it runs, so a minus typed by habit is read as the plain amount.
+    onChange(split.map((p, j) => (j === i ? { ...p, amount: { ...p.amount, [k]: itc && k !== 't' && itcSideOf(line.key, p.disposition) ? itcPartShown(line.key, p.disposition, r[k], Math.abs(n)) : n } } : p)));
   };
   // The typed text stands only while it is this part's amount: a reason taken out and picked again starts afresh.
   const shown = (p: BvpSplitPart, k: SplitKey): string => {
     const typed = raw[`${p.disposition}.${k}`];
-    if (typed !== undefined && (Number(typed.replace(/,/g, '')) || 0) === (p.amount[k] ?? 0)) return typed;
-    return p.amount[k] ? String(p.amount[k]) : '';
+    if (typed !== undefined && (Number(typed.replace(/,/g, '')) || 0) === amountOf(p, k)) return typed;
+    return p.amount[k] ? String(amountOf(p, k)) : '';
   };
   if (!split.length) return <div className={cn('text-muted-foreground', phone ? 'text-xs' : 'text-[11px]')}>Pick the first reason above.</div>;
   if (phone) {
     // One card a reason: three amount columns do not fit a phone.
     return (
       <div className="flex flex-col gap-2">
-        {split.map((p, i) => (
+        {groups.map((g) => (
+          <React.Fragment key={g.title ?? 'all'}>
+            {g.title ? <div className="px-1 text-[13px] font-semibold">{g.title}</div> : null}
+            {g.at.map((i) => [split[i], i] as const).map(([p, i]) => (
           <div key={p.disposition} className="rounded-xl border border-border bg-card px-3 py-2">
             <div className="text-[13px] font-medium">{label(p.disposition)}</div>
             {keys.map((k) => (
@@ -313,13 +397,25 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
               </label>
             ))}
           </div>
+            ))}
+          </React.Fragment>
         ))}
+        {itc ? (
+          <div className="flex flex-col gap-1 rounded-xl border border-border bg-card px-3 py-2 text-[13px]">
+            {([['These reasons make the ' + ret, placedWords], ['The ' + ret + ' is', wholeWords]] as const).map(([title, words]) => (
+              <div key={title} className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">{title}</span>
+                <span className="text-right tabular-nums">{keys.map((k) => <span key={k} className="block">{SPLIT_HEAD[k]} {words(k)}</span>)}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <div className="flex items-start justify-between gap-3 rounded-xl bg-muted px-3 py-2 text-[13px]">
           <span className="font-medium">Left to place</span>
-          <span className={cn('text-right tabular-nums', stillOpen.length ? 'text-destructive-strong' : 'text-success-strong')}>{leftWords({ t: 0, i: 0, c: 0, s: 0, x: 0, ...Object.fromEntries(keys.map((k) => [k, left[k]])) })}</span>
+          <span className={cn('text-right tabular-nums', stillOpen.length ? 'text-destructive-strong' : 'text-success-strong')}>{itc ? keys.map((k) => <span key={k} className="block">{SPLIT_HEAD[k]} {itcLeftWords(k)}</span>) : leftWords({ t: 0, i: 0, c: 0, s: 0, x: 0, ...Object.fromEntries(keys.map((k) => [k, left[k]])) })}</span>
         </div>
         {rounding ? <p className="text-xs text-muted-foreground">{rounding}</p> : null}
-        <p className="text-xs text-muted-foreground">The parts must add up to the difference on every head. A part that runs the other way carries a minus.</p>
+        <p className="text-xs text-muted-foreground">{itc ? 'Type plain amounts, never a minus. The higher reasons less the lower ones must come to the difference; less than ₹1 left is rounding.' : 'The parts must add up to the difference on every head. A part that runs the other way carries a minus.'}</p>
       </div>
     );
   }
@@ -333,7 +429,10 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
           </tr>
         </thead>
         <tbody>
-          {split.map((p, i) => (
+          {groups.map((g) => (
+            <React.Fragment key={g.title ?? 'all'}>
+              {g.title && <tr className="border-t border-border/60"><td colSpan={keys.length + 1} className="pb-0.5 pt-1 text-left font-semibold">{g.title}</td></tr>}
+              {g.at.map((i) => [split[i], i] as const).map(([p, i]) => (
             <tr key={p.disposition} className="border-t border-border/60">
               <td className="py-0.5 pr-1 leading-tight">{label(p.disposition)}</td>
               {keys.map((k) => (
@@ -350,19 +449,28 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
                 </td>
               ))}
             </tr>
+              ))}
+            </React.Fragment>
+          ))}
+          {itc && ([['These reasons make the ' + ret, placedWords], ['The ' + ret + ' is', wholeWords]] as const).map(([title, words]) => (
+            <tr key={title} className="border-t border-border">
+              <td className="py-0.5 leading-tight">{title}</td>
+              {keys.map((k) => <td key={k} className="py-0.5 pl-1 text-right tabular-nums">{words(k)}</td>)}
+            </tr>
           ))}
           <tr className="border-t border-border font-medium">
             <td className="py-0.5">Left to place</td>
             {keys.map((k) => (
               <td key={k} className={cn('py-0.5 pl-1 text-right tabular-nums', stillOpen.includes(k) ? 'text-destructive-strong' : 'text-success-strong')}>
-                {fmtMoney(left[k])}
+                {itc ? itcLeftWords(k) : fmtMoney(left[k])}
               </td>
             ))}
           </tr>
         </tbody>
       </table>
       {rounding && <div className="text-[11px] text-muted-foreground">{rounding}</div>}
-      {keys.some((k) => left[k] < -0.004 && stillOpen.includes(k)) && (
+      {itc && <div className="text-[11px] text-muted-foreground">Type plain amounts, never a minus. The higher reasons less the lower ones must come to the difference; less than ₹1 left is rounding.</div>}
+      {!itc && keys.some((k) => left[k] < -0.004 && stillOpen.includes(k)) && (
         <div className="text-[11px] text-muted-foreground">The parts hold more than the difference. If another matter runs the other way on that head (e.g. last year&apos;s tax paid, less RCM still to pay), pick its reason: it takes the excess with a minus.</div>
       )}
       {split.length < 2 && <div className="text-[11px] text-muted-foreground">Pick a second reason for the rest.</div>}
@@ -475,7 +583,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   }
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? (linked ? docs.gstr9c[linked.field] ?? '' : '')); setDisp(dispositionOf(d.justification) ?? null); setSplit(splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } })) ?? null); } }}>
+    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (o) { setDraft(d.justification?.text ?? (linked ? docs.gstr9c[linked.field] ?? '' : '')); setDisp(dispositionOf(d.justification) ?? null); setSplit(splitOpened(d)); } }}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -494,8 +602,9 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
       <PopoverContent className="max-h-[80vh] w-96 space-y-2 overflow-y-auto" align="end">
         <div className="text-sm font-semibold">{d.label}</div>
         <div className="text-xs text-muted-foreground">
-          {d.direction}: <span className="font-medium text-foreground">{diffSummary(d)}</span>
+          {itcDiffWords(d, d.diff) ? <span className="font-medium text-foreground">{itcDiffWords(d, d.diff)}</span> : <>{d.direction}: <span className="font-medium text-foreground">{diffSummary(d)}</span></>}
         </div>
+        {d.key === 'dti.year' && lastYearItcNote(workings.dti.lastYearOff) && <Note tone="info">{lastYearItcNote(workings.dti.lastYearOff)}</Note>}
         {d.explained && (
           <Note tone="info">
             {d.explained.text} {d.requiresReason ? `Still to explain: ${diffSummaryOf(d.explained.residual)}.` : 'Nothing else to explain.'}
@@ -512,7 +621,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         {d.bvp?.box && <div className="text-[11px] text-foreground">{BOX_NOTE}</div>}
         {headNotes.length > 0 && (
           <div className="space-y-0.5 text-[11px] text-foreground">
-            <div>Left to explain here: <span className="font-medium">{diffSummaryOf(boxOf(d))}</span>.</div>
+            <div>Left to explain here: <span className="font-medium">{itcDiffWords(d, boxOf(d)) ?? diffSummaryOf(boxOf(d))}</span>.</div>
             {headNotes.map((n) => <div key={n} className="text-muted-foreground">{n}</div>)}
             {!d.bvp?.box && d.bvp?.askedOn === 'itc.books' && (
               <button type="button" className="font-medium text-primary hover:underline" onClick={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }}>Open ITC reco</button>
@@ -585,7 +694,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 </div>
                 {split && (
                   <div className="text-[11px] text-muted-foreground">
-                    Pick each reason that applies and put its part of the difference on it. The parts must add up to the whole difference on every head (a part that runs the other way carries a minus); each part is checked on its own (e.g. Table 12 must hold the Table 12 part, Payables carries only the DRC-03 part).
+                    Pick each reason that applies and put its part of the difference on it. The parts must {isItcLine(d.key) ? 'come to the whole difference on every head, the higher reasons less the lower ones' : 'add up to the whole difference on every head (a part that runs the other way carries a minus)'}; each part is checked on its own (e.g. Table 12 must hold the Table 12 part, Payables carries only the DRC-03 part).
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-1">
@@ -624,6 +733,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 ) : (
                   disp && <div className="text-[11px] text-muted-foreground">{bvpDispositionsFor(d.key).find((o) => o.key === disp)?.hint}</div>
                 )}
+                <TableLinks line={d} disp={disp} split={split} no9c={!!workings.ctx.no9c} onOpen={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }} />
                 {pairedOffsets && disp === 'wrong_row' && (
                   <div className="text-[11px] text-muted-foreground">
                     Table 4 ties in total, so saving closes {pairedOffsets.keys.map((k) => workings.outward.rows.find((r) => `out.${r.key}` === k)?.table).join(' and ')} together with this remark.
@@ -665,6 +775,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
         />
         <RemarkTallyNote line={d} remark={draft} />
         {lapseNote(d, disp, split, draft) && <div className="text-[11px] text-muted-foreground">{lapseNote(d, disp, split, draft)}</div>}
+        {prevYearNote(d, disp, split, draft) && <div className="text-[11px] text-muted-foreground">{prevYearNote(d, disp, split, draft)}</div>}
         {!readOnly && (
           <div className="flex items-center justify-end gap-2">
             {saveWhy && <span className="mr-auto text-[11px] text-muted-foreground" role="status">{saveWhy}</span>}

@@ -112,10 +112,11 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   const p = base({ dti: { may: [0, -700] } });
   p.duties_input.lastYearEffect = { i: 0, c: 700, s: null, x: 0 };
   w = run(p);
-  is('the return over-claims while 6A1 is free: the total asks', [line(w, 'dti.year').open, E.signoffBlockers(w).some((x) => x.key === 'dti.year')], [true, true]);
+  is('last year\'s ITC comes off the 3B, not out of the books (docs §46): nothing to ask', [line(w, 'dti.year').diff.c, line(w, 'dti.year').b.c, line(w, 'dti.year').open, open(w, /^(dti|itc)\./)], [0, line(w, 'dti.year').a.c, false, []]);
+  is('locked before: as it was', line(run(p, { reasonSideLegacy: true }), 'dti.year').diff.c, -700);
   why(p, 'dti.year', v(0, 0, -700), { disposition: 'prev6a1' });
   w = run(p);
-  is('previous FY ITC (6A1) closes both', [line(w, 'dti.year').open, line(w, 'itc.books').open, line(w, 'ann2.J').open], [false, false, false]);
+  is('a 6A1 reason written before stays closed', [line(w, 'dti.year').open, line(w, 'itc.books').open, line(w, 'ann2.J').open], [false, false, false]);
   const late = base({ dti: { feb: [0, -700] } });
   late.duties_input.lastYearEffect = { i: 0, c: 700, s: null, x: 0 };
   why(late, 'dti.year', v(0, 0, -700), { disposition: 'prev6a1' });
@@ -135,20 +136,28 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
     return d;
   };
   const parts = (drc = 950) => [p('prev6a1', V(0, 1200)), p('t13', V(-50, -400)), p('lapsed', V(0, -100)), p('drc03', V(drc, 0))];
-  const saved = (split, text = say) => { const d = make(); why(d, 'dti.year', line(run(d), 'dti.year').diff, { text, split }); return run(d); };
+  const old = V(-900, -700); // the difference as it was asked before §46, last year's ITC still in the 3B
+  const saved = (split, text = say, at = old) => { const d = make(); why(d, 'dti.year', at, { text, split }); return run(d); };
   let w = run(make());
-  is('unanswered: the box shows every head, IGST included', [line(w, 'dti.year').bvp.box?.i, line(w, 'dti.year').bvp.box?.c], [-900, -700]);
+  is('unanswered: the box shows every head, IGST included', [line(w, 'dti.year').bvp.box?.i, line(w, 'dti.year').bvp.box?.c], [-900, 500]);
   w = saved(parts());
   is('answered on the total: nothing is asked on ITC reco, Table 13 included', [open(w, /^(dti|itc)\./), stops(w)], [[], []]);
   is('... 7J vs books names where it is explained', [line(w, 'itc.books').bvp.askedOn, line(w, 'itc.books').bvp.said], ['dti.year', say]);
   is('... and the DRC-03 is in Payables once', w.payables.drc03Tax, T(950, 0));
+  is('... read without the 6A1 part, not asked again (docs §46)', [line(w, 'dti.year').stale, line(w, 'dti.year').justification.split.map((q) => [q.disposition, q.amount.i, q.amount.c])], [false, [['t13', -50, 400], ['lapsed', 0, 100], ['drc03', 950, 0]]]);
+  const now = [p('drc03', V(950, 0)), p('t13', V(-50, 400)), p('lapsed', V(0, 100))];
+  w = saved(now, say, line(run(make()), 'dti.year').diff);
+  is('written after the change: the same answer', [open(w, /^(dti|itc)\./), stops(w), w.payables.drc03Tax.i], [[], [], 950]);
+  w = saved([p('drc03', V(950, 0)), p('t13', V(-50, 400)), p('prev6a1', V(0, 100))], say, line(run(make()), 'dti.year').diff);
+  is('6A1 put on top of it is refused, and says it is already off', /already taken off the GSTR-3B/.test(line(w, 'dti.year').bvp.problem ?? line(w, 'itc.books').bvp.notServed ?? '') || line(w, 'dti.year').bvp.problem, true);
   w = saved(parts(900));
-  is('parts that do not add up close neither, and the head is named', [line(w, 'dti.year').open, line(w, 'itc.books').open, /IGST 50\.00 of the difference/.test(line(w, 'dti.year').bvp.problem)], [true, true, true]);
+  is('parts that do not add up: 7J vs books still asks', [line(w, 'itc.books').open, stops(w).includes('itc.books')], [true, true]);
   w = saved(parts(), 'DRC-03 paid');
   is('a lapse with no real remark still stops on ITC reco, and says why', [line(w, 'itc.books').open, /Say why/.test(line(w, 'itc.books').bvp.notServed ?? '')], [true, true]);
   const few = [p('prev6a1', V(0, 1200)), p('t13', V(0, -400)), p('lapsed', V(0, -100))];
   w = saved(few);
-  is('a reason without IGST leaves only IGST on ITC reco', [stops(w).includes('itc.books'), line(w, 'itc.books').bvp.residual.i, line(w, 'itc.books').bvp.residual.c], [true, 900, 0]);
+  // Without last year's ITC on this line, 7J vs books holds every head, and it asks them together.
+  is('a reason without IGST does not answer ITC reco', [stops(w).includes('itc.books'), line(w, 'itc.books').bvp.residual.i, line(w, 'itc.books').bvp.residual.c], [true, 900, -500]);
   // The other way round.
   const b = base({ dti: { may: [-900, 0] } });
   why(b, 'itc.books', v(0, 900), { disposition: 'drc03', text: 'Paid through DRC-03 AD2412250001234' });
@@ -167,7 +176,7 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   d.duties_input.lastYearEffect = { i: 0, c: 2000, s: null, x: 0 };
   why(d, 'dti.year', v(0, 0, -1500), { disposition: 'prev6a1' });
   const said = line(run(d), 'dti.year').bvp.problem ?? '';
-  is('6A1 past the November limit: refused, names the limit and what fits', [/up to the November GSTR-3B/.test(said), /up to 900\.00 on 6A1/.test(said), /months already on 6A1/.test(said)], [true, true, false]);
+  is('6A1 past the November limit: refused, names the limit and what fits', [/up to the November GSTR-3B/.test(said), /That 900\.00 is already taken off/.test(said), /months already on 6A1/.test(said)], [true, true, false]);
   // The previous FY's filed Table 13 (Annexure-4) proves the gross claim a month's net difference hides (docs §43).
   const t13d = (c13) => { const x = structuredClone(d); x.duties_input.lastYearEffect = { i: 0, c: 1500, s: null, x: 0 }; x.annexures.a4.c13 = { i: 0, c: c13, s: null, x: 0 }; why(x, 'dti.year', v(0, 0, -1500), { disposition: 'prev6a1' }); return line(run(x), 'dti.year'); };
   is('6A1 up to last year\'s filed Table 13: accepted', t13d(1500).open, false);
@@ -210,6 +219,32 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   is('an empty part is still refused', /holds no amount/.test(S([p('t12', 3532.21), p('lapsed', 0)]) ?? ''), true);
   is('an amount above the tolerance still needs its part', /in no part/.test(S([p('t12', 3500), p('lapsed', 0, 0.69)]) ?? ''), true);
   is('and still passes its own rule', /Table 12 holds less/.test(S([p('t12', 3600), p('lapsed', 0, 0.69)], v(0, 3600, -0.69)) ?? ''), true);
+}
+// ---- No minus, and no reason of the wrong side (ACS Engitech and all clients, 30 Dec 2026, docs §45)
+{
+  const p = (disposition, i, c = 0) => ({ disposition, amount: v(0, i, c) });
+  const diff = v(0, -49060.11, -93279.3); // books − 3B: the 3B is higher
+  const saved = [p('drc03', 49885), p('t13', -825, -42228.7), p('prev6a1', 0, 161520), p('lapsed', 0.11, -26012)];
+  const shown = (q, h) => B.itcPartShown('dti.year', q.disposition, diff[h], q.amount[h]);
+  is('ACS: every part reads as a plain amount', B.itcPartsOpened('dti.year', diff, saved).map((q) => [shown(q, 'i') || 0, shown(q, 'c') || 0]), [[49885, 0], [825, 42228.7], [0, 161520], [0, 26012]]);
+  is('shown and stored are each other\'s inverse', ['prev6a1', 't12', 'drc03', 't13', 'rev3b', 'lapsed'].every((d) => [5, -5].every((x) => [100, -100].every((g) => ['dti.year', 'itc.books'].every((k) => B.itcPartShown(k, d, g, B.itcPartShown(k, d, g, x)) === x)))), true);
+  is('a larger amount on the wrong side is shown as typed', shown(B.itcPartsOpened('dti.year', diff, [p('lapsed', 500)])[0], 'i'), 500);
+  const words = B.splitWords('dti.year', { split: saved.map((q) => (q.disposition === 'lapsed' ? p('lapsed', 0, -26012) : q)) }, diff);
+  is('the exports say it in words, with no minus', [words.includes('-'.concat('42,228')), /higher than the books: Paid through DRC-03: IGST 49,885\.00; Previous FY ITC/.test(words), /lower than the books: Claimed next FY \(Table 13\): IGST 825\.00, CGST 42,228\.70/.test(words)], [false, true, true]);
+  is('a timing part and other lines keep their sign', [B.itcPartShown('dti.jun', 'timing', -5, -3), B.itcPartShown('ann1.paid', 'drc03', -5, -3)], [-3, -3]);
+  const ask = (key, disposition, d, more = {}) => B.bvpProblem({ key, disposition, text: 'Paid through DRC-03 ARN AD241226000000A', diff: d, hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, reasonSide: {}, t12: T(1e6, 1e6), ...more });
+  is('DRC-03 where the 3B claims less: nothing to pay', /nothing to pay by DRC-03/.test(ask('dti.year', 'drc03', v(0, -500)) ?? ''), true);
+  is('DRC-03 where the return shows more output tax or RCM', ['dto.year', 'rcm.jul', 'ann1.paid', 'g9.4n9'].map((k) => /shows more tax/.test(ask(k, 'drc03', v(0, 0, -500)) ?? '')), [true, true, true, true]);
+  is('DRC-03 on tax that is short: accepted', ['dti.year', 'dto.year', 'rcm.year', 'ann1.paid'].map((k) => ask(k, 'drc03', v(0, 500))), [null, null, null, null]);
+  is('one head each way: split', /Split the line/.test(ask('dti.year', 'drc03', v(0, -500, 900)) ?? ''), true);
+  is('locked before: as it was', ask('dti.year', 'drc03', v(0, -500), { reasonSide: undefined }), null);
+  is('Table 12 with a DRC-03 remark', [/Table 12 holds only/.test(ask('dti.year', 't12', v(0, 500)) ?? ''), ask('dti.year', 't12', v(0, 500), { text: 'Reversed in the GSTR-3B of June 2026, not by DRC-03' })], [true, null]);
+  is('the same ITC on Table 12 and on a DRC-03 (Revti)', [/on Table 12 \(reversed/.test(ask('itc.books', 'drc03', v(0, 0, 349066), { reasonSide: { t12Months: T(0, 199271) } }) ?? ''), ask('itc.books', 'drc03', v(0, 0, 349066), { reasonSide: { t12Months: T(0, 0) } })], [true, null]);
+  const d = base({ rcm: { jul: -4000 } });
+  why(d, 'rcm.jul', v(-4000, 0, -100), { text: 'Paid through DRC-03', disposition: 'drc03' });
+  const w = run(d);
+  is('a month\'s DRC-03 with nothing due is not counted: the year asks', [line(w, 'rcm.jul').open, line(w, 'rcm.year').open], [false, true]);
+  is('locked before / after', [B.reasonSideLegacyFor({ status: 'locked', locked_at: '2026-12-29T00:00:00Z' }), B.reasonSideLegacyFor({ status: 'locked', locked_at: '2026-12-31T00:00:00Z' }), B.reasonSideLegacyFor({ status: 'in_progress' })], [true, false, false]);
 }
 is('locked before / after the rule', [Y.yearTotalLegacyFor({ status: 'locked', locked_at: '2026-12-20T00:00:00Z' }), Y.yearTotalLegacyFor({ status: 'locked', locked_at: '2027-01-02T00:00:00Z' }), Y.yearTotalLegacyFor({ status: 'in_progress' })], [true, false, false]);
 

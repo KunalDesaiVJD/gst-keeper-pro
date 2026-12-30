@@ -9,7 +9,7 @@
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
-import { asSupply, BVP_LABEL, bvpProblem, claimedNextFy, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets, yearAnswerOnBooks, type SplitHeld } from './bvpRule';
+import { asSupply, BVP_LABEL, bvpProblem, claimedNextFy, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets, withoutLastYear, yearAnswerOnBooks, type SplitHeld } from './bvpRule';
 import {
   AnnualReturnDocs,
   ExpenseHead,
@@ -421,6 +421,8 @@ export interface Workings {
 
   dti: {
     lye: Tax; // row 9
+    /** Last year's ITC taken off the GSTR-3B on the year's row (dti.year; docs §46). */
+    lastYearOff: Tax;
     months: Record<MonthKey, DtiMonthCalc>;
     totals: DtiMonthCalc; // row 22 (net includes LYE, as U22 = SUM(U9:U21))
     rcmBooks: Tax; // U23
@@ -820,7 +822,8 @@ export const gstr9PortalPresent = (docs: AnnualReturnDocs): boolean => {
 
 export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): Workings {
   const tol = Math.max(0, num(docs.settings.tolerance));
-  const J = docs.justifications.lines || {};
+  // A copy: the year's input reason is read as if written after last year's ITC came off the 3B (withoutLastYear).
+  const J = { ...(docs.justifications.lines || {}) };
   const P = docs.portal;
   const monthsPresent = byMonth((m) => portalMonthPresent(docs, m));
   // Per side: a pulled/filed 3B counts for every figure in the month (a filed zero is a real zero);
@@ -1404,11 +1407,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // takes what the earlier ones left (return − books, per head, only where the return claims more).
   /** ITC month lines: 6A1 left for that disposition after earlier months. */
   const prev6a1ByKey: Record<string, Tax> = {};
-  let prev6a1Year: { held: Tax; left: Tax; prevT13: Tax; claimed: Tax } | undefined;
+  let prev6a1Year: { held: Tax; left: Tax; off?: Tax; prevT13: Tax; claimed: Tax } | undefined;
   /** ITC month lines: reversed in that period's GSTR-3B (4B(1) + 4B(2)). */
   const rev3bByKey: Record<string, Tax> = {};
   // The year's total asks, a month's reason being optional (25 Dec 2026, yearTotal.ts, docs §36).
   const yearAsks = !ctx.yearTotalLegacy && !ctx.bvpLegacy;
+  /** A reason must run the way its difference does (30 Dec 2026, bvpRule.ts, docs §45). */
+  const sideRule = ctx.reasonSideLegacy ? {} : { reasonSide: {} };
   const itcMonths = FY_MONTHS.filter((m) => itcPresent[m]);
   const dtiDiffOf = (m: MonthKey) => withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B));
   // Months whose GSTR-3B is not fetched but whose books hold ITC (the "not fetched" line, dti.no3b) sit outside
@@ -1431,7 +1436,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
     rev3bByKey[key] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
     const closed = yearAsks ? closedOnItsOwn(J[key], dtiDiffOf(m), true, {
-      key, hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12: tin(G.t12), t13: tin(G.t13), rev3b: rev3bByKey[key], prev6a1: left6A1, rowsTogether: 0,
+      key, hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12: tin(G.t12), t13: tin(G.t13), rev3b: rev3bByKey[key], prev6a1: left6A1, rowsTogether: 0, ...sideRule,
     }) : null;
     dtiExplained.push({ diff: dtiDiffOf(m), explained: closed });
     // A month's reason is optional, so one that does not hold uses nothing.
@@ -1442,12 +1447,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     rev3bUsed = addT(rev3bUsed, maxT0(negT(partOf('rev3b'))));
   });
   if (dti3bNilProven) dtiExplained.push({ diff: dtiMissingBooks, explained: null });
-  const dtiRest = yearResidual(dtiYear, dtiExplained, tol);
+  let dtiRest = yearResidual(dtiYear, dtiExplained, tol);
+  // Last year's ITC taken off the 3B on the year's row, per head (30 Dec 2026, Kunal; docs §46).
+  let lastYearOff = tax();
   if (yearAsks) {
     // The total's own 6A1: what the months left, and no more than the GSTR-3Bs up to November (a quarterly filer's
     // October to December return) claimed above the books (s.16(4)).
-    const upToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
+    const excessToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
       .map((m) => maxT0(negT(taxOf(dtiDiffOf(m))))));
+    // What the months' own reasons already put on 6A1 is not proof a second time (30 Dec 2026).
+    const upToNov = ctx.reasonSideLegacy ? excessToNov : maxT0(subT(excessToNov, subT(t6A1, left6A1)));
     // A month's excess is net: this year's ITC the same GSTR-3B left out hides part of last year's (Sorath, 29 Dec 2026).
     // The previous FY's filed Table 13 (Annexure-4, clause 13) shows the gross figure, so it counts too, less what the
     // months' own reasons use, and never above the ITC those GSTR-3Bs claimed in all (4A).
@@ -1455,8 +1464,22 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const claimedToNov = maxT0(addT(...toNov.map((m) => P.months[m].itc4aTotal)));
     const prevT13 = maxT0(subT(maxT0(tin(docs.annexures.a4.c13)), subT(t6A1, left6A1)));
     const cap6A1 = (h: 'i' | 'c' | 's' | 'x') => Math.min(left6A1[h], Math.max(upToNov[h], Math.min(prevT13[h], claimedToNov[h])));
-    prev6a1Year = { held: t6A1, left: left6A1, prevT13: maxT0(tin(docs.annexures.a4.c13)), claimed: claimedToNov };
-    prev6a1ByKey['dti.year'] = tax(cap6A1('i'), cap6A1('c'), cap6A1('s'), cap6A1('x'));
+    if (!ctx.reasonSideLegacy && !ctx.noItcBuilder) {
+      const off = (h: 'i' | 'c' | 's' | 'x') => (left6A1[h] > 0 && dtiRest[h] < -tol ? Math.max(0, cap6A1(h))
+        // Typed with a minus: last year's excess, which this year's GSTR-3B left out of its claim.
+        : left6A1[h] < 0 && dtiRest[h] > tol ? left6A1[h] : 0);
+      lastYearOff = tax(off('i'), off('c'), off('s'), off('x'));
+      if (isNonZeroT(lastYearOff)) {
+        const was = dtiRest;
+        dtiRest = addV(dtiRest, withT(0, lastYearOff));
+        left6A1 = subT(left6A1, lastYearOff);
+        if (J['dti.year']) J['dti.year'] = withoutLastYear(J['dti.year'], was, dtiRest, withT(0, lastYearOff));
+      }
+    }
+    prev6a1Year = { held: t6A1, left: left6A1, off: lastYearOff, prevT13: maxT0(tin(docs.annexures.a4.c13)), claimed: claimedToNov };
+    // Of the proof (the November limit), what the row has already taken off supports no more.
+    const capLeft = (h: 'i' | 'c' | 's' | 'x') => (lastYearOff[h] > 0 ? Math.max(0, Math.min(left6A1[h], Math.max(upToNov[h], Math.min(prevT13[h], claimedToNov[h])) - lastYearOff[h])) : cap6A1(h));
+    prev6a1ByKey['dti.year'] = tax(capLeft('i'), capLeft('c'), capLeft('s'), capLeft('x'));
     rev3bByKey['dti.year'] = maxT0(subT(addT(...itcMonths.map((m) => rev3bByKey[`dti.${m}`])), rev3bUsed));
     const jy = J['dti.year'];
     if (hasDisposition(jy, 'prev6a1') && maxAbs(dtiRest) > tol) {
@@ -1921,6 +1944,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // ------------------------------------------------------------ Difference lines (the review list)
   const diffs: DiffLine[] = [];
   const bvpLegacy = !!ctx.bvpLegacy;
+  /** Whether a DRC-03 reason puts any tax in Payables: one on a difference with nothing due puts none (docs §45). */
+  const drc03Puts = (key: string, j: Justification | null, diff: ValTax) =>
+    partDiffs(j, diff).some((p) => p.disposition === 'drc03' && maxAbs(withT(0, drc03Owed(key, p.diff))) > tol + 1e-9);
   // A DRC-03 disposition is tied only once Payables holds a DRC-03 set-off and nothing is left to set off.
   const drc03SetOff = addT(payOutput.setOffDrc03, payInput.setOffDrc03);
   const isOutRow = (k: string) => /^out\./.test(k) && k !== 'out.total' && k !== 'out.portal';
@@ -1957,7 +1983,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     return addV(val(), ...partDiffs(jb, diff)
       .filter((p) => p.disposition && p.disposition !== 'wrong_row' && !bvpProblem({
         key, disposition: p.disposition, text, diff: p.diff, hasTax, hasTaxable: true, tol,
-        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, rowsTogether: 0, prevFy: prevFyByKey[key],
+        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, rowsTogether: 0, prevFy: prevFyByKey[key], ...sideRule,
       }))
       .map((p) => p.diff as ValTax));
   };
@@ -1975,8 +2001,16 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
    *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
   const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => closedOnItsOwn(J[key], diff, itcFlip, {
     key, hasTax: true, hasTaxable, tol,
-    t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], yearDiff: null,
+    t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], yearDiff: null, ...sideRule,
   });
+  // What Duties & Taxes puts on Table 12: the year's line, or its months, whichever says more (docs §45).
+  const t12On = (key: string, diff: ValTax): Tax => {
+    const p = (J[key]?.text ?? '').trim() ? partDiffs(J[key], diff).find((q) => q.disposition === 't12')?.diff : undefined;
+    return p ? maxT0({ i: -p.i, c: -p.c, s: -p.s, x: -p.x }) : tax();
+  };
+  const t12InMonths = addT(tax(), ...itcMonths.map((m) => t12On(`dti.${m}`, withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B)))));
+  const t12InYear = t12On('dti.year', dtiRest);
+  const t12Months: Tax = { i: Math.max(t12InMonths.i, t12InYear.i), c: Math.max(t12InMonths.c, t12InYear.c), s: Math.max(t12InMonths.s, t12InYear.s), x: Math.max(t12InMonths.x, t12InYear.x) };
   const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
   const push = (
     key: string,
@@ -2071,6 +2105,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
           t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key],
           ...(key === 'dti.year' ? { prev6a1Year } : {}),
+          ...sideRule, ...(!ctx.reasonSideLegacy && key === 'itc.books' ? { reasonSide: { t12Months } } : {}),
           ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
           yearDiff: opts.yearDiff ? (opts.itcFlip ? negV(opts.yearDiff) : opts.yearDiff) : null,
         })
@@ -2094,7 +2129,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       const optional = !!opts.optional && yearAsks;
       const needs = differs(residual) && (!optional || !!textB);
       const autoOffset = needs && t4Offset && isOutRow(key) && t4Offset.keys.includes(key) ? t4Offset.text : undefined;
-      const open = !autoOffset && needs && (!!problem || staleB) && (!optional || hasDisposition(jb, 'drc03'));
+      const open = !autoOffset && needs && (!!problem || staleB) && (!optional || (hasDisposition(jb, 'drc03') && (!!ctx.reasonSideLegacy || drc03Puts(key, jb, residual))));
       diffs.push({
         key, step, label, a, b, diff,
         direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
@@ -2109,7 +2144,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           ...(askedOn && opts.elsewhere?.box ? { box: whole } : {}), ...(askedOn && opts.elsewhere?.said ? { said: opts.elsewhere.said } : {}), ...(opts.notServed && needs ? { notServed: opts.notServed } : {}),
           ...(key === 'dti.year' || key === 'itc.books' ? { held: { t12, t13, ...(prev6a1ByKey[key] ? { prev6a1: prev6a1ByKey[key] } : {}) } } : {}),
         },
-        untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid),
+        untied: open || (!autoOffset && needs && hasDisposition(jb, 'drc03') && drc03Unpaid && (!optional || !!ctx.reasonSideLegacy || drc03Puts(key, jb, residual))),
       });
       return;
     }
@@ -2259,11 +2294,13 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     // can say it was the previous FY's; once 7J vs books has its own reason, that stands for both.
     const gap = subT(t7J, asPerBook);
     const booksClosed = !!closedOnItsOwn(J['itc.books'], withT(0, gap), false, {
-      key: 'itc.books', hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12, t13, rowsTogether: 0, ...(itcStop ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
+      key: 'itc.books', hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12, t13, rowsTogether: 0, ...(itcStop ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}), ...(ctx.reasonSideLegacy ? {} : { reasonSide: { t12Months } }),
     });
-    const free6A1 = prev6a1ByKey['dti.year'];
-    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, addT(...itcMonths.map(dtiBooksOf), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []))), withT(0, addT(...itcMonths.map((m) => dtiMonths[m].asPer3B))), {
-      direction: 'Books − 3B', aLabel: 'Net purchase ITC (books, year)', bLabel: 'As per GSTR-3B (year, excl. RCM)',
+    // Where part of last year's ITC came off the 3B but the rest is not proved, this line says why.
+    const proved = prev6a1ByKey['dti.year'];
+    const free6A1 = tax(...(['i', 'c', 's', 'x'] as const).map((h) => (lastYearOff[h] > 0 ? left6A1[h] : proved[h])) as [number, number, number, number]);
+    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, addT(...itcMonths.map(dtiBooksOf), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : []))), withT(0, subT(addT(...itcMonths.map((m) => dtiMonths[m].asPer3B)), lastYearOff)), {
+      direction: 'Books − 3B', aLabel: 'Net purchase ITC (books, year)', bLabel: isNonZeroT(lastYearOff) ? 'As per GSTR-3B (year, excl. RCM), less last year\'s ITC' : 'As per GSTR-3B (year, excl. RCM)',
       bvp: true, itcFlip: true, residual: dtiRest,
       elsewhere: { on: 'itc.books', less: (v) => lessAskedOnBooks(v, gap, tol, (h) => !booksClosed && v[h] < 0 && free6A1[h] > tol),
         // One answer serves both lines (29 Dec 2026, docs §41): the box shows every head until 7J vs books is answered.
@@ -2782,7 +2819,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     },
     dto: { months: dtoMonths, totals: dtoTotals, adjustments: dtoAdj, totalCrSide: addT(dtoTotals.sales, dtoAdj), asPerPl: dtoAsPerPl, plDiff: dtoPlDiff },
     dti: {
-      lye, months: dtiMonths, totals: dtiTotals,
+      lye, lastYearOff, months: dtiMonths, totals: dtiTotals,
       rcmBooks: dtiRcmBooks, rcmPortal: dtiRcmPortal, rcmDiff: subT(dtiRcmBooks, dtiRcmPortal),
       totalItcBooks, totalItcPortal, totalItcDiff: subT(totalItcBooks, totalItcPortal),
       net: dtiNet, asPerPl: taxOf(netItc), plDiff: subT(taxOf(netItc), dtiNet),

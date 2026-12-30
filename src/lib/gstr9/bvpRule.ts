@@ -64,6 +64,15 @@ export function bvpLegacyFor(period: { status?: string | null; locked_at?: strin
   return new Date(period.locked_at).getTime() < new Date(BVP_FROM).getTime();
 }
 
+/** Reasons that run against the difference are refused (30 Dec 2026, docs §45); a working locked before keeps its reasons. */
+export const REASON_SIDE_FROM = '2026-12-30T12:00:00Z';
+
+export function reasonSideLegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(REASON_SIDE_FROM).getTime();
+}
+
 export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint: string }> = [
   { key: 'drc03', label: 'Paid through DRC-03', hint: 'Stays out of GSTR-9. Name the DRC-03 (ARN, date, amount) in the remark and record it in Payables as a set-off.' },
   { key: 't10', label: 'Declared in Table 10', hint: 'Books higher than the portal: the supply is shown in Table 10 (supplies declared through amendments). Table 10 must hold it.' },
@@ -112,11 +121,81 @@ export function partDiffs(j: Pick<Justification, 'disposition' | 'effect' | 'spl
   }));
 }
 
+/**
+ * The year's input reason once last year's ITC comes off the 3B (30 Dec 2026, Kunal; docs §46): one written before,
+ * with last year's ITC as a part of its own (6A1), reads without what came off; the rest keeps its amounts, now along
+ * the new difference. `was` / `now`: the difference asked before and after, books − 3B. One with no such part is as written.
+ */
+export function withoutLastYear(j: Justification, was: VT, now: VT, off: VT): Justification {
+  if (!hasDisposition(j, 'prev6a1')) return j;
+  // Written after the change (its figures fit the new difference): as written.
+  if (j.diffAt && (['i', 'c', 's', 'x'] as const).every((h) => Math.abs(off[h]) <= 0.004 || Math.abs((j.diffAt![h] ?? 0) - now[h]) < Math.abs((j.diffAt![h] ?? 0) - was[h]))) return j;
+  // 6A1 the GSTR-3Bs do not prove stays as a part, so its own rule still says why; a part never turns round.
+  const restOf = (d: number, o: number) => (Math.abs(o) <= 0.004 ? d : Math.sign(d + o) === Math.sign(d) && Math.abs(d + o) > 0.004 ? d + o : 0);
+  const parts = partDiffs(j, was)
+    .map((p) => (p.disposition === 'prev6a1' ? { ...p, diff: { ...p.diff, i: restOf(p.diff.i, off.i), c: restOf(p.diff.c, off.c), s: restOf(p.diff.s, off.s), x: restOf(p.diff.x, off.x) } } : p))
+    .filter((p) => (['i', 'c', 's', 'x'] as const).some((h) => Math.abs(p.diff[h]) > 0.004));
+  const at = j.diffAt ? { ...j.diffAt, i: (j.diffAt.i ?? 0) + off.i, c: (j.diffAt.c ?? 0) + off.c, s: (j.diffAt.s ?? 0) + off.s, x: (j.diffAt.x ?? 0) + off.x } : j.diffAt;
+  const split = parts.map((p) => ({
+    disposition: p.disposition!,
+    amount: { t: 0, i: sgn(now.i) * p.diff.i, c: sgn(now.c) * p.diff.c, s: sgn(now.s) * p.diff.s, x: sgn(now.x) * p.diff.x },
+  }));
+  return { ...j, diffAt: at, split: split.length > 1 ? split : undefined, disposition: split.length === 1 ? split[0].disposition : undefined };
+}
+
 /** What GSTR-9 6A1 and Tables 12 / 13 hold, per head. */
 export type SplitHeld = Partial<Record<'prev6a1' | 't12' | 't13', { i: number; c: number; s: number; x: number }>>;
 
 /** ITC reasons by the side they explain: the return claims more than the books (1), or less (-1). */
 const ITC_SIDE: Partial<Record<BvpDisposition, 1 | -1>> = { prev6a1: 1, t12: 1, drc03: 1, t13: -1, rev3b: -1, lapsed: -1 };
+
+/** The return's ITC against the books' on one head of an ITC line: 1 = above, -1 = below, 0 = equal. */
+export const itcAbove = (key: string, diffHead: number): 1 | -1 | 0 =>
+  (Math.abs(diffHead) <= 0.004 ? 0 : (sgn(diffHead) * (/^dti\./.test(key) ? -1 : 1)) as 1 | -1);
+
+/** Whether a reason makes the return's ITC higher (1) or lower (-1) than the books'; null = either way (timing), or not an ITC line. */
+export const itcSideOf = (key: string, disposition: BvpDisposition): 1 | -1 | null => (isItcLine(key) ? ITC_SIDE[disposition] ?? null : null);
+
+/**
+ * How an ITC line's split part reads (30 Dec 2026, Kunal; docs §45): nobody types or sees a minus. An amount is stored
+ * along the difference (partDiffs), so a reason of the other side carries a minus there; on screen and on paper it is
+ * a plain amount under the side it belongs to. Its own inverse: shown <-> stored. A minus left after this is a part
+ * whose stored sign says the opposite of its reason.
+ */
+export function itcPartShown(key: string, disposition: BvpDisposition, diffHead: number, amount: number): number {
+  const side = itcSideOf(key, disposition);
+  return side && amount ? side * (itcAbove(key, diffHead) || 1) * amount : amount;
+}
+
+/** A saved split as its box opens it: paise on a reason of the wrong side are rounding and go; more is shown as typed, so the box does not add up until it is put right. */
+export function itcPartsOpened(key: string, diff: VT, split: BvpSplitPart[]): BvpSplitPart[] {
+  return split.map((p) => {
+    const amount = { ...p.amount };
+    if (itcSideOf(key, p.disposition)) {
+      (['i', 'c', 's', 'x'] as const).forEach((h) => {
+        if (itcPartShown(key, p.disposition, diff[h], amount[h] ?? 0) < 0) amount[h] = Math.abs(amount[h] ?? 0) <= 1 ? 0 : -(amount[h] ?? 0);
+      });
+    }
+    return { ...p, amount };
+  });
+}
+
+/** A split in words, for the exports: each reason with its amounts, and on ITC lines whether it makes the return higher or lower. */
+export function splitWords(key: string, j: Pick<Justification, 'split'> | null | undefined, diff: VT): string {
+  const split = splitOf(j);
+  if (!split) return '';
+  const part = (p: BvpSplitPart): string => {
+    const amounts = ([['t', 'value'], ['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const)
+      .map(([k, n]) => [n, itcPartShown(key, p.disposition, diff[k], p.amount[k] ?? 0)] as const)
+      .filter(([, v]) => Math.abs(v) > 0.004).map(([n, v]) => `${n} ${f2(v)}`);
+    return `${BVP_LABEL[p.disposition]}: ${amounts.join(', ') || 'nil'}`;
+  };
+  if (!isItcLine(key)) return `${split.map(part).join('; ')}.`;
+  const ret = /^dti\./.test(key) ? 'GSTR-3B' : 'GSTR-9 7J';
+  const group = (side: 1 | -1 | null) => split.filter((p) => itcSideOf(key, p.disposition) === side).map(part).join('; ');
+  return ([[1, `Makes the ${ret} higher than the books`], [-1, `Makes the ${ret} lower than the books`], [null, 'Either way']] as const)
+    .map(([side, title]) => [title, group(side)]).filter(([, g]) => g).map(([title, g]) => `${title}: ${g}.`).join(' ');
+}
 
 /**
  * The amount a reason starts with when it is picked on a split of the year's ITC (dti.year, itc.books; 29 Dec 2026):
@@ -387,6 +466,8 @@ export interface BvpCheckInput {
   /** The input year's total: 6A1 as entered, what the months' own reasons leave of it before the November limit, the
    *  previous FY's filed Table 13 (Annexure-4) and the ITC (4A) the GSTR-3Bs up to November claimed (docs §43). */
   prev6a1Year?: {
+    /** What of 6A1 the year's row already takes off the GSTR-3B (docs §46). */
+    off?: { i: number; c: number; s: number; x: number };
     held: { i: number; c: number; s: number; x: number }; left: { i: number; c: number; s: number; x: number };
     prevT13?: { i: number; c: number; s: number; x: number }; claimed?: { i: number; c: number; s: number; x: number };
   };
@@ -396,6 +477,9 @@ export interface BvpCheckInput {
   /** 7J vs books under the hard stop (itcStop.ts, 25 Dec 2026); absent = the earlier rule. `insideA`: reversals the
    *  GSTR-3B already left out of 4A, still taken off again in 7H1. */
   itcStop?: { insideA: { i: number; c: number; s: number; x: number } };
+  /** The reason must run the way the difference does (30 Dec 2026, docs §45); absent = locked before. `t12Months`: what
+   *  Duties & Taxes puts on Table 12, for 7J vs books. */
+  reasonSide?: { t12Months?: { i: number; c: number; s: number; x: number } };
   /** A split's whole difference, while one of its parts is checked. */
   whole?: { i: number; c: number; s: number; x: number };
   /** The line's key: an ITC line takes t12 / t13 / lapsed, a month line timing (bvpDispositionsFor).
@@ -438,10 +522,14 @@ function shortOf(need: { t?: number; i: number; c: number; s: number; x: number 
 }
 
 /** Why the input year's total cannot take this much as 6A1: the November limit, the months already on 6A1, or 6A1 itself. */
-function prev6a1YearShort(x: BvpCheckInput, need: { i: number; c: number; s: number; x: number }, short: string, tol: number): string {
-  const h = HEADS.find((k) => need[k] - (x.prev6a1?.[k] ?? 0) > tol)!;
-  const have = x.prev6a1?.[h] ?? 0;
-  const left = x.prev6a1Year?.left[h] ?? have;
+function prev6a1YearShort(x: BvpCheckInput, more: { i: number; c: number; s: number; x: number }, shortMore: string, tol: number): string {
+  const h = HEADS.find((k) => more[k] - (x.prev6a1?.[k] ?? 0) > tol)!;
+  // What the row already takes off the GSTR-3B counts on both sides (docs §46).
+  const off = Math.max(0, x.prev6a1Year?.off?.[h] ?? 0);
+  const have = (x.prev6a1?.[h] ?? 0) + off;
+  const left = (x.prev6a1Year?.left[h] ?? x.prev6a1?.[h] ?? 0) + off;
+  const need = { ...more, [h]: more[h] + off };
+  const short = off ? `${HEAD_NAME[h]} ${f2(have)} against ${f2(need[h])}` : shortMore;
   const onMonths = (x.prev6a1Year?.held[h] ?? left) - left > 0.005;
   if (left - have > 0.005) {
     const claimed = x.prev6a1Year?.claimed?.[h];
@@ -451,7 +539,7 @@ function prev6a1YearShort(x: BvpCheckInput, need: { i: number; c: number; s: num
     const t13 = x.prev6a1Year?.prevT13?.[h] ?? 0;
     const proof = t13 > 0.005 ? `The previous FY's Table 13 in Annexure-4 (clause 13) is ${f2(t13)}, so it supports no more.`
       : 'If they claimed more of it, with this year\'s ITC left out in the same returns, enter the previous FY\'s filed Table 13 in Annexure-4 (clause 13) first.';
-    return `Too much on 6A1 (${short}). ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)), and the GSTR-3Bs up to November claimed only ${f2(have)} ${HEAD_NAME[h]} more than the books, though 6A1 ${onMonths ? 'still holds' : 'holds'} ${f2(left)}. ${proof} Otherwise split the line: up to ${f2(have)} on 6A1, the rest on its own reason.`;
+    return `Too much on 6A1 (${short}). ITC of the previous FY can be claimed only up to the November GSTR-3B (s.16(4)), and the GSTR-3Bs up to November claimed only ${f2(have)} ${HEAD_NAME[h]} more than the books, though 6A1 ${onMonths ? 'still holds' : 'holds'} ${f2(left)}. ${proof} ${off ? `That ${f2(have)} is already taken off the GSTR-3B in this row, so give the rest its own reason.` : `Otherwise split the line: up to ${f2(have)} on 6A1, the rest on its own reason.`}`;
   }
   return `GSTR-9 6A1 holds less than this difference (${short}${onMonths ? ', after the months already on 6A1' : ''}). Enter the previous FY's ITC in Last Year Effect (Duties & Taxes › Input) or type 6A1 on ITC reco, or split the line and give the rest its own reason.`;
 }
@@ -492,6 +580,28 @@ function otherWay(x: BvpCheckInput, dir: 1 | -1, table: string, tol: number): st
   return h ? `The ${dir > 0 ? 'return shows more tax than the books' : 'books show more tax than the return'} on ${HEAD_NAME[h]} (${f2(Math.abs(x.diff[h]))}), which ${table} does not explain. Split the line and give that head its own reason.` : null;
 }
 
+/**
+ * A DRC-03 pays tax that is short (30 Dec 2026, docs §45): on a head where the return shows more tax than the books, or
+ * claims less ITC, nothing is due, and the reason is the opposite of what happened. null = it runs the right way.
+ */
+function drc03WrongWay(x: BvpCheckInput, tol: number): string | null {
+  if (!x.reasonSide || !x.hasTax) return null;
+  const over = HEADS.filter((h) => -x.diff[h] > tol);
+  if (over.length) {
+    const what = `${over.map((h) => `${HEAD_NAME[h]} (${f2(-x.diff[h])})`).join(', ')}`;
+    const itc = !!x.key && isItcLine(x.key);
+    const said = itc ? `The return claims less ITC than the books on ${what}, so there is nothing to pay by DRC-03 there.`
+      : `The return shows more tax than the books on ${what}, so there is nothing to pay by DRC-03 there.`;
+    const pick = itc ? '"Claimed next FY (Table 13)" or "Not claimed, lapsed"' : '"Portal tax higher, nothing due" or the reason that fits';
+    return HEADS.some((h) => x.diff[h] > tol) ? `${said} Split the line and give that head its own reason: ${pick}.` : `${said} Pick ${pick}.`;
+  }
+  // The same ITC cannot be reversed in the next GSTR-3B and paid by DRC-03 too (one reason for the whole line; a split
+  // says itself how much is on each).
+  const t12 = x.reasonSide.t12Months;
+  const twice = x.key === 'itc.books' && !x.whole && t12 && HEADS.find((h) => t12[h] > tol && t12[h] <= x.diff[h] + tol);
+  return twice ? `Duties & Taxes puts ${HEAD_NAME[twice]} ${f2(t12![twice])} of this on Table 12 (reversed in the next FY's GSTR-3B), so a DRC-03 cannot pay it too. Split the line: that much on Table 12, only the rest on DRC-03.` : null;
+}
+
 /** bvpProblem with `diff` read as supply (books − portal, deducted rows already turned round). */
 function problemOf(x: BvpCheckInput): string | null {
   // The difference is only the Previous FY supplies entry, and the portal never carried those supplies: no reason fits.
@@ -511,6 +621,10 @@ function problemOf(x: BvpCheckInput): string | null {
         if (taxUp <= tol) return 'The return claims less ITC than the books here, so there is nothing to pay by DRC-03. Answer Yes or No for Table 13 on ITC reco.';
         const less = HEADS.find((h) => -x.diff[h] > tol);
         if (less) return `The return claims less than the books on ${HEAD_NAME[less]} (${f2(-x.diff[less])}), which a DRC-03 does not explain. Split the line and give that head its own reason.`;
+      }
+      {
+        const wrong = drc03WrongWay(x, tol);
+        if (wrong) return wrong;
       }
       if (x.key === 'itc.7e4b1' && taxUp <= tol) return 'GSTR-9 reverses less than the GSTR-3Bs did. Correct 7E (or 7A2 / 7C / 7D) so Table 7 holds what 4B(1) reversed.';
       if (paidIn3bLine(x.key)) {
@@ -544,6 +658,10 @@ function problemOf(x: BvpCheckInput): string | null {
       return otherWay(x, -1, 'Table 11', tol);
     case 't12': {
       if (taxUp <= tol) return 'The return does not claim more than the books here; Table 12 is for ITC claimed above the books.';
+      // The remark of a split speaks for its other parts too.
+      if (x.reasonSide && !x.whole && namesDrc03(x.text) && !namesGstr3b(x.text)) {
+        return 'The remark says DRC-03, but Table 12 holds only ITC reversed in the next FY\'s GSTR-3B. Pick "Paid through DRC-03", or name the GSTR-3B that reversed it.';
+      }
       const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
       const short = shortOf(need, x.t12, false, true, tol);
       return short ? `Table 12 holds less than this difference (${short}). If only part was reversed next year, pick DRC-03: Payables carries the rest.` : null;
@@ -568,6 +686,8 @@ function problemOf(x: BvpCheckInput): string | null {
       return short ? `${isYearTotalLine(x.key) ? 'The year\'s GSTR-3Bs\'' : 'This month\'s GSTR-3B'} 4B(1) + 4B(2) reversed less than this difference (${short}). Check the GSTR-3B on Portal › As-filed 3B, or pick another reason.` : null;
     }
     case 'prev6a1': {
+      const taken = x.key === 'dti.year' && HEADS.find((h) => (x.prev6a1Year?.off?.[h] ?? 0) > tol && (x.prev6a1Year?.left[h] ?? 0) <= tol && Math.abs(x.diff[h]) > tol);
+      if (taken) return `Last year's ITC (${HEAD_NAME[taken]} ${f2(x.prev6a1Year!.off![taken])}) is already taken off the GSTR-3B in this row, so it needs no reason. Take this part out and explain only what is left.`;
       const taxDown = Math.max(...HEADS.map((h) => -x.diff[h]));
       if (taxUp <= tol) return 'The return does not claim more ITC than the books on this line; ITC of the previous FY only explains the return claiming more.';
       if (taxDown > tol) return 'The books hold more ITC than the return on another head; dispose of that part (Table 13, Rule 42/43 or lapsed) on its own.';
@@ -665,7 +785,7 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
     const placed = split.reduce((a, p) => a + (p.amount[k] ?? 0), 0);
     const whole = Math.abs(x.diff[k]);
     const name = k === 't' ? 'taxable value' : HEAD_NAME[k];
-    if (placed - whole > tol) return `The parts add up to ${name} ${f2(placed)}, more than the difference of ${f2(whole)}. Reduce a part, or, if another matter runs the other way on this head, put the excess on its reason with a minus.`;
+    if (placed - whole > tol) return `The parts add up to ${name} ${f2(placed)}, more than the difference of ${f2(whole)}. ${x.key && isItcLine(x.key) ? 'Reduce a part, or add the reason that runs the other way.' : 'Reduce a part, or, if another matter runs the other way on this head, put the excess on its reason with a minus.'}`;
     if (whole - placed > tol) return `${name} ${f2(whole - placed)} of the difference is in no part. Put it on one of the reasons (e.g. "Paid through DRC-03").`;
   }
   const parts = partDiffs({ split }, x.diff);
