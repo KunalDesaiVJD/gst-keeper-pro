@@ -644,6 +644,10 @@ function problemOf(x: BvpCheckInput): string | null {
   }
 }
 
+/** The largest figure a part holds, on the figures the line compares. */
+const partSize = (x: Pick<BvpCheckInput, 'hasTaxable' | 'hasTax'>, p: BvpSplitPart): number =>
+  Math.max(0, x.hasTaxable ? Math.abs(p.amount.t ?? 0) : 0, ...(x.hasTax ? HEADS.map((h) => Math.abs(p.amount[h] ?? 0)) : []));
+
 /** A split line: the parts cover the whole difference, each closes its own part (18 Dec 2026). */
 function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
   const tol = x.tol + 1e-9;
@@ -653,8 +657,7 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
     if (x.key && !bvpDispositionsFor(x.key).some((d) => d.key === p.disposition)) return doesNotFit(p.disposition, x.key);
     if (seen.has(p.disposition)) return `"${BVP_LABEL[p.disposition]}" is picked twice. Pick each reason once and put its whole amount on it.`;
     seen.add(p.disposition);
-    const any = (x.hasTaxable && Math.abs(p.amount.t ?? 0) > tol) || (x.hasTax && HEADS.some((h) => Math.abs(p.amount[h] ?? 0) > tol));
-    if (!any) return `"${BVP_LABEL[p.disposition]}" holds no amount. Enter its part of the difference, or take it out of the split.`;
+    if (partSize(x, p) < 0.005) return `"${BVP_LABEL[p.disposition]}" holds no amount. Enter its part of the difference, or take it out of the split.`;
   }
   // The parts add up to the whole difference, per head (and value).
   const keys: Array<'t' | (typeof HEADS)[number]> = [...(x.hasTaxable ? (['t'] as const) : []), ...(x.hasTax ? HEADS : [])];
@@ -666,7 +669,9 @@ function splitProblem(x: BvpCheckInput, split: BvpSplitPart[]): string | null {
     if (whole - placed > tol) return `${name} ${f2(whole - placed)} of the difference is in no part. Put it on one of the reasons (e.g. "Paid through DRC-03").`;
   }
   const parts = partDiffs({ split }, x.diff);
-  for (const p of parts) {
+  for (const [n, p] of parts.entries()) {
+    // Rounding (30 Dec 2026, Softqube): paise put on a reason so the box adds up. Within the tolerance nothing is asked.
+    if (partSize(x, split[n]) <= tol) continue;
     // A timing part (month lines): the year must even out once this line's other parts and the months closed on
     // their own are left out, so the line's own other parts count as covered (18 Dec 2026, Kunal).
     let yearCovered = x.yearCovered;

@@ -196,26 +196,36 @@ const diffSummary = (d: DiffLine): string => {
 // ── Split across reasons (18 Dec 2026) ──────────────────────────────────────────────
 type SplitKey = 't' | 'i' | 'c' | 's' | 'x';
 const SPLIT_HEAD: Record<SplitKey, string> = { t: 'Value', i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' };
-/** The figures a split places: value (when the line has one) and the tax heads that differ. */
+/** The figures a split can place: value (when the line has one) and the tax heads that differ. */
 const splitKeys = (r: ValTax, d: DiffLine): SplitKey[] => [
   ...(d.hasTaxable && Math.abs(r.t) > 0.004 ? (['t'] as const) : []),
   ...(d.hasTax ? (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(r[h]) > 0.004) : []),
 ];
+/** Those a split must place: paise within the tolerance need no reason, as on any line (30 Dec 2026, Softqube). */
+const splitAsked = (r: ValTax, d: DiffLine, tolerance: number): SplitKey[] => splitKeys(r, d).filter((k) => Math.abs(r[k]) > tolerance + 1e-9);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 /** The difference a line's box places: the year's input tax shows the heads 7J vs books asks too (29 Dec 2026, docs §41). */
 export const boxOf = (d: DiffLine): ValTax => d.bvp?.box ?? d.bvp?.residual ?? d.diff;
 /** What a reason picked on a split starts with: what its table holds on the year's ITC lines, else what is left. */
-export const splitStart = (d: DiffLine, key: BvpDisposition, parts: BvpSplitPart[]): ValTax => {
+export const splitStart = (d: DiffLine, key: BvpDisposition, parts: BvpSplitPart[], tolerance: number): ValTax => {
   const left = splitLeft(boxOf(d), d, parts);
-  return splitPartFill(d.key, key, boxOf(d), left, d.bvp?.held) ?? left;
+  const start = { ...(splitPartFill(d.key, key, boxOf(d), left, d.bvp?.held) ?? left) };
+  const asked = splitAsked(boxOf(d), d, tolerance);
+  (['t', 'i', 'c', 's', 'x'] as const).forEach((k) => { if (!asked.includes(k)) start[k] = 0; });
+  return start;
 };
 /** Why a reason cannot be saved yet, in words; null = it can. */
-export const pickProblem = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPart[] | null): string | null => {
+export const pickProblem = (d: DiffLine, disp: BvpDisposition | null, split: BvpSplitPart[] | null, tolerance: number): string | null => {
   if (!d.bvp) return null;
   const asks = d.requiresReason || !!d.bvp.box;
   if (split) {
-    if (!(asks || d.optional) || splitReady(boxOf(d), d, split)) return null;
-    return split.length < 2 ? 'Pick at least two reasons, or "One reason only".' : `Still to place: ${leftWords(splitLeft(boxOf(d), d, split))}.`;
+    if (!(asks || d.optional)) return null;
+    if (split.length < 2) return 'Pick at least two reasons, or "One reason only".';
+    const empty = split.find((p) => splitKeys(boxOf(d), d).every((k) => Math.abs(p.amount[k] ?? 0) < 0.005));
+    if (empty) return `"${BVP_LABEL[empty.disposition]}" holds no amount. Enter its part, or take it out.`;
+    const left = splitLeft(boxOf(d), d, split);
+    const open = splitOpen(boxOf(d), d, split, tolerance);
+    return open.length ? `Still to place: ${leftWords({ t: 0, i: 0, c: 0, s: 0, x: 0, ...Object.fromEntries(open.map((k) => [k, left[k]])) })}.` : null;
   }
   return asks && !d.optional && !disp ? 'Pick what happened to the difference.' : null;
 };
@@ -238,8 +248,17 @@ const splitLeft = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): ValTax => {
 };
 /** "IGST 0.11 · CGST 42.00": what is still to place, value included. */
 const leftWords = (v: ValTax): string => (['t', 'i', 'c', 's', 'x'] as const).filter((k) => Math.abs(v[k]) > 0.004).map((k) => `${SPLIT_HEAD[k]} ${fmtMoney(v[k])}`).join(' · ') || '0.00';
-const splitReady = (r: ValTax, d: DiffLine, split: BvpSplitPart[]): boolean =>
-  split.length >= 2 && splitKeys(r, d).every((k) => Math.abs(Math.abs(r[k]) - placedOn(split, k)) < 0.005);
+/** The figures still to place: to the paisa on a head that needs a reason, within the tolerance on one that is rounding. */
+const splitOpen = (r: ValTax, d: DiffLine, split: BvpSplitPart[], tolerance: number): SplitKey[] => {
+  const asked = splitAsked(r, d, tolerance);
+  return splitKeys(r, d).filter((k) => Math.abs(Math.abs(r[k]) - placedOn(split, k)) >= (asked.includes(k) ? 0.005 : tolerance + 0.005));
+};
+/** "CGST -0.69 and SGST -0.69 are rounding": the heads a split leaves alone, or null. */
+const roundingNote = (r: ValTax, d: DiffLine, tolerance: number): string | null => {
+  const asked = splitAsked(r, d, tolerance);
+  const small = splitKeys(r, d).filter((k) => !asked.includes(k));
+  return asked.length && small.length ? `${small.map((k) => `${SPLIT_HEAD[k]} ${fmtMoney(r[k])}`).join(', ')}: rounding, within ₹${tolerance}. No reason needed.` : null;
+};
 
 /** On the year's input tax while 7J vs books is not answered. */
 export const BOX_NOTE = 'Every head is shown. The reason given here also serves ITC reco, 7J vs books, so it is written once.';
@@ -249,9 +268,13 @@ export const yearHeadNotes = (d: DiffLine, tolerance: number): string[] =>
   (isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? headsNotAsked(d.diff, boxOf(d), tolerance, d.bvp?.askedOn === 'itc.books') : []);
 
 /** The parts of a split difference: one row per reason, an amount per head that differs, and what is left to place. */
-export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (s: BvpSplitPart[]) => void; readOnly: boolean; phone?: boolean }> = ({ line, split, onChange, readOnly, phone }) => {
+export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onChange: (s: BvpSplitPart[]) => void; readOnly: boolean; tolerance: number; phone?: boolean }> = ({ line, split, onChange, readOnly, tolerance, phone }) => {
   const r = boxOf(line);
-  const keys = splitKeys(r, line);
+  // A rounding head shows only while a saved split already puts paise on it.
+  const asked = splitAsked(r, line, tolerance);
+  const keys = splitKeys(r, line).filter((k) => !asked.length || asked.includes(k) || split.some((p) => Math.abs(p.amount[k] ?? 0) > 0.004));
+  const stillOpen = splitOpen(r, line, split, tolerance);
+  const rounding = roundingNote(r, line, tolerance);
   const left = splitLeft(r, line, split);
   const label = (key: BvpDisposition) => bvpDispositionsFor(line.key).find((o) => o.key === key)?.label ?? BVP_LABEL[key];
   // What is being typed, so "6104." keeps its point while the amount is read as a number.
@@ -293,8 +316,9 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
         ))}
         <div className="flex items-start justify-between gap-3 rounded-xl bg-muted px-3 py-2 text-[13px]">
           <span className="font-medium">Left to place</span>
-          <span className={cn('text-right tabular-nums', keys.some((k) => Math.abs(left[k]) > 0.004) ? 'text-destructive-strong' : 'text-success-strong')}>{leftWords(left)}</span>
+          <span className={cn('text-right tabular-nums', stillOpen.length ? 'text-destructive-strong' : 'text-success-strong')}>{leftWords({ t: 0, i: 0, c: 0, s: 0, x: 0, ...Object.fromEntries(keys.map((k) => [k, left[k]])) })}</span>
         </div>
+        {rounding ? <p className="text-xs text-muted-foreground">{rounding}</p> : null}
         <p className="text-xs text-muted-foreground">The parts must add up to the difference on every head. A part that runs the other way carries a minus.</p>
       </div>
     );
@@ -330,14 +354,15 @@ export const SplitEditor: React.FC<{ line: DiffLine; split: BvpSplitPart[]; onCh
           <tr className="border-t border-border font-medium">
             <td className="py-0.5">Left to place</td>
             {keys.map((k) => (
-              <td key={k} className={cn('py-0.5 pl-1 text-right tabular-nums', Math.abs(left[k]) > 0.004 ? 'text-destructive-strong' : 'text-success-strong')}>
+              <td key={k} className={cn('py-0.5 pl-1 text-right tabular-nums', stillOpen.includes(k) ? 'text-destructive-strong' : 'text-success-strong')}>
                 {fmtMoney(left[k])}
               </td>
             ))}
           </tr>
         </tbody>
       </table>
-      {keys.some((k) => left[k] < -0.004) && (
+      {rounding && <div className="text-[11px] text-muted-foreground">{rounding}</div>}
+      {keys.some((k) => left[k] < -0.004 && stillOpen.includes(k)) && (
         <div className="text-[11px] text-muted-foreground">The parts hold more than the difference. If another matter runs the other way on that head (e.g. last year&apos;s tax paid, less RCM still to pay), pick its reason: it takes the excess with a minus.</div>
       )}
       {split.length < 2 && <div className="text-[11px] text-muted-foreground">Pick a second reason for the rest.</div>}
@@ -380,9 +405,9 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const status = { label: st.label, ...STATUS_LOOK[st.kind] };
 
   const canWrite = !readOnly && (mag >= 0.005 || !!text) && (!d.explained || d.requiresReason || !!text);
-  const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => splitStart(d, key, parts);
+  const startOf = (key: BvpDisposition, parts: BvpSplitPart[]): ValTax => splitStart(d, key, parts, workings.tolerance);
   /** Why Save is off, in words beside it. */
-  const saveWhy = pickProblem(d, disp, split) ?? (!draft.trim() ? 'Write the remark.' : null);
+  const saveWhy = pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
   // Table 4 rows that offset each other (Table 4 ties in total): closed together as "Reported in another row".
   const offsets = d.bvp && d.open && /^out\./.test(d.key) && d.key !== 'out.total'
     ? table4Offsets(workings.outward.rows, workings.outward.diffTotal, workings.tolerance)
@@ -595,7 +620,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                   })}
                 </div>
                 {split ? (
-                  <SplitEditor line={d} split={split} onChange={setSplit} readOnly={readOnly} />
+                  <SplitEditor line={d} split={split} onChange={setSplit} readOnly={readOnly} tolerance={workings.tolerance} />
                 ) : (
                   disp && <div className="text-[11px] text-muted-foreground">{bvpDispositionsFor(d.key).find((o) => o.key === disp)?.hint}</div>
                 )}
