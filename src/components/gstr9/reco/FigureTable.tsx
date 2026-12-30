@@ -20,6 +20,8 @@ export interface FigColumn {
   /** Adjacent columns with the same group share a top header cell. */
   group?: string;
   width?: number;
+  /** A column of words: read from the left and wrapped. */
+  text?: boolean;
 }
 
 export interface FigRow {
@@ -114,7 +116,8 @@ export const FigureTable: React.FC<{
               key={c.key}
               data-col={c.key}
               className={cn(
-                'border-b border-r px-2 py-1.5 text-right align-top tabular-nums whitespace-nowrap',
+                'border-b border-r px-2 py-1.5 align-top',
+                c.text ? 'text-left font-normal whitespace-normal' : 'text-right tabular-nums whitespace-nowrap',
                 strong && 'bg-muted',
                 inFooter && 'border-t',
                 groupStart.has(i) && i > 0 && 'border-l border-l-border',
@@ -184,7 +187,8 @@ export const FigureTable: React.FC<{
                 key={c.key}
                 scope="col"
                 className={cn(
-                  'border-b border-r px-2 py-1.5 text-right font-semibold text-muted-foreground whitespace-nowrap',
+                  'border-b border-r px-2 py-1.5 font-semibold text-muted-foreground whitespace-nowrap',
+                  c.text ? 'text-left' : 'text-right',
                   groupStart.has(i) && i > 0 && 'border-l border-l-border',
                 )}
                 style={{ minWidth: c.width ?? 112 }}

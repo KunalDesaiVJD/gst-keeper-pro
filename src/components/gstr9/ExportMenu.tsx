@@ -18,6 +18,7 @@ import type { StepKey } from '@/lib/gstr9/engine';
 import { STEP_PAPERS, statusText, type WorkingPapersInput } from '@/lib/gstr9/export/model';
 import { STEP_META, stepOff } from './overview/steps';
 import { loadFullChangeLog } from '@/lib/gstr9/store';
+import { itcCaseForPapers } from '@/lib/gstr9/itcCaseApi';
 import { useWorkspace } from './WorkspaceContext';
 
 export type ExportKind = 'excel' | 'wppdf' | 'gstr9pdf' | 'noticepdf' | 'gstr9cjson';
@@ -83,7 +84,8 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
       let file: string;
       if (working) {
         const changeLog = await loadFullChangeLog(client.id, financialYear);
-        const input: WorkingPapersInput = { docs, workings, meta, period, setOffs: ws.setOffs, drc03s: ws.drc03s, changeLog, audience, sheets, steps };
+        const input: WorkingPapersInput = { docs, workings, meta, period, setOffs: ws.setOffs, drc03s: ws.drc03s, changeLog, audience, sheets, steps,
+          ...(isStaff && (!steps?.length || steps.includes('itc')) ? { itcCase: await itcCaseForPapers(client.id, financialYear, docs, workings, ws.setOffs) } : {}) };
         if (kind === 'excel') {
           const { exportWorkbook } = await import('@/lib/gstr9/exportWorkbook');
           file = await exportWorkbook(input);

@@ -8,6 +8,7 @@ export const LIVE_TABLES = {
     'annual_return_periods',
     'annual_return_payable_setoffs',
     'annual_return_interest_dates',
+    'annual_return_ai_tables',
     'annual_return_builder_closes',
     'capital_goods_register',
     'capital_goods_use_history',

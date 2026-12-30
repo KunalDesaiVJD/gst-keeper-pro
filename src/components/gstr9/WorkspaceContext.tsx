@@ -194,6 +194,8 @@ export interface WorkspaceValue {
   /** The payable set-off register (removed ones included) and the client's DRC-03s from the portal. */
   setOffs: SetOff[];
   drc03s: Drc03Filing[];
+  /** Every source outside the sheets has been read without an error: until then a missing payment or return proves nothing. */
+  inputsReady: boolean;
   reloadPayables: () => Promise<void>;
   /** Save pending register edits, then read set-offs, DRC-03s and the capital goods register again. */
   refreshLive: () => Promise<void>;
@@ -1107,8 +1109,9 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    * the working is read only, a source is not read yet, a save is pending, or another user's newer sheet is not
    * loaded here. The old wording stays in the revision history under its own action. True when something was taken off.
    */
-  const solvedReady = !loading && !readOnly && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates
+  const inputsReady = !loading && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates
     && (!isBuilder || !!inputsRead.reversals) && (!partialItcBuilder || !!inputsRead.carpet);
+  const solvedReady = inputsReady && !readOnly;
   const planNow = useCallback(() => {
     const d = docsRef.current;
     if (!solvedReady || (signedEdit && !edited.current) || !d || dirty.current.size || saving.current || cgTimer.current || cgSaving.current) return null;
@@ -1229,6 +1232,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     canEditSource,
     setOffs,
     drc03s,
+    inputsReady,
     reloadPayables,
     refreshLive,
     liveReadAt,

@@ -27,6 +27,10 @@
 // effect of an Annual Return difference line's remark, { ok, effect } (one
 // tool, record_effect; remarkEffect.ts). Same staff check, switch and key.
 //
+// Mode 'itc_case' (30 Dec 2026): { mode, clientId, case } → how the ITC table of one Annual Return working is drawn, the
+// logic of each row and a verdict on each remark, { ok, answer, digest, at, by } (one tool, record_case; diffTable.ts). The
+// app gives every amount. The answer is kept in annual_return_ai_tables, the one thing this function writes for a client.
+//
 // Mode 'variance_summary' (26 Nov 2026): { mode, clientId, financialYear, cells, remarks, nextFy } → why the final GSTR-9
 // differs from the system-computed GSTR-9, per table, and the differences no
 // remark explains, { ok, summary } (one tool, record_summary;
@@ -42,6 +46,7 @@ import { checkFilters, cleanRows, orFilterText, searchDocs, selectList, tableAll
 import { parseRemarkRequest, RECORD_EFFECT_TOOL, remarkSystemPrompt, remarkUserText, validateEffect, type RemarkEffect } from './remarkEffect.ts';
 import { RECORD_WRITEOFF_TOOL, parseWriteOffRequest, validateWriteOff, writeOffSystemPrompt, writeOffUserText, type WriteOffReading } from './writeOffEffect.ts';
 import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSystemPrompt, varianceUserText, type VarianceAnswer } from './varianceSummary.ts';
+import { caseSystemPrompt, caseUserText, parseCaseRequest, RECORD_CASE_TOOL, validateCase, type CaseAnswer } from './diffTable.ts';
 import { entitySystemPrompt, entityUserText, parseEntityRequest, RECORD_ENTITY_TOOL, validateEntity, type EntityReading } from './rule86bEntity.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -433,6 +438,27 @@ async function varianceSummaryMode(sb: SupabaseClient, body: Record<string, unkn
   return json(200, { ok: true, summary: r.value });
 }
 
+// ── Mode 'itc_case' (30 Dec 2026): the ITC table drawn for this client's facts, and a verdict on each remark
+// (diffTable.ts). Kept under the case's fingerprint; a verified or locked working is only read, so it is kept apart from it.
+async function itcCaseMode(sb: SupabaseClient, body: Record<string, unknown>, gate: Gate): Promise<Response> {
+  const parsed = parseCaseRequest(body);
+  if ('error' in parsed) return json(200, { ok: false, error: parsed.error });
+  if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
+  const blocked = await optedOut(sb);
+  if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: its figures are not sent to the assistant.' });
+  const r = await oneToolCall<CaseAnswer>(sb, gate, {
+    system: caseSystemPrompt(parsed.financialYear), tool: RECORD_CASE_TOOL, user: caseUserText(parsed), validate: (i) => validateCase(i, parsed), what: 'a table',
+  });
+  if ('error' in r) return json(200, { ok: false, error: `The assistant could not prepare the table: ${r.error}` });
+  const at = new Date().toISOString();
+  const { error } = await sb.from('annual_return_ai_tables').upsert({
+    client_id: parsed.clientId, financial_year: parsed.financialYear, table_key: 'itc', digest: parsed.digest,
+    answer: r.value, model: AI_MODEL, prepared_by: gate.actorId, prepared_by_name: gate.who.name, prepared_at: at,
+  }, { onConflict: 'client_id,financial_year,table_key' });
+  if (error) console.error('gst-assistant: the ITC table was not kept', error.message);
+  return json(200, { ok: true, answer: r.value, digest: parsed.digest, at, by: gate.who.name });
+}
+
 // ── Mode 'rule86b_entity' (18 Dec 2026): whether the client is a Government Department, PSU, local authority or
 // statutory body (rule 86B first proviso (e)), from its own record (rule86bEntity.ts). The app keeps the reading
 // on the working and shows its reason; the name is read here, never taken from the request.
@@ -469,6 +495,7 @@ Deno.serve(async (req) => {
   const { actorId, role, who, settings } = gate;
   if (body.mode === 'remark_effect') return remarkEffectMode(sb, body, gate);
   if (body.mode === 'variance_summary') return varianceSummaryMode(sb, body, gate);
+  if (body.mode === 'itc_case') return itcCaseMode(sb, body, gate);
   if (body.mode === 'rule86b_entity') return rule86bEntityMode(sb, body, gate);
   if (body.mode === 'writeoff_effect') return writeOffEffectMode(sb, body, gate);
   const allowFill = settings?.allow_fill !== false;

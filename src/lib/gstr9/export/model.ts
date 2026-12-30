@@ -4,6 +4,7 @@
 // (data, band, subtotal, total). papers.ts builds it from the engine's
 // figures; excel.ts and pdf.ts only lay it out. Nothing here computes tax.
 
+import type { ItcCaseView } from '../itcCase';
 import type { ChangeLogEntry } from '../audit';
 import type { StepKey, Workings } from '../engine';
 import type { Drc03Filing, SetOff } from '../payables';
@@ -52,6 +53,8 @@ export interface WorkingPapersInput {
    * Left out or empty, every paper is exported, as before.
    */
   steps?: StepKey[];
+  /** The ITC table and remark verdicts as the ITC reco step shows them (itcCase.ts, §51); staff papers only. */
+  itcCase?: ItcCaseView & { by?: string | null; at?: string | null };
 }
 
 /**
@@ -65,7 +68,7 @@ export const STEP_PAPERS: Partial<Record<StepKey, string[]>> = {
   duties: ['B3', 'B4'],
   rcm: ['B5'],
   outward: ['C1'],
-  itc: ['C2', 'C2A', 'C2C', 'C3'],
+  itc: ['C2', 'C2D', 'C2A', 'C2C', 'C3'],
   annexures: ['C4'],
   gstr9: ['D1'],
   gstr9c: ['D2', 'D2A'],

@@ -26,6 +26,9 @@ import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
 import { itcPlain, list as itcList } from '@/lib/gstr9/itcPlain';
+import { hasBlanks, VERDICT_LABEL, type Verdict } from '@/lib/gstr9/itcCase';
+import { copyReady, LawRefs, useReadyRemark } from '@/components/gstr9/reco/RemarkVerdicts';
+import { useItcCase } from '@/components/gstr9/reco/useItcCase';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
@@ -176,30 +179,78 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
 );
 
 // ── ITC in plain words: books, GSTR-3B, the difference and what happens to it (as the desktop's card, docs §49) ──
+const VERDICT_TONE: Record<Verdict, Tone> = { allowed: 'ok', needs_proof: 'warn', not_allowed: 'bad' };
 const ItcPlainPhone: React.FC = () => {
   const { workings: w } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
-  const heads = ([['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const)
-    .filter(([h]) => p.figures.some((r) => Math.abs(r.value[h]) > 0.004));
-  // CGST and SGST that read the same are one card.
-  const same = [...p.figures, ...p.difference, ...p.outcome].every((r) => Math.abs(r.value.c - r.value.s) < 0.005);
-  const cards = same ? heads.filter(([h]) => h !== 's').map(([h, n]) => [h, h === 'c' ? 'CGST and SGST, each' : n] as const) : heads;
+  const c = useItcCase(true);
+  const { view } = c;
+  const use = useReadyRemark();
+  const [row, setRow] = useState<(typeof view.rows)[number] | null>(null);
   const amount = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /** Each head the row has something on, one under the other. */
+  const figures = (r: (typeof view.rows)[number]) => {
+    const on = view.heads.filter((h) => Math.abs(r.value[h.key]) > 0.004);
+    return on.length ? on.map((h) => `${h.key === 'c' && view.csSame ? 'CGST, SGST each' : h.label} ${amount(r.value[h.key])}`).join(' · ') : 'Nil';
+  };
   const stops = p.todo.filter((t) => t.tone === 'stop');
   const dos = p.todo.filter((t) => t.tone === 'do');
+  const groups = [
+    { id: 'figures', title: 'Books and GSTR-3B', rows: view.rows.filter((r) => r.section === 'figures' || r.section === 'difference') },
+    { id: 'outcome', title: 'What happens to the difference', rows: view.rows.filter((r) => r.section === 'outcome') },
+    ...view.blocks.map((b) => ({ id: b.id as string, title: b.title, rows: view.rows.filter((r) => r.block === b.id) })),
+  ].filter((g) => g.rows.length);
   return (
     <>
       {stops.length ? <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]"><b>Sign-off waits for this.</b> {stops.map((t) => t.text).join(' ')}</div> : null}
       {dos.length ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>Still to do:</b> {dos.map((t) => t.text).join(' ')}</div> : null}
-      {!p.todo.length && !w.ctx.noItcBuilder ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
+      {!p.todo.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
       {p.payablesGap ? <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">Payables does not carry the same DRC-03 amount as the reason: it differs by {itcList(p.payablesGap)}.</div> : null}
-      {cards.map(([h, name]) => (
-        <KeyValueCard key={h} title={name} rows={[
-          ...p.figures.map((r) => ({ label: r.label, value: r.kind === 'total' ? <span className="font-semibold">{amount(r.value[h])}</span> : amount(r.value[h]), numeric: true })),
-          ...p.difference.filter((r) => r.value[h]).map((r) => ({ label: r.label, value: <span className="font-semibold">{amount(r.value[h])}</span>, numeric: true })),
-          ...p.outcome.filter((r) => r.value[h]).map((r) => ({ label: r.label, value: amount(r.value[h]), numeric: true })),
-        ]} />
+      {c.state === 'working' ? <p role="status" className="px-1 text-[13px] text-muted-foreground">The assistant is preparing this table for this client.</p> : null}
+      {c.error ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The AI could not prepare this table, so it shows the app’s own logic and checks. {c.error}</div> : null}
+      {view.summary ? <p className="px-1 text-[15px] leading-snug">{view.summary}</p> : null}
+      {groups.map((g) => (
+        <ListGroup key={g.id} label={g.title}>
+          {g.rows.map((r) => <ListRow key={r.id} title={<span className={`block whitespace-normal leading-snug ${r.kind === 'total' ? '' : 'font-medium'}`}>{r.label}</span>} sub={<span className="block whitespace-normal"><span className="block tabular-nums text-foreground">{figures(r)}</span><span className="mt-0.5 block leading-snug">{r.logic}</span></span>} onClick={() => setRow(r)} />)}
+        </ListGroup>
       ))}
+      {view.verdicts.length ? <h2 className="px-1 text-[15px] font-semibold">Can each remark be allowed?</h2> : null}
+      {view.verdicts.map((v) => {
+        const put = use(v);
+        return (
+          <section key={v.remark.id} className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card px-4 py-3.5 text-[13px] leading-snug">
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-[15px] font-semibold">{v.remark.label}</h3>
+              <ToneBadge tone={v.verdict ? VERDICT_TONE[v.verdict] : 'muted'}>{v.verdict ? VERDICT_LABEL[v.verdict] : 'Not read yet'}</ToneBadge>
+            </div>
+            <p className="text-muted-foreground">{v.remark.text ? <>Remark: “{v.remark.text}”</> : 'No remark is written.'}</p>
+            {v.why ? <p>{v.why}</p> : null}
+            {v.need ? <p><b>What is needed:</b> {v.need}</p> : null}
+            {v.verdict ? <LawRefs refs={v.law} none="No section, rule or circular in the app's list covers this; it is a check on the facts." /> : null}
+            {v.ready && v.ready !== v.remark.text ? (
+              <div className="flex flex-col gap-2 rounded-xl bg-muted px-3.5 py-3">
+                <span className="font-semibold">Ready remark</span>
+                <span className="select-text">{v.ready}</span>
+                {hasBlanks(v.ready) ? <span className="text-muted-foreground">Fill the details in [brackets] before using it.</span> : null}
+                {put ? <button type="button" onClick={put} className="h-11 rounded-xl border border-border bg-card text-[15px] font-medium">Use this remark</button> : null}
+                <button type="button" onClick={() => copyReady(v.ready)} className="h-11 rounded-xl text-[15px] font-medium text-primary">Copy</button>
+              </div>
+            ) : null}
+          </section>
+        );
+      })}
+      {view.verdicts.length ? <p className="px-1 text-xs text-muted-foreground">These verdicts are a warning. They do not stop the sign-off, and a partner decides.</p> : null}
+      {c.ask ? <button type="button" onClick={c.ask} className="h-12 rounded-xl border border-border bg-card text-[15px] font-medium">{c.state === 'ready' ? 'Prepare again' : 'Prepare with AI'}</button> : null}
+      <PhoneSheet open={!!row} onOpenChange={(o) => { if (!o) setRow(null); }} title={row?.label ?? ''}>
+        {row ? (
+          <div className="flex flex-col gap-3 text-[15px] leading-snug">
+            <KeyValueCard rows={view.heads.map((h) => ({ label: h.label, value: amount(row.value[h.key]), numeric: true }))} />
+            <p>{row.logic}</p>
+            <LawRefs refs={row.refs} />
+            {row.where ? <p className="text-[13px] text-muted-foreground">Where: {row.where}</p> : null}
+          </div>
+        ) : null}
+      </PhoneSheet>
     </>
   );
 };

@@ -2,6 +2,7 @@ import React from 'react';
 import PayableAlert from '../payables/PayableAlert';
 import { Rule86BNote } from '../gstr9form/Rule86BCard';
 import { RemarkTallyAlert } from '../remarks/RemarkTallyNote';
+import { ItcVerdictAlert } from '../reco/RemarkVerdicts';
 import { useSearchParams } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -83,6 +84,7 @@ const ReviewStep: React.FC = () => {
         <PayableAlert where="review" />
         <Rule86BNote />
         <RemarkTallyAlert />
+        <ItcVerdictAlert />
         <DifferenceList />
       </TabsContent>
 
@@ -90,6 +92,7 @@ const ReviewStep: React.FC = () => {
         <PayableAlert where="review" />
         <Rule86BNote />
         <RemarkTallyAlert />
+        <ItcVerdictAlert />
         <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
           <LockPanel />
           <ToleranceSetting />

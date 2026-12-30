@@ -1,32 +1,31 @@
 import React, { useMemo } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InfoBanner } from '@/components/page';
-import { itcPlain, list, type ItcPlainKey, type ItcPlainRow } from '@/lib/gstr9/itcPlain';
+import { itcPlain, list, type ItcPlainKey } from '@/lib/gstr9/itcPlain';
+import type { CaseRow } from '@/lib/gstr9/itcCase';
 import { useWorkspace } from '../WorkspaceContext';
 import { JustifyControl, Note, SectionCard } from '../ui';
 import type { FigTarget } from '../figure/FigLink';
 import { itcNextYear } from '../figure/targetsFinish';
 import { dutiesLye, dutiesNetItc, itc6A1, itcTable7Tab, portal3bTotal, portalItc } from '../figure/targetsReco';
-import { FigureTable, type FigRow } from './FigureTable';
+import { FigureTable, type FigColumn, type FigRow } from './FigureTable';
+import { LawRefs, RemarkVerdicts } from './RemarkVerdicts';
+import { useItcCase } from './useItcCase';
 
-const HEADS = [['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST / UTGST'], ['x', 'Cess']] as const;
-type Head = (typeof HEADS)[number][0];
-
-/** Where each line sits on the form, for staff who tie it to GSTR-9. */
-const FORM: Partial<Record<ItcPlainKey, string>> = {
-  g3b: 'Table 6A', lastYear: 'Table 6A1', reversed: 'Table 7I', claimed: 'Table 7J',
-  next: 'Table 13', reversedNext: 'Table 12', drc03: 'Payables',
-};
+type Head = 'i' | 'c' | 's' | 'x';
+const TAX_HEADS: Head[] = ['i', 'c', 's', 'x'];
 
 /**
- * ITC reco in plain words (Kunal, 30 Dec 2026; docs §49): the books, the GSTR-3B, the difference and what happens to
- * it. The figures and the reason are the working's own (itcPlain.ts); the full working opens under it.
+ * The ITC table of this client (Kunal, 30 Dec 2026; docs §49 and §51): the books, the GSTR-3B, the difference and what
+ * happens to it, with the logic and the law of every row and a verdict on every remark. Every amount is the working's
+ * own (itcCase.ts); the GST Assistant chooses the extra parts and columns and writes the words, checked by the app.
  */
 export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => void }> = ({ fullOpen, onToggleFull }) => {
   const { docs, workings: w, financialYear } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
-  const heads = HEADS.filter(([h]) => h !== 'x' || [...p.figures, ...p.difference, ...p.outcome].some((r) => Math.abs(r.value.x) > 0.004));
+  const c = useItcCase(true);
+  const { view } = c;
   const line = w.diffs.some((d) => d.key === 'itc.books');
 
   const linkOf = (key: ItcPlainKey, h: Head): FigTarget | undefined => {
@@ -39,24 +38,43 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
     if (key === 'drc03') return { step: 'payables', label: 'Payables' };
     return undefined;
   };
-  const toRow = (r: ItcPlainRow, i: number, all: ItcPlainRow[]): FigRow => {
-    const settles = p.outcome.includes(r) || p.difference.includes(r);
+  const heads: Head[] = view.csSame ? ['i', 'c', 'x'] : TAX_HEADS;
+  const lastDiff = [...view.rows].reverse().find((r) => r.section === 'difference')?.id;
+  const toRow = (r: CaseRow & { refs: (typeof view.rows)[number]['refs'] }): FigRow => {
+    // A head this line has nothing on shows a dash, so the figures that matter stand out.
+    const dash = r.section !== 'figures';
     return {
-      key: r.key,
+      key: r.id,
       label: r.label,
       kind: r.kind,
-      // A head this line has nothing on shows a dash, so the figures that matter stand out.
-      values: Object.fromEntries(HEADS.map(([h]) => [h, settles && Math.abs(r.value[h]) < 0.005 ? null : r.value[h]])),
-      links: Object.fromEntries(HEADS.map(([h]) => [h, linkOf(r.key, h)])),
-      cells: { form: <span className="text-xs font-normal text-muted-foreground">{FORM[r.key] ?? ''}</span> },
-      tones: r.key === 'open' ? Object.fromEntries(HEADS.map(([h]) => [h, 'error' as const])) : undefined,
-      status: line && p.difference.includes(r) && i === all.length - 1 ? <JustifyControl lineKey="itc.books" /> : undefined,
+      values: {
+        ...Object.fromEntries(heads.map((h) => [h, dash && Math.abs(r.value[h]) < 0.005 ? null : r.value[h]])),
+        total: TAX_HEADS.reduce((a, h) => a + r.value[h], 0),
+      },
+      links: r.block === 'main' ? Object.fromEntries(heads.map((h) => [h, linkOf(r.id as ItcPlainKey, h)])) : undefined,
+      cells: {
+        logic: <span className="block text-xs leading-snug text-foreground">{r.logic}</span>,
+        law: <LawRefs refs={r.refs} />,
+        where: <span className="text-xs font-normal text-muted-foreground">{r.where ?? ''}</span>,
+      },
+      tones: r.id === 'open' || (r.id === 'p.balance' && TAX_HEADS.some((h) => r.value[h] > w.tolerance)) ? Object.fromEntries(heads.map((h) => [h, 'error' as const])) : undefined,
+      status: line && r.id === lastDiff ? <JustifyControl lineKey="itc.books" /> : undefined,
     };
   };
+  const of = (s: CaseRow['section'], block = 'main') => view.rows.filter((r) => r.section === s && r.block === block).map(toRow);
+  const outcome = of('outcome');
   const rows: FigRow[] = [
-    ...p.figures.map(toRow),
-    ...p.difference.map(toRow),
-    ...(p.outcome.length ? [{ key: 'h', kind: 'heading' as const, label: 'What happens to the difference' }, ...p.outcome.map(toRow)] : []),
+    ...of('figures'),
+    ...of('difference'),
+    ...(outcome.length ? [{ key: 'h', kind: 'heading' as const, label: 'What happens to the difference' }, ...outcome] : []),
+    ...view.blocks.flatMap((b) => [{ key: `h.${b.id}`, kind: 'heading' as const, label: b.title }, ...of('detail', b.id)]),
+  ];
+  const columns: FigColumn[] = [
+    ...view.heads.map((h) => ({ key: h.key, header: h.label, width: 116 })),
+    ...(view.columns.includes('total') ? [{ key: 'total', header: 'Total tax', width: 116 }] : []),
+    { key: 'logic', header: 'Logic', width: 260, text: true },
+    { key: 'law', header: 'Law', width: 150, text: true },
+    ...(view.columns.includes('where') ? [{ key: 'where', header: 'Where', width: 90, text: true }] : []),
   ];
 
   const stops = p.todo.filter((t) => t.tone === 'stop');
@@ -65,11 +83,24 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
   return (
     <SectionCard
       title={`ITC of FY ${financialYear}: books and GSTR-3B`}
+      description={
+        c.state === 'working' ? 'The assistant is preparing this table for this client.'
+          : c.state === 'ready' && c.saved ? `Prepared by AI for this client${c.saved.by ? `, asked by ${c.saved.by}` : ''}. Every amount is from the working.`
+            : 'Every amount is from the working.'
+      }
       actions={
-        <Button type="button" size="sm" variant="outline" aria-expanded={fullOpen} onClick={onToggleFull}>
-          {fullOpen ? <ChevronUp className="mr-1 h-3.5 w-3.5" /> : <ChevronDown className="mr-1 h-3.5 w-3.5" />}
-          {fullOpen ? 'Hide full working' : 'Show full working (Tables 6 & 7)'}
-        </Button>
+        <>
+          {c.state === 'working' && <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Preparing</span>}
+          {c.ask && (
+            <Button type="button" size="sm" variant="outline" onClick={c.ask}>
+              <Sparkles className="mr-1 h-3.5 w-3.5" />{c.state === 'ready' ? 'Prepare again' : 'Prepare with AI'}
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="outline" aria-expanded={fullOpen} onClick={onToggleFull}>
+            {fullOpen ? <ChevronUp className="mr-1 h-3.5 w-3.5" /> : <ChevronDown className="mr-1 h-3.5 w-3.5" />}
+            {fullOpen ? 'Hide full working' : 'Show full working (Tables 6 & 7)'}
+          </Button>
+        </>
       }
     >
       {w.ctx.noItcBuilder && <Note>This builder is on the no-ITC scheme: nil ITC is expected, and a difference here needs no reason.</Note>}
@@ -79,22 +110,18 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
       {dos.length > 0 && (
         <InfoBanner tone="warn" className="py-1.5 text-xs" lead="Still to do:">{dos.map((t) => t.text).join(' ')}</InfoBanner>
       )}
-      {!p.todo.length && !w.ctx.noItcBuilder && (
+      {!p.todo.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
         <InfoBanner tone="ok" className="py-1.5 text-xs" lead={p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}>Nothing left to do here.</InfoBanner>
       )}
-      {p.words.length > 0 && (
+      {c.error && <Note tone="warn">The AI could not prepare this table, so it shows the app&rsquo;s own logic and checks. {c.error}</Note>}
+      {view.summary ? <p className="text-sm">{view.summary}</p> : p.words.length > 0 && (
         <ul className="space-y-0.5 text-sm">{p.words.map((t) => <li key={t}>{t}</li>)}</ul>
       )}
-      <FigureTable
-        label="ITC in plain words"
-        firstHeader="Particulars"
-        columns={[...heads.map(([h, n]) => ({ key: h, header: n, width: 130 })), { key: 'form', header: 'Where', width: 100 }]}
-        rows={rows}
-        labelWidth={300}
-      />
+      <FigureTable label="ITC in plain words" firstHeader="Particulars" columns={columns} rows={rows} labelWidth={240} />
       {p.payablesGap && (
         <Note tone="warn">Payables does not carry the same DRC-03 amount as the reason: it differs by {list(p.payablesGap)}. Check Annexure-3 row 3.</Note>
       )}
+      <RemarkVerdicts verdicts={view.verdicts} />
     </SectionCard>
   );
 };
