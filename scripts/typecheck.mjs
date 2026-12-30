@@ -34,6 +34,11 @@ process.stdout.write(ai.stdout ?? '');
 process.stderr.write(ai.stderr ?? '');
 if (ai.status !== 0) { console.error('typecheck: FAILED — an AI call is not pinned to Sonnet at medium effort.'); process.exit(1); }
 
+const annualAi = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-annual-ai-gate.mjs')], { cwd: ROOT, encoding: 'utf8' });
+process.stdout.write(annualAi.stdout ?? '');
+process.stderr.write(annualAi.stderr ?? '');
+if (annualAi.status !== 0) { console.error('typecheck: FAILED — a GSTR-9 / 9C AI call does not go through the gate (docs/GSTR9_9C_WORKINGS.md §54).'); process.exit(1); }
+
 const hidden = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-hidden-columns.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(hidden.stdout ?? '');
 process.stderr.write(hidden.stderr ?? '');

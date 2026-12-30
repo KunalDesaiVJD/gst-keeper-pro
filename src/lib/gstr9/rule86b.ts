@@ -230,7 +230,7 @@ function entityException(gstin: string, legalName: string, reading: R86bEntityRe
   if (st === 'L') return { ...base, met: true, needsAi: false, reason: `The PAN in the GSTIN (4th character L) is a local authority's.` };
   if (!R86B_AI_PAN.has(st)) return { ...base, met: false, needsAi: false, reason: `The PAN in the GSTIN (4th character ${st || '?'}) is ${who}'s, which cannot be any of these.` };
   if (!reading || reading.name.trim().toUpperCase() !== legalName.trim().toUpperCase()) {
-    return { ...base, met: null, needsAi: true, reason: `The PAN (4th character ${st}) is ${who}'s, which may be a PSU or a statutory body: the AI reads the name.` };
+    return { ...base, met: null, needsAi: true, reason: `The PAN (4th character ${st}) is ${who}'s, which may be a PSU or a statutory body: its name is to be read.` };
   }
   const met = reading.kind !== 'none';
   return {

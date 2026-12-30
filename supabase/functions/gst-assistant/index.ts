@@ -19,6 +19,10 @@
 // lock, guard and the change log hold). Every request's tokens are recorded per
 // user in assistant_usage.
 //
+// The modes below are the GSTR-9 / 9C calls. Each goes through annualAsk (annualGate.ts): body.trigger says a person's
+// button or Mark prepared started it (else refused), an unchanged question gets the kept answer (body.again asks afresh),
+// and two people asking together make one call. Its type is in assistant_usage.route: /annual-return#<mode>/<trigger>.
+//
 // Mode 'rule86b_entity' (18 Dec 2026): { mode, clientId, financialYear } → whether the client is a Government
 // Department, PSU, local authority or statutory body under rule 86B (rule86bEntity.ts).
 // Mode 'writeoff_effect' (body.mode, 18 Dec 2026): { mode, clientId, financialYear, ledger, remark, figures } → what a
@@ -29,7 +33,7 @@
 //
 // Mode 'itc_case' (30 Dec 2026): { mode, clientId, case } → how the ITC table of one Annual Return working is drawn, the
 // logic of each row and a verdict on each remark, { ok, answer, digest, at, by } (one tool, record_case; diffTable.ts). The
-// app gives every amount. The answer is kept in annual_return_ai_tables, the one thing this function writes for a client.
+// app gives every amount.
 //
 // Mode 'variance_summary' (26 Nov 2026): { mode, clientId, financialYear, cells, remarks, nextFy } → why the final GSTR-9
 // differs from the system-computed GSTR-9, per table, and the differences no
@@ -47,6 +51,7 @@ import { parseRemarkRequest, RECORD_EFFECT_TOOL, remarkSystemPrompt, remarkUserT
 import { RECORD_WRITEOFF_TOOL, parseWriteOffRequest, validateWriteOff, writeOffSystemPrompt, writeOffUserText, type WriteOffReading } from './writeOffEffect.ts';
 import { parseVarianceRequest, RECORD_SUMMARY_TOOL, validateSummary, varianceSystemPrompt, varianceUserText, type VarianceAnswer } from './varianceSummary.ts';
 import { caseSystemPrompt, caseUserText, parseCaseRequest, RECORD_CASE_TOOL, validateCase, type CaseAnswer } from './diffTable.ts';
+import { askOnce, CLAIM_MS, claimKey, OLD_PAGE, sha256, triggerOf, type AnnualAnswer, type AnnualStore } from './annualGate.ts';
 import { entitySystemPrompt, entityUserText, parseEntityRequest, RECORD_ENTITY_TOOL, validateEntity, type EntityReading } from './rule86bEntity.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
@@ -329,13 +334,56 @@ async function claudeClient(sb: SupabaseClient): Promise<ReturnType<typeof makeC
   return makeClient(key.key);
 }
 
+// ── The answers of the GSTR-9 / 9C modes, and who is asking now (annualGate.ts).
+function annualStore(sb: SupabaseClient, clientId: string, financialYear: string, actorId: string): AnnualStore {
+  const table = () => sb.from('annual_return_ai_tables');
+  const at = (key: string) => ({ client_id: clientId, financial_year: financialYear, table_key: key });
+  return {
+    async read(key) {
+      const { data } = await table().select('digest, answer, prepared_by_name, prepared_at').match(at(key)).maybeSingle();
+      return data ? { digest: data.digest, answer: data.answer, by: data.prepared_by_name, at: data.prepared_at } : null;
+    },
+    async keep(key, row) {
+      const { error } = await table().upsert({
+        ...at(key), digest: row.digest, answer: row.answer, model: AI_MODEL, prepared_by: actorId, prepared_by_name: row.by, prepared_at: row.at,
+      }, { onConflict: 'client_id,financial_year,table_key' });
+      if (error) console.error('gst-assistant: an answer was not kept', key, error.message);
+    },
+    async claim(key, digest, when) {
+      const row = { ...at(claimKey(key)), digest, answer: {}, prepared_by: actorId, prepared_at: when };
+      const { error } = await table().insert(row);
+      if (!error) return true;
+      // Anything but "somebody holds it" (23505) must not stop the answer.
+      if (error.code !== '23505') { console.error('gst-assistant: no claim', key, error.message); return true; }
+      await table().delete().match(at(claimKey(key))).lt('prepared_at', new Date(Date.parse(when) - CLAIM_MS).toISOString());
+      return false;
+    },
+    async release(key, when) {
+      await table().delete().match({ ...at(claimKey(key)), prepared_by: actorId }).eq('prepared_at', when);
+    },
+  };
+}
+
+/** One GSTR-9 / 9C question: refused unless a person or Mark prepared started it, never paid for twice. */
+async function annualAsk<T>(
+  sb: SupabaseClient, gate: Gate, body: Record<string, unknown>,
+  q: { clientId: string; financialYear: string; key: string; digest?: string },
+  opts: { system: SystemBlock[]; tool: Tool; user: string; validate: (input: unknown) => T | { error: string }; what: string },
+): Promise<AnnualAnswer<T>> {
+  const t = triggerOf(body);
+  if (!t) return { error: OLD_PAGE };
+  const digest = q.digest ?? await sha256(JSON.stringify([opts.system, opts.user]));
+  return await askOnce<T>(annualStore(sb, q.clientId, q.financialYear, gate.actorId), { key: q.key, digest, again: t.again, by: gate.who.name },
+    () => oneToolCall<T>(sb, gate, { ...opts, route: `/annual-return#${String(body.mode)}/${t.trigger}` }));
+}
+
 // ── One question, one tool (the Annual Return modes): no reads, no
 // assistant_actions, never a write; a second call only when the first did not
 // call the tool with a usable input. The tokens are recorded like a question's.
 async function oneToolCall<T>(
   sb: SupabaseClient,
   gate: Gate,
-  opts: { system: SystemBlock[]; tool: Tool; user: string; validate: (input: unknown) => T | { error: string }; what: string },
+  opts: { system: SystemBlock[]; tool: Tool; user: string; validate: (input: unknown) => T | { error: string }; what: string; route: string },
 ): Promise<{ value: T } | { error: string }> {
   const client = await claudeClient(sb);
   if (client instanceof Response) return { error: ((await client.json()) as { error?: string }).error ?? 'No Claude API key is saved.' };
@@ -382,7 +430,7 @@ async function oneToolCall<T>(
   }
 
   await sb.from('assistant_usage').insert({
-    user_id: gate.actorId, user_name: gate.who.name, user_role: gate.role, conversation_id: crypto.randomUUID(), route: '/annual-return', model, calls,
+    user_id: gate.actorId, user_name: gate.who.name, user_role: gate.role, conversation_id: crypto.randomUUID(), route: opts.route, model, calls,
     input_tokens: total.input, output_tokens: total.output, cache_read_tokens: total.cacheRead, cache_write_tokens: total.cacheWrite,
     status: value !== null ? 'ok' : 'error', error: value !== null ? null : failure,
   });
@@ -399,7 +447,7 @@ async function remarkEffectMode(sb: SupabaseClient, body: Record<string, unknown
   if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
   const blocked = await optedOut(sb);
   if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: the remark is not sent to the assistant.' });
-  const r = await oneToolCall<RemarkEffect>(sb, gate, {
+  const r = await annualAsk<RemarkEffect>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: `remark:${parsed.line.key}` }, {
     system: remarkSystemPrompt(parsed.financialYear), tool: RECORD_EFFECT_TOOL, user: remarkUserText(parsed), validate: validateEffect, what: 'an effect',
   });
   if ('error' in r) return json(200, { ok: false, error: `The assistant could not read the remark: ${r.error}` });
@@ -415,7 +463,7 @@ async function writeOffEffectMode(sb: SupabaseClient, body: Record<string, unkno
   if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
   const blocked = await optedOut(sb);
   if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: the ledger is not sent to the assistant.' });
-  const r = await oneToolCall<WriteOffReading>(sb, gate, {
+  const r = await annualAsk<WriteOffReading>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: `writeoff:${String((body.ledger as { name?: unknown }).name).slice(0, 200)}` }, {
     system: writeOffSystemPrompt(parsed.financialYear), tool: RECORD_WRITEOFF_TOOL, user: writeOffUserText(parsed), validate: validateWriteOff, what: 'a reading',
   });
   if ('error' in r) return json(200, { ok: false, error: `The assistant could not read the ledger: ${r.error}` });
@@ -432,7 +480,7 @@ async function varianceSummaryMode(sb: SupabaseClient, body: Record<string, unkn
   const blocked = await optedOut(sb);
   if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: the differences are not sent to the assistant.' });
   const ids = new Set(parsed.cells.map((c) => c.id));
-  const r = await oneToolCall<VarianceAnswer>(sb, gate, {
+  const r = await annualAsk<VarianceAnswer>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: 'variance' }, {
     system: varianceSystemPrompt(parsed.financialYear), tool: RECORD_SUMMARY_TOOL, user: varianceUserText(parsed), validate: (i) => validateSummary(i, ids), what: 'a summary',
   });
   if ('error' in r) return json(200, { ok: false, error: `The assistant could not summarise the differences: ${r.error}` });
@@ -447,17 +495,11 @@ async function itcCaseMode(sb: SupabaseClient, body: Record<string, unknown>, ga
   if (!(await clientInScope(gate.session, parsed.clientId))) return json(403, { ok: false, error: 'This client is not one you have access to.' });
   const blocked = await optedOut(sb);
   if (blocked.has(parsed.clientId)) return json(200, { ok: false, error: 'This client opted out of AI: its figures are not sent to the assistant.' });
-  const r = await oneToolCall<CaseAnswer>(sb, gate, {
+  const r = await annualAsk<CaseAnswer>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: 'itc', digest: parsed.digest }, {
     system: caseSystemPrompt(parsed.financialYear), tool: RECORD_CASE_TOOL, user: caseUserText(parsed), validate: (i) => validateCase(i, parsed), what: 'a table',
   });
   if ('error' in r) return json(200, { ok: false, error: `The assistant could not prepare the table: ${r.error}` });
-  const at = new Date().toISOString();
-  const { error } = await sb.from('annual_return_ai_tables').upsert({
-    client_id: parsed.clientId, financial_year: parsed.financialYear, table_key: 'itc', digest: parsed.digest,
-    answer: r.value, model: AI_MODEL, prepared_by: gate.actorId, prepared_by_name: gate.who.name, prepared_at: at,
-  }, { onConflict: 'client_id,financial_year,table_key' });
-  if (error) console.error('gst-assistant: the ITC table was not kept', error.message);
-  return json(200, { ok: true, answer: r.value, digest: parsed.digest, at, by: gate.who.name });
+  return json(200, { ok: true, answer: r.value, digest: parsed.digest, at: r.at, by: r.by });
 }
 
 // ── Mode 'rule86b_entity' (18 Dec 2026): whether the client is a Government Department, PSU, local authority or
@@ -474,7 +516,7 @@ async function rule86bEntityMode(sb: SupabaseClient, body: Record<string, unknow
   const { data: v } = c.gstin
     ? await sb.from('vendor_gstin_latest').select('trade_name, constitution').eq('gstin', c.gstin).maybeSingle()
     : { data: null };
-  const r = await oneToolCall<EntityReading>(sb, gate, {
+  const r = await annualAsk<EntityReading>(sb, gate, body, { clientId: parsed.clientId, financialYear: parsed.financialYear, key: 'rule86b_entity' }, {
     system: entitySystemPrompt(), tool: RECORD_ENTITY_TOOL,
     user: entityUserText({ name: c.name, gstin: c.gstin ?? '', tradeName: v?.trade_name ?? null, constitution: v?.constitution ?? null }, parsed.financialYear),
     validate: validateEntity, what: 'a reading',

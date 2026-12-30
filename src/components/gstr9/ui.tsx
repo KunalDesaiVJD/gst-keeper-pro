@@ -498,7 +498,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   const { justify, readOnly: heldAll, canEditReasons, locked, frozen, reviewBlock, period, canUnlock, workings, update, docs } = useWorkspace();
   // A reason stays open after the sign-off to its duty (afterSignoff.ts); the figures (heldAll) do not.
   const readOnly = !canEditReasons;
-  const { read: readRemark } = useRemarkEffects();
+  const { suggest } = useRemarkEffects();
   const goStep = useGoStep();
   const d = useDiffLine(lineKey);
   const [open, setOpen] = useState(false);
@@ -821,8 +821,8 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                     if (line) justify(k, draft, line.diff, 'wrong_row');
                   });
                 }
-                // The remark is read at once (rules, then the GST Assistant); the pop-over stays open to show the effect.
-                if (draft.trim() && draft.trim() !== text) void readRemark(d, draft);
+                // The app's rules read the remark at once, with no AI call; the pop-over stays open to show the effect and the button that asks the assistant.
+                if (draft.trim() && draft.trim() !== text) suggest(d, draft);
               }}
               disabled={!!saveWhy}
             >

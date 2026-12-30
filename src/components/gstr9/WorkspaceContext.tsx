@@ -60,6 +60,7 @@ import {
   InReviewError,
 } from '@/lib/gstr9/store';
 import { editAccess, toSignoffState, type SignoffActor, type SignoffChanges, type SignoffState } from '@/lib/gstr9/signoffFlow';
+import { itcCaseAfterPrepared } from '@/lib/gstr9/itcCaseApi';
 import { useSignoffActor } from './signoff/useSignoffActor';
 import { getAt, keepMine, mergeDocs, same, unsavedLeaves, REMOVED, type Clash, type Place } from '@/lib/gstr9/docMerge';
 import { describePlace, formatLoggedValue } from '@/lib/gstr9/audit';
@@ -982,6 +983,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   }, [client.id, financialYear, flush, canVerify, me.id, afterRefusal, afterSignoff, stampHsn, no9c]);
 
   const signoff = useCallback<WorkspaceValue['signoff']>(async (action, opts) => {
+    let forAi: { docs: AnnualReturnDocs; workings: Workings } | null = null;
     if (action === 'prepare' || action === 'verify') {
       const r = await flush();
       const what = action === 'prepare' ? 'marked prepared' : 'verified';
@@ -1011,6 +1013,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
         }), { action: 'Self-validation submitted' });
         const r2 = await flush();
         if (!r2.ok) throw new Error('the self-validation could not be saved, so it was not marked prepared. Try again.');
+        if (r2.docs && r2.workings) forAi = { docs: r2.docs, workings: r2.workings };
       }
       if (!r.workings) throw new Error(`the working could not be read back, so it was not ${what}. Try again.`);
       await stampHsn(r.workings, what, r.docs?.sales.partB);
@@ -1024,8 +1027,10 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
       await afterRefusal(e);
       throw e;
     }
+    // The ITC table once by itself, only if it changed since it was last prepared; in the background (docs §54).
+    if (forAi) void itcCaseAfterPrepared(client.id, financialYear, forAi.docs, forAi.workings, setOffs);
     await afterSignoff(row);
-  }, [client.id, client.gstin, financialYear, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn, hsnRequired]);
+  }, [client.id, client.gstin, financialYear, setOffs, flush, update, no9c, me.id, me.name, afterRefusal, afterSignoff, stampHsn, hsnRequired]);
 
   // --- Live updates (docs/LIVE_UPDATES.md): what other people save shows here by itself. ---
   const alive = useRef(true);

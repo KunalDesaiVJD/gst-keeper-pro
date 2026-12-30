@@ -2,9 +2,7 @@
 // system-computed GSTR-9 (Edge Function gst-assistant, mode variance_summary;
 // 26 Nov 2026). Without a key, with the assistant off, a client opted out of
 // AI or any failure, the caller falls back to the rules summary (variance.ts).
-import { supabase } from '@/integrations/supabase/client';
-import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
-import { sessionsEndedAt } from '@/lib/assistant/api';
+import { askAnnualAi } from './annualAi';
 import type { Workings } from './engine';
 import { varianceRequestBody, type VarianceCell, type VarianceRemark, type VarianceSummary } from './variance';
 
@@ -17,28 +15,15 @@ export async function summariseWithAi(req: {
   remarks: VarianceRemark[];
   workings: Workings;
 }): Promise<{ ok: true; answer: VarianceAiAnswer } | { ok: false; error: string }> {
-  const { data, error } = await supabase.functions.invoke('gst-assistant', {
-    body: {
-      actorId: currentActorId(),
-      sessionToken: currentSessionToken(),
-      sessionsEndedAt: sessionsEndedAt(),
-      mode: 'variance_summary',
-      clientId: req.clientId,
-      financialYear: req.financialYear,
-      ...varianceRequestBody(req.cells, req.remarks, req.workings),
-    },
+  const res = await askAnnualAi<{ summary: Partial<VarianceAiAnswer> }>('variance_summary', { trigger: 'button' }, {
+    clientId: req.clientId,
+    financialYear: req.financialYear,
+    ...varianceRequestBody(req.cells, req.remarks, req.workings),
   });
-  if (error) {
-    let msg = error.message;
-    try {
-      const ctx = (error as { context?: Response }).context;
-      if (ctx) msg = ((await ctx.json()) as { error?: string }).error || msg;
-    } catch { /* keep the message */ }
-    return { ok: false, error: msg };
-  }
-  const d = data as { ok?: boolean; error?: string; summary?: Partial<VarianceAiAnswer> } | null;
-  const s = d?.summary;
-  if (!d?.ok || !s || typeof s.overall !== 'string' || !Array.isArray(s.tables)) return { ok: false, error: d?.error || 'The assistant gave no summary.' };
+  if (res.ok === false) return res;
+  const d = res.data;
+  const s = d.summary;
+  if (!s || typeof s.overall !== 'string' || !Array.isArray(s.tables)) return { ok: false, error: 'The assistant gave no summary.' };
   return {
     ok: true,
     answer: {
