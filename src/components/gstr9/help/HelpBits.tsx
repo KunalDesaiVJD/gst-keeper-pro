@@ -1,9 +1,13 @@
-import React, { useMemo } from 'react';
+import React, { useState } from 'react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import type { BvpDisposition } from '@/lib/gstr9/types';
+import type { HelpFix } from '@/lib/gstr9/help';
 import type { HelpItem } from '@/lib/gstr9/helpCase';
-import { bvpDispositionsFor } from '@/lib/gstr9/bvpRule';
-import { reasonsThatHold } from '@/lib/gstr9/help';
+import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
+import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { useWorkspace } from '../WorkspaceContext';
 import { RemarkReplace } from '../reco/RemarkReplace';
 import type { HelpOpened } from './HelpProvider';
@@ -34,20 +38,71 @@ export const FixPreview: React.FC<{ opened: HelpOpened; phone?: boolean }> = ({ 
   );
 };
 
-/** Write or replace the remark of the line, with the reason and words the assistant recommends, where it has any. */
+/** Old and new value in one line each, then what it settles. Shown under the button, so one press is an informed one. */
+export const FixLine: React.FC<{ fix: HelpFix; phone?: boolean }> = ({ fix: f, phone }) => (
+  <div className={cn('min-w-0 space-y-0.5 text-muted-foreground', phone ? 'text-[13px]' : 'text-xs')}>
+    {f.shows.slice(0, 4).map((r, i) => (
+      <p key={`${r.label}-${i}`} className="break-words">
+        <span className="font-medium text-foreground">{r.label}:</span>{' '}
+        {r.from !== 'none' && <span className="line-through decoration-muted-foreground/60">{r.from}</span>}{r.from !== 'none' && ' '}
+        <span className="whitespace-pre-line text-foreground">{r.to}</span>
+      </p>
+    ))}
+    {f.shows.length > 4 && <p>and {f.shows.length - 4} more</p>}
+    {f.effect && <p className="text-success-strong">{f.effect}</p>}
+    {f.sure && <p>Press it only if this is so: {f.sure}</p>}
+  </div>
+);
+
+/** A person's own words, in place: the GSTR-9C remark (never worded by the app or the AI) or another remark for a GSTR-9 line. */
 export const HelpRemark: React.FC<{ item: HelpItem; phone?: boolean }> = ({ item, phone }) => {
-  const { docs, workings } = useWorkspace();
-  const on = item.remark === 'reason' && !!item.lineKey;
-  // The reasons the working itself would accept for today's figures: worked out by the app, no AI.
-  const fit = useMemo(() => (on && item.level === 'open' ? reasonsThatHold(docs, workings, item.lineKey!) : []), [on, item.level, item.lineKey, docs, workings]);
-  if (!on || !item.lineKey) return null;
-  const pick = bvpDispositionsFor(item.lineKey).find((o) => o.key === item.pick);
+  const { workings: w, docs, justify, canEditReasons } = useWorkspace();
+  const d = item.lineKey ? w.diffs.find((x) => x.key === item.lineKey) : undefined;
+  const link = d ? GSTR9C_LINKED_REASONS[d.key] : undefined;
+  const saved = d?.justification?.text?.trim() || (link ? (docs.gstr9c[link.field] ?? '').trim() : '');
+  const [text, setText] = useState(saved);
+  const [was, setWas] = useState(saved);
+  // Written elsewhere meanwhile: shown, unless something is typed here.
+  if (saved !== was) { setWas(saved); if (text === was) setText(saved); }
+  if (!d) return null;
+  if (item.remark === 'reason') return <RemarkReplace phone={phone} verdict={{ remark: { id: d.key, label: item.title }, ready: '' } as never} />;
+  if (item.remark !== 'person' || !canEditReasons) return null;
+  const why = !text.trim() ? null : blanksWhy(text);
+  const same = text.trim() === saved && !d.open;
   return (
-    <>
-      {pick && <p className={phone ? 'text-[13px]' : 'text-xs'}><b>Recommended by AI:</b> {pick.label}</p>}
-      {!pick && fit.length > 0 && <p className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-xs')}>Reasons that fit these figures: {fit.map((f) => f.label).join('; ')}.</p>}
-      <RemarkReplace phone={phone} pick={(pick?.key ?? null) as BvpDisposition | null}
-        verdict={{ remark: { id: item.lineKey, label: item.title }, ready: item.ready } as never} />
-    </>
+    <div className="space-y-1.5">
+      <Textarea value={text} rows={2} aria-label={`Your remark for ${item.title}`} placeholder="Write why, in your own words" onChange={(e) => setText(e.target.value)} className={phone ? 'text-[16px]' : 'text-sm'} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={!text.trim() || !!why || same} className={phone ? 'h-11 rounded-xl text-[15px]' : 'h-7 text-xs'}
+          onClick={() => { justify(d.key, text.trim(), d.diff); toast.success(link ? `Saved on ${link.line} and Table ${link.table}.` : 'Saved.'); }}>Save remark</Button>
+        <span className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>{why ?? (link ? `Saved once for ${link.line} and Table ${link.table}. A GSTR-9C remark is only ever your own words.` : 'A GSTR-9C remark is only ever your own words.')}</span>
+      </div>
+    </div>
+  );
+};
+
+/** The corrections that can be made together: those the figures settle are ticked, the rest are ticked by the person who knows. */
+export const CorrectAll: React.FC<{ rows: Array<{ item: HelpItem; fix: HelpFix; settled: boolean }>; ticked: Set<string>; onTick: (s: Set<string>) => void; phone?: boolean }> = ({ rows, ticked, onTick, phone }) => {
+  const all = rows.every((r) => ticked.has(r.item.id));
+  const set = (id: string, on: boolean) => { const s = new Set(ticked); if (on) s.add(id); else s.delete(id); onTick(s); };
+  return (
+    <div className="space-y-2">
+      <label className={cn('flex items-center gap-2 font-medium', phone ? 'min-h-[44px] text-[15px]' : 'text-sm')}>
+        <Checkbox checked={all} onCheckedChange={(v) => onTick(new Set(v ? rows.map((r) => r.item.id) : []))} />Tick all {rows.length}
+      </label>
+      <ul className="divide-y border-t">
+        {rows.map(({ item, fix, settled }) => (
+          <li key={item.id}>
+            <label className="flex items-start gap-2 py-2">
+              <Checkbox className="mt-0.5" checked={ticked.has(item.id)} onCheckedChange={(v) => set(item.id, !!v)} />
+              <span className={cn('min-w-0 flex-1', phone ? 'text-[14px]' : 'text-sm')}>
+                <span className="font-medium">{item.title}</span><span className="block">{fix.label}</span>
+                <span className="block text-xs text-muted-foreground">{settled ? 'Settled by the figures.' : `Tick it only if this is so: ${fix.sure}`}</span>
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 };

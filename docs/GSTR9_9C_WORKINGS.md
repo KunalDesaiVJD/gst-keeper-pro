@@ -2470,12 +2470,11 @@ filing or locking any data. But suggestions would be displayed."
   be correct & remarks should be correct").
 - **Kept out as ordinary** (found on real workings, read only): a ledger of both inter-state and within-State supplies, a mixed or
   rounded rate, less than ₹100 of tax, and the same figures month after month where the GSTR-3B agrees.
-- **A correction is data** (`HelpFix`): which field gets which value, every amount from the working or the portal. Pressing it shows
-  old and new, what it closes and opens and which main figures move; it is saved only on **Make this change**, one at a time,
-  through the same save, duties and locks as typing, in the revision history under the presser. Undo while nobody has changed it since.
-  There is no "correct all".
+- **A correction is data** (`HelpFix`): which field gets which value, every amount from the working or the portal. It goes through
+  the same save, duties and locks as typing, in the revision history under the presser. Undo while nobody has changed it since.
+  One press makes it (§59).
 - **Check with AI** is a button (§54, key `help`): one review of all steps, kept for everyone. It ranks the findings, says the
-  cause, picks among the corrections and reasons the app itself found to hold, writes a ready GSTR-9 remark, and names what the
+  cause, picks among the corrections the app itself found to hold, writes the GSTR-9 remark that goes in with it, and names what the
   checks do not see. Its own correction can only move a ledger to another category, nature, section or head. It gives no amount,
   hides no finding, and writes no GSTR-9C remark: those say "a person writes it".
 - Each part of an answer stands while what it was said about is unchanged, so one correction does not make the rest stale.
@@ -2484,3 +2483,31 @@ filing or locking any data. But suggestions would be displayed."
 - **It holds nothing up**: Mark prepared, Verify, Review & lock, the JSON and the open counts never read it. Staff only.
 
 Checks: `node scripts/verify-gstr9-help.mjs`, `deno test supabase/functions/gst-assistant/test/helpReview.test.ts`.
+
+## 59. Help corrects in one click (Kunal, 30 Dec 2026)
+
+Kunal: "Help means on 1 click of AI recommendation, it can also change automatically & human need not to change anything to save
+time. I dont need only remarks or what to do. I need complete actionable tab."
+
+- **A complete answer for each item** (`src/lib/gstr9/helpAnswers.ts`): the reason, its split per tax head, the table figure it
+  needs (Table 13, 8E, 8F) and the remark, written together. Each one is tried on the engine first and offered only when the line
+  closes, its remark tallies, and no other GSTR-9 line opens. A GSTR-9C line it opens is named under the button.
+- **One press saves it**, with the old and new value shown under the button before, and Undo after. A box asks first only when a
+  ledger correction would open a new difference.
+- **Which answer is first**: what the person's own remark says, what Tables 6A1, 12 and 13 hold, then what the figures allow.
+  "Reported in another row" is offered only on the rows of Tables 4 and 5, where it is checked.
+- **What only a person knows** is said under the button ("Press it only if this is so"): that a DRC-03 is due, that ITC was or was
+  not claimed next year. The app never states it as settled by the figures.
+- **Words**: the app's sentence is made of the working's figures. The person's remark is kept in front of it unless it says a
+  different reason. The AI's words replace the app's on the correction it picks, when they have no blank and tally. On a GSTR-9 line closed by words alone
+  the AI's remark is itself the one-click answer. All are marked
+  as the app's (`ready`), so they never reach GSTR-9C.
+- **Correct together**: one list, those settled by the figures already ticked, one save per sheet and one Undo. Each is worked out
+  again on what the one before it left.
+- **GSTR-9C**: no words are ever made. Offered are the person's own: kept for the new figure, the 9C line's or its table's, or theirs
+  on the same amount. Otherwise a box in Help saves the line and its table together.
+- **Payables** is one item. A DRC-03 of the year already read from the portal, with tax left on it, is set off in one click (undo
+  takes it off the register); otherwise Help opens the same box as Payables for the ARN, date and copy.
+- **Missing GSTR-3Bs and HSN** have a Pull button here (desktop only); months already pulled go in with one click.
+- Months are no longer listed as a typing slip or a repeat when the year agrees.
+- The corrections are worked out only while the Help step is open.

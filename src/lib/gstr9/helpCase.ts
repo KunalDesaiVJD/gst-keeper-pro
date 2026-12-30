@@ -67,8 +67,8 @@ export function helpAsk(docs: AnnualReturnDocs, w: Workings, findings: HelpFindi
     ...(docs.sales.auditReportTotal !== null && docs.sales.auditReportTotal !== undefined ? [`Income as per the audit report: ${rs(docs.sales.auditReportTotal)}`] : []),
   ];
   const list = findings.map((f) => ({
-    id: f.id, sig: f.sig, step: f.step, level: f.level, title: f.title, what: f.what, options: f.fixes.map((x) => ({ id: x.id, label: x.label })),
-    reasons: withReasons && f.lineKey && f.remark === 'reason' ? reasonsThatHold(docs, w, f.lineKey).map((r) => ({ id: r.key as string, label: r.label })) : [],
+    id: f.id, sig: f.sig, step: f.step, level: f.level, title: f.title, what: f.what, options: f.fixes.map((x) => ({ id: x.id, label: [x.label, x.effect].filter(Boolean).join('. ').slice(0, 200) })),
+    reasons: withReasons && !f.fixes.length && f.lineKey && f.remark === 'reason' ? reasonsThatHold(docs, w, f.lineKey).map((r) => ({ id: r.key as string, label: r.label })) : [],
     mayWrite: f.remark === 'reason',
     remark: (f.lineKey && w.diffs.find((d) => d.key === f.lineKey)?.justification?.text) || '',
   }));
