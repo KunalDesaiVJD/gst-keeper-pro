@@ -16,10 +16,10 @@ const TABS = ['output', 'input'] as const;
 
 /**
  * The month grids fill the screen below the step's header area and scroll
- * inside themselves (header and totals stay pinned), so the adjustment and
- * last-year-effect cards are a short scroll away. Both floors keep all twelve
- * months in view on a laptop (the Input grid pins seven footer lines, so it
- * scrolls a few months there).
+ * inside themselves, so the adjustment and last-year-effect cards are a short
+ * scroll away. Only the header and the year's total (with the row that needs
+ * the reason) stay pinned; the lines below it (RCM, P&L, last year effect)
+ * follow March, so all twelve months are in view on a laptop.
  */
 const GRID_MAX_HEIGHT = { output: 'max(540px, calc(100vh - 290px))', input: 'max(600px, calc(100vh - 250px))' };
 

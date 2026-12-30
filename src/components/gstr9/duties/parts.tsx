@@ -2,6 +2,7 @@ import React from 'react';
 import { Info } from 'lucide-react';
 import { Portal as TooltipPortal } from '@radix-ui/react-tooltip';
 import { cn } from '@/lib/utils';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import type { MonthKey, PortalMeta } from '@/lib/gstr9/types';
 import { diffTone } from '../grid/columns';
@@ -73,4 +74,16 @@ export const FooterLabel: React.FC<{ children: React.ReactNode; title: string; s
 /** A secondary footer figure (normal weight, muted). */
 export const SoftMoney: React.FC<{ value: number }> = ({ value }) => (
   <span className="font-normal tabular-nums text-muted-foreground">{fmtMoney(value)}</span>
+);
+
+/** An explanation behind an (i) beside a footer label: the row stays one line high whatever its length. */
+export const FooterInfo: React.FC<{ children: React.ReactNode; label: string }> = ({ children, label }) => (
+  <Popover>
+    <PopoverTrigger asChild>
+      <button type="button" aria-label={label} title={label} className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-info hover:bg-info/10">
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </PopoverTrigger>
+    <PopoverContent align="start" side="top" className="w-80 whitespace-normal p-3 text-xs font-normal leading-relaxed">{children}</PopoverContent>
+  </Popover>
 );

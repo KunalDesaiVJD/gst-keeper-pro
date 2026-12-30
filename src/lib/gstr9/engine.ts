@@ -1491,6 +1491,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   /** What the months' own reasons explain of the input total, and what of the GSTR-3Bs' reversals they use. */
   const dtiExplained: MonthDiff[] = [];
   let rev3bUsed = tax();
+  /** Months whose own reason stands, or says it evens out in the year, and is not last year's ITC: no evidence of it (Pride Drugs, 30 Dec 2026, docs §46). */
+  const ownReason = new Set<MonthKey>();
   itcMonths.forEach((m) => {
     const key = `dti.${m}`;
     prev6a1ByKey[key] = left6A1;
@@ -1503,6 +1505,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     }) : null;
     dtiExplained.push({ diff: dtiDiffOf(m), explained: closed });
     // A month's reason is optional, so one that does not hold uses nothing.
+    if (!hasDisposition(J[key], 'prev6a1') && (closed || hasDisposition(J[key], 'timing'))) ownReason.add(m);
     if (yearAsks && !closed) return;
     /** A split line's own part of a reason, return − books (18 Dec 2026). */
     const partOf = (d: 'prev6a1' | 'rev3b'): Tax => (hasDisposition(J[key], d) ? negT(partDiffs(J[key], dtiDiffOf(m)).find((p) => p.disposition === d)!.diff) : tax());
@@ -1518,7 +1521,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   if (yearAsks) {
     // The total's own 6A1: what the months left, and no more than the GSTR-3Bs up to November (a quarterly filer's
     // October to December return) claimed above the books (s.16(4)).
-    const excessToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
+    const excessToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)) && (ctx.reasonSideLegacy || !ownReason.has(m)))
       .map((m) => maxT0(negT(taxOf(dtiDiffOf(m))))));
     // What the months' own reasons already put on 6A1 is not proof a second time (30 Dec 2026).
     const upToNov = ctx.reasonSideLegacy ? excessToNov : maxT0(subT(excessToNov, subT(kept6A1, left6A1)));
