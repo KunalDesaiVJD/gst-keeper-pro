@@ -21,6 +21,7 @@ import {
 import { allotAnnualReturn, ChangedSinceError, loadUnackedChanges } from '@/lib/gstr9/store';
 import { signoffBlockers, untiedReason } from '@/lib/gstr9/engine';
 import { Note, SectionCard } from '../ui';
+import { ItcRemarksToAnswer, KeptRemarks, useRemarksGate } from '../reco/RemarkAnswers';
 import { useWorkspace } from '../WorkspaceContext';
 import { ChangesList } from '../signoff/ChangesList';
 import { AllotChip, SignoffRail } from '../signoff/SignoffRail';
@@ -411,10 +412,11 @@ const PrepareDialog: React.FC<{
   }, [open]);
   const failing = status.auto.filter((a) => !a.ok);
   const noteShort = !!needsNote && note.trim().length < MIN_REVIEW_NOTE;
-  const blocked = !status.ok;
+  const itc = useRemarksGate(open, busy);
+  const blocked = !status.ok || itc.left > 0;
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!busy) onOpenChange(o); }}>
-      <DialogContent className={cn('max-h-[90vh] overflow-y-auto', asked.length || failing.length ? 'max-w-2xl' : 'max-w-md')}>
+      <DialogContent className={cn('max-h-[90vh] overflow-y-auto', asked.length || failing.length || itc.left ? 'max-w-2xl' : 'max-w-md')}>
         <DialogHeader>
           <DialogTitle>{again ? 'Mark prepared again' : 'Mark prepared'}</DialogTitle>
           <DialogDescription>
@@ -436,6 +438,7 @@ const PrepareDialog: React.FC<{
             <CheckCircle2 className="h-3.5 w-3.5 text-success-strong" aria-hidden /> Self-validation complete: {status.items.length} question{status.items.length === 1 ? '' : 's'} answered, every check passed.
           </p>
         )}
+        <ItcRemarksToAnswer key={itc.round} busy={busy} onCount={itc.setLeft} />
         <div className="space-y-1.5">
           <Label htmlFor="prepare-note" className="text-xs">{needsNote ? `${needsNote} (required, at least ${MIN_REVIEW_NOTE} characters)` : 'Note for the verifier (optional)'}</Label>
           <Textarea id="prepare-note" value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="e.g. 3B for March pulled again after the amendment; Table 13 agreed with the client." />
@@ -443,7 +446,7 @@ const PrepareDialog: React.FC<{
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>Cancel</Button>
           <Button onClick={() => onConfirm(note.trim())} disabled={busy || blocked || noteShort}
-            title={blocked ? 'Answer every question and clear every check first' : noteShort ? `Say what you changed (at least ${MIN_REVIEW_NOTE} characters)` : undefined}>
+            title={itc.left > 0 ? 'Correct each ITC remark, or keep it with a reason, first' : blocked ? 'Answer every question and clear every check first' : noteShort ? `Say what you changed (at least ${MIN_REVIEW_NOTE} characters)` : undefined}>
             {busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="mr-1 h-3.5 w-3.5" />} Mark prepared
           </Button>
         </DialogFooter>
@@ -550,6 +553,7 @@ const SignDialog: React.FC<{ kind: 'verify' | 'lock'; open: boolean; onOpenChang
           </ul>
         )}
 
+        <KeptRemarks />
         {unacked === null ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking for changes since {kind === 'verify' ? 'it was prepared' : 'the verification'}…</p>
         ) : unacked > 0 && since ? (

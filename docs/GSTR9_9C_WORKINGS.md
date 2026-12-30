@@ -2286,6 +2286,8 @@ pinned totals then hid every month but June.
 
 ## 51. The ITC table prepared by AI, case by case, with the law and a verdict on each remark (Kunal, 30 Dec 2026)
 
+(The verdicts, "Needs proof" and "warning only" below are superseded by §55.)
+
 Kunal, on the table of §49: make it "dynamic for case to base basis", prepared by AI, "always logics to be displayed", rows and
 columns by the facts of the client, by the latest law, and "each & every remarks should be ready by AI & AI needs to take a call
 if it needs to be allowed or not".
@@ -2375,8 +2377,8 @@ Checks: `node scripts/verify-after-signoff.mjs`, `supabase/tests/full_schema/tes
 Kunal: "AI API should be intelligently used in 9/9c tabs since it shall not trigger every now & then". The rule, one gate for every call:
 
 - **The app's own checks run all the time** and call no AI: verdict floors, same-amount leads, the rules' reading of a remark.
-- **AI runs when a person presses its button**, and once by itself after **Mark prepared**, for the ITC table, if the figures,
-  evidence or remarks changed since it was last prepared (`itcCaseAfterPrepared`; in the background, it never holds the sign-off).
+- **AI runs when a person presses its button**, and once by itself at **Mark prepared**, for the ITC table, if the figures,
+  evidence or remarks changed since it was last prepared (`itcRemarksForPrepare`; before the sign-off since §55, for at most 90 seconds).
 - **Never** from opening a tab, a refresh, typing or saving. A saved remark is read by the rules; **Ask the assistant** in the
   reason box asks the AI. Rule 86B's kind of body is read by its button (**Read the name with AI**).
 - **Nothing changed = the kept answer**, for everyone, whoever asked. Changed = the ITC table says it is out of date, with when and
@@ -2394,3 +2396,30 @@ Kunal: "AI API should be intelligently used in 9/9c tabs since it shall not trig
 - The GST Assistant side panel (Ctrl J) is a person's question each time and stays as it is.
 
 Check: `node scripts/verify-annual-ai-gate.mjs` (in `npm run typecheck`).
+
+## 55. An ITC remark is correct, or is corrected or answered before Mark prepared (Kunal, 30 Dec 2026)
+
+Kunal: "make this kind of remarks should be compulsory to answer before submitting to senior", and "need proof remarks is not needed
+but the effect should be correct & remarks should be correct". This replaces the three verdicts of §51 and its "warning only".
+
+- **Two outcomes**: Correct, or To be corrected with what to correct. "Needs proof" is gone: nobody is asked to attach or name proof. A
+  next-year GSTR-3B not pulled yet is a quiet line, never against a remark; one that was read and shows less is.
+- **Wrong** is (`floorOf` in `src/lib/gstr9/itcCase.ts`): no reason or one the working does not accept; a reason on the wrong side; an
+  amount in the remark that does not come to the difference; a blank in [brackets] or too few words; last year's ITC taken after
+  30 November unless the remark says it was taken again; an effect that is not there, such as a DRC-03 not recorded on Payables.
+- **The side comes from the app.** A split that no longer adds up to the difference says nothing about its side (a split left from an
+  earlier difference had made "claims more than the books" of a return that claims less). The assistant's answer is refused when
+  it states the opposite side (`sideProblem`) or asks for proof (`diffTable.ts`).
+- **One matter, one answer**: the year's line of Duties & Taxes and 7J vs books are the same ITC, so the one that is answered on the
+  other is not judged.
+- **Before Mark prepared** each remark to be corrected is replaced, or kept with a reason of at least 10 characters
+  (`selfcheck.remarkAnswers`, for that very remark, reason and difference; a change asks again). Both are done on ITC reco or in the
+  Mark prepared window. A difference still open cannot be kept, only corrected. The assistant need not agree.
+- **The AI once at that moment**, if something changed. Off, down or slower than 90 seconds: the app's own checks stand alone, the
+  submission goes through and the senior is told.
+- **The senior** reads the kept remarks and reasons in the Verify and Lock windows, on ITC reco and in working paper C2D. Verify, Lock and
+  filing have no new stop, and workings already prepared, verified or locked are not asked.
+- **Database** (`20261231120000`, `annual_return_selfcheck_problem`): Mark prepared is refused when `submitted.itcRemarks` is missing, holds
+  a remark without an answer, or was made on other versions of the sheets (so the home's Mark prepared cannot pass it by).
+
+Checks: `node scripts/verify-gstr9-itc-case.mjs`, `node scripts/verify-annual-ai-gate.mjs`, `supabase/tests/full_schema/test_94b_annual_itc_remarks.sql`.

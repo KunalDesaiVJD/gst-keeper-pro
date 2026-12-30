@@ -132,6 +132,7 @@ export const describePlace = (e: Pick<ChangeLogEntry, 'docKey' | 'path' | 'rowLa
   if (e.docKey === 'payables') return `${e.path[0] === 'input' ? 'Input' : 'Output'} payable › ${e.rowLabel ?? 'set-off'}`;
   if (e.docKey === 'justifications' && e.path[0] === 'lines' && e.path[1]) return `Reason for “${e.path[1]}”`;
   if (e.docKey === 'selfcheck' && e.path[0] === 'answers' && e.path[1]) return `Self-validation › “${selfCheckShort(e.path[1])}”${e.path[2] === 'note' ? ' › remark' : ''}`;
+  if (e.docKey === 'selfcheck' && e.path[0] === 'remarkAnswers') return 'ITC reco › remark kept with a reason';
   if (e.docKey === 'selfcheck' && e.path[0] === 'submitted') return 'Self-validation › submitted with Mark prepared';
   const parts = e.path.map((k) => segment(k, e.rowLabel)).filter((x): x is string => !!x);
   // "typed expression" reads better after the field it belongs to: "Taxable value (typed expression)".

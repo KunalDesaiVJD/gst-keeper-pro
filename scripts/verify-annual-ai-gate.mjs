@@ -25,7 +25,7 @@ is('only annualAi.ts talks to the assistant', files.filter((f) => /invoke\(\s*['
 const ALLOWED = {
   askAnnualAi: ['src/lib/gstr9/annualAi.ts', 'src/lib/gstr9/itcCaseApi.ts', 'src/lib/gstr9/remarkEffectApi.ts', 'src/lib/gstr9/rule86bAi.ts', 'src/lib/gstr9/varianceSummaryApi.ts', 'src/lib/gstr9/writeOffAiApi.ts'],
   prepareItcCase: ['src/components/gstr9/reco/useItcCase.ts', 'src/lib/gstr9/itcCaseApi.ts'], // the button; Mark prepared
-  itcCaseAfterPrepared: ['src/components/gstr9/WorkspaceContext.tsx', 'src/lib/gstr9/itcCaseApi.ts'], // Mark prepared
+  itcRemarksForPrepare: ['src/components/gstr9/WorkspaceContext.tsx', 'src/lib/gstr9/itcCaseApi.ts'], // Mark prepared
   readRemarkWithAi: ['src/components/gstr9/remarks/useRemarkEffects.ts', 'src/lib/gstr9/remarkEffectApi.ts'], // the button
   readWriteOffWithAi: ['src/components/gstr9/reco/WriteOffCard.tsx', 'src/lib/gstr9/writeOffAiApi.ts'], // the button
   summariseWithAi: ['src/components/gstr9/gstr9form/VarianceCard.tsx', 'src/lib/gstr9/varianceSummaryApi.ts'], // the button
@@ -40,7 +40,7 @@ const names = new RegExp(`\\b(${Object.keys(ALLOWED).join('|')}|summarise|askAi)
 is('no AI call from an effect', files.filter((f) => /annualAi|ItcCase|WithAi|useRemarkEffects/.test(read(f)) && effects(read(f)).some((e) => names.test(e))), []);
 is('saving a remark uses the rules only', ['src/components/gstr9/ui.tsx', 'src/components/gstr9/reco/RemarkReplace.tsx', 'src/components/phone/views/annual/AnnualWorkingPhone.tsx'].filter((f) => /\{[^}]*\bread\b[^}]*\}\s*=\s*useRemarkEffects/.test(read(f))), []);
 const wc = read('src/components/gstr9/WorkspaceContext.tsx');
-is('Mark prepared asks once, after the sign-off', [wc.match(/itcCaseAfterPrepared\(/g).length, wc.indexOf('itcCaseAfterPrepared(client') > wc.indexOf('row = await signoffAnnualReturn(')], [1, true]);
+is('Mark prepared asks once, on the saved figures, before the sign-off', [wc.match(/itcRemarksForPrepare\(/g).length, wc.indexOf('itcRemarksForPrepare(client') > wc.indexOf("if (action === 'prepare') {") && wc.indexOf('itcRemarksForPrepare(client') < wc.indexOf('row = await signoffAnnualReturn(')], [1, true]);
 const fn = read('supabase/functions/gst-assistant/index.ts');
 is('every mode of the function goes through the gate', [(fn.match(/oneToolCall</g) ?? []).length, (fn.match(/annualAsk</g) ?? []).length], [2, 6]);
 

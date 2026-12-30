@@ -64,7 +64,7 @@ SELECT t.passes($$INSERT INTO public.annual_return_docs (client_id, financial_ye
 -- Self-validation: nothing open, core answers Yes, Table 17 expected 0 (no outward supplies, so an empty Table 17 ties).
 SELECT t.passes($$INSERT INTO public.annual_return_docs (client_id, financial_year, doc_key, data, updated_by)
                   VALUES (t.id('cla'), '2025-26', 'selfcheck',
-                          '{"submitted":{"open":0,"jsonErrors":0,"hsn":{"expected":0}},
+                          '{"submitted":{"open":0,"jsonErrors":0,"hsn":{"expected":0},"itcRemarks":{"wrong":[],"ai":"none","versions":{"sales":1}}},
                             "answers":{"books_agree":{"answer":"yes"},"itc_ineligible":{"answer":"yes"},"hsn":{"answer":"yes"},"itc_writeoff":{"answer":"no","note":"No write-offs this year"}}}', 'Emp')$$,
                 'preparer saves the self-validation');
 SELECT pg_temp.as_('emp2');
@@ -162,6 +162,10 @@ SELECT pg_temp.refused_with($$SELECT pg_temp.so('prepare', 'I changed Table 4 fi
 SELECT pg_temp.as_('emp');
 SELECT pg_temp.refused_with($$SELECT pg_temp.so('prepare')$$, 'ANNUAL_RETURN_NOTE_REQUIRED', 'resubmit needs a note');
 SELECT pg_temp.refused_with($$SELECT pg_temp.so('prepare', 'changed')$$, 'ANNUAL_RETURN_NOTE_REQUIRED', 'resubmit needs 10 characters');
+SELECT pg_temp.refused_with($$SELECT pg_temp.so('prepare', 'Corrected Table 4 as asked')$$, 'ANNUAL_RETURN_SELFCHECK', 'its ITC remarks are checked again on the changed sheets (20261231120000)');
+SELECT t.passes($$UPDATE public.annual_return_docs SET data = jsonb_set(data, '{submitted,itcRemarks,versions}',
+                    (SELECT jsonb_object_agg(d.doc_key, d.version) FROM public.annual_return_docs d WHERE d.client_id = t.id('cla') AND d.financial_year = '2025-26' AND d.doc_key <> 'selfcheck'))
+                   WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'selfcheck'$$, 'the app checks them again');
 SELECT t.passes($$SELECT pg_temp.so('prepare', 'Corrected Table 4 as asked')$$, 'preparer resubmits with a note');
 SELECT t.ok((pg_temp.per()).returned_at IS NULL AND (pg_temp.per()).returned_to_user_id IS NULL, 'return cleared on resubmit');
 SELECT pg_temp.refused_with($$UPDATE public.annual_return_docs SET data = '{"x":6}' WHERE client_id = t.id('cla') AND financial_year = '2025-26' AND doc_key = 'sales'$$,
