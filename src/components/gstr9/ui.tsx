@@ -271,7 +271,7 @@ export const lastYearItcNote = (dti: { lastYearOff: Tax; lye: Tax; yearOnTotal: 
   const twice = HS.filter((h) => lye[h] - Math.max(0, off[h]) > 1);
   return [
     heads.length ? `Last year's ITC (${words(off, heads)}, 6A1) is taken off the 3B in this row. It needs no reason.` : '',
-    twice.length ? `On ${twice.map((h) => SPLIT_HEAD[h]).join(', ')} the 3B does not show last year's ITC over the months' books, so it is read as booked in the months too. Total (incl. LYE) would count it twice, so give the reason here.` : '',
+    twice.length ? `Last year effect holds ${words(lye, twice)}, but the GSTR-3Bs show ${heads.length ? 'only the figure above' : 'none of it'} over the months' books. So the rest is either already in the months or was not claimed this year: check that entry, as GSTR-9 6A1 follows it. Give this year's reason on this row.` : '',
   ].filter(Boolean).join(' ') || null;
 };
 /** The GSTR-9 table a reason stands on, and where that figure goes on: Table 13 feeds 8C and 9C 12C (30 Dec 2026, docs §46). */

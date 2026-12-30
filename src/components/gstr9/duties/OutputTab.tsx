@@ -178,6 +178,7 @@ const OutputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: stri
         key: 'total',
         label: lineKeys.has('dto.year') ? footerStatusLabel('Total', 'dto.year') : 'Total',
         tone: 'total',
+        pinned: true,
         cells: {
           ...taxFooter('sales', dto.totals.sales, cess),
           ...taxFooter('creditNote', dto.totals.cn, cess),

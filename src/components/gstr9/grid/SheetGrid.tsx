@@ -79,7 +79,15 @@ export interface GridFooterRow {
   /** Values keyed by column key (numbers are formatted as money). */
   cells: Record<string, React.ReactNode | number | null | undefined>;
   tone?: 'total' | 'diff' | 'muted';
+  /**
+   * Set on the first rows of a long footer: only they stay pinned while the grid scrolls, and the rest
+   * follow the last row, reached by scrolling. With none set every footer row is pinned.
+   */
+  pinned?: boolean;
 }
+
+/** Pinned totals may take at most this share of the grid's height; beyond it they scroll with the rows. */
+const MAX_PINNED_SHARE = 0.4;
 
 export interface SheetGridProps<R> {
   rows: R[];
@@ -158,6 +166,10 @@ export function SheetGrid<R>({
   }, []);
   const [error, setError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLTableSectionElement>(null);
+  const footRef = useRef<HTMLTableSectionElement>(null);
+  /** Heights measured on screen: the pinned totals never cover the rows, and a cell moved to is scrolled clear of them. */
+  const [pin, setPin] = useState({ on: true, top: 0, bottom: 0 });
   const inputRef = useRef<HTMLInputElement | HTMLSelectElement | null>(null);
   const gridId = useId().replace(/:/g, '');
   const cellId = (r: number, c: number) => `g${gridId}-${r}-${c}`;
@@ -454,9 +466,51 @@ export function SheetGrid<R>({
     return spans;
   }, [columns, hasGroups]);
 
+  const hasFooter = !!footer?.length;
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || !maxHeight || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => {
+      const top = headRef.current?.offsetHeight ?? 0;
+      const foot = footRef.current?.offsetHeight ?? 0;
+      const on = foot <= wrap.clientHeight * MAX_PINNED_SHARE || wrap.scrollHeight <= wrap.clientHeight + 1;
+      const bottom = on ? foot : 0;
+      setPin((p) => (p.on === on && p.top === top && p.bottom === bottom ? p : { on, top, bottom }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    [wrap, headRef.current, footRef.current].forEach((el) => el && ro.observe(el));
+    return () => ro.disconnect();
+  }, [maxHeight, hasFooter]);
+
   const showActions = !readOnly && canDelete;
   const alignCls = (col: GridColumn<R>) =>
     col.align === 'left' ? 'text-left' : col.align === 'center' ? 'text-center' : col.type === 'text' || col.type === 'select' ? 'text-left' : 'text-right';
+
+  const pinnedRows = footer?.some((f) => f.pinned) ? footer.filter((f) => f.pinned) : footer ?? [];
+  const restRows = footer?.some((f) => f.pinned) ? footer.filter((f) => !f.pinned) : [];
+  const renderFooterRow = (f: GridFooterRow) => (
+      <tr
+        key={f.key}
+        data-fig={figAnchor(label, `footer:${f.key}`)}
+        className={cn(
+          'font-semibold',
+          f.tone === 'total' && 'bg-muted',
+          f.tone === 'diff' && 'bg-muted text-foreground [&>td]:border-t-warning',
+          (!f.tone || f.tone === 'muted') && 'bg-muted text-muted-foreground',
+        )}
+      >
+        {columns.map((col, c) => {
+          const cell = c === 0 ? f.label : f.cells[col.key];
+          return (
+            <td key={col.key} data-col={col.key} className={cn('h-8 border-t border-r px-2 tabular-nums whitespace-nowrap', c === 0 ? 'text-left' : alignCls(col), col.sticky && 'bg-inherit sm:sticky sm:left-0')}>
+              {typeof cell === 'number' ? fmtMoney(cell) : cell}
+            </td>
+          );
+        })}
+        {showActions && <td className="border-t" />}
+      </tr>
+  );
 
   return (
     <div className={cn('space-y-2', className)}>
@@ -469,11 +523,11 @@ export function SheetGrid<R>({
         onKeyDown={onGridKeyDown}
         onPaste={onPaste}
         className="relative overflow-auto rounded-md border bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-        style={maxHeight ? { maxHeight } : undefined}
+        style={maxHeight ? { maxHeight, scrollPaddingTop: pin.top, scrollPaddingBottom: pin.bottom } : undefined}
       >
         {/* border-separate: sticky header/footer rows paint solidly (collapsed borders let scrolled rows show through). */}
         <table className="w-full border-separate border-spacing-0 text-sm">
-          <thead className="sticky top-0 z-20 bg-muted">
+          <thead ref={headRef} className="sticky top-0 z-20 bg-muted">
             {hasGroups && (
               <tr>
                 {groupSpans.map((g, i) => (
@@ -626,31 +680,13 @@ export function SheetGrid<R>({
               );
             })}
           </tbody>
-          {footer && footer.length > 0 && (
-            <tfoot className="sticky bottom-0 z-10">
-              {footer.map((f) => (
-                <tr
-                  key={f.key}
-                  data-fig={figAnchor(label, `footer:${f.key}`)}
-                  className={cn(
-                    'font-semibold',
-                    f.tone === 'total' && 'bg-muted',
-                    f.tone === 'diff' && 'bg-muted text-foreground [&>td]:border-t-warning',
-                    (!f.tone || f.tone === 'muted') && 'bg-muted text-muted-foreground',
-                  )}
-                >
-                  {columns.map((col, c) => {
-                    const cell = c === 0 ? f.label : f.cells[col.key];
-                    return (
-                      <td key={col.key} data-col={col.key} className={cn('h-8 border-t border-r px-2 tabular-nums whitespace-nowrap', c === 0 ? 'text-left' : alignCls(col), col.sticky && 'bg-inherit sm:sticky sm:left-0')}>
-                        {typeof cell === 'number' ? fmtMoney(cell) : cell}
-                      </td>
-                    );
-                  })}
-                  {showActions && <td className="border-t" />}
-                </tr>
-              ))}
-            </tfoot>
+          {/* A part-pinned footer: the pinned rows are a body of their own, so they come before the rest. */}
+          {pinnedRows.length > 0 && restRows.length > 0 && (
+            <tbody ref={footRef} className={cn('z-10', pin.on && 'sticky bottom-0')}>{pinnedRows.map(renderFooterRow)}</tbody>
+          )}
+          {pinnedRows.length > 0 && restRows.length > 0 && <tfoot>{restRows.map(renderFooterRow)}</tfoot>}
+          {pinnedRows.length > 0 && !restRows.length && (
+            <tfoot ref={footRef} className={cn('z-10', pin.on && 'sticky bottom-0')}>{pinnedRows.map(renderFooterRow)}</tfoot>
           )}
         </table>
       </div>

@@ -220,6 +220,15 @@ const MONTH = /^(dto|dti|rcm)\.(?!year)/;
   const done = base(); why(done, 'dti.year', v(0, 0, 800), { disposition: 'lapsed' });
   is('once the year ties it is', S.planSolvedReasons(done, run(done)).clear.map((c) => c.key), ['dti.year']);
 }
+// ---- A month that evens out within the year is no evidence of last year's ITC (Pride Drugs, 30 Dec 2026, docs §50)
+{
+  const d = base({ dti: { may: [0, -200], jul: [0, -300], aug: [0, 300], mar: [0, -900] } });
+  d.duties_input.lastYearEffect = { i: 0, c: 5000, s: null, x: 0 };
+  why(d, 'dti.may', v(0, 0, -200), { disposition: 'prev6a1' });
+  why(d, 'dti.jul', v(0, 0, -300), { disposition: 'timing' });
+  why(d, 'dti.aug', v(0, 0, 300), { disposition: 'timing' });
+  is('only April to November excess with no other reason is last year\'s ITC', run(d).dti.lastYearOff.c, 200);
+}
 // ---- Rounding in a split (Softqube, 30 Dec 2026): paise need no part, and a part holding only paise stops nothing
 {
   const S = (split, diff = v(0, 3532.21, -0.69)) => B.bvpProblem({ key: 'itc.books', split, text: 'IGST reversed next FY, the rest is rounding', diff, hasTax: true, hasTaxable: false, tol: 10, t10: 0, t11: 0, rowsTogether: 0, t12: { i: 3532.21, c: 0, s: 0, x: 0 }, t13: { i: 0, c: 0, s: 0, x: 0 } });

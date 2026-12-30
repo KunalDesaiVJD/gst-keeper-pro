@@ -301,7 +301,7 @@ export const linkCells = (
 /** A footer-row label with the line's justification control beside it, in the sticky month column. */
 export const footerStatusLabel = (label: React.ReactNode, lineKey: string): React.ReactNode => (
   <span className="flex items-center justify-between gap-1.5">
-    {label}
+    <span className="flex items-center gap-1">{label}</span>
     <JustifyControl lineKey={lineKey} compact />
   </span>
 );

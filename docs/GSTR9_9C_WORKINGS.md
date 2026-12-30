@@ -2270,3 +2270,16 @@ check, stop or saved reason changed.
   names the whole DRC-03 beside it.
 - Partial-ITC builders: the residential-area reversal is a line of its own between the books and the GSTR-3B.
 - Exports keep their wording. Run `node scripts/verify-gstr9-itc-plain.mjs`.
+
+## 50. The month grids always show the months (Kunal, 30 Dec 2026)
+
+Pride Drugs: the note of §46 wrapped inside the "Current year: books vs 3B" cell, made that row over 300 px tall, and the
+pinned totals then hid every month but June.
+
+- A footer label is one line. Its explanation sits behind an (i) beside it (`FooterInfo`) and in the reason box.
+- `SheetGrid`: a footer row may be `pinned`. On Duties & Taxes only the total (Input: also the current-year row) stays
+  pinned; RCM, last year effect, Net ITC and P&L follow March. In every grid the pinned totals scroll with the rows once
+  they would take over 40% of its height, and a cell reached by keyboard is scrolled clear of them.
+- The note now says when Last Year Effect holds more than the GSTR-3Bs show over the months' books, with both figures.
+- A month whose own reason stands, or is timing within the year, is no evidence of last year's ITC (§46): September's 153
+  reversed in October was taken for it.

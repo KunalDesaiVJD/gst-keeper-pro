@@ -12,7 +12,7 @@ import PortalNote from './PortalNote';
 import SixABridgeNote from './SixABridgeNote';
 import CarpetSplitBox from './CarpetSplitBox';
 import RateWiseDialog, { rateWiseCol } from './RateWiseDialog';
-import { FooterLabel } from './parts';
+import { FooterInfo, FooterLabel } from './parts';
 import { FigLink } from '../figure/FigLink';
 import { dutiesLyeRow, itcReco6A1, portal3b, portalG9T4, purchasesSummaryRow, rcmDiffTotal, rcmItcAt, rcmPartA } from '../figure/targetsData';
 import {
@@ -285,7 +285,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     const t = dti.totals;
     const onTotal = !!yearLine && dti.yearOnTotal;
     const note = yearLine ? lastYearItcNote(dti) : null;
-    const yearNote = note && <span className="block max-w-[280px] whitespace-normal text-[11px] font-normal leading-tight text-muted-foreground">{note}</span>;
+    const yearNote = note && <FooterInfo label="Last year's ITC in this row">{note}</FooterInfo>;
     const carpetY = workings.carpet;
     const minus = (a: Tax, b: Tax): Tax => ({ i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
     const plus = (a: Tax, b: Tax): Tax => ({ i: a.i + b.i, c: a.c + b.c, s: a.s + b.s, x: a.x + b.x });
@@ -307,6 +307,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           ? footerStatusLabel(<><FooterLabel title="Months and last year effect against the as-filed GSTR-3Bs. Last year's ITC is on both sides, so the difference is this year's own. This total needs the reason; a month's own reason is optional.">Total (incl. LYE)</FooterLabel>{yearNote}</>, 'dti.year')
           : <FooterLabel title="Months + last year effect (the sheet's U22 = SUM(U9:U21)). The last year effect has no 3B month, so it also shows in the difference (AA22).">Total (incl. LYE)</FooterLabel>,
         tone: 'total',
+        pinned: true,
         cells: {
           ...booksCells,
           ...taxFooter('net', t.net, cess),
@@ -328,6 +329,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             key: 'year',
             label: footerStatusLabel(<><FooterLabel title="The months' books against the as-filed GSTR-3Bs, this year's ITC on both sides. This row needs the reason; a month's own reason is optional.">Current year: books vs 3B</FooterLabel>{yearNote}</>, 'dti.year'),
             tone: 'total' as const,
+            pinned: true,
             cells: {
               ...taxFooter(dti.carpetOn ? 'after' : 'net', yearLine.a, cess),
               ...taxFooter('itcExclRcm', yearLine.b, cess),
