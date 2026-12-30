@@ -25,6 +25,7 @@ import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, 
 import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
+import { itcPlain, list as itcList } from '@/lib/gstr9/itcPlain';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
@@ -174,6 +175,35 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
   </div>
 );
 
+// ── ITC in plain words: books, GSTR-3B, the difference and what happens to it (as the desktop's card, docs §49) ──
+const ItcPlainPhone: React.FC = () => {
+  const { workings: w } = useWorkspace();
+  const p = useMemo(() => itcPlain(w), [w]);
+  const heads = ([['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const)
+    .filter(([h]) => p.figures.some((r) => Math.abs(r.value[h]) > 0.004));
+  // CGST and SGST that read the same are one card.
+  const same = [...p.figures, ...p.difference, ...p.outcome].every((r) => Math.abs(r.value.c - r.value.s) < 0.005);
+  const cards = same ? heads.filter(([h]) => h !== 's').map(([h, n]) => [h, h === 'c' ? 'CGST and SGST, each' : n] as const) : heads;
+  const amount = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const stops = p.todo.filter((t) => t.tone === 'stop');
+  const dos = p.todo.filter((t) => t.tone === 'do');
+  return (
+    <>
+      {stops.length ? <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]"><b>Sign-off waits for this.</b> {stops.map((t) => t.text).join(' ')}</div> : null}
+      {dos.length ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>Still to do:</b> {dos.map((t) => t.text).join(' ')}</div> : null}
+      {!p.todo.length && !w.ctx.noItcBuilder ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
+      {p.payablesGap ? <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">Payables does not carry the same DRC-03 amount as the reason: it differs by {itcList(p.payablesGap)}.</div> : null}
+      {cards.map(([h, name]) => (
+        <KeyValueCard key={h} title={name} rows={[
+          ...p.figures.map((r) => ({ label: r.label, value: r.kind === 'total' ? <span className="font-semibold">{amount(r.value[h])}</span> : amount(r.value[h]), numeric: true })),
+          ...p.difference.filter((r) => r.value[h]).map((r) => ({ label: r.label, value: <span className="font-semibold">{amount(r.value[h])}</span>, numeric: true })),
+          ...p.outcome.filter((r) => r.value[h]).map((r) => ({ label: r.label, value: amount(r.value[h]), numeric: true })),
+        ]} />
+      ))}
+    </>
+  );
+};
+
 // ── ITC: is all of it claimed next year? Yes or No, with a remark (as the desktop's card) ──
 const ItcAnswerPhone: React.FC = () => {
   const { readOnly, workings: w } = useWorkspace();
@@ -201,10 +231,10 @@ const ItcAnswerPhone: React.FC = () => {
         <>
           <h2 className="text-[15px] font-semibold">ITC not claimed this year: is all of it claimed next year?</h2>
           <KeyValueCard rows={[
-            ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Previous-FY ITC (6A1) left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
-            ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: 'Residential-area reversal, off the books', value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
-            { label: 'Books − 7J', value: inr(sumTax(a.unclaimed)), numeric: true },
-            { label: 'Table 13 as typed', value: inr(sumTax(a.t13)), numeric: true },
+            ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Last year’s ITC left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
+            ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: 'Less: reversal for the residential area', value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
+            { label: 'In the books, not claimed this year', value: inr(sumTax(a.unclaimed)), numeric: true },
+            { label: 'Claimed next year (Table 13)', value: inr(sumTax(a.t13)), numeric: true },
             ...(a.fromDuties ? [{ label: 'Answered on', value: 'Duties & Taxes › Input, for the year' }] : []),
             { label: 'Answer', value: <ToneBadge tone={a.answer ? 'ok' : 'bad'}>{a.answer === 'yes' ? 'Yes' : a.answer === 'no' ? 'No, reason given' : 'Needed'}</ToneBadge> },
           ]} />
@@ -276,7 +306,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
       {st ? <KeyValueCard rows={[{ label: 'Status', value: <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> }, { label: 'Holds', value: st.detail }]} /> : null}
-      {step === 'itc' ? <ItcAnswerPhone /> : null}
+      {step === 'itc' ? <><ItcPlainPhone /><ItcAnswerPhone /></> : null}
       {step === 'rcm' && w.rcm.partASource !== 'none' ? (
         <KeyValueCard rows={[
           { label: 'RCM tax, books', value: inr(sumTax(w.rcm.partB)) },

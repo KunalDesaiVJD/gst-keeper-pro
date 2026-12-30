@@ -19,13 +19,15 @@ import { taxFooter, taxInCols } from '../grid/columns';
 import { fmtMoney } from '../grid/money';
 import { FigureTable, type FigColumn, type FigRow } from '../reco/FigureTable';
 import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
-import { InfoBanner } from '@/components/page';
 import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
 import BuilderCarpetCard from '../reco/BuilderCarpetCard';
 import WriteOffCard from '../reco/WriteOffCard';
 import ItcAnswerCard from '../reco/ItcAnswerCard';
+import ItcPlainCard from '../reco/ItcPlainCard';
+import { useFullItcWorking } from '../reco/useFullItcWorking';
 import { isItcStop } from '@/lib/gstr9/itcStop';
+import { itcPlain } from '@/lib/gstr9/itcPlain';
 import { FigLink, type FigTarget } from '../figure/FigLink';
 import { ann3Top, itcNextYear } from '../figure/targetsFinish';
 import {
@@ -145,6 +147,13 @@ const WorkingCard: React.FC = () => {
   const bookAdjusted = totalTax(I.cgNotInBooks) > 0.005 || totalTax(I.prevFyInBooks) > 0.005 || maxAbs(I.carpetInBooks) > 0.005;
   const stops = workings.ctx.noItcBuilder ? [] : workings.diffs.filter(isItcStop);
 
+  // Payables carries the DRC-03 a reason names in full; row 3 alone can be less of it (Payables adds the rest).
+  const plain = itcPlain(workings);
+  const drc03 = plain.outcome.find((r) => r.key === 'drc03')?.value;
+  const drc03Note = drc03 && maxAbs(subT(drc03, I.gapNotReversed)) > tol
+    ? <SmallBadge variant="info" title="The reason also counts the books' ITC claimed next year. Payables adds the difference to this row.">DRC-03 in all: {fmtHeads(drc03)}</SmallBadge>
+    : undefined;
+
   const src6A =
     g9.t6ASource === 'gstr9' ? (
       <span className="inline-flex items-center gap-1">
@@ -184,7 +193,7 @@ const WorkingCard: React.FC = () => {
   const row9c = (r: string) => (no9c ? undefined : <SmallBadge variant="outline">9C row {r}</SmallBadge>);
 
   const rows: WorkingLine[] = [
-    { key: 'h6', heading: true, code: '6', label: 'ITC availed — GSTR-9 Table 6' },
+    { key: 'h6', heading: true, code: '6', label: 'ITC claimed (GSTR-9 Table 6)' },
     { key: 'inputs', code: '6B', label: 'Inputs', value: I.inputs, link: (h) => headLink('purchases', h), note: row9c('A') },
     {
       key: 'is',
@@ -215,59 +224,51 @@ const WorkingCard: React.FC = () => {
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => headLink('imported_goods', h), note: row9c('D') },
     { key: 'cg', code: '6B', label: 'Capital goods', value: I.capitalGoods, link: (h) => headLink('capital_goods', h), note: row9c('O') },
     { key: 'rcm', code: '6C–6F', label: `RCM — ${rcmItcSource(workings.rcm)}`, value: I.rcm, link: (h) => rcmEligible(h) },
-    { key: 'reclaim', code: '6H', label: 'ITC reclaim (suspended ITC reclaimed, Duties & Taxes)', value: I.reclaim, link: (h) => (h === 't' ? undefined : dutiesSuspended('rec', h)) },
+    { key: 'reclaim', code: '6H', label: 'Suspended ITC reclaimed (Duties & Taxes)', value: I.reclaim, link: (h) => (h === 't' ? undefined : dutiesSuspended('rec', h)) },
     ...optional,
-    { key: 'total6O', code: '6O', label: 'TOTAL (should match 6(O) of GSTR-9)', value: I.total, total: true },
-    { key: 'asPer3B', code: '6A2', label: 'AS PER 3B — net ITC of the year (6A − 6A1)', value: I.asPer3B, note: src6A },
+    { key: 'total6O', code: '6O', label: 'Total ITC (GSTR-9 6O)', value: I.total, total: true },
+    { key: 'asPer3B', code: '6A2', label: 'ITC of the year as per GSTR-3B (6A less 6A1)', value: I.asPer3B, note: src6A },
     { key: '6A', code: '6A', indent: true, label: <span className="text-muted-foreground">ITC availed through GSTR-3B</span>, value: g9.t6.A, link: link6A },
-    { key: '6A1', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: preceding-FY ITC availed this year</span>, value: g9.t6.A1, link: (h) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) },
-    { key: '6J', code: '6J', label: 'Difference (6I − 6A2) — should be nil', value: g9.t6.J, diffKey: hasLine('itc.6J') ? 'itc.6J' : undefined, signed: true },
+    { key: '6A1', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: last year’s ITC claimed this year</span>, value: g9.t6.A1, link: (h) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) },
+    { key: '6J', code: '6J', label: 'Difference (should be nil)', value: g9.t6.J, diffKey: hasLine('itc.6J') ? 'itc.6J' : undefined, signed: true },
 
-    { key: 'h7', heading: true, code: '7', label: 'ITC reversed — GSTR-9 Table 7' },
-    { key: 'rev', code: '7H1', label: 'ITC reversal — suspended ITC as per Duties & Taxes', value: I.reversal7H1, link: (h) => (h === 't' ? undefined : dutiesSuspended('rev', h)) },
-    { key: 's175', code: '7E', label: 'As per section 17(5)', value: I.s17_5, note: s175Src, link: (h) => itcT7('s17_5', h) },
-    { key: 'otherRev', code: '7A–7H', label: 'Other Table 7 reversals (entered below)', value: I.otherReversals, link: () => itcTable7Tab },
+    { key: 'h7', heading: true, code: '7', label: 'ITC reversed (GSTR-9 Table 7)' },
+    { key: 'rev', code: '7H1', label: 'Suspended ITC reversed (Duties & Taxes)', value: I.reversal7H1, link: (h) => (h === 't' ? undefined : dutiesSuspended('rev', h)) },
+    { key: 's175', code: '7E', label: 'Blocked ITC, section 17(5)', value: I.s17_5, note: s175Src, link: (h) => itcT7('s17_5', h) },
+    { key: 'otherRev', code: '7A–7H', label: 'Other reversals (Table 7 entries)', value: I.otherReversals, link: () => itcTable7Tab },
     ...(totalTax(workings.cg.reversal) > 0.005
       ? [{ key: 'cg186', code: '7H', indent: true, label: <span className="text-muted-foreground">of which: reversal u/s 18(6), capital goods sold (Annexure-5)</span>, value: workings.cg.reversal, link: () => salesCgSold }]
       : []),
-    { key: 't7J', code: '7J', label: 'TOTAL (should match 7(J) of GSTR-9)', value: I.total7J, total: true },
+    { key: 't7J', code: '7J', label: 'Net ITC of the year (GSTR-9 7J)', value: I.total7J, total: true },
 
-    { key: 'hb', heading: true, label: 'Against the books, and next year' },
+    { key: 'hb', heading: true, label: 'Compared with the books' },
     ...(bookAdjusted
       ? [
-        { key: 'bookLedger', label: 'Duties & Taxes net ITC, after last-year effect', value: I.asPerBookLedger, link: (h: MatrixHead) => dutiesNetItc(h) },
-        ...(totalTax(I.prevFyInBooks) > 0.005 ? [{ key: 'pyBooks', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: previous-FY ITC claimed this year that the books hold too (7J leaves it out)</span>, value: I.prevFyInBooks, link: (h: MatrixHead) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) }] : []),
-        ...(totalTax(I.cgNotInBooks) > 0.005 ? [{ key: 'cgBooks', indent: true, label: <span className="text-muted-foreground">Less: s.18(6) reversal not yet in the ITC ledger (Annexure-5)</span>, value: I.cgNotInBooks, link: () => salesCgSold }] : []),
-        ...(maxAbs(I.carpetInBooks) > 0.005 ? [{ key: 'carpetBooks', indent: true, label: <span className="text-muted-foreground">Less: residential-area reversal worked on the books&rsquo; ITC</span>, value: I.carpetInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
+        { key: 'bookLedger', label: 'ITC as per books, before the lines below', value: I.asPerBookLedger, link: (h: MatrixHead) => dutiesNetItc(h) },
+        ...(totalTax(I.prevFyInBooks) > 0.005 ? [{ key: 'pyBooks', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: last year’s ITC in the books</span>, value: I.prevFyInBooks, link: (h: MatrixHead) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) }] : []),
+        ...(totalTax(I.cgNotInBooks) > 0.005 ? [{ key: 'cgBooks', indent: true, label: <span className="text-muted-foreground">Less: reversal on capital goods sold, not in the books</span>, value: I.cgNotInBooks, link: () => salesCgSold }] : []),
+        ...(maxAbs(I.carpetInBooks) > 0.005 ? [{ key: 'carpetBooks', indent: true, label: <span className="text-muted-foreground">Less: reversal for the residential area</span>, value: I.carpetInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
       ]
       : []),
-    { key: 'book', label: bookAdjusted ? (maxAbs(I.carpetInBooks) > 0.005 ? 'AS PER BOOK — ITC of this year, after reversal' : 'AS PER BOOK — ITC of this year') : 'AS PER BOOK — Duties & Taxes net ITC, after last-year effect', value: I.asPerBook, link: bookAdjusted ? undefined : (h) => dutiesNetItc(h) },
-    { key: 'res', label: 'Difference: 7J − books', value: I.residual, diffKey: hasLine('itc.books') ? 'itc.books' : undefined, signed: true },
+    { key: 'book', label: bookAdjusted ? 'ITC of this year as per books' : 'ITC as per books', value: I.asPerBook, link: bookAdjusted ? undefined : (h) => dutiesNetItc(h) },
+    { key: 'res', label: 'Difference (7J less books)', value: I.residual, diffKey: hasLine('itc.books') ? 'itc.books' : undefined, signed: true },
     ...(I.t12Legacy
       ? [{ key: 't12s', code: '12', label: 'ITC to be reversed in the next year → Table 12 (old rule: this working was locked before 7 Dec 2026)', value: I.t12Suggested }]
       : [
-        { key: 't12s', label: 'ITC claimed above the books (7J − books, where positive) — to explain', value: I.t12Suggested },
-        { key: 't12u', code: '12', indent: true, label: <span className="text-muted-foreground">of which: reversed in the next FY’s GSTR-3B → Table 12 (typed below)</span>, value: g9.t12, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t12', h)) },
-        { key: 't12d', indent: true, label: <span className="text-muted-foreground">of which: not reversed — pay by DRC-03 with interest (Annexure-3 row 3), unless a books error</span>, value: I.gapNotReversed, link: (h: MatrixHead) => (h === 't' ? undefined : ann3Top('r3', h)) },
+        { key: 't12s', label: 'Claimed more than the books', value: I.t12Suggested },
+        { key: 't12u', code: '12', indent: true, label: <span className="text-muted-foreground">Reversed next year</span>, value: g9.t12, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t12', h)) },
+        { key: 't12d', indent: true, label: <span className="text-muted-foreground">Not reversed: to pay (Annexure-3 row 3)</span>, note: drc03Note, value: I.gapNotReversed, link: (h: MatrixHead) => (h === 't' ? undefined : ann3Top('r3', h)) },
       ]),
-    { key: 't13s', label: 'ITC in the books not claimed this year (books − 7J, where positive)', value: I.t13Suggested },
-    { key: 't13u', code: '13', indent: true, label: <span className="text-muted-foreground">Table 13: claimed in the next FY’s GSTR-3B</span>, value: g9.t13, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t13', h)), status: hasLine('itc.t13') ? <JustifyControl lineKey="itc.t13" /> : undefined },
+    { key: 't13s', label: 'Claimed less than the books', value: I.t13Suggested },
+    { key: 't13u', code: '13', indent: true, label: <span className="text-muted-foreground">Claimed next year</span>, value: g9.t13, link: (h: MatrixHead) => (h === 't' ? undefined : itcNextYear('t13', h)), status: hasLine('itc.t13') ? <JustifyControl lineKey="itc.t13" /> : undefined },
   ];
 
   return (
     <SectionCard
-      title="ITC working for GSTR-9"
-      description="Table 6 built from the books, tied to 6A2; Table 7 reversals; and the gap to the books that goes to Tables 12 and 13."
+      title="Full working, row by row"
+      description="Every row of GSTR-9 Tables 6 and 7, and the comparison with the books."
       excelRef="GSTR 9-INPUT B7:H28"
     >
-      {workings.ctx.noItcBuilder && (
-        <Note>This client is a builder on the no-ITC scheme — nil ITC is expected, and ITC differences are for information only.</Note>
-      )}
-      {stops.length > 0 && (
-        <InfoBanner tone="error" className="py-1.5 text-xs" lead={`${stops.length === 1 ? '1 ITC difference stops' : `${stops.length} ITC differences stop`} Mark prepared, Verify and Lock.`}>
-          {stops.map((d) => `${d.label}: ${fmtHeads(d.diff)}`).join('; ')}. Correct the figures, or give each its reason.
-        </InfoBanner>
-      )}
       <FigureTable
         label="GSTR 9-INPUT: ITC working for GSTR-9"
         firstHeader="Particulars"
@@ -727,6 +728,7 @@ const TABS_NO_9C = TABS.filter((t) => t !== 'table14');
  */
 const ItcRecoStep: React.FC = () => {
   const { workings } = useWorkspace();
+  const full = useFullItcWorking();
   const [tab, setTab] = useTabParam<(typeof TABS)[number]>('itctab', workings.ctx.no9c ? TABS_NO_9C : TABS, 'working');
   return (
     <div className="space-y-3">
@@ -756,7 +758,8 @@ const ItcRecoStep: React.FC = () => {
           )}
         </StepTabsList>
         <TabsContent value="working" className="mt-0 space-y-3">
-          <WorkingCard />
+          <ItcPlainCard fullOpen={full.open} onToggleFull={full.toggle} />
+          {full.open && <WorkingCard />}
           <ItcAnswerCard />
           <T6A1Card />
           <Table6Entries />
