@@ -361,7 +361,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <h2 className="font-heading text-lg font-bold leading-tight">{idx}. {step.label}</h2>
         <p className="min-w-[14rem] flex-1 text-xs leading-snug text-muted-foreground sm:min-w-[26rem]">
-          {(no9c && step.introNo9c) || step.intro} <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>
+          {(no9c && step.introNo9c) || step.intro} {step.excel !== '—' && <span className="inline-block max-w-full break-words rounded border bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] sm:whitespace-nowrap">Excel: {step.excel}</span>}
         </p>
         {step.key !== 'overview' && step.key !== 'review' && step.key !== 'help' && (
           <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
@@ -436,7 +436,7 @@ const StepBar: React.FC<{
                     aria-disabled="true"
                     aria-label={`${n}. ${s.label}: ${NO_9C_LABEL}`}
                     title={NO_9C_TITLE}
-                    className="flex h-8 shrink-0 cursor-not-allowed items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] text-muted-foreground"
+                    className="flex h-8 shrink-0 cursor-not-allowed items-center gap-1 whitespace-nowrap rounded-md px-1 text-[13px] text-muted-foreground"
                   >
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1 text-[11px] font-semibold opacity-60">{n}</span>
                     {NO_9C_LABEL}
@@ -451,7 +451,7 @@ const StepBar: React.FC<{
                   aria-current={on ? 'step' : undefined}
                   title={`${n}. ${s.label}${open ? ` — ${open} open` : hints ? `: ${hints} to look at` : ''}`}
                   className={cn(
-                    'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     on ? 'bg-primary font-medium text-primary-foreground' : 'text-foreground hover:bg-muted',
                   )}
                 >
@@ -462,7 +462,7 @@ const StepBar: React.FC<{
                   )}
                   {hints > 0 && (
                     // Amber, never red: suggestions hold nothing up.
-                    <Badge variant="warning" className="h-4 min-w-4 justify-center rounded-full px-1 text-[10px] leading-none" aria-label={`${hints} to look at`}>{hints}</Badge>
+                    <Badge variant="warning" className={cn('h-4 min-w-4 justify-center rounded-full px-1 text-[10px] leading-none', on && 'border-transparent bg-primary-foreground text-primary')} aria-label={`${hints} to look at`}>{hints}</Badge>
                   )}
                 </button>
               );

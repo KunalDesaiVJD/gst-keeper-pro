@@ -82,7 +82,7 @@ const HelpStep: React.FC = () => {
             {items.map((i) => {
               const target = h.targetOf(i);
               return (
-                <li key={i.id} className="grid gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(200px,300px)]">
+                <li key={i.id} className="space-y-2 py-3 first:pt-0 last:pb-0">
                   <div className="min-w-0 space-y-1 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={LEVEL_TONE[i.level]} className="h-5 px-1.5 text-[10px]">{LEVEL_LABEL[i.level]}</Badge>
@@ -94,24 +94,24 @@ const HelpStep: React.FC = () => {
                     {i.remark === 'person' && <p className="text-xs text-muted-foreground">A GSTR-9C remark is written by a person, on its own table.</p>}
                     <HelpRemark item={i} />
                   </div>
-                  <div className="flex flex-wrap content-start items-start gap-2 lg:flex-col lg:items-stretch">
+                  <div className="flex flex-wrap items-center gap-2">
                     {i.fixes.map((f) => {
                       const no = h.refusal(f);
                       const picked = i.pick === f.id;
                       return (
-                        <div key={f.id} className="space-y-0.5">
+                        <div key={f.id} className="flex flex-wrap items-center gap-2">
                           <Button size="sm" variant="outline" disabled={!!no} onClick={() => setOpened(h.openFix(i, f))}
-                            className={cn('h-auto min-h-8 w-full whitespace-normal py-1.5 text-xs', picked && 'border-primary bg-primary/10 font-semibold')}>
+                            className={cn('h-auto min-h-7 whitespace-normal py-1 text-xs', picked && 'border-primary bg-primary/10 font-semibold')}>
                             {picked && <Sparkles className="mr-1 h-3.5 w-3.5 shrink-0" aria-hidden />}{f.label}
                           </Button>
                           {(no || picked) && <p className="text-[11px] text-muted-foreground">{no ?? 'Recommended by AI'}</p>}
                         </div>
                       );
                     })}
-                    <Button size="sm" variant="ghost" className="h-auto min-h-8 justify-start whitespace-normal py-1.5 text-left text-xs text-primary" onClick={() => go(target)}>
+                    <Button size="sm" variant="ghost" className="h-auto min-h-7 whitespace-normal px-2 py-1 text-left text-xs text-primary" onClick={() => go(target)}>
                       <ArrowUpRight className="mr-1 h-3.5 w-3.5 shrink-0" />Open {target.label}
                     </Button>
-                    {i.level !== 'open' && <Button size="sm" variant="ghost" className="h-8 justify-start text-xs text-muted-foreground" onClick={() => { setReason(''); setSetting(i); }}>Not a mistake</Button>}
+                    {i.level !== 'open' && <Button size="sm" variant="ghost" className="h-7 px-2 text-xs text-muted-foreground" onClick={() => { setReason(''); setSetting(i); }}>Not a mistake</Button>}
                   </div>
                 </li>
               );
