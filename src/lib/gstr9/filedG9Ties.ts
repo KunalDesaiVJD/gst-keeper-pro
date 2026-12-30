@@ -19,6 +19,7 @@
 // "No Records found" for is nil, and so is a row of Table 10 / 11 the portal left out when the
 // table's own total turnover proves it. Pure; no I/O.
 
+import { filedTable7 } from './filedTable7';
 import type { Tax } from './types';
 
 type Obj = Record<string, unknown>;
@@ -198,8 +199,8 @@ function table14Paid(secs: Obj | null): Tax | null {
 /** 7J as filed: Table 7's net_itc_aval, else 6O − 7I (its total, else the sum of its rows). */
 function table7J(summary: unknown): Tax | null {
   if (!isObj(summary)) return null;
-  const t7 = summary.table7;
-  if (!isObj(t7)) return null;
+  const t7 = filedTable7(summary);
+  if (!t7) return null;
   if (isObj(t7.net_itc_aval)) return ptax(t7.net_itc_aval);
   // A filed Table 7 the portal returns without its totals (10 Dec 2026, a builder on no ITC: every
   // row 0, no net_itc_aval / tot_itc_revd): 7I is the sum of its rows 7A to 7H, 7J = 6O − 7I.

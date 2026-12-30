@@ -2484,3 +2484,22 @@ filing or locking any data. But suggestions would be displayed."
 - **It holds nothing up**: Mark prepared, Verify, Review & lock, the JSON and the open counts never read it. Staff only.
 
 Checks: `node scripts/verify-gstr9-help.mjs`, `deno test supabase/functions/gst-assistant/test/helpReview.test.ts`.
+
+## 59. What a pull of the filed GSTR-9 may reopen (Kunal, 30 Dec 2026)
+
+Kunal: "I have cleared all remarks but after pulling gstr-09, again difference is coming so why it is there?"
+
+GSTR-9C 5Q, 7F, 9Q, 12B, 12C, 12E and 14S follow the filed GSTR-9 once it is pulled, so where the return was filed with figures
+other than the working's, the lines they feed (5R, 7G, 9R, 12F, 14T) move. That is right, and a reason given for the older figure is
+asked again, but only while a reason is needed:
+
+- **A difference back within ₹10 asks nothing**, whatever was written for the older figure: not "Re-check", not open. The line reads
+  "Within ₹10", no longer "Justified". A move of the tolerance or less never reopens a reason.
+- **Table 7 with nothing reversed**: the portal then answers with totals only (`tab6o`, `net_itc_aval`), no rows 7A to 7H. Extensions
+  before 0.21.15 kept Table 6 in its place (both have a row `other`), so 12E and 14S said "Table 7 did not come back" on every pull and
+  the 9C JSON waited for ever. `src/lib/gstr9/filedTable7.ts` never takes Table 6 for Table 7 and reads the portal's own answer from the
+  row's `_captures`, so returns already pulled need no new pull. The builder Rule 42 / 43 reader (`src/utils/gstr9Filed.ts`) uses it too.
+- **The portal's own error is asked again** (extension 0.21.15): a failed Table 17 / 18 up to three times, a failed section once, two
+  seconds apart.
+
+Checks: `node scripts/verify-gstr9c-filed-pull.mjs`, `node extension/test/33-gstr9-filed-table7.test.mjs`.
