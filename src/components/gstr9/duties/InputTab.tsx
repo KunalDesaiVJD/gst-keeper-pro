@@ -272,6 +272,9 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
 
   const footer = useMemo<GridFooterRow[]>(() => {
     const t = dti.totals;
+    const onTotal = !!yearLine && dti.yearOnTotal;
+    const note = yearLine ? lastYearItcNote(dti) : null;
+    const yearNote = note && <span className="block max-w-[280px] whitespace-normal text-[11px] font-normal leading-tight text-muted-foreground">{note}</span>;
     const carpetY = workings.carpet;
     const booksCells = compact
       ? { ...taxFooter('purchase', t.purchase, cess), ...taxFooter('debitNote', t.dn, cess), ...taxFooter('susp', t.suspNet, cess) }
@@ -286,7 +289,9 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     return [
       {
         key: 'total',
-        label: <FooterLabel title="Months + last year effect (the sheet's U22 = SUM(U9:U21)). The last year effect has no 3B month, so it also shows in the difference (AA22).">Total (incl. LYE)</FooterLabel>,
+        label: onTotal
+          ? footerStatusLabel(<><FooterLabel title="Months and last year effect against the as-filed GSTR-3Bs. Last year's ITC is on both sides, so the difference is this year's own. This total needs the reason; a month's own reason is optional.">Total (incl. LYE)</FooterLabel>{yearNote}</>, 'dti.year')
+          : <FooterLabel title="Months + last year effect (the sheet's U22 = SUM(U9:U21)). The last year effect has no 3B month, so it also shows in the difference (AA22).">Total (incl. LYE)</FooterLabel>,
         tone: 'total',
         cells: {
           ...booksCells,
@@ -302,13 +307,11 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             : {}),
         },
       },
-      // The year's line that asks: the months alone, as Last Year Effect has no GSTR-3B month.
-      ...(yearLine
+      // Only where the total above is not this year's own difference (docs §47): last year's ITC is in the months' books too.
+      ...(yearLine && !onTotal
         ? [{
             key: 'year',
-            label: footerStatusLabel(<><FooterLabel title="The months' books against the as-filed GSTR-3Bs, this year's ITC on both sides: last year's ITC the GSTR-3Bs claimed (Last Year Effect, 6A1) comes off the 3B. This total needs the reason; a month's own reason is optional.">Months: books vs 3B</FooterLabel>
-              {lastYearItcNote(dti.lastYearOff) && <span className="block max-w-[280px] whitespace-normal text-[11px] font-normal leading-tight text-muted-foreground">{lastYearItcNote(dti.lastYearOff)}</span>}
-            </>, 'dti.year'),
+            label: footerStatusLabel(<><FooterLabel title="The months' books against the as-filed GSTR-3Bs, this year's ITC on both sides. This row needs the reason; a month's own reason is optional.">Current year: books vs 3B</FooterLabel>{yearNote}</>, 'dti.year'),
             tone: 'total' as const,
             cells: {
               ...taxFooter('net', yearLine.a, cess),
@@ -516,7 +519,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           A month’s books figures can be typed directly, or entered rate by rate with its Rate-wise button: Purchase and Debit note are then the
           totals of its rate lines and are changed there.
           Difference = Books − 3B, per head. {yearLine
-            ? <>The year’s total (Months: books vs 3B) needs a reason when any head is off by more than ₹{tol}; heads never net against each other. A month’s reason is optional, and takes that month off what the total asks.</>
+            ? <>The year’s total ({dti.yearOnTotal ? 'Total, incl. LYE' : 'Current year: books vs 3B'}) needs a reason when any head is off by more than ₹{tol}; heads never net against each other. A month’s reason is optional, and takes that month off what the total asks.</>
             : <>A month needs a reason when any head is off by more than ₹{tol}.</>} The RCM and P&amp;L lines are for information: RCM books vs portal is compared on RCM › Books vs portal, and P&amp;L vs
           Duties &amp; Taxes on Purchases › PL-INPUT row 81.
         </Note>

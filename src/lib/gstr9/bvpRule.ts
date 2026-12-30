@@ -124,18 +124,22 @@ export function partDiffs(j: Pick<Justification, 'disposition' | 'effect' | 'spl
 /**
  * The year's input reason once last year's ITC comes off the 3B (30 Dec 2026, Kunal; docs §46): one written before,
  * with last year's ITC as a part of its own (6A1), reads without what came off; the rest keeps its amounts, now along
- * the new difference. `was` / `now`: the difference asked before and after, books − 3B. One with no such part is as written.
+ * the new difference. `was` / `now`: the difference asked before and after, books − 3B; `shown`: the row's difference
+ * before, `onMonths`: 6A1 the months' own reasons use, which the row leaves out too (docs §47). One with no such part is as written.
  */
-export function withoutLastYear(j: Justification, was: VT, now: VT, off: VT): Justification {
-  if (!hasDisposition(j, 'prev6a1')) return j;
+export function withoutLastYear(j: Justification, was: VT, now: VT, off: VT, shown: VT, onMonths: VT): Justification {
+  const HS = ['i', 'c', 's', 'x'] as const;
+  const moved = (by: VT) => (j.diffAt ? { ...j.diffAt, i: (j.diffAt.i ?? 0) + by.i, c: (j.diffAt.c ?? 0) + by.c, s: (j.diffAt.s ?? 0) + by.s, x: (j.diffAt.x ?? 0) + by.x } : j.diffAt);
   // Written after the change (its figures fit the new difference): as written.
-  if (j.diffAt && (['i', 'c', 's', 'x'] as const).every((h) => Math.abs(off[h]) <= 0.004 || Math.abs((j.diffAt![h] ?? 0) - now[h]) < Math.abs((j.diffAt![h] ?? 0) - was[h]))) return j;
+  const whole = { ...off, i: off.i + onMonths.i, c: off.c + onMonths.c, s: off.s + onMonths.s, x: off.x + onMonths.x };
+  if (j.diffAt && HS.every((h) => Math.abs(whole[h]) <= 0.004 || Math.abs((j.diffAt![h] ?? 0) - shown[h] - whole[h]) < Math.abs((j.diffAt![h] ?? 0) - shown[h]))) return j;
+  if (!hasDisposition(j, 'prev6a1')) return { ...j, diffAt: moved(onMonths) };
   // 6A1 the GSTR-3Bs do not prove stays as a part, so its own rule still says why; a part never turns round.
   const restOf = (d: number, o: number) => (Math.abs(o) <= 0.004 ? d : Math.sign(d + o) === Math.sign(d) && Math.abs(d + o) > 0.004 ? d + o : 0);
   const parts = partDiffs(j, was)
     .map((p) => (p.disposition === 'prev6a1' ? { ...p, diff: { ...p.diff, i: restOf(p.diff.i, off.i), c: restOf(p.diff.c, off.c), s: restOf(p.diff.s, off.s), x: restOf(p.diff.x, off.x) } } : p))
     .filter((p) => (['i', 'c', 's', 'x'] as const).some((h) => Math.abs(p.diff[h]) > 0.004));
-  const at = j.diffAt ? { ...j.diffAt, i: (j.diffAt.i ?? 0) + off.i, c: (j.diffAt.c ?? 0) + off.c, s: (j.diffAt.s ?? 0) + off.s, x: (j.diffAt.x ?? 0) + off.x } : j.diffAt;
+  const at = moved(whole);
   const split = parts.map((p) => ({
     disposition: p.disposition!,
     amount: { t: 0, i: sgn(now.i) * p.diff.i, c: sgn(now.c) * p.diff.c, s: sgn(now.s) * p.diff.s, x: sgn(now.x) * p.diff.x },

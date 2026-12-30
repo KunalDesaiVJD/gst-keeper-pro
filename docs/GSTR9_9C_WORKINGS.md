@@ -2016,8 +2016,8 @@ though the differences mostly even out over the year. Now (`src/lib/gstr9/yearTo
 - **Annexure-2** shows the previous-FY ITC that the books also hold (row A4), so its difference no longer stays open for the
   amount §34 takes off 7J vs books.
 - **Locked workings** (locked before `YEAR_TOTAL_FROM`) keep the month rule while locked. No SQL, no role or duty.
-- Exports: the year's reason prints on the TOTAL rows of the Duties & Taxes and RCM papers; input has its own row "BOOKS VS
-  GSTR-3B FOR THE YEAR (MONTHS ONLY)".
+- Exports: the year's reason prints on the TOTAL rows of the Duties & Taxes and RCM papers; the input paper
+  has a row of its own only where §47 says so.
 - Check: `node scripts/verify-gstr9-year-total.mjs`.
 
 ## 37. The figures in a remark are tallied with the difference (Kunal, 25 Dec 2026)
@@ -2211,3 +2211,19 @@ claimed had to run the other way with a minus.
   table; the desktop has a link to ITC reco.
 - Month rows keep the as-filed 3B. Workings locked before 30 Dec 2026 12:00 UTC are as they were. No SQL, no role or duty.
   Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 47. The input reason sits on Total (incl. LYE) (30 Dec 2026)
+
+Kunal: "I want to explain the net differences after considering last year effect ... just want to write the reasons for
+current year differences." Total (incl. LYE) holds last year's ITC in books and, as filed, in the 3B, so its difference is
+this year's own. A second row "Months: books vs 3B" asked for the same figure and is gone.
+
+- **The reason of `dti.year` is on Total (incl. LYE)** on the desktop and on TOTAL in the paper (`workings.dti.yearOnTotal`);
+  the phone's box shows the same two figures. ACS: CGST / SGST 68,240.70, IGST -49,060.11.
+- **A row "Current year: books vs 3B" stays only where the total is not this year's own difference:** the 3B does not show last
+  year's ITC over the months' books, so 7J vs books reads it as booked in the months too (§34) and the total counts it twice
+  (PBW, Pride, Shree Hari Infra). The reason is asked there and the row says why. Also where a month's GSTR-3B is not fetched,
+  or the working was locked before §45.
+- 6A1 that a month's own reason took is left out of this difference as well, so it equals 7J vs books; a saved reason follows
+  (`withoutLastYear`) and is not asked again.
+- No SQL, no role or duty. Check: `node scripts/verify-gstr9-year-total.mjs`.
