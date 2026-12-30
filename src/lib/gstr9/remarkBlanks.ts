@@ -1,7 +1,7 @@
 /**
  * Details a remark still leaves out: "[month]", "[ARN]", "____". The assistant writes them where the facts are missing, so
  * a ready remark is never usable as it stands (Kunal, 30 Dec 2026: "cant be used directly unless user fill up the blank
- * details"; docs/GSTR9_9C_WORKINGS.md §55). Every box refuses to save one, and a line holding one stays open.
+ * details"; docs/GSTR9_9C_WORKINGS.md §56). Every box refuses to save one, and a line holding one stays open.
  */
 export const BLANK = /\[[^\]]*\]|_{3,}/g;
 

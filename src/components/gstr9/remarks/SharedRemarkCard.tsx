@@ -15,7 +15,7 @@ import { RemarkTallyNote } from './RemarkTallyNote';
 import { useRemarkEffects } from './useRemarkEffects';
 
 /**
- * The remark written on another line for the same money (sharedRemarks.ts, docs §54): the words, where they were entered,
+ * The remark written on another line for the same money (sharedRemarks.ts, docs §55): the words, where they were entered,
  * and Edit, which changes them there, so they change everywhere. Desktop and phone.
  */
 export const SharedRemarkCard: React.FC<{ line: DiffLine; phone?: boolean; onLeave?: () => void; className?: string }> = ({ line, phone, onLeave, className }) => {
@@ -31,7 +31,7 @@ export const SharedRemarkCard: React.FC<{ line: DiffLine; phone?: boolean; onLea
 
 const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boolean; onLeave?: () => void }> = ({ source: x, line, phone, onLeave }) => {
   const { workings: w, justify, canEditReasons } = useWorkspace();
-  const { read } = useRemarkEffects();
+  const { suggest } = useRemarkEffects();
   const goFig = useGoFigure();
   const [draft, setDraft] = useState<string | null>(null);
   const d = w.diffs.find((y) => y.key === x.key);
@@ -46,7 +46,7 @@ const SourceRemark: React.FC<{ source: SharedSource; line: DiffLine; phone?: boo
         <RemarkTallyNote line={d} remark={draft} />
         <div className="flex flex-wrap items-center gap-2">
           <Button type="button" size="sm" className={small} disabled={!draft.trim() || same || !!blanksWhy(draft)}
-            onClick={() => { justify(d.key, draft.trim(), d.diff); void read(d, draft); setDraft(null); }}>Save everywhere</Button>
+            onClick={() => { justify(d.key, draft.trim(), d.diff); suggest(d, draft); setDraft(null); }}>Save everywhere</Button>
           <Button type="button" size="sm" variant="ghost" className={small} onClick={() => setDraft(null)}>Cancel</Button>
           {blanksWhy(draft) && <span role="status" className="text-destructive">{blanksWhy(draft)}</span>}
         </div>

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// GSTR-9 / 9C: a remark is entered once and shown wherever the same difference appears (Kunal, 30 Dec 2026; §54 of
-// docs/GSTR9_9C_WORKINGS.md, src/lib/gstr9/sharedRemarks.ts), and one with a blank ("[ARN]") is never accepted (§55).
+// GSTR-9 / 9C: a remark is entered once and shown wherever the same difference appears (Kunal, 30 Dec 2026; §55 of
+// docs/GSTR9_9C_WORKINGS.md, src/lib/gstr9/sharedRemarks.ts), and one with a blank ("[ARN]") is never accepted (§56).
 //
 //   node scripts/verify-gstr9-shared-remarks.mjs
 import { buildSync } from 'esbuild';

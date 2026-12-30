@@ -20,7 +20,7 @@ import { useWorkspace } from '../WorkspaceContext';
  */
 export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> = ({ verdict: v, phone }) => {
   const { workings: w, justify, canEditReasons } = useWorkspace();
-  const { read } = useRemarkEffects();
+  const { suggest } = useRemarkEffects();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
@@ -68,9 +68,9 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
     const opts = { ready: fromReady };
     if (picks.length) justify(d.key, draft.trim(), d.diff, disp, null, opts);
     else justify(d.key, draft.trim(), d.diff, undefined, undefined, opts);
-    if (draft.trim() !== saved) void read(d, draft);
+    if (draft.trim() !== saved) suggest(d, draft);
     setOpen(false);
-    toast.success(saved ? 'The remark was replaced. It is checked again now.' : 'The remark was saved. It is checked now.');
+    toast.success(saved ? 'The remark was replaced. Press Prepare again when your changes are complete.' : 'The remark was saved. Press Prepare again when your changes are complete.');
   };
   return (
     <div className={cn('space-y-2 border border-primary/40', phone ? 'rounded-xl p-3' : 'rounded-md p-2.5')}>

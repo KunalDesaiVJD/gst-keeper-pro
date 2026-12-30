@@ -2364,7 +2364,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     just: (key) => {
       const d = w.diffs.find((x) => x.key === key);
       const own = [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, lines[key]?.text?.trim()].filter(Boolean).join(' ');
-      // The remark of the same money elsewhere (§54). A year's total its months explain says so instead (justYear).
+      // The remark of the same money elsewhere (§55). A year's total its months explain says so instead (justYear).
       return own || !d?.shared || (d.bvp?.covered && isYearTotalLine(key)) ? own : `${sharedText(d.shared)}${d.shared.partial ? ' (part of the difference)' : ''}`;
     },
     period,

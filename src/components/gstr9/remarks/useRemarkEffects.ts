@@ -56,13 +56,20 @@ export function useRemarkEffects() {
     }, { action });
   }, [update]);
 
-  /** Rules first (at once), then the GST Assistant's reading when it answers for the same remark. */
-  const read = useCallback(async (line: DiffLine, remark: string) => {
+  /** On every save of a remark: the app's own rules, at once and with no AI call (docs §54). */
+  const suggest = useCallback((line: DiffLine, remark: string): boolean => {
     const text = remark.trim();
-    if (!text) return;
+    if (!text) return false;
     const prior = docs.justifications.lines[line.key]?.effect;
-    if (prior?.status === 'applied') return; // an applied effect is undone first
+    if (prior?.status === 'applied') return false; // an applied effect is undone first
     setEffect(line.key, toEffect(suggestFromRules(line, text, financialYear), 'rules', text), 'Remark read (rules)');
+    return true;
+  }, [docs.justifications.lines, financialYear, setEffect]);
+
+  /** The button: the rules, then the GST Assistant's reading when it answers for the same remark. */
+  const read = useCallback(async (line: DiffLine, remark: string) => {
+    if (!suggest(line, remark)) return;
+    const text = remark.trim();
     setReading(line.key);
     try {
       const g = workings.g9;
@@ -73,7 +80,7 @@ export function useRemarkEffects() {
           residual: workings.itc?.residual, t12Suggested: workings.itc?.t12Suggested, t13Suggested: workings.itc?.t13Suggested,
         },
       });
-      if (!res.ok) return;
+      if (res.ok === false) { toast.message('The rules’ reading stands', { description: res.error }); return; }
       // "Paid through DRC-03" in the remark is never Table 12 / 13 (Kunal, 18 Dec 2026): the rules' reading stands.
       const rules = suggestFromRules(line, text, financialYear);
       if (rules.kind === 'pay_drc03' && res.draft.kind !== 'pay_drc03') return;
@@ -86,7 +93,7 @@ export function useRemarkEffects() {
     } finally {
       setReading((k) => (k === line.key ? null : k));
     }
-  }, [client.id, financialYear, docs.justifications.lines, workings, carried, setEffect, update]);
+  }, [client.id, financialYear, workings, carried, suggest, update]);
 
   /** Apply: add the amount to its table (write) or record it as already there (record). The same money is added
    *  once: a month line and its year line applied to the same table add only what the other has not (18 Dec 2026). */
@@ -147,5 +154,5 @@ export function useRemarkEffects() {
     setEffect(line.key, { ...e, status: 'dismissed', decidedBy: me.name, decidedAt: new Date().toISOString() }, 'Effect dismissed');
   }, [docs.justifications.lines, setEffect, me.name]);
 
-  return { read, apply, undo, dismiss, reading, carried };
+  return { suggest, read, apply, undo, dismiss, reading, carried };
 }

@@ -364,7 +364,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     }
   };
 
-  // A table left blank reads the remark of the same difference elsewhere (docs §54); Table 13's is in W.t13Reasons.
+  // A table left blank reads the remark of the same difference elsewhere (docs §55); Table 13's is in W.t13Reasons.
   const said = (f: 't6Reasons' | 't8Reasons' | 't10Reasons' | 't15Reasons') => (doc[f]?.trim() ? doc[f] : W.sharedReasons[f]);
   const [t6Text, t8Text, t10Text, t15Text] = [said('t6Reasons'), said('t8Reasons'), said('t10Reasons'), said('t15Reasons')];
 

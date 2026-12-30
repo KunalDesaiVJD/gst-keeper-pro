@@ -1116,7 +1116,7 @@ grid edit does (a locked year is refused by the database). Checks:
 
 Kunal asked (25 Nov 2026) that a remark written on a difference line be read and its GSTR-9 effect suggested, and that a remark saying the effect was given in the next FY be carried into the next FY's GSTR-9.
 
-- **Reading.** Saving a reason reads it at once: first by rules (`src/lib/gstr9/remarkEffects.ts`, `suggestFromRules`: months or FYs named against the FY, ITC or outward by the line, reversed / credit note / DRC-03 / timing words, the line's difference or one named amount spread over its heads), then by the GST Assistant (Edge Function `gst-assistant`, mode `remark_effect`, `remarkEffect.ts`), whose reading replaces the rules' if the remark is unchanged. A client with `ai_opt_out`, the assistant switched off or no key: the rules' reading stays. The reading is stored on the reason (`Justification.effect`) and shown in the reason pop-over and the Differences list.
+- **Reading** (since 30 Dec 2026 a save reads by the rules only; the GST Assistant reads when Ask the assistant is pressed, §54). Saving a reason reads it at once: first by rules (`src/lib/gstr9/remarkEffects.ts`, `suggestFromRules`: months or FYs named against the FY, ITC or outward by the line, reversed / credit note / DRC-03 / timing words, the line's difference or one named amount spread over its heads), then by the GST Assistant (Edge Function `gst-assistant`, mode `remark_effect`, `remarkEffect.ts`), whose reading replaces the rules' if the remark is unchanged. A client with `ai_opt_out`, the assistant switched off or no key: the rules' reading stays. The reading is stored on the reason (`Justification.effect`) and shown in the reason pop-over and the Differences list.
 - **Effects.** `next_fy_t10` (Table 10), `next_fy_t11` (Table 11), `next_fy_t12` (Table 12), `next_fy_t13` (Table 13, and 8C follows it), `prev_fy_itc` (6A1), `pay_drc03` (Payables), `timing`, `no_effect`.
 - **Nothing changes until a person applies it.** The kind and amount can be edited first. *Add to Table N* adds the amount to that table of this FY's GSTR-9 (a Table 12 still on its computed figure is fixed as typed at computed + amount); *Already in Table N* records it without writing; *Dismiss* drops it. *Undo* takes off exactly what was added (and puts Table 12 back on its computed figure). A reason with an applied effect cannot be cleared before Undo; a changed remark is flagged and read again. Both writes go through the working's own saves (locks, source locks, change log).
 - **Next FY.** The FY after reads the previous FY's *applied* next-FY effects (`carriedEffects`): a card on the Overview and Annexure-4 lists them with where each goes this year (Table 13: 6A1, not 6B; Table 12: out of Table 7; Tables 10 / 11: out of Table 4) and compares their totals with Annexure-4 (fill it from last year's working, which now holds them); and the reason pop-over of an ITC or outward line offers a ready reason built from them (*Use as reason*). Nothing in the next FY is written by itself.
@@ -2312,8 +2312,8 @@ if it needs to be allowed or not".
   rounding, every amount in a remark is compared with the figures, today's date is
   given (the cut-off is past), and a row the assistant gives no law keeps the app's own.
 - **Kept** in `annual_return_ai_tables` (`20261230160000`; staff read, only the function writes) under a fingerprint of the case:
-  a changed figure, payment or remark makes it stale and it is prepared again, once, six seconds after the figures stand still
-  while the ITC tab is open. A locked working is prepared the same way (30 Dec 2026): most
+  a changed figure, payment or remark makes it out of date, and it is prepared again as §54 says (button, or once at Mark
+  prepared; since 30 Dec 2026 never by opening the tab). A locked working can be prepared too: most
   returns are uploaded after the lock, and the answer is advice kept outside the working. Without AI (off, no key, opted out, failed) the same
   table stands with the app's logic and checks.
 - Phone: the same hook and verdicts. Exports: staff working papers get paper C2D; a client login's do not.
@@ -2370,7 +2370,32 @@ The filed GSTR-9 is pulled only once a working is locked, and a locked working r
 
 Checks: `node scripts/verify-after-signoff.mjs`, `supabase/tests/full_schema/test_94_annual_after_pull_edits.sql`.
 
-## 54. One remark for one difference (30 Dec 2026)
+## 54. When the AI is called on GSTR-9 / 9C (Kunal, 30 Dec 2026)
+
+Kunal: "AI API should be intelligently used in 9/9c tabs since it shall not trigger every now & then". The rule, one gate for every call:
+
+- **The app's own checks run all the time** and call no AI: verdict floors, same-amount leads, the rules' reading of a remark.
+- **AI runs when a person presses its button**, and once by itself after **Mark prepared**, for the ITC table, if the figures,
+  evidence or remarks changed since it was last prepared (`itcCaseAfterPrepared`; in the background, it never holds the sign-off).
+- **Never** from opening a tab, a refresh, typing or saving. A saved remark is read by the rules; **Ask the assistant** in the
+  reason box asks the AI. Rule 86B's kind of body is read by its button (**Read the name with AI**).
+- **Nothing changed = the kept answer**, for everyone, whoever asked. Changed = the ITC table says it is out of date, with when and
+  for whom it was prepared, and shows the app's own table with **Prepare again**. On an unchanged table Prepare again asks afresh.
+- **No daily run over all clients.** Most workings do not change in a day, and one that does is asked for when it is ready.
+- **One gate** (`supabase/functions/gst-assistant/annualGate.ts`, `askOnce`): a call must say `trigger: 'button' | 'prepared'`, else it
+  is refused (a page from before this change is told to reload); the answer is kept in `annual_return_ai_tables` under a
+  fingerprint of the question, one row per client, FY and key (`itc`, `variance`, `remark:<line>`, `writeoff:<ledger>`,
+  `rule86b_entity`); two people asking together make one call, the second waits for the first's answer (a claim row
+  `<key>#asking`, dropped after about three minutes if its request died).
+- **A new AI feature on these tabs**: in the app call `askAnnualAi(mode, { trigger: 'button' }, body)` (`src/lib/gstr9/annualAi.ts`)
+  from a button's click; in the function answer the mode with `annualAsk(sb, gate, body, { clientId, financialYear, key }, …)`; add
+  the caller to the list in `scripts/verify-annual-ai-gate.mjs`, which fails on a call from an effect or outside the gate.
+- **Type of use** is recorded: `assistant_usage.route` = `/annual-return#<mode>/<trigger>`. A kept answer records nothing, as nothing is spent.
+- The GST Assistant side panel (Ctrl J) is a person's question each time and stays as it is.
+
+Check: `node scripts/verify-annual-ai-gate.mjs` (in `npm run typecheck`).
+
+## 55. One remark for one difference (30 Dec 2026)
 
 Kunal: "whenever there is similar difference, a remark should be auto populated everywhere once entered at 1 place, to
 avoid duplication". `src/lib/gstr9/sharedRemarks.ts`, run at the end of the engine; check with
@@ -2394,7 +2419,7 @@ avoid duplication". `src/lib/gstr9/sharedRemarks.ts`, run at the end of the engi
   remark (`gstr9c.sharedReasons`), on screen, in the working papers and in the portal JSON, in the characters the form takes.
 - Workings locked before the 11 Dec 2026 rule keep the earlier reading.
 
-## 55. A remark with a blank is not accepted (30 Dec 2026)
+## 56. A remark with a blank is not accepted (30 Dec 2026)
 
 Kunal: suggested remarks "cant be used directly unless user fill up the blank details". A blank is anything in square
 brackets ("[month]", "[ARN]") or a run of underscores (`src/lib/gstr9/remarkBlanks.ts`). The ready remark shows its blanks

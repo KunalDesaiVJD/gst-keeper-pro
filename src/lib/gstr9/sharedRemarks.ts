@@ -1,6 +1,6 @@
 /**
  * One remark for one difference, shown wherever that difference appears (Kunal, 30 Dec 2026: "whenever there is similar
- * difference, a remark should be auto populated everywhere once entered at 1 place"; docs/GSTR9_9C_WORKINGS.md §54).
+ * difference, a remark should be auto populated everywhere once entered at 1 place"; docs/GSTR9_9C_WORKINGS.md §55).
  *
  * Nothing is copied: a line with no remark of its own READS the one written on the line that holds the same money, so it
  * is typed once, edited once, and nothing is written to a locked working. What counts as the same money:

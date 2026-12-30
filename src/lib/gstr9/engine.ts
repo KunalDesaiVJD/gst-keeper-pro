@@ -300,9 +300,9 @@ export interface DiffLine {
   untiedWhy?: string;
   /** Closed as "Paid through DRC-03" and answered by the next FY's GSTR-3B 3.1(d) set-off, no DRC-03 (RCM, 24 Dec 2026). */
   paidIn3b?: boolean;
-  /** The remark written on another line for the same money (sharedRemarks.ts, 30 Dec 2026, docs §54). Only while this line has none of its own. */
+  /** The remark written on another line for the same money (sharedRemarks.ts, 30 Dec 2026, docs §55). Only while this line has none of its own. */
   shared?: SharedRemark;
-  /** The remark still holds a blank ("[ARN]"), so it closes nothing (remarkBlanks.ts, docs §55): what to fill. */
+  /** The remark still holds a blank ("[ARN]"), so it closes nothing (remarkBlanks.ts, docs §56): what to fill. */
   blanks?: string;
 }
 
@@ -704,7 +704,7 @@ export interface Workings {
     itc12: { on: boolean; from: { B: 'filed' | 'working'; C: 'filed' | 'working' }; autoReason: string | null; /** What 12C nets, when Table 12 holds something and 12C is not typed. */ net12C: string | null; reclaimIn13: Tax | null };
     /** Table 13 as filed: the working's own reason for 12B, then the typed text. */
     t13Reasons: string;
-    /** What each reasons table (6, 8, 10, 13, 15) left blank reads from the same difference elsewhere (docs §54); '' = nothing. */
+    /** What each reasons table (6, 8, 10, 13, 15) left blank reads from the same difference elsewhere (docs §55); '' = nothing. */
     sharedReasons: Record<Gstr9cReasonField, string>;
     t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax };
     /** The computed value of every "computed unless typed" 9C cell, whether or not it is overridden. */
@@ -2750,7 +2750,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
   });
 
-  // One remark for one difference (30 Dec 2026, docs §54): a line with none reads the one written where the same money
+  // One remark for one difference (30 Dec 2026, docs §55): a line with none reads the one written where the same money
   // shows. Before the DRC-03 lines are taken, which read a line's own reason only, so nothing is paid twice.
   // Workings locked before the 11 Dec 2026 rule keep the earlier reading.
   if (!bvpLegacy) shareRemarks(diffs, {

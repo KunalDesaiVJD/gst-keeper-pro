@@ -50,7 +50,7 @@ export const RemarkVerdicts: React.FC<{ verdicts: CaseVerdict[] }> = ({ verdicts
 /** On Review: how many ITC remarks are not allowed or need proof. */
 export const ItcVerdictAlert: React.FC = () => {
   const { isStaff } = useWorkspace();
-  const { view } = useItcCase(false);
+  const { view } = useItcCase();
   const no = view.verdicts.filter((v) => v.verdict === 'not_allowed').length;
   const proof = view.verdicts.filter((v) => v.verdict === 'needs_proof').length;
   if (!isStaff || !(no + proof)) return null;
