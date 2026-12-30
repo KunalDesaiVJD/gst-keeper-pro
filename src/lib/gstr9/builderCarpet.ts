@@ -424,3 +424,32 @@ export function carpetLegacyFor(period: { status?: string | null; locked_at?: st
   if (!period.locked_at) return true;
   return new Date(period.locked_at).getTime() < new Date(CARPET_FROM).getTime();
 }
+
+// ─── The books' own reversal (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md §48) ─────────────────
+
+/** Workings locked before this compare the books with the GSTR-3B before the residential-area reversal, as reviewed. */
+export const CARPET_BOOKS_FROM = '2026-12-30T14:00:00Z';
+
+export function carpetBooksLegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+  if (!period || period.status !== 'locked') return false;
+  if (!period.locked_at) return true;
+  return new Date(period.locked_at).getTime() < new Date(CARPET_BOOKS_FROM).getTime();
+}
+
+/**
+ * The part of a period's books reversal that does not follow its months' ITC: the engine adds E ÷ F × each month's own
+ * books ITC. Same rule as `due` (E ÷ F × C2 + T2 + Te): credit out of C2 is taken back out at E ÷ F, T2 is reversed in
+ * full and Rule 43 adds Te. `posted` is the completion working's reversal posted in the period's GSTR-3B.
+ */
+export function carpetBooksReversal(p: { ratio: number; te: Tax }, chain: { cg: Tax; t1: Tax; t2: Tax; t3: Tax; t4: Tax }, posted: Tax): Tax {
+  return sub(add(chain.t2, pos(p.te), posted), scale(add(chain.cg, chain.t1, chain.t2, chain.t3, chain.t4), p.ratio));
+}
+
+const WORD = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
+/** GSTR-9C Table 13: the part of 12F that is the residential-area reversal, in the characters the utility takes. */
+export function reasonCarpetBooks(t: Tax, financialYear: string): string | null {
+  const heads = HEADS.filter((h) => Math.abs(t[h]) >= 0.005)
+    .map((h) => `${WORD[h]} ${t[h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ');
+  if (!heads) return null;
+  return `ITC attributable to the residential carpet area for FY ${financialYear} (${heads}) is reversed under rules 42 and 43 and reported in Table 7 of GSTR-9. The books in Table 12A show ITC before this reversal, so it appears in Table 12F.`;
+}

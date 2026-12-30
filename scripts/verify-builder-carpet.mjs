@@ -161,5 +161,64 @@ if (B.defaultStartFy('2016-05-01', true) !== '2017-18') failed += 1;
   eq('no area: total nil, share nil', C.carpetSplitRows(C.carpetSplits(months, days.map((d) => C.carpetRatioOn(null, d))))[2].cells[0].share, 0);
 }
 
+// 8. Books compared after the residential-area reversal (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md §48). Ratio 0.6.
+{
+  const E = await load('src/lib/gstr9/engine.ts');
+  const D = await load('src/lib/gstr9/defaults.ts');
+  const run = (months, { lye = 0, legacy = false, doc } = {}) => {
+    const d = D.emptyDocs();
+    for (const [m, x] of Object.entries(months)) {
+      const a = x.a ?? 0; const r = x.r ?? 0; const rcm = x.rcm ?? 0; const b2 = x.b2 ?? 0;
+      d.duties_input.months[m] = { ...d.duties_input.months[m], purchase: { i: 0, c: x.b ?? 0, s: null, x: 0 }, debitNote: { i: 0, c: x.dn ?? 0, s: null, x: 0 }, suspRev: { i: 0, c: x.susp ?? 0, s: null, x: 0 } };
+      d.portal.months[m] = { ...d.portal.months[m], itc4aTotal: T(a), itc4b1: T(r), itc4b2: T(b2), itcExclRcm: T(a - rcm - r - b2), rcm: { t: rcm / 0.09, i: 0, c: rcm, s: rcm, x: 0 } };
+      d.portal.monthMeta[m] = { source: 'as_filed_3b' };
+      if (rcm) d.rcm.categories = [{ id: 'r', name: 'Advocate', rate: 18, itcTable: '6C', supplyType: 'intra', months: { [m]: { taxable: rcm / 0.09 } } }];
+    }
+    d.duties_input.lastYearEffect = { i: 0, c: lye, s: null, x: 0 };
+    doc?.(d);
+    return E.computeWorkings(d, { clientName: 'C', gstin: '24AAAAA0000A1Z5', financialYear: '2025-26', partialItcBuilder: true, carpetBooksLegacy: legacy, builderCarpet: { projects: [], profile: { residential: 600, commercial: 400 } } });
+  };
+  const line = (w, k) => w.diffs.find((d) => d.key === k);
+  const openItc = (w) => w.diffs.filter((d) => /^(dti|itc|ann2)\./.test(d.key) && d.open).length;
+  const yes = (label, ok) => eq(label, ok ? 1 : 0, 1);
+
+  let w = run({ apr: { b: 10000, dn: 500, susp: 1500, a: 9500, b2: 1500, r: 4800 }, may: { b: 20000, a: 20540, rcm: 540, r: 12324 } });
+  eq('reversal on purchase less debit note less suspended', w.dti.months.apr.carpet.c, 4800);
+  eq('RCM taken in the 3B is in the base', w.dti.months.may.carpet.c, 12324);
+  eq('year ties after the reversal', line(w, 'dti.year').diff.c, 0);
+  eq('7J ties to the books', w.itc.residual.c, 0);
+  eq('Annexure-2 J nil', w.ann2.J.c, 0);
+  yes('a reversal alone asks nothing', openItc(w) === 0);
+  eq('9C 12F: explained by the reversal, nothing of it left', line(w, 'gstr9c.12F').explained.residual.c - w.gstr9c.t12.F.c, 17124);
+  w = run({ apr: { b: 10000, a: 10000, r: 6000 } }, { legacy: true });
+  yes('locked before: compared before the reversal', line(w, 'itc.books').open && Math.abs(w.itc.residual.c + 6000) < 0.01);
+
+  w = run({ apr: { b: 10000, a: 10000, r: 4000 } });
+  eq('reversed 2,000 short: excess on the year', line(w, 'dti.year').diff.c, -2000);
+  yes('... it asks and stops', line(w, 'dti.year').open);
+  eq('... payable once', w.payables.input.components.filter((c) => c.key !== 'carpetInterest').reduce((a, c) => a + c.value.c, 0), 2000);
+  const at = { t: 0, i: 0, c: -2000, s: -2000, x: 0 };
+  w = run({ apr: { b: 10000, a: 10000, r: 4000 } }, { doc: (d) => { d.justifications.lines['dti.year'] = { text: 'Paid through DRC-03 ARN AD241226000000A', disposition: 'drc03', diffAt: at }; } });
+  eq('... and still once when closed as DRC-03', w.payables.input.components.filter((c) => c.key !== 'carpetInterest').reduce((a, c) => a + c.value.c, 0), 2000);
+
+  w = run({ apr: { b: 10000, a: 10000, r: 10000 } });
+  eq('reversed in full: 4,000 less claimed', w.itc.residual.c, -4000);
+  yes('... asked on 7J vs books', line(w, 'itc.books').open);
+  w = run({ apr: { b: 10000, a: 11000, r: 6600 } });
+  eq('claimed 1,000 more than the books: 400 after the reversal', w.itc.residual.c, 400);
+  eq('the gross excess stays visible', w.dti.carpetGross.c, 1000);
+
+  w = run({ apr: { b: 10000, a: 12000, r: 7200 } }, { lye: 2000 });
+  eq("last year's ITC, reversed too: the total ties", w.dti.totals.diff.c, 0);
+  eq('... and 7J ties', w.itc.residual.c, 0);
+  yes('... nothing asked', openItc(w) === 0);
+  w = run({ apr: { b: 12000, a: 12000, r: 7200 } }, { lye: 2000 });
+  eq("last year's ITC in the months' books too: 7J ties", w.itc.residual.c, 0);
+  // A reversal the books already took off cannot close another difference as "Reversed in GSTR-3B".
+  w = run({ apr: { b: 15000, a: 10000, r: 6000 } }, { doc: (d) => { d.justifications.lines['dti.apr'] = { text: 'Reversed in GSTR 3B', disposition: 'rev3b', diffAt: { t: 0, i: 0, c: 2000, s: 2000, x: 0 } }; } });
+  yes('the same reversal is not a reason again', !!line(w, 'dti.apr').bvp.problem);
+  yes('lock rule', C.carpetBooksLegacyFor({ status: 'locked', locked_at: '2026-12-29T00:00:00Z' }) && !C.carpetBooksLegacyFor({ status: 'in_progress' }));
+}
+
 if (failed) { console.error(`\n${failed} check(s) failed`); process.exit(1); }
 console.log('\nAll builder carpet checks passed.');

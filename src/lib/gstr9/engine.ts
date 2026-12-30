@@ -64,7 +64,7 @@ import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9
 import { hasTable6A1, net12CText, reason12B, reclaimIn13, table13Text } from './c9Itc12';
 import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
-import { carpetCgByMonth, carpetRatioOn, computeCarpetYear, lastDayOf, type CarpetRatio, type CarpetYear } from './builderCarpet';
+import { carpetBooksReversal, carpetCgByMonth, carpetRatioOn, computeCarpetYear, lastDayOf, reasonCarpetBooks, type CarpetRatio, type CarpetYear } from './builderCarpet';
 import { periodOf as periodOfMonth } from './rule42';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
@@ -100,6 +100,8 @@ export const subT = (a: Tax, ...bs: Tax[]): Tax =>
 export const negT = (a: Tax): Tax => tax(-a.i, -a.c, -a.s, -a.x);
 export const mapT = (a: Tax, f: (v: number) => number): Tax => tax(f(a.i), f(a.c), f(a.s), f(a.x));
 export const maxT0 = (a: Tax): Tax => mapT(a, (v) => Math.max(v, 0));
+const scaleT = (a: Tax, k: number): Tax => mapT(a, (v) => v * k);
+const r2T = (a: Tax): Tax => mapT(a, (v) => Math.round((v + Number.EPSILON) * 100) / 100);
 export const minT0 = (a: Tax): Tax => mapT(a, (v) => Math.min(v, 0));
 export const totalTax = (a: Tax): number => a.i + a.c + a.s + a.x;
 
@@ -332,6 +334,10 @@ export interface DtiMonthCalc {
   /** Suspended ITC net for the month: I + L − O − R. */
   suspNet: Tax;
   net: Tax;
+  /** Builder on Partial ITC: the residential-area reversal worked on the books' own ITC of the month (docs §48); nil for others. */
+  carpet: Tax;
+  /** net less carpet: what is compared with the GSTR-3B. */
+  after: Tax;
   asPer3B: Tax;
   diff: Tax;
 }
@@ -421,6 +427,14 @@ export interface Workings {
 
   dti: {
     lye: Tax; // row 9
+    /** Builder on Partial ITC: books are compared after the residential-area reversal (docs §48). */
+    carpetOn: boolean;
+    /** The residential share of the last year effect, reversed by the GSTR-3B that claimed it (in totals.carpet). */
+    carpetLye: Tax;
+    /** The residential share of RCM ITC of the books that no GSTR-3B took in 4A (the RCM it took is in the months). */
+    carpetRcm: Tax;
+    /** Before any residential-area reversal: 4A less 4B(2) of the GSTR-3Bs less the books' ITC (shown, never asked for). */
+    carpetGross: Tax;
     /** Last year's ITC (6A1) the year's difference leaves out, the months' own 6A1 included (dti.year; docs §46, §47). */
     lastYearOff: Tax;
     /** The year's difference (dti.year) is the one on Total (incl. LYE), so its reason sits on that row (docs §47). */
@@ -504,6 +518,8 @@ export interface Workings {
     cgNotInBooks: Tax;
     /** Previous-FY ITC (6A1) the books' months hold too — taken off the book figure, as 7J leaves it out. */
     prevFyInBooks: Tax;
+    /** Builder on Partial ITC: the residential-area reversal of the books' ITC, taken off the book figure (docs §48). */
+    carpetInBooks: Tax;
     /** D&T net before that adjustment (row 25 as typed). */
     asPerBookLedger: Tax;
     s17_5: Tax; // row 21
@@ -612,7 +628,7 @@ export interface Workings {
     payDiff: Tax;
   };
 
-  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'I' | 'J', Tax>;
+  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'I' | 'J', Tax>;
 
   ann3: {
     clause9: Tax;
@@ -916,7 +932,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const rc180 = tin(mm.suspReclaim180);
     const net = addT(subT(purchase, dn, sr, sr180), rc, rc180); // U = C − F − I − L + O + R
     const asPer3B = P.months[m].itcExclRcm;
-    return { purchase, dn, sr, sr180, rc, rc180, suspNet: subT(addT(sr, sr180), rc, rc180), net, asPer3B, diff: subT(net, asPer3B) };
+    return { purchase, dn, sr, sr180, rc, rc180, suspNet: subT(addT(sr, sr180), rc, rc180), net, carpet: tax(), after: net, asPer3B, diff: subT(net, asPer3B) };
   });
   qItc.forEach((e) => {
     const q = QUARTERS.find((x) => x[2] === e)!;
@@ -925,7 +941,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   });
   const dtiBooksOf = (m: MonthKey) => {
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : null;
-    return q ? addT(...q.map((k) => dtiMonths[k].net)) : dtiMonths[m].net;
+    return q ? addT(...q.map((k) => dtiMonths[k].after)) : dtiMonths[m].after;
   };
   const lye = tin(DI.lastYearEffect);
   const dtiSum = (k: keyof DtiMonthCalc) => sumMonths(byMonth((m) => dtiMonths[m][k]));
@@ -939,6 +955,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     rc180: dtiSum('rc180'),
     suspNet: dtiSum('suspNet'),
     net: addT(dtiNetMonths, lye), // U22 = SUM(U9:U21)
+    carpet: tax(),
+    after: addT(dtiNetMonths, lye),
     asPer3B: dtiSum('asPer3B'), // X22 (X9 is blank)
     diff: tax(),
   };
@@ -1368,6 +1386,45 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       }),
     })
     : null;
+  // POSITION (30 Dec 2026, Kunal; docs §48): the books are compared with the GSTR-3B after the residential-area
+  // reversal. The same rule as `due`, worked on the books' own credit (purchase less debit note less suspended ITC, and
+  // the RCM ITC the GSTR-3B took), so a reversal alone is never a difference; only ITC claimed more or less than the
+  // books allow is. 7C / 7D and Payables stay on the GSTR-3B as filed.
+  const carpetBooksOn = !!carpet && !ctx.carpetBooksLegacy;
+  let carpetLye = tax();
+  let carpetRcm = tax();
+  let carpetGross = tax();
+  /** 1 less the residential share, for last year's ITC: the GSTR-3B that claimed it reversed that share of it. */
+  let keepLye = 1;
+  if (carpet && carpetBooksOn) {
+    carpet.periods.forEach((p) => {
+      const last = p.months[p.months.length - 1];
+      const own = carpetBooksReversal(p, r42.periods.find((x) => x.key === p.key)!, addT(...p.months.map((m) => builderPostedBy[m] ?? tax())));
+      p.months.forEach((m) => {
+        const rcm = subT(P.months[m].itc4aTotal, P.months[m].itc4b1, P.months[m].itc4b2, P.months[m].itcExclRcm); // 4A(2) + 4A(3)
+        const base = addT(dtiMonths[m].net, rcm);
+        const rev = r2T(addT(scaleT(base, p.ratio), m === last ? own : tax()));
+        dtiMonths[m].carpet = rev;
+        dtiMonths[m].after = subT(dtiMonths[m].net, rev);
+        dtiMonths[m].diff = subT(dtiMonths[m].after, dtiMonths[m].asPer3B);
+        carpetRcm = addT(carpetRcm, rcm);
+      });
+    });
+    qItc.forEach((e) => {
+      const q = QUARTERS.find((x) => x[2] === e)!;
+      q.slice(0, 2).forEach((m) => { dtiMonths[m].diff = tax(); });
+      dtiMonths[e].diff = subT(dtiBooksOf(e), dtiMonths[e].asPer3B);
+    });
+    const first = carpet.periods.find((p) => p.months.some((m) => itcPresent[m])) ?? carpet.periods[0];
+    const share = first?.ratio ?? 0;
+    keepLye = 1 - share;
+    carpetLye = r2T(scaleT(lye, share));
+    carpetRcm = r2T(scaleT(subT(dtiRcmBooks, carpetRcm), carpet.periods[carpet.periods.length - 1]?.ratio ?? 0));
+    carpetGross = r2T(subT(addT(...FY_MONTHS.map((m) => subT(P.months[m].itc4aTotal, P.months[m].itc4b2))), totalItcBooks));
+    dtiTotals.carpet = addT(dtiSum('carpet'), carpetLye);
+    dtiTotals.after = subT(dtiTotals.net, dtiTotals.carpet);
+    dtiTotals.diff = subT(dtiTotals.after, dtiTotals.asPer3B);
+  }
   // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
   // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
   const t7C = carpet
@@ -1426,9 +1483,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const dti3bNilProven = dtiMissing.length > 0 && gstr9Present && isNonZeroT(P.gstr9.t6A)
     && !Object.keys(P.manual || {}).some((k) => k.startsWith('gstr9.t6A.'))
     && maxAbs(withT(0, subT(P.gstr9.t6A, addT(...itcMonths.map((m) => P.months[m].itc4aTotal))))) <= tol + 1e-9;
-  const dtiMissingBooks = withT(0, addT(...dtiMissing.map((m) => dtiMonths[m].net)));
+  const dtiMissingBooks = withT(0, addT(...dtiMissing.map((m) => dtiMonths[m].after)));
   const dtiYear = withT(0, addT(...itcMonths.map((m) => taxOf(dtiDiffOf(m))), ...(dti3bNilProven ? [taxOf(dtiMissingBooks)] : [])));
-  let left6A1 = t6A1;
+  // Last year's ITC as the GSTR-3B holds it: after its own residential-area reversal (docs §48).
+  const kept6A1 = carpetBooksOn ? r2T(scaleT(t6A1, keepLye)) : t6A1;
+  let left6A1 = kept6A1;
   /** What the months' own reasons explain of the input total, and what of the GSTR-3Bs' reversals they use. */
   const dtiExplained: MonthDiff[] = [];
   let rev3bUsed = tax();
@@ -1437,6 +1496,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     prev6a1ByKey[key] = left6A1;
     const q = qItc.includes(m) ? QUARTERS.find((x) => x[2] === m)! : [m];
     rev3bByKey[key] = addT(...q.map((k) => addT(P.months[k].itc4b1, P.months[k].itc4b2)));
+    // The residential-area reversal is off the books already: only the rest of 4B can explain a difference.
+    if (carpetBooksOn) rev3bByKey[key] = maxT0(subT(rev3bByKey[key], ...q.map((k) => dtiMonths[k].carpet)));
     const closed = yearAsks ? closedOnItsOwn(J[key], dtiDiffOf(m), true, {
       key, hasTax: true, hasTaxable: false, tol, t10: 0, t11: 0, t12: tin(G.t12), t13: tin(G.t13), rev3b: rev3bByKey[key], prev6a1: left6A1, rowsTogether: 0, ...sideRule,
     }) : null;
@@ -1460,17 +1521,17 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const excessToNov = addT(...itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)))
       .map((m) => maxT0(negT(taxOf(dtiDiffOf(m))))));
     // What the months' own reasons already put on 6A1 is not proof a second time (30 Dec 2026).
-    const upToNov = ctx.reasonSideLegacy ? excessToNov : maxT0(subT(excessToNov, subT(t6A1, left6A1)));
+    const upToNov = ctx.reasonSideLegacy ? excessToNov : maxT0(subT(excessToNov, subT(kept6A1, left6A1)));
     // A month's excess is net: this year's ITC the same GSTR-3B left out hides part of last year's (Sorath, 29 Dec 2026).
     // The previous FY's filed Table 13 (Annexure-4, clause 13) shows the gross figure, so it counts too, less what the
     // months' own reasons use, and never above the ITC those GSTR-3Bs claimed in all (4A).
     const toNov = itcMonths.filter((m) => !(['jan', 'feb', 'mar'] as MonthKey[]).includes(m) && !(m === 'dec' && !qItc.includes(m)));
-    const claimedToNov = maxT0(addT(...toNov.map((m) => P.months[m].itc4aTotal)));
-    const prevT13 = maxT0(subT(maxT0(tin(docs.annexures.a4.c13)), subT(t6A1, left6A1)));
+    const claimedToNov = scaleT(maxT0(addT(...toNov.map((m) => P.months[m].itc4aTotal))), keepLye);
+    const prevT13 = maxT0(subT(scaleT(maxT0(tin(docs.annexures.a4.c13)), keepLye), subT(kept6A1, left6A1)));
     const cap6A1 = (h: 'i' | 'c' | 's' | 'x') => Math.min(left6A1[h], Math.max(upToNov[h], Math.min(prevT13[h], claimedToNov[h])));
     if (!ctx.reasonSideLegacy && !ctx.noItcBuilder) {
-      const used = maxT0(subT(t6A1, left6A1));
-      const onMonths = tax(...(['i', 'c', 's', 'x'] as const).map((h) => Math.min(used[h], Math.max(0, t6A1[h]))) as [number, number, number, number]); // paise over 6A1 are not last year's
+      const used = maxT0(subT(kept6A1, left6A1));
+      const onMonths = tax(...(['i', 'c', 's', 'x'] as const).map((h) => Math.min(used[h], Math.max(0, kept6A1[h]))) as [number, number, number, number]); // paise over 6A1 are not last year's
       const off = (h: 'i' | 'c' | 's' | 'x') => (left6A1[h] > 0 && dtiRest[h] < -tol ? Math.max(0, cap6A1(h))
         // Typed with a minus: last year's excess, which this year's GSTR-3B left out of its claim.
         : left6A1[h] < -tol && dtiRest[h] > tol ? left6A1[h] : 0);
@@ -1483,7 +1544,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         if (J['dti.year']) J['dti.year'] = withoutLastYear(J['dti.year'], was, dtiRest, withT(0, lastYearOff), dtiYear, withT(0, onMonths));
       }
     }
-    prev6a1Year = { held: t6A1, left: left6A1, off: lastYearOff, prevT13: maxT0(tin(docs.annexures.a4.c13)), claimed: claimedToNov };
+    prev6a1Year = { held: kept6A1, left: left6A1, off: lastYearOff, prevT13: scaleT(maxT0(tin(docs.annexures.a4.c13)), keepLye), claimed: claimedToNov };
     // Of the proof (the November limit), what the row has already taken off supports no more.
     const capLeft = (h: 'i' | 'c' | 's' | 'x') => (lastYearOff[h] > 0 ? Math.max(0, Math.min(left6A1[h], Math.max(upToNov[h], Math.min(prevT13[h], claimedToNov[h])) - lastYearOff[h])) : cap6A1(h));
     prev6a1ByKey['dti.year'] = tax(capLeft('i'), capLeft('c'), capLeft('s'), capLeft('x'));
@@ -1499,7 +1560,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // whose books leave it out is short by it and is closed as 6A1; whatever 6A1 no month needed is in the books as well
   // (usually among the reclaims). 7J leaves 6A1 out, so the books it is compared with leave the same ITC out.
   const prevFyInBooks = itcStop ? maxT0(left6A1) : tax();
-  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks);
+  // 7J leaves last year's ITC out of Table 6 but its residential-area reversal is in 7C, so that share comes off too.
+  const carpetInBooks = carpetBooksOn ? addT(dtiSum('carpet'), subT(t6A1, kept6A1), carpetRcm) : tax();
+  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks, carpetInBooks);
   const residual = subT(t7J, asPerBook);
   // ITC claimed above the books (7J > books): a gap to explain, not of itself a next-year reversal.
   const t12Suggested = maxT0(residual); // D27 = IF(D23 − D25 > 0, …, 0)
@@ -1627,8 +1690,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   ann2.A2 = dtiTotals.dn; // D28 = D&T F22
   ann2.A3 = cg.notInBooks; // s.18(6) shortfall in 7H not in the ITC ledger (Annexure-5)
   ann2.A4 = prevFyInBooks; // the previous FY's ITC the books' months hold too: out of 7J, so out of here (25 Dec 2026)
+  ann2.A5 = carpetInBooks; // builder on Partial ITC: the residential-area reversal of the books' ITC (docs §48)
   ann2.B = suspendedNet; // D29
-  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.B); // D30
+  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.A5, ann2.B); // D30
   ann2.D = residual; // D31 = 9-INPUT D27 + D28
   ann2.E = addT(ann2.C, ann2.D); // D32
   ann2.F = t6A; // D33 = GSTR-9 6A
@@ -1902,8 +1966,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const c12F = subT(c12E, c12D);
   // Only a 12B that follows GSTR-9 is explained by itself; a typed-over one is the person's to explain.
   const c12BAuto = itc12On && (C.t12B === null || C.t12B === undefined);
-  const c13Auto = c12BAuto ? reason12B(c12B, ctx.financialYear) : null;
-  const c12Left = c13Auto ? addT(c12F, c12B) : c12F;
+  const c13Of12B = c12BAuto ? reason12B(c12B, ctx.financialYear) : null;
+  // The books (12A) hold the ITC before the residential-area reversal, 12E after it: Table 13 says so by itself (docs §48).
+  const c13OfCarpet = carpetBooksOn ? reasonCarpetBooks(carpetInBooks, ctx.financialYear) : null;
+  const c13Auto = [c13Of12B, c13OfCarpet].filter(Boolean).join('\n') || null;
+  const c12Left = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax());
 
   // ------------------------------------------------------------ Notice format
   const N = docs.notice;
@@ -2264,7 +2331,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   push('dto.pl', 'duties', 'Output tax: P&L vs Duties & Taxes (annual)', withT(0, dtoAsPerPl), withT(0, dtoTotals.net), {
     direction: 'P&L − D&T', aLabel: 'As per P&L (Part A)', bLabel: 'Duties & Taxes net',
   });
-  missingLine('dti.no3b', 'portal', 'Input tax', dtiMissing, addT(...dtiMissing.map((m) => dtiMonths[m].net)));
+  missingLine('dti.no3b', 'portal', 'Input tax', dtiMissing, addT(...dtiMissing.map((m) => dtiMonths[m].after)));
   // A part-year working (client inactive or cancelled during the year): figures after the active
   // period are not dropped; they open a line to explain (e.g. a final return period) or remove.
   if (outsidePeriod.length) {
@@ -2274,10 +2341,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         direction: 'Books − 3B', aLabel: 'Books (months not active)', bLabel: 'As per GSTR-3B',
       });
     push('period.outside.itc', 'portal', `Input tax after the active period (${names}): books vs GSTR-3B`,
-      withT(0, addT(...outsidePeriod.map((m) => dtiMonths[m].net))), withT(0, addT(...outsidePeriod.map((m) => dtiMonths[m].asPer3B))), {
+      withT(0, addT(...outsidePeriod.map((m) => dtiMonths[m].after))), withT(0, addT(...outsidePeriod.map((m) => dtiMonths[m].asPer3B))), {
         direction: 'Books − 3B', aLabel: 'Books (months not active)', bLabel: 'As per GSTR-3B (excl. RCM)',
       });
   }
+  const afterCarpet = carpetBooksOn ? ', after residential-area reversal' : '';
   const dtiMissingLabel = dtiMissing.map((m) => MONTH_LABEL[m]).join(', ');
   const dtiLines = FY_MONTHS.filter((m) => itcPresent[m]).map((m) => ({
     key: `dti.${m}`,
@@ -2290,7 +2358,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const books = dtiBooksOf(m);
     const label = q ? `${MONTH_LABEL[q[0]]}–${MONTH_LABEL[m]} (quarterly GSTR-3B)` : MONTH_LABEL[m];
     push(`dti.${m}`, 'duties', `Input tax ${label}: books vs GSTR-3B`, withT(0, books), withT(0, dtiMonths[m].asPer3B), {
-      direction: 'Books − 3B', aLabel: q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)', bLabel: 'As per GSTR-3B (excl. RCM)',
+      direction: 'Books − 3B', aLabel: `${q ? 'Net purchase ITC (books, quarter)' : 'Net purchase ITC (books)'}${afterCarpet}`, bLabel: 'As per GSTR-3B (excl. RCM)',
       bvp: !ctx.noItcBuilder, yearDiff: dtiYear, yearLines: dtiLines, itcFlip: true, optional: true,
       yearUnfetched: dtiMissing.length && !dti3bNilProven ? { label: dtiMissingLabel, books: dtiMissingBooks } : undefined,
     });
@@ -2311,8 +2379,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     const per3B = addT(...itcMonths.map((m) => dtiMonths[m].asPer3B));
     // Total (incl. LYE) holds last year's ITC on both sides, so its difference is this year's own: the reason sits there.
     yearOnTotal = maxAbs(withT(0, subT(dtiTotals.diff, subT(addT(books, lastYearOut), per3B)))) < 0.01;
-    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, yearOnTotal ? dtiTotals.net : books), withT(0, yearOnTotal ? dtiTotals.asPer3B : subT(per3B, lastYearOut)), {
-      direction: 'Books − 3B', aLabel: yearOnTotal && isNonZeroT(lye) ? 'Net purchase ITC (books, year, incl. last year effect)' : 'Net purchase ITC (books, year)', bLabel: isNonZeroT(lastYearOut) && !yearOnTotal ? 'As per GSTR-3B (year, excl. RCM), less last year\'s ITC' : 'As per GSTR-3B (year, excl. RCM)',
+    push('dti.year', 'duties', 'Input tax for the year: books vs GSTR-3B', withT(0, yearOnTotal ? dtiTotals.after : books), withT(0, yearOnTotal ? dtiTotals.asPer3B : subT(per3B, lastYearOut)), {
+      direction: 'Books − 3B', aLabel: `${yearOnTotal && isNonZeroT(lye) ? 'Net purchase ITC (books, year, incl. last year effect)' : 'Net purchase ITC (books, year)'}${afterCarpet}`, bLabel: isNonZeroT(lastYearOut) && !yearOnTotal ? 'As per GSTR-3B (year, excl. RCM), less last year\'s ITC' : 'As per GSTR-3B (year, excl. RCM)',
       bvp: true, itcFlip: true, residual: dtiRest,
       elsewhere: { on: 'itc.books', less: (v) => lessAskedOnBooks(v, gap, tol, (h) => !booksClosed && v[h] < 0 && free6A1[h] > tol),
         // One answer serves both lines (29 Dec 2026, docs §41): the box shows every head until 7J vs books is answered.
@@ -2391,7 +2459,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const served = yearSays.filter((x) => !x.problem);
   const notServed = yearSays.find((x) => x.problem)?.problem ?? undefined;
   push('itc.books', 'itc', 'ITC for the year: GSTR-9 7J vs books', withT(0, t7J), withT(0, asPerBook), {
-    direction: '7J − Books', aLabel: 'Table 7J', bLabel: 'As per books (D&T net)', informational: bvpLegacy, bvp: !ctx.noItcBuilder, ruleMoved: withT(0, prevFyInBooks),
+    direction: '7J − Books', aLabel: 'Table 7J', bLabel: `As per books (D&T net${afterCarpet})`, informational: bvpLegacy, bvp: !ctx.noItcBuilder, ruleMoved: withT(0, prevFyInBooks),
     ...(served.length ? { elsewhere: { on: 'dti.year', less: (v: ValTax) => {
       const rest = { ...v };
       served.forEach((x) => { rest[x.head] = 0; });
@@ -2702,7 +2770,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // before PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
   if (!bvpLegacy && !ctx.payDrc03Legacy && drc03Lines.length) {
     const sameMoney = (side: 'output' | 'input') => maxT0(addT(...(side === 'output' ? outputComponents : inputComponents)
-      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other'] : ['excessItc', 'c16', 'other']).includes(c.key))
+      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other'] : ['excessItc', 'c16', 'other', ...(carpetBooksOn ? ['carpet'] : [])]).includes(c.key))
       .map((c) => c.value)));
     const shortOut = maxT0(subT(drc03Side('output'), sameMoney('output')));
     const shortIn = maxT0(subT(drc03Side('input'), sameMoney('input')));
@@ -2831,9 +2899,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     },
     dto: { months: dtoMonths, totals: dtoTotals, adjustments: dtoAdj, totalCrSide: addT(dtoTotals.sales, dtoAdj), asPerPl: dtoAsPerPl, plDiff: dtoPlDiff },
     dti: {
-      lye, lastYearOff: lastYearOut, yearOnTotal, months: dtiMonths, totals: dtiTotals,
+      lye, carpetOn: carpetBooksOn, carpetLye, carpetRcm, carpetGross, lastYearOff: lastYearOut, yearOnTotal, months: dtiMonths, totals: dtiTotals,
       rcmBooks: dtiRcmBooks, rcmPortal: dtiRcmPortal, rcmDiff: subT(dtiRcmBooks, dtiRcmPortal),
-      totalItcBooks, totalItcPortal, totalItcDiff: subT(totalItcBooks, totalItcPortal),
+      totalItcBooks, totalItcPortal, totalItcDiff: subT(totalItcBooks, dtiTotals.carpet, carpetRcm, totalItcPortal),
       net: dtiNet, asPerPl: taxOf(netItc), plDiff: subT(taxOf(netItc), dtiNet),
       adjustments: dtiAdj, totalDr: addT(dtiTotals.purchase, dtiAdj),
       suspendedNet, reversals, reclaims,
@@ -2847,7 +2915,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     itc: {
       inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
-      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
+      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },

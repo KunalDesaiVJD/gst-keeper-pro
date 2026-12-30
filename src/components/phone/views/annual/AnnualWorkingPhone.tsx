@@ -202,6 +202,7 @@ const ItcAnswerPhone: React.FC = () => {
           <h2 className="text-[15px] font-semibold">ITC not claimed this year: is all of it claimed next year?</h2>
           <KeyValueCard rows={[
             ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Previous-FY ITC (6A1) left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
+            ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: 'Residential-area reversal, off the books', value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
             { label: 'Books − 7J', value: inr(sumTax(a.unclaimed)), numeric: true },
             { label: 'Table 13 as typed', value: inr(sumTax(a.t13)), numeric: true },
             ...(a.fromDuties ? [{ label: 'Answered on', value: 'Duties & Taxes › Input, for the year' }] : []),
@@ -247,8 +248,17 @@ const CarpetSplitPhone: React.FC = () => {
           <ListRow title="Reversal share (E ÷ F)" sub={`From: ${CARPET_SOURCE_LABEL[s.ratio.source]}`} trailing={carpetPct(s.ratio.ratio)} />
         </ListGroup>
       ))}
+      {w.dti.carpetOn ? (
+        <KeyValueCard rows={[
+          { label: 'Books ITC (with last year effect)', value: inr(sumTax(w.dti.totals.net)) },
+          { label: 'Less: residential-area reversal', value: inr(sumTax(w.dti.totals.carpet)) },
+          { label: 'ITC after reversal', value: inr(sumTax(w.dti.totals.after)) },
+          { label: 'As per GSTR-3B', value: inr(sumTax(w.dti.totals.asPer3B)) },
+          { label: 'Difference', value: inr(sumTax(w.dti.totals.diff)) },
+        ]} />
+      ) : null}
       <KeyValueCard rows={[
-        { label: 'Carpet reversal due', value: inr(sumTax(c.due42) + sumTax(c.due43)) },
+        { label: 'Reversal due on the 3B as filed', value: inr(sumTax(c.due42) + sumTax(c.due43)) },
         { label: 'Reversed in 3B 4(B)(1)', value: inr(sumTax(c.reversed42) + sumTax(c.reversed43)) },
         { label: 'Short, to Payables', value: inr(sumTax(c.payable42) + sumTax(c.payable43)) },
       ]} />

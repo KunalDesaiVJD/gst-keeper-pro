@@ -1184,6 +1184,8 @@ export interface WorkspaceContext {
   builderCarpet?: import('./builderCarpet').BuilderCarpetData | null;
   /** Locked before CARPET_FROM (builderCarpet.ts): 7C / 7D / 7E stay as reviewed, no carpet working. */
   carpetLegacy?: boolean;
+  /** Locked before CARPET_BOOKS_FROM (builderCarpet.ts): books are compared with the GSTR-3B before the residential-area reversal. */
+  carpetBooksLegacy?: boolean;
   /**
    * Interest u/s 50 up to this ISO date (interest50.ts, annual_return_interest_dates): every interest line of
    * the working runs to it. Absent = each working's default (the posting period's due date, 31 December).
