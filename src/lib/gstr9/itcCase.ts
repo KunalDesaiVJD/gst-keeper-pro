@@ -7,7 +7,7 @@
 // the logic written here. Nothing here changes a figure, a reason or a stop.
 
 import { digestOf, lawById, type LawRef } from './itcLaw';
-import { hasDisposition, partDiffs, splitWords, BVP_LABEL, dispositionOf, itcAbove, itcSideOf } from './bvpRule';
+import { hasDisposition, partDiffs, splitWords, BVP_LABEL, dispositionOf, isItcLine, itcAbove, itcSideOf } from './bvpRule';
 import type { DiffLine, Workings } from './engine';
 import { itcPlain, list, type ItcPlainKey } from './itcPlain';
 import { saysWhy } from './itcStop';
@@ -54,6 +54,8 @@ export interface CaseRemark {
   /** The reason picked, with its amounts. */
   reason: string;
   diff: Tax;
+  /** Which way the difference runs, in words: the sign of `diff` is not the same on every line. */
+  side: string;
   /** The softest verdict the app's own checks allow, and why; null = left to the assistant. */
   floor: { verdict: Exclude<Verdict, 'allowed'>; why: string; law: string[] } | null;
 }
@@ -148,6 +150,15 @@ const MONTH_LABEL: Record<MonthKey, string> = Object.fromEntries(FY_MONTHS.map((
 /** The lines whose remarks the ITC table judges. */
 const ITC_LINE = /^(itc\.|dti\.|purchases\.dt$)/;
 
+/** "The GSTR-3B claims IGST 750.50 less than the books." Empty on a line that does not set the return against the books. */
+export function sideWords(key: string, diff: Pick<Tax, 'i' | 'c' | 's' | 'x'>): string {
+  if (!isItcLine(key)) return '';
+  const part = (side: 1 | -1) => map((h) => (Math.abs(diff[h]) > 1 && itcAbove(key, diff[h]) === side ? Math.abs(diff[h]) : 0));
+  const says = ([[1, 'more'], [-1, 'less']] as const).filter(([s]) => holds(part(s))).map(([s, w]) => `The GSTR-3B claims ${list(part(s))} ${w} than the books.`);
+  if (HEADS.some((h) => Math.abs(diff[h]) > 0.004 && Math.abs(diff[h]) <= 1)) says.push('A head within ₹1 is rounding.');
+  return says.join(' ');
+}
+
 export function buildItcCase(input: {
   docs: AnnualReturnDocs; workings: Workings; setOffs: SetOff[]; next3b: Next3b[]; financialYear: string;
 }): ItcCase {
@@ -219,7 +230,7 @@ export function buildItcCase(input: {
     : 'No DRC-03 is recorded on Payables for ITC.');
   if (holds(w.g9.t6.A1)) {
     const c13 = map((h) => Number(docs.annexures.a4.c13?.[h] ?? 0));
-    fact('6a1', `Last year's ITC taken this year (Table 6A1): ${list(w.g9.t6.A1)}. Last year's filed Table 13 entered in Annexure-4: ${list(c13) || 'not entered'}.`);
+    fact('6a1', `Last year's ITC taken this year (Table 6A1): ${list(w.g9.t6.A1)}. Last year's filed Table 13 entered in Annexure-4: ${list(c13) || 'not entered'}. Annexure-4 is only for last year's Table 13, never this year's.`);
   }
   if (w.ctx.noItcBuilder) fact('no_itc', 'This builder is on the scheme without ITC: nil ITC is expected.');
   if (w.dti.carpetOn) fact('partial', 'This builder takes ITC on part of the project only, and reverses the rest on carpet area.');
@@ -242,6 +253,7 @@ export function buildItcCase(input: {
       text: text.slice(0, 1500),
       reason: splitWords(d.key, d.justification, residual) || (disp ? BVP_LABEL[disp] : 'No reason picked'),
       diff: map((h) => d.diff[h]),
+      side: sideWords(d.key, d.diff),
       floor: floorOf(d, text, residual),
     });
   });
@@ -338,7 +350,7 @@ export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null): ItcCaseVi
   const ordered = [...shown.filter((r) => r.section === 'figures' || r.section === 'difference'), ...outcome, ...shown.filter((r) => r.section === 'detail')];
   const rows = ordered.map((r) => {
     const s = said.get(r.id);
-    return { ...r, logic: s?.logic || r.logic, refs: refs(s ? s.law : r.law) };
+    return { ...r, logic: s?.logic || r.logic, refs: refs(s?.law.length ? s.law : r.law) };
   });
   const main = rows.length ? rows : [];
   const csSame = main.every((r) => Math.abs(r.value.c - r.value.s) < 0.005);
