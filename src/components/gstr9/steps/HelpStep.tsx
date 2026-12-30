@@ -1,15 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowUpRight, CheckCircle2, Loader2, Sparkles, Undo2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowUpRight, CheckCircle2, Loader2, Sparkles, Undo2, Wand2 } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { InfoBanner, KpiStrip } from '@/components/page';
 import { cn } from '@/lib/utils';
-import { LEVEL_LABEL, type HelpLevel } from '@/lib/gstr9/help';
+import { LEVEL_LABEL, type HelpFix, type HelpLevel } from '@/lib/gstr9/help';
 import type { HelpItem } from '@/lib/gstr9/helpCase';
 import { useGoFigure } from '../figure/FigLink';
-import { FixPreview, HelpRemark } from '../help/HelpBits';
+import { CorrectAll, FixLine, FixPreview, HelpRemark } from '../help/HelpBits';
+import { HelpGet } from '../help/HelpGet';
 import { useHelp, type HelpOpened } from '../help/HelpProvider';
 import { fmtWhen, STEP_META } from '../overview/steps';
 import { SectionCard } from '../ui';
@@ -17,7 +18,40 @@ import { useWorkspace } from '../WorkspaceContext';
 
 const LEVEL_TONE: Record<HelpLevel, 'destructive' | 'warning' | 'info'> = { open: 'destructive', wrong: 'warning', check: 'info' };
 
-/** 14 Help (docs §58): everything that looks wrongly entered on any step, each with its correction. Suggestions only. */
+/** The recommended correction with what it changes, then the other answers that would also stand. */
+const Corrections: React.FC<{ item: HelpItem; onAsk: (o: HelpOpened) => void }> = ({ item, onAsk }) => {
+  const h = useHelp()!;
+  const first = h.best(item);
+  if (!first) return null;
+  const others = item.fixes.filter((f) => f !== first);
+  const press = (f: HelpFix) => { const o = h.oneClick(item, f); if (o) onAsk(o); };
+  const one = (f: HelpFix, main: boolean) => {
+    const no = h.refusal(f);
+    return (
+      <div key={f.id} className="flex flex-col items-start gap-1.5">
+        <Button size="sm" variant={main ? 'default' : 'outline'} disabled={!!no || h.busy} onClick={() => press(f)} className="h-auto min-h-7 whitespace-normal py-1 text-left text-xs">
+          {main && <Sparkles className="mr-1 h-3.5 w-3.5 shrink-0" aria-hidden />}{f.label}
+        </Button>
+        {no && <p className="text-[11px] text-muted-foreground">{no}</p>}
+        <FixLine fix={f} />
+      </div>
+    );
+  };
+  return (
+    <div className="space-y-2">
+      <p className="text-[11px] font-medium text-muted-foreground">{item.pick === first.id ? 'Recommended by AI' : 'Recommended'}</p>
+      {one(first, true)}
+      {others.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-xs text-primary">{others.length === 1 ? 'Another answer' : `${others.length} other answers`}</summary>
+          <div className="mt-2 space-y-3 border-l pl-3">{others.map((f) => one(f, false))}</div>
+        </details>
+      )}
+    </div>
+  );
+};
+
+/** 14 Help (docs §58, §59): everything that looks wrongly entered on any step. One press makes the whole correction. */
 const HelpStep: React.FC = () => {
   const { isStaff } = useWorkspace();
   const h = useHelp();
@@ -27,6 +61,13 @@ const HelpStep: React.FC = () => {
   const [setting, setSetting] = useState<HelpItem | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [together, setTogether] = useState<Set<string> | null>(null);
+  const watch = h?.watch;
+  useEffect(() => watch?.(), [watch]);
+  const rows = useMemo(() => (h?.items ?? []).flatMap((item) => {
+    const fix = h!.best(item);
+    return fix && !fix.setOff && !h!.refusal(fix) ? [{ item, fix, settled: h!.settled(item) }] : [];
+  }), [h]);
   const count = (l: HelpLevel) => h?.items.filter((i) => i.level === l).length ?? 0;
   const groups = useMemo(() => STEP_META.map((s) => ({ step: s, items: (h?.items ?? []).filter((i) => i.step === s.key && (!level || i.level === level)) })).filter((g) => g.items.length), [h?.items, level]);
   if (!isStaff || !h) return <InfoBanner>This step is for the firm&apos;s staff.</InfoBanner>;
@@ -41,7 +82,7 @@ const HelpStep: React.FC = () => {
 
       <SectionCard
         title={<span className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" aria-hidden />AI review of every step</span>}
-        description="The list below is the app’s own and is always up to date. The AI looks only when you press the button, once for all steps, and its answer is kept for everyone."
+        description="The AI chooses the correction and writes the remark for each item below, and looks for what the app’s checks do not see. It runs only when you press the button, and its answer is kept for everyone."
         actions={(
           <Button size="sm" disabled={!h.ask} onClick={() => h.ask?.()}>
             {h.asking ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin" />Checking…</> : h.saved ? 'Check again with AI' : 'Check with AI'}
@@ -56,6 +97,13 @@ const HelpStep: React.FC = () => {
         {h.error && <InfoBanner tone="warn">The AI could not review this working. {h.error}</InfoBanner>}
       </SectionCard>
 
+      {rows.length > 1 && (
+        <SectionCard title={`${rows.length} of ${h.items.length} can be corrected here in one go`}
+          actions={<Button size="sm" onClick={() => setTogether(new Set(rows.filter((r) => r.settled).map((r) => r.item.id)))}><Wand2 className="mr-1.5 h-4 w-4" />Correct together</Button>}>
+          <p className="text-sm text-muted-foreground">See them all in one list, choose, and correct them together. One Undo takes them all back.</p>
+        </SectionCard>
+      )}
+
       {h.done.length > 0 && (
         <SectionCard title="Corrected just now" description="Every change is in the revision history under your name.">
           <ul className="divide-y text-sm">
@@ -64,8 +112,8 @@ const HelpStep: React.FC = () => {
               return (
                 <li key={d.id} className="flex items-center gap-3 py-1.5">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-success-strong" aria-hidden />
-                  <span className="min-w-0 flex-1">{d.label}<span className="text-muted-foreground"> · {d.title}</span></span>
-                  <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!can} title={can ? undefined : 'This was changed again since'} onClick={() => h.undo(d)}><Undo2 className="mr-1 h-3.5 w-3.5" />Undo</Button>
+                  <span className="min-w-0 flex-1">{d.label}<span className="text-muted-foreground"> · {d.title}</span>{d.effect && <span className="block text-xs text-muted-foreground">{d.effect}</span>}</span>
+                  <Button size="sm" variant="outline" className="h-7 text-xs" disabled={!can || h.busy} title={can ? undefined : 'This was changed again since'} onClick={() => h.undo(d)}><Undo2 className="mr-1 h-3.5 w-3.5" />Undo</Button>
                 </li>
               );
             })}
@@ -91,23 +139,11 @@ const HelpStep: React.FC = () => {
                     </div>
                     <p>{i.what}</p>
                     {i.why && <p className="border-l-2 border-primary/50 pl-2 text-muted-foreground"><span className="font-medium text-foreground">AI:</span> {i.why}</p>}
-                    {i.remark === 'person' && <p className="text-xs text-muted-foreground">A GSTR-9C remark is written by a person, on its own table.</p>}
-                    <HelpRemark item={i} />
                   </div>
+                  <Corrections item={i} onAsk={setOpened} />
+                  <HelpRemark item={i} />
                   <div className="flex flex-wrap items-center gap-2">
-                    {i.fixes.map((f) => {
-                      const no = h.refusal(f);
-                      const picked = i.pick === f.id;
-                      return (
-                        <div key={f.id} className="flex flex-wrap items-center gap-2">
-                          <Button size="sm" variant="outline" disabled={!!no} onClick={() => setOpened(h.openFix(i, f))}
-                            className={cn('h-auto min-h-7 whitespace-normal py-1 text-xs', picked && 'border-primary bg-primary/10 font-semibold')}>
-                            {picked && <Sparkles className="mr-1 h-3.5 w-3.5 shrink-0" aria-hidden />}{f.label}
-                          </Button>
-                          {(no || picked) && <p className="text-[11px] text-muted-foreground">{no ?? 'Recommended by AI'}</p>}
-                        </div>
-                      );
-                    })}
+                    <HelpGet item={i} />
                     <Button size="sm" variant="ghost" className="h-auto min-h-7 whitespace-normal px-2 py-1 text-left text-xs text-primary" onClick={() => go(target)}>
                       <ArrowUpRight className="mr-1 h-3.5 w-3.5 shrink-0" />Open {target.label}
                     </Button>
@@ -140,6 +176,16 @@ const HelpStep: React.FC = () => {
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpened(null)}>Cancel</Button>
             <Button onClick={() => { if (opened) h.applyFix(opened); setOpened(null); }}>Make this change</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!together} onOpenChange={(o) => { if (!o) setTogether(null); }}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>Correct together</DialogTitle><DialogDescription>Those the figures settle are ticked. Tick the others only where you know the answer.</DialogDescription></DialogHeader>
+          {together && <CorrectAll rows={rows} ticked={together} onTick={setTogether} />}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTogether(null)}>Cancel</Button>
+            <Button disabled={!together?.size} onClick={() => { h.applyAll(rows.filter((r) => together!.has(r.item.id)).map((r) => ({ id: r.item.id, fix: r.fix.id }))); setTogether(null); }}>Correct {together?.size ?? 0}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
