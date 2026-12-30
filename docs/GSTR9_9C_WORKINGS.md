@@ -2283,3 +2283,33 @@ pinned totals then hid every month but June.
 - The note now says when Last Year Effect holds more than the GSTR-3Bs show over the months' books, with both figures.
 - A month whose own reason stands, or is timing within the year, is no evidence of last year's ITC (§46): September's 153
   reversed in October was taken for it.
+
+## 51. The ITC table prepared by AI, case by case, with the law and a verdict on each remark (Kunal, 30 Dec 2026)
+
+Kunal, on the table of §49: make it "dynamic for case to base basis", prepared by AI, "always logics to be displayed", rows and
+columns by the facts of the client, by the latest law, and "each & every remarks should be ready by AI & AI needs to take a call
+if it needs to be allowed or not".
+
+- **The app makes the case** (`src/lib/gstr9/itcCase.ts`): the rows of §49, and blocks that may be opened (Table 7 by reason,
+  the months in which the 3B and the books differ, what is paid back on Payables), each row with its amount, a plain logic and
+  its law; the evidence held (3Bs read, the next FY's April to October 3Bs, Tables 12 / 13, DRC-03 recorded, 6A1 against last
+  year's Table 13); and every ITC remark.
+- **The assistant draws it** (Edge Function `gst-assistant`, mode `itc_case`, `diffTable.ts`): it picks blocks and columns, orders
+  what happens to the difference, writes each row's logic, and for each remark gives Allowed / Needs proof / Not allowed, why,
+  what is needed, and a ready remark with [blanks] for what is not known. It never gives an amount: an answer naming a figure
+  that is not the case's, or law outside the list, is sent back once and then refused.
+- **The law is a list** (`supabase/functions/_shared/itcLaw.ts`), each entry read at its source on `LAW_READ_ON`. A row with no
+  entry shows none, and a verdict says so. Update the list, and the date, when the law changes; nothing is cited from memory.
+- **The app's own checks are a floor** (`floorOf`): no or an unaccepted reason = Not allowed;
+  a reason on the wrong side (ITC above the books said to lapse) = Not allowed; DRC-03 said or picked without a
+  recorded DRC-03 that covers it = Needs proof; Table 12 / 13 without the next FY's 3B = Needs proof, and Not allowed when that
+  3B, once read, shows less; a bare remark, or figures that do not come to the difference (§37) = Needs proof. The assistant
+  may be stricter, never softer. A 3B shows a total, not the year of the ITC, so even a covering one is for a person to accept.
+- **A warning only.** No gate, stop, figure or saved reason changes; Review shows a count. Making Not allowed a stop, with a duty
+  to override it with a reason, waits for Kunal's word after the FY 2025-26 filing.
+- **Kept** in `annual_return_ai_tables` (`20261230160000`; staff read, only the function writes) under a fingerprint of the case:
+  a changed figure, payment or remark makes it stale and it is prepared again, once, six seconds after the figures stand still
+  while the ITC tab is open. A locked working is read only when asked. Without AI (off, no key, opted out, failed) the same
+  table stands with the app's logic and checks.
+- Phone: the same hook and verdicts. Exports: staff working papers get paper C2D; a client login's do not.
+- Check: `node scripts/verify-gstr9-itc-case.mjs`; `supabase/tests/full_schema/test_93_annual_ai_tables.sql`.

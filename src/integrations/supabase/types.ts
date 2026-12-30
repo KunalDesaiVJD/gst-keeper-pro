@@ -1289,6 +1289,42 @@ export type Database = {
           },
         ]
       }
+      annual_return_ai_tables: {
+        Row: {
+          answer: Json
+          client_id: string
+          digest: string
+          financial_year: string
+          model: string | null
+          prepared_at: string
+          prepared_by: string | null
+          prepared_by_name: string | null
+          table_key: string
+        }
+        Insert: {
+          answer: Json
+          client_id: string
+          digest: string
+          financial_year: string
+          model?: string | null
+          prepared_at?: string
+          prepared_by?: string | null
+          prepared_by_name?: string | null
+          table_key?: string
+        }
+        Update: {
+          answer?: Json
+          client_id?: string
+          digest?: string
+          financial_year?: string
+          model?: string | null
+          prepared_at?: string
+          prepared_by?: string | null
+          prepared_by_name?: string | null
+          table_key?: string
+        }
+        Relationships: []
+      }
       annual_return_interest_dates: {
         Row: {
           client_id: string

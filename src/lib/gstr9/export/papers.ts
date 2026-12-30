@@ -100,6 +100,7 @@ import {
   type WpTable,
 } from './model';
 import { normalizeBuilderAdv } from '../builderAdvances';
+import { VERDICT_LABEL } from '../itcCase';
 import { table5Walk, t5Verb } from '../table5Lines';
 
 // ---------------------------------------------------------------------------
@@ -1250,6 +1251,38 @@ function builderAdvPaper(c: Ctx): WorkingPaper {
   }, p);
 }
 
+/** The ITC table as ITC reco shows it: the logic and law of every row, and the verdict on every remark (§51). Staff papers only. */
+function itcCasePaper(c: Ctx, k: NonNullable<WorkingPapersInput['itcCase']>): WorkingPaper {
+  const { heads } = c;
+  const p = new PaperBuilder();
+  const cites = (r: { cite: string }[]) => r.map((l) => l.cite).join('; ');
+  p.h1('ITC: BOOKS AND GSTR-3B, WITH THE LOGIC AND LAW OF EACH ROW');
+  if (k.summary) p.note(k.summary);
+  p.note(k.byAi
+    ? `Layout, logic and verdicts prepared by AI${k.at ? ` on ${fmtDateTime(k.at)}` : ''}. Every amount is the working's own. The verdicts are advice; the reviewing partner decides.`
+    : 'Logic and checks by the app; not read by AI for these figures. Every amount is the working\'s own.');
+  const t = p.table([['PARTICULARS', ...headRow(heads), 'TOTAL TAX', 'LOGIC', 'LAW']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
+  const n = heads.length + 4;
+  const put = (r: (typeof k.rows)[number]) => t.row(r.kind === 'total' ? 'subtotal' : 'data',
+    [r.kind === 'sub' ? `   ${r.label}` : r.label, ...taxCells(r.value, heads), heads.reduce((a, h) => a + r.value[h], 0), r.logic, cites(r.refs)]);
+  const part = (title: string, rows: typeof k.rows) => { if (rows.length) { t.row('band', [wide(title, n)]); rows.forEach(put); } };
+  k.rows.filter((r) => r.section === 'figures' || r.section === 'difference').forEach(put);
+  part('WHAT HAPPENS TO THE DIFFERENCE', k.rows.filter((r) => r.section === 'outcome'));
+  k.blocks.forEach((b) => part(b.title.toUpperCase(), k.rows.filter((r) => r.block === b.id)));
+  if (k.verdicts.length) {
+    p.h2('CAN EACH REMARK BE ALLOWED');
+    const span = heads.length;
+    const v = p.table([['LINE AND REMARK', wide('VERDICT', span), '', 'WHY, AND WHAT IS NEEDED', 'LAW']], { keyCols: 1 });
+    k.verdicts.forEach((x) => v.data(`${x.remark.label}: ${x.remark.text || 'no remark'}`, wide(x.verdict ? VERDICT_LABEL[x.verdict] : 'Not read by AI', span), '',
+      [x.why, x.need ? `Needed: ${x.need}` : ''].filter(Boolean).join(' '), cites(x.law)));
+  }
+  return paper(c, {
+    ref: 'C2D', title: 'ITC table with logic, law and verdict on remarks', sheet: 'C2D ITC LOGIC', phase: 'reconcile', master: '—',
+    source: 'Source: ITC working for GSTR-9 (C2), Duties & Taxes (B4) and Payables; law as listed in the app',
+    widths: [56, ...heads.map(() => 16), 18, 62, 44],
+  }, p);
+}
+
 function gstr9Input(c: Ctx): WorkingPaper {
   const { w, heads, just } = c;
   const p = new PaperBuilder();
@@ -2354,7 +2387,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     cover(ctx),
     signOff(ctx),
     plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx),
-    gstr9Output(ctx), gstr9Input(ctx), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), ...(no9c ? [] : [gstr9cHeads(ctx)]), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
+    gstr9Output(ctx), gstr9Input(ctx), ...(input.itcCase && !forClient ? [itcCasePaper(ctx, input.itcCase)] : []), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), ...(no9c ? [] : [gstr9cHeads(ctx)]), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);
   const d2a = !no9c && w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];
