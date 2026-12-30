@@ -128,6 +128,12 @@ t('portal filters: each return on its own, buckets add up', () => {
   assert.ok(F.portalFiltersOf(rows[0]).has('g9_filed_9c_open'));
   assert.equal(F.portalFiltersOf(rows[7]).size, 0);
 });
+t('portal filters: filed while the working was not locked, or open since (§61)', () => {
+  const row = (o) => ({ v9: 'filed', v9c: 'filed', files9: true, files9c: true, m9: null, m9c: null, ...o });
+  const bad = { mark: 'without_lock', exception: null }; const open = { mark: 'open_after_filing', exception: null };
+  const c = F.portalFilterCounts([row(), row({ m9: open }), row({ m9: open, m9c: bad }), row({ m9c: bad })]);
+  assert.deepEqual([c.lock_issue, c.no_lock, c.open_after], [3, 2, 2]);
+});
 t('dmy', () => assert.equal(F.dmy('2026-12-31'), '31-Dec-2026'));
 t('filed PDF: stored only with "PDF stored" and an address', () => {
   const pr = (o) => ({ status: null, arn: null, updated_at: '2026-12-02T08:00:00Z', pulled_at: null, summary: null, ...o });

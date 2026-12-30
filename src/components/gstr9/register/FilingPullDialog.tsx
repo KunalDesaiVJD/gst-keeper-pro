@@ -28,6 +28,8 @@ export interface FilingPullRow {
   files9c: boolean;
   /** Why the extension cannot log this client in (no saved credentials, a refused password); null = it can. */
   blocked: string | null;
+  /** Its working is Reviewed & locked: only then is the filed PDF downloaded too. */
+  locked?: boolean;
 }
 
 type Kind = 'missing' | 'all' | 'pick';
@@ -43,7 +45,7 @@ export const FilingPullDialog: React.FC<{
   rows: FilingPullRow[];
   /** One client (a row's or a working's button): pulled whatever the portal last said, no choice to make. */
   single?: boolean;
-  /** The extension also downloads one client's filed PDF (0.20.3 or later). */
+  /** This client's filed PDF is downloaded too (extension 0.20.3 or later, working locked). */
   pdfCapable?: boolean;
   extReady: boolean;
   extVersion: string | null;
@@ -82,7 +84,7 @@ export const FilingPullDialog: React.FC<{
             {blockedN ? <> · {blockedN} cannot be pulled (see the list)</> : null}
             <span className="mt-1 flex items-center gap-1 text-muted-foreground">
               <Lock className="h-3 w-3 shrink-0" aria-hidden />
-              Only a working that is Reviewed &amp; locked is pulled: the filed return and its filed status wait for the lock.
+              The filed status is read for every client. The filed PDF and figures wait until the working is reviewed and locked.
             </span>
           </DialogDescription>
         </DialogHeader>
@@ -172,7 +174,7 @@ export const FilingPullDialog: React.FC<{
                   : single && pdfCapable ? 'This pull logs this client in, reads its GSTR-9 and GSTR-9C status, ARN and date of filing, and downloads each filed return\'s PDF (kept only when it shows the ARN).'
                     : `This pull logs in ${chosen.length} client${chosen.length === 1 ? '' : 's'} one after another and reads each one's GSTR-9 and GSTR-9C status, ARN and date of filing.`}
               </div>
-              {single && !pdfCapable && extReady && !why && (
+              {single && rows[0]?.locked && !pdfCapable && extReady && !why && (
                 <p className="flex gap-1.5 text-muted-foreground"><Info className="mt-0.5 h-3 w-3 shrink-0" />The filed PDF is downloaded from extension {ANNUAL_PDF_PULL_VERSION}; this one ({extVersion ?? 'unknown'}) reads the status only.</p>
               )}
               {!single && <p className="flex gap-1.5 text-muted-foreground"><Info className="mt-0.5 h-3 w-3 shrink-0" />For a client&apos;s filed GSTR-9 / 9C PDF, use the Pull button on its row.</p>}

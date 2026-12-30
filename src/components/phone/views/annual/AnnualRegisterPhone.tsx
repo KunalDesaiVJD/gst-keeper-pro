@@ -13,6 +13,7 @@ import { ChipRow, DeskOnlyNote, EmptyState, KpiTile, ListGroup, ListRow, PhonePa
 import { useSignoffActor } from '@/components/gstr9/signoff/useSignoffActor';
 import { applicability, croreText, type Applicability } from '@/lib/gstr9/applicability';
 import { filingVerdict, type FilingTone } from '@/lib/gstr9/filedStatus';
+import { lockMarkLabel, lockMarkTone, type LockMark } from '@/lib/gstr9/filingLock';
 import { loadAnnualFilings, type AnnualFilings } from '@/lib/gstr9/filedStatusLoad';
 import { loadRegister, type RegisterData } from '@/lib/gstr9/register';
 import { annualDueDate } from '@/lib/gstr9/selfCheck';
@@ -40,6 +41,8 @@ interface Row {
   turnover: number | null;
   verdict9: ReturnType<typeof filingVerdict>;
   verdict9c: ReturnType<typeof filingVerdict>;
+  /** Filed while the working was not locked, or open again since (§61). */
+  marks: Array<[string, LockMark]>;
 }
 
 const returnsText = (a: Applicability): string =>
@@ -62,6 +65,7 @@ export const AnnualRegisterPhone: React.FC<{
   const [stage, setStage] = useState<StageChip>('all');
   const [q, setQ] = useState('');
   const [fyOpen, setFyOpen] = useState(false);
+  const [onlyMarked, setOnlyMarked] = useState(false);
 
   const fyRef = useRef(financialYear);
   fyRef.current = financialYear;
@@ -85,7 +89,7 @@ export const AnnualRegisterPhone: React.FC<{
     const d = await loadRegister(financialYear);
     if (fyRef.current === financialYear) setData(d);
   });
-  useLiveChanges(['gst_filed_returns'], { minGapMs: 15_000 }, async () => {
+  useLiveChanges(['gst_filed_returns', 'annual_return_periods', 'annual_filing_exceptions'], { own: true, minGapMs: 15_000 }, async () => {
     const f = await loadAnnualFilings(financialYear);
     if (fyRef.current === financialYear) setFilings(f);
   });
@@ -107,7 +111,8 @@ export const AnnualRegisterPhone: React.FC<{
       gstr9cOverride: t?.gstr9c_override ?? null,
     });
     const s = data?.working.get(c.id) ?? NOT_STARTED;
-    return { id: c.id, name: c.name, gstin: c.gstin, a, s, turnover, verdict9: filingVerdict('GSTR-9', a, filings.get(c.id)?.g9 ?? null, financialYear), verdict9c: filingVerdict('GSTR-9C', a, filings.get(c.id)?.g9c ?? null, financialYear) };
+    return { id: c.id, name: c.name, gstin: c.gstin, a, s, turnover, verdict9: filingVerdict('GSTR-9', a, filings.get(c.id)?.g9 ?? null, financialYear), verdict9c: filingVerdict('GSTR-9C', a, filings.get(c.id)?.g9c ?? null, financialYear),
+      marks: ([['GSTR-9', filings.get(c.id)?.m9], ['GSTR-9C', filings.get(c.id)?.m9c]] as Array<[string, LockMark | null | undefined]>).filter((m): m is [string, LockMark] => !!m[1]) };
   }), [data, filings, financialYear]);
 
   const byWhose = useMemo(() => rows.filter((r) => whose === 'all' || (whose === 'turn' ? isMyTurn(r.s, me) : isMine(r.s, me))), [rows, whose, me]);
@@ -117,7 +122,7 @@ export const AnnualRegisterPhone: React.FC<{
     return m;
   }, [byWhose]);
   const needle = q.trim().toLowerCase();
-  const shown = byWhose.filter((r) => (stage === 'all' || r.s.stage === stage) && (!needle || `${r.name} ${r.gstin ?? ''}`.toLowerCase().includes(needle)));
+  const shown = byWhose.filter((r) => (stage === 'all' || r.s.stage === stage) && (!onlyMarked || r.marks.length > 0) && (!needle || `${r.name} ${r.gstin ?? ''}`.toLowerCase().includes(needle)));
   const turnCount = rows.filter((r) => isMyTurn(r.s, me)).length;
   const toFile = rows.filter((r) => r.a.file9).length;
   const needed = rows.filter((r) => r.a.gstr9 === 'unknown').length;
@@ -132,7 +137,9 @@ export const AnnualRegisterPhone: React.FC<{
   const files9c = rows.filter((r) => r.a.file9c);
   const filed9c = files9c.filter((r) => r.verdict9c.key === 'filed' || r.verdict9c.key === 'filed_late').length;
   const overdue9 = filing.filter((r) => r.verdict9.key === 'overdue').length;
-  const pickStage = (k: StageChip) => { setWhose('all'); setStage((cur) => (cur === k ? 'all' : k)); };
+  const marked = rows.filter((r) => r.marks.length > 0);
+  const noLockN = marked.filter((r) => r.marks.some(([, m]) => m.mark === 'without_lock')).length;
+  const pickStage = (k: StageChip) => { setOnlyMarked(false); setWhose('all'); setStage((cur) => (cur === k ? 'all' : k)); };
 
   const chips = (['all', 'not_started', 'preparing', 'sent_back', 'prepared', 'verified', 'locked'] as StageChip[]).map((k) => ({
     key: k,
@@ -152,7 +159,7 @@ export const AnnualRegisterPhone: React.FC<{
       )}
     >
       <div className="grid grid-cols-3 gap-2">
-        <KpiTile label="Waiting on me" value={turnCount} onClick={() => { setWhose('turn'); setStage('all'); }} />
+        <KpiTile label="Waiting on me" value={turnCount} onClick={() => { setOnlyMarked(false); setWhose('turn'); setStage('all'); }} />
         <KpiTile label="To file" value={toFile} />
         <KpiTile label="Turnover needed" value={needed} />
         <KpiTile label="To verify" value={toVerifyN} onClick={() => pickStage('prepared')} />
@@ -161,6 +168,10 @@ export const AnnualRegisterPhone: React.FC<{
         <KpiTile label="Locked" value={`${lockedN}/${filing.length}`} onClick={() => pickStage('locked')} />
         <KpiTile label="GSTR-9 filed" value={`${filed9}/${filing.length}`} sub={overdue9 ? `${overdue9} overdue` : undefined} />
         <KpiTile label="GSTR-9C filed" value={`${filed9c}/${files9c.length}`} />
+        {marked.length || onlyMarked ? (
+          <KpiTile label="Filed, not locked" value={marked.length} sub={onlyMarked ? 'Shown below, tap for all' : `${noLockN} without lock`}
+            onClick={() => { setWhose('all'); setStage('all'); setOnlyMarked((v) => !v); }} />
+        ) : null}
       </div>
 
       <Segmented label="Whose work" value={whose} onChange={(k) => setWhose(k as Whose)}
@@ -179,8 +190,8 @@ export const AnnualRegisterPhone: React.FC<{
               <ListRow key={r.id} onClick={() => onOpen(r.id)}
                 leading={<ToneBadge tone={STAGE_TONE[r.s.stage]} className="w-[84px] justify-center">{r.s.stage === 'sent_back' ? 'Returned' : STAGE_META[r.s.stage].label}</ToneBadge>}
                 title={r.name}
-                sub={[returnsText(r.a), r.turnover !== null ? croreText(r.turnover) : null, next].filter(Boolean).join(' · ')}
-                trailing={r.a.file9 ? <ToneBadge tone={FILING_TONE[r.verdict9.tone]}>{r.verdict9.label}</ToneBadge> : undefined}
+                sub={[...r.marks.map(([k, m]) => `${k}: ${lockMarkLabel(m)}`), returnsText(r.a), r.turnover !== null ? croreText(r.turnover) : null, next].filter(Boolean).join(' · ')}
+                trailing={r.marks.length ? <ToneBadge tone={r.marks.some(([, m]) => lockMarkTone(m) === 'bad') ? 'bad' : 'warn'}>{lockMarkLabel((r.marks.find(([, m]) => lockMarkTone(m) === 'bad') ?? r.marks[0])[1])}</ToneBadge> : r.a.file9 ? <ToneBadge tone={FILING_TONE[r.verdict9.tone]}>{r.verdict9.label}</ToneBadge> : undefined}
               />
             );
           })}

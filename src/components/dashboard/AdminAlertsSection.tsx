@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { BellRing, Building2, Check, CheckCheck, Globe2, UserPlus } from 'lucide-react';
+import { BellRing, Building2, Check, CheckCheck, Globe2, LockOpen, UserPlus } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useLiveChanges } from '@/lib/live/useLive';
 import { Button } from '@/components/ui/button';
 import { SectionCard } from '@/components/gstr9/ui';
 import { Badge } from '@/components/gstr9/badge';
 import { WS_BTN } from '@/components/workspace/theme';
-import { acknowledgeAdminAlerts, loadAdminAlerts, type AdminAlert } from '@/lib/authSession';
+import { acknowledgeAdminAlerts, annualAlertPath, loadAdminAlerts, type AdminAlert } from '@/lib/authSession';
 
 const fmtIst = (iso: string) => new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true,
@@ -18,7 +18,8 @@ const fmtIst = (iso: string) => new Intl.DateTimeFormat('en-IN', {
  * The administrator's alerts (login security, 6 Dec 2026): every new client
  * any user adds (one added by someone else waits for approval, 11 Dec 2026),
  * every new staff user, and every user whose sign-ins this financial year have come
- * from more than 3 IP addresses. Who sees them is decided in the database
+ * from more than 3 IP addresses, and every GSTR-9 / 9C filed while its working
+ * was not locked, unlocked after filing, or allowed by exception (30 Dec 2026). Who sees them is decided in the database
  * (admin_alert_viewer); for anyone else the list is empty and the card hides.
  */
 const AdminAlertsSection: React.FC = () => {
@@ -50,7 +51,8 @@ const AdminAlertsSection: React.FC = () => {
   if (!can('view_admin_alerts') || alerts.length === 0) return null;
   const clients = alerts.filter((a) => a.kind === 'new_client').length;
   const users = alerts.filter((a) => a.kind === 'new_user').length;
-  const ips = alerts.length - clients - users;
+  const locks = alerts.filter((a) => a.kind === 'annual_lock').length;
+  const ips = alerts.length - clients - users - locks;
 
   return (
     <SectionCard
@@ -62,6 +64,7 @@ const AdminAlertsSection: React.FC = () => {
         </span>
       }
       description={[
+        locks ? `${locks} GSTR-9 / 9C lock alert${locks === 1 ? '' : 's'}` : '',
         clients ? `${clients} new client${clients === 1 ? '' : 's'} added` : '',
         users ? `${users} new user${users === 1 ? '' : 's'} added` : '',
         ips ? `${ips} sign-in alert${ips === 1 ? '' : 's'} (more than 3 IP addresses this financial year)` : '',
@@ -79,13 +82,16 @@ const AdminAlertsSection: React.FC = () => {
               ? <Building2 className="h-4 w-4 mt-0.5 text-primary shrink-0" />
               : a.kind === 'new_user'
                 ? <UserPlus className="h-4 w-4 mt-0.5 text-primary shrink-0" />
-                : <Globe2 className="h-4 w-4 mt-0.5 text-warning shrink-0" />}
+                : a.kind === 'annual_lock'
+                  ? <LockOpen className="h-4 w-4 mt-0.5 text-destructive shrink-0" />
+                  : <Globe2 className="h-4 w-4 mt-0.5 text-warning shrink-0" />}
             <div className="min-w-0 flex-1">
               <button
                 type="button"
                 className="font-medium text-left hover:underline"
                 onClick={() => navigate(a.kind === 'new_client' && a.client_id ? `/edit-client/${a.client_id}`
-                  : a.kind === 'new_user' ? '/user-control' : '/user-control?tab=security')}
+                  : a.kind === 'new_user' ? '/user-control'
+                    : a.kind === 'annual_lock' ? annualAlertPath(a) : '/user-control?tab=security')}
               >
                 {a.title}
               </button>

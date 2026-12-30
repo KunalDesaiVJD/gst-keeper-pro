@@ -21,6 +21,7 @@ import {
 } from '@/lib/gstr9/signoffFlow';
 import { ChangedSinceError, loadUnackedChanges } from '@/lib/gstr9/store';
 import { dayText, inr, NoteField, PhoneSheet, SheetButtons, ToneBadge } from '../phase4Ui';
+import { FilingExceptionPhone } from './FilingExceptionPhone';
 import { STAGE_TONE } from './AnnualRegisterPhone';
 
 type Kind = 'prepare' | 'verify' | 'lock' | 'send_back' | 'withdraw_prepared' | 'withdraw_verified' | 'unlock' | 'start_review';
@@ -110,6 +111,8 @@ export const AnnualSignoffView: React.FC = () => {
         {isStaff && nextSentence(s) ? <p className="text-[13px] text-muted-foreground">Next: {nextSentence(s)}</p> : null}
         <Stepper className="mt-3" steps={['Prepare', 'Verify', 'Review & lock']} current={step} />
       </section>
+
+      {isStaff ? <FilingExceptionPhone /> : null}
 
       <ListGroup label="Who signs">
         {stamp('Prepared', s.prepared, s.preparer ? `Allotted to ${displayName(s.preparer.name)}` : 'No preparer allotted')}

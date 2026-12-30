@@ -76,6 +76,7 @@ export interface ClientGroup {
 /** Words for the three-state switch and the choices. */
 export const OPTION_LABEL: Record<string, string> = {
   strict: 'Strict',
+  warn: 'Warn, with a reason',
   approval: 'Needs approval',
   liberal: 'Liberal',
   on: 'On',

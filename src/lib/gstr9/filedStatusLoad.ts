@@ -3,6 +3,8 @@ import {
   annualPeriodOf, G9_FIGURE_ROWS, PDF_ROW, pickFiling, readPdfRow, STATUS_ROW,
   type AnnualPdf, type FilingRow, type PdfRow, type PortalFiling,
 } from './filedStatus';
+import type { LockMark } from './filingLock';
+import { loadLockMarks } from './filingLockApi';
 
 /** One client's year: what the portal said about each return, and its filed PDF (2 Dec 2026). */
 export interface AnnualFilings {
@@ -10,6 +12,9 @@ export interface AnnualFilings {
   g9c: PortalFiling | null;
   p9?: AnnualPdf | null;
   p9c?: AnnualPdf | null;
+  /** Filed while the working was not locked, or open again since (§61). */
+  m9?: LockMark | null;
+  m9c?: LockMark | null;
 }
 
 /** Every client's (or one client's) GSTR-9 / 9C filings for the year. */
@@ -17,6 +22,7 @@ export async function loadAnnualFilings(financialYear: string, clientId?: string
   const period = annualPeriodOf(financialYear);
   const out = new Map<string, AnnualFilings>();
   if (!period) return out;
+  const marksRead = loadLockMarks(financialYear);
   const rows: FilingRow[] = [];
   for (let from = 0; ; from += 1000) {
     let q = supabase
@@ -51,6 +57,7 @@ export async function loadAnnualFilings(financialYear: string, clientId?: string
     });
     if (!data || data.length < 1000) break;
   }
+  const marks = await marksRead;
   const byClient = new Map<string, FilingRow[]>();
   rows.forEach((r) => { if (r.client_id) byClient.set(r.client_id, [...(byClient.get(r.client_id) ?? []), r]); });
   const ids = new Set([...byClient.keys(), ...[...pdfs.values()].map((p) => p.client_id)]);
@@ -61,6 +68,8 @@ export async function loadAnnualFilings(financialYear: string, clientId?: string
       g9c: pickFiling(list, 'GSTR-9C'),
       p9: readPdfRow(pdfs.get(`${id}|${PDF_ROW['GSTR-9']}`)),
       p9c: readPdfRow(pdfs.get(`${id}|${PDF_ROW['GSTR-9C']}`)),
+      m9: marks.get(`${id}|GSTR-9`) ?? null,
+      m9c: marks.get(`${id}|GSTR-9C`) ?? null,
     });
   });
   return out;

@@ -1544,6 +1544,8 @@ and books-vs-portal lines close only by tie or disposition (§16).
 
 The firm's rule: until a client's working for the FY is Reviewed & locked, the filed GSTR-9 / 9C is not pulled and no filed status is recorded.
 
+**Changed 30 Dec 2026 (§61):** the filed *status* is read and saved for an open working too, because refusing it hid the very returns that were filed without the lock. The filed PDF and figures still wait for the lock.
+
 - **Database** (migration `20261218130000_annual_filed_pull_after_lock.sql`): trigger `gst_filed_returns_annual_lock_guard` refuses the rows `GSTR9_STATUS`, `GSTR9C_STATUS`, `GSTR9_PDF`, `GSTR9C_PDF` and `GSTR9_FILED` for a client and FY (period `03/YYYY`) whose `annual_return_periods.status` is not `locked`, whoever writes them (app, extension, Helper, agent); `annual_filed_pull_refusal()` gives the reason. The extension already reports a refused save as "not saved" with that reason, so no extension change was needed. Internal calls (service role, pg_cron, SQL editor) are not refused.
 - `GSTR9_CALC` (the portal's system-computed GSTR-9, needed to prepare) is never blocked. A `gstr9_pull` on an unlocked working saves it and is refused only the filed part.
 - `GSTR9_FILED` is allowed for a year with no working data at all (no `annual_return_docs` row, period not past `not_started`), so Builder ITC reversal and notice evidence can still read the filed GSTR-9 of years never prepared here. Status and PDF rows always need the lock.
@@ -2530,3 +2532,28 @@ asked again, but only while a reason is needed:
   seconds apart.
 
 Checks: `node scripts/verify-gstr9c-filed-pull.mjs`, `node extension/test/33-gstr9-filed-table7.test.mjs`.
+
+## 61. Nothing is filed before the lock (Kunal, 30 Dec 2026)
+
+Kunal: "make sure without lock, 9 or 9c should not be filed." From FY 2025-26 (`annual_lock_rule_applies`, `LOCK_RULE_FROM`).
+Migration `20261231140000_annual_file_needs_lock.sql`; app `src/lib/gstr9/filingLock.ts`, `filingLockApi.ts`.
+
+- **What GST Keeper itself makes for the portal** is the GSTR-9C JSON alone (there is no GSTR-9 upload). Both ways to it (GSTR-9C ›
+  Portal JSON, Export menu) ask `filingHold` on the period the save has just read back; the text of the JSON is not shown before the
+  lock either. The checks of the JSON show at every stage and hold up no sign-off.
+- **Papers of an open working** (Excel, PDF, form PDF) carry "NOT LOCKED, not for filing" after their stage (`paperStatus`).
+- **Seen and counted.** The filed status is pulled for open workings too. `annual_filed_lock_marks(fy)` marks a filed return
+  *Filed without lock* (never locked on the day it was filed), *Open after filing* (locked then, open now) or *Filed by exception*.
+  The portal gives the day, not the hour, so a day with any locked moment is not held against anyone. The home has a tile, a filter,
+  the mark in the row and an Excel column; the phone register the same.
+- **Alerts** (`admin_alerts`, kind `annual_lock`): a return pulled as filed without the lock (told once per return), a working
+  unlocked after its return was filed, an exception given.
+- **Exception**: duty `allow_annual_filing_unlocked` (ticked for the Firm Admin), Review › Sign-off & lock, a reason of 10 or more
+  characters, 2 days, taken back at any time (`annual_filing_exceptions`).
+- **The portal's own file button** is outside the app. `annual_filing_lock_state(gstin, fy)` is what the Helper asks there; only
+  `not_locked` holds the button (a client with no working, an unknown GSTIN or an earlier year never does). Policy
+  `annual_file_needs_lock` (Settings › Controls): strict, warn (goes on with a reason) or off. A return filed in an ordinary browser
+  cannot be stopped, only seen at the next pull.
+
+Checks: `node --experimental-strip-types scripts/verify-annual-filing-lock.mjs`, `node --experimental-strip-types scripts/verify-annual-filed-status.mjs`,
+`supabase/tests/full_schema/test_94c_annual_file_needs_lock.sql`.

@@ -19,6 +19,8 @@ import { STEP_PAPERS, statusText, type WorkingPapersInput } from '@/lib/gstr9/ex
 import { STEP_META, stepOff } from './overview/steps';
 import { loadFullChangeLog } from '@/lib/gstr9/store';
 import { itcCaseForPapers } from '@/lib/gstr9/itcCaseApi';
+import { filingHold, paperStatus } from '@/lib/gstr9/filingLock';
+import { useFilingException } from './signoff/useFilingException';
 import { useWorkspace } from './WorkspaceContext';
 
 export type ExportKind = 'excel' | 'wppdf' | 'gstr9pdf' | 'noticepdf' | 'gstr9cjson';
@@ -48,6 +50,7 @@ const tabName = (k: StepKey): string => {
  */
 export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default' }> = ({ only, size = 'sm' }) => {
   const ws = useWorkspace();
+  const { hold, exception } = useFilingException();
   const [busy, setBusy] = useState<ExportKind | null>(null);
   // GSTR-9C not enabled: no JSON and no paper of its step (§38).
   const no9c = ws.workings.ctx.no9c;
@@ -77,8 +80,13 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
       // A client login's papers leave out the sign-off notes and the allotment (docs/GSTR9_9C_WORKINGS.md §6).
       const audience: WorkingPapersInput['audience'] = isStaff ? 'staff' : 'client';
       const sheets = ws.signoffState.sheets;
+      const isLocked = period?.status === 'locked';
+      if (kind === 'gstr9cjson') {
+        const held = filingHold(financialYear, isLocked, exception);
+        if (held) { toast.error(held, { id: progress }); return; }
+      }
       const meta = {
-        clientName: client.name, gstin: client.gstin, financialYear, status: statusText(period, { forClient: !isStaff, sheets }),
+        clientName: client.name, gstin: client.gstin, financialYear, status: paperStatus(statusText(period, { forClient: !isStaff, sheets }), financialYear, isLocked),
         ...(ws.activeSpan.partial ? { period: ws.activeSpan.label } : {}),
       };
       let file: string;
@@ -169,11 +177,11 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           ) : (
-            <DropdownMenuItem key={k} onSelect={() => void run(k)} className="items-start gap-2">
+            <DropdownMenuItem key={k} disabled={k === 'gstr9cjson' && !!hold} onSelect={() => void run(k)} className="items-start gap-2">
               <span className="mt-0.5 text-muted-foreground">{KINDS[k].icon}</span>
               <span className="flex flex-col">
                 <span className="text-sm">{KINDS[k].label}</span>
-                <span className="text-[11px] text-muted-foreground">{KINDS[k].hint}</span>
+                <span className="text-[11px] text-muted-foreground">{k === 'gstr9cjson' && hold ? 'Opens once the working is reviewed and locked' : KINDS[k].hint}</span>
               </span>
             </DropdownMenuItem>
           ),

@@ -275,8 +275,15 @@ export function browserLabel(ua: string | null | undefined): string {
 
 // ── Administrator alerts (Dashboard): new clients, new users, users on many IP addresses ──
 export type AdminAlert = {
-  id: number; at: string; kind: 'new_client' | 'many_ips' | 'new_user'; user_id: string | null; user_name: string | null;
+  id: number; at: string; kind: 'new_client' | 'many_ips' | 'new_user' | 'annual_lock'; user_id: string | null; user_name: string | null;
   client_id: string | null; title: string; detail: string | null; acknowledged_at: string | null;
+};
+
+/** Where a GSTR-9 / 9C lock alert opens: the client's working of the year its text names. */
+export const annualAlertPath = (a: Pick<AdminAlert, 'client_id' | 'detail'>): string => {
+  const fy = /FY (\d{4}-\d{2})/.exec(a.detail ?? '')?.[1];
+  const q = new URLSearchParams({ ...(fy ? { fy } : {}), ...(a.client_id ? { client: a.client_id } : {}) }).toString();
+  return `/annual-return${q ? `?${q}` : ''}`;
 };
 
 /** Open alerts, newest first; empty for anyone who is not the administrator. */

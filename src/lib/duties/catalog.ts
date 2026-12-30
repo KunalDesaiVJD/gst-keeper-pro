@@ -231,6 +231,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['edit_annual_hsn_signed', 'annual', 'sensitive', 'Edit HSN after sign-off', 'module_annual_return', FA_GM, 'Add or change GSTR-9 Tables 17 and 18 (HSN) in a prepared, verified or locked working; no other figure opens, and every change is logged and shown'],
   ['edit_annual_reasons_signed', 'annual', 'sensitive', 'Edit reasons after sign-off', 'module_annual_return', FA_GM, 'Write or change the reasons of differences and the GSTR-9C reasons tables in a prepared, verified or locked working; no figure opens, and every change is logged and shown'],
   ['remove_annual_setoff_locked', 'annual', 'sensitive', 'Remove a DRC-03 after the lock', 'module_annual_return', FA_GM, 'Remove a DRC-03 or GSTR-3B set-off of a locked GSTR-9 / 9C working, with a reason; the payable opens again at once'],
+  // Annual return: seeded by 20261231140000_annual_file_needs_lock.sql
+  ['allow_annual_filing_unlocked', 'annual', 'critical', 'Allow filing without the lock', 'module_annual_return', FA, "Let one client's GSTR-9 / 9C be filed before its working is reviewed and locked, with a reason, for 2 days; it is recorded and alerted"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({
