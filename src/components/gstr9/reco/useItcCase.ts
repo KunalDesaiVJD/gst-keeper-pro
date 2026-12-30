@@ -29,7 +29,7 @@ export interface UseItcCase {
  * same figures and remarks; elsewhere (Review, the export) what is kept is read only.
  */
 export function useItcCase(auto: boolean): UseItcCase {
-  const { docs, workings, client, financialYear, setOffs, isStaff, locked, saveState, inputsReady } = useWorkspace();
+  const { docs, workings, client, financialYear, setOffs, isStaff, saveState, inputsReady } = useWorkspace();
   const [next3b, setNext3b] = useState<Next3b[] | null>(null);
   const [saved, setSaved] = useState<SavedItcCase | null>(null);
   const [read, setRead] = useState(false);
@@ -77,15 +77,16 @@ export function useItcCase(auto: boolean): UseItcCase {
     else setError({ digest: c.digest, text: r.error });
   }, [client.id]);
 
-  // By itself once for the same figures and remarks; a locked working asks nothing unless a person does.
+  // By itself once for the same figures and remarks, a locked working too: it is
+  // checked after the lock and before the upload, and the answer is advice kept outside the working.
   useEffect(() => {
-    if (!auto || !can || !read || locked || current || working || (saveState !== 'saved' && saveState !== 'idle')) return;
+    if (!auto || !can || !read || current || working || (saveState !== 'saved' && saveState !== 'idle')) return;
     if (asked.has(`${scope}|${itcCase.digest}`)) return;
     let t: ReturnType<typeof setTimeout>;
     const look = () => { if (typing()) { t = setTimeout(look, SETTLE_MS); return; } void run(); };
     t = setTimeout(look, SETTLE_MS);
     return () => clearTimeout(t);
-  }, [auto, can, read, locked, current, working, saveState, scope, itcCase.digest, run]);
+  }, [auto, can, read, current, working, saveState, scope, itcCase.digest, run]);
 
   return {
     itcCase, view, saved: current,

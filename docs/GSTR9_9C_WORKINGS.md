@@ -2309,7 +2309,8 @@ if it needs to be allowed or not".
   to override it with a reason, waits for Kunal's word after the FY 2025-26 filing.
 - **Kept** in `annual_return_ai_tables` (`20261230160000`; staff read, only the function writes) under a fingerprint of the case:
   a changed figure, payment or remark makes it stale and it is prepared again, once, six seconds after the figures stand still
-  while the ITC tab is open. A locked working is read only when asked. Without AI (off, no key, opted out, failed) the same
+  while the ITC tab is open. A locked working is prepared the same way (30 Dec 2026): most
+  returns are uploaded after the lock, and the answer is advice kept outside the working. Without AI (off, no key, opted out, failed) the same
   table stands with the app's logic and checks.
 - Phone: the same hook and verdicts. Exports: staff working papers get paper C2D; a client login's do not.
 - Check: `node scripts/verify-gstr9-itc-case.mjs`; `supabase/tests/full_schema/test_93_annual_ai_tables.sql`.
