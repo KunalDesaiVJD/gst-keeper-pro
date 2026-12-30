@@ -6162,7 +6162,16 @@
   function g9HasCalc(c) { return !!(c && (g9Real(c.table4) || g9Real(c.table6))); }
   // The filed return's summary page carries each table's total only
   // ({camt, iamt, …}); its Table 6 / Table 7 tiles carry the rows.
-  function g9Detail7(o) { return !!(o && typeof o === 'object' && ['rule37', 'rule39', 'rule42', 'rule43', 'sec17', 'revsl_tran1', 'revsl_trans1', 'other'].some((k) => k in o)); }
+  // 0.21.15: never Table 6 (it has a row named `other` too), and a Table 7 that came as totals only with 7J equal to
+  // 6O is whole: nothing was reversed, so the portal leaves rows 7A to 7H out (seen live 30 Dec 2026).
+  function g9Detail7(o) { return !!(o && typeof o === 'object' && !g9Detail6(o)) && (g9Nil7(o) || ['rule37', 'rule39', 'rule42', 'rule43', 'sec17', 'revsl_tran1', 'revsl_trans1', 'other'].some((k) => k in o)); }
+  // An answer worth asking for again: the portal's own failure or the network, never "no records".
+  function g9TryAgain(state) { return /^error: /.test(state || '') && /EXEC|HTTP 5\d\d|network|fetch|timed? ?out/i.test(state); }
+  function g9Nil7(o) {
+    const a = o.tab6o; const b = o.net_itc_aval;
+    return !!a && !!b && typeof a === 'object' && typeof b === 'object'
+      && ['iamt', 'camt', 'samt', 'csamt'].every((h) => Math.abs((Number(a[h]) || 0) - (Number(b[h]) || 0)) < 0.005);
+  }
   function g9Detail6(o) { return !!(o && typeof o === 'object' && ['supp_non_rchrg', 'supp_rchrg_unreg', 'supp_rchrg_reg', 'iog', 'ios', 'isd', 'itc_clmd'].some((k) => k in o)); }
   // Put one answer's tables into `into`: a detailed Table 6 / 7 is never
   // replaced by a total, and a total is kept as table6Total / table7Total.
@@ -6382,7 +6391,8 @@
       for (const [key, names] of plan) {
         let last = null;
         for (const sec of names) {
-          const a = await askSec(sec);
+          let a = await askSec(sec);
+          if (g9TryAgain(a.state)) { await sleep(2000); a = await askSec(sec); }
           last = { sec, state: a.state };
           if (a.state === 'ok') { g9cSecs[key] = a.data; break; }
           if (a.state === 'none') break;
@@ -6492,25 +6502,31 @@
         if (g9Real(calc[key])) { hsnRead[key] = 'ok (system computed)'; continue; }
         if (g9Real(seen.calc[key]) || g9Real(seen.filed[key])) { calc[key] = seen.calc[key] || seen.filed[key]; hsnRead[key] = 'ok (page)'; continue; }
         const u = 'https://return.gst.gov.in/returns2/auth/api/gstr9/getDetails?gstin=' + encodeURIComponent(gstin) + '&ret_period=' + retPeriod + '&sec_name=' + sec;
-        try {
-          const r = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' } });
-          const t = await r.text();
-          let j = null;
-          try { j = JSON.parse(t); } catch (e) { /* HTML */ }
-          if (!j || typeof j !== 'object') { hsnRead[key] = 'error: HTTP ' + r.status + ', not JSON'; continue; }
-          if (j.status === 1 && j.data && typeof j.data === 'object') {
-            const found = g9Tables(j.data)[key];
-            let d = found || j.data;
-            const ks = Object.keys(d);
-            if (ks.length === 1 && /^procRecord/i.test(ks[0]) && d[ks[0]] && typeof d[ks[0]] === 'object') d = d[ks[0]];
-            calc[key] = d;
-            hsnRead[key] = 'ok (getDetails ' + sec + ')';
-            continue;
-          }
-          const code = j.error && (j.error.errorCode || '');
-          const msg = j.error && (j.error.message || '');
-          hsnRead[key] = (/RT-9AS-1002/.test(code) || /no records found/i.test(msg)) ? 'none' : 'error: ' + String(code || msg || 'status ' + j.status).slice(0, 120);
-        } catch (e) { hsnRead[key] = 'error: ' + ((e && e.message) || 'network error'); }
+        // 0.21.15: asked again when the portal answers with its own error (GSTN-EXEC1003 on one pull, the table on
+        // the next, 30 Dec 2026): the save replaces the row, so one bad answer took the HSN summary held away.
+        for (let go = 0; go < 3; go += 1) {
+          if (go) await sleep(2000);
+          try {
+            const r = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' } });
+            const t = await r.text();
+            let j = null;
+            try { j = JSON.parse(t); } catch (e) { /* HTML */ }
+            if (!j || typeof j !== 'object') { hsnRead[key] = 'error: HTTP ' + r.status + ', not JSON'; if (g9TryAgain(hsnRead[key])) continue; break; }
+            if (j.status === 1 && j.data && typeof j.data === 'object') {
+              const found = g9Tables(j.data)[key];
+              let d = found || j.data;
+              const ks = Object.keys(d);
+              if (ks.length === 1 && /^procRecord/i.test(ks[0]) && d[ks[0]] && typeof d[ks[0]] === 'object') d = d[ks[0]];
+              calc[key] = d;
+              hsnRead[key] = 'ok (getDetails ' + sec + ')';
+              break;
+            }
+            const code = j.error && (j.error.errorCode || '');
+            const msg = j.error && (j.error.message || '');
+            hsnRead[key] = (/RT-9AS-1002/.test(code) || /no records found/i.test(msg)) ? 'none' : 'error: ' + String(code || msg || 'status ' + j.status).slice(0, 120);
+          } catch (e) { hsnRead[key] = 'error: ' + ((e && e.message) || 'network error'); }
+          if (!g9TryAgain(hsnRead[key])) break;
+        }
       }
       calc._hsnRead = Object.assign(hsnRead, { _ext: EXT_VERSION, _at: new Date().toISOString() });
     }

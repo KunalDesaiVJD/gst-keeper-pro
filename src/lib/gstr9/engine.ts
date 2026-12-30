@@ -2222,7 +2222,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
         key, step, label, a, b, diff,
         direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
         hasTaxable, hasTax, informational: false, requiresReason: needs,
-        justification: jb, stale: autoOffset ? false : staleB,
+        // The figures moving matters only while a reason is needed: a difference back within tolerance asks nothing.
+        justification: jb, stale: autoOffset ? false : needs && staleB,
         open,
         ...(optional ? { optional } : {}),
         ...(blanksB && differs(residual) ? { blanks: blanksB } : {}),
@@ -2260,7 +2261,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       key, step, label, a, b, diff,
       direction: opts.direction, aLabel: opts.aLabel, bLabel: opts.bLabel,
       hasTaxable, hasTax, informational, requiresReason,
-      justification: j, stale: hasText && stale,
+      justification: j, stale: requiresReason && hasText && stale,
       ...(opts.explained ? { explained: opts.explained } : {}),
       ...(remarkMissing ? { remarkMissing } : {}),
       ...(remarkDiffers ? { remarkDiffers } : {}),
@@ -3079,6 +3080,14 @@ export function untiedReason(d: DiffLine): string {
 
 export type DiffStatusKind = 'recheck' | 'open' | 'justified' | 'matched' | 'info' | 'within';
 
+/** The reason was given for a figure more than the tolerance away from the difference as it is now. */
+function movedSince(d: DiffLine, tolerance: number): boolean {
+  const at = d.justification?.diffAt;
+  if (!at) return false;
+  const by = subV(d.diff, { ...val(), ...at });
+  return Math.max(d.hasTax ? maxAbs(by) : 0, d.hasTaxable ? Math.abs(by.t) : 0) > tolerance + 1e-9;
+}
+
 /** The one definition of a difference line's status, shared by the screen and the exports. */
 export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKind; label: string } {
   const text = d.justification?.text?.trim() ?? '';
@@ -3117,7 +3126,8 @@ export function diffStatus(d: DiffLine, tolerance: number): { kind: DiffStatusKi
   }
   if (d.open && d.remarkDiffers && !d.stale) return { kind: 'open', label: `${d.remarkDiffers} differ` };
   if (d.open) return { kind: 'open', label: d.remarkMissing && text ? `${d.remarkMissing} reasons needed` : 'Reason needed' };
-  if (text) return { kind: 'justified', label: 'Justified' };
+  // A reason whose difference has since come back within tolerance (a pull, an edit) explains nothing any more.
+  if (text && !(d.requiresReason === false && !d.informational && mag <= tolerance + 1e-9 && movedSince(d, tolerance))) return { kind: 'justified', label: 'Justified' };
   if (d.explained && !d.informational) return { kind: 'justified', label: d.key === 'itc.t13' ? 'Explained by the ITC reason' : 'Explained by 12B' };
   if (mag < 0.005) return { kind: 'matched', label: 'Matched' };
   if (d.informational) return { kind: 'info', label: 'For information' };

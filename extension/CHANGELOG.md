@@ -2,6 +2,12 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-30 — 0.21.15: a filed GSTR-9 with no ITC reversed brings its Table 7 (v0.21.15)
+
+- **`gstr9_pull`: Table 7 of a return with nothing reversed** comes as totals only (6O and 7J, no rows 7A to 7H). It was not recognised, and Table 6, which has a row named `other` too, was saved as Table 7; GSTR-9C 12E / 14S then said "Table 7 did not come back" on every pull. The pull no longer waits for Table 7's tile on such a return. The app reads the rows saved before from the answers kept with them.
+- **A section the portal answers with its own error** (`GSTN-EXEC1003`, a 5xx, the network) is asked again: once for Tables 4, 5, 9, 10 and 14, twice for the HSN summary (Tables 17 and 18), which one bad answer took off the saved row.
+- Tests: `33-gstr9-filed-table7`; `17-actor-headers` expects 0.21.15.
+
 ## 2026-12-29 — 0.21.14: the vendor lookup reads the filing table behind its Financial Year dropdown (v0.21.14)
 
 - **`gstin_search`: Show Filing Table opens a Financial Year dropdown with its own SEARCH** (the portal's manual), so no filing table was ever captured. Each FY of the job is now chosen, that SEARCH pressed, and the answer read from the page's own JSON, else from the tables on the page (one a return type, named by its heading; a table with a Return Type column as before). A page that shows its table at once is read as before. **Not confirmed live.**

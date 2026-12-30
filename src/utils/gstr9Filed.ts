@@ -12,6 +12,7 @@
 //
 // Rows can come as a single object or a list; amounts may be strings.
 
+import { filedTable7, isNilTable7, isTable6 } from '@/lib/gstr9/filedTable7';
 import { ZERO, add, t7, tax, type T7Other, type Tax } from '@/utils/builderItcReversal';
 
 type Row = Record<string, unknown>;
@@ -70,9 +71,10 @@ const isAmount = (o: Row | null) => !!o && ['iamt', 'camt', 'samt', 'csamt'].som
  */
 export function parseFiledGstr9(data: unknown): FiledGstr9Itc {
   const raw6 = findTable(data, 'table6');
-  const raw7 = findTable(data, 'table7');
+  const saved7 = findTable(data, 'table7');
+  const raw7 = isTable6(saved7) ? filedTable7(data, saved7) : saved7;
   const detail6 = !!raw6 && DETAIL6.some((k) => k in raw6);
-  const detail7 = !!raw7 && DETAIL7.some((k) => k in raw7);
+  const detail7 = !!raw7 && (DETAIL7.some((k) => k in raw7) || isNilTable7(raw7));
   const total6 = detail6 ? null : (isAmount(raw6) ? raw6 : findTable(data, 'table6Total'));
   const total7 = isAmount(raw7) && !detail7 ? raw7 : findTable(data, 'table7Total');
   const t6 = detail6 ? raw6 : null;
