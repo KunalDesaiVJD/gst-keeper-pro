@@ -12,7 +12,7 @@ const load = async (rel) => {
   const out = buildSync({ entryPoints: [path.join(root, rel)], bundle: true, format: 'esm', platform: 'node', write: false, alias: { '@supabase/supabase-js': 'node:util' } });
   return import('data:text/javascript;base64,' + Buffer.from(out.outputFiles[0].text).toString('base64'));
 };
-const [E, D, C, L, F] = await Promise.all(['src/lib/gstr9/engine.ts', 'src/lib/gstr9/defaults.ts', 'src/lib/gstr9/itcCase.ts', 'supabase/functions/_shared/itcLaw.ts', 'supabase/functions/gst-assistant/diffTable.ts'].map(load));
+const [E, D, C, L, F, LD, LK, FI] = await Promise.all(['src/lib/gstr9/engine.ts', 'src/lib/gstr9/defaults.ts', 'src/lib/gstr9/itcCase.ts', 'supabase/functions/_shared/itcLaw.ts', 'supabase/functions/gst-assistant/diffTable.ts', 'src/lib/gstr9/itcLeads.ts', 'src/lib/gstr9/linkedReasons.ts', 'src/lib/assistant/fill.ts'].map(load));
 
 let failed = 0;
 const is = (label, got, want) => {
@@ -43,7 +43,7 @@ const reason = (d, disposition, text) => {
 };
 const run = (d, o = {}) => {
   const w = E.computeWorkings(d, { ...ctx, setOffs: (o.setOffs ?? []).map((s) => ({ side: s.side, method: s.method, tax: s.tax })) });
-  return C.buildItcCase({ docs: d, workings: w, setOffs: o.setOffs ?? [], next3b: o.next3b ?? [], financialYear: '2025-26' });
+  return C.buildItcCase({ docs: d, workings: w, setOffs: o.setOffs ?? [], next3b: o.next3b ?? [], leadDocs: o.leadDocs, financialYear: '2025-26' });
 };
 const floor = (c, id = 'dti.year') => { const r = c.remarks.find((x) => x.id === id); return r ? r.floor?.verdict ?? null : 'absent'; };
 const drc = (tax) => ({ id: '1', side: 'input', method: 'drc03', reference: 'AD240826000000X', docDate: '2026-08-29', tax, deletedAt: null });
@@ -146,6 +146,62 @@ is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
   is('every law id of a row is in the list', run(make(T(50000, -20000))).rows.flatMap((r) => r.law).every((id) => !!L.lawById(id)), true);
   is('ids are unique and each has a source', new Set(L.ITC_LAW.map((l) => l.id)).size === L.ITC_LAW.length && L.ITC_LAW.every((l) => /^https:\/\//.test(l.url)), true);
   is('amounts read out of words', L.amountsIn('Table 13, Rule 42, FY 2025-26, 30 November 2026, 12 months: ₹1,234.50 and 500'), [1234.5, 500]);
+}
+// 8. Where a difference comes from (§52): the same amount elsewhere, a pointer only.
+{
+  const fy = '2025-26';
+  const bill = (o = {}) => ({ src: 'books', period: '05/2025', number: 'A/12', supplier: 'Alpha Traders', date: '2025-05-10', tax: T(0, 4500), ...o });
+  const L1 = (gap, { month = 'may', months = [], docs = [], portal = {} } = {}) => LD.leadsFor({ month, gap }, months, docs, portal, fy);
+  const has = (l, ...w) => l.some((x) => w.every((y) => x.includes(y)));
+  is('the month that evens it out is named', has(L1(T(0, -4500), { months: [{ month: 'may', gap: T(0, -4500) }, { month: 'aug', gap: T(0, 4500) }] }), 'August 2025', 'evens out'), true);
+  is('the same way round in another month is not an offset', L1(T(0, 4500), { months: [{ month: 'aug', gap: T(0, 4500) }] }).length, 0);
+  is('the year is found in its one month', has(L1(T(700), { month: null, months: [{ month: 'jun', gap: T(700) }, { month: 'jul', gap: T(20) }] }), 'June 2025'), true);
+  is('the bill is named with where it is', has(L1(T(0, -4500), { docs: [bill()] }), 'A/12', 'Alpha Traders', 'not in that month'), true);
+  is('a bill with IGST too is not the cause of a CGST and SGST gap', L1(T(0, -4500), { docs: [bill({ tax: T(90, 4500) })] }).length, 0);
+  is('the same bill in two places is one bill', L1(T(0, -4500), { docs: [bill(), bill({ src: '2b', period: '07/2025' })] }).length, 1);
+  const many = (f) => Array.from({ length: 6 }, (_, k) => bill({ number: `N${k}`, supplier: f(k) }));
+  is('a monthly bill of one supplier is said to be one', has(L1(T(0, -4500), { docs: many(() => 'Alpha Traders') }), 'again and again'), true);
+  is('an amount many suppliers share says nothing', L1(T(0, -4500), { docs: many((k) => `Supplier ${k}`) }).length, 0);
+  is('a credit note added in place of taken off', has(L1(T(0, 9000), { docs: [bill({ src: '2b', note: 'credit', tax: T(0, -4500) })] }), 'twice the tax', 'credit note'), true);
+  is('an invoice at half the gap is not offered', L1(T(0, 9000), { docs: [bill()] }).length, 0);
+  is('the wrong tax head', has(L1(T(9000, -4500)), 'wrong head'), true);
+  is('two causes in one month are looked for apart', L1(T(700, -4500), { docs: [bill(), bill({ number: 'B/7', tax: T(700, 0) })] }).length, 2);
+  is('a row of the GSTR-3B', has(L1(T(0, -4500), { portal: { may: { itc4b2: T(0, 4500) } } }), 'Table 4(B)(2)', 'May 2025'), true);
+  is('paise and nil say nothing', [L1(T(0.4)).length, L1(T(5), { docs: [bill({ tax: T(5, 0) })] }).length], [0, 0]);
+
+  const doc = bill({ period: '04/2025', tax: T(-0, 0) }); doc.tax = T(50000);
+  const d = () => reason(make(T(50000)), 'drc03', 'Excess IGST of 50,000 paid through DRC-03 with interest');
+  const c = run(d(), { leadDocs: [doc] });
+  is('a lead reaches the remark, and the verdict floor stays', [has(c.remarks.find((r) => r.id === 'dti.year').leads, 'A/12'), floor(c)], [true, 'needs_proof']);
+  is('a lead changes no amount', c.rows.map((r) => r.value), run(d()).rows.map((r) => r.value));
+  const parsed = F.parseCaseRequest({ clientId: '00000000-0000-4000-8000-000000000001', case: JSON.parse(JSON.stringify(C.caseBody(c))) });
+  is('leads are in the fingerprint of both sides', [parsed.digest === c.digest, c.digest !== run(d()).digest], [true, true]);
+  is('the assistant is shown the lead', F.caseUserText(parsed).includes('Alpha Traders'), true);
+}
+// 9. Last year's ITC has its own last date, and the 3Bs to pull next are named.
+{
+  const late = (m) => {
+    const x = make(T()); x.portal.months[m].itc4aTotal = T(8000); x.portal.months[m].itcExclRcm = T(8000); x.portal.monthMeta[m] = { source: 'extension', status: 'Filed' };
+    const l = E.computeWorkings(x, ctx).diffs.find((q) => q.key === `dti.${m}`);
+    x.justifications.lines[`dti.${m}`] = { text: 'ITC of FY 2024-25 claimed in this month, IGST 8,000', disposition: 'prev6a1', diffAt: l.diff, by: 'T', at: '2026-12-30T00:00:00Z' };
+    return run(x).remarks.find((r) => r.id === `dti.${m}`)?.floor?.why ?? '';
+  };
+  is('last year\'s ITC in December is past its date', late('dec').includes('30 November 2025'), true);
+  is('last year\'s ITC in May is not', late('may').includes('30 November 2025'), false);
+  const t13 = (o) => run(reason(make(T(-30000), T(30000)), 't13', 'ITC not claimed in the year, claimed in the GSTR-3B of May 2026'), o).toPull;
+  is('the 3B named in the remark is asked for', /May 2026/.test(t13() ?? '') && !/June 2026/.test(t13() ?? ''), true);
+  is('nothing to pull once it is read', t13({ next3b: [g3b('05/2026', T(90000))] }), null);
+  is('nothing to pull without Table 12 or 13', run(make(T(50000))).toPull, null);
+}
+// 10. The same thing is not said twice, and a GSTR-9C remark is a person's.
+{
+  const c = run(reason(make(T(50000)), 'drc03', 'Excess IGST of 50,000 paid through DRC-03 with interest'));
+  const r = c.remarks.find((x) => x.id === 'dti.year');
+  const ans = (why) => C.itcCaseView(c, { summary: '', blocks: [], columns: [], order: [], rows: [], remarks: c.remarks.map((x) => ({ id: x.id, verdict: x.floor?.verdict ?? 'allowed', why, need: '', ready: '', law: [] })) }).verdicts.find((v) => v.remark.id === 'dti.year').why;
+  is('a repeat of the app\'s check is dropped', ans(r.floor.why), r.floor.why);
+  is('what is new is kept', ans('Alpha bill looks duplicated.'), `${r.floor.why} Alpha bill looks duplicated.`);
+  is('GSTR-9C lines are a person\'s', ['gstr9c.t12F', 'itc.books', 'dti.year', 'purchases.dt'].map(LK.isGstr9cLine), [true, false, false, false]);
+  is('the mark the assistant never fills', FI.PERSON_ONLY, { 'data-person-only': 'true' });
 }
 console.log(failed ? `\n${failed} failed` : '\nAll checks passed');
 process.exit(failed ? 1 : 0);

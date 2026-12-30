@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { totalTax } from '@/lib/gstr9/engine';
 import { GSTR9C_LINKED_REASONS, reasonsDiffer, type Gstr9cReasonField } from '@/lib/gstr9/linkedReasons';
+import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { fmtMoney } from '../grid/money';
 import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
 import { JustifyControl, useDiffLine } from '../ui';
@@ -98,6 +99,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
         </div>
       ) : autoOnly && !value.trim() ? null : (
         <Textarea
+          {...PERSON_ONLY}
           id={id}
           value={value}
           rows={2}

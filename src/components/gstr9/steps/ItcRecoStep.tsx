@@ -4,7 +4,7 @@ import React from 'react';
 import { itcBuilderReversal } from '../gstr9form/sourceTargets';
 import Table14Card from '../reco/Table14Card';
 import { Table6Entries, Table8Entries } from '../gstr9form/ItcEntries';
-import { RotateCcw } from 'lucide-react';
+import { ChevronUp, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
@@ -131,7 +131,7 @@ const toFigRow = (r: WorkingLine): FigRow => {
 /** The ITC working (about 25 lines) fills the screen below the tabs and scrolls inside itself, header pinned. */
 const WORKING_MAX_HEIGHT = 'max(360px, calc(100vh - 300px))';
 
-const WorkingCard: React.FC = () => {
+const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
   const { docs, workings } = useWorkspace();
   const goTo = useGoToStep();
   const I = workings.itc;
@@ -268,6 +268,7 @@ const WorkingCard: React.FC = () => {
       title="Full working, row by row"
       description="Every row of GSTR-9 Tables 6 and 7, and the comparison with the books."
       excelRef="GSTR 9-INPUT B7:H28"
+      actions={<Button type="button" size="sm" variant="outline" onClick={onHide}><ChevronUp className="mr-1 h-3.5 w-3.5" />Hide full working</Button>}
     >
       <FigureTable
         label="GSTR 9-INPUT: ITC working for GSTR-9"
@@ -758,8 +759,7 @@ const ItcRecoStep: React.FC = () => {
           )}
         </StepTabsList>
         <TabsContent value="working" className="mt-0 space-y-3">
-          <ItcPlainCard fullOpen={full.open} onToggleFull={full.toggle} />
-          {full.open && <WorkingCard />}
+          <ItcPlainCard fullOpen={full.open} onToggleFull={full.toggle} full={<WorkingCard onHide={full.toggle} />} />
           <ItcAnswerCard />
           <T6A1Card />
           <Table6Entries />

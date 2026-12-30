@@ -1272,9 +1272,9 @@ function itcCasePaper(c: Ctx, k: NonNullable<WorkingPapersInput['itcCase']>): Wo
   if (k.verdicts.length) {
     p.h2('CAN EACH REMARK BE ALLOWED');
     const span = heads.length;
-    const v = p.table([['LINE AND REMARK', wide('VERDICT', span), '', 'WHY, AND WHAT IS NEEDED', 'LAW']], { keyCols: 1 });
+    const v = p.table([['LINE AND REMARK', wide('VERDICT', span), '', 'WHY, WHERE THE AMOUNT IS FOUND, AND WHAT IS NEEDED']], { keyCols: 1 });
     k.verdicts.forEach((x) => v.data(`${x.remark.label}: ${x.remark.text || 'no remark'}`, wide(x.verdict ? VERDICT_LABEL[x.verdict] : 'Not read by AI', span), '',
-      [x.why, x.need ? `Needed: ${x.need}` : ''].filter(Boolean).join(' '), cites(x.law)));
+      [x.why, x.remark.leads.length ? `Same amount found: ${x.remark.leads.join(' ')}` : '', x.need ? `Needed: ${x.need}` : ''].filter(Boolean).join(' ')));
   }
   return paper(c, {
     ref: 'C2D', title: 'ITC table with logic, law and verdict on remarks', sheet: 'C2D ITC LOGIC', phase: 'reconcile', master: '—',

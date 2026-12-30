@@ -18,7 +18,7 @@ type Tax = Record<Head, number>;
 const HEADS: Head[] = ['i', 'c', 's', 'x'];
 
 export interface CaseRowIn { id: string; block: string; section: string; label: string; value: Tax; logic: string; law: string[] }
-export interface CaseRemarkIn { id: string; label: string; text: string; reason: string; diff: Tax; side: string; floor: { verdict: string; why: string } | null }
+export interface CaseRemarkIn { id: string; label: string; text: string; reason: string; diff: Tax; side: string; leads: string[]; floor: { verdict: string; why: string } | null }
 export interface CaseRequest {
   clientId: string; financialYear: string; digest: string;
   rows: CaseRowIn[]; blocks: Array<{ id: string; title: string }>; facts: Array<{ id: string; text: string }>; remarks: CaseRemarkIn[];
@@ -58,7 +58,7 @@ export function parseCaseRequest(body: Record<string, unknown>): CaseRequest | {
     facts: arr(c.facts, 20).map(obj).map((f) => ({ id: str(f.id, 20), text: str(f.text, 1500) })).filter((f) => f.text),
     remarks: arr(c.remarks, 30).map(obj).filter((r) => ID_RE.test(str(r.id, 60))).map((r) => {
       const f = obj(r.floor);
-      return { id: str(r.id, 60), label: str(r.label, 200), text: str(r.text, 1500), reason: str(r.reason, 1000), diff: tax(r.diff), side: str(r.side, 400), floor: r.floor ? { verdict: str(f.verdict, 20), why: str(f.why, 700) } : null };
+      return { id: str(r.id, 60), label: str(r.label, 200), text: str(r.text, 1500), reason: str(r.reason, 1000), diff: tax(r.diff), side: str(r.side, 400), leads: arr(r.leads, 4).map((x) => str(x, 900)).filter(Boolean), floor: r.floor ? { verdict: str(f.verdict, 20), why: str(f.why, 700) } : null };
     }),
   };
 }
@@ -71,7 +71,7 @@ export const RECORD_CASE_TOOL: Tool = {
   input_schema: {
     type: 'object',
     properties: {
-      summary: { type: 'string', description: 'Two or three plain sentences: what differs for this client, why, and what must be done before filing.' },
+      summary: { type: 'string', description: 'Two to four plain sentences: what differs for this client, the bills or months it comes from where the leads show them, and what must be done before filing, the largest tax at risk first.' },
       blocks: { type: 'array', items: { type: 'string' }, description: 'Ids of the extra blocks this case needs; empty when none helps.' },
       columns: { type: 'array', items: { type: 'string', enum: [...COLUMNS] }, description: 'Extra columns this case needs: total (all heads added), where (the GSTR-9 table).' },
       order: { type: 'array', items: { type: 'string' }, description: 'Ids of the rows of section outcome, the most important first.' },
@@ -115,12 +115,17 @@ The verdict on each remark
 - not_allowed: the law does not permit it, or the facts contradict it, or there is no reason.
 - checked, where present, is what the app has already found. Your verdict may be stricter than it, never softer.
 - side says in words which way the difference runs. Go by it, never by the sign of diff. The app has already checked that each reason fits its side: when it does not, checked says so. Never refuse a reason for its side when checked does not. ITC claimed less than the books may be given up as lapsed or claimed next year; ITC claimed more is reversed or paid back.
+- leads are places where the app found the same amount: another month, a bill, a row of the GSTR-3B. Think about them first, because they usually show the real cause. Test each against side, the remark and the reason picked: does this bill or month explain a difference that runs this way? Where one does, name the bill and its supplier, or the month, in why, need and ready. Where the remark tells a different story, say so plainly and say which record settles it. An equal amount can be a coincidence, so a lead alone never makes a remark allowed, and never write in ready, as a fact, something only a lead suggests: say what to check in need.
+- Where several remarks belong together, such as two months that even out, or a month whose bill explains the year, judge them as one story and do not ask for the same proof twice.
+- ITC of last year has its own last date, given in the facts. Never apply this year's last date to it.
+- The reader already sees checked. In why, add only what it does not say; do not repeat it.
 - A head within ₹1 is rounding. Never raise it, and never let it change a verdict.
 - A reason the law permits but whose remark lacks the invoice, the month or the cause is needs_proof, not not_allowed.
 - Compare every amount written in the remark with <rows> and <facts>, last year's ITC included. Where one does not match, say which, and what the working holds.
 - Judge the remark, the reason picked and the facts together. A remark that says a payment was made proves nothing by itself: the payment must be in the facts. A claim or reversal in next year's GSTR-3B is proved only by that GSTR-3B in the facts, and even then the GSTR-3B shows a total, not which year's ITC it was: say so when it matters.
 - ITC that lapses needs no payment, so a clear remark that it was not claimed in time can be allowed. ITC claimed above the books can never lapse: it is reversed or paid back.
-- need says exactly what to do next, in one sentence. ready is the remark as it should read, using only the facts and figures given. Write [ARN], [date] or [month] where a detail is missing. Never write in ready that something was done when the facts do not show it.
+- need says exactly what to do next, in one sentence. ready is the remark as it should read, using only the facts and figures given. Write [ARN], [date] or [month] where a detail is missing. Never write in ready that something was done when the facts do not show it. ready is for the GSTR-9 working only, and a person edits it before it is used.
+- In why, need and ready name no section, rule or circular: the reader wants the facts. Law goes in the law field of the rows.
 
 The law
 - Cite only from <law>, by id, and only where it supports the point. When nothing in the list supports it, leave law empty. Never name a section, rule, notification, circular or judgment that is not in the list or in the data. The list is current; do not add law from memory.
@@ -152,9 +157,9 @@ export function validateCase(input: unknown, r: CaseRequest): CaseAnswer | { err
   const o = obj(input);
   const amounts: number[] = [];
   r.rows.forEach((x) => { HEADS.forEach((h) => amounts.push(x.value[h])); amounts.push(HEADS.reduce((a, h) => a + x.value[h], 0), x.value.c + x.value.s); });
-  r.remarks.forEach((x) => { HEADS.forEach((h) => amounts.push(x.diff[h])); amounts.push(...amountsIn(x.text), ...amountsIn(x.reason), ...amountsIn(x.floor?.why ?? '')); });
+  r.remarks.forEach((x) => { HEADS.forEach((h) => amounts.push(x.diff[h])); amounts.push(...amountsIn(x.text), ...amountsIn(x.reason), ...x.leads.flatMap(amountsIn), ...amountsIn(x.floor?.why ?? '')); });
   r.facts.forEach((f) => amounts.push(...amountsIn(f.text)));
-  const given = [...r.rows.map((x) => `${x.label} ${x.logic}`), ...r.facts.map((f) => f.text), ...r.remarks.map((x) => `${x.text} ${x.reason} ${x.floor?.why ?? ''}`)].join(' ');
+  const given = [...r.rows.map((x) => `${x.label} ${x.logic}`), ...r.facts.map((f) => f.text), ...r.remarks.map((x) => `${x.text} ${x.reason} ${x.leads.join(' ')} ${x.floor?.why ?? ''}`)].join(' ');
   const problems: string[] = [];
   const say = (v: unknown, n: number, what: string): string => {
     const t = plain(str(v, n));
