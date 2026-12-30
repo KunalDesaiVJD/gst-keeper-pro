@@ -694,7 +694,9 @@ export const ASSISTANT_SCREENS: AssistantScreen[] = [
    "All clients",
    "Retry",
    "Load older changes",
-   "Excel"
+   "Excel",
+   "Open Payables",
+   "Open Review"
   ],
   "sections": []
  },

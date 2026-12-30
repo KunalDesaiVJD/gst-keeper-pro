@@ -225,18 +225,31 @@ export async function saveDoc<K extends DocKey>(
   forceHistory = false,
   action?: string,
   role?: string,
+  /** Only these parts of the sheet: a signed-off working, where HSN and reasons alone stay open (afterSignoff.ts). */
+  parts?: string[],
 ): Promise<number> {
-  const { data: version, error } = await supabase.rpc('save_annual_return_doc', {
-    p_client_id: clientId,
-    p_financial_year: financialYear,
-    p_doc_key: key,
-    p_data: data as unknown as Json,
-    p_expected_version: expectedVersion,
-    p_updated_by: updatedBy,
-    p_force_history: forceHistory,
-    p_action: action,
-    p_role: role,
-  });
+  const { data: version, error } = parts
+    ? await supabase.rpc('save_annual_return_doc_part', {
+      p_client_id: clientId,
+      p_financial_year: financialYear,
+      p_doc_key: key,
+      p_keys: parts,
+      p_data: data as unknown as Json,
+      p_expected_version: expectedVersion,
+      p_updated_by: updatedBy,
+      p_action: action,
+    })
+    : await supabase.rpc('save_annual_return_doc', {
+      p_client_id: clientId,
+      p_financial_year: financialYear,
+      p_doc_key: key,
+      p_data: data as unknown as Json,
+      p_expected_version: expectedVersion,
+      p_updated_by: updatedBy,
+      p_force_history: forceHistory,
+      p_action: action,
+      p_role: role,
+    });
   if (error) {
     if (error.message?.includes('ANNUAL_RETURN_VERSION_CONFLICT')) throw new DocConflictError(key);
     if (error.message?.includes('ANNUAL_RETURN_SOURCE_LOCKED')) throw new SourceLockedError(key, /needs the duty (.+?) \(/.exec(error.message)?.[1]);
@@ -495,6 +508,29 @@ export async function loadFullChangeLog(clientId: string, financialYear: string)
       .select(LOG_COLUMNS)
       .eq('client_id', clientId)
       .eq('financial_year', financialYear)
+      .gt('id', afterId)
+      .order('id', { ascending: true })
+      .limit(1000);
+    if (error) throw error;
+    const page = (data || []).map((r) => toChangeLogEntry(r as Parameters<typeof toChangeLogEntry>[0]));
+    out.push(...page);
+    if (page.length < 1000) return out;
+    afterId = page[page.length - 1].id;
+  }
+}
+
+/** HSN, reason and set-off entries of the log after a moment (afterSignoff.ts): what was changed since the sign-off. */
+export async function loadSignedEditLog(clientId: string, financialYear: string, since: string): Promise<ChangeLogEntry[]> {
+  const out: ChangeLogEntry[] = [];
+  let afterId = 0;
+  for (;;) {
+    const { data, error } = await supabase
+      .from('annual_return_change_log')
+      .select(LOG_COLUMNS)
+      .eq('client_id', clientId)
+      .eq('financial_year', financialYear)
+      .gt('changed_at', since)
+      .in('doc_key', ['gstr9', 'gstr9c', 'justifications', 'payables'])
       .gt('id', afterId)
       .order('id', { ascending: true })
       .limit(1000);

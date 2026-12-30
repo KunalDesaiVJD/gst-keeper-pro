@@ -2337,7 +2337,7 @@ no AI suggested remarks would go".
 - **Still to do** names the next FY's GSTR-3Bs to pull where Table 12 or 13 rests on them (`ItcCase.toPull`).
 - **Replace remark** (`src/components/gstr9/reco/RemarkReplace.tsx`, desktop and phone): opens with the ready remark, with the
   reason to pick where the line asks one; [blanks] must be filled; a split keeps its parts. The save is the line's own `justify`,
-  and it is hidden wherever the working is read only.
+  and it is hidden wherever the reasons cannot be edited (§53).
 - **No law under a remark**, on screen, phone or paper C2D. The rows of the table keep their law.
 - **Full working** opens right under the table and is brought into view; it used to open below the remarks, out of sight, so the
   button looked dead.
@@ -2345,3 +2345,27 @@ no AI suggested remarks would go".
   Assistant neither words a 9C remark nor fills one (`PERSON_ONLY` in `src/lib/assistant/fill.ts`, on every 9C reason box;
   `isGstr9cLine`). The app's own fixed texts (12B of §32, the carpet area in Table 13) are the working's rules, not AI, and stay.
 - Check: `node scripts/verify-gstr9-itc-case.mjs` (parts 8 to 10).
+
+## 53. HSN, reasons and DRC-03 after the sign-off (Kunal, 30 Dec 2026)
+
+Kunal: "after pulling GSTR-09, GST manager or firm admin can add HSN, reasons to write/edit & DRC-03 to be removed & add."
+The filed GSTR-9 is pulled only once a working is locked, and a locked working refused every save.
+
+- **Three duties, three things, whatever the stage (prepared, verified, returned to someone else, locked):**
+  `edit_annual_hsn_signed` (GSTR-9 Tables 17 and 18), `edit_annual_reasons_signed` (every difference's reason and the
+  GSTR-9C reasons tables 6, 8, 10, 13, 15) and `remove_annual_setoff_locked` (take a DRC-03 or GSTR-3B set-off off after
+  the lock). Ticked for the Firm Admin and the GST Manager. Recording a set-off stays open to all staff, as before.
+- **Nothing else opens, and the sign-offs stand.** The app saves only those parts (`save_annual_return_doc_part`), and both
+  save triggers let a save through only when no other part of the sheet differs (`annual_return_signed_part_ok`,
+  `20261231100000`; the same list is `SIGNED_PARTS` in `src/lib/gstr9/afterSignoff.ts`). A reason whose effect is applied to
+  Tables 10 to 13 cannot be cleared, nor an effect applied or undone. "Yes" on the Table 13 question fills a figure, so it waits
+  for an unlock; "No" with a remark does not. A pull never fills Table 17 / 18 by itself on a signed working: Replace does.
+- **It shows.** `SignedEditsBanner` (desktop) and the working's home (phone) say what was changed since the sign-off, who
+  changed it last, and what is open now: differences without a reason, Table 17 not tying, and payables not set off
+  (a removed DRC-03 opens its payable at once). Read from the revision log, which also keeps the old and new figures.
+- **HSN after filing.** A filed GSTR-9 cannot be revised. The HSN lines changed on or after the filing date the portal gave
+  are listed then and now, by HSN and rate. If the working was locked that same day, from the lock. This compares with the
+  working as it stood, not with the filed Table 17 itself, which the filed-return pull does not read.
+- On the phone reasons are edited as on the desktop; HSN and set-offs are read there and changed on the desktop, as before.
+
+Checks: `node scripts/verify-after-signoff.mjs`, `supabase/tests/full_schema/test_94_annual_after_pull_edits.sql`.

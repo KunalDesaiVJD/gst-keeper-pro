@@ -19,7 +19,8 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
  * then save as a grid edit does.
  */
 export const HsnExcelActions: React.FC<{ table: HsnTable }> = ({ table }) => {
-  const { client, financialYear, docs, update, readOnly, reviewBlock, workings, userName } = useWorkspace();
+  const { client, financialYear, docs, update, canEditHsn, reviewBlock, workings, userName } = useWorkspace();
+  const readOnly = !canEditHsn;
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState<'template' | 'import' | null>(null);
   const [result, setResult] = useState<(HsnImportResult & { fileName: string }) | null>(null);

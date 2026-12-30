@@ -175,11 +175,11 @@ const reasonOf = (w: Workings) => w.carpet ? rule4243Reason({
 
 /** "Add the Rule 42/43 reason" for a reasons table: appends the working's lines not already there. */
 const Rule4243ReasonButton: React.FC<{ field: 't13Reasons' | 't15Reasons' }> = ({ field }) => {
-  const { workings, docs, update, readOnly } = useWorkspace();
+  const { workings, docs, update, canEditReasons } = useWorkspace();
   const r = useMemo(() => reasonOf(workings), [workings]);
   const cur = docs.gstr9c[field] ?? '';
   const missing = r.lines.filter((l) => !cur.includes(l));
-  if (readOnly || !missing.length) return null;
+  if (!canEditReasons || !missing.length) return null;
   return (
     <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs"
       title={missing.join('\n')}

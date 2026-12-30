@@ -18,7 +18,7 @@ import { useWorkspace } from '../WorkspaceContext';
  * save as the line's own box. GSTR-9 lines only: a GSTR-9C remark is a person's and is typed on its own table.
  */
 export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> = ({ verdict: v, phone }) => {
-  const { workings: w, justify, readOnly } = useWorkspace();
+  const { workings: w, justify, canEditReasons } = useWorkspace();
   const { read } = useRemarkEffects();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState('');
@@ -28,7 +28,7 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> 
   const d = w.diffs.find((x) => x.key === v.remark.id);
   const saved = d?.justification?.text?.trim() ?? '';
   const ready = v.ready && v.ready !== saved ? v.ready : '';
-  const canWrite = !!d && !readOnly && !d.mustTie && !isGstr9cLine(d.key);
+  const canWrite = !!d && canEditReasons && !d.mustTie && !isGstr9cLine(d.key);
   const small = phone ? 'h-11 rounded-xl text-[15px]' : 'h-7 text-xs';
 
   if (!open || !d || !canWrite) {

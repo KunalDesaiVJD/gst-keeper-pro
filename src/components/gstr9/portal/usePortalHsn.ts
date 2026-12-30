@@ -16,7 +16,7 @@ const TABLE_NO: Record<HsnKey, string> = { t17: '17', t18: '18' };
  * saves of the working, so every figure is in the change log as any edit is.
  */
 export function usePortalHsn() {
-  const { docs, update, readOnly } = useWorkspace();
+  const { docs, update, readOnly, canEditHsn } = useWorkspace();
   const docsRef = useRef(docs);
   useEffect(() => { docsRef.current = docs; }, [docs]);
 
@@ -38,6 +38,7 @@ export function usePortalHsn() {
   /** After a pull lands (or the page finds a pull newer than the table): fill what may be filled; say what was left. */
   const fromPull = useCallback(
     (row: AsFiledReturn | null, opts: { quiet?: boolean } = {}) => {
+      // Never by itself on a signed-off working, even for a holder of Edit HSN after sign-off: there only Replace writes.
       if (!row || readOnly) return;
       const g9 = docsRef.current.gstr9;
       const fill: Array<{ key: HsnKey; read: PortalHsnRead }> = [];
@@ -68,13 +69,13 @@ export function usePortalHsn() {
 
   const replace = useCallback(
     (row: AsFiledReturn, key: HsnKey) => {
-      if (readOnly) return;
+      if (!canEditHsn) return;
       const read = readPortalHsn(row.summary, key, newId);
       if (!read.read) return;
       write([{ key, read }], row.updatedAt, `Replaced Table ${TABLE_NO[key]} with the portal's HSN summary`);
       toast.success(`Table ${TABLE_NO[key]}: ${read.rows.length} row${read.rows.length === 1 ? '' : 's'} from the portal.`);
     },
-    [readOnly, write],
+    [canEditHsn, write],
   );
 
   return { fromPull, replace };
