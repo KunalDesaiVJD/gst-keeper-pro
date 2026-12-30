@@ -1136,6 +1136,9 @@ const API = {
       clearTimeout(timer);
     }
   },
+  // 0.21.16: annualguard.js asks how far a GSTR-9 / 9C working is before the portal's file button works.
+  annualFilingLockState: (gstin, fy) => rpc('annual_filing_lock_state', { p_gstin: gstin, p_fy: fy }),
+  annualFilingWarningPassed: (gstin, fy, reason) => rpc('annual_filing_warning_passed', { p_gstin: gstin, p_fy: fy, p_reason: reason }),
 
   // 0.15.0: a filed return is recorded only through filing_record_pull
   // (20261021110000), which decides filed / refreshed / conflict / refused:
@@ -2764,7 +2767,7 @@ const APP_FNS = new Set([
   'startSectionPull', 'startTwoAPull', 'startTwobPull',
 ]);
 const PORTAL_FNS = new Set([
-  'whoami', 'focusTab', 'backgroundTab',
+  'whoami', 'focusTab', 'backgroundTab', 'annualFilingLockState', 'annualFilingWarningPassed',
   'clearCaptchaNotice', 'einvoiceExcelLatest', 'endReturnPull', 'fetchCrossOriginAsBase64', 'getDnrDebug',
   'getFiledReturnHead', 'getPortalPassword', 'ingest', 'ingestApplications', 'knownDocs', 'logClientSync', 'logStep',
   'loginIssueSet', 'loginOk', 'markGstr1NilPushed', 'noticeDetails', 'noticesNeedingDetail', 'notifyCaptcha', 'patchNoticeFields',

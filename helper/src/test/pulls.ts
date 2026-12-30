@@ -374,5 +374,35 @@ export async function runPullChecks(c: PullCtx) {
     await c.inBg("chrome.storage.local.set({ gstk_runner: { enabled: false } }).then(() => GSTK_RUNNER.tick('test'))");
     return 'claimed, ran gstr3b_pull 07/2025, finished: ' + (fin.body || '').slice(0, 160);
   });
+  // ── GSTR-9 / 9C is not filed before the lock (extension annualguard.js, 0.21.16) ──
+  let lock: any = { state: 'not_locked', mode: 'strict', client: c.client.name, stage: 'prepared', waiting_on: 'Gita' };
+  c.addRoute((_m, u) => {
+    if (u.pathname === '/rest/v1/rpc/annual_filing_lock_state') return { ...json(lock), headers: { 'access-control-allow-origin': '*' } };
+    if (u.hostname !== 'return.gst.gov.in') return null;
+    if (u.pathname === '/returns/auth/api/formdetails' && u.searchParams.get('rtn_typ') === 'GSTR9') return json({ status: 1, data: { gstin: G, status: 'NF' } });
+    if (u.pathname === '/returns2/auth/gstr9/dashboard') return html(header + '<p>Financial Year - 2025-26</p><button id="f" onclick="window.__filed = (window.__filed || 0) + 1">FILE GSTR-9</button>');
+    return null;
+  });
+  for (const [name, state, filed] of [['not locked: held', lock, 0], ['locked: goes on', { state: 'ok', mode: 'strict' }, 1]] as [string, any, number][]) {
+    await check('annual guard: the portal\'s FILE GSTR-9, ' + name, async () => {
+      lock = state;
+      const s = c.dbCalls.length;
+      const win = c.ext.openTab('https://return.gst.gov.in/returns2/auth/gstr9/dashboard', { show: 'inactive' });
+      const page = (code: string) => win.webContents.executeJavaScript(code);
+      try {
+        await c.until(() => page("!!document.getElementById('f')"), 15000);
+        await c.sleep(1500);
+        await page("document.getElementById('f').click()");
+        const asked = await c.until(() => wrote(s, /rpc\/annual_filing_lock_state/) || null, 10000);
+        await c.sleep(1000);
+        const said = await page("(document.getElementById('gstk-annual-guard') || { shadowRoot: null }).shadowRoot?.textContent || ''");
+        const n = await page('window.__filed || 0');
+        if (n !== filed) throw new Error('pressed through ' + n + ' times; said ' + said);
+        if (!filed && !/Not locked in GST Keeper/.test(said)) throw new Error('nothing said: ' + said);
+        if (!(asked as any).device || !/2025-26/.test((asked as any).body || '')) throw new Error('asked wrongly: ' + JSON.stringify(asked));
+        return filed ? 'reached the portal once' : 'did not reach the portal';
+      } finally { win.destroy(); }
+    });
+  }
   return { runMode, wrote };
 }
