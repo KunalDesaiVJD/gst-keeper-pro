@@ -1,4 +1,4 @@
-// HSN, reasons and DRC-03 after the sign-off (docs/GSTR9_9C_WORKINGS.md §52):
+// HSN, reasons and DRC-03 after the sign-off (docs/GSTR9_9C_WORKINGS.md §53):
 //   node scripts/verify-after-signoff.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

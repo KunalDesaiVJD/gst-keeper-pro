@@ -22,11 +22,17 @@ function setNative(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
 }
 
+/** Put on a field whose wording a person must write (the GSTR-9C remarks, docs/GSTR9_9C_WORKINGS.md §52): the assistant never fills it. */
+export const PERSON_ONLY = { 'data-person-only': 'true' } as const;
+
 const truthy = (v: string) => /^(true|yes|on|checked|1|y)$/i.test(v.trim());
 
 export function fillOne(f: FillField): FillOutcome {
   const el = findTarget(f.target, { row: f.row, controlsOnly: true });
   if (!el) return { field: f, ok: false, note: 'Field not found on this screen' };
+  if (el.closest('[data-person-only]')) {
+    return { field: f, ok: false, note: 'A GSTR-9C remark is written by a person: type this one yourself' };
+  }
   if ((el as HTMLInputElement).disabled || el.getAttribute('aria-disabled') === 'true' || (el as HTMLInputElement).readOnly) {
     return { field: f, ok: false, note: 'The screen does not let you change this field' };
   }

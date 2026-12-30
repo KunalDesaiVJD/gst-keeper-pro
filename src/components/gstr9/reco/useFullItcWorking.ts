@@ -13,8 +13,10 @@ const read = () => {
 
 export function useFullItcWorking(): { open: boolean; toggle: () => void } {
   const [params] = useSearchParams();
-  const linked = !!params.get(FIG_PARAM)?.startsWith(`${FULL_ITC_TABLE}|`);
-  const [open, setOpen] = useState(() => read() || linked);
+  // The row linked to, not only that one is: a second link opens it again after a person folded it.
+  const fig = params.get(FIG_PARAM);
+  const linked = fig?.startsWith(`${FULL_ITC_TABLE}|`) ? fig : null;
+  const [open, setOpen] = useState(() => read() || !!linked);
   useEffect(() => { if (linked) setOpen(true); }, [linked]);
   const toggle = useCallback(() => {
     try { localStorage.setItem(KEY, open ? '0' : '1'); } catch { /* the choice is not remembered */ }

@@ -1,0 +1,100 @@
+import React, { useState } from 'react';
+import { PencilLine } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { cn } from '@/lib/utils';
+import { hasBlanks, type CaseVerdict } from '@/lib/gstr9/itcCase';
+import { bvpDispositionsFor, dispositionOf } from '@/lib/gstr9/bvpRule';
+import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
+import type { BvpDisposition } from '@/lib/gstr9/types';
+import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
+import { useRemarkEffects } from '../remarks/useRemarkEffects';
+import { pickProblem, splitOpened } from '../ui';
+import { useWorkspace } from '../WorkspaceContext';
+
+/**
+ * Write or replace a remark where its verdict is read (Kunal, 30 Dec 2026; docs §52), desktop and phone. It is the same
+ * save as the line's own box. GSTR-9 lines only: a GSTR-9C remark is a person's and is typed on its own table.
+ */
+export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean }> = ({ verdict: v, phone }) => {
+  const { workings: w, justify, canEditReasons } = useWorkspace();
+  const { read } = useRemarkEffects();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [disp, setDisp] = useState<BvpDisposition | null>(null);
+  /** The remark as it stood when the box was opened. */
+  const [was, setWas] = useState('');
+  const d = w.diffs.find((x) => x.key === v.remark.id);
+  const saved = d?.justification?.text?.trim() ?? '';
+  const ready = v.ready && v.ready !== saved ? v.ready : '';
+  const canWrite = !!d && canEditReasons && !d.mustTie && !isGstr9cLine(d.key);
+  const small = phone ? 'h-11 rounded-xl text-[15px]' : 'h-7 text-xs';
+
+  if (!open || !d || !canWrite) {
+    return (
+      <>
+        {ready && (
+          <div className={cn('bg-muted/50', phone ? 'rounded-xl px-3 py-2.5' : 'rounded-md px-2.5 py-2 text-xs')}>
+            <p className="font-medium">Ready remark for GSTR-9</p>
+            <p className="mt-0.5 whitespace-pre-line">{ready}</p>
+          </div>
+        )}
+        {canWrite && (
+          <Button type="button" size="sm" variant="outline" className={small}
+            onClick={() => { setDraft(ready || saved); setWas(saved); setDisp(dispositionOf(d.justification) ?? null); setOpen(true); }}>
+            <PencilLine className="mr-1 h-3.5 w-3.5" />{saved ? 'Replace remark' : 'Write remark'}
+          </Button>
+        )}
+      </>
+    );
+  }
+
+  const split = splitOpened(d);
+  // As the line's own box: nothing to pick where another line or the months already answer for it.
+  const picks = d.bvp && !split && !d.bvp.autoOffset && !(d.bvp.covered && !d.requiresReason && !d.bvp.box) ? bvpDispositionsFor(d.key) : [];
+  const pickWhy = split ? pickProblem(d, null, split, w.tolerance) : picks.length ? pickProblem(d, disp, null, w.tolerance) : null;
+  const why = split && pickWhy ? `The parts no longer add up. Open the status of this line and set them again. ${pickWhy}`
+    : pickWhy ?? (!draft.trim() ? 'Write the remark.' : hasBlanks(draft) ? 'Fill the details in [brackets].' : null);
+  const same = draft.trim() === saved && (!picks.length || disp === (dispositionOf(d.justification) ?? null));
+  const save = () => {
+    // Without a pick here the reason and its amounts stay as they are.
+    if (picks.length) justify(d.key, draft.trim(), d.diff, disp, null);
+    else justify(d.key, draft.trim(), d.diff);
+    if (draft.trim() !== saved) void read(d, draft);
+    setOpen(false);
+    toast.success(saved ? 'The remark was replaced. It is checked again now.' : 'The remark was saved. It is checked now.');
+  };
+  return (
+    <div className={cn('space-y-2 border border-primary/40', phone ? 'rounded-xl p-3' : 'rounded-md p-2.5')}>
+      {picks.length > 0 && (
+        <div role="radiogroup" aria-label="What happened to this difference" className="flex flex-wrap gap-1.5">
+          {picks.map((o) => (
+            <button key={o.key} type="button" role="radio" aria-checked={disp === o.key} title={o.hint} onClick={() => setDisp(o.key)}
+              className={cn('border text-left leading-tight transition-colors', phone ? 'min-h-[44px] rounded-xl px-3 text-[13px]' : 'rounded-md px-2 py-1 text-[11px]',
+                disp === o.key ? 'border-primary bg-primary/10 font-medium text-foreground' : 'border-border text-muted-foreground hover:bg-muted/60')}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
+      {split && <p className="text-xs text-muted-foreground">This reason is split. Its parts stay as they are; only the words change here.</p>}
+      <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={phone ? 6 : 4} autoFocus aria-label={`Remark: ${v.remark.label}`} className={phone ? 'text-base' : 'text-sm'} />
+      <RemarkTallyNote line={d} remark={draft} />
+      {saved !== was && <p role="alert" className="text-xs text-destructive">This remark was changed by someone else while you were writing. It now reads: &ldquo;{saved || 'nothing'}&rdquo;. Saving puts yours in its place.</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" className={small} disabled={!!why || same} onClick={save}>Save remark</Button>
+        <Button type="button" size="sm" variant="ghost" className={small} onClick={() => setOpen(false)}>Cancel</Button>
+        <span role="status" className="text-xs text-muted-foreground">{why ?? 'For GSTR-9 only. It does not go into GSTR-9C.'}</span>
+      </div>
+    </div>
+  );
+};
+
+/** Where the same amount was found: a place to look, never a proof. */
+export const RemarkLeads: React.FC<{ leads: string[] }> = ({ leads }) => (leads.length === 0 ? null : (
+  <div>
+    <span className="font-medium">Same amount found:</span>
+    <ul className="ml-4 list-disc">{leads.map((l) => <li key={l}>{l}</li>)}</ul>
+  </div>
+));

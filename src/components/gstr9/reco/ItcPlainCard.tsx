@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InfoBanner } from '@/components/page';
@@ -21,12 +21,26 @@ const TAX_HEADS: Head[] = ['i', 'c', 's', 'x'];
  * happens to it, with the logic and the law of every row and a verdict on every remark. Every amount is the working's
  * own (itcCase.ts); the GST Assistant chooses the extra parts and columns and writes the words, checked by the app.
  */
-export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => void }> = ({ fullOpen, onToggleFull }) => {
+export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => void; full: React.ReactNode }> = ({ fullOpen, onToggleFull, full }) => {
   const { docs, workings: w, financialYear } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
   const c = useItcCase(true);
   const { view } = c;
   const line = w.diffs.some((d) => d.key === 'itc.books');
+  // The full working opens under this table, so a click on the button brings it into view (it looked as if nothing happened).
+  const fullRef = useRef<HTMLDivElement | null>(null);
+  const topRef = useRef<HTMLDivElement | null>(null);
+  const clicked = useRef(false);
+  const toggle = () => { clicked.current = true; onToggleFull(); };
+  const wasOpen = useRef(fullOpen);
+  useEffect(() => {
+    if (wasOpen.current === fullOpen) return;
+    wasOpen.current = fullOpen;
+    if (fullOpen && clicked.current) fullRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    // Folded from its own button: back to this table, never left somewhere down the page.
+    if (!fullOpen && (topRef.current?.getBoundingClientRect().top ?? 0) < 0) topRef.current?.scrollIntoView({ block: 'start' });
+    clicked.current = false;
+  }, [fullOpen]);
 
   const linkOf = (key: ItcPlainKey, h: Head): FigTarget | undefined => {
     if (key === 'bookLedger' || (key === 'books' && !p.figures.some((r) => r.key === 'bookLedger'))) return dutiesNetItc(h);
@@ -78,7 +92,7 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
   ];
 
   const stops = p.todo.filter((t) => t.tone === 'stop');
-  const dos = p.todo.filter((t) => t.tone === 'do');
+  const dos = [...p.todo.filter((t) => t.tone === 'do').map((t) => t.text), ...(c.itcCase.toPull ? [c.itcCase.toPull] : [])];
 
   return (
     <SectionCard
@@ -96,7 +110,7 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
               <Sparkles className="mr-1 h-3.5 w-3.5" />{c.state === 'ready' ? 'Prepare again' : 'Prepare with AI'}
             </Button>
           )}
-          <Button type="button" size="sm" variant="outline" aria-expanded={fullOpen} onClick={onToggleFull}>
+          <Button type="button" size="sm" variant="outline" aria-expanded={fullOpen} aria-controls="itc-full-working" onClick={toggle}>
             {fullOpen ? <ChevronUp className="mr-1 h-3.5 w-3.5" /> : <ChevronDown className="mr-1 h-3.5 w-3.5" />}
             {fullOpen ? 'Hide full working' : 'Show full working (Tables 6 & 7)'}
           </Button>
@@ -108,16 +122,19 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
         <InfoBanner tone="error" className="py-1.5 text-xs" lead="Sign-off waits for this.">{stops.map((t) => t.text).join(' ')}</InfoBanner>
       )}
       {dos.length > 0 && (
-        <InfoBanner tone="warn" className="py-1.5 text-xs" lead="Still to do:">{dos.map((t) => t.text).join(' ')}</InfoBanner>
+        <InfoBanner tone="warn" className="py-1.5 text-xs" lead="Still to do:">{dos.join(' ')}</InfoBanner>
       )}
-      {!p.todo.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
+      {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
         <InfoBanner tone="ok" className="py-1.5 text-xs" lead={p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}>Nothing left to do here.</InfoBanner>
       )}
       {c.error && <Note tone="warn">The AI could not prepare this table, so it shows the app&rsquo;s own logic and checks. {c.error}</Note>}
       {view.summary ? <p className="text-sm">{view.summary}</p> : p.words.length > 0 && (
         <ul className="space-y-0.5 text-sm">{p.words.map((t) => <li key={t}>{t}</li>)}</ul>
       )}
-      <FigureTable label="ITC in plain words" firstHeader="Particulars" columns={columns} rows={rows} labelWidth={240} />
+      <div ref={topRef} className="scroll-mt-28">
+        <FigureTable label="ITC in plain words" firstHeader="Particulars" columns={columns} rows={rows} labelWidth={240} />
+      </div>
+      <div ref={fullRef} id="itc-full-working" className="scroll-mt-28">{fullOpen && full}</div>
       {p.payablesGap && (
         <Note tone="warn">Payables does not carry the same DRC-03 amount as the reason: it differs by {list(p.payablesGap)}. Check Annexure-3 row 3.</Note>
       )}

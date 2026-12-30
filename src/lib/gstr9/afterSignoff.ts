@@ -1,5 +1,5 @@
 // What stays open on a GSTR-9 / 9C working after its sign-off, the lock included (the firm, 30 Dec 2026):
-// HSN (Tables 17 / 18), reasons, and DRC-03 set-offs, each by its own duty (docs/GSTR9_9C_WORKINGS.md §52).
+// HSN (Tables 17 / 18), reasons, and DRC-03 set-offs, each by its own duty (docs/GSTR9_9C_WORKINGS.md §53).
 // The database holds the same line (annual_return_signed_part_ok, 20261231100000); nothing else opens.
 //
 // And what was changed that way since: the lines of the strip under the working's bar, and the HSN rows

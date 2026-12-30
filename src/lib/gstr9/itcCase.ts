@@ -9,6 +9,7 @@
 import { digestOf, lawById, type LawRef } from './itcLaw';
 import { hasDisposition, partDiffs, splitWords, BVP_LABEL, dispositionOf, isItcLine, itcAbove, itcSideOf } from './bvpRule';
 import type { DiffLine, Workings } from './engine';
+import { leadsFor, type LeadDoc } from './itcLeads';
 import { itcPlain, list, type ItcPlainKey } from './itcPlain';
 import { saysWhy } from './itcStop';
 import type { SetOff } from './payables';
@@ -56,6 +57,8 @@ export interface CaseRemark {
   diff: Tax;
   /** Which way the difference runs, in words: the sign of `diff` is not the same on every line. */
   side: string;
+  /** What else held here carries the same amount (itcLeads.ts): where to look, never a proof. */
+  leads: string[];
   /** The softest verdict the app's own checks allow, and why; null = left to the assistant. */
   floor: { verdict: Exclude<Verdict, 'allowed'>; why: string; law: string[] } | null;
 }
@@ -65,6 +68,8 @@ export interface ItcCase {
   blocks: CaseBlock[];
   facts: CaseFact[];
   remarks: CaseRemark[];
+  /** The next year's GSTR-3Bs still to be pulled before Table 12 or 13 is proved; null when none is needed. */
+  toPull: string | null;
   /** Nothing differs and nothing is written: no table needs drawing by the assistant. */
   quiet: boolean;
   digest: string;
@@ -161,8 +166,15 @@ export function sideWords(key: string, diff: Pick<Tax, 'i' | 'c' | 's' | 'x'>): 
 
 export function buildItcCase(input: {
   docs: AnnualReturnDocs; workings: Workings; setOffs: SetOff[]; next3b: Next3b[]; financialYear: string;
+  /** The bills a difference may come from (itcLeadsLoad.ts). */
+  leadDocs?: LeadDoc[];
 }): ItcCase {
   const { docs, workings: w, next3b, financialYear: fy } = input;
+  // GSTR-3B less books of every month: the ITC lines carry it with either sign.
+  const gapOf = (key: string, diff: Pick<Tax, 'i' | 'c' | 's' | 'x'>): Tax => map((h) => Math.abs(diff[h]) * itcAbove(key, diff[h]));
+  const monthGaps = w.diffs.filter((d) => /^dti\.(?!year)/.test(d.key)).map((d) => ({ month: d.key.slice(4) as MonthKey, gap: gapOf(d.key, d.diff) }));
+  const leadsOf = (key: string, diff: Pick<Tax, 'i' | 'c' | 's' | 'x'>): string[] => (isItcLine(key)
+    ? leadsFor({ month: /^dti\.(?!year)/.test(key) ? key.slice(4) as MonthKey : null, gap: gapOf(key, diff) }, monthGaps, input.leadDocs ?? [], docs.portal.months, fy) : []);
   const tol = w.tolerance + 1e-9;
   const p = itcPlain(w);
   const rows: CaseRow[] = [];
@@ -191,7 +203,7 @@ export function buildItcCase(input: {
     // GSTR-3B less books, month by month, where they differ.
     const ms = w.diffs.filter((d) => /^dti\.(?!year)/.test(d.key) && HEADS.some((h) => Math.abs(d.diff[h]) > tol));
     if (ms.length > 1 || (ms.length === 1 && !p.ties)) {
-      const list = ms.map((d) => ({ id: `m.${d.key.slice(4)}`, label: MONTH_LABEL[d.key.slice(4) as MonthKey] ?? d.label, value: map((h) => -d.diff[h]), logic: 'GSTR-3B of the month less the books of the month.', law: [] as string[], where: 'Duties & Taxes' }));
+      const list = ms.map((d) => ({ id: `m.${d.key.slice(4)}`, label: MONTH_LABEL[d.key.slice(4) as MonthKey] ?? d.label, value: map((h) => -d.diff[h]), logic: leadsOf(d.key, d.diff)[0]?.slice(0, 300) ?? 'GSTR-3B of the month less the books of the month.', law: [] as string[], where: 'Duties & Taxes' }));
       block('months', 'Months in which the GSTR-3B and the books differ (GSTR-3B less books)', [...list,
         { id: 'm.net', label: 'Net of these months', value: list.reduce((a, r) => add(a, r.value), nil()), kind: 'total' as const, logic: 'Last year\'s ITC is still in these months.', law: [] }]);
     }
@@ -213,6 +225,9 @@ export function buildItcCase(input: {
   fact('3b_year', w.ctx.quarterly ? `GSTR-3Bs of the year are quarterly; figures are held for ${read} months.` : `GSTR-3Bs of the year read from the portal: ${read} of 12.`);
   const cutoff = `30 November ${Number(fy.slice(0, 4)) + 1}`;
   fact('cutoff', `The last date to take ITC of FY ${fy} was ${cutoff}, or the filing of the annual return if earlier.`);
+  const y0 = Number(fy.slice(0, 4));
+  const prevFy = `${y0 - 1}-${String(y0 % 100).padStart(2, '0')}`;
+  fact('prev_cutoff', `The last date to take ITC of last year, FY ${prevFy}, was 30 November ${y0}. The GSTR-3Bs of April to October ${y0} are within it; that of November ${y0} and later are not.`);
   const filed = next3b.filter((n) => n.filed);
   const want = nextFyItcPeriods(fy);
   fact('next_3b', filed.length
@@ -254,6 +269,7 @@ export function buildItcCase(input: {
       reason: splitWords(d.key, d.justification, residual) || (disp ? BVP_LABEL[disp] : 'No reason picked'),
       diff: map((h) => d.diff[h]),
       side: sideWords(d.key, d.diff),
+      leads: leadsOf(d.key, residual),
       floor: floorOf(d, text, residual),
     });
   });
@@ -270,6 +286,11 @@ export function buildItcCase(input: {
           ? `The GSTR-3B claims more ITC than the books here, so "${BVP_LABEL[x.disposition]}" cannot explain it. Excess ITC is reversed or paid back.`
           : `The GSTR-3B claims less ITC than the books here, so "${BVP_LABEL[x.disposition]}" cannot explain it.` };
       }
+    }
+    // Last year's ITC is in time only in a GSTR-3B filed by 30 November: April to October.
+    const m = d.key.slice(4) as MonthKey;
+    if (/^dti\.(?!year)/.test(d.key) && ['nov', 'dec', 'jan', 'feb', 'mar'].includes(m) && hasDisposition(d.justification, 'prev6a1')) {
+      return { verdict: 'needs_proof', law: ['s16_4', 'r37'], why: `ITC of FY ${prevFy} could be taken only up to 30 November ${y0}, and the GSTR-3B of ${MONTH_LABEL[m]} was filed after that. Only ITC taken again, such as on a supplier paid late, stands.` };
     }
     // Amounts as claimed or paid, whichever way the line is read.
     const of = (k: string) => partDiffs(d.justification, residual).filter((x) => x.disposition === k).reduce((a, x) => add(a, abs(x.diff)), nil());
@@ -302,8 +323,17 @@ export function buildItcCase(input: {
     return null;
   }
 
+  // Which GSTR-3Bs to pull next: the months the remarks name, else every month still unread that is over.
+  let toPull: string | null = null;
+  const due = [t13, t12].filter(holds);
+  if (due.length) {
+    const said = [...new Set(w.diffs.filter((d) => ITC_LINE.test(d.key)).flatMap((d) => monthsNamed(d.justification?.text ?? '', fy)))];
+    const miss = (said.length ? said : want).filter((x) => !filed.some((n) => n.period === x));
+    if (miss.length) toPull = `Pull the GSTR-3B of ${miss.length > 2 && miss.length === want.length ? `${periodName(want[0])} to ${periodName(want[want.length - 1])}` : miss.map(periodName).join(', ')}: ${[holds(t13) ? `Table 13 (${list(t13)})` : '', holds(t12) ? `Table 12 (${list(t12)})` : ''].filter(Boolean).join(' and ')} is proved only by ${miss.length === 1 ? 'it' : 'them'}.`;
+  }
+
   const c = { financialYear: fy, rows, blocks, facts, remarks };
-  return { ...c, quiet: p.ties && !remarks.length, digest: digestOf(JSON.stringify(caseBody(c))) };
+  return { ...c, toPull, quiet: p.ties && !remarks.length, digest: digestOf(JSON.stringify(caseBody(c))) };
 }
 
 /** What is sent to the assistant, and what the fingerprint is taken of. */
@@ -333,6 +363,16 @@ export interface ItcCaseView {
   blocks: CaseBlock[];
   verdicts: CaseVerdict[];
   byAi: boolean;
+}
+
+/** The sentences of `b` that say something `a` has not said: the reader is not told the same thing twice. */
+function newIn(b: string, a: string): string {
+  const words = (s: string) => new Set(s.toLowerCase().match(/[a-z0-9][\w.,/-]{2,}/g)?.map((x) => x.replace(/[.,]+$/, '')) ?? []);
+  const said = words(a);
+  return (b.match(/[^.!?]+(?:[.!?](?=\S)[^.!?]*)*[.!?]?/g) ?? []).map((s) => s.trim()).filter((s) => {
+    const w = [...words(s)];
+    return w.length > 0 && w.filter((x) => said.has(x)).length / w.length < 0.6;
+  }).join(' ');
 }
 
 const refs = (ids: readonly string[]): LawRef[] => [...new Set(ids)].map(lawById).filter((l): l is LawRef => !!l);
@@ -370,7 +410,7 @@ export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null): ItcCaseVi
     const floorWins = !!f && STRICT[f.verdict] >= STRICT[a.verdict];
     return {
       remark: r, verdict: floorWins ? f!.verdict : a.verdict,
-      why: floorWins ? (a.verdict === f!.verdict && a.why ? `${f!.why} ${a.why}` : f!.why) : a.why,
+      why: floorWins ? (a.verdict === f!.verdict ? [f!.why, newIn(a.why, f!.why)].filter(Boolean).join(' ') : f!.why) : a.why,
       need: a.need, ready: a.ready, law: refs([...(floorWins ? f!.law : []), ...a.law]),
     };
   });

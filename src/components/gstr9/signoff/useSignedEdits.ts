@@ -24,7 +24,7 @@ export interface SignedEditsView {
 }
 
 /**
- * HSN, reasons and DRC-03 set-offs changed since this working was signed off (docs/GSTR9_9C_WORKINGS.md §52), and
+ * HSN, reasons and DRC-03 set-offs changed since this working was signed off (docs/GSTR9_9C_WORKINGS.md §53), and
  * what they leave open: read again after each save here and whenever someone else saves. Null while there is nothing to say.
  */
 export function useSignedEdits(): SignedEditsView | null {

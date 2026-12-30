@@ -2319,7 +2319,34 @@ if it needs to be allowed or not".
 - Phone: the same hook and verdicts. Exports: staff working papers get paper C2D; a client login's do not.
 - Check: `node scripts/verify-gstr9-itc-case.mjs`; `supabase/tests/full_schema/test_93_annual_ai_tables.sql`.
 
-## 52. HSN, reasons and DRC-03 after the sign-off (Kunal, 30 Dec 2026)
+## 52. Where a difference comes from, remarks replaced in the list, and GSTR-9C remarks by a person (Kunal, 30 Dec 2026)
+
+Kunal, on the table and list of §51: "make this extra intelligent", "User can replace remarks directly from here", "in remarks, no
+link of rules or law is required", "make this tab working" (Show / Hide full working), and "in 9c, only human remarks should go and
+no AI suggested remarks would go".
+
+- **Same amount found** (`src/lib/gstr9/itcLeads.ts`, read by `itcLeadsLoad.ts`): for each ITC line the app looks for its very amount
+  in the opposite month, the one month that holds the year's gap, the wrong tax head, a bill (not in 2B, not in books, or in the
+  pulled GSTR-2Bs of the year and of the next April to October), a credit note added in place of taken off, and rows 4(B)(1),
+  4(B)(2), 4(D)(1) and 3.1(d) of that month's GSTR-3B. The whole difference first, then IGST and CGST with SGST apart; four at
+  most; an amount shared by many suppliers is not offered. **A pointer only**: it changes no figure, no verdict floor and no
+  gate. The workings still read nothing of the app's own data as a figure; the Import 2B ledgers are used here as places to look.
+- The assistant gets the leads, tests them against the remark, treats remarks that belong together as one story, and names no
+  section or rule in why, need or ready. Last year's ITC is judged by its own last date (30 November of the FY's first year): an
+  "ITC of previous FY" reason on November to March needs proof. A sentence repeating the app's own check is dropped.
+- **Still to do** names the next FY's GSTR-3Bs to pull where Table 12 or 13 rests on them (`ItcCase.toPull`).
+- **Replace remark** (`src/components/gstr9/reco/RemarkReplace.tsx`, desktop and phone): opens with the ready remark, with the
+  reason to pick where the line asks one; [blanks] must be filled; a split keeps its parts. The save is the line's own `justify`,
+  and it is hidden wherever the reasons cannot be edited (§53).
+- **No law under a remark**, on screen, phone or paper C2D. The rows of the table keep their law.
+- **Full working** opens right under the table and is brought into view; it used to open below the remarks, out of sight, so the
+  button looked dead.
+- **GSTR-9C remarks are a person's**: ready remarks exist for GSTR-9 lines only and no longer have a Copy button; the GST
+  Assistant neither words a 9C remark nor fills one (`PERSON_ONLY` in `src/lib/assistant/fill.ts`, on every 9C reason box;
+  `isGstr9cLine`). The app's own fixed texts (12B of §32, the carpet area in Table 13) are the working's rules, not AI, and stay.
+- Check: `node scripts/verify-gstr9-itc-case.mjs` (parts 8 to 10).
+
+## 53. HSN, reasons and DRC-03 after the sign-off (Kunal, 30 Dec 2026)
 
 Kunal: "after pulling GSTR-09, GST manager or firm admin can add HSN, reasons to write/edit & DRC-03 to be removed & add."
 The filed GSTR-9 is pulled only once a working is locked, and a locked working refused every save.

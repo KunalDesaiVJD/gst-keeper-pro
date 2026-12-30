@@ -21,7 +21,8 @@ import { saysWhy } from '@/lib/gstr9/itcStop';
 import { headsNotAsked } from '@/lib/gstr9/yearTotal';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isPrevFyLine, isYearTotalLine, itcAbove, itcPartShown, itcPartsOpened, itcSideOf, splitOf, splitPartFill, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { fmtMoney } from './grid/money';
-import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
+import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
+import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useWorkspace } from './WorkspaceContext';
 import { useGoStep } from './gstr9form/hooks';
 import { G9TieGuideView } from './gstr9c/G9TieGuide';
@@ -781,6 +782,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           <div className="text-[11px] text-muted-foreground">Linked to Table {linked.table}: this reason is also the Table {linked.table} text in the filed GSTR-9C.</div>
         ))}
         <Textarea
+          {...(isGstr9cLine(d.key) ? PERSON_ONLY : {})}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Reason for the difference, as it should read in the working / reply to the officer"
