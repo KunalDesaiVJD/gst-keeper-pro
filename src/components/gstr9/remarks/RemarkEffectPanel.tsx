@@ -179,8 +179,8 @@ export const RemarkEffectPanel: React.FC<{ line: DiffLine; draftText: string; on
               </Button>
             ) : (
               <>
-                {stale && (
-                  <Button size="sm" variant="ghost" className="h-6 text-[11px]" disabled={busy || draftText.trim() !== saved} onClick={() => void read(line, saved)}>Read again</Button>
+                {(stale || e.source === 'rules') && (
+                  <Button size="sm" variant="ghost" className="h-6 text-[11px]" disabled={busy || draftText.trim() !== saved} onClick={() => void read(line, saved)}>{stale ? 'Read again' : 'Ask the assistant'}</Button>
                 )}
                 <Button size="sm" variant="ghost" className="h-6 text-[11px]" onClick={() => dismiss(line)}><X className="mr-1 h-3 w-3" />Dismiss</Button>
                 {meta.target ? (

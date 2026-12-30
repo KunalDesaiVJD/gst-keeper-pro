@@ -11,7 +11,7 @@ import { itcNextYear } from '../figure/targetsFinish';
 import { dutiesLye, dutiesNetItc, itc6A1, itcTable7Tab, portal3bTotal, portalItc } from '../figure/targetsReco';
 import { FigureTable, type FigColumn, type FigRow } from './FigureTable';
 import { LawRefs, RemarkVerdicts } from './RemarkVerdicts';
-import { useItcCase } from './useItcCase';
+import { outdatedText, useItcCase } from './useItcCase';
 
 type Head = 'i' | 'c' | 's' | 'x';
 const TAX_HEADS: Head[] = ['i', 'c', 's', 'x'];
@@ -24,7 +24,7 @@ const TAX_HEADS: Head[] = ['i', 'c', 's', 'x'];
 export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => void; full: React.ReactNode }> = ({ fullOpen, onToggleFull, full }) => {
   const { docs, workings: w, financialYear } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
-  const c = useItcCase(true);
+  const c = useItcCase();
   const { view } = c;
   const line = w.diffs.some((d) => d.key === 'itc.books');
   // The full working opens under this table, so a click on the button brings it into view (it looked as if nothing happened).
@@ -100,14 +100,15 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
       description={
         c.state === 'working' ? 'The assistant is preparing this table for this client.'
           : c.state === 'ready' && c.saved ? `Prepared by AI for this client${c.saved.by ? `, asked by ${c.saved.by}` : ''}. Every amount is from the working.`
-            : 'Every amount is from the working.'
+            : c.state === 'loading' ? 'Every amount is from the working.'
+              : 'The app’s own table and checks. Every amount is from the working.'
       }
       actions={
         <>
           {c.state === 'working' && <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Preparing</span>}
           {c.ask && (
-            <Button type="button" size="sm" variant="outline" onClick={c.ask}>
-              <Sparkles className="mr-1 h-3.5 w-3.5" />{c.state === 'ready' ? 'Prepare again' : 'Prepare with AI'}
+            <Button type="button" size="sm" variant="outline" onClick={c.ask} title={c.state === 'ready' ? 'Nothing has changed since this was prepared' : undefined}>
+              <Sparkles className="mr-1 h-3.5 w-3.5" />{c.state === 'ready' || c.outdated ? 'Prepare again' : 'Prepare with AI'}
             </Button>
           )}
           <Button type="button" size="sm" variant="outline" aria-expanded={fullOpen} aria-controls="itc-full-working" onClick={toggle}>
@@ -126,6 +127,9 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
       )}
       {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
         <InfoBanner tone="ok" className="py-1.5 text-xs" lead={p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}>Nothing left to do here.</InfoBanner>
+      )}
+      {c.outdated && c.state === 'rules' && (
+        <InfoBanner tone="warn" className="py-1.5 text-xs" lead="The AI table is out of date.">{outdatedText(c.outdated)}</InfoBanner>
       )}
       {c.error && <Note tone="warn">The AI could not prepare this table, so it shows the app&rsquo;s own logic and checks. {c.error}</Note>}
       {view.summary ? <p className="text-sm">{view.summary}</p> : p.words.length > 0 && (

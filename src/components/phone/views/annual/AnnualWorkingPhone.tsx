@@ -34,7 +34,7 @@ import { itcPlain, list as itcList } from '@/lib/gstr9/itcPlain';
 import { VERDICT_LABEL, type Verdict } from '@/lib/gstr9/itcCase';
 import { LawRefs } from '@/components/gstr9/reco/RemarkVerdicts';
 import { RemarkLeads, RemarkReplace } from '@/components/gstr9/reco/RemarkReplace';
-import { useItcCase } from '@/components/gstr9/reco/useItcCase';
+import { outdatedText, useItcCase } from '@/components/gstr9/reco/useItcCase';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
@@ -200,7 +200,7 @@ const VERDICT_TONE: Record<Verdict, Tone> = { allowed: 'ok', needs_proof: 'warn'
 const ItcPlainPhone: React.FC = () => {
   const { workings: w } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
-  const c = useItcCase(true);
+  const c = useItcCase();
   const { view } = c;
   const [row, setRow] = useState<(typeof view.rows)[number] | null>(null);
   const amount = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -223,6 +223,7 @@ const ItcPlainPhone: React.FC = () => {
       {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
       {p.payablesGap ? <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">Payables does not carry the same DRC-03 amount as the reason: it differs by {itcList(p.payablesGap)}.</div> : null}
       {c.state === 'working' ? <p role="status" className="px-1 text-[13px] text-muted-foreground">The assistant is preparing this table for this client.</p> : null}
+      {c.outdated && c.state === 'rules' ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>The AI table is out of date.</b> {outdatedText(c.outdated)}</div> : null}
       {c.error ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The AI could not prepare this table, so it shows the app’s own logic and checks. {c.error}</div> : null}
       {view.summary ? <p className="px-1 text-[15px] leading-snug">{view.summary}</p> : null}
       {groups.map((g) => (
@@ -245,7 +246,7 @@ const ItcPlainPhone: React.FC = () => {
           </section>
       ))}
       {view.verdicts.length ? <p className="px-1 text-xs text-muted-foreground">These verdicts are a warning. They do not stop the sign-off, and a partner decides.</p> : null}
-      {c.ask ? <button type="button" onClick={c.ask} className="h-12 rounded-xl border border-border bg-card text-[15px] font-medium">{c.state === 'ready' ? 'Prepare again' : 'Prepare with AI'}</button> : null}
+      {c.ask ? <button type="button" onClick={c.ask} className="h-12 rounded-xl border border-border bg-card text-[15px] font-medium">{c.state === 'ready' || c.outdated ? 'Prepare again' : 'Prepare with AI'}</button> : null}
       <PhoneSheet open={!!row} onOpenChange={(o) => { if (!o) setRow(null); }} title={row?.label ?? ''}>
         {row ? (
           <div className="flex flex-col gap-3 text-[15px] leading-snug">
@@ -452,7 +453,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   const { justify, readOnly: held, canEditReasons, workings: w } = useWorkspace();
   // Open after the sign-off to the duty Edit reasons after sign-off (afterSignoff.ts).
   const readOnly = !canEditReasons;
-  const { read } = useRemarkEffects();
+  const { suggest } = useRemarkEffects();
   const d = line ? w.diffs.find((x) => x.key === line.key) ?? line : null;
   const [draft, setDraft] = useState('');
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
@@ -482,7 +483,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   const save = () => {
     if (d.bvp && split) justify(d.key, draft, d.diff, null, split);
     else justify(d.key, draft, d.diff, d.bvp ? disp : undefined, d.bvp ? null : undefined);
-    if (draft.trim() && draft.trim() !== (d.justification?.text ?? '').trim()) void read(d, draft);
+    if (draft.trim() && draft.trim() !== (d.justification?.text ?? '').trim()) suggest(d, draft);
     onClose();
   };
   const figure = (v: ValTax) => (d.hasTax ? inr(sumTax(v)) : inr(v.t));

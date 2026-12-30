@@ -2,8 +2,7 @@
 // ask for a new one. Without a key, with the assistant off, a client opted out of AI or any failure, the screen shows
 // the same table with the app's own logic (itcCase.ts).
 import { supabase } from '@/integrations/supabase/client';
-import { currentActorId, currentSessionToken } from '@/lib/changeLogHeaders';
-import { sessionsEndedAt } from '@/lib/assistant/api';
+import { askAnnualAi, type AnnualAiStart } from './annualAi';
 import { buildItcCase, caseBody, itcCaseView, next3bFrom, nextFyItcPeriods, type ItcCase, type ItcCaseAnswer, type ItcCaseView, type Next3b } from './itcCase';
 import { loadLeadDocs } from './itcLeadsLoad';
 import type { Workings } from './engine';
@@ -40,24 +39,25 @@ export async function loadNext3b(clientId: string, financialYear: string): Promi
   return next3bFrom((data ?? []).map((r) => ({ period: r.period_month, status: r.status, filedDate: r.filed_date, summary: r.summary })));
 }
 
-export async function prepareItcCase(clientId: string, c: ItcCase): Promise<{ ok: true; saved: SavedItcCase } | { ok: false; error: string }> {
-  const { data, error } = await supabase.functions.invoke('gst-assistant', {
-    body: {
-      actorId: currentActorId(), sessionToken: currentSessionToken(), sessionsEndedAt: sessionsEndedAt(),
-      mode: 'itc_case', clientId, case: caseBody(c),
-    },
+/** Ask for the table; called by the button and by itcCaseAfterPrepared only. */
+export async function prepareItcCase(clientId: string, c: ItcCase, start: AnnualAiStart): Promise<{ ok: true; saved: SavedItcCase } | { ok: false; error: string }> {
+  const res = await askAnnualAi<{ answer: unknown; digest: string; at: string; by: string }>('itc_case', start, {
+    clientId, case: caseBody(c),
   });
-  if (error) {
-    let msg = error.message;
-    try {
-      const ctx = (error as { context?: Response }).context;
-      if (ctx) msg = ((await ctx.json()) as { error?: string }).error || msg;
-    } catch { /* keep the message */ }
-    return { ok: false, error: msg };
-  }
-  const d = data as { ok?: boolean; error?: string; answer?: unknown; digest?: string; at?: string; by?: string } | null;
-  if (!d?.ok || !usable(d.answer) || !d.digest) return { ok: false, error: d?.error || 'The assistant gave no table.' };
+  if (res.ok === false) return res;
+  const d = res.data;
+  if (!usable(d.answer) || !d.digest) return { ok: false, error: 'The assistant gave no table.' };
   return { ok: true, saved: { digest: d.digest, answer: d.answer, by: d.by ?? null, at: d.at ?? new Date().toISOString() } };
+}
+
+/** Mark prepared: the table once by itself, only if the figures or remarks changed since the kept answer. Never stops the sign-off. */
+export async function itcCaseAfterPrepared(clientId: string, financialYear: string, docs: AnnualReturnDocs, workings: Workings, setOffs: SetOff[]): Promise<void> {
+  try {
+    const [saved, next3b, leadDocs] = await Promise.all([loadItcCase(clientId, financialYear), loadNext3b(clientId, financialYear), loadLeadDocs(clientId, financialYear).catch(() => [])]);
+    const c = buildItcCase({ docs, workings, setOffs, next3b, leadDocs, financialYear });
+    if (c.quiet || saved?.digest === c.digest) return;
+    await prepareItcCase(clientId, c, { trigger: 'prepared' });
+  } catch { /* the table says it is out of date, with its button */ }
 }
 
 /** The table for the working papers, from the saved figures; left out when what it stands on cannot be read. */

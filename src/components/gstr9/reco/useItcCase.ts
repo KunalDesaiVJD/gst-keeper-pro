@@ -6,19 +6,18 @@ import { loadLeadDocs } from '@/lib/gstr9/itcLeadsLoad';
 import type { LeadDoc } from '@/lib/gstr9/itcLeads';
 import { useWorkspace } from '../WorkspaceContext';
 
-/** The figures must stand still this long, with nobody typing, before the assistant is asked. */
-const SETTLE_MS = 6000;
-const typing = (): boolean => {
-  const el = document.activeElement as HTMLElement | null;
-  return !!el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+/** What the screen says when the kept answer is of an earlier case. */
+export const outdatedText = (o: SavedItcCase): string => {
+  const at = new Date(o.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return `The figures or remarks changed after it was prepared on ${at}${o.by ? ` for ${o.by}` : ''}. Below is the app’s own table. Press Prepare again when your changes are complete.`;
 };
-/** Cases asked for in this tab, so a failure or a re-opened tab does not ask again by itself. */
-const asked = new Set<string>();
 
 export interface UseItcCase {
   itcCase: ItcCase;
   view: ItcCaseView;
   saved: SavedItcCase | null;
+  /** The kept answer when the figures, evidence or remarks changed since: said, never shown as this case's. */
+  outdated: SavedItcCase | null;
   /** loading the kept one, being prepared, prepared for these figures, or the app's own table. */
   state: 'loading' | 'working' | 'ready' | 'rules';
   error: string | null;
@@ -27,11 +26,11 @@ export interface UseItcCase {
 }
 
 /**
- * The ITC table for this case (docs §51). `auto` = the screen that shows it asks the assistant by itself, once for the
- * same figures and remarks; elsewhere (Review, the export) what is kept is read only.
+ * The ITC table for this case (docs §51 and §54): what is kept, for everyone. Opening, refreshing or typing never asks the
+ * assistant; `ask` is for a button, and Mark prepared asks once by itself (WorkspaceContext).
  */
-export function useItcCase(auto: boolean): UseItcCase {
-  const { docs, workings, client, financialYear, setOffs, isStaff, saveState, inputsReady } = useWorkspace();
+export function useItcCase(): UseItcCase {
+  const { docs, workings, client, financialYear, setOffs, isStaff, inputsReady } = useWorkspace();
   const [next3b, setNext3b] = useState<Next3b[] | null>(null);
   const [leadDocs, setLeadDocs] = useState<LeadDoc[] | null>(null);
   const [saved, setSaved] = useState<SavedItcCase | null>(null);
@@ -69,34 +68,23 @@ export function useItcCase(auto: boolean): UseItcCase {
   const can = isStaff && !itcCase.quiet && next3b !== null && leadDocs !== null && inputsReady;
   const caseRef = useRef(itcCase);
   caseRef.current = itcCase;
-  const run = useCallback(async () => {
+  const run = useCallback(async (again: boolean) => {
     const c = caseRef.current;
     const mine = scopeRef.current;
-    asked.add(`${mine}|${c.digest}`);
     setWorking(c.digest);
     setError(null);
-    const r = await prepareItcCase(client.id, c).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    const r = await prepareItcCase(client.id, c, { trigger: 'button', again }).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
     if (!alive.current || scopeRef.current !== mine) return;
     setWorking((w) => (w === c.digest ? null : w));
     if (r.ok === true) setSaved(r.saved);
     else setError({ digest: c.digest, text: r.error });
   }, [client.id]);
 
-  // By itself once for the same figures and remarks, a locked working too: it is
-  // checked after the lock and before the upload, and the answer is advice kept outside the working.
-  useEffect(() => {
-    if (!auto || !can || !read || current || working || (saveState !== 'saved' && saveState !== 'idle')) return;
-    if (asked.has(`${scope}|${itcCase.digest}`)) return;
-    let t: ReturnType<typeof setTimeout>;
-    const look = () => { if (typing()) { t = setTimeout(look, SETTLE_MS); return; } void run(); };
-    t = setTimeout(look, SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [auto, can, read, current, working, saveState, scope, itcCase.digest, run]);
-
   return {
     itcCase, view, saved: current,
+    outdated: saved && !current && read && can ? saved : null,
     state: working === itcCase.digest ? 'working' : current ? 'ready' : !read ? 'loading' : 'rules',
     error: error && error.digest === itcCase.digest ? error.text : null,
-    ask: can && !working ? () => void run() : null,
+    ask: can && !working ? () => void run(!!current) : null,
   };
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { AlertOctagon, ArrowRight, CheckCircle2, Info, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -59,6 +59,7 @@ export const Rule86BNote: React.FC<{ className?: string }> = ({ className }) => 
       <span className="min-w-0 flex-1">
         <span className="font-medium">Rule 86B:</span> {R.summary}
         {short && R.carried && ' It is in Payables (output side) to be paid by DRC-03 in cash.'}
+        {R.needsEntityAi && ' Exception (e) is not checked yet: open Rule 86B and press Read the name with AI.'}
         {R.gaps.length > 0 && <span className="text-muted-foreground"> Not judged: {R.gaps.join('; ')}.</span>}
       </span>
       <button type="button" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={() => go('gstr9', { gstr9tab: '9' })}>
@@ -68,26 +69,22 @@ export const Rule86BNote: React.FC<{ className?: string }> = ({ className }) => 
   );
 };
 
-/** Ask the GST Assistant once per working (and again if the name changes) when the PAN cannot tell. */
+/** The button that asks the GST Assistant what kind of body the client is, when the PAN cannot tell (docs §54). */
 function useEntityReading(R: Rule86BResult | null) {
   const { client, financialYear, readOnly, update } = useWorkspace();
   const [state, setState] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
-  const asked = useRef<string | null>(null);
-  const want = R?.needsEntityAi && !readOnly ? `${client.id}|${financialYear}|${client.name}` : null;
-  useEffect(() => {
-    if (!want || asked.current === want) return;
-    asked.current = want;
-    let live = true;
+  const scope = useRef('');
+  scope.current = `${client.id}|${financialYear}`;
+  const ask = async () => {
+    const mine = scope.current;
     setState({ busy: true, error: null });
-    readRule86bEntityWithAi(client.id, financialYear).then((res) => {
-      if (!live) return;
-      if ('error' in res) { setState({ busy: false, error: res.error }); return; }
-      update('gstr9', (g) => ({ ...g, r86b: { ...(g.r86b ?? {}), entity: res.reading } }), { action: 'Rule 86B: GST Assistant read the kind of body' });
-      setState({ busy: false, error: null });
-    });
-    return () => { live = false; };
-  }, [want, client.id, financialYear, update]);
-  return state;
+    const res = await readRule86bEntityWithAi(client.id, financialYear).catch((e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) }));
+    if (scope.current !== mine) return;
+    if (res.ok === false) { setState({ busy: false, error: res.error }); return; }
+    update('gstr9', (g) => ({ ...g, r86b: { ...(g.r86b ?? {}), entity: res.reading } }), { action: 'Rule 86B: GST Assistant read the kind of body' });
+    setState({ busy: false, error: null });
+  };
+  return { ...state, ask: R?.needsEntityAi && !readOnly && !state.busy ? () => void ask() : null };
 }
 
 const RecordException: React.FC<{ doc: R86bDoc | null | undefined }> = ({ doc }) => {
@@ -259,11 +256,16 @@ export const Rule86BCard: React.FC = () => {
           <ul className="space-y-1 text-xs">
             {R.exceptions.map((e) => (
               <li key={e.key} className="flex flex-wrap items-start gap-2">
-                <span className={toneClass(e.met === true ? 'ok' : e.met === false ? 'muted' : 'warn')}>{e.met === true ? 'Met' : e.met === false ? 'Not met' : 'Being read'}</span>
+                <span className={toneClass(e.met === true ? 'ok' : e.met === false ? 'muted' : 'warn')}>{e.met === true ? 'Met' : e.met === false ? 'Not met' : ai.busy ? 'Being read' : 'Not read'}</span>
                 <span className="min-w-0 flex-1">
                   <span className="font-medium">{e.label}.</span> <span className="text-muted-foreground">{e.reason}</span>
                   {e.key === 'e' && ai.busy && <span className="ml-1 inline-flex items-center gap-1 text-primary"><Loader2 className="h-3 w-3 animate-spin" aria-hidden /> GST Assistant is reading the name…</span>}
                   {e.key === 'e' && ai.error && <span className="ml-1 text-warning-foreground"><Sparkles className="mr-0.5 inline h-3 w-3" aria-hidden />The assistant could not read it ({ai.error}); the restriction is taken to apply.</span>}
+                  {e.key === 'e' && ai.ask && (
+                    <Button size="sm" variant="outline" className="ml-1.5 h-6 px-2 text-xs" onClick={ai.ask}>
+                      <Sparkles className="mr-1 h-3 w-3" aria-hidden />Read the name with AI
+                    </Button>
+                  )}
                 </span>
               </li>
             ))}
