@@ -77,7 +77,7 @@ export const RECORD_HELP_TOOL: Tool = {
             id: { type: 'string' },
             why: { type: 'string', description: 'One or two sentences: the likely cause and what to do. Do not repeat the finding.' },
             pick: { type: 'string', description: 'Id of the option or of the reason you recommend, from the lists given with this finding. Empty when none is clearly right.' },
-            ready: { type: 'string', description: 'Only where mayWrite is true: the remark as it should read. Empty otherwise. A detail not given stays a blank in square brackets.' },
+            ready: { type: 'string', description: 'Only where mayWrite is true: the remark as it should read. Empty otherwise, and empty when a needed detail is not given. No blanks in brackets.' },
           },
           required: ['id', 'why', 'pick', 'ready'],
         },
@@ -112,7 +112,7 @@ The findings
 - They come from the app's own checks and are right as they stand. Never say that one does not matter. Say the likely cause and what to do, in words the preparer can act on.
 - options are corrections the app can make, and it works out their amounts. reasons are the reasons the app accepts for that difference on today's figures. Recommend one only when the data points to it. Picking a reason only because it would close the line is wrong.
 - Never raise a remark only because its proof is missing. A remark is wrong when its effect in GSTR-9 is wrong or its words or figures do not match the difference.
-- ready is a remark a preparer will edit, for GSTR-9 only. Never write in it that something was done when the data does not show it. Write [ARN], [date] or [month] where a detail is missing.
+- The preparer makes the option you pick with one press, and ready is then saved with it as the remark. So ready must be complete and must fit the option: what the difference is, its amounts, and what is done with it. It is for GSTR-9 only. Never write in it that something was done when the data does not show it. Where a needed detail is not given, such as an ARN or a month, leave ready empty: the app then uses words of its own.
 
 What the app cannot see
 - Read the ledger names against where they are placed. partA is taxable income with its category. partB is income without tax with its nature. purchases are ledgers with ITC, with a section and a GSTR-9C head.

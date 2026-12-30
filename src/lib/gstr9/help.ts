@@ -48,7 +48,19 @@ export interface HelpFix {
   shows: HelpChange[];
   /** What the person must be sure of; empty when the working itself settles it. */
   sure?: string;
+  /** What it does to the working, in words (helpAnswers.ts tried it on the engine). */
+  effect?: string;
+  /** The remark it writes, and on which line. */
+  text?: { line: string; words: string };
+  /** A set-off to record on Payables instead of a field to write: its evidence is already in the system. */
+  setOff?: { side: 'output' | 'input'; method: 'drc03'; tax: Tax; drc03Id: string };
 }
+
+/** Another sentence put after a remark. */
+export const reworded = (old: string, more: string): string => `${old.trim()}\n${more}`;
+/** Who and when, put on each remark a correction writes. */
+export const stamped = (writes: HelpWrite[], by: string, at: string): HelpWrite[] =>
+  writes.map((w) => (w.doc === 'justifications' && w.path[0] === 'lines' && w.path.length === 2 && w.value ? { ...w, value: { ...(w.value as object), by, at } } : w));
 
 type Box = Record<string, unknown> | unknown[];
 const step = (v: unknown, k: string): unknown => {
@@ -291,16 +303,19 @@ function monthFindings(docs: AnnualReturnDocs, w: Workings): HelpFinding[] {
       add('swap', `${d.label}: IGST and CGST / SGST look interchanged`, `The total tax agrees, but ${taxWords(v)} sits under other heads in the books than in the GSTR-3B. Check which one is right in the books.`);
       return;
     }
+    // The year agrees without it: the months even each other out, so neither is a slip.
+    if (!w.diffs.some((y) => y.key === `${m[1]}.year` && big(y) > Math.max(w.tolerance, 1))) return;
     const slip = HEADS.map((h) => ({ h, why: Math.abs(v[h]) > w.tolerance ? typingSlip(d.a[h], d.b[h]) : null })).find((x) => x.why);
     if (slip) add('slip', `${d.label}: looks like a typing mistake`, `${HEAD_NAME[slip.h]} is ${rs(d.a[slip.h])} in the books and ${rs(d.b[slip.h])} in the GSTR-3B: ${slip.why}. Check the ledger for this month.`);
   });
   // The same figures month after month is ordinary (a rent); it is asked about only where one of the two months differs from the GSTR-3B.
   const differs = (tab: string, m: MonthKey) => w.diffs.some((d) => d.key === `${tab === 'output' ? 'dto' : 'dti'}.${m}` && big(d) > Math.max(w.tolerance, 1));
+  const yearOff = (tab: string) => w.diffs.some((d) => d.key === `${tab === 'output' ? 'dto' : 'dti'}.year` && big(d) > Math.max(w.tolerance, 1));
   const twice = (what: string, tab: string, table: string, of: (m: MonthKey) => { i: number; c: number; s: number | null; x: number }) => FY_MONTHS.slice(1).forEach((m, k) => {
     const a = of(FY_MONTHS[k]);
     const b = of(m);
     const size = Math.max(Math.abs(b.i), Math.abs(b.c), Math.abs(b.x));
-    if (size < 1000 || a.i !== b.i || a.c !== b.c || (a.s ?? a.c) !== (b.s ?? b.c) || a.x !== b.x || !(differs(tab, m) || differs(tab, FY_MONTHS[k]))) return;
+    if (!yearOff(tab) || size < 1000 || a.i !== b.i || a.c !== b.c || (a.s ?? a.c) !== (b.s ?? b.c) || a.x !== b.x || !(differs(tab, m) || differs(tab, FY_MONTHS[k]))) return;
     out.push({
       id: `same.${tab}.${m}`, step: 'duties', level: 'check', amount: size, title: `${what}: ${MONTH_LABEL[FY_MONTHS[k]]} and ${MONTH_LABEL[m]} hold the same figures`,
       what: `Both months show ${taxWords({ i: b.i, c: b.c, s: b.s ?? b.c, x: b.x })}. One of them may have been typed or pasted twice.`, fixes: [],
@@ -491,7 +506,10 @@ function lineFindings({ docs, workings: w, remarkFloors }: HelpInput): HelpFindi
       return;
     }
     if (d.untied) {
-      out.push({ ...base, remark: undefined, level: 'open', title: d.label, what: `${diffWords(d)} ${d.untiedWhy ?? 'Payables has a balance not yet set off.'}`.trim(), target: { step: 'payables', tab: { payablestab: 'register' }, label: 'Payables › Set-off register' } });
+      // Payables' own line asks for the payment once; the lines that wait for it are named there.
+      if (d.key !== 'pay.balance' && w.diffs.some((l) => l.key === 'pay.balance' && l.untied)) return;
+      const waiting = d.key === 'pay.balance' ? w.diffs.filter((l) => l.untied && !l.open && l.key !== d.key).map((l) => l.label) : [];
+      out.push({ ...base, remark: undefined, level: 'open', title: d.label, what: `${diffWords(d)} ${d.untiedWhy ?? 'Payables has a balance not yet set off.'}${waiting.length ? ` Waiting for it: ${waiting.slice(0, 6).join('; ')}${waiting.length > 6 ? ` and ${waiting.length - 6} more` : ''}.` : ''}`.trim(), target: { step: 'payables', tab: { payablestab: 'register' }, label: 'Payables › Set-off register' } });
       return;
     }
     if (text && hasBlanks(text)) { out.push({ ...base, level: 'wrong', title: `${d.label}: the remark has blanks`, what: 'A detail in [brackets] was never filled in the saved remark.' }); return; }
