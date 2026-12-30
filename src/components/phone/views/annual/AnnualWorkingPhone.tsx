@@ -21,8 +21,8 @@ import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
 import { useItcAnswer } from '@/components/gstr9/reco/useItcAnswer';
 import { diffStatus, signoffBlockers, T4_ROWS, untiedReason, type DiffLine, type DiffStatusKind, type StepKey } from '@/lib/gstr9/engine';
-import { BOX_NOTE, boxOf, lapseNote, pickProblem, SplitEditor, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
-import { bvpDispositionsFor, dispositionOf, isYearTotalLine, splitOf, table4Offsets } from '@/lib/gstr9/bvpRule';
+import { BOX_NOTE, boxOf, itcDiffWords, lapseNote, lastYearItcNote, TableLinks, pickProblem, prevYearNote, SplitEditor, splitOpened, splitStart, yearHeadNotes } from '@/components/gstr9/ui';
+import { bvpDispositionsFor, dispositionOf, isItcLine, isYearTotalLine, itcAbove, table4Offsets } from '@/lib/gstr9/bvpRule';
 import { GSTR9C_LINKED_REASONS } from '@/lib/gstr9/linkedReasons';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
@@ -364,7 +364,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
     setSeen(d.key);
     setDraft(d.justification?.text ?? '');
     setDisp(dispositionOf(d.justification) ?? null);
-    setSplit(splitOf(d.justification)?.map((p) => ({ ...p, amount: { ...p.amount } })) ?? null);
+    setSplit(splitOpened(d));
   }
   if (!d) return <PhoneSheet open={false} onOpenChange={() => onClose()} title="">{null}</PhoneSheet>;
   const st = diffStatus(d, w.tolerance);
@@ -406,10 +406,11 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         { label: d.bLabel, value: figure(d.b), numeric: true },
         { label: 'Difference', value: <span className="font-semibold">{inr(gapOf(d))}</span>, numeric: true },
       ]} />
+      {itcDiffWords(d, d.diff) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{itcDiffWords(d, d.diff)}{d.key === 'dti.year' && lastYearItcNote(w.dti.lastYearOff) ? <div className="mt-1">{lastYearItcNote(w.dti.lastYearOff)}</div> : null}</div> : null}
       {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
       {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
       {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too: “${d.bvp?.said ?? ''}”` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>
-        : isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(boxOf(d)[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: inr(boxOf(d)[h]), numeric: true }))} /> : null}
+        : isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(boxOf(d)[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: isItcLine(d.key) ? `${inr(Math.abs(boxOf(d)[h]))} ${itcAbove(d.key, boxOf(d)[h]) > 0 ? 'higher' : 'lower'} in 3B` : inr(boxOf(d)[h]), numeric: true }))} /> : null}
       {d.bvp?.box ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{BOX_NOTE}</div>
         : null}
       {yearHeadNotes(d, w.tolerance).length ? <div role="note" className="flex flex-col gap-1 rounded-xl bg-muted px-3.5 py-3 text-[13px]">{yearHeadNotes(d, w.tolerance).map((n) => <div key={n}>{n}</div>)}</div> : null}
@@ -443,6 +444,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
             );
           })}
           {split ? <SplitEditor line={d} split={split} onChange={setSplit} readOnly={!canWrite} tolerance={w.tolerance} phone /> : null}
+          <TableLinks line={d} disp={disp} split={split} no9c={!!w.ctx.no9c} phone />
           {d.bvp.problem && d.requiresReason && (!!d.justification?.text || (!disp && !split)) ? <p className="text-xs text-destructive">{d.bvp.problem}</p> : null}
           {paired ? <p className="text-xs text-muted-foreground">Closing it with the row that offsets it is done on the desktop.</p> : null}
         </div>
@@ -451,6 +453,7 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
         <>
           <NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} />
           {lapseNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{lapseNote(d, disp, split, draft)}</p> : null}
+          {prevYearNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{prevYearNote(d, disp, split, draft)}</p> : null}
           {saveWhy ? <p role="status" className="text-xs text-muted-foreground">{saveWhy}</p> : null}
         </>
       ) : d.justification?.text ? (

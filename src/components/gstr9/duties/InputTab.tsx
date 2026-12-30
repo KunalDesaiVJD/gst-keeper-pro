@@ -4,7 +4,7 @@ import { FY_MONTHS, type DtiMonth, type DtRateLine, type Formulas, type MonthKey
 import { carpetPct } from '@/lib/gstr9/builderCarpet';
 import { fmtMoney } from '../grid/money';
 import { useWorkspace } from '../WorkspaceContext';
-import { JustifyControl, MatrixTable, Money, Note, SectionCard, useDiffLine, type MatrixHead } from '../ui';
+import { JustifyControl, lastYearItcNote, MatrixTable, Money, Note, SectionCard, useDiffLine, type MatrixHead } from '../ui';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
 import { taxDisplayCols, taxFooter } from '../grid/columns';
 import AdjustmentsGrid from './AdjustmentsGrid';
@@ -306,7 +306,9 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       ...(yearLine
         ? [{
             key: 'year',
-            label: footerStatusLabel(<FooterLabel title="The months' books less the as-filed GSTR-3Bs, leaving out Last Year Effect (no 3B month holds it). This total needs the reason; a month's own reason is optional.">Months: books vs 3B</FooterLabel>, 'dti.year'),
+            label: footerStatusLabel(<><FooterLabel title="The months' books against the as-filed GSTR-3Bs, this year's ITC on both sides: last year's ITC the GSTR-3Bs claimed (Last Year Effect, 6A1) comes off the 3B. This total needs the reason; a month's own reason is optional.">Months: books vs 3B</FooterLabel>
+              {lastYearItcNote(dti.lastYearOff) && <span className="block max-w-[280px] whitespace-normal text-[11px] font-normal leading-tight text-muted-foreground">{lastYearItcNote(dti.lastYearOff)}</span>}
+            </>, 'dti.year'),
             tone: 'total' as const,
             cells: {
               ...taxFooter('net', yearLine.a, cess),

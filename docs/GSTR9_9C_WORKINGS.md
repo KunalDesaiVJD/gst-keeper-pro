@@ -2160,3 +2160,54 @@ claimed, lapsed"; the rule then said that part "holds no amount" and the line st
 - Unchanged: an amount above the tolerance needs its part, and that part its own rule (Table 12, Table 13, DRC-03, lapse).
 - Desktop and phone (`SplitEditor`, `pickProblem` in `ui.tsx`; `splitProblem` in `bvpRule.ts`). No SQL, no role or duty.
   Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 45. No minus in an ITC reason, and no reason that runs against its difference (30 Dec 2026)
+
+Kunal, on ACS Engitech: "how remarks shall include not claimed or lapsed in negative?" and why last year's ITC is a reason
+for "Months: books vs 3B". The scan of every FY 2025-26 working found more of the same kind.
+
+**The box (ITC lines: `itc.books`, `dti.*`)**
+- Each reason sits under what it does: "Makes the 3B higher than books" (6A1, DRC-03, Table 12) or "... lower than books"
+  (Table 13, Rule 42/43 in the GSTR-3B, lapsed). Amounts are typed plain; a minus typed by habit is dropped. Below them: what
+  the reasons come to, what the 3B is, and what is left, each as "49,060.11 higher". Timing parts (months) sit under "Either way".
+- **Stored figures keep their meaning.** An amount is still stored along the difference (`partDiffs`); `itcPartShown` only turns
+  it for the screen and paper. On opening, up to ₹1 on a reason of the wrong side is dropped as rounding; more is shown as typed,
+  so the box does not add up until it is put right (`itcPartsOpened`).
+- Less than ₹1 left on a head is rounding here (a GSTR-3B is in whole rupees). Other lines still place to the paisa.
+- Exports (Duties & Taxes input and output, C5 Differences) print the split in words after the remark (`splitWords`).
+- Last year's ITC is no longer a reason on the year row: see §46.
+
+**The rules** (`reasonSide`, `drc03WrongWay` in `bvpRule.ts`)
+- **DRC-03 only where tax is short.** Refused on a head where the return shows more output tax or RCM, or claims less ITC, than
+  the books. Before, only 7J vs books checked this.
+- A month's DRC-03 with nothing due puts nothing in Payables, so it is not counted: the year's total asks (never a stop itself).
+- **Table 12 is not DRC-03.** A Table 12 reason (not a split) whose remark says DRC-03 and names no GSTR-3B is refused.
+- **Not both.** 7J vs books wholly on DRC-03 is refused while Duties & Taxes puts part of it on Table 12.
+- A note, not a stop: a DRC-03 whose remark speaks of the previous FY's ITC. Claimed up to the November GSTR-3B it is allowed
+  (s.16(4)) and is 6A1; DRC-03 is only for ITC not eligible or claimed twice.
+- Workings locked before 30 Dec 2026 12:00 UTC keep their reasons (`reasonSideLegacyFor`). No SQL, no role or duty.
+  Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 46. Last year's ITC comes off the 3B, not out of the books (30 Dec 2026)
+
+Kunal, on ACS Engitech: "last year ITC effect is being reduced from books instead of 3B". The year row "Months: books vs 3B"
+left Last Year Effect out of books while the 3B still held it, so last year's ITC became a "reason" and this year's ITC not
+claimed had to run the other way with a minus.
+
+- **The year row (`dti.year`) compares this year's ITC on both sides.** Per head, last year's ITC (6A1 less what the months'
+  own reasons used) is taken off the as-filed 3B: `workings.dti.lastYearOff`. The row, its box, the phone and the C5 / Duties
+  & Taxes papers say how much. ACS: CGST / SGST is now 68,240.70 lower in the 3B (Table 13 42,228.70 and lapsed 26,012), not
+  93,279.30 higher. It then equals 7J vs books on ITC reco.
+- **Only on the evidence of §43**: up to what the GSTR-3Bs to November claimed above the books, or last year's filed Table 13
+  (Annexure-4). What is not proved stays in the difference and the 6A1 reason says why. An excess a month's own reason already
+  put on 6A1 proves nothing a second time.
+- **Only where the 3B is higher on that head.** Where the head ties or books are higher, last year's ITC is in the books'
+  months too, as 7J vs books already reads it (§34). A Last Year Effect typed with a minus is added back the same way.
+- **6A1 is no longer picked for it.** Picked again on top, it is refused ("already taken off the GSTR-3B in this row").
+- **Reasons saved before keep standing.** `withoutLastYear` reads one with a 6A1 part without that part and leaves the rest
+  as it was; nothing is written to the working, and it is not asked again.
+- **Table 13 and Table 12 are named under the reasons** (`TableLinks`): what the GSTR-9 table holds and where it goes (Table 13
+  into 8C and GSTR-9C 12C, Table 12 off 12C), with a warning where the amount in the box differs. The box never writes to the
+  table; the desktop has a link to ITC reco.
+- Month rows keep the as-filed 3B. Workings locked before 30 Dec 2026 12:00 UTC are as they were. No SQL, no role or duty.
+  Check: `node scripts/verify-gstr9-year-total.mjs`.

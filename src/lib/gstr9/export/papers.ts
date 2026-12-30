@@ -47,6 +47,7 @@ import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalI
 import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
+import { splitWords } from '../bvpRule';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
   gatherRemarks, remarksForCell, rulesSummary, systemVariances, varianceByCode, varianceDigest, varianceTitle,
@@ -716,7 +717,7 @@ const monthSrc = (c: Ctx, m: MonthKey, field: keyof PortalMonth) => (h: string):
 const justYear = (c: Ctx, fam: 'dto' | 'dti' | 'rcm'): string => {
   const d = c.w.diffs.find((x) => x.key === `${fam}.year`);
   if (!d) return '';
-  const own = c.just(d.key);
+  const own = [c.just(d.key), d.justification?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, d.justification, d.bvp?.residual ?? d.diff) : ''].filter(Boolean).join(' ');
   if (own || !d.bvp?.covered) return own;
   return d.bvp.askedOn ? 'EXPLAINED ON 7J VS BOOKS (ITC RECO)' : 'EXPLAINED MONTH BY MONTH ABOVE';
 };
@@ -782,9 +783,13 @@ function dti(c: Ctx): WorkingPaper {
   });
   const T = w.dti.totals;
   t.total('TOTAL', ...[T.purchase, T.dn, T.sr, T.sr180, T.rc, T.rc180, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads))).at('B4.total');
-  // The year's total asks for the reason; it leaves Last Year Effect out, as no GSTR-3B month holds it.
+  // The year's total asks for the reason; last year's ITC the GSTR-3Bs claimed (6A1) comes off the 3B.
   const year = w.diffs.find((d) => d.key === 'dti.year');
-  if (year) t.sub(lbl('BOOKS VS GSTR-3B FOR THE YEAR (MONTHS ONLY)', 1 + 6 * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
+  if (year) {
+    const off = heads.filter((h) => Math.abs(w.dti.lastYearOff[h]) > 0.004);
+    const note = off.length ? ` GSTR-3B LESS LAST YEAR'S ITC (6A1): ${off.map((h) => `${h === 'i' ? 'IGST' : h === 'c' ? 'CGST' : h === 's' ? 'SGST' : 'CESS'} ${w.dti.lastYearOff[h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ')}` : '';
+    t.sub(lbl(`BOOKS VS GSTR-3B FOR THE YEAR (MONTHS ONLY).${note}`, 1 + 6 * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
+  }
   t.data(lbl(w.rcm.itcBasis === 'portal' ? 'RCM PAID IN GSTR-3B, WITH ITC (RCM PART A)' : 'RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...taxCells(w.dti.rcmPortal, heads), ...taxCells(w.dti.rcmDiff, heads));
   t.sub(lbl('TOTAL ITC FOR THE YEAR (TO BE MATCHED WITH ANNUAL GSTR-3B)', 1 + 6 * n), ...taxCells(w.dti.totalItcBooks, heads), ...taxCells(w.dti.totalItcPortal, heads), ...taxCells(w.dti.totalItcDiff, heads));
   t.data(lbl('LAST YEAR EFFECT', 1 + 6 * n), ...taxCells(w.dti.lye, heads));
@@ -1540,7 +1545,7 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, j?.text?.trim()].filter(Boolean).join(' '),
+      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, j?.text?.trim(), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : ''].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',

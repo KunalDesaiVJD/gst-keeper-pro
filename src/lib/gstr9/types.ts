@@ -1168,6 +1168,8 @@ export interface WorkspaceContext {
   itcStopLegacy?: boolean;
   /** Locked before YEAR_TOTAL_FROM (yearTotal.ts): each month of Duties & Taxes and RCM asks for its reason, as when it was reviewed. */
   yearTotalLegacy?: boolean;
+  /** Locked before REASON_SIDE_FROM (bvpRule.ts): a reason that runs against its difference still closes it. */
+  reasonSideLegacy?: boolean;
   /** Verified or locked before RCM_PAID_FROM (rcmPaid.ts): ITC of the whole books RCM, paid in the year or not. */
   rcmPaidLegacy?: boolean;
   /** Verified or locked before RCM_PORTAL_FROM (rcmPaid.ts): ITC of the books RCM less what was not paid, not of 3.1(d) itself. */
