@@ -2251,3 +2251,22 @@ be compared with GSTR-3B and then if there is excess / less availment of ITC the
 - A reason saved for the whole reversal no longer fits the small difference left, so that line asks again.
 - Workings locked before 30 Dec 2026 14:00 UTC stay as reviewed (`carpetBooksLegacyFor`). No SQL, no role or duty.
   Check: `node scripts/verify-builder-carpet.mjs` (part 8).
+
+## 49. ITC reco in plain words first, the full working one click away (Kunal, 30 Dec 2026)
+
+Kunal and his staff found ITC reco › "ITC working — Tables 6 & 7" too technical. Wording and layout only: no figure,
+check, stop or saved reason changed.
+
+- The tab opens with a summary (`src/components/gstr9/reco/ItcPlainCard.tsx`, phone: `ItcPlainPhone`): ITC as per books,
+  ITC claimed in the GSTR-3B down to this year's own, claimed more or less than the books, and what happens to it
+  (claimed next year, lapsed, reversed next year, to be paid back by DRC-03, not explained yet), one sentence a head,
+  and what is still to do. `src/lib/gstr9/itcPlain.ts` reads all of it from the workings and from the reason that
+  stands: this line's own, else the one on Duties & Taxes. It computes no tax.
+- "Show full working (Tables 6 & 7)" opens the row-by-row table with the form's row numbers. The choice is remembered on
+  the PC, and a figure link to one of its rows opens it.
+- DRC-03: where the 3B claims more than the books and part of the books' ITC is also claimed next year, the two add up
+  (49,060.11 over the books, 825 claimed next year: 49,885 to pay back). Annexure-3 row 3 holds 49,060.11 and Payables
+  adds 824.89 from the reason, so Payables, the reason and the summary all say 49,885. The full working's row 3 line
+  names the whole DRC-03 beside it.
+- Partial-ITC builders: the residential-area reversal is a line of its own between the books and the GSTR-3B.
+- Exports keep their wording. Run `node scripts/verify-gstr9-itc-plain.mjs`.

@@ -35,8 +35,8 @@ export const ItcAnswerCard: React.FC = () => {
   const why = a.insideA ? 'Take the reversal out of 7H1 first.' : pick ? a.remarkProblem(pick === 'yes', draft) : 'Answer Yes or No.';
   const same = pick === a.answer && draft.trim() === a.remark.trim();
   const rows: FigRow[] = [
-    { key: 'un', label: 'ITC in the books not claimed this year (books − 7J)', values: { ...a.unclaimed } },
-    { key: 't13', code: '13', label: 'Table 13 as typed: claimed in the next FY', values: { ...a.t13 } },
+    { key: 'un', label: 'In the books, not claimed this year', values: { ...a.unclaimed } },
+    { key: 't13', code: '13', label: 'Claimed next year (Table 13)', values: { ...a.t13 } },
     { key: 'gap', label: 'Difference', kind: 'total', values: { ...a.gap } },
   ];
 
@@ -64,8 +64,8 @@ export const ItcAnswerCard: React.FC = () => {
       )}
       {a.asked && (
         <SectionCard
-          title={`ITC of FY ${financialYear} not claimed this year: is all of it claimed next year?`}
-          description="Yes: Table 13 is this figure. No: the remark says why the two differ. Until it is answered the working cannot be marked prepared, verified or locked."
+          title={`Not claimed in FY ${financialYear}: is all of it claimed next year?`}
+          description="Yes, if next year’s GSTR-3B claims it all. No, if some of it will not be claimed: say why. Sign-off waits for the answer."
           excelRef="GSTR 9-INPUT row 28 · GSTR-9 Table 13"
           actions={a.answer
             ? <Badge variant="info">{a.answer === 'yes' ? 'Yes, claimed next year' : 'No, reason given'}</Badge>
