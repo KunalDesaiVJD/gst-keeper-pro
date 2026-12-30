@@ -164,6 +164,10 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
   );
 
   const yearLine = useDiffLine('dti.year');
+  const grossWords = ([['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const)
+    .filter(([h]) => Math.abs(dti.carpetGross[h]) > tol)
+    .map(([h, n]) => `${n} ${fmtMoney(Math.abs(dti.carpetGross[h]))} ${dti.carpetGross[h] > 0 ? 'more' : 'less'}`)
+    .join(', ');
   const lineKeys = useMemo(() => new Set(workings.diffs.map((d) => d.key)), [workings.diffs]);
   const carpetByMonth = useMemo(() => {
     const c = workings.carpet;
@@ -229,6 +233,13 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     });
     cols.push(
       ...computedCols<DtiRow>((r) => dti.months[r.id].net, { group: 'Net purchase', prefix: 'net', cess }),
+      // Builder, Partial ITC: the residential-area reversal of the books' own ITC, and what is left to compare (docs §48).
+      ...(dti.carpetOn
+        ? [
+            ...taxDisplayCols<DtiRow>((r) => dti.months[r.id].carpet, { group: 'Less: residential-area reversal', prefix: 'resRev', cess }),
+            ...taxDisplayCols<DtiRow>((r) => dti.months[r.id].after, { group: 'ITC after reversal', prefix: 'after', cess }),
+          ]
+        : []),
       ...portal3bCols<DtiRow>({
         field: 'itcExclRcm',
         get: (r) => r.itcExclRcm,
@@ -238,7 +249,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         what: WHAT_3B,
         quarterEnds: qEnds,
       }),
-      ...diffCols<DtiRow>((r) => dti.months[r.id].diff, { cess, tolerance: tol, group: 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dti.${m}`) }),
+      ...diffCols<DtiRow>((r) => dti.months[r.id].diff, { cess, tolerance: tol, group: dti.carpetOn ? 'Diff (after reversal − 3B)' : 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dti.${m}`) }),
     );
     // Builder, Partial ITC: the carpet-area Rule 42/43 reversal of the 3B period, shown on its last month (read-only).
     if (carpetByMonth) {
@@ -246,7 +257,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       const sum = (a: { i: number; c: number; s: number; x: number }, b: { i: number; c: number; s: number; x: number }) => ({ i: a.i + b.i, c: a.c + b.c, s: a.s + b.s, x: a.x + b.x });
       cols.push(
         ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.due42, p.due43) : Z; }, {
-          group: 'Carpet area: due (Rule 42 + 43)', prefix: 'carpetDue', cess,
+          group: dti.carpetOn ? 'On the 3B as filed: reversal due' : 'Carpet area: due (Rule 42 + 43)', prefix: 'carpetDue', cess,
           title: (r, h) => {
             const p = carpetByMonth.get(r.id);
             if (!p || !(p.due42[h] || p.due43[h])) return undefined;
@@ -263,8 +274,8 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             ].join('');
           },
         }),
-        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.reversed42, p.reversed43) : Z; }, { group: 'Carpet area: reversed in 3B 4(B)(1)', prefix: 'carpetRev', cess }),
-        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.payable42, p.payable43) : Z; }, { group: 'Carpet area: short → Payables', prefix: 'carpetShort', cess }),
+        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.reversed42, p.reversed43) : Z; }, { group: dti.carpetOn ? 'On the 3B as filed: reversed in 4(B)(1)' : 'Carpet area: reversed in 3B 4(B)(1)', prefix: 'carpetRev', cess }),
+        ...taxDisplayCols<DtiRow>((r) => { const p = carpetByMonth.get(r.id); return p ? sum(p.payable42, p.payable43) : Z; }, { group: dti.carpetOn ? 'On the 3B as filed: short → Payables' : 'Carpet area: short → Payables', prefix: 'carpetShort', cess }),
       );
     }
     return cols;
@@ -276,6 +287,9 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     const note = yearLine ? lastYearItcNote(dti) : null;
     const yearNote = note && <span className="block max-w-[280px] whitespace-normal text-[11px] font-normal leading-tight text-muted-foreground">{note}</span>;
     const carpetY = workings.carpet;
+    const minus = (a: Tax, b: Tax): Tax => ({ i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
+    const plus = (a: Tax, b: Tax): Tax => ({ i: a.i + b.i, c: a.c + b.c, s: a.s + b.s, x: a.x + b.x });
+    const afterCells = (rev: Tax, after: Tax) => (dti.carpetOn ? { ...taxFooter('resRev', rev, cess), ...taxFooter('after', after, cess) } : {});
     const booksCells = compact
       ? { ...taxFooter('purchase', t.purchase, cess), ...taxFooter('debitNote', t.dn, cess), ...taxFooter('susp', t.suspNet, cess) }
       : {
@@ -296,6 +310,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {
           ...booksCells,
           ...taxFooter('net', t.net, cess),
+          ...afterCells(t.carpet, t.after),
           ...linkCells(taxFooter('itcExclRcm', t.asPer3B, cess), (h) => portal3b('itcExclRcm', 'total', h)),
           ...diffCells('diff', t.diff, cess, tol),
           ...(carpetY
@@ -314,7 +329,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             label: footerStatusLabel(<><FooterLabel title="The months' books against the as-filed GSTR-3Bs, this year's ITC on both sides. This row needs the reason; a month's own reason is optional.">Current year: books vs 3B</FooterLabel>{yearNote}</>, 'dti.year'),
             tone: 'total' as const,
             cells: {
-              ...taxFooter('net', yearLine.a, cess),
+              ...taxFooter(dti.carpetOn ? 'after' : 'net', yearLine.a, cess),
               ...taxFooter('itcExclRcm', yearLine.b, cess),
               ...diffCells('diff', yearLine.diff, cess, tol),
             },
@@ -337,6 +352,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {
           // Part A on both sides (Part B against Part A in a working still on the books); both leave out the expenses with no ITC (taken in neither 4A nor the books' ITC).
           ...linkCells(taxFooter('net', dti.rcmBooks, cess), (h) => rcmItcAt(workings.rcm, h), true),
+          ...afterCells(dti.carpetRcm, minus(dti.rcmBooks, dti.carpetRcm)),
           ...linkCells(
             taxFooter('itcExclRcm', dti.rcmPortal, cess),
             (h) => (rcmAnnual ? portalG9T4('rchrg', h) : rcmPartA('total', h, rcmNoItc)),
@@ -351,6 +367,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         tone: 'total',
         cells: {
           ...taxFooter('net', dti.totalItcBooks, cess),
+          ...afterCells(plus(t.carpet, dti.carpetRcm), minus(dti.totalItcBooks, plus(t.carpet, dti.carpetRcm))),
           ...taxFooter('itcExclRcm', dti.totalItcPortal, cess),
           ...diffCells('diff', dti.totalItcDiff, cess, tol),
         },
@@ -367,7 +384,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       },
       {
         key: 'netItc',
-        label: <FooterLabel title="Row 26 = row 24 − row 25 → PL-INPUT row 80 and GSTR 9-INPUT 'as per book'">Net ITC (books)</FooterLabel>,
+        label: <FooterLabel title="Row 26 = row 24 − row 25 → PL-INPUT row 80 and GSTR 9-INPUT 'as per book'">Net ITC (books){dti.carpetOn ? ', before reversal' : ''}</FooterLabel>,
         tone: 'total',
         cells: taxFooter('net', dti.net, cess),
       },
@@ -478,9 +495,15 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         <SixABridgeNote />
         {workings.carpet && (
           <p className="text-xs text-muted-foreground">
-            Builder, Partial ITC: the carpet-area reversal columns come from ITC reco › Rule 42/43 (carpet area method). The reversal sits in
-            3B 4(B)(1), so &quot;As per 3B&quot; is already net of it; a monthly difference caused by it is closed with the disposition
-            &quot;Reversed in GSTR-3B&quot;. An excess first settles the year&rsquo;s earlier shorts (interest only); a short left goes to Payables with interest, an excess left is held to the completion working.
+            {dti.carpetOn
+              ? <>
+                  Builder, Partial ITC: enter only purchases, debit notes and suspended ITC. The residential-area reversal is worked on them
+                  (and on the RCM ITC taken in the 3B) and taken off, and only the ITC left is compared with the GSTR-3B, so the reversal
+                  itself never needs a reason.{grossWords ? ` Before the reversal, the GSTR-3Bs took ${grossWords} than the books in Table 4A; it shows in GSTR-9 Table 6 and 8.` : ''} The &quot;On the 3B as filed&quot;
+                  columns check the reversal on the credit each GSTR-3B took: they feed GSTR-9 7C / 7D and Payables, so their total can differ a
+                  little from the books&rsquo; reversal.
+                </>
+              : <>Builder, Partial ITC: the carpet-area reversal columns come from ITC reco › Rule 42/43. This working was locked before 30 Dec 2026, so books are compared before the reversal, as reviewed.</>}
           </p>
         )}
         <CarpetSplitBox />
@@ -518,7 +541,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         <Note tone="position">
           A month’s books figures can be typed directly, or entered rate by rate with its Rate-wise button: Purchase and Debit note are then the
           totals of its rate lines and are changed there.
-          Difference = Books − 3B, per head. {yearLine
+          Difference = {dti.carpetOn ? 'ITC after the residential-area reversal' : 'Books'} − 3B, per head. {yearLine
             ? <>The year’s total ({dti.yearOnTotal ? 'Total, incl. LYE' : 'Current year: books vs 3B'}) needs a reason when any head is off by more than ₹{tol}; heads never net against each other. A month’s reason is optional, and takes that month off what the total asks.</>
             : <>A month needs a reason when any head is off by more than ₹{tol}.</>} The RCM and P&amp;L lines are for information: RCM books vs portal is compared on RCM › Books vs portal, and P&amp;L vs
           Duties &amp; Taxes on Purchases › PL-INPUT row 81.

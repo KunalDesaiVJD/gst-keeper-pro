@@ -86,7 +86,7 @@ export const OverviewTiles: React.FC = () => {
       value: matched(wh.value) ? 'Matched' : `${rupees(wh.value)} ${wh.head}`,
       hint: w.ctx.noItcBuilder
         ? 'Builder on the no-ITC scheme — shown for information'
-        : `Books ${rupees(sumTax(w.dti.totalItcBooks))} · 3B ${rupees(sumTax(w.dti.totalItcPortal))} (incl. RCM)${openHint(itcLines, 'line')}`,
+        : `Books ${rupees(sumTax(w.dti.totalItcBooks) - sumTax(w.dti.totals.carpet) - sumTax(w.dti.carpetRcm))}${w.dti.carpetOn ? ' after reversal' : ''} · 3B ${rupees(sumTax(w.dti.totalItcPortal))} (incl. RCM)${openHint(itcLines, 'line')}`,
       tone: w.ctx.noItcBuilder ? 'neutral' : toneOf(itcLines),
     });
   }

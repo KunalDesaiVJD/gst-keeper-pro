@@ -141,8 +141,8 @@ const WorkingCard: React.FC = () => {
   // What that difference is made of, each part ending on the line that asks for its reason.
   const pl = workings.diffs.find((d) => d.key === 'purchases.dt');
   const plDt = pl ? pl.diff : { i: 0, c: 0, s: 0, x: 0 };
-  const plugRest = subT({ i: plugGap.i + plDt.i, c: plugGap.c + plDt.c, s: plugGap.s + plDt.s, x: plugGap.x + plDt.x }, I.residual, { i: -I.insideAOut.i, c: -I.insideAOut.c, s: -I.insideAOut.s, x: -I.insideAOut.x }, { i: -I.prevFyInBooks.i, c: -I.prevFyInBooks.c, s: -I.prevFyInBooks.s, x: -I.prevFyInBooks.x });
-  const bookAdjusted = totalTax(I.cgNotInBooks) > 0.005 || totalTax(I.prevFyInBooks) > 0.005;
+  const plugRest = subT({ i: plugGap.i + plDt.i, c: plugGap.c + plDt.c, s: plugGap.s + plDt.s, x: plugGap.x + plDt.x }, I.residual, { i: -I.insideAOut.i, c: -I.insideAOut.c, s: -I.insideAOut.s, x: -I.insideAOut.x }, { i: -I.prevFyInBooks.i, c: -I.prevFyInBooks.c, s: -I.prevFyInBooks.s, x: -I.prevFyInBooks.x }, subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks));
+  const bookAdjusted = totalTax(I.cgNotInBooks) > 0.005 || totalTax(I.prevFyInBooks) > 0.005 || maxAbs(I.carpetInBooks) > 0.005;
   const stops = workings.ctx.noItcBuilder ? [] : workings.diffs.filter(isItcStop);
 
   const src6A =
@@ -209,6 +209,7 @@ const WorkingCard: React.FC = () => {
       ...(maxAbs(plDt) > 0.004 ? [{ key: 'gapPl', indent: true, label: <span className="text-muted-foreground">of which: Duties &amp; Taxes less P&amp;L (Purchases step)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, plDt), signed: true, diffKey: pl ? 'purchases.dt' : undefined }] : []),
       ...(maxAbs(I.insideAOut) > 0.004 ? [{ key: 'gap4A', indent: true, label: <span className="text-muted-foreground">of which: reversals the GSTR-3B left out of Table 4A</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.insideAOut), signed: true }] : []),
       ...(maxAbs(I.prevFyInBooks) > 0.004 ? [{ key: 'gap6A1', indent: true, label: <span className="text-muted-foreground">of which: previous-FY ITC, left out as 6A1 and also in the books</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.prevFyInBooks), signed: true }] : []),
+      ...(maxAbs(I.carpetInBooks) > 0.004 ? [{ key: 'gapCarpet', indent: true, label: <span className="text-muted-foreground">of which: residential-area reversal of the books&rsquo; ITC (in Table 7)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks), signed: true }] : []),
       ...(maxAbs(plugRest) > 0.004 ? [{ key: 'gapT7', indent: true, label: <span className="text-muted-foreground">of which: Table 7 reversals and 6G / 6N credit not in the P&amp;L ledgers</span>, value: plugRest, signed: true, link: () => itcTable7Tab }] : []),
     ] : []),
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => headLink('imported_goods', h), note: row9c('D') },
@@ -237,9 +238,10 @@ const WorkingCard: React.FC = () => {
         { key: 'bookLedger', label: 'Duties & Taxes net ITC, after last-year effect', value: I.asPerBookLedger, link: (h: MatrixHead) => dutiesNetItc(h) },
         ...(totalTax(I.prevFyInBooks) > 0.005 ? [{ key: 'pyBooks', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: previous-FY ITC claimed this year that the books hold too (7J leaves it out)</span>, value: I.prevFyInBooks, link: (h: MatrixHead) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) }] : []),
         ...(totalTax(I.cgNotInBooks) > 0.005 ? [{ key: 'cgBooks', indent: true, label: <span className="text-muted-foreground">Less: s.18(6) reversal not yet in the ITC ledger (Annexure-5)</span>, value: I.cgNotInBooks, link: () => salesCgSold }] : []),
+        ...(maxAbs(I.carpetInBooks) > 0.005 ? [{ key: 'carpetBooks', indent: true, label: <span className="text-muted-foreground">Less: residential-area reversal worked on the books&rsquo; ITC</span>, value: I.carpetInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
       ]
       : []),
-    { key: 'book', label: bookAdjusted ? 'AS PER BOOK — ITC of this year' : 'AS PER BOOK — Duties & Taxes net ITC, after last-year effect', value: I.asPerBook, link: bookAdjusted ? undefined : (h) => dutiesNetItc(h) },
+    { key: 'book', label: bookAdjusted ? (maxAbs(I.carpetInBooks) > 0.005 ? 'AS PER BOOK — ITC of this year, after reversal' : 'AS PER BOOK — ITC of this year') : 'AS PER BOOK — Duties & Taxes net ITC, after last-year effect', value: I.asPerBook, link: bookAdjusted ? undefined : (h) => dutiesNetItc(h) },
     { key: 'res', label: 'Difference: 7J − books', value: I.residual, diffKey: hasLine('itc.books') ? 'itc.books' : undefined, signed: true },
     ...(I.t12Legacy
       ? [{ key: 't12s', code: '12', label: 'ITC to be reversed in the next year → Table 12 (old rule: this working was locked before 7 Dec 2026)', value: I.t12Suggested }]

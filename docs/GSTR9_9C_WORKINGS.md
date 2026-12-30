@@ -2227,3 +2227,27 @@ this year's own. A second row "Months: books vs 3B" asked for the same figure an
 - 6A1 that a month's own reason took is left out of this difference as well, so it equals 7J vs books; a saved reason follows
   (`withoutLastYear`) and is not asked again.
 - No SQL, no role or duty. Check: `node scripts/verify-gstr9-year-total.mjs`.
+
+## 48. Partial ITC builder: books are compared after the residential-area reversal (30 Dec 2026)
+
+Kunal, on a Partial ITC builder: "in case it is reversible due to residential area then why should I mention the reasons? ...
+User only needs to enter Purchase, debit note, suspended and on the basis of that reversal should be calculated and that ITC to
+be compared with GSTR-3B and then if there is excess / less availment of ITC then reasons needs to be asked for."
+
+- **The books' own reversal** (`dti.months[m].carpet`, `carpetBooksReversal`): the rule of the carpet working (E ÷ F × C2 + T2 +
+  Rule 43 Te), with the books' credit in place of the 3B's: purchase less debit note, suspended ITC taken off and reclaims added,
+  plus the RCM ITC that month's GSTR-3B took. A completion working posted in the month is added. A minus month reduces it.
+- **It comes off before every comparison**: the month and year lines of Duties & Taxes, 7J vs books (`itc.carpetInBooks`),
+  Tables 12 / 13 read from it, Annexure-3 row 3 and Annexure-2 (A5). Only ITC claimed above or below what is left asks.
+  P&L vs Duties & Taxes stays before the reversal on both sides. An excess is still a hard stop (§34).
+- **7C / 7D and Payables do not move.** They stay on the credit each GSTR-3B took, as filed (position 51), so "due" there can
+  differ a little from the books' reversal when the 3B took more or less than the books. Both are shown, each with its name.
+- **The excess in 4A before the reversal is shown, not asked** (`dti.carpetGross`): it is in GSTR-9 Table 6 and 8D.
+- **Last year's ITC** (6A1) was reversed at the same share by the GSTR-3B that claimed it (the ratio of the first fetched
+  period), so that share comes off too; the 6A1 left to explain a difference is after it.
+- "Reversed in GSTR-3B" can use only the 4B beyond this reversal. A short carpet reversal closed as DRC-03 is in Payables once.
+- A reversal of more than the year's own (an earlier year's catch-up) still differs, so it still asks.
+- GSTR-9C 12F: 12A is before the reversal and 12E after it, so the working writes that part of Table 13 itself.
+- A reason saved for the whole reversal no longer fits the small difference left, so that line asks again.
+- Workings locked before 30 Dec 2026 14:00 UTC stay as reviewed (`carpetBooksLegacyFor`). No SQL, no role or duty.
+  Check: `node scripts/verify-builder-carpet.mjs` (part 8).
