@@ -1,4 +1,4 @@
-// ITC remarks to be corrected are answered before Mark prepared (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md §55): the
+// ITC remarks to be corrected are answered before Mark prepared (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md §57): the
 // preparer corrects the remark, or keeps it and writes why; the verifier and the reviewer read that answer beside it.
 // The assistant need not agree. Verify, Lock and filing are not held by this. The database refuses Mark prepared on the
 // same list (submitted.itcRemarks, annual_return_selfcheck_problem).

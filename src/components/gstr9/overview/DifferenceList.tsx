@@ -9,6 +9,7 @@ import { fmtMoney } from '../grid/money';
 import { JustifyControl, SectionCard } from '../ui';
 import { EffectChip } from '../remarks/RemarkEffectPanel';
 import { RemarkTallyChip, useRemarksToCheck } from '../remarks/RemarkTallyNote';
+import { SharedRemarkCard } from '../remarks/SharedRemarkCard';
 import { useWorkspace } from '../WorkspaceContext';
 import { StepTab, TAB_LIST_CLASS } from '../reco/StepTabs';
 import { fmtWhen, rupeesShort, STEP_META, stepMeta, useGoToStep } from './steps';
@@ -24,7 +25,7 @@ const HEADS = [
   ['x', 'Cess'],
 ] as const;
 
-const hasText = (d: DiffLine) => !!d.justification?.text?.trim();
+const hasText = (d: DiffLine) => !!d.justification?.text?.trim() || !!d.shared?.closes;
 
 /** A difference figure: red only when it is what keeps the line open. */
 const Amount: React.FC<{ v: number; tol: number; loud: boolean }> = ({ v, tol, loud }) => {
@@ -154,6 +155,7 @@ export const DifferenceList: React.FC = () => {
                               </p>
                             </div>
                           )}
+                          {!text && d.shared && <SharedRemarkCard line={d} className="mt-1 rounded-none border-l-2 border-info/50 bg-transparent py-0 pl-2 text-[11px]" />}
                         </td>
                         <td className="border-b px-2 py-1.5 text-muted-foreground">{d.direction}</td>
                         <td className="border-b px-2 py-1.5 text-right">

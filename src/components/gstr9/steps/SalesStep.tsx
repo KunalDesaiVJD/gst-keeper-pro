@@ -44,7 +44,7 @@ const SalesKpis: React.FC = () => {
   if (s.auditDiff !== null) {
     if (Math.abs(s.auditDiff) < 0.005) { diffTone = 'ok'; diffHint = 'Matched'; }
     else if (line?.open) { diffTone = 'error'; diffHint = line.stale ? 'Re-check the reason' : 'Reason needed'; }
-    else if (line?.justification?.text?.trim()) diffHint = 'Justified';
+    else if (line?.justification?.text?.trim() || line?.shared?.closes) diffHint = 'Justified';
     else diffHint = `Within ₹${workings.tolerance}`;
   }
 

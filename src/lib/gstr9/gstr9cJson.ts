@@ -22,6 +22,8 @@ import type { Workings } from './engine';
 import type { Gstr9cDoc, RateWiseRow, Tax, ValTax } from './types';
 import { hsnCheck } from './hsnCheck';
 import { partVGap } from './c9Additional';
+import { blanksWhy } from './remarkBlanks';
+import { cleanReasonText, REASON_CHAR, REASON_CHARS_REGEX } from './reasonText';
 
 export const GSTR9C_UTILITY_VERSION = '2.9';
 
@@ -44,8 +46,7 @@ export const GSTIN_REGEX_UTILITY = /^[0-9]{2}[A-Z]{4}[0-9A-Z]{1}[0-9]{4}[A-Z]{1}
  * letters, digits and space it lets through ( ) , ' & / and + , - . / 0-9 : ; < = > ? @ A-Z [ \ ] ^ _.
  * Checked on every reason (Tables 6, 8, 10, 13, 15) before a JSON is written.
  */
-export const REASON_CHARS_REGEX = /^[a-zA-Z0-9(),'.+-_&/ ]*$/;
-const REASON_CHAR = /[a-zA-Z0-9(),'.+-_&/ ]/;
+export { cleanReasonText, REASON_CHARS_REGEX };
 /** char_REGEX: one line, 1–1000 characters. */
 const REASON_MAX = 1000;
 /** Each reasons sheet has ten rows (Delete_reasons reads start_row … start_row + 9). */
@@ -271,36 +272,6 @@ export const reasonRows = (text: string | null | undefined): string[] => reasonL
 /** Characters of a reason the utility refuses (HASH_REGEX), each once. */
 export const badReasonChars = (line: string): string[] => [...new Set([...line].filter((ch) => !REASON_CHAR.test(ch)))];
 
-const REPLACE: Array<[RegExp, string]> = [
-  [/₹\s?/g, 'Rs. '],
-  [/%/g, ' percent'],
-  [/[–—−‐‑]/g, '-'],
-  [/[‘’`´]/g, "'"],
-  [/[“”"]/g, "'"],
-  [/…/g, '...'],
-  [/×/g, 'x'],
-  [/#/g, 'No.'],
-  [/[!|]/g, '.'],
-  [/\t/g, ' '],
-  [/[*$~{}]/g, ''],
-];
-
-/**
- * A reason rewritten in the characters the utility accepts: ₹ → "Rs.", % → "percent",
- * dashes and quotes to their plain forms; anything else outside HASH_REGEX is dropped.
- * Line breaks are kept (each line is a reason).
- */
-export function cleanReasonText(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .map((line) => {
-      let l = line;
-      REPLACE.forEach(([re, to]) => { l = l.replace(re, to); });
-      return [...l].filter((ch) => REASON_CHAR.test(ch)).join('').replace(/ {2,}/g, ' ').trim();
-    })
-    .join('\n');
-}
-
 // ---------------------------------------------------------------------------
 // The builder
 // ---------------------------------------------------------------------------
@@ -375,6 +346,8 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
       const bad = badReasonChars(l);
       if (bad.length) err(table, 'HASH', `Table ${table}, reason ${i + 1}: ${EM.HASH} (${bad.map((c) => `"${c}"`).join(' ')}).`);
     });
+    const blank = blanksWhy(text);
+    if (blank) err(table, 'BLANK', `Table ${table}: ${blank}`);
     const rows = reasonRows(text);
     if (rows.length > lines.length) {
       warn(table, 'REASONSPLIT', `Table ${table}: a reason longer than ${PORTAL_REASON_LINE.toLocaleString('en-IN')} characters is written over ${rows.length} rows (RSN1 to RSN${rows.length}), split between sentences. The text is unchanged.`);
@@ -390,6 +363,10 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
       warn(table, 'REASON', `${line} is ${diff.toFixed(2)} and Table ${table} gives no reason. The utility does not stop on this, but the form asks for the reasons.`);
     }
   };
+
+  // A table left blank reads the remark of the same difference elsewhere (docs §55); Table 13's is in W.t13Reasons.
+  const said = (f: 't6Reasons' | 't8Reasons' | 't10Reasons' | 't15Reasons') => (doc[f]?.trim() ? doc[f] : W.sharedReasons[f]);
+  const [t6Text, t8Text, t10Text, t15Text] = [said('t6Reasons'), said('t8Reasons'), said('t10Reasons'), said('t15Reasons')];
 
   // ------------------------------------------------------------ Table 5 (ValidateFunc_Table5)
   const R5 = W.t5.rows;
@@ -421,7 +398,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   }
   tie('5', '5P', P5, W.t5.P);
   tie('5', '5R', R5r, W.t5.R);
-  needsReason('6', '5R (un-reconciled turnover)', R5r, doc.t6Reasons);
+  needsReason('6', '5R (un-reconciled turnover)', R5r, t6Text);
   const table5: Gstr9cAuditedData['table5'] = {
     turnovr: A5, unbil_rev_beg: v5.B, unadj_adv_end: v5.C, dmd_sup: v5.D, crd_nts_issued: v5.E, trd_dis: v5.F, turnovr_apr_jun: v5.G,
     unbil_rev_end: v5.H, unadj_adv_beg: v5.I, crd_note_acc: v5.J, adj_dta: v5.K, turnovr_comp: v5.L, adj_turn_sec: v5.M,
@@ -438,7 +415,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   const G7 = r2(F7 - E7);
   tie('7', '7E', E7, W.t7.E);
   tie('7', '7G', G7, W.t7.G);
-  needsReason('8', '7G (un-reconciled taxable turnover)', G7, doc.t8Reasons);
+  needsReason('8', '7G (un-reconciled taxable turnover)', G7, t8Text);
   // The file the utility writes (2 Dec 2026, Elenza Arista, uploaded straight to the portal) has no
   // rev_sup_ecom when 7D1 is nil; our file with "rev_sup_ecom": 0 was refused (RT-SCVU101). So it is
   // written only when 7D1 holds a figure, in its place after rev_sup.
@@ -483,7 +460,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   });
   tieHeads('9', '9P', P9, W.t9.P);
   tieHeads('9', '9R', R9, W.t9.R);
-  needsReason('10', '9R (un-reconciled payment)', widest(R9), doc.t10Reasons);
+  needsReason('10', '9R (un-reconciled payment)', widest(R9), t10Text);
   const table9: NonNullable<Gstr9cAuditedData['table9']> = {
     ...(rate9.length ? { rate: rate9 } : {}),
     ...(anyHead(ecom9) ? { oth_ecom: ecom9 } : {}),
@@ -542,7 +519,7 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
   const T14 = r2(S14 - R14); // =H24-H23
   tie('14', '14R', R14, totalOf(W.t14.R));
   tie('14', '14T', T14, totalOf(W.t14.T));
-  needsReason('15', '14T (un-reconciled ITC by expense head)', T14, doc.t15Reasons);
+  needsReason('15', '14T (un-reconciled ITC by expense head)', T14, t15Text);
   // Always written, nil included: the utility writes tot_elig_itc / itc_claim / unrec_itc even with no
   // expense row, and the portal refused our file without table14 (RT-SCVU101, 2 Dec 2026).
   const table14: Gstr9cAuditedData['table14'] = {
@@ -582,16 +559,16 @@ export function buildGstr9cPortalJson(input: Gstr9cJsonInput): Gstr9cJsonBuild {
     fp: gstr9cFp(fy),
     act_name: actName,
     table5,
-    ...optional('table6', reasons('6', doc.t6Reasons)),
+    ...optional('table6', reasons('6', t6Text)),
     table7,
-    ...optional('table8', reasons('8', doc.t8Reasons)),
+    ...optional('table8', reasons('8', t8Text)),
     table9,
-    ...optional('table10', reasons('10', doc.t10Reasons)),
+    ...optional('table10', reasons('10', t10Text)),
     table11,
     table12,
     ...optional('table13', reasons('13', W.t13Reasons)),
     table14,
-    ...optional('table15', reasons('15', doc.t15Reasons)),
+    ...optional('table15', reasons('15', t15Text)),
     table16,
     add_liab: taxPay.length ? { tax_pay: taxPay } : {},
   } as Gstr9cAuditedData;

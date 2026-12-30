@@ -54,7 +54,7 @@ export async function prepareItcCase(clientId: string, c: ItcCase, start: Annual
 const PREPARE_WAIT_MS = 90_000;
 
 /**
- * Mark prepared (docs §55): every ITC remark as checked on the saved figures. The assistant is asked once by itself, only
+ * Mark prepared (docs §57): every ITC remark as checked on the saved figures. The assistant is asked once by itself, only
  * if the figures or remarks changed since the kept answer. Down, slow or switched off, the app's own checks stand alone
  * and the senior is told; it never stops the sign-off by itself.
  */

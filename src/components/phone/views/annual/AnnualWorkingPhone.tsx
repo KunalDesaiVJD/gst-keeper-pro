@@ -20,6 +20,9 @@ import { dmy } from '@/lib/gstr9/filedStatus';
 import { useWorkspace } from '@/components/gstr9/WorkspaceContext';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import { useSelfCheck } from '@/components/gstr9/selfcheck/useSelfCheck';
+import { SameAmountOffers, SharedRemarkCard } from '@/components/gstr9/remarks/SharedRemarkCard';
+import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
+import { sharedText } from '@/lib/gstr9/sharedRemarks';
 import { useRemarkEffects } from '@/components/gstr9/remarks/useRemarkEffects';
 import { useApplicability } from '@/components/gstr9/register/useApplicability';
 import { NO_9C_LABEL, STEP_META, stepOff, stepStatuses, type BadgeTone } from '@/components/gstr9/overview/steps';
@@ -156,7 +159,7 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
         <KpiTile label="Still payable" value={inr(sumTax(w.payables.totals.balance))} onClick={() => onGo('payables')} />
       </div>
 
-      <ListGroup label={`Open differences · ${open.length}`} aside={<button type="button" className="text-primary" onClick={() => onGo('diffs')}>All {w.diffs.filter((d) => d.requiresReason || d.open).length}</button>}>
+      <ListGroup label={`Open differences · ${open.length}`} aside={<button type="button" className="text-primary" onClick={() => onGo('diffs')}>All {w.diffs.filter((d) => d.requiresReason || d.shared?.closes || d.open || d.mustTie).length}</button>}>
         {open.length ? open.slice(0, 4).map((d) => (
           <ListRow key={d.key} onClick={() => onGo('diffs', { dk: d.key })} title={d.label}
             sub={`${STEP_META.find((m) => m.key === d.step)?.label ?? ''} · ${diffStatus(d, w.tolerance).label}`}
@@ -361,7 +364,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   const { docs, workings: w, period } = useWorkspace();
   const meta = STEP_META.find((m) => m.key === step) ?? STEP_META[0];
   const st = stepStatuses(docs, w, period)[step];
-  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.open || d.mustTie || isYearTotalLine(d.key) || (d.optional && !isSolved(d, w.tolerance))));
+  const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.shared?.closes || d.open || d.mustTie || isYearTotalLine(d.key) || (d.optional && !isSolved(d, w.tolerance))));
   const [pick, setPick] = useState<DiffLine | null>(null);
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
@@ -394,7 +397,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
 const DiffRow: React.FC<{ d: DiffLine; onOpen: () => void }> = ({ d, onOpen }) => {
   const { workings: w } = useWorkspace();
   const st = diffStatus(d, w.tolerance);
-  const text = d.justification?.text?.trim();
+  const text = d.justification?.text?.trim() || sharedText(d.shared);
   const tally = tallyLine(d, w.tolerance);
   return (
     <ListRow onClick={onOpen} title={d.label}
@@ -425,15 +428,16 @@ const DiffsView: React.FC = () => {
   const [pick, setPick] = useState<DiffLine | null>(() => (initial ? w.diffs.find((d) => d.key === initial) ?? null : null));
   // As the desktop's list: open, or closed but its payment not set off in Payables (both hold Verify).
   const open = w.diffs.filter((d) => d.open || d.untied);
-  const reasoned = w.diffs.filter((d) => d.requiresReason && !d.open && !d.untied);
+  const reasoned = w.diffs.filter((d) => (d.requiresReason || d.shared?.closes) && !d.open && !d.untied);
   const toCheck = w.diffs.filter((d) => tallyNeedsLook(tallyLine(d, w.tolerance)));
-  const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : filter === 'remark' ? toCheck : w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie);
+  const all = w.diffs.filter((d) => d.requiresReason || d.shared?.closes || d.open || d.mustTie);
+  const shown = filter === 'open' ? open : filter === 'reason' ? reasoned : filter === 'remark' ? toCheck : all;
   const byStep = STEP_META.map((m) => ({ m, lines: shown.filter((d) => d.step === m.key) })).filter((g) => g.lines.length);
   const blockers = signoffBlockers(w);
   return (
     <PhonePage title="Differences" back>
       <ChipRow label="Show" value={filter} onChange={(k) => setFilter(k as DiffFilter)}
-        chips={[{ key: 'open', label: 'Open', count: open.length }, { key: 'reason', label: 'With a reason', count: reasoned.length }, ...(toCheck.length || filter === 'remark' ? [{ key: 'remark' as const, label: 'Remark to check', count: toCheck.length }] : []), { key: 'all', label: 'All', count: w.diffs.filter((d) => d.requiresReason || d.open || d.mustTie).length }]} />
+        chips={[{ key: 'open', label: 'Open', count: open.length }, { key: 'reason', label: 'With a reason', count: reasoned.length }, ...(toCheck.length || filter === 'remark' ? [{ key: 'remark' as const, label: 'Remark to check', count: toCheck.length }] : []), { key: 'all', label: 'All', count: all.length }]} />
       <p className="px-1 text-xs text-muted-foreground">A books-vs-portal line closes by a tie or a disposition, never by a remark alone.{blockers.length ? ` ${blockers.length} line${blockers.length === 1 ? '' : 's'} hold Verify and Lock.` : ''}</p>
       {byStep.length ? byStep.map(({ m, lines }) => (
         <ListGroup key={m.key} label={`${m.n}. ${m.label}`}>
@@ -462,9 +466,11 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
   const [disp, setDisp] = useState<BvpDisposition | null>(null);
   const [split, setSplit] = useState<BvpSplitPart[] | null>(null);
   const [seen, setSeen] = useState<string | null>(null);
+  const [ownWords, setOwnWords] = useState(false);
   if (d && seen !== d.key) {
     setSeen(d.key);
-    setDraft(d.justification?.text ?? '');
+    setOwnWords(false);
+    setDraft(d.justification?.text ?? (d.shared && !d.shared.closes && !d.shared.partial ? sharedText(d.shared) : ''));
     setDisp(dispositionOf(d.justification) ?? null);
     setSplit(splitOpened(d));
   }
@@ -479,8 +485,10 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       : linked ? 'This reason is also a GSTR-9C form table text; change it on the desktop.'
         : null;
   const options = d.bvp ? bvpDispositionsFor(d.key).filter((o) => !(paired && o.key === 'wrong_row')) : [];
-  const canWrite = !readOnly && !desk;
-  const saveWhy = pickProblem(d, disp, split, w.tolerance) ?? (!draft.trim() ? 'Write the reason.' : null);
+  /** The remark of the same money elsewhere answers here (sharedRemarks.ts). */
+  const sharedHere = !!d.shared?.closes && !d.justification?.text?.trim() && !ownWords;
+  const canWrite = !readOnly && !desk && !sharedHere;
+  const saveWhy = (draft.trim() ? blanksWhy(draft) : null) ?? pickProblem(d, disp, split, w.tolerance) ?? (!draft.trim() ? 'Write the reason.' : null);
   const served = d.bvp?.askedOn === 'dti.year' && !d.requiresReason;
   const elsewhere = !!d.bvp?.covered && !d.requiresReason && !d.bvp.box && (isYearTotalLine(d.key) || served);
   const save = () => {
@@ -511,19 +519,21 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       {itcDiffWords(d, d.diff) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{itcDiffWords(d, d.diff)}{d.key === 'dti.year' && lastYearItcNote(w.dti) ? <div className="mt-1">{lastYearItcNote(w.dti)}</div> : null}</div> : null}
       {d.explained ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{d.explained.text}{d.requiresReason ? ` Still to explain: ${inr(sumTax(d.explained.residual))}.` : ''}</div> : null}
       {d.optional && !d.open ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">A reason on a month is optional. The year&apos;s total asks for the reason, less what the months explain.</div> : null}
-      {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too: “${d.bvp?.said ?? ''}”` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>
+      {elsewhere ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{served ? `Explained on Duties & Taxes › Input for the year, which serves here too${d.shared ? '.' : `: “${d.bvp?.said ?? ''}”`}` : d.bvp?.askedOn ? 'The same ITC has its reason on 7J vs books (ITC reco), which serves here too.' : 'The months\' own reasons explain the whole of it.'}</div>
         : isYearTotalLine(d.key) && (d.requiresReason || d.bvp?.box) ? <KeyValueCard title="Left to explain, per head" rows={(['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(boxOf(d)[h]) > 0.004).map((h) => ({ label: { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' }[h], value: isItcLine(d.key) ? `${inr(Math.abs(boxOf(d)[h]))} ${itcAbove(d.key, boxOf(d)[h]) > 0 ? 'higher' : 'lower'} in 3B` : inr(boxOf(d)[h]), numeric: true }))} /> : null}
       {d.bvp?.box ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{BOX_NOTE}</div>
         : null}
       {yearHeadNotes(d, w.tolerance).length ? <div role="note" className="flex flex-col gap-1 rounded-xl bg-muted px-3.5 py-3 text-[13px]">{yearHeadNotes(d, w.tolerance).map((n) => <div key={n}>{n}</div>)}</div> : null}
       {d.bvp?.notServed ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</div> : null}
-      {desk ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
+      {d.shared && !d.justification?.text?.trim() ? <SharedRemarkCard line={d} phone /> : null}
+      {sharedHere && !readOnly && !desk && !elsewhere ? <button type="button" className="min-h-[44px] text-left text-[13px] font-semibold text-primary" onClick={() => setOwnWords(true)}>Write a different remark here</button> : null}
+      {desk && !(linked && sharedHere) ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">{desk}</div> : null}
       {!d.open && d.untied && d.key !== 'pay.balance' ? <div role="note" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">{untiedReason(d)} Set-offs are recorded on Payables, on the desktop.</div> : null}
-      {d.bvp && !desk && !elsewhere ? (
+      {d.bvp && !desk && !elsewhere && !sharedHere ? (
         <div role={split ? 'group' : 'radiogroup'} aria-label="What happened to the difference" className="flex flex-col gap-1.5">
           <div className="flex min-h-[44px] items-center justify-between gap-2">
             <span className="text-[13px] font-medium">What happened to the difference</span>
-            {canWrite && (d.requiresReason || d.optional || d.bvp.box) ? (
+            {canWrite && (d.requiresReason || d.optional || d.bvp.box || d.shared?.closes) ? (
               <button type="button" className="min-h-[44px] text-[13px] font-semibold text-primary"
                 onClick={() => {
                   if (split) { setDisp(split[0]?.disposition ?? null); setSplit(null); return; }
@@ -554,6 +564,10 @@ const RemarkSheet: React.FC<{ line: DiffLine | null; onClose: () => void }> = ({
       {canWrite ? (
         <>
           <div {...(isGstr9cLine(d.key) ? PERSON_ONLY : {})}><NoteField label="Reason, as it should read for the officer" value={draft} onChange={setDraft} rows={4} /></div>
+          <SameAmountOffers line={d} draft={draft} phone onUse={(o) => {
+            setDraft(o.text);
+            if (d.bvp && !split && !disp && o.disposition && options.some((x) => x.key === o.disposition)) setDisp(o.disposition);
+          }} />
           {lapseNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{lapseNote(d, disp, split, draft)}</p> : null}
           {prevYearNote(d, disp, split, draft) ? <p className="text-xs text-muted-foreground">{prevYearNote(d, disp, split, draft)}</p> : null}
           {saveWhy ? <p role="status" className="text-xs text-muted-foreground">{saveWhy}</p> : null}

@@ -11,6 +11,10 @@ import { setChangeLogPageTag } from '@/lib/changeLogHeaders';
 export interface FillField { target: string; value: string; row?: string; current?: string }
 export interface FillOutcome { field: FillField; ok: boolean; note?: string }
 
+/** Remarks the assistant typed for the person in this tab. Saved unchanged they are its words, not a person's (docs §55). */
+const written = new Set<string>();
+export const assistantWrote = (text: string): boolean => written.has(text.trim());
+
 function setNative(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
@@ -53,6 +57,7 @@ export function fillOne(f: FillField): FillOutcome {
     return { field: f, ok: true };
   }
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    if (el instanceof HTMLTextAreaElement && f.value.trim()) written.add(f.value.trim());
     setNative(el, f.value);
     return { field: f, ok: true };
   }

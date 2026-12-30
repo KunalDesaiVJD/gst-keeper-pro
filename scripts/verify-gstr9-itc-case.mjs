@@ -203,7 +203,7 @@ is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
   is('GSTR-9C lines are a person\'s', ['gstr9c.t12F', 'itc.books', 'dti.year', 'purchases.dt'].map(LK.isGstr9cLine), [true, false, false, false]);
   is('the mark the assistant never fills', FI.PERSON_ONLY, { 'data-person-only': 'true' });
 }
-// 11. Correct or to be corrected, and answered before Mark prepared (§55).
+// 11. Correct or to be corrected, and answered before Mark prepared (§57).
 {
   const x = make(T(-30000, -20000), T(4000, 3000));
   const l = E.computeWorkings(x, ctx).diffs.find((q) => q.key === 'itc.books');
@@ -214,7 +214,7 @@ is('Table 13 is not such a line', C.sideWords('itc.t13', T(5000)), '');
   x.justifications.lines['dti.year'] = { text, split: [part('t13', -900, -700), part('lapsed', -50, -40)], diffAt: { ...l.diff, i: 950 }, by: 'T', at: '2026-12-01T00:00:00Z' };
   const c = run(x);
   is('one matter is judged once, claimed next year plus the exact rest lapsed is correct', c.remarks.map((r) => [r.id, r.floor]), [['itc.books', null]]);
-  is('a blank left in the remark is to be corrected', floor(run(reason(make(T(-30000)), 'lapsed', 'Not claimed by [month], so it is given up by the client'))), 'not_allowed');
+  is('a blank left in the remark is to be corrected', floor(run(reason(make(T(-30000)), 'lapsed', 'Not claimed by [month], so it is given up by the client')), 'itc.books'), 'not_allowed');
 
   const bad = run(reason(make(T(50000)), 'drc03', 'Excess IGST of 50,000 paid through DRC-03 with interest'));
   const r = bad.remarks.find((q) => q.id === 'dti.year');

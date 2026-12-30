@@ -986,6 +986,8 @@ export interface Justification {
   at: string;
   /** The effect read from the remark (suggested, applied or dismissed). Optional: older reasons have none. */
   effect?: RemarkEffect;
+  /** Saved word for word as the assistant's ready remark: never read into GSTR-9C (docs §52, §55). */
+  ready?: true;
 }
 
 export interface JustificationsDoc {
@@ -1028,11 +1030,11 @@ export interface SelfCheckSubmitted {
   hsn?: { expected: number; tolerance: number; ok: boolean };
   /** Write-off ledgers (kasar / vatav, discounts, creditors written back) not yet decided, and rows or checks still open (writeOffItc.ts); the database refuses Mark prepared above nil. Absent before 18 Dec 2026. */
   writeoffOpen?: number;
-  /** The ITC remarks as checked at Mark prepared (docs §55); the database refuses one to be corrected without an answer, and a check of earlier sheets. Absent before 31 Dec 2026. */
+  /** The ITC remarks as checked at Mark prepared (docs §57); the database refuses one to be corrected without an answer, and a check of earlier sheets. Absent before 31 Dec 2026. */
   itcRemarks?: ItcRemarksSubmitted;
 }
 
-/** An ITC remark the check calls wrong, kept by the preparer with a reason (docs §55). */
+/** An ITC remark the check calls wrong, kept by the preparer with a reason (docs §57). */
 export interface RemarkAnswer { note: string; by: string | null; at: string; /** remarkPrint of the remark it was given for. */ of: string }
 
 export interface ItcRemarksSubmitted {

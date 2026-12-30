@@ -12,7 +12,7 @@ import { useWorkspace } from '../WorkspaceContext';
 import { RemarkReplace } from './RemarkReplace';
 import { useItcCase } from './useItcCase';
 
-/** A remark to be corrected may be kept, with the reason written (docs §55): the senior reads it here. */
+/** A remark to be corrected may be kept, with the reason written (docs §57): the senior reads it here. */
 export const RemarkKeep: React.FC<{ verdict: CaseVerdict; phone?: boolean }> = ({ verdict: v, phone }) => {
   const { update, me, readOnly, isStaff, workings } = useWorkspace();
   const [open, setOpen] = useState(false);

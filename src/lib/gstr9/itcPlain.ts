@@ -102,7 +102,10 @@ export function itcPlain(w: Workings): ItcPlain {
     else by.open[h] += Math.abs(v);
   };
   if (asked && books) {
-    const own = stands(books) ? partDiffs(books.justification, books.bvp!.residual) : [];
+    // A month's reason for the same money serves here too (sharedRemarks.ts).
+    const lent = books.shared?.closes && !books.requiresReason && !books.bvp!.covered ? books.shared : null;
+    const own = lent ? partDiffs({ disposition: lent.disposition, split: lent.split }, books.bvp!.residual)
+      : stands(books) ? partDiffs(books.justification, books.bvp!.residual) : [];
     const said = stands(year) && year.bvp
       ? yearAnswerOnBooks(year.justification, neg(year.bvp.residual), I.residual, w.tolerance) : [];
     HEADS.forEach((h) => {

@@ -2,7 +2,7 @@
 //
 // The app makes the case: every row with its amount, the evidence it holds, and each remark. The GST Assistant
 // (itcCaseApi.ts) decides what this client's table shows besides the rows that must be there, writes the logic of each
-// row and says of each remark whether it is correct or what to correct (§55: nobody is asked for proof). It never gives
+// row and says of each remark whether it is correct or what to correct (§57: nobody is asked for proof). It never gives
 // a figure, cites only the law listed in _shared/itcLaw.ts, and cannot be softer than the checks made here (`floor`).
 // Without it the same table stands with the logic written here. Nothing here changes a figure or a reason. A remark to
 // be corrected is replaced, or kept with a reason, before Mark prepared (itcRemarkAnswers.ts).
@@ -11,6 +11,7 @@ import { digestOf, lawById, type LawRef } from './itcLaw';
 import { hasDisposition, partDiffs, splitWords, BVP_LABEL, dispositionOf, isItcLine, itcAbove, itcSideOf } from './bvpRule';
 import type { DiffLine, Workings } from './engine';
 import { leadsFor, type LeadDoc } from './itcLeads';
+import { hasBlanks } from './remarkBlanks';
 import { itcPlain, list, type ItcPlainKey } from './itcPlain';
 import { saysWhy } from './itcStop';
 import type { SetOff } from './payables';
@@ -285,6 +286,9 @@ export function buildItcCase(input: {
 
   function floorOf(d: DiffLine, text: string, residual: ValTax): CaseRemark['floor'] {
     const wrong = (why: string, fix: string, law: string[] = []) => ({ verdict: 'not_allowed' as const, why, fix, law });
+    if (!text && d.key === 'itc.books' && hasBlanks(w.diffs.find((x) => x.key === 'dti.year')?.justification?.text)) {
+      return wrong('The remark written on the year’s total (Duties & Taxes, Input) still has a blank in [brackets], so it explains nothing yet.', 'Fill the blank there, or write the remark here.');
+    }
     if (!text) return wrong('No reason is given for this difference.', 'Pick the reason and write the remark.');
     if (d.open) return wrong(d.bvp?.problem ?? (d.stale ? 'The difference has changed since this was written.' : 'The working does not accept this reason yet.'), 'Put the reason and its amounts right for the difference as it is now.');
     if (hasBlanks(text)) return wrong('The remark still has a blank in [brackets].', 'Fill the blank, or write the remark without it.');
@@ -438,6 +442,6 @@ export function itcCaseView(c: ItcCase, answer: ItcCaseAnswer | null, answers?: 
 /** The remark as answered: another remark, reason or difference is another matter, and is asked again. */
 export const remarkPrint = (r: Pick<CaseRemark, 'text' | 'reason' | 'diff'>): string => digestOf(JSON.stringify([r.text, r.reason, r.diff]));
 
-/** A ready remark with a gap to fill ("[ARN]") is not saved as it stands. */
-export const hasBlanks = (s: string): boolean => /\[[^\]]*\]/.test(s);
+/** A ready remark with a gap to fill ("[ARN]") is not saved as it stands (remarkBlanks.ts). */
+export { hasBlanks };
 

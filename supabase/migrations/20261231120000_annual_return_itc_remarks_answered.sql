@@ -1,5 +1,5 @@
 -- GSTR-9 / 9C: an ITC remark to be corrected is answered before Mark prepared
--- (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md section 55).
+-- (Kunal, 30 Dec 2026; docs/GSTR9_9C_WORKINGS.md section 57).
 --
 -- "make this kind of remarks should be compulsory to answer before submitting to senior".
 --

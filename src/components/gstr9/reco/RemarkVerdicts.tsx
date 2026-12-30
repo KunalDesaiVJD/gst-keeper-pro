@@ -23,7 +23,7 @@ export const LawRefs: React.FC<{ refs: LawRef[] }> = ({ refs }) => (
   )
 );
 
-/** Every ITC remark, correct or to be corrected (docs §51, §55), replaced or kept with a reason right here; no law is quoted beside it (§52). */
+/** Every ITC remark, correct or to be corrected (docs §51, §57), replaced or kept with a reason right here; no law is quoted beside it (§52). */
 export const RemarkVerdicts: React.FC<{ verdicts: CaseVerdict[] }> = ({ verdicts }) => {
   if (!verdicts.length) return null;
   return (
