@@ -35,10 +35,9 @@ import { GSTR9C_LINKED_REASONS, isGstr9cLine } from '@/lib/gstr9/linkedReasons';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { tallyLine, tallyNeedsLook } from '@/lib/gstr9/remarkTally';
 import { itcPlain, list as itcList } from '@/lib/gstr9/itcPlain';
-import { VERDICT_LABEL, type Verdict } from '@/lib/gstr9/itcCase';
-import { RemarkKeep } from '@/components/gstr9/reco/RemarkAnswers';
+import { FigureOpen, FigureText, ItcFigures } from '@/components/gstr9/reco/ItcFigures';
 import { LawRefs } from '@/components/gstr9/reco/RemarkVerdicts';
-import { RemarkLeads, RemarkReplace } from '@/components/gstr9/reco/RemarkReplace';
+import { RemarkList } from '@/components/gstr9/reco/RemarkList';
 import { outdatedText, useItcCase } from '@/components/gstr9/reco/useItcCase';
 import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
@@ -205,7 +204,6 @@ const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = (
 );
 
 // ── ITC in plain words: books, GSTR-3B, the difference and what happens to it (as the desktop's card, docs §49) ──
-const VERDICT_TONE: Record<Verdict, Tone> = { allowed: 'ok', not_allowed: 'bad' };
 const ItcPlainPhone: React.FC = () => {
   const { workings: w } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
@@ -226,49 +224,37 @@ const ItcPlainPhone: React.FC = () => {
     ...view.blocks.map((b) => ({ id: b.id as string, title: b.title, rows: view.rows.filter((r) => r.block === b.id) })),
   ].filter((g) => g.rows.length);
   return (
-    <>
-      {stops.length ? <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]"><b>Sign-off waits for this.</b> {stops.map((t) => t.text).join(' ')}</div> : null}
-      {dos.length ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>Still to do:</b> {dos.join(' ')}</div> : null}
+    <ItcFigures itcCase={c.itcCase} phone>
+      {stops.length ? <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]"><b>Sign-off waits for this.</b> <FigureText>{stops.map((t) => t.text).join(' ')}</FigureText></div> : null}
+      {dos.length ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>Still to do:</b> <FigureText>{dos.join(' ')}</FigureText></div> : null}
       {!p.todo.length && !dos.length && !(w.ctx.noItcBuilder && !p.ties) && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
       {p.payablesGap ? <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">Payables does not carry the same DRC-03 amount as the reason: it differs by {itcList(p.payablesGap)}.</div> : null}
-      {c.itcCase.toPull ? <p className="px-1 text-[13px] text-muted-foreground">{c.itcCase.toPull}</p> : null}
+      {c.itcCase.toPull ? <p className="px-1 text-[13px] text-muted-foreground"><FigureText first={['x.t13', 'x.t12']}>{c.itcCase.toPull}</FigureText></p> : null}
       {c.state === 'working' ? <p role="status" className="px-1 text-[13px] text-muted-foreground">The assistant is preparing this table for this client.</p> : null}
       {c.outdated && c.state === 'rules' ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>The AI table is out of date.</b> {outdatedText(c.outdated)}</div> : null}
       {c.error ? <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">The AI could not prepare this table, so it shows the app’s own logic and checks. {c.error}</div> : null}
-      {view.summary ? <p className="px-1 text-[15px] leading-snug">{view.summary}</p> : null}
+      {view.summary ? <p className="px-1 text-[15px] leading-snug"><FigureText>{view.summary}</FigureText></p> : null}
       {groups.map((g) => (
         <ListGroup key={g.id} label={g.title}>
           {g.rows.map((r) => <ListRow key={r.id} title={<span className={`block whitespace-normal leading-snug ${r.kind === 'total' ? '' : 'font-medium'}`}>{r.label}</span>} sub={<span className="block whitespace-normal"><span className="block tabular-nums text-foreground">{figures(r)}</span><span className="mt-0.5 block leading-snug">{r.logic}</span></span>} onClick={() => setRow(r)} />)}
         </ListGroup>
       ))}
       {view.verdicts.length ? <h2 className="px-1 text-[15px] font-semibold">Is each remark correct?</h2> : null}
-      {view.verdicts.map((v) => (
-          <section key={v.remark.id} className="flex flex-col gap-2 rounded-2xl border border-border/60 bg-card px-4 py-3.5 text-[13px] leading-snug">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-[15px] font-semibold">{v.remark.label}</h3>
-              <ToneBadge tone={v.verdict ? VERDICT_TONE[v.verdict] : 'muted'}>{v.verdict ? VERDICT_LABEL[v.verdict] : 'Not read yet'}</ToneBadge>
-            </div>
-            <p className="text-muted-foreground">{v.remark.text ? <>Remark: “{v.remark.text}”</> : 'No remark is written.'}</p>
-            {v.why ? <p>{v.why}</p> : null}
-            {v.need ? <p><b>What to correct:</b> {v.need}</p> : null}
-            <RemarkLeads leads={v.remark.leads} />
-            <RemarkReplace verdict={v} phone />
-            <RemarkKeep verdict={v} phone />
-          </section>
-      ))}
+      {view.verdicts.length ? <RemarkList verdicts={view.verdicts} phone /> : null}
       {view.verdicts.length ? <p className="px-1 text-xs text-muted-foreground">A remark to be corrected is corrected, or kept with a reason, before Mark prepared. Verify and Lock are not held by it.</p> : null}
       {c.ask ? <button type="button" onClick={c.ask} className="h-12 rounded-xl border border-border bg-card text-[15px] font-medium">{c.state === 'ready' || c.outdated ? 'Prepare again' : 'Prepare with AI'}</button> : null}
       <PhoneSheet open={!!row} onOpenChange={(o) => { if (!o) setRow(null); }} title={row?.label ?? ''}>
         {row ? (
           <div className="flex flex-col gap-3 text-[15px] leading-snug">
             <KeyValueCard rows={view.heads.map((h) => ({ label: h.label, value: amount(row.value[h.key]), numeric: true }))} />
+            <FigureOpen id={row.id} before={() => setRow(null)} />
             <p>{row.logic}</p>
             <LawRefs refs={row.refs} />
             {row.where ? <p className="text-[13px] text-muted-foreground">Where: {row.where}</p> : null}
           </div>
         ) : null}
       </PhoneSheet>
-    </>
+    </ItcFigures>
   );
 };
 

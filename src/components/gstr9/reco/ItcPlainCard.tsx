@@ -3,14 +3,13 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { InfoBanner } from '@/components/page';
-import { itcPlain, list, type ItcPlainKey } from '@/lib/gstr9/itcPlain';
+import { itcPlain, list } from '@/lib/gstr9/itcPlain';
 import type { CaseRow } from '@/lib/gstr9/itcCase';
 import { useWorkspace } from '../WorkspaceContext';
 import { JustifyControl, Note, SectionCard } from '../ui';
-import type { FigTarget } from '../figure/FigLink';
-import { itcNextYear } from '../figure/targetsFinish';
-import { dutiesLye, dutiesNetItc, itc6A1, itcTable7Tab, portal3bTotal, portalItc } from '../figure/targetsReco';
+import { fmtMoney } from '../grid/money';
 import { FigureTable, type FigColumn, type FigRow } from './FigureTable';
+import { FigureAmount, FigureText, ItcFigures } from './ItcFigures';
 import { LawRefs, RemarkVerdicts } from './RemarkVerdicts';
 import { outdatedText, useItcCase } from './useItcCase';
 
@@ -23,7 +22,7 @@ const TAX_HEADS: Head[] = ['i', 'c', 's', 'x'];
  * own (itcCase.ts); the GST Assistant chooses the extra parts and columns and writes the words, checked by the app.
  */
 export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => void; full: React.ReactNode }> = ({ fullOpen, onToggleFull, full }) => {
-  const { docs, workings: w, financialYear } = useWorkspace();
+  const { workings: w, financialYear } = useWorkspace();
   const p = useMemo(() => itcPlain(w), [w]);
   const c = useItcCase();
   const { view } = c;
@@ -43,16 +42,6 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
     clicked.current = false;
   }, [fullOpen]);
 
-  const linkOf = (key: ItcPlainKey, h: Head): FigTarget | undefined => {
-    if (key === 'bookLedger' || (key === 'books' && !p.figures.some((r) => r.key === 'bookLedger'))) return dutiesNetItc(h);
-    if (key === 'g3b' || (key === 'claimed' && !p.figures.some((r) => r.key === 'g3b'))) return w.g9.t6ASource === 'gstr9' ? portalItc('t6A', h) : w.g9.t6ASource === 'monthly_3b' ? portal3bTotal('itc4aTotal', h) : undefined;
-    if (key === 'lastYear') return docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h);
-    if (key === 'reversed') return itcTable7Tab;
-    if (key === 'next') return itcNextYear('t13', h);
-    if (key === 'reversedNext') return itcNextYear('t12', h);
-    if (key === 'drc03') return { step: 'payables', label: 'Payables' };
-    return undefined;
-  };
   const heads: Head[] = view.csSame ? ['i', 'c', 'x'] : TAX_HEADS;
   const lastDiff = [...view.rows].reverse().find((r) => r.section === 'difference')?.id;
   const toRow = (r: CaseRow & { refs: (typeof view.rows)[number]['refs'] }): FigRow => {
@@ -62,13 +51,11 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
       key: r.id,
       label: r.label,
       kind: r.kind,
-      values: {
-        ...Object.fromEntries(heads.map((h) => [h, dash && Math.abs(r.value[h]) < 0.005 ? null : r.value[h]])),
-        total: TAX_HEADS.reduce((a, h) => a + r.value[h], 0),
-      },
-      links: r.block === 'main' ? Object.fromEntries(heads.map((h) => [h, linkOf(r.id as ItcPlainKey, h)])) : undefined,
       cells: {
-        logic: <span className="block text-xs leading-snug text-foreground">{r.logic}</span>,
+        ...Object.fromEntries(heads.map((h) => [h, dash && Math.abs(r.value[h]) < 0.005
+          ? <span className="text-muted-foreground">—</span> : <FigureAmount id={r.id} head={h}>{fmtMoney(r.value[h])}</FigureAmount>])),
+        total: <FigureAmount id={r.id}>{fmtMoney(TAX_HEADS.reduce((a, h) => a + r.value[h], 0))}</FigureAmount>,
+        logic: <span className="block text-xs leading-snug text-foreground"><FigureText>{r.logic}</FigureText></span>,
         law: <LawRefs refs={r.refs} />,
         where: <span className="text-xs font-normal text-muted-foreground">{r.where ?? ''}</span>,
       },
@@ -96,6 +83,7 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
   const dos = p.todo.filter((t) => t.tone === 'do').map((t) => t.text);
 
   return (
+    <ItcFigures itcCase={c.itcCase}>
     <SectionCard
       title={`ITC of FY ${financialYear}: books and GSTR-3B`}
       description={
@@ -121,31 +109,33 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
     >
       {w.ctx.noItcBuilder && <Note>{noItcRule(w.ctx) ? NO_ITC_NOTE : 'This builder is on the no-ITC scheme. The working was locked under the earlier rule, so its figures stay as reviewed.'}</Note>}
       {stops.length > 0 && (
-        <InfoBanner tone="error" className="py-1.5 text-xs" lead="Sign-off waits for this.">{stops.map((t) => t.text).join(' ')}</InfoBanner>
+        <InfoBanner tone="error" className="py-1.5 text-xs" lead="Sign-off waits for this."><FigureText>{stops.map((t) => t.text).join(' ')}</FigureText></InfoBanner>
       )}
       {dos.length > 0 && (
-        <InfoBanner tone="warn" className="py-1.5 text-xs" lead="Still to do:">{dos.join(' ')}</InfoBanner>
+        <InfoBanner tone="warn" className="py-1.5 text-xs" lead="Still to do:"><FigureText>{dos.join(' ')}</FigureText></InfoBanner>
       )}
       {!p.todo.length && !dos.length && !(w.ctx.noItcBuilder && !p.ties) && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
         <InfoBanner tone="ok" className="py-1.5 text-xs" lead={p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}>Nothing left to do here.</InfoBanner>
       )}
-      {c.itcCase.toPull && <p className="text-xs text-muted-foreground">{c.itcCase.toPull}</p>}
+      {c.itcCase.toPull && <p className="text-xs text-muted-foreground"><FigureText first={['x.t13', 'x.t12']}>{c.itcCase.toPull}</FigureText></p>}
       {c.outdated && c.state === 'rules' && (
         <InfoBanner tone="warn" className="py-1.5 text-xs" lead="The AI table is out of date.">{outdatedText(c.outdated)}</InfoBanner>
       )}
       {c.error && <Note tone="warn">The AI could not prepare this table, so it shows the app&rsquo;s own logic and checks. {c.error}</Note>}
-      {view.summary ? <p className="text-sm">{view.summary}</p> : p.words.length > 0 && (
-        <ul className="space-y-0.5 text-sm">{p.words.map((t) => <li key={t}>{t}</li>)}</ul>
+      {view.summary ? <p className="text-sm"><FigureText>{view.summary}</FigureText></p> : p.words.length > 0 && (
+        <ul className="space-y-0.5 text-sm">{p.words.map((t) => <li key={t}><FigureText>{t}</FigureText></li>)}</ul>
       )}
       <div ref={topRef} className="scroll-mt-28">
         <FigureTable label="ITC in plain words" firstHeader="Particulars" columns={columns} rows={rows} labelWidth={240} />
+        <p className="mt-1.5 text-xs text-muted-foreground">Click any figure. <span className="text-success-strong underline decoration-dotted underline-offset-2">Green</span> opens the place it comes from. <span className="text-primary underline decoration-dotted underline-offset-2">Blue</span> shows how it is worked out.</p>
       </div>
       <div ref={fullRef} id="itc-full-working" className="scroll-mt-28">{fullOpen && full}</div>
       {p.payablesGap && (
-        <Note tone="warn">Payables does not carry the same DRC-03 amount as the reason: it differs by {list(p.payablesGap)}. Check Annexure-3 row 3.</Note>
+        <Note tone="warn">Payables does not carry the same DRC-03 amount as the reason: it differs by <FigureText first={['x.gap']}>{list(p.payablesGap)}</FigureText>. Check Annexure-3 row 3.</Note>
       )}
       <RemarkVerdicts verdicts={view.verdicts} />
     </SectionCard>
+    </ItcFigures>
   );
 };
 
