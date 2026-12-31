@@ -186,7 +186,7 @@ export interface Rule42Result {
   annual: Rule42Annual;
   provisional: Tax;
   reversed: Tax;
-  /** The year's final reversal that counts: typed over (§71), else `annual.final`. */
+  /** The year's final reversal that counts: typed over (§72), else `annual.final`. */
   final: Tax;
   /** The final is typed over the computed one. */
   typedFinal: boolean;
@@ -378,7 +378,7 @@ export function computeRule42(input: Rule42Input): Rule42Result {
 
   const provisional = round(add(...periods.map((p) => p.provisional)));
   const reversed = round(add(...periods.map((p) => p.reversed)));
-  // POSITION (31 Dec 2026, §71): a final typed by the firm takes the computed final's place in everything below.
+  // POSITION (31 Dec 2026, §72): a final typed by the firm takes the computed final's place in everything below.
   const typedOver = typedReversal(doc.over42);
   const final = typedOver ?? annual.final;
   const trueUp = round(sub(final, provisional));

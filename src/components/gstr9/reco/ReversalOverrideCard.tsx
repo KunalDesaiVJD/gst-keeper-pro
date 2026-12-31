@@ -3,13 +3,14 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { HOW_INTEREST, OWN_POSITION } from '@/lib/gstr9/reversalOverride';
+import { HOW_INTEREST } from '@/lib/gstr9/reversalOverride';
 import { fmtMoney } from '../grid/money';
 import { Note, SectionCard } from '../ui';
 import { FigureTable, type FigColumn, type FigRow } from './FigureTable';
+import { ReversalNotices } from './ReversalNotices';
 import { draftEffect, draftOf, draftTax, taxSum, useReversalOverride, type ReversalDraft, type ReversalRow } from './useReversalOverride';
 
-// ITC reco › Rule 42/43: the year's final reversal typed over the computed one (docs/GSTR9_9C_WORKINGS.md §71).
+// ITC reco › Rule 42/43: the year's final reversal typed over the computed one (docs/GSTR9_9C_WORKINGS.md §72).
 
 const COLS: FigColumn[] = [
   { key: 'i', header: 'IGST', width: 124 }, { key: 'c', header: 'CGST', width: 124 }, { key: 's', header: 'SGST', width: 124 }, { key: 'x', header: 'Cess', width: 100 },
@@ -20,17 +21,17 @@ const Form: React.FC<{ row: ReversalRow; onSave: (d: ReversalDraft) => void; onC
   const t = draftTax(d);
   const why = t ? problem({ t, reason: d.reason }) : 'Type numbers only.';
   const effect = t ? draftEffect(row, t) : null;
-  const box = (k: 'i' | 'c' | 'x', label: string) => (
+  const box = (k: 'i' | 'c' | 's' | 'x', label: string, placeholder?: string) => (
     <label className="space-y-1">
       <span className="block text-muted-foreground">{label}</span>
-      <Input inputMode="decimal" className="h-8 w-32 text-right text-xs tabular-nums" value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} />
+      <Input inputMode="decimal" className="h-8 w-32 text-right text-xs tabular-nums" value={d[k]} placeholder={placeholder} onChange={(e) => setD({ ...d, [k]: e.target.value })} />
     </label>
   );
   return (
     <div className="space-y-2 rounded-md border bg-muted/20 p-3 text-xs">
       <div className="font-semibold">Rule {row.rule}: final reversal for the year (GSTR-9 {row.form})</div>
       <div className="flex flex-wrap items-end gap-3">
-        {box('i', 'IGST')}{box('c', 'CGST (= SGST)')}{box('x', 'Cess')}
+        {box('i', 'IGST')}{box('c', 'CGST')}{box('s', 'SGST', 'same as CGST')}{box('x', 'Cess')}
         {effect && <span className="pb-2 tabular-nums">Still to reverse after the GSTR-3Bs: <b>{fmtMoney(effect.due)}</b></span>}
       </div>
       <Textarea rows={2} className="min-h-8 text-xs" value={d.reason} onChange={(e) => setD({ ...d, reason: e.target.value })} aria-label="Reason"
@@ -77,22 +78,20 @@ const ReversalOverrideCard: React.FC = () => {
         <Form key={r.rule} row={r} problem={o.problem} onClose={() => setOpen(null)}
           onSave={(d) => { o.save(r, draftTax(d)!, d.reason); setOpen(null); toast.success(`Rule ${r.rule}: your figure is used`); }} />
       ))}
+      <ReversalNotices o={o} />
+      <FigureTable label="Rule 42 / 43 final reversal for the year" columns={COLS} rows={rows} />
       {typed.map((r) => (
-        <div key={r.rule} className="flex flex-wrap items-start gap-2 rounded-md border border-warning/50 bg-warning/10 p-2 text-xs" role="status">
+        <div key={r.rule} className="flex flex-wrap items-center gap-2 text-xs">
           <span className="min-w-0 flex-1">
-            <b>Rule {r.rule} is typed over.</b> {r.over!.reason} <span className="text-muted-foreground">({r.over!.by}, {r.over!.at.slice(0, 10).split('-').reverse().join('-')})</span>
-            {taxSum(r.below) > 0.5 && <span className="block">{OWN_POSITION}</span>}
-            {r.moved && <span className="block">The computed figure has changed since it was typed: {fmtMoney(taxSum(r.over!.computed))} then, {fmtMoney(taxSum(r.computed))} now. Check that your figure still holds.</span>}
+            <b>Rule {r.rule}, reason:</b> {r.over!.reason} <span className="text-muted-foreground">({r.over!.by}, {r.over!.at.slice(0, 10).split('-').reverse().join('-')})</span>
           </span>
           {o.canEdit && (
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={() => { o.clear(r); setOpen(null); toast.success(`Rule ${r.rule}: back to the computed figure`); }}>
+            <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { o.clear(r); setOpen(null); toast.success(`Rule ${r.rule}: back to the computed figure`); }}>
               Use the computed figure
             </Button>
           )}
         </div>
       ))}
-      {o.untypedReversed && <Note tone="warn">Table 7 holds a 7C typed by hand, but the periods below show less reversed. Type what each GSTR-3B reversed, or Payables asks for it again.</Note>}
-      <FigureTable label="Rule 42 / 43 final reversal for the year" columns={COLS} rows={rows} />
       <p className="text-[11px] text-muted-foreground">Interest u/s 50 on both: {fmtMoney(taxSum(o.interest))}. {(open || typed.length > 0) && HOW_INTEREST}</p>
     </SectionCard>
   );

@@ -26,7 +26,7 @@ export interface Rule4243ReasonInput {
   builderR43: Tax;
   /** Builder, Partial ITC: worked on carpet area per Rule 42(1) provisos, no annual rule 42(2) determination. */
   carpet?: boolean;
-  /** The year's final is typed over the computed one (§71): the line must not claim the ratio gave it. */
+  /** The year's final is typed over the computed one (§72): the line must not claim the ratio gave it. */
   typed?: boolean;
 }
 

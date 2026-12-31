@@ -771,8 +771,7 @@ screen where it applies.
       working locked before 11 Dec 2026 keeps 3.1(e) and `non_taxable` in E and
       F, as reviewed;
     - **D2 is off** unless switched on with a reason;
-    - **7C = the final for the year** (superadmin override `r42.final7C`,
-      locked in the DB too, `20261123120000`); 7E keeps out of 4B(1) only the
+    - **7C = the final for the year** (or the figure typed over it, §72); 7E keeps out of 4B(1) only the
       Rule 42 part the GSTR-3Bs reversed (the typed "Reversed" per period);
       Table 12 is not used for the true-up;
     - **Payables (input side)**: final less reversed, and interest u/s 50 at
@@ -2791,3 +2790,24 @@ Every message of a step is now a chip on one line under the step's title; a clic
 - The phone's working screen uses the same line.
 
 A new message on a step is a `StepNotice`, never a banner. Check: `node scripts/verify-gstr9-step-notices.mjs`.
+
+## 72. The year's final Rule 42 / 43 reversal typed over the computed one (31 Dec 2026)
+
+Kunal: "give firm admin rights to override rule-42/43 ITC reversal figure from system computed".
+
+ITC reco › 7C / 7D · Rule 42/43 opens with "Final reversal for the year": per rule the computed figure, the typed one, what the GSTR-3Bs reversed and what is still to
+reverse. Override types the final per tax head with a reason (10 characters at least); "Use the computed figure" takes it off. The computed figure, who typed, when and why stay
+beside it, and the step says when the computed one has changed since. The phone has the same. `src/lib/gstr9/reversalOverride.ts`, stored in `gstr9.r42.over42` / `over43`.
+
+- **Duty** `override_annual_rule4243` ("Override Rule 42 / 43 reversal", Firm Admin on day one, given to anyone in Roles & Responsibilities). The database holds it, with the reason
+  and no minus figure (`annual_return_docs_role_lock`, `20261231190000`). Under review, verified or locked, who may edit is as before (§22, §25, §53).
+- **One figure everywhere**: 7C / 7D, Table 7 and 4B(1), 7J vs books, Payables, interest, GSTR-9C (its reason no longer says the ratio gave the figure), paper C2A. It replaces typing over
+  7C / 7D on Table 7, which never reached Payables or interest. It counts with the Rule 42 switch or the turnover method off, and on the carpet area working; the builder's
+  completion reversal is added on top as before. A no-ITC builder has nothing to type over.
+- **Interest u/s 50 (POSITION)** runs only on what the typed figure leaves unreversed. Rule 42: each short month's share from its GSTR-3B due date (§70), and what is above the months'
+  provisional total from 1 April after the year. Rule 43 and the carpet area: each month's share, in proportion to its computed figure (evenly on a head with none), from its due date.
+  Typed nil means nothing due and no interest.
+- **Lower than computed (POSITION)**: the firm's own position, which the department may question; the form, the step and the paper say so. A figure below what the GSTR-3Bs already
+  reversed takes nothing back by itself: Table 7 against 4B(1) asks about it.
+
+Check: `node scripts/verify-gstr9-rule42.mjs` (case 24), `supabase/tests/full_schema/test_94e_rule4243_override.sql`.

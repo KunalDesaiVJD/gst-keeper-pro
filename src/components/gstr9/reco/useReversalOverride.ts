@@ -5,7 +5,7 @@ import { dutyMayEdit } from '@/lib/gstr9/sourceLock';
 import type { Tax, TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 
-// The year's Rule 42 / 43 reversal typed over the computed one (src/lib/gstr9/reversalOverride.ts, §71), one reading for
+// The year's Rule 42 / 43 reversal typed over the computed one (src/lib/gstr9/reversalOverride.ts, §72), one reading for
 // the desktop card and the phone.
 
 export interface ReversalRow {
@@ -65,13 +65,13 @@ export function useReversalOverride() {
 
 const asTax = (t: TaxIn): Tax => ({ i: Number(t.i) || 0, c: Number(t.c) || 0, s: Number(t.s ?? t.c) || 0, x: Number(t.x) || 0 });
 
-/** The three boxes of the form as typed (SGST follows CGST); null while one is not a number. An empty box is nil. */
-export interface ReversalDraft { i: string; c: string; x: string; reason: string }
-export const draftOf = (r: ReversalRow): ReversalDraft => ({ i: String(r.used.i), c: String(r.used.c), x: String(r.used.x), reason: r.over?.reason ?? '' });
+/** The boxes of the form as typed; null while one is not a number. An empty box is nil, an empty SGST is CGST. */
+export interface ReversalDraft { i: string; c: string; s: string; x: string; reason: string }
+export const draftOf = (r: ReversalRow): ReversalDraft => ({ i: String(r.used.i), c: String(r.used.c), s: r.used.s === r.used.c ? '' : String(r.used.s), x: String(r.used.x), reason: r.over?.reason ?? '' });
 export function draftTax(d: ReversalDraft): TaxIn | null {
   const n = (s: string) => (s.trim() === '' ? 0 : Number(s.replace(/,/g, '').trim()));
-  const t = { i: n(d.i), c: n(d.c), s: null, x: n(d.x) };
-  return [t.i, t.c, t.x].every(Number.isFinite) ? t : null;
+  const t = { i: n(d.i), c: n(d.c), s: d.s.trim() === '' ? null : n(d.s), x: n(d.x) };
+  return [t.i, t.c, t.s ?? 0, t.x].every(Number.isFinite) ? t : null;
 }
 /** What saving would leave to reverse, all heads, and whether it is under the computed figure. */
 export function draftEffect(r: ReversalRow, t: TaxIn): { due: number; note: string | null } {

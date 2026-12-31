@@ -592,7 +592,7 @@ export interface Rule42Doc {
   turnover?: boolean;
   /** 7D only, typed on Table 7 before 31 Dec 2026 — null/absent = the Rule 43 working's Σ Te. No screen writes it now: over43 does. */
   final7D?: TaxIn | null;
-  /** The year's final Rule 42 / 43 reversal typed over the computed one (reversalOverride.ts, §71): counts in 7C / 7D, Payables and interest. */
+  /** The year's final Rule 42 / 43 reversal typed over the computed one (reversalOverride.ts, §72): counts in 7C / 7D, Payables and interest. */
   over42?: import('./reversalOverride').ReversalOverride | null;
   over43?: import('./reversalOverride').ReversalOverride | null;
   /**

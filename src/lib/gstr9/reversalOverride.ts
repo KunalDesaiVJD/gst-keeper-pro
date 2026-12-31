@@ -1,4 +1,4 @@
-// Rule 42 / 43 reversal typed over the computed one (Kunal, 31 Dec 2026; docs/GSTR9_9C_WORKINGS.md §71): the final
+// Rule 42 / 43 reversal typed over the computed one (Kunal, 31 Dec 2026; docs/GSTR9_9C_WORKINGS.md §72): the final
 // reversal of the year, per tax head, for each rule. It replaces the working's own figure everywhere the final is read
 // (GSTR-9 7C / 7D, 7J, Payables, interest u/s 50, GSTR-9C, the papers); the computed one stays shown beside it.
 // Stored as gstr9.r42.over42 / over43, changed only with the duty override_annual_rule4243 (sourceLock.ts and, in the

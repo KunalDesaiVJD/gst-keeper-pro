@@ -262,7 +262,7 @@ export interface CarpetPeriodIn {
 }
 
 export interface CarpetPeriod extends CarpetPeriodIn {
-  /** To reverse: worked by carpet area, or the period's share of the year's figure typed over (§71). */
+  /** To reverse: worked by carpet area, or the period's share of the year's figure typed over (§72). */
   due42: Tax;
   due43: Tax;
   reversed42: Tax;
@@ -285,7 +285,7 @@ export interface CarpetPeriod extends CarpetPeriodIn {
 
 export interface CarpetYear {
   on: true;
-  /** The year's reversal worked by carpet area, before any figure typed over it (§71), and whether one is typed. */
+  /** The year's reversal worked by carpet area, before any figure typed over it (§72), and whether one is typed. */
   computed42: Tax; computed43: Tax;
   typed42: boolean; typed43: boolean;
   /** Per period: due less what the carpet area gives (nil when nothing is typed over). */
@@ -329,7 +329,7 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
   let held43 = T();
   const done: CarpetPeriod[] = [];
   const settles = new Map<string, { of: CarpetPeriod; by: CarpetPeriodIn; base: Tax }>();
-  // POSITION (31 Dec 2026, §71): a year's figure typed by the firm is shared over the periods by what the carpet area
+  // POSITION (31 Dec 2026, §72): a year's figure typed by the firm is shared over the periods by what the carpet area
   // gives each (evenly on a head with none); shorts, excess and interest then run as always.
   const worked42 = input.periods.map((p) => round(add(scale(pos(p.c2), p.ratio), pos(p.t2))));
   const worked43 = input.periods.map((p) => round(pos(p.te)));

@@ -174,7 +174,7 @@ export interface Rule43Period {
   ratio: number;
   tr: Tax;
   te: Tax;
-  /** What the period had to reverse: Te, or its share of a year's figure typed over (§71). */
+  /** What the period had to reverse: Te, or its share of a year's figure typed over (§72). */
   need: Tax;
   reversed: Tax;
   short: Tax;
@@ -191,7 +191,7 @@ export interface Rule43Result {
   tr: Tax;
   te: Tax;
   reversed: Tax;
-  /** The year's final reversal that counts: typed over (§71), else Σ Te. */
+  /** The year's final reversal that counts: typed over (§72), else Σ Te. */
   final: Tax;
   /** The final is typed over Σ Te. */
   typedFinal: boolean;
@@ -291,7 +291,7 @@ export function computeRule43(input: Rule43Input): Rule43Result {
     a.te = round(add(...periods.map((p) => scale(add(...p.months.map((m) => perMonth[a.id][FY_MONTHS.indexOf(m)])), p.ratio))));
   });
 
-  // POSITION (31 Dec 2026, §71): a year's figure typed by the firm is shared over the periods by their Te (evenly on a head with none).
+  // POSITION (31 Dec 2026, §72): a year's figure typed by the firm is shared over the periods by their Te (evenly on a head with none).
   const typedOver = typedReversal(doc.over43);
   if (typedOver) {
     shareOfYear(periods.map((p) => p.te), typedOver, true).forEach((n, k) => { periods[k].need = n; periods[k].short = round(sub(n, periods[k].reversed)); });

@@ -418,7 +418,7 @@ const Table7Card: React.FC = () => {
   const h1 = g9.t7H[0];
   const cg186 = g9.t7H.find((h) => h.id === 'cg186');
 
-  // 7C / 7D of the working are read here; a final typed over them is typed on the Rule 42/43 tab only (§71).
+  // 7C / 7D of the working are read here; a final typed over them is typed on the Rule 42/43 tab only (§72).
   const r42On = workings.r42.enabled || workings.r42.typedFinal;
   const r43On = workings.r42.enabled || workings.r43.typedFinal;
   const fromRule = (id: string) => (id === 'r42' && r42On) || (id === 'r43' && r43On);

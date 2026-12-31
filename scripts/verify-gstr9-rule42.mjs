@@ -449,7 +449,7 @@ const asset = (o) => ({
   eq('23e April on its half', w.r42.periods[0].interest.c, upTo(daysBetween(Date.UTC(2024, 4, 20), Date.UTC(2025, 9, 20)) / 2));
 }
 
-// 24. The final reversal typed over the computed one (§71).
+// 24. The final reversal typed over the computed one (§72).
 {
   const over = (c, i = 0) => ({ t: { i, c, s: null, x: 0 }, reason: 'Purchases for taxable sales identified', computed: { i: 0, c: 1200, s: 1200, x: 0 }, by: 'A', at: '2025-12-01T00:00:00Z' });
   const on = (o42, o43, more = {}) => { const d = year(); Object.assign(d.gstr9.r42, { over42: o42, over43: o43, ...more }); return d; };

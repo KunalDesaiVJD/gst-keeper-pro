@@ -1417,7 +1417,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     ? r42.periods.map((p) => carpetRatioOn(ctx.builderCarpet, lastDayOf(p.period)))
     : [];
   const r42On = (!!R42.enabled || carpetOn) && !ctx.noItcBuilder;
-  // POSITION (31 Dec 2026, §71): a final typed over the working counts whether or not the switch or the turnover method is on.
+  // POSITION (31 Dec 2026, §72): a final typed over the working counts whether or not the switch or the turnover method is on.
   const on42 = r42On || r42.typedFinal;
   // POSITION (Rule 42 working): 7C is the year's final figure; 7E keeps out only what the GSTR-3Bs reversed under Rule 42.
   // POSITION (position 42): a builder's approved carpet-area reversal posted in this FY's GSTR-3B adds to 7C / 7D
@@ -1480,7 +1480,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   if (carpet && carpetBooksOn) {
     carpet.periods.forEach((p, k) => {
       const last = p.months[p.months.length - 1];
-      // A figure typed over the carpet area moves the books' own reversal by the same amount (§71).
+      // A figure typed over the carpet area moves the books' own reversal by the same amount (§72).
       const own = addT(carpetBooksReversal(p, r42.periods.find((x) => x.key === p.key)!, addT(...p.months.map((m) => builderPostedBy[m] ?? tax()))), carpet.typedLess[k]);
       p.months.forEach((m) => {
         const rcm = subT(P.months[m].itc4aTotal, P.months[m].itc4b1, P.months[m].itc4b2, P.months[m].itcExclRcm); // 4A(2) + 4A(3)

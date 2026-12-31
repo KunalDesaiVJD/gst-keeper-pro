@@ -1067,7 +1067,7 @@ function gstr9Output(c: Ctx): WorkingPaper {
   }, p);
 }
 
-/** The year's final reversal typed over the computed one, with who, when and why (docs §71). */
+/** The year's final reversal typed over the computed one, with who, when and why (docs §72). */
 function typedReversalTable(p: PaperBuilder, c: Ctx): void {
   const { w, heads } = c;
   const D = c.docs.gstr9.r42;
