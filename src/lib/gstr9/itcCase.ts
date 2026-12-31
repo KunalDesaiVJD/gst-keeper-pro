@@ -131,6 +131,8 @@ export function monthsNamed(text: string, fy: string): string[] {
 const ROW: Record<ItcPlainKey, { logic: string; law: string[]; where?: string }> = {
   bookLedger: { logic: 'All ITC entered in the books for the year.', law: ['s16_2'], where: 'Duties & Taxes' },
   carpet: { logic: 'ITC on flats that carry no ITC is reversed on carpet area, so it is taken off the books before comparing.', law: ['s17_2', 'r42_re'], where: 'Table 7C / 7D' },
+  buBooks: { logic: 'This year\'s ITC reversed when the BU was received. The books still hold it, the return does not.', law: ['r42_re'], where: 'Table 7C' },
+  buEarlier: { logic: 'Earlier years\' ITC reversed on BU sits in 4A as a minus. It is not this year\'s ITC, so it is put back before comparing.', law: ['g9_6a1'], where: 'Table 6A1' },
   prevBooks: { logic: 'Belongs to last year, so it is kept out of this year\'s comparison.', law: ['g9_6a1'], where: 'Table 6A1' },
   cgBooks: { logic: 'Reversal on capital goods sold that the ITC ledger does not carry.', law: [], where: 'Table 7H' },
   books: { logic: 'The ITC this year\'s bills support. This is what the return should have claimed.', law: ['s16_2', 'r36_4'] },
@@ -250,11 +252,14 @@ export function buildItcCase(input: {
   fact('drc03', drc.length
     ? `DRC-03 recorded on Payables for ITC: ${drc.map((s) => `${s.reference || 'no ARN'}${s.docDate ? ` dated ${s.docDate}` : ''}: ${list(s.tax) || 'nil'}`).join('; ')}.`
     : 'No DRC-03 is recorded on Payables for ITC.');
-  if (holds(w.g9.t6.A1)) {
+  if (holds(w.g9.t6A1Own)) {
     const c13 = map((h) => Number(docs.annexures.a4.c13?.[h] ?? 0));
-    fact('6a1', `Last year's ITC taken this year (Table 6A1): ${list(w.g9.t6.A1)}. Last year's filed Table 13 entered in Annexure-4: ${list(c13) || 'not entered'}. Annexure-4 is only for last year's Table 13, never this year's.`);
+    fact('6a1', `Last year's ITC taken this year (Table 6A1): ${list(w.g9.t6A1Own)}. Last year's filed Table 13 entered in Annexure-4: ${list(c13) || 'not entered'}. Annexure-4 is only for last year's Table 13, never this year's.`);
   }
   if (w.ctx.noItcBuilder) fact('no_itc', 'This builder is on the scheme without ITC: nil ITC is expected.');
+  if (w.bu && holds(w.bu.total)) {
+    fact('bu', `ITC reversed when building use permission was received: ${w.bu.rows.filter((r) => !r.problem).map((r) => `${list(r.tax)} in the ${MONTH_LABEL[r.row.month!]} GSTR-3B, ${r.row.shownIn === '4B1' ? 'Table 4(B)(1)' : 'netted in Table 4(A)(5)'}`).join('; ')}. Of it, earlier years' ITC ${list(w.bu.earlier) || 'nil'}, which is in no row of GSTR-9 Table 7, and this year's ${list(w.bu.thisYear) || 'nil'}. It is already taken out of the comparison with the books and needs no remark.`);
+  }
   if (w.dti.carpetOn) fact('partial', 'This builder takes ITC on part of the project only, and reverses the rest on carpet area.');
 
   // ---- Every remark on an ITC line, and what the app's own checks say of it

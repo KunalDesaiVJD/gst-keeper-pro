@@ -279,6 +279,8 @@ export interface DutiesInputDoc {
   lastYearEffect: TaxIn;
   months: Record<MonthKey, DtiMonth>;
   adjustments: AdjustmentRow[];
+  /** Builder on Partial ITC: ITC reversed at a full or partial BU, by GSTR-3B month (buReversal.ts, docs §69). */
+  buReversals?: import('./buReversal').BuReversal[];
   /** Expressions staff typed into this doc's fixed-row grids, keyed by field path (e.g. "t9.E.c"). */
   f?: Formulas;
 }

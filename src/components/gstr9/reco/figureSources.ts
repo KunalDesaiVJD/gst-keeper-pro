@@ -124,12 +124,13 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
       { label: 'Reversal on last year’s ITC and on reverse charge', sign: 1, value: minus(I.carpetInBooks, months), to: () => itcBuilderReversal },
     ]);
   }
+  const buRows: Go = () => ({ step: 'duties', tab: { dutiestab: 'input' }, label: 'Duties & Taxes › Input › BU reversal' });
   const last6A1: Go = (h) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h));
   if (has('prevBooks')) {
     const v = valueOf('prevBooks');
     put('prevBooks', T('prevBooks'), v, 'Last year’s ITC that this year’s books also hold. It is not this year’s ITC, so it comes off before the two are compared.', [
-      { label: 'Last year’s ITC claimed this year (Table 6A1)', sign: 1, value: g9.t6.A1, to: last6A1 },
-      { label: 'Less: the part this year’s books do not hold', sign: -1, value: minus(g9.t6.A1, v), to: (h) => duties('footer:total', 'diff', 'Books less GSTR-3B')(h) },
+      { label: 'Last year’s ITC claimed this year (Table 6A1)', sign: 1, value: g9.t6A1Own, to: last6A1 },
+      { label: 'Less: the part this year’s books do not hold', sign: -1, value: minus(g9.t6A1Own, v), to: (h) => duties('footer:total', 'diff', 'Books less GSTR-3B')(h) },
     ]);
   }
   if (has('cgBooks')) link('cgBooks', T('cgBooks'), valueOf('cgBooks'), () => salesCgSold);
@@ -137,6 +138,7 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
     put('books', T('books'), valueOf('books'), 'ITC in the books, down to what belongs to this year.', [
       { label: 'ITC in our books', sign: 1, value: I.asPerBookLedger, open: 'bookLedger' },
       { label: w.ctx.noItcBuilder ? 'Less: reversed in full, no-ITC scheme' : 'Less: residential area', sign: -1, value: I.carpetInBooks, open: 'carpet' },
+      { label: 'Less: this year’s ITC reversed at BU', sign: -1, value: I.buInBooks, open: 'buBooks' },
       { label: 'Less: last year’s ITC', sign: -1, value: I.prevFyInBooks, open: 'prevBooks' },
       { label: 'Less: capital goods sold', sign: -1, value: I.cgNotInBooks, open: 'cgBooks' },
     ]);
@@ -153,10 +155,13 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
     } else link(id, T(id), claimed6A, (h) => portal3bTotal('itc4aTotal', h));
   };
   if (has('g3b')) g3b('g3b');
+  if (has('buBooks')) link('buBooks', T('buBooks'), valueOf('buBooks'), buRows);
+  if (has('buEarlier')) link('buEarlier', T('buEarlier'), valueOf('buEarlier'), buRows);
   if (has('lastYear')) link('lastYear', T('lastYear'), valueOf('lastYear'), last6A1);
 
   // ---- Table 7, row by row
   const suspended = map((h) => w.dti.reversals[h]);
+  const bu4B1 = map((h) => (w.bu ? w.bu.earlier[h] - w.bu.earlier4A5[h] : 0));
   const r42Tab: Go = () => ({ step: 'itc', tab: { itctab: 'rule42' }, label: 'ITC reco › Rule 42/43' });
   const table7: FigurePart[] = [];
   (Object.keys(T7_ENTRY) as Array<keyof typeof g9.t7>).forEach((k) => {
@@ -167,7 +172,8 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
     if (k === 'E' && docs.gstr9.t7.s17_5 == null) {
       put(id, title, value, 'What the GSTR-3Bs reversed in Table 4(B)(1), less the part shown on its own rows of Table 7.', [
         { label: 'Reversed in the GSTR-3Bs, Table 4(B)(1)', sign: 1, value: g9.t7EAsFiled, to: (h) => portal3bTotal('itc4b1', h) },
-        { label: 'Less: shown under Rules 38, 42 and 43', sign: -1, value: minus(g9.t7EAsFiled, value), to: () => itcTable7Tab },
+        { label: 'Less: earlier years’ ITC reversed at BU, not in Table 7', sign: -1, value: bu4B1, to: buRows },
+        { label: 'Less: shown under Rules 38, 42 and 43', sign: -1, value: minus(minus(g9.t7EAsFiled, bu4B1), value), to: () => itcTable7Tab },
       ]);
     } else if ((k === 'C' || k === 'D') && (w.carpet || w.r42.enabled)) link(id, title, value, r42Tab);
     else link(id, title, value, (h) => itcT7(T7_ENTRY[k], h));
@@ -199,7 +205,8 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
   if (has('g3b') || has('lastYear') || has('reversed') || has('otherItc')) {
     put('claimed', T('claimed'), valueOf('claimed'), 'What the GSTR-3Bs claimed, down to what belongs to this year. This is Table 7J of GSTR-9.', [
       { label: 'ITC claimed in GSTR-3B', sign: 1, value: claimed6A, open: 'g3b' },
-      { label: 'Less: last year’s ITC', sign: -1, value: g9.t6.A1, open: 'lastYear' },
+      { label: 'Less: last year’s ITC', sign: -1, value: g9.t6A1Own, open: 'lastYear' },
+      { label: 'Add: earlier years’ ITC reversed at BU', sign: 1, value: valueOf('buEarlier'), open: 'buEarlier' },
       { label: 'Less: ITC reversed', sign: -1, value: g9.t7I, open: 'reversed' },
       { label: 'Other ITC', sign: 1, value: valueOf('otherItc'), open: 'otherItc' },
     ]);
@@ -280,7 +287,8 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
       })));
     }
     put(r.id, `${r.label}: GSTR-3B less books`, r.value, `What the GSTR-3B of ${monthName(m)} claimed, less what the books hold. A minus means the GSTR-3B claimed less.`, [
-      { label: `GSTR-3B of ${monthName(m)}`, sign: 1, value: per3b, to: (h) => portal3b('itcExclRcm', m, h) },
+      { label: `GSTR-3B of ${monthName(m)}`, sign: 1, value: minus(per3b, map((h) => mm.bu[h])), to: (h) => portal3b('itcExclRcm', m, h) },
+      { label: 'Add: reversed at BU', sign: 1, value: map((h) => mm.bu[h]), to: buRows },
       { label: own ? `Less: books of ${monthName(m)}` : 'Less: books of the quarter', sign: -1, value: books, open: `mb.${m}` },
     ]);
   });

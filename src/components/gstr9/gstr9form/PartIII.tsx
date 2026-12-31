@@ -90,7 +90,7 @@ export const Table6: React.FC = () => {
       note: (
         <RowSrc
           step="itc"
-          src={docs.gstr9.t6A1 == null ? <Src kind="books" title="Last Year Effect — Duties & Taxes (Input) row 9">Books · LYE</Src> : <Src kind="typed" title="Typed in ITC reco" />}
+          src={docs.gstr9.t6A1 == null ? <Src kind="books" title="Last Year Effect — Duties & Taxes (Input) row 9">Books · LYE{workings.bu && hasTax(workings.bu.earlier4A5) ? ' less BU reversal' : ''}</Src> : <Src kind="typed" title="Typed in ITC reco" />}
         />
       ),
     },
@@ -214,7 +214,7 @@ export const Table7: React.FC = () => {
       return {
         note: (
           <Src kind="books" title={`Rule ${rule} working (ITC reco › Rule 42/43)${builder ? ', plus the approved Builder › ITC Reversal working posted this year' : ''}`}>
-            Rule {rule} working{builder ? ' + builder' : ''}
+            Rule {rule} working{builder ? ' + builder' : ''}{rule === '42' && workings.bu && hasTax(workings.bu.this4B1) ? ' + BU' : ''}
           </Src>
         ),
         link: workingTarget,

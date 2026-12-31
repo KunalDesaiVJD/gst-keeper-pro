@@ -11,6 +11,7 @@ import AdjustmentsGrid from './AdjustmentsGrid';
 import PortalNote from './PortalNote';
 import SixABridgeNote from './SixABridgeNote';
 import CarpetSplitBox from './CarpetSplitBox';
+import BuReversalCard from './BuReversalCard';
 import RateWiseDialog, { rateWiseCol } from './RateWiseDialog';
 import { FooterInfo, FooterLabel } from './parts';
 import { FigLink } from '../figure/FigLink';
@@ -164,6 +165,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
   );
 
   const yearLine = useDiffLine('dti.year');
+  const buOn = (['i', 'c', 's', 'x'] as const).some((h) => Math.abs(dti.totals.bu[h]) > 0.004);
   const grossWords = ([['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const)
     .filter(([h]) => Math.abs(dti.carpetGross[h]) > tol)
     .map(([h, n]) => `${n} ${fmtMoney(Math.abs(dti.carpetGross[h]))} ${dti.carpetGross[h] > 0 ? 'more' : 'less'}`)
@@ -249,7 +251,9 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         what: WHAT_3B,
         quarterEnds: qEnds,
       }),
-      ...diffCols<DtiRow>((r) => dti.months[r.id].diff, { cess, tolerance: tol, group: dti.carpetOn ? 'Diff (after reversal − 3B)' : 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dti.${m}`) }),
+      // The reversal at a BU put back, so that the month is compared with its own ITC (docs §69).
+      ...(buOn ? taxDisplayCols<DtiRow>((r) => dti.months[r.id].bu, { group: 'Add: reversed on BU', prefix: 'bu', cess }) : []),
+      ...diffCols<DtiRow>((r) => dti.months[r.id].diff, { cess, tolerance: tol, group: buOn ? 'Diff (after reversal − 3B − BU)' : dti.carpetOn ? 'Diff (after reversal − 3B)' : 'Diff (Books − 3B)', hasLine: (m) => lineKeys.has(`dti.${m}`) }),
     );
     // Builder, Partial ITC: the carpet-area Rule 42/43 reversal of the 3B period, shown on its last month (read-only).
     if (carpetByMonth) {
@@ -279,7 +283,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
       );
     }
     return cols;
-  }, [compact, recon, cess, dti, docs.portal, tol, lineKeys, qEnds, carpetByMonth]);
+  }, [compact, recon, cess, dti, buOn, docs.portal, tol, lineKeys, qEnds, carpetByMonth]);
 
   const footer = useMemo<GridFooterRow[]>(() => {
     const t = dti.totals;
@@ -290,6 +294,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
     const minus = (a: Tax, b: Tax): Tax => ({ i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
     const plus = (a: Tax, b: Tax): Tax => ({ i: a.i + b.i, c: a.c + b.c, s: a.s + b.s, x: a.x + b.x });
     const afterCells = (rev: Tax, after: Tax) => (dti.carpetOn ? { ...taxFooter('resRev', rev, cess), ...taxFooter('after', after, cess) } : {});
+    const buCells = (t3: Tax) => (buOn ? taxFooter('bu', t3, cess) : {});
     const booksCells = compact
       ? { ...taxFooter('purchase', t.purchase, cess), ...taxFooter('debitNote', t.dn, cess), ...taxFooter('susp', t.suspNet, cess) }
       : {
@@ -312,7 +317,8 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           ...booksCells,
           ...taxFooter('net', t.net, cess),
           ...afterCells(t.carpet, t.after),
-          ...linkCells(taxFooter('itcExclRcm', t.asPer3B, cess), (h) => portal3b('itcExclRcm', 'total', h)),
+          ...linkCells(taxFooter('itcExclRcm', minus(t.asPer3B, t.bu), cess), (h) => portal3b('itcExclRcm', 'total', h)),
+          ...buCells(t.bu),
           ...diffCells('diff', t.diff, cess, tol),
           ...(carpetY
             ? {
@@ -332,7 +338,8 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
             pinned: true,
             cells: {
               ...taxFooter(dti.carpetOn ? 'after' : 'net', yearLine.a, cess),
-              ...taxFooter('itcExclRcm', yearLine.b, cess),
+              ...taxFooter('itcExclRcm', minus(yearLine.b, t.bu), cess),
+              ...buCells(t.bu),
               ...diffCells('diff', yearLine.diff, cess, tol),
             },
           }]
@@ -370,7 +377,8 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {
           ...taxFooter('net', dti.totalItcBooks, cess),
           ...afterCells(plus(t.carpet, dti.carpetRcm), minus(dti.totalItcBooks, plus(t.carpet, dti.carpetRcm))),
-          ...taxFooter('itcExclRcm', dti.totalItcPortal, cess),
+          ...taxFooter('itcExclRcm', minus(dti.totalItcPortal, t.bu), cess),
+          ...buCells(t.bu),
           ...diffCells('diff', dti.totalItcDiff, cess, tol),
         },
       },
@@ -414,7 +422,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
         cells: {},
       },
     ];
-  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, rcmOnPortal, workings.rcm, workings.carpet, yearLine]);
+  }, [dti, compact, cess, tol, rcmNoItc, rcmAnnual, rcmOnPortal, workings.rcm, workings.carpet, yearLine, buOn]);
 
   // ------------------------------------------------------------------ Suspended ITC strip
   const heads: MatrixHead[] = headsFor(cess).map(([h]) => h);
@@ -444,8 +452,8 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           GSTR-9 6A1:{' '}
           {t6A1Typed ? (
             <>
-              typed on the ITC reco step (IGST <FigLink to={itcReco6A1('i')}><Money value={workings.g9.t6.A1.i} /></FigLink>, CGST{' '}
-              <FigLink to={itcReco6A1('c')}><Money value={workings.g9.t6.A1.c} /></FigLink>), so it does not
+              typed on the ITC reco step (IGST <FigLink to={itcReco6A1('i')}><Money value={workings.g9.t6A1Own.i} /></FigLink>, CGST{' '}
+              <FigLink to={itcReco6A1('c')}><Money value={workings.g9.t6A1Own.c} /></FigLink>), so it does not
               follow this figure.{' '}
             </>
           ) : (
@@ -509,6 +517,7 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
           </p>
         )}
         <CarpetSplitBox />
+        <BuReversalCard cess={cess} />
         <SheetGrid<DtiRow>
           label="Input tax credit by month"
           rows={rows}

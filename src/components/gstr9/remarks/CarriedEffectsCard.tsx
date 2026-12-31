@@ -70,7 +70,7 @@ export const CarriedEffectsCard: React.FC<{ showGoTo?: boolean }> = ({ showGoTo 
               {k === 'next_fy_t13' && (
                 <>
                   {' '}6A1 of this year is{' '}
-                  <FigLink to={{ ...(docs.gstr9.t6A1 == null ? dutiesLye('i') : itc6A1('i')), col: undefined }}>{amountText({ t: 0, ...workings.g9.t6.A1 }, false)}</FigLink>.
+                  <FigLink to={{ ...(docs.gstr9.t6A1 == null ? dutiesLye('i') : itc6A1('i')), col: undefined }}>{amountText({ t: 0, ...workings.g9.t6A1Own }, false)}</FigLink>.
                 </>
               )}
             </li>

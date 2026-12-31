@@ -81,7 +81,7 @@ export function useRemarkEffects() {
       const res = await readRemarkWithAi({
         clientId: client.id, financialYear, line, remark: text, carried,
         figures: {
-          t10: g.t10, t11: g.t11, t12: g.t12, t12Source: g.t12Source, t13: g.t13, t8C: g.t8.C, t6A1: g.t6.A1,
+          t10: g.t10, t11: g.t11, t12: g.t12, t12Source: g.t12Source, t13: g.t13, t8C: g.t8.C, t6A1: g.t6A1Own,
           residual: workings.itc?.residual, t12Suggested: workings.itc?.t12Suggested, t13Suggested: workings.itc?.t13Suggested,
         },
       });

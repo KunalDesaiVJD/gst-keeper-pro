@@ -2720,3 +2720,33 @@ GSTR-9C 7B, and in F but not in E of Rule 42, so the reversal came out too low a
 - **E and F by period** come from the GSTR-3B, which repeats the same mistake (3.1(a) in place of 3.1(c)): type them on ITC reco › Rule 42 where it does.
 
 Check: `node scripts/verify-gstr9-help.mjs`.
+
+## 69. ITC reversed on a full or partial BU, Partial ITC builders (31 Dec 2026)
+
+Kunal: "this difference is due to BU reversal and done for the entire project so how would I clear this effect specifically for the builder cases whenever partial/full BU is received".
+
+At completion the builder reverses the project's ITC from its start in one GSTR-3B. Books against GSTR-3B then differs by a sum most of which is ITC of earlier years,
+and "Not claimed, lapsed" is the wrong reason for it. It is entered once, on **Duties & Taxes › Input › ITC reversed on BU** (`docs.duties_input.buReversals`,
+`src/lib/gstr9/buReversal.ts`), and the month, the year, 7J vs books, Annexure-2 J and GSTR-9C 12F clear by themselves.
+
+**The form (GSTN consolidated FAQ on GSTR-9 / 9C, 17 Dec 2025, Q27 to Q31).** Only this year's reversals go in Table 7. A reversal this year of ITC of an earlier year is
+shown nowhere in this year's GSTR-9, and 7J may differ from the GSTR-3B for it.
+
+| Reversed ITC | In the GSTR-3B's 4(B)(1) | Netted inside 4(A)(5) |
+|---|---|---|
+| Of earlier years | in no row of Table 7 | 6A stays as filed; 6A1 takes it out, as a minus |
+| Of this year | 7C (Rule 42) | already out of 6B, so not in 7C again |
+
+- **A row counts only when complete**: month, project, full or partial, BU date, BU number or working, where it is shown, amount, whose ITC. It is refused above the month's 4(B)(1), with no
+  GSTR-3B for the month, or when an approved Builder › ITC Reversal working is posted in that GSTR-3B (the same credit is never counted twice).
+- **It is no pass for ITC.** Beyond or short of the amount entered stays a difference and stops Mark prepared, Verify and Lock as before (§34). The GSTR-3B's own figure is shown beside
+  the entry (4(B)(1) less the month's residential share; or 4(B)(1) ÷ E÷F less 4(A) when netted) and is taken only by a press.
+- **Several BUs**: a row each. The next BU's working reverses only what is left.
+- **It is offered** where a GSTR-3B holds 4(A) as a minus, or 4(B)(1) above the whole ITC of the month (`buHints`): an offer, never a figure.
+- **7H1**: with a BU in the year and last year's ITC spread over months, the suspended ITC already out of Table 4A is looked for on the year (`insideA`), and still taken out only by a person.
+- **Law**: the reversal belongs in 4(B)(1); netted in 4(A)(5) the net is the same but the row says so. Rule 42(3) needs the final working at completion, and the row says when none is approved.
+- **Open**: whether the portal accepts 6A1 with a minus is not confirmed. An approved completion working (§6 position 42) still puts its whole reversal in 7C, earlier years included,
+  which the FAQ does not support; not changed here.
+- The Excel and PDF carry it on B4 (a column "Add: reversed on BU" and a block with every field), C2 and Annexure-2 (A6, H1). The phone shows it; it is entered on the desktop.
+
+Check: `node scripts/verify-gstr9-bu-reversal.mjs`.

@@ -46,6 +46,8 @@ import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
 import { useHelp } from '@/components/gstr9/help/HelpProvider';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
+import { MONTH_LABEL } from '@/lib/gstr9/engine';
+import { BU_SCOPE_LABEL, BU_SHOWN_LABEL } from '@/lib/gstr9/buReversal';
 import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '@/lib/gstr9/builderCarpet';
 import { STAGE_TONE } from './AnnualRegisterPhone';
 import { inr, NoteField, PhoneSheet, SheetButtons, ToneBadge, type Tone } from '../phase4Ui';
@@ -288,6 +290,7 @@ const ItcAnswerPhone: React.FC = () => {
           <KeyValueCard rows={[
             ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Last year’s ITC left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
             ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: `Less: ${booksReversalLabel(w.ctx)}`, value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
+            ...(Math.abs(sumTax(w.itc.buInBooks)) > 0.005 ? [{ label: 'Less: this year’s ITC reversed on BU', value: inr(sumTax(w.itc.buInBooks)), numeric: true }] : []),
             { label: 'In the books, not claimed this year', value: inr(sumTax(a.unclaimed)), numeric: true },
             { label: 'Claimed next year (Table 13)', value: inr(sumTax(a.t13)), numeric: true },
             ...(a.fromDuties ? [{ label: 'Answered on', value: 'Duties & Taxes › Input, for the year' }] : []),
@@ -338,9 +341,20 @@ const CarpetSplitPhone: React.FC = () => {
           { label: 'Books ITC (with last year effect)', value: inr(sumTax(w.dti.totals.net)) },
           { label: 'Less: residential-area reversal', value: inr(sumTax(w.dti.totals.carpet)) },
           { label: 'ITC after reversal', value: inr(sumTax(w.dti.totals.after)) },
-          { label: 'As per GSTR-3B', value: inr(sumTax(w.dti.totals.asPer3B)) },
+          { label: 'As per GSTR-3B', value: inr(sumTax(w.dti.totals.asPer3B) - sumTax(w.dti.totals.bu)) },
+          ...(sumTax(w.dti.totals.bu) > 0.005 ? [{ label: 'Add: reversed on BU', value: inr(sumTax(w.dti.totals.bu)) }] : []),
           { label: 'Difference', value: inr(sumTax(w.dti.totals.diff)) },
         ]} />
+      ) : null}
+      {w.bu?.rows.length || w.buHints.length ? (
+        <ListGroup label="ITC reversed on BU">
+          {(w.bu?.rows ?? []).map((r) => (
+            <ListRow key={r.id} title={`${r.row.project || 'BU reversal'}${r.row.month ? ` · ${MONTH_LABEL[r.row.month]} GSTR-3B` : ''}`}
+              sub={r.problem ?? [r.row.scope && BU_SCOPE_LABEL[r.row.scope], r.row.buDate, r.row.shownIn && BU_SHOWN_LABEL[r.row.shownIn], `earlier years ${inr(sumTax(r.earlier))}, this year ${inr(sumTax(r.thisYear))}`].filter(Boolean).join(' · ')}
+              trailing={inr(sumTax(r.tax))} />
+          ))}
+          {w.buHints.map((h) => <ListRow key={h.month} title={`${MONTH_LABEL[h.month]} GSTR-3B`} sub="Looks like a BU reversal: enter it on the desktop, Duties & Taxes › Input" trailing={inr(sumTax(h.tax))} />)}
+        </ListGroup>
       ) : null}
       <KeyValueCard rows={[
         { label: 'Reversal due on the 3B as filed', value: inr(sumTax(c.due42) + sumTax(c.due43)) },
