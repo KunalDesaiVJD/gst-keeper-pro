@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { useSearchParams } from 'react-router-dom';
 import { CalendarClock, History, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -10,7 +11,7 @@ import { loadPreviousYear } from '@/lib/gstr9/store';
 import { FY_MONTHS, type NoticeDoc, type Tax, type TaxIn } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { Note, OpenDifferences, SectionCard } from '../ui';
-import { InfoBanner, KpiStrip } from '@/components/page';
+import {KpiStrip } from '@/components/page';
 import { Badge } from '@/components/gstr9/badge';
 import type { CellTone } from '../grid/SheetGrid';
 import ExportMenu from '../ExportMenu';
@@ -196,14 +197,14 @@ const NoticeStep: React.FC = () => {
         />
 
         {!gstr9Fetched && (
-          <InfoBanner tone="warn" lead="GSTR-9 system-computed figures not fetched:" action={<StepLink step="portal">Portal data</StepLink>}>
+          <StepNotice id="nofetch" level="todo" short="GSTR-9 system-computed figures not fetched" lead="GSTR-9 system-computed figures not fetched:" action={<StepLink step="portal">Portal data</StepLink>}>
             outward rows 1, 7, 8 and inward row 1 read them.
-          </InfoBanner>
+          </StepNotice>
         )}
         {!threeBFetched && inwardFromThreeB && (
-          <InfoBanner tone="warn" lead="As-filed GSTR-3B not fetched:" action={<StepLink step="portal">Portal data</StepLink>}>
+          <StepNotice id="no3b" level="todo" short="As-filed GSTR-3B not fetched" lead="As-filed GSTR-3B not fetched:" action={<StepLink step="portal">Portal data</StepLink>}>
             inward rows 4, 7 and 8 show 0 until it is fetched or the figures are typed.
-          </InfoBanner>
+          </StepNotice>
         )}
 
         <Tabs value={tab} onValueChange={setTab} className="space-y-2">

@@ -1,4 +1,5 @@
 import React from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { Gavel } from 'lucide-react';
 import type { CaseVerdict } from '@/lib/gstr9/itcCase';
 import { remarksToAnswer, wrongRemarks } from '@/lib/gstr9/itcRemarkAnswers';
@@ -41,13 +42,9 @@ export const ItcVerdictAlert: React.FC = () => {
   if (!isStaff || !(left + kept)) return null;
   const say = [left ? `${left} to be corrected` : '', kept ? `${kept} kept with a reason` : ''].filter(Boolean).join(', ');
   return (
-    <div role="status" className="flex items-start gap-1.5 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-xs">
-      <Gavel className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span>
-        <span className="font-medium">ITC remarks: {say}.</span>{' '}
-        See ITC reco &rsaquo; Is each remark correct.{left > 0 && !readOnly ? ' Correct each one, or keep it with a reason, before Mark prepared.' : ''}
-      </span>
-    </div>
+    <StepNotice id="verdicts" level={left ? 'todo' : 'note'} short={`ITC remarks: ${say}`} lead={`ITC remarks: ${say}.`}>
+      See ITC reco &rsaquo; Is each remark correct.{left > 0 && !readOnly ? ' Correct each one, or keep it with a reason, before Mark prepared.' : ''}
+    </StepNotice>
   );
 };
 

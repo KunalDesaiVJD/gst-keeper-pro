@@ -431,18 +431,6 @@ export const Gstr9Section: React.FC<{ bridge: PullBridge; g3b?: React.MutableRef
         </InfoBanner>
       )}
 
-      <InfoBanner
-        tone="warn"
-        className="py-2 text-xs"
-        action={!readOnly && (
-          <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => fileRef.current?.click()} disabled={busy}>
-            Upload JSON
-          </Button>
-        )}
-      >
-        This pull reads the portal&apos;s own system-computed endpoint (the one its GSTR-9 page uses), not yet proven live. If it fails, upload the JSON saved from the portal, or {typeIt} from the portal screen.
-      </InfoBanner>
-
       {/* What the working uses, and the tables to type or correct by hand */}
       <Tabs value={tab} onValueChange={setTab}>
         <StepTabsList

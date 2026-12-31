@@ -2770,3 +2770,24 @@ does not have: provisional reversal for that month, final for the year nil. Paya
   before 31 Dec 2026 13:00 UTC (`LATE_REVERSAL_FROM`) that also had an input set-off recorded by then keeps its interest, because it was paid on it.
 
 Check: `node scripts/verify-gstr9-rule42.mjs` (case 23).
+
+## 71. One line of messages on every step (31 Dec 2026)
+
+Kunal: "so many irrelevant remarks is coming and some are duplicates- try some other intelligent way for showcasing such kind of remarks". Payables alone stacked five
+banners, three of them the same amount, one with a button to the page already open.
+
+Every message of a step is now a chip on one line under the step's title; a click opens its full text, with its buttons, under the line. Nothing to say, no line.
+`src/components/gstr9/notices/StepNotices.tsx`: a component says `<StepNotice id level short lead action>` wherever it lives, `<StepNoticeBar>` draws them.
+
+- **Levels**, in this order: `stop` (red: tax still to pay, a difference with no reason, HSN unlike the filed return, the payable changed since the lock), `todo` (amber: asks for
+  a look or an action), `info` (the state of the working, e.g. read-only), `note` (background, folded behind "n notes"). A stop or a todo is never folded.
+- **Said once**: two components that say the same thing use one `id`. What a step already shows in its own figures is not repeated on its line: on Payables the red tile "Client still
+  has to pay" is the alert, beside Record a set-off; on Overview and Review it is the red chip. No button leads to the page already open.
+- **Only what matters there**: `src/lib/gstr9/bridgeRelevance.ts` leaves out a portal pointer (§18) whose figures agree or for which nothing is payable. "GSTR-1 tax and 3B tax differ"
+  shows on Payables only when output tax is payable; Portal data lists every pointer, always. Paper B7 prints what the steps show.
+- A **firm position** under a table is one quiet link, "How this is worked: firm position", until opened.
+- **Not changed**: what stops Mark prepared, Verify and Lock, the open differences and where each is asked (§67), the record of changes since the sign-off, the lock rules.
+- **Still banners**: a save that failed, a pull running or failed, the ITC reco summary card (§49), the Help step.
+- The phone's working screen uses the same line.
+
+A new message on a step is a `StepNotice`, never a banner. Check: `node scripts/verify-gstr9-step-notices.mjs`.
