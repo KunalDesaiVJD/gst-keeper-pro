@@ -1,3 +1,4 @@
+import { NO_ITC_NOTE, noItcRule } from '@/lib/gstr9/noItcBuilder';
 import React, { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,9 @@ const T12_SOURCE: Record<'A' | 'B' | 'C', { short: string; title: string }> = {
 
 /** 12B on a working locked before 25 Dec 2026, or an FY whose GSTR-9 has no 6A1. */
 const T12B_LEGACY = { short: 'Last Year Effect − 6A1', title: 'Last Year Effect (Duties & Taxes-INPUT row 9) less 6A1: nil when the two agree' };
+
+/** A builder on the no-ITC scheme (docs §63). */
+const T12A_NO_ITC = { short: 'Books, after reversal', title: 'ITC availed after reversals, as the form asks: a builder on the no-ITC scheme reverses all of it, RCM included, so it is nil' };
 
 /** GSTR-9C Table 14 rows as the firm's "GSTR 9C" sheet lays them out (A1/A2 are the sheet's own sub-rows). */
 const T14_ROWS: Array<{ k: string; label: string; indent?: boolean }> = [
@@ -76,7 +80,13 @@ const HEAD_LABELS_9C = { t: 'Value', c: 'Central tax', s: 'State/UT tax', i: 'In
 export const NoItcNote: React.FC = () => {
   const { workings } = useWorkspace();
   if (!workings.ctx.noItcBuilder) return null;
-  return <Note>This client is a builder on the NO_ITC scheme: zero ITC is expected, so the ITC differences below are for information only.</Note>;
+  return (
+    <Note>
+      {noItcRule(workings.ctx)
+        ? <>{NO_ITC_NOTE} The form asks 12A after reversals and only eligible ITC in Table 14. A difference left in 12F or 14T needs its reason in Table 13 or 15.</>
+        : 'Builder on the no-ITC scheme, locked under the earlier rule: the figures stay as reviewed. A difference in 12F or 14T needs its reason in Table 13 or 15, or unlock the working to bring the books’ ITC in after reversal.'}
+    </Note>
+  );
 };
 
 /** Part IV — Tables 12 and 13: reconciliation of net ITC. */
@@ -86,11 +96,12 @@ export const Table12Card: React.FC = () => {
   const W = workings.gstr9c;
   const def = W.defaults;
   const I = W.itc12;
+  const noItc = noItcRule(workings.ctx);
 
   const t12Lines = useMemo<FormLine[]>(() => {
     const over = (k: 'A' | 'B' | 'C'): FormLine => {
       const field = `t12${k}` as const;
-      const src = k === 'B' && !I.on ? T12B_LEGACY : T12_SOURCE[k];
+      const src = k === 'A' && noItc ? T12A_NO_ITC : k === 'B' && !I.on ? T12B_LEGACY : T12_SOURCE[k];
       const filed = k !== 'A' && I.from[k] === 'filed';
       return {
         id: k,
@@ -118,7 +129,7 @@ export const Table12Card: React.FC = () => {
         : g9Line({ id: 'E', code: '12E', label: T12_LABEL.E, heads: TAX_HEADS, shown: figs(W.t12.E, false) ?? {}, filed: !!W.g9Tie.filed.itc, tieKey: 'gstr9c.g9filed.12E', link: g9T7J, formula: '7J' }),
       { id: 'F', code: '12F', label: T12_LABEL.F, hint: '(E − D)', mode: 'computed', heads: TAX_HEADS, shown: figs(W.t12.F, false) ?? {}, emphasis: 'diff', diffKey: 'gstr9c.12F' },
     ];
-  }, [C, def.t12, W.t12, W.g9Tie, I]);
+  }, [C, def.t12, W.t12, W.g9Tie, I, noItc]);
 
   return (
     <SectionCard

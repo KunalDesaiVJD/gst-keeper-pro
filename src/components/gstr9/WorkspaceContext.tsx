@@ -33,6 +33,7 @@ import type { CapitalGoodsAsset } from '@/lib/gstr9/capitalGoods';
 import { loadCapitalGoods, saveCapitalGoods } from '@/lib/gstr9/capitalGoodsStore';
 import { loadApprovedBuilderReversals } from '@/lib/gstr9/builderReversalStore';
 import { loadBuilderCarpet } from '@/lib/gstr9/builderCarpetStore';
+import { noItcLegacyFor } from '@/lib/gstr9/noItcBuilder';
 import { carpetBooksLegacyFor, carpetLegacyFor, type BuilderCarpetData } from '@/lib/gstr9/builderCarpet';
 import { gstr9cOff } from '@/lib/gstr9/applicability';
 import type { BuilderReversalWorking } from '@/lib/gstr9/builderReversal';
@@ -379,6 +380,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const payR42Legacy = payR42LegacyFor(period);
   const carpetLegacy = carpetLegacyFor(period);
   const carpetBooksLegacy = carpetBooksLegacyFor(period);
+  const noItcLegacy = noItcLegacyFor(period);
   const partialItcBuilder = client.regular_sub_type === 'Builder' && client.builder_itc_type === 'PARTIAL_ITC';
   const payDrc03Legacy = payDrc03LegacyFor(period);
   const cgDrc03Legacy = cgDrc03LegacyFor(period);
@@ -395,8 +397,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const reasonSideLegacy = reasonSideLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {

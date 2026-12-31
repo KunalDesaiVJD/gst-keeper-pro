@@ -1,3 +1,4 @@
+import { noItcRule } from '@/lib/gstr9/noItcBuilder';
 import React, { useState } from 'react';
 import { Copy, Loader2, Rows3 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -36,6 +37,8 @@ const RcmCategoriesCard: React.FC = () => {
   const [copying, setCopying] = useState(false);
   const prevFy = previousFY(financialYear);
 
+  const noItc = noItcRule(workings.ctx);
+  const tableOf = (r: RcmCategory) => (noItc ? 'none' : itcTableOf(r.itcTable));
   const setCats = (rows: RcmCategory[]) => update('rcm', (d) => ({ ...d, categories: rows }));
 
   const seed = (list: Array<Pick<RcmCategory, 'name' | 'rate' | 'supplyType' | 'itcTable' | 'itcType'>>) =>
@@ -92,8 +95,10 @@ const RcmCategoriesCard: React.FC = () => {
       type: 'select',
       width: 210,
       options: ITC_TABLE_OPTIONS,
-      value: (r) => itcTableOf(r.itcTable),
-      title: () => 'Where the ITC on this expense is reported in GSTR-9 Table 6. No ITC: the RCM is paid but no credit is taken (s.17(5), exempt use).',
+      value: (r) => tableOf(r),
+      editable: () => !noItc,
+      tone: () => (noItc ? 'muted' : undefined),
+      title: () => noItc ? 'Builder on the no-ITC scheme: no credit is taken on RCM, whatever the expense.' : 'Where the ITC on this expense is reported in GSTR-9 Table 6. No ITC: the RCM is paid but no credit is taken (s.17(5), exempt use).',
       onEdit: (r, e) => ({ ...r, itcTable: itcTableOf(e.text) }),
     },
     {
@@ -103,10 +108,10 @@ const RcmCategoriesCard: React.FC = () => {
       width: 140,
       options: ITC_TYPE_OPTIONS,
       value: (r) => r.itcType ?? 'is',
-      editable: (r) => itcTableOf(r.itcTable) === '6C' || itcTableOf(r.itcTable) === '6D',
-      tone: (r) => (itcTableOf(r.itcTable) === '6C' || itcTableOf(r.itcTable) === '6D' ? undefined : 'muted'),
+      editable: (r) => tableOf(r) === '6C' || tableOf(r) === '6D',
+      tone: (r) => (tableOf(r) === '6C' || tableOf(r) === '6D' ? undefined : 'muted'),
       title: (r) =>
-        itcTableOf(r.itcTable) === '6C' || itcTableOf(r.itcTable) === '6D'
+        tableOf(r) === '6C' || tableOf(r) === '6D'
           ? 'The 6C / 6D column: inputs, capital goods or input services'
           : 'Only 6C and 6D are split by inputs, capital goods and input services',
       onEdit: (r, e) => {
@@ -122,10 +127,10 @@ const RcmCategoriesCard: React.FC = () => {
       width: 150,
       options: CREDIT_USE_OPTIONS,
       value: (r) => r.use ?? 'common',
-      editable: (r) => itcTableOf(r.itcTable) !== 'none' && r.itcType !== 'cg',
-      tone: (r) => (itcTableOf(r.itcTable) !== 'none' && r.itcType !== 'cg' ? undefined : 'muted'),
+      editable: (r) => tableOf(r) !== 'none' && r.itcType !== 'cg',
+      tone: (r) => (tableOf(r) !== 'none' && r.itcType !== 'cg' ? undefined : 'muted'),
       title: (r) =>
-        itcTableOf(r.itcTable) === 'none' ? 'No ITC taken, so nothing for Rule 42'
+        tableOf(r) === 'none' ? 'No ITC taken, so nothing for Rule 42'
           : r.itcType === 'cg' ? 'Capital goods are Rule 43’s'
             : 'Rule 42: Common (default), T1 non-business, T2 exempt only, T3 blocked u/s 17(5), T4 taxable only',
       onEdit: (r, e) => {

@@ -1,3 +1,4 @@
+import { noItcRule, rcmWithoutItc } from '@/lib/gstr9/noItcBuilder';
 import React from 'react';
 import { Badge } from '@/components/gstr9/badge';
 import type { RcmItcTable } from '@/lib/gstr9/types';
@@ -17,7 +18,8 @@ const RcmFlowsCard: React.FC = () => {
   const { docs, workings, financialYear } = useWorkspace();
   const W = workings.rcm;
   const no9c = workings.ctx.no9c;
-  const cats = docs.rcm.categories;
+  const noItc = noItcRule(workings.ctx);
+  const cats = noItc ? rcmWithoutItc(docs.rcm.categories) : docs.rcm.categories;
   const namesIn = (t: RcmItcTable) => cats.filter((c) => itcTableOf(c.itcTable) === t).map(categoryName).join(', ');
 
   // The ITC is Part A shared over the expenses (rcmAsPaid); 9C P leaves out the expenses with no ITC.
@@ -27,7 +29,7 @@ const RcmFlowsCard: React.FC = () => {
   const tables: RcmItcTable[] = ['6C', '6D', '6F', 'none'];
   const itcRows: MatrixRow[] = tables
     // 6C always shows (the default); 6D / 6F / No ITC only when an expense is set to them.
-    .filter((t) => t === '6C' || cats.some((c) => itcTableOf(c.itcTable) === t))
+    .filter((t) => (t === '6C' && !noItc) || cats.some((c) => itcTableOf(c.itcTable) === t))
     .map((t) => ({
       key: t,
       code: t === 'none' ? 'No ITC' : t,

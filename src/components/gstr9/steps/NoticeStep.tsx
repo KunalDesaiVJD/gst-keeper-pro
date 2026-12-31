@@ -248,7 +248,7 @@ const NoticeStep: React.FC = () => {
           </TabsContent>
           <TabsContent value="inward" className="mt-0 space-y-1.5">
             {workings.ctx.noItcBuilder && (
-              <Note>This client is a builder on the no-ITC scheme — nil ITC is expected, and ITC differences are for information only.</Note>
+              <Note>This client is a builder on the no-ITC scheme: all ITC is reversed, so nil ITC is expected.</Note>
             )}
             <FixedTaxGrid
               rows={inwardRows}

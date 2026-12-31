@@ -6,6 +6,7 @@
 // Views, by ?pv=: the working (default), diffs, tables, payables, signoff and
 // step (?ps=<step>). Bulk grids stay on the desktop; pulls and the GSTR-9C
 // JSON for the portal never start here.
+import { booksReversalLabel } from '@/lib/gstr9/noItcBuilder';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Lock, MoreHorizontal, ShieldCheck } from 'lucide-react';
@@ -228,7 +229,7 @@ const ItcPlainPhone: React.FC = () => {
     <>
       {stops.length ? <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]"><b>Sign-off waits for this.</b> {stops.map((t) => t.text).join(' ')}</div> : null}
       {dos.length ? <div role="status" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]"><b>Still to do:</b> {dos.join(' ')}</div> : null}
-      {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
+      {!p.todo.length && !dos.length && !(w.ctx.noItcBuilder && !p.ties) && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) ? <div role="status" className="rounded-xl bg-success/15 px-3.5 py-3 text-[13px]"><b>{p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}</b> Nothing left to do here.</div> : null}
       {p.payablesGap ? <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">Payables does not carry the same DRC-03 amount as the reason: it differs by {itcList(p.payablesGap)}.</div> : null}
       {c.itcCase.toPull ? <p className="px-1 text-[13px] text-muted-foreground">{c.itcCase.toPull}</p> : null}
       {c.state === 'working' ? <p role="status" className="px-1 text-[13px] text-muted-foreground">The assistant is preparing this table for this client.</p> : null}
@@ -299,7 +300,7 @@ const ItcAnswerPhone: React.FC = () => {
           <h2 className="text-[15px] font-semibold">ITC not claimed this year: is all of it claimed next year?</h2>
           <KeyValueCard rows={[
             ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Last year’s ITC left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
-            ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: 'Less: reversal for the residential area', value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
+            ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: `Less: ${booksReversalLabel(w.ctx)}`, value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
             { label: 'In the books, not claimed this year', value: inr(sumTax(a.unclaimed)), numeric: true },
             { label: 'Claimed next year (Table 13)', value: inr(sumTax(a.t13)), numeric: true },
             ...(a.fromDuties ? [{ label: 'Answered on', value: 'Duties & Taxes › Input, for the year' }] : []),

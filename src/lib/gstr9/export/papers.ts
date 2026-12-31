@@ -12,6 +12,7 @@
 // Only a figure the working takes over unchanged, or totals from, links; a
 // figure typed on the GSTR-9 / 9C step itself, or added up on the form, does not.
 
+import { noItcRule, rcmWithoutItc } from '../noItcBuilder';
 import { paperStatus } from '../filingLock';
 import { KIND_META, amountText, effectOutOfDate } from '../remarkEffects';
 import type { RemarkEffect } from '../types';
@@ -866,7 +867,7 @@ function rcm(c: Ctx): WorkingPaper {
     if (some(w.rcm.prevDrc03)) e.data(lbl('ADD: PREVIOUS FY\'S RCM PAID BY DRC-03 IN THIS FY'), ...valCells(w.rcm.prevDrc03, heads));
     e.total(lbl('ITC TAKEN THIS FY (GSTR-9 6C / 6D / 6F, GSTR-9C)'), ...valCells(w.rcm.eligible, heads)).at('B5.eligible');
   }
-  docs.rcm.categories.forEach((cat) => {
+  (noItcRule(w.ctx) ? rcmWithoutItc(docs.rcm.categories) : docs.rcm.categories).forEach((cat) => {
     const calc = w.rcm.categories[cat.id];
     if (!calc) return;
     p.h2(`${(cat.name || 'RCM EXPENSE').toUpperCase()} (${cat.rate}% · ${cat.supplyType === 'inter' ? 'INTER-STATE' : 'INTRA-STATE'} · ${cat.itcTable === 'none' ? 'NO ITC' : `GSTR-9 TABLE ${cat.itcTable || '6C'}${cat.itcType === 'ip' ? ' INPUTS' : cat.itcType === 'cg' ? ' CAPITAL GOODS' : ''}`}${cat.paidFor === 'prev_3b' ? ' · PREVIOUS FY, PAID IN GSTR-3B' : cat.paidFor === 'prev_drc03' ? ' · PREVIOUS FY, PAID BY DRC-03' : ''})`);
@@ -1316,7 +1317,7 @@ function gstr9Input(c: Ctx): WorkingPaper {
     vrow('data', 'DUTIES & TAXES NET, AFTER LAST YEAR EFFECT', null, I.asPerBookLedger);
     if (nz(I.prevFyInBooks)) vrow('data', '   Less: previous-FY ITC claimed this year (6A1) that the books hold too', null, I.prevFyInBooks);
     if (nz(I.cgNotInBooks)) vrow('data', '   Less: s.18(6) reversal not yet in the ITC ledger (C6 Annexure-5)', null, I.cgNotInBooks);
-    if (nz(I.carpetInBooks)) vrow('data', '   Less: residential-area reversal worked on the books ITC (B4)', null, I.carpetInBooks);
+    if (nz(I.carpetInBooks)) vrow('data', w.ctx.noItcBuilder ? '   Less: reversal in full, builder on the no-ITC scheme' : '   Less: residential-area reversal worked on the books ITC (B4)', null, I.carpetInBooks);
   }
   vrow('data', nz(I.carpetInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR, AFTER REVERSAL)' : nz(I.cgNotInBooks) || nz(I.prevFyInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
   vrow('subtotal', 'DIFFERENCE (7J - BOOK)', null, I.residual, just('itc.books'));
@@ -1381,6 +1382,7 @@ function gstr9cHeads(c: Ctx): WorkingPaper {
   });
   t.total('R', 'TOTAL AMOUNT OF ELIGIBLE ITC AVAILED', ...valCells(w.c14.rows.R, heads), sum(w.c14.rows.R)).at('C3.R');
   t.data('', 'NET ITC AS PER PL-INPUT', ...valCells(w.purchases.netItc, heads), sum(w.purchases.netItc));
+  if (noItcRule(w.ctx)) t.data('', 'LESS: REVERSED IN FULL, BUILDER ON THE NO-ITC SCHEME', null, ...taxCells(w.purchases.netItc, heads), sum(w.purchases.netItc));
   t.sub('', 'CHECK (PL-INPUT - R)', ...valCells(w.c14.check, heads), sum(w.c14.check));
   t.data('S', 'ITC CLAIMED IN GSTR-9 (7J)', null, ...taxCells(w.c14.S, heads), sum(w.c14.S)).at('C3.S');
   t.total('T', 'UN-RECONCILED ITC (S − R)', null, ...taxCells(w.gstr9c.t14.T, heads), sum(w.gstr9c.t14.T), just('gstr9c.14T')).at('C3.T');
@@ -1423,7 +1425,7 @@ function annexure(c: Ctx): WorkingPaper {
   a2('data', 'A2', 'DEBIT NOTE', A2.A2);
   if (nz(A2.A3)) a2('data', 'A3', 's.18(6) REVERSAL ON CAPITAL GOODS SOLD, NOT YET IN THE ITC LEDGER (C6)', A2.A3);
   if (nz(A2.A4)) a2('data', 'A4', 'PREVIOUS YEAR ITC ALSO BOOKED IN THIS YEAR\'S MONTHS (6A1, NOT IN 7J)', A2.A4);
-  if (nz(A2.A5)) a2('data', 'A5', 'RESIDENTIAL-AREA REVERSAL OF THE BOOKS ITC (RULE 42 / 43, IN TABLE 7)', A2.A5);
+  if (nz(A2.A5)) a2('data', 'A5', w.ctx.noItcBuilder ? 'REVERSAL IN FULL OF THE BOOKS ITC (NO-ITC SCHEME, IN TABLE 7)' : 'RESIDENTIAL-AREA REVERSAL OF THE BOOKS ITC (RULE 42 / 43, IN TABLE 7)', A2.A5);
   a2('data', 'B', 'OTHER ADJUSTMENT IN DR./CR. SIDE', A2.B);
   a2('subtotal', `C=A+A1-A2${nz(A2.A3) ? '-A3' : ''}${nz(A2.A4) ? '-A4' : ''}${nz(A2.A5) ? '-A5' : ''}-B`, 'NET ITC AVAILED', A2.C);
   a2('data', 'D', 'ITC OF THIS YEAR CLAIMED IN NEXT YEAR (EFFECT TO BE GIVEN IN CLAUSE 11 & 12 OF GSTR-09)', A2.D);
@@ -2083,8 +2085,8 @@ function gstr9c(c: Ctx): WorkingPaper {
   p.h3('Reconciliation of net input tax credit (ITC)', '12');
   const t12 = p.table([['No.', 'Description', ...V_HEAD_TOT, 'Justification']], { keyCols: 2 });
   const over12 = (k: 'A' | 'B' | 'C'): Src | undefined => (C[`t12${k}`] === null || C[`t12${k}`] === undefined ? undefined : 'typed');
-  // 12A defaults to the books' net ITC (B2), 12B to GSTR-9 6A1 and 12C to Table 13 less 12 (the filed GSTR-9's once pulled); 12E is 7J.
-  t12.data('12A', T12_LABEL.A, ...vtTot(W.t12.A, over12('A'), false, over12('A') ? undefined : from('B2.netItc')));
+  // 12A defaults to the books' net ITC (B2; nil for a no-ITC builder, after reversal), 12B to GSTR-9 6A1 and 12C to Table 13 less 12 (the filed GSTR-9's once pulled); 12E is 7J.
+  t12.data('12A', T12_LABEL.A, ...vtTot(W.t12.A, over12('A'), false, over12('A') || noItcRule(w.ctx) ? undefined : from('B2.netItc')), noItcRule(w.ctx) && !over12('A') ? 'After reversal in full (builder on the no-ITC scheme)' : '');
   t12.data('12B', `${T12_LABEL.B} (+)`, ...vtTot(W.t12.B, over12('B') ?? (W.itc12.from.B === 'filed' ? 'portal' : undefined), false, over12('B') || !W.itc12.on || W.itc12.from.B === 'filed' ? undefined : from('D1.6.A1')));
   t12.data('12C', `${T12_LABEL.C} (−)`, ...vtTot(W.t12.C, over12('C') ?? (W.itc12.from.C === 'filed' ? 'portal' : undefined), false, over12('C') || W.itc12.from.C === 'filed' || W.itc12.net12C ? undefined : from('D1.10–13.13')), W.itc12.net12C ?? '');
   t12.sub('12D', `${T12_LABEL.D} (A + B − C)`, ...vtTot(W.t12.D, undefined, false));

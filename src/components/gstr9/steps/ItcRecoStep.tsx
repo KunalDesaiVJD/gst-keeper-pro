@@ -1,3 +1,4 @@
+import { booksReversalLabel } from '@/lib/gstr9/noItcBuilder';
 import { rcmItcSource } from '@/lib/gstr9/rcmPaid';
 import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
@@ -145,7 +146,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
   const plDt = pl ? pl.diff : { i: 0, c: 0, s: 0, x: 0 };
   const plugRest = subT({ i: plugGap.i + plDt.i, c: plugGap.c + plDt.c, s: plugGap.s + plDt.s, x: plugGap.x + plDt.x }, I.residual, { i: -I.insideAOut.i, c: -I.insideAOut.c, s: -I.insideAOut.s, x: -I.insideAOut.x }, { i: -I.prevFyInBooks.i, c: -I.prevFyInBooks.c, s: -I.prevFyInBooks.s, x: -I.prevFyInBooks.x }, subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks));
   const bookAdjusted = totalTax(I.cgNotInBooks) > 0.005 || totalTax(I.prevFyInBooks) > 0.005 || maxAbs(I.carpetInBooks) > 0.005;
-  const stops = workings.ctx.noItcBuilder ? [] : workings.diffs.filter(isItcStop);
+  const stops = workings.diffs.filter(isItcStop);
 
   // Payables carries the DRC-03 a reason names in full; row 3 alone can be less of it (Payables adds the rest).
   const plain = itcPlain(workings);
@@ -209,7 +210,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
       label: 'Difference: 6B less books ITC',
       value: plugGap,
       signed: true,
-      status: !plugFlag || workings.ctx.noItcBuilder ? undefined
+      status: !plugFlag || (workings.ctx.noItcBuilder && !stops.length) ? undefined
         : stops.length ? <Badge variant="destructive" className="whitespace-nowrap text-[10px] font-medium" title="Mark prepared, Verify and Lock wait for it">Stops sign-off</Badge>
           : <SmallBadge variant="info">Explained</SmallBadge>,
     },
@@ -218,7 +219,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
       ...(maxAbs(plDt) > 0.004 ? [{ key: 'gapPl', indent: true, label: <span className="text-muted-foreground">of which: Duties &amp; Taxes less P&amp;L (Purchases step)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, plDt), signed: true, diffKey: pl ? 'purchases.dt' : undefined }] : []),
       ...(maxAbs(I.insideAOut) > 0.004 ? [{ key: 'gap4A', indent: true, label: <span className="text-muted-foreground">of which: reversals the GSTR-3B left out of Table 4A</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.insideAOut), signed: true }] : []),
       ...(maxAbs(I.prevFyInBooks) > 0.004 ? [{ key: 'gap6A1', indent: true, label: <span className="text-muted-foreground">of which: previous-FY ITC, left out as 6A1 and also in the books</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.prevFyInBooks), signed: true }] : []),
-      ...(maxAbs(I.carpetInBooks) > 0.004 ? [{ key: 'gapCarpet', indent: true, label: <span className="text-muted-foreground">of which: residential-area reversal of the books&rsquo; ITC (in Table 7)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks), signed: true }] : []),
+      ...(maxAbs(I.carpetInBooks) > 0.004 ? [{ key: 'gapCarpet', indent: true, label: <span className="text-muted-foreground">of which: {booksReversalLabel(workings.ctx)}, on the books&rsquo; ITC (in Table 7)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks), signed: true }] : []),
       ...(maxAbs(plugRest) > 0.004 ? [{ key: 'gapT7', indent: true, label: <span className="text-muted-foreground">of which: Table 7 reversals and 6G / 6N credit not in the P&amp;L ledgers</span>, value: plugRest, signed: true, link: () => itcTable7Tab }] : []),
     ] : []),
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => headLink('imported_goods', h), note: row9c('D') },
@@ -247,7 +248,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
         { key: 'bookLedger', label: 'ITC as per books, before the lines below', value: I.asPerBookLedger, link: (h: MatrixHead) => dutiesNetItc(h) },
         ...(totalTax(I.prevFyInBooks) > 0.005 ? [{ key: 'pyBooks', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: last year’s ITC in the books</span>, value: I.prevFyInBooks, link: (h: MatrixHead) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) }] : []),
         ...(totalTax(I.cgNotInBooks) > 0.005 ? [{ key: 'cgBooks', indent: true, label: <span className="text-muted-foreground">Less: reversal on capital goods sold, not in the books</span>, value: I.cgNotInBooks, link: () => salesCgSold }] : []),
-        ...(maxAbs(I.carpetInBooks) > 0.005 ? [{ key: 'carpetBooks', indent: true, label: <span className="text-muted-foreground">Less: reversal for the residential area</span>, value: I.carpetInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
+        ...(maxAbs(I.carpetInBooks) > 0.005 ? [{ key: 'carpetBooks', indent: true, label: <span className="text-muted-foreground">Less: {booksReversalLabel(workings.ctx)}</span>, value: I.carpetInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
       ]
       : []),
     { key: 'book', label: bookAdjusted ? 'ITC of this year as per books' : 'ITC as per books', value: I.asPerBook, link: bookAdjusted ? undefined : (h) => dutiesNetItc(h) },

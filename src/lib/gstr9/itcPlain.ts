@@ -2,6 +2,7 @@
 // difference, and what happens to it. It only reads the workings and the reasons already saved: no figure, check or
 // reason is made here. Shared by the desktop card and the phone.
 
+import { booksReversalLabel } from './noItcBuilder';
 import type { DiffLine, Workings } from './engine';
 import { isItcStop } from './itcStop';
 import { partDiffs, yearAnswerOnBooks } from './bvpRule';
@@ -67,7 +68,7 @@ export function itcPlain(w: Workings): ItcPlain {
   const push = (key: ItcPlainKey, label: string, value: Tax) => { if (holds(value)) figures.push({ key, label, value, kind: 'sub' }); };
   if (holds(I.carpetInBooks) || holds(I.prevFyInBooks) || holds(I.cgNotInBooks)) {
     push('bookLedger', 'ITC in our books', I.asPerBookLedger);
-    push('carpet', 'Less: reversal for the residential area', I.carpetInBooks);
+    push('carpet', `Less: ${booksReversalLabel(w.ctx)}`, I.carpetInBooks);
     push('prevBooks', 'Less: last year’s ITC in the books', I.prevFyInBooks);
     push('cgBooks', 'Less: reversal on capital goods sold', I.cgNotInBooks);
   }
@@ -91,7 +92,7 @@ export function itcPlain(w: Workings): ItcPlain {
 
   // What the reason that stands says, head by head: this line's own, else the one on Duties & Taxes. With neither, not explained.
   const by: Record<'next' | 'lapsed' | 'drc03' | 'reversedNext' | 'open', Tax> = { next: nil(), lapsed: nil(), drc03: nil(), reversedNext: nil(), open: nil() };
-  const asked = !!books?.bvp && !books.informational && !w.ctx.noItcBuilder;
+  const asked = !!books?.bvp && !books.informational;
   const put = (h: Head, disposition: BvpDisposition | undefined, v: number) => {
     // v is return − books. A part of ₹1 or less is rounding.
     if (Math.abs(v) <= 1) return;
@@ -157,9 +158,7 @@ export function itcPlain(w: Workings): ItcPlain {
   const words = [...said].map(([text, heads]) => `${heads.length > 1 ? `${heads.slice(0, -1).join(', ')} and ${heads[heads.length - 1]} (each)` : heads[0]}: ${text}`);
 
   const todo: ItcPlain['todo'] = [];
-  if (!w.ctx.noItcBuilder) {
-    w.diffs.filter(isItcStop).forEach((d) => todo.push({ text: `${STOP_WORDS[d.key] ?? d.label} (${list(d.diff)}).`, tone: 'stop' }));
-  }
+  w.diffs.filter(isItcStop).forEach((d) => todo.push({ text: `${STOP_WORDS[d.key] ?? d.label} (${list(d.diff)}).`, tone: 'stop' }));
   if (holds(by.drc03) && paidBy && !paid) todo.push({ text: `Pay ${list(map((h) => by.drc03[h]))} by DRC-03 with interest, and record it on Payables.`, tone: 'do' });
   // Partial-ITC builder: a reversal the GSTR-3Bs made short is no difference with the books (Table 7 has it in full), but is still to pay.
   const short = w.payables.input.components.find((c) => c.key === 'carpet')?.value ?? nil();

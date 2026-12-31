@@ -1,3 +1,4 @@
+import { NO_ITC_NOTE, noItcRule } from '@/lib/gstr9/noItcBuilder';
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ChevronDown, ChevronUp, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -118,14 +119,14 @@ export const ItcPlainCard: React.FC<{ fullOpen: boolean; onToggleFull: () => voi
         </>
       }
     >
-      {w.ctx.noItcBuilder && <Note>This builder is on the no-ITC scheme: nil ITC is expected, and a difference here needs no reason.</Note>}
+      {w.ctx.noItcBuilder && <Note>{noItcRule(w.ctx) ? NO_ITC_NOTE : 'This builder is on the no-ITC scheme. The working was locked under the earlier rule, so its figures stay as reviewed.'}</Note>}
       {stops.length > 0 && (
         <InfoBanner tone="error" className="py-1.5 text-xs" lead="Sign-off waits for this.">{stops.map((t) => t.text).join(' ')}</InfoBanner>
       )}
       {dos.length > 0 && (
         <InfoBanner tone="warn" className="py-1.5 text-xs" lead="Still to do:">{dos.join(' ')}</InfoBanner>
       )}
-      {!p.todo.length && !dos.length && !w.ctx.noItcBuilder && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
+      {!p.todo.length && !dos.length && !(w.ctx.noItcBuilder && !p.ties) && view.verdicts.every((v) => v.verdict === 'allowed' || v.verdict === null) && (
         <InfoBanner tone="ok" className="py-1.5 text-xs" lead={p.ties ? 'The books and the GSTR-3B agree.' : 'The difference is explained.'}>Nothing left to do here.</InfoBanner>
       )}
       {c.itcCase.toPull && <p className="text-xs text-muted-foreground">{c.itcCase.toPull}</p>}

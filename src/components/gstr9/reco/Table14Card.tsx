@@ -1,3 +1,4 @@
+import { NO_ITC_NOTE, noItcRule } from '@/lib/gstr9/noItcBuilder';
 import React, { useMemo } from 'react';
 import { Badge } from '@/components/gstr9/badge';
 import { maxAbs, resolveHead, totalTax } from '@/lib/gstr9/engine';
@@ -187,7 +188,7 @@ const Table14Card: React.FC = () => {
       excelRef="GSTR 9C B6:H30"
     >
       {workings.ctx.noItcBuilder && (
-        <Note>This client is a builder on the no-ITC scheme — nil ITC is expected, and 14T is for information only.</Note>
+        <Note>{noItcRule(workings.ctx) ? `${NO_ITC_NOTE} The expense values stay; a difference in 14T needs its reason.` : 'Builder on the no-ITC scheme, locked under the earlier rule: figures stay as reviewed. A difference in 14T needs its reason.'}</Note>
       )}
       <FigureTable label={TABLE14_LABEL} firstHeader="Particulars" columns={COLUMNS} rows={rows} footer={footRows} maxHeight={MAX_HEIGHT} labelWidth={230} />
       <div className="grid gap-2 lg:grid-cols-2">

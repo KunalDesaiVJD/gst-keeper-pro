@@ -38,7 +38,7 @@ const Annexure2: React.FC = () => {
       ? [{ key: 'A4', code: 'A4', label: 'Previous-year ITC also booked in this year\'s months (GSTR-9 6A1, so not in 7J)', value: w.A4, link: dutiesLye } as MatrixRow]
       : []),
     ...(w.A5.i || w.A5.c || w.A5.s || w.A5.x
-      ? [{ key: 'A5', code: 'A5', label: 'Residential-area reversal of the books\' ITC (Rule 42 / 43, in Table 7)', value: w.A5 } as MatrixRow]
+      ? [{ key: 'A5', code: 'A5', label: workings.ctx.noItcBuilder ? 'Reversal in full of the books\' ITC (no-ITC scheme, in Table 7)' : 'Residential-area reversal of the books\' ITC (Rule 42 / 43, in Table 7)', value: w.A5 } as MatrixRow]
       : []),
     { key: 'B', code: 'B', label: 'Other adjustment in Dr./Cr. side (suspended ITC, net)', value: w.B, link: dutiesSuspendedNet },
     { key: 'C', code: 'C', label: `Net ITC availed (A + A1 − A2 − A3 − A4${w.A5.i || w.A5.c || w.A5.s || w.A5.x ? ' − A5' : ''} − B)`, value: w.C, total: true },
