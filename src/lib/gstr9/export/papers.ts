@@ -1393,14 +1393,15 @@ function gstr9Input(c: Ctx): WorkingPaper {
   vrow('data', 'OTHER REVERSALS (7A-7D, 7F, 7G, OTHER 7H)', null, subT(I.otherReversals, I.rows.rule37));
   if (nz(w.cg.reversal)) vrow('data', '   of which: reversal u/s 18(6), capital goods sold (C6 Annexure-5)', null, w.cg.reversal);
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 7(J) OF GSTR 9)', null, I.total7J).at('C2.total7J');
-  if (nz(I.cgNotInBooks) || nz(I.prevFyInBooks) || nz(I.carpetInBooks) || nz(I.buInBooks)) {
+  if (nz(I.cgNotInBooks) || nz(I.prevFyInBooks) || nz(I.carpetInBooks) || nz(I.buInBooks) || nz(I.r42InBooks)) {
     vrow('data', 'DUTIES & TAXES NET, AFTER LAST YEAR EFFECT', null, I.asPerBookLedger);
     if (nz(I.prevFyInBooks)) vrow('data', '   Less: previous-FY ITC claimed this year (6A1) that the books hold too', null, I.prevFyInBooks);
     if (nz(I.cgNotInBooks)) vrow('data', '   Less: s.18(6) reversal not yet in the ITC ledger (C6 Annexure-5)', null, I.cgNotInBooks);
     if (nz(I.buInBooks)) vrow('data', '   Less: this year ITC reversed on BU (B4)', null, I.buInBooks);
+    if (nz(I.r42InBooks)) vrow('data', '   Less: Rule 42 / 43 reversal in 7C / 7D, not in the ITC ledger', null, I.r42InBooks);
     if (nz(I.carpetInBooks)) vrow('data', w.ctx.noItcBuilder ? '   Less: reversal in full, builder on the no-ITC scheme' : '   Less: residential-area reversal worked on the books ITC (B4)', null, I.carpetInBooks);
   }
-  vrow('data', nz(I.carpetInBooks) || nz(I.buInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR, AFTER REVERSAL)' : nz(I.cgNotInBooks) || nz(I.prevFyInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
+  vrow('data', nz(I.carpetInBooks) || nz(I.buInBooks) || nz(I.r42InBooks) ? 'AS PER BOOK (ITC OF THIS YEAR, AFTER REVERSAL)' : nz(I.cgNotInBooks) || nz(I.prevFyInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
   vrow('subtotal', 'DIFFERENCE (7J - BOOK)', null, I.residual, just('itc.books'));
   if (I.t12Legacy) {
     vrow('data', 'ITC TO BE REVERSED IN NEXT YEAR (TABLE 12) — SUGGESTED (OLD RULE, LOCKED BEFORE 7 DEC 2026)', null, I.t12Suggested);
@@ -1512,8 +1513,9 @@ function annexure(c: Ctx): WorkingPaper {
   if (nz(A2.A4)) a2('data', 'A4', 'PREVIOUS YEAR ITC ALSO BOOKED IN THIS YEAR\'S MONTHS (6A1, NOT IN 7J)', A2.A4);
   if (nz(A2.A5)) a2('data', 'A5', w.ctx.noItcBuilder ? 'REVERSAL IN FULL OF THE BOOKS ITC (NO-ITC SCHEME, IN TABLE 7)' : 'RESIDENTIAL-AREA REVERSAL OF THE BOOKS ITC (RULE 42 / 43, IN TABLE 7)', A2.A5);
   if (nz(A2.A6)) a2('data', 'A6', 'THIS YEAR ITC REVERSED ON BU, NOT IN 7J (B4)', A2.A6);
+  if (nz(A2.A7)) a2('data', 'A7', 'RULE 42 / 43 REVERSAL IN 7C / 7D, NOT IN 7J', A2.A7);
   a2('data', 'B', 'OTHER ADJUSTMENT IN DR./CR. SIDE', A2.B);
-  a2('subtotal', `C=A+A1-A2${nz(A2.A3) ? '-A3' : ''}${nz(A2.A4) ? '-A4' : ''}${nz(A2.A5) ? '-A5' : ''}${nz(A2.A6) ? '-A6' : ''}-B`, 'NET ITC AVAILED', A2.C);
+  a2('subtotal', `C=A+A1-A2${nz(A2.A3) ? '-A3' : ''}${nz(A2.A4) ? '-A4' : ''}${nz(A2.A5) ? '-A5' : ''}${nz(A2.A6) ? '-A6' : ''}${nz(A2.A7) ? '-A7' : ''}-B`, 'NET ITC AVAILED', A2.C);
   a2('data', 'D', 'ITC OF THIS YEAR CLAIMED IN NEXT YEAR (EFFECT TO BE GIVEN IN CLAUSE 11 & 12 OF GSTR-09)', A2.D);
   a2('subtotal', 'E=C+D', 'TOTAL', A2.E);
   a2('data', 'F', 'AS PER PORTAL (CLAUSE 6A AUTO POPULATED, WHICH INCLUDES ITC OF PREVIOUS YEAR CLAIMED IN THIS YEAR & ITC OF THIS YEAR)', A2.F);

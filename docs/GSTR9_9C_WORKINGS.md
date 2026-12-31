@@ -2926,7 +2926,24 @@ amounts between rows only, so 6(I), 6(O), 7(I), 7(J) and every tax payable are t
   and the like are the whole the next ones are part of (`figuresIn`): never added, still matched when the whole is the difference.
 - Run `node scripts/verify-gstr9-right-rows.mjs` and `node scripts/verify-gstr9-remark-tally.mjs`.
 
-## 79. Last year's ITC given back is not last year's ITC claimed (31 Dec 2026)
+## 79. The Rule 42 / 43 reversal by turnover asks no reason by itself (Kunal, 31 Dec 2026)
+
+Once a Rule 42 reversal reached 7C, 7J fell below the books by it, and 7J vs books, GSTR-9C 12F and 14T asked what had happened. No reason on
+the list said "reversed in GSTR-9 Table 7", so the only one that closed was "Not claimed, lapsed", which was wrong. §48 (carpet area) and §69 (BU) had the same gap closed already.
+
+- **`w.itc.r42InBooks`** = 7C + 7D of the turnover method (computed or typed by the firm, §72). It comes off the books' ITC before 7J is compared
+  (ITC reco, Annexure-2 A7, plain view, papers, phone). A builder's own reversals are not in it.
+- Only what is left is asked. ITC claimed above the books now shows even where the reversal used to hide it.
+- **GSTR-9C 12A stays before the reversal**, so 12F and 14T show it by the form's design and the working writes that part of Tables 13 and 15 (`reasonRule42Books`), as it does for
+  12B, the carpet area and a BU. A person's own remark answers the rest. With 12A typed over nothing is written: the typed figure may already be after the reversal.
+- What is still to pay stays in Payables, with interest. A typed final below the computed one is still pointed out (§72).
+- **RCM of one month never claimed** (§78 extended): where 6B input services is below nil and the rest of 4(A) is no more than the purchases' own ITC in the books, the whole
+  unclaimed part of the RCM leaves 6C / 6D on every head this holds for. 6O and 7J do not move.
+- No working was locked or verified with such a reversal when this came in, so there is no older rule to keep.
+
+Check: `node scripts/verify-gstr9-r42-books.mjs` and `node scripts/verify-gstr9-right-rows.mjs`.
+
+## 80. Last year's ITC given back is not last year's ITC claimed (31 Dec 2026)
 
 - Table 6A1 and Last Year Effect hold both sides. A plus is ITC of last year claimed in this year's GSTR-3Bs. A minus is last year's excess ITC
   **given back** through a minus in 4(A)(5). The ITC summary, Help's ready words, the facts and rules the AI table and the remark reader get, the

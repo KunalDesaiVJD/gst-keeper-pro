@@ -1,4 +1,4 @@
-// Last year's ITC in Table 6A1 / Last Year Effect, in words (31 Dec 2026; docs/GSTR9_9C_WORKINGS.md §79). A plus is ITC of
+// Last year's ITC in Table 6A1 / Last Year Effect, in words (31 Dec 2026; docs/GSTR9_9C_WORKINGS.md §80). A plus is ITC of
 // last year claimed in this year's GSTR-3Bs. A minus is the opposite: last year's excess ITC given back through a minus in
 // 4(A)(5). The two must never read the same. Words only, no figure is made here.
 

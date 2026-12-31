@@ -132,6 +132,7 @@ export function monthsNamed(text: string, fy: string): string[] {
 const ROW: Record<ItcPlainKey, { logic: string; law: string[]; where?: string }> = {
   bookLedger: { logic: 'All ITC entered in the books for the year.', law: ['s16_2'], where: 'Duties & Taxes' },
   carpet: { logic: 'ITC on flats that carry no ITC is reversed on carpet area, so it is taken off the books before comparing.', law: ['s17_2', 'r42_re'], where: 'Table 7C / 7D' },
+  r42Books: { logic: 'ITC on exempt sales reversed in GSTR-9 Table 7. The books still hold it, the return does not.', law: ['r42'], where: 'Table 7C / 7D' },
   buBooks: { logic: 'This year\'s ITC reversed when the BU was received. The books still hold it, the return does not.', law: ['r42_re'], where: 'Table 7C' },
   buEarlier: { logic: 'Earlier years\' ITC reversed on BU sits in 4A as a minus. It is not this year\'s ITC, so it is put back before comparing.', law: ['g9_6a1'], where: 'Table 6A1' },
   prevBooks: { logic: 'Belongs to last year, so it is kept out of this year\'s comparison.', law: ['g9_6a1'], where: 'Table 6A1' },

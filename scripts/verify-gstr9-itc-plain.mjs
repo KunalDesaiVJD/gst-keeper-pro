@@ -111,7 +111,7 @@ const addsUp = (w, p) => ['i', 'c', 's', 'x'].every((h) => {
   is('builder: 1,000 over-claimed is 400 after the reversal, paid back, and Payables agrees', [row(p, 'more'), row(p, 'drc03'), p.payablesGap], [T(0, 400), T(0, 400), null]);
 }
 {
-  // Last year's excess ITC given back by a minus in 4(A)(5) (docs §79): never worded as ITC claimed.
+  // Last year's excess ITC given back by a minus in 4(A)(5) (docs §80): never worded as ITC claimed.
   const d = make();
   const minus = (n) => { d.portal.months.apr.itc4aTotal = { ...BOOKS, i: 1000000 + n }; d.portal.months.apr.itcExclRcm = { ...BOOKS, i: 1000000 + n }; };
   minus(-50000);

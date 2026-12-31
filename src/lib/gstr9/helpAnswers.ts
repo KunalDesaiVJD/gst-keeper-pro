@@ -88,7 +88,7 @@ function sentence(key: string, k: BvpDisposition, v: ValTax, d: DiffLine): strin
     case 'lapsed': return `ITC of ${a} in the books was not claimed in the GSTR-3Bs and will not be claimed later. It is given up, so no tax is due.`;
     case 'rev3b': return `ITC of ${a} was reversed in the GSTR-3B (Table 4B) and not in the books.`;
     case 'prev6a1': {
-      // The books over the GSTR-3B: last year's excess ITC given back by a minus in 4(A)(5), never ITC claimed (docs §79).
+      // The books over the GSTR-3B: last year's excess ITC given back by a minus in 4(A)(5), never ITC claimed (docs §80).
       const side = (sign: 1 | -1): ValTax => { const o = zero(); (['i', 'c', 's', 'x'] as const).forEach((h) => { if (v[h] * sign > 0.004) o[h] = v[h]; }); return o; };
       const gave = amountWords(side(1));
       const took = amountWords(side(-1));

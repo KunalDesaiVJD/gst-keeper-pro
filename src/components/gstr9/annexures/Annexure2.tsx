@@ -40,11 +40,14 @@ const Annexure2: React.FC = () => {
     ...(w.A5.i || w.A5.c || w.A5.s || w.A5.x
       ? [{ key: 'A5', code: 'A5', label: workings.ctx.noItcBuilder ? 'Reversal in full of the books\' ITC (no-ITC scheme, in Table 7)' : 'Residential-area reversal of the books\' ITC (Rule 42 / 43, in Table 7)', value: w.A5 } as MatrixRow]
       : []),
+    ...(w.A7.i || w.A7.c || w.A7.s || w.A7.x
+      ? [{ key: 'A7', code: 'A7', label: 'Rule 42 / 43 reversal in Table 7 (out of 7J)', value: w.A7 } as MatrixRow]
+      : []),
     ...(w.A6.i || w.A6.c || w.A6.s || w.A6.x
       ? [{ key: 'A6', code: 'A6', label: 'This year\'s ITC reversed at BU (out of 7J)', value: w.A6 } as MatrixRow]
       : []),
     { key: 'B', code: 'B', label: 'Other adjustment in Dr./Cr. side (suspended ITC, net)', value: w.B, link: dutiesSuspendedNet },
-    { key: 'C', code: 'C', label: `Net ITC availed (A + A1 − A2 − A3 − A4${w.A5.i || w.A5.c || w.A5.s || w.A5.x ? ' − A5' : ''}${w.A6.i || w.A6.c || w.A6.s || w.A6.x ? ' − A6' : ''} − B)`, value: w.C, total: true },
+    { key: 'C', code: 'C', label: `Net ITC availed (A + A1 − A2 − A3 − A4${w.A5.i || w.A5.c || w.A5.s || w.A5.x ? ' − A5' : ''}${w.A6.i || w.A6.c || w.A6.s || w.A6.x ? ' − A6' : ''}${w.A7.i || w.A7.c || w.A7.s || w.A7.x ? ' − A7' : ''} − B)`, value: w.C, total: true },
     {
       key: 'D', code: 'D', label: 'ITC of this year claimed in next year (7J − books) — effect in Tables 12 & 13', value: w.D, signed: true, link: (h) => itcWorkingLine('res', h),
       note: <StepLink step="itc" className="text-[11px]">ITC reco</StepLink>,

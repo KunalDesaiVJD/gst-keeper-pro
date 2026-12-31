@@ -147,8 +147,8 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
   // What that difference is made of, each part ending on the line that asks for its reason.
   const pl = workings.diffs.find((d) => d.key === 'purchases.dt');
   const plDt = pl ? pl.diff : { i: 0, c: 0, s: 0, x: 0 };
-  const plugRest = subT({ i: plugGap.i + plDt.i, c: plugGap.c + plDt.c, s: plugGap.s + plDt.s, x: plugGap.x + plDt.x }, I.residual, { i: -I.insideAOut.i, c: -I.insideAOut.c, s: -I.insideAOut.s, x: -I.insideAOut.x }, { i: -I.prevFyInBooks.i, c: -I.prevFyInBooks.c, s: -I.prevFyInBooks.s, x: -I.prevFyInBooks.x }, subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks, I.buInBooks));
-  const bookAdjusted = totalTax(I.cgNotInBooks) > 0.005 || totalTax(I.prevFyInBooks) > 0.005 || maxAbs(I.carpetInBooks) > 0.005 || maxAbs(I.buInBooks) > 0.005;
+  const plugRest = subT({ i: plugGap.i + plDt.i, c: plugGap.c + plDt.c, s: plugGap.s + plDt.s, x: plugGap.x + plDt.x }, I.residual, { i: -I.insideAOut.i, c: -I.insideAOut.c, s: -I.insideAOut.s, x: -I.insideAOut.x }, { i: -I.prevFyInBooks.i, c: -I.prevFyInBooks.c, s: -I.prevFyInBooks.s, x: -I.prevFyInBooks.x }, subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks, I.buInBooks, I.r42InBooks));
+  const bookAdjusted = totalTax(I.cgNotInBooks) > 0.005 || totalTax(I.prevFyInBooks) > 0.005 || maxAbs(I.carpetInBooks) > 0.005 || maxAbs(I.buInBooks) > 0.005 || maxAbs(I.r42InBooks) > 0.005;
   const stops = workings.diffs.filter(isItcStop);
 
   // Payables carries the DRC-03 a reason names in full; row 3 alone can be less of it (Payables adds the rest).
@@ -224,6 +224,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
       ...(maxAbs(I.prevFyInBooks) > 0.004 ? [{ key: 'gap6A1', indent: true, label: <span className="text-muted-foreground">of which: previous-FY ITC, left out as 6A1 and also in the books</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.prevFyInBooks), signed: true }] : []),
       ...(maxAbs(I.carpetInBooks) > 0.004 ? [{ key: 'gapCarpet', indent: true, label: <span className="text-muted-foreground">of which: {booksReversalLabel(workings.ctx)}, on the books&rsquo; ITC (in Table 7)</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.carpetInBooks), signed: true }] : []),
       ...(maxAbs(I.buInBooks) > 0.004 ? [{ key: 'gapBu', indent: true, label: <span className="text-muted-foreground">of which: this year&rsquo;s ITC reversed at BU</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.buInBooks), signed: true }] : []),
+      ...(maxAbs(I.r42InBooks) > 0.004 ? [{ key: 'gapR42', indent: true, label: <span className="text-muted-foreground">of which: Rule 42 / 43 reversal in Table 7</span>, value: subT({ i: 0, c: 0, s: 0, x: 0 }, I.r42InBooks), signed: true }] : []),
       ...(maxAbs(plugRest) > 0.004 ? [{ key: 'gapT7', indent: true, label: <span className="text-muted-foreground">of which: Table 7 reversals and 6G / 6N credit not in the P&amp;L ledgers</span>, value: plugRest, signed: true, link: () => itcTable7Tab }] : []),
     ] : []),
     { key: 'imp', code: '6E', label: 'Import of goods (incl. supplies from SEZ)', value: I.importGoods, link: (h) => headLink('imported_goods', h), note: row9c('D') },
@@ -255,6 +256,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
         ...(totalTax(I.cgNotInBooks) > 0.005 ? [{ key: 'cgBooks', indent: true, label: <span className="text-muted-foreground">Less: reversal on capital goods sold, not in the books</span>, value: I.cgNotInBooks, link: () => salesCgSold }] : []),
         ...(maxAbs(I.carpetInBooks) > 0.005 ? [{ key: 'carpetBooks', indent: true, label: <span className="text-muted-foreground">Less: {booksReversalLabel(workings.ctx)}</span>, value: I.carpetInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
         ...(maxAbs(I.buInBooks) > 0.005 ? [{ key: 'buBooks', indent: true, label: <span className="text-muted-foreground">Less: this year’s ITC reversed at BU</span>, value: I.buInBooks, link: (h: MatrixHead) => dutiesNetItc(h) }] : []),
+        ...(maxAbs(I.r42InBooks) > 0.005 ? [{ key: 'r42Books', indent: true, label: <span className="text-muted-foreground">Less: Rule 42 / 43 reversal in Table 7</span>, value: I.r42InBooks, link: () => itcTable7Tab }] : []),
       ]
       : []),
     { key: 'book', label: bookAdjusted ? 'ITC of this year as per books' : 'ITC as per books', value: I.asPerBook, link: bookAdjusted ? undefined : (h) => dutiesNetItc(h) },
