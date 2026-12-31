@@ -294,6 +294,7 @@ const ItcAnswerPhone: React.FC = () => {
             ...(sumTax(w.itc.prevFyInBooks) > 0.005 ? [{ label: 'Last year’s ITC left out of the books', value: inr(sumTax(w.itc.prevFyInBooks)), numeric: true }] : []),
             ...(Math.abs(sumTax(w.itc.carpetInBooks)) > 0.005 ? [{ label: `Less: ${booksReversalLabel(w.ctx)}`, value: inr(sumTax(w.itc.carpetInBooks)), numeric: true }] : []),
             ...(Math.abs(sumTax(w.itc.buInBooks)) > 0.005 ? [{ label: 'Less: this year’s ITC reversed on BU', value: inr(sumTax(w.itc.buInBooks)), numeric: true }] : []),
+            ...(Math.abs(sumTax(w.itc.r42InBooks)) > 0.005 ? [{ label: 'Less: Rule 42 / 43 reversal in Table 7', value: inr(sumTax(w.itc.r42InBooks)), numeric: true }] : []),
             { label: 'In the books, not claimed this year', value: inr(sumTax(a.unclaimed)), numeric: true },
             { label: 'Claimed next year (Table 13)', value: inr(sumTax(a.t13)), numeric: true },
             ...(a.fromDuties ? [{ label: 'Answered on', value: 'Duties & Taxes › Input, for the year' }] : []),

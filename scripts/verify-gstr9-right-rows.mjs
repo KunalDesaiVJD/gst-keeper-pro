@@ -95,6 +95,13 @@ w = run(never(100), { rowSrc: SRC() }); old = run(never(100), { ...legacy, rowSr
 eq('6B was below nil', old.g9.t6.B_is.i, -5000); eq('6C nil', w.g9.t6.C_is.i, 0); eq('6B nil, not a minus', w.g9.t6.B_is.i, 0); eq('CGST too', w.g9.t6.C_is.c, 0);
 eq('6O the same', w.g9.t6.O.i, old.g9.t6.O.i); eq('7J the same', w.g9.t7J.i, old.g9.t7J.i); eq('8B is what was claimed', w.g9.t8.B.i, 100);
 yes('said on RCM', R.rowMessages(w.itc.rows).some((m) => m.id === 'rows.6Cnever'));
+{ // Part of a year's RCM ITC left out of one GSTR-3B (§79): 4(A)(5) is no more than the purchases' own ITC, so all of the unclaimed part leaves 6C.
+  const X = (o) => R.rcmNotClaimed({ src: { itc4a: { may: { goods: T(0), services: T(0), rcm: T(600, 600) } }, rcm2b: null, filed: false }, claimed: (k) => (k === 'may' ? T(2500, 2600) : T(0)), rcm: T(1000, 1000), availed: T(2500, 2600), balancing: T(-300, 50), tolerance: 10, ...o });
+  eq('unclaimed part of the RCM out', X({ all4A: T(2500, 2600), ownBooks: T(1900, 2000) }).i, 400);
+  eq('on the other heads too', X({ all4A: T(2500, 2600), ownBooks: T(1900, 2000) }).c, 400);
+  eq('may sit in 4(A)(5): stays', X({ all4A: T(2500, 2600), ownBooks: T(1500, 1500) }).i, 0);
+  eq('nothing below nil: stays', X({ all4A: T(2500, 2600), ownBooks: T(1900, 2000), balancing: T(5, 50) }).i, 0);
+}
 eq('claimed in 4(A)(3): stays', run(never(100), { rowSrc: SRC({ may: { rcm: T(5000, 1000) } }) }).g9.t6.C_is.i, 5000);
 eq('may sit in 4(A)(5): stays', run(never(5050), { rowSrc: SRC() }).g9.t6.C_is.i, 5000);
 

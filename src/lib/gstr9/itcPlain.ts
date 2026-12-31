@@ -20,7 +20,7 @@ const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 
 
 export type ItcPlainKey =
   | 'bookLedger' | 'carpet' | 'prevBooks' | 'cgBooks' | 'books'
-  | 'buBooks' | 'g3b' | 'lastYear' | 'buEarlier' | 'reversed' | 'otherItc' | 'claimed'
+  | 'buBooks' | 'r42Books' | 'g3b' | 'lastYear' | 'buEarlier' | 'reversed' | 'otherItc' | 'claimed'
   | 'more' | 'less'
   | 'next' | 'lapsed' | 'drc03' | 'reversedNext' | 'open' | 'rounding';
 
@@ -68,10 +68,11 @@ export function itcPlain(w: Workings): ItcPlain {
   // Down to this year's own ITC on each side; a step that holds nothing is not shown.
   const figures: ItcPlainRow[] = [];
   const push = (key: ItcPlainKey, label: string, value: Tax) => { if (holds(value)) figures.push({ key, label, value, kind: 'sub' }); };
-  if (holds(I.carpetInBooks) || holds(I.prevFyInBooks) || holds(I.cgNotInBooks) || holds(I.buInBooks)) {
+  if (holds(I.carpetInBooks) || holds(I.prevFyInBooks) || holds(I.cgNotInBooks) || holds(I.buInBooks) || holds(I.r42InBooks)) {
     push('bookLedger', 'ITC in our books', I.asPerBookLedger);
     push('carpet', `Less: ${booksReversalLabel(w.ctx)}`, I.carpetInBooks);
     push('buBooks', 'Less: this year’s ITC reversed at BU', I.buInBooks);
+    push('r42Books', 'Less: Rule 42 / 43 reversal in Table 7', I.r42InBooks);
     push('prevBooks', 'Less: last year’s ITC in the books', I.prevFyInBooks);
     push('cgBooks', 'Less: reversal on capital goods sold', I.cgNotInBooks);
   }

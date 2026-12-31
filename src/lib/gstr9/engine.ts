@@ -69,7 +69,7 @@ import { computeRule43, type Rule43Result } from './rule43';
 import { typedReversal } from './reversalOverride';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetBooksReversal, carpetCgByMonth, carpetRatioOn, computeCarpetYear, lastDayOf, reasonCarpetBooks, type CarpetRatio, type CarpetYear } from './builderCarpet';
-import { periodOf as periodOfMonth } from './rule42';
+import { periodOf as periodOfMonth, reasonRule42Books } from './rule42';
 import { buHints, readBuReversals, reasonBu, type BuHint, type BuMonth, type BuYear } from './buReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { t13Import, t13ImportProblem, T13_IMPORT_KEY, t8CFrom, type T13Import } from './table8Imports';
@@ -553,6 +553,8 @@ export interface Workings {
     carpetInBooks: Tax;
     /** Builder on Partial ITC: this FY's ITC reversed at a BU, out of 7J and so off the book figure (docs §69). */
     buInBooks: Tax;
+    /** Turnover method: the Rule 42 / 43 reversal in 7C / 7D, out of 7J and so off the book figure (docs §79). */
+    r42InBooks: Tax;
     /** D&T net before that adjustment (row 25 as typed). */
     asPerBookLedger: Tax;
     s17_5: Tax; // row 21
@@ -667,7 +669,7 @@ export interface Workings {
     payDiff: Tax;
   };
 
-  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'A6' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'H1' | 'I' | 'J', Tax>;
+  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'A6' | 'A7' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'H1' | 'I' | 'J', Tax>;
 
   ann3: {
     clause9: Tax;
@@ -1355,7 +1357,10 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const balancing = subT(t6A2, taxOf(inputs), taxOf(capitalGoods), rcmItc, goodsLeft, reclaims, isd);
   // RCM paid whose ITC no GSTR-3B claimed is in no row of Table 6: it would push 6B below nil (§78).
   const rcmNever = rowsOn && !noItc
-    ? rcmNotClaimed({ src: ctx.rowSrc, claimed: (m) => P.months[m].itc4aTotal, rcm: addT(rcmCols.C.is, rcmCols.D.is, rcmCols.C.ip, rcmCols.D.ip, rcmCols.C.cg, rcmCols.D.cg, taxOf(byItcTable['6F'])), availed: t6A2, balancing, tolerance: tol })
+    ? rcmNotClaimed({ src: ctx.rowSrc, claimed: (m) => P.months[m].itc4aTotal, rcm: addT(rcmCols.C.is, rcmCols.D.is, rcmCols.C.ip, rcmCols.D.ip, rcmCols.C.cg, rcmCols.D.cg, taxOf(byItcTable['6F'])), availed: t6A2, balancing, tolerance: tol,
+      all4A: addT(...FY_MONTHS.map((m) => P.months[m].itc4aTotal)),
+      // The lower of the ITC ledger and the P&L side, before suspended ITC goes out.
+      ownBooks: mapHeads((h) => Math.min(dtiTotals.net[h] + reversals[h], num(totalPl[h]) + reclaims[h])) })
     : tax();
   let leftOut = rcmNever;
   ([['C', 'is'], ['D', 'is'], ['C', 'ip'], ['D', 'ip'], ['C', 'cg'], ['D', 'cg']] as const).forEach(([k, col]) => {
@@ -1703,7 +1708,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const carpetInBooks = noItc ? subT(dtiNet, cg.notInBooks, prevFyInBooks)
     : carpetBooksOn ? addT(dtiSum('carpet'), subT(t6A1, kept6A1), carpetRcm) : tax();
   const buInBooks = buOn ? bu!.thisYear : tax(); // this FY's ITC reversed at a BU: out of 7J, so out of the books too
-  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks);
+  // Turnover method: the ITC ledger is before the Rule 42 / 43 reversal and 7J after it, so the reversal alone asks no reason (docs §79).
+  const r42InBooks = carpet || ctx.noItcBuilder ? tax() : subT(addT(t7C, t7D), builderRev.r42, builderRev.r43, bu7C);
+  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks, r42InBooks);
   const residual = subT(t7J, asPerBook);
   // ITC claimed above the books (7J > books): a gap to explain, not of itself a next-year reversal.
   const t12Suggested = maxT0(residual); // D27 = IF(D23 − D25 > 0, …, 0)
@@ -1837,8 +1844,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   ann2.A4 = prevFyInBooks; // the previous FY's ITC the books' months hold too: out of 7J, so out of here (25 Dec 2026)
   ann2.A5 = carpetInBooks; // builder on Partial ITC: the residential-area reversal of the books' ITC (docs §48)
   ann2.A6 = buInBooks; // builder on Partial ITC: this year's ITC reversed at a BU (docs §69)
+  ann2.A7 = r42InBooks; // turnover method: Rule 42 / 43 reversal in 7C / 7D (docs §79)
   ann2.B = suspendedNet; // D29
-  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.A5, ann2.A6, ann2.B); // D30
+  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.A5, ann2.A6, ann2.A7, ann2.B); // D30
   ann2.D = residual; // D31 = 9-INPUT D27 + D28
   ann2.E = addT(ann2.C, ann2.D); // D32
   ann2.F = t6A; // D33 = GSTR-9 6A
@@ -2120,14 +2128,18 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // The books (12A) hold the ITC before the residential-area reversal, 12E after it: Table 13 says so by itself (docs §48).
   const c13OfCarpet = carpetBooksOn ? reasonCarpetBooks(carpetInBooks, ctx.financialYear) : null;
   const c13OfBu = isNonZeroT(buInBooks) ? reasonBu(buInBooks, ctx.financialYear) : null;
+  // Same for the Rule 42 / 43 reversal by turnover. A typed 12A may already be after it, so then the person says why.
+  const r42Named = isNonZeroT(r42InBooks) && (C.t12A === null || C.t12A === undefined);
+  const c13OfR42 = r42Named ? reasonRule42Books(r42InBooks, ctx.financialYear) : null;
   const c9Known = !noItc && !ctx.c9KnownLegacy && !ctx.c9Itc12Legacy;
-  const c12Named = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax());
+  const c12Named = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax(), c13OfR42 ? r42InBooks : tax());
   // 14T compares the same books with the same 7J, so what explains 12F explains it (31 Dec 2026, docs §74).
   const at14 = ['Table 14', 'Table 14T'] as const;
   const c15Known = c9Known ? [
     c13OfCarpet ? reasonCarpetBooks(carpetInBooks, ctx.financialYear, at14) : null, c13OfBu ? reasonBu(buInBooks, ctx.financialYear, at14) : null,
+    c13OfR42 ? reasonRule42Books(r42InBooks, ctx.financialYear, at14) : null,
   ].filter(Boolean) : [];
-  const c14Named = c15Known.length ? addT(t14FormT, c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax()) : t14FormT;
+  const c14Named = c15Known.length ? addT(t14FormT, c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax(), c13OfR42 ? r42InBooks : tax()) : t14FormT;
   // The rest is 7J vs books, where a person has said the ITC is given up in the app's own words: said once, it is not
   // asked again on GSTR-9C. Their own words, when they wrote some, are carried by sharedRemarks.ts instead.
   const jBooks = J['itc.books'];
@@ -2135,7 +2147,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     && maxAbs(withT(0, subT(residual, taxOf({ ...val(), ...jBooks.diffAt })))) <= tol + 1e-9 && maxAbs(withT(0, minT0(residual))) > tol && maxAbs(withT(0, maxT0(residual))) <= tol;
   const isRest = (left: Tax) => givenUp && maxAbs(withT(0, subT(left, residual))) <= tol + 1e-9;
   const restText = isRest(c12Named) || isRest(c14Named) ? reasonGivenUp(tax(...(['i', 'c', 's', 'x'] as const).map((h) => (Math.abs(residual[h]) > tol ? residual[h] : 0)) as [number, number, number, number]), ctx.financialYear) : null;
-  const c13Auto = [c13Of12B, c13OfCarpet, c13OfBu, isRest(c12Named) ? restText : null].filter(Boolean).join('\n') || null;
+  const c13Auto = [c13Of12B, c13OfCarpet, c13OfBu, c13OfR42, isRest(c12Named) ? restText : null].filter(Boolean).join('\n') || null;
   const c12Left = isRest(c12Named) ? subT(c12Named, residual) : c12Named;
   const c15Auto = [...c15Known, isRest(c14Named) ? restText : null].filter(Boolean).join('\n') || null;
   const c14Left = isRest(c14Named) ? subT(c14Named, residual) : c14Named;
@@ -3206,7 +3218,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       inputs, inputServices, inputServicesBooks, importGoods: withT(importGoods.t, goodsLeft), capitalGoods, rcm: noItc ? withT(0, rcmItc) : rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
       rows: rowsCheck,
-      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
+      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks, r42InBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },

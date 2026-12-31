@@ -529,3 +529,11 @@ export const CREDIT_USE_LABEL: Record<import('./types').CreditUse, string> = {
   t3: 'T3 blocked 17(5)',
   t4: 'T4 taxable only',
 };
+
+const HEAD_WORD = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
+/** The reason the working writes in GSTR-9C Table 13 / 15 for the turnover method's reversal (docs §79). */
+export function reasonRule42Books(t: Tax, financialYear: string, [books, row]: readonly [string, string] = ['Table 12A', 'Table 12F']): string {
+  const heads = (['i', 'c', 's', 'x'] as const).filter((h) => Math.abs(t[h]) >= 0.005)
+    .map((h) => `${HEAD_WORD[h]} ${t[h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ');
+  return `ITC attributable to exempt supplies for FY ${financialYear} (${heads}) is reversed under rules 42 and 43 and reported in Table 7 of GSTR-9. The books in ${books} show ITC before this reversal, so it appears in ${row}.`;
+}
