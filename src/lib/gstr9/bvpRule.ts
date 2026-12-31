@@ -303,12 +303,12 @@ const isYearTaxLine = (key: string | undefined): boolean => key === 'ann1.paid' 
  * `rest` is 4N less Table 9: tying alone counts none of it, tying only with it counts all of it. Where neither ties,
  * what Table 14 already pays, and a reduction in Table 11, are not Table 9's. One rounding never hides the rest.
  */
-export function t10TaxInTable9(rest: Tax4, net: Tax4, table14: Tax4, tolerance: number): Tax4 {
+export function t10TaxInTable9(rest: Tax4, net: Tax4, table14Paid: Tax4, tolerance: number): Tax4 {
   const tol = tolerance + 1e-9;
   const of = (h: keyof Tax4): number => {
     if (Math.abs(rest[h]) <= tol) return 0;
     if (Math.abs(rest[h] + net[h]) <= tol) return net[h];
-    return net[h] > 0 ? net[h] - Math.min(net[h], Math.max(0, table14[h])) : 0;
+    return net[h] > 0 ? net[h] - Math.min(net[h], Math.max(0, table14Paid[h])) : 0;
   };
   return { i: of('i'), c: of('c'), s: of('s'), x: of('x') };
 }

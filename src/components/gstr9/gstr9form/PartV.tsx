@@ -1,4 +1,6 @@
 import React from 'react';
+import type { Workings } from '@/lib/gstr9/engine';
+import type { T14Key } from '@/lib/gstr9/table14';
 import type { Tax, ValTax } from '@/lib/gstr9/types';
 import { zVal } from '@/lib/gstr9/defaults';
 import { GridColumn, SheetGrid } from '../grid/SheetGrid';
@@ -106,7 +108,6 @@ export const Tables10to13: React.FC = () => {
 // Table 14 — differential tax paid on account of 10 & 11
 // ---------------------------------------------------------------------------
 
-type T14Key = 'igst' | 'cgst' | 'sgst' | 'cess' | 'interest';
 type T14Val = { payable: number; paid: number };
 const T14_ROWS: Array<{ k: T14Key; label: string; tax?: keyof Tax }> = [
   { k: 'igst', label: 'Integrated Tax', tax: 'i' },
@@ -115,48 +116,52 @@ const T14_ROWS: Array<{ k: T14Key; label: string; tax?: keyof Tax }> = [
   { k: 'cess', label: 'Cess', tax: 'x' },
   { k: 'interest', label: 'Interest' },
 ];
-const T14_TAX = Object.fromEntries(T14_ROWS.map((r) => [r.k, r.tax])) as Record<T14Key, keyof Tax | undefined>;
-const T14_DEFS: FixedRowDef<T14Val>[] = T14_ROWS.map((r) => ({
+/** Payable of a tax row comes from the engine (Table 10 less 11, greyed on the portal too); only its Paid is written. */
+const t14Defs = (t14: Workings['g9']['t14']): FixedRowDef<T14Val>[] => T14_ROWS.map((r) => ({
   id: r.k,
   code: '',
   label: r.label,
-  read: (g) => g.t14[r.k],
-  write: (g, v) => ({ ...g, t14: { ...g.t14, [r.k]: v ?? { payable: 0, paid: 0 } } }),
-  fKey: (c) => `t14.${r.k}.${c}`,
+  read: (g) => (r.tax ? { payable: t14[r.k].payable, paid: g.t14[r.k].paid } : g.t14[r.k]),
+  write: (g, v) => ({ ...g, t14: { ...g.t14, [r.k]: r.tax ? { ...g.t14[r.k], paid: v?.paid ?? 0 } : v ?? { payable: 0, paid: 0 } } }),
+  fKey: (c) => (r.tax && c === 'payable' ? undefined : `t14.${r.k}.${c}`),
   // State/UT tax is the Central tax figure: locked, entered through Central tax.
   ...(r.k === 'sgst' ? { follows: 'cgst' } : {}),
 }));
 
 type T14Row = FixedRow<T14Val>;
+const isTaxRow = (r: T14Row) => r.id !== 'interest';
 
 export const Table14: React.FC = () => {
   const { workings } = useWorkspace();
   const tol = workings.tolerance;
-  const ref = workings.notice.outward.r2; // tax of Table 10 − Table 11
-  const { rows, onRowsChange, readOnly } = useFixedRows<T14Val>(T14_DEFS, { cols: ['payable', 'paid'] });
+  const defs = React.useMemo(() => t14Defs(workings.g9.t14), [workings.g9.t14]);
+  const { rows, onRowsChange, readOnly } = useFixedRows<T14Val>(defs, { cols: ['payable', 'paid'] });
   const diff = (r: T14Row) => r.v.payable - r.v.paid;
 
   const columns: GridColumn<T14Row>[] = [
     particularsCol<T14Row>('Description', 180),
-    lockFollowerRows(moneyCol<T14Row>('payable', 'Payable', (r) => r.v.payable, (r, v) => ({ ...r, v: { ...r.v, payable: v ?? 0 } }))),
-    lockFollowerRows(moneyCol<T14Row>('paid', 'Paid', (r) => r.v.paid, (r, v) => ({ ...r, v: { ...r.v, paid: v ?? 0 } }))),
-    displayCol<T14Row>('diff', 'Payable − Paid', (r) => diff(r), { tone: (r) => diffTone(diff(r), tol) }),
     {
-      ...displayCol<T14Row>('ref', 'Tax in 10 − 11 (ref.)', (r) => (T14_TAX[r.id as T14Key] ? ref[T14_TAX[r.id as T14Key]!] : null), {
-        width: 140,
-        tone: () => 'muted',
+      ...moneyCol<T14Row>('payable', 'Payable', (r) => r.v.payable, (r, v) => (isTaxRow(r) ? r : { ...r, v: { ...r.v, payable: v ?? 0 } }), {
+        editable: (r) => !isTaxRow(r),
+        title: (r) => (isTaxRow(r) ? 'Table 10 less Table 11, worked out as the portal does. Not typed.' : undefined),
       }),
-      // Opens Tables 10 and 11 (the Next FY tab), at the head's column of Table 10.
+      // Opens Tables 10 and 11 (the Next FY tab), at the head's column of the bigger of the two.
       render: (r) => {
-        const h = T14_TAX[r.id as T14Key];
-        return h ? <FigLink to={gstr9T10or11('t10', h)}>{fmtMoney(ref[h])}</FigLink> : null;
+        const h = T14_ROWS.find((x) => x.k === r.id)?.tax;
+        return h ? <FigLink to={gstr9T10or11(r.v.payable < 0 ? 't11' : 't10', h)}>{fmtMoney(r.v.payable)}</FigLink> : fmtMoney(r.v.payable);
       },
     },
+    lockFollowerRows(moneyCol<T14Row>('paid', 'Paid', (r) => r.v.paid, (r, v) => ({ ...r, v: { ...r.v, paid: v ?? 0 } }))),
+    // A minus payable is tax reduced in the next FY, not tax short paid: never red on its own.
+    displayCol<T14Row>('diff', 'Difference', (r) => diff(r), { tone: (r) => (isTaxRow(r) && r.v.payable < 0 && !r.v.paid ? 'muted' : diffTone(diff(r), tol)) }),
   ];
 
   return (
-    <SectionCard title="14 · Differential tax paid on account of declaration in 10 & 11 above" description="Typed here — not part of the firm's sheet.">
+    <SectionCard title="14 · Differential tax paid on account of declaration in 10 & 11 above" description="Payable is Table 10 less Table 11, as the portal works it out; Paid and interest are typed.">
       <SheetGrid<T14Row> rows={rows} columns={columns} getRowId={(r) => r.id} onRowsChange={onRowsChange} readOnly={readOnly} label="GSTR-9 Table 14" />
+      {rows.some((r) => isTaxRow(r) && r.v.payable < 0) && (
+        <Note>A minus is tax reduced in the next FY&apos;s return (Table 11). Nothing is paid on it: leave Paid at nil, here and on the portal.</Note>
+      )}
     </SectionCard>
   );
 };
