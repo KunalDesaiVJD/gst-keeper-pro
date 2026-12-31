@@ -237,6 +237,8 @@ const ROWS: [string, DutyModule, DutyRisk, string, string | null, DutyLevel[], s
   ['decide_vendor_risk', 'reports', 'sensitive', 'Decide on a vendor risk', 'module_reports', FA_GM, 'Record or take back the answer on a point of the Vendor GSTIN Risk Report (IRN seen, exempt, ITC reversed), so it is not asked again'],
   // Sign-in security: seeded by 20261231170000_signin_places.sql
   ['set_signin_places', 'security', 'critical', 'Set how many computers a person may use', null, FA, 'Let a person stay signed in on more than one computer at a time (User Control → Sign-in security)'],
+  // Annual return: seeded by 20261231190000_annual_return_rule4243_override.sql
+  ['override_annual_rule4243', 'annual', 'critical', 'Override Rule 42 / 43 reversal', 'module_annual_return', FA, "Type the year's final Rule 42 / 43 ITC reversal over the computed one, with a reason; it goes to GSTR-9 7C / 7D, Payables and interest"],
 ];
 
 export const DUTIES: DutyDef[] = ROWS.map(([key, module, risk, label, needs, levels, description]) => ({

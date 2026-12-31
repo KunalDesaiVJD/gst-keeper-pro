@@ -28,8 +28,8 @@ export function c9Itc12LegacyFor(period: { status?: string | null; locked_at?: s
   return new Date(period.locked_at).getTime() < new Date(C9_ITC12_FROM).getTime();
 }
 
-/** Workings locked before this keep Tables 13 and 15 as reviewed: no reason of the working's own is added to them (docs §72). */
-export const C9_KNOWN_FROM = '2026-12-31T15:00:00Z';
+/** Workings locked before this keep Tables 13 and 15 as reviewed: no reason of the working's own is added to them (docs §74). */
+export const C9_KNOWN_FROM = '2026-12-31T13:50:00Z';
 export const c9KnownLegacyFor = (period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean =>
   period?.status === 'locked' && (!period.locked_at || new Date(period.locked_at).getTime() < new Date(C9_KNOWN_FROM).getTime());
 

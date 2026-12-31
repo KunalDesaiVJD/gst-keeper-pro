@@ -33,6 +33,7 @@ import type { CapitalGoodsAsset } from './capitalGoods';
 import { periodOf } from './rule42';
 import { useClassOn } from './rule43';
 import { hasTax, interestLine, isoDate, resolveInterestTo, type InterestLine } from './interest50';
+import { shareOfYear } from './lateReversal';
 
 export type CarpetScheme = 'NEW_REP' | 'TRANSITIONED_REP' | 'OLD_RATES' | 'RREP' | 'COMMERCIAL';
 
@@ -261,6 +262,7 @@ export interface CarpetPeriodIn {
 }
 
 export interface CarpetPeriod extends CarpetPeriodIn {
+  /** To reverse: worked by carpet area, or the period's share of the year's figure typed over (§72). */
   due42: Tax;
   due43: Tax;
   reversed42: Tax;
@@ -283,6 +285,11 @@ export interface CarpetPeriod extends CarpetPeriodIn {
 
 export interface CarpetYear {
   on: true;
+  /** The year's reversal worked by carpet area, before any figure typed over it (§72), and whether one is typed. */
+  computed42: Tax; computed43: Tax;
+  typed42: boolean; typed43: boolean;
+  /** Per period: due less what the carpet area gives (nil when nothing is typed over). */
+  typedLess: Tax[];
   periods: CarpetPeriod[];
   due42: Tax; due43: Tax;
   reversed42: Tax; reversed43: Tax;
@@ -308,7 +315,7 @@ const dueOf = (period: string, quarterly: boolean): number => {
   return Date.UTC(m === 12 ? y + 1 : y, m === 12 ? 0 : m, quarterly ? 22 : 20);
 };
 
-export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource; interestTo?: string | null; cgNotOnRegister?: Tax }): CarpetYear {
+export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPeriod: string; ratioSource?: CarpetRatioSource; interestTo?: string | null; cgNotOnRegister?: Tax; typed42?: Tax | null; typed43?: Tax | null }): CarpetYear {
   const warnings: string[] = [];
   const offReg = pos(input.cgNotOnRegister ?? T());
   if (HEADS.some((h) => offReg[h] > 0.5)) {
@@ -322,9 +329,15 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
   let held43 = T();
   const done: CarpetPeriod[] = [];
   const settles = new Map<string, { of: CarpetPeriod; by: CarpetPeriodIn; base: Tax }>();
-  input.periods.forEach((p) => {
-    const due42 = round(add(scale(pos(p.c2), p.ratio), pos(p.t2)));
-    const due43 = round(pos(p.te));
+  // POSITION (31 Dec 2026, §72): a year's figure typed by the firm is shared over the periods by what the carpet area
+  // gives each (evenly on a head with none); shorts, excess and interest then run as always.
+  const worked42 = input.periods.map((p) => round(add(scale(pos(p.c2), p.ratio), pos(p.t2))));
+  const worked43 = input.periods.map((p) => round(pos(p.te)));
+  const dues42 = input.typed42 ? shareOfYear(worked42, input.typed42, true) : worked42;
+  const dues43 = input.typed43 ? shareOfYear(worked43, input.typed43, true) : worked43;
+  input.periods.forEach((p, n) => {
+    const due42 = dues42[n];
+    const due43 = dues43[n];
     const reversed43 = round(p.reversed43Typed ?? map(scale(pos(p.cg), p.ratio), (v, h) => Math.min(v, Math.max(0, p.reversed[h]))));
     const reversed42 = round(p.reversed42Typed ?? sub(p.reversed, reversed43));
     const diff42 = round(sub(due42, reversed42));
@@ -396,6 +409,11 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
   if (HEADS.some((h) => reversed42[h] < -0.005)) warnings.push('The Rule 42 part reversed comes out below nil in some period: the capital goods share taken upfront is more than that period\'s carpet reversal. Type the Rule 42 / 43 parts reversed for that period.');
   return {
     on: true,
+    computed42: round(add(...worked42)),
+    computed43: round(add(...worked43)),
+    typed42: !!input.typed42,
+    typed43: !!input.typed43,
+    typedLess: input.periods.map((_, n) => round(sub(add(dues42[n], dues43[n]), add(worked42[n], worked43[n])))),
     periods,
     due42: sum((x) => x.due42),
     due43: sum((x) => x.due43),
@@ -409,8 +427,8 @@ export function computeCarpetYear(input: { periods: CarpetPeriodIn[]; postingPer
     interestTo: to.iso,
     interestToEntered: to.entered,
     interestLines,
-    t7C: round(add(reversed42, payable42)),
-    t7D: round(add(reversed43, payable43)),
+    t7C: input.typed42 ?? round(add(reversed42, payable42)),
+    t7D: input.typed43 ?? round(add(reversed43, payable43)),
     postingPeriod: input.postingPeriod,
     warnings,
   };

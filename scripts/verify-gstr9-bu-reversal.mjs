@@ -126,7 +126,7 @@ yes('not a Partial-ITC builder: never read', w.bu === null);
 w = run({ apr: { b: 10000, a: 10000, r: 6000 }, may: { b: 20000, a: 22000, r: 513200, ir: 7000 } }, [{ month: 'may', tax: tx(500000, 7000) }], { lye: 2000 });
 eq('with last year\'s ITC too: 7J ties', w.itc.residual.c, 0); yes('nothing asks', open(w).length === 0);
 
-console.log('One answer everywhere, and step 14 Help in one press (docs §72)');
+console.log('One answer everywhere, and step 14 Help in one press (docs §74)');
 const full = (d) => { const b = FY.reduce((n, m) => n + (d.duties_input.months[m].purchase.c || 0), 0); d.purchases.rows = [{ id: 'p', section: 'purchase', ledger: 'P', supplyType: 'intra', head: null, taxable: b * 11, rate: 18, cgst: b, sgst: b, igst: 0, cess: 0 }]; };
 const FY = Object.keys(D.emptyDocs().duties_input.months);
 const nine = (x) => x.diffs.filter((d) => /^gstr9c\.1[24]/.test(d.key) && (d.open || d.shared?.waits)).map((d) => d.key);

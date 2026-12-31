@@ -554,7 +554,7 @@ function pulledMonths(x: AnswerInput, d: DiffLine): HelpFix[] {
 }
 
 /**
- * ITC reversed on BU, all of it in one press (Kunal, 31 Dec 2026, docs §72): the entry from the GSTR-3B (or the one
+ * ITC reversed on BU, all of it in one press (Kunal, 31 Dec 2026, docs §74): the entry from the GSTR-3B (or the one
  * already begun), the reversal 7H1 takes off twice, and the reason written before the entry, on what is left now.
  * What is left keeps the answer a person had given (not claimed); any other answer is asked on its own line.
  */

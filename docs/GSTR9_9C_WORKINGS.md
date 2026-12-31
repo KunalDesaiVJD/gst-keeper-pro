@@ -771,8 +771,7 @@ screen where it applies.
       working locked before 11 Dec 2026 keeps 3.1(e) and `non_taxable` in E and
       F, as reviewed;
     - **D2 is off** unless switched on with a reason;
-    - **7C = the final for the year** (superadmin override `r42.final7C`,
-      locked in the DB too, `20261123120000`); 7E keeps out of 4B(1) only the
+    - **7C = the final for the year** (or the figure typed over it, §72); 7E keeps out of 4B(1) only the
       Rule 42 part the GSTR-3Bs reversed (the typed "Reversed" per period);
       Table 12 is not used for the true-up;
     - **Payables (input side)**: final less reversed, and interest u/s 50 at
@@ -1383,8 +1382,8 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   out by the 6A1 part. The status reads "Split: A + B". In the reason pop-over: "Split across reasons", pick the
   reasons, type each part's amount; "Left to place" must read nil before Save.
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
-  each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
-  nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
+  each head), not merely a figure. Table 14 payable = tax on Table 10 less Table 11 (worked out, a minus
+  included, since 31 Dec 2026, §73); `g9.t14.paid`: paid = payable, nil where payable is a minus; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
   Payables. These must tie (no reason closes them). Read with the 11 Dec rule: DRC-03 stays out of GSTR-9 when
   the disposition is DRC-03; when it is Table 10, the form's Table 14 shows the tax paid for it.
   POSITION (17 Dec 2026, Kunal): a Table 10 supply is declared in the next FY's GSTR-1 (up to November) and its tax is
@@ -2737,7 +2736,7 @@ shown nowhere in this year's GSTR-9, and 7J may differ from the GSTR-3B for it.
 | Of earlier years | in no row of Table 7 | 6A stays as filed; 6A1 takes it out, as a minus |
 | Of this year | 7C (Rule 42) | already out of 6B, so not in 7C again |
 
-- **A row counts as soon as its money is known**: the month, where it is shown and the amount (§72). The project, BU date and number, full or partial, and whose ITC are a to-do on the
+- **A row counts as soon as its money is known**: the month, where it is shown and the amount (§74). The project, BU date and number, full or partial, and whose ITC are a to-do on the
   row; not chosen, the ITC is taken as of earlier years. It is refused above the month's 4(B)(1), with no
   GSTR-3B for the month, or when an approved Builder › ITC Reversal working is posted in that GSTR-3B (the same credit is never counted twice).
 - **It is no pass for ITC.** Beyond or short of the amount entered stays a difference and stops Mark prepared, Verify and Lock as before (§34). The GSTR-3B's own figure is shown beside
@@ -2793,7 +2792,44 @@ Every message of a step is now a chip on one line under the step's title; a clic
 
 A new message on a step is a `StepNotice`, never a banner. Check: `node scripts/verify-gstr9-step-notices.mjs`.
 
-## 72. A BU reversal explained once is never asked again, and Help corrects it in one press (31 Dec 2026)
+## 72. The year's final Rule 42 / 43 reversal typed over the computed one (31 Dec 2026)
+
+Kunal: "give firm admin rights to override rule-42/43 ITC reversal figure from system computed".
+
+ITC reco › 7C / 7D · Rule 42/43 opens with "Final reversal for the year": per rule the computed figure, the typed one, what the GSTR-3Bs reversed and what is still to
+reverse. Override types the final per tax head with a reason (10 characters at least); "Use the computed figure" takes it off. The computed figure, who typed, when and why stay
+beside it, and the step says when the computed one has changed since. The phone has the same. `src/lib/gstr9/reversalOverride.ts`, stored in `gstr9.r42.over42` / `over43`.
+
+- **Duty** `override_annual_rule4243` ("Override Rule 42 / 43 reversal", Firm Admin on day one, given to anyone in Roles & Responsibilities). The database holds it, with the reason
+  and no minus figure (`annual_return_docs_role_lock`, `20261231190000`). Under review, verified or locked, who may edit is as before (§22, §25, §53).
+- **One figure everywhere**: 7C / 7D, Table 7 and 4B(1), 7J vs books, Payables, interest, GSTR-9C (its reason no longer says the ratio gave the figure), paper C2A. It replaces typing over
+  7C / 7D on Table 7, which never reached Payables or interest. It counts with the Rule 42 switch or the turnover method off, and on the carpet area working; the builder's
+  completion reversal is added on top as before. A no-ITC builder has nothing to type over.
+- **Interest u/s 50 (POSITION)** runs only on what the typed figure leaves unreversed. Rule 42: each short month's share from its GSTR-3B due date (§70), and what is above the months'
+  provisional total from 1 April after the year. Rule 43 and the carpet area: each month's share, in proportion to its computed figure (evenly on a head with none), from its due date.
+  Typed nil means nothing due and no interest.
+- **Lower than computed (POSITION)**: the firm's own position, which the department may question; the form, the step and the paper say so. A figure below what the GSTR-3Bs already
+  reversed takes nothing back by itself: Table 7 against 4B(1) asks about it.
+
+Check: `node scripts/verify-gstr9-rule42.mjs` (case 24), `supabase/tests/full_schema/test_94e_rule4243_override.sql`.
+
+## 73. Table 14 payable is worked out as the portal does, minus included (31 Dec 2026)
+
+Kunal: "its in portal & but not coming in our software". A credit note in Table 11, nothing in Table 10: the portal showed a minus in Table 14 Payable and Difference, our
+form nil. Payable was a typed cell, and the check read a minus as nil, so nobody was told.
+
+- **Payable** of IGST, CGST, SGST and Cess = Table 10 less Table 11, per head, never typed and never floored (`src/lib/gstr9/table14.ts`); the portal greys the same cells. A
+  payable typed before stays in the doc unread. Interest payable, and all of Paid, are typed. **Difference** = Payable less Paid, on the screen, the phone and paper D1.
+- **Paid where payable is a minus: nil.** POSITION: GSTN's GSTR-9 FAQ calls Table 14 "the total tax paid" and its manual says only "Enter the Payable and paid amount details"; neither
+  speaks of a minus. Nothing is paid on a credit note, so Paid is 0 and the minus stays in Difference. `g9.t14.paid` stops a Paid typed against a minus; a plus must still be paid in full.
+- **Nothing else moves**: a minus is no refund, does not reach Payables and is never set against another head. GSTR-9C 9Q takes Table 14 Paid only, so it does not change; the credit
+  note's tax shows in 9R, which reads the reason given on its Table 4 row (Table 11, §67).
+- 4N vs Table 9 (§35) looks at what Table 14 shows **paid**, now that payable is always there.
+- Locked workings show it too: it is the portal's own arithmetic on figures already locked, not an edit.
+
+Check: `node scripts/verify-gstr9-table14.mjs`.
+
+## 74. A BU reversal explained once is never asked again, and Help corrects it in one press (31 Dec 2026)
 
 Kunal: "i have explained in duties & taxes but software is not understanding ... Why such kind of unnecessary remarks are coming? Ask 14 help to fix such kind of things".
 The entry on Duties & Taxes was saved but not counted, because details that change no figure were blank, and every later step asked again.
@@ -2808,6 +2844,6 @@ The entry on Duties & Taxes was saved but not counted, because details that chan
   the entry begun), takes the suspended ITC out of 7H1 where it is taken off twice, and puts the figures of an earlier "Not claimed" reason right for what is left. It says what the person confirms.
   Where no such answer was given, what is left is asked on 7J vs books, once.
 - **No looser on ITC**: anything beyond the entry is still a difference and still stops the sign-off.
-- Workings locked before 31 Dec 2026, 8:30 PM IST keep Tables 13 and 15 as reviewed (`c9KnownLegacy`).
+- Workings locked before 31 Dec 2026, 7:20 PM IST keep Tables 13 and 15 as reviewed (`c9KnownLegacy`).
 
 Check: `node scripts/verify-gstr9-bu-reversal.mjs`.

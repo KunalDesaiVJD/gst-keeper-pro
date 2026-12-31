@@ -45,6 +45,7 @@ import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
 import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
+import { AnnualReversalPhone } from './AnnualReversalPhone';
 import { useHelp } from '@/components/gstr9/help/HelpProvider';
 import { AnnualSignoffView, useSignoffPrimary } from './AnnualSignoffPhone';
 import { MONTH_LABEL } from '@/lib/gstr9/engine';
@@ -375,7 +376,7 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   return (
     <PhonePage title={`${meta.n}. ${meta.label}`} back>
       {st ? <KeyValueCard rows={[{ label: 'Status', value: <ToneBadge tone={BADGE_TONE[st.tone]}>{st.label}</ToneBadge> }, { label: 'Holds', value: st.detail }]} /> : null}
-      {step === 'itc' ? <><ItcPlainPhone /><ItcAnswerPhone /></> : null}
+      {step === 'itc' ? <><ItcPlainPhone /><AnnualReversalPhone /><ItcAnswerPhone /></> : null}
       {step === 'rcm' && w.rcm.partASource !== 'none' ? (
         <KeyValueCard rows={[
           { label: 'RCM tax, books', value: inr(sumTax(w.rcm.partB)) },
