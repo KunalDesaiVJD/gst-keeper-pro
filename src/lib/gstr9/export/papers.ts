@@ -50,7 +50,7 @@ import { hasRateLines, rateLinesByRate, rateLinesTotal } from '../rateWise';
 import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
 import { isYearTotalLine, splitWords } from '../bvpRule';
-import { GSTR9C_LINKED_REASONS } from '../linkedReasons';
+import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from '../linkedReasons';
 import { sharedFrom, sharedText } from '../sharedRemarks';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
@@ -90,6 +90,7 @@ import {
   STEP_PAPERS,
   type Cell,
   type ExportMeta,
+  type PaperExtras,
   type PaperSet,
   anchorsOf,
   type Phase,
@@ -106,12 +107,13 @@ import {
 import { normalizeBuilderAdv } from '../builderAdvances';
 import { VERDICT_LABEL } from '../itcCase';
 import { table5Walk, t5Verb } from '../table5Lines';
+import { extraPapers, supplement, type ExtraPaper } from './papersExtra';
 
 // ---------------------------------------------------------------------------
 // Builders
 // ---------------------------------------------------------------------------
 
-class TableBuilder {
+export class TableBuilder {
   readonly t: WpTable;
   constructor(head: Cell[][], opts: Partial<Omit<WpTable, 'type' | 'head' | 'rows'>> = {}) {
     this.t = { type: 'table', head, rows: [], ...opts };
@@ -135,7 +137,7 @@ class TableBuilder {
   }
 }
 
-class PaperBuilder {
+export class PaperBuilder {
   readonly blocks: WpBlock[] = [];
   h1(text: string): void { this.blocks.push({ type: 'heading', level: 1, text }); }
   h2(text: string): void { this.blocks.push({ type: 'heading', level: 2, text }); }
@@ -153,15 +155,15 @@ class PaperBuilder {
 // Cells
 // ---------------------------------------------------------------------------
 
-type Head = keyof Tax;
+export type Head = keyof Tax;
 
 const sr = (n: number): WpCell => ({ v: n, fmt: 'int' });
-const int = (n: number): WpCell => ({ v: n, fmt: 'int' });
-const rate = (n: number | null | undefined, src?: Src): WpCell => ({ v: n ?? null, fmt: 'rate', src });
+export const int = (n: number): WpCell => ({ v: n, fmt: 'int' });
+export const rate = (n: number | null | undefined, src?: Src): WpCell => ({ v: n ?? null, fmt: 'rate', src });
 /** A label that also covers the empty cell(s) after it (the sheet lets it run across). */
 const lbl = (text: string, span = 2): WpCell => ({ v: text, span });
 const src = (v: number | null | undefined, s: Src): WpCell => ({ v, src: s });
-const muted = (text: string): WpCell => ({ v: text, italic: true, muted: true });
+export const muted = (text: string): WpCell => ({ v: text, italic: true, muted: true });
 /** A justification (or other free text) run across `span` columns so it has room to read. */
 const wide = (text: string, span: number): WpCell => ({ v: text, span });
 
@@ -171,7 +173,7 @@ const typed = (v: number | null | undefined, f: Formulas | undefined, key: strin
   return expr ? { v: v ?? 0, note: `Entered as ${expr}`, src: 'typed' } : { v, src: 'typed' };
 };
 
-const round2 = (n: number): number => {
+export const round2 = (n: number): number => {
   const r = Math.round((n + Number.EPSILON) * 100) / 100;
   return Object.is(r, -0) || Math.abs(r) < 0.005 ? 0 : r;
 };
@@ -197,14 +199,14 @@ const hasCess = (w: Workings): boolean => {
   return walk(w, 0);
 };
 
-const HEAD_LABEL: Record<Head, string> = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'CESS' };
-const ALL_HEADS: Head[] = ['i', 'c', 's', 'x'];
+export const HEAD_LABEL: Record<Head, string> = { i: 'IGST', c: 'CGST', s: 'SGST', x: 'CESS' };
+export const ALL_HEADS: Head[] = ['i', 'c', 's', 'x'];
 
-const MONTH_FULL: Record<MonthKey, string> = {
+export const MONTH_FULL: Record<MonthKey, string> = {
   apr: 'APRIL', may: 'MAY', jun: 'JUNE', jul: 'JULY', aug: 'AUGUST', sep: 'SEPTEMBER',
   oct: 'OCTOBER', nov: 'NOVEMBER', dec: 'DECEMBER', jan: 'JANUARY', feb: 'FEBRUARY', mar: 'MARCH',
 };
-const MONTH_SHORT: Record<MonthKey, string> = {
+export const MONTH_SHORT: Record<MonthKey, string> = {
   apr: 'APR', may: 'MAY', jun: 'JUN', jul: 'JUL', aug: 'AUG', sep: 'SEP',
   oct: 'OCT', nov: 'NOV', dec: 'DEC', jan: 'JAN', feb: 'FEB', mar: 'MAR',
 };
@@ -217,11 +219,11 @@ const STEP_NAME: Record<string, string> = {
   overview: '0 · Overview', portal: '1 · Portal data', sales: '2 · Sales (PL-OUTPUT)', purchases: '3 · Purchases & ITC (PL-INPUT)',
   duties: '4 · Duties & Taxes', rcm: '5 · RCM', outward: '6 · Outward reco (GSTR 9-OUTPUT)', itc: '7 · ITC reco (GSTR 9-INPUT, incl. 9C Table 14)',
   annexures: '8 · Annexures', gstr9: '9 · GSTR-9', gstr9c: '10 · GSTR-9C',
-  notice: '11 · Notice format', review: '12 · Review & lock', payables: '13 · Payables & set-off',
+  notice: '11 · Notice format', review: '12 · Review & lock', payables: '13 · Payables & set-off', help: '14 · Help',
 };
 
 /** A step's name in the papers; ITC reco holds GSTR-9C Table 14 only when GSTR-9C is enabled (§38). */
-const stepName = (k: string, no9c: boolean | undefined): string => (k === 'itc' && no9c ? '7 · ITC reco (GSTR 9-INPUT)' : STEP_NAME[k] ?? k);
+export const stepName = (k: string, no9c: boolean | undefined): string => (k === 'itc' && no9c ? '7 · ITC reco (GSTR 9-INPUT)' : STEP_NAME[k] ?? k);
 
 const PORTAL_SOURCE_LABEL: Record<string, string> = {
   extension: 'Portal (browser extension)',
@@ -234,7 +236,9 @@ const PORTAL_SOURCE_LABEL: Record<string, string> = {
 // Context
 // ---------------------------------------------------------------------------
 
-interface Ctx {
+export interface Ctx {
+  /** What the screens read beside the working (ExportMenu loads it): the portal bridge, carried effects, Help … */
+  x: PaperExtras;
   /** The steps a one-step export was asked for (empty = every paper). */
   steps: StepKey[];
   docs: AnnualReturnDocs;
@@ -269,7 +273,7 @@ interface Ctx {
  * A link to the first of the anchors that a paper built so far carries, at
  * the figure `col` of that row; none when no paper carries any of them.
  */
-const linkTo = (c: Ctx, col: string | undefined, ...anchors: Array<string | false | null | undefined>): SheetLink | undefined => {
+export const linkTo = (c: Ctx, col: string | undefined, ...anchors: Array<string | false | null | undefined>): SheetLink | undefined => {
   for (const a of anchors) {
     if (!a) continue;
     const sheet = c.anchors.get(a);
@@ -279,14 +283,14 @@ const linkTo = (c: Ctx, col: string | undefined, ...anchors: Array<string | fals
 };
 
 /** Figure columns of a "label … value, heads" row: the value at `t` (when given), the heads from `from`. */
-const figCols = (heads: Head[], from: number, t?: number): Record<string, number> => {
+export const figCols = (heads: Head[], from: number, t?: number): Record<string, number> => {
   const out: Record<string, number> = {};
   if (t !== undefined) out.t = t;
   heads.forEach((h, i) => { out[h] = from + i; });
   return out;
 };
 
-const taxCells = (t: Tax, heads: Head[]): number[] => heads.map((h) => t[h]);
+export const taxCells = (t: Tax, heads: Head[]): number[] => heads.map((h) => t[h]);
 /** Ledger-row tax cells; the Sales / Purchases grids remember expressions under "tax.i" … "tax.x". */
 const typedTax = (t: Tax, heads: Head[], f: Formulas | undefined): Cell[] => heads.map((h) => typed(t[h], f, `tax.${h}`));
 const valCells = (v: ValTax, heads: Head[]): number[] => [v.t, ...taxCells(v, heads)];
@@ -303,7 +307,7 @@ const DIFF_PREFIX: Record<string, string[]> = {
   D1: ['g9.'], D2: ['gstr9c.'], D2A: ['gstr9c.5R'],
 };
 
-interface Spec {
+export interface Spec {
   ref: string;
   title: string;
   sheet: string;
@@ -314,7 +318,10 @@ interface Spec {
   freezeCols?: number;
 }
 
-const paper = (c: Ctx, s: Spec, p: PaperBuilder): WorkingPaper => {
+export const paper = (c: Ctx, spec: Spec, p: PaperBuilder): WorkingPaper => {
+  // What the step shows beyond the MASTER_PMS sheet (papersExtra.ts): added under it, so its rows and links stay where they were.
+  const s = { ...spec, widths: [...spec.widths] };
+  supplement(s, p, c);
   p.blocks.forEach((b) => {
     if (b.type !== 'table') return;
     b.rows.forEach((r) => anchorsOf(r).forEach((a) => { if (!c.anchors.has(a)) c.anchors.set(a, s.sheet); }));
@@ -322,13 +329,16 @@ const paper = (c: Ctx, s: Spec, p: PaperBuilder): WorkingPaper => {
   return {
     ...s,
     blocks: p.blocks,
-    openDiffs: DIFF_PREFIX[s.ref] ? c.openOn(DIFF_PREFIX[s.ref]) : null,
+    openDiffs: s.ref === 'C5' ? diffLines(c).filter((d) => d.open).length : DIFF_PREFIX[s.ref] ? c.openOn(DIFF_PREFIX[s.ref]) : null,
   };
 };
 
 // ---------------------------------------------------------------------------
 // A — Summary papers
 // ---------------------------------------------------------------------------
+
+/** Left out of this set: GSTR-9C's papers when it is not enabled, the staff-only ones for a client. */
+const built = (c: Ctx, ref: string): boolean => !(c.w.ctx.no9c && ['C3', 'D2', 'D2A', 'D2B'].includes(ref)) && !(ref === 'D2A' && !c.w.gstr9c.builderAdv) && !(c.forClient && ['A5', 'C2D'].includes(ref));
 
 function cover(c: Ctx): WorkingPaper {
   const { meta, w } = c;
@@ -349,7 +359,7 @@ function cover(c: Ctx): WorkingPaper {
   t.data('VERIFIED BY', c.verifiedText);
   t.data('REVIEWED BY', c.reviewedText);
   t.data('EXPORTED ON', c.printed);
-  if (c.steps.length) t.data('PAPERS IN THIS FILE', `Only ${c.steps.map((k) => stepName(k, w.ctx.no9c)).join(', ')} (${c.steps.flatMap((k) => STEP_PAPERS[k] ?? []).join(', ')}); the full set has every paper`);
+  if (c.steps.length) t.data('PAPERS IN THIS FILE', `Only ${c.steps.map((k) => stepName(k, w.ctx.no9c)).join(', ')} (${[...new Set(c.steps.flatMap((k) => STEP_PAPERS[k] ?? []))].filter((ref) => built(c, ref)).join(', ')}); the full set has every paper`);
   return paper(c, {
     ref: 'A1', title: 'Cover', sheet: 'A1 COVER', phase: 'summary', master: 'MASTER',
     source: 'Source: party details and status of the working — MASTER of MASTER_PMS', widths: [30, 90],
@@ -388,7 +398,8 @@ function index(c: Ctx, all: WorkingPaper[]): WorkingPaper {
   s.data({ v: 0 }, 'A dash is nil');
   s.data({ v: '✓  /  ✗', tick: true }, 'Review checklist item done / not done (A3)');
   s.data({ v: 'Struck through, grey', strike: true, muted: true }, 'A removed set-off (E1), kept with who removed it and why');
-  s.data('Comment on a cell', 'The expression staff typed (“Entered as =a+b”)');
+  s.data('Comment on a cell', 'The expression staff typed (“Entered as =a+b”); every one is listed in F2');
+  s.data('[Ready wording …]', 'A remark the app or the AI assistant worded and a person accepted; any other remark is a person’s own. AI wording is never printed as a GSTR-9C remark');
   s.data({ v: 'TOTAL', bold: true }, 'Totals: bold, rule above, double rule below');
   return paper(c, {
     ref: 'A2', title: 'Index', sheet: 'A2 INDEX', phase: 'summary', master: '—',
@@ -448,13 +459,13 @@ function signOff(c: Ctx): WorkingPaper {
     const jsonErrors = file9c
       ? prepareJsonErrors(buildGstr9cPortalJson({ gstin: w.ctx.gstin, financialYear: w.ctx.financialYear, workings: w, doc: c.docs.gstr9c, tolerance: c.docs.settings?.tolerance ?? 0 }))
       : 0;
-    const sc = selfCheckStatus({ w, gstr9c: c.docs.gstr9c, file9c, partB: c.docs.sales.partB }, c.docs.selfcheck, { jsonErrors });
+    const sc = selfCheckStatus({ w, gstr9c: c.docs.gstr9c, file9c, partB: c.docs.sales.partB }, c.docs.selfcheck, { jsonErrors, hsnRequired: c.x.hsnRequired });
     const v = p.table([['#', wide('QUESTION', 2), 'ANSWER', 'REMARK / BASIS']]);
     sc.items.forEach((it, i) => {
       const e = it.entry;
       const ans = e && !it.problem ? ANSWER_LABEL[e.answer] : 'Not answered';
       const basis = [
-        e?.answer === 'no' ? e.note.trim() : '',
+        e && (e.answer === 'no' || it.q.noteRequired) ? (e.note ?? '').trim() : '',
         e && !c.forClient ? `${displayName(e.by)} on ${fmtDate(e.at)}` : '',
         it.hint ?? '',
       ].filter(Boolean).join(' · ');
@@ -573,7 +584,7 @@ const t9cSalesKey = (category: unknown, typedRate: number | null | undefined, im
   return (r && RATE_9C[r]) || 'K1';
 };
 
-const SECTION_TITLE: Record<InputSection, [string, string]> = {
+export const SECTION_TITLE: Record<InputSection, [string, string]> = {
   purchase: ['(A) PURCHASE', 'TOTAL PURCHASE'],
   expense: ['(B) DIRECT & INDIRECT EXPENSE', 'TOTAL INDIRECT EXPENSE'],
   capital_goods: ['(C) CAPITAL GOODS', 'TOTAL CAPITAL GOODS'],
@@ -745,7 +756,11 @@ function dto(c: Ctx): WorkingPaper {
   });
   const T = w.dto.totals;
   t.total('TOTAL', ...[T.sales, T.cn, T.net, T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dto'));
-  t.data(lbl('AS PER P & L (PL-OUTPUT PART A)', 1 + 2 * n), ...taxCells(w.dto.asPerPl, heads));
+  if (nz(w.cg.outTaxOutsidePl)) {
+    t.data(lbl('PL-OUTPUT PART A', 1 + 2 * n), ...taxCells(subT(w.dto.asPerPl, w.cg.outTaxOutsidePl), heads));
+    t.data(lbl('ADD: OUTPUT TAX ON CAPITAL GOODS SOLD OUTSIDE THE P&L (C6)', 1 + 2 * n), ...taxCells(w.cg.outTaxOutsidePl, heads));
+  }
+  t.data(lbl(nz(w.cg.outTaxOutsidePl) ? 'AS PER P & L, WITH CAPITAL GOODS SOLD' : 'AS PER P & L (PL-OUTPUT PART A)', 1 + 2 * n), ...taxCells(w.dto.asPerPl, heads));
   t.sub(lbl('DIFF WITH REASON? (P&L - NET SALES)', 1 + 2 * n), ...taxCells(w.dto.plDiff, heads), ...Array(2 * n).fill(null), just('dto.pl'));
   adjustmentBlock(c, p, 'OTHER ADJUSTMENTS IN CR SIDE', docs.duties_output.adjustments, w.dto.adjustments, 'REASON OF ADJ.', ['TOTAL CR SIDE', w.dto.totalCrSide]);
   rateWiseBlock(c, p, 'RATE-WISE BREAKUP OF BOOKS FIGURES', [
@@ -1013,6 +1028,8 @@ function gstr9Output(c: Ctx): WorkingPaper {
     t.data(label, ...valCells(r.books, heads), null, label, ...allV.map((h) => src(r.portal[h], c.portalSrc(`gstr9.table4.${portalKey[r.key] ?? r.key}.${h}`))));
   });
   t.total('TOTAL', ...valCells(w.outward.booksTotal, heads), null, 'TOTAL', ...valCells(w.outward.portalTotal, heads));
+  if (w.g9.t4Source === 'none') p.note('The system-computed GSTR-9 is not fetched: column (B) is nil because it was never read, not because the portal shows nil.');
+  else if (w.g9.g1a.inUse || w.g9.prevFy.inUse || w.g9.addl.inUse) p.note('Column (B) is the portal’s figure after the adjustments entered on this step (GSTR-1A, previous-FY supplies, additional liability): row by row in C1A.');
   p.h2('DIFFERENCE BETWEEN A & B (A - B)');
   // The justification runs across the (B) block's columns, which this table leaves free.
   const jw = n + 4;
@@ -1032,6 +1049,7 @@ function rule42Paper(c: Ctx): WorkingPaper {
   const R = w.r42;
   const p = new PaperBuilder();
   p.h1('RULE 42 — COMMON CREDIT USED FOR EXEMPT SUPPLIES');
+  if (!R.enabled) p.note('The Rule 42 / 43 working is switched off for this client and year: GSTR-9 7C and 7D are as typed. The figures below are what still reaches the return or Payables, and what the working would show.');
   p.note('C1 = T − (T1 + T2 + T3); C2 = C1 − T4; D1 = E ÷ F × C2; D2 = 5% × C2 (non-business). Provisional per tax period, final for the year under rule 42(2); interest u/s 50 at 18%.');
   p.note(R.legacyBase
     ? 'Base as reviewed (locked before 11 Dec 2026): T = GSTR-3B 4A total less capital goods credit; T3 from the Purchases / RCM tags.'
@@ -1060,7 +1078,7 @@ function rule42Paper(c: Ctx): WorkingPaper {
   const BR = w.builderRev;
   if (!w.r42Turnover) f.data('TURNOVER METHOD', ...Array(n).fill(null), 'Switched off: builder project credit only');
   BR.workings.forEach((b) => f.data(`BUILDER: ${b.project.toUpperCase()} (POSTED ${b.postingPeriod})`, ...taxCells(b.r42, heads), `Approved carpet-area working, completion ${b.completionDate.split('-').reverse().join('-')}`));
-  f.total('GSTR-9 TABLE 7C', ...taxCells(w.g9.t7.C, heads), R.t7CSource === 'override' ? 'Typed over by hand' : BR.workings.length ? (w.r42Turnover ? 'Final above + builder working' : 'Builder working') : 'From this working').at('C2A.7C');
+  f.total('GSTR-9 TABLE 7C', ...taxCells(w.g9.t7.C, heads), !R.enabled ? (BR.workings.length ? 'Typed, with the builder working (switched off)' : 'As typed (working switched off)') : R.t7CSource === 'override' ? 'Typed over by hand' : BR.workings.length ? (w.r42Turnover ? 'Final above + builder working' : 'Builder working') : 'From this working').at('C2A.7C');
   if (heads.some((h) => BR.recredit[h] > 0.005)) f.data('BUILDER RE-CREDIT IN 4(A)(5)', ...taxCells(BR.recredit, heads), 'Check GSTR-9 Table 6H');
   f.data('PROVISIONAL (Σ PERIODS)', ...taxCells(R.provisional, heads), '');
   f.sub('TRUE-UP: FINAL LESS PROVISIONAL', ...taxCells(R.trueUp, heads), `Post by ${R.latestPeriod}; chosen ${R.postingPeriod}`);
@@ -1098,7 +1116,7 @@ function rule42Paper(c: Ctx): WorkingPaper {
   pt.total('TOTAL', null, ...taxCells(Q.tr, heads), ...taxCells(Q.te, heads), ...taxCells(Q.reversed, heads), ...taxCells(Q.net, heads), ...taxCells(Q.interest, heads));
   const q = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
   BR.workings.forEach((b) => q.data(`BUILDER: ${b.project.toUpperCase()} (POSTED ${b.postingPeriod})`, ...taxCells(b.r43, heads), 'Approved carpet-area working'));
-  q.total('GSTR-9 TABLE 7D', ...taxCells(w.g9.t7.D, heads), Q.t7DSource === 'override' ? 'Typed over by hand' : BR.workings.length ? 'Σ Te + builder working' : 'Σ Te, this working').at('C2A.7D');
+  q.total('GSTR-9 TABLE 7D', ...taxCells(w.g9.t7.D, heads), !R.enabled ? (BR.workings.length ? 'Typed, with the builder working (switched off)' : 'As typed (working switched off)') : Q.t7DSource === 'override' ? 'Typed over by hand' : BR.workings.length ? 'Σ Te + builder working' : 'Σ Te, this working').at('C2A.7D');
   q.data('REVERSED IN THE GSTR-3Bs', ...taxCells(Q.reversed, heads), '');
   q.total('STILL TO REVERSE (PAYABLES)', ...taxCells(Q.payable, heads), just('itc.r43Net'));
   q.data('REVERSED MORE THAN TE', ...taxCells(Q.recredit, heads), '');
@@ -1116,8 +1134,18 @@ function rule42Paper(c: Ctx): WorkingPaper {
 /** Rule 86B: month by month, the exceptions and the cash short (rule86b.ts, §24 of the workings doc). */
 function rule86bPaper(c: Ctx): WorkingPaper {
   const { w, heads } = c;
-  const R = w.r86b!;
   const p = new PaperBuilder();
+  const spec: Spec = {
+    ref: 'C2B', title: 'RULE 86B — Output tax paid in cash, months above ₹50 lakh', sheet: 'C2B RULE 86B', phase: 'reconcile', master: '—',
+    source: 'Source: as-filed GSTR-3B 3.1 and 6.1 totals pulled from the portal; refund applications synced from the portal; the PAN in the GSTIN and the GST Assistant’s reading of the legal name; exceptions recorded on the working — GSTR-9 › Rule 86B',
+    widths: [22, 16, 16, 16, 16, 14, 12, 14, 10, 14, 60], freezeCols: 1,
+  };
+  const R = w.r86b;
+  if (!R) {
+    p.h1('RULE 86B — AT LEAST 1% OF THE OUTPUT TAX IN CASH');
+    p.note('Not checked: the pulled GSTR-3Bs of the year were not read for this working (or it was locked before the check was added), so nothing is said here about the rule.');
+    return paper(c, spec, p);
+  }
   p.h1('RULE 86B — AT LEAST 1% OF THE OUTPUT TAX IN CASH');
   p.note('Rule 86B (N/N 94/2020-CT, from 1 January 2021): where the value of taxable supply other than exempt and zero-rated supply in a month exceeds ₹50 lakh, the electronic credit ledger may pay at most 99% of the output tax, unless an exception of the first proviso applies or the Commissioner removed the restriction.');
   p.note(R.summary);
@@ -1140,11 +1168,7 @@ function rule86bPaper(c: Ctx): WorkingPaper {
   q.total(`INTEREST U/S 50 (${where})`, ...taxCells(R.interest, heads), `18% from each month’s GSTR-3B due date to ${fmtDay(R.interestTo)}${R.interestToEntered ? ' (date entered)' : ''}; recompute to the day of payment on the DRC-03`);
   R.gaps.forEach((g) => p.note(`Not judged: ${g}.`));
   interestWorkingTable(p, 'RULE 86B — INTEREST U/S 50, LINE BY LINE', R.interestLines, heads, R.interestToEntered);
-  return paper(c, {
-    ref: 'C2B', title: 'RULE 86B — Output tax paid in cash, months above ₹50 lakh', sheet: 'C2B RULE 86B', phase: 'reconcile', master: '—',
-    source: 'Source: as-filed GSTR-3B 3.1 and 6.1 totals pulled from the portal; refund applications synced from the portal; the PAN in the GSTIN and the GST Assistant’s reading of the legal name; exceptions recorded on the working — GSTR-9 › Rule 86B',
-    widths: [22, 16, 16, 16, 16, 14, 12, 14, 10, 14, 60], freezeCols: 1,
-  }, p);
+  return paper(c, spec, p);
 }
 
 /** ITC on kasar / vatav, discounts received and balances written off (writeOffItc.ts, 18 Dec 2026). */
@@ -1161,6 +1185,7 @@ function writeOffPaper(c: Ctx): WorkingPaper {
       { v: 'ITC', span: n, align: 'center' }, { v: 'INTEREST U/S 50', span: n, align: 'center' }, { v: 'GSTR-9', rowSpan: 2 }, { v: 'CLIENT\u2019S PRACTICE (REMARK)', rowSpan: 2 }],
     [null, null, null, null, null, ...headRow(heads), ...headRow(heads), null, null],
   ], { freeze: true, keyCols: 1, groups: groupCols(2, n, 0).map((g) => g.map((x) => x + 4)) });
+  if (!S.lines.length && !S.undecided.length) t.data(muted(S.legacy ? 'Not asked: locked before 18 Dec 2026.' : 'No kasar / vatav, discount or write-off ledger found or added.'));
   S.lines.forEach((l) => {
     const r = l.row;
     t.data(r.ledger || 'Ledger', r.source === 'typed' ? 'Typed' : r.source === 'sales' ? 'Sales Part B' : r.source === 'purchases' ? 'Purchases' : 'Duties & Taxes', r.amount,
@@ -1200,15 +1225,18 @@ function builderAdvPaper(c: Ctx): WorkingPaper {
   const start = `01.04.${fy.slice(0, 4)}`;
   const p = new PaperBuilder();
   p.h1('GSTR-9C SALES RECONCILIATION — CUSTOMER ADVANCES');
-  p.note('Advance received in the FY = closing advance − opening advance + revenue recognised. Openings are carried from the year before, which is closed.');
+  const chain = c.x.builderChain;
+  const before = chain?.filter((y) => y.fy < fy) ?? null;
+  const openFrom = before === null ? 'Carried from the year before, or typed for the first year' : before.length ? `Carried from FY ${before[before.length - 1].fy}${before[before.length - 1].closed ? ', closed' : ', not closed'}` : 'Typed: first year of the roll-forward';
+  p.note('Advance received in the FY = closing advance − opening advance + revenue recognised.');
   const t = p.table([['PARTICULARS', 'AMOUNT', 'AMOUNT', 'NOTE']], { keyCols: 1 });
   t.data(`CLOSING BALANCE OF ADVANCE AS ON ${end}`, { v: B.closingAdvance, src: 'typed' }, null, 'Audited balance sheet');
-  t.data(`LESS: OPENING BALANCE AS ON ${start}`, B.openingAdvance, null, 'Carried from the year before');
+  t.data(`LESS: OPENING BALANCE AS ON ${start}`, { v: B.openingAdvance, src: before && !before.length ? 'typed' : undefined }, null, openFrom);
   t.data('ADD: REVENUE RECOGNISED (TRANSFERRED TO WIP / SALES)', { v: B.revenue, src: 'typed' }, null, 'Audited statement of profit and loss');
   t.sub(`TOTAL ADVANCE RECEIVED DURING FY ${fy}`, B.received, B.received, '');
   p.h2('CUMULATIVE');
   const k = p.table([['PARTICULARS', 'AMOUNT', 'NOTE']], { keyCols: 1 });
-  k.data(`ADVANCE RECEIVED UP TO ${fy.slice(0, 4)}`, B.receivedBefore, 'Carried from the year before');
+  k.data(`ADVANCE RECEIVED UP TO ${fy.slice(0, 4)}`, { v: B.receivedBefore, src: before && !before.length ? 'typed' : undefined }, openFrom);
   k.data(`ADVANCE RECEIVED IN FY ${fy}`, B.received, '');
   k.sub(`TOTAL ADVANCE RECEIVED UP TO FY ${fy}`, B.receivedToDate, '');
   k.data(`LESS: SALES ACCOUNTED UP TO THE END OF FY ${fy}`, B.salesToDate, `Before: ${B.salesBefore.toLocaleString('en-IN')}`);
@@ -1560,8 +1588,9 @@ function effectCells(text: string | undefined, e: RemarkEffect | undefined): [st
   const m = KIND_META[e.kind];
   const what = `${m.label}${m.target ? `: ${amountText(e.amount, m.withTaxable)}` : ''}`;
   const status = e.status === 'applied'
-    ? `${e.wrote ? `Added to ${m.short}` : 'Recorded'}${e.decidedBy ? ` by ${e.decidedBy}` : ''}${e.decidedAt ? `, ${fmtDateTime(e.decidedAt)}` : ''}`
+    ? `${e.wrote ? `Added to ${m.short}` : 'Recorded'} (read by ${e.source === 'ai' ? 'AI' : 'the app’s rules'})${e.decidedBy ? ` by ${e.decidedBy}` : ''}${e.decidedAt ? `, ${fmtDateTime(e.decidedAt)}` : ''}`
     : e.status === 'dismissed' ? 'Dismissed' : `Suggested (${e.source === 'ai' ? 'GST Assistant' : 'rules'}), not applied`;
+  if (e.question && e.status === 'suggested') return [`${what}. To confirm: ${e.question}`, m.nextFy ? e.nextFy || m.nextFy : '', status];
   return [what, m.nextFy ? e.nextFy || m.nextFy : '', effectOutOfDate(text, e) ? `${status}; remark changed since` : status];
 }
 
@@ -1573,14 +1602,36 @@ const tallyCell = (d: DiffLine, tolerance: number): WpCell => {
   return tallyNeedsLook(t) ? { v, fill: 'bad' } : t.status === 'tallies' ? { v, fill: 'good' } : { v };
 };
 
+const READY_SHARED = ' [Ready wording of the app / AI assistant]';
+/** A shared remark whose source is ready wording. */
+const readyBehind = (lines: Record<string, { ready?: true } | undefined>, d: DiffLine): boolean => !!d.shared?.sources.some((s) => lines[s.key]?.ready);
+
+/** The lines C5 lists: every one, or those of the steps a one-step file is for. */
+const diffLines = (c: Ctx): DiffLine[] => (!c.steps.length || c.steps.includes('review') || c.steps.includes('overview') ? c.w.diffs : c.w.diffs.filter((d) => c.steps.includes(d.step)));
+
+/** A recorded reason as text, marked when its words are the app's or the assistant's. */
+export const readyWords = (j: { text?: string; ready?: true } | null | undefined): string => {
+  const text = j?.text?.trim() ?? '';
+  return text && j?.ready ? `${text}${READY_SHARED}` : text;
+};
+
+/** The app's or the assistant's ready words, taken by a person: said so on paper, and never printed as a person's GSTR-9C remark (30 Dec 2026). */
+export const markReady = (key: string, j: { text?: string; ready?: true } | null | undefined): string => {
+  const text = j?.text?.trim() ?? '';
+  if (!text || !j?.ready) return text;
+  return isGstr9cLine(key) ? '' : readyWords(j);
+};
+
 function differences(c: Ctx): WorkingPaper {
   const { w } = c;
   const p = new PaperBuilder();
-  p.h1(`EVERY DIFFERENCE LINE — a line needs a reason when any head exceeds ₹${w.tolerance}. Open lines: ${w.openCount}.`);
+  // A one-step file lists that step's lines; Review & lock (and the full set) every line.
+  const lines = diffLines(c);
+  p.h1(`${lines.length === w.diffs.length ? 'EVERY DIFFERENCE LINE' : `DIFFERENCE LINES OF ${c.steps.map((k) => stepName(k, w.ctx.no9c)).join(', ').toUpperCase()}`} — a line needs a reason when any head exceeds ₹${w.tolerance}. Open lines: ${lines.filter((d) => d.open).length}.`);
   const t = p.table([['STEP', 'LINE', 'DIRECTION', 'LEFT SIDE', 'RIGHT SIDE', 'VALUE DIFF', 'IGST', 'CGST', 'SGST', 'CESS', 'STATUS', 'JUSTIFICATION', 'REMARK FIGURES VS DIFFERENCE', 'EFFECT OF THE REMARK', 'NEXT FY', 'EFFECT STATUS', 'BY', 'WHEN', 'LINE KEY']], {
     freeze: true, autoFilter: true, keyCols: 2, groups: [[2, 3, 4], [5, 6, 7, 8, 9], [10, 11, 12], [13, 14, 15], [16, 17, 18]],
   });
-  w.diffs.forEach((d) => {
+  lines.forEach((d) => {
     const j = d.justification;
     t.data(
       stepName(d.step, w.ctx.no9c),
@@ -1591,8 +1642,8 @@ function differences(c: Ctx): WorkingPaper {
       d.hasTaxable ? d.diff.t : null,
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
-      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, j?.text?.trim(), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
-        !j?.text?.trim() && !d.bvp?.said && d.shared ? `${sharedText(d.shared)} (${d.shared.partial ? 'part of the difference, ' : ''}entered on ${sharedFrom(d.shared)})` : ''].filter(Boolean).join(' '),
+      d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, markReady(d.key, j), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
+        !j?.text?.trim() && !d.bvp?.said && d.shared ? `${sharedText(d.shared)}${readyBehind(c.docs.justifications?.lines ?? {}, d) ? READY_SHARED : ''} (${d.shared.partial ? 'part of the difference, ' : ''}entered on ${sharedFrom(d.shared)})` : ''].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
@@ -1841,8 +1892,11 @@ function varianceBlock(c: Ctx, p: PaperBuilder, cells: VarianceCell[]): void {
     return;
   }
   const remarks = gatherRemarks(c.docs, c.w);
+  // The words of the app or the assistant are marked on paper; the digest is over the remarks as they stand.
+  const readyTexts = Object.values(c.docs.justifications?.lines ?? {}).filter((j) => j.ready && j.text?.trim()).map((j) => j.text.trim());
+  const shown = remarks.map((r) => (readyTexts.some((t) => r.text.includes(t)) ? { ...r, text: `${r.text}${READY_SHARED}` } : r));
   const saved = c.docs.gstr9.varianceSummary ?? null;
-  const s = saved ?? { ...rulesSummary(cells, remarks), source: 'rules' as const, at: '', by: null, digest: '' };
+  const s = saved ?? { ...rulesSummary(cells, shown), source: 'rules' as const, at: '', by: null, digest: '' };
   const stale = !!saved && saved.digest !== varianceDigest(cells, remarks);
   p.note(
     saved
@@ -1854,7 +1908,7 @@ function varianceBlock(c: Ctx, p: PaperBuilder, cells: VarianceCell[]): void {
   if (s.unexplained.length) p.note(`Unexplained: ${s.unexplained.map((u) => `${u.label} (${u.note})`).join('; ')}.`);
   const b = p.table([['ROW', 'PARTICULARS', 'HEAD', 'SYSTEM-COMPUTED', 'FINAL', 'DIFFERENCE', wide('REMARKS THAT BEAR ON IT', 5)]], { keyCols: 2 });
   cells.forEach((v) => {
-    const rs = remarksForCell(v, remarks);
+    const rs = remarksForCell(v, shown);
     const text = rs.length
       ? rs.map((r) => `${REMARK_KIND[r.kind]} · ${r.label}: ${r.text}${r.effect ? ` (effect: ${r.effect})` : ''}`).join('\n')
       : 'No remark';
@@ -1892,7 +1946,7 @@ function gstr9Form(c: Ctx): WorkingPaper {
 }
 
 // GSTR-9C (official tables) — labels as the GSTR-9C step shows them (GSTR_9C_Offline_Utility.xlsm v2.9).
-const T5_LABEL: Record<string, string> = {
+export const T5_LABEL: Record<string, string> = {
   A: 'Turnover (including exports) as per audited financial statement',
   B: 'Unbilled revenue at the beginning of the FY',
   C: 'Unadjusted advances at the end of the FY',
@@ -1942,7 +1996,7 @@ const T12_LABEL: Record<string, string> = {
   E: 'ITC claimed in annual return (GSTR-9)',
   F: 'Un-reconciled ITC',
 };
-const T14_ROWS: Array<{ k: string; label: string }> = [
+export const T14_ROWS: Array<{ k: string; label: string }> = [
   { k: 'A', label: 'Purchases' },
   { k: 'A1', label: '   Less: suspended ITC (reversed, net of reclaims)' },
   { k: 'A2', label: '   Net purchases (A − A1) — reported in 14A' },
@@ -2008,7 +2062,10 @@ function gstr9c(c: Ctx): WorkingPaper {
   const reasons = (code: string, title: string, text: string | undefined, diffKey: string) => {
     p.h3(title, code);
     const r = p.table([], { plain: true });
-    const typed = text?.trim() ?? '';
+    // Words the assistant wrote are never a GSTR-9C remark (30 Dec 2026).
+    const ready = Object.values(docs.justifications?.lines ?? {}).some((x) => x.ready && sameReason(x.text, text));
+    if (ready) r.data('', { v: 'Ready wording of the app / AI assistant stands here: a person’s remark is still to be written.', span: 7, fill: 'bad' });
+    const typed = ready ? '' : text?.trim() ?? '';
     const field = GSTR9C_LINKED_REASONS[diffKey]?.field;
     const shared = field ? W.sharedReasons[field] : '';
     r.data('', { v: typed || shared || '—', span: 7 });
@@ -2034,7 +2091,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   const G9T = W.g9Tie;
   t5.data('5Q', T5_LABEL.Q, !G9T.legacy
     ? (G9T.filed.turnover !== null ? amt(W.t5.Q, 'portal') : amt(W.t5.Q, undefined, linkTo(c, 't', 'D1.10–13.total')))
-    : unset(C.t5Q) ? amt(W.t5.Q, undefined, linkTo(c, 't', 'D1.10–13.total')) : amt(W.t5.Q, 'typed'));
+    : unset(C.t5Q) ? amt(W.t5.Q, typeof C.filedG9?.turnover === 'number' ? 'typed' : undefined, typeof C.filedG9?.turnover === 'number' ? undefined : linkTo(c, 't', 'D1.10–13.total')) : amt(W.t5.Q, 'typed'));
   t5.total('5R', `${T5_LABEL.R} (Q − P)`, W.t5.R, wide(just('gstr9c.5R'), 5));
   reasons('6', 'Reasons for un-reconciled difference in annual gross turnover', C.t6Reasons, 'gstr9c.5R');
 
@@ -2063,7 +2120,7 @@ function gstr9c(c: Ctx): WorkingPaper {
   const q9Working = () => vt(W.t9.Q, undefined, false, (h) => (h === 't' ? undefined : linkTo(c, 'payable', payable9[h])));
   t9.data('9Q', T9_LABEL.Q, ...(!W.g9Tie.legacy
     ? (W.g9Tie.filed.paid ? vt(W.t9.Q, 'portal', false) : q9Working())
-    : unset(C.t9Q) ? q9Working() : vt(W.t9.Q, 'typed', false)));
+    : unset(C.t9Q) ? (C.filedG9?.paid ? vt(W.t9.Q, 'typed', false) : q9Working()) : vt(W.t9.Q, 'typed', false)));
   t9.total('9R', `${T9_LABEL.R} (Q − P)`, ...vt(W.t9.R, undefined, false), just('gstr9c.9R'));
   reasons('10', 'Reasons for un-reconciled payment of amount', C.t10Reasons, 'gstr9c.9R');
 
@@ -2136,7 +2193,7 @@ function gstr9c(c: Ctx): WorkingPaper {
 
 const INR = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** "IGST 1,200.00 · CGST 600.00" or "nil". */
-const fmtHeads = (t: Tax): string => {
+export const fmtHeads = (t: Tax): string => {
   const parts = ALL_HEADS.filter((h) => Math.abs(t[h]) >= 0.005).map((h) => `${HEAD_LABEL[h]} ${INR.format(t[h])}`);
   return parts.length ? parts.join(' · ') : 'nil';
 };
@@ -2197,8 +2254,8 @@ function notice(c: Ctx): WorkingPaper {
 // E — Payables and set-off
 // ---------------------------------------------------------------------------
 
-const totalOf = (t: Tax): number => t.i + t.c + t.s + t.x;
-const nz = (t: Tax): boolean => ALL_HEADS.some((h) => Math.abs(t[h]) >= 0.005);
+export const totalOf = (t: Tax): number => t.i + t.c + t.s + t.x;
+export const nz = (t: Tax): boolean => ALL_HEADS.some((h) => Math.abs(t[h]) >= 0.005);
 
 function payables(c: Ctx): WorkingPaper {
   const { w, period, setOffs, drc03s, meta } = c;
@@ -2211,7 +2268,7 @@ function payables(c: Ctx): WorkingPaper {
   p.note('Disclosed output-wise and input-wise; heads and sides are never netted against each other. A set-off counts only against evidence: a DRC-03 imported into the system, or an effect given in a filed GSTR-3B.');
   const frozen = period?.payables_at_lock as { output?: PayableSideWorking; input?: PayableSideWorking } | null | undefined;
   if (frozen && period?.status === 'locked') {
-    p.note(`The payable below is as frozen at the lock${period.locked_at ? ` on ${fmtDateTime(period.locked_at)}` : ''}${period.locked_by ? ` by ${period.locked_by}` : ''}; set-offs recorded since then are applied to it.`);
+    p.note(`The payable was frozen at the lock${period.locked_at ? ` on ${fmtDateTime(period.locked_at)}` : ''}${period.locked_by ? ` by ${period.locked_by}` : ''}. The rows below are the working as it stands now, set-offs since the lock included; a head that differs from the frozen figure is flagged.`);
   } else if (frozen) {
     p.note('A payable was frozen at an earlier lock; the year has since been unlocked, so the payable below is the working as it stands now (a head that differs from the frozen figure is flagged).');
   }
@@ -2340,6 +2397,10 @@ function revisionHistory(c: Ctx): WorkingPaper {
 // The set
 // ---------------------------------------------------------------------------
 
+/** The Rule 42 / 43 paper: when the working is on, or anything of it still reaches the return or Payables. */
+const needsR42 = (w: Workings): boolean => w.r42.enabled || w.r43.commonCount > 0 || w.builderRev.workings.length > 0
+  || [w.r42.payable, w.r42.interest, w.r42.reversed, w.r43.payable, w.r43.reversed].some(nz);
+
 export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   const { docs, workings: w, meta, period } = input;
   const lines = docs.justifications?.lines ?? {};
@@ -2359,6 +2420,7 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   const monthMeta = docs.portal.monthMeta;
   const gstr9Source = docs.portal.gstr9Meta?.source ?? null;
   const ctx: Ctx = {
+    x: input.extras ?? {},
     steps: input.steps ?? [],
     docs,
     w,
@@ -2367,9 +2429,9 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
     // A line explained on another (7J vs books on Duties & Taxes, §41) carries that reason.
     just: (key) => {
       const d = w.diffs.find((x) => x.key === key);
-      const own = [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, lines[key]?.text?.trim()].filter(Boolean).join(' ');
+      const own = [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, markReady(key, lines[key])].filter(Boolean).join(' ');
       // The remark of the same money elsewhere (§55). A year's total its months explain says so instead (justYear).
-      return own || !d?.shared || (d.bvp?.covered && isYearTotalLine(key)) ? own : `${sharedText(d.shared)}${d.shared.partial ? ' (part of the difference)' : ''}`;
+      return own || !d?.shared || (d.bvp?.covered && isYearTotalLine(key)) ? own : `${sharedText(d.shared)}${readyBehind(lines, d) ? READY_SHARED : ''}${d.shared.partial ? ' (part of the difference)' : ''}`;
     },
     period,
     signoff,
@@ -2396,26 +2458,30 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
   // sources first, then GSTR-9 (D1), the builder roll-forward (D2A), GSTR-9C (D2, reads both) and the Notice format (D3).
   // GSTR-9C not enabled: its papers (C3, D2, D2A) are left out (§38).
   const no9c = !!w.ctx.no9c;
+  const more: ExtraPaper = extraPapers(ctx);
   const head = [
     cover(ctx),
     signOff(ctx),
-    plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx),
-    gstr9Output(ctx), gstr9Input(ctx), ...(input.itcCase && !forClient ? [itcCasePaper(ctx, input.itcCase)] : []), ...(w.r42.enabled ? [rule42Paper(ctx)] : []), ...(w.r86b && w.r86b.crossed ? [rule86bPaper(ctx)] : []), ...(w.writeOff.lines.length || w.writeOff.candidates.length ? [writeOffPaper(ctx)] : []), ...(no9c ? [] : [gstr9cHeads(ctx)]), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
+    more.A4(), ...(forClient ? [] : [more.A5()]),
+    plOutput(ctx), plInput(ctx), dto(ctx), dti(ctx), rcm(ctx), portalData(ctx), more.B7(),
+    gstr9Output(ctx), more.C1A(), gstr9Input(ctx), ...(input.itcCase && !forClient ? [itcCasePaper(ctx, input.itcCase)] : []), ...(needsR42(w) ? [rule42Paper(ctx)] : []), rule86bPaper(ctx), writeOffPaper(ctx), ...(no9c ? [] : [gstr9cHeads(ctx)]), annexure(ctx), differences(ctx), capitalGoodsSold(ctx),
   ];
   const d1 = gstr9Form(ctx);
   const d2a = !no9c && w.gstr9c.builderAdv ? [builderAdvPaper(ctx)] : [];
   const d2 = no9c ? [] : [gstr9c(ctx)];
   const papers = [
     ...head,
-    d1, ...d2, ...d2a, notice(ctx),
+    d1, more.D1A(), ...d2, ...(no9c ? [] : [more.D2B()]), ...d2a, notice(ctx),
     payables(ctx),
     revisionHistory(ctx),
+    more.F2(),
   ];
   // The index lists every paper, itself included, in order.
   const placeholder: WorkingPaper = { ref: 'A2', title: 'Index', sheet: 'A2 INDEX', phase: 'summary', master: '—', source: '', widths: [], blocks: [], openDiffs: null };
   // A one-step export keeps the cover, the index and that step's papers (STEP_PAPERS).
   const keep = papersForSteps(input.steps);
-  const chosen = keep ? papers.filter((wp) => keep.has(wp.ref)) : papers;
+  // Its difference lines and typed expressions go only when it has any.
+  const chosen = keep ? papers.filter((wp) => keep.has(wp.ref) && !(wp.ref === 'C5' && !diffLines(ctx).length) && !(wp.ref === 'F2' && wp.empty)) : papers;
   const ordered = [chosen[0], placeholder, ...chosen.slice(1)];
   ordered[1] = index(ctx, ordered);
   return {

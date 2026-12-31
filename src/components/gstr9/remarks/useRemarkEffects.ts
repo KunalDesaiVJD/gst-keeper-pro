@@ -6,7 +6,7 @@ import { reasonSideLegacyFor } from '@/lib/gstr9/bvpRule';
 import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { computeWorkings, type DiffLine } from '@/lib/gstr9/engine';
+import { computeWorkings, type DiffLine, type Workings } from '@/lib/gstr9/engine';
 import { loadPeriod, loadPreviousYear } from '@/lib/gstr9/store';
 import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { t12LegacyFor } from '@/lib/gstr9/t12Rule';
@@ -22,6 +22,17 @@ import type { ValTax } from '@/lib/gstr9/types';
 
 const subVal = (a: ValTax, b: ValTax): ValTax => ({ t: a.t - b.t, i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
 
+/** The previous FY's applied next-FY effects; the export reads them too (export/loadExtras.ts). */
+export async function loadCarriedEffects(clientId: string, financialYear: string, ctx: Workings['ctx']): Promise<CarriedEffect[]> {
+  const prevFy = previousFY(financialYear);
+  const prev = await loadPreviousYear(clientId, financialYear);
+  if (!prev) return [] as CarriedEffect[];
+  const prevPeriod = await loadPeriod(clientId, prevFy).catch(() => null);
+  // Only the lines' names are read here: last year's 9C lines keep theirs even when this year files no GSTR-9C (§38).
+  const w = computeWorkings(prev.docs, { ...ctx, no9c: false, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod), noItcLegacy: noItcLegacyFor(prevPeriod) });
+  return carriedEffects(prev.docs.justifications, w.diffs);
+}
+
 /** The previous FY's applied next-FY effects (read once per client and FY). */
 export function useCarriedEffects(): { carried: CarriedEffect[]; prevFy: string; loading: boolean } {
   const { client, financialYear, workings } = useWorkspace();
@@ -29,14 +40,7 @@ export function useCarriedEffects(): { carried: CarriedEffect[]; prevFy: string;
   const q = useQuery({
     queryKey: ['annual-return-carried-effects', client.id, financialYear],
     staleTime: 5 * 60_000,
-    queryFn: async () => {
-      const prev = await loadPreviousYear(client.id, financialYear);
-      if (!prev) return [] as CarriedEffect[];
-      const prevPeriod = await loadPeriod(client.id, prevFy).catch(() => null);
-      // Only the lines' names are read here: last year's 9C lines keep theirs even when this year files no GSTR-9C (§38).
-      const w = computeWorkings(prev.docs, { ...workings.ctx, no9c: false, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod), noItcLegacy: noItcLegacyFor(prevPeriod) });
-      return carriedEffects(prev.docs.justifications, w.diffs);
-    },
+    queryFn: () => loadCarriedEffects(client.id, financialYear, workings.ctx),
   });
   return { carried: q.data ?? [], prevFy, loading: q.isLoading };
 }

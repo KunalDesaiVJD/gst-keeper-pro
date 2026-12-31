@@ -2618,3 +2618,26 @@ On ITC reco › ITC of the year (desktop and phone):
 6. Verdicts, what holds Mark prepared, and what is sent to the assistant are unchanged (§51, §57), so kept AI answers stay valid. On the phone a source inside the ITC reco grids is named, not opened.
 
 A new row of the ITC table needs its source or calculation in `figureSources.ts`; run `node scripts/verify-gstr9-itc-figures.mjs`.
+
+## 65. The export carries the whole working (Kunal, 31 Dec 2026)
+
+Kunal: "export functionality should cover entire Workings of Annual Return (9/9c) tabs and nothing to be left", and the standing rule:
+"whatever I am changing here in annual return 9/9c & in any tabs, report should be changed automatically without my approval."
+
+- **Every step, 0 to 14**, goes into the Excel and the PDF, all together or one tab at a time. `STEP_PAPERS` (`export/model.ts`) says which
+  papers a tab has; a one-tab file carries that tab's own difference lines (C5) and typed calculations (F2) too.
+- **The firm's sheets keep their layout**, row ids and links (`export/papers.ts`). What a step shows beyond them is added under the sheet by
+  `supplement()` (`export/papersExtra.ts`), on the sheet's own column widths, before the signature lines of A3.
+- **New papers**: A4 progress, what holds the sign-off and filing status; A5 Help (staff only); B7 system GSTR-9 against GSTR-1 / 1A / 3B; C1A the
+  adjustments behind the portal column; D1A support of the GSTR-9 tables (HSN, Tables 5, 9, 14, 15, 19); D2B the GSTR-9C JSON checks and typed
+  cells (not when 9C is not enabled, §38); F2 every "=a+b" typed. C2A, C2B and C2C are printed when the working is off or empty, and say so.
+- **Read beside the working** by `src/components/gstr9/export/loadExtras.ts` into `PaperExtras`: the bridge, last year's effects and RCM, the
+  builder's years, Table 15's applications and orders, filing status, Help, the interest date. A read that fails never stops the file: its paper says it was
+  not read. No export calls the AI.
+- **Whose words**: a ready reason (`Justification.ready`) is marked "[Ready wording of the app / AI assistant]" wherever it is printed, and is not
+  printed on GSTR-9C at all; Help's AI summary and write-off readings are headed AI.
+- **Left out on purpose**: saved versions (F1 lists every change instead), buttons, filters and guides, the undo list of Help, and for a client login the sign-off
+  notes, allotment, Help and the AI table.
+
+Check: `node scripts/verify-gstr9-export-complete.mjs` (in `npm run typecheck`): a fictitious working with a figure or words of its own in every field of every
+sheet; each must be on a paper. `--out <dir>` writes the sample Excel and PDF to look at.

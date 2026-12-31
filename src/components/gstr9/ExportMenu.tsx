@@ -35,8 +35,10 @@ const KINDS: Record<ExportKind, { label: string; hint: string; icon: React.React
 
 const ORDER: ExportKind[] = ['excel', 'wppdf', 'gstr9pdf', 'noticepdf', 'gstr9cjson'];
 
-/** Steps 1–13: each can be exported on its own (its papers, with the cover and index). */
+/** Steps 0–14: each can be exported on its own (its papers, with the cover and index). */
 const TAB_STEPS = STEP_META.filter((s) => STEP_PAPERS[s.key]);
+/** Help is the firm's own list: not in a client login's papers. */
+const forStaff = (k: StepKey): boolean => k === 'help';
 const tabName = (k: StepKey): string => {
   const m = STEP_META.find((s) => s.key === k);
   return m ? `${m.n}. ${m.label}` : k;
@@ -54,11 +56,11 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
   const [busy, setBusy] = useState<ExportKind | null>(null);
   // GSTR-9C not enabled: no JSON and no paper of its step (§38).
   const no9c = ws.workings.ctx.no9c;
-  const tabSteps = TAB_STEPS.filter((s) => !stepOff(s.key, no9c));
+  const tabSteps = TAB_STEPS.filter((s) => !stepOff(s.key, no9c) && (ws.isStaff || !forStaff(s.key)));
   const kinds = ORDER.filter((k) => (!only || only.includes(k)) && !(k === 'gstr9cjson' && no9c));
   const [params] = useSearchParams();
   const openStep = params.get('step') as StepKey | null;
-  const currentTab = openStep && STEP_PAPERS[openStep] && !stepOff(openStep, no9c) ? openStep : null;
+  const currentTab = openStep && STEP_PAPERS[openStep] && !stepOff(openStep, no9c) && (ws.isStaff || !forStaff(openStep)) ? openStep : null;
 
   /** `steps` limits the working papers to those tabs; left out, every tab is exported. */
   const run = async (kind: ExportKind, steps?: StepKey[]) => {
@@ -92,8 +94,14 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
       let file: string;
       if (working) {
         const changeLog = await loadFullChangeLog(client.id, financialYear);
-        const input: WorkingPapersInput = { docs, workings, meta, period, setOffs: ws.setOffs, drc03s: ws.drc03s, changeLog, audience, sheets, steps,
-          ...(isStaff && (!steps?.length || steps.includes('itc')) ? { itcCase: await itcCaseForPapers(client.id, financialYear, docs, workings, ws.setOffs) } : {}) };
+        const { loadPaperExtras } = await import('./export/loadExtras');
+        const [itcCase, extras] = await Promise.all([
+          // The kept ITC table; when it cannot be read the paper says so and the rest still goes out.
+          isStaff && (!steps?.length || steps.includes('itc')) ? itcCaseForPapers(client.id, financialYear, docs, workings, ws.setOffs).catch(() => null) : undefined,
+          loadPaperExtras({ client, financialYear, docs, workings, period, steps, isStaff, signoff: ws.signoffState, changeLog, setOffs: ws.setOffs, drc03s: ws.drc03s }),
+        ]);
+        if (itcCase === null) extras.itcCaseFailed = true;
+        const input: WorkingPapersInput = { docs, workings, meta, period, setOffs: ws.setOffs, drc03s: ws.drc03s, changeLog, audience, sheets, steps, extras, ...(itcCase ? { itcCase } : {}) };
         if (kind === 'excel') {
           const { exportWorkbook } = await import('@/lib/gstr9/exportWorkbook');
           file = await exportWorkbook(input);
@@ -153,12 +161,12 @@ export const ExportMenu: React.FC<{ only?: ExportKind[]; size?: 'sm' | 'default'
                 <span className="mt-0.5 text-muted-foreground">{KINDS[k].icon}</span>
                 <span className="flex flex-col">
                   <span className="text-sm">{KINDS[k].label}</span>
-                  <span className="text-[11px] text-muted-foreground">All tabs, or one tab of 1–13</span>
+                  <span className="text-[11px] text-muted-foreground">All tabs, or one tab of 0–14</span>
                 </span>
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="max-h-[70vh] w-64 overflow-y-auto">
                 <DropdownMenuItem onSelect={() => void run(k)} className="flex-col items-start gap-0">
-                  <span className="text-sm font-medium">All tabs (1–13)</span>
+                  <span className="text-sm font-medium">All tabs (0–14)</span>
                   <span className="text-[11px] text-muted-foreground">{KINDS[k].hint}</span>
                 </DropdownMenuItem>
                 {currentTab && (
