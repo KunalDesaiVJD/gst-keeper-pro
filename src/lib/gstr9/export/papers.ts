@@ -44,7 +44,7 @@ import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } fr
 import { coveredByQuarter } from '../qrmpQuarters';
 import { fmtDay, type InterestLine } from '../interest50';
 import { isPrevDrc03, rcmItcSource } from '../rcmPaid';
-import { BU_CREDIT_LABEL, BU_SCOPE_LABEL, BU_SHOWN_LABEL } from '../buReversal';
+import { BU_CREDIT_LABEL, BU_SCOPE_LABEL, BU_SHOWN_LABEL, type BuReversal } from '../buReversal';
 import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '../builderCarpet';
 import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
@@ -781,16 +781,21 @@ function buBlock(c: Ctx, p: PaperBuilder): void {
   const { w, heads } = c;
   if (!w.bu?.rows.length) return;
   p.h2('ITC REVERSED ON BU (FULL OR PARTIAL)');
+  // The project and the BU's details are not asked (Kunal, 31 Dec 2026): a column only where an earlier row has them.
+  const details = ([
+    ['PROJECT', (r) => r.project ?? ''], ['BU RECEIVED', (r) => (r.scope ? BU_SCOPE_LABEL[r.scope] : '')], ['BU DATE', (r) => r.buDate ?? ''], ['BU NUMBER / WORKING', (r) => r.reference ?? ''],
+  ] as Array<[string, (r: BuReversal) => string]>).filter(([, of]) => w.bu!.rows.some((x) => of(x.row).trim()));
+  const keys = 4 + details.length;
   const t = p.table([[
-    'GSTR-3B MONTH', 'PROJECT', 'BU RECEIVED', 'BU DATE', 'BU NUMBER / WORKING', 'SHOWN IN', 'WHOSE ITC', 'STATUS',
+    'GSTR-3B MONTH', ...details.map(([h]) => h), 'SHOWN IN', 'WHOSE ITC', 'STATUS',
     ...['REVERSED', 'THIS YEAR', 'EARLIER YEARS'].flatMap((g) => headRow(heads).map((h) => `${g} ${h}`)), 'NOTE',
-  ]], { keyCols: 8 });
+  ]], { keyCols: keys });
   w.bu.rows.forEach((x) => t.data(
-    x.row.month ? MONTH_FULL[x.row.month] : '', x.row.project ?? '', x.row.scope ? BU_SCOPE_LABEL[x.row.scope] : '', x.row.buDate ?? '', x.row.reference ?? '',
-    x.row.shownIn ? BU_SHOWN_LABEL[x.row.shownIn] : '', x.row.creditOf ? BU_CREDIT_LABEL[x.row.creditOf] : '', x.problem ?? (x.todo.length ? `Counted. Still to fill in: ${x.todo.join(', ')}` : 'Counted'),
+    x.row.month ? MONTH_FULL[x.row.month] : '', ...details.map(([, of]) => of(x.row)),
+    x.row.shownIn ? BU_SHOWN_LABEL[x.row.shownIn] : '', x.row.creditOf ? BU_CREDIT_LABEL[x.row.creditOf] : '', x.problem ?? (x.todo.length ? 'Counted as earlier years\' ITC, not chosen' : 'Counted'),
     ...srcTax(x.tax, heads, () => 'typed'), ...taxCells(x.thisYear, heads), ...taxCells(x.earlier, heads), x.row.note ?? '',
   ));
-  t.total(lbl('TOTAL COUNTED', 8), ...taxCells(w.bu.total, heads), ...taxCells(w.bu.thisYear, heads), ...taxCells(w.bu.earlier, heads));
+  t.total(lbl('TOTAL COUNTED', keys), ...taxCells(w.bu.total, heads), ...taxCells(w.bu.thisYear, heads), ...taxCells(w.bu.earlier, heads));
   p.note('Earlier years\' ITC is in no row of GSTR-9 Table 7 (GSTN FAQ on GSTR-9 / 9C, 17 Dec 2025, Q27 and Q30). This year\'s ITC is in Table 7C, or already out of Table 6 where it was netted in 4(A)(5).');
 }
 

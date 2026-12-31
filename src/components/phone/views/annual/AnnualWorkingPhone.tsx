@@ -350,7 +350,7 @@ const CarpetSplitPhone: React.FC = () => {
         <ListGroup label="ITC reversed on BU">
           {(w.bu?.rows ?? []).map((r) => (
             <ListRow key={r.id} title={`${r.row.project || 'BU reversal'}${r.row.month ? ` · ${MONTH_LABEL[r.row.month]} GSTR-3B` : ''}`}
-              sub={r.problem ?? [r.row.scope && BU_SCOPE_LABEL[r.row.scope], r.row.buDate, r.row.shownIn && BU_SHOWN_LABEL[r.row.shownIn], `earlier years ${inr(sumTax(r.earlier))}, this year ${inr(sumTax(r.thisYear))}`, r.todo.length > 0 && `still to fill in: ${r.todo.join(', ')}`].filter(Boolean).join(' · ')}
+              sub={r.problem ?? [r.row.scope && BU_SCOPE_LABEL[r.row.scope], r.row.buDate, r.row.shownIn && BU_SHOWN_LABEL[r.row.shownIn], `earlier years ${inr(sumTax(r.earlier))}, this year ${inr(sumTax(r.thisYear))}`, r.todo.length > 0 && 'earlier years taken, not chosen'].filter(Boolean).join(' · ')}
               trailing={inr(sumTax(r.tax))} />
           ))}
           {w.buHints.map((h) => <ListRow key={h.month} title={`${MONTH_LABEL[h.month]} GSTR-3B`} sub="Looks like a BU reversal: step 14 Help enters it in one press" trailing={inr(sumTax(h.tax))} />)}
