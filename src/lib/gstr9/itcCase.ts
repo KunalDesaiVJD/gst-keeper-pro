@@ -7,6 +7,7 @@
 // Without it the same table stands with the logic written here. Nothing here changes a figure or a reason. A remark to
 // be corrected is replaced, or kept with a reason, before Mark prepared (itcRemarkAnswers.ts).
 
+import { lastYearWords } from './lastYearItc';
 import { digestOf, lawById, type LawRef } from './itcLaw';
 import { hasDisposition, partDiffs, splitWords, BVP_LABEL, dispositionOf, isItcLine, itcAbove, itcSideOf } from './bvpRule';
 import type { DiffLine, Workings } from './engine';
@@ -138,7 +139,7 @@ const ROW: Record<ItcPlainKey, { logic: string; law: string[]; where?: string }>
   cgBooks: { logic: 'Reversal on capital goods sold that the ITC ledger does not carry.', law: [], where: 'Table 7H' },
   books: { logic: 'The ITC this year\'s bills support. This is what the return should have claimed.', law: ['s16_2', 'r36_4'] },
   g3b: { logic: 'Total of Table 4A of the year\'s GSTR-3Bs, as filed.', law: ['r36_4'], where: 'Table 6A' },
-  lastYear: { logic: 'Last year\'s ITC taken in this year\'s GSTR-3Bs. It is shown apart and is not this year\'s claim.', law: ['s16_4', 'g9_6a1'], where: 'Table 6A1' },
+  lastYear: { logic: 'Last year\'s ITC taken in this year\'s GSTR-3Bs. A minus is last year\'s excess ITC given back in them. It is shown apart and is not this year\'s claim.', law: ['s16_4', 'g9_6a1'], where: 'Table 6A1' },
   reversed: { logic: 'ITC given back in the year or not allowed, so it is not part of the final claim.', law: ['s17_5', 'r42'], where: 'Table 7I' },
   otherItc: { logic: 'Small other lines of Table 6, such as rounding.', law: [], where: 'Table 6' },
   claimed: { logic: 'What the return finally claims for this year.', law: ['s16_2'], where: 'Table 7J' },
@@ -255,7 +256,7 @@ export function buildItcCase(input: {
     : 'No DRC-03 is recorded on Payables for ITC.');
   if (holds(w.g9.t6A1Own)) {
     const c13 = map((h) => Number(docs.annexures.a4.c13?.[h] ?? 0));
-    fact('6a1', `Last year's ITC taken this year (Table 6A1): ${list(w.g9.t6A1Own)}. Last year's filed Table 13 entered in Annexure-4: ${list(c13) || 'not entered'}. Annexure-4 is only for last year's Table 13, never this year's.`);
+    fact('6a1', `${lastYearWords(w.g9.t6A1Own)} Last year's filed Table 13 entered in Annexure-4: ${list(c13) || 'not entered'}. Annexure-4 is only for last year's Table 13, never this year's.`);
   }
   if (w.ctx.noItcBuilder) fact('no_itc', 'This builder is on the scheme without ITC: nil ITC is expected.');
   if (w.bu && holds(w.bu.total)) {

@@ -230,7 +230,7 @@ const SUPPLEMENT: Record<string, Sup> = {
     }
     points(s, p, 'GSTR-9 Table 6H, ITC reclaimed', rowSays(w, 'duties'));
     if (nz(D.reversals) || nz(D.reclaims)) taxTable(s, p, heads, 'Suspended ITC of the year', [...(w.itc.rows.on && nz(D.totals.sr180) ? [['Reversed, other than 180 days (Table 7H)', D.totals.sr], ['Reversed, supplier unpaid for 180 days (Table 7A)', D.totals.sr180]] as Array<[string, Tax]> : []), ['Reversed', D.reversals], ['Reclaimed', D.reclaims], ['Net', D.suspendedNet]]);
-    if (nz(D.lye) || nz(D.lastYearOff)) taxTable(s, p, heads, 'Last year’s ITC', [['Taken in this year’s books / 3B (last year effect)', D.lye], ['Taken off the 3B on the year’s row', D.lastYearOff]]);
+    if (nz(D.lye) || nz(D.lastYearOff)) taxTable(s, p, heads, 'Last year’s ITC', [[heads.some((h) => D.lye[h] < -0.004) ? 'Last year effect (a minus is excess ITC given back this year)' : 'Taken in this year’s books / 3B (last year effect)', D.lye], ['Taken off the 3B on the year’s row', D.lastYearOff]]);
     if (D.carpetOn) taxTable(s, p, heads, 'Residential area (carpet) in this comparison', [['Reversal compared before last year and RCM', D.carpetGross], ['Of it on last year’s ITC', D.carpetLye], ['Of it on RCM', D.carpetRcm]]);
     carpetDetail(s, p, c);
     const why = c.just('dti.lye');
@@ -322,8 +322,9 @@ const SUPPLEMENT: Record<string, Sup> = {
     points(s, p, 'What the difference comes to', v.words);
     points(s, p, 'What is left to do', v.todo.map((x) => `${x.tone === 'stop' ? 'Before Mark prepared: ' : ''}${x.text}`));
     const T6 = w.g9.t6;
+    const minus6A1 = heads.some((h) => T6.A1[h] < -0.004);
     taxTable(s, p, heads, 'GSTR-9 Table 6: how the ITC availed is made up', ([
-      ['6A  Total ITC availed through GSTR-3B', T6.A], ['6A1  ITC of the preceding FY availed this year', T6.A1], ['6A2  Net ITC of this year', T6.A2],
+      ['6A  Total ITC availed through GSTR-3B', T6.A], [minus6A1 ? '6A1  ITC of the preceding FY availed (a minus is excess ITC given back this year)' : '6A1  ITC of the preceding FY availed this year', T6.A1], ['6A2  Net ITC of this year', T6.A2],
       ['6B  Inputs', T6.B_ip], ['6B  Capital goods', T6.B_cg], ['6B  Input services', T6.B_is],
       ['6C  RCM from unregistered, inputs', T6.C_ip], ['6C  RCM from unregistered, capital goods', T6.C_cg], ['6C  RCM from unregistered, input services', T6.C_is],
       ['6D  RCM from registered, inputs', T6.D_ip], ['6D  RCM from registered, capital goods', T6.D_cg], ['6D  RCM from registered, input services', T6.D_is],
@@ -430,7 +431,7 @@ const SUPPLEMENT: Record<string, Sup> = {
     const others = docs.annexures.a3Other as Array<{ description?: string; side?: string } & Tax>;
     if (others.length) taxTable(s, p, heads, 'Annexure-3: other payments', others.map((o) => [o.description || 'Other', tin(o), o.side === 'input' ? 'Input tax credit side' : 'Output tax side']));
     const typed13 = tin(docs.annexures.a4.c13);
-    if (nz(typed13) || nz(w.g9.t6A1Own)) taxTable(s, p, heads, 'Annexure-4 row 13 against GSTR-9 6A1', [['Previous FY’s Table 13, typed', typed13], ['GSTR-9 6A1, last year’s ITC claimed', w.g9.t6A1Own], ['Difference', less(typed13, w.g9.t6A1Own)]]);
+    if (nz(typed13) || nz(w.g9.t6A1Own)) taxTable(s, p, heads, 'Annexure-4 row 13 against GSTR-9 6A1', [['Previous FY’s Table 13, typed', typed13], [heads.some((h) => w.g9.t6A1Own[h] < -0.004) ? 'GSTR-9 6A1, last year’s ITC (a minus is given back)' : 'GSTR-9 6A1, last year’s ITC claimed', w.g9.t6A1Own], ['Difference', less(typed13, w.g9.t6A1Own)]]);
     const E = c.x.carried;
     if (E?.length) {
       p.h2('Effects of last year’s remarks on this year');

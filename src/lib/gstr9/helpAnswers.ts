@@ -87,7 +87,17 @@ function sentence(key: string, k: BvpDisposition, v: ValTax, d: DiffLine): strin
     case 't13': return `ITC of ${a} in the books was not claimed this year. It is claimed in the next year's GSTR-3B and shown in GSTR-9 Table 13.`;
     case 'lapsed': return `ITC of ${a} in the books was not claimed in the GSTR-3Bs and will not be claimed later. It is given up, so no tax is due.`;
     case 'rev3b': return `ITC of ${a} was reversed in the GSTR-3B (Table 4B) and not in the books.`;
-    case 'prev6a1': return `ITC of ${a} belongs to the previous year and was claimed in this year's GSTR-3B. It is shown in GSTR-9 Table 6A1.`;
+    case 'prev6a1': {
+      // The books over the GSTR-3B: last year's excess ITC given back by a minus in 4(A)(5), never ITC claimed (docs §80).
+      const side = (sign: 1 | -1): ValTax => { const o = zero(); (['i', 'c', 's', 'x'] as const).forEach((h) => { if (v[h] * sign > 0.004) o[h] = v[h]; }); return o; };
+      const gave = amountWords(side(1));
+      const took = amountWords(side(-1));
+      if (gave) return [
+        `Excess ITC of the previous year, ${gave}, was given back in this year's GSTR-3B by a minus in Table 4(A)(5). It is ITC reversed, shown in GSTR-9 Table 6A1 as a minus.`,
+        took ? `ITC of ${took} belongs to the previous year and was claimed in this year's GSTR-3B. It is shown in GSTR-9 Table 6A1.` : '',
+      ].filter(Boolean).join(' ');
+      return `ITC of ${a} belongs to the previous year and was claimed in this year's GSTR-3B. It is shown in GSTR-9 Table 6A1.`;
+    }
     default: return `The difference of ${a} evens out in another month of the year.`;
   }
 }

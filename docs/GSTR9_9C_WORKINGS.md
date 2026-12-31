@@ -2942,3 +2942,14 @@ the list said "reversed in GSTR-9 Table 7", so the only one that closed was "Not
 - No working was locked or verified with such a reversal when this came in, so there is no older rule to keep.
 
 Check: `node scripts/verify-gstr9-r42-books.mjs` and `node scripts/verify-gstr9-right-rows.mjs`.
+
+## 80. Last year's ITC given back is not last year's ITC claimed (31 Dec 2026)
+
+- Table 6A1 and Last Year Effect hold both sides. A plus is ITC of last year claimed in this year's GSTR-3Bs. A minus is last year's excess ITC
+  **given back** through a minus in 4(A)(5). The ITC summary, Help's ready words, the facts and rules the AI table and the remark reader get, the
+  phone and the papers named both "claimed", so a reversal could be remarked as ITC taken.
+- `lastYearItc.ts` is the one wording (`lastYearLabel`, `lastYearWords`), head by head; the reason `prev6a1` is now "Previous FY ITC claimed or
+  given back (6A1)". Words only: no figure, check or gate moved, and saved remarks stay as they are.
+- Whether the portal accepts a minus in 6A1 is not confirmed. GSTN's FAQ 30 says a preceding year's reversal is not deducted from 6A1; it does
+  not speak of one netted in 4(A)(5).
+- Run `node scripts/verify-gstr9-itc-plain.mjs`.
