@@ -1383,7 +1383,7 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   reasons, type each part's amount; "Left to place" must read nil before Save.
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
   each head), not merely a figure. Table 14 payable = tax on Table 10 less Table 11 (worked out, a minus
-  included, since 31 Dec 2026, §73); `g9.t14.paid`: paid = payable, nil where payable is a minus; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
+  included, since 31 Dec 2026, §73); `g9.t14.paid`: paid = payable, the same minus by itself where payable is one; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
   Payables. These must tie (no reason closes them). Read with the 11 Dec rule: DRC-03 stays out of GSTR-9 when
   the disposition is DRC-03; when it is Table 10, the form's Table 14 shows the tax paid for it.
   POSITION (17 Dec 2026, Kunal): a Table 10 supply is declared in the next FY's GSTR-1 (up to November) and its tax is
@@ -2820,10 +2820,14 @@ form nil. Payable was a typed cell, and the check read a minus as nil, so nobody
 
 - **Payable** of IGST, CGST, SGST and Cess = Table 10 less Table 11, per head, never typed and never floored (`src/lib/gstr9/table14.ts`); the portal greys the same cells. A
   payable typed before stays in the doc unread. Interest payable, and all of Paid, are typed. **Difference** = Payable less Paid, on the screen, the phone and paper D1.
-- **Paid where payable is a minus: nil.** POSITION: GSTN's GSTR-9 FAQ calls Table 14 "the total tax paid" and its manual says only "Enter the Payable and paid amount details"; neither
-  speaks of a minus. Nothing is paid on a credit note, so Paid is 0 and the minus stays in Difference. `g9.t14.paid` stops a Paid typed against a minus; a plus must still be paid in full.
-- **Nothing else moves**: a minus is no refund, does not reach Payables and is never set against another head. GSTR-9C 9Q takes Table 14 Paid only, so it does not change; the credit
-  note's tax shows in 9R, which reads the reason given on its Table 4 row (Table 11, §67).
+- **Paid where payable is a minus: the same minus, by itself.** POSITION, corrected the same evening (it was nil). Both returns the firm has filed with a minus in Table 14 hold it in Paid
+  as well as Payable when pulled back from the portal, and the GSTR-9C of one was accepted with 9Q reduced by it. Whether the portal fills Paid itself on saving or it was typed is not known: the
+  open form shows Paid at 0.00, and GSTN's FAQ and manual say nothing on a minus. So staff type the same minus on the portal. A return filed with Paid at 0.00 needs nothing: 9Q comes from the
+  pull. A Paid typed in the app against a minus is not read; a plus is still typed and paid in full.
+- **Why it matters.** 9Q is Table 9 payable + Table 14 paid. With Paid at nil, 9R before the pull held the whole credit note tax, a reason was written for it, and the pull of the filed GSTR-9
+  took that difference away and left the reason wrong: "differences come back after the pull". Now 9R is the same before and after.
+- **Nothing else moves**: a minus is no refund, does not reach Payables and is never set against another head. GSTR-9C 9Q takes Table 14 Paid, so the minus
+  reduces it; the credit note's tax is explained on its Table 4 row (Table 11, §67) and is not in 9R.
 - 4N vs Table 9 (§35) looks at what Table 14 shows **paid**, now that payable is always there.
 - Locked workings show it too: it is the portal's own arithmetic on figures already locked, not an edit.
 
