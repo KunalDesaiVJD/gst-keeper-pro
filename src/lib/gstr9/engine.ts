@@ -7,6 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
+import { table14 } from './table14';
 import { noItcRule, rcmClaimedIn4A, rcmWithoutItc } from './noItcBuilder';
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
@@ -2036,7 +2037,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // Tables 10 / 11, per head, as the form's instruction and the 9C utility's help say ("the amount payable as
   // declared in Table 9"; the row label alone says "paid"). Table 9 paid was taken from 24 Oct 2026; the two
   // are equal unless the payable is edited. Table 14 is in it: the portal refused a 9C without it (27 Nov 2026).
-  const t14Paid = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
+  const T14 = table14(G.t14, taxOf(t10), taxOf(t11)); // payable as the portal works it out, minus included (docs §73)
+  const t14Paid = tax(T14.igst.paid, T14.cgst.paid, T14.sgst.paid, T14.cess.paid);
   const g9For9Q = addT(tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable), t14Paid);
   const filedPaid = !g9Legacy ? (PF?.paid ? tin(PF.paid) : null)
     : FG && FG.paid ? tin(FG.paid) : FG && FG.paid9 ? addT(tin(FG.paid9), tin(FG.paid14 ?? tax())) : null;
@@ -2722,7 +2724,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       const payable9 = tax(t9.igst.payable, t9.cgst.payable, t9.sgst.payable, t9.cess.payable);
       const own = addT(taxOf(g4.N), pyTax);
       const net1011 = subT(taxOf(t10), taxOf(t11));
-      const in9 = t10TaxInTable9(subT(own, payable9), net1011, tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable), tol);
+      const in9 = t10TaxInTable9(subT(own, payable9), net1011, t14Paid, tol);
       const declared = addT(own, in9);
       const apart = maxAbs(withT(0, subT(net1011, in9))) > 0.004 ? ', less what Table 14 or the next FY\'s return carries' : '';
       push('g9.4n9', 'gstr9', `Tax in Table 4N (+ 10 − 11${pyInUse ? ' + previous FY supplies' : ''}) vs tax payable in Table 9`, withT(0, declared), withT(0, payable9), {
@@ -2751,7 +2753,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     });
   }
   // Table 14 is the differential tax on Tables 10 and 11 (12 Dec 2026): its payable is the tax on 10 less 11
-  // (never below nil), all of it paid, and what is paid stands behind a set-off in Payables (the clause-9
+  // (table14.ts; a minus when a credit note of Table 11 is the bigger one, on which nothing is to be paid,
+  // 31 Dec 2026), all of it paid, and what is paid stands behind a set-off in Payables (the clause-9
   // payable already carries the tax of a supply declared only in Table 10, as Table 9 does not hold it).
   // POSITION (17 Dec 2026, Kunal): Table 10 supplies are declared in the next FY's GSTR-1 and their tax is
   // usually paid in that year's GSTR-3B, never by DRC-03. So a GSTR-3B set-off (output side, its filed copy on
@@ -2759,17 +2762,11 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // does not: that tax is already in Table 9.
   let t14Backing: { paid: Tax; next3b: Tax } | null = null;
   if (!bvpLegacy) {
-    const t14Payable = tax(G.t14.igst.payable, G.t14.cgst.payable, G.t14.sgst.payable, G.t14.cess.payable);
-    const t14PaidG = tax(G.t14.igst.paid, G.t14.cgst.paid, G.t14.sgst.paid, G.t14.cess.paid);
-    const t14Due = maxT0(subT(taxOf(t10), taxOf(t11)));
-    if (isNonZeroT(t14Due) || isNonZeroT(t14Payable) || isNonZeroT(t14PaidG)) {
-      push('g9.t14.payable', 'gstr9', 'Table 14 payable vs tax on Table 10 less Table 11', withT(0, t14Payable), withT(0, t14Due), {
-        direction: '14 − (10 − 11)', aLabel: 'Table 14 payable', bLabel: 'Tax on 10 − 11',
-        mustTie: 'Table 14 is the differential tax on Tables 10 and 11. Type its payable as the tax in Table 10 less the tax in Table 11, per head.',
-      });
-      push('g9.t14.paid', 'gstr9', 'Table 14 paid vs payable', withT(0, t14PaidG), withT(0, t14Payable), {
-        direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable',
-        mustTie: 'Pay the whole of Table 14 (in a GSTR-3B of the next FY or by DRC-03) before filing, and type it as paid.',
+    const t14ToPay = maxT0(tax(T14.igst.payable, T14.cgst.payable, T14.sgst.payable, T14.cess.payable));
+    if (isNonZeroT(t14ToPay) || isNonZeroT(t14Paid)) {
+      push('g9.t14.paid', 'gstr9', 'Table 14 paid vs payable (tax on Table 10 less Table 11)', withT(0, t14Paid), withT(0, t14ToPay), {
+        direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable (nil where a minus)',
+        mustTie: 'Pay the whole of Table 14 payable (in a GSTR-3B of the next FY or by DRC-03) before filing, and type it as paid. Where payable is a minus, nothing is paid: leave Paid at nil.',
       });
       const fyEnd = ctx.financialYear ?? '';
       const setOffNext3b = addT(...liveSetOffs
@@ -2777,7 +2774,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
         .map((o) => o.tax));
       // Pushed once the DRC-03 lines are known: a DRC-03 set off against output lines closed as "Paid through
       // DRC-03" pays those lines, so it backs Table 14 only above their tax (18 Dec 2026 sweep).
-      t14Backing = { paid: t14PaidG, next3b: setOffNext3b };
+      t14Backing = { paid: t14Paid, next3b: setOffNext3b };
     }
   }
   // A system-computed GSTR-9 figure typed over by hand (12 Dec 2026): the books are compared with the typed
@@ -3134,7 +3131,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax, leftOut: pyLeftOut }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
       t6, t6A1Own: t6A1, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: sumMonths(byMonth((m) => filed.months[m].itc4b1)), t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
-      t14: G.t14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,
+      t14: T14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,
       t17: (G.t17 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t18: (G.t18 || []).map((r) => ({ ...r, tax: rowTax(r) })),
       t19: G.t19,

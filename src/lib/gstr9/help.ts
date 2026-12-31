@@ -448,14 +448,6 @@ function lineFixes(docs: AnnualReturnDocs, d: DiffLine): HelpFix[] {
     return [{ id: 'portal-figure', label: 'Put the portal figure back', writes: [{ doc: 'gstr9', path: ['t9Payable', h], value: null }], shows: [{ label: `Table 9 ${h.toUpperCase()} payable`, from: rs(HEADS.reduce((a, k) => a + d.a[k], 0)), to: rs(HEADS.reduce((a, k) => a + d.b[k], 0)) }] }];
   }
   if (d.key.startsWith('typed.')) { const f = portalBack(docs, d.key.slice('typed.'.length)); return f ? [f] : []; }
-  if (d.key === 'g9.t14.payable') {
-    const H = { i: 'igst', c: 'cgst', s: 'sgst', x: 'cess' } as const;
-    const off = HEADS.filter((h) => Math.abs(d.diff[h]) > 0.004);
-    return [{
-      id: 't14', label: 'Set Table 14 payable to the tax on 10 less 11', writes: off.map((h) => ({ doc: 'gstr9' as DocKey, path: ['t14', H[h], 'payable'], value: Math.round(d.b[h] * 100) / 100 })),
-      shows: off.map((h) => ({ label: `Table 14 payable, ${HEAD_NAME[h]}`, from: rs(d.a[h]), to: rs(d.b[h]) })), sure: 'Tables 10 and 11 are right.',
-    }];
-  }
   const c12 = /^gstr9c\.12([BC])$/.exec(d.key);
   if (c12) {
     return [{ id: 'follow', label: 'Follow GSTR-9 again', writes: [{ doc: 'gstr9c', path: [`t12${c12[1]}`], value: null }], shows: [{ label: `GSTR-9C 12${c12[1]}`, from: taxWords(d.a), to: taxWords(d.b) }] }];
