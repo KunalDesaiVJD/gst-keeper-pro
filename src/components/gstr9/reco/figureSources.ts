@@ -5,6 +5,7 @@
 // made here, and a calculation that does not add up says so on a line of its own instead of hiding it.
 // Pure: shared by the desktop pop-up and the phone, and checked by scripts/verify-gstr9-itc-figures.mjs.
 
+import { lastYearLabel } from '@/lib/gstr9/lastYearItc';
 import type { Workings } from '@/lib/gstr9/engine';
 import type { FigTarget } from '@/lib/gstr9/figureLinks';
 import type { ItcCase } from '@/lib/gstr9/itcCase';
@@ -211,7 +212,7 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
   if (has('g3b') || has('lastYear') || has('reversed') || has('otherItc')) {
     put('claimed', T('claimed'), valueOf('claimed'), 'What the GSTR-3Bs claimed, down to what belongs to this year. This is Table 7J of GSTR-9.', [
       { label: 'ITC claimed in GSTR-3B', sign: 1, value: claimed6A, open: 'g3b' },
-      { label: 'Less: last year’s ITC', sign: -1, value: g9.t6A1Own, open: 'lastYear' },
+      { label: lastYearLabel(g9.t6A1Own), sign: -1, value: g9.t6A1Own, open: 'lastYear' },
       { label: 'Add: earlier years’ ITC reversed at BU', sign: 1, value: valueOf('buEarlier'), open: 'buEarlier' },
       { label: 'Less: ITC reversed', sign: -1, value: g9.t7I, open: 'reversed' },
       { label: 'Other ITC', sign: 1, value: valueOf('otherItc'), open: 'otherItc' },

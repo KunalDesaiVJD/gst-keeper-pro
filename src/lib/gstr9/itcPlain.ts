@@ -2,6 +2,7 @@
 // difference, and what happens to it. It only reads the workings and the reasons already saved: no figure, check or
 // reason is made here. Shared by the desktop card and the phone.
 
+import { lastYearLabel } from './lastYearItc';
 import { booksReversalLabel } from './noItcBuilder';
 import type { DiffLine, Workings } from './engine';
 import { isItcStop } from './itcStop';
@@ -82,7 +83,7 @@ export function itcPlain(w: Workings): ItcPlain {
   const steps = holds(g9.t6A1Own) || holds(buEarlier) || holds(g9.t7I) || holds(otherItc);
   if (steps) {
     push('g3b', 'ITC claimed in GSTR-3B', g9.t6.A);
-    push('lastYear', 'Less: last year’s ITC claimed this year', g9.t6A1Own);
+    push('lastYear', lastYearLabel(g9.t6A1Own), g9.t6A1Own);
     push('buEarlier', 'Add: earlier years’ ITC reversed at BU inside 4(A)(5)', buEarlier);
     push('reversed', 'Less: ITC reversed (GSTR-9 Table 7)', g9.t7I);
     push('otherItc', 'Other ITC (transition credit, rounding)', otherItc);

@@ -1,4 +1,5 @@
 import { booksReversalLabel } from '@/lib/gstr9/noItcBuilder';
+import { lastYearLabel } from '@/lib/gstr9/lastYearItc';
 import { rcmItcSource } from '@/lib/gstr9/rcmPaid';
 import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
@@ -233,7 +234,7 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
     { key: 'total6O', code: '6O', label: 'Total ITC (GSTR-9 6O)', value: I.total, total: true },
     { key: 'asPer3B', code: '6A2', label: 'ITC of the year as per GSTR-3B (6A less 6A1)', value: I.asPer3B, note: src6A },
     { key: '6A', code: '6A', indent: true, label: <span className="text-muted-foreground">ITC availed through GSTR-3B</span>, value: g9.t6.A, link: link6A },
-    { key: '6A1', code: '6A1', indent: true, label: <span className="text-muted-foreground">Less: last year’s ITC claimed this year{maxAbs(subT(g9.t6A1Own, g9.t6.A1)) > 0.005 ? ', less earlier years’ ITC reversed at BU inside 4(A)(5)' : ''}</span>, value: g9.t6.A1, link: (h) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) },
+    { key: '6A1', code: '6A1', indent: true, label: <span className="text-muted-foreground">{lastYearLabel(g9.t6A1Own)}{maxAbs(subT(g9.t6A1Own, g9.t6.A1)) > 0.005 ? ', less earlier years’ ITC reversed at BU inside 4(A)(5)' : ''}</span>, value: g9.t6.A1, link: (h) => (docs.gstr9.t6A1 != null ? itc6A1(h) : dutiesLye(h)) },
     { key: '6J', code: '6J', label: 'Difference (should be nil)', value: g9.t6.J, diffKey: hasLine('itc.6J') ? 'itc.6J' : undefined, signed: true },
 
     { key: 'h7', heading: true, code: '7', label: 'ITC reversed (GSTR-9 Table 7)' },

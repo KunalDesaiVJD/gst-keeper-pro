@@ -110,5 +110,17 @@ const addsUp = (w, p) => ['i', 'c', 's', 'x'].every((h) => {
   ({ w, p } = run2());
   is('builder: 1,000 over-claimed is 400 after the reversal, paid back, and Payables agrees', [row(p, 'more'), row(p, 'drc03'), p.payablesGap], [T(0, 400), T(0, 400), null]);
 }
+{
+  // Last year's excess ITC given back by a minus in 4(A)(5) (docs §79): never worded as ITC claimed.
+  const d = make();
+  const minus = (n) => { d.portal.months.apr.itc4aTotal = { ...BOOKS, i: 1000000 + n }; d.portal.months.apr.itcExclRcm = { ...BOOKS, i: 1000000 + n }; };
+  minus(-50000);
+  d.duties_input.lastYearEffect = T(-50000, 0);
+  const { p } = run(d);
+  is('a minus in 6A1 reads as given back', p.figures.find((r) => r.key === 'lastYear')?.label, 'Add: last year’s excess ITC given back this year');
+  const L = await load('src/lib/gstr9/lastYearItc.ts');
+  is('a plus still reads as claimed', L.lastYearLabel(T(0, 100)), 'Less: last year’s ITC claimed this year');
+  is('both sides are told apart', L.lastYearWords(T(-50000, 100)), "Last year's ITC claimed in this year's GSTR-3Bs (Table 6A1): CGST 100.00, SGST 100.00. Last year's excess ITC given back in this year's GSTR-3Bs, netted as a minus in 4(A)(5) (Table 6A1 as a minus): IGST 50,000.00. This is ITC reversed, not ITC claimed.");
+}
 console.log(failed ? `\n${failed} FAILED` : '\nAll checks passed.');
 process.exit(failed ? 1 : 0);
