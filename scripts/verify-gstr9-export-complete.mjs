@@ -104,6 +104,9 @@ const fill = (o, at) => {
   });
 };
 Object.keys(d).filter((k) => k !== 'justifications').forEach((k) => fill(d[k], k));
+// Table 10 above Table 11, so that Table 14 Paid is a typed figure (against a minus it is worked out, docs §73).
+[d.gstr9.t10, d.gstr9.t11] = [d.gstr9.t11, d.gstr9.t10];
+marks.forEach((m) => { m[0] = m[0].replace(/^gstr9\.t1([01])\./, (_, x) => `gstr9.t1${1 - x}.`); });
 d.sales.partA[0].f = { taxable: '500+617.13' };
 d.gstr9.f = { 't13.i': '900+100' };
 d.portal.system = { 'gstr9.t8A.i': 4321.09 };

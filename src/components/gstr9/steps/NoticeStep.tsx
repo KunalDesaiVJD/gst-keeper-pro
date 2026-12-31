@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { table14 } from '@/lib/gstr9/table14';
 import { gstr9PortalPresent, tin, totalTax } from '@/lib/gstr9/engine';
 import { loadPreviousYear } from '@/lib/gstr9/store';
 import { FY_MONTHS, type NoticeDoc, type Tax, type TaxIn } from '@/lib/gstr9/types';
@@ -136,7 +137,8 @@ const NoticeStep: React.FC = () => {
         toast.info(`FY ${pfy} hasn't been worked in the app — type row 10 from last year's filed GSTR-9 (Table 14, paid).`);
         return;
       }
-      const t14 = prev.docs.gstr9.t14;
+      const g9 = prev.docs.gstr9;
+      const t14 = table14(g9.t14, tin(g9.t10), tin(g9.t11)); // a minus Paid is worked out, not stored
       const next: TaxIn = { i: t14.igst.paid, c: t14.cgst.paid, s: t14.sgst.paid, x: t14.cess.paid };
       if (hasAmount(tin(N.prevYearT14))) {
         const ok = await confirm({

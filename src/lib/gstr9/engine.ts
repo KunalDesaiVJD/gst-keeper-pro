@@ -2775,7 +2775,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     });
   }
   // Table 14 is the differential tax on Tables 10 and 11 (12 Dec 2026): its payable is the tax on 10 less 11
-  // (table14.ts; a minus when a credit note of Table 11 is the bigger one, on which nothing is to be paid,
+  // (table14.ts; a minus when a credit note of Table 11 is the bigger one, whose Paid is the same minus by itself,
   // 31 Dec 2026), all of it paid, and what is paid stands behind a set-off in Payables (the clause-9
   // payable already carries the tax of a supply declared only in Table 10, as Table 9 does not hold it).
   // POSITION (17 Dec 2026, Kunal): Table 10 supplies are declared in the next FY's GSTR-1 and their tax is
@@ -2784,11 +2784,11 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // does not: that tax is already in Table 9.
   let t14Backing: { paid: Tax; next3b: Tax } | null = null;
   if (!bvpLegacy) {
-    const t14ToPay = maxT0(tax(T14.igst.payable, T14.cgst.payable, T14.sgst.payable, T14.cess.payable));
+    const t14ToPay = tax(T14.igst.payable, T14.cgst.payable, T14.sgst.payable, T14.cess.payable);
     if (isNonZeroT(t14ToPay) || isNonZeroT(t14Paid)) {
       push('g9.t14.paid', 'gstr9', 'Table 14 paid vs payable (tax on Table 10 less Table 11)', withT(0, t14Paid), withT(0, t14ToPay), {
-        direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable (nil where a minus)',
-        mustTie: 'Pay the whole of Table 14 payable (in a GSTR-3B of the next FY or by DRC-03) before filing, and type it as paid. Where payable is a minus, nothing is paid: leave Paid at nil.',
+        direction: 'Paid − Payable', aLabel: 'Table 14 paid', bLabel: 'Table 14 payable',
+        mustTie: 'Pay the whole of Table 14 payable (in a GSTR-3B of the next FY or by DRC-03) before filing, and type it as paid. Where payable is a minus, Paid is the same minus by itself.',
       });
       const fyEnd = ctx.financialYear ?? '';
       const setOffNext3b = addT(...liveSetOffs
