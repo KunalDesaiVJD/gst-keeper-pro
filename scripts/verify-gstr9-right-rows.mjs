@@ -89,6 +89,15 @@ w = run(rcm, { rowSrc: SRC({ rcm2b: T(300, 8000) }) });
 eq('GSTR-2B above 3.1(d)', w.itc.rows.unpaidRcm.c, 7000);
 yes('a working locked before says nothing', !R.rowMessages(run(rcm, { ...legacy, rowSrc: SRC({ rcm2b: T(300, 8000) }) }).itc.rows).length);
 
+console.log('6C: RCM paid, ITC never claimed');
+const never = (claim) => (d) => { rcm(d); for (const k of Object.keys(d.portal.months)) d.portal.months[k] = { ...d.portal.months[k], itc4aTotal: T(), itc4a5: T(), itcExclRcm: T() }; Object.assign(d.portal.months.may, { itc4aTotal: T(claim, claim), itcExclRcm: T(claim, claim), rcm: { t: 40000, i: 5000, c: 1000, s: 1000, x: 0 } }); d.portal.gstr9.t6A = T(claim, claim); d.purchases.rows = [{ id: 'p', ledger: 'P', section: 'purchase', supplyType: 'inter', rate: 18, head: null, taxable: 1, igst: 100, cgst: 100, sgst: 100, cess: 0 }]; };
+w = run(never(100), { rowSrc: SRC() }); old = run(never(100), { ...legacy, rowSrc: SRC() });
+eq('6B was below nil', old.g9.t6.B_is.i, -5000); eq('6C nil', w.g9.t6.C_is.i, 0); eq('6B nil, not a minus', w.g9.t6.B_is.i, 0); eq('CGST too', w.g9.t6.C_is.c, 0);
+eq('6O the same', w.g9.t6.O.i, old.g9.t6.O.i); eq('7J the same', w.g9.t7J.i, old.g9.t7J.i); eq('8B is what was claimed', w.g9.t8.B.i, 100);
+yes('said on RCM', R.rowMessages(w.itc.rows).some((m) => m.id === 'rows.6Cnever'));
+eq('claimed in 4(A)(3): stays', run(never(100), { rowSrc: SRC({ may: { rcm: T(5000, 1000) } }) }).g9.t6.C_is.i, 5000);
+eq('may sit in 4(A)(5): stays', run(never(5050), { rowSrc: SRC() }).g9.t6.C_is.i, 5000);
+
 console.log('6H: an earlier year\'s reversal');
 const m = (rv, rc, rc180 = 0) => ({ rev: T(rv), reclaim: T(rc), reclaim180: T(rc180) });
 eq('reclaim before any reversal', R.reclaimedOfEarlierYears([m(0, 500), m(900, 0)]).i, 500);

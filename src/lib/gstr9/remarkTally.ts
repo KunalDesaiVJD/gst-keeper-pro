@@ -141,6 +141,7 @@ export function figuresIn(remark: string): RemarkFigure[] {
   const src = remark.replace(/\(FY \d{4}-\d{2} remark on [\s\S]*?\)\./g, blank);
   const text = maskReferences(src);
   const out: RemarkFigure[] = [];
+  const ends: number[] = [];
   const re = /(₹|\brs\b\.?|\binr\b)?\s*\.?\s*([-−]\s?)?(₹|\brs\b\.?\s*)?(\d{1,3}(?:,\d{2,3})*,\d{3}(?!\d)|\d+)(\.\d+)?/gi;
   let prevEnd = 0;
   let usedTagEnd = 0;
@@ -197,7 +198,20 @@ export function figuresIn(remark: string): RemarkFigure[] {
     })();
     const aside = interest || (openParen && /\b(?:actual|instead|wrongly|but)\b/i.test(text.slice(text.lastIndexOf('(', digitsAt), (text.indexOf(')', end) + 1) || end)));
     out.push({ amount: n, sign, signed: minus || inBrackets || !!said, tag, ...(valueHead ? { valueHead } : {}), total, strong: strong || (!!tag && tag !== 't'), aside, slack });
+    ends.push(end);
     prevEnd = end;
+  }
+  // "Total ITC was 66,08,809. Out of the above, 50,46,935 was reversed": the first is the whole the second is part of.
+  for (const m of text.matchAll(/\b(?:out\s+of|from)\s+(?:the\s+)?(?:above|this|these|that|which|it|said)\b|\bof\s+(?:the\s+above|which)\b/gi)) {
+    const at = m.index ?? 0;
+    const stops = [...text.slice(0, at).matchAll(/[.;]\s+(?=[A-Z₹])|\n+/g)].map((x) => x.index! + x[0].length);
+    const own = stops[stops.length - 1] ?? 0;
+    // At the head of its sentence it speaks of the sentence before; inside one, of what that sentence said so far.
+    const from = text.slice(own, at).trim().length > 3 ? own : stops[stops.length - 2] ?? 0;
+    const next = /[.;]\s+(?=[A-Z₹])|\n/.exec(text.slice(at));
+    const until = next ? at + next.index : text.length;
+    if (!ends.some((e) => e > at && e <= until + 1)) continue;
+    ends.forEach((e, i) => { if (e > from && e <= at) out[i].total = true; });
   }
   return out;
 }

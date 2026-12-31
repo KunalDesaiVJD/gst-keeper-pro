@@ -74,7 +74,7 @@ import { buHints, readBuReversals, reasonBu, type BuHint, type BuMonth, type BuY
 import { t8bSixBOnlyForm } from './t8bRule';
 import { t13Import, t13ImportProblem, T13_IMPORT_KEY, t8CFrom, type T13Import } from './table8Imports';
 import { fillTable8Lapsed, type T8Lapsed } from './table8Lapsed';
-import { importRows, reclaimedOfEarlierYears, splitReversals, type RowsCheck } from './rightRows';
+import { importRows, rcmNotClaimed, reclaimedOfEarlierYears, splitReversals, type RowsCheck } from './rightRows';
 import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
@@ -1352,7 +1352,18 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const E_cg = mapHeads((h) => (goodsLeft[h] < 0 ? num(importCapitalGoods[h]) : Math.min(num(importCapitalGoods[h]), goodsLeft[h])));
   const servicesFromC = mapHeads((h) => Math.min(rowMoves.servicesIn[h], Math.max(rcmCols.C.is[h], 0)));
   // 9-INPUT D10 = D16 − D9 − D12 − D13 − D11 − D14: input services is the balancing figure, so 6O ties to 6A2.
-  const inputServicesTax = subT(t6A2, taxOf(inputs), taxOf(capitalGoods), rcmItc, goodsLeft, reclaims, isd);
+  const balancing = subT(t6A2, taxOf(inputs), taxOf(capitalGoods), rcmItc, goodsLeft, reclaims, isd);
+  // RCM paid whose ITC no GSTR-3B claimed is in no row of Table 6: it would push 6B below nil (§78).
+  const rcmNever = rowsOn && !noItc
+    ? rcmNotClaimed({ src: ctx.rowSrc, claimed: (m) => P.months[m].itc4aTotal, rcm: addT(rcmCols.C.is, rcmCols.D.is, rcmCols.C.ip, rcmCols.D.ip, rcmCols.C.cg, rcmCols.D.cg, taxOf(byItcTable['6F'])), availed: t6A2, balancing, tolerance: tol })
+    : tax();
+  let leftOut = rcmNever;
+  ([['C', 'is'], ['D', 'is'], ['C', 'ip'], ['D', 'ip'], ['C', 'cg'], ['D', 'cg']] as const).forEach(([k, col]) => {
+    const off = mapHeads((h) => Math.min(leftOut[h], Math.max(rcmCols[k][col][h], 0)));
+    rcmCols[k][col] = subT(rcmCols[k][col], off);
+    leftOut = subT(leftOut, off);
+  });
+  const inputServicesTax = addT(balancing, subT(rcmNever, leftOut));
   const inputServices = withT(inputServicesTaxable, inputServicesTax);
 
   const t6: Workings['g9']['t6'] = {
@@ -1373,7 +1384,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       return gap > tol ? gap : 0;
     }) : tax();
   const rowsCheck: RowsCheck = {
-    ...rowMoves, on: rowsOn, rule37: rev7A, registeredRcm,
+    ...rowMoves, on: rowsOn, rule37: rev7A, registeredRcm, rcmNever,
     unpaidRcm: rowsOn && ctx.rowSrc?.rcm2b ? mapT(subT(ctx.rowSrc.rcm2b, taxOf(rcmPartA)), (v) => (v > tol ? v : 0)) : tax(),
     earlierReclaim: rowsOn ? mapT(reclaimedOfEarlierYears(FY_MONTHS.map((m) => ({
       rev: addT(dtiMonths[m].sr, dtiMonths[m].sr180), reclaim: dtiMonths[m].rc, reclaim180: dtiMonths[m].rc180,
