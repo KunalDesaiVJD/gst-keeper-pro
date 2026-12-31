@@ -28,6 +28,7 @@ import WriteOffCard from '../reco/WriteOffCard';
 import ItcAnswerCard from '../reco/ItcAnswerCard';
 import ItcPlainCard from '../reco/ItcPlainCard';
 import { useFullItcWorking } from '../reco/useFullItcWorking';
+import { T13ImportNotice, T13ImportPart } from '../reco/T13ImportPart';
 import { isItcStop } from '@/lib/gstr9/itcStop';
 import { itcPlain } from '@/lib/gstr9/itcPlain';
 import { FigLink, type FigTarget } from '../figure/FigLink';
@@ -237,8 +238,9 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
 
     { key: 'h7', heading: true, code: '7', label: 'ITC reversed (GSTR-9 Table 7)' },
     { key: 'rev', code: '7H1', label: 'Suspended ITC reversed (Duties & Taxes)', value: I.reversal7H1, link: (h) => (h === 't' ? undefined : dutiesSuspended('rev', h)) },
+    ...(maxAbs(I.rows.rule37) > 0.004 ? [{ key: 'rev180', code: '7A', label: 'Reversed, supplier unpaid for 180 days (Duties & Taxes)', value: I.rows.rule37, link: (h: MatrixHead) => (h === 't' ? undefined : dutiesSuspended('rev180', h)) }] : []),
     { key: 's175', code: '7E', label: 'Blocked ITC, section 17(5)', value: I.s17_5, note: s175Src, link: (h) => itcT7('s17_5', h) },
-    { key: 'otherRev', code: '7A–7H', label: 'Other reversals (Table 7 entries)', value: I.otherReversals, link: () => itcTable7Tab },
+    { key: 'otherRev', code: '7A–7H', label: 'Other reversals (Table 7 entries)', value: subT(I.otherReversals, I.rows.rule37), link: () => itcTable7Tab },
     ...(totalTax(workings.cg.reversal) > 0.005
       ? [{ key: 'cg186', code: '7H', indent: true, label: <span className="text-muted-foreground">of which: reversal u/s 18(6), capital goods sold (Annexure-5)</span>, value: workings.cg.reversal, link: () => salesCgSold }]
       : []),
@@ -459,6 +461,11 @@ const Table7Card: React.FC = () => {
               <SmallBadge>From Duties &amp; Taxes</SmallBadge>
             </FigLink>
           )}
+          {r.id === 'r37' && maxAbs(workings.itc.rows.rule37) > 0.004 && (
+            <FigLink to={rowOnly(dutiesSuspended('rev180', 'c'))}>
+              <SmallBadge title="Reversed, supplier unpaid for 180 days, from Duties & Taxes. It adds to the figure typed here.">+ Duties &amp; Taxes {fmtMoney(totalTax(workings.itc.rows.rule37))}</SmallBadge>
+            </FigLink>
+          )}
           {r.kind === 'cg186' && (
             <FigLink to={salesCgSold}>
               <SmallBadge title="s.18(6) shortfall on capital goods sold — change it on Sales › Capital goods sold">Capital goods sold</SmallBadge>
@@ -565,7 +572,9 @@ const Table7Card: React.FC = () => {
       }
     >
       <Note tone="position">
-        Suspended-ITC reversals (including the 180-day reversals) are reported as 7H1 “other reversal” rather than 7A (Rule 37), as the sheet does. Put a reversal in 7A only if it is not already in the Duties &amp; Taxes suspended columns, or it will be counted twice.
+        {workings.itc.rows.on
+          ? <>The 180-day column of Duties &amp; Taxes goes to 7A by itself, the other suspended ITC to 7H1.</>
+          : <>This GSTR-9 is filed: the 180-day reversals stay in 7H1 as filed.</>} Type a reversal in 7A only if it is not already in the Duties &amp; Taxes suspended columns, or it will be counted twice.
       </Note>
       <SheetGrid<T7Row> label="GSTR-9 Table 7A to 7H1" rows={rows} columns={columns} getRowId={(r) => r.id} readOnly={readOnly} onRowsChange={onRowsChange} />
       <div className="space-y-1.5">
@@ -679,7 +688,7 @@ const NextYearCard: React.FC = () => {
       }
     >
       <Note tone="position">
-        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, and answered Yes (it is the ITC not claimed this year) or No, with a remark. 8C is Table 13 unless typed on the GSTR-9 step (to leave out imports and RCM); the sheet took Table 13 − Table 12.
+        Table 12 is only the ITC of this FY that the next FY’s GSTR-3B actually reversed (Table 4B, by the s.16(4) cut-off), so it is typed from those returns. ITC claimed above the books (7J − books) is not a Table 12 figure by itself: what was not reversed in the next FY’s GSTR-3B is paid by DRC-03 with interest (Annexure-3 row 3, then Table 7H once paid), or is a books error to correct. Table 13 is typed too, and answered Yes (it is the ITC not claimed this year) or No, with a remark. Table 13 holds import of goods too, but 8C never does: 8C is Table 13 less the import part below, which goes to 8G and 8H1. The sheet took Table 13 − Table 12.
       </Note>
       <SheetGrid<NextYearRow>
         label="GSTR-9 Tables 12 and 13"
@@ -694,10 +703,10 @@ const NextYearCard: React.FC = () => {
             key: '8C',
             label: '8C',
             tone: 'total',
-            // 8C typed on the GSTR-9 step opens it there; otherwise it is Table 13 just above.
+            // 8C typed on the GSTR-9 step opens it there; otherwise it is Table 13 just above, less import of goods (8H1).
             cells:
               docs.gstr9.t8C == null
-                ? { label: 'ITC availed next year (Table 13)', i: workings.g9.t8.C.i, c: workings.g9.t8.C.c, s: workings.g9.t8.C.s, x: workings.g9.t8.C.x }
+                ? { label: 'ITC availed next year (Table 13 less import of goods)', i: workings.g9.t8.C.i, c: workings.g9.t8.C.c, s: workings.g9.t8.C.s, x: workings.g9.t8.C.x }
                 : {
                     label: 'ITC availed next year (typed on GSTR-9)',
                     ...Object.fromEntries((['i', 'c', 's', 'x'] as const).map((h) => [h, <FigLink key={h} to={gstr9Row('8', '8C', h)}>{fmtMoney(workings.g9.t8.C[h])}</FigLink>])),
@@ -729,6 +738,7 @@ const ItcRecoStep: React.FC = () => {
     <div className="space-y-3">
       <OpenDifferences step="itc" />
       <BridgeHints tab="itc" />
+      <T13ImportNotice />
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList label="ITC reco" value={tab}>
           <StepTab value="working" title="Tables 6 and 7 tied to 6A2 and the books; 6A1 and the typed Table 6 rows (6G, 6K, 6L, 6M)">
@@ -775,6 +785,7 @@ const ItcRecoStep: React.FC = () => {
         <TabsContent value="next" className="mt-0 space-y-3">
           <ItcAnswerCard />
           <NextYearCard />
+          <T13ImportPart />
           <Table8Entries />
         </TabsContent>
         {!workings.ctx.no9c && (

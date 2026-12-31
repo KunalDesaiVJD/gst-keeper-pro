@@ -115,14 +115,14 @@ export const dutiesLye = (head: Head): FigTarget => ({
   label: 'Duties & Taxes › Last year effect',
 });
 
-/** 6H (reclaimed) and 7H1 (reversed): the suspended-ITC totals. */
-export const dutiesSuspended = (row: 'rev' | 'rec', head: Head): FigTarget => ({
+/** 6H (reclaimed), 7H1 (reversed) and 7A (180 days): the suspended-ITC totals. */
+export const dutiesSuspended = (row: 'rev' | 'rev180' | 'rec', head: Head): FigTarget => ({
   step: 'duties',
   tab: { dutiestab: 'input' },
   table: 'Suspended ITC totals',
   row,
   col: head,
-  label: `Duties & Taxes › Suspended ITC ${row === 'rev' ? 'reversed' : 'reclaimed'}`,
+  label: `Duties & Taxes › Suspended ITC ${row === 'rec' ? 'reclaimed' : row === 'rev' ? 'reversed' : 'reversed, 180 days'}`,
 });
 
 // --- ITC reco (steps/ItcRecoStep.tsx) ------------------------------------------
@@ -147,7 +147,7 @@ export const itc6A1 = (head: Head): FigTarget => ({
   label: 'ITC reco › 6A1',
 });
 
-/** 8C while not typed here: Table 13 (the 8C line under Tables 12 and 13). */
+/** 8C while not typed here: Table 13 less import of goods (the 8C line under Tables 12 and 13). */
 export const itc8C = (head: Head): FigTarget => ({
   step: 'itc',
   tab: { itctab: 'next' },

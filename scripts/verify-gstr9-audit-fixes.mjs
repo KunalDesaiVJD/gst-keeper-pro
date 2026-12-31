@@ -65,18 +65,18 @@ const out = (w, key) => w.outward.rows.find((r) => r.key === key).books;
   eq('7E as filed', w.g9.t7EAsFiled.i, 1000);
 }
 
-// 6E capital goods, 8G = 8H + 8H1.
+// 6E capital goods, 8G = 8H + 8H1. The ledgers hold the whole year's imports, so the 50 claimed next year is 8H1, not 6E (§77).
 {
   const d = D.emptyDocs();
   const row = (id, section) => ({ id, section, ledger: id, supplyType: 'inter', rate: 18, taxable: 1000, igst: 180, cgst: 0, sgst: null, cess: 0, head: 'imported_goods' });
   d.purchases.rows.push(row('goods', 'purchase'), row('machine', 'capital_goods'));
   d.gstr9.t8H1 = { i: 50, c: 0, s: null, x: 0 };
   const w = E.computeWorkings(d, ctx);
-  eq('6E inputs IGST', w.g9.t6.E_ip.i, 180);
+  eq('6E inputs IGST', w.g9.t6.E_ip.i, 130);
   eq('6E capital goods IGST', w.g9.t6.E_cg.i, 180);
   eq('6B capital goods IGST', w.g9.t6.B_cg.i, 0);
-  eq('8H IGST', w.g9.t8.H.i, 360);
-  eq('8G IGST', w.g9.t8.G.i, 410);
+  eq('8H IGST', w.g9.t8.H.i, 310);
+  eq('8G IGST', w.g9.t8.G.i, 360);
   eq('8I IGST', w.g9.t8.I.i, 0);
   eq('8K IGST', w.g9.t8.K.i, 0);
 }

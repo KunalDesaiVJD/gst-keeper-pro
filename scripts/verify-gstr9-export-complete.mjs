@@ -58,6 +58,7 @@ d.rcm.categories = [{ id: 'r1', name: '', rate: 5, supplyType: 'intra', itcTable
 M.forEach((m) => { d.portal.months[m].turnover = { taxable: 0, zero: 0, nilExempt: 0, nonGst: 0 }; d.portal.months[m].itc4dReclaim = T(); d.portal.monthMeta[m] = { source: 'extension', fetchedAt: AT, arn: `ARN-${m}`, filedDate: '2026-05-20', status: 'Filed' }; });
 d.portal.gstr9Meta = { source: 'extension', fetchedAt: AT, arn: null, filedDate: null, status: null };
 const g = d.gstr9;
+g.t8NoImport = { i: 0, x: 0 };
 Object.assign(g, { t6A1: T(), t6G: T(), t8C: T(), t8G: T(), t12: T() });
 g.t7.s17_5 = T();
 g.t7.otherExtra = [{ id: 'x1', description: '', i: 0, c: 0, s: 0, x: 0 }];

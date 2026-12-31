@@ -27,6 +27,7 @@ import { isItcStop, itcStopLegacyFor } from '@/lib/gstr9/itcStop';
 import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { c9Itc12LegacyFor, c9KnownLegacyFor } from '@/lib/gstr9/c9Itc12';
+import { t8ImportLegacyFor } from '@/lib/gstr9/table8Imports';
 import { t8LapsedLegacyFor } from '@/lib/gstr9/table8Lapsed';
 import { rowsAsFiled, type RowSources } from '@/lib/gstr9/rightRows';
 import { loadRowSources } from '@/lib/gstr9/rightRowsLoad';
@@ -399,6 +400,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const t8LapsedLegacy = t8LapsedLegacyFor(period);
   // The right row for 180-day reversals and imports (§77); a filed return keeps the rows it was filed with.
   const rowsLegacy = rowsAsFiled(period, rowSrc);
+  const t8ImportLegacy = t8ImportLegacyFor(period);
   // ITC on RCM goes with the payment (25 Dec 2026); a working verified or locked before keeps the whole books RCM.
   const rcmPaidLegacy = rcmPaidLegacyFor(period);
   // That ITC is the RCM as per portal, 3.1(d) (28 Dec 2026); a working verified or locked before keeps the books' less unpaid.
@@ -408,8 +410,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const reasonSideLegacy = reasonSideLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, t8ImportLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -1203,7 +1205,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
    * the working is read only, a source is not read yet, a save is pending, or another user's newer sheet is not
    * loaded here. The old wording stays in the revision history under its own action. True when something was taken off.
    */
-  const inputsReady = !loading && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates
+  const inputsReady = !loading && !!schemes && !!inputsRead.setOffs && !!inputsRead.capitalGoods && !!inputsRead.filedG9 && !!inputsRead.gstr3bStates && !!rowSrc
     && (!isBuilder || !!inputsRead.reversals) && (!partialItcBuilder || !!inputsRead.carpet);
   const solvedReady = inputsReady && !readOnly;
   const planNow = useCallback(() => {

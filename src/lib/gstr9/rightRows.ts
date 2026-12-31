@@ -110,6 +110,35 @@ export interface RowsCheck extends ImportRows {
   earlierReclaim: Tax;
   /** RCM on registered suppliers' bills (GSTR-2B) that 6D does not hold. */
   registeredRcm: Tax;
+  /** Reverse charge the GSTR-2Bs show above all the RCM paid in 3.1(d) of the year's GSTR-3Bs. */
+  unpaidRcm: Tax;
+}
+
+const inr = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const words = (t: Tax) => ([['i', 'IGST'], ['c', 'CGST'], ['s', 'SGST'], ['x', 'Cess']] as const)
+  .filter(([h]) => Math.abs(t[h]) > 0.004).map(([h, l]) => `${l} ${inr(t[h])}`).join(', ');
+
+export interface RowMessage { id: string; step: 'duties' | 'purchases' | 'rcm' | 'itc'; level: 'todo' | 'info'; short: string; text: string }
+/** What the rows say on their steps, on the phone, in Help and in the papers: one wording for all. */
+export function rowMessages(c: RowsCheck): RowMessage[] {
+  if (!c.on) return [];
+  const out: RowMessage[] = [];
+  const say = (t: Tax, m: (w: string) => RowMessage) => { if (some(t)) out.push(m(words(t))); };
+  say(c.unpaidRcm, (w) => ({ id: 'rows.unpaid', step: 'rcm', level: 'todo', short: 'RCM in GSTR-2B not paid',
+    text: `GSTR-2B shows reverse charge on registered suppliers' bills above what the year's GSTR-3Bs paid in 3.1(d): ${w}. Check whether the tax was due. If it was, it is payable with interest.` }));
+  say(c.registeredRcm, (w) => ({ id: 'rows.6D', step: 'rcm', level: 'todo', short: 'RCM of registered suppliers is not in 6D',
+    text: `${w} is reverse charge on registered suppliers' bills by GSTR-2B, but sits in 6C, which is for unregistered suppliers. Set those expenses to 6D under Expenses.` }));
+  say(c.servicesIn, (w) => ({ id: 'rows.6F', step: 'rcm', level: 'info', short: 'Import of services is in 6F',
+    text: `The year's GSTR-3Bs claimed ${w} as import of services in 4(A)(2) that no expense is set to. It is taken out of 6C and shown in 6F. Setting the expense to 6F gives the same figure.` }));
+  say(c.earlierReclaim, (w) => ({ id: 'rows.6H', step: 'duties', level: 'todo', short: 'Reclaim of an earlier year',
+    text: `${w} was reclaimed before this year's books had reversed that much, so it is an earlier year's reversal. It belongs in 6A1, not 6H: move it to Last year effect. Only a Rule 37 / 37A reversal stays in 6H: then enter it in the 180 days columns.` }));
+  say(c.goodsUntagged, (w) => ({ id: 'rows.6Eless', step: 'purchases', level: 'todo', short: 'Import of goods is short in 6E',
+    text: `The year's GSTR-3Bs claimed ${w} more as import of goods in 4(A)(1) than the ledgers tagged Imported goods hold. Tag the import ledger, or it stays in 6B and 8H is short.` }));
+  say(c.goodsOut, (w) => ({ id: 'rows.6Emore', step: 'purchases', level: 'info', short: 'Part of the import ledgers is not in 6E',
+    text: c.complete
+      ? `${w} on ledgers tagged Imported goods was not claimed as import of goods in 4(A)(1) of the year's GSTR-3Bs. 6E holds only what was claimed there; the rest is not import ITC of this year.`
+      : `${w} is import ITC claimed next year (8H1), so it is not in 6E.` }));
+  return out;
 }
 
 /** The nature a no-tax ledger's own name gives away; Non-GST otherwise, as before. */
@@ -119,6 +148,7 @@ export function natureFromName(ledger: string): NonTaxNature | null {
   if (/\bsez\b/.test(s)) return 'sez_wo';
   return /\bexports?\b|\blut\b/.test(s) ? 'export_wo' : null;
 }
+export const MISNAMED_WHY = 'By its name this is an export or SEZ supply without tax, Table 5A or 5B. Non-GST puts it in 5F.';
 /** Part B ledgers under Non-GST whose name says export or SEZ. */
 export const misnamedNonGst = (sales: AnnualReturnDocs['sales']): Array<{ id: string; ledger: string; amount: number; to: NonTaxNature }> =>
   sales.partB.flatMap((r) => {

@@ -28,6 +28,7 @@ import {
 import { rule42Final7C, rule43Year7D } from '../figure/targetsReco';
 import { useVariance } from './useVariance';
 import { t8bLabel } from '@/lib/gstr9/t8bRule';
+import { T13ImportNotice } from '../reco/T13ImportPart';
 import { lastYearNotIn6A1, lastYearNotIn6A1Text, t8LapsedNote, t8RowTyped } from '@/lib/gstr9/table8Lapsed';
 import { StepNotice } from '../notices/StepNotices';
 
@@ -119,7 +120,7 @@ export const Table6: React.FC = () => {
     { key: '6E', code: '6E', label: 'Import of goods (including supplies from SEZ)', heading: true },
     { key: '6E_ip', label: 'Inputs', indent: true, value: t6.E_ip, link: (h) => itcWorking('imp', h), note: <RowSrc step="purchases" src={<Src kind="books" title="PL-INPUT purchase and expense ledgers tagged D · Imported goods (GSTR 9-INPUT row 11)" />} /> },
     { key: '6E_cg', label: 'Capital goods', indent: true, value: t6.E_cg, link: (h) => itcWorking('imp', h), note: <RowSrc step="purchases" src={<Src kind="books" title="PL-INPUT capital-goods ledgers tagged D · Imported goods" />} /> },
-    { key: '6F', code: '6F', label: 'Import of services (excluding inward supplies from SEZs)', value: t6.F, note: rcmBooks, link: rcmLink('6F') },
+    { key: '6F', code: '6F', label: 'Import of services (excluding inward supplies from SEZs)', value: t6.F, note: hasTax(workings.itc.rows.servicesIn) ? <RowSrc step="rcm" src={<Src kind="as_filed_3b" title="Table 4(A)(2) of the year's GSTR-3Bs" />} /> : rcmBooks, link: rcmLink('6F') },
     {
       key: '6G',
       code: '6G',
@@ -194,7 +195,7 @@ export const Table7: React.FC = () => {
     id === 'cg186' ? (
       <Src kind="books" title="The s.18(6) shortfall on capital goods sold (Sales › Capital goods sold; the working is Annexure-5)">Capital goods sold · Annexure-5</Src>
     ) : computed ? (
-      <Src kind="books" title="Suspended ITC reversed — Duties & Taxes (Input), incl. 180-day">Suspended ITC · Duties &amp; Taxes</Src>
+      <Src kind="books" title="Suspended ITC reversed — Duties & Taxes (Input)">Suspended ITC · Duties &amp; Taxes</Src>
     ) : (
       typed
     );
@@ -242,7 +243,7 @@ export const Table7: React.FC = () => {
   const src7D = ruleSrc('43');
 
   const rows: MatrixRow[] = [
-    { key: '7A', code: '7A', label: 'As per Rule 37', value: t7.A, note: typed, link: t7Link('r37') },
+    { key: '7A', code: '7A', label: 'As per Rule 37', value: t7.A, note: hasTax(workings.itc.rows.rule37) ? <Src kind="books" title="Reversed, supplier unpaid for 180 days: Duties & Taxes (Input), with what is typed in ITC reco">180 days · Duties &amp; Taxes</Src> : typed, link: hasTax(workings.itc.rows.rule37) && !TAX_ORDER.some((x) => Number(docs.gstr9.t7.r37?.[x])) ? (h) => dutiesSuspended('rev180', h) : t7Link('r37') },
     { key: '7A1', code: '7A1', label: 'As per Rule 37A', value: t7.A1, note: typed, link: t7Link('r37A') },
     { key: '7A2', code: '7A2', label: 'As per Rule 38', value: t7.A2, note: typed, link: t7Link('r38') },
     { key: '7B', code: '7B', label: 'As per Rule 39', value: t7.B, note: typed, link: t7Link('r39') },
@@ -275,7 +276,9 @@ export const Table7: React.FC = () => {
       <NoItcBuilderNote />
       <MatrixTable rows={rows} heads={FORM_TAX_HEADS} headLabels={FORM_HEAD_LABELS} label="GSTR-9 Table 7" className={FORM_MATRIX_SCROLL} />
       <Note tone="position">
-        Suspended-ITC reversals (incl. 180-day) are reported as a 7H other reversal rather than 7A (Rule 37), as in the firm&apos;s sheet.
+        {workings.itc.rows.on
+          ? <>180-day reversals (Rule 37) are in 7A; the other suspended-ITC reversals are in 7H.</>
+          : <>This GSTR-9 is filed: suspended-ITC reversals, 180 days included, stay in 7H as filed.</>}
       </Note>
     </SectionCard>
   );
@@ -345,7 +348,7 @@ export const Table8: React.FC = () => {
       link: docs.gstr9.t8C == null ? itc8C : itcEntry8('8C'),
       note:
         docs.gstr9.t8C == null ? (
-          <RowSrc step="itc" src={<Src kind="computed" title="Not typed: Table 13 (ITC of this year availed next year). Type 8C on ITC reco › Table 8 entries to leave out imports and RCM." />} />
+          <RowSrc step="itc" src={<Src kind="computed" title="Not typed: Table 13 (ITC of this year availed next year) less the import of goods in 8H1." />} />
         ) : (
           typed
         ),
@@ -386,6 +389,7 @@ export const Table8: React.FC = () => {
       }
     >
       <NoItcBuilderNote />
+      <T13ImportNotice />
       {lastYear && (
         <StepNotice id="lye6a1" level="todo" short="Last year’s ITC is not in Table 6A1" action={<StepLink step="duties" tab={{ dutiestab: 'input' }}>Duties &amp; Taxes › Input</StepLink>}>
           {lastYearNotIn6A1Text(lastYear)}
@@ -396,7 +400,7 @@ export const Table8: React.FC = () => {
         {g.t8BSixBOnly
           ? '8B = 6(B) alone, as the portal fills it from FY 2024-25 (Notification 13/2025-CT); ITC reclaimed in 6(H) is not part of 8B, so it no longer lowers 8D.'
           : '8B = 6(B) + 6(H), the form of years before FY 2024-25.'}{' '}
-        8C is Table 13 unless typed (type it to leave out imports and RCM); the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
+        8C is Table 13 less its import of goods, which goes to 8G and 8H1, unless typed; the sheet took Table 13 − Table 12, which nets a reversal and can go below nil.
       </Note>
       <p className="text-[11px] text-muted-foreground">
         8C (when not Table 13), 8G and 8H1 are typed on <StepLink step="itc" tab={{ itctab: 'next' }}>ITC reco › Tables 8, 12 &amp; 13</StepLink>; 8E and 8F take the ITC that lapsed on ITC reco unless typed there.

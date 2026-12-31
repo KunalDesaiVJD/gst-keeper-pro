@@ -562,7 +562,7 @@ screen where it applies.
    that over-reports Table 12 whenever the gap was not reversed in the next
    FY's 3B. A working reviewed and locked before 7 Dec 2026
    (`src/lib/gstr9/t12Rule.ts`, `T12_TYPED_FROM`) keeps the old rule while it
-   stays locked, so its figures and payables at lock never move. **8C = Table 13** (the firm, 24 Oct 2026), typed over when
+   stays locked, so its figures and payables at lock never move. **8C = Table 13** (the firm, 24 Oct 2026; since 31 Dec 2026 less import of goods, §76), typed over when
    Table 13 holds imports or RCM, which 8C leaves out; the sheet took Table
    13 − Table 12, netting a reversal, which made 8D too large and could go
    below nil.
@@ -983,8 +983,7 @@ screen where it applies.
     `node scripts/verify-gstr9-prev-fy-supplies.mjs` checks both positions.
 
 Carried over from the workbook as-is (firm positions, flagged in the UI):
-suspended-ITC reversals (incl. 180-day) are reported as 7H "other reversal"
-rather than 7A (Rule 37); all Part B RCM goes to 6C input services unless a
+all Part B RCM goes to 6C input services unless a
 category is set to 6D/6F, inputs / capital goods, or No ITC (positions 24–25);
 interest/FD income is Non-GST (5F).
 
@@ -1116,7 +1115,7 @@ grid edit does (a locked year is refused by the database). Checks:
 Kunal asked (25 Nov 2026) that a remark written on a difference line be read and its GSTR-9 effect suggested, and that a remark saying the effect was given in the next FY be carried into the next FY's GSTR-9.
 
 - **Reading** (since 30 Dec 2026 a save reads by the rules only; the GST Assistant reads when Ask the assistant is pressed, §54). Saving a reason reads it at once: first by rules (`src/lib/gstr9/remarkEffects.ts`, `suggestFromRules`: months or FYs named against the FY, ITC or outward by the line, reversed / credit note / DRC-03 / timing words, the line's difference or one named amount spread over its heads), then by the GST Assistant (Edge Function `gst-assistant`, mode `remark_effect`, `remarkEffect.ts`), whose reading replaces the rules' if the remark is unchanged. A client with `ai_opt_out`, the assistant switched off or no key: the rules' reading stays. The reading is stored on the reason (`Justification.effect`) and shown in the reason pop-over and the Differences list.
-- **Effects.** `next_fy_t10` (Table 10), `next_fy_t11` (Table 11), `next_fy_t12` (Table 12), `next_fy_t13` (Table 13, and 8C follows it), `prev_fy_itc` (6A1), `pay_drc03` (Payables), `timing`, `no_effect`.
+- **Effects.** `next_fy_t10` (Table 10), `next_fy_t11` (Table 11), `next_fy_t12` (Table 12), `next_fy_t13` (Table 13, and 8C follows it less import of goods, §76), `prev_fy_itc` (6A1), `pay_drc03` (Payables), `timing`, `no_effect`.
 - **Nothing changes until a person applies it.** The kind and amount can be edited first. *Add to Table N* adds the amount to that table of this FY's GSTR-9 (a Table 12 still on its computed figure is fixed as typed at computed + amount); *Already in Table N* records it without writing; *Dismiss* drops it. *Undo* takes off exactly what was added (and puts Table 12 back on its computed figure). A reason with an applied effect cannot be cleared before Undo; a changed remark is flagged and read again. Both writes go through the working's own saves (locks, source locks, change log).
 - **Next FY.** The FY after reads the previous FY's *applied* next-FY effects (`carriedEffects`): a card on the Overview and Annexure-4 lists them with where each goes this year (Table 13: 6A1, not 6B; Table 12: out of Table 7; Tables 10 / 11: out of Table 4) and compares their totals with Annexure-4 (fill it from last year's working, which now holds them); and the reason pop-over of an ITC or outward line offers a ready reason built from them (*Use as reason*). Nothing in the next FY is written by itself.
 - **Exports.** C5 Differences carries the effect, its next-FY treatment and its status (Big4 papers, same layout).
@@ -2873,3 +2872,42 @@ the sum of 8E and 8F shall be equal to 8D", and 8D may be negative. `src/lib/gst
 - Paper C2 shows the lapsed ITC, the part in 8E / 8F and the same words; the form tables carry the figures. The phone uses the same rows.
 
 Check: `node scripts/verify-gstr9-table8-lapsed.mjs`.
+
+## 76. Import of goods never sits in Table 8C (Kunal, 31 Dec 2026)
+
+Kunal, on a filed GSTR-9: "this should have been not reported here. pertains to import". 8C not typed was the whole of Table 13, and the exception for imports was only a note beside it.
+
+**The form** (N/N 13/2025-CT): Table 13 is all the ITC of the year availed in the next one, imports included. 8C is that ITC "other than imports and inward supplies liable to reverse charge", services from SEZ
+included. Import IGST availed next year is 8H1, and "out of 8G". `src/lib/gstr9/table8Imports.ts`:
+
+- **8C not typed = Table 13 less 8H1**, on IGST and cess, never pushed below nil by it. 8G not typed stays 8H + 8H1. Table 13 stays whole, so GSTR-9C 12C does not move. RCM paid next year is in neither (§33).
+- **Asked, never guessed**: when Table 13 holds IGST or cess and the working shows import of goods (a ledger under Imported goods, a customs / import / bill of entry ledger with IGST, or a remark that says so), ITC reco ›
+  Tables 8, 12 & 13 asks how much of it is import: all, none, or a part. Until then the line `itc.t13import` is open; no remark closes it, and it stops Mark prepared, Verify and Lock like the other ITC lines (§34).
+- **None** is kept with the IGST and cess it was said for (`gstr9.t8NoImport`), so it is asked again when Table 13 moves. With no sign of imports nothing is asked, but the card is there.
+- **8C typed** stays. If 8C and 8H1 together are more than Table 13, or 8H1 alone is, the line opens: the same ITC is counted twice.
+- **Verified or locked before** `T8_IMPORT_FROM`: not held; the step and GSTR-9 Table 8 point it out, to be corrected first if GSTR-9 is not filed. A filed GSTR-9 cannot be revised.
+- Step 14 Help offers "all" and "none", never picking one by itself. Paper C2, the Table 8 working and the form tables carry it; the phone asks the same.
+
+Check: `node scripts/verify-gstr9-8c-imports.mjs`.
+
+## 77. Every amount in the row its wording asks for (31 Dec 2026)
+
+The rows of Tables 5, 6 and 7 were checked against the FY 2025-26 form and GSTN's FAQ of 17 Dec 2025, not against the firm's sheet. The
+sheet, and the app after it, used rows whose wording excludes the amount. `src/lib/gstr9/rightRows.ts` is the one place; it moves
+amounts between rows only, so 6(I), 6(O), 7(I), 7(J) and every tax payable are the same before and after.
+
+| Row | Rule | What the app does |
+|---|---|---|
+| 7A | ITC reversed as the supplier was not paid in 180 days, Rule 37 (FAQ 7) | The 180-day column of Duties & Taxes goes to 7A by itself, the rest to 7H1. What the GSTR-3B had already left out of 4A comes off 7H1 first. A figure typed in 7A adds to it. |
+| 6E | Import of goods claimed in 4(A)(1) of the year's GSTR-3Bs; claimed next year it is 8H1 (FAQ 19) | 6E is never above 4(A)(1) once every GSTR-3B with ITC is read, else the tagged ledgers less 8H1. The rest falls in 6B by the balance. 4(A)(1) above the tags is pointed out, never filled. 8H follows 6E. |
+| 6F | Import of services, 4(A)(2) | IGST and cess of 4(A)(2) that no expense is set to come out of 6C (then 6D) into 6F. |
+| 6D | RCM on registered suppliers' bills | GSTR-2B lists only those (`itcavl.revsup`): what 6D does not hold is pointed out. A person sets the expense. |
+| 6H | Same-year reclaims, and Rule 37 / 37A ones of any year; other earlier-year reversals are 6A1 (FAQ 8, 9) | Reclaims above what the books had reversed by that month are pointed out on Duties & Taxes. |
+| 5A, 5B | Exports and SEZ without tax | A Part B ledger under Non-GST whose name says export or SEZ is pointed out with one press to set it. |
+
+- GSTR-2B reverse charge above all the RCM paid in 3.1(d) is pointed out on the RCM step (`rows.unpaid`): possible unpaid tax. It stops nothing.
+- A GSTR-9 cannot be revised: a locked working whose GSTR-9 is filed (`GSTR9_STATUS`) keeps the rows it was filed with (`ctx.rowsLegacy`),
+  as does a locked one until that is read. A locked working not filed is corrected.
+- One wording for steps, phone and papers: `rowMessages`. Sources read by `rightRowsLoad.ts` (JSON paths only), again on every pull.
+- The carried-over position "180-day reversals in 7H, as the sheet" is replaced by this section.
+- Run `node scripts/verify-gstr9-right-rows.mjs`.

@@ -13,7 +13,7 @@ import {
   readyWords, stepName, taxCells, totalOf, type Ctx, type Head, type Spec, type TableBuilder,
 } from './papers';
 import { fmtDate, fmtDateTime, type Cell, type WorkingPaper, type WpBlock, type WpCell } from './model';
-import { EXPENSE_HEAD_LABEL, OUTWARD_CATEGORY_LABEL, NON_TAX_NATURE_LABEL, signoffBlockers, untiedReason, type StepKey } from '../engine';
+import { EXPENSE_HEAD_LABEL, OUTWARD_CATEGORY_LABEL, NON_TAX_NATURE_LABEL, signoffBlockers, untiedReason, type StepKey, type Workings } from '../engine';
 import { CREDIT_USE_LABEL, R42_CLASS_LABEL } from '../rule42';
 import { USE_CLASS_LABEL } from '../rule43';
 import { CARPET_SOURCE_LABEL, carpetPct } from '../builderCarpet';
@@ -29,6 +29,7 @@ import { buildGstr9cPortalJson } from '../gstr9cJson';
 import { partVGap } from '../c9Additional';
 import { LEVEL_LABEL, rs } from '../help';
 import { zeroRateRows } from '../zeroRate';
+import { misnamedNonGst, MISNAMED_WHY, rowMessages, type RowMessage } from '../rightRows';
 import { T15_COLS, type T15Cell, type T15Key } from '../t15Portal';
 import { FY_MONTHS, R42_CLASS_DEFAULT, type DocKey, type MonthKey, type Tax, type ValTax } from '../types';
 import type { InterestLine } from '../interest50';
@@ -74,6 +75,7 @@ const valCols = (heads: Head[]): Array<[string, number]> => [['TAXABLE VALUE', 1
 const vals = (v: ValTax, heads: Head[]): number[] => [v.t, ...taxCells(v, heads)];
 const minus = (a: ValTax, b: ValTax): ValTax => ({ t: a.t - b.t, i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
 const less = (a: Tax, b: Tax): Tax => ({ i: a.i - b.i, c: a.c - b.c, s: a.s - b.s, x: a.x - b.x });
+const rowSays = (w: Workings, step: RowMessage['step']): string[] => rowMessages(w.itc.rows).filter((m) => m.step === step).map((m) => m.text);
 const zeroV = (): ValTax => ({ t: 0, i: 0, c: 0, s: 0, x: 0 });
 const nzv = (v: ValTax): boolean => nz(v) || Math.abs(v.t) >= 0.005;
 const yes = (b: boolean): string => (b ? 'Yes' : 'No');
@@ -175,6 +177,7 @@ const SUPPLEMENT: Record<string, Sup> = {
       .map((r) => `${r.ledger}: the tax does not agree with the rate typed (${r.rate ?? '—'}%); the tax works out to ${w.sales.rows[r.id]?.impliedRate?.toFixed(2) ?? '—'}%.`));
     points(s, p, 'Sales at 0% in Part A, not counted as exempt in Table 5 or Rule 42', zeroRateRows(docs.sales)
       .map((r) => `${r.ledger || 'A ledger with no name'}: ${rs(r.taxable)} with no tax. To be moved to Part B under its nature.`));
+    points(s, p, 'Export or SEZ ledgers under Non-GST (5F)', misnamedNonGst(docs.sales).map((r) => `${r.ledger}: ${rs(r.amount)}. ${MISNAMED_WHY}`));
     const back = docs.sales.partA.filter((r) => w.sales.rows[r.id]?.isReturn);
     if (back.length) {
       p.h2('Returns and credit notes: the supply they reduce');
@@ -190,6 +193,7 @@ const SUPPLEMENT: Record<string, Sup> = {
 
   B2(s, p, c) {
     const { docs, w } = c;
+    points(s, p, 'GSTR-9 Table 6E, import of goods', rowSays(w, 'purchases'));
     points(s, p, 'Rows to look at', docs.purchases.rows.filter((r) => w.purchases.rows[r.id]?.rateMismatch)
       .map((r) => `${r.ledger} (${SECTION_TITLE[r.section][1]}): the tax does not agree with the rate typed (${r.rate ?? '—'}%); it works out to ${w.purchases.rows[r.id]?.impliedRate?.toFixed(2) ?? '—'}%.`));
     if (docs.purchases.rows.length) {
@@ -224,7 +228,8 @@ const SUPPLEMENT: Record<string, Sup> = {
         ['Reclaimed in the year, 4(D)(1), inside 4(A)(5)', nz(sum((m) => M[m].itc4dReclaim ?? zeroV())) ? sum((m) => M[m].itc4dReclaim ?? zeroV()) : null],
       ]);
     }
-    if (nz(D.reversals) || nz(D.reclaims)) taxTable(s, p, heads, 'Suspended ITC of the year', [['Reversed', D.reversals], ['Reclaimed', D.reclaims], ['Net', D.suspendedNet]]);
+    points(s, p, 'GSTR-9 Table 6H, ITC reclaimed', rowSays(w, 'duties'));
+    if (nz(D.reversals) || nz(D.reclaims)) taxTable(s, p, heads, 'Suspended ITC of the year', [...(w.itc.rows.on && nz(D.totals.sr180) ? [['Reversed, other than 180 days (Table 7H)', D.totals.sr], ['Reversed, supplier unpaid for 180 days (Table 7A)', D.totals.sr180]] as Array<[string, Tax]> : []), ['Reversed', D.reversals], ['Reclaimed', D.reclaims], ['Net', D.suspendedNet]]);
     if (nz(D.lye) || nz(D.lastYearOff)) taxTable(s, p, heads, 'Last year’s ITC', [['Taken in this year’s books / 3B (last year effect)', D.lye], ['Taken off the 3B on the year’s row', D.lastYearOff]]);
     if (D.carpetOn) taxTable(s, p, heads, 'Residential area (carpet) in this comparison', [['Reversal compared before last year and RCM', D.carpetGross], ['Of it on last year’s ITC', D.carpetLye], ['Of it on RCM', D.carpetRcm]]);
     carpetDetail(s, p, c);
@@ -238,6 +243,7 @@ const SUPPLEMENT: Record<string, Sup> = {
     monthsNote(s, p, c, 'rcm');
     const R = w.rcm;
     if (R.partASource === 'none') p.note('RCM as per portal is not fetched: Part A is nil because it was never read.');
+    points(s, p, 'GSTR-9 Tables 6C, 6D and 6F', rowSays(w, 'rcm'));
     p.h2('Where RCM goes in the returns');
     const g = new Grid(s, p, [['PARTICULARS', 52], ...valCols(heads)]);
     g.data('GSTR-9 Table 4G, tax payable on reverse charge', ...vals(w.g9.t4.G, heads));
@@ -333,7 +339,8 @@ const SUPPLEMENT: Record<string, Sup> = {
       ['Books difference left', I.residual], ['Gap not reversed in Table 12: Payables', I.gapNotReversed],
     ] as Array<[string, Tax, string?]>).filter(([l, t]) => nz(t) || /^Table/.test(l)));
     taxTable(s, p, heads, 'Table 8: what is behind 8C and 8G', ([
-      ['8C typed', docs.gstr9.t8C ? w.g9.t8.C : null], ['8C as the working makes it', w.g9.t8CDefault], ['8G as the working makes it', w.g9.t8GDefault], ['8D not yet split into 8E and 8F', nz(w.g9.t8Unsplit) ? w.g9.t8Unsplit : null],
+      ['8C typed', docs.gstr9.t8C ? w.g9.t8.C : null], ['8C as the working makes it, Table 13 less import of goods', w.g9.t8CDefault], ['8H1, import of goods in Table 13', nz(w.g9.t8.H1) ? w.g9.t8.H1 : null],
+      ['Table 13 confirmed as holding no import of goods', docs.gstr9.t8NoImport ? { i: docs.gstr9.t8NoImport.i, c: 0, s: 0, x: docs.gstr9.t8NoImport.x } : null], ['8G as the working makes it', w.g9.t8GDefault], ['8D not yet split into 8E and 8F', nz(w.g9.t8Unsplit) ? w.g9.t8Unsplit : null],
       ['ITC that lapsed, on ITC reco', w.g9.t8Lapsed?.lapsed ?? null], [`Of it in 8${w.g9.t8Lapsed?.row ?? 'E'}, as far as 8D holds it`, w.g9.t8Lapsed?.inTable ?? null],
     ] as Array<[string, Tax | null]>));
     (['E', 'F'] as const).forEach((row) => { const said = t8LapsedNote(w, row); if (said) p.note(`8${row}: ${said}`); });

@@ -55,7 +55,7 @@ export const Table6Entries: React.FC = () => {
   );
 };
 
-/** 8C (when not Table 13), 8E, 8F, 8G, 8H1. */
+/** 8C (when not Table 13 less 8H1), 8E, 8F, 8G, 8H1. */
 export const Table8Entries: React.FC = () => {
   const { workings, docs, update } = useWorkspace();
   const g = workings.g9;
@@ -76,7 +76,7 @@ export const Table8Entries: React.FC = () => {
       id: '8C',
       code: '8C',
       label: 'Availed next FY (excl. imports, RCM)',
-      title: 'ITC of this year availed in the next year, other than imports and reverse charge (SEZ services included). Leave blank to take Table 13.',
+      title: 'ITC of this year availed in the next year, other than imports and reverse charge (SEZ services included). Leave blank to take Table 13 less the import of goods in 8H1.',
       read: (d) => d.t8C ?? null,
       write: (d, v) => ({ ...d, t8C: v }),
       computed: g.t8CDefault,
@@ -97,7 +97,7 @@ export const Table8Entries: React.FC = () => {
       id: '8H1',
       code: '8H1',
       label: 'Import IGST availed next FY',
-      title: 'IGST credit availed on import of goods in next financial year (Integrated tax and Cess only)',
+      title: 'IGST credit availed on import of goods in next financial year (Integrated tax and Cess only). It is part of Table 13 and of 8G, and is left out of 8C.',
       read: (d) => d.t8H1,
       write: (d, v) => ({ ...d, t8H1: v ?? zIn() }),
       heads: ['i', 'x'],
@@ -107,7 +107,7 @@ export const Table8Entries: React.FC = () => {
   return (
     <SectionCard
       title="Table 8 entries — 8C, 8E, 8F, 8G, 8H1"
-      description="8C follows Table 13 unless typed (type it to leave out imports and RCM); 8E and 8F take the ITC that lapsed on ITC reco unless typed, as far as 8D holds it; 8G is the IGST on imports per the bills of entry."
+      description="8C is Table 13 less the import of goods in 8H1 unless typed; 8E and 8F take the ITC that lapsed on ITC reco unless typed, as far as 8D holds it; 8G is the IGST on imports per the bills of entry."
       excelRef="GSTR-9 rows 82–90"
     >
       <EntryHeading
