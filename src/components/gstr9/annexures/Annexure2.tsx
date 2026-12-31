@@ -40,8 +40,11 @@ const Annexure2: React.FC = () => {
     ...(w.A5.i || w.A5.c || w.A5.s || w.A5.x
       ? [{ key: 'A5', code: 'A5', label: workings.ctx.noItcBuilder ? 'Reversal in full of the books\' ITC (no-ITC scheme, in Table 7)' : 'Residential-area reversal of the books\' ITC (Rule 42 / 43, in Table 7)', value: w.A5 } as MatrixRow]
       : []),
+    ...(w.A6.i || w.A6.c || w.A6.s || w.A6.x
+      ? [{ key: 'A6', code: 'A6', label: 'This year\'s ITC reversed at BU (out of 7J)', value: w.A6 } as MatrixRow]
+      : []),
     { key: 'B', code: 'B', label: 'Other adjustment in Dr./Cr. side (suspended ITC, net)', value: w.B, link: dutiesSuspendedNet },
-    { key: 'C', code: 'C', label: `Net ITC availed (A + A1 − A2 − A3 − A4${w.A5.i || w.A5.c || w.A5.s || w.A5.x ? ' − A5' : ''} − B)`, value: w.C, total: true },
+    { key: 'C', code: 'C', label: `Net ITC availed (A + A1 − A2 − A3 − A4${w.A5.i || w.A5.c || w.A5.s || w.A5.x ? ' − A5' : ''}${w.A6.i || w.A6.c || w.A6.s || w.A6.x ? ' − A6' : ''} − B)`, value: w.C, total: true },
     {
       key: 'D', code: 'D', label: 'ITC of this year claimed in next year (7J − books) — effect in Tables 12 & 13', value: w.D, signed: true, link: (h) => itcWorkingLine('res', h),
       note: <StepLink step="itc" className="text-[11px]">ITC reco</StepLink>,
@@ -51,7 +54,10 @@ const Annexure2: React.FC = () => {
     { key: 'G1', code: 'G1', label: 'Reversal as per 7H1', value: w.G1, link: (h) => dutiesSuspended('rev', h) },
     { key: 'G2', code: 'G2', label: 'Other Table 7 reversals (7A–7G and further 7H lines)', value: w.G2, link: (h) => ({ ...g9Row('7', '7I', h), label: 'GSTR-9 › Table 7 (7I less 7H1)' }), note: <Muted>firm position</Muted> },
     { key: 'H', code: 'H', label: 'ITC of previous year claimed this year (Last Year Effect)', value: w.H, link: dutiesLye },
-    { key: 'I', code: 'I', label: 'Net ITC (F − G1 − G2 − H)', value: w.I, total: true },
+    ...(w.H1.i || w.H1.c || w.H1.s || w.H1.x
+      ? [{ key: 'H1', code: 'H1', label: 'Earlier years\' ITC reversed at BU inside 4(A)(5), a minus in F', value: w.H1 } as MatrixRow]
+      : []),
+    { key: 'I', code: 'I', label: `Net ITC (F − G1 − G2 − H${w.H1.i || w.H1.c || w.H1.s || w.H1.x ? ' + H1' : ''})`, value: w.I, total: true },
     { key: 'J', code: 'J', label: 'Excess ITC claimed / to be claimed (E − I)', value: w.J, total: true, signed: true, diffKey: 'ann2.J' },
   ];
 

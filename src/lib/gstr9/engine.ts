@@ -68,6 +68,7 @@ import { computeRule43, type Rule43Result } from './rule43';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
 import { carpetBooksReversal, carpetCgByMonth, carpetRatioOn, computeCarpetYear, lastDayOf, reasonCarpetBooks, type CarpetRatio, type CarpetYear } from './builderCarpet';
 import { periodOf as periodOfMonth } from './rule42';
+import { buHints, readBuReversals, reasonBu, type BuHint, type BuMonth, type BuYear } from './buReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
@@ -351,6 +352,8 @@ export interface DtiMonthCalc {
   carpet: Tax;
   /** net less carpet: what is compared with the GSTR-3B. */
   after: Tax;
+  /** Builder on Partial ITC: reversed in this GSTR-3B at a BU (buReversal.ts, docs §69). `asPer3B` is without it: as filed = asPer3B less bu. */
+  bu: Tax;
   asPer3B: Tax;
   diff: Tax;
 }
@@ -400,6 +403,10 @@ export interface Workings {
   r42Turnover: boolean;
   /** Builder on Partial ITC: the carpet-area working (builderCarpet.ts); null when not in carpet mode. */
   carpet: CarpetYear | null;
+  /** Builder on Partial ITC: the BU reversals entered on Duties & Taxes › Input (buReversal.ts, docs §69); null = none. */
+  bu: BuYear | null;
+  /** GSTR-3Bs that read like a BU reversal no row holds yet: an offer to enter it, never a figure. */
+  buHints: BuHint[];
   /** The carpet E ÷ F of each Rule 42 period (same order as r42.periods); empty when not in carpet mode. */
   carpetRatios: CarpetRatio[];
   ctx: WorkspaceContext;
@@ -534,6 +541,8 @@ export interface Workings {
     /** Builder on Partial ITC: the residential-area reversal of the books' ITC, taken off the book figure (docs §48).
      *  Builder on the no-ITC scheme: the whole of it (docs §63). */
     carpetInBooks: Tax;
+    /** Builder on Partial ITC: this FY's ITC reversed at a BU, out of 7J and so off the book figure (docs §69). */
+    buInBooks: Tax;
     /** D&T net before that adjustment (row 25 as typed). */
     asPerBookLedger: Tax;
     s17_5: Tax; // row 21
@@ -594,6 +603,8 @@ export interface Workings {
       | 'F' | 'G' | 'H' | 'I' | 'J' | 'K' | 'L' | 'M' | 'N' | 'O',
       Tax
     >;
+    /** Last year's ITC claimed this year; `t6.A1` is it less the earlier years' ITC a BU reversal netted inside 6A (docs §69). */
+    t6A1Own: Tax;
     t6ASource: 'gstr9' | 'monthly_3b' | 'none';
     t7: Record<Table7Key, Tax>;
     t7H: Array<{ id: string; description: string; tax: Tax; computed: boolean }>;
@@ -642,7 +653,7 @@ export interface Workings {
     payDiff: Tax;
   };
 
-  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'I' | 'J', Tax>;
+  ann2: Record<'A' | 'A1' | 'A2' | 'A3' | 'A4' | 'A5' | 'A6' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G1' | 'G2' | 'H' | 'H1' | 'I' | 'J', Tax>;
 
   ann3: {
     clause9: Tax;
@@ -863,19 +874,44 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const tol = Math.max(0, num(docs.settings.tolerance));
   // A copy: the year's input reason is read as if written after last year's ITC came off the 3B (withoutLastYear).
   const J = { ...(docs.justifications.lines || {}) };
-  const P = docs.portal;
+  const filed = docs.portal;
   const monthsPresent = byMonth((m) => portalMonthPresent(docs, m));
   // Per side: a pulled/filed 3B counts for every figure in the month (a filed zero is a real zero);
   // a hand-typed month only for the figures actually typed or non-zero on that side.
   const sidePresent = (m: MonthKey, field: 'outTax' | 'itcExclRcm'): boolean => {
-    const src = P.monthMeta[m]?.source;
+    const src = filed.monthMeta[m]?.source;
     if (src && src !== 'manual') return true;
-    if (isNonZeroT(P.months[m][field])) return true;
+    if (isNonZeroT(filed.months[m][field])) return true;
     const prefix = `months.${m}.${field}.`;
-    return Object.keys(P.manual || {}).some((k) => k.startsWith(prefix));
+    return Object.keys(filed.manual || {}).some((k) => k.startsWith(prefix));
   };
   const outPresent = byMonth((m) => sidePresent(m, 'outTax'));
   const itcPresent = byMonth((m) => sidePresent(m, 'itcExclRcm'));
+  // POSITION (Kunal, 31 Dec 2026; docs §69): a Partial-ITC builder's reversal at a full or partial BU is entered once
+  // (buReversal.ts) and is taken out of the GSTR-3B of its month before anything is compared or worked on it: 4(B)(1)
+  // less what is in it, 4(A) with what was netted inside it put back. Below, `P` is the GSTR-3B without it, and `filed`
+  // the GSTR-3B as filed. GSTR-9 6A stays as filed.
+  const buMonth = (m: MonthKey): BuMonth => ({
+      present: itcPresent[m], itc4a: filed.months[m].itc4aTotal, itc4b1: filed.months[m].itc4b1, itc4b2: filed.months[m].itc4b2,
+      ratio: carpetRatioOn(ctx.builderCarpet, lastDayOf(periodOfMonth(ctx.financialYear, m))).ratio,
+      other: tin(docs.gstr9.r42?.months?.[m]?.t3 ?? null),
+      posted: (ctx.builderReversals ?? []).some((w) => w.postingPeriod === periodOfMonth(ctx.financialYear, m)),
+  });
+  const buClient = !!ctx.partialItcBuilder && !ctx.noItcBuilder;
+  const bu: BuYear | null = buClient && docs.duties_input.buReversals?.length ? readBuReversals(docs.duties_input.buReversals, buMonth, tol) : null;
+  const buOn = !!bu && isNonZeroT(bu.total);
+  const P: typeof filed = buOn ? {
+    ...filed,
+    months: byMonth((m) => {
+      const pm = filed.months[m];
+      const b = bu!.months[m];
+      return isNonZeroT(b.all)
+        ? { ...pm, itc4b1: subT(pm.itc4b1, b.in4B1), itc4aTotal: addT(pm.itc4aTotal, b.in4A5), itcExclRcm: addT(pm.itcExclRcm, b.all) } : pm;
+    }),
+    gstr9: isNonZeroT(filed.gstr9.t6A) ? { ...filed.gstr9, t6A: addT(filed.gstr9.t6A, bu!.in4A5) } : filed.gstr9,
+  } : filed;
+  const buNetted = buOn ? bu!.in4A5 : tax();
+  const buEarlier4A5 = buOn ? bu!.earlier4A5 : tax();
   const anyMonthPresent = FY_MONTHS.some((m) => monthsPresent[m]);
   // The client's active months (part-year working, activePeriod.ts); all twelve when not limited.
   const active: MonthKey[] = ctx.activeMonths?.length ? FY_MONTHS.filter((m) => ctx.activeMonths!.includes(m)) : [...FY_MONTHS];
@@ -953,7 +989,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     const rc180 = tin(mm.suspReclaim180);
     const net = addT(subT(purchase, dn, sr, sr180), rc, rc180); // U = C − F − I − L + O + R
     const asPer3B = P.months[m].itcExclRcm;
-    return { purchase, dn, sr, sr180, rc, rc180, suspNet: subT(addT(sr, sr180), rc, rc180), net, carpet: tax(), after: net, asPer3B, diff: subT(net, asPer3B) };
+    return { purchase, dn, sr, sr180, rc, rc180, suspNet: subT(addT(sr, sr180), rc, rc180), net, carpet: tax(), after: net, bu: buOn ? bu!.months[m].all : tax(), asPer3B, diff: subT(net, asPer3B) };
   });
   qItc.forEach((e) => {
     const q = QUARTERS.find((x) => x[2] === e)!;
@@ -978,6 +1014,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     net: addT(dtiNetMonths, lye), // U22 = SUM(U9:U21)
     carpet: tax(),
     after: addT(dtiNetMonths, lye),
+    bu: dtiSum('bu'),
     asPer3B: dtiSum('asPer3B'), // X22 (X9 is blank)
     diff: tax(),
   };
@@ -990,13 +1027,21 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const itcStop = !ctx.itcStopLegacy && !ctx.noItcBuilder;
   const inQItc = new Set<MonthKey>(qItc.flatMap((e) => QUARTERS.find((x) => x[2] === e)!));
   const revPeriods = [...FY_MONTHS.filter((m) => !inQItc.has(m)).map((m) => [m]), ...qItc.map((e) => [...QUARTERS.find((x) => x[2] === e)!])];
-  const insideA = itcStop ? reversedInside4A(revPeriods.map((ms) => ({
+  const insideByMonth = itcStop ? reversedInside4A(revPeriods.map((ms) => ({
     fetched: itcPresent[ms[ms.length - 1]],
     reversed: addT(...ms.map((m) => addT(dtiMonths[m].sr, dtiMonths[m].sr180))),
     rev4B2: addT(...ms.map((m) => P.months[m].itc4b2)),
     booksNet: addT(...ms.map((m) => dtiMonths[m].net)),
-    asPer3B: addT(...ms.map((m) => dtiMonths[m].asPer3B)),
+    // With a BU reversal the two are put before the residential-area reversal, which the books' net does not have off yet.
+    asPer3B: addT(...ms.map((m) => addT(dtiMonths[m].asPer3B, buOn ? P.months[m].itc4b1 : tax()))),
   })), tol) : tax();
+  // A builder with a BU reversal whose last year's ITC sits in several months: no month ties, the year does. The year is
+  // read before the residential-area reversal, so its tolerance is what the tolerance after it comes to (docs §69).
+  const buYearRatio = Math.min(0.95, carpetRatioOn(ctx.builderCarpet, lastDayOf(periodOfMonth(ctx.financialYear, 'mar'))).ratio);
+  const insideA = itcStop && buOn && !isNonZeroT(insideByMonth) ? reversedInside4A([{
+    fetched: true, reversed: reversals, rev4B2: sumMonths(byMonth((m) => P.months[m].itc4b2)), booksNet: dtiTotals.net,
+    asPer3B: addT(dtiTotals.asPer3B, sumMonths(byMonth((m) => P.months[m].itc4b1))),
+  }], tol / (1 - buYearRatio)) : insideByMonth;
   const insideAOut = itcStop && docs.gstr9.t7.revInside4A ? insideA : tax();
   const rev7H1 = subT(reversals, insideAOut);
 
@@ -1259,7 +1304,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   else if (anyMonthPresent && isNonZeroT(monthly4A)) { t6A = monthly4A; t6ASource = 'monthly_3b'; }
   else if (gstr9Present) { t6A = P.gstr9.t6A; t6ASource = 'gstr9'; }
   const t6A1 = G.t6A1 === null || G.t6A1 === undefined ? lye : tin(G.t6A1); // POSITION: defaults to Last Year Effect
-  const t6A2 = subT(t6A, t6A1);
+  // As filed, 6A is short by the BU reversal netted inside 4(A)(5): the earlier years' part of it leaves with 6A1, as a minus.
+  t6A = subT(t6A, buNetted);
+  const t6A2 = subT(t6A, t6A1, negT(buEarlier4A5));
 
   const inputs = byHead.purchases; // 9-INPUT row 9 = 9C row A
   const capitalGoods = byHead.capital_goods; // row 12 = 9C row O
@@ -1281,7 +1328,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const inputServices = withT(inputServicesTaxable, inputServicesTax);
 
   const t6: Workings['g9']['t6'] = {
-    A: t6A, A1: t6A1, A2: t6A2,
+    A: t6A, A1: subT(t6A1, buEarlier4A5), A2: t6A2,
     B_ip: taxOf(inputs), B_cg: taxOf(capitalGoods), B_is: inputServicesTax,
     C_ip: rcmCols.C.ip, C_cg: rcmCols.C.cg, C_is: rcmCols.C.is,
     D_ip: rcmCols.D.ip, D_cg: rcmCols.D.cg, D_is: rcmCols.D.is,
@@ -1452,11 +1499,13 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   }
   // POSITION A (position 42, 26 Nov 2026): the builder's reversal reaches 7C / 7D whether or not the Rule 42
   // switch is on, so with it off it adds to the typed 7C / 7D and is kept out of 7E, never counted there.
+  // This FY's part of a BU reversal in 4(B)(1) is Rule 42's own: 7C. What is of earlier years is in no row of Table 7.
+  const bu7C = buOn ? bu!.this4B1 : tax();
   const t7C = carpet
-    ? (R42.final7C ? tin(R42.final7C) : addT(carpet.t7C, builderRev.r42))
+    ? (R42.final7C ? tin(R42.final7C) : addT(carpet.t7C, builderRev.r42, bu7C))
     : r42On
-      ? (R42.final7C ? tin(R42.final7C) : addT(r42Turnover ? r42.annual.final : tax(), builderRev.r42))
-      : addT(tin(G.t7.r42), builderRev.r42);
+      ? (R42.final7C ? tin(R42.final7C) : addT(r42Turnover ? r42.annual.final : tax(), builderRev.r42, bu7C))
+      : addT(tin(G.t7.r42), builderRev.r42, bu7C);
   const r42In4B1 = carpet ? addT(carpet.reversed42, builderRev.r42) : r42On ? addT(r42.reversed, builderRev.r42) : addT(tin(G.t7.r42), builderRev.r42);
   const t7D = carpet
     ? (R42.final7D ? tin(R42.final7D) : addT(carpet.t7D, builderRev.r43))
@@ -1592,7 +1641,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // A no-ITC builder reverses the whole of it, so the books' ITC after reversal is nil (docs §63).
   const carpetInBooks = noItc ? subT(dtiNet, cg.notInBooks, prevFyInBooks)
     : carpetBooksOn ? addT(dtiSum('carpet'), subT(t6A1, kept6A1), carpetRcm) : tax();
-  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks, carpetInBooks);
+  const buInBooks = buOn ? bu!.thisYear : tax(); // this FY's ITC reversed at a BU: out of 7J, so out of the books too
+  const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks);
   const residual = subT(t7J, asPerBook);
   // ITC claimed above the books (7J > books): a gap to explain, not of itself a next-year reversal.
   const t12Suggested = maxT0(residual); // D27 = IF(D23 − D25 > 0, …, 0)
@@ -1723,15 +1773,17 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   ann2.A3 = cg.notInBooks; // s.18(6) shortfall in 7H not in the ITC ledger (Annexure-5)
   ann2.A4 = prevFyInBooks; // the previous FY's ITC the books' months hold too: out of 7J, so out of here (25 Dec 2026)
   ann2.A5 = carpetInBooks; // builder on Partial ITC: the residential-area reversal of the books' ITC (docs §48)
+  ann2.A6 = buInBooks; // builder on Partial ITC: this year's ITC reversed at a BU (docs §69)
   ann2.B = suspendedNet; // D29
-  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.A5, ann2.B); // D30
+  ann2.C = subT(addT(ann2.A, ann2.A1), ann2.A2, ann2.A3, ann2.A4, ann2.A5, ann2.A6, ann2.B); // D30
   ann2.D = residual; // D31 = 9-INPUT D27 + D28
   ann2.E = addT(ann2.C, ann2.D); // D32
   ann2.F = t6A; // D33 = GSTR-9 6A
   ann2.G1 = rev7H1; // D34 = 7H1
   ann2.G2 = subT(t7I, rev7H1); // POSITION: rest of Table 7 (7A–7G + other 7H lines) — the sheet leaves it out
   ann2.H = lye; // D35 = D&T U25
-  ann2.I = subT(ann2.F, ann2.G1, ann2.G2, ann2.H); // D36
+  ann2.H1 = buEarlier4A5; // earlier years' ITC reversed at a BU inside 4(A)(5), so inside 6A as a minus
+  ann2.I = addT(subT(ann2.F, ann2.G1, ann2.G2, ann2.H), ann2.H1); // D36
   ann2.J = subT(ann2.E, ann2.I); // D37
 
   // ------------------------------------------------------------ Annexure-3 (DRC-03)
@@ -1985,7 +2037,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // filed GSTR-9 once pulled. 12E (7J) leaves 6A1 out, so 12F carries 12B and Table 13 says why (GSTN FAQ 28). Before, and for
   // a form with no 6A1, 12B was the last-year effect not already in 6A1.
   const itc12On = !ctx.c9Itc12Legacy && hasTable6A1(ctx.financialYear);
-  const filed6A1 = itc12On && PF?.t6A1 ? tin(PF.t6A1) : null;
+  const filed6A1 = itc12On && PF?.t6A1 ? addT(tin(PF.t6A1), buEarlier4A5) : null; // last year's ITC claimed, without a BU reversal
   // Tables 12 and 13 are taken from one place: both as filed, or both the working's.
   const filedNext = itc12On && PF?.t13 && PF?.t12 ? { t13: tin(PF.t13), t12: tin(PF.t12) } : null;
   const next12C = filedNext ?? { t13, t12: ctx.c9Itc12Legacy ? tax() : t12 };
@@ -2002,8 +2054,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const c13Of12B = c12BAuto ? reason12B(c12B, ctx.financialYear) : null;
   // The books (12A) hold the ITC before the residential-area reversal, 12E after it: Table 13 says so by itself (docs §48).
   const c13OfCarpet = carpetBooksOn ? reasonCarpetBooks(carpetInBooks, ctx.financialYear) : null;
-  const c13Auto = [c13Of12B, c13OfCarpet].filter(Boolean).join('\n') || null;
-  const c12Left = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax());
+  const c13OfBu = isNonZeroT(buInBooks) ? reasonBu(buInBooks, ctx.financialYear) : null;
+  const c13Auto = [c13Of12B, c13OfCarpet, c13OfBu].filter(Boolean).join('\n') || null;
+  const c12Left = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax());
 
   // ------------------------------------------------------------ Notice format
   const N = docs.notice;
@@ -3027,6 +3080,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     builderRev,
     r42Turnover,
     carpet,
+    bu,
+    buHints: buClient && carpetOn ? buHints(docs.duties_input.buReversals, buMonth) : [],
     carpetRatios,
     r42: { ...r42, enabled: r42On, tagged: r42Tagged, books: { e: Math.round(r42Books.e * 100) / 100, f: Math.round(r42Books.f * 100) / 100 } },
     sales: {
@@ -3055,14 +3110,14 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     itc: {
       inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: noItc ? withT(0, rcmItc) : rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
-      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
+      reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },
     c14: { rows: c14, qTagged, qBalancing, check: c14Check, S: c14S, T: c14T },
     g9: {
       t4: g4 as Workings['g9']['t4'], t4Source: gstr9Present ? 'portal' : 'none',
       t5: g5, t5Portal: { ...T5P }, t5PortalTotals, g1a: { inUse: g1aInUse, t4: g1a4, t5: g1a5 }, prevFy: { inUse: pyInUse, t4: py4, t5: py5, tax: pyTax, leftOut: pyLeftOut }, addl: { inUse: adInUse, t4: ad4, tax: adTax }, t8Unsplit, t8GDefault, t8CDefault,
-      t6, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: monthly4B1, t7J, t8, t9, t9Other,
+      t6, t6A1Own: t6A1, t6ASource, t7, t7H, t7I, t7EPortal: t7E4B1, t7EAsFiled: sumMonths(byMonth((m) => filed.months[m].itc4b1)), t7J, t8, t9, t9Other,
       t8BSixBOnly, t10, t11, t12, t12Source, t13, totalTurnover,
       t14: G.t14, t15: G.t15, t15Portal: G.t15Portal ?? null, t16: G.t16,
       t17: (G.t17 || []).map((r) => ({ ...r, tax: rowTax(r) })),

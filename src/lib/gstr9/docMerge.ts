@@ -53,7 +53,7 @@ const rowsOf = (v: unknown): Obj[] | null =>
 
 const nameOf = (row: unknown): string | null => {
   if (!isObj(row)) return null;
-  const n = row.ledger ?? row.description ?? row.name ?? row.reason ?? row.hsn;
+  const n = row.ledger ?? row.description ?? row.name ?? row.reason ?? row.hsn ?? row.project;
   return typeof n === 'string' && n.trim() ? n.trim() : null;
 };
 

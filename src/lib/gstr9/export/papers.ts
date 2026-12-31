@@ -43,6 +43,7 @@ import { KIND_LABEL as WO_KIND_LABEL, TREATMENT_LABEL as WO_TREATMENT_LABEL } fr
 import { coveredByQuarter } from '../qrmpQuarters';
 import { fmtDay, type InterestLine } from '../interest50';
 import { isPrevDrc03, rcmItcSource } from '../rcmPaid';
+import { BU_CREDIT_LABEL, BU_SCOPE_LABEL, BU_SHOWN_LABEL } from '../buReversal';
 import { CARPET_SOURCE_LABEL, carpetPct, carpetSplitRows, carpetSplits } from '../builderCarpet';
 import { T11_AUTO_KEYS } from '../c9Additional';
 import { ITC_ROWS, MONTH_FIELDS, monthTitle, T5_ROWS, T9_ROWS } from '../portalImport';
@@ -774,6 +775,24 @@ function dto(c: Ctx): WorkingPaper {
   }, p);
 }
 
+/** Builder on Partial ITC: every reversal on a BU as entered, and where it goes in GSTR-9 (docs §69). */
+function buBlock(c: Ctx, p: PaperBuilder): void {
+  const { w, heads } = c;
+  if (!w.bu?.rows.length) return;
+  p.h2('ITC REVERSED ON BU (FULL OR PARTIAL)');
+  const t = p.table([[
+    'GSTR-3B MONTH', 'PROJECT', 'BU RECEIVED', 'BU DATE', 'BU NUMBER / WORKING', 'SHOWN IN', 'WHOSE ITC', 'STATUS',
+    ...['REVERSED', 'THIS YEAR', 'EARLIER YEARS'].flatMap((g) => headRow(heads).map((h) => `${g} ${h}`)), 'NOTE',
+  ]], { keyCols: 8 });
+  w.bu.rows.forEach((x) => t.data(
+    x.row.month ? MONTH_FULL[x.row.month] : '', x.row.project ?? '', x.row.scope ? BU_SCOPE_LABEL[x.row.scope] : '', x.row.buDate ?? '', x.row.reference ?? '',
+    x.row.shownIn ? BU_SHOWN_LABEL[x.row.shownIn] : '', x.row.creditOf ? BU_CREDIT_LABEL[x.row.creditOf] : '', x.problem ?? 'Counted',
+    ...srcTax(x.tax, heads, () => 'typed'), ...taxCells(x.thisYear, heads), ...taxCells(x.earlier, heads), x.row.note ?? '',
+  ));
+  t.total(lbl('TOTAL COUNTED', 8), ...taxCells(w.bu.total, heads), ...taxCells(w.bu.thisYear, heads), ...taxCells(w.bu.earlier, heads));
+  p.note('Earlier years\' ITC is in no row of GSTR-9 Table 7 (GSTN FAQ on GSTR-9 / 9C, 17 Dec 2025, Q27 and Q30). This year\'s ITC is in Table 7C, or already out of Table 6 where it was netted in 4(A)(5).');
+}
+
 function dti(c: Ctx): WorkingPaper {
   const { w, docs, heads, just } = c;
   const n = heads.length;
@@ -782,25 +801,28 @@ function dti(c: Ctx): WorkingPaper {
   // Builder on Partial ITC: books are compared after the residential-area reversal (docs §48).
   const cp = w.dti.carpetOn;
   const after = (rev: Tax, left: Tax) => (cp ? [...taxCells(rev, heads), ...taxCells(left, heads)] : []);
+  // Reversed on a BU in the GSTR-3B: put back beside AS PER 3B, so the two add to what is compared (docs §69).
+  const bu = heads.some((h) => Math.abs(w.dti.totals.bu[h]) > 0.004);
+  const per3B = (all: Tax, rev: Tax) => [subT(all, rev), ...(bu ? [rev] : [])];
   const groups = [
     'PURCHASE', 'DEBIT NOTE', 'SUSPENDED ITC (REVERSED)', 'SUSPENDED ITC (REVERSED)-180DAYS', 'SUSPENDED ITC (RECLAIM)',
-    'SUSPENDED ITC (RECLAIM)-180DAYS', 'NET PURCHASE', ...(cp ? ['LESS: RESIDENTIAL-AREA REVERSAL', 'ITC AFTER REVERSAL'] : []), 'AS PER 3B', cp ? 'DIFF (AFTER REVERSAL - 3B)' : 'DIFF (BOOKS - 3B)',
+    'SUSPENDED ITC (RECLAIM)-180DAYS', 'NET PURCHASE', ...(cp ? ['LESS: RESIDENTIAL-AREA REVERSAL', 'ITC AFTER REVERSAL'] : []), 'AS PER 3B', ...(bu ? ['ADD: REVERSED ON BU'] : []), bu ? 'DIFF (AFTER REVERSAL - 3B - BU)' : cp ? 'DIFF (AFTER REVERSAL - 3B)' : 'DIFF (BOOKS - 3B)',
   ];
   // Figure columns of the anchored rows: "<group>.<head>" (D1 links 6A1, 6H and 7H1 to the TOTAL and LAST YEAR EFFECT rows).
-  const keys = ['purchase', 'dn', 'sr', 'sr180', 'rc', 'rc180', 'net', ...(cp ? ['resRev', 'after'] : []), 'asPer3B', 'diff'];
+  const keys = ['purchase', 'dn', 'sr', 'sr180', 'rc', 'rc180', 'net', ...(cp ? ['resRev', 'after'] : []), 'asPer3B', ...(bu ? ['bu'] : []), 'diff'];
   const cols: Record<string, number> = {};
   keys.forEach((k, g) => heads.forEach((h, i) => { cols[`${k}.${h}`] = 1 + g * n + i; }));
   const t = p.table(groupHead('MONTH', groups, heads, 'JUSTIFICATION'), { freeze: true, groups: groupCols(groups.length, n, 1), cols });
   const pad = (k: number) => Array(k * n).fill(null);
   const ty = (x: Tax) => srcTax(x, heads, () => 'typed');
   // Last Year Effect sits in NET PURCHASE only (no 3B month); its difference is carried so the column adds up.
-  t.data('LAST YEAR EFFECT', ...pad(6), ...ty(w.dti.lye), ...after(w.dti.carpetLye, subT(w.dti.lye, w.dti.carpetLye)), ...pad(1), ...taxCells(subT(w.dti.lye, w.dti.carpetLye), heads)).at('B4.lye');
+  t.data('LAST YEAR EFFECT', ...pad(6), ...ty(w.dti.lye), ...after(w.dti.carpetLye, subT(w.dti.lye, w.dti.carpetLye)), ...pad(bu ? 2 : 1), ...taxCells(subT(w.dti.lye, w.dti.carpetLye), heads)).at('B4.lye');
   FY_MONTHS.forEach((m) => {
     const x = w.dti.months[m];
     t.data(
       MONTH_SHORT[m],
       ...[x.purchase, x.dn, x.sr, x.sr180, x.rc, x.rc180].flatMap(ty), ...taxCells(x.net, heads), ...after(x.carpet, x.after),
-      ...srcTax(x.asPer3B, heads, monthSrc(c, m, 'itcExclRcm')), ...taxCells(x.diff, heads),
+      ...srcTax(subT(x.asPer3B, x.bu), heads, monthSrc(c, m, 'itcExclRcm')), ...(bu ? taxCells(x.bu, heads) : []), ...taxCells(x.diff, heads),
       just(`dti.${m}`),
     );
   });
@@ -808,19 +830,20 @@ function dti(c: Ctx): WorkingPaper {
   // The year's total asks for the reason: on TOTAL where its difference is this year's own (docs §47), else on a row of its own.
   const year = w.diffs.find((d) => d.key === 'dti.year');
   const onTotal = !!year && w.dti.yearOnTotal;
-  t.total(onTotal && heads.some((h) => Math.abs(w.dti.lye[h]) > 0.004) ? 'TOTAL (INCL. LAST YEAR EFFECT)' : 'TOTAL', ...[T.purchase, T.dn, T.sr, T.sr180, T.rc, T.rc180, T.net, ...(cp ? [T.carpet, T.after] : []), T.asPer3B, T.diff].flatMap((x) => taxCells(x, heads)), ...(onTotal ? [justYear(c, 'dti')] : [])).at('B4.total');
+  t.total(onTotal && heads.some((h) => Math.abs(w.dti.lye[h]) > 0.004) ? 'TOTAL (INCL. LAST YEAR EFFECT)' : 'TOTAL', ...[T.purchase, T.dn, T.sr, T.sr180, T.rc, T.rc180, T.net, ...(cp ? [T.carpet, T.after] : []), ...per3B(T.asPer3B, T.bu), T.diff].flatMap((x) => taxCells(x, heads)), ...(onTotal ? [justYear(c, 'dti')] : [])).at('B4.total');
   if (year && !onTotal) {
     const off = heads.filter((h) => Math.abs(w.dti.lastYearOff[h]) > 0.004);
     const note = off.length ? ` GSTR-3B LESS LAST YEAR'S ITC (6A1): ${off.map((h) => `${h === 'i' ? 'IGST' : h === 'c' ? 'CGST' : h === 's' ? 'SGST' : 'CESS'} ${w.dti.lastYearOff[h].toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ')}` : '';
-    t.sub(lbl(`CURRENT YEAR: BOOKS VS GSTR-3B.${note}`, 1 + (cp ? 8 : 6) * n), ...[year.a, year.b, year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
+    t.sub(lbl(`CURRENT YEAR: BOOKS VS GSTR-3B.${note}`, 1 + (cp ? 8 : 6) * n), ...[year.a, ...per3B(year.b, T.bu), year.diff].flatMap((x) => taxCells(x, heads)), justYear(c, 'dti'));
   }
-  t.data(lbl(w.rcm.itcBasis === 'portal' ? 'RCM PAID IN GSTR-3B, WITH ITC (RCM PART A)' : 'RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...after(w.dti.carpetRcm, subT(w.dti.rcmBooks, w.dti.carpetRcm)), ...taxCells(w.dti.rcmPortal, heads), ...taxCells(w.dti.rcmDiff, heads));
-  t.sub(lbl('TOTAL ITC FOR THE YEAR (TO BE MATCHED WITH ANNUAL GSTR-3B)', 1 + 6 * n), ...taxCells(w.dti.totalItcBooks, heads), ...after(addT(T.carpet, w.dti.carpetRcm), subT(w.dti.totalItcBooks, T.carpet, w.dti.carpetRcm)), ...taxCells(w.dti.totalItcPortal, heads), ...taxCells(w.dti.totalItcDiff, heads));
+  t.data(lbl(w.rcm.itcBasis === 'portal' ? 'RCM PAID IN GSTR-3B, WITH ITC (RCM PART A)' : 'RCM TAX FIGURES ONLY', 1 + 6 * n), ...taxCells(w.dti.rcmBooks, heads), ...after(w.dti.carpetRcm, subT(w.dti.rcmBooks, w.dti.carpetRcm)), ...taxCells(w.dti.rcmPortal, heads), ...pad(bu ? 1 : 0), ...taxCells(w.dti.rcmDiff, heads));
+  t.sub(lbl('TOTAL ITC FOR THE YEAR (TO BE MATCHED WITH ANNUAL GSTR-3B)', 1 + 6 * n), ...taxCells(w.dti.totalItcBooks, heads), ...after(addT(T.carpet, w.dti.carpetRcm), subT(w.dti.totalItcBooks, T.carpet, w.dti.carpetRcm)), ...per3B(w.dti.totalItcPortal, T.bu).flatMap((x) => taxCells(x, heads)), ...taxCells(w.dti.totalItcDiff, heads));
   t.data(lbl('LAST YEAR EFFECT', 1 + 6 * n), ...taxCells(w.dti.lye, heads));
   t.total(lbl(cp ? 'NET, BEFORE THE REVERSAL' : 'NET', 1 + 6 * n), ...taxCells(w.dti.net, heads));
   t.data(lbl('AS PER P&L (PL-INPUT NET ITC)', 1 + 6 * n), ...taxCells(w.dti.asPerPl, heads));
-  t.sub(lbl('DIFF (P&L - NET)', 1 + 6 * n), ...taxCells(w.dti.plDiff, heads), ...pad(cp ? 4 : 2), just('purchases.dt'));
+  t.sub(lbl('DIFF (P&L - NET)', 1 + 6 * n), ...taxCells(w.dti.plDiff, heads), ...pad((cp ? 4 : 2) + (bu ? 1 : 0)), just('purchases.dt'));
   if (cp) p.note('Residential-area reversal = (net purchase + RCM ITC taken in the GSTR-3B) × E ÷ F of the carpet area below, worked on the books. Only the ITC left after it is compared with the GSTR-3B. The working below checks the reversal on the credit each GSTR-3B took, for GSTR-9 7C / 7D and Payables.');
+  buBlock(c, p);
   carpetBlock(c, p);
   adjustmentBlock(c, p, 'OTHER ADJUSTMENTS IN DR SIDE', docs.duties_input.adjustments, w.dti.adjustments, 'REASON OF ADJ.', ['TOTAL DR', w.dti.totalDr]);
   rateWiseBlock(c, p, 'RATE-WISE BREAKUP OF BOOKS FIGURES', [
@@ -1335,19 +1358,21 @@ function gstr9Input(c: Ctx): WorkingPaper {
   vrow('data', 'ISD (6G)', null, I.isd).at('C2.isd');
   vrow('data', 'TRAN-1 / TRAN-2 / ITC-01, 02, 02A (6N)', null, I.t6N).at('C2.t6N');
   vrow('subtotal', 'AS PER 3B (6A2 = 6A - 6A1)', null, I.asPer3B).at('C2.asPer3B');
+  if (w.bu && nz(w.bu.earlier4A5)) vrow('data', '   incl. earlier years ITC reversed on BU inside 4(A)(5), put back through 6A1 as a minus (B4)', null, w.bu.earlier4A5);
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 6(O) OF GSTR 9)', I.total, I.total).at('C2.total');
   vrow('data', 'ITC REVERSAL (7H1 - SUSPENDED ITC REVERSED)', null, I.reversal7H1, nz(I.insideAOut) ? muted('Less the reversals the GSTR-3B had already left out of Table 4A') : '').at('C2.reversal7H1');
   vrow('data', 'AS PER SECTION 17(5) (7E)', null, I.s17_5).at('C2.s17_5');
   vrow('data', 'OTHER REVERSALS (7A-7D, 7F, 7G, OTHER 7H)', null, I.otherReversals);
   if (nz(w.cg.reversal)) vrow('data', '   of which: reversal u/s 18(6), capital goods sold (C6 Annexure-5)', null, w.cg.reversal);
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 7(J) OF GSTR 9)', null, I.total7J).at('C2.total7J');
-  if (nz(I.cgNotInBooks) || nz(I.prevFyInBooks) || nz(I.carpetInBooks)) {
+  if (nz(I.cgNotInBooks) || nz(I.prevFyInBooks) || nz(I.carpetInBooks) || nz(I.buInBooks)) {
     vrow('data', 'DUTIES & TAXES NET, AFTER LAST YEAR EFFECT', null, I.asPerBookLedger);
     if (nz(I.prevFyInBooks)) vrow('data', '   Less: previous-FY ITC claimed this year (6A1) that the books hold too', null, I.prevFyInBooks);
     if (nz(I.cgNotInBooks)) vrow('data', '   Less: s.18(6) reversal not yet in the ITC ledger (C6 Annexure-5)', null, I.cgNotInBooks);
+    if (nz(I.buInBooks)) vrow('data', '   Less: this year ITC reversed on BU (B4)', null, I.buInBooks);
     if (nz(I.carpetInBooks)) vrow('data', w.ctx.noItcBuilder ? '   Less: reversal in full, builder on the no-ITC scheme' : '   Less: residential-area reversal worked on the books ITC (B4)', null, I.carpetInBooks);
   }
-  vrow('data', nz(I.carpetInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR, AFTER REVERSAL)' : nz(I.cgNotInBooks) || nz(I.prevFyInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
+  vrow('data', nz(I.carpetInBooks) || nz(I.buInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR, AFTER REVERSAL)' : nz(I.cgNotInBooks) || nz(I.prevFyInBooks) ? 'AS PER BOOK (ITC OF THIS YEAR)' : 'AS PER BOOK (DUTIES & TAXES NET, AFTER LAST YEAR EFFECT)', null, I.asPerBook);
   vrow('subtotal', 'DIFFERENCE (7J - BOOK)', null, I.residual, just('itc.books'));
   if (I.t12Legacy) {
     vrow('data', 'ITC TO BE REVERSED IN NEXT YEAR (TABLE 12) — SUGGESTED (OLD RULE, LOCKED BEFORE 7 DEC 2026)', null, I.t12Suggested);
@@ -1454,15 +1479,17 @@ function annexure(c: Ctx): WorkingPaper {
   if (nz(A2.A3)) a2('data', 'A3', 's.18(6) REVERSAL ON CAPITAL GOODS SOLD, NOT YET IN THE ITC LEDGER (C6)', A2.A3);
   if (nz(A2.A4)) a2('data', 'A4', 'PREVIOUS YEAR ITC ALSO BOOKED IN THIS YEAR\'S MONTHS (6A1, NOT IN 7J)', A2.A4);
   if (nz(A2.A5)) a2('data', 'A5', w.ctx.noItcBuilder ? 'REVERSAL IN FULL OF THE BOOKS ITC (NO-ITC SCHEME, IN TABLE 7)' : 'RESIDENTIAL-AREA REVERSAL OF THE BOOKS ITC (RULE 42 / 43, IN TABLE 7)', A2.A5);
+  if (nz(A2.A6)) a2('data', 'A6', 'THIS YEAR ITC REVERSED ON BU, NOT IN 7J (B4)', A2.A6);
   a2('data', 'B', 'OTHER ADJUSTMENT IN DR./CR. SIDE', A2.B);
-  a2('subtotal', `C=A+A1-A2${nz(A2.A3) ? '-A3' : ''}${nz(A2.A4) ? '-A4' : ''}${nz(A2.A5) ? '-A5' : ''}-B`, 'NET ITC AVAILED', A2.C);
+  a2('subtotal', `C=A+A1-A2${nz(A2.A3) ? '-A3' : ''}${nz(A2.A4) ? '-A4' : ''}${nz(A2.A5) ? '-A5' : ''}${nz(A2.A6) ? '-A6' : ''}-B`, 'NET ITC AVAILED', A2.C);
   a2('data', 'D', 'ITC OF THIS YEAR CLAIMED IN NEXT YEAR (EFFECT TO BE GIVEN IN CLAUSE 11 & 12 OF GSTR-09)', A2.D);
   a2('subtotal', 'E=C+D', 'TOTAL', A2.E);
   a2('data', 'F', 'AS PER PORTAL (CLAUSE 6A AUTO POPULATED, WHICH INCLUDES ITC OF PREVIOUS YEAR CLAIMED IN THIS YEAR & ITC OF THIS YEAR)', A2.F);
   a2('data', 'G1', 'REVERSAL AS PER 7(H1)', A2.G1);
   a2('data', 'G2', 'REST OF TABLE 7 (7A-7G AND OTHER 7H LINES)', A2.G2);
   a2('data', 'H', 'ITC OF PREVIOUS YEAR CLAIMED IN THIS YEAR', A2.H);
-  a2('subtotal', 'I=F-G1-G2-H', 'NET ITC', A2.I);
+  if (nz(A2.H1)) a2('data', 'H1', 'ITC OF EARLIER YEARS REVERSED ON BU INSIDE 4(A)(5), A MINUS IN F (B4)', A2.H1);
+  a2('subtotal', `I=F-G1-G2-H${nz(A2.H1) ? '+H1' : ''}`, 'NET ITC', A2.I);
   a2('total', 'J=E-I', 'EXCESS ITC CLAIMED / TO BE CLAIMED', A2.J, wide(just('ann2.J'), 6 - heads.length));
 
   // Annexure-3 (always with Cess, as the sheet)
@@ -1844,7 +1871,7 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
         if (!head) return undefined;
         if (code === 'C' && w.r42.enabled) return linkTo(c, head, 'C2A.7C');
         if (code === 'D' && w.r42.enabled) return linkTo(c, head, 'C2A.7D');
-        if (code === 'E') return unset(G.t7.s17_5) ? linkTo(c, `itc4b1.${head}`, 'B6.m.itc4b1') : undefined;
+        if (code === 'E') return unset(G.t7.s17_5) && !(w.bu && nz(w.bu.total)) ? linkTo(c, `itc4b1.${head}`, 'B6.m.itc4b1') : undefined;
         if (code === 'J') return linkTo(c, head, 'C2.total7J');
         const h = /^H(\d+)$/.exec(code);
         const line = h ? w.g9.t7H[Number(h[1]) - 1] : undefined;

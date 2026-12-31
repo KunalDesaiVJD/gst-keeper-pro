@@ -417,7 +417,7 @@ const SUPPLEMENT: Record<string, Sup> = {
     const others = docs.annexures.a3Other as Array<{ description?: string; side?: string } & Tax>;
     if (others.length) taxTable(s, p, heads, 'Annexure-3: other payments', others.map((o) => [o.description || 'Other', tin(o), o.side === 'input' ? 'Input tax credit side' : 'Output tax side']));
     const typed13 = tin(docs.annexures.a4.c13);
-    if (nz(typed13) || nz(w.g9.t6.A1)) taxTable(s, p, heads, 'Annexure-4 row 13 against GSTR-9 6A1', [['Previous FY’s Table 13, typed', typed13], ['GSTR-9 6A1', w.g9.t6.A1], ['Difference', less(typed13, w.g9.t6.A1)]]);
+    if (nz(typed13) || nz(w.g9.t6A1Own)) taxTable(s, p, heads, 'Annexure-4 row 13 against GSTR-9 6A1', [['Previous FY’s Table 13, typed', typed13], ['GSTR-9 6A1, last year’s ITC claimed', w.g9.t6A1Own], ['Difference', less(typed13, w.g9.t6A1Own)]]);
     const E = c.x.carried;
     if (E?.length) {
       p.h2('Effects of last year’s remarks on this year');

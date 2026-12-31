@@ -53,6 +53,7 @@ d.purchases.rows = ['purchase', 'expense', 'capital_goods'].map((section, i) => 
 d.duties_output.months.apr.rateWise = { sales: [{ id: 'rw1', ...rate }] };
 d.duties_output.adjustments = [{ id: 'ad1', month: 'apr', reason: '', i: 0, c: 0, s: 0, x: 0 }];
 d.duties_input.adjustments = [{ id: 'ad2', month: 'apr', reason: '', i: 0, c: 0, s: 0, x: 0 }];
+d.duties_input.buReversals = [{ id: 'bu1', month: 'apr', project: '', scope: 'full', buDate: '2025-04-10', reference: '', shownIn: '4B1', tax: T(), creditOf: 'both', thisYear: T(), note: '' }];
 d.rcm.categories = [{ id: 'r1', name: '', rate: 5, supplyType: 'intra', itcTable: '6D', months: Object.fromEntries(M.map((m) => [m, { taxable: 0, i: 0, c: 0, s: 0, x: 0 }])) }];
 M.forEach((m) => { d.portal.months[m].turnover = { taxable: 0, zero: 0, nilExempt: 0, nonGst: 0 }; d.portal.months[m].itc4dReclaim = T(); d.portal.monthMeta[m] = { source: 'extension', fetchedAt: AT, arn: `ARN-${m}`, filedDate: '2026-05-20', status: 'Filed' }; });
 d.portal.gstr9Meta = { source: 'extension', fetchedAt: AT, arn: null, filedDate: null, status: null };
@@ -85,6 +86,7 @@ const SKIP = [
   [/^selfcheck\.answers\..*\.(by|at|answer)$/, 'words'], [/\.portal\.description$/, 'the portal’s own copy'], [/^gstr9\.r42\.months\./, 'checked by the periods of C2A'],
   [/^annexures\.a3AlreadyPaid\./, 'not on any screen: replaced by the set-offs of Payables'], [/^gstr9\.t8G\.[cs]$/, 'IGST and cess only (IGST paid on import)'], [/^gstr9c\.partV\.[HIJKMNO]\.t$/, 'amounts of tax only'],
   [/^gstr9c\.t5\.[BCHIJO]$/, 'the builder’s roll-forward gives them; checked in the second working below'],
+  [/^duties_input\.buReversals\./, 'Partial ITC builders only; checked in the third working below'],
   [/^gstr9\.t7\.(r42|r43)\./, 'replaced by the Rule 42 / 43 working when it is on'],
 ];
 const skipped = (p) => SKIP.some(([re]) => re.test(p));
@@ -155,6 +157,28 @@ is(`1 every one of ${marks.length} fields typed is on a paper`, missing, []);
   ['r42', 'r43'].forEach((k) => ['i', 'c', 's', 'x'].forEach((h) => { n += 1; e.gstr9.t7[k][h] = 1000 + n * 17.13; own.push([`gstr9.t7.${k}.${h}`, e.gstr9.t7[k][h]]); }));
   const o = seen(build({ docs: e, workings: X.E.computeWorkings(e, ctx) }));
   is('1 and those the roll-forward and Rule 42 / 43 replace', own.filter(([, v]) => !o.nums.has(v.toFixed(2))).map(([p]) => p), []);
+}
+
+{
+  // A builder on Partial ITC: every field of an ITC reversal on BU, counted and not counted yet.
+  const e = structuredClone(d);
+  const own = [];
+  const row = (id, over) => {
+    const v = (k) => { n += 1; const x = Math.round((1000 + n * 17.13) * 100) / 100; own.push([`${id}.${k}`, x]); return x; };
+    const s = (k) => { n += 1; const x = `Words ${n} of ${k}`; own.push([`${id}.${k}`, x]); return x; };
+    return { id, month: 'jun', project: s('project'), scope: 'partial', buDate: '2025-06-10', reference: s('reference'), shownIn: '4A5', creditOf: 'both', note: s('note'),
+      thisYear: { i: v('this i'), c: v('this c'), s: v('this s'), x: v('this x') }, tax: { i: v('i') + 900, c: v('c') + 900, s: v('s') + 900, x: v('x') + 900 }, ...over };
+  };
+  e.duties_input.buReversals = [row('counted', {}), row('open', { month: null })];
+  // The tax was raised above this year's part: look for what is stored.
+  e.duties_input.buReversals.forEach((r) => ['i', 'c', 's', 'x'].forEach((h) => { own.find(([k]) => k === `${r.id}.${h}`)[1] = r.tax[h]; }));
+  const c2 = { ...ctx, partialItcBuilder: true };
+  const w2 = X.E.computeWorkings(e, c2);
+  const ps = build({ docs: e, workings: w2 });
+  const o = seen(ps);
+  is('1 every field of an ITC reversal on BU', own.filter(([, v]) => (typeof v === 'number' ? !o.nums.has(v.toFixed(2)) : !o.text.includes(v))).map(([p]) => p), []);
+  is('1 the first row counts, the second says what is missing', [w2.bu.rows[0].problem, /GSTR-3B month/.test(w2.bu.rows[1].problem)], [null, true]);
+  is('1 its labels are printed', ['Partial BU', '2025-06-10', 'Netted in Table 4(A)(5)', 'Both', 'ADD: REVERSED ON BU'].filter((t) => !o.text.includes(t)), []);
 }
 
 // 2. Every reason, and which are not a person's words.

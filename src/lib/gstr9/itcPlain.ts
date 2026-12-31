@@ -19,7 +19,7 @@ const money = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 
 
 export type ItcPlainKey =
   | 'bookLedger' | 'carpet' | 'prevBooks' | 'cgBooks' | 'books'
-  | 'g3b' | 'lastYear' | 'reversed' | 'otherItc' | 'claimed'
+  | 'buBooks' | 'g3b' | 'lastYear' | 'buEarlier' | 'reversed' | 'otherItc' | 'claimed'
   | 'more' | 'less'
   | 'next' | 'lapsed' | 'drc03' | 'reversedNext' | 'open' | 'rounding';
 
@@ -66,18 +66,22 @@ export function itcPlain(w: Workings): ItcPlain {
   // Down to this year's own ITC on each side; a step that holds nothing is not shown.
   const figures: ItcPlainRow[] = [];
   const push = (key: ItcPlainKey, label: string, value: Tax) => { if (holds(value)) figures.push({ key, label, value, kind: 'sub' }); };
-  if (holds(I.carpetInBooks) || holds(I.prevFyInBooks) || holds(I.cgNotInBooks)) {
+  if (holds(I.carpetInBooks) || holds(I.prevFyInBooks) || holds(I.cgNotInBooks) || holds(I.buInBooks)) {
     push('bookLedger', 'ITC in our books', I.asPerBookLedger);
     push('carpet', `Less: ${booksReversalLabel(w.ctx)}`, I.carpetInBooks);
+    push('buBooks', 'Less: this year’s ITC reversed at BU', I.buInBooks);
     push('prevBooks', 'Less: last year’s ITC in the books', I.prevFyInBooks);
     push('cgBooks', 'Less: reversal on capital goods sold', I.cgNotInBooks);
   }
   figures.push({ key: 'books', label: figures.length ? 'This year’s ITC as per books' : 'ITC as per books', value: I.asPerBook, kind: 'total' });
+  // Earlier years' ITC reversed at a BU inside 4(A)(5): out of 6A through 6A1 as a minus, so it is added back here (docs §69).
+  const buEarlier = map((h) => g9.t6A1Own[h] - g9.t6.A1[h]);
   const otherItc = map((h) => I.total7J[h] - (g9.t6.A[h] - g9.t6.A1[h] - g9.t7I[h]));
-  const steps = holds(g9.t6.A1) || holds(g9.t7I) || holds(otherItc);
+  const steps = holds(g9.t6A1Own) || holds(buEarlier) || holds(g9.t7I) || holds(otherItc);
   if (steps) {
     push('g3b', 'ITC claimed in GSTR-3B', g9.t6.A);
-    push('lastYear', 'Less: last year’s ITC claimed this year', g9.t6.A1);
+    push('lastYear', 'Less: last year’s ITC claimed this year', g9.t6A1Own);
+    push('buEarlier', 'Add: earlier years’ ITC reversed at BU inside 4(A)(5)', buEarlier);
     push('reversed', 'Less: ITC reversed (GSTR-9 Table 7)', g9.t7I);
     push('otherItc', 'Other ITC (transition credit, rounding)', otherItc);
   }

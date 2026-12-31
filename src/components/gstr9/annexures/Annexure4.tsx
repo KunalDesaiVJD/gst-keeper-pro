@@ -112,7 +112,7 @@ const Annexure4: React.FC = () => {
             {
               key: '6A1',
               label: `6A1 of FY ${financialYear} — ITC of a preceding FY availed this year`,
-              value: workings.g9.t6.A1,
+              value: workings.g9.t6A1Own,
               // 6A1 follows the Last Year Effect unless typed on ITC reco.
               link: docs.gstr9.t6A1 == null ? dutiesLye : itc6A1,
               diffKey: c13Line ? 'ann4.c13' : undefined,

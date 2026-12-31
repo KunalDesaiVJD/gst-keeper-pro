@@ -73,6 +73,7 @@ const KEY_LABEL: Record<string, string> = {
   gstr9Meta: 'GSTR-9 source', table4: 'Table 4', table5: 'Table 5', table9: 'Table 9', gstr9: 'GSTR-9 figures',
   payable: 'Tax payable', cash: 'Paid in cash', interest: 'Interest', lateFee: 'Late fee', penalty: 'Penalty', other: 'Other',
   purchase: 'Purchases', creditNote: 'Credit notes', debitNote: 'Debit notes', lastYearEffect: 'Last year effect',
+  buReversals: 'ITC reversed at BU', buDate: 'BU date', shownIn: 'Shown in GSTR-3B', creditOf: 'Whose ITC', thisYear: 'This year’s ITC', reference: 'Reference', project: 'Project', scope: 'Full or partial BU',
   suspRev: 'Suspended ITC reversed', suspRev180: 'Reversed (180 days)', suspReclaim: 'Suspended ITC reclaimed', suspReclaim180: 'Reclaimed (180 days)',
   suspendedOtherAdj: 'Other suspended adjustments',
   a1NonGstIncome: 'Annexure-1 · Net non-GST income', a1SaleReturn: 'Annexure-1 · Sale return',
