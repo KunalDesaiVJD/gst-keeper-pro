@@ -2557,3 +2557,30 @@ Migration `20261231140000_annual_file_needs_lock.sql`; app `src/lib/gstr9/filing
 
 Checks: `node --experimental-strip-types scripts/verify-annual-filing-lock.mjs`, `node --experimental-strip-types scripts/verify-annual-filed-status.mjs`,
 `supabase/tests/full_schema/test_94c_annual_file_needs_lock.sql`.
+
+## 62. Last year's excess tax, adjusted by paying less this year (Kunal, 31 Dec 2026)
+
+Kunal: "Last year we have paid excess tax but we have already adjusted against current FY and we want to set off here." The reverse of
+"Previous FY tax paid this year" (§35): the books show **more** tax than the GSTR-3B, and nothing is due, because last year paid it.
+Reason `prev_excess`, "Previous FY excess tax adjusted"; `src/lib/gstr9/prevExcess.ts`. No SQL, no duty.
+
+- **Where**: Duties & Taxes › Output (a month or the year), Annexure-1 payable vs paid, 4N vs Table 9. Never RCM or ITC lines.
+- **What it must show** (an unexplained shortfall stays a hard stop, §35):
+  - on that head the books are above the return; a head running the other way needs its own reason (split);
+  - the remark says the money is the previous FY's ("FY 2024-25", "last year");
+  - a GSTR-3B of this year really paid that much less than the books: the month the remark names, or, none named, the one month short by
+    this very amount. A month explained by timing, a DRC-03 or another reason that holds is no evidence, nor is what the month's own
+    `prev_excess` used;
+  - that GSTR-3B was filed by 30 November of this FY (s.39(9); no filing date held: up to October's). Later, the tax is due for this
+    year and the earlier excess is a refund claim (s.54).
+- **Payables**: the clause 9 difference holds the money as payable, so the output side gets "Less: previous FY's excess tax already
+  paid" (`prevExcess`, never more than clause 9 per head, counted once over month, year, Annexure-1 and 4N by `drc03TaxOnce`). Annexure-3
+  (screen and export), GSTR-9C 9R and Table 11 follow. It never pays a DRC-03 line: that part stays to be set off.
+- **Table 4**: where the GSTR-1 was filed net as well, the reduction goes on Outward reco › Previous FY supplies with a minus (§6 position
+  49), so Table 4 shows this year's whole supply and the turnover lines tie. Where only the GSTR-3B paid less, Table 4N is above Table 9
+  by the amount and the same reason closes that line.
+- **For a person to confirm**: the previous FY's GSTR-9 should show the reduction in its Table 11. The app cannot check a year it does not
+  hold, so the reason's hint and the Help step say so; it is not a stop.
+- **Help (step 14)** offers it only where the person's own words speak of last year's excess, never as a general answer to tax paid short.
+
+Check: `node scripts/verify-gstr9-prev-excess.mjs`.

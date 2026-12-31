@@ -1450,6 +1450,7 @@ function annexure(c: Ctx): WorkingPaper {
   if (A3.writeOff && nz(A3.writeOff)) a3.data(sr(a3n++), 'ITC ON KASAR / VATAV, DISCOUNTS AND WRITE-OFFS, WITH INTEREST u/s 50 (C2C)', ...taxCells(A3.writeOff, all));
   if (A3.c9c && nz(A3.c9c)) a3.data(sr(a3n++), 'GSTR-9C TABLES 11 / 16: ADDITIONAL AMOUNT PAYABLE ABOVE ROWS 1 AND 3', ...taxCells(A3.c9c, all));
   if (A3.r86b && nz(A3.r86b)) a3.data(sr(a3n++), 'RULE 86B: OUTPUT TAX TO BE PAID IN CASH (ABOVE 99% FROM THE CREDIT LEDGER), WITH INTEREST u/s 50', ...taxCells(A3.r86b, all));
+  if (nz(A3.prevExcess)) a3.data(sr(a3n++), 'LESS: PREVIOUS FY EXCESS TAX ALREADY PAID, ADJUSTED IN THIS YEAR\'S GSTR-3B', ...taxCells(A3.prevExcess, all));
   if (nz(A3.drc03Bvp)) a3.data(sr(a3n++), 'BOOKS-VS-PORTAL LINES CLOSED AS PAID THROUGH DRC-03 (VOLUNTARY DRC-03)', ...taxCells(A3.drc03Bvp, all));
   a3.total(lbl('TOTAL'), ...taxCells(A3.total, all));
   a3.data('', 'DRC-03 PAYABLE (POSITIVE HEADS, OUTPUT AND INPUT SIDE APART)', ...taxCells(A3.payable, all));
