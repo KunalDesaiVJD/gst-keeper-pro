@@ -7,6 +7,7 @@
 // Where this engine deliberately departs from the workbook, the comment says
 // "POSITION" and docs/GSTR9_9C_WORKINGS.md §6 records why.
 
+import { noItcRule, rcmClaimedIn4A, rcmWithoutItc } from './noItcBuilder';
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
 import { inTimeForPrevFy, previousFy, type PrevExcessEvidence } from './prevExcess';
@@ -527,7 +528,8 @@ export interface Workings {
     cgNotInBooks: Tax;
     /** Previous-FY ITC (6A1) the books' months hold too — taken off the book figure, as 7J leaves it out. */
     prevFyInBooks: Tax;
-    /** Builder on Partial ITC: the residential-area reversal of the books' ITC, taken off the book figure (docs §48). */
+    /** Builder on Partial ITC: the residential-area reversal of the books' ITC, taken off the book figure (docs §48).
+     *  Builder on the no-ITC scheme: the whole of it (docs §63). */
     carpetInBooks: Tax;
     /** D&T net before that adjustment (row 25 as typed). */
     asPerBookLedger: Tax;
@@ -851,7 +853,10 @@ export const gstr9PortalPresent = (docs: AnnualReturnDocs): boolean => {
   );
 };
 
-export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): Workings {
+export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext): Workings {
+  // A builder on the no-ITC scheme takes no ITC on RCM, whatever table a row is set to (docs §63).
+  const noItc = noItcRule(ctx);
+  const docs = noItc ? { ...saved, rcm: { ...saved.rcm, categories: rcmWithoutItc(saved.rcm.categories) } } : saved;
   const tol = Math.max(0, num(docs.settings.tolerance));
   // A copy: the year's input reason is read as if written after last year's ITC came off the 3B (withoutLastYear).
   const J = { ...(docs.justifications.lines || {}) };
@@ -1257,7 +1262,11 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const capitalGoods = byHead.capital_goods; // row 12 = 9C row O
   const importGoods = byHead.imported_goods; // row 11 = 9C row D
   const isd = G.t6G === null || G.t6G === undefined ? P.gstr9.t6G : tin(G.t6G);
-  const rcmItc = taxOf(rcmEligible);
+  // No-ITC builder: 6A is before reversal, so the RCM the GSTR-3Bs claimed in 4A and reversed stays in 6C (docs §63).
+  const rcmItc = noItc
+    ? rcmClaimedIn4A(addT(...FY_MONTHS.map((m) => subT(P.months[m].itc4aTotal, P.months[m].itc4b1, P.months[m].itc4b2, P.months[m].itcExclRcm))), taxOf(rcmPartA))
+    : taxOf(rcmEligible);
+  if (noItc) rcmCols.C.is = rcmItc;
   const inputServicesTaxable = (Object.keys(byHead) as ExpenseHead[])
     .filter((h) => h !== 'purchases' && h !== 'capital_goods' && h !== 'imported_goods')
     .reduce((s, h) => s + byHead[h].t, 0);
@@ -1577,7 +1586,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // (usually among the reclaims). 7J leaves 6A1 out, so the books it is compared with leave the same ITC out.
   const prevFyInBooks = itcStop ? maxT0(left6A1) : tax();
   // 7J leaves last year's ITC out of Table 6 but its residential-area reversal is in 7C, so that share comes off too.
-  const carpetInBooks = carpetBooksOn ? addT(dtiSum('carpet'), subT(t6A1, kept6A1), carpetRcm) : tax();
+  // A no-ITC builder reverses the whole of it, so the books' ITC after reversal is nil (docs §63).
+  const carpetInBooks = noItc ? subT(dtiNet, cg.notInBooks, prevFyInBooks)
+    : carpetBooksOn ? addT(dtiSum('carpet'), subT(t6A1, kept6A1), carpetRcm) : tax();
   const asPerBook = subT(dtiNet, cg.notInBooks, prevFyInBooks, carpetInBooks);
   const residual = subT(t7J, asPerBook);
   // ITC claimed above the books (7J > books): a gap to explain, not of itself a next-year reversal.
@@ -1672,7 +1683,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   c14.Q = subV(netItc, beforeQ); // D26 = PL-INPUT D79 − SUM(D10:D25)
   const qBalancing = subV(c14.Q, qTagged);
   c14.R = addV(beforeQ, c14.Q); // D28
-  const c14Check = subV(netItc, c14.R); // D30
+  // Table 14 is eligible ITC: a no-ITC builder has none on any head, the expense values stay (docs §63).
+  if (noItc) Object.keys(c14).forEach((k) => { c14[k] = val(c14[k].t); });
+  const c14Check = noItc ? val(netItc.t - c14.R.t) : subV(netItc, c14.R); // D30
   // The filed GSTR-9 as pulled from the portal (filedG9Ties.ts): 5Q, 7F, 9Q, 12E and 14S follow it
   // and cannot be typed (10 Dec 2026). A working locked before that keeps its typed figures (g9TieLegacy).
   const g9Legacy = !!ctx.g9TieLegacy;
@@ -1973,7 +1986,8 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // Tables 12 and 13 are taken from one place: both as filed, or both the working's.
   const filedNext = itc12On && PF?.t13 && PF?.t12 ? { t13: tin(PF.t13), t12: tin(PF.t12) } : null;
   const next12C = filedNext ?? { t13, t12: ctx.c9Itc12Legacy ? tax() : t12 };
-  const c12Default = { A: taxOf(netItc), B: itc12On ? filed6A1 ?? t6A1 : subT(lye, t6A1), C: subT(next12C.t13, next12C.t12) };
+  // 12A is "ITC availed (after reversals)" by the form's instruction: nil for a no-ITC builder (docs §63).
+  const c12Default = { A: noItc ? tax() : taxOf(netItc), B: itc12On ? filed6A1 ?? t6A1 : subT(lye, t6A1), C: subT(next12C.t13, next12C.t12) };
   const c12A = C.t12A === null || C.t12A === undefined ? c12Default.A : tin(C.t12A);
   const c12B = C.t12B === null || C.t12B === undefined ? c12Default.B : tin(C.t12B);
   const c12C = C.t12C === null || C.t12C === undefined ? c12Default.C : tin(C.t12C);
@@ -2130,7 +2144,9 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const t12InMonths = addT(tax(), ...itcMonths.map((m) => t12On(`dti.${m}`, withT(0, subT(dtiBooksOf(m), dtiMonths[m].asPer3B)))));
   const t12InYear = t12On('dti.year', dtiRest);
   const t12Months: Tax = { i: Math.max(t12InMonths.i, t12InYear.i), c: Math.max(t12InMonths.c, t12InYear.c), s: Math.max(t12InMonths.s, t12InYear.s), x: Math.max(t12InMonths.x, t12InYear.x) };
-  const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D|gstr9c\.12F|gstr9c\.14T)/.test(key);
+  // A no-ITC builder: the books' side of the ITC is shown only. What is left in 7J, and 9C 12F / 14T, are never
+  // silent (docs §63); 12F / 14T also on a working locked before, whose figures stay.
+  const itcLine = (key: string) => ctx.noItcBuilder && /^(purchases|dti|itc|ann2|g9\.8D)/.test(key) && !(noItc && key === 'itc.books');
   const push = (
     key: string,
     step: StepKey,
@@ -2509,7 +2525,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   const served = yearSays.filter((x) => !x.problem);
   const notServed = yearSays.find((x) => x.problem)?.problem ?? undefined;
   push('itc.books', 'itc', 'ITC for the year: GSTR-9 7J vs books', withT(0, t7J), withT(0, asPerBook), {
-    direction: '7J − Books', aLabel: 'Table 7J', bLabel: `As per books (D&T net${afterCarpet})`, informational: bvpLegacy, bvp: !ctx.noItcBuilder, ruleMoved: withT(0, prevFyInBooks),
+    direction: '7J − Books', aLabel: 'Table 7J', bLabel: noItc ? 'As per books, after reversal in full (no-ITC scheme)' : `As per books (D&T net${afterCarpet})`, informational: bvpLegacy, bvp: noItc || !ctx.noItcBuilder, ruleMoved: withT(0, prevFyInBooks),
     ...(served.length ? { elsewhere: { on: 'dti.year', less: (v: ValTax) => {
       const rest = { ...v };
       served.forEach((x) => { rest[x.head] = 0; });
@@ -3002,7 +3018,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
     },
     outward: { rows: outwardRows, booksTotal: outwardBooksTotal, portalTotal: outwardPortalTotal, diffTotal: outwardDiffTotal },
     itc: {
-      inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: rcmEligible, reclaim: reclaims,
+      inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: noItc ? withT(0, rcmItc) : rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
       reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,

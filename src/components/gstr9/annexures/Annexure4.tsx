@@ -1,6 +1,7 @@
 import { itcStopLegacyFor } from '@/lib/gstr9/itcStop';
 import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { carpetBooksLegacyFor } from '@/lib/gstr9/builderCarpet';
+import { noItcLegacyFor } from '@/lib/gstr9/noItcBuilder';
 import { reasonSideLegacyFor } from '@/lib/gstr9/bvpRule';
 import React, { useState } from 'react';
 import { History, Loader2 } from 'lucide-react';
@@ -59,7 +60,7 @@ const Annexure4: React.FC = () => {
         return;
       }
       const prevPeriod = await loadPeriod(client.id, pfy).catch(() => null);
-      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod) }).g9;
+      const g = computeWorkings(prev.docs, { ...workings.ctx, financialYear: pfy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod), noItcLegacy: noItcLegacyFor(prevPeriod) }).g9;
       const next: AnnexuresDoc['a4'] = {
         c8: explicitTaxIn(g.t8.C),
         c10: explicitTaxIn(taxOf(g.t10)),

@@ -1206,6 +1206,8 @@ export interface WorkspaceContext {
   carpetLegacy?: boolean;
   /** Locked before CARPET_BOOKS_FROM (builderCarpet.ts): books are compared with the GSTR-3B before the residential-area reversal. */
   carpetBooksLegacy?: boolean;
+  /** Locked before NO_ITC_FROM (noItcBuilder.ts): a no-ITC builder's figures stay as reviewed. */
+  noItcLegacy?: boolean;
   /**
    * Interest u/s 50 up to this ISO date (interest50.ts, annual_return_interest_dates): every interest line of
    * the working runs to it. Absent = each working's default (the posting period's due date, 31 December).

@@ -2584,3 +2584,23 @@ Reason `prev_excess`, "Previous FY excess tax adjusted"; `src/lib/gstr9/prevExce
 - **Help (step 14)** offers it only where the person's own words speak of last year's excess, never as a general answer to tax paid short.
 
 Check: `node scripts/verify-gstr9-prev-excess.mjs`.
+
+## 63. Builder on the no-ITC scheme: ITC after reversal is nil on both sides (Kunal, 31 Dec 2026)
+
+Kunal, on a no-ITC builder's Table 12: "I have not used any ITC and all ITC is reversed, so I don't understand how this difference is
+coming here", and the difference had no remark and no red flag. Two causes, both in the app: RCM rows left on the default table (6C)
+counted as ITC of the books, and every ITC line of such a client was "for information only", 12F and 14T included.
+`src/lib/gstr9/noItcBuilder.ts`. No SQL, no duty, no saved figure changed.
+
+- **RCM is a liability only**: every RCM row is read as "No ITC", whatever is stored; the RCM step shows it so and does not ask.
+- **12A is nil**: the form's instruction to 12A is "ITC availed (after reversals) as per the audited Annual Financial Statement". Table 14
+  keeps the expense values and shows no eligible ITC. Books ITC (7J vs books, Annexure-2, ITC reco) gets one line, "reversal in full,
+  no-ITC scheme". A typed 12A stands.
+- **6C** is the RCM the GSTR-3Bs claimed in 4A(2) / 4A(3) before reversing it, never more than 3.1(d); 6A is gross, so 6B carries the rest.
+- **Never silent**: ITC left in 7J asks on 7J vs books and stops sign-off (§34); 12F and 14T need their reason in Tables 13 / 15 and hold
+  the 9C JSON. Books-side lines (Purchases, Duties & Taxes, 8D) stay for information.
+- **Locked before `NO_ITC_FROM`**: figures stay as reviewed, but an un-reconciled 12F / 14T with no reason now shows open and holds the
+  JSON. Give the reason (open after sign-off, §53) or unlock, which brings the new figures in.
+- Partial-ITC builders (§48) and every other client: unchanged.
+
+Check: `node scripts/verify-gstr9-no-itc.mjs`.

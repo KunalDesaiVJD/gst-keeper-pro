@@ -1,3 +1,4 @@
+import { NO_ITC_NOTE, noItcRule } from '@/lib/gstr9/noItcBuilder';
 import React from 'react';
 import { T8A_NOT_COMPUTED_SHORT, t8aNotComputed } from '@/lib/gstr9/t8aNotComputed';
 import type { Tax } from '@/lib/gstr9/types';
@@ -42,7 +43,7 @@ const Dash = () => <span className="text-muted-foreground">—</span>;
 const NoItcBuilderNote: React.FC = () => {
   const { workings } = useWorkspace();
   if (!workings.ctx.noItcBuilder) return null;
-  return <Note>This client is a builder on the no-ITC scheme — nil ITC is expected, and ITC differences are for information only.</Note>;
+  return <Note>{noItcRule(workings.ctx) ? `${NO_ITC_NOTE} ITC left in 7J needs its reason.` : 'Builder on the no-ITC scheme: nil ITC is expected after reversal.'}</Note>;
 };
 
 // ---------------------------------------------------------------------------
@@ -73,7 +74,7 @@ export const Table6: React.FC = () => {
   const typed = <Src kind="typed" title="Typed in ITC reco" />;
 
   // Figure links (sourceTargets.ts): 6C / 6D / 6F open RCM › Where RCM flows, whose 6D / 6F lines show only while an expense is set to them.
-  const rcmTableShown = (t: '6C' | '6D' | '6F') => t === '6C' || docs.rcm.categories.some((c) => itcTableOf(c.itcTable) === t);
+  const rcmTableShown = (t: '6C' | '6D' | '6F') => t === '6C' || (!noItcRule(workings.ctx) && docs.rcm.categories.some((c) => itcTableOf(c.itcTable) === t));
   const rcmLink = (t: '6C' | '6D' | '6F') => (rcmTableShown(t) ? (h: MatrixHead) => rcmFlow(t, h) : undefined);
   const link6A =
     g.t6ASource === 'monthly_3b' ? (h: MatrixHead) => portal3bTotal('itc4aTotal', h) : (h: MatrixHead) => portalItc('t6A', h);
