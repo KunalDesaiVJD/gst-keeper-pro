@@ -199,14 +199,14 @@ export const Table7: React.FC = () => {
 
   // 7C / 7D: their true source (engine: the Rule 42/43 working while switched on — or a figure typed over
   // it — else the ITC reco Table 7 entry; an approved builder ITC reversal adds to either).
-  const r42On = workings.r42.enabled;
   const ruleSrc = (rule: '42' | '43') => {
+    const r42On = workings.r42.enabled || (rule === '42' ? workings.r42 : workings.r43).typedFinal;
     const override = rule === '42' ? workings.r42.t7CSource === 'override' : workings.r43.t7DSource === 'override';
     const builder = hasTax(rule === '42' ? workings.builderRev.r42 : workings.builderRev.r43);
     const workingTarget = rule === '42' ? rule42Final7C : rule43Year7D;
     if (r42On && override) {
       return {
-        note: <Src kind="typed" title={`7${rule === '42' ? 'C' : 'D'} typed over the Rule ${rule} working (ITC reco › Rule 42/43)`}>Typed over</Src>,
+        note: <Src kind="typed" title={`7${rule === '42' ? 'C' : 'D'}: final reversal typed over the Rule ${rule} working (ITC reco › Rule 42/43)`}>Typed over</Src>,
         link: workingTarget,
       };
     }

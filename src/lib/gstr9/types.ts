@@ -583,15 +583,18 @@ export interface Rule42Doc {
   d2Reason: string;
   /** MM/YYYY of the GSTR-3B that carries the annual true-up — null = September after the FY. */
   postingPeriod: string | null;
-  /** 7C override (Firm Admin) — null = the working's final figure. */
+  /** 7C only, typed on Table 7 before 31 Dec 2026 — null = the working's final figure. No screen writes it now: over42 does. */
   final7C: TaxIn | null;
   /**
    * The turnover method (E ÷ F) of Rules 42 and 43 — absent/true = on. A builder whose credit is all
    * project credit (apportioned by carpet area in the approved Builder ITC Reversal working) turns it off.
    */
   turnover?: boolean;
-  /** 7D override (Firm Admin) — null/absent = the Rule 43 working's Σ Te. */
+  /** 7D only, typed on Table 7 before 31 Dec 2026 — null/absent = the Rule 43 working's Σ Te. No screen writes it now: over43 does. */
   final7D?: TaxIn | null;
+  /** The year's final Rule 42 / 43 reversal typed over the computed one (reversalOverride.ts, §71): counts in 7C / 7D, Payables and interest. */
+  over42?: import('./reversalOverride').ReversalOverride | null;
+  over43?: import('./reversalOverride').ReversalOverride | null;
   /**
    * Builder on Partial ITC: Rules 42 / 43 by carpet area, project by project (builderCarpet.ts, §6 position 45).
    * Absent/true = on for such a client; false = switched off (the turnover method as for any client).

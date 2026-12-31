@@ -100,10 +100,15 @@ export function lateReversalInterest(all: ReversalPeriod[], a: { prefix: string;
   return { lines, held };
 }
 
-/** Each period's part of a year's figure in proportion to `parts`, to the paisa: the parts add up to `year`. */
-export function shareOfYear(parts: Tax[], year: Tax): Tax[] {
-  const out = parts.map(nil);
+/**
+ * Each period's part of a year's figure in proportion to `parts`, to the paisa: the parts add up to `year`.
+ * `even` (a figure typed over the working, §71): a head with nothing in `parts` is shared evenly instead of dropped.
+ */
+export function shareOfYear(given0: Tax[], year: Tax, even = false): Tax[] {
+  const out = given0.map(nil);
   HEADS.forEach((h) => {
+    const flat = even && !(given0.reduce((s, p) => s + p[h], 0) > 0);
+    const parts = flat ? given0.map((p) => ({ ...p, [h]: 1 })) : given0;
     const sum = parts.reduce((s, p) => s + p[h], 0);
     if (!(sum > 0)) return;
     let run = 0;

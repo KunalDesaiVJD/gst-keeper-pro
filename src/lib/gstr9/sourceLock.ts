@@ -72,10 +72,11 @@ export function lockedChanges<K extends DocKey>(key: K, before: AnnualReturnDocs
  * level (annual_return_docs_role_lock, 20261211150000). An earlier FY's supplies taken off Tables 4 and 5
  * (gstr9.prevFy, 17 Dec 2026) likewise, under the duty Previous FY supplies in GSTR-9; the database holds both
  * by duty since 20261219110000. The client's decision not to pay the Rule 86B shortfall (gstr9.r86bClient, 25 Dec
- * 2026) under the duty Rule 86B: client's decision, held by the database since 20261225100000.
+ * 2026) under the duty Rule 86B: client's decision, held by the database since 20261225100000. The Rule 42 / 43 reversal
+ * typed over the computed one (gstr9.r42.over42 / over43, 31 Dec 2026) under the duty Override Rule 42 / 43 reversal (20261231190000).
  */
 export const DUTY_LOCKED_FIELDS: Partial<Record<DocKey, Record<string, string>>> = {
-  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies', addl: 'edit_annual_additional_liability', r86bClient: 'exempt_annual_rule86b' },
+  gstr9: { g1a: 'edit_annual_gstr1a_effect', prevFy: 'edit_annual_prior_fy_supplies', addl: 'edit_annual_additional_liability', r86bClient: 'exempt_annual_rule86b', 'r42.over42': 'override_annual_rule4243', 'r42.over43': 'override_annual_rule4243' },
 };
 
 /** The duty-locked fields (dot paths) a change touches that this user may not make; empty when none. */

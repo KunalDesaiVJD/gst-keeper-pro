@@ -27,7 +27,8 @@ import type { MonthKey, Rule42Doc, Tax, TaxIn } from './types';
 import type { CapitalGoodsAsset, UseClass } from './capitalGoods';
 import { parseIsoDate, quartersOrPart, reduceByQuarters } from './quarters';
 import { resolveInterestTo, type InterestLine } from './interest50';
-import { lateReversalInterest } from './lateReversal';
+import { lateReversalInterest, shareOfYear } from './lateReversal';
+import { typedReversal } from './reversalOverride';
 
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const n0 = (v: unknown) => { const n = typeof v === 'number' ? v : Number(v); return Number.isFinite(n) ? n : 0; };
@@ -173,6 +174,8 @@ export interface Rule43Period {
   ratio: number;
   tr: Tax;
   te: Tax;
+  /** What the period had to reverse: Te, or its share of a year's figure typed over (§71). */
+  need: Tax;
   reversed: Tax;
   short: Tax;
   notUtilised: boolean;
@@ -188,7 +191,11 @@ export interface Rule43Result {
   tr: Tax;
   te: Tax;
   reversed: Tax;
-  /** Σ Te − reversed in the GSTR-3Bs. */
+  /** The year's final reversal that counts: typed over (§71), else Σ Te. */
+  final: Tax;
+  /** The final is typed over Σ Te. */
+  typedFinal: boolean;
+  /** final − reversed in the GSTR-3Bs. */
   net: Tax;
   payable: Tax;
   /** Reversed more than Σ Te: may be taken back. */
@@ -274,7 +281,7 @@ export function computeRule43(input: Rule43Input): Rule43Result {
     const reversed = round(add(...p.months.map((m) => tin(mm(m)?.reversed43))));
     const last = mm(p.months[p.months.length - 1]);
     return {
-      key: p.key, label: p.label, months: p.months, period: p.period, ratio, tr, te, reversed,
+      key: p.key, label: p.label, months: p.months, period: p.period, ratio, tr, te, need: te, reversed,
       short: round(sub(te, reversed)), notUtilised: !!last?.notUtilised, interestDays: 0, interest: T(),
     };
   });
@@ -284,10 +291,16 @@ export function computeRule43(input: Rule43Input): Rule43Result {
     a.te = round(add(...periods.map((p) => scale(add(...p.months.map((m) => perMonth[a.id][FY_MONTHS.indexOf(m)])), p.ratio))));
   });
 
+  // POSITION (31 Dec 2026, §71): a year's figure typed by the firm is shared over the periods by their Te (evenly on a head with none).
+  const typedOver = typedReversal(doc.over43);
+  if (typedOver) {
+    shareOfYear(periods.map((p) => p.te), typedOver, true).forEach((n, k) => { periods[k].need = n; periods[k].short = round(sub(n, periods[k].reversed)); });
+  }
+
   const to = resolveInterestTo(input.interestTo, dueOf(input.postingPeriod, false));
   const interestLines: InterestLine[] = [];
   const late = lateReversalInterest(periods.map((p, k) => ({
-    key: p.key, label: p.label, period: p.period, dueMs: dueOf(p.period, quarterly), need: p.te, reversed: p.reversed,
+    key: p.key, label: p.label, period: p.period, dueMs: dueOf(p.period, quarterly), need: p.need, reversed: p.reversed,
     filedOn: input.periods[k].filedOn, notUtilised: p.notUtilised,
   })), { prefix: 'r43', what: 'Rule 43 short reversal', to, legacy: input.lateLegacy });
   periods.forEach((p, k) => {
@@ -299,7 +312,8 @@ export function computeRule43(input: Rule43Input): Rule43Result {
   const tr = round(add(...periods.map((p) => p.tr)));
   const te = round(add(...periods.map((p) => p.te)));
   const reversed = round(add(...periods.map((p) => p.reversed)));
-  const net = round(sub(te, reversed));
+  const final = typedOver ?? te;
+  const net = round(sub(final, reversed));
   const commonCount = assets.filter((a) => a.monthsInYear > 0).length;
 
   if (total(input.cgTagged) > 0.5 && commonCount === 0 && total(te) <= 0) {
@@ -307,10 +321,10 @@ export function computeRule43(input: Rule43Input): Rule43Result {
   }
   assets.forEach((a) => a.issues.forEach((i) => warnings.push(`${a.description || 'Asset'}: ${i}`)));
   periods.forEach((p) => {
-    if (HEADS.some((h) => p.reversed[h] - p.te[h] > 0.5)) warnings.push(`${p.label}: more reversed under Rule 43 than Te.`);
+    if (HEADS.some((h) => p.reversed[h] - p.need[h] > 0.5)) warnings.push(`${p.label}: more reversed under Rule 43 than ${typedOver ? 'its share of the figure typed' : 'Te'}.`);
   });
 
-  const override = doc.final7D ? tin(doc.final7D) : null;
+  const override = typedOver ?? (doc.final7D ? tin(doc.final7D) : null);
   return {
     assets,
     commonCount,
@@ -318,6 +332,8 @@ export function computeRule43(input: Rule43Input): Rule43Result {
     tr,
     te,
     reversed,
+    final,
+    typedFinal: !!typedOver,
     net,
     payable: pos(net),
     recredit: pos(map(net, (v) => -v)),

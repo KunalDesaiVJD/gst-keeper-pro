@@ -62,7 +62,7 @@ Object.assign(g, { t6A1: T(), t6G: T(), t8C: T(), t8G: T(), t12: T() });
 g.t7.s17_5 = T();
 g.t7.otherExtra = [{ id: 'x1', description: '', i: 0, c: 0, s: 0, x: 0 }];
 g.t9Payable = { igst: 0, cgst: 0, sgst: 0, cess: 0 };
-g.r42 = { ...g.r42, enabled: true, note: '', final7C: null };
+g.r42 = { ...g.r42, enabled: true, note: '', final7C: null, over42: { t: T(), reason: '', computed: T(), by: '', at: AT }, over43: { t: T(), reason: '', computed: T(), by: '', at: AT } };
 g.g1a = { t4: Object.fromEntries(['b2c', 'b2b', 'exp', 'sez', 'deemed', 'at', 'cr_nt', 'dr_nt'].map((k) => [k, V()])), t5: { zero_rtd: 0, sez: 0, exmt: 0, nil: 0, non_gst: 0, cr_nt: 0 }, note: '' };
 g.prevFy = { t4: { b2c: V(), b2b: V() }, t5: { exmt: 0 }, note: '' };
 g.addl = { t4: { b2c: V(), b2b: V() }, note: '' };
@@ -148,10 +148,10 @@ const missing = marks.filter(([, v]) => (typeof v === 'number' ? !all.nums.has(v
 is(`1 every one of ${marks.length} fields typed is on a paper`, missing, []);
 
 {
-  // The same with no builder roll-forward and Rule 42 / 43 off: the cells those two replace.
+  // The same with no builder roll-forward and Rule 42 / 43 off, no reversal typed over: the cells those replace.
   const e = structuredClone(d);
   e.gstr9c.builderAdv = null;
-  e.gstr9.r42.enabled = false;
+  Object.assign(e.gstr9.r42, { enabled: false, over42: null, over43: null });
   const own = [];
   ['B', 'C', 'H', 'I', 'J', 'O'].forEach((k) => own.push([`gstr9c.t5.${k}`, e.gstr9c.t5[k]]));
   ['r42', 'r43'].forEach((k) => ['i', 'c', 's', 'x'].forEach((h) => { n += 1; e.gstr9.t7[k][h] = 1000 + n * 17.13; own.push([`gstr9.t7.${k}.${h}`, e.gstr9.t7[k][h]]); }));

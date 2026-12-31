@@ -18,6 +18,7 @@ import { KIND_META, amountText, effectOutOfDate } from '../remarkEffects';
 import type { RemarkEffect } from '../types';
 import { describeChange, hiddenFromClients, SHEET_LABEL, type ChangeLogEntry } from '../audit';
 import { r86bClientDecisionText } from '../rule86b';
+import { HOW_INTEREST, OWN_POSITION, typedReversal } from '../reversalOverride';
 import {
   addT,
   diffStatus,
@@ -1066,13 +1067,33 @@ function gstr9Output(c: Ctx): WorkingPaper {
   }, p);
 }
 
+/** The year's final reversal typed over the computed one, with who, when and why (docs §71). */
+function typedReversalTable(p: PaperBuilder, c: Ctx): void {
+  const { w, heads } = c;
+  const D = c.docs.gstr9.r42;
+  const rows = ([['42', '7C', D?.over42, w.carpet?.computed42 ?? w.r42.annual.final], ['43', '7D', D?.over43, w.carpet?.computed43 ?? w.r43.te]] as const)
+    .flatMap(([rule, form, o, computed]) => { const v = w.ctx.noItcBuilder ? null : typedReversal(o); return v && o ? [{ rule, form, o, computed, v }] : []; });
+  if (!rows.length) return;
+  p.h2('FINAL REVERSAL TYPED BY THE FIRM OVER THE COMPUTED FIGURE');
+  const t = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { keyCols: 1, cols: figCols(heads, 1) });
+  rows.forEach(({ rule, form, o, computed, v }) => {
+    t.data(`RULE ${rule}: COMPUTED NOW`, ...taxCells(computed, heads), 'From the working below');
+    t.data(`RULE ${rule}: COMPUTED WHEN TYPED OVER`, ...taxCells(o.computed, heads), '');
+    t.total(`RULE ${rule}: TYPED BY THE FIRM (GSTR-9 ${form})`, ...taxCells(v, heads), o.reason);
+    t.data(`RULE ${rule}: COMPUTED LESS TYPED`, ...taxCells(subT(computed, v), heads), `Typed by ${o.by}, ${fmtDay(o.at.slice(0, 10))}`);
+  });
+  if (rows.some((x) => heads.some((h) => x.computed[h] - x.v[h] > 0.5))) p.note(OWN_POSITION);
+  p.note(HOW_INTEREST);
+}
+
 function rule42Paper(c: Ctx): WorkingPaper {
   const { w, heads, just } = c;
   const n = heads.length;
   const R = w.r42;
   const p = new PaperBuilder();
   p.h1('RULE 42 — COMMON CREDIT USED FOR EXEMPT SUPPLIES');
-  if (!R.enabled) p.note('The Rule 42 / 43 working is switched off for this client and year: GSTR-9 7C and 7D are as typed. The figures below are what still reaches the return or Payables, and what the working would show.');
+  typedReversalTable(p, c);
+  if (!R.enabled) p.note('The Rule 42 / 43 working is switched off for this client and year: GSTR-9 7C and 7D are as typed, unless a final is typed over the working above. The figures below are what still reaches the return or Payables, and what the working would show.');
   p.note('C1 = T − (T1 + T2 + T3); C2 = C1 − T4; D1 = E ÷ F × C2; D2 = 5% × C2 (non-business). Provisional per tax period, final for the year under rule 42(2); interest u/s 50 at 18%.');
   p.note(R.legacyBase
     ? 'Base as reviewed (locked before 11 Dec 2026): T = GSTR-3B 4A total less capital goods credit; T3 from the Purchases / RCM tags.'
@@ -1101,7 +1122,7 @@ function rule42Paper(c: Ctx): WorkingPaper {
   const BR = w.builderRev;
   if (!w.r42Turnover) f.data('TURNOVER METHOD', ...Array(n).fill(null), 'Switched off: builder project credit only');
   BR.workings.forEach((b) => f.data(`BUILDER: ${b.project.toUpperCase()} (POSTED ${b.postingPeriod})`, ...taxCells(b.r42, heads), `Approved carpet-area working, completion ${b.completionDate.split('-').reverse().join('-')}`));
-  f.total('GSTR-9 TABLE 7C', ...taxCells(w.g9.t7.C, heads), !R.enabled ? (BR.workings.length ? 'Typed, with the builder working (switched off)' : 'As typed (working switched off)') : R.t7CSource === 'override' ? 'Typed over by hand' : BR.workings.length ? (w.r42Turnover ? 'Final above + builder working' : 'Builder working') : 'From this working').at('C2A.7C');
+  f.total('GSTR-9 TABLE 7C', ...taxCells(w.g9.t7.C, heads), R.typedFinal ? 'Final typed by the firm (above)' : !R.enabled ? (BR.workings.length ? 'Typed, with the builder working (switched off)' : 'As typed (working switched off)') : R.t7CSource === 'override' ? 'Typed over by hand' : BR.workings.length ? (w.r42Turnover ? 'Final above + builder working' : 'Builder working') : 'From this working').at('C2A.7C');
   if (heads.some((h) => BR.recredit[h] > 0.005)) f.data('BUILDER RE-CREDIT IN 4(A)(5)', ...taxCells(BR.recredit, heads), 'Check GSTR-9 Table 6H');
   f.data('PROVISIONAL (Σ PERIODS)', ...taxCells(R.provisional, heads), '');
   f.sub('TRUE-UP: FINAL LESS PROVISIONAL', ...taxCells(R.trueUp, heads), `Post by ${R.latestPeriod}; chosen ${R.postingPeriod}`);
@@ -1128,21 +1149,21 @@ function rule42Paper(c: Ctx): WorkingPaper {
       [a.quarters ? `Tc less ${a.quarters * 5} points` : '', ...a.issues].filter(Boolean).join('; ') || (a.excluded ?? 'In Tr'));
   });
   ar.total('TOTAL', null, null, null, null, null, null, tsum(Q.tr), tsum(Q.te), `${Q.commonCount} in common use`);
-  const g43 = ['TR = Σ TM', 'TE = E ÷ F × TR', 'REVERSED IN 3B 4(B)(1)', 'SHORT (EXCESS)', 'INTEREST U/S 50'];
+  const g43 = ['TR = Σ TM', Q.typedFinal ? 'TO REVERSE (SHARE OF THE FINAL TYPED)' : 'TE = E ÷ F × TR', 'REVERSED IN 3B 4(B)(1)', 'SHORT (EXCESS)', 'INTEREST U/S 50'];
   const pt = p.table([
     [{ v: 'PERIOD', rowSpan: 2 }, { v: 'E ÷ F', rowSpan: 2 }, ...g43.map((g) => ({ v: g, span: n, align: 'center' as const }))],
     [null, null, ...g43.flatMap(() => headRow(heads))],
   ], { freeze: true, groups: groupCols(g43.length, n, 0).map((g) => g.map((x) => x + 1)) });
   Q.periods.forEach((x) => {
-    pt.data(x.label, `${(x.ratio * 100).toFixed(2)}%`, ...taxCells(x.tr, heads), ...taxCells(x.te, heads), ...taxCells(x.reversed, heads), ...taxCells(x.short, heads), ...taxCells(x.interest, heads));
+    pt.data(x.label, `${(x.ratio * 100).toFixed(2)}%`, ...taxCells(x.tr, heads), ...taxCells(x.need, heads), ...taxCells(x.reversed, heads), ...taxCells(x.short, heads), ...taxCells(x.interest, heads));
   });
-  pt.total('TOTAL', null, ...taxCells(Q.tr, heads), ...taxCells(Q.te, heads), ...taxCells(Q.reversed, heads), ...taxCells(Q.net, heads), ...taxCells(Q.interest, heads));
+  pt.total('TOTAL', null, ...taxCells(Q.tr, heads), ...taxCells(Q.final, heads), ...taxCells(Q.reversed, heads), ...taxCells(Q.net, heads), ...taxCells(Q.interest, heads));
   const q = p.table([['PARTICULARS', ...headRow(heads), 'NOTE']], { freeze: true, keyCols: 1, cols: figCols(heads, 1) });
   BR.workings.forEach((b) => q.data(`BUILDER: ${b.project.toUpperCase()} (POSTED ${b.postingPeriod})`, ...taxCells(b.r43, heads), 'Approved carpet-area working'));
-  q.total('GSTR-9 TABLE 7D', ...taxCells(w.g9.t7.D, heads), !R.enabled ? (BR.workings.length ? 'Typed, with the builder working (switched off)' : 'As typed (working switched off)') : Q.t7DSource === 'override' ? 'Typed over by hand' : BR.workings.length ? 'Σ Te + builder working' : 'Σ Te, this working').at('C2A.7D');
+  q.total('GSTR-9 TABLE 7D', ...taxCells(w.g9.t7.D, heads), Q.typedFinal ? 'Final typed by the firm (above)' : !R.enabled ? (BR.workings.length ? 'Typed, with the builder working (switched off)' : 'As typed (working switched off)') : Q.t7DSource === 'override' ? 'Typed over by hand' : BR.workings.length ? 'Σ Te + builder working' : 'Σ Te, this working').at('C2A.7D');
   q.data('REVERSED IN THE GSTR-3Bs', ...taxCells(Q.reversed, heads), '');
   q.total('STILL TO REVERSE (PAYABLES)', ...taxCells(Q.payable, heads), just('itc.r43Net'));
-  q.data('REVERSED MORE THAN TE', ...taxCells(Q.recredit, heads), '');
+  q.data(Q.typedFinal ? 'REVERSED MORE THAN THE FINAL' : 'REVERSED MORE THAN TE', ...taxCells(Q.recredit, heads), '');
   q.total('INTEREST U/S 50 (PAYABLES)', ...taxCells(Q.interest, heads), Q.interestToEntered ? `To ${fmtDay(Q.interestTo)}, the date entered` : `To ${fmtDay(Q.interestTo)}, due date of the ${R.postingPeriod} GSTR-3B`);
   Q.warnings.forEach((x) => p.note(x));
   interestWorkingTable(p, 'RULE 43 — INTEREST U/S 50, LINE BY LINE', Q.interestLines, heads, Q.interestToEntered);
@@ -1869,8 +1890,8 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
         }
       case '7': {
         if (!head) return undefined;
-        if (code === 'C' && w.r42.enabled) return linkTo(c, head, 'C2A.7C');
-        if (code === 'D' && w.r42.enabled) return linkTo(c, head, 'C2A.7D');
+        if (code === 'C' && (w.r42.enabled || w.r42.typedFinal)) return linkTo(c, head, 'C2A.7C');
+        if (code === 'D' && (w.r42.enabled || w.r43.typedFinal)) return linkTo(c, head, 'C2A.7D');
         if (code === 'E') return unset(G.t7.s17_5) && !(w.bu && nz(w.bu.total)) ? linkTo(c, `itc4b1.${head}`, 'B6.m.itc4b1') : undefined;
         if (code === 'J') return linkTo(c, head, 'C2.total7J');
         const h = /^H(\d+)$/.exec(code);
@@ -2425,7 +2446,7 @@ function revisionHistory(c: Ctx): WorkingPaper {
 // ---------------------------------------------------------------------------
 
 /** The Rule 42 / 43 paper: when the working is on, or anything of it still reaches the return or Payables. */
-const needsR42 = (w: Workings): boolean => w.r42.enabled || w.r43.commonCount > 0 || w.builderRev.workings.length > 0
+const needsR42 = (w: Workings): boolean => w.r42.enabled || w.r42.typedFinal || w.r43.typedFinal || w.r43.commonCount > 0 || w.builderRev.workings.length > 0
   || [w.r42.payable, w.r42.interest, w.r42.reversed, w.r43.payable, w.r43.reversed].some(nz);
 
 export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
