@@ -2766,7 +2766,7 @@ does not have: provisional reversal for that month, final for the year nil. Paya
 - **Final higher**: unchanged, from 1 April after the year (42(2)(a)), on what the year's GSTR-3Bs have not already reversed.
 - When only such interest is left, the Payables line says "reversed in the year but late".
 - **Exempt in a GSTR-3B, none on Sales**: a warning on the Rule 42 card and paper C2A, because the nil final rests on Sales being complete.
-- Table 7, the principal and the carpet-area working (its own rule, position 45) do not change. A working locked before 31 Dec 2026 13:00 UTC (`LATE_REVERSAL_FROM`)
-  keeps its interest as reviewed and paid.
+- Table 7, the principal and the carpet-area working (its own rule, position 45) do not change. A locked working follows the rule too. Only one locked
+  before 31 Dec 2026 13:00 UTC (`LATE_REVERSAL_FROM`) that also had an input set-off recorded by then keeps its interest, because it was paid on it.
 
 Check: `node scripts/verify-gstr9-rule42.mjs` (case 23).

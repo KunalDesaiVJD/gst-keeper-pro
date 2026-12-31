@@ -1171,7 +1171,7 @@ export interface WorkspaceContext {
    * 14 Dec 2026): with the switch off it stays flagged "not carried", as when it was reviewed.
    */
   payR42Legacy?: boolean;
-  /** Locked before Rule 42 / 43 interest stopped on what is no longer due (lateReversal.ts, §70). */
+  /** Locked, and its input payables paid, before Rule 42 / 43 interest stopped on what is no longer due (lateReversal.ts, §70). */
   lateReversalLegacy?: boolean;
   /**
    * The working was locked before books-vs-portal lines closed as "Paid through DRC-03" reached Payables as their

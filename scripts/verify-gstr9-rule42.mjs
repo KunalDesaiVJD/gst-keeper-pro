@@ -20,6 +20,7 @@ const PP = await load('src/lib/gstr9/portalParser.ts');
 const R43 = await load('src/lib/gstr9/rule43.ts');
 const RS = await load('src/lib/gstr9/rule4243Reasons.ts');
 const J = await load('src/lib/gstr9/gstr9cJson.ts');
+const LR = await load('src/lib/gstr9/lateReversal.ts');
 
 const FY = '2024-25';
 const ctx = { clientName: 'Test', gstin: '27AAAAA0000A1Z5', financialYear: FY, noItcBuilder: false };
@@ -416,6 +417,15 @@ const asset = (o) => ({
   is('23a the mismatch with Sales is pointed out', w.r42.warnings.some((x) => /Sales has none/.test(x)), true);
   // A working locked before the rule keeps its interest as reviewed.
   eq('23a locked before: as reviewed', E.computeWorkings(d, { ...ctx, lateReversalLegacy: true }).r42.interest.c, upTo(daysBetween(Date.UTC(2024, 4, 20), Date.UTC(2025, 9, 20))));
+  // Which locked workings keep it: only one already paid on it, never a lock alone.
+  const lock = { status: 'locked', locked_at: '2026-12-31T12:21:04Z' };
+  const paid = (o = {}) => [{ side: 'input', createdAt: '2026-12-23T08:30:00Z', deletedAt: null, ...o }];
+  is('23a locked, nothing paid: the rule applies', LR.lateReversalLegacyFor(lock, []), false);
+  is('23a locked and paid before: kept', LR.lateReversalLegacyFor(lock, paid()), true);
+  is('23a output set-off only: the rule applies', LR.lateReversalLegacyFor(lock, paid({ side: 'output' })), false);
+  is('23a set-off removed: the rule applies', LR.lateReversalLegacyFor(lock, paid({ deletedAt: '2026-12-24T00:00:00Z' })), false);
+  is('23a paid after the rule: the rule applies', LR.lateReversalLegacyFor(lock, paid({ createdAt: '2027-01-02T00:00:00Z' })), false);
+  is('23a not locked: the rule applies', LR.lateReversalLegacyFor({ status: 'verified' }, paid()), false);
   // b. A whole year reversed in March: each month carries interest to the March return only.
   d = year(); rev(d, { mar: 1200 });
   d.portal.monthMeta.mar = { source: 'as_filed_3b', filedDate: '2025-04-25' };
