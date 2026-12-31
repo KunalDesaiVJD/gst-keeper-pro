@@ -1206,6 +1206,10 @@ export interface WorkspaceContext {
   rcmPortalLegacy?: boolean;
   /** Verified or locked before T8_LAPSED_FROM (table8Lapsed.ts): 8E and 8F stay as typed, not filled from the lapsed ITC. */
   t8LapsedLegacy?: boolean;
+  /** The GSTR-9 is filed (rightRows.ts): 6E, 6F, 7A and 7H1 stay in the rows they were filed in. */
+  rowsLegacy?: boolean;
+  /** Table 4(A) row by row of the pulled GSTR-3Bs and the GSTR-2Bs' reverse charge (rightRowsLoad.ts); absent until read. */
+  rowSrc?: import('./rightRows').RowSources | null;
   /** Locked before C9_ITC12_FROM (c9Itc12.ts): GSTR-9C 12B stays the last-year effect less 6A1, 12C the working's Table 13. */
   c9Itc12Legacy?: boolean;
   /** Locked before WOFF_FROM (writeOffItc.ts): the write-off working's ITC and interest stay out of Payables, as when it was reviewed. */

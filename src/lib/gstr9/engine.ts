@@ -73,6 +73,7 @@ import { periodOf as periodOfMonth } from './rule42';
 import { buHints, readBuReversals, reasonBu, type BuHint, type BuMonth, type BuYear } from './buReversal';
 import { t8bSixBOnlyForm } from './t8bRule';
 import { fillTable8Lapsed, type T8Lapsed } from './table8Lapsed';
+import { importRows, reclaimedOfEarlierYears, splitReversals, type RowsCheck } from './rightRows';
 import { isAfterFyPeriod } from './payables';
 import { computeRcmUnpaid, isPrevDrc03, noUnpaid, rcmAsPaid, type RcmUnpaid } from './rcmPaid';
 import { findCandidates, summariseWriteOffs, type WriteOffSummary } from './writeOffItc';
@@ -109,6 +110,7 @@ export const subT = (a: Tax, ...bs: Tax[]): Tax =>
 export const negT = (a: Tax): Tax => tax(-a.i, -a.c, -a.s, -a.x);
 export const mapT = (a: Tax, f: (v: number) => number): Tax => tax(f(a.i), f(a.c), f(a.s), f(a.x));
 export const maxT0 = (a: Tax): Tax => mapT(a, (v) => Math.max(v, 0));
+const mapHeads = (f: (h: 'i' | 'c' | 's' | 'x') => number): Tax => tax(f('i'), f('c'), f('s'), f('x'));
 const scaleT = (a: Tax, k: number): Tax => mapT(a, (v) => v * k);
 const r2T = (a: Tax): Tax => mapT(a, (v) => Math.round((v + Number.EPSILON) * 100) / 100);
 export const minT0 = (a: Tax): Tax => mapT(a, (v) => Math.min(v, 0));
@@ -478,7 +480,7 @@ export interface Workings {
     adjustments: Tax; // row 34
     totalDr: Tax; // row 36
     suspendedNet: Tax; // I+L−O−R (PL-INPUT row 73)
-    reversals: Tax; // I+L (GSTR-9 7H1)
+    reversals: Tax; // I+L (GSTR-9 7H1, the 180-day part 7A)
     reclaims: Tax; // O+R (GSTR-9 6H)
   };
 
@@ -535,6 +537,8 @@ export interface Workings {
     t6N: Tax;
     asPer3B: Tax; // row 16 = 6A2
     total: ValTax; // row 18 (= 6O)
+    /** What moved to its own row by the form, and what a person must look at (§77, rightRows.ts). */
+    rows: RowsCheck;
     reversal7H1: Tax; // row 20
     /** Of the books' reversals, what the GSTR-3B had already left out of 4A (itcStop.ts), and what of it is kept out of 7H1. */
     insideA: Tax;
@@ -1052,7 +1056,11 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     asPer3B: addT(dtiTotals.asPer3B, sumMonths(byMonth((m) => P.months[m].itc4b1))),
   }], tol / (1 - buYearRatio)) : insideByMonth;
   const insideAOut = itcStop && docs.gstr9.t7.revInside4A ? insideA : tax();
-  const rev7H1 = subT(reversals, insideAOut);
+  // Rule 37 (180 days) goes to 7A, the rest to 7H1; a filed return keeps the rows it was filed with (§77, rightRows.ts).
+  const rowsOn = !ctx.rowsLegacy;
+  const revSplit = splitReversals(dtiTotals.sr, dtiTotals.sr180, insideAOut);
+  const rev7H1 = rowsOn ? revSplit.h1 : subT(reversals, insideAOut);
+  const rev7A = rowsOn ? revSplit.a : tax();
 
   // ------------------------------------------------------------ RCM
   const rcmCats: Workings['rcm']['categories'] = {};
@@ -1332,20 +1340,40 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   const inputServicesBooks = (Object.keys(byHead) as ExpenseHead[])
     .filter((h) => h !== 'purchases' && h !== 'capital_goods' && h !== 'imported_goods')
     .reduce((acc, h) => addT(acc, taxOf(byHead[h])), tax());
+  // 6E and 6F follow the GSTR-3B's own rows, 4(A)(1) and 4(A)(2): what the books' tags put elsewhere moves, no total does (§77).
+  const rowMoves = importRows({
+    src: rowsOn ? ctx.rowSrc : null, claimed: (m) => P.months[m].itc4aTotal, tagged: taxOf(importGoods), nextYear: rowsOn ? tin(G.t8H1) : tax(),
+    rcm: addT(rcmCols.C.is, rcmCols.D.is), services: taxOf(byItcTable['6F']), tolerance: tol,
+  });
+  const goodsLeft = subT(taxOf(importGoods), rowMoves.goodsOut);
+  const E_cg = mapHeads((h) => (goodsLeft[h] < 0 ? num(importCapitalGoods[h]) : Math.min(num(importCapitalGoods[h]), goodsLeft[h])));
+  const servicesFromC = mapHeads((h) => Math.min(rowMoves.servicesIn[h], Math.max(rcmCols.C.is[h], 0)));
   // 9-INPUT D10 = D16 − D9 − D12 − D13 − D11 − D14: input services is the balancing figure, so 6O ties to 6A2.
-  const inputServicesTax = subT(t6A2, taxOf(inputs), taxOf(capitalGoods), rcmItc, taxOf(importGoods), reclaims, isd);
+  const inputServicesTax = subT(t6A2, taxOf(inputs), taxOf(capitalGoods), rcmItc, goodsLeft, reclaims, isd);
   const inputServices = withT(inputServicesTaxable, inputServicesTax);
 
   const t6: Workings['g9']['t6'] = {
     A: t6A, A1: subT(t6A1, buEarlier4A5), A2: t6A2,
     B_ip: taxOf(inputs), B_cg: taxOf(capitalGoods), B_is: inputServicesTax,
-    C_ip: rcmCols.C.ip, C_cg: rcmCols.C.cg, C_is: rcmCols.C.is,
-    D_ip: rcmCols.D.ip, D_cg: rcmCols.D.cg, D_is: rcmCols.D.is,
-    E_ip: taxOf(subV(importGoods, importCapitalGoods)), E_cg: taxOf(importCapitalGoods),
-    F: taxOf(byItcTable['6F']),
+    C_ip: rcmCols.C.ip, C_cg: rcmCols.C.cg, C_is: subT(rcmCols.C.is, servicesFromC),
+    D_ip: rcmCols.D.ip, D_cg: rcmCols.D.cg, D_is: subT(rcmCols.D.is, subT(rowMoves.servicesIn, servicesFromC)),
+    E_ip: subT(goodsLeft, E_cg), E_cg,
+    F: addT(taxOf(byItcTable['6F']), rowMoves.servicesIn),
     G: isd,
     H: reclaims,
     I: tax(), J: tax(), K: tin(G.t6K), L: tin(G.t6L), M: tin(G.t6M), N: tax(), O: tax(),
+  };
+  const registeredRcm = rowsOn && ctx.rowSrc?.rcm2b && !noItc
+    ? mapHeads((h) => {
+      const inD = t6.D_ip[h] + t6.D_cg[h] + t6.D_is[h];
+      const gap = Math.min(ctx.rowSrc!.rcm2b![h] - inD, t6.C_ip[h] + t6.C_cg[h] + t6.C_is[h]);
+      return gap > tol ? gap : 0;
+    }) : tax();
+  const rowsCheck: RowsCheck = {
+    ...rowMoves, on: rowsOn, rule37: rev7A, registeredRcm,
+    earlierReclaim: rowsOn ? mapT(reclaimedOfEarlierYears(FY_MONTHS.map((m) => ({
+      rev: addT(dtiMonths[m].sr, dtiMonths[m].sr180), reclaim: dtiMonths[m].rc, reclaim180: dtiMonths[m].rc180,
+    }))), (v) => (v > tol ? v : 0)) : tax(),
   };
   t6.I = addT(t6.B_ip, t6.B_cg, t6.B_is, t6.C_ip, t6.C_cg, t6.C_is, t6.D_ip, t6.D_cg, t6.D_is, t6.E_ip, t6.E_cg, t6.F, t6.G, t6.H);
   t6.J = subT(t6.I, t6.A2);
@@ -1538,7 +1566,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // the sheet's 9-INPUT E21 takes all of 4B(1).
   const t7E4B1 = maxT0(subT(monthly4B1, tin(G.t7.r38), r42In4B1, r43In4B1));
   const t7: Record<Table7Key, Tax> = {
-    A: tin(G.t7.r37), A1: tin(G.t7.r37A), A2: tin(G.t7.r38), B: tin(G.t7.r39), C: t7C, D: t7D,
+    A: addT(tin(G.t7.r37), rev7A), A1: tin(G.t7.r37A), A2: tin(G.t7.r38), B: tin(G.t7.r39), C: t7C, D: t7D,
     E: G.t7.s17_5 === null || G.t7.s17_5 === undefined ? t7E4B1 : tin(G.t7.s17_5),
     F: tin(G.t7.tran1), G: tin(G.t7.tran2),
   };
@@ -3149,8 +3177,9 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     },
     outward: { rows: outwardRows, booksTotal: outwardBooksTotal, portalTotal: outwardPortalTotal, diffTotal: outwardDiffTotal },
     itc: {
-      inputs, inputServices, inputServicesBooks, importGoods, capitalGoods, rcm: noItc ? withT(0, rcmItc) : rcmEligible, reclaim: reclaims,
+      inputs, inputServices, inputServicesBooks, importGoods: withT(importGoods.t, goodsLeft), capitalGoods, rcm: noItc ? withT(0, rcmItc) : rcmEligible, reclaim: reclaims,
       isd, t6N: t6.N, asPer3B: t6A2, total: withT(inputs.t + inputServices.t + importGoods.t + capitalGoods.t + rcmEligible.t, t6.O),
+      rows: rowsCheck,
       reversal7H1: rev7H1, insideA, insideAOut, cgNotInBooks: cg.notInBooks, prevFyInBooks, carpetInBooks, buInBooks, asPerBookLedger: dtiNet, s17_5: t7.E, otherReversals: subT(t7I, rev7H1, t7.E), total7J: t7J,
       asPerBook, residual, t12Suggested, t13Suggested, t12Legacy, gapNotReversed,
     },

@@ -29,7 +29,7 @@ export async function loadCarriedEffects(clientId: string, financialYear: string
   if (!prev) return [] as CarriedEffect[];
   const prevPeriod = await loadPeriod(clientId, prevFy).catch(() => null);
   // Only the lines' names are read here: last year's 9C lines keep theirs even when this year files no GSTR-9C (§38).
-  const w = computeWorkings(prev.docs, { ...ctx, no9c: false, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod), noItcLegacy: noItcLegacyFor(prevPeriod) });
+  const w = computeWorkings(prev.docs, { ...ctx, no9c: false, financialYear: prevFy, t12Legacy: t12LegacyFor(prevPeriod), r42BaseLegacy: r42BaseLegacyFor(prevPeriod), rcmPaidLegacy: rcmPaidLegacyFor(prevPeriod), rcmPortalLegacy: rcmPortalLegacyFor(prevPeriod), itcStopLegacy: itcStopLegacyFor(prevPeriod), yearTotalLegacy: yearTotalLegacyFor(prevPeriod), reasonSideLegacy: reasonSideLegacyFor(prevPeriod), carpetBooksLegacy: carpetBooksLegacyFor(prevPeriod), noItcLegacy: noItcLegacyFor(prevPeriod), rowsLegacy: true, rowSrc: null });
   return carriedEffects(prev.docs.justifications, w.diffs);
 }
 

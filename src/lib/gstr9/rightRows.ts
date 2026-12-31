@@ -1,0 +1,127 @@
+// Which row of GSTR-9 an amount belongs in, by the FY 2025-26 form (§77 of docs/GSTR9_9C_WORKINGS.md, 31 Dec 2026).
+//
+// The app followed the firm's old sheet in rows whose wording excludes the amount. The form and GSTN's FAQ of 17 Dec 2025:
+//   7A  ITC reversed because the supplier was not paid in 180 days (Rule 37), not 7H (FAQ 7).
+//   6E  import of goods the year's GSTR-3Bs claimed, Table 4(A)(1): an import claimed next year is in 8H1, not here (FAQ 19).
+//   6F  import of services, Table 4(A)(2) of the GSTR-3B: never 6C, which is for unregistered suppliers in India.
+//   6D  RCM on a registered supplier's bill; 6C only an unregistered one's. GSTR-2B marks the registered ones.
+//   6H  ITC reversed and taken again: an earlier year's reversal goes to 6A1, unless it was Rule 37 / 37A (FAQ 8, 9).
+//   5A  exports without payment of tax: a new row of Sales › Part B started as Non-GST, 5F.
+//
+// Totals never move: 6(I), 6(O), 7(I) and 7(J) are the same before and after. What the GSTR-3B settles is moved here;
+// what only a person knows (6D, 6A1, 5A) is pointed out. Pure; no I/O.
+import { FY_MONTHS, type AnnualReturnDocs, type MonthKey, type NonTaxNature, type Tax } from './types';
+
+const HEADS = ['i', 'c', 's', 'x'] as const;
+const r2 = (n: number) => Math.round(n * 100) / 100 || 0;
+const map = (f: (h: (typeof HEADS)[number]) => number): Tax => ({ i: r2(f('i')), c: r2(f('c')), s: r2(f('s')), x: r2(f('x')) });
+const zero = (): Tax => ({ i: 0, c: 0, s: 0, x: 0 });
+const add = (a: Tax, b: Tax): Tax => map((h) => a[h] + b[h]);
+const some = (t: Tax, eps = 0.005) => HEADS.some((h) => Math.abs(t[h]) > eps);
+const n0 = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+
+/** What the portal's own copies say about the rows (rightRowsLoad.ts). */
+export interface RowSources {
+  /** Table 4(A)(1), (2) and (3) of each GSTR-3B of the FY that was pulled, by month. */
+  itc4a: Partial<Record<MonthKey, { goods: Tax; services: Tax; rcm: Tax }>>;
+  /** Reverse charge on registered suppliers' bills, the FY's GSTR-2Bs added up; null when none was pulled. */
+  rcm2b: Tax | null;
+  /** The GSTR-9 is filed on the portal, as last pulled. */
+  filed: boolean;
+}
+
+/** Table 4(A) of one GSTR-3B summary (gst_filed_returns.summary → itc_elg.itc_avl); null when it holds none. */
+export function read4A(avl: unknown): { goods: Tax; services: Tax; rcm: Tax } | null {
+  if (!Array.isArray(avl)) return null;
+  const of = (ty: string) => avl
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && String((r as Record<string, unknown>).ty).toUpperCase() === ty)
+    .reduce<Tax>((a, r) => add(a, { i: n0(r.iamt), c: n0(r.camt), s: n0(r.samt), x: n0(r.csamt) }), zero());
+  return { goods: of('IMPG'), services: of('IMPS'), rcm: of('ISRC') };
+}
+/** GSTR-2B: itcsumm.itcavl.revsup, inward supplies liable to reverse charge (registered suppliers only). */
+export const readRevSup = (v: unknown): Tax => {
+  const r = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  return { i: n0(r.igst), c: n0(r.cgst), s: n0(r.sgst), x: n0(r.cess) };
+};
+
+/** A filed GSTR-9 cannot be revised: its locked working keeps the rows it was filed with. Until that is read, a locked one keeps them too. */
+export const rowsAsFiled = (period: { status?: string | null } | null | undefined, src: RowSources | null | undefined): boolean =>
+  period?.status === 'locked' && (!src || src.filed);
+
+/** 180-day reversals in 7A, the rest in 7H1. What the GSTR-3B had already left out of 4A comes off 7H1 first, then 7A. */
+export function splitReversals(other: Tax, days180: Tax, leftOut: Tax): { h1: Tax; a: Tax } {
+  const off = map((h) => (leftOut[h] > 0 ? Math.min(leftOut[h], Math.max(other[h], 0)) : leftOut[h]));
+  return { h1: map((h) => other[h] - off[h]), a: map((h) => days180[h] - (leftOut[h] - off[h])) };
+}
+
+export interface ImportRows {
+  /** Books import of goods left out of 6E, as the GSTR-3Bs did not claim it in 4(A)(1): it is in 6B. */
+  goodsOut: Tax;
+  /** RCM moved from 6C / 6D to 6F: 4(A)(2) above the expenses set to 6F. */
+  servicesIn: Tax;
+  /** 4(A)(1) above the ledgers tagged import of goods: a ledger to tag. */
+  goodsUntagged: Tax;
+  /** The year's 4(A)(1) and 4(A)(2), and whether every GSTR-3B with ITC was read. */
+  goods3b: Tax; services3b: Tax; complete: boolean;
+}
+
+/**
+ * 6E and 6F against the GSTR-3B. `tagged` = ledgers under import of goods, `nextYear` = 8H1 typed, `rcm` = what 6C and
+ * 6D hold on input services, `services` = expenses set to 6F. Every GSTR-3B must be read before 6E is held to them.
+ */
+export function importRows(x: {
+  src: RowSources | null | undefined; claimed: (m: MonthKey) => Tax; tagged: Tax; nextYear: Tax; rcm: Tax; services: Tax; tolerance: number;
+}): ImportRows {
+  const read = x.src?.itc4a ?? {};
+  const sum = (k: 'goods' | 'services') => FY_MONTHS.reduce((a, m) => (read[m] ? add(a, read[m]![k]) : a), zero());
+  const goods3b = sum('goods');
+  const services3b = sum('services');
+  const complete = Object.keys(read).length > 0 && FY_MONTHS.every((m) => !!read[m] || !some(x.claimed(m)));
+  const io = (f: (h: 'i' | 'x') => number): Tax => ({ i: r2(f('i')), c: 0, s: 0, x: r2(f('x')) });
+  const above = (a: Tax, b: Tax) => io((h) => (a[h] - b[h] > x.tolerance ? a[h] - b[h] : 0));
+  return {
+    goodsOut: complete ? above(x.tagged, goods3b) : io((h) => Math.min(Math.max(x.nextYear[h], 0), Math.max(x.tagged[h], 0))),
+    servicesIn: io((h) => (services3b[h] - x.services[h] > x.tolerance ? Math.min(services3b[h] - x.services[h], Math.max(x.rcm[h], 0)) : 0)),
+    goodsUntagged: above(goods3b, x.tagged),
+    goods3b, services3b, complete,
+  };
+}
+
+/**
+ * Reclaims the year's own reversals cannot account for: month by month, what was taken again before anything was there
+ * to take. At least that much is an earlier year's reversal. The 180-day column is left out: Rule 37 stays in 6H.
+ */
+export function reclaimedOfEarlierYears(months: Array<{ rev: Tax; reclaim: Tax; reclaim180: Tax }>): Tax {
+  return map((h) => {
+    let run = 0;
+    let top = 0;
+    let total = 0;
+    months.forEach((m) => { run += m.reclaim[h] + m.reclaim180[h] - m.rev[h]; top = Math.max(top, run); total += m.reclaim[h]; });
+    return Math.min(top, Math.max(total, 0));
+  });
+}
+
+export interface RowsCheck extends ImportRows {
+  /** False = a filed return: every row stands as it was filed. */
+  on: boolean;
+  /** 180-day reversals now in 7A. */
+  rule37: Tax;
+  /** Reclaims with no reversal of this year behind them. */
+  earlierReclaim: Tax;
+  /** RCM on registered suppliers' bills (GSTR-2B) that 6D does not hold. */
+  registeredRcm: Tax;
+}
+
+/** The nature a no-tax ledger's own name gives away; Non-GST otherwise, as before. */
+export function natureFromName(ledger: string): NonTaxNature | null {
+  const s = ledger.toLowerCase();
+  if (/draw\s*-?back|incentive|rodtep|rodtap|licen[cs]e|scrip|exchange|gain|loss|fluctuation|interest|insurance/.test(s)) return null;
+  if (/\bsez\b/.test(s)) return 'sez_wo';
+  return /\bexports?\b|\blut\b/.test(s) ? 'export_wo' : null;
+}
+/** Part B ledgers under Non-GST whose name says export or SEZ. */
+export const misnamedNonGst = (sales: AnnualReturnDocs['sales']): Array<{ id: string; ledger: string; amount: number; to: NonTaxNature }> =>
+  sales.partB.flatMap((r) => {
+    const to = r.nature === 'non_gst' && Math.abs(n0(r.amount)) >= 1 ? natureFromName(r.ledger) : null;
+    return to ? [{ id: r.id, ledger: r.ledger, amount: n0(r.amount), to }] : [];
+  });

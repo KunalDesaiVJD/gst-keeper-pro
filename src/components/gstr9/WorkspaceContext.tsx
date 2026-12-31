@@ -28,6 +28,8 @@ import { yearTotalLegacyFor } from '@/lib/gstr9/yearTotal';
 import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { c9Itc12LegacyFor, c9KnownLegacyFor } from '@/lib/gstr9/c9Itc12';
 import { t8LapsedLegacyFor } from '@/lib/gstr9/table8Lapsed';
+import { rowsAsFiled, type RowSources } from '@/lib/gstr9/rightRows';
+import { loadRowSources } from '@/lib/gstr9/rightRowsLoad';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
 import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
 import type { Drc03Filing, SetOff } from '@/lib/gstr9/payables';
@@ -300,6 +302,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   /** Rule 86B: the FY's pulled GSTR-3Bs and the refund applications (undefined until read). */
   const [r86bReturns, setR86bReturns] = useState<R86bReturn[] | undefined>(undefined);
   const [r86bRefunds, setR86bRefunds] = useState<R86bRefund[] | undefined>(undefined);
+  /** The pulled GSTR-3Bs' Table 4(A) by row, the GSTR-2Bs' reverse charge, and whether the GSTR-9 is filed (null until read). */
+  const [rowSrc, setRowSrc] = useState<RowSources | null>(null);
   const [builderCarpet, setBuilderCarpet] = useState<BuilderCarpetData | null>(null);
   const [interestDate, setInterestDateRow] = useState<InterestDateRow | null>(null);
   /** What outside the sheets feeds the differences, once read without an error: until then none counts as solved. */
@@ -393,6 +397,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const c9AutoLegacy = c9AutoLegacyFor(period);
   const c9Itc12Legacy = c9Itc12LegacyFor(period);
   const t8LapsedLegacy = t8LapsedLegacyFor(period);
+  // The right row for 180-day reversals and imports (§77); a filed return keeps the rows it was filed with.
+  const rowsLegacy = rowsAsFiled(period, rowSrc);
   // ITC on RCM goes with the payment (25 Dec 2026); a working verified or locked before keeps the whole books RCM.
   const rcmPaidLegacy = rcmPaidLegacyFor(period);
   // That ITC is the RCM as per portal, 3.1(d) (28 Dec 2026); a working verified or locked before keeps the books' less unpaid.
@@ -402,8 +408,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const reasonSideLegacy = reasonSideLegacyFor(period);
   const interestTo = interestDate?.interestTo ?? null;
   const compute = useCallback(
-    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
-    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
+    (d: AnnualReturnDocs) => computeWorkings(d, { clientName: client.name, gstin: client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, setOffs: liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo }),
+    [client.name, client.gstin, financialYear, noItcBuilder, quarterly, quarterlyEnds, quarterlyFromPortal, rcmMonthwise, no9c, liveSetOffs, capitalGoods, builderReversals, activeMonths, t12Legacy, r42BaseLegacy, filedG9, g9TieLegacy, bvpLegacy, payR43Legacy, payR42Legacy, lateReversalLegacy, payDrc03Legacy, cgDrc03Legacy, woffLegacy, partialItcBuilder, builderCarpet, carpetLegacy, carpetBooksLegacy, c9KnownLegacy, noItcLegacy, r86bReturns, r86bRefunds, r86bLegacy, c9AutoLegacy, c9Itc12Legacy, t8LapsedLegacy, rowsLegacy, rowSrc, rcmPaidLegacy, rcmPortalLegacy, itcStopLegacy, yearTotalLegacy, reasonSideLegacy, interestTo],
   );
   /** The filed GSTR-9 as pulled. A failure never blocks the working: 5Q / 7F / 9Q / 12E / 14S then wait for it. */
   const reloadFiledG9 = useCallback(async (): Promise<FiledG9Ties | null> => {
@@ -483,6 +489,20 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
     setR86bRefunds(undefined);
     void reloadRule86b();
   }, [reloadRule86b]);
+  /** What GSTR-9's rows are checked with (rightRows.ts). A failure leaves the rows as the books tag them. */
+  const reloadRowSources = useCallback(async () => {
+    const want = `${client.id}|${financialYear}`;
+    try {
+      const src = await loadRowSources(client.id, financialYear);
+      if (scope.current === want) setRowSrc(src);
+    } catch (e) {
+      toast.error('Could not read the GSTR-3B rows for GSTR-9 Table 6: ' + (e instanceof Error ? e.message : String(e)));
+    }
+  }, [client.id, financialYear]);
+  useEffect(() => {
+    setRowSrc(null);
+    void reloadRowSources();
+  }, [reloadRowSources]);
   /** The interest date entered for the client and FY (none = each working's default). A failure keeps the defaults. */
   const reloadInterestDate = useCallback(async () => {
     const want = `${client.id}|${financialYear}`;
@@ -1119,7 +1139,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   useLiveChanges(['annual_return_payable_setoffs', 'gst_drc03_filings'], { ...what, own: true }, reloadPayables);
   useLiveChanges(['annual_return_interest_dates'], what, reloadInterestDate);
   useLiveChanges(['gst_filed_returns', 'gst_refund_applications'], { ...what, own: true, minGapMs: 15_000 }, async () => {
-    await Promise.all([reloadFiledG9(), reloadRule86b(), reloadGstr3bStates()]);
+    await Promise.all([reloadFiledG9(), reloadRule86b(), reloadGstr3bStates(), reloadRowSources()]);
   });
   useLiveChanges(['capital_goods_register', 'capital_goods_use_history'], { clientId: client.id }, async (e: LiveEvent) => {
     while (alive.current && (heldEdit() || cgSaving.current)) {
