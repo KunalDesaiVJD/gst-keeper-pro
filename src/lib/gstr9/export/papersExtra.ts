@@ -6,6 +6,7 @@
 // the AI; what AI or a rule worded is labelled so and never printed as a GSTR-9C remark; a part that could not be read
 // is said so on its paper. docs/GSTR9_9C_WORKINGS.md §65.
 
+import { relevantFindings } from '../bridgeRelevance';
 import {
   ALL_HEADS, HEAD_LABEL, MONTH_FULL, MONTH_SHORT, PaperBuilder, SECTION_TITLE, T5_LABEL, fmtHeads, int, muted, nz, paper, rate, round2,
   readyWords, stepName, taxCells, totalOf, type Ctx, type Head, type Spec, type TableBuilder,
@@ -655,7 +656,7 @@ export function extraPapers(c: Ctx): ExtraPaper {
       const m = new Grid(s, p, [['MONTH', 40], ['GSTR-1', 18], ['GSTR-1A', 18], ['GSTR-3B', 18], ['DIFFERENCE', 18], ['POSSIBLE CAUSE', 60]]);
       const tx = (v: ValTax | null) => (v ? round2(totalOf(v)) : 'Not held');
       B.months.forEach((r) => m.data(MONTH_FULL[r.month], tx(r.g1Tax), r.g1aTax ? tx(r.g1aTax) : '', tx(r.threeBTax), r.diff ? round2(totalOf(r.diff)) : '', r.cause ?? ''));
-      points(s, p, 'What the returns show', B.findings.map((f) => `${f.title}: ${f.text}`));
+      points(s, p, 'What the returns show', relevantFindings(B.findings, w).map((f) => `${f.title}: ${f.text}`));
       facts(s, p, 'What was compared', [
         ['GSTR-1 held', B.g1Held.join(', ') || 'None'], ['GSTR-1 not held', B.g1Missing.join(', ') || 'None'], ['Next FY’s GSTR-1 held (April to November)', B.g1NextHeld.join(', ') || 'None'], ['Next FY’s GSTR-1 not held', B.g1NextMissing.join(', ') || 'None'],
         ['GSTR-1A filed', B.g1aFiled.map((r) => `${r.period}${r.figures ? '' : ' (figures not pulled)'}`).join(', ') || 'None'],

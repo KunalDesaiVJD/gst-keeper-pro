@@ -1,11 +1,11 @@
 import React, { useCallback, useMemo } from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { AlertTriangle, Calculator } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import type { OutwardCategory, SalesRow, SupplyType } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { Note, SectionCard } from '../ui';
-import { InfoBanner } from '@/components/page';
 import ZeroRateBanner from './ZeroRateBanner';
 import { GridColumn, GridFooterRow, SheetGrid } from '../grid/SheetGrid';
 import { moneyCol, taxFooter, lockSgst } from '../grid/columns';
@@ -184,9 +184,9 @@ const PartAGrid: React.FC = () => {
         advance adjusted against an invoice is a negative 4F row, which nets 4F rather than counting as a credit note.
       </Note>
       {mismatches > 0 && (
-        <InfoBanner tone="warn" className="py-2 text-xs" lead={`${mismatches} ledger${mismatches === 1 ? '' : 's'} where tax does not match the rate:`}>
+        <StepNotice id="rate" level="todo" short={`${mismatches} rate check${mismatches === 1 ? '' : 's'}`} lead={`${mismatches} ledger${mismatches === 1 ? '' : 's'} where tax does not match the rate:`}>
           highlighted in Implied rate. Check the tax or the rate.
-        </InfoBanner>
+        </StepNotice>
       )}
       <ZeroRateBanner />
       <SheetGrid<SalesRow>

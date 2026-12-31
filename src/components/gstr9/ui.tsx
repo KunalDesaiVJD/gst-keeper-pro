@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { StepNotice } from './notices/StepNotices';
 import { RemarkEffectPanel } from './remarks/RemarkEffectPanel';
 import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
 import { RemarkTallyMark, RemarkTallyNote } from './remarks/RemarkTallyNote';
@@ -81,6 +82,19 @@ export const Note: React.FC<{ tone?: 'info' | 'warn' | 'position'; children: Rea
     ro?.observe(el);
     return () => ro?.disconnect();
   }, [foldable, open, children]);
+  // A firm position is background: one quiet link until it is asked for (§71).
+  if (tone === 'position' && !open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-expanded={false}
+        className={cn('flex items-center gap-1 rounded text-[11px] text-muted-foreground hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+      >
+        <Info className="h-3 w-3 shrink-0" aria-hidden /> How this is worked: firm position
+      </button>
+    );
+  }
   return (
     <div
       className={cn(
@@ -952,14 +966,15 @@ export const MatrixTable: React.FC<{
   );
 };
 
-/** Open-difference list for one step (shown at the top of each step). */
-export const OpenDifferences: React.FC<{ step: DiffLine['step']; className?: string }> = ({ step, className }) => {
+export const openWords = (n: number): string => (n === 1 ? '1 difference needs a reason' : `${n} differences need a reason`);
+
+/** The step's open differences: one chip on the step's line, each with its reason editor when opened. */
+export const OpenDifferences: React.FC<{ step: DiffLine['step'] }> = ({ step }) => {
   const { workings } = useWorkspace();
   const open = workings.diffs.filter((d) => d.step === step && d.open);
   if (!open.length) return null;
   return (
-    <Note tone="warn" className={className}>
-      <span className="font-medium">{open.length === 1 ? '1 difference needs a reason: ' : `${open.length} differences need a reason: `}</span>
+    <StepNotice id="open" level="stop" short={openWords(open.length)} lead={`${openWords(open.length)}:`}>
       <span className="inline-flex flex-wrap gap-1 align-middle">
         {open.map((d) => (
           <span key={d.key} className="inline-flex items-center gap-1 rounded border bg-card px-1.5 py-0.5">
@@ -968,6 +983,6 @@ export const OpenDifferences: React.FC<{ step: DiffLine['step']; className?: str
           </span>
         ))}
       </span>
-    </Note>
+    </StepNotice>
   );
 };

@@ -1,5 +1,6 @@
 import { BridgeHints } from '../portal/BridgeHints';
 import React from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { useSearchParams } from 'react-router-dom';
 import { taxOf, totalTax } from '@/lib/gstr9/engine';
 import type { DiffLine } from '@/lib/gstr9/engine';
@@ -7,7 +8,6 @@ import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { ExportMenu } from '../ExportMenu';
 import { fmtMoney } from '../grid/money';
 import { OpenDifferences } from '../ui';
-import { InfoBanner } from '@/components/page';
 import { useWorkspace } from '../WorkspaceContext';
 import { Table4, Table5 } from '../gstr9form/PartII';
 import { Table6, Table7, Table8 } from '../gstr9form/PartIII';
@@ -149,9 +149,9 @@ const Gstr9FormStep: React.FC = () => {
       <BridgeHints tab="gstr9" />
 
       {!portalFetched && (
-        <InfoBanner tone="warn" lead="GSTR-9 system-computed figures not fetched yet:" action={<StepLink step="portal">Fetch or upload on Portal data</StepLink>}>
+        <StepNotice id="nofetch" level="todo" short="GSTR-9 system-computed figures not fetched" lead="GSTR-9 system-computed figures not fetched yet:" action={<StepLink step="portal">Fetch or upload on Portal data</StepLink>}>
           4A–4L, 6A, 6G, 8A and Table 9 are blank or fall back to the as-filed GSTR-3B / 4N.
-        </InfoBanner>
+        </StepNotice>
       )}
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">

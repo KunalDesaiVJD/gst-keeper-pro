@@ -1,7 +1,7 @@
 import { HelpProvider, useHelp } from '@/components/gstr9/help/HelpProvider';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle, CalendarRange, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText } from 'lucide-react';
+import { AlertCircle, Check, ChevronLeft, ChevronRight, CloudUpload, History, Loader2, Lock, ScrollText } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -23,6 +23,7 @@ import RevisionHistory from '@/components/gstr9/overview/RevisionHistory';
 import ExportMenu from '@/components/gstr9/ExportMenu';
 import ApplicabilityRegister from '@/components/gstr9/register/ApplicabilityRegister';
 import ApplicabilityChip from '@/components/gstr9/register/ApplicabilityChip';
+import { StepNotice, StepNoticeBar, StepNoticeProvider } from '@/components/gstr9/notices/StepNotices';
 import SignedEditsBanner from '@/components/gstr9/signoff/SignedEditsBanner';
 import FiledStatusChip from '@/components/gstr9/register/FiledStatusChip';
 import { PAGE_ROOT_ATTR, STEPBAR_H_VAR } from '@/components/gstr9/reco/StepTabs';
@@ -30,7 +31,6 @@ import { useDevice } from '@/lib/device';
 import { PhonePage, SkeletonList } from '@/components/phone';
 import { AnnualRegisterPhone } from '@/components/phone/views/annual/AnnualRegisterPhone';
 import { AnnualWorkingPhone } from '@/components/phone/views/annual/AnnualWorkingPhone';
-import { InfoBanner } from '@/components/page';
 
 const FY_STORAGE_KEY = 'gstk_annual_return_fy';
 
@@ -321,6 +321,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
   const openToYou = canEditHsn || canEditReasons ? stillOpen.join(', ').replace(/, ([^,]*)$/, ' and $1') : '';
 
   return (
+    <StepNoticeProvider resetKey={step.key}>
     <div ref={rootRef} {...{ [PAGE_ROOT_ATTR]: '' }} className="space-y-3">
       {/* The working's bar (v3): client, FY, return chips, sign-off state, save stamp, history and export;
           the 0–13 step strip beneath. Pinned while scrolling, so every step is one click away. */}
@@ -367,25 +368,26 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
           <CellLegend className="xl:justify-end" readOnly={period?.status === 'locked' || frozen || !!reviewBlock} variance={step.key === 'gstr9'} />
         )}
       </div>
-      <SignedEditsBanner />
-      {openToYou && step.key !== 'payables' && (
-        <p className="text-xs text-muted-foreground">Still open to you: {openToYou}. Every change is recorded and shown as changed since the sign-off; the other figures stay as signed.</p>
-      )}
-      {signedEdit && step.key !== 'payables' && (
-        <InfoBanner tone="warn">{signedEdit}</InfoBanner>
-      )}
+      {/* Everything this step has to say, on one line (§71); the components below add theirs to it. */}
+      <StepNoticeBar />
+      <SignedEditsBanner step={step.key} editing={step.key === 'payables' ? null : signedEdit} />
       {reviewBlock && step.key !== 'payables' && (
-        <InfoBanner tone="warn">{reviewBlock}</InfoBanner>
-      )}
-      {activeSpan.partial && activeSpan.months.length > 0 && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CalendarRange className="h-3 w-3" /> Part-year working: {activeSpan.label}. Months after it are not active and are not asked for.
-        </p>
+        <StepNotice id="readonly" level="info" short="Read-only for you">{reviewBlock}</StepNotice>
       )}
       {periodChange && (
-        <InfoBanner tone="warn" lead={`The period covered changed from ${periodChange.was} to ${periodChange.now}`}>
+        <StepNotice id="period" level="todo" short="The period covered changed" lead={`The period covered changed from ${periodChange.was} to ${periodChange.now}`}>
           with the client&apos;s dates. {frozen ? 'Have the verifier withdraw the verification' : 'Unlock the working'} to bring it up to date, then review it again.
-        </InfoBanner>
+        </StepNotice>
+      )}
+      {openToYou && step.key !== 'payables' && (
+        <StepNotice id="opentoyou" level="note" short="Still open to you" lead={`Still open to you: ${openToYou}.`}>
+          Every change is recorded and shown as changed since the sign-off; the other figures stay as signed.
+        </StepNotice>
+      )}
+      {activeSpan.partial && activeSpan.months.length > 0 && (
+        <StepNotice id="part" level="note" short="Part-year working" lead={`Part-year working: ${activeSpan.label}.`}>
+          Months after it are not active and are not asked for.
+        </StepNotice>
       )}
 
       <StepComponent />
@@ -401,6 +403,7 @@ const Workspace: React.FC<{ pickers: React.ReactNode }> = ({ pickers }) => {
         </Button>
       </div>
     </div>
+    </StepNoticeProvider>
   );
 };
 

@@ -9,11 +9,12 @@
 import { booksReversalLabel } from '@/lib/gstr9/noItcBuilder';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Lock, MoreHorizontal, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, MoreHorizontal } from 'lucide-react';
 import {
   ActionBar, ActionSheet, ChipRow, DeskOnlyNote, EmptyState, KeyValueCard, KpiTile, ListGroup, ListRow, PhonePage, SkeletonList,
   Stepper, TableCard, type BarAction, type SheetGroup,
 } from '@/components/phone';
+import { StepNotice, StepNoticeBar, StepNoticeProvider } from '@/components/gstr9/notices/StepNotices';
 import { useSignedEdits } from '@/components/gstr9/signoff/useSignedEdits';
 import { hsnFigure, stillOpenWords } from '@/components/gstr9/signoff/SignedEditsBanner';
 import { signedEditsWords } from '@/lib/gstr9/afterSignoff';
@@ -89,9 +90,9 @@ export const AnnualWorkingPhone: React.FC<{ backTo?: string }> = ({ backTo }) =>
   if (view === 'tables') return <TablesView />;
   if (view === 'payables') return <PayablesView />;
   if (view === 'help' && ws.isStaff) return <AnnualHelpPhone />;
-  if (view === 'step' && stepOff(params.get('ps') ?? '', ws.workings.ctx.no9c)) return <HomeView onGo={go} backTo={backTo} />;
+  if (view === 'step' && stepOff(params.get('ps') ?? '', ws.workings.ctx.no9c)) return <StepNoticeProvider><HomeView onGo={go} backTo={backTo} /></StepNoticeProvider>;
   if (view === 'step') return <StepView step={(params.get('ps') as StepKey) ?? 'overview'} onGo={go} />;
-  return <HomeView onGo={go} backTo={backTo} />;
+  return <StepNoticeProvider><HomeView onGo={go} backTo={backTo} /></StepNoticeProvider>;
 };
 
 // ── The working ──────────────────────────────────────────────────────────
@@ -146,18 +147,22 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
         <Stepper className="mt-3" steps={['Prepare', 'Verify', 'Review & lock']} current={step} />
       </section>
 
-      {locked ? <Banner icon={<Lock className="h-4 w-4" />}>{canEditReasons ? 'Locked. Reasons stay open to you; HSN and DRC-03 are changed on the desktop. The other figures stay until it is unlocked.' : 'Locked. Nothing changes until it is unlocked.'}</Banner>
-        : frozen ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>Verified by {displayName(period?.verified_by_name)}. Frozen for everyone until the verification is withdrawn or it is returned for changes.</Banner>
-          : reviewBlock ? <Banner icon={<ShieldCheck className="h-4 w-4" />}>{reviewBlock}</Banner> : null}
+      <StepNoticeBar phone />
+      {locked || frozen || reviewBlock ? (
+        <StepNotice id="readonly" level="info" short={locked ? 'Locked: read-only' : frozen ? 'Verified: read-only' : 'Read-only for you'}>
+          {locked ? (canEditReasons ? 'Reasons stay open to you; HSN and DRC-03 are changed on the desktop. The other figures stay until it is unlocked.' : 'Nothing changes until it is unlocked.')
+            : frozen ? `Verified by ${displayName(period?.verified_by_name)}. Frozen for everyone until the verification is withdrawn or it is returned for changes.` : reviewBlock}
+        </StepNotice>
+      ) : null}
       {signed?.filed && signed.filedHsn.length ? (
-        <div role="alert" className="rounded-xl bg-destructive/10 px-3.5 py-3 text-[13px]">
+        <StepNotice id="filedhsn" level="stop" short="HSN differs from the filed GSTR-9">
           HSN here differs from the GSTR-9 filed on {dmy(signed.filed.filedOn)}: {signed.filedHsn.slice(0, 3).map((h) => `${h.hsn || 'no code'} was ${hsnFigure(h.was)}, now ${hsnFigure(h.now)}`).join('; ')}{signed.filedHsn.length > 3 ? ` and ${signed.filedHsn.length - 3} more` : ''}. A filed GSTR-9 cannot be revised.
-        </div>
+        </StepNotice>
       ) : null}
       {signed && signedEditsWords(signed.edits) ? (
-        <div role="note" className="rounded-xl bg-warning/20 px-3.5 py-3 text-[13px]">
-          Changed since the sign-off: {signedEditsWords(signed.edits)}.{stillOpenWords(signed, w.tolerance).length ? ` Now ${stillOpenWords(signed, w.tolerance).join('; ')}.` : ''}
-        </div>
+        <StepNotice id="signed" level={stillOpenWords(signed, w.tolerance).length ? 'todo' : 'info'} short={`Changed since the sign-off: ${signedEditsWords(signed.edits)}`}>
+          {signed.edits.last ? `Last by ${displayName(signed.edits.last.by ?? '') || 'someone'}.` : ''}{signed.hsnGap ? ' Now Table 17 does not tie to the turnover.' : ''} What is open or still payable shows below.
+        </StepNotice>
       ) : null}
 
       <KpiTile label="Turnover, Table 5N" value={inr(w.g9.t5.N.t)} sub={w.ctx.no9c ? undefined : `9C 5R unreconciled ${inr(w.gstr9c.t5.R)}`} />
@@ -199,12 +204,6 @@ const HomeView: React.FC<{ onGo: (v: View, extra?: Record<string, string>) => vo
     </PhonePage>
   );
 };
-
-const Banner: React.FC<{ icon: React.ReactNode; children: React.ReactNode }> = ({ icon, children }) => (
-  <div role="status" className="flex items-start gap-2 rounded-xl bg-muted px-3.5 py-3 text-[13px] leading-snug">
-    <span className="mt-0.5 flex-none">{icon}</span><span>{children}</span>
-  </div>
-);
 
 // ── ITC in plain words: books, GSTR-3B, the difference and what happens to it (as the desktop's card, docs §49) ──
 const ItcPlainPhone: React.FC = () => {
@@ -399,9 +398,9 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
         {lines.length ? lines.map((d) => <DiffRow key={d.key} d={d} onOpen={() => setPick(d)} />)
           : <ListRow title="Nothing needs a reason here" sub="Every line ties or is within tolerance" />}
       </ListGroup>
-      <div role="note" className="rounded-xl bg-muted px-3.5 py-3 text-[13px]">
+      <p className="px-1 text-xs text-muted-foreground">
         This step&apos;s ledgers and month grids are edited on the desktop. A reason for a difference can be written here.
-      </div>
+      </p>
       <button type="button" className="text-left text-sm font-medium text-primary" onClick={() => onGo('home')}>Back to the working</button>
       <RemarkSheet line={pick} onClose={() => setPick(null)} />
     </PhonePage>
@@ -683,7 +682,7 @@ const PayablesView: React.FC = () => {
   const live = setOffs.filter((x) => !x.deletedAt);
   return (
     <PhonePage title="Payables" back>
-      <KpiTile label={balance > 0.5 ? 'Still payable · holds Review & lock' : 'Still payable'} value={<span className={balance > 0.5 ? 'text-destructive' : undefined}>{inr(balance)}</span>}
+      <KpiTile label={balance > 0.5 ? 'Client still has to pay · holds Review & lock' : 'Still payable'} value={<span className={balance > 0.5 ? 'text-destructive' : undefined}>{inr(balance)}</span>}
         sub={`${inr(set)} of ${inr(payable)} set off`} />
       <ListGroup label={`What makes it up · ${lines.length}`}>
         {lines.length ? lines.map((l) => (

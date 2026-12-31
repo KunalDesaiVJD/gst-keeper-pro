@@ -1,5 +1,5 @@
 import React from 'react';
-import { InfoBanner } from '@/components/page';
+import { StepNotice } from '../notices/StepNotices';
 import { Badge } from '@/components/gstr9/badge';
 import { cn } from '@/lib/utils';
 import { totalTax } from '@/lib/gstr9/engine';
@@ -175,9 +175,9 @@ const Annexure1: React.FC = () => {
         excelRef="ANNEXURE B5:G15"
       >
         {!gstr9Fetched && (
-          <InfoBanner tone="warn" lead="GSTR-9 system-computed figures not fetched yet:" action={<StepLink step="portal">Fetch them on Portal data</StepLink>}>
-            F holds only RCM Part A.
-          </InfoBanner>
+          <StepNotice id="nofetch" level="todo" short="GSTR-9 system-computed figures not fetched" lead="GSTR-9 system-computed figures not fetched yet:" action={<StepLink step="portal">Fetch them on Portal data</StepLink>}>
+            F holds only RCM Part A, and the tax paid (Table 9) is blank.
+          </StepNotice>
         )}
         {gstr9Fetched && rcmPartASource === 'none' && (
           <Note tone="info">RCM Part A (3.1(d) of the as-filed GSTR-3B) is not fetched; F has no RCM component.</Note>
@@ -214,11 +214,6 @@ const Annexure1: React.FC = () => {
         description="Tax payable as per books (E) against tax paid as per GSTR-9 Table 9 — cash plus ITC. The difference feeds Annexure-3 row 1."
         excelRef="ANNEXURE C17:G21"
       >
-        {!gstr9Fetched && (
-          <InfoBanner tone="warn" lead="Table 9 (tax paid) not fetched yet:" action={<StepLink step="portal">Portal data</StepLink>}>
-            it comes from the GSTR-9 system-computed figures.
-          </InfoBanner>
-        )}
         <div className="grid gap-2.5 xl:grid-cols-[minmax(0,1fr)_15rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
           <MatrixTable
             rows={paidRows}
