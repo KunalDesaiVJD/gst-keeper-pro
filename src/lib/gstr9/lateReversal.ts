@@ -29,13 +29,21 @@ export interface ReversalPeriod {
   notUtilised: boolean;
 }
 
-/** When the rule took effect: a working locked before it keeps its interest as reviewed and paid. */
+/** When the rule took effect: a working locked before it, whose input payables were already paid, keeps its interest. */
 export const LATE_REVERSAL_FROM = '2026-12-31T13:00:00Z';
 
-export function lateReversalLegacyFor(period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean {
+/**
+ * A lock alone never keeps interest that is not due (a working locked minutes before the rule went on asking for it).
+ * Only one that also had an input set-off recorded by then does: it was paid on the interest as it stood.
+ */
+export function lateReversalLegacyFor(
+  period: { status?: string | null; locked_at?: string | null } | null | undefined,
+  setOffs: Array<{ side: string; createdAt: string; deletedAt: string | null }>,
+): boolean {
   if (!period || period.status !== 'locked') return false;
-  if (!period.locked_at) return true;
-  return new Date(period.locked_at).getTime() < new Date(LATE_REVERSAL_FROM).getTime();
+  const from = new Date(LATE_REVERSAL_FROM).getTime();
+  if (period.locked_at && new Date(period.locked_at).getTime() >= from) return false;
+  return setOffs.some((o) => o.side === 'input' && !o.deletedAt && new Date(o.createdAt).getTime() < from);
 }
 
 export interface LateReversal {

@@ -379,7 +379,7 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const bvpLegacy = bvpLegacyFor(period);
   const payR43Legacy = payR43LegacyFor(period);
   const payR42Legacy = payR42LegacyFor(period);
-  const lateReversalLegacy = lateReversalLegacyFor(period);
+  const lateReversalLegacy = lateReversalLegacyFor(period, setOffs);
   const carpetLegacy = carpetLegacyFor(period);
   const carpetBooksLegacy = carpetBooksLegacyFor(period);
   const noItcLegacy = noItcLegacyFor(period);
