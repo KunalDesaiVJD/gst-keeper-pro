@@ -296,7 +296,7 @@ export const Table8: React.FC = () => {
   const typed = <Src kind="typed" title="Typed in ITC reco" />;
   const computed = <Src kind="computed" />;
   const igstOnly = { c: <Dash />, s: <Dash /> };
-  // 8E / 8F: the ITC that lapsed on ITC reco, or in one line why it is not here (docs §74).
+  // 8E / 8F: the ITC that lapsed on ITC reco, or in one line why it is not here (docs §75).
   const lapsedNote = (row: 'E' | 'F') => {
     const text = t8LapsedNote(workings, row);
     return (

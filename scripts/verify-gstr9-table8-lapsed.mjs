@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// GSTR-9 Tables 8E and 8F from the ITC that lapsed (docs/GSTR9_9C_WORKINGS.md §74, src/lib/gstr9/table8Lapsed.ts).
+// GSTR-9 Tables 8E and 8F from the ITC that lapsed (docs/GSTR9_9C_WORKINGS.md §75, src/lib/gstr9/table8Lapsed.ts).
 // Figures here are made up.
 //
 //   node scripts/verify-gstr9-table8-lapsed.mjs

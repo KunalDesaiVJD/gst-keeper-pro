@@ -9,7 +9,9 @@
 //     what the GSTR-3B reversed, and is in no row of Table 7. Netted inside a minus 4A(5), it sits in the portal's
 //     6A, so it is taken out there with 6A1 (preceding-year ITC inside 6A), as a minus.
 //   Of this year: it belongs in 7C (Rule 42). Netted in 4A(5) it has already left 6B, so 7J is right without 7C.
-// Only a complete row counts (month, project, BU date, reference, amount, whose ITC it is). What the GSTR-3B
+// A row counts as soon as its money is known: the GSTR-3B month, where it is shown and the amount (Kunal, 31 Dec 2026:
+// an entry already made is never asked for again). The project, the BU's date and number, and whose ITC it is are a
+// to-do on the row (`todo`); not chosen, the ITC is taken as of earlier years. What the GSTR-3B
 // reversed beyond the row, or short of it, stays a difference and stops the sign-off as any other.
 // Pure; the engine (engine.ts) reads it, scripts/verify-gstr9-bu-reversal.mjs checks it.
 
@@ -82,6 +84,8 @@ export interface BuRow {
   earlier: Tax;
   /** Why it does not count yet; null = it counts. */
   problem: string | null;
+  /** Counted, but still to be filled in on the row. */
+  todo: string[];
   /** What the GSTR-3B itself points to, or null when it says nothing. Shown, never taken without a press. */
   from3B: Tax | null;
   /** To look at; never stops anything. */
@@ -134,10 +138,10 @@ export function readBuReversals(rows: BuReversal[] | null | undefined, monthOf: 
     const earlier = map((h) => r2(tax[h] - thisYear[h]));
     const at = row.month ? monthOf(row.month) : null;
     const from3B = at && row.shownIn ? buFrom3B(at, row.shownIn) : null;
-    const missing = [
-      !row.month && 'the GSTR-3B month', !row.project?.trim() && 'the project', !row.scope && 'full or partial BU', !isDate(row.buDate ?? '') && 'the BU date',
-      !row.reference?.trim() && 'the BU number or working it is taken from', !row.shownIn && 'where the GSTR-3B shows it', !holds(tax) && 'the amount',
-      !row.creditOf && 'whose ITC it is',
+    const missing = [!row.month && 'the GSTR-3B month', !row.shownIn && 'where the GSTR-3B shows it', !holds(tax) && 'the amount'].filter(Boolean) as string[];
+    const todo = [
+      !row.creditOf && 'whose ITC it is (taken as earlier years’ until chosen)', !row.project?.trim() && 'the project', !row.scope && 'full or partial BU',
+      !isDate(row.buDate ?? '') && 'the BU date', !row.reference?.trim() && 'the BU number or working it is taken from',
     ].filter(Boolean) as string[];
     const over4B1 = row.month && at ? HEADS.find((h) => out.months[row.month!].in4B1[h] + tax[h] > at.itc4b1[h] + tol) : undefined;
     const problem = missing.length ? `Not counted yet. Enter ${missing.join(', ')}.`
@@ -162,7 +166,7 @@ export function readBuReversals(rows: BuReversal[] | null | undefined, monthOf: 
       if (row.shownIn === '4B1') out.this4B1 = add(out.this4B1, thisYear);
       else { out.in4A5 = add(out.in4A5, tax); out.earlier4A5 = add(out.earlier4A5, earlier); }
     }
-    out.rows.push({ id: row.id, row, tax, thisYear, earlier, problem, from3B, notes });
+    out.rows.push({ id: row.id, row, tax, thisYear, earlier, problem, todo: problem ? [] : todo, from3B, notes });
   }
   return out;
 }
@@ -185,5 +189,5 @@ export function buHints(rows: BuReversal[] | null | undefined, monthOf: (m: Mont
 }
 
 /** GSTR-9C Table 13: the part of 12F that is this FY's ITC reversed at a BU, in the characters the utility takes. */
-export const reasonBu = (t: Tax, financialYear: string): string =>
-  `ITC of FY ${financialYear} reversed under rule 42 on receipt of the building use permission (${words(t)}) is reported in Table 7 of GSTR-9 or is already net in Table 6. The books in Table 12A show ITC before this reversal, so it appears in Table 12F.`;
+export const reasonBu = (t: Tax, financialYear: string, [books, row]: readonly [string, string] = ['Table 12A', 'Table 12F']): string =>
+  `ITC of FY ${financialYear} reversed under rule 42 on receipt of the building use permission (${words(t)}) is reported in Table 7 of GSTR-9 or is already net in Table 6. The books in ${books} show ITC before this reversal, so it appears in ${row}.`;

@@ -64,7 +64,7 @@ import { summariseCgYear, type CgYearSummary } from './capitalGoods';
 import { computeRule86B, type Rule86BResult } from './rule86b';
 import { fmtDay, type InterestLine } from './interest50';
 import { c9Additional, T11_AUTO_KEYS, T16_AUTO_KEYS, typedT11, typedT16, type C9Additional } from './c9Additional';
-import { hasTable6A1, net12CText, reason12B, reclaimIn13, table13Text } from './c9Itc12';
+import { hasTable6A1, net12CText, reason12B, reasonGivenUp, reclaimIn13, table13Text } from './c9Itc12';
 import { computeRule43, type Rule43Result } from './rule43';
 import { typedReversal } from './reversalOverride';
 import { emptyBuilderReversal, summariseBuilderReversal, type BuilderReversalYear } from './builderReversal';
@@ -593,7 +593,7 @@ export interface Workings {
     addl: { inUse: boolean; t4: Record<G1AT4Key, ValTax>; tax: Tax };
     /** 8D not yet explained by 8E + 8F. */
     t8Unsplit: Tax;
-    /** The ITC that lapsed and what of it 8E / 8F took (table8Lapsed.ts, docs §74); absent = nothing lapsed. */
+    /** The ITC that lapsed and what of it 8E / 8F took (table8Lapsed.ts, docs §75); absent = nothing lapsed. */
     t8Lapsed?: T8Lapsed;
     /** 8G when not typed: 8H + 8H1. */
     t8GDefault: Tax;
@@ -730,9 +730,11 @@ export interface Workings {
     itc12: { on: boolean; from: { B: 'filed' | 'working'; C: 'filed' | 'working' }; autoReason: string | null; /** What 12C nets, when Table 12 holds something and 12C is not typed. */ net12C: string | null; reclaimIn13: Tax | null };
     /** Table 13 as filed: the working's own reason for 12B, then the typed text. */
     t13Reasons: string;
+    /** Table 15 as filed: the working's own reason for 14T, then what a person wrote. */
+    t15Reasons: string;
     /** What each reasons table (6, 8, 10, 13, 15) left blank reads from the same difference elsewhere (docs §55); '' = nothing. */
     sharedReasons: Record<Gstr9cReasonField, string>;
-    t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax };
+    t14: { rows: Record<string, ValTax>; R: ValTax; S: Tax; /** S − R, as the form reads (the firm's sheet `c14.T` is R − S). */ T: Tax; autoReason: string | null };
     /** The computed value of every "computed unless typed" 9C cell, whether or not it is overridden. */
     defaults: {
       t5A: number;
@@ -2071,8 +2073,25 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // The books (12A) hold the ITC before the residential-area reversal, 12E after it: Table 13 says so by itself (docs §48).
   const c13OfCarpet = carpetBooksOn ? reasonCarpetBooks(carpetInBooks, ctx.financialYear) : null;
   const c13OfBu = isNonZeroT(buInBooks) ? reasonBu(buInBooks, ctx.financialYear) : null;
-  const c13Auto = [c13Of12B, c13OfCarpet, c13OfBu].filter(Boolean).join('\n') || null;
-  const c12Left = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax());
+  const c9Known = !noItc && !ctx.c9KnownLegacy && !ctx.c9Itc12Legacy;
+  const c12Named = addT(c12F, c13Of12B ? c12B : tax(), c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax());
+  // 14T compares the same books with the same 7J, so what explains 12F explains it (31 Dec 2026, docs §74).
+  const at14 = ['Table 14', 'Table 14T'] as const;
+  const c15Known = c9Known ? [
+    c13OfCarpet ? reasonCarpetBooks(carpetInBooks, ctx.financialYear, at14) : null, c13OfBu ? reasonBu(buInBooks, ctx.financialYear, at14) : null,
+  ].filter(Boolean) : [];
+  const c14Named = c15Known.length ? addT(t14FormT, c13OfCarpet ? carpetInBooks : tax(), c13OfBu ? buInBooks : tax()) : t14FormT;
+  // The rest is 7J vs books, where a person has said the ITC is given up in the app's own words: said once, it is not
+  // asked again on GSTR-9C. Their own words, when they wrote some, are carried by sharedRemarks.ts instead.
+  const jBooks = J['itc.books'];
+  const givenUp = c9Known && !!bu && !!jBooks?.ready && dispositionOf(jBooks) === 'lapsed' && !!jBooks.text?.trim() && !!jBooks.diffAt
+    && maxAbs(withT(0, subT(residual, taxOf({ ...val(), ...jBooks.diffAt })))) <= tol + 1e-9 && maxAbs(withT(0, minT0(residual))) > tol && maxAbs(withT(0, maxT0(residual))) <= tol;
+  const isRest = (left: Tax) => givenUp && maxAbs(withT(0, subT(left, residual))) <= tol + 1e-9;
+  const restText = isRest(c12Named) || isRest(c14Named) ? reasonGivenUp(tax(...(['i', 'c', 's', 'x'] as const).map((h) => (Math.abs(residual[h]) > tol ? residual[h] : 0)) as [number, number, number, number]), ctx.financialYear) : null;
+  const c13Auto = [c13Of12B, c13OfCarpet, c13OfBu, isRest(c12Named) ? restText : null].filter(Boolean).join('\n') || null;
+  const c12Left = isRest(c12Named) ? subT(c12Named, residual) : c12Named;
+  const c15Auto = [...c15Known, isRest(c14Named) ? restText : null].filter(Boolean).join('\n') || null;
+  const c14Left = isRest(c14Named) ? subT(c14Named, residual) : c14Named;
 
   // ------------------------------------------------------------ Notice format
   const N = docs.notice;
@@ -2902,6 +2921,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
   // justification recorded against the old sign still stands, see `legacyFlip`).
   if (!ctx.no9c) push('gstr9c.14T', 'gstr9c', 'GSTR-9C 14T: un-reconciled ITC by expense head (S − R)', withT(0, c14S), withT(0, taxOf(c14.R)), {
     direction: 'S − R', aLabel: 'Claimed in GSTR-9 (S)', bLabel: 'Eligible ITC by head (R)', legacyFlip: true, remark: { table: '15', text: C.t15Reasons },
+    ...(c15Auto ? { explained: { text: c15Auto, residual: withT(0, c14Left) } } : {}),
   });
 
   // One remark for one difference (30 Dec 2026, docs §55): a line with none reads the one written where the same money
@@ -3182,7 +3202,8 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
       },
       t13Reasons: table13Text(c13Auto, C.t13Reasons?.trim() ? C.t13Reasons : sharedTableText(diffs, 'gstr9c.12F')),
       sharedReasons: Object.fromEntries(Object.entries(GSTR9C_LINKED_REASONS).map(([k, l]) => [l.field, sharedTableText(diffs, k)])) as Record<Gstr9cReasonField, string>,
-      t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT },
+      t14: { rows: c14, R: c14.R, S: c14S, T: t14FormT, autoReason: c15Auto },
+      t15Reasons: table13Text(c15Auto, C.t15Reasons?.trim() ? C.t15Reasons : sharedTableText(diffs, 'gstr9c.14T')),
       g9Tie: {
         turnover: t5QDefault, paid: c9QDefault, taxable: t7Default.F, itc: c12E,
         working: { turnover: totalTurnover.t, paid: g9For9Q, taxable: workingTaxable, itc: t7J },
@@ -3205,7 +3226,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     untiedCount,
     stepOpen,
   };
-  // 8E / 8F take the ITC that lapsed (docs §74). Last, for it reads the reasons as they stand; nothing but 8K reads them.
+  // 8E / 8F take the ITC that lapsed (docs §75). Last, for it reads the reasons as they stand; nothing but 8K reads them.
   fillTable8Lapsed(out, docs, !!ctx.t8LapsedLegacy);
   return out;
 }

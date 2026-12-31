@@ -1,4 +1,4 @@
-// GSTR-9 Tables 8E and 8F from the ITC that lapsed (§74 of docs/GSTR9_9C_WORKINGS.md, Kunal, 31 Dec 2026:
+// GSTR-9 Tables 8E and 8F from the ITC that lapsed (§75 of docs/GSTR9_9C_WORKINGS.md, Kunal, 31 Dec 2026:
 // "why ITC lapsed not linked to 8E?").
 //
 // Table 8 compares GSTR-2B with the return, never the books. The form: 8D = 8A less 8B less 8C; 8E is the ITC that was
@@ -17,7 +17,7 @@ import { sharedText } from './sharedRemarks';
 import type { AnnualReturnDocs, Tax, TaxIn } from './types';
 
 /** Workings verified or locked before this keep the 8E and 8F they were checked with. */
-export const T8_LAPSED_FROM = '2026-12-31T13:30:00Z';
+export const T8_LAPSED_FROM = '2026-12-31T13:35:00Z';
 
 export function t8LapsedLegacyFor(period: { status?: string | null; locked_at?: string | null; verified_at?: string | null } | null | undefined): boolean {
   if (!period) return false;

@@ -274,6 +274,11 @@ function shareSame(diffs: DiffLine[], opts: ShareInput): void {
   });
 }
 
+/** The heads a remark does not reach, with their amounts: what is still asked, in figures. */
+const restWords = (d: DiffLine, said: Array<keyof ValTax>): string => (Object.keys(HEAD_WORD) as Array<keyof ValTax>)
+  .filter((h) => !said.includes(h) && (h === 't' ? d.hasTaxable : d.hasTax) && Math.abs(leftOf(d)[h]) > 0.004)
+  .map((h) => `${HEAD_WORD[h]} ${Math.abs(leftOf(d)[h]).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ');
+
 const HEAD_WORD = { t: 'value', i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 
 function closeLine(d: DiffLine): void {
@@ -362,7 +367,7 @@ function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
       if (!settled || d.shared?.partial) return;
       const heads = t.heads.map((h) => HEAD_WORD[h]).join(', ');
       const part = { sources, partial: true as const, traced: true as const, heads };
-      if (!d.bvp) { if (!mine) d.shared = { ...part, closes: false, why: `It explains ${heads}. Say why the rest differs.` }; return; }
+      if (!d.bvp) { if (!mine) d.shared = { ...part, closes: false, why: `It explains ${heads}. Still to explain: ${restWords(d, t.heads)}.` }; return; }
       // The rest is what this line still asks.
       const residual = { ...d.bvp.residual };
       t.heads.forEach((h) => { residual[h] = 0; });
