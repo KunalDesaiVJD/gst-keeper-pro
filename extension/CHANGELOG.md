@@ -2,6 +2,14 @@
 
 Notable changes to the browser extension (`extension/`). Newest first.
 
+## 2026-12-30 — 0.21.16: the portal's file button waits for the lock on GSTR-9 / 9C (v0.21.16)
+
+- **`annualguard.js` (new, on its own, nothing shared with the pulls):** on the portal's annual return, GSTR-9 and GSTR-9C pages, a press of PROCEED TO FILE, FILE GSTR-9, FILE GSTR-9C, FILE WITH DSC or FILE WITH EVC asks GST Keeper (`annual_filing_lock_state`) first. A working not locked holds the press, with the client, year, stage and whom it waits for.
+- **It holds only on proof:** the year read from the page, the GSTIN the portal gives for this login, and "not locked" from GST Keeper. Anything unclear, or no answer within about 8 seconds, lets the press go on with a note. No working, an earlier year, an exception given or the rule off: not a word. No other return is touched.
+- Settings, Controls, "GSTR-9 / 9C filed only after the lock": strict holds, warn goes on with a typed reason that is recorded, off does nothing; no new Helper is needed to change it.
+- Needs migration `20261231140000`; without it nothing is held. The portal's live file pages have not been seen: written from its manuals.
+- Tests: `34-annual-guard`; `17-actor-headers` expects 0.21.16.
+
 ## 2026-12-30 — 0.21.15: a filed GSTR-9 with no ITC reversed brings its Table 7 (v0.21.15)
 
 - **`gstr9_pull`: Table 7 of a return with nothing reversed** comes as totals only (6O and 7J, no rows 7A to 7H). It was not recognised, and Table 6, which has a row named `other` too, was saved as Table 7; GSTR-9C 12E / 14S then said "Table 7 did not come back" on every pull. The pull no longer waits for Table 7's tile on such a return. The app reads the rows saved before from the answers kept with them.

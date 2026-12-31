@@ -2550,12 +2550,13 @@ Migration `20261231140000_annual_file_needs_lock.sql`; app `src/lib/gstr9/filing
   unlocked after its return was filed, an exception given.
 - **Exception**: duty `allow_annual_filing_unlocked` (ticked for the Firm Admin), Review › Sign-off & lock, a reason of 10 or more
   characters, 2 days, taken back at any time (`annual_filing_exceptions`).
-- **The portal's own file button** is outside the app. `annual_filing_lock_state(gstin, fy)` is what the Helper asks there; only
+- **The portal's own file button** is held by the Helper (`extension/annualguard.js`, 0.21.16) only on proof: the year on the page, the
+  GSTIN the portal gives for the login, and `annual_filing_lock_state(gstin, fy)`; anything unclear or unanswered goes on with a note. Only
   `not_locked` holds the button (a client with no working, an unknown GSTIN or an earlier year never does). Policy
   `annual_file_needs_lock` (Settings › Controls): strict, warn (goes on with a reason) or off. A return filed in an ordinary browser
   cannot be stopped, only seen at the next pull.
 
-Checks: `node --experimental-strip-types scripts/verify-annual-filing-lock.mjs`, `node --experimental-strip-types scripts/verify-annual-filed-status.mjs`,
+Checks: `node extension/test/34-annual-guard.test.mjs`, `node --experimental-strip-types scripts/verify-annual-filing-lock.mjs`, `node --experimental-strip-types scripts/verify-annual-filed-status.mjs`,
 `supabase/tests/full_schema/test_94c_annual_file_needs_lock.sql`.
 
 ## 62. Last year's excess tax, adjusted by paying less this year (Kunal, 31 Dec 2026)
