@@ -6,10 +6,11 @@
 // engine is src/lib/vendorRisk/engine.ts. Positions: docs/VENDOR_GSTIN_RISK.md.
 import { fyOfPeriod } from '@/lib/reply/periods';
 import { assessVendors, COLUMNS, LATER_NOTE, dmy, dmyTime, rupees, type Finding, type VendorCoverage, type VendorRiskResult, type VendorRow } from '@/lib/vendorRisk/engine';
-import { loadVendorRiskInput } from '@/lib/vendorRisk/load';
-import { EINVOICE_ERAS, IRP_30_DAY_RULE } from '@/lib/vendorRisk/einvoice';
+import { ANSWERS, pointLabel, pointOf } from '@/lib/vendorRisk/decisions';
+import { loadVendorRiskInput, reloadAnswers } from '@/lib/vendorRisk/load';
+import { EINVOICE_ERAS, EXEMPTION_LABEL, IRP_30_DAY_RULE } from '@/lib/vendorRisk/einvoice';
 import { CHECKS, CONCLUSION_MEANING, CONCLUSION_ORDER, FINDINGS, LIMITATIONS, PRACTICAL, type Conclusion, type FindingCode } from '@/lib/vendorRisk/rules';
-import type { ReportSheet, ReportTable, RowKind, RowTone } from './allClientsReports';
+import type { ReportSheet, ReportTable, RowKind, RowTone, VendorAnswerItem } from './allClientsReports';
 
 const TONE: Record<Conclusion, RowTone> = { 'Act now': 'bad', 'Your decision': 'warn', 'Pull needed': 'info', Monitor: 'muted', Cleared: 'good' };
 const CONCLUSION_COL = COLUMNS.indexOf('Conclusion');
@@ -34,7 +35,7 @@ const WIDTHS: Record<string, number> = {
  * (the largest group first, each vendor once in a group), so that a person
  * reads the question once and then goes down the vendors.
  */
-function workList(rows: VendorRow[], level: Exclude<Conclusion, 'Cleared'>, title: string, notes: string[], empty: string, pdf: boolean): ReportSheet {
+function workList(rows: VendorRow[], level: Exclude<Conclusion, 'Cleared'>, title: string, notes: string[], empty: string, pdf: boolean): ReportSheet & { items: (VendorAnswerItem | null)[] } {
   const groups = new Map<FindingCode, { r: VendorRow; f: Finding }[]>();
   for (const r of rows) for (const f of r.findings) if (f.level === level) groups.set(f.code, [...(groups.get(f.code) ?? []), { r, f }]);
   const sum = (xs: { f: Finding }[]) => r2(xs.reduce((s, x) => s + x.f.tax, 0));
@@ -42,16 +43,36 @@ function workList(rows: VendorRow[], level: Exclude<Conclusion, 'Cleared'>, titl
   const out: (string | number)[][] = [];
   const kinds: RowKind[] = [];
   const tones: (RowTone | null)[] = [];
+  const items: (VendorAnswerItem | null)[] = [];
   for (const [code, xs] of [...groups].sort((a, b) => sum(b[1]) - sum(a[1]))) {
     out.push([`${FINDINGS[code].label}: ${nVendors(xs.length)}, ITC ${rupees(sum(xs))}`, '', '', '', '', '', '']);
-    kinds.push('section'); tones.push(null);
+    kinds.push('section'); tones.push(null); items.push(null);
     for (const { r, f } of xs.sort((a, b) => b.f.tax - a.f.tax)) {
       out.push([r.name, r.gstin, f.detail, f.tax, f.action, FINDINGS[code].provision.replace('(data)', '—'), f.source && f.source !== '-' ? f.source : '—']);
       kinds.push('data'); tones.push(TONE[level]);
+      // Under Monitor only what waits for an answer can be answered: nothing else there asks for work.
+      items.push(level === 'Monitor' && f.decision?.answer !== 'waiting' ? null : { gstin: r.gstin, name: r.name, point: pointOf(f.code), amount: f.tax, seen: f.decision?.id ?? null, found: `${FINDINGS[code].label}: ${f.detail}` });
     }
   }
   if (!out.length) { out.push([empty, '', '', '', '', '', '']); kinds.push('data'); tones.push('good'); }
-  return { name: level, title, headers, rows: out, rowKinds: kinds, rowTones: tones, toneColumn: 0, columnWidths: [30, 17, 62, 16, 62, 34, 34], freezeColumns: 2, notes, pdfColumns: [0, 1, 2, 3, 4], pdf };
+  return { items: items.length ? items : [null], name: level, title, headers, rows: out, rowKinds: kinds, rowTones: tones, toneColumn: 0, columnWidths: [30, 17, 62, 16, 62, 34, 34], freezeColumns: 2, notes, pdfColumns: [0, 1, 2, 3, 4], pdf };
+}
+
+const ANSWERS_SHEET = 'Answers';
+/** What the team answered: who, when, on what ITC, and whether it still holds. Null when nothing was answered. */
+function answersSheet(res: VendorRiskResult): (ReportSheet & { items: (VendorAnswerItem | null)[] }) | null {
+  if (!res.answers.length) return null;
+  const tone: Record<string, RowTone> = { settled: 'good', waiting: 'info', asked_again: 'warn', gone: 'muted' };
+  return {
+    name: ANSWERS_SHEET, title: "Your team's answers",
+    headers: ['Vendor Name', 'GSTIN', 'Point', 'Answer', 'ITC When Answered', 'Answered By', 'Answered On', 'Note', 'Now'],
+    rows: res.answers.map(({ d, name, words }) => [name, d.gstin, pointLabel(d.point),
+      d.answer === 'withdrawn' ? '' : `${ANSWERS[d.answer].label}${d.exemption ? `: ${EXEMPTION_LABEL[d.exemption as keyof typeof EXEMPTION_LABEL] ?? d.exemption}` : ''}${d.lookAgainOn ? ` until ${dmy(d.lookAgainOn)}` : ''}`,
+      d.amount, d.by ?? '—', dmyTime(d.at), d.note ?? '—', words]),
+    rowKinds: res.answers.map(() => 'data'), rowTones: res.answers.map((a) => tone[a.state]), toneColumn: 8, freezeColumns: 2, columnWidths: [30, 17, 40, 40, 18, 18, 22, 44, 50], pdf: true,
+    notes: ['An answer holds for its own year. The point is asked again when more ITC comes under it than was there when it was answered, or on the day given. An exempt vendor holds for every client and year.', 'The ITC is what the point turned on, not a finding that the ITC was wrong.'],
+    items: res.answers.map(({ d, name }) => ({ gstin: d.gstin, name, point: d.point, amount: d.amount, seen: d.id || null, found: '' })),
+  };
 }
 
 /** Every vendor against the seven checks, each with its evidence: why it was cleared, or what stopped it. */
@@ -175,7 +196,7 @@ export function einvoiceSheet(res: VendorRiskResult): ReportSheet {
   };
 }
 
-export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: string; gstin: string | null }; fy: string; today: string }): ReportTable {
+export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: string; gstin: string | null }; fy: string; today: string; answers?: { clientId: string; rebuild: () => Promise<ReportTable> } }): ReportTable {
   const { rows, counts } = res;
   const cov = res.coverage;
   const run = cov.run;
@@ -183,10 +204,12 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
   const question = (c: Conclusion) => r2(at(c).reduce((s, r) => s + r.inQuestion, 0));
   const itcOf = (xs: VendorRow[]) => r2(xs.reduce((s, r) => s + r.itc, 0));
 
-  const extraSheets: ReportSheet[] = [
+  const given = answersSheet(res);
+  const built: (ReportSheet & { items?: (VendorAnswerItem | null)[] })[] = [
     workList(rows, 'Act now', 'Act now: the evidence is in hand', ['The step and the amount are named on each row. The amount is the ITC involved, not what was claimed or already reversed: compare it with the GSTR-3B first.'], 'Nothing to act on now.', true),
     workList(rows, 'Your decision', 'Your decision: one question each, grouped by question', ['The app looked for the answer in everything it holds (2A, 2B, Import 2B, the books, later months, the portal lookup) and could not settle these. A vendor can stand under more than one question.'], 'No question is left for you.', true),
     workList(rows, 'Pull needed', 'Pull needed: data the app can fetch', ['Run Pull on this report. This is missing data, not a finding against the vendor, and nothing has to be asked of anyone.'], 'No data has to be pulled.', false),
+    ...(given ? [given] : []),
     documentsSheet(rows),
     checksSheet(rows),
     workList(rows, 'Monitor', 'Monitor: known and small, or no longer open to action', ['No work is asked. Listed so that nothing found is left out.'], 'Nothing to monitor.', false),
@@ -196,6 +219,10 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
       [...PRACTICAL.map((p) => ['Recommendation', p]), ...LIMITATIONS.map((l) => ['Limitation', l]), ...res.notes.map((n) => ['This report', n])],
       [18, 120], [], 'None.'),
   ];
+  // The rows a person can answer go beside the table: the sheets stay plain for the files.
+  const items: Record<string, (VendorAnswerItem | null)[]> = {};
+  const extraSheets: ReportSheet[] = built.map(({ items: xs, ...s }) => { if (xs && ['Act now', 'Your decision', 'Monitor', ANSWERS_SHEET].includes(s.name)) items[s.name] = xs; return s; });
+  const settledBy = new Set(res.answers.filter((a) => a.state === 'settled').map((a) => a.d.gstin)).size;
 
   // Management summary: the conclusions first, then what was found, by type.
   const summaryRows: (string | number)[][] = CONCLUSION_ORDER.map((c) => [c, counts[c], itcOf(at(c)), c === 'Cleared' ? 0 : question(c), CONCLUSION_MEANING[c]]);
@@ -210,7 +237,7 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
   alerts.push({
     tone: counts['Act now'] ? 'bad' : todo ? 'warn' : 'good',
     text: todo
-      ? `${todo} of ${rows.length} vendors need a person: ${counts['Act now']} to act on now (ITC ${rupees(question('Act now'))}), ${counts['Your decision']} with one question left (ITC ${rupees(question('Your decision'))}). The other ${rows.length - todo} need nothing from you${counts['Pull needed'] ? ` (${counts['Pull needed']} need a Pull)` : ''}.`
+      ? `${todo} of ${rows.length} vendors need a person: ${counts['Act now']} to act on now (ITC ${rupees(question('Act now'))}), ${counts['Your decision']} with one question left (ITC ${rupees(question('Your decision'))}). The other ${rows.length - todo} need nothing from you${counts['Pull needed'] ? ` (${counts['Pull needed']} need a Pull)` : ''}.${settledBy ? ` ${nVendors(settledBy)} ${settledBy === 1 ? 'stands' : 'stand'} on an answer your team gave (Answers).` : ''}`
       : `None of the ${rows.length} vendors needs a person${counts['Pull needed'] ? `; ${counts['Pull needed']} need a Pull` : ''}.`,
   });
   if (run && RUN_BAD.includes(run.shown)) alerts.push({ tone: 'bad', text: `Latest vendor lookup ${run.shown}. ${run.words}` });
@@ -273,6 +300,7 @@ export function vendorRiskTable(res: VendorRiskResult, info: { client: { name: s
       ],
     },
     extraSheets,
+    ...(info.answers ? { vendorAnswers: { clientId: info.answers.clientId, fy: info.fy, items, givenSheet: ANSWERS_SHEET, rebuild: info.answers.rebuild } } : {}),
     fileNameBase: `Vendor_GSTIN_Risk_${fileSafe(info.client.name)}_FY_${info.fy}`,
   };
 }
@@ -286,5 +314,10 @@ export const buildVendorRiskReport = async (clientId: string, month: string): Pr
     const last = res.coverage.run ? ` Latest lookup run: ${res.coverage.run.words}` : '';
     throw new Error(`No vendor GSTIN found for ${input.client.name} in FY ${fy}: pull the year's GSTR-2A / 2B (Pull fetches the months missing), import 2B or upload the vendor master first.${last}`);
   }
-  return vendorRiskTable(res, { client: input.client, fy, today: input.today });
+  // After an answer is saved only the answers are read again: the rest of the data is what the report shows.
+  const make = (x: typeof input, r: VendorRiskResult): ReportTable => vendorRiskTable(r, {
+    client: x.client, fy, today: x.today,
+    answers: x.decisions ? { clientId, rebuild: async () => { const y = await reloadAnswers(clientId, x); return make(y, assessVendors(y)); } } : undefined,
+  });
+  return make(input, res);
 };

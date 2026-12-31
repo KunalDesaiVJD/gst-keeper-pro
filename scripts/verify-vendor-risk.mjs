@@ -38,6 +38,7 @@ const out = await build({
       export * from './src/lib/vendorRisk/engine';
       export * from './src/lib/vendorRisk/rules';
       export { thresholdOn, requiredOn, liableFromDate, readExemption, judgeVendorEinvoice, EINVOICE_ERAS } from './src/lib/vendorRisk/einvoice';
+      export { ANSWERS, answersFor } from './src/lib/vendorRisk/decisions';
       export { vendorRiskTable } from './src/utils/vendorRiskReports';
       export { parseVendorLookupSheet } from './src/lib/vendorRisk/load';
       export { lookupQueue, isMissingLookup, neededFirst, lookupRefusal, GSTIN_SEARCH_VERSION } from './src/lib/vendorRisk/gstinSearchPull';
@@ -494,7 +495,7 @@ check(g, 'limitations: a blank IRN is not proof; a later return is an inference'
   check(g, "the firm's record of an exempt class (GTA) is authoritative and is not asked again", R(E.firm).einv.applicability === 'exempt' && /Firm record \(vendors_einv\.xlsx/.test(R(E.firm).einv.exemptionText) && !asks(E.firm), JSON.stringify(R(E.firm).einv.exemptionText));
   check(g, '"Bank" in the portal legal name → a licensed word: exempt, with the reason on the row', R(E.bank).einv.applicability === 'exempt' && !asks(E.bank) && /exempt/i.test(checkOf(R(E.bank), 'E-invoice').text), JSON.stringify(R(E.bank).einv));
   const finance = V.assessVendors({ ...ein, lookups: ein.lookups.map((l) => (l.gstin === E.bank ? { ...l, legalName: 'FICTIONAL FINANCIAL SERVICES LIMITED', tradeName: 'Fictional Finance' } : l)) });
-  check(g, 'a finance company\'s name is only a pointer → one question: is it an exempt class?', H(E.bank, 'EINVOICE_EXEMPT_CONFIRM', finance) && !H(E.bank, 'EINVOICE_NO_IRN', finance) && /E-invoice exemption/.test(R(E.bank, finance).findings.find((f) => f.code === 'EINVOICE_EXEMPT_CONFIRM').action), JSON.stringify(R(E.bank, finance).findings));
+  check(g, 'a finance company\'s name is only a pointer → one question: is it an exempt class?', H(E.bank, 'EINVOICE_EXEMPT_CONFIRM', finance) && !H(E.bank, 'EINVOICE_NO_IRN', finance) && /Record answer/.test(R(E.bank, finance).findings.find((f) => f.code === 'EINVOICE_EXEMPT_CONFIRM').action), JSON.stringify(R(E.bank, finance).findings));
   check(g, 'a PSU is not exempt (remark), required by slab', R(E.psu).einv.applicability === 'required' && /not an exempt class/.test(R(E.psu).cells.Remarks), R(E.psu).cells.Remarks);
   const ne = R(E.notEn);
   check(g, 'IRP Not enabled while slab 5–25 crore → required but not enabled, asked', ne.einv.applicability === 'required' && H(E.notEn, 'EINVOICE_NOT_ENABLED') && ne.einv.notEnabled && ne.conclusion === 'Your decision'
@@ -535,6 +536,42 @@ check(g, 'limitations: a blank IRN is not proof; a later return is an inference'
     && apr.einv.applicability === 'required' && apr.einv.atRisk.length === 1 && apr.findings.some((f) => f.code === 'EINVOICE_NO_IRN' && /1\/2022-CT/.test(f.detail)), JSON.stringify([mar.einv.applicabilityText, apr.findings]));
 
   // The sheet, the summary, the KPIs and the coverage rows.
+  // ── 8. Answers a person recorded (§8) ──────────────────────────────────────
+  {
+    const a = 'Answers';
+    let id = 0;
+    const ans = (gstin, answer, over = {}) => ({ id: ++id, fy: FY, gstin, point: 'EINVOICE', answer, note: null, exemption: null, amount: 180000, lookAgainOn: null, by: 'A Person', at: '2026-11-20T06:00:00Z', ...over });
+    const run2 = (decisions, exemptions = [], base = ein) => V.assessVendors({ ...base, decisions, exemptions });
+    const wordsOf = (r, x) => r.answers.find((y) => y.d.gstin === x)?.words ?? '';
+    check(a, 'before any answer the vendor without an IRN is asked', asks(E.noirp) && er.answers.length === 0);
+    const seen = run2([ans(E.noirp, 'irn_seen', { note: 'INV-1 to INV-3' })]);
+    check(a, 'IRN seen → not asked again, cleared, who and the note on the row', !asks(E.noirp, seen) && R(E.noirp, seen).conclusion === 'Cleared' && /IRN seen/.test(checkOf(R(E.noirp, seen), 'E-invoice').text) && /A Person/.test(checkOf(R(E.noirp, seen), 'E-invoice').text), JSON.stringify(R(E.noirp, seen).checks));
+    check(a, 'its invoices leave the list of copies to open', !JSON.stringify(seen.toCheck ?? R(E.noirp, seen).toCheck ?? []).includes(E.noirp));
+    check(a, 'only that vendor and that point is settled', asks(E.notEn, seen) && asks(E.psu, seen));
+    check(a, 'asked again once ITC of 25,000 more comes under it, saying why', asks(E.noirp, run2([ans(E.noirp, 'irn_seen', { amount: 155000 })])) && !asks(E.noirp, run2([ans(E.noirp, 'irn_seen', { amount: 155001 })])) && /Asked again: the ITC in question was/.test(wordsOf(run2([ans(E.noirp, 'irn_seen', { amount: 155000 })]), E.noirp)));
+    check(a, 'a noted "stands" is asked again already at 1,000 more', asks(E.noirp, run2([ans(E.noirp, 'stands', { note: 'seen', amount: 179000 })])) && !asks(E.noirp, run2([ans(E.noirp, 'stands', { note: 'seen', amount: 179500 })])));
+    const wait = run2([ans(E.noirp, 'waiting', { lookAgainOn: '2026-11-28' })]);
+    check(a, 'waiting → Monitor until its day', !asks(E.noirp, wait) && R(E.noirp, wait).conclusion === 'Monitor' && wait.answers[0].state === 'waiting', JSON.stringify(R(E.noirp, wait).findings));
+    check(a, 'on the day it comes back', asks(E.noirp, run2([ans(E.noirp, 'waiting', { lookAgainOn: TODAY })])));
+    check(a, 'an answer taken back opens the point', asks(E.noirp, run2([ans(E.noirp, 'irn_seen'), ans(E.noirp, 'withdrawn')])) && run2([ans(E.noirp, 'irn_seen'), ans(E.noirp, 'withdrawn')]).answers.length === 0);
+    const last = run2([ans(E.noirp, 'irn_seen', { fy: '2024-25' })]);
+    check(a, "last year's answer does not settle this year, and is shown", asks(E.noirp, last) && /In FY 2024-25: /.test(R(E.noirp, last).findings.find((f) => /^EINVOICE/.test(f.code)).detail));
+    const exRec = { gstin: E.noirp, exemption: 'gta', note: null, by: 'A Person', at: '2026-11-20T06:00:00Z' };
+    const ex = run2([], [exRec]);
+    check(a, 'an exempt vendor recorded in another client is not asked here, and is listed', R(E.noirp, ex).einv.applicability === 'exempt' && !asks(E.noirp, ex) && /every client/.test(wordsOf(ex, E.noirp)), JSON.stringify(R(E.noirp, ex).einv));
+    check(a, 'an exemption taken back elsewhere opens the point here', asks(E.noirp, run2([ans(E.noirp, 'exempt', { exemption: 'gta' })], [])));
+    const out = run2([ans(E.noirp, 'itc_out', { note: 'reversed in October' })]);
+    check(a, 'ITC out → settled, and the ITC cell says it is out', !asks(E.noirp, out) && /recorded as/i.test(JSON.stringify(R(E.noirp, out).cells)), JSON.stringify(R(E.noirp, out).cells));
+    check(a, 'a point waiting for a Pull is never settled by an answer', res.rows.flatMap((x) => x.findings).filter((f) => f.level === 'Pull needed').every((f) => V.assessVendors({ ...input, decisions: [ans(res.rows.find((x) => x.findings.includes(f)).gstin, 'stands', { point: f.code, amount: 1e9 })], exemptions: [] }).rows.some((x) => x.findings.some((y) => y.code === f.code && y.level === 'Pull needed'))));
+    check(a, 'the ways to answer: e-invoice first "IRN seen"; "exempt" only there; reasons where the ITC stands or is out', V.answersFor('EINVOICE')[0].answer === 'irn_seen' && !V.answersFor('BILLS_FOUND').some((x) => x.answer === 'exempt') && V.ANSWERS.stands.noteRequired && V.ANSWERS.itc_out.noteRequired);
+    const info = { client: ein.client, fy: FY, today: TODAY, answers: { clientId: 'c1', rebuild: async () => null } };
+    const at = V.vendorRiskTable(seen, info);
+    const sheet = at.extraSheets.find((x) => x.name === 'Answers');
+    check(a, 'the Answers sheet: one row an answer, with the note', sheet?.rows.length === 1 && sheet.rows[0].includes('INV-1 to INV-3') && sheet.rows[0].length === sheet.headers.length && !('items' in sheet), JSON.stringify(sheet));
+    check(a, 'every answerable list is parallel to its sheet', Object.entries(at.vendorAnswers.items).every(([n2, xs]) => { const s2 = at.extraSheets.find((x) => x.name === n2); return s2 && xs.length === s2.rows.length && xs.every((x, i) => !x || (s2.rows[i][1] === x.gstin || s2.rows[i].includes(x.gstin))); }), JSON.stringify(Object.entries(at.vendorAnswers.items).map(([n2, xs]) => [n2, xs.length, at.extraSheets.find((x) => x.name === n2)?.rows.slice(0, 2), xs.slice(0, 2)])));
+    check(a, 'no Answers sheet while there are none, and none to give without the table', !V.vendorRiskTable(er, info).extraSheets.some((x) => x.name === 'Answers') && !V.vendorRiskTable(er, { client: ein.client, fy: FY, today: TODAY }).vendorAnswers);
+    check(a, 'Excel carries the answers', (await V.buildReportWorkbook(at)).worksheets.some((w) => w.name === 'Answers'));
+  }
   const t = V.vendorRiskTable(er, { client: input.client, fy: FY, today: TODAY });
   const es = t.extraSheets.find((x) => x.name === 'E-Invoice Assessment');
   check(g, 'E-Invoice Assessment sheet: one row per vendor, the columns asked', es && es.rows.length === er.rows.length && ['Applicability', 'Basis', 'Liable From', 'Threshold in Force', 'IRP Enablement (checked on)', 'Exemption', 'Approaching / Next FY', 'Invoices without IRN (tax)', 'Tax on Them', 'What to Do'].every((h) => es.headers.includes(h))

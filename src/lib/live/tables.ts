@@ -33,6 +33,8 @@ export const LIVE_TABLES = {
     'vendor_gstin_lookups',
     'vendor_einvoice_lookups',
     'vendor_master_entries',
+    'vendor_risk_decisions',
+    'vendor_exemptions',
   ],
   twob: [
     'twob_import_docs',

@@ -17,6 +17,7 @@ import {
   fyPeriods, isoDate, type BookLite, type FilingLite, type ImportDocLite, type LedgerLite, type LookupErrorLite, type LookupLite, type LookupRunLite,
   type MasterLite, type RecoFinding, type StatementInfo, type VendorRiskInput, type EinvLookupLite,
 } from './engine';
+import type { Answer, DecisionLite, VendorExemptionLite } from './decisions';
 import { checkGstin, normGstin } from './gstin';
 
 const RETURN_TYPE: Record<'2A' | '2B', string> = { '2A': 'GSTR2A', '2B': 'GSTR2B' };
@@ -182,6 +183,73 @@ async function loadEinvLookups(gstins: string[]): Promise<EinvLookupLite[] | nul
     }
   }
   return out;
+}
+
+type Query<T> = PromiseLike<{ data: T[] | null; error: { code?: string; message?: string } | null }>;
+interface DecisionRow { id: number; financial_year: string; gstin: string; point: string; answer: Answer; note: string | null; exemption: string | null; amount: number | string; look_again_on: string | null; decided_by_name: string | null; decided_at: string }
+
+/** The client's recorded answers of every year (vendor_risk_decisions, 20261231160000); null when the table is not there yet. */
+async function loadDecisions(clientId: string): Promise<DecisionLite[] | null> {
+  const out: DecisionLite[] = [];
+  for (let from = 0; ; from += 1000) {
+    const table = supabase.from('vendor_risk_decisions' as never) as unknown as {
+      select: (cols: string) => { eq: (c: string, v: string) => { order: (c: string) => { range: (a: number, b: number) => Query<DecisionRow> } } };
+    };
+    const { data, error } = await table.select('id, financial_year, gstin, point, answer, note, exemption, amount, look_again_on, decided_by_name, decided_at').eq('client_id', clientId).order('id').range(from, from + 999);
+    if (error) { if (isMissingRelation(error)) return null; throw error; }
+    for (const r of data || []) out.push({ id: r.id, fy: r.financial_year, gstin: r.gstin, point: r.point, answer: r.answer, note: r.note, exemption: r.exemption, amount: num(r.amount), lookAgainOn: r.look_again_on, by: r.decided_by_name, at: r.decided_at });
+    if ((data?.length ?? 0) < 1000) return out;
+  }
+}
+
+/**
+ * The vendors recorded as exempt from e-invoicing: in the report
+ * (vendor_exemptions, for every client), else in the latest lookup sheet that
+ * names them, which a later IRP check must not hide.
+ */
+async function loadExemptions(gstins: string[]): Promise<NonNullable<VendorRiskInput['exemptions']>> {
+  const out = new Map<string, VendorExemptionLite & { file?: string | null }>();
+  for (let i = 0; i < gstins.length; i += 150) {
+    const chunk = gstins.slice(i, i + 150);
+    const recorded = supabase.from('vendor_exemptions' as never) as unknown as {
+      select: (cols: string) => { in: (c: string, v: string[]) => Query<{ gstin: string; exemption: string; note: string | null; set_by_name: string | null; set_at: string }> };
+    };
+    const sheets = supabase.from('vendor_einvoice_lookups' as never) as unknown as {
+      select: (cols: string) => { in: (c: string, v: string[]) => { eq: (c: string, v: string) => { order: (c: string, o: { ascending: boolean }) => { limit: (n: number) => Query<{ gstin: string; exemption_category: string | null; exemption_note: string | null; looked_up_at: string; file: string | null }> } } } };
+    };
+    const [a, b] = await Promise.all([
+      recorded.select('gstin, exemption, note, set_by_name, set_at').in('gstin', chunk),
+      sheets.select('gstin, exemption_category, exemption_note, looked_up_at, file:payload->>file_name').in('gstin', chunk).eq('source', 'manual_upload').order('looked_up_at', { ascending: false }).limit(1000),
+    ]);
+    for (const { error } of [a, b]) if (error && !isMissingRelation(error)) throw error;
+    for (const r of a.data || []) out.set(r.gstin, { gstin: r.gstin, exemption: r.exemption, note: r.note, by: r.set_by_name, at: r.set_at });
+    const seen = new Set<string>();
+    for (const r of b.data || []) {
+      if (seen.has(r.gstin)) continue;
+      seen.add(r.gstin);
+      if (r.exemption_category && !out.has(r.gstin)) out.set(r.gstin, { gstin: r.gstin, exemption: r.exemption_category, note: r.exemption_note, by: null, at: r.looked_up_at, file: r.file });
+    }
+  }
+  return [...out.values()];
+}
+
+/** The answers alone, read again into what the report was built from (after one is recorded). */
+export async function reloadAnswers(clientId: string, input: VendorRiskInput): Promise<VendorRiskInput> {
+  const gstins = [...new Set([...input.docs2A, ...input.docs2B].map((d) => d.ctin).concat([...input.importDocs, ...input.books, ...input.notIn2B, ...input.notInBooks, ...input.master].map((d) => d.gstin)).map((g) => normGstin(g ?? '')).filter((g) => g.length === 15))];
+  const [decisions, exemptions] = await Promise.all([loadDecisions(clientId), loadExemptions(gstins)]);
+  return { ...input, decisions, exemptions };
+}
+
+export interface DecideItem { gstin: string; point: string; amount: number; /** The answer the screen showed for the point. */ seen: number | null }
+/** Records one answer on the points given (or takes the answers back), all or nothing; the database checks the duty decide_vendor_risk. */
+export async function saveVendorAnswer(a: { clientId: string; fy: string; items: DecideItem[]; answer: Answer; note?: string; lookAgainOn?: string | null; exemption?: string | null }): Promise<number> {
+  const rpc = supabase.rpc.bind(supabase) as unknown as (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: number | null; error: { code?: string; message?: string } | null }>;
+  const { data, error } = await rpc('vendor_risk_decide', {
+    p_client: a.clientId, p_fy: a.fy, p_items: a.items.map(({ gstin, point, amount, seen }) => ({ gstin, point, amount, seen })), p_answer: a.answer,
+    p_note: a.note?.trim() || null, p_look_again_on: a.lookAgainOn || null, p_exemption: a.exemption || null,
+  });
+  if (error) throw new Error(isMissingRelation(error) ? 'Answers are not set up in the database yet.' : error.message || 'The answer could not be saved.');
+  return data ?? 0;
 }
 
 /** The latest failed IRP check of each GSTIN (the view hides error rows). */
@@ -390,11 +458,11 @@ export async function loadVendorRiskInput(clientId: string, fy: string): Promise
     ...docs2A.map((d) => d.ctin), ...docs2B.map((d) => d.ctin), ...importDocs.map((d) => d.gstin), ...books.map((d) => d.gstin),
     ...notIn2B.map((d) => d.gstin), ...notInBooks.map((d) => d.gstin), ...master.master.map((m) => m.gstin),
   ].map(normGstin).filter((g) => g.length === 15))];
-  const [lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases] = await Promise.all([loadLookups(gstins), loadLookupErrors(gstins), loadRuns(clientId, fy), loadEinvLookups(gstins), loadEinvErrors(gstins), loadRuns(clientId, fy, 'einvoice_status'), loadPriorPurchases(clientId, fy).catch((e) => { console.warn('vendor risk: prior-year 2B not read', e); return []; })]);
+  const [decisions, exemptions, lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases] = await Promise.all([loadDecisions(clientId), loadExemptions(gstins), loadLookups(gstins), loadLookupErrors(gstins), loadRuns(clientId, fy), loadEinvLookups(gstins), loadEinvErrors(gstins), loadRuns(clientId, fy, 'einvoice_status'), loadPriorPurchases(clientId, fy).catch((e) => { console.warn('vendor risk: prior-year 2B not read', e); return []; })]);
 
   return {
     client: clientLite, fy, today, statements, docs2A, docs2B, offsets2B, nearDocs, importDocs, books, ledgerAsOf, notIn2B, notInBooks,
-    recoPeriods, reco, master: master.master, masterFile: master.file, lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases, now: new Date().toISOString(),
+    recoPeriods, reco, master: master.master, masterFile: master.file, lookups, lookupErrors, runs, einvLookups, einvErrors, einvRuns, priorPurchases, decisions, exemptions, now: new Date().toISOString(),
   };
 }
 

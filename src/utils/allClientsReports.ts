@@ -153,6 +153,18 @@ export const computeCreditClosing = (
 
 // ─────────── Shared structure: { title, headers, rows, fileNameBase } ────
 
+/** One row of a vendor sheet a person can answer, or whose answer can be taken back. */
+export interface VendorAnswerItem { gstin: string; name: string; point: string; amount: number; seen: number | null; found: string }
+export interface VendorAnswers {
+  clientId: string;
+  fy: string;
+  /** By sheet name. */
+  items: Record<string, (VendorAnswerItem | null)[]>;
+  /** The sheet whose rows are answers already given. */
+  givenSheet: string;
+  rebuild: () => Promise<ReportTable>;
+}
+
 export interface ReportTable {
   title: string;
   subtitle: string;
@@ -234,6 +246,12 @@ export interface ReportTable {
    * not get); exports carry the same words in their own sheets and notes.
    */
   alerts?: { tone: RowTone; text: string }[];
+  /**
+   * The Vendor GSTIN Risk Report's answers: which rows of its sheets a person
+   * can answer (parallel to the sheet's rows), and how to build the report
+   * again from the same data once an answer is saved. Exports ignore it.
+   */
+  vendorAnswers?: VendorAnswers;
   /**
    * When each source and month this report reads was last pulled from the
    * portal (attached by ReportsPage from pullCoverage.ts after the build). The

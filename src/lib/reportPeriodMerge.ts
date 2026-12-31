@@ -106,6 +106,8 @@ export const mergeTables = (tables: ReportTable[], list: string[]): ReportTable 
   }));
   return {
     ...first,
+    // Rows are counted by their place in one table's sheets.
+    vendorAnswers: undefined,
     subtitle: `${first.subtitleParts?.common ?? first.subtitle}   |   ${list.length} periods combined`,
     meta: first.meta ? [...first.meta.filter((f) => !/^(period|month|return period)$/i.test(f.label)), { label: 'Periods', value: `${list.length} combined` }] : undefined,
     // One month's figures do not describe several.

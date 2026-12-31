@@ -279,6 +279,36 @@ vendor, Jul vs Aug 2023 for a ₹7 crore vendor, SEZ unit, firm record, bank hin
 enabled, voluntary, approaching, next FY, Not retrieved wording, a stalled / failed IRP run,
 credit notes, the sheet, summary, KPIs and coverage).
 
+## 8. Answers a person records (31 Dec 2026)
+
+A point the report asks can be answered on it (Record answer on Act now, Your
+decision and what waits under Monitor; desktop and phone), and it is then not
+asked again. Rules in `src/lib/vendorRisk/decisions.ts`, form
+`src/components/reports/VendorAnswerForm.tsx`, database `20261231160000`
+(`vendor_risk_decisions`, `vendor_exemptions`, written only by
+`vendor_risk_decide`). Elected by engineering judgement, like §4:
+
+- An answer is for one client, year, vendor GSTIN and point. The three e-invoice
+  findings are one point: the evidence words the question, the answer is the same.
+- **Settled** answers: IRN seen, exempt, corrected in the books, the ITC stands
+  (note required), ITC not claimed or reversed (note required), recovered from the
+  vendor or charged off. The point leaves the lists; the check says who answered,
+  when and why. It is never hidden: the Answers tab and sheet list every one.
+- **Waiting** takes a day (within a year): under Monitor until then, asked again on
+  it.
+- **Asked again** when the ITC under the point has grown by ₹1,000 or more since
+  the answer (₹25,000 for "IRN seen"), and the point says why.
+- An answer holds for its own year. Last year's is shown beside this year's point.
+- **Exempt** is a fact about the vendor: one record for every client and year. Taken
+  back anywhere, it is open everywhere. It stands before a lookup sheet's exemption.
+- A Pull is never answered away: a finding at "Pull needed" cannot be answered.
+- The log is append only. Taking back is a row. The database refuses an answer
+  given over one the person has not seen, and saves several vendors all or nothing.
+- Who may answer is the duty `decide_vendor_risk` (Settings → User Control → Roles &
+  Responsibilities), ticked at the start for the Firm Admin and the GST Manager.
+- After a save only the answers are read again; the rest of the report is the data
+  it was built from. Several years merged into one report show no buttons.
+
 ## The filing table (extension 0.21.14, 29 Dec 2026)
 
 The lookups work live, but no filing table was ever captured: *Show Filing Table* opens a
