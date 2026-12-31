@@ -19,6 +19,9 @@
 //               Table 4 must really have carried the supply (prevFyLeftOut; 24 Dec 2026)
 //               On a year's tax line (annual RCM, Annexure-1 payable vs paid, 4N vs Table 9; 25 Dec 2026) the same
 //               reason says the return paid an earlier FY's tax this year: only where the return shows more tax
+//   prev_excess the previous FY's tax paid in excess, adjusted by paying less in this year's GSTR-3B (31 Dec 2026, §62):
+//               output tax lines only, books above the return; the GSTR-3B that paid less must bear it out, filed by
+//               30 November (prevExcess.ts). Payables takes it off, so no DRC-03 is asked for it
 //   timing      a month line that evens out within the year (the year's total ties, leaving out
 //               month lines closed on their own, e.g. March's ITC claimed next FY in Table 13; 14 Dec 2026)
 // ITC lines (7J against the books, the monthly input tax against the 3B; 12 Dec 2026):
@@ -53,6 +56,7 @@
 // ITC is stricter since 25 Dec 2026 (itcStop.ts, §34): its open lines stop Verify and Lock of every client.
 
 import { SAY_WHY, saysWhy } from './itcStop.ts';
+import { prevExcessProblem, type PrevExcessEvidence } from './prevExcess.ts';
 import { FY_MONTHS, type BvpDisposition, type BvpSplitPart, type Justification } from './types';
 
 /** When the rule took effect: workings locked before it keep the earlier (free-text) rule while locked. */
@@ -81,6 +85,7 @@ export const BVP_DISPOSITIONS: Array<{ key: BvpDisposition; label: string; hint:
   { key: 'value_only', label: 'Value only, no tax', hint: 'A value difference with no tax effect (e.g. non-GST income not in GSTR-1). Not allowed while any tax head differs.' },
   { key: 'paid_more', label: 'Portal tax higher, nothing due', hint: 'The return shows more tax than the books; no tax is due. Not allowed while the books show more tax on any head.' },
   { key: 'prev_fy', label: 'Previous FY supply', hint: 'A supply of an earlier FY that this year\'s books also carry, taken off this row on Outward reco › Previous FY supplies. That entry must hold at least this difference on every head; anything more needs its own reason. If the books do not carry it, correct the figure on Sales instead.' },
+  { key: 'prev_excess', label: 'Previous FY excess tax adjusted', hint: 'Tax paid in excess in the previous FY, adjusted by paying less in this year\'s GSTR-3B, so the books show more tax than the return and nothing is due. Say in the remark that it is the previous FY\'s excess and name the GSTR-3B month; that GSTR-3B must be short of the books by at least this much and be filed by 30 November (s.39(9)). No DRC-03: Payables takes it off. The previous FY\'s GSTR-9 should show the reduction in its Table 11.' },
   { key: 't12', label: 'Reversed next FY (Table 12)', hint: 'ITC claimed above the books, reversed in the next FY\'s GSTR-3B (Table 4B, up to the s.16(4) cut-off). Table 12 must hold at least this difference on every head; what is not reversed is paid by DRC-03.' },
   { key: 't13', label: 'Claimed next FY (Table 13)', hint: 'ITC in the books not claimed this year, claimed in the next FY\'s GSTR-3B. Table 13 must hold at least this difference on every head.' },
   { key: 'lapsed', label: 'Not claimed, lapsed', hint: 'ITC in the books that was not claimed and will not be (time-barred or left out). No tax is due; not allowed while the return claims more than the books on any head.' },
@@ -286,6 +291,8 @@ export const isPrevFyLine = (key: string): boolean => PREV_FY_LINE.test(key);
 /** The year's lines that compare tax with the GSTR-3Bs: an earlier FY's tax paid this year shows there (25 Dec 2026). */
 const PREV_FY_TAX_LINE = /^(rcm\.annual|rcm\.year|dto\.year|ann1\.paid|g9\.4n9)$/;
 export const isPrevFyTaxLine = (key: string | undefined): boolean => !!key && PREV_FY_TAX_LINE.test(key);
+/** Output tax against the GSTR-3Bs or Table 9, where last year's excess adjusted this year shows (31 Dec 2026, docs §62). */
+const PREV_EXCESS_LINE = new RegExp(`^(dto\\.(year|${FY_MONTHS.join('|')})|ann1\\.paid|g9\\.4n9)$`);
 /** The year's whole tax against the GSTR-3Bs or Table 9: tax alone, so neither "Value only" nor another row can explain it. */
 const isYearTaxLine = (key: string | undefined): boolean => key === 'ann1.paid' || key === 'g9.4n9' || key === 'dto.year';
 
@@ -412,6 +419,7 @@ export function bvpDispositionsFor(key: string): typeof BVP_DISPOSITIONS {
   return BVP_DISPOSITIONS.filter((d) => {
     if (d.key === 'timing') return month;
     if (d.key === 'prev_fy') return isPrevFyLine(key) || isPrevFyTaxLine(key);
+    if (d.key === 'prev_excess') return PREV_EXCESS_LINE.test(key);
     if (d.key === 'rev3b') return itc && (month || year);
     if (d.key === 'prev6a1') return itc && (month || year) && !LATE_FOR_PREV_FY.test(key);
     if (d.key === 't12' || d.key === 't13' || d.key === 'lapsed') return itc;
@@ -478,6 +486,8 @@ export interface BvpCheckInput {
   /** Tables 4 / 5 rows: what Previous FY supplies took off this row, as it moves books − return (value, tax), and
    *  whether the portal's Table 4 had left those supplies out by itself (prevFyLeftOut). Absent = nothing taken off. */
   prevFy?: { off: { t: number; i: number; c: number; s: number; x: number }; leftOut: boolean };
+  /** Output tax lines: the year's GSTR-3Bs that paid less than the books, for a prev_excess disposition (prevExcess.ts). */
+  prevExcess?: PrevExcessEvidence;
   /** 7J vs books under the hard stop (itcStop.ts, 25 Dec 2026); absent = the earlier rule. `insideA`: reversals the
    *  GSTR-3B already left out of 4A, still taken off again in 7H1. */
   itcStop?: { insideA: { i: number; c: number; s: number; x: number } };
@@ -724,7 +734,7 @@ function problemOf(x: BvpCheckInput): string | null {
     case 'prev_fy': {
       if (isPrevFyTaxLine(x.key)) {
         const up = HEADS.find((h) => x.diff[h] > tol);
-        if (up) return `The books show more tax than the return on ${HEAD_NAME[up]} (${f2(x.diff[up])}), which an earlier FY's tax paid this year does not explain. Split the line and give that head its own reason.`;
+        if (up) return `The books show more tax than the return on ${HEAD_NAME[up]} (${f2(x.diff[up])}), which an earlier FY's tax paid this year does not explain. If the tax was paid in excess in the previous FY and adjusted here, pick "${BVP_LABEL.prev_excess}"; else split the line and give that head its own reason.`;
         if (taxMax <= tol) return 'The return shows no more tax than the books here, so no earlier FY\'s tax is in it.';
         return namesGstr3b(x.text) ? null : 'The remark must name the GSTR-3B (month) that paid the earlier FY\'s tax.';
       }
@@ -732,6 +742,13 @@ function problemOf(x: BvpCheckInput): string | null {
       if (x.prevFy.leftOut) return PREV_FY_LEFT_OUT;
       const short = beyondPrevFy(x, tol);
       return short ? `Previous FY supplies holds less than this difference on this row (${short}). Split the line and give the rest its own reason.` : null;
+    }
+    case 'prev_excess': {
+      if (taxUp <= tol) return 'The return pays no less tax than the books here, so no previous FY excess is adjusted in it. If it pays more, pick "Portal tax higher, nothing due" or "Previous FY tax paid this year".';
+      const other = otherWay(x, 1, 'the previous FY\'s excess', tol);
+      if (other) return other;
+      const need = { i: Math.max(0, x.diff.i), c: Math.max(0, x.diff.c), s: Math.max(0, x.diff.s), x: Math.max(0, x.diff.x) };
+      return prevExcessProblem(need, x.text, x.prevExcess, tol, !!x.key && isMonthLine(x.key));
     }
     case 'value_only':
       return taxMax <= tol ? null : 'Tax differs on this line, so it is not a value-only difference.';

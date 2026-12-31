@@ -9,6 +9,7 @@
 
 import { isItcStop, reversedInside4A, saysWhy } from './itcStop.ts';
 import { lessAskedOnBooks, yearResidual, type MonthDiff } from './yearTotal.ts';
+import { inTimeForPrevFy, previousFy, type PrevExcessEvidence } from './prevExcess';
 import { asSupply, BVP_LABEL, bvpProblem, claimedNextFy, closedOnItsOwn, dispositionOf, drc03Owed, drc03TaxOnce, hasDisposition, isItcLine, isYearTotalLine, paidIn3bLine, partDiffs, prevFyLeftOut, splitOf, t10TaxInTable9, table4Offsets, withoutLastYear, yearAnswerOnBooks, type SplitHeld } from './bvpRule';
 import {
   AnnualReturnDocs,
@@ -655,6 +656,8 @@ export interface Workings {
     writeOff: Tax;
     /** Books-vs-portal lines closed as "Paid through DRC-03" above what each side carries (18 Dec 2026), both sides. */
     drc03Bvp: Tax;
+    /** Previous FY's excess tax adjusted this year, taken off (negative; docs §62). */
+    prevExcess: Tax;
     /** GSTR-9C Tables 11 and 16: additional amount payable above clause 9 / row 3 (Payables c11 + c16), both sides. */
     c9c: Tax;
     /** Rule 86B shortfall in cash with its interest u/s 50 (Payables r86b + r86bInterest, output side). */
@@ -2084,11 +2087,40 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   }, 0);
   /** Table 4 rows together, value and tax (only once the portal's Table 4 is in). */
   const table4Diff = gstr9Present ? t4Rest : undefined;
+  // Last year's excess tax adjusted in this year's GSTR-3Bs (31 Dec 2026, docs §62): each GSTR-3B's shortfall against the
+  // books, less what another reason of that month already explains. The year's line also leaves out what the months'
+  // own "Previous FY excess tax adjusted" has used.
+  const prevExcessFor = (key: string): PrevExcessEvidence | undefined => {
+    const own = /^dto\.([a-z]{3})$/.exec(key)?.[1];
+    if (!own && !['dto.year', 'ann1.paid', 'g9.4n9'].includes(key)) return undefined;
+    const { startYear, prevFy } = previousFy(ctx.financialYear);
+    const rows = FY_MONTHS.filter((m) => outPresent[m] && (!own || m === own)).map((m) => {
+      const line = `dto.${m}`;
+      const diff = withT(0, subT(dtoBooksOf(m), dtoMonths[m].asPer3B));
+      const evidence = (short: Tax): PrevExcessEvidence['months'][number] => ({
+        months: qOut.includes(m) ? [...QUARTERS.find((x) => x[2] === m)!] : [m], label: dtoLabelOf(m), short,
+        inTime: inTimeForPrevFy(m, P.monthMeta[m]?.filedDate, startYear),
+      });
+      if (own) return evidence(taxOf(diff));
+      const jm = J[line];
+      const text = (jm?.text ?? '').trim();
+      const at = jm?.diffAt ? subV(diff, { ...val(), ...jm.diffAt }) : val();
+      const used = jm && text && maxAbs(at) <= tol + 1e-9 ? partDiffs(jm, diff).filter((p) => {
+        if (!p.disposition || (p.disposition === 'prev_excess' && key !== 'dto.year')) return false;
+        return p.disposition === 'timing' || !bvpProblem({
+          key: line, disposition: p.disposition, text, diff: p.diff, hasTax: true, hasTaxable: false, tol,
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, rowsTogether: 0, prevExcess: { startYear, prevFy, months: [evidence(taxOf(diff))] }, ...sideRule,
+        });
+      }) : [];
+      return evidence(maxT0(subT(taxOf(diff), taxOf(addV(val(), ...used.map((p) => p.diff as ValTax))))));
+    });
+    return { startYear, prevFy, months: rows };
+  };
   /** The part of a month line's difference closed on its own (not by timing), in the line's a − b reading; null = none.
    *  A split with a timing part covers only its other parts, each checked alone (18 Dec 2026). */
   const coveredOnItsOwn = (key: string, diff: ValTax, hasTaxable: boolean, itcFlip: boolean): ValTax | null => closedOnItsOwn(J[key], diff, itcFlip, {
     key, hasTax: true, hasTaxable, tol,
-    t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], yearDiff: null, ...sideRule,
+    t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], prevExcess: prevExcessFor(key), yearDiff: null, ...sideRule,
   });
   // What Duties & Taxes puts on Table 12: the year's line, or its months, whichever says more (docs §45).
   const t12On = (key: string, diff: ValTax): Tax => {
@@ -2191,7 +2223,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
           yearCovered: yearCovered && opts.itcFlip ? negV(yearCovered) : yearCovered, yearCarriers,
           yearUnfetched: opts.yearUnfetched && { label: opts.yearUnfetched.label, books: opts.itcFlip ? negV(opts.yearUnfetched.books) : opts.yearUnfetched.books },
           key, disposition: dispositionOf(jb), split: splitOf(jb), text: textB, diff: opts.itcFlip ? negV(residual) : residual, hasTax, hasTaxable, tol,
-          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key],
+          t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[key], prev6a1: prev6a1ByKey[key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[key], prevExcess: prevExcessFor(key),
           ...(key === 'dti.year' ? { prev6a1Year } : {}),
           ...sideRule, ...(!ctx.reasonSideLegacy && key === 'itc.books' ? { reasonSide: { t12Months } } : {}),
           ...(itcStop && key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
@@ -2764,7 +2796,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       const read = (v: ValTax) => (flip ? negV(v) : v);
       return bvpProblem({
         key: d.key, disposition: j.disposition, split: j.split, text: j.text, diff: read(d.bvp!.residual), hasTax: d.hasTax, hasTaxable: d.hasTaxable, tol,
-        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[d.key], prev6a1: prev6a1ByKey[d.key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[d.key],
+        t10: t10.t, t11: t11.t, t10v: t10, t11v: t11, t12, t13, rev3b: rev3bByKey[d.key], prev6a1: prev6a1ByKey[d.key], rowsTogether, table4Diff, lockedBefore: ctx.itcStopLegacy, prevFy: prevFyByKey[d.key], prevExcess: prevExcessFor(d.key),
         ...(d.key === 'dti.year' ? { prev6a1Year } : {}),
         ...sideRule, ...(!ctx.reasonSideLegacy && d.key === 'itc.books' ? { reasonSide: { t12Months } } : {}),
         ...(itcStop && d.key === 'itc.books' ? { itcStop: { insideA: subT(insideA, insideAOut) } } : {}),
@@ -2772,6 +2804,33 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       });
     },
   });
+
+  /** Annexure-3 and the balance, after a line was put on a side of Payables below. */
+  const retotalPayables = () => {
+    alreadyPaid = addT(payOutput.setOff, payInput.setOff);
+    ann3Rule4243 = addT(...payInput.components.filter((c) => /^(r4[23]|carpet)/.test(c.key)).map((c) => c.value));
+    ann3Total = addT(payOutput.net, payInput.net);
+    ann3Payable = addT(payOutput.payable, payInput.payable);
+    ann3Excess = addT(payOutput.excess, payInput.excess);
+    ann3Balance = addT(payOutput.balance, payInput.balance);
+    drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
+  };
+  // Last year's excess tax adjusted in this year's GSTR-3B (31 Dec 2026, docs §62): the clause 9 difference holds it as
+  // tax payable, though last year paid it, so it comes off once, never below nil, before the DRC-03 lines are measured.
+  const prevExcessTaken = bvpLegacy ? tax() : drc03TaxOnce(diffs
+    .filter((d) => d.bvp && !d.open && !d.stale && !d.bvp.problem && d.requiresReason && hasDisposition(d.justification, 'prev_excess'))
+    .map((d) => ({ key: d.key, tax: maxT0(taxOf(partDiffs(d.justification, d.bvp!.residual).find((p) => p.disposition === 'prev_excess')!.diff as ValTax)) })));
+  if (isNonZeroT(prevExcessTaken)) {
+    const inClause9 = maxT0(ann1PayDiff);
+    const off = tax(Math.min(prevExcessTaken.i, inClause9.i), Math.min(prevExcessTaken.c, inClause9.c), Math.min(prevExcessTaken.s, inClause9.s), Math.min(prevExcessTaken.x, inClause9.x));
+    // Paise left on the head are the year's rounding, not tax to pay.
+    (['i', 'c', 's', 'x'] as const).forEach((h) => { if (off[h] > 0.004 && inClause9[h] - off[h] <= tol + 1e-9) off[h] = inClause9[h]; });
+    if (isNonZeroT(off)) {
+      outputComponents.push({ key: 'prevExcess', label: 'Less: previous FY\'s excess tax already paid, adjusted in this year\'s GSTR-3B', value: negT(off) });
+      payOutput = payableSide('output', outputComponents);
+      retotalPayables();
+    }
+  }
 
   // Books-vs-portal lines closed as "Paid through DRC-03": their tax is what the client pays by DRC-03.
   // Each line's tax is the part owed, per head (drc03Owed, 18 Dec 2026): a head running the other way (output
@@ -2808,7 +2867,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
   // before PAY_DRC03_FROM keep the lines listed beside the payable only, while locked.
   if (!bvpLegacy && !ctx.payDrc03Legacy && drc03Lines.length) {
     const sameMoney = (side: 'output' | 'input') => maxT0(addT(...(side === 'output' ? outputComponents : inputComponents)
-      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other'] : ['excessItc', 'c16', 'other', ...(carpetBooksOn ? ['carpet'] : [])]).includes(c.key))
+      .filter((c) => !c.own && (side === 'output' ? ['clause9', 'c11', 'other', 'prevExcess'] : ['excessItc', 'c16', 'other', ...(carpetBooksOn ? ['carpet'] : [])]).includes(c.key))
       .map((c) => c.value)));
     const shortOut = maxT0(subT(drc03Side('output'), sameMoney('output')));
     const shortIn = maxT0(subT(drc03Side('input'), sameMoney('input')));
@@ -2821,15 +2880,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       inputComponents.push({ key: 'drc03Bvp', label: drc03Label, value: shortIn, own: true });
       payInput = payableSide('input', inputComponents);
     }
-    if (isNonZeroT(shortOut) || isNonZeroT(shortIn)) {
-      alreadyPaid = addT(payOutput.setOff, payInput.setOff);
-      ann3Rule4243 = addT(...payInput.components.filter((c) => /^(r4[23]|carpet)/.test(c.key)).map((c) => c.value));
-      ann3Total = addT(payOutput.net, payInput.net);
-      ann3Payable = addT(payOutput.payable, payInput.payable);
-      ann3Excess = addT(payOutput.excess, payInput.excess);
-      ann3Balance = addT(payOutput.balance, payInput.balance);
-      drc03Unpaid = maxAbs(withT(0, drc03SetOff)) < 0.005 || maxAbs(withT(0, ann3Balance)) > tol + 1e-9;
-    }
+    if (isNonZeroT(shortOut) || isNonZeroT(shortIn)) retotalPayables();
   }
   // POSITION (24 Dec 2026, Kunal): RCM of this FY paid in the next FY's GSTR-3B needs no DRC-03. Its set-off in
   // Payables (output side, Table 3.1(d), a return period after the FY, filed copy on record) answers the RCM lines, and
@@ -2974,6 +3025,7 @@ export function computeWorkings(docs: AnnualReturnDocs, ctx: WorkspaceContext): 
       rule4243: ann3Rule4243,
       writeOff: addT(...payInput.components.filter((c) => c.key === 'woff' || c.key === 'woffInterest').map((c) => c.value)),
       drc03Bvp: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'drc03Bvp').map((c) => c.value)),
+      prevExcess: addT(...payOutput.components.filter((c) => c.key === 'prevExcess').map((c) => c.value)),
       c9c: addT(...[...payOutput.components, ...payInput.components].filter((c) => c.key === 'c11' || c.key === 'c16').map((c) => c.value)),
       r86b: addT(...payOutput.components.filter((c) => c.key === 'r86b' || c.key === 'r86bInterest').map((c) => c.value)),
       total: ann3Total, payable: ann3Payable, excessPaid: ann3Excess, alreadyPaid,

@@ -11,6 +11,7 @@
 //    Nothing is ever worded for it here.
 //
 // Pure: runs in Node (scripts/verify-gstr9-help.mjs).
+import { namesPrevFy, previousFy } from './prevExcess';
 import {
   asSupply, BVP_LABEL, bvpDispositionsFor, dispositionOf, isItcLine, isMonthLine, partDiffs, splitOf,
 } from './bvpRule';
@@ -67,6 +68,7 @@ function sentence(key: string, k: BvpDisposition, v: ValTax, d: DiffLine): strin
   const itc = isItcLine(key);
   const ret = /^(dti|dto|rcm)\./.test(key) ? 'GSTR-3B' : 'GSTR-9';
   if (key === 'g9.4n9' && k === 'paid_more') return `Table 9 shows ${a} more than the tax on Tables 4, 10 and 11. No further tax is due.`;
+  if (k === 'prev_excess') return `${a} is tax paid in excess in the previous year and adjusted in this year's GSTR-3B. It is already paid, so no tax is due.`;
   if (key === 'g9.4n9' && k === 'drc03') return `Tables 4, 10 and 11 carry ${a} more tax than Table 9. It is to be paid by DRC-03 and is carried to Payables.`;
   if (key === 'ann1.paid' && k === 'paid_more') return `The tax paid is ${a} more than the tax payable. No further tax is due.`;
   if (key === 'ann1.paid' && k === 'drc03') return `The tax payable is ${a} more than the tax paid. It is to be paid by DRC-03 and is carried to Payables.`;
@@ -92,6 +94,7 @@ function sentence(key: string, k: BvpDisposition, v: ValTax, d: DiffLine): strin
 const SURE: Partial<Record<BvpDisposition, string>> = {
   wrong_row: 'The same supply is in another row of the return.',
   prev_fy: 'It is a supply of an earlier year.',
+  prev_excess: 'Last year\'s excess is on record, and its GSTR-9 shows the reduction.',
   drc03: 'This tax is really due, or already paid by DRC-03.',
   lapsed: 'This ITC was not claimed next year either.',
   rev3b: 'The reversal in the GSTR-3B is for this ITC.',
@@ -99,7 +102,7 @@ const SURE: Partial<Record<BvpDisposition, string>> = {
 };
 const ACTION: Record<BvpDisposition, string> = {
   drc03: 'Pay it by DRC-03', t10: 'Explain by Table 10', t11: 'Explain by Table 11', wrong_row: 'Reported in another row', value_only: 'Value only, no tax',
-  paid_more: 'Return shows more, nothing due', prev_fy: 'Previous year’s supply', t12: 'Reversed next year (Table 12)', t13: 'Claimed next year (Table 13)',
+  paid_more: 'Return shows more, nothing due', prev_fy: 'Previous year’s supply', prev_excess: 'Last year’s excess tax, adjusted', t12: 'Reversed next year (Table 12)', t13: 'Claimed next year (Table 13)',
   lapsed: 'Not claimed, given up', rev3b: 'Reversed in the GSTR-3B', prev6a1: 'Last year’s ITC (6A1)', timing: 'Evens out in the year',
 };
 
@@ -233,6 +236,8 @@ function reasonsToTry(x: AnswerInput, d: DiffLine, v: ValTax): Reason[] {
   const ups = heads.filter((h) => up(h) > 0);
   const downs = heads.filter((h) => up(h) < 0);
   const out: Reason[] = [];
+  // Only where the person's own words say so: never a general answer to tax paid short.
+  if (allowed.has('prev_excess') && namesPrevFy(d.justification?.text ?? '', previousFy(x.workings.ctx.financialYear).prevFy) && /excess|extra|adjust|set\s?off/i.test(d.justification?.text ?? '')) out.push({ disposition: 'prev_excess' });
   // What its own words say first, then its own reason, on today's figures.
   [meantBy(x, d), dispositionOf(d.justification)].forEach((k) => { if (k && allowed.has(k) && k !== 'wrong_row') out.push({ disposition: k }); });
   const can = (list: BvpDisposition[]) => list.filter((k) => allowed.has(k));
