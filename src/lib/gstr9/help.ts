@@ -16,7 +16,7 @@ import {
 } from './engine';
 import { cleanAmount, effectDelta, effectOutOfDate, KIND_META, writeEffect } from './remarkEffects';
 import type { FigTarget } from './figureLinks';
-import { hsnCheck, hsnRowForLedger } from './hsnCheck';
+import { hsnCheck, hsnRowForLedger, hsnTaxGaps, hsnTaxNote } from './hsnCheck';
 import { hsnEdited, hsnPortalMeta, type PortalHsnRead } from './portalHsn';
 import { hasBlanks } from './remarkBlanks';
 import { isGstr9cLine } from './linkedReasons';
@@ -353,10 +353,30 @@ function monthFindings(docs: AnnualReturnDocs, w: Workings): HelpFinding[] {
   return out as HelpFinding[];
 }
 
+/** Table 17's value ties but its tax does not: the portal's own rows are offered only where they match on both. */
+function hsnTaxFinding(w: Workings, rows: HsnRow[], pulled: HelpInput['portalHsn']): HelpFinding[] {
+  const note = hsnTaxNote(w);
+  if (!note) return [];
+  const portal = pulled?.read;
+  const c = hsnCheck(w);
+  const good = !!portal?.rows.length && Math.abs(portal.taxable - c.expected) <= c.tolerance && !hsnTaxGaps(w, portal.rows).length;
+  const tax = (l: HsnRow[]) => l.reduce((a, r) => a + r.igst + r.cgst + (r.sgst ?? r.cgst) + r.cess, 0);
+  return [{
+    id: 'hsn.tax', step: 'gstr9', level: 'check', title: 'GSTR-9 Table 17 (HSN) tax does not match Table 4', what: note,
+    amount: hsnTaxGaps(w).reduce((a, g) => a + Math.abs(g.diff), 0),
+    fixes: good ? [{
+      id: 'hsn-portal', label: 'Use the portal’s HSN summary',
+      writes: [{ doc: 'gstr9', path: ['t17'], value: portal.rows }, { doc: 'gstr9', path: ['hsnPortal', 't17'], value: hsnPortalMeta(portal, pulled!.pulledAt) }],
+      shows: [{ label: 'Table 17, tax', from: rs(tax(rows)), to: rs(tax(portal.rows)) }],
+    }] : [],
+    target: { step: 'gstr9', tab: { gstr9tab: '17' }, label: 'GSTR-9 › Table 17' },
+  }] as unknown as HelpFinding[];
+}
+
 function hsnFindings({ docs, workings: w, portalHsn: pulled, hsnRequired }: HelpInput): HelpFinding[] {
   if (hsnRequired === false) return [];
   const c = hsnCheck(w, docs.sales.partB);
-  if (c.ok) return [];
+  if (c.ok) return hsnTaxFinding(w, docs.gstr9.t17, pulled);
   const portalHsn = pulled?.read;
   const rows = docs.gstr9.t17;
   const total = rows.reduce((a, r) => a + (Number(r.taxable) || 0), 0);

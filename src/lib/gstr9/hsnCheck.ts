@@ -142,6 +142,41 @@ const ledgerList = (ls: HsnGapLedger[]): string =>
 export const hsnExpectedTaxable = (w: Workings): number =>
   n(w.g9.t5.N.t) - n(w.g9.t5.F.t) + n(w.g9.t10?.t) - n(w.g9.t11?.t);
 
+export interface HsnTaxGap { head: 'i' | 'c' | 's' | 'x'; label: string; hsn: number; expected: number; diff: number }
+
+/** Smallest tax difference named: the paise and rupee rounding of the HSN rows. */
+const HSN_TAX_TOLERANCE = 10;
+
+/**
+ * Table 17's tax, per head, against the tax on the same supplies: Table 4 (4N) without the client's own reverse charge (4G)
+ * and the e-commerce operator's (4G1), plus Table 10 less Table 11. The taxable value can tie while a row's tax is short
+ * (two portal rows merged into one, the second row's tax left out). A warning only, never a stop: an amendment that
+ * changes tax alone has no HSN row on the portal. Empty = it matches, or Table 17 has no rows.
+ */
+export function hsnTaxGaps(w: Workings, t17: HsnRow[] = w.g9.t17 ?? []): HsnTaxGap[] {
+  const rows = t17.filter(hasValue);
+  if (!rows.length) return [];
+  const { t4, t10, t11 } = w.g9;
+  if (!t4) return [];
+  const tol = Math.max(HSN_TAX_TOLERANCE, n(w.tolerance), rows.length);
+  const heads = [
+    ['i', 'IGST', (r: HsnRow) => n(r.igst)], ['c', 'CGST', (r: HsnRow) => n(r.cgst)],
+    ['s', 'SGST', (r: HsnRow) => n(r.sgst ?? r.cgst)], ['x', 'Cess', (r: HsnRow) => n(r.cess)],
+  ] as const;
+  return heads.map(([head, label, of]) => {
+    const hsn = rows.reduce((s, r) => s + of(r), 0);
+    const expected = n(t4.N[head]) - n(t4.G[head]) - n(t4.G1[head]) + n(t10?.[head]) - n(t11?.[head]);
+    return { head, label, hsn, expected, diff: hsn - expected };
+  }).filter((g) => Math.abs(g.diff) > tol);
+}
+
+/** The warning in words, one wording for the step, the phone, Help and the papers; null when the tax matches. */
+export function hsnTaxNote(w: Workings): string | null {
+  const g = hsnTaxGaps(w);
+  if (!g.length) return null;
+  return `Table 17 tax does not match Table 4: ${g.map((x) => `${x.label} ${inr(x.hsn)} against ${inr(x.expected)}, ${x.diff > 0 ? 'more' : 'less'} by ${inr(Math.abs(x.diff))}`).join('; ')}. Check for a row whose tax was left out, or a supply that is not in Table 4 (paid by DRC-03). An amendment that changed only tax can also cause it.`;
+}
+
 /**
  * `partB` (Sales › Part B) lets the check name the exempt / nil rated ledgers
  * a shortfall is made of; without it the check is the same, only less helpful.

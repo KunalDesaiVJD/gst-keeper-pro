@@ -1209,7 +1209,7 @@ export interface WorkspaceContext {
   rcmPortalLegacy?: boolean;
   /** Verified or locked before T8_LAPSED_FROM (table8Lapsed.ts): 8E and 8F stay as typed, not filled from the lapsed ITC. */
   t8LapsedLegacy?: boolean;
-  /** Locked before ROWS_FROM (rightRows.ts): 6E, 6F, 7A and 7H1 stay in the rows they were reviewed in. */
+  /** Locked before ROWS_FROM and filed, or its filing not read (rightRows.ts): 6E, 6F, 7A and 7H1 stay in the rows they were reviewed in. */
   rowsLegacy?: boolean;
   /** Table 4(A) row by row of the pulled GSTR-3Bs and the GSTR-2Bs' reverse charge (rightRowsLoad.ts); absent until read. */
   rowSrc?: import('./rightRows').RowSources | null;

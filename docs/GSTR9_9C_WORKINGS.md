@@ -2906,8 +2906,11 @@ amounts between rows only, so 6(I), 6(O), 7(I), 7(J) and every tax payable are t
 | 5A, 5B | Exports and SEZ without tax | A Part B ledger under Non-GST whose name says export or SEZ is pointed out with one press to set it. |
 
 - GSTR-2B reverse charge above all the RCM paid in 3.1(d) is pointed out on the RCM step (`rows.unpaid`): possible unpaid tax. It stops nothing.
-- A working locked before `ROWS_FROM` keeps the rows it was reviewed and filed with (`ctx.rowsLegacy`): a filed GSTR-9 cannot be revised.
-  Whether one locked before and not filed yet is corrected too is the firm's choice, `LOCKED_KEEPS_ROWS` (true until the firm answers).
+- A working locked before `ROWS_FROM` and filed keeps the rows it was filed with (`ctx.rowsLegacy`): a filed GSTR-9 cannot be revised.
+  One locked before and not filed yet is corrected too (the firm's decision, 31 Dec 2026, `LOCKED_KEEPS_ROWS` = false); while its filing is not read it stays as it was.
 - One wording for steps, phone and papers: `rowMessages`. Sources read by `rightRowsLoad.ts` (JSON paths only), again on every pull.
 - The carried-over position "180-day reversals in 7H, as the sheet" is replaced by this section.
+- **Table 17's tax** (31 Dec 2026): the check of §15 ties the taxable value only, so a row whose tax was left out passed. `hsnTaxGaps` (`hsnCheck.ts`)
+  compares each head with 4N less 4G and 4G1, plus Table 10 less Table 11, and says the difference on the GSTR-9 step, the phone, Help and paper D1A. A warning,
+  never a stop: an amendment of tax alone has no HSN row. Help offers the portal's rows only where they match on value and tax. Run `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs`.
 - Run `node scripts/verify-gstr9-right-rows.mjs`.

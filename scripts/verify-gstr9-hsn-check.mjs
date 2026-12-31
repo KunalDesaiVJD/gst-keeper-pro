@@ -73,4 +73,16 @@ t('an excess is never explained by ledgers', () => {
   assert.deepEqual(h.gapLedgers, []);
 });
 
+t('the value ties but a merged row lost its tax: named per head; reverse charge (4G) and rounding are left out', () => {
+  const z = { t: 0, i: 0, c: 0, s: 0, x: 0 };
+  const tw = (t17, more = {}) => ({ tolerance: 0, g9: { t5: { N: v(1000000), F: v(0), D: v(0), E: v(0) }, t17, t4: { N: { ...z, c: 95000, s: 95000 }, G: { ...z, c: 5000, s: 5000 }, G1: z }, ...more } });
+  const short = tw([row('9954', 1000000, 18, 81000)]);
+  assert.equal(H.hsnCheck(short).ok, true);
+  assert.deepEqual(H.hsnTaxGaps(short).map((g) => [g.label, g.diff]), [['CGST', -9000], ['SGST', -9000]]);
+  assert.match(H.hsnTaxNote(short), /CGST ₹81,000\.00 against ₹90,000\.00, less by ₹9,000\.00/);
+  assert.equal(H.hsnTaxNote(tw([row('9954', 1000000, 18, 90004)])), null);
+  assert.equal(H.hsnTaxNote(tw([row('9954', 1000000, 18, 99000)], { t10: { ...z, c: 9000, s: 9000 } })), null);
+  assert.equal(H.hsnTaxNote(tw([])), null);
+});
+
 console.log(`\n${n} checks passed`);

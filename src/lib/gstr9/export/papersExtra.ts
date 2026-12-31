@@ -20,7 +20,7 @@ import { CARPET_SOURCE_LABEL, carpetPct } from '../builderCarpet';
 import { ITC_ROUTE_LABEL } from '../capitalGoods';
 import { KIND_LABEL, TREATMENT_LABEL } from '../writeOffItc';
 import { SHEET_LABEL, describePlace } from '../audit';
-import { hsnCheck } from '../hsnCheck';
+import { hsnCheck, hsnTaxNote } from '../hsnCheck';
 import { hsnEdited } from '../portalHsn';
 import { itcPlain } from '../itcPlain';
 import { submittedItcRemarks } from '../itcRemarkAnswers';
@@ -724,6 +724,7 @@ export function extraPapers(c: Ctx): ExtraPaper {
       const h = hsnCheck(w, docs.sales.partB);
       facts(s, p, 'Table 17: the HSN check', [
         ['Result', h.ok ? 'Tallies' : 'To correct'], ['Rows', int(h.rows)], h.blankCodes > 0 && ['Rows with no code', int(h.blankCodes)], ['Taxable value in Table 17', INR(h.hsnTotal)], ['Expected (5N less 5F)', INR(h.expected)], ['Difference', INR(h.diff)], ['What it says', h.detail],
+        h.rows > 0 && ['Tax in Table 17 against Table 4', hsnTaxNote(w) ?? 'Matches'],
         x.hsnRequired !== undefined && ['Compulsory at Mark prepared', yes(x.hsnRequired)], ...h.gapLedgers.map((l): [string, string] => [`Ledger with no HSN row: ${l.ledger}`, `${INR(l.amount)} (${l.nature}${l.sac ? `, SAC ${l.sac}` : ''})`]),
       ]);
       (['t17', 't18'] as const).forEach((k) => {
