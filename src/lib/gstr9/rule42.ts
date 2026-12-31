@@ -32,6 +32,7 @@
 
 import { FY_MONTHS } from './types';
 import { interestLine, resolveInterestTo, hasTax, type InterestLine } from './interest50';
+import { lateReversalInterest, shareOfYear } from './lateReversal';
 import type { MonthKey, PortalTurnover, Rule42Doc, Rule42Month, Tax, TaxIn } from './types';
 
 // ─── Small arithmetic (local: engine.ts imports this module) ────────────────
@@ -98,6 +99,8 @@ export interface Rule42MonthInput {
   rev4B2?: Tax;
   /** As-filed 4D(1) from July 2022: ITC reclaimed (already inside 4A(5)); shown for information. */
   reclaim4D1?: Tax;
+  /** The day the month's GSTR-3B was filed (ISO), when known: a late reversal carries interest to it. */
+  filedOn?: string | null;
 }
 
 export interface Rule42Input {
@@ -119,6 +122,8 @@ export interface Rule42Input {
    * T3 comes from the tags alone. Absent/false = the net-credit base.
    */
   legacyBase?: boolean;
+  /** Locked before the interest rule of lateReversal.ts: each short period runs to the interest date on its own. */
+  lateLegacy?: boolean;
   /** The builder's Rule 42 + 43 reversal posted in this FY, inside 4B(1): kept out of T3's default. */
   builder4B1?: Tax;
   /** Interest u/s 50 up to this ISO date (interest50.ts); absent = the due date of the posting period's GSTR-3B. */
@@ -379,25 +384,40 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   const postingDue = dueOf(postingPeriod, false);
   const to = resolveInterestTo(input.interestTo, postingDue);
   const interestLines: InterestLine[] = [];
-  periods.forEach((p) => {
-    const base = pos(p.short);
-    const line = interestLine({
-      key: `short-${p.key}`, label: `${p.label} (${p.period}): short reversal`, base, fromMs: dueOf(p.period, quarterly),
-      fromNote: `${p.period} GSTR-3B due date`, to, notUtilised: p.notUtilised,
-    });
-    if (hasTax(base)) interestLines.push(line);
-    if (p.notUtilised) return;
-    p.interestDays = line.days;
-    p.interest = line.interest;
+  // POSITION (31 Dec 2026, §70): the year's final replaces the periods' provisional figures (rule 42(2)). Where it is
+  // lower, the difference is credit the client may keep (42(2)(b)), so a period counts as short only of its share of the
+  // final; where it is higher, the excess is the true-up, with its own interest from 1 April (42(2)(a)).
+  const capped = map(provisional, (v, h) => (input.lateLegacy ? v : Math.min(v, annual.final[h])));
+  const needs = shareOfYear(periods.map((p) => p.provisional), capped);
+  const late = lateReversalInterest(periods.map((p, k) => ({
+    key: p.key, label: p.label, period: p.period, dueMs: dueOf(p.period, quarterly), need: needs[k], reversed: p.reversed,
+    filedOn: input.months[p.months[p.months.length - 1]]?.filedOn, notUtilised: p.notUtilised,
+  })), { prefix: 'short', what: 'short reversal', to, legacy: input.lateLegacy });
+  periods.forEach((p, k) => {
+    interestLines.push(...late.lines[k]);
+    p.interestDays = Math.max(0, ...late.lines[k].map((l) => l.days));
+    p.interest = round(add(...late.lines[k].map((l) => l.interest)));
   });
+  // What the GSTR-3Bs of the year reversed over the provisional is already part of the true-up.
   const tu = interestLine({
-    key: 'trueup', label: 'True-up: final for the year less provisional', base: pos(trueUp),
+    key: 'trueup', label: 'True-up: final for the year less provisional', base: pos(round(sub(pos(trueUp), late.held))),
     fromMs: Date.UTC(fyStart(fy) + 1, 3, 1), fromNote: '1 April after the year (rule 42(2))', to,
   });
   const trueUpInterestDays = tu.days;
-  // Interest on the true-up runs on what the final adds over the provisional; a short month already carries its own.
   const interestTrueUp = tu.interest;
   if (hasTax(tu.base)) interestLines.push(tu);
+  // Short in the months yet not due for the year: shown with no interest, so the nil explains itself.
+  const notDue = periods.map((p, k) => ({ p, v: round(sub(pos(p.short), pos(sub(needs[k], p.reversed)))) })).filter((x) => hasTax(x.v));
+  if (notDue.length) {
+    const names = notDue.length > 3 ? `${notDue.length} periods` : notDue.map((x) => `${x.p.label} (${x.p.period})`).join(', ');
+    interestLines.push({
+      ...interestLine({
+        key: 'not-due', label: `${names}: short in the period but not due for the year, the final is lower (rule 42(2)(b)): no interest`,
+        base: round(add(...notDue.map((x) => x.v))), fromMs: dueOf(notDue[0].p.period, quarterly), fromNote: `${notDue[0].p.period} GSTR-3B due date`, to,
+      }),
+      days: 0, interest: T(),
+    });
+  }
   const interestShort = round(add(...periods.map((p) => p.interest)));
 
   if (!legacy) {
@@ -424,6 +444,11 @@ export function computeRule42(input: Rule42Input): Rule42Result {
       warnings.push(`${p.label}: no interest on the short reversal is claimed without a reason.`);
     }
   });
+
+  if (annualRatio.src === 'books' && annualRatio.e <= 0.5 && periodsE > 0.5) {
+    const where = periods.filter((p) => (p.e ?? 0) > 0.5).map((p) => p.label).join(', ');
+    warnings.push(`The GSTR-3Bs show exempt or nil rated supplies of ${periodsE.toFixed(2)} (${where}) but Sales has none for the year, so the final reversal is nil. If the supply is real, enter it on Sales, Part B; if the GSTR-3B is wrong, nothing is to be reversed.`);
+  }
 
   const override = doc.final7C ? tin(doc.final7C) : null;
   const applies = annual.e > 0 && total(aT) > 0;

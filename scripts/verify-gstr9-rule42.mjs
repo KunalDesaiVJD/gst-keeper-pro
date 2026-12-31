@@ -399,5 +399,45 @@ const asset = (o) => ({
   is('22 no common asset: nothing carried', !!w.payables.input.components.find((x) => x.key === 'r43'), false);
 }
 
+// 23. Interest only while a reversal that was due stayed unreversed (31 Dec 2026, §70).
+{
+  const rev = (d, by) => M.forEach((m) => { d.gstr9.r42.months[m].reversed = { i: 0, c: by[m] ?? 0, s: null, x: 0 }; });
+  const intr = (w) => w.payables.input.components.find((c) => c.key === 'r42Interest');
+  const all = (v) => Object.fromEntries(M.map((m) => [m, v]));
+  const upTo = (days) => Math.round(100 * 0.18 * days / 365 * 100) / 100;
+  // a. One month shows exempt sales in its GSTR-3B, the books have none: final nil, so nothing due and no interest.
+  let d = year({ exempt: 0, partBExempt: 0 });
+  d.portal.months.apr.turnover = { taxable: 90000, zero: 0, nilExempt: 10000, nonGst: 0 };
+  let w = E.computeWorkings(d, ctx);
+  eq('23a April short in the month', w.r42.periods[0].short.c, 100);
+  eq('23a nothing still due', w.r42.payable.c, 0);
+  eq('23a no interest', intr(w).value.c, 0);
+  is('23a the working says why', /not due for the year/.test(w.r42.interestLines[0].label), true);
+  is('23a the mismatch with Sales is pointed out', w.r42.warnings.some((x) => /Sales has none/.test(x)), true);
+  // A working locked before the rule keeps its interest as reviewed.
+  eq('23a locked before: as reviewed', E.computeWorkings(d, { ...ctx, lateReversalLegacy: true }).r42.interest.c, upTo(daysBetween(Date.UTC(2024, 4, 20), Date.UTC(2025, 9, 20))));
+  // b. A whole year reversed in March: each month carries interest to the March return only.
+  d = year(); rev(d, { mar: 1200 });
+  d.portal.monthMeta.mar = { source: 'as_filed_3b', filedDate: '2025-04-25' };
+  w = E.computeWorkings(d, ctx);
+  eq('23b April interest to the filing of March', w.r42.periods[0].interest.c, upTo(daysBetween(Date.UTC(2024, 4, 20), Date.UTC(2025, 3, 25))));
+  eq('23b March none', w.r42.periods[11].interest.c, 0);
+  is('23b Payables says only the delay is left', /only interest for the delay/.test(intr(w).label), true);
+  // c. Reversed ahead: no interest.
+  d = year(); rev(d, { apr: 1200 });
+  eq('23c reversed ahead, no interest', E.computeWorkings(d, ctx).r42.interest.c, 0);
+  // d. The final is higher and March already reversed it: no true-up interest.
+  d = year({ partA: 960000, partBExempt: 240000 }); rev(d, { ...all(100), mar: 1300 });
+  w = E.computeWorkings(d, ctx);
+  eq('23d nothing still due', w.r42.payable.c, 0);
+  eq('23d no interest', w.r42.interest.c, 0);
+  // e. The final is half the provisional, nothing reversed: interest on half of each month.
+  d = year({ partA: 1140000, partBExempt: 60000 });
+  w = E.computeWorkings(d, ctx);
+  eq('23e still due', w.r42.payable.c, 600);
+  eq('23e interest runs on what is still due', w.r42.interestLines.filter((l) => l.days > 0).reduce((s, l) => s + l.base.c, 0), 600);
+  eq('23e April on its half', w.r42.periods[0].interest.c, upTo(daysBetween(Date.UTC(2024, 4, 20), Date.UTC(2025, 9, 20)) / 2));
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);
