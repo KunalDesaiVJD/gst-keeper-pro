@@ -23,7 +23,7 @@ const KEPT: Record<string, LiveTable[]> = {
   'gstr1-hsn-summary': ['gstr1_data', 'gstr1_upload_versions'], 'gstr1-py-in-cy': ['gstr1_data'], 'gstr1-error-log': ['gstr1_upload_versions'],
   'gstr1-filed': ['filing_status'], 'gstr3b-filed': ['filing_status'], 'purchase-rate-wise': ['books_register'],
   'filing-status-report': ['filing_status'], 'client-master': ['clients'],
-  'vendor-gstin-risk': ['vendor_einvoice_lookups', 'vendor_master_entries', 'twob_import_docs', 'books_register', 'bills_not_in_2b', 'bills_not_in_books'],
+  'vendor-gstin-risk': ['vendor_einvoice_lookups', 'vendor_master_entries', 'vendor_risk_decisions', 'vendor_exemptions', 'twob_import_docs', 'books_register', 'bills_not_in_2b', 'bills_not_in_books'],
   'interest-late-fee-calculator': INTEREST, 'interest-late-fee-all-clients': INTEREST, 'interest-scrutiny': INTEREST,
   'rule42-short-reversal': ['client_annual_turnover'], 'rule42-short-reversal-all-clients': ['client_annual_turnover'],
 };

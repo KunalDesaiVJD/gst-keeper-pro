@@ -94,7 +94,8 @@ export const LIMITATIONS: string[] = [
 export const PRACTICAL: string[] = [
   'Work the Act now list first, then Your decision; Pull needed is one click. Monitor and Cleared ask nothing.',
   'Run Pull before each GSTR-3B for new vendors, and once a quarter for the rest: a cancellation can be ordered with a past date.',
-  'For an e-invoice check, open the invoice copies listed on the E-invoice documents sheet and look for the QR code and IRN. Record an exempt class in the lookup sheet\'s "E-invoice exemption" column and the vendor is not asked about again.',
+  'For an e-invoice check, open the invoice copies listed on the E-invoice documents sheet and look for the QR code and IRN. ',
+  'Record what you found with Record answer (IRN seen, exempt, reversed, waiting). The point is then not asked again this year unless more ITC comes under it; an exempt vendor is not asked about again in any client.',
   'Keep the vendor master current (upload it here) so that the books name is compared with the GST record.',
   'The 180-day payment condition (s.16(2), second proviso) still runs while a payment is held.',
 ];

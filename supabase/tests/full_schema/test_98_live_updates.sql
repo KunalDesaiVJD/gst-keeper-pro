@@ -66,4 +66,4 @@ SELECT t.eq(pg_temp.heard('fa') ->> 'enabled', 'false', 'off: told');
 ROLLBACK;
 
 -- Every listed table carries the trigger.
-SELECT t.eq(count(DISTINCT tgrelid), 187::bigint, 'tables with live updates') FROM pg_trigger WHERE tgname = 'zz_live_insert';
+SELECT t.eq(count(DISTINCT tgrelid), 189::bigint, 'tables with live updates') FROM pg_trigger WHERE tgname = 'zz_live_insert';

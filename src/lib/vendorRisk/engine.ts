@@ -15,6 +15,7 @@
 // Every action knows today's date: nobody is asked to do what the time limit
 // no longer allows. Positions and thresholds: rules.ts, docs/VENDOR_GSTIN_RISK.md.
 import type { ReasonCode, RecoDoc } from '@/lib/itcReco/types';
+import { ANSWERS, decisionOf, ITC_OUT, latestDecisions, pointOf, standingOf, type DecisionLite, type VendorExemptionLite } from './decisions';
 import { judgeVendorEinvoice, readExemption, type EinvoiceAssessment, type EinvoiceDoc, type IrpRead } from './einvoice';
 import { checkGstin, GSTIN_KIND_LABEL, normGstin, type GstinCheck } from './gstin';
 import {
@@ -171,6 +172,10 @@ export interface VendorRiskInput {
   einvRuns?: LookupRunLite[];
   /** The client's purchases from a vendor (taxable value, 2A / 2B) in FYs before the report's, where read; a floor of the vendor's AATO for that year. */
   priorPurchases?: { gstin: string; fy: string; taxable: number; source?: string }[];
+  /** The client's recorded answers, every year (decisions.ts); null: the table is not there; absent: not read. */
+  decisions?: DecisionLite[] | null;
+  /** Vendors the firm recorded as exempt from e-invoicing: in the report (every client), or in the lookup sheet (`file`). */
+  exemptions?: (VendorExemptionLite & { file?: string | null })[] | null;
 }
 
 /** A run not finished whose last word (heartbeat, else its request) is older than this is stalled. */
@@ -200,7 +205,12 @@ export interface Finding {
   tax: number;
   /** The bill or document kind it turns on: documents of the 2A / 2B, or bills of the books that are not there (the two never overlap). */
   on: 'documents' | 'bills';
+  /** The latest answer recorded on the point this year, a taken back one included: what a new answer replaces. */
+  decision?: DecisionLite | null;
 }
+
+/** A recorded answer and what became of it (the Answers sheet). */
+export interface AnswerRow { d: DecisionLite; name: string; state: 'settled' | 'waiting' | 'asked_again' | 'gone'; words: string }
 
 /** One check of a vendor: its outcome and the evidence in words. */
 export interface CheckResult { name: CheckName; outcome: Conclusion; text: string }
@@ -288,6 +298,8 @@ export interface VendorRiskResult {
   sources: string[];
   notes: string[];
   coverage: VendorCoverage;
+  /** Every answer that stands on a point of the year, and the exempt vendors of the report. */
+  answers: AnswerRow[];
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
@@ -710,6 +722,13 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
   const goodGstins = [...docsByVendor.keys()];
   const nameOf = (g: string) => mostCommon((docsByVendor.get(g) ?? []).map((d) => d.supplierName ?? '')) ?? lookups.get(g)?.tradeName ?? lookups.get(g)?.legalName ?? '';
 
+  const decisions = latestDecisions(input.decisions ?? [], fy);
+  const say = { rupees, dmy };
+  const exemptBy = new Map((input.exemptions ?? []).map((e) => [normGstin(e.gstin), e]));
+  const settledPoints = new Map<string, string>();
+  /** "IRN seen on the invoice copies (Name, 31-Dec-2026: note)". */
+  const answerWords = (d: DecisionLite) => (d.answer === 'withdrawn' ? '' : `${ANSWERS[d.answer].label} (${d.by ?? 'name not recorded'}, ${dmy(d.at)}${d.note ? `: ${d.note.replace(/[.;\s]+$/, '')}` : ''})`);
+
   const rows: VendorRow[] = [];
   const needLookup = new Set<string>();
   for (const b of bags.values()) {
@@ -1033,11 +1052,13 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     const portalEnabled = lk?.einvoiceStatus ? /yes|enabled|applicable|active/i.test(lk.einvoiceStatus) && !/not|no\b/i.test(lk.einvoiceStatus) : null;
     const irp = irpRead(b.gstin);
     const firmEinv = einvMap.get(b.gstin) ?? null;
+    const firmExempt = exemptBy.get(b.gstin) ?? null;
     const exemptionRead = readExemption({
       legalName: lk?.legalName, taxpayerType: lk?.taxpayerType, constitution: lk?.constitution,
       names: [lk?.legalName, lk?.tradeName, b.names.master, ...b.names.books.slice(0, 3), ...b.names.twoB.slice(0, 3)],
       natureOfBusiness: lk?.natureOfBusiness, lookupSource: lkSrc || 'Search Taxpayer',
-      firm: firmEinv?.exemption ? { code: firmEinv.exemption, note: firmEinv.exemptionNote, source: irpSrcOf(firmEinv) } : null,
+      firm: firmExempt ? { code: firmExempt.exemption, note: firmExempt.note, source: `Firm record (${firmExempt.by ?? firmExempt.file ?? 'lookup sheet'}, ${dmy(firmExempt.at)})` }
+        : firmEinv?.exemption ? { code: firmEinv.exemption, note: firmEinv.exemptionNote, source: irpSrcOf(firmEinv) } : null,
     });
     const curTaxable = r2(b2b.filter((d) => !d.isAmendment).reduce((s, d) => s + (d.family === 'CN' ? -1 : 1) * d.taxable, 0));
     const docsSource = src2B ?? src2A ?? 'GSTR-2A / 2B';
@@ -1066,7 +1087,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       const seen = withIrn ? `IRN on ${withIrn} of its ${totalB2b} documents, none on ${plural(big.length, 'invoice')}` : `no IRN on any of its ${plural(big.length, 'taxed invoice')}`;
       const facts = `${seen} (tax ${rupees(irnTax)})${withIrn && /^IRN on /.test(einv.basis) ? ', so it issues e-invoices' : `; ${einv.basis}`}`;
       if (einv.hint && !withIrn && !einv.notEnabled) {
-        add('EINVOICE_EXEMPT_CONFIRM', lvl, `${facts}. It may be exempt (${einv.hint.label}): ${einv.hint.why}`, `Confirm the class from one bill or the vendor, and record it in the lookup sheet's "E-invoice exemption" column: it is then not asked again. If it is not exempt, check the invoice copies for an IRN`, `${einv.basisSource}; ${docsSource}`, irnTax);
+        add('EINVOICE_EXEMPT_CONFIRM', lvl, `${facts}. It may be exempt (${einv.hint.label}): ${einv.hint.why}`, `Confirm the class from one bill or the vendor, and record it here (Record answer): it is then not asked again, for any client. If it is not exempt, check the invoice copies for an IRN`, `${einv.basisSource}; ${docsSource}`, irnTax);
       } else {
         add(einv.notEnabled ? 'EINVOICE_NOT_ENABLED' : 'EINVOICE_NO_IRN', lvl, `${facts}${einv.notEnabled ? `; the IRP shows it not enabled (checked ${dmy(einv.irp.checkedOn)})` : ''}${/not proof/.test(facts) ? '' : '. A blank IRN is a pointer, not proof'}`,
           `${open} and look for the QR code and IRN. Found: the vendor e-invoices and the ITC stands. Not found: ask the vendor for the e-invoice before the ITC is kept (rule 48(5))`, `${einv.basisSource}; ${docsSource}`, irnTax);
@@ -1091,6 +1112,37 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     remarks.push(...einv.remarks);
     if (lk?.natureOfBusiness?.length) remarks.push(`Nature of business: ${lk.natureOfBusiness.join(', ')}.`);
     if (check.panHolder) remarks.push(`PAN holder: ${check.panHolder}.`);
+
+    // ── What a person already answered ──────────────────────────────────────
+    let outTax = 0;
+    for (const f of [...findings]) {
+      const point = pointOf(f.code);
+      const d = decisionOf(decisions, b.gstin, point);
+      f.decision = d;
+      const st0 = d && f.level !== 'Pull needed' ? standingOf(d, f.tax, today, say) : null;
+      // The exempt record is one for all clients: taken back anywhere, the point is open here too.
+      const st = d?.answer === 'exempt' && st0 && !firmExempt ? { state: 'asked_again' as const, why: 'the exempt record was taken back' } : st0;
+      if (d && st) {
+        settledPoints.set(`${b.gstin}|${point}`, st.state === 'asked_again' ? `Asked again: ${st.why}` : st.state);
+        if (st.state === 'settled') {
+          findings.splice(findings.indexOf(f), 1);
+          for (let i = toCheck.length - 1; i >= 0; i -= 1) if (toCheck[i].code === f.code) toCheck.splice(i, 1);
+          if (ITC_OUT.includes(d.answer)) outTax += f.tax;
+          ok(FINDINGS[f.code].check, `answered: ${answerWords(d)}, on ITC of ${rupees(d.amount)}`);
+          continue;
+        }
+        if (st.state === 'waiting') {
+          f.level = 'Monitor';
+          for (const x of toCheck) if (x.code === f.code) x.level = 'Monitor';
+          f.detail = `${answerWords(d)}; it comes back on ${dmy(d.lookAgainOn)}. ${f.detail}`;
+          f.action = `Nothing until ${dmy(d.lookAgainOn)}`;
+          continue;
+        }
+        f.detail += `. Answered before, ${answerWords(d)}; asked again because ${st.why}`;
+      }
+      const before = f.level === 'Pull needed' ? undefined : (input.decisions ?? []).filter((x) => x.gstin === b.gstin && x.point === point && x.fy < fy).sort((x, y) => (x.fy === y.fy ? y.id - x.id : x.fy < y.fy ? 1 : -1))[0];
+      if (before && before.answer !== 'withdrawn' && before.answer !== 'waiting') f.detail += `. In FY ${before.fy}: ${answerWords(before)}`;
+    }
 
     // ── Conclusion ──────────────────────────────────────────────────────────
     const ordered = [...findings].sort((x, y) => CONCLUSION_RANK[y.level] - CONCLUSION_RANK[x.level] || y.tax - x.tax);
@@ -1202,7 +1254,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       'GSTR-3B Filing Status': g3Cell,
       'Last Return Filing Date': lastCell,
       'GSTR-2B Availability/Matching Status': twoBParts.join('; '),
-      'ITC Eligibility Status': eligibility,
+      'ITC Eligibility Status': outTax >= 1 ? `${eligibility}. ${inr0(outTax)} is recorded as not claimed, reversed or given up` : eligibility,
       'Relevant GST Section/Rule/Notification': [...new Set(ordered.map((f) => FINDINGS[f.code].provision))].filter((x) => x !== '(data)').join('; ') || '—',
       'Date of Verification': lk ? `${dmy(lk.lookedUpAt)}${fromUpload ? ' (uploaded sheet)' : ''}` : `Not verified — ${gap}`,
       'Data Source': [...sources].join('; '),
@@ -1214,7 +1266,7 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
       taxpayerType: lk?.status === 'ok' && !!lk.taxpayerType,
       filingPortal: lk?.status === 'ok' && (lk.filings != null || (fromUpload && !!(lk.lastGstr1Filed || lk.lastGstr3bFiled))),
       filing2A: filedPeriods.size > 0 || judged.length > 0 || notFiled.length > 0,
-      einvoice: !!lk?.einvoiceStatus || !!slab || withIrn > 0 || irp.state !== 'not_retrieved' || !!firmEinv?.exemption,
+      einvoice: !!lk?.einvoiceStatus || !!slab || withIrn > 0 || irp.state !== 'not_retrieved' || !!firmEinv?.exemption || !!firmExempt,
       irp: irp.state !== 'not_retrieved',
     };
     rows.push({
@@ -1244,6 +1296,27 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     line('GSTIN, name or scheme to correct', ['INVALID_GSTIN', 'NOT_FOUND_ON_PORTAL', 'NAME_MISMATCH', 'TDS_TCS_REGISTRATION', 'COMPOSITION_TAX_CHARGED', 'BEFORE_REGISTRATION'], ''),
     line('Registration not looked up', ['NO_LOOKUP', 'STALE_LOOKUP', 'STATUS_OTHER'], 'Only where the ITC is worth it and GSTR-2A does not settle it'),
   ];
+
+  // The answers that stand: on a point still there, or on one the data has settled since.
+  const nameBy = new Map(rows.map((x) => [x.gstin, x.name]));
+  const answers: AnswerRow[] = [...decisions.values()].filter((d) => d.answer !== 'withdrawn' && (d.answer !== 'exempt' || exemptBy.has(d.gstin))).map((d): AnswerRow => {
+    const s = settledPoints.get(`${d.gstin}|${d.point}`);
+    const name = nameBy.get(d.gstin) ?? '(not in this year\'s data now)';
+    if (d.answer === 'exempt') return { d, name, state: 'settled', words: 'Holds, for every client and year' };
+    if (s === 'settled') return { d, name, state: 'settled', words: 'Holds: not asked again this year' };
+    if (s === 'waiting') return { d, name, state: 'waiting', words: `Waiting: comes back on ${dmy(d.lookAgainOn)}` };
+    if (s) return { d, name, state: 'asked_again', words: s };
+    return { d, name, state: 'gone', words: 'The point no longer arises on the data held' };
+  });
+  for (const e of exemptBy.values()) {
+    const g = normGstin(e.gstin);
+    if (e.file !== undefined || !nameBy.has(g) || answers.some((a) => a.d.gstin === g && a.d.point === 'EINVOICE')) continue;
+    answers.push({ d: { id: decisionOf(decisions, g, 'EINVOICE')?.id ?? 0, fy, gstin: g, point: 'EINVOICE', answer: 'exempt', note: e.note, exemption: e.exemption, amount: 0, lookAgainOn: null, by: e.by, at: e.at }, name: nameBy.get(g)!, state: 'settled', words: 'Holds, for every client and year (recorded in another client or year)' });
+  }
+  const STATE_ORDER = ['asked_again', 'waiting', 'settled', 'gone'];
+  answers.sort((a, b) => STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || b.d.amount - a.d.amount || a.name.localeCompare(b.name));
+  const held = answers.filter((a) => a.state === 'settled');
+  summary.push({ label: 'Answered by your team, not asked again', count: new Set(held.map((a) => a.d.gstin)).size, itc: r2(held.reduce((s, a) => s + a.d.amount, 0)), note: 'Listed with name, date and note under Answers' });
 
   const coverage: VendorCoverage = {
     vendors: rows.length,
@@ -1291,5 +1364,5 @@ export function assessVendors(input: VendorRiskInput): VendorRiskResult {
     (input.einvLookups ?? []).some((l) => l.source === 'manual_upload') ? 'Firm e-invoice record (lookup sheet)' : null, srcCheck].filter((s): s is string => !!s);
   const pullTax = (r: VendorRow) => Math.max(0, ...r.findings.filter((f) => f.level === 'Pull needed').map((f) => f.tax));
   const pullGstins = rows.filter((r) => needLookup.has(r.gstin) && r.check.valid).sort((p, q) => pullTax(q) - pullTax(p)).map((r) => r.gstin);
-  return { rows, summary, counts, pullGstins, sources: allSources, notes, coverage };
+  return { rows, summary, counts, pullGstins, sources: allSources, notes, coverage, answers };
 }

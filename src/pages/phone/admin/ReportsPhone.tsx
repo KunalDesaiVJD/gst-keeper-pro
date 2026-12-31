@@ -37,6 +37,8 @@ export interface ReportsPhoneProps {
   error: string | null;
   exportBusy: 'xlsx' | 'pdf' | null;
   onExport: (format: 'xlsx' | 'pdf') => void;
+  /** The report built again from the same data (an answer recorded on a vendor). */
+  onTable: (t: ReportTable) => void;
   /** Someone changed the data after the report was built: a line with Refresh. */
   changed: DataChanged | null;
   onRefresh: () => void;
@@ -104,7 +106,7 @@ export const ReportsPhone: React.FC<ReportsPhoneProps> = (p) => {
                 {built.kpis.slice(0, 6).map((k) => <KpiTile key={k.label} label={k.label} value={cellText(k.value)} sub={k.note} />)}
               </div>
             ) : null}
-            {open.viewKind === 'vendor-risk' ? <VendorRiskPhoneList table={built} /> : null}
+            {open.viewKind === 'vendor-risk' ? <VendorRiskPhoneList table={built} onTable={p.onTable} /> : null}
             {dataRows.length === 0 ? <EmptyState title="Nothing in this report" body="No rows for the client and period chosen." /> : (
               <TableCard title={built.title} columns={cols} rows={dataRows.slice(0, ROW_CAP)} rowKey={(_, i) => String(i)}
                 footer={`${Math.min(dataRows.length, ROW_CAP)} of ${dataRows.length} rows · ${built.headers.length} columns in the Excel and PDF`} />

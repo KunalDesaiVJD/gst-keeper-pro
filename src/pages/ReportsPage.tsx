@@ -161,6 +161,8 @@ const ReportsPage: React.FC = () => {
     // After a lost connection nobody says what changed: a pull that moved on does.
     if (e.reset && previewTable?.pulls && JSON.stringify(previewTable.pulls) !== JSON.stringify(now)) setDataChanged((was) => was ?? { names: [] });
   });
+  // An answer recorded on a vendor: the same report with it, the pull stamps kept.
+  const handleTable = (t: ReportTable) => setPreviewTable((was) => (was?.vendorAnswers && t.vendorAnswers && (was.vendorAnswers.clientId !== t.vendorAnswers.clientId || was.vendorAnswers.fy !== t.vendorAnswers.fy) ? was : { ...t, pulls: was?.pulls }));
   const handleRefresh = async () => {
     const b = builtFor;
     if (!b || refreshing) return;
@@ -550,7 +552,7 @@ const ReportsPage: React.FC = () => {
         table={previewTable} tableKey={previewReport?.key ?? null}
         loading={previewLoading} error={previewError}
         exportBusy={previewExportBusy} onExport={(f) => void handleExportFromPreview(f)}
-        changed={dataChanged} onRefresh={() => void handleRefresh()} refreshing={refreshing}
+        onTable={handleTable} changed={dataChanged} onRefresh={() => void handleRefresh()} refreshing={refreshing}
       />
     );
   }
@@ -602,6 +604,7 @@ const ReportsPage: React.FC = () => {
         error={previewError}
         table={previewTable}
         pulls={freshPulls}
+        onTable={handleTable}
         changed={dataChanged}
         onRefresh={() => void handleRefresh()}
         refreshing={refreshing}

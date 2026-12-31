@@ -49,6 +49,8 @@ export interface ReportPreviewDialogProps {
   changed?: DataChanged | null;
   onRefresh?: () => void;
   refreshing?: boolean;
+  /** The view built the report again from the same data (an answer recorded on a vendor). */
+  onTable?: (t: ReportTable) => void;
   onExport: (format: 'xlsx' | 'pdf') => void;
   exportBusy: 'xlsx' | 'pdf' | null;
   /** A report that reads an uploaded file (report.upload / uploads): save the file picked; the page builds the preview again. */
@@ -84,7 +86,7 @@ const UploadButton: React.FC<{ upload: ReportUpload; onUpload: (file: File, uplo
   );
 };
 
-const renderView = (report: ReportDefinition, table: ReportTable): React.ReactNode => {
+const renderView = (report: ReportDefinition, table: ReportTable, onTable?: (t: ReportTable) => void): React.ReactNode => {
   switch (report.viewKind) {
     case 'ledger-register':
       return <LedgerRegisterView table={table} report={report} />;
@@ -113,7 +115,7 @@ const renderView = (report: ReportDefinition, table: ReportTable): React.ReactNo
     case 'itc-three-way':
       return <ItcThreeWayView table={table} report={report} />;
     case 'vendor-risk':
-      return <VendorRiskView table={table} report={report} />;
+      return <VendorRiskView table={table} report={report} onTable={onTable} />;
     case 'gstr1-year-documents':
       return <Gstr1YearDocumentsView table={table} report={report} />;
   }
@@ -121,7 +123,7 @@ const renderView = (report: ReportDefinition, table: ReportTable): React.ReactNo
 
 export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
   open, onOpenChange, report, loading, error, table, onExport, exportBusy, onUpload, uploadBusy = false, onPull, pullBusy = false, notice,
-  pulls, changed = null, onRefresh, refreshing = false,
+  pulls, changed = null, onTable, onRefresh, refreshing = false,
 }) => {
   const uploads = report ? uploadsOf(report) : [];
   return (
@@ -203,7 +205,7 @@ export const ReportPreviewDialog: React.FC<ReportPreviewDialogProps> = ({
             {(pulls ?? table.pulls)?.length ? <PullStampsStrip pulls={(pulls ?? table.pulls)!} /> : null}
 
             <div className="flex-1 overflow-auto p-3">
-              {renderView(report, table)}
+              {renderView(report, table, onTable)}
             </div>
           </>
         )}
