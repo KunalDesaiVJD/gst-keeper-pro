@@ -139,6 +139,7 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
       { label: 'ITC in our books', sign: 1, value: I.asPerBookLedger, open: 'bookLedger' },
       { label: w.ctx.noItcBuilder ? 'Less: reversed in full, no-ITC scheme' : 'Less: residential area', sign: -1, value: I.carpetInBooks, open: 'carpet' },
       { label: 'Less: this year’s ITC reversed at BU', sign: -1, value: I.buInBooks, open: 'buBooks' },
+      { label: 'Less: Rule 42 / 43 reversal in Table 7', sign: -1, value: I.r42InBooks, open: 'r42Books' },
       { label: 'Less: last year’s ITC', sign: -1, value: I.prevFyInBooks, open: 'prevBooks' },
       { label: 'Less: capital goods sold', sign: -1, value: I.cgNotInBooks, open: 'cgBooks' },
     ]);
@@ -155,6 +156,7 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
     } else link(id, T(id), claimed6A, (h) => portal3bTotal('itc4aTotal', h));
   };
   if (has('g3b')) g3b('g3b');
+  if (has('r42Books')) link('r42Books', T('r42Books'), valueOf('r42Books'), () => ({ step: 'itc', tab: { itctab: 'rule42' }, label: 'ITC reco › Rule 42/43' }));
   if (has('buBooks')) link('buBooks', T('buBooks'), valueOf('buBooks'), buRows);
   if (has('buEarlier')) link('buEarlier', T('buEarlier'), valueOf('buEarlier'), buRows);
   if (has('lastYear')) link('lastYear', T('lastYear'), valueOf('lastYear'), last6A1);

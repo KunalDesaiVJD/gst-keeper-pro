@@ -95,13 +95,17 @@ export function importRows(x: {
  * RCM paid whose ITC the GSTR-3Bs never claimed (§78): 6C and 6D hold ITC availed only. Cut only on plain evidence:
  * every GSTR-3B with ITC was read, 4(A)(3) holds less than the RCM, and the RCM alone is more than all the ITC availed
  * (`availed`, 6A less 6A1), so it cannot sit in 4(A)(5) either. Never more than what pushes input services below nil.
+ * Where some head is below nil and the rest of 4(A) is no more than the purchases' own ITC in the books (`all4A`, `ownBooks`),
+ * the RCM is plainly not in 4(A)(5): the whole unclaimed part comes out, on every head it holds for (§79).
  */
-export function rcmNotClaimed(x: { src: RowSources | null | undefined; claimed: (m: MonthKey) => Tax; rcm: Tax; availed: Tax; balancing: Tax; tolerance: number }): Tax {
+export function rcmNotClaimed(x: { src: RowSources | null | undefined; claimed: (m: MonthKey) => Tax; rcm: Tax; availed: Tax; balancing: Tax; tolerance: number; all4A?: Tax; ownBooks?: Tax }): Tax {
   const read = x.src?.itc4a ?? {};
   if (!Object.keys(read).length || !FY_MONTHS.every((m) => !!read[m] || !some(x.claimed(m)))) return zero();
   const in4A3 = FY_MONTHS.reduce((a, m) => (read[m] ? add(a, read[m]!.rcm) : a), zero());
+  const belowNil = HEADS.some((h) => x.balancing[h] < -x.tolerance);
   return map((h) => {
     const over = x.rcm[h] - in4A3[h];
+    if (belowNil && over > x.tolerance && x.all4A && x.ownBooks && x.all4A[h] - in4A3[h] <= x.ownBooks[h] + x.tolerance) return over;
     const plain = over > x.tolerance && x.availed[h] >= 0 && x.rcm[h] - x.availed[h] > x.tolerance && x.balancing[h] < -x.tolerance;
     return plain ? Math.min(over, x.tolerance - x.balancing[h]) : 0;
   });
