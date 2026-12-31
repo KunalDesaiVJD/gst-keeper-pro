@@ -2914,3 +2914,14 @@ amounts between rows only, so 6(I), 6(O), 7(I), 7(J) and every tax payable are t
   compares each head with 4N less 4G and 4G1, plus Table 10 less Table 11, and says the difference on the GSTR-9 step, the phone, Help and paper D1A. A warning,
   never a stop: an amendment of tax alone has no HSN row. Help offers the portal's rows only where they match on value and tax. Run `node --experimental-strip-types scripts/verify-gstr9-hsn-check.mjs`.
 - Run `node scripts/verify-gstr9-right-rows.mjs`.
+
+## 78. RCM whose ITC was never claimed is not in Table 6, and a remark's background total is not added (31 Dec 2026)
+
+- **6C / 6D** hold ITC availed. §39 reads the ITC on RCM from what 3.1(d) paid, which is right for the books, but a GSTR-3B can pay RCM and
+  claim none of it. 6C then held ITC never availed and 6B, the balancing row, went below nil by the same amount, and 8B and 8D with it.
+  `rcmNotClaimed` (`rightRows.ts`) takes it out of 6C / 6D only on plain evidence: every GSTR-3B with ITC was read, 4(A)(3) holds less than
+  the RCM, and the RCM alone is more than all the ITC availed in the year, so it cannot sit in 4(A)(5) either.
+  6O, 7J and the books comparison do not move: the ITC still shows as less claimed on ITC reco. Said once on the RCM step (`rows.6Cnever`). `ctx.rowsLegacy` keeps the old rows.
+- **Remark tally** (§37): "Total ITC was A. Out of the above, B was reversed" came to A + B. The figures before "out of the above", "of which"
+  and the like are the whole the next ones are part of (`figuresIn`): never added, still matched when the whole is the difference.
+- Run `node scripts/verify-gstr9-right-rows.mjs` and `node scripts/verify-gstr9-remark-tally.mjs`.

@@ -92,6 +92,22 @@ export function importRows(x: {
 }
 
 /**
+ * RCM paid whose ITC the GSTR-3Bs never claimed (§78): 6C and 6D hold ITC availed only. Cut only on plain evidence:
+ * every GSTR-3B with ITC was read, 4(A)(3) holds less than the RCM, and the RCM alone is more than all the ITC availed
+ * (`availed`, 6A less 6A1), so it cannot sit in 4(A)(5) either. Never more than what pushes input services below nil.
+ */
+export function rcmNotClaimed(x: { src: RowSources | null | undefined; claimed: (m: MonthKey) => Tax; rcm: Tax; availed: Tax; balancing: Tax; tolerance: number }): Tax {
+  const read = x.src?.itc4a ?? {};
+  if (!Object.keys(read).length || !FY_MONTHS.every((m) => !!read[m] || !some(x.claimed(m)))) return zero();
+  const in4A3 = FY_MONTHS.reduce((a, m) => (read[m] ? add(a, read[m]!.rcm) : a), zero());
+  return map((h) => {
+    const over = x.rcm[h] - in4A3[h];
+    const plain = over > x.tolerance && x.availed[h] >= 0 && x.rcm[h] - x.availed[h] > x.tolerance && x.balancing[h] < -x.tolerance;
+    return plain ? Math.min(over, x.tolerance - x.balancing[h]) : 0;
+  });
+}
+
+/**
  * Reclaims the year's own reversals cannot account for: month by month, what was taken again before anything was there
  * to take. At least that much is an earlier year's reversal. The 180-day column is left out: Rule 37 stays in 6H.
  */
@@ -114,6 +130,8 @@ export interface RowsCheck extends ImportRows {
   earlierReclaim: Tax;
   /** RCM on registered suppliers' bills (GSTR-2B) that 6D does not hold. */
   registeredRcm: Tax;
+  /** RCM paid whose ITC no GSTR-3B claimed: left out of 6C / 6D. */
+  rcmNever: Tax;
   /** Reverse charge the GSTR-2Bs show above all the RCM paid in 3.1(d) of the year's GSTR-3Bs. */
   unpaidRcm: Tax;
 }
@@ -130,6 +148,8 @@ export function rowMessages(c: RowsCheck): RowMessage[] {
   const say = (t: Tax, m: (w: string) => RowMessage) => { if (some(t)) out.push(m(words(t))); };
   say(c.unpaidRcm, (w) => ({ id: 'rows.unpaid', step: 'rcm', level: 'todo', short: 'RCM in GSTR-2B not paid',
     text: `GSTR-2B shows reverse charge on registered suppliers' bills above what the year's GSTR-3Bs paid in 3.1(d): ${w}. Check whether the tax was due. If it was, it is payable with interest.` }));
+  say(c.rcmNever, (w) => ({ id: 'rows.6Cnever', step: 'rcm', level: 'info', short: 'RCM ITC never claimed is not in Table 6',
+    text: `${w} was paid as reverse charge, but no GSTR-3B of the year claimed its ITC. Table 6 holds only ITC availed, so it is not in 6C or 6D. It stays in the books and shows as less claimed on ITC reco.` }));
   say(c.registeredRcm, (w) => ({ id: 'rows.6D', step: 'rcm', level: 'todo', short: 'RCM of registered suppliers is not in 6D',
     text: `${w} is reverse charge on registered suppliers' bills by GSTR-2B, but sits in 6C, which is for unregistered suppliers. Set those expenses to 6D under Expenses.` }));
   say(c.servicesIn, (w) => ({ id: 'rows.6F', step: 'rcm', level: 'info', short: 'Import of services is in 6F',

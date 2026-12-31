@@ -81,6 +81,13 @@ is('a bare number is left to a person', tax('ITC of 515 reversed at that time', 
 is('nothing to compare within the tolerance', tax('Rs. 5,000 of ITC', 0, 4), null);
 is('only mismatches ask for a look', ['no_figure', 'unclear', 'tallies', 'partly', 'differs'].map((status) => T.tallyNeedsLook({ status })), [false, false, false, true, true]);
 
+// The whole a reversal is part of is told, not added (31 Dec 2026, §78).
+const whole = 'The total ITC availed up to the BU date amounted to ₹8,00,000 each under CGST and SGST, and ₹20,000 under IGST. Out of the above, ITC of ₹6,00,000 each under CGST and SGST, and ₹15,000 under IGST, was reversed, which is 75% of the area.';
+is('out of the above: only the part counts', tax(whole, 15000, 600000)?.status, 'tallies');
+is('and what is left is named', tax(whole, 15000, 650000)?.short, 'Remark short by 50,000.00');
+is('of which', tax('ITC of CGST Rs 9,000 and SGST Rs 9,000 was taken, of which CGST Rs 4,000 and SGST Rs 4,000 was reversed', 0, 4000)?.status, 'tallies');
+is('the part after it ends there: nothing to set aside', tax('CGST Rs 4,000 and SGST Rs 4,000 reversed out of the above', 0, 4000)?.status, 'tallies');
+
 // On the working: a warning that moves nothing, with the figure of now.
 const docs = D.emptyDocs();
 docs.gstr9c.t5A = 100000;
