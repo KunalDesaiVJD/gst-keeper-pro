@@ -1059,7 +1059,7 @@ export function computeWorkings(saved: AnnualReturnDocs, ctx: WorkspaceContext):
     asPer3B: addT(dtiTotals.asPer3B, sumMonths(byMonth((m) => P.months[m].itc4b1))),
   }], tol / (1 - buYearRatio)) : insideByMonth;
   const insideAOut = itcStop && docs.gstr9.t7.revInside4A ? insideA : tax();
-  // Rule 37 (180 days) goes to 7A, the rest to 7H1; a filed return keeps the rows it was filed with (§77, rightRows.ts).
+  // Rule 37 (180 days) goes to 7A, the rest to 7H1; a working locked before keeps its rows (§77, rightRows.ts).
   const rowsOn = !ctx.rowsLegacy;
   const revSplit = splitReversals(dtiTotals.sr, dtiTotals.sr180, insideAOut);
   const rev7H1 = rowsOn ? revSplit.h1 : subT(reversals, insideAOut);

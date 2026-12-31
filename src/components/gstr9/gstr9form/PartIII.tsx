@@ -278,7 +278,7 @@ export const Table7: React.FC = () => {
       <Note tone="position">
         {workings.itc.rows.on
           ? <>180-day reversals (Rule 37) are in 7A; the other suspended-ITC reversals are in 7H.</>
-          : <>This GSTR-9 is filed: suspended-ITC reversals, 180 days included, stay in 7H as filed.</>}
+          : <>Locked before 31 Dec 2026: suspended-ITC reversals, 180 days included, stay in 7H as reviewed.</>}
       </Note>
     </SectionCard>
   );

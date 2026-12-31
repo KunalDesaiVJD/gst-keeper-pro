@@ -574,7 +574,7 @@ const Table7Card: React.FC = () => {
       <Note tone="position">
         {workings.itc.rows.on
           ? <>The 180-day column of Duties &amp; Taxes goes to 7A by itself, the other suspended ITC to 7H1.</>
-          : <>This GSTR-9 is filed: the 180-day reversals stay in 7H1 as filed.</>} Type a reversal in 7A only if it is not already in the Duties &amp; Taxes suspended columns, or it will be counted twice.
+          : <>Locked before 31 Dec 2026: the 180-day reversals stay in 7H1 as reviewed.</>} Type a reversal in 7A only if it is not already in the Duties &amp; Taxes suspended columns, or it will be counted twice.
       </Note>
       <SheetGrid<T7Row> label="GSTR-9 Table 7A to 7H1" rows={rows} columns={columns} getRowId={(r) => r.id} readOnly={readOnly} onRowsChange={onRowsChange} />
       <div className="space-y-1.5">

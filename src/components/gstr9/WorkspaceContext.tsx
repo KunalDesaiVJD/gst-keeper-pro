@@ -29,7 +29,7 @@ import { rcmPaidLegacyFor, rcmPortalLegacyFor } from '@/lib/gstr9/rcmPaid';
 import { c9Itc12LegacyFor, c9KnownLegacyFor } from '@/lib/gstr9/c9Itc12';
 import { t8ImportLegacyFor } from '@/lib/gstr9/table8Imports';
 import { t8LapsedLegacyFor } from '@/lib/gstr9/table8Lapsed';
-import { rowsAsFiled, type RowSources } from '@/lib/gstr9/rightRows';
+import { rowsAsLocked, type RowSources } from '@/lib/gstr9/rightRows';
 import { loadRowSources } from '@/lib/gstr9/rightRowsLoad';
 import { loadRule86bRefunds, loadRule86bReturns } from '@/lib/gstr9/rule86bLoad';
 import type { R86bRefund, R86bReturn } from '@/lib/gstr9/rule86b';
@@ -398,8 +398,8 @@ export const WorkspaceProvider: React.FC<{ client: WorkspaceClient; financialYea
   const c9AutoLegacy = c9AutoLegacyFor(period);
   const c9Itc12Legacy = c9Itc12LegacyFor(period);
   const t8LapsedLegacy = t8LapsedLegacyFor(period);
-  // The right row for 180-day reversals and imports (§77); a filed return keeps the rows it was filed with.
-  const rowsLegacy = rowsAsFiled(period, rowSrc);
+  // The right row for 180-day reversals and imports (§77); a working locked before keeps the rows it was locked with.
+  const rowsLegacy = rowsAsLocked(period, rowSrc);
   const t8ImportLegacy = t8ImportLegacyFor(period);
   // ITC on RCM goes with the payment (25 Dec 2026); a working verified or locked before keeps the whole books RCM.
   const rcmPaidLegacy = rcmPaidLegacyFor(period);

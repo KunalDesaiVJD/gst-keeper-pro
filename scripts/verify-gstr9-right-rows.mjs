@@ -46,7 +46,7 @@ let w = run(rev); let old = run(rev, legacy);
 eq('7A IGST', w.g9.t7.A.i, 700); eq('7A SGST', w.g9.t7.A.s, 90); eq('7H1 IGST', w.itc.reversal7H1.i, 3000);
 eq('Annexure-2 G1 + G2', w.ann2.G1.i + w.ann2.G2.i, old.ann2.G1.i + old.ann2.G2.i);
 same('nothing else moves', w, old);
-eq('a filed return keeps 7A nil', old.g9.t7.A.i, 0); eq('and 7H1 whole', old.itc.reversal7H1.i, 3700);
+eq('locked before keeps 7A nil', old.g9.t7.A.i, 0); eq('and 7H1 whole', old.itc.reversal7H1.i, 3700);
 w = run((d) => { rev(d); d.gstr9.t7.r37 = In(50); });
 eq('typed in 7A adds', w.g9.t7.A.i, 750);
 
@@ -87,7 +87,7 @@ w = run((d) => { rcm(d); d.rcm.categories[0].itcTable = '6D'; }, { rowSrc: SRC({
 yes('set to 6D: nothing to say', !R.rowMessages(w.itc.rows).length);
 w = run(rcm, { rowSrc: SRC({ rcm2b: T(300, 8000) }) });
 eq('GSTR-2B above 3.1(d)', w.itc.rows.unpaidRcm.c, 7000);
-yes('a filed return says nothing', !R.rowMessages(run(rcm, { ...legacy, rowSrc: SRC({ rcm2b: T(300, 8000) }) }).itc.rows).length);
+yes('a working locked before says nothing', !R.rowMessages(run(rcm, { ...legacy, rowSrc: SRC({ rcm2b: T(300, 8000) }) }).itc.rows).length);
 
 console.log('6H: an earlier year\'s reversal');
 const m = (rv, rc, rc180 = 0) => ({ rev: T(rv), reclaim: T(rc), reclaim180: T(rc180) });
@@ -102,10 +102,13 @@ const sales = { partB: [['Export Sales', 'non_gst'], ['Export of Services LUT', 
 eq('three rows', R.misnamedNonGst(sales).map((r) => r.id).join() === 'r0,r1,r2' ? 3 : -1, 3);
 
 console.log('Filed or locked');
-yes('locked and not read: as it was', R.rowsAsFiled({ status: 'locked' }, null));
-yes('locked, not filed: corrected', !R.rowsAsFiled({ status: 'locked' }, SRC()));
-yes('locked and filed: as filed', R.rowsAsFiled({ status: 'locked' }, SRC({ filed: true })));
-yes('open: corrected', !R.rowsAsFiled({ status: 'draft' }, SRC({ filed: true })));
+const before = { status: 'locked', locked_at: '2026-12-30T10:00:00Z' };
+const after = { status: 'locked', locked_at: '2027-01-02T10:00:00Z' };
+yes('locked before, filed: as filed', R.rowsAsLocked(before, SRC({ filed: true }), false) && R.rowsAsLocked(before, SRC({ filed: true }), true));
+yes('locked before, not filed: by the firm\'s choice', R.rowsAsLocked(before, SRC(), true) && !R.rowsAsLocked(before, SRC(), false));
+yes('locked before, filing not read: as it was', R.rowsAsLocked(before, null, false));
+yes('locked after: reviewed and filed on the right rows', !R.rowsAsLocked(after, SRC({ filed: true })) && !R.rowsAsLocked(after, null));
+yes('open: corrected', !R.rowsAsLocked({ status: 'draft' }, SRC({ filed: true })));
 yes('4A read', R.read4A([{ ty: 'IMPG', iamt: 5 }, { ty: 'IMPS', iamt: '7' }]).services.i === 7 && R.read4A(null) === null);
 
 console.log(failed ? `\n${failed} FAILED` : '\nAll good');

@@ -44,9 +44,13 @@ export const readRevSup = (v: unknown): Tax => {
   return { i: n0(r.igst), c: n0(r.cgst), s: n0(r.sgst), x: n0(r.cess) };
 };
 
-/** A filed GSTR-9 cannot be revised: its locked working keeps the rows it was filed with. Until that is read, a locked one keeps them too. */
-export const rowsAsFiled = (period: { status?: string | null } | null | undefined, src: RowSources | null | undefined): boolean =>
-  period?.status === 'locked' && (!src || src.filed);
+/** Workings locked before this moment keep the rows they were reviewed and filed with; one locked after it was reviewed on these rows. */
+export const ROWS_FROM = '2026-12-31T15:00:00Z';
+/** false = a working locked before ROWS_FROM and not filed yet takes the right rows too (asked of the firm, 31 Dec 2026). */
+export const LOCKED_KEEPS_ROWS: boolean = true;
+export const rowsAsLocked = (
+  period: { status?: string | null; locked_at?: string | null } | null | undefined, src: RowSources | null | undefined, keep = LOCKED_KEEPS_ROWS,
+): boolean => period?.status === 'locked' && !!period.locked_at && Date.parse(period.locked_at) < Date.parse(ROWS_FROM) && (keep || !src || src.filed);
 
 /** 180-day reversals in 7A, the rest in 7H1. What the GSTR-3B had already left out of 4A comes off 7H1 first, then 7A. */
 export function splitReversals(other: Tax, days180: Tax, leftOut: Tax): { h1: Tax; a: Tax } {
@@ -102,7 +106,7 @@ export function reclaimedOfEarlierYears(months: Array<{ rev: Tax; reclaim: Tax; 
 }
 
 export interface RowsCheck extends ImportRows {
-  /** False = a filed return: every row stands as it was filed. */
+  /** False = locked before ROWS_FROM: every row stands as it was reviewed. */
   on: boolean;
   /** 180-day reversals now in 7A. */
   rule37: Tax;

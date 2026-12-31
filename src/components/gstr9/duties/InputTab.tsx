@@ -488,14 +488,14 @@ const InputTab: React.FC<{ cess: boolean; view: DutiesView; gridMaxHeight: strin
               { key: 'rev', code: 'I', label: 'Reversed (other than 180 days)', note: <span className="text-[11px] text-muted-foreground">→ GSTR-9 7H1</span>, value: dti.totals.sr, indent: true },
               { key: 'rev180', code: 'L', label: 'Reversed, supplier unpaid for 180 days (Rule 37)', note: <span className="text-[11px] text-muted-foreground">→ GSTR-9 7A</span>, value: dti.totals.sr180, indent: true },
             ]
-            : [{ key: 'rev', code: 'I+L', label: 'Reversed (incl. 180 days)', note: <span className="text-[11px] text-muted-foreground">→ GSTR-9 7H1, as filed</span>, value: dti.reversals, indent: true }]),
+            : [{ key: 'rev', code: 'I+L', label: 'Reversed (incl. 180 days)', note: <span className="text-[11px] text-muted-foreground">→ GSTR-9 7H1, as reviewed</span>, value: dti.reversals, indent: true }]),
           { key: 'rec', code: 'O+R', label: 'Reclaimed (incl. 180 days)', note: <span className="text-[11px] text-muted-foreground">→ GSTR-9 6H</span>, value: dti.reclaims, indent: true },
         ]}
       />
       <Note tone="position">
         {rows77.on
           ? <>180-day reversals (Rule 37) go to GSTR-9 7A and the other reversals to 7H1 (GSTN FAQ 7).</>
-          : <>This GSTR-9 is filed: every reversal, 180 days included, stays in 7H1 as filed.</>} Reclaims go to 6H. A reclaim of an earlier
+          : <>Locked before 31 Dec 2026: every reversal, 180 days included, stays in 7H1 as reviewed.</>} Reclaims go to 6H. A reclaim of an earlier
         FY&apos;s reversal for a reason other than Rule 37 / 37A belongs in 6A1: put it in Last Year Effect, not here (GSTN FAQs 8 and 9).
       </Note>
     </SectionCard>
