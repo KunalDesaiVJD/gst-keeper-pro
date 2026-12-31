@@ -45,7 +45,7 @@ export const readRevSup = (v: unknown): Tax => {
 };
 
 /** Workings locked before this moment keep the rows they were reviewed and filed with; one locked after it was reviewed on these rows. */
-export const ROWS_FROM = '2026-12-31T15:00:00Z';
+export const ROWS_FROM = '2026-12-31T14:33:00Z';
 /** false = a working locked before ROWS_FROM and not filed yet takes the right rows too (asked of the firm, 31 Dec 2026). */
 export const LOCKED_KEEPS_ROWS: boolean = true;
 export const rowsAsLocked = (
