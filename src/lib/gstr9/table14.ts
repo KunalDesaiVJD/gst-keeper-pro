@@ -1,4 +1,4 @@
-// GSTR-9 Table 14, differential tax paid on account of Tables 10 and 11 (docs/GSTR9_9C_WORKINGS.md §72).
+// GSTR-9 Table 14, differential tax paid on account of Tables 10 and 11 (docs/GSTR9_9C_WORKINGS.md §73).
 //
 // The portal greys Payable for the four taxes and works it out itself: Table 10 less Table 11, per head, a minus
 // when Table 11 is the bigger one. So it is derived here too and never typed; a figure typed before 31 Dec 2026

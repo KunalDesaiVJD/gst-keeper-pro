@@ -449,5 +449,72 @@ const asset = (o) => ({
   eq('23e April on its half', w.r42.periods[0].interest.c, upTo(daysBetween(Date.UTC(2024, 4, 20), Date.UTC(2025, 9, 20)) / 2));
 }
 
+// 24. The final reversal typed over the computed one (§72).
+{
+  const over = (c, i = 0) => ({ t: { i, c, s: null, x: 0 }, reason: 'Purchases for taxable sales identified', computed: { i: 0, c: 1200, s: 1200, x: 0 }, by: 'A', at: '2025-12-01T00:00:00Z' });
+  const on = (o42, o43, more = {}) => { const d = year(); Object.assign(d.gstr9.r42, { over42: o42, over43: o43, ...more }); return d; };
+  const line = (w, k) => w.payables.input.components.find((c) => c.key === k)?.value.c ?? 0;
+  const lineSum = (ls, f) => Math.round(ls.reduce((s, l) => s + f(l), 0) * 100) / 100;
+  // a. Lower than computed, nothing reversed: 7C, Payables and interest follow; the computed one stays.
+  let w = E.computeWorkings(on(over(600)), ctx);
+  eq('24a 7C is the typed figure', w.g9.t7.C.c, 600);
+  eq('24a SGST follows CGST', w.g9.t7.C.s, 600);
+  eq('24a computed stays shown', w.r42.annual.final.c, 1200);
+  eq('24a Payables', line(w, 'r42'), 600);
+  eq('24a interest only on the typed figure', lineSum(w.r42.interestLines.filter((l) => l.days > 0), (l) => l.base.c), 600);
+  eq('24a interest is half the computed one', line(w, 'r42Interest'), E.computeWorkings(year(), ctx).r42.interest.c / 2);
+  // b. Typed nil: nothing due, no interest.
+  w = E.computeWorkings(on(over(0)), ctx);
+  eq('24b nil 7C', w.g9.t7.C.c, 0);
+  eq('24b nothing in Payables', line(w, 'r42') + line(w, 'r42Interest'), 0);
+  // c. Higher than computed: the excess is a true-up from 1 April.
+  w = E.computeWorkings(on(over(1500)), ctx);
+  eq('24c true-up', w.r42.trueUp.c, 300);
+  eq('24c still due', line(w, 'r42'), 1500);
+  // d. A head the working had nothing on: from 1 April.
+  w = E.computeWorkings(on(over(1200, 100)), ctx);
+  eq('24d IGST typed', w.g9.t7.C.i, 100);
+  eq('24d IGST interest from 1 April', w.r42.interestTrueUp.i, Math.round(100 * 0.18 * w.r42.trueUpInterestDays / 365 * 100) / 100);
+  // e. The switch or the turnover method off: a typed final counts all the same, 7D stays as typed on Table 7.
+  let d = on(over(600), null, { enabled: false });
+  d.gstr9.t7.r42 = { i: 0, c: 999, s: null, x: 0 }; d.gstr9.t7.r43 = { i: 0, c: 77, s: null, x: 0 };
+  w = E.computeWorkings(d, ctx);
+  eq('24e switched off: 7C', w.g9.t7.C.c, 600);
+  eq('24e switched off: 7D as typed', w.g9.t7.D.c, 77);
+  eq('24e switched off: Payables', line(w, 'r42'), 600);
+  eq('24e turnover method off', line(E.computeWorkings(on(over(600), null, { turnover: false }), ctx), 'r42'), 600);
+  // f. No reason, or a minus: does not count.
+  eq('24f no reason', E.computeWorkings(on({ ...over(600), reason: 'x' }), ctx).g9.t7.C.c, 1200);
+  eq('24f minus', E.computeWorkings(on(over(-5)), ctx).g9.t7.C.c, 1200);
+  // g. Rule 43 with no asset: shared evenly over the months, each from its due date.
+  w = E.computeWorkings(on(null, over(120)), ctx);
+  eq('24g 7D', w.g9.t7.D.c, 120);
+  eq('24g April share', w.r43.periods[0].need.c, 10);
+  eq('24g Payables', line(w, 'r43'), 120);
+  is('24g interest runs', line(w, 'r43Interest') > 0, true);
+  // h. Taken off: the computed figures again.
+  eq('24h back', E.computeWorkings(on(null, null), ctx).g9.t7.C.c, 1200);
+  // i. No-ITC builder: nothing to type over.
+  eq('24i no-ITC builder', E.computeWorkings(on(over(600)), { ...ctx, noItcBuilder: true }).g9.t7.C.c, 0);
+  // j. GSTR-9C does not say the ratio gave a typed figure.
+  const base = { financialYear: FY, on: true, t7C: w.g9.t7.C, t7D: w.g9.t7.D, payable42: w.r42.payable, payable43: w.r43.payable, interest42: w.r42.interest, interest43: w.r43.interest, postingPeriod: '09/2025', builderR42: w.builderRev.r42, builderR43: w.builderRev.r43 };
+  is('24j reason line', /ratio/.test(RS.rule4243Reason({ ...base, typed: true }).lines[0]), false);
+  // k. Carpet area: the typed figure is shared by period; 7C, Payables, interest and the books' reversal follow.
+  const C = await load('src/lib/gstr9/builderCarpet.ts');
+  const z = { i: 0, c: 0, s: 0, x: 0 };
+  const per = (m, period, rev) => ({ key: m, label: m, months: [m], period, ratio: 0.5, c2: { i: 0, c: 1000, s: 1000, x: 0 }, t2: z, cg: z, te: z, reversed: { i: 0, c: rev, s: rev, x: 0 }, reversed42Typed: null, reversed43Typed: null, notUtilised: false });
+  const run = (typed42) => C.computeCarpetYear({ postingPeriod: '09/2025', periods: [per('apr', '04/2024', 100), per('may', '05/2024', 500)], typed42 });
+  let y = run({ i: 0, c: 700, s: 700, x: 0 });
+  eq('24k carpet computed', y.computed42.c, 1000);
+  eq('24k carpet 7C', y.t7C.c, 700);
+  eq('24k carpet still due', y.payable42.c, 100);
+  eq('24k books reverse as much less', y.typedLess[0].c + y.typedLess[1].c, -300);
+  y = run(null);
+  eq('24k carpet untouched', y.t7C.c, 1000);
+  eq('24k carpet no change to the books', y.typedLess[0].c, 0);
+  y = run(z);
+  eq('24k carpet nil', y.t7C.c + y.payable42.c + y.interest.c, 0);
+}
+
 console.log(failed ? `\n${failed} check(s) FAILED` : '\nall checks passed');
 process.exit(failed ? 1 : 0);

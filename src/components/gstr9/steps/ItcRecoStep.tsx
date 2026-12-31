@@ -11,7 +11,7 @@ import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { maxAbs, subT, totalTax } from '@/lib/gstr9/engine';
-import { emptyRule42, newId, zIn } from '@/lib/gstr9/defaults';
+import { newId, zIn } from '@/lib/gstr9/defaults';
 import type { Gstr9ManualDoc, OtherReversalRow, Tax, TaxIn, ValTax } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
 import { HEAD_LABEL, JustifyControl, Note, OpenDifferences, SectionCard, SourceChip, type MatrixHead } from '../ui';
@@ -23,6 +23,7 @@ import { OpenBadge, StepTab, StepTabsList } from '../reco/StepTabs';
 import Rule42Card from '../reco/Rule42Card';
 import Rule43Card from '../reco/Rule43Card';
 import BuilderCarpetCard from '../reco/BuilderCarpetCard';
+import ReversalOverrideCard from '../reco/ReversalOverrideCard';
 import WriteOffCard from '../reco/WriteOffCard';
 import ItcAnswerCard from '../reco/ItcAnswerCard';
 import ItcPlainCard from '../reco/ItcPlainCard';
@@ -417,16 +418,17 @@ const Table7Card: React.FC = () => {
   const h1 = g9.t7H[0];
   const cg186 = g9.t7H.find((h) => h.id === 'cg186');
 
-  const r42On = workings.r42.enabled;
+  // 7C / 7D of the working are read here; a final typed over them is typed on the Rule 42/43 tab only (§72).
+  const r42On = workings.r42.enabled || workings.r42.typedFinal;
+  const r43On = workings.r42.enabled || workings.r43.typedFinal;
+  const fromRule = (id: string) => (id === 'r42' && r42On) || (id === 'r43' && r43On);
   const rows: T7Row[] = [
     ...T7_ROWS.map((r): T7Row => {
       if (r.id === 'r42' && r42On) {
-        const v = G.r42?.final7C ?? null;
-        return { ...r, field: r.id, kind: 'fixed', v, f: v?.f, computed: v == null ? g9.t7.C : null };
+        return { ...r, field: r.id, kind: 'fixed', v: null, computed: g9.t7.C };
       }
-      if (r.id === 'r43' && r42On) {
-        const v = G.r42?.final7D ?? null;
-        return { ...r, field: r.id, kind: 'fixed', v, f: v?.f, computed: v == null ? g9.t7.D : null };
+      if (r.id === 'r43' && r43On) {
+        return { ...r, field: r.id, kind: 'fixed', v: null, computed: g9.t7.D };
       }
       const v = G.t7[r.id];
       return { ...r, field: r.id, kind: 'fixed', v, f: v?.f, computed: r.id === 's17_5' && v == null ? g9.t7EPortal : null };
@@ -471,59 +473,48 @@ const Table7Card: React.FC = () => {
               <SmallBadge variant="outline">Typed</SmallBadge>
             ))}
           {r.id === 'r42' && r42On &&
-            (r.v == null ? (
+            (
               <FigLink to={rule42Final7C}>
-                <SmallBadge title="Final for the year from ITC reco › Rule 42/43">Rule 42 working</SmallBadge>
+                <SmallBadge title="Final for the year from ITC reco › Rule 42/43">{workings.r42.t7CSource === 'override' ? 'Rule 42, typed over' : 'Rule 42 working'}</SmallBadge>
               </FigLink>
-            ) : (
-              <SmallBadge variant="outline">Typed over</SmallBadge>
-            ))}
-          {(r.id === 'r42' || r.id === 'r43') && !r42On && totalTax(workings.builderRev[r.id]) > 0.005 && (
+            )}
+          {(r.id === 'r42' || r.id === 'r43') && !fromRule(r.id) && totalTax(workings.builderRev[r.id]) > 0.005 && (
             <FigLink to={itcBuilderReversal}>
               <SmallBadge title="The approved Builder › ITC Reversal working posted in this FY adds to the figure typed here (position 42); see ITC reco › 7C/7D · Rule 42/43">
                 + builder {fmtMoney(totalTax(workings.builderRev[r.id]))}
               </SmallBadge>
             </FigLink>
           )}
-          {r.id === 'r43' && r42On &&
-            (r.v == null ? (
+          {r.id === 'r43' && r43On &&
+            (
               <FigLink to={rule43Year7D}>
-                <SmallBadge title="Σ Te of the periods from ITC reco › Rule 42/43">Rule 43 working</SmallBadge>
+                <SmallBadge title="Σ Te of the periods from ITC reco › Rule 42/43">{workings.r43.t7DSource === 'override' ? 'Rule 43, typed over' : 'Rule 43 working'}</SmallBadge>
               </FigLink>
-            ) : (
-              <SmallBadge variant="outline">Typed over</SmallBadge>
-            ))}
+            )}
         </span>
       ),
       onEdit: (r, e) => ({ ...r, label: limitDesc(e.text) }),
     },
-    ...overrideTaxCols<T7Row>({ editable: (r) => r.kind === 'fixed', locked: (r) => (r.id === 's17_5' || ((r.id === 'r42' || r.id === 'r43') && r42On)) && !canEditSource, computedHint: (r) =>
+    ...overrideTaxCols<T7Row>({ editable: (r) => r.kind === 'fixed' && !fromRule(r.id), locked: (r) => r.id === 's17_5' && !canEditSource, computedHint: (r) =>
         r.kind === 'h1' ? 'Suspended ITC reversed, from Duties & Taxes (I + L) — change it there'
           : r.kind === 'cg186' ? 'Reversal u/s 18(6), from Sales › Capital goods sold — change it there'
-          : r.id === 'r42' ? 'Final for the year from the Rule 42 working — typing over it needs the duty Type over source figures'
-            : r.id === 'r43' ? 'Σ Te from the Rule 43 working — typing over it needs the duty Type over source figures'
+          : r.id === 'r42' ? 'Final for the year, from 7C/7D · Rule 42/43 — override it there'
+            : r.id === 'r43' ? 'Final for the year, from 7C/7D · Rule 42/43 — override it there'
             : 'As-filed GSTR-3B 4B(1) less 7A2, 7C and 7D — type to override', order: FORM_ORDER, names: FORM_HEAD_NAME, group: FORM_GROUP }),
   ];
 
   const onRowsChange = (next: T7Row[]) =>
     update('gstr9', (d) => {
       const t7 = { ...d.t7 };
-      let r42Override: TaxIn | null | undefined;
-      let r43Override: TaxIn | null | undefined;
       next.forEach((r) => {
         const field = r.field;
         if (field === 'cg186') return;
         if (field === 'otherDesc') t7.otherDesc = r.label;
         else if (field === 's17_5') t7.s17_5 = withFormulas(r.v, r.f);
-        else if (field === 'r42' && r42On) r42Override = withFormulas(r.v, r.f);
-        else if (field === 'r43' && r42On) r43Override = withFormulas(r.v, r.f);
+        else if (fromRule(field)) return;
         else t7[field] = withFormulas(r.v ?? zIn(), r.f);
       });
-      if (r42Override === undefined && r43Override === undefined) return { ...d, t7 };
-      const r42 = { ...(d.r42 ?? emptyRule42()) };
-      if (r42Override !== undefined) r42.final7C = r42Override;
-      if (r43Override !== undefined) r42.final7D = r43Override;
-      return { ...d, t7, r42 };
+      return { ...d, t7 };
     });
 
   const reset7E = () => {
@@ -769,6 +760,7 @@ const ItcRecoStep: React.FC = () => {
         </TabsContent>
         <TabsContent value="rule42" className="mt-0">
           <div className="space-y-4">
+            <ReversalOverrideCard />
             {workings.ctx.partialItcBuilder && <BuilderCarpetCard />}
             {!workings.carpet && <Rule42Card />}
             <Rule43Card />

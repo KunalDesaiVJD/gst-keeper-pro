@@ -1,4 +1,4 @@
-// GSTR-9 Table 14 as the portal works it out (docs/GSTR9_9C_WORKINGS.md §72): node scripts/verify-gstr9-table14.mjs
+// GSTR-9 Table 14 as the portal works it out (docs/GSTR9_9C_WORKINGS.md §73): node scripts/verify-gstr9-table14.mjs
 import path from 'node:path';
 import { rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

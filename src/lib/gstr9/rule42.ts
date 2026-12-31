@@ -33,6 +33,7 @@
 import { FY_MONTHS } from './types';
 import { interestLine, resolveInterestTo, hasTax, type InterestLine } from './interest50';
 import { lateReversalInterest, shareOfYear } from './lateReversal';
+import { typedReversal } from './reversalOverride';
 import type { MonthKey, PortalTurnover, Rule42Doc, Rule42Month, Tax, TaxIn } from './types';
 
 // ─── Small arithmetic (local: engine.ts imports this module) ────────────────
@@ -185,6 +186,10 @@ export interface Rule42Result {
   annual: Rule42Annual;
   provisional: Tax;
   reversed: Tax;
+  /** The year's final reversal that counts: typed over (§72), else `annual.final`. */
+  final: Tax;
+  /** The final is typed over the computed one. */
+  typedFinal: boolean;
   /** final − provisional, per head (positive = reverse more, negative = take back). */
   trueUp: Tax;
   /** final − reversed in the GSTR-3Bs: what is still to settle. */
@@ -373,8 +378,11 @@ export function computeRule42(input: Rule42Input): Rule42Result {
 
   const provisional = round(add(...periods.map((p) => p.provisional)));
   const reversed = round(add(...periods.map((p) => p.reversed)));
-  const trueUp = round(sub(annual.final, provisional));
-  const net = round(sub(annual.final, reversed));
+  // POSITION (31 Dec 2026, §72): a final typed by the firm takes the computed final's place in everything below.
+  const typedOver = typedReversal(doc.over42);
+  const final = typedOver ?? annual.final;
+  const trueUp = round(sub(final, provisional));
+  const net = round(sub(final, reversed));
 
   // Posting and interest.
   const latestPeriod = latestTrueUpPeriod(fy);
@@ -387,7 +395,7 @@ export function computeRule42(input: Rule42Input): Rule42Result {
   // POSITION (31 Dec 2026, §70): the year's final replaces the periods' provisional figures (rule 42(2)). Where it is
   // lower, the difference is credit the client may keep (42(2)(b)), so a period counts as short only of its share of the
   // final; where it is higher, the excess is the true-up, with its own interest from 1 April (42(2)(a)).
-  const capped = map(provisional, (v, h) => (input.lateLegacy ? v : Math.min(v, annual.final[h])));
+  const capped = map(provisional, (v, h) => (input.lateLegacy ? v : Math.min(v, final[h])));
   const needs = shareOfYear(periods.map((p) => p.provisional), capped);
   const late = lateReversalInterest(periods.map((p, k) => ({
     key: p.key, label: p.label, period: p.period, dueMs: dueOf(p.period, quarterly), need: needs[k], reversed: p.reversed,
@@ -412,7 +420,7 @@ export function computeRule42(input: Rule42Input): Rule42Result {
     const names = notDue.length > 3 ? `${notDue.length} periods` : notDue.map((x) => `${x.p.label} (${x.p.period})`).join(', ');
     interestLines.push({
       ...interestLine({
-        key: 'not-due', label: `${names}: short in the period but not due for the year, the final is lower (rule 42(2)(b)): no interest`,
+        key: 'not-due', label: `${names}: short in the period but not due for the year, ${typedOver ? 'the final typed is lower' : 'the final is lower (rule 42(2)(b))'}: no interest`,
         base: round(add(...notDue.map((x) => x.v))), fromMs: dueOf(notDue[0].p.period, quarterly), fromNote: `${notDue[0].p.period} GSTR-3B due date`, to,
       }),
       days: 0, interest: T(),
@@ -447,10 +455,10 @@ export function computeRule42(input: Rule42Input): Rule42Result {
 
   if (annualRatio.src === 'books' && annualRatio.e <= 0.5 && periodsE > 0.5) {
     const where = periods.filter((p) => (p.e ?? 0) > 0.5).map((p) => p.label).join(', ');
-    warnings.push(`The GSTR-3Bs show exempt or nil rated supplies of ${periodsE.toFixed(2)} (${where}) but Sales has none for the year, so the final reversal is nil. If the supply is real, enter it on Sales, Part B; if the GSTR-3B is wrong, nothing is to be reversed.`);
+    warnings.push(`The GSTR-3Bs show exempt or nil rated supplies of ${periodsE.toFixed(2)} (${where}) but Sales has none for the year, so the ${typedOver ? 'computed ' : ''}final reversal is nil. If the supply is real, enter it on Sales, Part B; if the GSTR-3B is wrong, nothing is to be reversed.`);
   }
 
-  const override = doc.final7C ? tin(doc.final7C) : null;
+  const override = typedOver ?? (doc.final7C ? tin(doc.final7C) : null);
   const applies = annual.e > 0 && total(aT) > 0;
   return {
     enabled: !!doc.enabled,
@@ -459,6 +467,8 @@ export function computeRule42(input: Rule42Input): Rule42Result {
     annual,
     provisional,
     reversed,
+    final,
+    typedFinal: !!typedOver,
     trueUp,
     net,
     payable: pos(net),
