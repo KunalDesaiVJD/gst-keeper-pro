@@ -93,6 +93,16 @@ process.stdout.write(editMerge.stdout ?? '');
 process.stderr.write(editMerge.stderr ?? '');
 if (editMerge.status !== 0) { console.error('typecheck: FAILED — two people\'s changes to a monthly GST screen no longer merge (src/lib/editMerge.ts).'); process.exit(1); }
 
+// the Annual Return export carries every field of the working (docs/GSTR9_9C_WORKINGS.md §65)
+const annualExport = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-gstr9-export-complete.mjs')], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+if (annualExport.status !== 0) {
+  process.stdout.write(annualExport.stdout ?? '');
+  process.stderr.write(annualExport.stderr ?? '');
+  console.error('typecheck: FAILED — something on an Annual Return tab is on no exported paper; add it to src/lib/gstr9/export/ (docs/GSTR9_9C_WORKINGS.md §65).');
+  process.exit(1);
+}
+console.log('verify-gstr9-export-complete: OK');
+
 const phoneCov = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'verify-phone-coverage.mjs')], { cwd: ROOT, encoding: 'utf8' });
 process.stdout.write(phoneCov.stdout ?? '');
 process.stderr.write(phoneCov.stderr ?? '');

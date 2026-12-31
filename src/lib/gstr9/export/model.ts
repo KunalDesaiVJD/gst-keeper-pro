@@ -7,7 +7,17 @@
 import type { ItcCaseView } from '../itcCase';
 import type { ChangeLogEntry } from '../audit';
 import type { StepKey, Workings } from '../engine';
+import type { Tax } from '../types';
 import type { Drc03Filing, SetOff } from '../payables';
+import type { BridgeResult } from '../portalBridge';
+import type { CarriedEffect } from '../remarkEffects';
+import type { RcmCarried } from '../rcmPaid';
+import type { BuilderChainYear } from '../builderAdvances';
+import type { T15Result } from '../t15Portal';
+import type { PortalFiling } from '../filedStatus';
+import type { FilingException } from '../filingLock';
+import type { HelpMark } from '../help';
+import type { HelpItem } from '../helpCase';
 import { BRAND } from '../../firmBrand';
 import { displayName, stageOf } from '../signoffFlow';
 import type { AnnualReturnPeriod } from '../store';
@@ -49,12 +59,46 @@ export interface WorkingPapersInput {
   /** Sheets saved for the working — "Preparing" rather than "Not started" once there are any. */
   sheets?: number;
   /**
-   * Export only the papers of these steps (1–13), with the cover and index.
+   * Export only the papers of these steps (0–14), with the cover and index.
    * Left out or empty, every paper is exported, as before.
    */
   steps?: StepKey[];
   /** The ITC table and remark verdicts as the ITC reco step shows them (itcCase.ts, §51); staff papers only. */
   itcCase?: ItcCaseView & { by?: string | null; at?: string | null };
+  /** What the screens show from outside the working's own sheets; a part not given is said so on its paper. */
+  extras?: PaperExtras;
+}
+
+/**
+ * Read beside the working for the export (ExportMenu › loadPaperExtras): each part is what a screen of the workspace
+ * shows. undefined = not read (the paper says so); null = read, nothing there. No part calls the AI.
+ */
+export interface PaperExtras {
+  /** The Overview's step checklist. */
+  steps?: Array<{ key: StepKey; label: string; tone: string; detail: string }>;
+  /** Portal data › GSTR-9 vs GSTR-1 / 3B. */
+  bridge?: BridgeResult | null;
+  /** The previous FY's applied next-FY effects. */
+  carried?: CarriedEffect[];
+  /** The previous FY's RCM whose ITC waited for payment. */
+  rcmCarried?: RcmCarried[];
+  /** The as-filed returns held now, to say whether the figures used are the latest. */
+  onRecord?: Array<{ period: string; status: string | null; arn: string | null; filedDate: string | null; updatedAt: string | null }>;
+  builderChain?: BuilderChainYear[];
+  t15?: T15Result;
+  /** The portal's status of the filed returns. */
+  filings?: { g9: PortalFiling | null; g9c: PortalFiling | null } | null;
+  exception?: FilingException | null;
+  interestDate?: { interestTo: string | null; setByName: string | null; setAt: string | null } | null;
+  hsnRequired?: boolean;
+  /** Step 14: the points as the screen lists them, and those marked "not a mistake". */
+  help?: { items: HelpItem[]; aside: Array<{ item: HelpItem; mark: HelpMark }>; summary: string; by: string | null; at: string | null };
+  /** What was changed after the sign-off (HSN, reasons, set-offs). */
+  signedEdits?: string;
+  /** ITC reco: the figures worked out from several, with their parts (figureSources.ts). */
+  itcFigures?: Array<{ title: string; value: Tax; says: string; parts: Array<{ label: string; sign: 1 | -1; value: Tax }> }>;
+  /** The ITC table could not be read, so C2D is not in the file. */
+  itcCaseFailed?: boolean;
 }
 
 /**
@@ -62,19 +106,21 @@ export interface WorkingPapersInput {
  * can be exported on its own. The cover (A1) and the index (A2) always go too.
  */
 export const STEP_PAPERS: Partial<Record<StepKey, string[]>> = {
-  portal: ['B6'],
-  sales: ['B1', 'C6', 'D2A'],
-  purchases: ['B2'],
-  duties: ['B3', 'B4'],
-  rcm: ['B5'],
-  outward: ['C1'],
-  itc: ['C2', 'C2D', 'C2A', 'C2C', 'C3'],
-  annexures: ['C4'],
-  gstr9: ['D1'],
-  gstr9c: ['D2', 'D2A'],
-  notice: ['D3'],
-  review: ['A3', 'C5', 'F1'],
-  payables: ['E1'],
+  overview: ['A3', 'A4', 'C5'],
+  portal: ['B6', 'B7', 'C5', 'F2'],
+  sales: ['B1', 'C6', 'D2A', 'C5', 'F2'],
+  purchases: ['B2', 'C5', 'F2'],
+  duties: ['B3', 'B4', 'C5', 'F2'],
+  rcm: ['B5', 'C5', 'F2'],
+  outward: ['C1', 'C1A', 'C5', 'F2'],
+  itc: ['C2', 'C2D', 'C2A', 'C2C', 'C3', 'C5', 'F2'],
+  annexures: ['C4', 'C6', 'C5', 'F2'],
+  gstr9: ['D1', 'D1A', 'C2B', 'C5', 'F2'],
+  gstr9c: ['D2', 'D2B', 'D2A', 'C5', 'F2'],
+  notice: ['D3', 'C5', 'F2'],
+  review: ['A3', 'A4', 'C5', 'F1'],
+  payables: ['E1', 'C2B', 'C5'],
+  help: ['A5'],
 };
 
 /** The refs kept for a step selection, or null for every paper. */
@@ -90,12 +136,12 @@ export const stepFileKind = (kind: string, steps: StepKey[] | undefined): string
   if (!steps?.length) return kind;
   if (steps.length > 1) return `${kind}_${steps.length}Steps`;
   const k = steps[0];
-  const n = STEP_ORDER.indexOf(k) + 1;
+  const n = STEP_ORDER.indexOf(k);
   return `${kind}_Step${String(n).padStart(2, '0')}_${k}`;
 };
 
-/** Steps 1–13 in the workspace's order (STEP_META of the Annual Return page). */
-const STEP_ORDER: StepKey[] = ['portal', 'sales', 'purchases', 'duties', 'rcm', 'outward', 'itc', 'annexures', 'gstr9', 'gstr9c', 'notice', 'review', 'payables'];
+/** Steps 0–14 in the workspace's order (STEP_META of the Annual Return page). */
+const STEP_ORDER: StepKey[] = ['overview', 'portal', 'sales', 'purchases', 'duties', 'rcm', 'outward', 'itc', 'annexures', 'gstr9', 'gstr9c', 'notice', 'review', 'payables', 'help'];
 
 // ---------------------------------------------------------------------------
 // Cells, rows, blocks
@@ -228,6 +274,8 @@ export interface WorkingPaper {
   blocks: WpBlock[];
   /** Open differences shown on this paper (null = none are shown here). */
   openDiffs: number | null;
+  /** Nothing to list: left out of a one-step file. */
+  empty?: boolean;
   /** Excel: label columns frozen with the panes (counted from column B). */
   freezeCols?: number;
 }

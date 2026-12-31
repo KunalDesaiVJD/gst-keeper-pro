@@ -92,7 +92,7 @@ is('5 its difference check does not name 9C', /9C/.test(sc.auto[0].label), false
   const M = await load('src/lib/gstr9/export/model.ts');
   const build = (w) => P.buildWorkingPapers({ docs: d, workings: w, meta: { clientName: 'TEST', gstin: ctx.gstin, financialYear: '2025-26', status: '' }, period: null, setOffs: [], drc03s: [], changeLog: [], audience: 'staff', sheets: {}, printedAt: new Date(0) });
   const refs = (s) => s.papers.map((p) => p.ref);
-  const drop = ['C3', 'D2', 'D2A'];
+  const drop = ['C3', 'D2', 'D2B', 'D2A'];
   const s1 = build(on);
   const s0 = build(off);
   is('6 on: C3 and D2 are there', ['C3', 'D2'].every((r) => refs(s1).includes(r)), true);

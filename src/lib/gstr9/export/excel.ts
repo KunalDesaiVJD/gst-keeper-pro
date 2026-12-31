@@ -56,6 +56,8 @@ export const NUM_FMT = '#,##0.00_);(#,##0.00);"–"_)';
 export const RATE_FMT = '0.00"%"';
 const INT_FMT = 'General';
 
+/** A wrapped note's widest line, in Excel characters. */
+const NOTE_WIDTH = 170;
 const FIRST_COL = 2; // column B — column A is a narrow margin, as on the firm's sheets
 const HEADER_ROWS = 8;
 const LINE_PT = 11.5;
@@ -399,7 +401,16 @@ function renderSheet(wb: Workbook, paper: WorkingPaper, set: PaperSet, book: Boo
       const c = ws.getCell(s.row, FIRST_COL);
       c.value = b.text;
       c.font = font({ italic: true, size: 8.5, color: { argb: GREY } });
-      setHeight(s, s.row, 12);
+      // One line runs over the empty cells beside it; a longer note is merged over the paper's width and wrapped.
+      let span = 0;
+      let width = 0;
+      while (span < paper.widths.length && width < NOTE_WIDTH) { width += paper.widths[span]; span += 1; }
+      const lines = Math.ceil(b.text.length / Math.max(width * 1.05, 20));
+      if (lines > 1) {
+        ws.mergeCells(s.row, FIRST_COL, s.row, FIRST_COL + span - 1);
+        c.alignment = { wrapText: true, vertical: 'top' };
+      }
+      setHeight(s, s.row, 12 * lines);
       s.row += 1;
       return;
     }

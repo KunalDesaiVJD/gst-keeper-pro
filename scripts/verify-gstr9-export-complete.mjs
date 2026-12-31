@@ -1,0 +1,204 @@
+#!/usr/bin/env node
+// Standing rule (the firm, 31 Dec 2026): whatever changes in Annual Return (GSTR-9 / 9C), in any tab, the export changes with it
+// in the same piece of work (docs/GSTR9_9C_WORKINGS.md §65). A fictitious working with a figure or words of its own in EVERY
+// field of every sheet is exported, and each must be found on a paper: a field added to a step and not to the papers fails here.
+// Runs in npm run typecheck. `--out <dir>` also writes the sample Excel and PDF.
+//
+//   node scripts/verify-gstr9-export-complete.mjs [--out dir]
+import { buildSync } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const outAt = process.argv.indexOf('--out');
+const outDir = outAt > 0 ? process.argv[outAt + 1] : null;
+const src = (f) => path.join(root, 'src/lib/gstr9', f);
+const tmp = path.join(root, 'node_modules', '.cache', `gstr9-export-${process.pid}.mjs`);
+mkdirSync(path.dirname(tmp), { recursive: true });
+buildSync({
+  stdin: {
+    contents: [
+      `export * as E from ${JSON.stringify(src('engine.ts'))};`, `export * as D from ${JSON.stringify(src('defaults.ts'))};`, `export * as P from ${JSON.stringify(src('export/papers.ts'))};`,
+      `export * as M from ${JSON.stringify(src('export/model.ts'))};`, `export * as B from ${JSON.stringify(src('portalBridge.ts'))};`, `export * as H from ${JSON.stringify(src('help.ts'))};`,
+      `export * as HC from ${JSON.stringify(src('helpCase.ts'))};`, `export * as I from ${JSON.stringify(src('itcCase.ts'))};`, `export * as SC from ${JSON.stringify(src('selfCheck.ts'))};`,
+      `export * as F from ${JSON.stringify(path.join(root, 'src/components/gstr9/reco/figureSources.ts'))};`, `export * as ST from ${JSON.stringify(path.join(root, 'src/components/gstr9/overview/steps.ts'))};`,
+      ...(outDir ? [`export { buildWorkbook } from ${JSON.stringify(src('exportWorkbook.ts'))};`, `export { buildWorkingPapersPdf } from ${JSON.stringify(src('exportPdf.ts'))};`] : []),
+    ].join('\n'),
+    resolveDir: root, loader: 'ts',
+  },
+  bundle: true, format: 'esm', platform: 'node', outfile: tmp, logLevel: 'error', packages: 'external',
+  alias: { '@': path.join(root, 'src'), ...(outDir ? { jspdf: path.join(root, 'node_modules/jspdf/dist/jspdf.es.min.js') } : {}) }, define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"http://localhost","VITE_SUPABASE_PUBLISHABLE_KEY":"x"}' },
+});
+const X = await import(tmp).finally(() => rmSync(tmp, { force: true }));
+
+let failed = 0;
+const is = (label, got, want) => {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (!ok) failed += 1;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${ok ? '' : `: ${JSON.stringify(got)?.slice(0, 9000)} (want ${JSON.stringify(want)?.slice(0, 300)})`}`);
+};
+
+// ─── The sample: a row of every kind, then a figure of its own in every number and words of its own in every text ───
+const AT = '2026-12-01T10:00:00Z';
+const V = () => ({ t: 0, i: 0, c: 0, s: 0, x: 0 });
+const T = () => ({ i: 0, c: 0, s: 0, x: 0 });
+const d = X.D.emptyDocs();
+const M = Object.keys(d.portal.months);
+const rate = { supplyType: 'intra', rate: 18, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0 };
+d.sales.partA = [{ id: 'a1', ledger: '', category: 'b2b', ...rate }, { id: 'a2', ledger: '', category: 'b2c', ...rate }];
+d.sales.partB = [{ id: 'b1', ledger: '', nature: 'exempt', amount: 0, r42: null, r42Value: 0 }, { id: 'b2', ledger: '', nature: 'non_gst', amount: 0 }];
+d.sales.auditReportTotal = 0;
+d.purchases.rows = ['purchase', 'expense', 'capital_goods'].map((section, i) => ({ id: `p${i}`, section, ledger: '', head: i ? null : 'purchases', ...rate }));
+d.duties_output.months.apr.rateWise = { sales: [{ id: 'rw1', ...rate }] };
+d.duties_output.adjustments = [{ id: 'ad1', month: 'apr', reason: '', i: 0, c: 0, s: 0, x: 0 }];
+d.duties_input.adjustments = [{ id: 'ad2', month: 'apr', reason: '', i: 0, c: 0, s: 0, x: 0 }];
+d.rcm.categories = [{ id: 'r1', name: '', rate: 5, supplyType: 'intra', itcTable: '6D', months: Object.fromEntries(M.map((m) => [m, { taxable: 0, i: 0, c: 0, s: 0, x: 0 }])) }];
+M.forEach((m) => { d.portal.months[m].turnover = { taxable: 0, zero: 0, nilExempt: 0, nonGst: 0 }; d.portal.months[m].itc4dReclaim = T(); d.portal.monthMeta[m] = { source: 'extension', fetchedAt: AT, arn: `ARN-${m}`, filedDate: '2026-05-20', status: 'Filed' }; });
+d.portal.gstr9Meta = { source: 'extension', fetchedAt: AT, arn: null, filedDate: null, status: null };
+const g = d.gstr9;
+Object.assign(g, { t6A1: T(), t6G: T(), t8C: T(), t8G: T(), t12: T() });
+g.t7.s17_5 = T();
+g.t7.otherExtra = [{ id: 'x1', description: '', i: 0, c: 0, s: 0, x: 0 }];
+g.t9Payable = { igst: 0, cgst: 0, sgst: 0, cess: 0 };
+g.r42 = { ...g.r42, enabled: true, note: '', final7C: null };
+g.g1a = { t4: Object.fromEntries(['b2c', 'b2b', 'exp', 'sez', 'deemed', 'at', 'cr_nt', 'dr_nt'].map((k) => [k, V()])), t5: { zero_rtd: 0, sez: 0, exmt: 0, nil: 0, non_gst: 0, cr_nt: 0 }, note: '' };
+g.prevFy = { t4: { b2c: V(), b2b: V() }, t5: { exmt: 0 }, note: '' };
+g.addl = { t4: { b2c: V(), b2b: V() }, note: '' };
+g.t17 = [{ id: 'h1', hsn: '997212', description: '', uqc: 'NA', qty: 0, concessional: false, ...rate, portal: { hsn: '997212', description: 'x', uqc: 'NA', qty: 0, concessional: false, ...rate } }];
+g.t18 = [{ id: 'h2', hsn: '998311', description: '', uqc: 'NA', qty: 0, concessional: false, ...rate }];
+g.writeOffs = { rows: [{ id: 'w1', ledger: '', source: 'typed', amount: 0, kind: 'creditor_written_back', treatment: 'drc03', rate: 18, inter: false, taxIncl: true, itc: T(), availedOn: null, settledOn: null, interest: T(), remark: '' }] };
+d.annexures.a3RcmToPay = T(); d.annexures.a3ExcessItc = T();
+d.annexures.a3Other = [{ id: 'o1', description: '', i: 0, c: 0, s: 0, x: 0 }];
+const c9 = d.gstr9c;
+Object.assign(c9, { t5A: 0, t5OCg: 0, t12A: T(), t12B: T(), t12C: T(), t7: { B: 0, C: 0, D: 0, D1: 0 } });
+c9.builderAdv = { openingAdvance: 0, openingUnbilled: 0, receivedBefore: 0, salesBefore: 0, closingAdvance: 0, revenue: 0, closingUnbilled: 0, adjustments: [{ id: 'j1', row: 'J', label: '', amount: 0, reason: '' }, { id: 'j2', row: 'O', label: '', amount: 0, reason: '' }], tieOut: null };
+Object.keys(c9.t9).forEach((k) => { c9.t9[k] = { t: 0, c: 0, s: 0, i: 0, x: 0 }; });
+Object.keys(d.notice).forEach((k) => { d.notice[k] = T(); });
+X.SC.SELF_CHECK_QUESTIONS.forEach((q) => { d.selfcheck.answers[q.key] = { answer: 'no', note: '', by: 'Preparer A', at: AT }; });
+
+// Not figures of a working, or read through another figure (each with why). A new field is never added here to pass.
+const SKIP = [
+  [/\.(rate|id|hsn|uqc)$/, 'rates and codes are checked by the rows they stand on'], [/^settings\./, 'the tolerance is printed in words on C5'],
+  [/^portal\.monthMeta|^portal\.gstr9Meta/, 'pull stamps, checked below'], [/^gstr9c\.certification\./, 'not asked on any screen'], [/^gstr9c\.t5\.(A|Q)$/, 'typed elsewhere'],
+  [/^gstr9c\.t(11|16)\./, 'before 24 Dec 2026 only: filled from Payables, t11Over / t16Over when typed over (§30)'],
+  [/^selfcheck\.answers\..*\.(by|at|answer)$/, 'words'], [/\.portal\.description$/, 'the portal’s own copy'], [/^gstr9\.r42\.months\./, 'checked by the periods of C2A'],
+  [/^annexures\.a3AlreadyPaid\./, 'not on any screen: replaced by the set-offs of Payables'], [/^gstr9\.t8G\.[cs]$/, 'IGST and cess only (IGST paid on import)'], [/^gstr9c\.partV\.[HIJKMNO]\.t$/, 'amounts of tax only'],
+  [/^gstr9c\.t5\.[BCHIJO]$/, 'the builder’s roll-forward gives them; checked in the second working below'],
+  [/^gstr9\.t7\.(r42|r43)\./, 'replaced by the Rule 42 / 43 working when it is on'],
+];
+const skipped = (p) => SKIP.some(([re]) => re.test(p));
+let n = 0;
+const marks = [];
+const fill = (o, at) => {
+  Object.entries(o).forEach(([k, v]) => {
+    const p = `${at}.${k}`;
+    if (v && typeof v === 'object') { fill(v, p); return; }
+    if (skipped(p)) return;
+    // Odd steps, so that no two sums of a few of them fall on a third.
+    if (v === 0) { n += 1; o[k] = Math.round((1000 + n * 17.13) * 100) / 100; marks.push([p, o[k]]); }
+    else if (v === '') { n += 1; o[k] = `Words ${n} of ${k}`; marks.push([p, o[k]]); }
+  });
+};
+Object.keys(d).filter((k) => k !== 'justifications').forEach((k) => fill(d[k], k));
+d.sales.partA[0].f = { taxable: '500+617.13' };
+d.gstr9.f = { 't13.i': '900+100' };
+d.portal.system = { 'gstr9.t8A.i': 4321.09 };
+
+const ctx = { clientName: 'SAMPLE TRADERS (FICTITIOUS)', gstin: '24AAAAA0000A1Z5', financialYear: '2025-26', noItcBuilder: false, no9c: false };
+const first = X.E.computeWorkings(d, ctx);
+first.diffs.forEach((x, i) => { d.justifications.lines[x.key] = { text: `Reason ${i} given by a person`, diffAt: x.diff, by: 'Preparer A', at: AT, ...(i % 3 === 0 ? { text: `Reason ${i} worded by the app`, ready: true } : {}) }; });
+const w = X.E.computeWorkings(d, ctx);
+const itcCase = X.I.buildItcCase({ docs: d, workings: w, setOffs: [], next3b: [], leadDocs: [], financialYear: '2025-26' });
+const found = X.HC.helpItems(d, X.H.buildHelp({ docs: d, workings: w, portalHsn: null, hsnRequired: true }), null, false);
+const st = X.ST.stepStatuses(d, w, null);
+const extras = {
+  steps: X.ST.STEP_META.map((s) => ({ key: s.key, label: st[s.key].label, tone: st[s.key].tone, detail: st[s.key].detail ?? '' })),
+  bridge: X.B.buildPortalBridge({ financialYear: '2025-26', calc: d.portal.gstr9, calcAt: AT, g1: [], g1a: [], g1Next: [], months: d.portal.months }),
+  carried: [{ lineKey: 'k', lineLabel: 'Last year line', remark: 'Last year remark', kind: 't10', amount: { t: 11.11, i: 0, c: 1, s: 1, x: 0 }, effect: 'Carried effect words', family: 'outward' }],
+  rcmCarried: [], onRecord: [{ period: '04/2025', status: 'Filed', arn: 'AA2404250000001', filedDate: '2025-05-20', updatedAt: AT }], builderChain: [{ fy: '2024-25', doc: { ...c9.builderAdv }, closed: true, closedHow: 'closed', closedBy: 'Reviewer C', closedAt: AT, closeReason: 'Chain words' }],
+  t15: { figures: Object.fromEntries(['refundClaimed', 'refundSanctioned', 'refundRejected', 'refundPending', 'demandTotal', 'demandPaid', 'demandPending'].map((k) => [k, { i: 1, c: 1, s: 1, x: 0, interest: 0, penalty: 0, lateFee: 0, others: 0 }])), refunds: [], demands: [], warnings: ['T15 warning words'] },
+  filings: { g9: { state: 'not_filed', arn: null, filedOn: null, pulledAt: AT, triedAt: AT, note: null, source: 'status pull' }, g9c: null }, exception: null, interestDate: { interestTo: '2026-12-31', setByName: 'Reviewer C', setAt: AT }, hsnRequired: true,
+  help: { items: found.slice(1), aside: found.slice(0, 1).map((item) => ({ item, mark: { sig: item.sig, reason: 'Aside words', by: 'Preparer A', at: AT } })), summary: 'Assistant summary words', by: 'Preparer A', at: AT },
+  itcFigures: [...X.F.itcFigures({ docs: d, workings: w, itcCase }).values()].flatMap((f) => (f.calc ? [{ title: f.title, value: f.value, says: f.calc.says, parts: f.calc.parts }] : [])),
+};
+const input = (over = {}) => ({ docs: d, workings: w, meta: { clientName: ctx.clientName, gstin: ctx.gstin, financialYear: '2025-26', status: 'Draft (sample)' }, period: null, setOffs: [], drc03s: [], changeLog: [], audience: 'staff', sheets: {}, printedAt: new Date(0), extras, ...over });
+const build = (over) => X.P.buildWorkingPapers(input(over)).papers;
+const cellsOf = (paper) => {
+  const nums = []; const texts = [];
+  paper.blocks.forEach((b) => {
+    if (b.type !== 'table') { if (b.text) texts.push(b.text); return; }
+    [...b.head, ...b.rows.map((r) => r.cells)].flat().forEach((c) => {
+      const v = c && typeof c === 'object' ? c.v : c;
+      if (typeof v === 'number') nums.push(v); else if (v) texts.push(String(v));
+      if (c && typeof c === 'object' && c.note) texts.push(c.note);
+    });
+  });
+  return { nums, text: texts.join('\n') };
+};
+const seen = (papers) => { const a = papers.map(cellsOf); return { nums: new Set(a.flatMap((x) => x.nums).map((v) => Math.abs(v).toFixed(2))), text: a.map((x) => x.text).join('\n') }; };
+
+// 1. Every field typed on any step is on a paper.
+const papers = build();
+const all = seen(papers);
+const money = (v) => new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+const missing = marks.filter(([, v]) => (typeof v === 'number' ? !all.nums.has(v.toFixed(2)) && !all.text.includes(money(v)) : !all.text.includes(v))).map(([p]) => p);
+is(`1 every one of ${marks.length} fields typed is on a paper`, missing, []);
+
+{
+  // The same with no builder roll-forward and Rule 42 / 43 off: the cells those two replace.
+  const e = structuredClone(d);
+  e.gstr9c.builderAdv = null;
+  e.gstr9.r42.enabled = false;
+  const own = [];
+  ['B', 'C', 'H', 'I', 'J', 'O'].forEach((k) => own.push([`gstr9c.t5.${k}`, e.gstr9c.t5[k]]));
+  ['r42', 'r43'].forEach((k) => ['i', 'c', 's', 'x'].forEach((h) => { n += 1; e.gstr9.t7[k][h] = 1000 + n * 17.13; own.push([`gstr9.t7.${k}.${h}`, e.gstr9.t7[k][h]]); }));
+  const o = seen(build({ docs: e, workings: X.E.computeWorkings(e, ctx) }));
+  is('1 and those the roll-forward and Rule 42 / 43 replace', own.filter(([, v]) => !o.nums.has(v.toFixed(2))).map(([p]) => p), []);
+}
+
+// 2. Every reason, and which are not a person's words.
+is('2 every difference line is on C5', w.diffs.filter((x) => !cellsOf(papers.find((p) => p.ref === 'C5')).text.includes(x.label)).map((x) => x.key), []);
+const said = (x) => all.text.includes(d.justifications.lines[x.key].text);
+is('2 every reason a person gave is on a paper', w.diffs.filter((x) => !d.justifications.lines[x.key].ready && !said(x)).map((x) => x.key), []);
+is('2 a ready wording is always marked', all.text.split('\n').filter((l) => /worded by the app/.test(l) && !/Ready wording/.test(l)).map((l) => l.slice(0, 300)), []);
+const form9c = cellsOf(papers.find((p) => p.ref === 'D2')).text;
+is('2 no ready wording is printed on GSTR-9C', w.diffs.filter((x) => d.justifications.lines[x.key].ready && form9c.includes(d.justifications.lines[x.key].text)).map((x) => x.key), []);
+
+// 3. What the screens show from outside the working.
+is('3 bridge, Help, carried effects, filing and Table 15 are printed', ['Carried effect words', 'Aside words', 'Assistant summary words', 'Chain words', 'T15 warning words', 'AA2404250000001', '=500+617.13'].filter((t) => !all.text.includes(t)), []);
+is('3 the assistant’s summary is marked as AI', /AI WORDING, NOT A PERSON/.test(cellsOf(papers.find((p) => p.ref === 'A5')).text), true);
+is('3 a portal figure typed over shows both', all.nums.has('4321.09'), true);
+const bare = seen(build({ extras: undefined })).text;
+is('3 a part not read is said so', ['Help was not read', 'not read for this file'].filter((t) => !bare.includes(t)), []);
+
+// 4. One tab at a time: every step has its papers, and together they are the whole file.
+const refs = papers.map((p) => p.ref);
+const STEPS = X.ST.STEP_META.map((s) => s.key);
+is('4 every step can be exported', STEPS.filter((k) => !X.M.STEP_PAPERS[k]), []);
+is('4 every paper belongs to a step', refs.filter((r) => !['A1', 'A2'].includes(r) && !STEPS.some((k) => X.M.STEP_PAPERS[k].includes(r))), []);
+is('4 a reference is used once', refs.length, new Set(refs).size);
+const dead = (ps) => { const sheets = new Set(ps.map((p) => p.sheet)); const bad = new Set(); JSON.stringify(ps, (k, v) => { if (k === 'link' && v?.sheet && !sheets.has(v.sheet)) bad.add(v.sheet); return v; }); return [...bad]; };
+is('4 no link to a sheet that is not there', [dead(papers)].flat(), []);
+is('4 a tab’s file carries its own difference lines', STEPS.filter((k) => w.diffs.some((x) => x.step === k) && !['overview', 'review'].includes(k)).filter((k) => {
+  const c5 = build({ steps: [k] }).find((p) => p.ref === 'C5'); const t = c5 ? cellsOf(c5).text : '';
+  return w.diffs.some((x) => x.step === k && !t.includes(x.label));
+}), []);
+
+// 5. A client login; a client with no GSTR-9C.
+const client = build({ audience: 'client' });
+is('5 a client gets no Help and no AI table', client.filter((p) => ['A5', 'C2D'].includes(p.ref)).map((p) => p.ref), []);
+is('5 nor who closed a year', seen(client).text.includes('Reviewer C'), false);
+const off = X.P.buildWorkingPapers(input({ workings: X.E.computeWorkings(d, { ...ctx, no9c: true }) })).papers.map((p) => p.ref);
+is('5 no GSTR-9C: only its papers go', refs.filter((r) => !off.includes(r)), ['C3', 'D2', 'D2B', 'D2A']);
+
+if (outDir) {
+  mkdirSync(outDir, { recursive: true });
+  const x = await X.buildWorkbook(input());
+  writeFileSync(path.join(outDir, x.name), Buffer.from(x.buffer));
+  const f = X.buildWorkingPapersPdf(input());
+  writeFileSync(path.join(outDir, f.name), Buffer.from(f.doc.output('arraybuffer')));
+  console.log('written', x.name, f.name);
+}
+console.log(failed ? `\n${failed} FAILED` : '\nAll passed');
+process.exit(failed ? 1 : 0);
