@@ -1,4 +1,5 @@
 import { BridgeHints } from '../portal/BridgeHints';
+import RowNotices from '../notices/RowNotices';
 import React from 'react';
 import { Badge } from '@/components/gstr9/badge';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -83,6 +84,7 @@ const RcmStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="rcm" />
+      <RowNotices step="rcm" />
       <BridgeHints tab="rcm" />
       <RcmPaidBanners />
       <RcmSummary />

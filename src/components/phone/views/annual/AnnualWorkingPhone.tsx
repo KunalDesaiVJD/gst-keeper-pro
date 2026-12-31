@@ -45,6 +45,7 @@ import { heldByEffect, isSolved } from '@/lib/gstr9/solvedReasons';
 import { displayName, nextSentence, stageSentence, STAGE_META } from '@/lib/gstr9/signoffFlow';
 import type { BvpDisposition, BvpSplitPart, Tax, ValTax } from '@/lib/gstr9/types';
 import { zeroRateRows, ZERO_RATE_WHY } from '@/lib/gstr9/zeroRate';
+import { misnamedNonGst, MISNAMED_WHY, rowMessages } from '@/lib/gstr9/rightRows';
 import { AnnualHelpPhone } from './AnnualHelpPhone';
 import { AnnualReversalPhone } from './AnnualReversalPhone';
 import { useHelp } from '@/components/gstr9/help/HelpProvider';
@@ -408,6 +409,8 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
   const meta = STEP_META.find((m) => m.key === step) ?? STEP_META[0];
   const st = stepStatuses(docs, w, period)[step];
   const zero = zeroRateRows(docs.sales);
+  const misnamed = misnamedNonGst(docs.sales);
+  const rowSays = rowMessages(w.itc.rows).filter((m) => m.step === step);
   const lines = w.diffs.filter((d) => d.step === step && (d.requiresReason || d.shared?.closes || d.open || d.mustTie || isYearTotalLine(d.key) || (d.optional && !isSolved(d, w.tolerance))));
   const [pick, setPick] = useState<DiffLine | null>(null);
   return (
@@ -421,6 +424,19 @@ const StepView: React.FC<{ step: StepKey; onGo: (v: View, extra?: Record<string,
           { label: w.rcm.itcBasis === 'portal' ? 'ITC taken this FY, as per portal' : 'ITC taken this FY', value: inr(sumTax(w.rcm.eligible)) },
           ...(sumTax(w.rcm.unpaidItc) > 0.004 ? [{ label: 'Unpaid: ITC next FY, if paid in its GSTR-3B', value: inr(sumTax(w.rcm.unpaidItc)) }] : []),
         ]} />
+      ) : null}
+      {step === 'sales' && misnamed.length ? (
+        <>
+          <ListGroup label={`Export or SEZ under Non-GST · ${misnamed.length}`}>
+            {misnamed.map((r) => <ListRow key={r.id} title={r.ledger} sub="Belongs in Table 5A or 5B" trailing={inr(r.amount)} />)}
+          </ListGroup>
+          <p className="px-1 text-[13px] text-muted-foreground">{MISNAMED_WHY}</p>
+        </>
+      ) : null}
+      {rowSays.length ? (
+        <ListGroup label={`Rows of GSTR-9 · ${rowSays.length}`}>
+          {rowSays.map((m) => <ListRow key={m.id} title={m.short} sub={m.text} />)}
+        </ListGroup>
       ) : null}
       {step === 'sales' && zero.length ? (
         <>

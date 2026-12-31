@@ -1,3 +1,4 @@
+import NatureBanner from '../sales/NatureBanner';
 import React from 'react';
 import { AlertTriangle, ClipboardPaste } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
@@ -116,6 +117,7 @@ const SalesStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="sales" />
+      <NatureBanner />
 
       {empty ? <EmptyExplainer /> : <SalesKpis />}
 

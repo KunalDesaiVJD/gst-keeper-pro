@@ -238,8 +238,9 @@ const WorkingCard: React.FC<{ onHide: () => void }> = ({ onHide }) => {
 
     { key: 'h7', heading: true, code: '7', label: 'ITC reversed (GSTR-9 Table 7)' },
     { key: 'rev', code: '7H1', label: 'Suspended ITC reversed (Duties & Taxes)', value: I.reversal7H1, link: (h) => (h === 't' ? undefined : dutiesSuspended('rev', h)) },
+    ...(maxAbs(I.rows.rule37) > 0.004 ? [{ key: 'rev180', code: '7A', label: 'Reversed, supplier unpaid for 180 days (Duties & Taxes)', value: I.rows.rule37, link: (h: MatrixHead) => (h === 't' ? undefined : dutiesSuspended('rev180', h)) }] : []),
     { key: 's175', code: '7E', label: 'Blocked ITC, section 17(5)', value: I.s17_5, note: s175Src, link: (h) => itcT7('s17_5', h) },
-    { key: 'otherRev', code: '7A–7H', label: 'Other reversals (Table 7 entries)', value: I.otherReversals, link: () => itcTable7Tab },
+    { key: 'otherRev', code: '7A–7H', label: 'Other reversals (Table 7 entries)', value: subT(I.otherReversals, I.rows.rule37), link: () => itcTable7Tab },
     ...(totalTax(workings.cg.reversal) > 0.005
       ? [{ key: 'cg186', code: '7H', indent: true, label: <span className="text-muted-foreground">of which: reversal u/s 18(6), capital goods sold (Annexure-5)</span>, value: workings.cg.reversal, link: () => salesCgSold }]
       : []),
@@ -460,6 +461,11 @@ const Table7Card: React.FC = () => {
               <SmallBadge>From Duties &amp; Taxes</SmallBadge>
             </FigLink>
           )}
+          {r.id === 'r37' && maxAbs(workings.itc.rows.rule37) > 0.004 && (
+            <FigLink to={rowOnly(dutiesSuspended('rev180', 'c'))}>
+              <SmallBadge title="Reversed, supplier unpaid for 180 days, from Duties & Taxes. It adds to the figure typed here.">+ Duties &amp; Taxes {fmtMoney(totalTax(workings.itc.rows.rule37))}</SmallBadge>
+            </FigLink>
+          )}
           {r.kind === 'cg186' && (
             <FigLink to={salesCgSold}>
               <SmallBadge title="s.18(6) shortfall on capital goods sold — change it on Sales › Capital goods sold">Capital goods sold</SmallBadge>
@@ -566,7 +572,9 @@ const Table7Card: React.FC = () => {
       }
     >
       <Note tone="position">
-        Suspended-ITC reversals (including the 180-day reversals) are reported as 7H1 “other reversal” rather than 7A (Rule 37), as the sheet does. Put a reversal in 7A only if it is not already in the Duties &amp; Taxes suspended columns, or it will be counted twice.
+        {workings.itc.rows.on
+          ? <>The 180-day column of Duties &amp; Taxes goes to 7A by itself, the other suspended ITC to 7H1.</>
+          : <>Locked before 31 Dec 2026: the 180-day reversals stay in 7H1 as reviewed.</>} Type a reversal in 7A only if it is not already in the Duties &amp; Taxes suspended columns, or it will be counted twice.
       </Note>
       <SheetGrid<T7Row> label="GSTR-9 Table 7A to 7H1" rows={rows} columns={columns} getRowId={(r) => r.id} readOnly={readOnly} onRowsChange={onRowsChange} />
       <div className="space-y-1.5">

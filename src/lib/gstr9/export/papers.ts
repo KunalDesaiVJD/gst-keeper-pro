@@ -1388,8 +1388,9 @@ function gstr9Input(c: Ctx): WorkingPaper {
   if (w.bu && nz(w.bu.earlier4A5)) vrow('data', '   incl. earlier years ITC reversed on BU inside 4(A)(5), put back through 6A1 as a minus (B4)', null, w.bu.earlier4A5);
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 6(O) OF GSTR 9)', I.total, I.total).at('C2.total');
   vrow('data', 'ITC REVERSAL (7H1 - SUSPENDED ITC REVERSED)', null, I.reversal7H1, nz(I.insideAOut) ? muted('Less the reversals the GSTR-3B had already left out of Table 4A') : '').at('C2.reversal7H1');
+  if (nz(I.rows.rule37)) vrow('data', 'ITC REVERSAL, SUPPLIER UNPAID FOR 180 DAYS (7A - RULE 37)', null, I.rows.rule37);
   vrow('data', 'AS PER SECTION 17(5) (7E)', null, I.s17_5).at('C2.s17_5');
-  vrow('data', 'OTHER REVERSALS (7A-7D, 7F, 7G, OTHER 7H)', null, I.otherReversals);
+  vrow('data', 'OTHER REVERSALS (7A-7D, 7F, 7G, OTHER 7H)', null, subT(I.otherReversals, I.rows.rule37));
   if (nz(w.cg.reversal)) vrow('data', '   of which: reversal u/s 18(6), capital goods sold (C6 Annexure-5)', null, w.cg.reversal);
   vrow('total', 'TOTAL (SHOULD BE MATCHED WITH 7(J) OF GSTR 9)', null, I.total7J).at('C2.total7J');
   if (nz(I.cgNotInBooks) || nz(I.prevFyInBooks) || nz(I.carpetInBooks) || nz(I.buInBooks)) {
@@ -1894,7 +1895,7 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
           case 'C_ip': case 'C_cg': case 'C_is': case 'D_ip': case 'D_cg': case 'D_is':
             return linkTo(c, head, `B5.cat.6${code[0]}.${code.slice(2)}`, `B5.cat.6${code[0]}`);
           case 'E_ip': case 'E_cg': return linkTo(c, head, 'C2.importGoods');
-          case 'F': return linkTo(c, head, 'B5.cat.6F');
+          case 'F': return nz(w.itc.rows.servicesIn) ? undefined : linkTo(c, head, 'B5.cat.6F');
           case 'G': return unset(G.t6G) ? linkTo(c, head, 'B6.itc.t6G') : undefined;
           case 'H': return linkTo(c, `rc.${head}`, 'B4.total');
           case 'O': return linkTo(c, head, 'C2.total');
@@ -1902,13 +1903,14 @@ function gstr9CellLink(c: Ctx): FormLinks['link'] {
         }
       case '7': {
         if (!head) return undefined;
+        if (code === 'A') return nz(w.itc.rows.rule37) && maxAbs(subT(w.itc.rows.rule37, w.dti.totals.sr180)) < 0.005 && unset(G.t7.r37) ? linkTo(c, `sr180.${head}`, 'B4.total') : undefined;
         if (code === 'C' && (w.r42.enabled || w.r42.typedFinal)) return linkTo(c, head, 'C2A.7C');
         if (code === 'D' && (w.r42.enabled || w.r43.typedFinal)) return linkTo(c, head, 'C2A.7D');
         if (code === 'E') return unset(G.t7.s17_5) && !(w.bu && nz(w.bu.total)) ? linkTo(c, `itc4b1.${head}`, 'B6.m.itc4b1') : undefined;
         if (code === 'J') return linkTo(c, head, 'C2.total7J');
         const h = /^H(\d+)$/.exec(code);
         const line = h ? w.g9.t7H[Number(h[1]) - 1] : undefined;
-        // 7H1 is the suspended ITC reversed (D&T input, both columns); the s.18(6) line is Annexure-5's.
+        // 7H1 is the suspended ITC reversed (D&T input; the 180-day column is 7A); the s.18(6) line is Annexure-5's.
         if (line?.id === 'h1' && nz(w.itc.insideAOut)) return linkTo(c, head, 'C2.reversal7H1');
         if (line?.id === 'h1') return linkTo(c, `sr.${head}`, 'B4.total');
         if (line?.id === 'cg186') return linkTo(c, head, 'C6.reversal');

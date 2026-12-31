@@ -1,3 +1,4 @@
+import RowNotices from '../notices/RowNotices';
 import React, { useMemo, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -88,6 +89,7 @@ const DutiesStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <DutiesOpenStrip />
+      <RowNotices step="duties" />
 
       <Tabs value={tab} onValueChange={setTab} className="space-y-2">
         <StepTabsList

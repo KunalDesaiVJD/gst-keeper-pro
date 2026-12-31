@@ -1,3 +1,4 @@
+import RowNotices from '../notices/RowNotices';
 import React, { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Calculator, ClipboardPaste } from 'lucide-react';
@@ -97,6 +98,7 @@ const PurchasesStep: React.FC = () => {
   return (
     <div className="space-y-3">
       <OpenDifferences step="purchases" />
+      <RowNotices step="purchases" />
 
       <KpiStrip
         items={[

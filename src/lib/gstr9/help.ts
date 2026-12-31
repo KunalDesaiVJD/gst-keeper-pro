@@ -25,6 +25,7 @@ import { BVP_LABEL, bvpDispositionsFor, dispositionOf, hasDisposition, splitOf }
 import { dutyLockedChanges, lockedChanges, SOURCE_EDITOR_DUTY, DUTY_LOCKED_FIELDS } from './sourceLock';
 import { signedChangeAllowed } from './afterSignoff';
 import { BU_CREDIT_LABEL } from './buReversal';
+import { misnamedNonGst, MISNAMED_WHY } from './rightRows';
 import { asPartB, NATURE_SURE, naturesFor, ZERO_RATE_WHY, zeroRateRows } from './zeroRate';
 import {
   FY_MONTHS, TABLE9_HEADS, type AnnualReturnDocs, type BvpDisposition, type DocKey, type HsnRow, type MonthKey, type PurchaseRow, type SalesRow,
@@ -296,6 +297,14 @@ function rowFindings(docs: AnnualReturnDocs, w: Workings): HelpFinding[] {
         sure: NATURE_SURE[n] ?? 'No tax was charged on this supply.',
       })),
       target: { step: 'sales', tab: { salestab: 'a' }, table: TAB_A, row: r.id, label: 'Sales › Part A' },
+    });
+  });
+  misnamedNonGst(docs.sales).forEach((r) => {
+    out.push({
+      id: `sales.nature.${r.id}`, step: 'sales', level: 'check', amount: Math.abs(r.amount), title: `${r.ledger}: export or SEZ under Non-GST`,
+      what: `${rs(r.amount)} is in Table 5F. ${MISNAMED_WHY}`,
+      fixes: [{ id: 'nature', label: `Set to ${NON_TAX_NATURE_LABEL[r.to]}`, writes: [{ doc: 'sales' as DocKey, path: ['partB', `#${r.id}`, 'nature'], value: r.to }], shows: [{ label: r.ledger, from: NON_TAX_NATURE_LABEL.non_gst, to: NON_TAX_NATURE_LABEL[r.to] }], sure: 'It was exported, or supplied to an SEZ, without payment of tax.' }],
+      target: { step: 'sales', tab: { salestab: 'b' }, label: 'Sales › Part B' },
     });
   });
   docs.sales.partA.filter((r) => (r.category === 'exp_wp' || r.category === 'sez_wp') && r.supplyType === 'intra' && Math.abs(rowTax(r).c) > 0.004).forEach((r) => {

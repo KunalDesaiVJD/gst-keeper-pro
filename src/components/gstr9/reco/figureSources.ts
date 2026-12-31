@@ -175,6 +175,12 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
         { label: 'Less: earlier years’ ITC reversed at BU, not in Table 7', sign: -1, value: bu4B1, to: buRows },
         { label: 'Less: shown under Rules 38, 42 and 43', sign: -1, value: minus(minus(g9.t7EAsFiled, bu4B1), value), to: () => itcTable7Tab },
       ]);
+    } else if (k === 'A' && holds(I.rows.rule37)) {
+      put(id, title, value, 'ITC reversed because the supplier was not paid within 180 days.', [
+        { label: 'Reversed in the books, 180 days', sign: 1, value: w.dti.totals.sr180, to: (h) => dutiesSuspended('rev180', h) },
+        { label: 'Less: already left out of Table 4A', sign: -1, value: minus(w.dti.totals.sr180, I.rows.rule37), to: () => itcTable7Tab },
+        { label: 'Typed in Table 7', sign: 1, value: minus(value, I.rows.rule37), to: (h) => itcT7('r37', h) },
+      ]);
     } else if ((k === 'C' || k === 'D') && (w.carpet || w.r42.enabled || (k === 'C' ? w.r42 : w.r43).typedFinal)) link(id, title, value, r42Tab);
     else link(id, title, value, (h) => itcT7(T7_ENTRY[k], h));
     table7.push({ label: title, sign: 1, value, open: id });
@@ -184,8 +190,8 @@ export function itcFigures({ docs, workings: w, itcCase: c }: { docs: AnnualRetu
     const title = rows.get(id)?.label ?? `7H ${r.description}`;
     if (r.id === 'h1') {
       put(id, title, r.tax, 'ITC the books suspended or reversed, less what the GSTR-3B had already left out.', [
-        { label: 'Suspended ITC reversed in the books', sign: 1, value: suspended, to: (h) => dutiesSuspended('rev', h) },
-        { label: 'Less: already left out of Table 4A', sign: -1, value: I.insideAOut, to: () => itcTable7Tab },
+        { label: 'Suspended ITC reversed in the books', sign: 1, value: I.rows.on ? map((h) => w.dti.totals.sr[h]) : suspended, to: (h) => dutiesSuspended('rev', h) },
+        { label: 'Less: already left out of Table 4A', sign: -1, value: I.rows.on ? minus(map((h) => w.dti.totals.sr[h]), r.tax) : I.insideAOut, to: () => itcTable7Tab },
       ]);
     } else link(id, title, r.tax, r.id === 'cg186' ? () => salesCgSold : (h) => itcT7Extra(r.id, h));
     table7.push({ label: title, sign: 1, value: map((h) => r.tax[h]), open: id });

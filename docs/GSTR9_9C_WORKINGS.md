@@ -983,8 +983,7 @@ screen where it applies.
     `node scripts/verify-gstr9-prev-fy-supplies.mjs` checks both positions.
 
 Carried over from the workbook as-is (firm positions, flagged in the UI):
-suspended-ITC reversals (incl. 180-day) are reported as 7H "other reversal"
-rather than 7A (Rule 37); all Part B RCM goes to 6C input services unless a
+all Part B RCM goes to 6C input services unless a
 category is set to 6D/6F, inputs / capital goods, or No ITC (positions 24–25);
 interest/FD income is Non-GST (5F).
 
@@ -2890,3 +2889,25 @@ included. Import IGST availed next year is 8H1, and "out of 8G". `src/lib/gstr9/
 - Step 14 Help offers "all" and "none", never picking one by itself. Paper C2, the Table 8 working and the form tables carry it; the phone asks the same.
 
 Check: `node scripts/verify-gstr9-8c-imports.mjs`.
+
+## 77. Every amount in the row its wording asks for (31 Dec 2026)
+
+The rows of Tables 5, 6 and 7 were checked against the FY 2025-26 form and GSTN's FAQ of 17 Dec 2025, not against the firm's sheet. The
+sheet, and the app after it, used rows whose wording excludes the amount. `src/lib/gstr9/rightRows.ts` is the one place; it moves
+amounts between rows only, so 6(I), 6(O), 7(I), 7(J) and every tax payable are the same before and after.
+
+| Row | Rule | What the app does |
+|---|---|---|
+| 7A | ITC reversed as the supplier was not paid in 180 days, Rule 37 (FAQ 7) | The 180-day column of Duties & Taxes goes to 7A by itself, the rest to 7H1. What the GSTR-3B had already left out of 4A comes off 7H1 first. A figure typed in 7A adds to it. |
+| 6E | Import of goods claimed in 4(A)(1) of the year's GSTR-3Bs; claimed next year it is 8H1 (FAQ 19) | 6E is never above 4(A)(1) once every GSTR-3B with ITC is read, else the tagged ledgers less 8H1. The rest falls in 6B by the balance. 4(A)(1) above the tags is pointed out, never filled. 8H follows 6E. |
+| 6F | Import of services, 4(A)(2) | IGST and cess of 4(A)(2) that no expense is set to come out of 6C (then 6D) into 6F. |
+| 6D | RCM on registered suppliers' bills | GSTR-2B lists only those (`itcavl.revsup`): what 6D does not hold is pointed out. A person sets the expense. |
+| 6H | Same-year reclaims, and Rule 37 / 37A ones of any year; other earlier-year reversals are 6A1 (FAQ 8, 9) | Reclaims above what the books had reversed by that month are pointed out on Duties & Taxes. |
+| 5A, 5B | Exports and SEZ without tax | A Part B ledger under Non-GST whose name says export or SEZ is pointed out with one press to set it. |
+
+- GSTR-2B reverse charge above all the RCM paid in 3.1(d) is pointed out on the RCM step (`rows.unpaid`): possible unpaid tax. It stops nothing.
+- A working locked before `ROWS_FROM` keeps the rows it was reviewed and filed with (`ctx.rowsLegacy`): a filed GSTR-9 cannot be revised.
+  Whether one locked before and not filed yet is corrected too is the firm's choice, `LOCKED_KEEPS_ROWS` (true until the firm answers).
+- One wording for steps, phone and papers: `rowMessages`. Sources read by `rightRowsLoad.ts` (JSON paths only), again on every pull.
+- The carried-over position "180-day reversals in 7H, as the sheet" is replaced by this section.
+- Run `node scripts/verify-gstr9-right-rows.mjs`.
