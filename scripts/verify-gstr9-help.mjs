@@ -244,6 +244,30 @@ is('two unlike amounts are no slip', H.typingSlip(123456, 987654), null);
   }
 }
 
+// Sales at 0% in Part A (§68): listed, never moved by itself, and exempt for Table 5 and Rule 42 once a person says so.
+{
+  const d = D.emptyDocs();
+  const zero = { rate: 0, igst: 0, taxable: 50000 };
+  d.sales.partA = [sale('t'), sale('z', { ...zero, ledger: 'Wicks', f: { taxable: '=20000+30000' } }), sale('n', { ...zero, ledger: 'No rate', rate: null }), sale('x', { ...zero, ledger: 'LUT export', category: 'exp_wp' }),
+    sale('adv', { ...zero, ledger: 'Advance', category: 'at' }), sale('blank', { ...zero, ledger: 'Tax not filled', rate: 18 }), sale('nil', { ...zero, taxable: 0, ledger: 'Empty' })];
+  freeze(d);
+  const r = see(d);
+  const ids = r.list.filter((f) => f.id.startsWith('sales.zero.')).map((f) => f.id).sort();
+  is('0% and no-rate sales are listed; an advance, a blank tax and an empty row are not', ids, ['sales.zero.n', 'sales.zero.x', 'sales.zero.z']);
+  const f = r.list.find((k) => k.id === 'sales.zero.z');
+  is('a person chooses the nature', [f.level, f.fixes.map((k) => k.id), f.fixes.every((k) => !!k.sure)], ['check', ['part-b-exempt', 'part-b-nil', 'part-b-non_gst', 'part-b-not_in_gstr9'], true]);
+  is('an export has one place', r.list.find((k) => k.id === 'sales.zero.x').fixes.map((k) => k.id), ['part-b-export_wo']);
+  const after = H.applyWrites(d, f.fixes[0].writes);
+  is('the row moves with its amount and formula', after.sales.partB, [{ id: 'z', ledger: 'Wicks', nature: 'exempt', amount: 50000, f: { amount: '=20000+30000' } }]);
+  const [was, now] = [r.workings, see(after).workings];
+  is('books total and tax stay; exempt sales rise in 5D and Rule 42', [now.sales.total - was.sales.total, now.sales.partA.i - was.sales.partA.i, now.r42.books.e - was.r42.books.e, now.r42.books.f - was.r42.books.f], [0, 0, 50000, 0]);
+  const Z = await load('src/lib/gstr9/zeroRate.ts');
+  is('the Sales button does the same', Z.moveToPartB(d.sales, 'z', 'exempt'), after.sales);
+  is('and only for such a row', Z.moveToPartB(d.sales, 't', 'exempt') === d.sales);
+  const back = H.applyWrites(after, H.undoWrites(d, f.fixes[0].writes));
+  is('undo brings the row back once', [back.sales.partA.filter((k) => k.id === 'z').length, back.sales.partB.length], [1, 0]);
+}
+
 // Nothing that signs, locks or exports reads the list.
 const files = (dir) => readdirSync(dir).flatMap((n) => { const p = path.join(dir, n); return statSync(p).isDirectory() ? files(p) : /\.tsx?$/.test(n) ? [p] : []; });
 const readers = files(path.join(root, 'src')).filter((p) => /gstr9\/help['"]|gstr9\/help(Case|Answers)|\/help'|HelpProvider/.test(readFileSync(p, 'utf8'))).map((p) => path.relative(root, p));

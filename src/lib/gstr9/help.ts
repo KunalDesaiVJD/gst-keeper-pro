@@ -11,7 +11,7 @@
 // Pure: runs in Node (scripts/verify-gstr9-help.mjs).
 import { digestOf } from './itcLaw';
 import {
-  computeWorkings, impliedRate, MONTH_LABEL, OUTWARD_CATEGORY_LABEL, rowTax, STANDARD_RATES,
+  computeWorkings, impliedRate, MONTH_LABEL, NON_TAX_NATURE_LABEL, OUTWARD_CATEGORY_LABEL, rowTax, STANDARD_RATES,
   type DiffLine, type StepKey, type Workings,
 } from './engine';
 import { cleanAmount, effectDelta, effectOutOfDate, KIND_META, writeEffect } from './remarkEffects';
@@ -24,6 +24,7 @@ import { tallyLine, tallyMoney, tallyNeedsLook } from './remarkTally';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, hasDisposition, splitOf } from './bvpRule';
 import { dutyLockedChanges, lockedChanges, SOURCE_EDITOR_DUTY, DUTY_LOCKED_FIELDS } from './sourceLock';
 import { signedChangeAllowed } from './afterSignoff';
+import { asPartB, NATURE_SURE, naturesFor, ZERO_RATE_WHY, zeroRateRows } from './zeroRate';
 import {
   FY_MONTHS, TABLE9_HEADS, type AnnualReturnDocs, type BvpDisposition, type DocKey, type HsnRow, type MonthKey, type PurchaseRow, type SalesRow,
   type Tax, type WorkspaceContext,
@@ -281,6 +282,20 @@ function rowFindings(docs: AnnualReturnDocs, w: Workings): HelpFinding[] {
   };
   each(docs.sales.partA, 'sales', 'partA', (r) => ({ step: 'sales', tab: { salestab: 'a' }, table: TAB_A, row: r.id, label: 'Sales › Part A' }), (r) => r.category);
   each(docs.purchases.rows, 'purchases', 'rows', (r) => ({ step: 'purchases', tab: { purchasestab: PTAB[r.section] }, label: 'Purchases & ITC' }), (r) => r.section);
+  zeroRateRows(docs.sales).forEach((r) => {
+    const name = r.ledger?.trim() || 'A ledger with no name';
+    out.push({
+      id: `sales.zero.${r.id}`, step: 'sales', level: 'check', amount: Math.abs(r.taxable), title: `${name}: sales at 0% in taxable sales`,
+      what: `${rs(r.taxable)} is in Part A with no tax. ${ZERO_RATE_WHY} Move it to Part B under what it is.`,
+      fixes: naturesFor(r).map((n) => ({
+        id: `part-b-${n}`, label: `Move to Part B: ${NON_TAX_NATURE_LABEL[n]}`,
+        writes: [{ doc: 'sales' as DocKey, path: ['partA', `#${r.id}`], value: undefined }, { doc: 'sales' as DocKey, path: ['partB', `#${r.id}`], value: asPartB(r, n) }],
+        shows: [{ label: name, from: 'Part A, taxable at 0%', to: `Part B, ${NON_TAX_NATURE_LABEL[n]}` }],
+        sure: NATURE_SURE[n] ?? 'No tax was charged on this supply.',
+      })),
+      target: { step: 'sales', tab: { salestab: 'a' }, table: TAB_A, row: r.id, label: 'Sales › Part A' },
+    });
+  });
   docs.sales.partA.filter((r) => (r.category === 'exp_wp' || r.category === 'sez_wp') && r.supplyType === 'intra' && Math.abs(rowTax(r).c) > 0.004).forEach((r) => {
     out.push({
       id: `sales.export.${r.id}`, step: 'sales', level: 'wrong', amount: Math.abs(rowTax(r).c * 2), title: `${r.ledger || 'A ledger'}: CGST and SGST on ${OUTWARD_CATEGORY_LABEL[r.category]}`,

@@ -6,6 +6,7 @@
 import { useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { gstr9PortalPresent, tin, type StepKey, type Workings } from '@/lib/gstr9/engine';
+import { zeroRateRows } from '@/lib/gstr9/zeroRate';
 import type { AnnualReturnPeriod } from '@/lib/gstr9/store';
 import { displayName, stageOf, STAGE_META, type Stage } from '@/lib/gstr9/signoffFlow';
 import { FY_MONTHS, type AnnualReturnDocs, type MonthKey, type Tax, type ValTax } from '@/lib/gstr9/types';
@@ -224,9 +225,10 @@ export function stepStatuses(docs: AnnualReturnDocs, w: Workings, period: Annual
   // 2 Sales
   const audit = S.auditReportTotal !== null && S.auditReportTotal !== undefined;
   const salesMismatch = Object.values(w.sales.rows).filter((r) => r.rateMismatch).length;
+  const salesZero = zeroRateRows(S).length;
   base.sales = {
     state: tri(hasSales && audit, hasSales || S.partB.length > 0 || audit),
-    detail: `${S.partA.length} taxable · ${S.partB.length} non-taxable ledgers · audit-report total ${audit ? 'entered' : 'missing'}${salesMismatch ? ` · ${salesMismatch} rate check${salesMismatch === 1 ? '' : 's'}` : ''}`,
+    detail: `${S.partA.length} taxable · ${S.partB.length} non-taxable ledgers · audit-report total ${audit ? 'entered' : 'missing'}${salesMismatch ? ` · ${salesMismatch} rate check${salesMismatch === 1 ? '' : 's'}` : ''}${salesZero ? ` · ${salesZero} at 0%` : ''}`,
   };
 
   // 3 Purchases

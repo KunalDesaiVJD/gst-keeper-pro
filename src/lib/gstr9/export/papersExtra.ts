@@ -25,7 +25,8 @@ import { submittedItcRemarks } from '../itcRemarkAnswers';
 import { changesSinceSignoff } from '../signoffFlow';
 import { buildGstr9cPortalJson } from '../gstr9cJson';
 import { partVGap } from '../c9Additional';
-import { LEVEL_LABEL } from '../help';
+import { LEVEL_LABEL, rs } from '../help';
+import { zeroRateRows } from '../zeroRate';
 import { T15_COLS, type T15Cell, type T15Key } from '../t15Portal';
 import { FY_MONTHS, R42_CLASS_DEFAULT, type DocKey, type MonthKey, type Tax, type ValTax } from '../types';
 import type { InterestLine } from '../interest50';
@@ -170,6 +171,8 @@ const SUPPLEMENT: Record<string, Sup> = {
     const { docs, w } = c;
     points(s, p, 'Rows to look at', docs.sales.partA.filter((r) => w.sales.rows[r.id]?.rateMismatch)
       .map((r) => `${r.ledger}: the tax does not agree with the rate typed (${r.rate ?? '—'}%); the tax works out to ${w.sales.rows[r.id]?.impliedRate?.toFixed(2) ?? '—'}%.`));
+    points(s, p, 'Sales at 0% in Part A, not counted as exempt in Table 5 or Rule 42', zeroRateRows(docs.sales)
+      .map((r) => `${r.ledger || 'A ledger with no name'}: ${rs(r.taxable)} with no tax. To be moved to Part B under its nature.`));
     const back = docs.sales.partA.filter((r) => w.sales.rows[r.id]?.isReturn);
     if (back.length) {
       p.h2('Returns and credit notes: the supply they reduce');
