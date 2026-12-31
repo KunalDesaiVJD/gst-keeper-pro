@@ -1213,6 +1213,8 @@ export interface WorkspaceContext {
   carpetLegacy?: boolean;
   /** Locked before CARPET_BOOKS_FROM (builderCarpet.ts): books are compared with the GSTR-3B before the residential-area reversal. */
   carpetBooksLegacy?: boolean;
+  /** Locked before C9_KNOWN_FROM (c9Itc12.ts): GSTR-9C 12F and 14T keep the reasons as reviewed. */
+  c9KnownLegacy?: boolean;
   /** Locked before NO_ITC_FROM (noItcBuilder.ts): a no-ITC builder's figures stay as reviewed. */
   noItcLegacy?: boolean;
   /**

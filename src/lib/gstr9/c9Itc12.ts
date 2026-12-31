@@ -28,6 +28,11 @@ export function c9Itc12LegacyFor(period: { status?: string | null; locked_at?: s
   return new Date(period.locked_at).getTime() < new Date(C9_ITC12_FROM).getTime();
 }
 
+/** Workings locked before this keep Tables 13 and 15 as reviewed: no reason of the working's own is added to them (docs §74). */
+export const C9_KNOWN_FROM = '2026-12-31T13:50:00Z';
+export const c9KnownLegacyFor = (period: { status?: string | null; locked_at?: string | null } | null | undefined): boolean =>
+  period?.status === 'locked' && (!period.locked_at || new Date(period.locked_at).getTime() < new Date(C9_KNOWN_FROM).getTime());
+
 /** The GSTR-9 of this FY has Table 6A1 (FY 2024-25 onward, the same form change as 8B). */
 export const hasTable6A1 = (financialYear: string | null | undefined): boolean => t8bSixBOnlyForm(financialYear);
 
@@ -47,6 +52,12 @@ export function reason12B(t: Tax, financialYear: string): string | null {
   const words = headsWords(t);
   if (!words) return null;
   return `ITC of earlier financial years claimed in FY ${financialYear} (${words}) is reported in Table 12B and in Table 6A1 of GSTR-9. Table 7J of GSTR-9 does not include it, so it appears in Table 12F.`;
+}
+
+/** What is left once the rest is named: ITC the person said, on 7J vs books, was not claimed and is given up. */
+export function reasonGivenUp(t: Tax, financialYear: string): string | null {
+  const words = headsWords({ i: Math.abs(t.i), c: Math.abs(t.c), s: Math.abs(t.s), x: Math.abs(t.x) });
+  return words ? `ITC of FY ${financialYear} in the books (${words}) was not claimed in the GSTR-3Bs and is given up.` : null;
 }
 
 /** The Table 13 text as filed: the working's own reason, then what a person wrote. */

@@ -13,11 +13,11 @@ const src = (f) => path.join(root, 'src/lib/gstr9', f);
 const tmp = path.join(root, 'node_modules', '.cache', `gstr9-bu-${process.pid}.mjs`);
 mkdirSync(path.dirname(tmp), { recursive: true });
 buildSync({
-  stdin: { contents: [`export * as E from ${JSON.stringify(src('engine.ts'))};`, `export * as D from ${JSON.stringify(src('defaults.ts'))};`, `export * as B from ${JSON.stringify(src('buReversal.ts'))};`, `export * as P from ${JSON.stringify(src('itcPlain.ts'))};`].join('\n'), resolveDir: root, loader: 'ts' },
+  stdin: { contents: [`export * as E from ${JSON.stringify(src('engine.ts'))};`, `export * as D from ${JSON.stringify(src('defaults.ts'))};`, `export * as B from ${JSON.stringify(src('buReversal.ts'))};`, `export * as P from ${JSON.stringify(src('itcPlain.ts'))};`, `export * as H from ${JSON.stringify(src('help.ts'))};`, `export * as A from ${JSON.stringify(src('helpAnswers.ts'))};`].join('\n'), resolveDir: root, loader: 'ts' },
   bundle: true, format: 'esm', platform: 'node', outfile: tmp, logLevel: 'error', packages: 'external',
   alias: { '@': path.join(root, 'src') }, define: { 'import.meta.env': '{"VITE_SUPABASE_URL":"http://localhost","VITE_SUPABASE_PUBLISHABLE_KEY":"x"}' },
 });
-const { E, D, B, P } = await import(tmp).finally(() => rmSync(tmp, { force: true }));
+const { E, D, B, P, H, A } = await import(tmp).finally(() => rmSync(tmp, { force: true }));
 
 let failed = 0;
 const eq = (label, got, want, tol = 0.011) => {
@@ -107,7 +107,11 @@ w = run(may, [{ month: 'may', tax: tx(300000, 7000) }, { month: 'may', tax: tx(2
 yes('two rows in one GSTR-3B', open(w).length === 0);
 w = run(may, [{ month: 'may', tax: tx(300000, 7000) }, { month: 'may', tax: tx(300000) }]);
 yes('together above 4(B)(1): the second is not counted', !w.bu.rows[0].problem && !!w.bu.rows[1].problem);
-for (const [k, v] of [['project', ''], ['buDate', ''], ['reference', ' '], ['creditOf', null], ['scope', null], ['shownIn', null], ['month', null]]) {
+for (const [k, v] of [['project', ''], ['buDate', ''], ['reference', ' '], ['creditOf', null], ['scope', null]]) {
+  w = run(may, [{ month: 'may', tax: tx(500000, 7000), [k]: v }]);
+  yes(`no ${k}: counted, nothing asks, still a to-do on the row`, !w.bu.rows[0].problem && w.bu.rows[0].todo.length === 1 && open(w).length === 0);
+}
+for (const [k, v] of [['shownIn', null], ['month', null], ['tax', tx(0)]]) {
   w = run(may, [{ month: 'may', tax: tx(500000, 7000), [k]: v }]);
   yes(`no ${k}: not counted, still stops`, /Not counted yet/.test(w.bu.rows[0].problem) && stops(w));
 }
@@ -121,6 +125,38 @@ w = run(may, [{ month: 'may', tax: tx(500000, 7000) }], { ctx: { partialItcBuild
 yes('not a Partial-ITC builder: never read', w.bu === null);
 w = run({ apr: { b: 10000, a: 10000, r: 6000 }, may: { b: 20000, a: 22000, r: 513200, ir: 7000 } }, [{ month: 'may', tax: tx(500000, 7000) }], { lye: 2000 });
 eq('with last year\'s ITC too: 7J ties', w.itc.residual.c, 0); yes('nothing asks', open(w).length === 0);
+
+console.log('One answer everywhere, and step 14 Help in one press (docs §74)');
+const full = (d) => { const b = FY.reduce((n, m) => n + (d.duties_input.months[m].purchase.c || 0), 0); d.purchases.rows = [{ id: 'p', section: 'purchase', ledger: 'P', supplyType: 'intra', head: null, taxable: b * 11, rate: 18, cgst: b, sgst: b, igst: 0, cess: 0 }]; };
+const FY = Object.keys(D.emptyDocs().duties_input.months);
+const nine = (x) => x.diffs.filter((d) => /^gstr9c\.1[24]/.test(d.key) && (d.open || d.shared?.waits)).map((d) => d.key);
+// 1,000 of ITC (400 after reversal) was never claimed; the reversal was explained as "not claimed" before it was entered.
+const late = { apr: { b: 10000, a: 10000, r: 6000 }, may: { b: 21000, a: 20000, r: 512000 } };
+const old = (d) => { full(d); d.justifications.lines['itc.books'] = { text: 'Reversed 5,00,400 on completion, not claimed.', disposition: 'lapsed', diffAt: { t: 0, i: 0, c: -500400, s: -500400, x: 0 }, by: 'X', at: '' }; };
+for (const [name, rows] of [['nothing entered', []], ['an entry begun', [{ month: 'may', tax: tx(500000), project: '', scope: null, buDate: '', reference: '', creditOf: null }]]]) {
+  let docs = null;
+  w = run(late, rows, { doc: (d) => { old(d); docs = d; } });
+  const list = H.buildHelp({ docs, workings: w, hsnRequired: false });
+  const f = list.find((x) => x.id === 'bu.fix');
+  const fix = f && A.answersFor({ docs, workings: w }, f)[0];
+  yes(`${name}: Help lists it once, with one correction that must be confirmed`, !!fix?.sure && list.filter((x) => x.id.startsWith('bu.') || x.id === 'itc.twice').length === 1);
+  const d2 = H.applyWrites(docs, fix.writes);
+  const w2 = E.computeWorkings(d2, w.ctx);
+  eq('... only the unclaimed 400 is left', w2.itc.residual.c, -400);
+  yes('... 7J, the year, 12F and 14T ask nothing', open(w2).length === 0 && nine(w2).length === 0);
+  yes('... Tables 13 and 15 name the reversal and the 400', [w2.gstr9c.t13Reasons, w2.gstr9c.t15Reasons].every((t) => /residential carpet area/.test(t) && /400\.00\) was not claimed/.test(t)));
+  yes('... the item is gone', !H.buildHelp({ docs: d2, workings: w2, hsnRequired: false }).some((x) => x.id === 'bu.fix'));
+  yes('... and undo puts all of it back', JSON.stringify(H.applyWrites(d2, H.undoWrites(docs, fix.writes)).justifications) === JSON.stringify(docs.justifications));
+}
+w = run(late, [{ month: 'may', tax: tx(500000) }], { doc: full });
+yes('no answer given for the 400: 7J vs books asks once, 12F and 14T wait for it', open(w).join() === 'itc.books' && nine(w).length === 2 && w.diffs.filter((d) => /^gstr9c\.1[24]/.test(d.key)).every((d) => !d.open));
+{
+  let docs = null;
+  w = run(late, [{ month: 'may', tax: tx(500000) }], { doc: (d) => { full(d); docs = d; } });
+  yes('... and Help does not answer it for the person', !H.buildHelp({ docs, workings: w, hsnRequired: false }).some((x) => x.id === 'bu.fix'));
+}
+w = run(may, [], { doc: full, ctx: { c9KnownLegacy: true } });
+yes('locked before: Table 15 as reviewed', w.gstr9c.t14.autoReason === null && w.gstr9c.t15Reasons === '');
 
 console.log('Offers: what the GSTR-3Bs point to, and a reversal taken off twice');
 const hint = (w2) => w2.buHints.map((h) => `${h.month} ${h.shownIn} ${h.tax.c} ${h.tax.i}`).join('; ');

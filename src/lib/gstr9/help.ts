@@ -24,6 +24,7 @@ import { tallyLine, tallyMoney, tallyNeedsLook } from './remarkTally';
 import { BVP_LABEL, bvpDispositionsFor, dispositionOf, hasDisposition, splitOf } from './bvpRule';
 import { dutyLockedChanges, lockedChanges, SOURCE_EDITOR_DUTY, DUTY_LOCKED_FIELDS } from './sourceLock';
 import { signedChangeAllowed } from './afterSignoff';
+import { BU_CREDIT_LABEL } from './buReversal';
 import { asPartB, NATURE_SURE, naturesFor, ZERO_RATE_WHY, zeroRateRows } from './zeroRate';
 import {
   FY_MONTHS, TABLE9_HEADS, type AnnualReturnDocs, type BvpDisposition, type DocKey, type HsnRow, type MonthKey, type PurchaseRow, type SalesRow,
@@ -33,6 +34,7 @@ import {
 const HEADS = ['i', 'c', 's', 'x'] as const;
 const HEAD_NAME = { t: 'Taxable value', i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
 export const rs = (n: number): string => `₹${tallyMoney(n)}`.replace('₹-', '-₹');
+const holds = (t: Tax): boolean => HEADS.some((h) => Math.abs(t[h]) > 0.004);
 const taxWords = (t: Tax): string => HEADS.filter((h) => Math.abs(t[h]) > 0.004).map((h) => `${HEAD_NAME[h]} ${rs(t[h])}`).join(', ') || 'nil';
 
 // ───────────────────────── A correction as data ─────────────────────────
@@ -381,13 +383,50 @@ function hsnFindings({ docs, workings: w, portalHsn: pulled, hsnRequired }: Help
   }] as unknown as HelpFinding[];
 }
 
-function tableFindings({ docs, workings: w }: HelpInput): HelpFinding[] {
+/** Suspended ITC the GSTR-3B had already left out of Table 4A and 7H1 takes off again; null when there is none. */
+export function takenTwice(w: Workings): Tax | null {
+  const I = w.itc;
+  if (w.ctx.itcStopLegacy || !HEADS.some((h) => I.insideA[h] - I.insideAOut[h] > w.tolerance && I.residual[h] < -w.tolerance)) return null;
+  return Object.fromEntries(HEADS.map((h) => [h, I.insideA[h] - I.insideAOut[h]])) as unknown as Tax;
+}
+
+const buTarget: FigTarget = { step: 'duties', tab: { dutiestab: 'input' }, label: 'Duties & Taxes › Input' };
+/**
+ * ITC reversed on BU (docs §69, §74): one item for the whole of it, whatever is left to do: enter it, count it, take the
+ * reversal out of 7H1, put the old reason right. Its correction is made in helpAnswers.ts (`buFix`), tried on the engine.
+ */
+function buFindings({ workings: w }: HelpInput): HelpFinding[] {
+  const rows = w.bu?.rows ?? [];
+  const waiting = rows.filter((r) => r.problem && r.row.month);
+  const books = w.diffs.find((d) => d.key === 'itc.books');
+  const old = !!w.bu && holds(w.bu.total) && !!books?.open && dispositionOf(books.justification) === 'lapsed';
+  const twice = rows.length > waiting.length ? takenTwice(w) : null;
+  const month = (m: MonthKey | null) => (m ? `${MONTH_LABEL[m]} GSTR-3B` : 'GSTR-3B');
+  if (w.buHints.length || waiting.length || twice || old) {
+    const say = [
+      ...w.buHints.map((h) => `The ${month(h.month)} reverses ${taxWords(h.tax)}, which reads as a reversal on BU and is not entered.`),
+      ...waiting.map((r) => `The entry for the ${month(r.row.month)} is not counted: ${r.problem!.replace(/^Not counted( yet)?[.:]\s*/, '')}`),
+      twice && `Table 7H1 takes off ${taxWords(twice)} that the GSTR-3B had already left out.`,
+      old && 'The saved reason for 7J vs books was written before the BU reversal was entered, and its figures no longer hold.',
+    ].filter(Boolean).join(' ');
+    const amounts = [...w.buHints.map((h) => h.tax), ...waiting.map((r) => r.tax), ...(twice ? [twice] : []), ...(old ? [books!.diff as Tax] : [])];
+    return [{ id: 'bu.fix', step: 'duties', level: 'open', title: 'ITC reversed on BU: complete the correction', what: say, amount: Math.max(...amounts.flatMap((t) => HEADS.map((h) => Math.abs(t[h])))), fixes: [], target: buTarget }] as unknown as HelpFinding[];
+  }
+  return rows.filter((r) => r.todo.length).map((r) => ({
+    id: `bu.todo.${r.id}`, step: 'duties', level: 'check', title: `BU reversal in the ${month(r.row.month)}: details to fill in`, amount: 0,
+    what: `It is counted and nothing waits for it. For the file, still fill in ${r.todo.join(', ')}.`, target: buTarget,
+    fixes: r.row.creditOf ? [] : (['earlier', 'this'] as const).map((k) => ({
+      id: k, label: k === 'earlier' ? 'It was earlier years’ ITC' : 'It was this year’s ITC', writes: [{ doc: 'duties_input' as DocKey, path: ['buReversals', `#${r.id}`, 'creditOf'], value: k }],
+      shows: [{ label: 'Whose ITC was reversed', from: 'not chosen', to: BU_CREDIT_LABEL[k] }], sure: k === 'earlier' ? 'All the ITC reversed was taken in earlier years.' : 'All the ITC reversed was taken this year. It goes in Table 7C, or is already out of Table 6.',
+    })),
+  })) as unknown as HelpFinding[];
+}
+
+function tableFindings({ docs, workings: w }: HelpInput, bu: boolean): HelpFinding[] {
   const out: Array<Omit<HelpFinding, 'sig'>> = [];
   const tol = w.tolerance;
-  const I = w.itc;
-  const twice = HEADS.filter((h) => I.insideA[h] - I.insideAOut[h] > tol && I.residual[h] < -tol);
-  if (!w.ctx.itcStopLegacy && twice.length) {
-    const still = Object.fromEntries(HEADS.map((h) => [h, I.insideA[h] - I.insideAOut[h]])) as unknown as Tax;
+  const still = bu ? null : takenTwice(w);
+  if (still) {
     out.push({
       id: 'itc.twice', step: 'itc', level: 'wrong', title: 'A reversal is taken off the ITC twice', amount: Math.max(...HEADS.map((h) => Math.abs(still[h]))),
       what: `${taxWords(still)}: the GSTR-3B had already left this suspended ITC out of Table 4A, and Table 7H1 takes it off again, so the net ITC (7J) is too low.`,
@@ -532,7 +571,8 @@ function lineFindings({ docs, workings: w, remarkFloors }: HelpInput): HelpFindi
 
 /** Everything that looks wrong in the working, the most important first. */
 export function buildHelp(x: HelpInput): HelpFinding[] {
-  const all = [...lineFindings(x), ...tableFindings(x), ...hsnFindings(x), ...rowFindings(x.docs, x.workings), ...monthFindings(x.docs, x.workings)];
+  const bu = buFindings(x);
+  const all = [...bu, ...lineFindings(x), ...tableFindings(x, bu.some((f) => f.id === 'bu.fix')), ...hsnFindings(x), ...rowFindings(x.docs, x.workings), ...monthFindings(x.docs, x.workings)];
   return all
     .map((f) => ({ ...f, sig: digestOf(JSON.stringify([f.title, f.what, f.lineKey ? x.workings.diffs.find((d) => d.key === f.lineKey)?.justification?.text ?? '' : ''])) }))
     .sort((a, b) => RANK[a.level] - RANK[b.level] || b.amount - a.amount || FIRST.indexOf(a.step) - FIRST.indexOf(b.step));

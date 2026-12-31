@@ -30,7 +30,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
   const readOnly = !canEditReasons;
   const d = useDiffLine(diffKey ?? '');
   const value = docs.gstr9c[field] ?? '';
-  /** 12F: the working's own reason for 12B (c9Itc12.ts); with nothing left to explain there is nothing to type. */
+  /** 12F and 14T: the working's own reasons (c9Itc12.ts); with nothing left to explain there is nothing to type. */
   const auto = d?.explained?.text ?? '';
   const autoOnly = !!d?.explained && !d.requiresReason && !d.shared;
   const just = d?.justification?.text ?? '';
@@ -121,7 +121,7 @@ export const ReasonsBox: React.FC<{ field: ReasonField; code: string; title: str
           aria-invalid={required || undefined}
           aria-describedby={required ? `${id}-req` : undefined}
           disabled={readOnly}
-          placeholder={readOnly ? '' : auto ? 'Reason for the rest of 12F, as it should read in the filed GSTR-9C' : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
+          placeholder={readOnly ? '' : auto ? `Reason for the rest of ${line}, as it should read in the filed GSTR-9C` : `Reasons as they should read in the filed GSTR-9C (also the ${line} justification)`}
           onChange={(e) => write(e.target.value)}
           onFocus={() => { twins.current = d ? twinLines(workings.diffs, d.key, workings.tolerance, false).map((x) => x.key) : []; }}
           onBlur={() => { if (!value.trim()) setWriting(false); }}
