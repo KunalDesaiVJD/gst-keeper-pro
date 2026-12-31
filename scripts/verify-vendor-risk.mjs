@@ -410,11 +410,17 @@ const run = (over = {}) => ({
   check(g, 'one row per GSTIN', t.rows.length === res.rows.length && new Set(t.rows.map((r) => r[1])).size === t.rows.length);
   check(g, 'column groups span every column', t.columnGroups.reduce((s, x) => s + x.span, 0) === t.headers.length);
   check(g, 'tones parallel to rows, on the Conclusion column', t.rowTones.length === t.rows.length && t.headers[t.toneColumn] === 'Conclusion');
-  const LISTS = ['Act now', 'Your decision', 'Pull needed', 'Invoices to open', 'How each was checked', 'Monitor', 'E-Invoice Assessment', 'Data coverage', 'Recommendations'];
+  const LISTS = ['Act now', 'Your decision', 'Pull needed', 'Cancelled and suspended', 'Invoices to open', 'How each was checked', 'Monitor', 'E-Invoice Assessment', 'Data coverage', 'Recommendations'];
   check(g, 'management summary and the sheets, in the order of work', t.summary?.title === 'Management summary' && t.extraSheets.map((x) => x.name).join('|') === LISTS.join('|'), t.extraSheets.map((x) => x.name).join('|'));
   const act = t.extraSheets[0];
   const listed = act.rows.filter((_, i) => act.rowKinds[i] === 'data');
   check(g, 'a work list is grouped by question: heading, then its vendors; every finding at that level listed', act.rowKinds[0] === 'section' && listed.length === res.rows.flatMap((r) => r.findings).filter((f) => f.level === 'Act now').length && act.rowKinds.length === act.rows.length && act.rowTones.length === act.rows.length);
+  const endedS = t.extraSheets.find((x) => x.name === 'Cancelled and suspended');
+  const ended = res.rows.filter((r) => ['cancelled', 'suspended'].includes(r.regState));
+  check(g, 'every cancelled or suspended vendor is listed, a Cleared one too, with its date', ended.length >= 3 && endedS.rows.length === ended.length && ended.every((r) => endedS.rows.some((x) => x[1] === r.gstin && /cancel|suspend/i.test(x[2]) && x[3])) && endedS.rows.every((r) => r.length === endedS.headers.length), JSON.stringify(endedS.rows));
+  const lateCancel = V.assessVendors({ ...input, docs2B: [doc(G.cancelled, { date: '2025-05-01' })], lookups: [lookup(G.cancelled, { regStatus: 'Cancelled suo-moto', cancelDate: '2026-06-01' })] });
+  const lateRow = lateCancel.rows.find((r) => r.gstin === G.cancelled);
+  check(g, 'cancelled after the last purchase: Cleared, still listed, nothing after it', lateRow.conclusion === 'Cleared' && /Cancelled suo-moto from/.test(lateRow.cells['What Was Found']) && V.vendorRiskTable(lateCancel, { client: input.client, fy: FY, today: TODAY }).extraSheets.find((x) => x.name === 'Cancelled and suspended').rows[0][6] === 0, JSON.stringify(lateRow.cells));
   const how = t.extraSheets.find((x) => x.name === 'How each was checked');
   check(g, 'how each was checked: every vendor, every check, no blank', how.rows.length === res.rows.length && how.rows.every((r) => r.length === 3 + V.CHECKS.length && r.every((c) => c !== '')));
   check(g, 'summary: the five conclusions add up to the vendors', t.summary.rows.slice(0, 5).map((r) => r[0]).join() === V.CONCLUSION_ORDER.join() && t.summary.rows.slice(0, 5).reduce((s, r) => s + r[1], 0) === res.rows.length);

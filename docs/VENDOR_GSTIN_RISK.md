@@ -108,6 +108,9 @@ is proven, or for bills not reported that are 10% of the vendor's ITC in the boo
    GSTR-2A's own `dtcancel` is used, and a 2A pulled after the year with no such date settles
    the point below ₹25,000 (the portal printed one for each of the 44 cancelled suppliers
    checked): a pointer, so above that a lookup is still pulled.
+   Every cancelled or suspended vendor, Cleared ones too, is listed on **Cancelled and
+   suspended** (tab, phone, Excel, PDF; 31 Dec 2026) with its date and the purchases after it:
+   being Cleared must never make a cancelled vendor invisible.
 3. **Composition.** The portal gives today's scheme, not the date of opting in, so that date
    is the only question.
 4. **GSTR-3B and rule 37A** (`judge3B`). A quarterly filer's first two months stay "N" for good
