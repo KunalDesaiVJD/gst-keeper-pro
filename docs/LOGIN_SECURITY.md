@@ -300,7 +300,9 @@ the same PC count as three computers).
   one). Logged as `setting_changed`. A lower limit logs out the extra ones at
   once, the one used longest ago first, never the sign-in that is doing it.
 - **When every place is taken** a new sign-in ends the one *seen* longest ago,
-  so a browser closed without signing out goes before one in use.
+  so a browser closed without signing out goes before one in use. A browser that
+  signs in again replaces only its own sign-in (`auth_sessions.device_hash`,
+  `20261231180000`, `auth-session` 1.4.1).
 - **Held by the database.** `auth_sessions.slot` (1 to 5) and the unique index
   `auth_sessions_one_live_per_slot_uq` (it replaces
   `auth_sessions_one_live_per_class_uq`); `auth_session_open` (service role

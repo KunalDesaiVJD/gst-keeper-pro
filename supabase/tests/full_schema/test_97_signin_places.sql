@@ -46,4 +46,22 @@ SELECT t.eq(public.auth_set_signin_places(t.tok('fa'), t.id('fa'), 1), 2, 'lower
 RESET ROLE;
 SELECT t.ok(t.is_live('fa') AND t.is_live('f_ph') AND NOT t.is_live('f3') AND NOT t.is_live('f4'), 'its own sign-in and the phone stay');
 SELECT t.eq((SELECT count(*) FROM public.auth_login_activity WHERE user_id = t.id('fa') AND event = 'setting_changed'), 2::bigint, 'both changes logged');
+
+-- The same browser signing in again and again replaces only itself (20261231180000).
+SELECT t.req(t.as_session('fa'));
+SET LOCAL ROLE anon;
+SELECT public.auth_set_signin_places(t.tok('fa'), t.id('fa'), 3);
+RESET ROLE;
+CREATE FUNCTION t.open_on(p_tok text, p_dev text) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT ended FROM public.auth_session_open('staff', t.id('fa'), 'fa', 'desktop', encode(extensions.digest(t.tok(p_tok), 'sha256'), 'hex'), NULL, 'ua', p_dev) $$;
+SELECT t.open_on('g1', 'chrome');
+SELECT t.seen('fa', '1 minute'), t.seen('g1', '0');
+SELECT t.open_on('g2', 'chrome');
+SELECT t.open_on('g3', 'chrome');
+SELECT t.open_on('g4', 'chrome');
+SELECT t.ok(t.is_live('fa') AND t.is_live('g4') AND NOT t.is_live('g1') AND NOT t.is_live('g2') AND NOT t.is_live('g3'), 'repeats use one place');
+SELECT t.open_on('h1', 'edge');
+SELECT t.eq(t.live('fa', 'desktop'), 3::bigint, 'another browser takes the third place');
+SELECT t.open_on('h2', 'edge');
+SELECT t.ok(t.is_live('fa') AND t.is_live('g4') AND t.is_live('h2') AND NOT t.is_live('h1'), 'a full house: a repeat still ends only itself');
 ROLLBACK;

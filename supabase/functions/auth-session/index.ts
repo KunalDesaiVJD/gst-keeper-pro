@@ -41,7 +41,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { driftOf, matchStep, newSecret, otpauthUri } from './totp.ts';
 import { handlePasskey } from './passkey.ts';
 
-export const VERSION = 'auth-session 1.4.0';
+export const VERSION = 'auth-session 1.4.1';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -233,7 +233,7 @@ async function login(sb: SupabaseClient, identifier: string, password: string, d
     const { data: set } = await sb.from('auth_security_settings').select('client_totp_required').eq('id', 1).maybeSingle();
     needsCode = !!set?.client_totp_required;
   }
-  if (!needsCode) return await openSession(sb, who, cls, ip, ua, log, answer);
+  if (!needsCode) return await openSession(sb, who, cls, device, ip, ua, log, answer);
 
   const { data: totp } = await sb.from('auth_totp').select('secret, enabled_at, pending_secret, pending_at')
     .eq('user_kind', who.kind).eq('user_id', who.id).maybeSingle();
@@ -246,7 +246,7 @@ async function login(sb: SupabaseClient, identifier: string, password: string, d
     if (tErr) console.error('trusted device', tErr.message);
     if (trusted) {
       await log({ kind: who.kind, id: who.id, identifier: idKey, name: who.firstName, event: 'trusted_device_used', deviceClass: cls });
-      return await openSession(sb, who, cls, ip, ua, log, answer);
+      return await openSession(sb, who, cls, device, ip, ua, log, answer);
     }
   }
   const { data: canTrust } = await sb.rpc('auth_trust_allowed', { p_user_kind: who.kind, p_user_id: who.id });
@@ -337,7 +337,7 @@ async function verify(sb: SupabaseClient, challenge: string, code: string, devic
       await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'trusted_device_added', deviceClass: cls, detail: `Until ${until.slice(0, 10)}` });
     }
   }
-  return await openSession(sb, who, cls, ip, ua, log, answer, { trustedUntil });
+  return await openSession(sb, who, cls, device, ip, ua, log, answer, { trustedUntil });
 }
 
 async function whoOf(sb: SupabaseClient, kind: Kind, id: string): Promise<Who | null> {
@@ -372,7 +372,7 @@ async function openSessionBefore(sb: SupabaseClient, who: Who, cls: DeviceClass,
   return { old: old ?? [], s, error };
 }
 
-async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: string | null, ua: string | null, log: Log, answer: Answer,
+async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, device: string | null, ip: string | null, ua: string | null, log: Log, answer: Answer,
   extra: Record<string, unknown> = {}) {
   // The person's distinct desktop IP addresses this financial year, this one
   // counted (a phone changes IP address all day: never counted, never alerted).
@@ -392,10 +392,13 @@ async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: s
   let error: { message: string } | null = null;
   // One phone and one computer at a time, or as many computers as this person
   // was given: the database makes room and opens the session in one step.
-  const opened = await sb.rpc('auth_session_open', {
+  const args = {
     p_user_kind: who.kind, p_user_id: who.id, p_name: who.firstName, p_device_class: cls,
     p_token_hash: tokenHash, p_ip: ip, p_user_agent: ua,
-  });
+  };
+  // The browser's id: signing in again on it replaces only its own sign-in (20261231180000).
+  let opened = await sb.rpc('auth_session_open', { ...args, p_device_hash: device });
+  if (opened.error?.code === 'PGRST202') opened = await sb.rpc('auth_session_open', args);
   if (opened.error?.code === 'PGRST202') {
     // A database without 20261231170000: one sign-in per class, as before.
     ({ old, s, error } = await openSessionBefore(sb, who, cls, ip, ua, tokenHash));
