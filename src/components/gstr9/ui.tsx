@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { RemarkEffectPanel } from './remarks/RemarkEffectPanel';
-import { OtherSideHint, SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
+import { AnswersTooNote, OtherSideHint, SameAmountOffers, SharedRemarkCard } from './remarks/SharedRemarkCard';
 import { RemarkTallyMark, RemarkTallyNote } from './remarks/RemarkTallyNote';
 import { useRemarkEffects } from './remarks/useRemarkEffects';
 import { AlertTriangle, CheckCircle2, CircleDot, EqualApproximately, Info, MessageSquareText, RotateCcw } from 'lucide-react';
@@ -535,10 +535,10 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
   /** Why Save is off, in words beside it. */
   const saveWhy = (!draft.trim() ? null : blanksWhy(draft)) ?? pickProblem(d, disp, split, workings.tolerance) ?? (!draft.trim() ? 'Write the remark.' : null);
   /** The remark of the same money elsewhere answers here: nothing to write, unless this line is to say something else. */
-  const served = !!d.shared?.closes && !text && !ownWords;
+  const served = !!(d.shared?.closes || d.shared?.waits) && !text && !ownWords;
   /** What the box starts with: this line's own words, else those of the same money elsewhere that this line still asks to be picked. */
   const opened = () => {
-    const s = d.shared && !d.shared.closes && !d.shared.partial ? d.shared : null;
+    const s = d.shared && !d.shared.closes && !d.shared.partial && !d.shared.waits ? d.shared : null;
     setDraft(d.justification?.text ?? ((linked ? docs.gstr9c[linked.field]?.trim() : '') || (s ? sharedText(s) : '')));
     setDisp(dispositionOf(d.justification) ?? null);
     setSplit(splitOpened(d));
@@ -682,7 +682,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
           </Note>
         )}
         {readOnly && !locked && reviewBlock && <Note tone="info">{reviewBlock}</Note>}
-        {d.shared && !text && <SharedRemarkCard line={d} onLeave={() => setOpen(false)} />}
+        {d.shared && (!text || d.shared.closes) && <SharedRemarkCard line={d} onLeave={() => setOpen(false)} />}
         {served && !readOnly && (d.requiresReason || !d.bvp || !d.bvp.covered) && (
           <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOwnWords(true)}>Write a different remark here</button>
         )}
@@ -765,6 +765,7 @@ export const JustifyControl: React.FC<{ lineKey: string; compact?: boolean; clas
                 )}
                 <TableLinks line={d} disp={disp} split={split} no9c={!!workings.ctx.no9c} onOpen={() => { setOpen(false); goStep('itc', { itctab: 'working' }); }} />
                 {!readOnly && !split && <OtherSideHint line={d} disp={disp} />}
+                {!readOnly && <AnswersTooNote line={d} />}
                 {d.bvp.problem && d.requiresReason && (!!text || (!disp && !split)) && <Note tone="warn">{d.bvp.problem}</Note>}
                 {d.bvp.notServed && <Note tone="warn">The reason on Duties &amp; Taxes explains this ITC but does not serve here yet: {d.bvp.notServed}</Note>}
                 {isPrevFyLine(d.key) && d.requiresReason && (workings.g9.prevFy.inUse || disp === 'prev_fy') && <PrevFyPointer onGo={() => setOpen(false)} />}

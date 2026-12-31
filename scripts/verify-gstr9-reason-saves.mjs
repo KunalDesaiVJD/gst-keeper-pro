@@ -54,7 +54,7 @@ const reason = (d, line) => { d.justifications.lines['g9.4n9'] = { text: TEXT, d
 {
   const l = n9(base());
   is('Table 10 tax that Table 14 pays is not asked of Table 9', [near(l.diff.i), Math.abs(l.diff.c) <= 10, Math.abs(l.diff.s) <= 10], [-3863.98, true, true]);
-  is('IGST still needs its reason', l.open, true);
+  is('IGST still needs its reason, asked once on Annexure-1', [l.open || !!l.shared?.waits, l.requiresReason], [true, true]);
   is('the remark alone does not close it', n9(reason(base(), {})).open, true);
   is('Previous FY tax paid this year closes it', n9(reason(base(), { disposition: 'prev_fy' })).bvp.problem, null);
   is('... and the line is closed', n9(reason(base(), { disposition: 'prev_fy' })).open, false);

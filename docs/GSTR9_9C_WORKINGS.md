@@ -2666,3 +2666,35 @@ A reason that says an amount sits elsewhere has two sides. Given on one, the oth
 - Never on GSTR-9C lines, and never on a working locked before `BVP_FROM`. Excel, PDF and the variance notes print the filled remark with its source.
 
 Check: `node scripts/verify-gstr9-other-side.mjs`.
+
+## 67. One difference is explained once, where it starts (Kunal, 31 Dec 2026)
+
+Kunal: "when the user is entering any remarks against that difference, such kind of similar difference is not getting that remarks automatically &
+asking from user to enter the remarks again which is wrong. I want intelligent system for the same wherein it can be automatically tracked."
+
+§55 matched two lines of one comparison. A difference also flows on: a Table 4 row into the total, Annexure-1, Table 9 and GSTR-9C 5R; ITC against the
+books into tax paid, 12F and 14T. `src/lib/gstr9/causeTrace.ts` holds that flow (`feeds`, with the direction of each line), and
+`shareTraced` in `sharedRemarks.ts` uses it. Everything is read, never stored, so a reason changed or taken off changes everywhere.
+
+- **What a line's difference is made of**: one line of the flow with the same amount; two or three added up, to the rupee; or one line for each tax
+  head (IGST from one, CGST and SGST from another). One reason of a split counts by itself. Amounts agree within ₹2 or 2%, never above the tolerance.
+- **Explained at its source: closed here**, with that remark and where it was entered. GSTR-9C Tables 6, 8, 10, 13 and 15 read it too.
+- **Not explained yet: asked once, at its source.** A line that only shows other lines' differences again (Table 4 total, Annexure-1, 4N vs Table 9,
+  typed Table 9, 5R, 7G, 9R, 12F, 14T) does not ask. It says "Asked once, at its source" with a link, is not counted as open, and closes when the source
+  is answered. The source stays open, so Mark prepared, Verify, Lock and the 9C JSON are held exactly as before.
+- **Explained in part**: the heads found are shown with their remark and only the rest is asked. A remark for the rest then closes the line.
+- **Figures moved**: a GSTR-9 line whose own remark is out of date closes when the difference, as it is now, is explained at its source; its words stay.
+- **Also one matter**: CGST and SGST of Table 9 by the same amount; the heads of one row typed over the portal's, or the same amount typed on two rows; ITC reversed in a GSTR-3B (Rules 38, 42, 43,
+  s.17(5)) where 7J is below the books by it; a Table 5 value explained on the P&L lines or on the opposite Table 5 row, as value only.
+- **Offered, not filled**: a remark about several amounts that names this one ("₹1,25,000 is …, the rest is …").
+
+What still stops it, on purpose:
+
+- **A cause is always asked.** Table 4 rows, the year's Duties & Taxes and RCM, and 7J vs books are never matched with one another, however equal the
+  amounts, and never closed from a line further down unless their own rules accept that reason. Unexplained tax and ITC stay a hard stop.
+- **GSTR-9C takes a person's words only.** The assistant's ready words are never carried there, through any number of lines. A remark a person typed on
+  GSTR-9C is checked again by a person when the figures move.
+- A person's own words are never replaced. A value under ₹100 alone is rounding, not a cause.
+- Table 13's question (§34) and pay.balance are untouched, and a DRC-03 is counted only on the line it was picked on.
+
+Check: `node scripts/verify-gstr9-cause-trace.mjs`.

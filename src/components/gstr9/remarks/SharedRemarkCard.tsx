@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { DiffLine } from '@/lib/gstr9/engine';
 import type { BvpDisposition } from '@/lib/gstr9/types';
 import { isGstr9cLine } from '@/lib/gstr9/linkedReasons';
-import { otherSideWords, sameAmountRemarks, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
+import { answersToo, otherSideWords, sameAmountRemarks, waitsWords, type Offer, type SharedSource } from '@/lib/gstr9/sharedRemarks';
 import { blanksWhy } from '@/lib/gstr9/remarkBlanks';
 import { PERSON_ONLY } from '@/lib/assistant/fill';
 import { useGoFigure } from '../figure/FigLink';
@@ -22,12 +22,49 @@ import { useRemarkEffects } from './useRemarkEffects';
 export const SharedRemarkCard: React.FC<{ line: DiffLine; phone?: boolean; onLeave?: () => void; className?: string }> = ({ line, phone, onLeave, className }) => {
   const s = line.shared;
   if (!s) return null;
+  if (s.waits) return <WaitsCard line={line} phone={phone} onLeave={onLeave} className={className} />;
   return (
     <div role="note" className={cn('space-y-2 bg-muted/60', phone ? 'rounded-xl px-3.5 py-3 text-[13px]' : 'rounded-md px-2.5 py-2 text-xs', className)}>
       {s.other && <p className="text-foreground">Filled by itself. {otherSideWords(s)}</p>}
       {s.sources.map((x) => <SourceRemark key={x.key} source={x} line={line} phone={phone} onLeave={onLeave} />)}
       {!s.closes && s.why && <p className="text-muted-foreground">{s.partial ? s.why : `It is not enough on this line yet: ${s.why}`}</p>}
     </div>
+  );
+};
+
+/** A line that only shows other lines' differences again: where to answer, once (causeTrace.ts, docs §67). */
+const WaitsCard: React.FC<{ line: DiffLine; phone?: boolean; onLeave?: () => void; className?: string }> = ({ line, phone, onLeave, className }) => {
+  const { workings: w } = useWorkspace();
+  const goFig = useGoFigure();
+  const s = line.shared!;
+  return (
+    <div role="note" className={cn('space-y-1.5 bg-muted/60', phone ? 'rounded-xl px-3.5 py-3 text-[13px]' : 'rounded-md px-2.5 py-2 text-xs', className)}>
+      <p className="text-foreground">{waitsWords(s)}</p>
+      {!phone && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1">
+          {s.sources.map((x) => {
+            const d = w.diffs.find((y) => y.key === x.key);
+            return d ? (
+              <button key={x.key} type="button" className="inline-flex items-center gap-0.5 text-left font-medium text-primary hover:underline" onClick={() => { onLeave?.(); goFig(diffTarget(d)); }}>
+                Answer it: {x.label}<ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden />
+              </button>
+            ) : null;
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** On the line that asks: the lines the same answer serves. */
+export const AnswersTooNote: React.FC<{ line: DiffLine; phone?: boolean }> = ({ line, phone }) => {
+  const { workings: w } = useWorkspace();
+  const lines = answersToo(w.diffs, line.key);
+  if (!lines.length) return null;
+  return (
+    <p className={cn('text-muted-foreground', phone ? 'text-[13px]' : 'text-[11px]')}>
+      This remark also answers {lines.length === 1 ? lines[0].label : `${lines.length} other lines: ${lines.map((x) => x.label).join('; ')}`}.
+    </p>
   );
 };
 
@@ -92,7 +129,7 @@ export const SameAmountOffers: React.FC<{ line: DiffLine; draft: string; onUse: 
     <div className={cn('space-y-1.5', phone ? 'text-[13px]' : 'text-[11px]')}>
       {offers.map((o) => (
         <div key={o.key} className={cn('border border-dashed', phone ? 'rounded-xl px-3.5 py-3' : 'rounded-md px-2.5 py-1.5')}>
-          <p className="text-muted-foreground">{o.same ? 'The same difference' : 'The same amount'} on {o.label}:</p>
+          <p className="text-muted-foreground">{o.same ? 'The same difference on' : o.names ? 'This amount is named in the remark on' : 'The same amount on'} {o.label}:</p>
           <p className="line-clamp-3 whitespace-pre-line text-foreground" title={o.text}>{o.text}</p>
           <button type="button" className={cn('font-medium text-primary hover:underline', phone && 'min-h-[44px]')} onClick={() => onUse(o)}>Use this remark</button>
         </div>

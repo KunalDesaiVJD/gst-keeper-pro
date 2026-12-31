@@ -17,8 +17,10 @@ import type { DiffLine, StepKey } from './engine';
 import { dispositionOf, partDiffs, splitOf } from './bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from './linkedReasons';
 import { otherSides } from './otherSide';
+import { figuresIn } from './remarkTally';
 import { hasBlanks } from './remarkBlanks';
 import { cleanReasonText } from './reasonText';
+import { followsOthers, isResult, sameTypedMatter, TAX_HEADS, trace, type Atom, type Traced } from './causeTrace';
 import { isDeductedLine } from './sameMoney';
 import type { BvpDisposition, BvpSplitPart, Justification, ValTax } from './types';
 
@@ -42,6 +44,12 @@ export interface SharedRemark {
   /** What happened, as said on the source, where it can be picked here too. */
   disposition?: BvpDisposition;
   split?: BvpSplitPart[];
+  /** Asked once, on the sources: they are open too, and this line reads the answer given there (causeTrace.ts, docs §67). */
+  waits?: true;
+  /** Found through the figures, not on the line that shows the same comparison. */
+  traced?: true;
+  /** The heads the sources explain, where they explain only some (`partial`). */
+  heads?: string;
   /** This line is the other side of a move the source explains: another row of Tables 4 / 5, or another month (otherSide.ts, docs §66). */
   other?: 'row' | 'month';
 }
@@ -157,12 +165,32 @@ export function otherSideWords(s: Pick<SharedRemark, 'sources' | 'other'> | null
   return s.other === 'row' ? `Reported in another row: the same amount sits in ${of}.` : `Evens out within the year: the same amount, the other way round, is in ${of}.`;
 }
 
+/** Where a line that only shows other lines' differences again is answered. */
+export function waitsWords(s: Pick<SharedRemark, 'sources'>): string {
+  const names = s.sources.map((x) => shortLabel(x.label));
+  const from = names.length > 1 ? `${names.slice(0, -1).join('; ')} and ${names[names.length - 1]}` : names[0];
+  return `The same difference as ${from}. Answer it there once and this line closes by itself.`;
+}
+
+/** The lines that read the answer given on this one, or will once it is given. */
+export const answersToo = (diffs: DiffLine[], key: string): DiffLine[] =>
+  diffs.filter((x) => x.key !== key && x.shared && (x.shared.waits || (x.shared.closes && x.requiresReason === false)) && x.shared.sources.some((s) => s.key === key));
+
 /** The remark's words, each with its line when there are several. */
-export function sharedText(s: Pick<SharedRemark, 'sources' | 'other'> | null | undefined): string {
+export function sharedText(s: Pick<SharedRemark, 'sources' | 'other' | 'waits'> | null | undefined): string {
   if (!s?.sources.length) return '';
+  if (s.waits) return waitsWords(s);
   if (s.other) return [otherSideWords(s), sharedText({ sources: s.sources })].join(' ');
   if (s.sources.length === 1) return s.sources[0].text;
   return s.sources.map((x) => `${x.label}: ${x.text}`).join('\n');
+}
+
+/** On paper: the words, and where they were entered. '' for a line that waits, which has none yet. */
+export function sharedOnPaper(s: SharedRemark | null | undefined, ready: string, where: boolean): string {
+  if (!s) return '';
+  if (s.waits) return waitsWords(s);
+  const notes = [s.partial ? (s.heads ? `explains ${s.heads}` : 'part of the difference') : '', where ? `entered on ${sharedFrom(s)}` : ''].filter(Boolean).join(', ');
+  return `${sharedText(s)}${ready}${notes ? ` (${notes})` : ''}`;
 }
 
 /** Where the remark was entered, for "Entered on …". */
@@ -182,6 +210,12 @@ export interface ShareInput {
  * the answer does not depend on the order of the lines.
  */
 export function shareRemarks(diffs: DiffLine[], opts: ShareInput): void {
+  shareSame(diffs, opts);
+  shareTraced(diffs, opts);
+}
+
+/** The same difference, seen at two places. */
+function shareSame(diffs: DiffLine[], opts: ShareInput): void {
   const tol = opts.tolerance;
   // The other side of a move (docs §66): rows were matched as the lines were judged; the months of one comparison here.
   (['dto', 'dti', 'rcm'] as const).forEach((side) => {
@@ -240,6 +274,128 @@ export function shareRemarks(diffs: DiffLine[], opts: ShareInput): void {
   });
 }
 
+const HEAD_WORD = { t: 'value', i: 'IGST', c: 'CGST', s: 'SGST', x: 'Cess' } as const;
+
+function closeLine(d: DiffLine): void {
+  d.open = false;
+  d.stale = false;
+  delete d.remarkMissing;
+  if (d.bvp) { d.bvp.problem = null; d.untied = false; }
+}
+
+/**
+ * The same cause further down the figures (causeTrace.ts, docs §67). A line that still asks reads the remark of the line
+ * its difference comes from; of several that add up to it; or, for a part of its heads, of the one that explains them,
+ * and then asks for the rest alone. Where the cause is itself still open it is asked there, once, and this line waits.
+ */
+function shareTraced(diffs: DiffLine[], opts: ShareInput): void {
+  const tol = opts.tolerance;
+  type Src = { line: DiffLine; sources: SharedSource[]; standing: boolean };
+  const lineOf = (key: string) => diffs.find((d) => d.key === key);
+  const isReady = (sources: SharedSource[]) => sources.some((x) => lineOf(x.key)?.justification?.ready);
+  /** Explained differences: a line's own remark (and each reason of a split by itself), and a line closed by another's. */
+  const standing = (): Array<Atom<Src>> => diffs.flatMap((s): Array<Atom<Src>> => {
+    const base = { key: s.key, hasTax: s.hasTax, hasTaxable: s.hasTaxable, month: !!MONTH.test(s.key) };
+    if (stands(s)) {
+      const from: Src = { line: s, sources: [sourceOf(s)], standing: true };
+      const whole = { ...base, amount: leftOf(s), from };
+      const parts = splitOf(s.justification) ? partDiffs(s.justification, leftOf(s)).map((p) => ({ ...base, amount: p.diff as ValTax, part: true as const, from })) : [];
+      return [whole, ...parts];
+    }
+    if (!own(s) && !s.open && s.shared?.closes && !s.shared.partial) {
+      return [{ ...base, amount: s.bvp?.covered ? s.diff : leftOf(s), from: { line: s, sources: s.shared.sources, standing: true } }];
+    }
+    return [];
+  });
+  const rank = (d: DiffLine) => (a: Atom<Src>) => (a.month ? 4 : 0) + (a.part ? 2 : 0) + (isGstr9cLine(a.key) === isGstr9cLine(d.key) ? 0 : 1);
+  const allowed = (d: DiffLine, a: Atom<Src>) => a.key !== d.key && !(isGstr9cLine(d.key) && a.from.standing && isReady(a.from.sources))
+    && !a.from.sources.some((x) => x.key === d.key);
+  const find = (d: DiffLine, atoms: Array<Atom<Src>>): Traced<Src> | null => {
+    const r = rank(d);
+    const usable = atoms.filter((a) => allowed(d, a));
+    return trace({ key: d.key, left: leftOf(d), hasTax: d.hasTax, hasTaxable: d.hasTaxable },
+      usable.map((a, k) => ({ a, k })).sort((x, y) => r(x.a) - r(y.a) || x.k - y.k).map((x) => x.a), tol, isDeductedLine);
+  };
+  const words = (t: Traced<Src>) => unique(t.atoms.flatMap((a) => a.from.sources));
+
+  // Each round lets a line closed in the one before carry on (Table 4 row, Annexure-1, 4N vs Table 9, GSTR-9C).
+  for (let round = 0; round < 4; round += 1) {
+    let changed = false;
+    const atoms = standing();
+    diffs.forEach((d) => {
+      if (!d.open || d.mustTie || d.informational || d.optional || d.key === 'pay.balance' || d.blanks) return;
+      const mine = own(d);
+      const is9c = isGstr9cLine(d.key);
+      // A person's words on GSTR-9C go to the form as written: they are checked again by a person when the figures move.
+      if (is9c && (mine || opts.tableText(d.key).trim())) return;
+      if (d.key === 'itc.books' && !mine) {
+        // Reversed in the GSTR-3B under Rules 38, 42, 43 or s.17(5) (checked there against its 4B): nothing is claimed above the books.
+        const s = diffs.find((x) => /^dti\./.test(x.key) && stands(x) && dispositionOf(x.justification) === 'rev3b' && sameMoney(d, leftOf(d), x, leftOf(x), tol));
+        if (s && TAX_HEADS.every((h) => leftOf(d)[h] <= tol)) { d.shared = { sources: [sourceOf(s)], closes: true, traced: true }; closeLine(d); d.requiresReason = false; changed = true; }
+        return;
+      }
+      if (d.key.startsWith('typed.') && !mine) {
+        const s = diffs.find((x) => stands(x) && sameTypedMatter(d.key, biggest(d, leftOf(d)), x.key, biggest(x, leftOf(x)), tol));
+        if (s) { d.shared = { sources: [sourceOf(s)], closes: true, traced: true }; closeLine(d); d.requiresReason = false; changed = true; return; }
+      }
+      const t = find(d, atoms);
+      if (!t) return;
+      const sources = words(t);
+      const text = sharedText({ sources });
+      const one = t.atoms.length === 1 ? t.atoms[0] : null;
+      const disposition = /^g9\.t5\./.test(d.key) ? 'value_only' as const : one && !one.part ? dispositionOf(lineOf(sources[0].key)?.justification) : undefined;
+      // What a cause closed by its own rules did with the tax holds for every line that only shows it again.
+      const settled = !d.bvp || (isResult(d.key) && t.atoms.every((a) => !!a.from.line.bvp));
+      if (t.whole) {
+        if (mine && !d.stale) return;
+        const why = settled ? null : opts.check(d, { text, disposition });
+        if (why) {
+          if (!d.shared && !mine) d.shared = { sources, closes: false, traced: true, why, ...(disposition ? { disposition } : {}) };
+          return;
+        }
+        d.shared = { sources, closes: true, traced: true, ...(disposition ? { disposition } : {}) };
+        if (!mine) d.requiresReason = false;
+        closeLine(d);
+        changed = true;
+        return;
+      }
+      if (!settled || d.shared?.partial) return;
+      const heads = t.heads.map((h) => HEAD_WORD[h]).join(', ');
+      const part = { sources, partial: true as const, traced: true as const, heads };
+      if (!d.bvp) { if (!mine) d.shared = { ...part, closes: false, why: `It explains ${heads}. Say why the rest differs.` }; return; }
+      // The rest is what this line still asks.
+      const residual = { ...d.bvp.residual };
+      t.heads.forEach((h) => { residual[h] = 0; });
+      const rest = { ...d, bvp: { ...d.bvp, residual } };
+      const why = mine && !d.stale ? opts.check(rest, { text: mine, disposition: dispositionOf(d.justification), split: splitOf(d.justification) }) : 'It needs a reason.';
+      if (why && mine) return;
+      d.bvp.residual = residual;
+      if (!why) { d.shared = { ...part, closes: true }; closeLine(d); changed = true; return; }
+      d.shared = { ...part, closes: false, why: `It explains ${heads}. The rest still needs its reason.` };
+    });
+    if (!changed) break;
+  }
+
+  // Still open, and only showing again what an earlier line asks: asked there, once.
+  const asked: Array<Atom<Src>> = [];
+  const known = standing();
+  diffs.forEach((d) => {
+    if (!d.open || d.mustTie || d.informational || d.optional) return;
+    const mine = own(d) || (isGstr9cLine(d.key) && opts.tableText(d.key).trim());
+    const t = !mine && !d.blanks && followsOthers(d.key) ? find(d, [...known, ...asked]) : null;
+    // A tax line closes only by an answer that says what happened to the tax, so it waits for no other kind.
+    if (t?.whole && t.atoms.some((a) => !a.from.standing) && (!d.bvp || t.atoms.every((a) => !!a.from.line.bvp))) {
+      const at = t.atoms.filter((a) => !a.from.standing).flatMap((a) => a.from.sources);
+      d.shared = { sources: at.filter((s, k) => at.findIndex((x) => x.key === s.key) === k), closes: false, waits: true };
+      d.open = false;
+      d.untied = false;
+      delete d.remarkMissing;
+      return;
+    }
+    asked.push({ key: d.key, hasTax: d.hasTax, hasTaxable: d.hasTaxable, month: false, amount: leftOf(d), from: { line: d, sources: [{ ...sourceOf(d), text: '' }], standing: false } });
+  });
+}
+
 /** The text a GSTR-9C reasons table reads from the same difference elsewhere, in the characters the form takes; '' when it has its own, or none. */
 export function sharedTableText(diffs: DiffLine[], key: string): string {
   const d = diffs.find((x) => x.key === key);
@@ -257,7 +413,14 @@ export function twinLines(diffs: DiffLine[], key: string, tolerance: number, rea
     && !(ready && isGstr9cLine(x.key)));
 }
 
-export interface Offer { key: string; label: string; text: string; disposition?: BvpDisposition; split?: BvpSplitPart[]; /** Certainly the same money. */ same: boolean }
+export interface Offer { /** The remark names this difference's amount, among others. */ names?: true; key: string; label: string; text: string; disposition?: BvpDisposition; split?: BvpSplitPart[]; /** Certainly the same money. */ same: boolean }
+
+/** The remark names the whole difference of the line in figures, to the rupee. */
+function namesAmount(text: string, d: DiffLine): boolean {
+  const heads = [...(d.hasTaxable ? [d.diff.t] : []), ...(d.hasTax ? TAX.map((h) => d.diff[h]) : [])].map(Math.abs).filter((v) => v >= 1000);
+  const big = Math.max(0, ...heads);
+  return big > 0 && figuresIn(text).some((f) => Math.abs(f.amount - big) <= 1);
+}
 
 /**
  * Remarks on lines with the same amount, for a person to use with one click (at most three). `same`: certainly the
@@ -275,8 +438,10 @@ export function sameAmountRemarks(diffs: DiffLine[], d: DiffLine, tolerance: num
     const same = sameMoney(d, d.diff, s, s.diff, tolerance);
     const both = d.hasTax && s.hasTax ? TAX.every((h) => agree(d.diff[h], s.diff[h])) && TAX.some((h) => Math.abs(d.diff[h]) > tol)
       : d.hasTaxable && s.hasTaxable && agree(d.diff.t, s.diff.t) && Math.abs(d.diff.t) > tol;
-    if (!same && !both) return;
-    out.push({ key: s.key, label: s.label, text: own(s), disposition: dispositionOf(s.justification), split: splitOf(s.justification), same });
+    const names = !same && !both && namesAmount(own(s), d);
+    if (!same && !both && !names) return;
+    // Words about several amounts: what happened to this one is picked here.
+    out.push({ key: s.key, label: s.label, text: own(s), ...(names ? { names: true as const } : { disposition: dispositionOf(s.justification), split: splitOf(s.justification) }), same });
   });
-  return out.sort((a, b) => Number(b.same) - Number(a.same)).slice(0, 3);
+  return out.sort((a, b) => Number(b.same) - Number(a.same) || Number(!!a.names) - Number(!!b.names)).slice(0, 3);
 }

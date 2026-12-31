@@ -51,7 +51,7 @@ import { reviewChecklist, ROLE_LABEL } from '../signoff';
 import { ANSWER_LABEL, selfCheckStatus } from '../selfCheck';
 import { isYearTotalLine, splitWords } from '../bvpRule';
 import { GSTR9C_LINKED_REASONS, isGstr9cLine, sameReason } from '../linkedReasons';
-import { sharedFrom, sharedText } from '../sharedRemarks';
+import { sharedOnPaper } from '../sharedRemarks';
 import { buildGstr9cPortalJson, prepareJsonErrors } from '../gstr9cJson';
 import {
   gatherRemarks, remarksForCell, rulesSummary, systemVariances, varianceByCode, varianceDigest, varianceTitle,
@@ -1643,7 +1643,7 @@ function differences(c: Ctx): WorkingPaper {
       ...(d.hasTax ? [d.diff.i, d.diff.c, d.diff.s, d.diff.x] : [null, null, null, null]),
       statusLabel(d, w.tolerance),
       d.bvp?.autoOffset ?? [d.explained?.text, d.bvp?.said, markReady(d.key, j), j?.text?.trim() && !d.bvp?.covered ? splitWords(d.key, j, d.bvp?.residual ?? d.diff) : '',
-        !j?.text?.trim() && !d.bvp?.said && d.shared ? `${sharedText(d.shared)}${readyBehind(c.docs.justifications?.lines ?? {}, d) ? READY_SHARED : ''} (${d.shared.partial ? 'part of the difference, ' : ''}entered on ${sharedFrom(d.shared)})` : ''].filter(Boolean).join(' '),
+        (!j?.text?.trim() || d.shared?.closes) && !d.bvp?.said ? sharedOnPaper(d.shared, readyBehind(c.docs.justifications?.lines ?? {}, d) ? READY_SHARED : '', true) : ''].filter(Boolean).join(' '),
       tallyCell(d, w.tolerance),
       ...effectCells(j?.text, j?.effect),
       j?.text?.trim() ? j.by ?? '' : '',
@@ -2431,7 +2431,8 @@ export function buildWorkingPapers(input: WorkingPapersInput): PaperSet {
       const d = w.diffs.find((x) => x.key === key);
       const own = [d?.key === 'itc.t13' ? d.explained?.text : d?.bvp?.said, markReady(key, lines[key])].filter(Boolean).join(' ');
       // The remark of the same money elsewhere (§55). A year's total its months explain says so instead (justYear).
-      return own || !d?.shared || (d.bvp?.covered && isYearTotalLine(key)) ? own : `${sharedText(d.shared)}${readyBehind(lines, d) ? READY_SHARED : ''}${d.shared.partial ? ' (part of the difference)' : ''}`;
+      if (!d?.shared || (own && !d.shared.closes) || (d.bvp?.covered && isYearTotalLine(key))) return own;
+      return [own, sharedOnPaper(d.shared, readyBehind(lines, d) ? READY_SHARED : '', false)].filter(Boolean).join(' ');
     },
     period,
     signoff,

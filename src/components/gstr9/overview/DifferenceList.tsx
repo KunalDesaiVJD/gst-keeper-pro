@@ -155,7 +155,7 @@ export const DifferenceList: React.FC = () => {
                               </p>
                             </div>
                           )}
-                          {!text && d.shared && <SharedRemarkCard line={d} className="mt-1 rounded-none border-l-2 border-info/50 bg-transparent py-0 pl-2 text-[11px]" />}
+                          {(!text || d.shared?.closes) && d.shared && <SharedRemarkCard line={d} className="mt-1 rounded-none border-l-2 border-info/50 bg-transparent py-0 pl-2 text-[11px]" />}
                         </td>
                         <td className="border-b px-2 py-1.5 text-muted-foreground">{d.direction}</td>
                         <td className="border-b px-2 py-1.5 text-right">

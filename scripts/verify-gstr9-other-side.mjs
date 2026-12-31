@@ -68,7 +68,7 @@ const table4 = () => {
   is('... with the reason, not "Same remark"', [status(w, 'out.b2b'), status(w, 'out.amd')], ['Reported in another row', 'Reported in another row']);
   is('... worded for its own side', S.sharedText(line(w, 'out.amd').shared), 'Reported in another row: the same amount sits in B2B (4B). Invoice amended in GSTR-1, net in the books');
   is('... and nothing written', d.justifications.lines['out.amd'], undefined);
-  is('the total still asks for the tax of 4A', [line(w, 'out.total').open, Math.round(line(w, 'out.total').bvp.residual.c)], [true, 5400]);
+  is('the total waits for the tax of 4A, asked on 4A', [line(w, 'out.total').shared?.waits, Math.round(line(w, 'out.total').bvp.residual.c)], [true, 5400]);
   w = say('out.b2c', 'Paid through DRC-03 AD240526000001 of 10 May 2026', 'drc03');
   is('4A paid by DRC-03: the total is covered', [line(w, 'out.total').open, status(w, 'out.total')], [false, 'Covered by the rows']);
   is('... Payables carries only 4A', w.payables.drc03Lines.map((x) => x.key), ['out.b2c']);

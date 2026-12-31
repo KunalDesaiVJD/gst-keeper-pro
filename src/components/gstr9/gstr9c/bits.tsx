@@ -171,8 +171,8 @@ export const DiffKpi: React.FC<{ lineKey: string; label: string; onOpen?: () => 
       ) : (
         <div className="truncate text-xs font-medium text-muted-foreground" title={label}>{label}</div>
       )}
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className={cn('truncate text-xl font-bold leading-tight tabular-nums', tone === 'error' && 'text-destructive-strong', tone === 'ok' && 'text-success-strong')} title={detail}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className={cn('max-w-full truncate text-xl font-bold leading-tight tabular-nums', tone === 'error' && 'text-destructive-strong', tone === 'ok' && 'text-success-strong')} title={detail}>
           {fmtMoney(taxOnly ? totalTax(d.diff) : d.diff.t)}
         </span>
         <JustifyControl lineKey={lineKey} className="shrink-0" />

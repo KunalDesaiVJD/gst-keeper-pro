@@ -35,7 +35,11 @@ const share = (lines, check = () => null, tables = {}) => { S.shareRemarks(lines
   is('... and says where it was entered', S.sharedFrom(r['gstr9c.9R'].shared), 'Line ann1.paid');
   is('... nothing is written on the line', r['gstr9c.9R'].justification, null);
 }
-is('one head off: not shared', !!share([L('ann1.paid', v(0, 500, 20), WORDS), L('gstr9c.9R', v(0, -500, -90))])['gstr9c.9R'].shared, false);
+{
+  // The head that agrees reads the remark; the line still asks for the one that does not (docs §67).
+  const r = share([L('ann1.paid', v(0, 500, 20), WORDS), L('gstr9c.9R', v(0, -500, -90))])['gstr9c.9R'];
+  is('one head off: only that head is explained, the line still asks', [r.shared?.partial, r.shared?.heads, r.shared?.closes, r.open], [true, 'IGST', false, true]);
+}
 is('the same amount the other way round is another matter', !!share([L('ann1.paid', v(0, 500), WORDS), L('gstr9c.9R', v(0, 500))])['gstr9c.9R'].shared, false);
 is('another comparison: not shared', !!share([L('gstr9c.9R', v(0, 500), WORDS), L('gstr9c.12F', v(0, 500))])['gstr9c.12F'].shared, false);
 is('two months of the same amount are two matters', !!share([L('dto.apr', v(0, 500), WORDS), L('dto.may', v(0, 500))])['dto.may'].shared, false);
@@ -55,7 +59,7 @@ is('a reasons table typed by itself stands', !!share([L('ann1.paid', v(0, 500), 
   is('... nor are they offered there', S.sameAmountRemarks(lines, r['gstr9c.9R'], 10), []);
   is('... they serve in GSTR-9', r['g9.4n9'].shared?.closes, true);
 }
-is('a stale or open remark is no source', [{ stale: true }, { open: true }].map((m) => !!share([L('ann1.paid', v(0, 500), WORDS, m), L('gstr9c.9R', v(0, -500))])['gstr9c.9R'].shared), [false, false]);
+is('a stale or open remark is no source', [{ stale: true }, { open: true }].map((m) => share([L('ann1.paid', v(0, 500), WORDS, m), L('gstr9c.9R', v(0, -500))])['gstr9c.9R'].shared?.closes ?? false), [false, false]);
 {
   const bvp = { problem: 'Pick what happened.', residual: v(0, -500), covered: false };
   const at = (check) => share([L('dti.year', v(0, 500), WORDS), L('itc.books', v(0, -500), '', { bvp })], check)['itc.books'];
@@ -74,11 +78,11 @@ const line = (w, k) => w.diffs.find((d) => d.key === k);
   const docs = D.emptyDocs();
   docs.gstr9c.t5A = 100000;
   const w0 = E.computeWorkings(docs, ctx);
-  is('5R and 7G differ by the same amount and both ask', ['gstr9c.5R', 'gstr9c.7G'].map((k) => [line(w0, k).diff.t, line(w0, k).open]), [[-100000, true], [-100000, true]]);
+  is('5R and 7G differ by the same amount: 5R asks, 7G waits for it', ['gstr9c.5R', 'gstr9c.7G'].map((k) => [line(w0, k).diff.t, line(w0, k).open, !!line(w0, k).shared?.waits]), [[-100000, true, false], [-100000, false, true]]);
   const put = (text, more = {}) => { docs.justifications.lines['gstr9c.5R'] = { text, diffAt: line(w0, 'gstr9c.5R').diff, by: 'T', at: 'x', ...more }; docs.gstr9c.t6Reasons = text; return E.computeWorkings(docs, ctx); };
   const before = JSON.stringify(docs.gstr9c.t8Reasons);
   let w = put('Unbilled revenue of ₹1,00,000 “as per books”');
-  is('5R entered: 7G is explained too', [line(w, 'gstr9c.7G').open, E.diffStatus(line(w, 'gstr9c.7G'), w.tolerance).label, w.openCount], [false, 'Same remark', w0.openCount - 2]);
+  is('5R entered: 7G is explained too', [line(w, 'gstr9c.7G').open, E.diffStatus(line(w, 'gstr9c.7G'), w.tolerance).label, w.openCount], [false, 'Same remark', w0.openCount - 1]);
   is('Table 8 reads it in the characters the form takes', [w.gstr9c.sharedReasons.t8Reasons, J.REASON_CHARS_REGEX.test(w.gstr9c.sharedReasons.t8Reasons)], ["Unbilled revenue of Rs. 1,00,000 'as per books'", true]);
   is('... with nothing written to the sheet', JSON.stringify(docs.gstr9c.t8Reasons), before);
   w = put('Unbilled revenue of the year');
@@ -90,7 +94,7 @@ const line = (w, k) => w.diffs.find((d) => d.key === k);
 
   // ---- Blanks
   w = put('Declared in the GSTR-3B of [month] 2026, [ARN]');
-  is('a remark with blanks closes nothing', [line(w, 'gstr9c.5R').open, E.diffStatus(line(w, 'gstr9c.5R'), w.tolerance).label, line(w, 'gstr9c.7G').open], [true, 'Fill the blanks', true]);
+  is('a remark with blanks closes nothing', [line(w, 'gstr9c.5R').open, E.diffStatus(line(w, 'gstr9c.5R'), w.tolerance).label, !!line(w, 'gstr9c.7G').shared?.waits], [true, 'Fill the blanks', true]);
   is('... and says what to fill', line(w, 'gstr9c.5R').blanks, 'Fill in [month] and [ARN] first. A remark with a blank is not accepted.');
   is('... and stops the GSTR-9C JSON', J.buildGstr9cPortalJson({ gstin: ctx.gstin, financialYear: ctx.financialYear, workings: w, doc: docs.gstr9c, tolerance: 10, tieGate: false }).checks.some((c) => c.rule === 'BLANK' && c.severity === 'error'), true);
   w = put('Declared in the GSTR-3B of May 2026, AA2405260000001');

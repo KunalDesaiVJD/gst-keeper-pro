@@ -52,8 +52,8 @@ const J1 = (k, text, disposition) => { docs.justifications.lines[k] = { text, di
 J1('out.b2c', 'GSTR-1A B2C amendment');
 let w = E.computeWorkings(docs, ctx);
 is('a remark alone keeps 4A open', line(w, 'out.b2c').open, true);
-is('the Table 4 total is open too (the row under it is open)', line(w, 'out.total').open, true);
-is('Annexure-1 G is open too', line(w, 'ann1.income').open, true);
+is('the Table 4 total, which only shows the row again, waits for it (§67)', line(w, 'out.total').shared?.waits, true);
+is('Annexure-1 G waits too', line(w, 'ann1.income').shared?.waits, true);
 
 // Value only is refused while tax differs.
 J1('out.b2c', 'GSTR-1A B2C amendment', 'value_only');
