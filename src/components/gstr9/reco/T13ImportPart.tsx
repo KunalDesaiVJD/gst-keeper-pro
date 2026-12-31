@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/gstr9/badge';
-import { InfoBanner } from '@/components/page';
 import { importWords, t13ImportProblem } from '@/lib/gstr9/table8Imports';
 import { itcNextYear } from '../figure/targetsFinish';
 import { itcEntry8 } from '../gstr9form/sourceTargets';
@@ -48,7 +47,7 @@ export const T13ImportPart: React.FC = () => {
           { key: 'c', code: '8C', label: 'The rest, for 8C', kind: 'total', values: { ...m.rest } },
         ]}
       />
-      {problem && <InfoBanner tone="warn" className="py-1.5 text-xs">{problem}</InfoBanner>}
+      {problem && <p className="text-xs text-destructive-strong">{problem}</p>}
       {!readOnly && (
         <div className="flex flex-wrap items-end gap-2">
           <Button type="button" size="sm" variant="outline" onClick={() => { saveAll(); done('All of the IGST is import: 8H1 and 8G filled'); }}>All of it is import</Button>
