@@ -57,7 +57,7 @@ const ReviewStep: React.FC = () => {
           </p>
         ) : (
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <span>Give every open difference a reason, then sign off.</span>
+            <span>{w.openCount ? 'Give every open difference a reason, then sign off.' : 'No difference is open: sign off.'}</span>
             <InfoTip label="How sign-off works">
               Give every open difference a reason (or fix the figure), answer the self-validation and mark it prepared; a second person verifies it, and a GST manager or the Firm Admin who neither prepared nor verified it reviews and locks it.
             </InfoTip>

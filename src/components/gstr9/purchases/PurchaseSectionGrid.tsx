@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo } from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { AlertTriangle, Trash2, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,7 @@ import { SheetGrid, type GridColumn, type GridFooterRow } from '../grid/SheetGri
 import { moneyCol, taxFooter, taxInCols } from '../grid/columns';
 import { fmtRate } from '../grid/money';
 import { SectionCard } from '../ui';
-import { InfoBanner, MoreMenu } from '@/components/page';
+import {MoreMenu } from '@/components/page';
 import { useWorkspace } from '../WorkspaceContext';
 import {
   changeSupply,
@@ -241,7 +242,7 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
       }
     >
       {flagged.length > 0 && (
-        <InfoBanner tone="warn" className="py-2 text-xs" lead={`${flagged.length} ledger${flagged.length === 1 ? '' : 's'} where tax is not the GST rate on the value:`}>
+        <StepNotice id="rate" level="todo" short={`${flagged.length} rate check${flagged.length === 1 ? '' : 's'}`} lead={`${flagged.length} ledger${flagged.length === 1 ? '' : 's'} where tax is not the GST rate on the value:`}>
           {flagged.slice(0, 3).map((r, i) => (
             <React.Fragment key={r.id}>
               {i > 0 && '; '}
@@ -250,7 +251,7 @@ export const PurchaseSectionGrid: React.FC<{ section: InputSection }> = ({ secti
             </React.Fragment>
           ))}
           {flagged.length > 3 && `; and ${flagged.length - 3} more`}. Usually a partial or blocked credit, or a ledger mixing rates; hover the highlighted cell for detail.
-        </InfoBanner>
+        </StepNotice>
       )}
       <SheetGrid<PurchaseRow>
         label={`PL-INPUT ${meta.title}`}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { CheckCircle2, CircleHelp, Scale } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/gstr9/badge';
@@ -95,12 +96,9 @@ export const RemarkTallyAlert: React.FC = () => {
   const n = useRemarksToCheck().length;
   if (!n) return null;
   return (
-    <div role="status" className="flex items-start gap-1.5 rounded-md border border-warning/60 bg-warning/10 px-3 py-2 text-xs">
-      <Scale className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span>
-        <span className="font-medium">{n === 1 ? 'The figures in 1 remark do' : `The figures in ${n} remarks do`} not tally with {n === 1 ? 'its difference' : 'their differences'}.</span>{' '}
-        See Differences &rsaquo; Remark to check. This is a warning; it does not stop the sign-off.
-      </span>
-    </div>
+    <StepNotice id="tally" level="todo" short={n === 1 ? '1 remark to check' : `${n} remarks to check`}
+      lead={`${n === 1 ? 'The figures in 1 remark do' : `The figures in ${n} remarks do`} not tally with ${n === 1 ? 'its difference' : 'their differences'}.`}>
+      See Differences &rsaquo; Remark to check. This is a warning; it does not stop the sign-off.
+    </StepNotice>
   );
 };

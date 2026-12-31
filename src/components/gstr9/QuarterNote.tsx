@@ -1,7 +1,7 @@
 import React from 'react';
 import { MONTH_LABEL } from '@/lib/gstr9/engine';
 import { FY_MONTHS, type MonthKey } from '@/lib/gstr9/types';
-import { Note } from './ui';
+import { StepNotice } from './notices/StepNotices';
 import { useWorkspace } from './WorkspaceContext';
 
 /** "Jun, Sep" → "Apr–Jun, Jul–Sep": the quarters a quarterly GSTR-3B covers. */
@@ -14,7 +14,7 @@ export const QuarterNote: React.FC<{ ends: MonthKey[] }> = ({ ends }) => {
   if (!ends.length) return null;
   const fromPortal = ends.filter((e) => workings.ctx.quarterlyFromPortal?.includes(e));
   return (
-    <Note tone="position">
+    <StepNotice id="quarter" level={fromPortal.length ? 'todo' : 'note'} short={fromPortal.length ? 'Quarterly GSTR-3B, but the client master says monthly' : 'Quarterly GSTR-3B'}>
       Quarterly GSTR-3B (QRMP) for {quarterText(ends)}: the three months of books are compared with the quarter’s 3B, and the
       quarter’s last month carries the whole difference.
       {fromPortal.length > 0 && (
@@ -23,6 +23,6 @@ export const QuarterNote: React.FC<{ ends: MonthKey[] }> = ({ ends }) => {
           as quarterly although the client master has a monthly scheme for that time. Correct the scheme in Edit Client.
         </>
       )}
-    </Note>
+    </StepNotice>
   );
 };

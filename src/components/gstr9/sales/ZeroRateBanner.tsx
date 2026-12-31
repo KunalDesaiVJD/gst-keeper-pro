@@ -1,5 +1,5 @@
 import React from 'react';
-import { InfoBanner } from '@/components/page';
+import { StepNotice } from '../notices/StepNotices';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
@@ -15,7 +15,7 @@ const ZeroRateBanner: React.FC = () => {
   const rows = zeroRateRows(docs.sales);
   if (!rows.length) return null;
   return (
-    <InfoBanner tone="warn" className="items-start py-2 text-xs" lead={`${rows.length} ledger${rows.length === 1 ? '' : 's'} at 0% in taxable sales:`}>
+    <StepNotice id="zero" level="todo" short={`${rows.length} ledger${rows.length === 1 ? '' : 's'} at 0% in taxable sales`} lead={`${rows.length} ledger${rows.length === 1 ? '' : 's'} at 0% in taxable sales:`}>
       {ZERO_RATE_WHY}
       <ul className="mt-1.5 space-y-1">
         {rows.map((r) => (
@@ -41,7 +41,7 @@ const ZeroRateBanner: React.FC = () => {
           </li>
         ))}
       </ul>
-    </InfoBanner>
+    </StepNotice>
   );
 };
 

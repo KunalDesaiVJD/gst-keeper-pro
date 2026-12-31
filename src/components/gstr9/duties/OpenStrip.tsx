@@ -3,8 +3,8 @@ import { MONTH_LABEL } from '@/lib/gstr9/engine';
 import type { DiffLine } from '@/lib/gstr9/engine';
 import { FY_MONTHS, type MonthKey } from '@/lib/gstr9/types';
 import { useWorkspace } from '../WorkspaceContext';
-import { InfoBanner } from '@/components/page';
-import { JustifyControl } from '../ui';
+import { StepNotice } from '../notices/StepNotices';
+import { JustifyControl, openWords } from '../ui';
 
 const GROUPS: Array<{ prefix: string; label: string }> = [
   { prefix: 'dto.', label: 'Output tax' },
@@ -34,7 +34,7 @@ const DutiesOpenStrip: React.FC = () => {
     { prefix: '', label: 'Other', items: open.filter((d) => !GROUPS.some((g) => d.key.startsWith(g.prefix))) },
   ].filter((g) => g.items.length);
   return (
-    <InfoBanner tone="warn" className="py-1.5" lead={open.length === 1 ? '1 difference needs a reason' : `${open.length} differences need a reason`}>
+    <StepNotice id="open" level="stop" short={openWords(open.length)} lead={`${openWords(open.length)}:`}>
       {groups.map((g) => (
         <span key={g.label} className="mr-3 inline-flex flex-wrap items-center gap-1 align-middle">
           <span className="text-muted-foreground">{g.label}:</span>
@@ -46,7 +46,7 @@ const DutiesOpenStrip: React.FC = () => {
           ))}
         </span>
       ))}
-    </InfoBanner>
+    </StepNotice>
   );
 };
 

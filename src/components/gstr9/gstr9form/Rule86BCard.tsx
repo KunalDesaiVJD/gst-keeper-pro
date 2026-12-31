@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AlertOctagon, ArrowRight, CheckCircle2, Info, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import { AlertOctagon, ArrowRight, CheckCircle2, Info, Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
@@ -12,6 +12,7 @@ import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { rupees, sumTax, useGoToStep } from '../overview/steps';
 import { KpiTile, SectionCard } from '../ui';
+import { StepNotice } from '../notices/StepNotices';
 import { useWorkspace } from '../WorkspaceContext';
 import { InterestWorking } from '../reco/InterestWorking';
 import { fmtDay } from '@/lib/gstr9/interest50';
@@ -46,7 +47,7 @@ const toneClass = (t: 'ok' | 'muted' | 'warn' | 'error') => cn(
 const money = (v: number) => (Math.abs(v) < 0.005 ? '' : fmtMoney(v));
 
 /** One line wherever the year is looked at (Overview, Review): only when a month crossed ₹50 lakh. */
-export const Rule86BNote: React.FC<{ className?: string }> = ({ className }) => {
+export const Rule86BNote: React.FC = () => {
   const { workings: w } = useWorkspace();
   const go = useGoToStep();
   const R = w.r86b;
@@ -54,18 +55,22 @@ export const Rule86BNote: React.FC<{ className?: string }> = ({ className }) => 
   const short = sumTax(R.shortfall) > 0.005;
   const waived = short && !R.carried;
   return (
-    <div className={cn('flex flex-wrap items-start gap-2 rounded-md border px-3 py-1.5 text-xs', waived ? 'border-warning/50 bg-warning/10' : short ? 'border-destructive/40 bg-destructive/5' : 'border-border bg-muted/30', className)} role={short ? 'alert' : 'status'}>
-      {short ? <AlertOctagon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive-strong" aria-hidden /> : <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success-strong" aria-hidden />}
-      <span className="min-w-0 flex-1">
-        <span className="font-medium">Rule 86B:</span> {R.summary}
-        {short && R.carried && ' It is in Payables (output side) to be paid by DRC-03 in cash.'}
-        {R.needsEntityAi && ' Exception (e) is not checked yet: open Rule 86B and press Read the name with AI.'}
-        {R.gaps.length > 0 && <span className="text-muted-foreground"> Not judged: {R.gaps.join('; ')}.</span>}
-      </span>
-      <button type="button" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={() => go('gstr9', { gstr9tab: '9' })}>
-        Open Rule 86B <ArrowRight className="h-3 w-3" aria-hidden />
-      </button>
-    </div>
+    <StepNotice
+      id="r86b"
+      level={short || R.needsEntityAi ? 'todo' : 'note'}
+      short={short ? `Rule 86B: ${rupees(sumTax(R.shortfall))} short in cash${waived ? ', not carried' : ', in Payables'}` : 'Rule 86B to check'}
+      lead="Rule 86B:"
+      action={
+        <button type="button" className="inline-flex items-center gap-0.5 text-primary hover:underline" onClick={() => go('gstr9', { gstr9tab: '9' })}>
+          Open Rule 86B <ArrowRight className="h-3 w-3" aria-hidden />
+        </button>
+      }
+    >
+      {R.summary}
+      {short && R.carried && ' It is in Payables (output side) to be paid by DRC-03 in cash.'}
+      {R.needsEntityAi && ' Exception (e) is not checked yet: open Rule 86B and press Read the name with AI.'}
+      {R.gaps.length > 0 && <span className="text-muted-foreground"> Not judged: {R.gaps.join('; ')}.</span>}
+    </StepNotice>
   );
 };
 

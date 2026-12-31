@@ -1,14 +1,15 @@
 import { BridgeHints } from '../portal/BridgeHints';
 import React, { useEffect, useMemo, useState } from 'react';
+import { StepNotice } from '../notices/StepNotices';
 import { useSearchParams } from 'react-router-dom';
-import { ExternalLink, HandCoins, Lock, RefreshCw } from 'lucide-react';
+import { ExternalLink, HandCoins, RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/gstr9/badge';
 import { Button } from '@/components/ui/button';
 import { drc03Available, drc03MatchesFY, PAYABLE_EPS, SIDE_LABEL, type PayableSide } from '@/lib/gstr9/payables';
 import type { Tax } from '@/lib/gstr9/types';
 import { fmtMoney } from '../grid/money';
 import { SectionCard } from '../ui';
-import { InfoBanner, KpiStrip } from '@/components/page';
+import { KpiStrip } from '@/components/page';
 import { useWorkspace } from '../WorkspaceContext';
 import { fmtWhen, rupees, sumTax, useGoToStep } from '../overview/steps';
 import PayableAlert from '../payables/PayableAlert';
@@ -79,26 +80,21 @@ const PayablesStep: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      {locked && (
-        <>
-          <InfoBanner tone="info" lead={<span className="inline-flex items-center gap-1"><Lock className="h-3.5 w-3.5" aria-hidden /> Final.</span>}>
-            As verified and locked by {period?.reviewed_by_name ?? period?.locked_by ?? '—'}
-            {period?.reviewed_at || period?.locked_at ? ` on ${fmtWhen(period?.reviewed_at ?? period?.locked_at)}` : ''}. Set-offs can still be recorded: DRC-03s are usually paid after the return is filed.
-          </InfoBanner>
-          {/* A warning of its own, so it is not folded into the info line. */}
-          {frozenTotal !== null && Math.abs(frozenTotal - payable) > 0.5 && (
-            <InfoBanner tone="warn" lead="Changed since the lock.">The payable at the lock was {rupees(frozenTotal)}; the working now shows {rupees(payable)}. Check with the reviewer.</InfoBanner>
-          )}
-        </>
+      {locked ? (
+        <StepNotice id="final" level="note" short="Final" lead="Final.">
+          As verified and locked by {period?.reviewed_by_name ?? period?.locked_by ?? '—'}
+          {period?.reviewed_at || period?.locked_at ? ` on ${fmtWhen(period?.reviewed_at ?? period?.locked_at)}` : ''}. Set-offs can still be recorded: DRC-03s are usually paid after the return is filed.
+        </StepNotice>
+      ) : (
+        <StepNotice id="final" level="note" short="Provisional" lead="Provisional.">
+          These figures become final when the year is verified and locked (Review &amp; lock); a set-off paid before filing can be recorded now.
+        </StepNotice>
       )}
-
+      {locked && frozenTotal !== null && Math.abs(frozenTotal - payable) > 0.5 && (
+        <StepNotice id="sincelock" level="stop" short="Payable changed since the lock" lead="Changed since the lock.">The payable at the lock was {rupees(frozenTotal)}; the working now shows {rupees(payable)}. Check with the reviewer.</StepNotice>
+      )}
       <PayableAlert where="payables" />
-
-      {!locked && (
-        <InfoBanner tone="warn" lead="Provisional.">
-          These figures become final when a GST manager or Firm Admin verifies and locks the year (Review &amp; lock); a set-off paid before filing can be recorded now.
-        </InfoBanner>
-      )}
+      <BridgeHints tab="payables" />
 
       {/* The figures to act on and the one way to act on them stay in sight. */}
       <div className="flex flex-wrap items-center gap-3">
@@ -113,9 +109,11 @@ const PayablesStep: React.FC = () => {
               hint: `${activeSetOffs} in the register`,
             },
             {
-              key: 'balance', label: 'Balance outstanding', value: rupees(balance),
+              key: 'balance', label: balance > PAYABLE_EPS ? 'Client still has to pay' : 'Balance outstanding', value: rupees(balance),
               tone: balance > w.tolerance ? 'error' : payable > PAYABLE_EPS ? 'ok' : 'neutral',
-              hint: payable > PAYABLE_EPS && balance <= w.tolerance ? (balance <= PAYABLE_EPS ? 'Fully set off' : `Within the ${rupees(w.tolerance)} tolerance`) : undefined,
+              hint: payable <= PAYABLE_EPS ? undefined
+                : balance <= PAYABLE_EPS ? 'Fully set off'
+                  : balance <= w.tolerance ? `Within the ${rupees(w.tolerance)} tolerance, but not paid` : 'By DRC-03 or a GSTR-3B effect',
             },
           ]}
         />
@@ -142,7 +140,6 @@ const PayablesStep: React.FC = () => {
             ) : undefined}
           >
             <div className="space-y-2">
-              {side === 'output' && <BridgeHints tab="payables" />}
               <PayableDisclosure side={side} data={P[side]} tolerance={w.tolerance} />
             </div>
           </SectionCard>

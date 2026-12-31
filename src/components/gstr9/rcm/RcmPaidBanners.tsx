@@ -1,7 +1,7 @@
 import React from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { InfoBanner } from '@/components/page';
+import { StepNotice } from '../notices/StepNotices';
 import { newId } from '@/lib/gstr9/defaults';
 import { MONTH_LABEL, totalTax } from '@/lib/gstr9/engine';
 import { carriedCategory, type RcmCarried } from '@/lib/gstr9/rcmPaid';
@@ -45,47 +45,48 @@ const RcmPaidBanners: React.FC = () => {
   return (
     <>
       {missing.length > 0 && (
-        <InfoBanner
+        <StepNotice
+          id="rcm.prev" level="todo" short={`FY ${prevFy} left RCM unpaid`}
           lead={`FY ${prevFy} left RCM unpaid at the year end.`}
           action={!readOnly && <Button type="button" size="sm" onClick={bringIn}>Bring in</Button>}
         >
           {headsText(sum(missing))}. Paid in a GSTR-3B of this year, its ITC is this year&apos;s (6C / 6D / 6F). Bring it in only then: RCM paid by DRC-03 has no ITC.
-        </InfoBanner>
+        </StepNotice>
       )}
       {byDrc03 && open.length > 0 && (
-        <InfoBanner lead={`FY ${prevFy}'s unpaid RCM was paid by DRC-03.`}>
+        <StepNotice id="rcm.prev" level="note" short="Last year's RCM paid by DRC-03" lead={`FY ${prevFy}'s unpaid RCM was paid by DRC-03.`}>
           {headsText(sum(open))}. It is in no GSTR-3B of this year, so it has no ITC here.
-        </InfoBanner>
+        </StepNotice>
       )}
       {moved.length > 0 && (
-        <InfoBanner tone="warn" lead={`FY ${prevFy}'s unpaid RCM has changed.`}>
+        <StepNotice id="rcm.moved" level="todo" short={`FY ${prevFy}'s unpaid RCM has changed`} lead={`FY ${prevFy}'s unpaid RCM has changed.`}>
           {moved.map((c) => `${c.name}: brought in ${fmtMoney(broughtTax(c))}, now ${fmtMoney(totalTax(c.unpaid))}`).join('; ')}. Correct the row here.
-        </InfoBanner>
+        </StepNotice>
       )}
       {totalTax(W.unpaidItc) > 0.004 && (
-        <InfoBanner lead="ITC on unpaid RCM is left out.">
+        <StepNotice id="rcm.left" level="note" short="ITC on unpaid RCM is left out" lead="ITC on unpaid RCM is left out.">
           {headsText(W.unpaidItc)} was not paid in FY {financialYear}&apos;s GSTR-3Bs, so its ITC is nowhere in this GSTR-9{workings.ctx.no9c ? '' : ' / 9C'}. It is available in FY {nextFY(financialYear)} only if a GSTR-3B of that year pays it, not when paid by DRC-03.
-        </InfoBanner>
+        </StepNotice>
       )}
       {!workings.ctx.rcmPaidLegacy && W.unpaid.missing.length > 0 && (
-        <InfoBanner tone="warn" lead="RCM paid is not known for every month.">
+        <StepNotice id="rcm.none" level="todo" short="RCM paid is not known for every month" lead="RCM paid is not known for every month.">
           Fetch the GSTR-3B of {W.unpaid.missing.map((m) => MONTH_LABEL[m]).join(', ')}. Until then {onPortal ? 'the ITC of those months is taken from the books' : 'the ITC of the whole books RCM is taken'}.
-        </InfoBanner>
+        </StepNotice>
       )}
       {W.partASource === 'none' && totalTax(W.partB) > 0.004 && (
-        <InfoBanner tone="warn" lead="RCM paid is not known.">
+        <StepNotice id="rcm.none" level="todo" short="RCM paid is not known" lead="RCM paid is not known.">
           No GSTR-3B of this year is fetched, so the ITC is taken from the books for now. It will be the RCM paid as per portal once they are.
-        </InfoBanner>
+        </StepNotice>
       )}
       {!onPortal && totalTax(W.unpaid.offset) > workings.tolerance && (
-        <InfoBanner tone="warn" lead="RCM short on one head is covered by tax paid on another.">
+        <StepNotice id="rcm.heads" level="todo" short="RCM short on one head, paid on another" lead="RCM short on one head is covered by tax paid on another.">
           {headsText(W.unpaid.offset)} of the books is not in 3.1(d), and other heads were paid above the books, so its ITC is still taken. If the extra is last year&apos;s RCM, add it on Expenses &amp; flows as a Previous FY row; if not, type the unpaid tax there.
-        </InfoBanner>
+        </StepNotice>
       )}
       {!onPortal && totalTax(W.unpaid.left) > 1 && (
-        <InfoBanner tone="warn" lead="ITC is taken on RCM the returns do not show as paid.">
+        <StepNotice id="rcm.unpaid" level="todo" short="ITC taken on RCM not shown as paid" lead="ITC is taken on RCM the returns do not show as paid.">
           {headsText(W.unpaid.left)} more than typed under &quot;Tax not paid this FY&quot; is short in 3.1(d). Correct the typed figures, unless it was paid by DRC-03 within the year.
-        </InfoBanner>
+        </StepNotice>
       )}
     </>
   );
