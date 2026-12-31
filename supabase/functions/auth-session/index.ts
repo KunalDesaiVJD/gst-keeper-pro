@@ -27,6 +27,9 @@
 // checked right after the password; 403 otherwise); clients always may. The
 // "more than 3 IP addresses this financial year" alert and ipWarning count
 // desktop sign-ins only. The 'done' answer carries deviceClass.
+// More than one computer (1.4.0, 31 Dec 2026, 20261231170000_signin_places.sql):
+// a person may be given 1 to 5 computers at a time; auth_session_open makes
+// room (ending the one seen longest ago) and opens the session in one step.
 // Passkeys (1.3.0, 19 Dec 2026, 20261220060000_passkeys_and_push.sql, passkey.ts):
 // Face ID / fingerprint unlocks the idle lock and confirms a password
 // re-prompt inside a live session (passkey_* actions, password_confirm); it
@@ -38,7 +41,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { driftOf, matchStep, newSecret, otpauthUri } from './totp.ts';
 import { handlePasskey } from './passkey.ts';
 
-export const VERSION = 'auth-session 1.3.0';
+export const VERSION = 'auth-session 1.4.0';
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -347,6 +350,28 @@ async function whoOf(sb: SupabaseClient, kind: Kind, id: string): Promise<Who | 
   return c ? { kind, id, firstName: c.name, email: c.email || '', role: 'client', userId: c.gstin } : null;
 }
 
+/** Before 20261231170000: the older sign-in of this class ends, then the new one opens. */
+async function openSessionBefore(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: string | null, ua: string | null, tokenHash: string) {
+  const now = new Date().toISOString();
+  let { data: old, error: endErr } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
+    .eq('user_kind', who.kind).eq('user_id', who.id).eq('device_class', cls).is('ended_at', null).select('id, ip');
+  if (noClassColumn(endErr)) {
+    // A database without 20261219230500: one live session per person.
+    ({ data: old } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
+      .eq('user_kind', who.kind).eq('user_id', who.id).is('ended_at', null).select('id, ip'));
+  }
+  const sessionRow: Record<string, unknown> = {
+    token_hash: tokenHash, user_kind: who.kind, user_id: who.id, display_name: who.firstName, ip, user_agent: ua,
+    device_class: cls,
+  };
+  let { data: s, error } = await sb.from('auth_sessions').insert(sessionRow).select('id').single();
+  if (noClassColumn(error)) {
+    delete sessionRow.device_class;
+    ({ data: s, error } = await sb.from('auth_sessions').insert(sessionRow).select('id').single());
+  }
+  return { old: old ?? [], s, error };
+}
+
 async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: string | null, ua: string | null, log: Log, answer: Answer,
   extra: Record<string, unknown> = {}) {
   // The person's distinct desktop IP addresses this financial year, this one
@@ -360,28 +385,29 @@ async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: s
   }
   const ips = cls === 'desktop' && ip && !prior.includes(ip) ? [...prior, ip] : prior;
 
-  // One sign-in at a time on each kind of device: the older one of this class ends now.
-  const now = new Date().toISOString();
-  let { data: old, error: endErr } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
-    .eq('user_kind', who.kind).eq('user_id', who.id).eq('device_class', cls).is('ended_at', null).select('id, ip');
-  if (noClassColumn(endErr)) {
-    // A database without 20261219230500: one live session per person, as before.
-    ({ data: old } = await sb.from('auth_sessions').update({ ended_at: now, ended_reason: 'replaced' })
-      .eq('user_kind', who.kind).eq('user_id', who.id).is('ended_at', null).select('id, ip'));
+  const token = randomToken();
+  const tokenHash = await sha256(token);
+  let old: { id: string; ip: string | null }[] = [];
+  let s: { id: string } | null = null;
+  let error: { message: string } | null = null;
+  // One phone and one computer at a time, or as many computers as this person
+  // was given: the database makes room and opens the session in one step.
+  const opened = await sb.rpc('auth_session_open', {
+    p_user_kind: who.kind, p_user_id: who.id, p_name: who.firstName, p_device_class: cls,
+    p_token_hash: tokenHash, p_ip: ip, p_user_agent: ua,
+  });
+  if (opened.error?.code === 'PGRST202') {
+    // A database without 20261231170000: one sign-in per class, as before.
+    ({ old, s, error } = await openSessionBefore(sb, who, cls, ip, ua, tokenHash));
+  } else {
+    const row = Array.isArray(opened.data) ? opened.data[0] : null;
+    error = opened.error;
+    old = row?.ended ?? [];
+    s = row ? { id: row.session_id } : null;
   }
-  for (const o of old ?? []) {
+  for (const o of old) {
     await log({ kind: who.kind, id: who.id, name: who.firstName, event: 'session_replaced', session: o.id, deviceClass: cls,
       detail: o.ip ? `Earlier sign-in from ${o.ip}` : null });
-  }
-  const token = randomToken();
-  const sessionRow: Record<string, unknown> = {
-    token_hash: await sha256(token), user_kind: who.kind, user_id: who.id, display_name: who.firstName, ip, user_agent: ua,
-    device_class: cls,
-  };
-  let { data: s, error } = await sb.from('auth_sessions').insert(sessionRow).select('id').single();
-  if (noClassColumn(error)) {
-    delete sessionRow.device_class;
-    ({ data: s, error } = await sb.from('auth_sessions').insert(sessionRow).select('id').single());
   }
   if (error || !s) {
     console.error('open session', error?.message);
@@ -403,7 +429,7 @@ async function openSession(sb: SupabaseClient, who: Who, cls: DeviceClass, ip: s
   }
 
   return answer(200, {
-    ...extra, step: 'done', sessionToken: token, replaced: (old ?? []).length > 0, ipWarning, deviceClass: cls,
+    ...extra, step: 'done', sessionToken: token, replaced: old.length > 0, ipWarning, deviceClass: cls,
     user: { kind: who.kind, id: who.id, firstName: who.firstName, email: who.email, role: who.role, userId: who.userId },
   });
 }

@@ -156,8 +156,8 @@ export function sessionBelongsTo(st: SessionStatus, user: { id: string; role: st
 /** What to tell the person when their sign-in ended elsewhere. */
 export function endedMessage(reason: string | null): string {
   switch (reason) {
-    // One phone and one computer sign-in run together: only a sign-in of the same kind replaces this one.
-    case 'replaced': return `You signed in on another ${deviceWord()}, so this sign-in ended. A phone and a computer can stay signed in together.`;
+    // Phone and computer sign-ins run together: only a sign-in of the same kind replaces this one.
+    case 'replaced': return `A newer sign-in on another ${deviceWord()} took this one's place. A phone and a computer can stay signed in together.`;
     case 'ended_by_admin': return 'You were logged out by an administrator.';
     case 'authenticator_reset': return 'Your authenticator was reset by an administrator. Sign in again to set it up.';
     case 'unlock_failed': return 'Too many wrong passwords on the lock screen.';
@@ -180,8 +180,10 @@ export type SecurityOverviewRow = {
   totp_enabled_at: string | null; totp_pending: boolean;
   session_started_at: string | null; session_last_seen_at: string | null; session_ip: string | null; session_user_agent: string | null;
   last_login_at: string | null; last_login_ip: string | null; failed_24h: number;
-  /** The latest live session's class ('phone' / 'desktop'), and how many sessions are live (19 Dec 2026: one of each class). */
+  /** The latest live session's class ('phone' / 'desktop'), and how many sessions are live (19 Dec 2026). */
   session_device_class?: 'phone' | 'desktop' | null; live_sessions?: number | null;
+  /** Computers signed in now, and how many this person may use at a time (31 Dec 2026; 1 unless set). */
+  live_computers?: number | null; max_computers?: number | null;
 };
 export type ActivityRow = {
   id: number; at: string; user_kind: 'staff' | 'client' | null; user_id: string | null; identifier: string | null;
@@ -211,6 +213,20 @@ export const resetAuthenticator = (targetUserId: string) =>
 
 export const endUserSession = (targetUserId: string) =>
   rpc<void>('auth_admin_end_session', { p_token: getSessionToken(), p_target_user_id: targetUserId });
+
+/** How many computers a person may be signed in on at a time (1 to 5). Returns how many sign-ins a lower limit ended. */
+export const setSigninPlaces = (targetUserId: string, max: number) =>
+  rpc<number>('auth_set_signin_places', { p_token: getSessionToken(), p_target_user_id: targetUserId, p_max: max });
+
+/** "Desktop", "3 desktops and phone": the live sign-ins in words, '' when none is known. */
+export const liveSessionText = (r: SecurityOverviewRow): string => {
+  const n = Number(r.live_sessions || 0);
+  if (n < 1) return r.session_device_class === 'phone' ? 'Phone' : r.session_device_class === 'desktop' ? 'Desktop' : '';
+  // Before live_computers, two live sessions were always one of each class.
+  const pc = r.live_computers ?? (n > 1 || r.session_device_class !== 'phone' ? 1 : 0);
+  const ph = n - pc;
+  return [pc > 1 ? `${pc} desktops` : pc ? 'Desktop' : '', ph ? (pc ? 'phone' : 'Phone') : ''].filter(Boolean).join(' and ');
+};
 
 export const setClientTotpRequired = (required: boolean) =>
   rpc<void>('auth_set_client_totp_required', { p_token: getSessionToken(), p_required: required });

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Download, FileText, KeyRound, Loader2, LogOut, RefreshCw, X } from 'lucide-react';
+import { Download, FileText, KeyRound, Loader2, LogOut, MonitorSmartphone, RefreshCw, X } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Note, SectionCard } from '@/components/gstr9/ui';
 import { KpiStrip, TableCard } from '@/components/page';
@@ -17,7 +18,7 @@ import {
 } from '@/components/workspace/theme';
 import {
   ACTIVITY_EVENT_LABEL, DEFAULT_IDLE_MINUTES, browserLabel, endUserSession, loadActivity, loadSecurityOverview,
-  resetAuthenticator, setClientTotpRequired, type ActivityFilter, type ActivityRow, type SecurityOverviewRow,
+  liveSessionText, resetAuthenticator, setClientTotpRequired, setSigninPlaces, type ActivityFilter, type ActivityRow, type SecurityOverviewRow,
 } from '@/lib/authSession';
 import { renderReportToExcel, type ReportTable, type RowTone } from '@/utils/allClientsReports';
 import { renderReportToPdf } from '@/utils/closingBalanceReportsPdf';
@@ -82,13 +83,9 @@ type Person = SecurityOverviewRow & { level: string };
 export const deviceClassLabel = (cls: string | null | undefined): string =>
   cls === 'phone' ? 'Phone' : cls === 'desktop' ? 'Desktop' : '';
 
-/** "Phone" / "Desktop", and that the other class is signed in too when two sessions are live. */
-export const liveSessionText = (r: SecurityOverviewRow): string => {
-  const cls = deviceClassLabel(r.session_device_class);
-  const n = Number(r.live_sessions || 0);
-  if (n > 1) return cls ? `${cls}, and ${cls === 'Phone' ? 'desktop' : 'phone'} too` : `${n} sessions`;
-  return cls;
-};
+/** The choices for how many computers a person may use at a time. */
+const PLACES = [1, 2, 3, 4, 5];
+const placesLabel = (n: number): string => (n === 1 ? '1 computer' : `${n} computers`);
 
 /** A browser label with the device class: "Chrome on Android · Phone". */
 const browserWithClass = (ua: string | null | undefined, cls: string | null | undefined): string =>
@@ -101,6 +98,7 @@ const SignInSecurityTab: React.FC = () => {
   const { user, can, canExportData } = useAuth();
   const confirm = useConfirm();
   const mayRequireTotp = can('require_client_totp');
+  const maySetPlaces = can('set_signin_places');
   const { isPhoneLayout } = useDevice();
 
   const [loading, setLoading] = useState(true);
@@ -109,6 +107,9 @@ const SignInSecurityTab: React.FC = () => {
   const [clientTotp, setClientTotp] = useState<boolean | null>(null);
   const [idleMinutes, setIdleMinutes] = useState<number>(DEFAULT_IDLE_MINUTES);
   const [busy, setBusy] = useState<string | null>(null);
+  // The person whose number of computers is being set (desktop dialog), and the number picked.
+  const [placesFor, setPlacesFor] = useState<Person | null>(null);
+  const [placesPick, setPlacesPick] = useState(1);
 
   const [personF, setPersonF] = useState(ALL);
   const [eventF, setEventF] = useState(ALL);
@@ -179,7 +180,7 @@ const SignInSecurityTab: React.FC = () => {
   }, [loadOverview]);
 
   // Sign-ins themselves are private and not announced; people, levels and the settings are.
-  useLiveChanges(['auth_security_settings', 'user_roles', 'profiles'], { minGapMs: 10000 }, () => loadOverview(true));
+  useLiveChanges(['auth_security_settings', 'auth_session_places', 'user_roles', 'profiles'], { minGapMs: 10000 }, () => loadOverview(true));
 
   // The log follows the filters (the IP box after a short pause).
   useEffect(() => {
@@ -221,6 +222,30 @@ const SignInSecurityTab: React.FC = () => {
     try {
       await endUserSession(p.user_id);
       toast.success(`${p.first_name} was logged out.`);
+      await refresh();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const onPlaces = async (p: Person, max: number) => {
+    const drop = Number(p.live_computers || 0) - max;
+    if (drop > 0) {
+      const ok = await confirm({
+        title: `Allow ${p.first_name} ${placesLabel(max)} at a time?`,
+        description: `${p.first_name} is signed in on ${placesLabel(Number(p.live_computers))} now. ${drop === 1 ? 'The one' : `The ${drop}`} used longest ago will be logged out.`,
+        confirmText: 'Save and log out',
+        destructive: true,
+      });
+      if (!ok) return;
+    }
+    setBusy(p.user_id + ':places');
+    try {
+      const ended = Number(await setSigninPlaces(p.user_id, max)) || 0;
+      setPlacesFor(null);
+      toast.success(`${p.first_name} may now be signed in on ${placesLabel(max)} at a time.${ended ? ` Logged out on ${ended}.` : ''}`);
       await refresh();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -275,6 +300,7 @@ const SignInSecurityTab: React.FC = () => {
       fmtDateTime(p.last_login_at),
       p.last_login_ip || '',
       Number(p.failed_24h || 0),
+      Number(p.max_computers || 1),
     ]);
     const staffTones: (RowTone | null)[] = people.map((p) => (p.totp_enabled_at ? 'good' : p.totp_pending ? 'warn' : 'bad'));
     return {
@@ -302,12 +328,12 @@ const SignInSecurityTab: React.FC = () => {
       extraSheets: [{
         name: 'Staff',
         title: 'Staff: authenticator and sign-in',
-        headers: ['Name', 'E-mail', 'Level', 'Authenticator', 'Signed in now', 'Since (IST)', 'Last seen (IST)', 'IP address', 'Browser · device', 'Last sign-in (IST)', 'Last sign-in IP', 'Failed 24 h'],
+        headers: ['Name', 'E-mail', 'Level', 'Authenticator', 'Signed in now', 'Since (IST)', 'Last seen (IST)', 'IP address', 'Browser · device', 'Last sign-in (IST)', 'Last sign-in IP', 'Failed 24 h', 'Computers allowed'],
         rows: staffRows,
         rowTones: staffTones,
         toneColumn: 3,
-        pdfColumns: [0, 2, 3, 4, 5, 7, 8, 9, 11],
-        columnWidths: [24, 30, 14, 26, 12, 24, 24, 18, 24, 24, 18, 11],
+        pdfColumns: [0, 2, 3, 4, 5, 7, 8, 9, 11, 12],
+        columnWidths: [24, 30, 14, 26, 12, 24, 24, 18, 24, 24, 18, 11, 12],
       }],
     };
   };
@@ -340,6 +366,7 @@ const SignInSecurityTab: React.FC = () => {
         idleMinutes={idleMinutes} clientTotp={clientTotp} mayRequireTotp={mayRequireTotp}
         onClientTotp={(v) => void onClientTotp(v)}
         onReset={(p) => void onReset(p)} onEnd={(p) => void onEnd(p)} busy={busy}
+        maySetPlaces={maySetPlaces} onPlaces={(p, n) => void onPlaces(p, n)}
         canExport={canExportData()} onExport={doExport}
         devices={<><TrustedDevicesCard /><ExtensionDevicesCard /></>}
       />
@@ -370,7 +397,7 @@ const SignInSecurityTab: React.FC = () => {
             tone: withTotp === people.length ? 'ok' : 'warn',
             hint: withTotp < people.length ? 'the rest set it up at their next sign-in' : 'everyone',
           },
-          { key: 'live', label: 'Signed in now', value: live.length, hint: 'one phone and one desktop a person' },
+          { key: 'live', label: 'Signed in now', value: live.length, hint: 'usually one phone and one desktop each' },
           { key: 'failed', label: 'Failed attempts (24 h)', value: failed24, tone: failed24 ? 'error' : 'ok', hint: 'wrong password, code or unlock' },
         ]}
         activeKey={tile}
@@ -380,7 +407,7 @@ const SignInSecurityTab: React.FC = () => {
       <TableCard
         title="Staff"
         count={shownPeople.length === people.length ? people.length : `${shownPeople.length} of ${people.length}`}
-        description="Password, then an authenticator code; one sign-in on a phone and one on a desktop at a time. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
+        description="Password, then an authenticator code; one sign-in on a phone and one on a desktop at a time, unless a person is allowed more computers. Reset the authenticator when a phone is lost or changed. Only the Firm Admin does either for a GST Manager."
         search={{ value: staffQ, onChange: setStaffQ, placeholder: 'Search name or IP', width: 200 }}
         filters={(
           <>
@@ -457,6 +484,9 @@ const SignInSecurityTab: React.FC = () => {
                           </span>
                         </>
                       ) : <span className="text-muted-foreground">Not signed in</span>}
+                      {Number(p.max_computers || 1) > 1 && (
+                        <Badge variant="info" className="mt-0.5 text-[10px] font-normal">Up to {placesLabel(Number(p.max_computers))}</Badge>
+                      )}
                     </td>
                     <td className={cn(WS_TD, 'text-xs')}>
                       {p.last_login_at ? (
@@ -487,6 +517,17 @@ const SignInSecurityTab: React.FC = () => {
                         >
                           {busy === p.user_id + ':end' ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogOut className="h-4 w-4" />}
                         </Button>
+                        {maySetPlaces && (
+                          <Button
+                            variant="ghost" size="icon" className="h-8 w-8"
+                            disabled={!!busy}
+                            title="Computers at a time"
+                            aria-label={`Computers at a time for ${p.first_name}`}
+                            onClick={() => { setPlacesPick(Number(p.max_computers || 1)); setPlacesFor(p); }}
+                          >
+                            <MonitorSmartphone className="h-4 w-4" />
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -496,6 +537,33 @@ const SignInSecurityTab: React.FC = () => {
           </table>
         </div>
       </TableCard>
+
+      <Dialog open={!!placesFor} onOpenChange={(o) => { if (!o && !busy) setPlacesFor(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Computers at a time: {placesFor?.first_name}</DialogTitle>
+            <DialogDescription>
+              How many browsers or computers this person may stay signed in on together. When all are in use, a new sign-in
+              ends the one used longest ago. A phone has its own place and is not counted.
+            </DialogDescription>
+          </DialogHeader>
+          <Select value={String(placesPick)} onValueChange={(v) => setPlacesPick(Number(v))}>
+            <SelectTrigger className="h-9 text-sm" aria-label="Computers at a time"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {PLACES.map((n) => <SelectItem key={n} value={String(n)}>{placesLabel(n)}{n === 1 ? ' (the usual rule)' : ''}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" size="sm" disabled={!!busy} onClick={() => setPlacesFor(null)}>Cancel</Button>
+            <Button
+              size="sm" disabled={!!busy || !placesFor || placesPick === Number(placesFor.max_computers || 1)}
+              onClick={() => { if (placesFor) void onPlaces(placesFor, placesPick); }}
+            >
+              {busy?.endsWith(':places') && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <PasskeyManager all />
 
