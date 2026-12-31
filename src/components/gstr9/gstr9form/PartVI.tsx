@@ -1,7 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Download, Loader2, Plus, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { hsnCheck, hsnRowForLedger } from '@/lib/gstr9/hsnCheck';
+import { hsnCheck, hsnRowForLedger, hsnTaxNote } from '@/lib/gstr9/hsnCheck';
 import { addT, impliedRate, rateMismatch, rowTax } from '@/lib/gstr9/engine';
 import type { HsnRow, Tax, ValTax } from '@/lib/gstr9/types';
 import { newId, zVal } from '@/lib/gstr9/defaults';
@@ -9,6 +9,7 @@ import { GridColumn, SheetGrid } from '../grid/SheetGrid';
 import { diffTone, displayCol, lockSgst, moneyCol, taxFooter, taxInCols } from '../grid/columns';
 import { fmtMoney, fmtRate } from '../grid/money';
 import { SectionCard } from '../ui';
+import { StepNotice } from '../notices/StepNotices';
 import { useWorkspace } from '../WorkspaceContext';
 import { HsnExcelActions } from './HsnExcel';
 import { HsnPortalLine } from './HsnPortalLine';
@@ -336,8 +337,10 @@ const HsnTieLine: React.FC = () => {
   const addRows = () =>
     update('gstr9', (d) => ({ ...d, t17: [...d.t17, ...h.gapLedgers.map((l) => hsnRowForLedger(l, newId()))] }));
   const { noTaxRows, exempt5D, nil5E } = h.split;
+  const taxNote = hsnTaxNote(workings);
   return (
     <div className="mt-2 space-y-1.5">
+      {taxNote && <StepNotice id="hsn.tax" level="todo" short="HSN tax does not match Table 4">{taxNote}</StepNotice>}
       <p className={`flex items-start gap-1.5 text-xs ${h.ok ? 'text-muted-foreground' : 'font-medium text-destructive-strong'}`} role={h.ok ? undefined : 'alert'}>
         {h.ok
           ? <CheckCircle2 className="mt-px h-3.5 w-3.5 shrink-0 text-success-strong" aria-label="Ties" />

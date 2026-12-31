@@ -44,10 +44,10 @@ export const readRevSup = (v: unknown): Tax => {
   return { i: n0(r.igst), c: n0(r.cgst), s: n0(r.sgst), x: n0(r.cess) };
 };
 
-/** Workings locked before this moment keep the rows they were reviewed and filed with; one locked after it was reviewed on these rows. */
+/** Workings locked before this moment and filed keep the rows they were filed with; one locked after it was reviewed on these rows. */
 export const ROWS_FROM = '2026-12-31T14:33:00Z';
-/** false = a working locked before ROWS_FROM and not filed yet takes the right rows too (asked of the firm, 31 Dec 2026). */
-export const LOCKED_KEEPS_ROWS: boolean = true;
+/** false = a working locked before ROWS_FROM and not filed yet takes the right rows too (the firm's decision, 31 Dec 2026). */
+export const LOCKED_KEEPS_ROWS: boolean = false;
 export const rowsAsLocked = (
   period: { status?: string | null; locked_at?: string | null } | null | undefined, src: RowSources | null | undefined, keep = LOCKED_KEEPS_ROWS,
 ): boolean => period?.status === 'locked' && !!period.locked_at && Date.parse(period.locked_at) < Date.parse(ROWS_FROM) && (keep || !src || src.filed);

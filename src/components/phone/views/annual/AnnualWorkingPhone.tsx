@@ -16,6 +16,7 @@ import {
 } from '@/components/phone';
 import { StepNotice, StepNoticeBar, StepNoticeProvider } from '@/components/gstr9/notices/StepNotices';
 import { useSignedEdits } from '@/components/gstr9/signoff/useSignedEdits';
+import { hsnExpectedTaxable, hsnTaxNote } from '@/lib/gstr9/hsnCheck';
 import { hsnFigure, stillOpenWords } from '@/components/gstr9/signoff/SignedEditsBanner';
 import { signedEditsWords } from '@/lib/gstr9/afterSignoff';
 import { dmy } from '@/lib/gstr9/filedStatus';
@@ -664,7 +665,8 @@ const TablesView: React.FC = () => {
   const t7 = (['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const).map((k) => ({ k, v: w.g9.t7[k] }));
   const hsn = w.g9.t17;
   const hsnTotal = hsn.reduce((s, r) => s + (Number(r.taxable) || 0), 0);
-  const target = w.g9.t5.N.t - w.g9.t5.F.t;
+  const target = hsnExpectedTaxable(w);
+  const hsnTax = hsnTaxNote(w);
   const c5 = w.gstr9c.t5;
   const c12 = w.gstr9c.t12;
   const n = (x: number) => x.toLocaleString('en-IN', { maximumFractionDigits: 0 });
@@ -700,7 +702,8 @@ const TablesView: React.FC = () => {
               { key: 'rate', header: 'Rate', numeric: true, cell: (r) => (r.rate === null ? '' : `${r.rate}%`) },
               { key: 't', header: 'Taxable', numeric: true, cell: (r) => n(Number(r.taxable) || 0) },
             ]}
-            footer={`HSN total ${inr(hsnTotal)} against 5N less 5F ${inr(target)}${Math.abs(hsnTotal - target) >= 1 ? `: gap ${inr(target - hsnTotal)}` : ': ties'}. Mark prepared, Verify and Lock wait for this tie.`} />
+            footer={`HSN total ${inr(hsnTotal)} against outward supplies ${inr(target)}${Math.abs(hsnTotal - target) >= 1 ? `: gap ${inr(target - hsnTotal)}` : ': ties'}. Mark prepared, Verify and Lock wait for this tie.`} />
+          {hsnTax && <p className="px-1 text-xs font-medium">{hsnTax}</p>}
           <p className="px-1 text-xs text-muted-foreground">Tables are filled from the steps; the few typed cells and many HSN rows are edited on the desktop.</p>
         </>
       ) : (
