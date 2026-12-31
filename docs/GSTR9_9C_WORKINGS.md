@@ -1383,8 +1383,8 @@ to about 6K to 6M, which left "7J vs books" (for information) as the only ITC co
   out by the 6A1 part. The status reads "Split: A + B". In the reason pop-over: "Split across reasons", pick the
   reasons, type each part's amount; "Left to place" must read nil before Save.
 - **C. Tables 10, 11, 14.** Table 10 / 11 as a disposition must hold at least the line's own difference (value and
-  each head), not merely a figure. `g9.t14.payable`: Table 14 payable = tax on Table 10 less Table 11 (never below
-  nil); `g9.t14.paid`: paid = payable; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
+  each head), not merely a figure. Table 14 payable = tax on Table 10 less Table 11 (worked out, a minus
+  included, since 31 Dec 2026, §72); `g9.t14.paid`: paid = payable, nil where payable is a minus; `g9.t14.drc03`: what Table 14 shows paid needs a set-off on the output side of
   Payables. These must tie (no reason closes them). Read with the 11 Dec rule: DRC-03 stays out of GSTR-9 when
   the disposition is DRC-03; when it is Table 10, the form's Table 14 shows the tax paid for it.
   POSITION (17 Dec 2026, Kunal): a Table 10 supply is declared in the next FY's GSTR-1 (up to November) and its tax is
@@ -2791,3 +2791,19 @@ Every message of a step is now a chip on one line under the step's title; a clic
 - The phone's working screen uses the same line.
 
 A new message on a step is a `StepNotice`, never a banner. Check: `node scripts/verify-gstr9-step-notices.mjs`.
+
+## 72. Table 14 payable is worked out as the portal does, minus included (31 Dec 2026)
+
+Kunal: "its in portal & but not coming in our software". A credit note in Table 11, nothing in Table 10: the portal showed a minus in Table 14 Payable and Difference, our
+form nil. Payable was a typed cell, and the check read a minus as nil, so nobody was told.
+
+- **Payable** of IGST, CGST, SGST and Cess = Table 10 less Table 11, per head, never typed and never floored (`src/lib/gstr9/table14.ts`); the portal greys the same cells. A
+  payable typed before stays in the doc unread. Interest payable, and all of Paid, are typed. **Difference** = Payable less Paid, on the screen, the phone and paper D1.
+- **Paid where payable is a minus: nil.** POSITION: GSTN's GSTR-9 FAQ calls Table 14 "the total tax paid" and its manual says only "Enter the Payable and paid amount details"; neither
+  speaks of a minus. Nothing is paid on a credit note, so Paid is 0 and the minus stays in Difference. `g9.t14.paid` stops a Paid typed against a minus; a plus must still be paid in full.
+- **Nothing else moves**: a minus is no refund, does not reach Payables and is never set against another head. GSTR-9C 9Q takes Table 14 Paid only, so it does not change; the credit
+  note's tax shows in 9R, which reads the reason given on its Table 4 row (Table 11, §67).
+- 4N vs Table 9 (§35) looks at what Table 14 shows **paid**, now that payable is always there.
+- Locked workings show it too: it is the portal's own arithmetic on figures already locked, not an edit.
+
+Check: `node scripts/verify-gstr9-table14.mjs`.

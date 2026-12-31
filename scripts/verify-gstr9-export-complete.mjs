@@ -80,6 +80,7 @@ X.SC.SELF_CHECK_QUESTIONS.forEach((q) => { d.selfcheck.answers[q.key] = { answer
 
 // Not figures of a working, or read through another figure (each with why). A new field is never added here to pass.
 const SKIP = [
+  [/^gstr9\.t14\.(igst|cgst|sgst|cess)\.payable$/, 'not typed since 31 Dec 2026: the paper prints Table 10 less Table 11 (docs §72, checked in verify-gstr9-table14.mjs)'],
   [/\.(rate|id|hsn|uqc)$/, 'rates and codes are checked by the rows they stand on'], [/^settings\./, 'the tolerance is printed in words on C5'],
   [/^portal\.monthMeta|^portal\.gstr9Meta/, 'pull stamps, checked below'], [/^gstr9c\.certification\./, 'not asked on any screen'], [/^gstr9c\.t5\.(A|Q)$/, 'typed elsewhere'],
   [/^gstr9c\.t(11|16)\./, 'before 24 Dec 2026 only: filled from Payables, t11Over / t16Over when typed over (§30)'],

@@ -230,18 +230,20 @@ export function gstr9FormTables(w: Workings): FormTable[] {
     ],
   });
 
-  // Tables 14–19: typed cells, passed through by the engine.
+  // Table 14 as the portal shows it: payable is Table 10 less Table 11, minus included (table14.ts), and its Difference.
+  // Tables 15–19: typed cells, passed through by the engine.
+  const t14Cells = (r: { payable: number; paid: number }): FormCell[] => [r.payable, r.paid, Math.round((r.payable - r.paid) * 100) / 100 || 0];
   tables.push({
     no: '14',
     title: 'Differential tax paid on account of declaration in 10 & 11 above',
     labelHead: 'Description',
-    head: ['Payable', 'Paid'],
+    head: ['Payable', 'Paid', 'Difference (Payable - Paid)'],
     rows: [
-      { code: '', key: 'igst', label: 'Integrated Tax', cells: [g.t14.igst.payable, g.t14.igst.paid] },
-      { code: '', key: 'cgst', label: 'Central Tax', cells: [g.t14.cgst.payable, g.t14.cgst.paid] },
-      { code: '', key: 'sgst', label: 'State/UT Tax', cells: [g.t14.sgst.payable, g.t14.sgst.paid] },
-      { code: '', key: 'cess', label: 'Cess', cells: [g.t14.cess.payable, g.t14.cess.paid] },
-      { code: '', key: 'interest', label: 'Interest', cells: [g.t14.interest.payable, g.t14.interest.paid] },
+      { code: '', key: 'igst', label: 'Integrated Tax', cells: t14Cells(g.t14.igst) },
+      { code: '', key: 'cgst', label: 'Central Tax', cells: t14Cells(g.t14.cgst) },
+      { code: '', key: 'sgst', label: 'State/UT Tax', cells: t14Cells(g.t14.sgst) },
+      { code: '', key: 'cess', label: 'Cess', cells: t14Cells(g.t14.cess) },
+      { code: '', key: 'interest', label: 'Interest', cells: t14Cells(g.t14.interest) },
     ],
   });
 

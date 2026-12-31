@@ -282,10 +282,11 @@ d2.portal.gstr9Meta = { source: 'extension', status: 'NF', fetchedAt: '2026-12-0
 d2.sales.partA = [{ id: 'a', ledger: 'Fees 18%', taxable: 108000, rate: 18, igst: 0, cgst: 9720, sgst: null, cess: 0, category: 'b2c', supplyType: 'intra' }];
 d2.gstr9.t10 = v(8000, 0, 720, 720);
 let w2 = E.computeWorkings(d2, ctx);
-is('C: Table 14 payable must equal tax on 10 − 11', line(w2, 'g9.t14.payable')?.open, true);
-d2.gstr9.t14.cgst = { payable: 720, paid: 720 }; d2.gstr9.t14.sgst = { payable: 720, paid: 720 };
+is('C: Table 14 payable is tax on 10 − 11, never typed', [w2.g9.t14.cgst.payable, w2.g9.t14.sgst.payable, !line(w2, 'g9.t14.payable')].join(), '720,720,true');
+is('C: Table 14 not typed as paid is open', line(w2, 'g9.t14.paid')?.open, true);
+d2.gstr9.t14.cgst = { payable: 0, paid: 720 }; d2.gstr9.t14.sgst = { payable: 0, paid: 720 };
 w2 = E.computeWorkings(d2, ctx);
-is('C: Table 14 payable ties', line(w2, 'g9.t14.payable').open, false);
+is('C: Table 14 paid ties to payable', line(w2, 'g9.t14.paid').open, false);
 is('C: Table 14 paid without a DRC-03 set-off is open', line(w2, 'g9.t14.drc03')?.open, true);
 w2 = E.computeWorkings(d2, { ...ctx, setOffs: [{ side: 'output', method: 'drc03', tax: T(0, 720, 720) }] });
 is('C: with the DRC-03 set off, no Table 14 line open', w2.diffs.filter((d) => d.key.startsWith('g9.t14') && d.open).length, 0);

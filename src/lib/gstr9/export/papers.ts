@@ -1806,7 +1806,9 @@ function gstr9CellSrc(c: Ctx): (t: FormTable, rowIdx: number, col: number) => Sr
         if (code === '10' || code === '11' || code === '13') return 'typed';
         if (code === '12') return w.g9.t12Source === 'override' ? 'typed' : undefined;
         return undefined;
-      case '14': case '15': case '16': case '17': case '18': case '19':
+      case '14': // payable of the four taxes is worked out (10 less 11), as is the difference
+        return col === 1 || (col === 0 && (row.key ?? code) === 'interest') ? 'typed' : undefined;
+      case '15': case '16': case '17': case '18': case '19':
         return row.label === 'Total' && !code ? undefined : 'typed';
       default:
         return undefined;
