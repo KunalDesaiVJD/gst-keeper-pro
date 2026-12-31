@@ -2604,3 +2604,16 @@ counted as ITC of the books, and every ITC line of such a client was "for inform
 - Partial-ITC builders (§48) and every other client: unchanged.
 
 Check: `node scripts/verify-gstr9-no-itc.mjs`.
+
+## 64. Click any ITC figure, and remarks that are quick to read (Kunal, 31 Dec 2026)
+
+On ITC reco › ITC of the year (desktop and phone):
+
+1. **Every figure opens something.** `src/components/gstr9/reco/figureSources.ts` gives each row of the table (main rows, Table 7, months, Payables) either its one source (green, `FigTarget`) or its calculation (blue): the parts, each with its amount and its own source or calculation, adding up to the figure. What is taken off is in brackets. It reads the workings only and makes no figure; parts that do not add up show a line "Other items of the working", never hidden.
+2. **Outcomes show their arithmetic**: the difference, less or plus the other outcomes and the rounding (a difference of 100.50 = 100.00 to pay + 0.50 rounding), with links to the reason, Table 12 / 13 or Payables.
+3. **Amounts in sentences** (summary, still to do, logic, remarks) are pressed too, where the table holds that amount (`splitAmounts`). An amount the table does not hold stays plain, and a year, a rule or a table number is never taken for one.
+4. **The remarks are a list** (`RemarkList.tsx`, also in the Mark prepared window): one line each with its period, side, reason picked and status, to be corrected first, filters with counts, and only the one in hand open: what it says, what is wrong, what to do. A remark kept with a reason reads "Kept with a reason", not "To be corrected".
+5. A ready remark that says the same words as the saved one (a ₹ or a full stop apart) is not offered, and the button reads "Change the reason", as the reason picked is what is wrong.
+6. Verdicts, what holds Mark prepared, and what is sent to the assistant are unchanged (§51, §57), so kept AI answers stay valid. On the phone a source inside the ITC reco grids is named, not opened.
+
+A new row of the ITC table needs its source or calculation in `figureSources.ts`; run `node scripts/verify-gstr9-itc-figures.mjs`.

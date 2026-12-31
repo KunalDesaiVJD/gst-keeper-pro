@@ -9,6 +9,9 @@ import { RemarkTallyNote } from '../remarks/RemarkTallyNote';
 import { useWorkspace } from '../WorkspaceContext';
 import { SectionCard } from '../ui';
 import { fmtMoney } from '../grid/money';
+import type { FigTarget } from '@/lib/gstr9/figureLinks';
+import { itcNextYear } from '../figure/targetsFinish';
+import { itcWorkingRow } from '../figure/targetsReco';
 import { FigureTable, type FigRow } from './FigureTable';
 import { useItcAnswer } from './useItcAnswer';
 
@@ -34,9 +37,10 @@ export const ItcAnswerCard: React.FC = () => {
   };
   const why = a.insideA ? 'Take the reversal out of 7H1 first.' : pick ? a.remarkProblem(pick === 'yes', draft) : 'Answer Yes or No.';
   const same = pick === a.answer && draft.trim() === a.remark.trim();
+  const at = (f: (h: 'i' | 'c' | 's' | 'x') => FigTarget) => Object.fromEntries((['i', 'c', 's', 'x'] as const).map((h) => [h, f(h)]));
   const rows: FigRow[] = [
-    { key: 'un', label: 'In the books, not claimed this year', values: { ...a.unclaimed } },
-    { key: 't13', code: '13', label: 'Claimed next year (Table 13)', values: { ...a.t13 } },
+    { key: 'un', label: 'In the books, not claimed this year', values: { ...a.unclaimed }, links: at((h) => ({ ...itcWorkingRow('t13s', h), label: 'ITC reco › Claimed less than the books' })) },
+    { key: 't13', code: '13', label: 'Claimed next year (Table 13)', values: { ...a.t13 }, links: at((h) => itcNextYear('t13', h)) },
     { key: 'gap', label: 'Difference', kind: 'total', values: { ...a.gap } },
   ];
 

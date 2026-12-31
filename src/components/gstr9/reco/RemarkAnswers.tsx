@@ -9,7 +9,7 @@ import { remarkPrint, type CaseVerdict } from '@/lib/gstr9/itcCase';
 import { AI_NOT_READ, KEEP_NOTE_MIN, remarksToAnswer, submittedItcRemarks, toAnswerText, wrongRemarks } from '@/lib/gstr9/itcRemarkAnswers';
 import { displayName } from '@/lib/gstr9/signoffFlow';
 import { useWorkspace } from '../WorkspaceContext';
-import { RemarkReplace } from './RemarkReplace';
+import { RemarkList } from './RemarkList';
 import { useItcCase } from './useItcCase';
 
 /** A remark to be corrected may be kept, with the reason written (docs §57): the senior reads it here. */
@@ -52,7 +52,7 @@ export const RemarkKeep: React.FC<{ verdict: CaseVerdict; phone?: boolean }> = (
       )}
       {can && (
         <Button type="button" size="sm" variant="ghost" className={small} onClick={() => { setDraft(v.kept?.note ?? ''); setOpen(true); }}>
-          <MessageSquareText className="mr-1 h-3.5 w-3.5" />{v.kept ? 'Change the reason' : 'Keep it and say why'}
+          <MessageSquareText className="mr-1 h-3.5 w-3.5" />{v.kept ? 'Edit why it is kept' : 'Keep it and say why'}
         </Button>
       )}
     </>
@@ -71,18 +71,7 @@ export const ItcRemarksToAnswer: React.FC<{ busy: boolean; phone?: boolean; onCo
       {wrong.length > 0 && (
         <section aria-label="ITC remarks to correct" className="space-y-1.5">
           <p className={cn('font-medium', size)}>{left ? toAnswerText(left) : 'Every ITC remark is corrected or kept with a reason'}</p>
-          <ul className={cn('divide-y border', phone ? 'rounded-xl' : 'rounded-md', size)}>
-            {wrong.map((v) => (
-              <li key={v.remark.id} className="space-y-1.5 px-3 py-2.5">
-                <p className="font-medium">{v.remark.label}</p>
-                <p className="text-muted-foreground">{v.remark.text ? <>Remark: &ldquo;{v.remark.text}&rdquo;</> : 'No remark is written.'}</p>
-                <p>{v.why}</p>
-                {v.need && <p><span className="font-medium">What to correct:</span> {v.need}</p>}
-                <RemarkReplace verdict={v} phone={phone} />
-                <RemarkKeep verdict={v} phone={phone} />
-              </li>
-            ))}
-          </ul>
+          <RemarkList verdicts={wrong} phone={phone} filters={false} />
         </section>
       )}
       {busy && (

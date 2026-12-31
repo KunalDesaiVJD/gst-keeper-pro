@@ -14,6 +14,8 @@ import { useRemarkEffects } from '../remarks/useRemarkEffects';
 import { pickProblem, splitOpened } from '../ui';
 import { useWorkspace } from '../WorkspaceContext';
 
+const bare = (t: string) => t.toLowerCase().replace(/₹|\brs\.?(?=\s?\d)/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
 /**
  * Write or replace a remark where its verdict is read (Kunal, 30 Dec 2026; docs §52), desktop and phone. It is the same
  * save as the line's own box. GSTR-9 lines only: a GSTR-9C remark is a person's and is typed on its own table.
@@ -31,7 +33,10 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean; pi
   const [fromReady, setFromReady] = useState(false);
   const d = w.diffs.find((x) => x.key === v.remark.id);
   const saved = d?.justification?.text?.trim() ?? '';
-  const ready = v.ready && v.ready !== saved ? v.ready : '';
+  // The same words, but for a ₹ or a full stop, are no suggestion: the reason picked is what is wrong (docs §64).
+  const sameWords = !!v.ready && !!saved && bare(v.ready) === bare(saved);
+  const ready = v.ready && !sameWords && !(v.verdict === 'allowed' && saved) ? v.ready : '';
+  const reasonOnly = v.verdict === 'not_allowed' && sameWords;
   const canWrite = !!d && canEditReasons && !d.mustTie && !isGstr9cLine(d.key);
   const small = phone ? 'h-11 rounded-xl text-[15px]' : 'h-7 text-xs';
 
@@ -48,7 +53,7 @@ export const RemarkReplace: React.FC<{ verdict: CaseVerdict; phone?: boolean; pi
         {canWrite && (
           <Button type="button" size="sm" variant="outline" className={small}
             onClick={() => { setDraft(ready || saved); setFromReady(!!ready); setWas(saved); setDisp(pick ?? dispositionOf(d.justification) ?? null); setOpen(true); }}>
-            <PencilLine className="mr-1 h-3.5 w-3.5" />{pick !== undefined && (pick || ready) ? 'Use the recommendation' : saved ? 'Replace remark' : 'Write remark'}
+            <PencilLine className="mr-1 h-3.5 w-3.5" />{pick !== undefined && (pick || ready) ? 'Use the recommendation' : reasonOnly ? 'Change the reason' : saved ? 'Replace remark' : 'Write remark'}
           </Button>
         )}
       </>

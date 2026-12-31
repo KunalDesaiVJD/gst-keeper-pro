@@ -1,15 +1,12 @@
 import React from 'react';
 import { Gavel } from 'lucide-react';
-import { Badge } from '@/components/gstr9/badge';
-import { VERDICT_LABEL, type CaseVerdict, type Verdict } from '@/lib/gstr9/itcCase';
+import type { CaseVerdict } from '@/lib/gstr9/itcCase';
 import { remarksToAnswer, wrongRemarks } from '@/lib/gstr9/itcRemarkAnswers';
 import { LAW_READ_ON, type LawRef } from '@/lib/gstr9/itcLaw';
 import { useWorkspace } from '../WorkspaceContext';
-import { RemarkKeep } from './RemarkAnswers';
-import { RemarkLeads, RemarkReplace } from './RemarkReplace';
+import { RemarkList } from './RemarkList';
 import { useItcCase } from './useItcCase';
 
-const TONE: Record<Verdict, 'success' | 'destructive'> = { allowed: 'success', not_allowed: 'destructive' };
 const readOn = new Date(`${LAW_READ_ON}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** The law a row stands on, each opening its source. */
@@ -23,28 +20,13 @@ export const LawRefs: React.FC<{ refs: LawRef[] }> = ({ refs }) => (
   )
 );
 
-/** Every ITC remark, correct or to be corrected (docs §51, §57), replaced or kept with a reason right here; no law is quoted beside it (§52). */
+/** Every ITC remark, correct or to be corrected (docs §51, §57), replaced or kept with a reason right here; no law is quoted beside it (§52); how the list reads: RemarkList (§64). */
 export const RemarkVerdicts: React.FC<{ verdicts: CaseVerdict[] }> = ({ verdicts }) => {
   if (!verdicts.length) return null;
   return (
     <section aria-label="Is each remark correct" className="space-y-2">
       <h4 className="flex items-center gap-1.5 text-sm font-semibold"><Gavel className="h-3.5 w-3.5" aria-hidden />Is each remark correct?</h4>
-      <ul className="divide-y rounded-md border">
-        {verdicts.map((v) => (
-            <li key={v.remark.id} className="space-y-1.5 px-3 py-2.5 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                {v.verdict ? <Badge variant={TONE[v.verdict]}>{VERDICT_LABEL[v.verdict]}</Badge> : <Badge variant="outline">Not read by AI yet</Badge>}
-                <span className="font-medium">{v.remark.label}</span>
-              </div>
-              <p className="text-xs text-muted-foreground">{v.remark.text ? <>Remark: &ldquo;{v.remark.text}&rdquo;</> : 'No remark is written.'}</p>
-              {v.why && <p>{v.why}</p>}
-              {v.need && <p><span className="font-medium">What to correct:</span> {v.need}</p>}
-              <RemarkLeads leads={v.remark.leads} />
-              <RemarkReplace verdict={v} />
-              <RemarkKeep verdict={v} />
-            </li>
-        ))}
-      </ul>
+      <RemarkList verdicts={verdicts} />
       <p className="text-xs text-muted-foreground">A remark to be corrected is corrected, or kept with a reason, before Mark prepared. Verify and Lock are not held by it: the senior reads the reason and decides.</p>
     </section>
   );
